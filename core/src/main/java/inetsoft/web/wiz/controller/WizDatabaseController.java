@@ -18,6 +18,7 @@
 
 package inetsoft.web.wiz.controller;
 
+import inetsoft.web.wiz.WizUtil;
 import inetsoft.report.internal.Util;
 import inetsoft.sree.RepositoryEntry;
 import inetsoft.sree.security.OrganizationManager;
@@ -30,9 +31,11 @@ import inetsoft.uql.XRepository;
 import inetsoft.uql.asset.DependencyException;
 import inetsoft.uql.jdbc.JDBCDataSource;
 import inetsoft.uql.jdbc.SQLHelper;
+import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.tabular.ScriptedQuery;
 import inetsoft.uql.tabular.SelectableTabularQuery;
 import inetsoft.uql.tabular.TabularCatalogProvider;
+import inetsoft.uql.xmla.XMLADataSource;
 import inetsoft.uql.util.Config;
 import inetsoft.util.MessageException;
 import inetsoft.util.audit.ActionRecord;
@@ -41,6 +44,7 @@ import inetsoft.web.admin.content.database.types.*;
 import inetsoft.web.admin.content.repository.DataSourceSettingsModel;
 import inetsoft.web.admin.content.repository.DatabaseDatasourcesService;
 import inetsoft.web.admin.content.repository.FolderDeleteResult;
+import inetsoft.web.admin.content.repository.ResourcePermissionService;
 import inetsoft.web.admin.model.NameLabelTuple;
 import inetsoft.web.admin.security.ConnectionStatus;
 import inetsoft.web.portal.data.CheckDuplicateResponse;
@@ -195,9 +199,17 @@ public class WizDatabaseController {
    /**
     * Reports the recorded connection state of several data sources at once.
     *
-    * <p>Never re-tests the connections: the underlying service would otherwise open a connection
-    * to every listed data source and write the outcome back to the repository. Browsing a folder
-    * must not have that side effect, so this reads the stored status only.</p>
+    * <p>Does not re-test the connections unless the request asks for it with {@code refresh}: the
+    * underlying service would otherwise open a connection to every listed data source and write
+    * the outcome back to the repository. Browsing a folder must not have that side effect, so the
+    * default reads the stored status only.</p>
+    *
+    * <p>A {@code refresh} is the Portal's "Refresh Status" and has those side effects, so it is
+    * gated like the connection test of a saved data source: WRITE on every listed path (an
+    * additional connection {@code P/add} is judged as {@code P::add}, the name its permission is
+    * stored under), checked up front so a refresh never quietly degrades to stored state, and at
+    * most {@link #MAX_REFRESH_PATHS} paths per call because the service starts one thread and one
+    * outbound connection per path.</p>
     *
     * <p>{@code DataSourceStatusService} performs no permission check of its own, so the requested
     * paths are filtered to those the caller can read before it is handed anything. A path the
@@ -222,13 +234,34 @@ public class WizDatabaseController {
          return List.of();
       }
 
+      boolean refresh = request.refresh();
       List<String> paths = new ArrayList<>();
 
-      for(String path : requested) {
-         if(path != null && securityEngine.checkPermission(
-            principal, ResourceType.DATA_SOURCE, path, ResourceAction.READ))
-         {
+      if(refresh) {
+         if(requested.size() > MAX_REFRESH_PATHS) {
+            throw new ResponseStatusException(
+               HttpStatus.BAD_REQUEST,
+               "At most " + MAX_REFRESH_PATHS + " data sources can be re-tested per call");
+         }
+
+         for(String path : requested) {
+            if(path == null) {
+               continue;
+            }
+
+            requireDataSourcePermission(
+               ResourcePermissionService.getDataSourcePermissionName(path),
+               ResourceAction.WRITE, principal);
             paths.add(path);
+         }
+      }
+      else {
+         for(String path : requested) {
+            if(path != null && WizUtil.checkPermission(securityEngine,
+               principal, ResourceType.DATA_SOURCE, path, ResourceAction.READ))
+            {
+               paths.add(path);
+            }
          }
       }
 
@@ -239,7 +272,7 @@ public class WizDatabaseController {
       DataSourceConnectionStatusRequest statusRequest =
          ImmutableDataSourceConnectionStatusRequest.builder()
             .paths(paths)
-            .updateStatus(false)
+            .updateStatus(refresh)
             .timeZone(TimeZone.getDefault().getID())
             .build();
 
@@ -342,7 +375,7 @@ public class WizDatabaseController {
          }
 
          try {
-            WizEndpointCatalog catalog = endpointCatalogReader.read(queryClass);
+            WizEndpointCatalog catalog = endpointCatalogReader.readWithConnectorPaging(queryClass);
 
             if(catalog == null) {
                notCatalogued.add(type);
@@ -713,9 +746,14 @@ public class WizDatabaseController {
       ConnectionStatus status;
 
       try {
+         String savePath = parentPath == null ? "" : parentPath;
+         // Audit under "Data Source/<path>" like the Portal/EM save; a create is not a rename, so
+         // there is no action error.
+         String auditPath = databaseDatasourcesService.getDataSourceAuditPath(
+            savePath, database, principal);
          status = databaseDatasourcesService.saveDatabase(
-            parentPath == null ? "" : parentPath, toSettingsModel(database),
-            ActionRecord.ACTION_NAME_CREATE, principal);
+            savePath, toSettingsModel(database), ActionRecord.ACTION_NAME_CREATE, auditPath, null,
+            principal);
       }
       catch(MessageException ex) {
          return refused(ex);
@@ -773,13 +811,18 @@ public class WizDatabaseController {
 
       DatabaseDefinition current = requireJdbcDefinition(database, principal);
       DatabaseDefinition updated = toDatabaseDefinition(definition, lastSegment(database));
-      carryOverUneditedSettings(current, updated);
+      carryOverUneditedSettings(current, updated, definition.unasgn());
 
       ConnectionStatus status;
 
       try {
+         // The audit path is resolved before the save, while the old path still exists, and a
+         // rename is recorded as the native save does.
+         String auditPath = databaseDatasourcesService.getDataSourceAuditPath(
+            database, updated, principal);
+         String actionError = name.equals(lastSegment(database)) ? null : "new Name:" + name;
          status = databaseDatasourcesService.saveDatabase(
-            database, toSettingsModel(updated), actionName, principal);
+            database, toSettingsModel(updated), actionName, auditPath, actionError, principal);
       }
       catch(MessageException ex) {
          return refused(ex);
@@ -948,7 +991,7 @@ public class WizDatabaseController {
             ResourceType type = item.folder()
                ? ResourceType.DATA_SOURCE_FOLDER : ResourceType.DATA_SOURCE;
 
-            if(!securityEngine.checkPermission(principal, type, item.path(), ResourceAction.DELETE)) {
+            if(!WizUtil.checkPermission(securityEngine, principal, type, item.path(), ResourceAction.DELETE)) {
                results.add(new WizDatasourceDeleteItemResult(
                   item.path(), false, WizDatasourceDeleteItemResult.PERMISSION_DENIED, null, null));
                continue;
@@ -1133,6 +1176,17 @@ public class WizDatabaseController {
          }
 
          try {
+            // as the native check, only the user who may delete the item learns its
+            // dependencies; the item is left out otherwise, as the delete reports it denied
+            ResourceType type = item.folder()
+               ? ResourceType.DATA_SOURCE_FOLDER : ResourceType.DATA_SOURCE;
+
+            if(!WizUtil.checkPermission(
+               securityEngine, principal, type, item.path(), ResourceAction.DELETE))
+            {
+               continue;
+            }
+
             if(item.folder()) {
                datasourcesService.checkDataSourceFolderOuterDependencies(item.path(), principal);
             }
@@ -1160,9 +1214,9 @@ public class WizDatabaseController {
       ResourceType sourceType = PortalDataType.DATA_SOURCE_FOLDER.name().equals(cmd.getType())
          ? ResourceType.DATA_SOURCE_FOLDER : ResourceType.DATA_SOURCE;
 
-      return securityEngine.checkPermission(
+      return WizUtil.checkPermission(securityEngine,
             principal, ResourceType.DATA_SOURCE_FOLDER, cmd.getPath(), ResourceAction.WRITE) &&
-         securityEngine.checkPermission(principal, sourceType, cmd.getOldPath(), ResourceAction.DELETE);
+         WizUtil.checkPermission(securityEngine, principal, sourceType, cmd.getOldPath(), ResourceAction.DELETE);
    }
 
    /** Builds a definition carrying only a name, matching what {@code getDataSourceAuditPath} needs. */
@@ -1210,7 +1264,7 @@ public class WizDatabaseController {
    private void requireDataSourcePermission(String path, ResourceAction action, Principal principal)
       throws Exception
    {
-      if(!securityEngine.checkPermission(principal, ResourceType.DATA_SOURCE, path, action)) {
+      if(!WizUtil.checkPermission(securityEngine, principal, ResourceType.DATA_SOURCE, path, action)) {
          throw new SecurityException(
             "Unauthorized access to data source \"" + path + "\" by user " + principal);
       }
@@ -1224,7 +1278,7 @@ public class WizDatabaseController {
    private void requireFolderPermission(String path, ResourceAction action, Principal principal)
       throws Exception
    {
-      if(!securityEngine.checkPermission(principal, ResourceType.DATA_SOURCE_FOLDER, path, action)) {
+      if(!WizUtil.checkPermission(securityEngine, principal, ResourceType.DATA_SOURCE_FOLDER, path, action)) {
          throw new SecurityException(
             "Unauthorized access to data source folder \"" + path + "\" by user " + principal);
       }
@@ -1248,14 +1302,14 @@ public class WizDatabaseController {
     */
    private boolean requireCreatePermission(String parentPath, Principal principal) throws Exception {
       boolean root = parentPath == null;
-      boolean writeOnParent = securityEngine.checkPermission(
+      boolean writeOnParent = WizUtil.checkPermission(securityEngine,
          principal, ResourceType.DATA_SOURCE_FOLDER, root ? "/" : parentPath, ResourceAction.WRITE);
 
       if(writeOnParent) {
          return false;
       }
 
-      boolean createDataSourceOnly = root && securityEngine.checkPermission(
+      boolean createDataSourceOnly = root && WizUtil.checkPermission(securityEngine,
          principal, ResourceType.CREATE_DATA_SOURCE, "*", ResourceAction.ACCESS);
 
       if(!createDataSourceOnly) {
@@ -1325,6 +1379,7 @@ public class WizDatabaseController {
       String sourceType = null;
       String databaseType = null;
       String annotationClass = null;
+      String id = null;
 
       if(!folder) {
          try {
@@ -1332,6 +1387,7 @@ public class WizDatabaseController {
 
             if(dataSource != null) {
                sourceType = dataSource.getType();
+               id = ensureDataSourceId(info.path());
 
                if(dataSource instanceof JDBCDataSource jdbcDataSource) {
                   databaseType = jdbcDataSource.getDatabaseTypeString();
@@ -1349,10 +1405,23 @@ public class WizDatabaseController {
          }
       }
 
-      return new WizDatasourceEntry(info.name(), info.path(), nodeType, folder, sourceType,
+      return new WizDatasourceEntry(info.name(), info.path(), id, nodeType, folder, sourceType,
                                     databaseType, annotationClass, ANNOTATION_TARGET_THRESHOLD,
                                     info.createdBy(), info.createdDate(), info.editable(),
                                     info.deletable(), info.hasSubFolder());
+   }
+
+   /**
+    * Gets the stable id of a data source, null if it has none and none can be assigned.
+    */
+   private static String ensureDataSourceId(String path) {
+      try {
+         return DataSourceRegistry.getRegistry().ensureDataSourceId(path);
+      }
+      catch(Throwable ex) {
+         LOG.warn("Failed to get the id of data source {}: {}", path, ex.getMessage());
+         return null;
+      }
    }
 
    /**
@@ -1373,6 +1442,12 @@ public class WizDatabaseController {
 
       if(dataSource instanceof JDBCDataSource) {
          return JDBC;
+      }
+
+      // An OLAP cube has a query class but no tabular catalog SPI, so the query-class rules below
+      // would sort it into the METADATA default; cubes are not annotatable as tables.
+      if(dataSource instanceof XMLADataSource) {
+         return CUBE;
       }
 
       Class<?> queryClass;
@@ -1563,9 +1638,10 @@ public class WizDatabaseController {
     * {@link WizDatabaseMapper#carryOverCredentialReference}.</p>
     */
    private static void carryOverUneditedSettings(DatabaseDefinition current,
-                                                 DatabaseDefinition updated)
+                                                 DatabaseDefinition updated,
+                                                 Boolean requestedUnasgn)
    {
-      WizDatabaseMapper.carryOverUneditedSettings(current, updated);
+      WizDatabaseMapper.carryOverUneditedSettings(current, updated, requestedUnasgn);
    }
 
    /**
@@ -1624,10 +1700,21 @@ public class WizDatabaseController {
       return mapper.toWizDefinition(definition);
    }
 
+   /**
+    * Base-source conversion: the mapper leaves {@code unasgn} alone (an additional connection never
+    * takes it from the wire), so the caller's own choice is applied here. Null leaves the default,
+    * and the update path then carries the stored value over.
+    */
    private DatabaseDefinition toDatabaseDefinition(WizDatabaseDefinition definition,
                                                    String oldName)
    {
-      return mapper.toDatabaseDefinition(definition, oldName);
+      DatabaseDefinition result = mapper.toDatabaseDefinition(definition, oldName);
+
+      if(definition.unasgn() != null) {
+         result.setUnasgn(definition.unasgn());
+      }
+
+      return result;
    }
 
    private static String requirePath(String path) {
@@ -1735,6 +1822,9 @@ public class WizDatabaseController {
       "Datasource Lost", "DATASOURCE_LOST",
       "Invalid Folder", "INVALID_FOLDER");
 
+   /** Cap on one re-test call: the status service starts a thread and a connection per path. */
+   static final int MAX_REFRESH_PATHS = 20;
+
    private static final Logger LOG = LoggerFactory.getLogger(WizDatabaseController.class);
 
    private final DataSourceBrowserService dataSourceBrowserService;
@@ -1756,6 +1846,7 @@ public class WizDatabaseController {
    private static final String DOCUMENT_REQUIRED = "DOCUMENT_REQUIRED";
    private static final String UNSUPPORTED = "UNSUPPORTED";
    private static final String UNKNOWN = "UNKNOWN";
+   private static final String CUBE = "CUBE";
 
    /** Named rather than imported: it lives in a connector module core does not depend on. */
    private static final String REST_QUERY_CLASS = "inetsoft.uql.rest.AbstractRestQuery";

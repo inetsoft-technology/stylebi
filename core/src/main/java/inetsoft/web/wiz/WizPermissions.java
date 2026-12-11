@@ -40,20 +40,34 @@ public final class WizPermissions {
       // organization-level settings (an organization's own LLM key etc.), unlike the global config.*
       "orgconfig.read", "orgconfig.write");
 
-   /** Ordinary-use permissions: allowed by default when no permission is defined. */
+   /**
+    * Ordinary-use permissions: the ones an organization administrator may grant. Only the
+    * {@link #DEFAULT_ALLOW} subset is allowed by default; the rest are denied until granted.
+    */
    public static final List<String> END_USER = List.of(
       "plugin.use",
-      "portal.tab.chat", "portal.tab.visualizations", "portal.tab.datasources",
+      "portal.tab.chat", "portal.tab.visualizations",
       "portal.tab.annotation", "portal.tab.annotationBrowser", "portal.tab.documents",
       "portal.tab.boards",
       "chart.save", "chart.saveToBoard", "chart.export",
       "visualization.delete", "visualization.rename",
       "board.delete",
-      "datasource.create", "datasource.edit", "datasource.delete", "datasource.move",
       "document.create", "document.delete");
+
+   /**
+    * The basic functions every user who can open the Wiz portal holds by default, while no
+    * permission is defined: using Wiz through chat or an AI plugin, and viewing saved charts and
+    * boards. They read and interact; they save, change, delete or export nothing. Everything else
+    * in {@link #END_USER} works on data (saving or deleting content in the repository, exporting,
+    * documents, annotation) and is denied to everyone until an administrator grants it.
+    */
+   public static final List<String> DEFAULT_ALLOW = List.of(
+      "plugin.use",
+      "portal.tab.chat", "portal.tab.visualizations", "portal.tab.boards");
 
    public static final List<String> ALL;
    private static final Set<String> END_USER_SET = Set.copyOf(END_USER);
+   private static final Set<String> DEFAULT_ALLOW_SET = Set.copyOf(DEFAULT_ALLOW);
 
    static {
       List<String> all = new ArrayList<>(ADMIN);
@@ -61,8 +75,13 @@ public final class WizPermissions {
       ALL = Collections.unmodifiableList(all);
    }
 
-   /** Whether the permission is an end-user permission (allowed unless a permission is defined). */
+   /** Whether the permission is an end-user permission (one an organization administrator may grant). */
    public static boolean isEndUser(String permission) {
       return permission != null && END_USER_SET.contains(permission);
+   }
+
+   /** Whether the permission is allowed to everyone while no permission is defined on it. */
+   public static boolean isDefaultAllow(String permission) {
+      return permission != null && DEFAULT_ALLOW_SET.contains(permission);
    }
 }

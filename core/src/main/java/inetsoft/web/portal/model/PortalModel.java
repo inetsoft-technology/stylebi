@@ -31,6 +31,11 @@ public abstract class PortalModel {
    public abstract boolean helpVisible();
    public abstract boolean aiAssistantVisible();
    public abstract boolean wizVisible();
+   /**
+    * Whether the visible Wiz button can be used: the user also holds Visual Composer > Viewsheet
+    * and Worksheet. A button that is visible but not enabled is shown disabled.
+    */
+   public abstract boolean wizEnabled();
    @Nullable
    public abstract String wizUrl();
    public abstract boolean preferencesVisible();

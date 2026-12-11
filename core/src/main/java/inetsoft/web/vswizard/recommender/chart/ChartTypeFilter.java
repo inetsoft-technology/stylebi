@@ -466,10 +466,12 @@ public class ChartTypeFilter {
    // For x/y/inside, we will put the dimension always by the order. So sort by default.
    // Sort refs by this:
    // dimension before aggregate
+   // ranked (top-/bottom-N) non-date dimension inside the unranked ones
    // dimension sort by cardinality
    protected List<ChartRef> getSortRefs(IntList indexs, List<ChartRef> refs) {
       List<ChartRef> srefs = new ArrayList<>();
       Map<String, Integer> cands = new HashMap<>();
+      Set<String> ranked = new HashSet<>();
 
       indexs.forEach((IntConsumer) index -> {
          ChartRef ref = refs.get(index);
@@ -477,11 +479,15 @@ public class ChartTypeFilter {
 
          if(ref instanceof VSDimensionRef) {
             cands.put(ref.getFullName(), getCardinality(ref));
+
+            if(ChartRecommenderUtil.isRanked(ref, entries)) {
+               ranked.add(ref.getFullName());
+            }
          }
       });
 
       List<List<ChartRef>> hierarchyRefs = findHierarchy(srefs);
-      ChartRefComparator scoreComp = new ChartRefComparator(cands);
+      ChartRefComparator scoreComp = new ChartRefComparator(cands, ranked);
       removeHierarchy(srefs, hierarchyRefs);
       Collections.sort(srefs, scoreComp);
       addHierarchy(srefs, hierarchyRefs);
@@ -577,8 +583,105 @@ public class ChartTypeFilter {
          return null;
       }
 
+      // A placement that groups a ranked dimension before an unranked one (e.g. ranked on x,
+      // group on color or facet) turns a per-group top-N into a global one. Keep it as a
+      // fallback but rank it below every placement that keeps the ranking per group. Scores
+      // stay non-negative (they are surfaced as normalized chart-type candidate scores), so the
+      // per-group placements are lifted into a higher tier instead of penalizing the others;
+      // the base score still orders candidates within each tier.
+      if(hasRankedEntry() && !ranksOutsideGroup(info)) {
+         score += RANKED_PER_GROUP_TIER;
+      }
+
       scores.put(info.hashCode(), score);
       return info;
+   }
+
+   /**
+    * Check if the chart groups a ranked non-date dimension before an unranked dimension.
+    * The order mirrors the query grouping order (AbstractChartInfo.getRTFields): x/y (y first
+    * when y holds the measure), then group/path fields, then aesthetic fields. The viewsheet
+    * top-N is applied within each value of the dimensions grouped before the ranked one
+    * (AssetQuery.getRankingTableLens), so an unranked dimension after the ranked one is not a
+    * group for its ranking. A ranked date dimension keeps its existing outer placement.
+    */
+   protected boolean ranksOutsideGroup(VSChartInfo info) {
+      List<ChartRef> dims = new ArrayList<>();
+      ChartRef[] xs = info.getXFields();
+      ChartRef[] ys = info.getYFields();
+
+      if(info.containYMeasure()) {
+         addDimensions(dims, ys);
+         addDimensions(dims, xs);
+      }
+      else {
+         addDimensions(dims, xs);
+         addDimensions(dims, ys);
+      }
+
+      addDimensions(dims, info.getGroupFields());
+      addDimension(dims, info.getPathField());
+
+      if(!info.isMultiAesthetic()) {
+         for(AestheticRef aref : AbstractChartInfo.getAestheticRefs(info)) {
+            addDimension(dims, aref.getDataRef());
+         }
+      }
+      else {
+         for(ChartRef[] axis : new ChartRef[][] { xs, ys }) {
+            for(ChartRef ref : axis) {
+               if(ref instanceof ChartBindable) {
+                  for(AestheticRef aref : AbstractChartInfo.getAestheticRefs((ChartBindable) ref)) {
+                     addDimension(dims, aref.getDataRef());
+                  }
+               }
+            }
+         }
+      }
+
+      boolean rankedSeen = false;
+
+      for(ChartRef dim : dims) {
+         boolean ranked = ChartRecommenderUtil.isRanked(dim, entries);
+
+         if(ranked && !isDateRef(dim)) {
+            rankedSeen = true;
+         }
+         else if(!ranked && rankedSeen) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   /**
+    * Check if any selected non-date dimension carries a ranking that cuts its values (a ranked
+    * date dimension keeps its outer placement, see ranksOutsideGroup). The result is the
+    * same for every filter of one recommendation, so the per-group tier is applied uniformly.
+    */
+   private boolean hasRankedEntry() {
+      if(hasRankedEntry == null) {
+         hasRankedEntry = entries != null && Arrays.stream(entries)
+            .filter(e -> !XSchema.isDateType(e.getProperty("dtype")))
+            .anyMatch(ChartRecommenderUtil::isRankedEntry);
+      }
+
+      return hasRankedEntry;
+   }
+
+   private static void addDimensions(List<ChartRef> dims, ChartRef[] refs) {
+      if(refs != null) {
+         for(ChartRef ref : refs) {
+            addDimension(dims, ref);
+         }
+      }
+   }
+
+   private static void addDimension(List<ChartRef> dims, DataRef ref) {
+      if(ref instanceof VSDimensionRef && ref instanceof ChartRef) {
+         dims.add((ChartRef) ref);
+      }
    }
 
    // To be override.
@@ -763,6 +866,10 @@ public class ChartTypeFilter {
    protected static final int SECOND_SCORE = 10;
    // base score for misc chart type, e.g. waterfall
    protected static final int OTHER_SCORE = 5;
+   // Score tier for a placement that keeps a top-N ranking per group when a ranked dimension
+   // is selected. Base scores stay far below it (PRIMARY_SCORE plus small adjustments and
+   // preference bonuses), so every per-group placement outranks every global one.
+   protected static final int RANKED_PER_GROUP_TIER = 100;
 
    protected AssetEntry[] entries;
    protected VSChartInfo temp;
@@ -771,4 +878,5 @@ public class ChartTypeFilter {
    protected List<ChartInfo> infos;
    protected boolean autoOrder = true;
    protected int dateDimCount = 0;
+   private Boolean hasRankedEntry;
 }

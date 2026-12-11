@@ -149,6 +149,21 @@ public class Dimension implements XDimension {
    }
 
    /**
+    * Check if this is a parent-child (unbalanced) hierarchy. Stored domains created before this
+    * flag existed read as <tt>false</tt> until the cubes are refreshed.
+    */
+   public boolean isParentChild() {
+      return parentChild;
+   }
+
+   /**
+    * Set if this is a parent-child hierarchy.
+    */
+   public void setParentChild(boolean parentChild) {
+      this.parentChild = parentChild;
+   }
+
+   /**
     * Get the number of levels in this dimension.
     *
     * @return the number of levels in this dimension.
@@ -315,6 +330,10 @@ public class Dimension implements XDimension {
       writer.print(" dimCaption=\"" + Tool.byteEncode(dimCaption) + "\"");
       writer.print(" type=\"" + type + "\"");
       writer.print(" originalOrder=\"" + originalOrder + "\"");
+
+      if(parentChild) {
+         writer.print(" parentChild=\"true\"");
+      }
    }
 
    /**
@@ -346,6 +365,7 @@ public class Dimension implements XDimension {
       }
 
       originalOrder = "true".equals(Tool.getAttribute(tag, "originalOrder"));
+      parentChild = "true".equals(Tool.getAttribute(tag, "parentChild"));
    }
 
    public boolean equals(Object obj) {
@@ -372,6 +392,7 @@ public class Dimension implements XDimension {
    private int type;
    private List<DimMember> levels = null;
    private boolean originalOrder;
+   private boolean parentChild;
 
    private static final Logger LOG = LoggerFactory.getLogger(Dimension.class);
 }

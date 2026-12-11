@@ -374,7 +374,7 @@ public class DefaultCheckPermissionStrategy implements CheckPermissionStrategy {
             type == ResourceType.WORKSHEET_EXPRESSION_COLUMN ||
             type == ResourceType.VIEWSHEET_CALCULATED_FIELD ||
             type == ResourceType.AI_ASSISTANT ||
-            type == ResourceType.WIZ_PERMISSION && WizPermissions.isEndUser(resource))
+            type == ResourceType.WIZ_PERMISSION && WizPermissions.isDefaultAllow(resource))
          {
             return true;
          }
@@ -686,10 +686,11 @@ public class DefaultCheckPermissionStrategy implements CheckPermissionStrategy {
    }
 
    /**
-    * Default-allow of an end-user WIZ_PERMISSION for a principal with no identity (no roles, no
-    * groups, no local user), mirroring the default applied to principals that have an identity: it
-    * holds only while no permission is configured on the resource. Admin permissions, anonymous
-    * and internal principals stay denied.
+    * Default-allow of a basic WIZ_PERMISSION ({@link WizPermissions#DEFAULT_ALLOW}) for a principal
+    * with no identity (no roles, no groups, no local user), mirroring the default applied to
+    * principals that have an identity: it holds only while no permission is configured on the
+    * resource. Admin permissions, the data-operation end-user permissions, anonymous and internal
+    * principals stay denied.
     */
    private boolean isDefaultWizEndUserPermission(Principal principal, IdentityID pId,
                                                  ResourceType type, String resource, String orgID)
@@ -697,7 +698,7 @@ public class DefaultCheckPermissionStrategy implements CheckPermissionStrategy {
       if(!(principal instanceof SRPrincipal) || pId == null ||
          XPrincipal.ANONYMOUS.equals(pId.name) ||
          "true".equals(((SRPrincipal) principal).getProperty("__internal__")) ||
-         type != ResourceType.WIZ_PERMISSION || !WizPermissions.isEndUser(resource))
+         type != ResourceType.WIZ_PERMISSION || !WizPermissions.isDefaultAllow(resource))
       {
          return false;
       }

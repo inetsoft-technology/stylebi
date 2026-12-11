@@ -673,6 +673,60 @@ class WizDataModelBridgeTest {
    }
 
    @Test
+   void viewUsedOnlyByAModelInADeletedFolderDeletesWithTheFolder() throws Exception {
+      addView("V", null);
+      addFolder("F");
+      addLogical("M", "V", "F");
+
+      List<DeleteResult> results = ok(items.delete(new DeleteRequest(ds, List.of(
+         new DeleteItem(KIND_PHYSICAL_VIEW, "V", null, true, null),
+         new DeleteItem(KIND_FOLDER, "F", null, false,
+                        List.of(new Ref(KIND_LOGICAL_MODEL, "M", null))))), bob),
+                                       DeleteResponse.class).results();
+
+      assertTrue(results.get(0).ok(), results.get(0).message());
+      assertTrue(results.get(1).ok(), results.get(1).message());
+      assertNull(registry().getPartition("V"));
+      assertNull(registry().getLogicalModel("M"));
+      assertFalse(Arrays.asList(dm.getFolders()).contains("F"));
+   }
+
+   @Test
+   void viewWithAnotherUserOutsideTheDeletedFolderIsStillInUse() throws Exception {
+      addView("V", null);
+      addFolder("F");
+      addLogical("M", "V", "F");
+      addLogical("outside", "V", null);
+
+      List<DeleteResult> results = ok(items.delete(new DeleteRequest(ds, List.of(
+         new DeleteItem(KIND_PHYSICAL_VIEW, "V", null, true, null),
+         new DeleteItem(KIND_FOLDER, "F", null, false,
+                        List.of(new Ref(KIND_LOGICAL_MODEL, "M", null))))), bob),
+                                       DeleteResponse.class).results();
+
+      assertEquals(VIEW_IN_USE, results.get(0).reason());
+      assertNotNull(registry().getPartition("V"));
+   }
+
+   @Test
+   void aFolderThatFailsItsPrecheckDoesNotExemptItsModelsFromAViewCheck() throws Exception {
+      addView("V", null);
+      addFolder("F");
+      addLogical("M", "V", "F");
+
+      // stale expect list: the folder precheck fails with EXPECT_MISMATCH
+      List<DeleteResult> results = ok(items.delete(new DeleteRequest(ds, List.of(
+         new DeleteItem(KIND_PHYSICAL_VIEW, "V", null, true, null),
+         new DeleteItem(KIND_FOLDER, "F", null, false, List.of()))), bob),
+                                       DeleteResponse.class).results();
+
+      assertEquals(VIEW_IN_USE, results.get(0).reason());
+      assertEquals(EXPECT_MISMATCH, results.get(1).reason());
+      assertNotNull(registry().getPartition("V"));
+      assertNotNull(registry().getLogicalModel("M"));
+   }
+
+   @Test
    void folderDeleteDeniedForAContainedModelDeletesNothing() throws Exception {
       addFolder("F");
       addLogical("lm", "pv", "F");
@@ -1284,18 +1338,17 @@ class WizDataModelBridgeTest {
    }
 
    @Test
-   void deleteOfAnExtendedLogicalModelWithParentReachesExtendedUnsupported() throws Exception {
+   void deleteOfAnExtendedLogicalModelWithParentRemovesOnlyThatModel() throws Exception {
       addExtended("base", "kid");
 
       DeleteResult result = only(ok(withParentAwareOps().delete(new DeleteRequest(ds, List.of(
          new DeleteItem(KIND_LOGICAL_MODEL, "kid", "base", false, null))), bob),
                                     DeleteResponse.class).results());
 
-      assertFalse(result.ok());
-      assertEquals(WizDataModelWire.EXTENDED_UNSUPPORTED, result.reason());
-      assertNotNull(registry().getLogicalModel("base"), "nothing was deleted");
-      assertNotNull(registry().getLogicalModel("base").getLogicalModel("kid"),
-                    "the extended model is still under its base");
+      assertTrue(result.ok(), result.message());
+      assertNotNull(registry().getLogicalModel("base"), "the base stays");
+      assertNull(registry().getLogicalModel("base").getLogicalModel("kid"),
+                 "the extended model is gone");
    }
 
    @Test
@@ -1322,21 +1375,90 @@ class WizDataModelBridgeTest {
       assertNull(registry().getLogicalModel("plain"));
    }
 
+   // -- Bug #82069: an extended physical view is resolved by its parent --------------------------
+
+   private void addExtendedView(String base, String child) {
+      if(dm.getPartition(base) == null) {
+         addView(base, null);
+      }
+
+      dm.getPartition(base).addPartition(new XPartition(child), false);
+   }
+
    @Test
-   void anExtendedPhysicalViewIsStillResolvedByTheBaseOnlyGate() throws Exception {
-      // a REAL extended view under pv: a parent-aware lookup would find it, so only the base-only
-      // gate can answer NOT_FOUND here
-      registry().getPartition("pv").addPartition(new XPartition("viewKid"), false);
-      assertNotNull(registry().getPartition("pv").getPartition("viewKid"));
-      assertNull(registry().getPartition("viewKid"), "an extended view is not in the base registry");
+   void dependenciesOfAnExtendedPhysicalViewWithParentAreFoundWithNoUsers() throws Exception {
+      addExtendedView("pv", "viewKid");
+      assertNull(dm.getPartition("viewKid"), "an extended view is not in the base registry");
+
       DepItem item = only(ok(items.dependencies(new DependenciesRequest(ds, List.of(
          new Ref(KIND_PHYSICAL_VIEW, "viewKid", "pv"))), bob), DependenciesResponse.class).items());
-      assertFalse(item.exists());
-      assertEquals(NOT_FOUND, item.reason());
 
-      DeleteResult result = only(ok(items.delete(new DeleteRequest(ds, List.of(
+      assertTrue(item.exists(), "an extended view that the lookup finds exists");
+      assertNull(item.reason());
+      assertTrue(item.deletable());
+      assertTrue(item.dependents().isEmpty());
+   }
+
+   @Test
+   void anExtendedViewNamedLikeAUsedBaseViewIsNotBlockedByThatBasesUsers() throws Exception {
+      // logical model lm uses the BASE view "pv"; the extended view "pv" under another base is a
+      // different item that nothing uses
+      addLogical("lm", "pv", null);
+      addExtendedView("other", "pv");
+
+      DepItem item = only(ok(items.dependencies(new DependenciesRequest(ds, List.of(
+         new Ref(KIND_PHYSICAL_VIEW, "pv", "other"))), bob), DependenciesResponse.class).items());
+
+      assertTrue(item.exists());
+      assertNull(item.reason(), "the base view's users are not this view's users");
+      assertTrue(item.dependents().isEmpty());
+      assertTrue(item.danglingAfter().isEmpty());
+   }
+
+   @Test
+   void dependenciesOfAnExtendedPhysicalViewWithoutParentOrWithAWrongParentStayNotFound()
+      throws Exception
+   {
+      addExtendedView("pv", "viewKid");
+      addView("elsewhere", null);
+
+      for(String parent : new String[] { null, "elsewhere" }) {
+         DepItem item = only(ok(items.dependencies(new DependenciesRequest(ds, List.of(
+            new Ref(KIND_PHYSICAL_VIEW, "viewKid", parent))), bob),
+                                DependenciesResponse.class).items());
+         assertFalse(item.exists());
+         assertEquals(NOT_FOUND, item.reason());
+      }
+   }
+
+   @Test
+   void deleteOfAnExtendedPhysicalViewWithParentRemovesOnlyThatView() throws Exception {
+      addExtendedView("pv", "viewKid");
+      PhysicalModelManagerService pmms = mock(PhysicalModelManagerService.class);
+      when(pmms.removeModel(eq(ds), any(), eq("viewKid"), eq("pv"), anyBoolean(), any()))
+         .thenReturn(true);
+      WizDataModelItemController controller = new WizDataModelItemController(
+         List.of(new WizPhysicalViewOps(dss, pmms), new FakeLogicalOps(lms)),
+         mock(DataModelFolderManagerService.class), dss, lms, repository);
+
+      DeleteResult result = only(ok(controller.delete(new DeleteRequest(ds, List.of(
          new DeleteItem(KIND_PHYSICAL_VIEW, "viewKid", "pv", false, null))), bob),
                                     DeleteResponse.class).results());
+
+      assertTrue(result.ok(), result.message());
+      assertEquals(List.of(new Ref(KIND_PHYSICAL_VIEW, "viewKid", "pv")), result.deleted());
+      verify(pmms).removeModel(eq(ds), any(), eq("viewKid"), eq("pv"), anyBoolean(), any());
+      verify(pmms, never()).removeModel(eq(ds), any(), eq("pv"), any(), anyBoolean(), any());
+   }
+
+   @Test
+   void deleteOfAnExtendedPhysicalViewWithoutParentIsStillNotFound() throws Exception {
+      addExtendedView("pv", "viewKid");
+
+      DeleteResult result = only(ok(items.delete(new DeleteRequest(ds, List.of(
+         new DeleteItem(KIND_PHYSICAL_VIEW, "viewKid", null, false, null))), bob),
+                                    DeleteResponse.class).results());
+
       assertFalse(result.ok());
       assertEquals(NOT_FOUND, result.reason());
    }
@@ -1393,10 +1515,10 @@ class WizDataModelBridgeTest {
          return new OpResult(true, null, null, List.of(ref));
       }
 
-      private final LogicalModelService service;
+      protected final LogicalModelService service;
    }
 
-   /** The real logical ops look an extended model up through its parent and refuse its delete. */
+   /** The real logical ops look an extended model up through its parent and delete it on its own. */
    private static class ParentAwareOps extends FakeLogicalOps {
       ParentAwareOps(LogicalModelService service) {
          super(service);
@@ -1413,9 +1535,10 @@ class WizDataModelBridgeTest {
       @Override
       public OpResult delete(Ctx ctx, ModelRef ref, boolean force) throws Exception {
          if(ref.parent() != null && !ref.parent().isEmpty()) {
-            return new OpResult(false, WizDataModelWire.EXTENDED_UNSUPPORTED,
-                                "extended models are not supported by this tool in this version",
-                                List.of());
+            String folder = ctx.dataModel().getLogicalModel(ref.parent()).getFolder();
+            service.removeModel(ctx.database(), folder, ref.name(), ref.parent(),
+                                ctx.principal());
+            return new OpResult(true, null, null, List.of(ref));
          }
 
          return super.delete(ctx, ref, force);

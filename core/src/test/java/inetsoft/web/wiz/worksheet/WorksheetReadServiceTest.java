@@ -18,6 +18,7 @@
 package inetsoft.web.wiz.worksheet;
 
 import inetsoft.report.composition.RuntimeWorksheet;
+import inetsoft.report.internal.Util;
 import inetsoft.report.internal.binding.BaseField;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.Condition;
@@ -33,11 +34,14 @@ import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.jdbc.JDBCQuery;
 import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.schema.XSchema;
+import inetsoft.uql.schema.XValueNode;
 import inetsoft.web.wiz.pairing.TestWorksheets;
 import inetsoft.web.wiz.pairing.WizAgentTestSupport;
 import inetsoft.web.wiz.worksheet.model.WorksheetModel;
 import inetsoft.web.wiz.worksheet.model.WorksheetPropertiesModel;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedStatic;
 
 import java.awt.Point;
@@ -100,6 +104,50 @@ class WorksheetReadServiceTest {
       assertEquals("orderDate", group.field());
       assertEquals("QUARTER", group.dateLevel());
       assertFalse(group.timeSeries());
+   }
+
+   // Bug #83430: `field` reports the wrapped base column for any group over a date-range
+   // column, so a raw group on D and a group on the range column Year(D) read back identically.
+   // `column` carries the real grouped-output key name for every group kind.
+   @Test
+   void readsRealGroupColumnForRawDateLevelAndDirectRangeGroups() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "orderDate", "total");
+      ((ColumnRef) t.getColumnSelection(false).getAttribute("orderDate"))
+         .setDataType(inetsoft.uql.schema.XSchema.DATE);
+      ws.addAssembly(t);
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+      List<WorksheetMutationSupport.AggregateSpec> aggs =
+         List.of(new WorksheetMutationSupport.AggregateSpec("total", "SUM", null));
+
+      // raw group
+      WorksheetMutationSupport.applyAggregateInfo(t,
+         List.of(new WorksheetMutationSupport.GroupSpec("orderDate")), aggs);
+      WorksheetModel.AggregateModel.GroupModel raw =
+         new WorksheetReadService().read(rws).tables().get(0).aggregates().groups().get(0);
+      assertEquals("orderDate", raw.field());
+      assertEquals("orderDate", raw.column());
+      assertNull(raw.dateLevel());
+
+      // dateLevel group: field unchanged (base column), column is the range column
+      WorksheetMutationSupport.applyAggregateInfo(t,
+         List.of(new WorksheetMutationSupport.GroupSpec("orderDate", "YEAR")), aggs);
+      WorksheetModel.AggregateModel.GroupModel lvl =
+         new WorksheetReadService().read(rws).tables().get(0).aggregates().groups().get(0);
+      assertEquals("orderDate", lvl.field());
+      assertEquals("YEAR", lvl.dateLevel());
+      assertEquals("Year(orderDate)", lvl.column());
+
+      // group put directly on the existing range column: same field as a raw group,
+      // no dateLevel, but column names the range column
+      WorksheetMutationSupport.applyAggregateInfo(t,
+         List.of(new WorksheetMutationSupport.GroupSpec("Year(orderDate)")), aggs);
+      WorksheetModel.AggregateModel.GroupModel direct =
+         new WorksheetReadService().read(rws).tables().get(0).aggregates().groups().get(0);
+      assertEquals("orderDate", direct.field());
+      assertNull(direct.dateLevel());
+      assertEquals("Year(orderDate)", direct.column());
    }
 
    // Bug #76502 WBS-024: set_group_aggregate's timeSeries flag is genuinely applied to the
@@ -1328,6 +1376,146 @@ class WorksheetReadServiceTest {
       assertEquals("date_combobox", choices.displayStyle());
    }
 
+   // -------------------------------------------------------------------------
+   // Bug #82399: numeric range options and variable default kind on the read model
+   // -------------------------------------------------------------------------
+
+   /** A numeric range column built the way addNumericRangeColumn builds one. */
+   private static EmbeddedTableAssembly tableWithNumericRange(
+      Worksheet ws, boolean lessThanMin, boolean greaterThanMax, InclusiveType inclusive)
+   {
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "amount", "other");
+      ColumnSelection cs = t.getColumnSelection(false);
+      ColumnRef base = (ColumnRef) cs.getAttribute("amount");
+      NumericRangeRef range = new NumericRangeRef("amount_range", base.getDataRef());
+      ValueRangeInfo info = new ValueRangeInfo();
+      info.setValues(new double[] { 50, 200 });
+      info.setShowBottomValue(lessThanMin);
+      info.setShowTopValue(greaterThanMax);
+      info.setInclusiveType(inclusive);
+      range.setValueRangeInfo(info);
+      ColumnRef colRef = new ColumnRef(range);
+      colRef.setDataType(XSchema.STRING);
+      cs.addAttribute(colRef);
+      t.setColumnSelection(cs, false);
+      ws.addAssembly(t);
+      return t;
+   }
+
+   private static WorksheetModel.ColumnModel columnNamed(WorksheetModel m, String name) {
+      return tableNamed(m, "T").columns().stream().filter(c -> name.equals(c.name()))
+         .findFirst().orElseThrow();
+   }
+
+   @ParameterizedTest
+   @CsvSource({
+      "true,  true,  LOWER",
+      "true,  true,  UPPER",
+      "false, false, UPPER",
+      "false, true,  LOWER",
+      "true,  false, UPPER"
+   })
+   void numericRangeColumnReportsItsRangeOptions(boolean lessThanMin, boolean greaterThanMax,
+                                                 InclusiveType inclusive)
+   {
+      Worksheet ws = new Worksheet();
+      tableWithNumericRange(ws, lessThanMin, greaterThanMax, inclusive);
+
+      WorksheetModel.RangeOptionsModel options =
+         columnNamed(read(ws), "amount_range").rangeOptions();
+
+      assertNotNull(options);
+      assertEquals(lessThanMin, options.lessThanMin());
+      assertEquals(greaterThanMax, options.greaterThanMax());
+      assertEquals(inclusive == InclusiveType.UPPER, options.upperInclusive());
+      assertNull(options.inclusiveType(), "only NONE needs the raw name");
+   }
+
+   @Test
+   void numericRangeColumnWithNoInclusiveTypeReportsTheRawName() {
+      Worksheet ws = new Worksheet();
+      tableWithNumericRange(ws, true, true, InclusiveType.NONE);
+
+      WorksheetModel.RangeOptionsModel options =
+         columnNamed(read(ws), "amount_range").rangeOptions();
+
+      assertFalse(options.upperInclusive());
+      assertEquals("NONE", options.inclusiveType());
+   }
+
+   @Test
+   void otherColumnsHaveNoRangeOptionsAndTheirJsonIsUnchanged() throws Exception {
+      Worksheet ws = new Worksheet();
+      tableWithNumericRange(ws, true, true, InclusiveType.LOWER);
+      WorksheetModel m = read(ws);
+
+      assertNull(columnNamed(m, "amount").rangeOptions());
+      String plain = new com.fasterxml.jackson.databind.ObjectMapper()
+         .writeValueAsString(columnNamed(m, "amount"));
+      assertFalse(plain.contains("rangeOptions"), plain);
+      String range = new com.fasterxml.jackson.databind.ObjectMapper()
+         .writeValueAsString(columnNamed(m, "amount_range"));
+      assertTrue(range.contains("\"rangeOptions\":{\"lessThanMin\":true,\"greaterThanMax\":true,"
+                                + "\"upperInclusive\":false}"), range);
+   }
+
+   private static DefaultVariableAssembly variable(Worksheet ws, String name, String type,
+                                                   XValueNode valueNode, boolean noNode)
+   {
+      AssetVariable var = new AssetVariable(name);
+      var.setTypeNode(XSchema.createPrimitiveType(type));
+
+      if(valueNode != null) {
+         var.setValueNode(valueNode);
+      }
+      else if(noNode) {
+         var.setValueNode(null);
+      }
+
+      DefaultVariableAssembly va = new DefaultVariableAssembly(ws, name);
+      va.setVariable(var);
+      ws.addAssembly(va);
+      return va;
+   }
+
+   @Test
+   void variableReportsWhetherItsDefaultIsAValueAnExpressionOrNone() throws Exception {
+      Worksheet ws = new Worksheet();
+      ExpressionValue ev = new ExpressionValue();
+      ev.setType(ExpressionValue.JAVASCRIPT);
+      ev.setExpression("new Date()");
+      variable(ws, "expr", "date", XValueNode.createValueNodeByType("expr", "date", ev), false);
+      variable(ws, "lit", "string", XValueNode.createValueNodeByType("lit", "string", "=user"),
+               false);
+      // createVariable with no default: a typed node holding no value (setTypeNode creates it)
+      variable(ws, "empty", "integer", null, false);
+      // the native "None": no node at all
+      variable(ws, "none", "integer", null, true);
+
+      WorksheetModel m = read(ws);
+
+      WorksheetModel.VariableModel expr = variableNamed(m, "expr");
+      assertEquals("new Date()", expr.defaultValue(), "the script, not ExpressionValue.toString");
+      assertEquals("expression", expr.defaultValueType());
+      assertNull(expr.none());
+
+      WorksheetModel.VariableModel lit = variableNamed(m, "lit");
+      assertEquals("=user", lit.defaultValue());
+      assertEquals("value", lit.defaultValueType());
+      assertNull(lit.none());
+
+      for(String name : new String[] { "empty", "none" }) {
+         WorksheetModel.VariableModel v = variableNamed(m, name);
+         assertNull(v.defaultValue(), name);
+         assertNull(v.defaultValueType(), name);
+         assertEquals(Boolean.TRUE, v.none(), name);
+      }
+
+      String json = new com.fasterxml.jackson.databind.ObjectMapper()
+         .writeValueAsString(variableNamed(m, "lit"));
+      assertFalse(json.contains("\"none\""), json);
+   }
+
    private static WorksheetModel.TableModel tableNamed(WorksheetModel m, String name) {
       return m.tables().stream().filter(t -> name.equals(t.name())).findFirst().orElseThrow();
    }
@@ -2387,5 +2575,40 @@ class WorksheetReadServiceTest {
       TableAssemblyOperator top = new TableAssemblyOperator();
       top.addOperator(op);
       return top;
+   }
+
+   // Bug #83351: a table can be built with more columns than the organization's column limit and
+   // nothing in the table says so, so the model carries the limit for the reader to compare.
+   @Test
+   void carriesTheOrganizationColumnLimit() {
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "T", "a", "b"));
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+
+      try(MockedStatic<Util> util = mockStatic(Util.class)) {
+         util.when(Util::getOrganizationMaxColumn).thenReturn(200);
+
+         WorksheetModel m = new WorksheetReadService().read(rws);
+
+         assertEquals(200, m.maxColumns());
+      }
+   }
+
+   @Test
+   void omitsTheColumnLimitWhenTheSettingIsNotANumber() {
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "T", "a", "b"));
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+
+      try(MockedStatic<Util> util = mockStatic(Util.class)) {
+         util.when(Util::getOrganizationMaxColumn).thenThrow(new NumberFormatException("abc"));
+
+         WorksheetModel m = new WorksheetReadService().read(rws);
+
+         assertNull(m.maxColumns());
+         assertEquals(1, m.tables().size());
+      }
    }
 }

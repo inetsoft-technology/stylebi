@@ -132,13 +132,25 @@ final class WizLogicalModelOps implements WizModelKindOps {
                           List.of(new ModelRef(Kind.LOGICAL_MODEL, newName, null)));
    }
 
-   /** Deletes a base model; its extended children go with it and are listed in {@code affected}. */
+   /**
+    * Deletes a base model (its extended children go with it and are listed in {@code affected}),
+    * or one extended model on its own, which leaves its base and the other extended models.
+    */
    @Override
    public OpResult delete(Ctx ctx, ModelRef ref, boolean force) throws Exception {
       if(!Tool.isEmptyString(ref.parent())) {
-         return new OpResult(false, WizDataModelWire.EXTENDED_UNSUPPORTED,
-                             "extended models are not supported by this tool in this version",
-                             List.of());
+         XLogicalModel extended = lookup(ctx.dataModel(), ref);
+
+         if(extended == null || extended.getBaseModel() == null) {
+            return new OpResult(false, WizDataModelWire.NOT_FOUND,
+                                "no extended logical model named \"" + ref.name() + "\" of \"" +
+                                ref.parent() + "\" in " + ctx.database(), List.of());
+         }
+
+         modelService.removeModel(ctx.database(), extended.getBaseModel().getFolder(),
+                                  ref.name(), ref.parent(), ctx.principal());
+         return new OpResult(true, null, null,
+                             List.of(new ModelRef(Kind.LOGICAL_MODEL, ref.name(), ref.parent())));
       }
 
       XLogicalModel model = ctx.dataModel().getLogicalModel(ref.name());

@@ -274,31 +274,42 @@ public class RecycleBinChangesetApplyService {
       String type = RecycleBinService.typeOf(entry);
       String beforeProjection = RecycleBinChangePlanService.project(entry, type);
 
-      if(entry.isSheet()) {
-         AssetEntry.Type assetType =
-            entry.getType() == RepositoryEntry.WORKSHEET ? AssetEntry.Type.WORKSHEET :
-               AssetEntry.Type.VIEWSHEET;
-         AssetEntry live = new AssetEntry(entry.getOriginalScope(), assetType, entry.getPath(),
-                                          entry.getOriginalUser());
-         mutationEntered.set(true);
-         assetRepository.removeSheet(live, user, true);
-      }
-      else if(entry.isWSFolder()) {
-         AssetEntry live = new AssetEntry(entry.getOriginalScope(), AssetEntry.Type.FOLDER,
-                                          entry.getPath(), entry.getOriginalUser());
-         mutationEntered.set(true);
-         assetRepository.removeFolder(live, user, true);
-      }
-      else {
-         RepletRegistry registry = RecycleUtils.getRegistry(entry.getPath(), entry.getOriginalUser());
-         mutationEntered.set(true);
-         registry.removeFolder(entry.getPath());
-         registry.save();
-      }
+      try {
+         if(entry.isSheet()) {
+            AssetEntry.Type assetType =
+               entry.getType() == RepositoryEntry.WORKSHEET ? AssetEntry.Type.WORKSHEET :
+                  AssetEntry.Type.VIEWSHEET;
+            AssetEntry live = new AssetEntry(entry.getOriginalScope(), assetType, entry.getPath(),
+                                             entry.getOriginalUser());
+            mutationEntered.set(true);
+            assetRepository.removeSheet(live, user, true);
+         }
+         else if(entry.isWSFolder()) {
+            AssetEntry live = new AssetEntry(entry.getOriginalScope(), AssetEntry.Type.FOLDER,
+                                             entry.getPath(), entry.getOriginalUser());
+            mutationEntered.set(true);
+            assetRepository.removeFolder(live, user, true);
+         }
+         else {
+            RepletRegistry registry = RecycleUtils.getRegistry(entry.getPath(), entry.getOriginalUser());
+            mutationEntered.set(true);
+            registry.removeFolder(entry.getPath());
+            registry.save();
+         }
 
-      recycleBin.removeEntry(path);
+         recycleBin.removeEntry(path);
+      }
+      catch(Exception e) {
+         if(mutationEntered.get()) {
+            RecycleBinAudit.purge(user, entry, false, e.getMessage());
+         }
+
+         throw e;
+      }
 
       boolean verified = recycleBin.getEntry(path) == null;
+      RecycleBinAudit.purge(user, entry, verified,
+                            verified ? null : "recycle bin entry still present after purge");
       String status = verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED;
       results.add(new RecycleBinApplyOutcome(key, beforeProjection, null, status,
          verified ? null : "recycle bin entry still present after purge", null));
@@ -389,7 +400,7 @@ public class RecycleBinChangesetApplyService {
          path.substring(Tool.MY_DASHBOARD.length() + 1) : path;
    }
 
-   private static String objectTypeOf(String type) {
+   static String objectTypeOf(String type) {
       if(RecycleBinEntryProjection.TYPE_DASHBOARD.equals(type)) {
          return ActionRecord.OBJECT_TYPE_DASHBOARD;
       }

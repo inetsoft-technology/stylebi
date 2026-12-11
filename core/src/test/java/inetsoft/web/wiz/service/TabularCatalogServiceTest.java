@@ -157,6 +157,28 @@ class TabularCatalogServiceTest {
    }
 
    @Test
+   void listTables_fillsDisplayNameOnlyWhenItDiffersFromTheId_onBothPaths() throws Exception {
+      TabularCatalog catalog = new TabularCatalog(List.of(
+         new TabularDatasetRef("erm2-nwe9", "311 Service Requests"),
+         new TabularDatasetRef("same", "same"),
+         new TabularDatasetRef("plain")), List.of());
+      FakeCatalogRuntime runtime = new FakeCatalogRuntime(catalog, Map.of());
+      TabularCatalogService service =
+         createService(repositoryWithFakeDataSource(), dsName -> runtime);
+
+      List<DatabaseTableInfo> full = service.listTables(DS_NAME).getTables();
+      List<DatabaseTableInfo> paged = service.listTables(DS_NAME, null, 10, null).getTables();
+
+      for(List<DatabaseTableInfo> tables : List.of(full, paged)) {
+         assertEquals(List.of("erm2-nwe9", "same", "plain"),
+            tables.stream().map(DatabaseTableInfo::getTable).toList());
+         assertEquals("311 Service Requests", tables.get(0).getDisplayName());
+         assertNull(tables.get(1).getDisplayName());
+         assertNull(tables.get(2).getDisplayName());
+      }
+   }
+
+   @Test
    void listTables_paged_duplicateDatasetId_isValidatedTheSameAsTheFullListing() throws Exception {
       // validateDatasetIds is shared between the full and paged paths -- this pins that the
       // paged path did not quietly drop that check while adding its own toPagedTablesResponse

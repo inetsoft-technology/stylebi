@@ -35,6 +35,7 @@ import inetsoft.uql.tabular.oauth.Tokens;
 import inetsoft.uql.util.*;
 import inetsoft.util.*;
 import inetsoft.util.audit.ActionRecord;
+import inetsoft.web.wiz.WizUtil;
 import inetsoft.web.admin.security.ConnectionStatus;
 import inetsoft.web.composer.model.ws.TabularOAuthParams;
 import inetsoft.web.portal.service.datasource.DataSourceStatusService;
@@ -349,13 +350,31 @@ public abstract class DatasourcesBaseService {
          if(result instanceof AdditionalConnectionDataSource<?> parent &&
             definition instanceof DataSourceDefinition dsDefinition)
          {
-            additionals = createAdditionalConnections(dsDefinition, parent,
-               stored instanceof AdditionalConnectionDataSource<?> storedParent ?
-                  storedParent : parent);
+            AdditionalConnectionDataSource<?> storedParent =
+               stored instanceof AdditionalConnectionDataSource<?> sp ? sp : null;
+            // read before the definitions are applied: an update may edit the stored object
+            List<XDataSource> storedChildren = new ArrayList<>();
 
-            for(AdditionalConnectionDataSource<?> child : additionals) {
+            if(storedParent != null && dsDefinition.getAdditionalConnections() != null) {
+               for(DataSourceDefinition additional : dsDefinition.getAdditionalConnections()) {
+                  XDataSource storedChild = storedParent.getDataSource(additional.getName());
+                  storedChildren.add(storedChild == null ? null : (XDataSource) Tool.clone(storedChild));
+               }
+            }
+
+            additionals = createAdditionalConnections(dsDefinition, parent,
+               storedParent != null ? storedParent : parent);
+            ServerFilePathPolicy policy = ServerFilePathPolicy.create(securityEngine);
+
+            for(int i = 0; i < additionals.size(); i++) {
+               AdditionalConnectionDataSource<?> child = additionals.get(i);
                SecretIdAuthorizer.checkSecretId(
                   SecretIdAuthorizer.getCloudSecretId(child), check);
+               // an additional connection is a data source of the same connector type, so its
+               // server path (the Portal and the wiz API both save it with the parent) is held
+               // to the same rule as the parent's, against the stored connection of that name
+               policy.checkDataSource(child, i < storedChildren.size() ? storedChildren.get(i) : null,
+                                      principal);
             }
          }
 
@@ -430,8 +449,9 @@ public abstract class DatasourcesBaseService {
       for(String source : sources) {
          // the folder delete refuses a source the user can't delete, so don't report its
          // dependencies
-         if(securityEngine.checkPermission(
-            principal, ResourceType.DATA_SOURCE, source, ResourceAction.DELETE))
+         // a wiz-tagged principal is checked as the real user (Redmine #82431)
+         if(WizUtil.checkPermission(
+            securityEngine, principal, ResourceType.DATA_SOURCE, source, ResourceAction.DELETE))
          {
             checkDataSourceOuterDependencies(source);
          }

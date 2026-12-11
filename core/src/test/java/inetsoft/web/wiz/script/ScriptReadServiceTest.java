@@ -22,6 +22,7 @@ import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.SourceInfo;
 import inetsoft.uql.erm.ExpressionRef;
 import inetsoft.uql.viewsheet.*;
+import inetsoft.uql.viewsheet.internal.TextInputVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.web.wiz.pairing.EditorContext;
@@ -404,5 +405,28 @@ class ScriptReadServiceTest {
       JoinSession wholeSheet = paneSession(null);
 
       assertEquals(service.list(rvs).size(), service.list(rvs, wholeSheet).size());
+   }
+
+   /** Bug #83617: a TextInput's onClick script is the Script tab's onEnter, and says so. */
+   @Test
+   void textInputOnClickTargetIsNamedAfterItsOnEnterScript() {
+      TextInputVSAssembly input = mock(TextInputVSAssembly.class);
+      TextInputVSAssemblyInfo inputInfo = new TextInputVSAssemblyInfo();
+      inputInfo.setOnClick("go()");
+      when(input.getName()).thenReturn("TextInput1");
+      when(input.getVSAssemblyInfo()).thenReturn(inputInfo);
+
+      Viewsheet vs = mock(Viewsheet.class);
+      when(vs.getViewsheetInfo()).thenReturn(new ViewsheetInfo());
+      when(vs.getAssemblies()).thenReturn(new Assembly[]{ input });
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getViewsheet()).thenReturn(vs);
+
+      ScriptTargetInfo target = find(service.list(rvs), "assemblyOnClick", "TextInput1");
+
+      assertTrue(target.label().contains("onEnter"), target.label());
+      assertTrue(target.runsWhen().contains("onEnter"), target.runsWhen());
+      assertEquals("TextInput1 onClick", find(service.list(runtime()), "assemblyOnClick", "Text1")
+         .label().replace("Text1", "TextInput1"), "a plain Text keeps the onClick wording");
    }
 }

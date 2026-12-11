@@ -24,6 +24,7 @@ import inetsoft.report.*;
 import inetsoft.report.composition.*;
 import inetsoft.report.composition.execution.SandboxDisposedException;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.internal.binding.ExpertNamedGroupInfo;
 import inetsoft.report.internal.graph.ChangeChartProcessor;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.asset.*;
@@ -40,6 +41,8 @@ import inetsoft.util.Tool;
 import inetsoft.web.binding.command.SetVSBindingModelCommand;
 import inetsoft.web.binding.handler.VSChartHandler;
 import inetsoft.web.binding.model.BindingModel;
+import inetsoft.web.binding.model.NamedGroupInfoModel;
+import inetsoft.web.binding.service.DataRefModelFactoryService;
 import inetsoft.web.binding.service.VSBindingService;
 import inetsoft.web.composer.vs.objects.event.GroupFieldsEvent;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
@@ -57,9 +60,11 @@ public class ComposerGroupColumnsService {
 
    public ComposerGroupColumnsService(ViewsheetService viewsheetService,
                                       VSBindingService bfactory,
-                                      VSObjectPropertyService vsObjectPropertyService)
+                                      VSObjectPropertyService vsObjectPropertyService,
+                                      DataRefModelFactoryService refModelService)
    {
       this.viewsheetService = viewsheetService;
+      this.refModelService = refModelService;
       this.vsObjectPropertyService = vsObjectPropertyService;
       this.bfactory = bfactory;
    }
@@ -161,6 +166,10 @@ public class ComposerGroupColumnsService {
       if(refs.stream().anyMatch(dim -> dim.getNamedGroupInfo() instanceof DCNamedGroupInfo)) {
          return null;
       }
+
+      // A chart write promotes a value group to an Expert group of per-member conditions;
+      // turn that shape back into the literal group it is so the operations below apply.
+      refs.forEach(this::demotePlainExpertGroup);
 
       // Every operation below is a mutation on a literal value-to-group-name mapping
       // (SNamedGroupInfo), which an Expert/Asset-typed group has no equivalent of -- refuse
@@ -402,6 +411,32 @@ public class ComposerGroupColumnsService {
    }
 
    /**
+    * Turns an Expert named group that is only a plain membership list (see
+    * {@link NamedGroupInfoModel#plainMembership}) back into the equivalent
+    * {@link SNamedGroupInfo}, whose members are the literal labels group() stores. Any other
+    * Expert group is left as is.
+    */
+   private void demotePlainExpertGroup(VSDimensionRef ref) {
+      if(!(ref.getNamedGroupInfo() instanceof ExpertNamedGroupInfo expert)) {
+         return;
+      }
+
+      NamedGroupInfoModel model = new NamedGroupInfoModel(expert);
+      model.fixNamedGroupInfoModel(expert, refModelService);
+      Map<String, List<Object>> membership = model.plainMembership(ref.getGroupColumnValue());
+
+      if(membership == null) {
+         return;
+      }
+
+      SNamedGroupInfo simple = new SNamedGroupInfo();
+
+      membership.forEach((name, values) -> simple.setGroupValue(
+         name, values.stream().map(Tool::getDataString).collect(Collectors.toList())));
+      ref.setNamedGroupInfo(simple);
+   }
+
+   /**
     * Update group info in ref
     */
    private void setGroupInfo(VSDimensionRef ref, String group, String[] val) {
@@ -619,6 +654,7 @@ public class ComposerGroupColumnsService {
    }
 
    private final ViewsheetService viewsheetService;
+   private final DataRefModelFactoryService refModelService;
    private final VSBindingService bfactory;
    private final VSObjectPropertyService vsObjectPropertyService;
 }

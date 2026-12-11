@@ -159,7 +159,7 @@ final class GraphQLIntrospectionClient {
             // Not JSON -- root stays null, handled below alongside the empty-body case.
          }
 
-         String errorMessages = root == null ? null : extractErrorMessages(root.path("errors"));
+         String errorMessages = root == null ? null : GraphQLErrors.extractErrorMessages(root.path("errors"));
          JsonNode schema = root == null ? null : root.path("data").path("__schema");
          boolean schemaUsable = schema != null && !schema.isMissingNode() && !schema.isNull();
 
@@ -213,29 +213,6 @@ final class GraphQLIntrospectionClient {
       return MAPPER.writeValueAsString(Map.of("query", INTROSPECTION_QUERY));
    }
 
-   /**
-    * @return a semicolon-joined rendering of every message in a GraphQL {@code errors} array, or
-    *         {@code null} if {@code errorsNode} isn't a non-empty array (no errors reported, or
-    *         the body wasn't shaped like a GraphQL response at all).
-    */
-   private static String extractErrorMessages(JsonNode errorsNode) {
-      if(errorsNode == null || !errorsNode.isArray() || errorsNode.isEmpty()) {
-         return null;
-      }
-
-      StringBuilder messages = new StringBuilder();
-
-      for(JsonNode error : errorsNode) {
-         if(messages.length() > 0) {
-            messages.append("; ");
-         }
-
-         messages.append(error.path("message").asText("(no message)"));
-      }
-
-      return messages.toString();
-   }
-
    private static String rootMessage(Throwable t) {
       Throwable cause = t;
 
@@ -254,8 +231,10 @@ final class GraphQLIntrospectionClient {
    /**
     * The fixed introspection query. {@code queryType { name }} locates the root Query type among
     * {@code types} (nothing guarantees it is literally named {@code "Query"}). {@code args { name
-    * }} on every field is read for pagination-argument detection (names only -- no query ever
-    * needs to construct an argument VALUE at introspection time). The {@code ofType} chain is 6
+    * defaultValue type { kind } }} on every field is read for pagination-argument detection (the
+    * names) and for the required-argument rule (an argument is required when its outermost type
+    * kind is {@code NON_NULL} and it has no {@code defaultValue}; no query ever needs to construct
+    * an argument VALUE at introspection time). The {@code ofType} chain is 6
     * levels deep (see {@code GraphQLCatalog}'s {@code MAX_UNWRAP_DEPTH}) -- real schemas rarely
     * exceed 2-3 wrapper levels; a field wrapped deeper unwraps to an unrecognized kind/name and is
     * treated as an unresolved type, never a crash. {@code includeDeprecated: true} because a
@@ -275,7 +254,7 @@ final class GraphQLIntrospectionClient {
             fields(includeDeprecated: true) {
               name
               description
-              args { name }
+              args { name defaultValue type { kind } }
               type {
                 kind
                 name

@@ -27,6 +27,7 @@ import inetsoft.report.filter.ColumnMapFilter;
 import inetsoft.report.internal.Util;
 import inetsoft.report.internal.XNodeMetaTable;
 import inetsoft.report.internal.table.CancellableTableLens;
+import inetsoft.report.lens.xnode.XNodeTableLens;
 import inetsoft.sree.SreeEnv;
 import inetsoft.util.CoreTool;
 import inetsoft.util.TimedQueue;
@@ -196,9 +197,21 @@ public class WorksheetPreviewService {
          TableLens l = lens.get();
 
          if(l != null && AssetDataCache.isCancelled(l)) {
+            // a row-fetch failure also leaves the lens cancelled; report its cause, a user
+            // cancel has none
+            Exception loadException = AssetDataCache.getLoadException(l);
+
+            if(loadException != null) {
+               throw new PairingException("Failed to execute worksheet query for '" + tableName
+                  + "': " + XNodeTableLens.getRootCauseMessage(loadException), loadException);
+            }
+
             throw new PairingException("Preview of worksheet table '" + tableName
-               + "' was cancelled before it finished (the query was stopped, e.g. the worksheet"
-               + " was closed or loading was cancelled), so the rows are incomplete. Retry.");
+               + "' was cancelled before it finished, so the rows are incomplete. Most often an"
+               + " earlier preview of the same table reached its time limit (or its caller gave"
+               + " up) while this call was waiting on the same data fetch, and that stop"
+               + " cancelled the shared fetch; a retry starts a fresh fetch. It can also mean"
+               + " the worksheet was closed or loading was cancelled. Retry.");
          }
       }
    }
@@ -606,7 +619,8 @@ public class WorksheetPreviewService {
 
    /**
     * Convert a cell value to a JSON-safe type.  Primitive wrappers, Strings, and
-    * null pass through unchanged.  Anything else (e.g. PostgreSQL PGobject for
+    * null pass through unchanged, except a Long, BigInteger or BigDecimal that a double cannot
+    * hold exactly, which becomes its decimal String (Bug #82291).  Anything else (e.g. PostgreSQL PGobject for
     * tsvector/enum, byte arrays, custom JDBC types) is converted to its String
     * representation so Jackson can always serialize the response without breaking
     * gzip or JSON encoding.
@@ -614,6 +628,24 @@ public class WorksheetPreviewService {
    private static Object toJsonSafe(Object value) {
       if(value == null) {
          return null;
+      }
+
+      // an integral or decimal the JSON reader's double cannot hold exactly (a Long above 2^53, a
+      // BigInteger, a long BigDecimal) goes out as its decimal text, so the digits survive
+      if(value instanceof Long || value instanceof java.math.BigInteger) {
+         java.math.BigInteger big = value instanceof Long ?
+            java.math.BigInteger.valueOf((Long) value) : (java.math.BigInteger) value;
+         return big.abs().compareTo(java.math.BigInteger.ONE.shiftLeft(53)) > 0 ?
+            big.toString() : value;
+      }
+
+      if(value instanceof java.math.BigDecimal) {
+         java.math.BigDecimal dec = (java.math.BigDecimal) value;
+         double d = dec.doubleValue();
+         // BigDecimal.valueOf uses the shortest text of the double, which is what a JSON reader
+         // prints back, so 12.34 stays a number and only digits a double drops become text
+         return Double.isInfinite(d) || java.math.BigDecimal.valueOf(d).compareTo(dec) != 0 ?
+            dec.toPlainString() : value;
       }
 
       if(value instanceof String || value instanceof Number || value instanceof Boolean) {

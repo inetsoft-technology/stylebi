@@ -173,7 +173,7 @@ public class PresenterService {
    @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
    public BinaryTransfer getPresenterImage(@ClusterProxyKey String runtimeId, String assembly,
                                  int width, int height, boolean layout, int layoutRegion,
-                                 Principal principal) throws Exception
+                                 int scale, Principal principal) throws Exception
    {
       RuntimeViewsheet rvs = viewsheetService.getViewsheet(runtimeId, principal);
       Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
@@ -209,11 +209,37 @@ public class PresenterService {
          return null;
       }
 
-      VSCompositeFormat fmt = text.getVSAssemblyInfo().getFormat();
+      BufferedImage image = paintTextPresenter(
+         painter, text.getVSAssemblyInfo().getFormat(), width, height, scale);
 
+      String key = "/" + PresenterService.class.getName() + "_" + runtimeId + "_" + assembly + "_" + layoutRegion;
+      BinaryTransfer data = binaryTransferService.createBinaryTransfer(key);
+      DeferredFileOutputStream out = binaryTransferService.createOutputStream(data);
+
+      ImageIO.write(image, "png", out);  // "jpeg" is also fine
+      binaryTransferService.closeOutputStream(data, out);
+      return data;
+   }
+
+   /**
+    * Paint a text presenter into an image of (width * scale) x (height * scale) pixels. The
+    * painting itself is done in logical (width x height) units, so the layout is the same at
+    * every scale and only the resolution changes.
+    *
+    * @param scale the device pixel ratio of the client, limited to [1, MAX_TEXT_SCALE].
+    */
+   static BufferedImage paintTextPresenter(PresenterPainter painter, VSCompositeFormat fmt,
+                                           int width, int height, int scale)
+   {
+      int s = Math.min(MAX_TEXT_SCALE, Math.max(1, scale));
       BufferedImage image = new BufferedImage(
-         width, height, BufferedImage.TYPE_INT_ARGB);
+         width * s, height * s, BufferedImage.TYPE_INT_ARGB);
       Graphics2D g = (Graphics2D) image.getGraphics();
+      g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
+                         RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+      g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS,
+                         RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+      g.scale(s, s);
       g.setColor(fmt.getBackground());
       g.fillRect(0, 0, width, height);
       Color fg = fmt.getForeground();
@@ -238,16 +264,10 @@ public class PresenterService {
       }
 
       g.dispose();
-
-      String key = "/" + PresenterService.class.getName() + "_" + runtimeId + "_" + assembly + "_" + layoutRegion;
-      BinaryTransfer data = binaryTransferService.createBinaryTransfer(key);
-      DeferredFileOutputStream out = binaryTransferService.createOutputStream(data);
-
-      ImageIO.write(image, "png", out);  // "jpeg" is also fine
-      binaryTransferService.closeOutputStream(data, out);
-      return data;
+      return image;
    }
 
+   private static final int MAX_TEXT_SCALE = 3;
    private static final Logger LOG = LoggerFactory.getLogger(PresenterController.class);
    private final ViewsheetService viewsheetService;
    private final VSLayoutService vsLayoutService;

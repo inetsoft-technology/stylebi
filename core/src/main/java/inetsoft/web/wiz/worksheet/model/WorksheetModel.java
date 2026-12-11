@@ -42,11 +42,18 @@ import java.util.List;
  * is not a mirror), and is omitted when the worksheet has no primary assembly.</p>
  *
  * @param primaryAssembly name of the worksheet's primary assembly, whatever its kind
+ * @param maxColumns      the organization's column limit: the number of visible columns a
+ *                        table shows when it is previewed or viewed as live data, whatever
+ *                        its own width. A table can be built, and read back by this model,
+ *                        with more columns than that and nothing in the table says so, so a
+ *                        reader compares a table's visible columns against this value.
+ *                        Always present on a server that has the field; absent from an
+ *                        older server's answer
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record WorksheetModel(List<TableModel> tables, List<VariableModel> variables,
                              List<NamedGroupModel> namedGroups, List<MirrorModel> mirrors,
-                             String primaryAssembly) {
+                             String primaryAssembly, Integer maxColumns) {
 
    /**
     * A non-table mirror assembly -- a variable, named group, condition or date range mirrored from
@@ -240,10 +247,36 @@ public record WorksheetModel(List<TableModel> tables, List<VariableModel> variab
     *                    match — so anything comparing column counts has to filter on this rather
     *                    than take the list length, and anything comparing the model against real
     *                    rows has to expect hidden columns to be missing from the data.
+    * @param rangeOptions the Numeric Range dialog's checkboxes, for a numeric range column only;
+    *                     {@code null} (absent from the JSON) for every other column
     */
    @JsonInclude(JsonInclude.Include.NON_NULL)
    public record ColumnModel(String name, String type, String alias, String expression,
-                             String description, boolean visible) {}
+                             String description, boolean visible, RangeOptionsModel rangeOptions)
+   {
+      public ColumnModel(String name, String type, String alias, String expression,
+                         String description, boolean visible)
+      {
+         this(name, type, alias, expression, description, visible, null);
+      }
+   }
+
+   /**
+    * A numeric range column's bucket options, as {@code add_numeric_range_column}/
+    * {@code edit_numeric_range_column} take them.
+    *
+    * @param lessThanMin    the "Less Than Min" bucket (below the first boundary) is shown
+    * @param greaterThanMax the "Greater Than Max" bucket (above the last boundary) is shown
+    * @param upperInclusive {@code true} when buckets include their upper bound
+    *                       ({@code InclusiveType.UPPER}); {@code false} for lower-inclusive
+    * @param inclusiveType  the raw {@code InclusiveType} name, present only for {@code "NONE"}
+    *                       (reachable from a saved file, never from the Composer dialog or these
+    *                       tools), where {@code upperInclusive == false} would otherwise be read
+    *                       as lower-inclusive
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public record RangeOptionsModel(boolean lessThanMin, boolean greaterThanMax,
+                                   boolean upperInclusive, String inclusiveType) {}
 
    /**
     * A join predicate between two tables.
@@ -414,9 +447,21 @@ public record WorksheetModel(List<TableModel> tables, List<VariableModel> variab
        * @param namedGroup name of the named group assembly governing this group-by field, same
        *                   as set_group_aggregate's {@code namedGroup} option; {@code null} when
        *                   no named group is applied
+       * @param column     the group key's actual column name in the table's grouped output, read
+       *                   only: {@code "Year(D)"} for a group on a date-range column (whether made
+       *                   with {@code dateLevel} or put directly on an existing range column),
+       *                   {@code "D"} for a raw group, in the same qualification style as
+       *                   {@code field}. {@code field} reports the wrapped base column for a
+       *                   range-column group, so it cannot tell {@code D} from {@code Year(D)}
        */
       @JsonInclude(JsonInclude.Include.NON_NULL)
-      public record GroupModel(String field, String dateLevel, boolean timeSeries, String namedGroup) {}
+      public record GroupModel(String field, String dateLevel, boolean timeSeries,
+                               String namedGroup, String column)
+      {
+         public GroupModel(String field, String dateLevel, boolean timeSeries, String namedGroup) {
+            this(field, dateLevel, timeSeries, namedGroup, null);
+         }
+      }
 
       /**
        * A single aggregate measure.
@@ -459,11 +504,24 @@ public record WorksheetModel(List<TableModel> tables, List<VariableModel> variab
     *                     empty/default {@code ChoicesModel}
     * @param hidden       {@code true} for a hidden copy that backs a mirror (see
     *                     {@link MirrorModel}); {@code null} otherwise
+    * @param defaultValueType {@code "value"} or {@code "expression"}; present only when the
+    *                     variable has a default. For {@code "expression"}, {@code defaultValue}
+    *                     is the JavaScript source
+    * @param none         {@code true} when the variable has no default (no value node, or one
+    *                     holding no value -- both are the Composer dialog's "None"); absent
+    *                     otherwise
     */
    @JsonInclude(JsonInclude.Include.NON_NULL)
    public record VariableModel(String name, String label, String type, String defaultValue,
                                ChoicesModel choices, Boolean hidden,
-                               boolean primary) {}
+                               boolean primary, String defaultValueType, Boolean none)
+   {
+      public VariableModel(String name, String label, String type, String defaultValue,
+                           ChoicesModel choices, Boolean hidden, boolean primary)
+      {
+         this(name, label, type, defaultValue, choices, hidden, primary, null, null);
+      }
+   }
 
    /**
     * A variable's enumerated "Values" picker, mirroring

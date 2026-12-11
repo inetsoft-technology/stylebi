@@ -308,7 +308,8 @@ final class WizLogicalModelValidator {
 
       /**
        * An inherited entity or attribute is the base model's: it may not be changed, renamed or
-       * (on an update) removed here. The service silently ignores an edit of one, so the bridge
+       * (on an update) removed here, except the Visible flag of an inherited attribute, which an
+       * extended model may set (as the Portal editor does). The service silently ignores an edit of one, so the bridge
        * compares each with its reference and names the path.
        */
       private void checkBaseElements(List<Entity> submitted) {
@@ -359,8 +360,8 @@ final class WizLogicalModelValidator {
                         "model and cannot be removed here", BASE_ELEMENT_READ_ONLY);
                   }
                }
-               else if(!WizLogicalModelReadBack.canon(refAttribute)
-                  .equals(WizLogicalModelReadBack.canon(match)))
+               else if(!WizLogicalModelReadBack.canon(refAttribute, false)
+                  .equals(WizLogicalModelReadBack.canon(match, false)))
                {
                   add(apath, "\"" + refAttribute.name() + "\" is inherited from the base model " +
                      "and cannot be changed here", BASE_ELEMENT_READ_ONLY);
@@ -676,6 +677,15 @@ final class WizLogicalModelValidator {
          String table = attribute.table();
          String column = attribute.column();
          XPartition aliased = partition.applyAutoAliases();
+         List<String> replacements = partition.getAutoAliasReplacements(aliased, table);
+
+         if(!replacements.isEmpty()) {
+            add(path + ".table", "table \"" + table + "\" is no longer in view \"" +
+               partition.getName() + "\": an Auto Alias replaced it with \"" +
+               String.join("\", \"", replacements) + "\". Bind the attribute to one of those " +
+               "tables or remove the Auto Alias", TABLE_NOT_IN_VIEW);
+            return null;
+         }
 
          if(!aliased.containsTable(table)) {
             add(path + ".table", "table \"" + table + "\" is not in view \"" + partition.getName() +
@@ -716,8 +726,8 @@ final class WizLogicalModelValidator {
          Map<String, String> columns = tables.get(table);
 
          if(columns == null) {
-            add(path + ".table", "table \"" + tableName + "\" is not in the database",
-                TABLE_NOT_IN_VIEW);
+            add(path + ".table", "table \"" + tableName + "\" is not in the database, or cannot be " +
+                "resolved in the database's default schema", TABLE_NOT_IN_VIEW);
             return null;
          }
 

@@ -19,6 +19,7 @@ package inetsoft.web.wiz.worksheet;
 
 import inetsoft.report.TableLens;
 import inetsoft.report.internal.XNodeMetaTable;
+import inetsoft.report.composition.QueryTreeModel;
 import inetsoft.report.composition.RuntimeSheet;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.RuntimeWorksheet;
@@ -62,6 +63,8 @@ import inetsoft.uql.tabular.TabularSchemaExtractor;
 import inetsoft.uql.tabular.TabularUtil;
 import inetsoft.uql.text.TextOutput;
 import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.xmla.Cube;
+import inetsoft.uql.xmla.XMLADataSource;
 import inetsoft.uql.util.DefaultMetaDataProvider;
 import inetsoft.uql.util.EmptyTableToEmbeddedException;
 import inetsoft.uql.util.XEmbeddedTable;
@@ -78,7 +81,10 @@ import inetsoft.util.CoreTool;
 import inetsoft.util.FileSystemService;
 import inetsoft.util.MessageException;
 import inetsoft.util.TimedQueue;
+import inetsoft.util.Tool;
 import inetsoft.util.UserMessage;
+import inetsoft.util.audit.ActionRecord;
+import inetsoft.util.audit.Audit;
 import inetsoft.web.composer.ws.ConvertEmbeddedService;
 import inetsoft.web.composer.ws.LayoutGraphService;
 import inetsoft.web.composer.ws.WorksheetControllerService;
@@ -87,10 +93,12 @@ import inetsoft.web.composer.ws.assembly.WorksheetEventUtil;
 import inetsoft.web.composer.ws.command.WSCollectVariablesCommand;
 import inetsoft.web.composer.ws.dialog.AssemblyConditionDialogServiceProxy;
 import inetsoft.web.composer.ws.dialog.ImportCSVDialogService;
+import inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy;
 import inetsoft.web.composer.ws.event.WSLayoutGraphEvent;
 import inetsoft.web.composer.ws.service.SaveWorksheetService;
 import inetsoft.web.portal.controller.database.QueryManagerService;
 import inetsoft.web.wiz.WizUtil;
+import inetsoft.web.wiz.controller.WizCubeController;
 import inetsoft.web.wiz.viewsheet.WizStrictValueParser;
 import inetsoft.web.wiz.pairing.*;
 import inetsoft.web.wiz.service.ExportCellCapScanner;
@@ -126,6 +134,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.charset.UnsupportedCharsetException;
 import java.nio.file.Files;
 import java.security.Principal;
+import java.sql.Timestamp;
 import java.util.*;
 import java.util.List;
 
@@ -160,6 +169,7 @@ public class WorksheetAgentController {
                                    SheetOpenService openService,
                                    AssetDataCache assetDataCache,
                                    AssemblyConditionDialogServiceProxy dialogServiceProxy,
+                                   ShowPlanServiceProxy showPlanServiceProxy,
                                    RawDataService rawDataService)
    {
       this.feature = feature;
@@ -181,6 +191,7 @@ public class WorksheetAgentController {
       this.openService = openService;
       this.assetDataCache = assetDataCache;
       this.dialogServiceProxy = dialogServiceProxy;
+      this.showPlanServiceProxy = showPlanServiceProxy;
       this.rawDataService = rawDataService;
    }
 
@@ -392,11 +403,12 @@ public class WorksheetAgentController {
       boolean[] madeVisibleHolder = new boolean[1];
       boolean[] sortNoOpHolder = new boolean[1];
       String[] refreshNoteHolder = new String[1];
+      PasteAssembliesOutcome[] pasteHolder = new PasteAssembliesOutcome[1];
       editOp(sessionToken, req, user, resolvedNameHolder, madeVisibleHolder, sortNoOpHolder,
-             refreshNoteHolder);
+             refreshNoteHolder, pasteHolder);
 
       if(resolvedNameHolder[0] == null && !madeVisibleHolder[0] && !sortNoOpHolder[0] &&
-         refreshNoteHolder[0] == null)
+         refreshNoteHolder[0] == null && pasteHolder[0] == null)
       {
          return ResponseEntity.noContent().build();
       }
@@ -407,7 +419,8 @@ public class WorksheetAgentController {
          sortNoOpHolder[0]
             ? "Column '" + req.field() + "' has no sort on table '" + req.table()
                + "'; nothing was removed."
-            : refreshNoteHolder[0]));
+            : refreshNoteHolder[0],
+         pasteHolder[0]));
    }
 
    /**
@@ -427,7 +440,7 @@ public class WorksheetAgentController {
    public void editOp(String sessionToken, EditRequest req, Principal user)
       throws Exception
    {
-      editOp(sessionToken, req, user, null, null, null, null);
+      editOp(sessionToken, req, user, null, null, null, null, null);
    }
 
    /** Aggregate-dialog parity for the warn-only trap check (Bug #80958). */
@@ -447,10 +460,25 @@ public class WorksheetAgentController {
     */
    private void editOp(String sessionToken, EditRequest req, Principal user,
                        String[] resolvedNameHolder, boolean[] madeVisibleHolder,
-                       boolean[] sortNoOpHolder, String[] refreshNoteHolder)
+                       boolean[] sortNoOpHolder, String[] refreshNoteHolder,
+                       PasteAssembliesOutcome[] pasteHolder)
       throws Exception
    {
       requireEnabled();
+
+      // paste_assemblies reports the names the pasted assemblies got and what it skipped (see
+      // PasteAssembliesOutcome); the caller cannot work out either from the request.
+      if("paste_assemblies".equals(req.op())) {
+         PasteAssembliesOutcome outcome = editService.pasteAssemblies(
+            sessionToken, req.sourceSession(), req.cut() != null && req.cut(), req.tables(),
+            req.x(), req.y(), user);
+
+         if(pasteHolder != null) {
+            pasteHolder[0] = outcome;
+         }
+
+         return;
+      }
 
       // set_sort NONE on a column with no sort changes nothing; the caller is told so (see
       // EditResponse#note) rather than getting a 204 that reads as a removal.
@@ -466,6 +494,12 @@ public class WorksheetAgentController {
       if("set_primary_assembly".equals(req.op()) && madeVisibleHolder != null) {
          editService.apply(sessionToken, user,
                            editor -> madeVisibleHolder[0] = editor.setPrimaryAssembly(req.table()));
+         return;
+      }
+
+      // add_cube_table builds a worksheet table from an XMLA cube; see addCubeTable.
+      if("add_cube_table".equals(req.op())) {
+         addCubeTable(sessionToken, req, user, resolvedNameHolder);
          return;
       }
 
@@ -754,7 +788,7 @@ public class WorksheetAgentController {
 
       // add_variable needs RuntimeWorksheet to add the assembly.
       if("add_variable".equals(req.op())) {
-         addVariableFromEdit(sessionToken, req, user);
+         addVariableFromEdit(sessionToken, req, user, refreshNoteHolder);
          return;
       }
 
@@ -763,7 +797,7 @@ public class WorksheetAgentController {
       if("delete_variable".equals(req.op()) || "rename_variable".equals(req.op()) ||
          "edit_variable".equals(req.op()))
       {
-         editVariableAndSyncValues(sessionToken, req, user);
+         editVariableAndSyncValues(sessionToken, req, user, refreshNoteHolder);
          return;
       }
 
@@ -898,7 +932,8 @@ public class WorksheetAgentController {
     * which would wipe every variable's value), and only after the edit has succeeded, so a
     * refused edit keeps the live value.
     */
-   private void editVariableAndSyncValues(String sessionToken, EditRequest req, Principal user)
+   private void editVariableAndSyncValues(String sessionToken, EditRequest req, Principal user,
+                                          String[] noteHolder)
       throws Exception
    {
       String name = req.name();
@@ -926,7 +961,13 @@ public class WorksheetAgentController {
 
       boolean newNameOwned = targetDeclaredElsewhere;
 
-      editService.apply(sessionToken, user, editor -> dispatch(editor, req));
+      editService.apply(sessionToken, user, editor -> {
+         dispatch(editor, req);
+
+         if(noteHolder != null) {
+            noteHolder[0] = editor.variableDefaultWarning();
+         }
+      });
 
       if("edit_variable".equals(req.op()) && (!typeEdit || oldType == null)) {
          return;
@@ -1163,6 +1204,101 @@ public class WorksheetAgentController {
 
          positionBelowExisting(ws, assembly);
          ws.addAssembly(assembly);
+         return null;
+      });
+   }
+
+   /**
+    * Create a {@link CubeTableAssembly} from an XMLA cube ({@code add_cube_table}).
+    *
+    * <p>{@code req.datasource()} is the XMLA data source and {@code req.cube()} one of its cubes;
+    * {@code req.levels()} and/or {@code req.measures()} name the columns with the names
+    * {@code get_cube_details} reports, and {@code req.table()} optionally names the new table (the
+    * cube's name otherwise; never the reserved {@code ___inetsoft_cube_} prefix, which a saved
+    * worksheet may not carry). The data source READ permission and the cube READ permission
+    * ({@link AssetEventUtil#getXCube}) are checked here, as the Composer's drop checks them, before
+    * the worksheet is touched; the columns are built by {@link WorksheetCubeTableBuilder}.</p>
+    */
+   private void addCubeTable(String sessionToken, EditRequest req, Principal user,
+                             String[] resolvedNameHolder)
+      throws Exception
+   {
+      String datasourceName = req.datasource();
+
+      if(datasourceName == null || datasourceName.isBlank()) {
+         throw new PairingException("datasource is required for add_cube_table.");
+      }
+
+      if(req.cube() == null || req.cube().isBlank()) {
+         throw new PairingException("cube is required for add_cube_table (see list_cubes).");
+      }
+
+      String other = req.logicalModel() != null && !req.logicalModel().isBlank() ? "logicalModel" :
+         req.schema() != null ? "schema" : req.catalog() != null ? "catalog" :
+         req.endpoint() != null ? "endpoint" : req.suffix() != null ? "suffix" :
+         req.queryParams() != null ? "queryParams" : null;
+
+      if(other != null) {
+         throw new PairingException("add_cube_table cannot carry " + other + " -- it names a " +
+            "table form of add_table; a cube table takes datasource, cube, levels and measures.");
+      }
+
+      if(!dataSourceService.checkPermission(datasourceName, ResourceAction.READ, user)) {
+         throw new PairingException(
+            "Access denied: no READ permission on datasource " + datasourceName);
+      }
+
+      XDataSource dataSource = xrepository.getDataSource(datasourceName);
+
+      if(dataSource == null) {
+         throw new PairingException("datasource: no data source at \"" + datasourceName + "\".");
+      }
+
+      if(!(dataSource instanceof XMLADataSource)) {
+         throw new PairingException("datasource: \"" + datasourceName + "\" is a " +
+            dataSource.getType() + " data source, not an XMLA (cube) data source; use add_table " +
+            "for its tables.");
+      }
+
+      XDomain domain = xrepository.getDomain(datasourceName);
+      List<Cube> readable = new ArrayList<>();
+
+      if(domain != null) {
+         for(Enumeration<?> cubes = domain.getCubes(); cubes.hasMoreElements();) {
+            Object next = cubes.nextElement();
+
+            // the cube READ permission, the one the Composer's drop applies
+            if(next instanceof Cube c && AssetEventUtil.getXCube(
+               datasourceName, c.getName(), user) != null)
+            {
+               readable.add(c);
+            }
+         }
+      }
+
+      Cube cube = WizCubeController.resolveCube(readable, req.cube().trim());
+
+      if(cube == null) {
+         List<String> names = new ArrayList<>();
+         readable.forEach(c -> names.add(c.getName()));
+         throw new PairingException("cube: no cube \"" + req.cube().trim() + "\" in data " +
+            "source \"" + datasourceName + "\"; " + (names.isEmpty() ?
+            "it has no readable cubes (run refresh_data_source_metadata to load them)" :
+            "valid cubes: " + names));
+      }
+
+      editService.applyOnRuntime(sessionToken, user, rws -> {
+         Worksheet ws = rws.getWorksheet();
+         AbstractTableAssembly table = WorksheetCubeTableBuilder.build(
+            ws, user, cube, datasourceName, req.levels(), req.measures(), req.table(),
+            sinfo -> queryManagerService.checkSourceReadPermission(sinfo, user));
+
+         if(resolvedNameHolder != null) {
+            resolvedNameHolder[0] = table.getName();
+         }
+
+         positionBelowExisting(ws, table);
+         ws.addAssembly(table);
          return null;
       });
    }
@@ -1575,6 +1711,13 @@ public class WorksheetAgentController {
          Map<String, Object> contractParams = new java.util.LinkedHashMap<>(contractExtras);
          contractParams.put(identityKey, namedConnector ? req.endpoint() : req.suffix());
 
+         // A POST endpoint's body was set by applyEndpointContract above; restated here so this
+         // call, which resets an omitted body to the template, keeps it.
+         if(namedConnector) {
+            contractParams = TabularEndpointBindingSupport.withBoundRequestBody(
+               query, pmap, contractParams);
+         }
+
          TabularQuerySchema extraSchema =
             new TabularSchemaExtractor().extract(query, dataSource.getType());
          String rawApplied = TabularQueryContractSupport.applyQueryContract(
@@ -1665,6 +1808,7 @@ public class WorksheetAgentController {
             WorksheetEditService.applyAssemblyMaxRows(assembly, req.maxRows());
          }
 
+         requireNameStillFreeAfterProbe(assemblyName, ws);
          ws.addAssembly(assembly);
 
          // A warning the probe raised (e.g. a paged source whose page count did not resolve, so
@@ -1675,6 +1819,27 @@ public class WorksheetAgentController {
 
          return null;
       });
+   }
+
+   /**
+    * Bug #83364 (BUG-150): the name was picked before the live column probe, which can run for
+    * minutes and is not serialised against other edits. A caller that timed out client-side keeps
+    * running here, so by the time its probe returns the retry may already own the name, and
+    * {@link Worksheet#addAssembly} would silently replace the retry's table. Refuse instead.
+    */
+   private static void requireNameStillFreeAfterProbe(String name, Worksheet ws)
+      throws PairingException
+   {
+      try {
+         WorksheetEditService.Editor.requireNoNameCollision(name, ws);
+      }
+      catch(PairingException e) {
+         throw new PairingException(
+            "A table named '" + name + "' was created while the data source was being read, so " +
+            "nothing was added. An earlier add_table call that timed out on the client may have " +
+            "created it. Check read_worksheet_model before retrying, and use a different table " +
+            "name if you still need another one.");
+      }
    }
 
    /**
@@ -1778,6 +1943,7 @@ public class WorksheetAgentController {
             WorksheetEditService.applyAssemblyMaxRows(assembly, req.maxRows());
          }
 
+         requireNameStillFreeAfterProbe(assemblyName, ws);
          ws.addAssembly(assembly);
 
          // A warning the probe raised (e.g. a paged source whose page count did not resolve, so
@@ -1955,6 +2121,10 @@ public class WorksheetAgentController {
                scratchQuery, pmap, schema, req.queryParams());
             applied = TabularQueryContractSupport.applyQueryContract(
                scratchQuery, pmap, schema, req.queryParams(), dsName);
+            // a default derived from other params (ServerFile's delimiter, detected from the
+            // file in fileFolder) is only known once the request's own values are applied.
+            TabularQueryContractSupport.resetOmittedDerivedDefaults(
+               scratchQuery, pmap, schema, req.queryParams());
             target = dsName;
 
             if(req.maxRows() != null) {
@@ -2037,6 +2207,12 @@ public class WorksheetAgentController {
             String identityKey = namedConnector ? "endpoint" : "suffix";
             Map<String, Object> contractParams = new java.util.LinkedHashMap<>(contractExtras);
             contractParams.put(identityKey, namedConnector ? req.endpoint() : req.suffix());
+
+            // See addTabularTable: keeps the POST body applyEndpointContract set.
+            if(namedConnector && hasEndpoint) {
+               contractParams = TabularEndpointBindingSupport.withBoundRequestBody(
+                  scratchQuery, pmap, contractParams);
+            }
 
             TabularQuerySchema extraSchema =
                new TabularSchemaExtractor().extract(scratchQuery, dataSource.getType());
@@ -2835,6 +3011,21 @@ public class WorksheetAgentController {
          }
       }
 
+      // Bug #83025: a data source (or other dependency) was moved/renamed while this runtime was
+      // open. The server already rewrote the STORED worksheet and only parked the rename on the
+      // runtime, which still names the old path. Writing it (in place or as a copy) would put the
+      // stale path over the migrated copy, and renameDep() cannot fix that here: the runtime has
+      // no in-place reload, so it would stay stale and a second save would corrupt storage again.
+      if(worksheetService.needRenameDep(runtimeId)) {
+         throw new PairingException(
+            "Cannot save worksheet '" + oldEntry.getPath() + "': something it depends on (for " +
+            "example a moved or renamed data source) was renamed after it was opened, so this " +
+            "open copy still refers to the old name and saving it would break the stored " +
+            "worksheet. Do not save. Ask the user to close this worksheet's tab in the " +
+            "Composer (or give you a new pairing code), then open it again from storage; " +
+            "unsaved edits in it are lost and must be redone.");
+      }
+
       boolean wasTemporary = oldEntry.getScope() == AssetRepository.TEMPORARY_SCOPE;
 
       // A Save-As (a name given for a worksheet that already had a saved entry, as opposed to a
@@ -2900,41 +3091,76 @@ public class WorksheetAgentController {
                                     user.getClass().getName() + ")");
       }
 
-      // Bug #79530: the engine's own WRITE checks are approved for a wiz principal; verify the
-      // user's real write permission before anything is written.
-      WizUtil.requireSaveWritePermission(worksheetService.getAssetRepository(), entry, xp,
-                                         "worksheet");
-
-      // Bug #81366: the Composer's in-place Save (SaveWorksheetService.checkMVMessage) refuses to
-      // save until the user confirms that materialized views built on this worksheet may need
-      // regenerating; this agent path never asked. Placed after the duplicate-name check so a
-      // single confirmed:true clears both.
-      if(!isSaveAs && !wasTemporary && !Boolean.TRUE.equals(body.confirmed())) {
-         String mvMessage = mvDependentsMessage(entry);
-
-         if(!mvMessage.isEmpty()) {
-            throw new PairingException(
-               "Saving worksheet '" + entry.getPath() + "' may leave materialized views out of " +
-               "date; an administrator may need to generate a new materialized view for the " +
-               "following assets:\n" + mvMessage + "\nShow this warning and the dependent assets to " +
-               "the user, and only if the user agrees to save anyway, call save_worksheet again " +
-               "with confirmed:true.");
-         }
-      }
-
-      // Bug #79733: WorksheetInfo is not serialized; the repository keeps alias/description
-      // only on the AssetEntry handed to setWorksheet(), so carry the session's values over.
-      copyInfoToEntry(rws.getWorksheet().getWorksheetInfo(), oldEntry, entry);
+      // Bug #83314: the Composer UI writes a Modification History row for a save
+      // (SaveWorksheetService / SaveWorksheetDialogService); the agent path wrote none. A save to
+      // a different entry (first save, Save As) is a create, a save of the session's own entry an
+      // edit. Refusals before this point and the MV confirmation prompt write no row.
+      ActionRecord actionRecord = new ActionRecord(
+         SUtil.getUserName(user),
+         entry != oldEntry ? ActionRecord.ACTION_NAME_CREATE : ActionRecord.ACTION_NAME_EDIT,
+         entry.getDescription(), AssetEventUtil.getObjectType(entry),
+         new Timestamp(System.currentTimeMillis()), ActionRecord.ACTION_STATUS_FAILURE, null);
+      boolean audited = true;
 
       try {
-         worksheetService.setWorksheet(rws.getWorksheet(), entry, xp, true, true);
-         rws.setEntry(entry);
-         rws.setEditable(true);
-         rws.setSavePoint(rws.getCurrent());
-         broadcast.broadcastSave(rws, runtimeId, user);
+         try {
+            // Bug #79530: the engine's own WRITE checks are approved for a wiz principal; verify
+            // the user's real write permission before anything is written.
+            WizUtil.requireSaveWritePermission(worksheetService.getAssetRepository(), entry, xp,
+                                               "worksheet");
+         }
+         catch(PairingException e) {
+            actionRecord.setActionError(e.getMessage());
+            throw e;
+         }
+
+         // Bug #81366: the Composer's in-place Save (SaveWorksheetService.checkMVMessage) refuses
+         // to save until the user confirms that materialized views built on this worksheet may
+         // need regenerating; this agent path never asked. Placed after the duplicate-name check
+         // so a single confirmed:true clears both.
+         if(!isSaveAs && !wasTemporary && !Boolean.TRUE.equals(body.confirmed())) {
+            String mvMessage = mvDependentsMessage(entry);
+
+            if(!mvMessage.isEmpty()) {
+               audited = false;
+               throw new PairingException(
+                  "Saving worksheet '" + entry.getPath() + "' may leave materialized views out " +
+                  "of date; an administrator may need to generate a new materialized view for " +
+                  "the following assets:\n" + mvMessage + "\nShow this warning and the " +
+                  "dependent assets to the user, and only if the user agrees to save anyway, " +
+                  "call save_worksheet again with confirmed:true.");
+            }
+         }
+
+         // Bug #79733: WorksheetInfo is not serialized; the repository keeps alias/description
+         // only on the AssetEntry handed to setWorksheet(), so carry the session's values over.
+         copyInfoToEntry(rws.getWorksheet().getWorksheetInfo(), oldEntry, entry);
+
+         try {
+            worksheetService.setWorksheet(rws.getWorksheet(), entry, xp, true, true);
+            actionRecord.setActionStatus(ActionRecord.ACTION_STATUS_SUCCESS);
+            rws.setEntry(entry);
+            rws.setEditable(true);
+            rws.setSavePoint(rws.getCurrent());
+            broadcast.broadcastSave(rws, runtimeId, user);
+         }
+         catch(Exception e) {
+            if(!ActionRecord.ACTION_STATUS_SUCCESS.equals(actionRecord.getActionStatus())) {
+               actionRecord.setActionError(e.getMessage());
+            }
+
+            throw new PairingException("Failed to save worksheet: " + e.getMessage(), e);
+         }
       }
-      catch(Exception e) {
-         throw new PairingException("Failed to save worksheet: " + e.getMessage(), e);
+      finally {
+         if(audited) {
+            try {
+               Audit.getInstance().auditAction(actionRecord, user);
+            }
+            catch(Exception e) {
+               LOG.warn("Failed to audit worksheet save", e);
+            }
+         }
       }
 
       Map<String, Object> result = new LinkedHashMap<>();
@@ -4594,7 +4820,7 @@ public class WorksheetAgentController {
             else {
                editor.addJoin(req.name(), req.leftTable(), req.leftKey(),
                               req.rightTable(), req.rightKey(), req.joinType(),
-                              req.leftKeys(), req.rightKeys());
+                              req.leftKeys(), req.rightKeys(), req.joinOperators());
             }
          }
          case "remove_join" ->
@@ -4618,7 +4844,8 @@ public class WorksheetAgentController {
          // edit_join/remove_join_edge reuse leftTable/rightTable as the optional edge selector.
          case "edit_join" ->
             editor.editJoin(req.name(), req.leftKey(), req.rightKey(), req.joinType(),
-                            req.leftKeys(), req.rightKeys(), req.leftTable(), req.rightTable());
+                            req.leftKeys(), req.rightKeys(), req.leftTable(), req.rightTable(),
+                            req.joinOperators());
          case "remove_join_edge" ->
             editor.removeJoinEdge(req.name(), req.leftTable(), req.rightTable(),
                                   req.leftKey(), req.rightKey());
@@ -4667,12 +4894,14 @@ public class WorksheetAgentController {
             editor.addDateRangeColumn(req.table(), req.column(), req.dateOption());
          case "add_numeric_range_column" ->
             editor.addNumericRangeColumn(req.table(), req.column(), req.boundaries(),
-               req.labels() != null ? req.labels().toArray(new String[0]) : null);
+               req.labels() != null ? req.labels().toArray(new String[0]) : null,
+               req.lessThanMin(), req.greaterThanMax(), req.upperInclusive());
          case "edit_date_range_column" ->
             editor.editDateRangeColumn(req.table(), req.column(), req.dateOption());
          case "edit_numeric_range_column" ->
             editor.editNumericRangeColumn(req.table(), req.column(), req.boundaries(),
-               req.labels() != null ? req.labels().toArray(new String[0]) : null);
+               req.labels() != null ? req.labels().toArray(new String[0]) : null,
+               req.lessThanMin(), req.greaterThanMax(), req.upperInclusive());
          case "edit_cell" -> {
             if(req.row() == null || req.col() == null) {
                throw new PairingException("edit_cell requires 'row' and 'col' fields");
@@ -4739,7 +4968,7 @@ public class WorksheetAgentController {
             editor.setPrimaryAssembly(req.table());
          case "edit_variable" ->
             editor.editVariable(req.name(), req.type(), req.label(), req.defaultValue(),
-                                req.choices());
+                                req.choices(), req.defaultValueType(), req.none());
          case "rename_variable" ->
             editor.renameVariable(req.name(), req.newName());
          case "delete_variable" ->
@@ -6327,7 +6556,8 @@ public class WorksheetAgentController {
    // ---------------------------------------------------------------------------
 
    /**
-    * Reorders the subtables of a {@link ConcatenatedTableAssembly} (UNION/INTERSECT/MINUS).
+    * Reorders the subtables of a {@link ConcatenatedTableAssembly} (UNION/INTERSECT/MINUS) or of a
+    * join table ({@link AbstractJoinTableAssembly}, not a merge join).
     *
     * <p>Operators are carried over by position inside {@code reorderTableAssemblies}. Do not
     * re-apply them here: writing them back adds the new adjacent pairs without removing the ones
@@ -6354,8 +6584,22 @@ public class WorksheetAgentController {
          Worksheet ws = rws.getWorksheet();
          Assembly a = ws.getAssembly(req.table());
 
+         if(a instanceof AbstractJoinTableAssembly join) {
+            // Same effect as Composer's "Reorder Tables" on a join (ReorderSubtableService).
+            JoinReorderSupport.reorder(ws, join, req.subtables());
+            InFlightTableRefresh.awaitOrRetry(rws, req.table(), InFlightTableRefresh.Policy.JOIN_SAME_DEFINITION, () -> {
+               WorksheetEventUtil.refreshColumnSelection(rws, req.table(), true);
+               WorksheetEventUtil.loadTableData(rws, req.table(), true, true);
+               return null;
+            }, TABLE_WARM_MAX_ATTEMPTS * TABLE_WARM_RETRY_SLEEP_MS,
+               (int) Math.max(1, (TABLE_WARM_MAX_ATTEMPTS * TABLE_WARM_RETRY_SLEEP_MS) / 1000),
+               RenderNotReadyException.Subject.TABLE, null);
+            return null;
+         }
+
          if(!(a instanceof ConcatenatedTableAssembly table)) {
-            throw new PairingException("Not a concatenated table assembly: " + req.table());
+            throw new PairingException(
+               "Not a concatenated or join table assembly: " + req.table());
          }
 
          TableAssembly[] reordered =
@@ -6455,7 +6699,8 @@ public class WorksheetAgentController {
    /**
     * Handles {@code add_variable} dispatched through the edit endpoint.
     */
-   private void addVariableFromEdit(String sessionToken, EditRequest req, Principal user)
+   private void addVariableFromEdit(String sessionToken, EditRequest req, Principal user,
+                                    String[] noteHolder)
       throws Exception
    {
       String varName = req.name();
@@ -6467,7 +6712,13 @@ public class WorksheetAgentController {
       editService.applyOnRuntime(sessionToken, user, rws -> {
          Worksheet ws = rws.getWorksheet();
          boolean declaredBefore = declaredVariableNames(ws).contains(varName.toLowerCase());
-         createVariable(ws, varName, req.type(), req.label(), req.defaultValue(), req.choices());
+         String warning = createVariable(ws, varName, req.type(), req.label(),
+                                         req.defaultValue(), req.choices(),
+                                         req.defaultValueType(), req.none());
+
+         if(noteHolder != null) {
+            noteHolder[0] = warning;
+         }
 
          if(!declaredBefore) {
             purgeStaleVariableValue(rws, varName);
@@ -6511,9 +6762,14 @@ public class WorksheetAgentController {
       }
    }
 
-   private void createVariable(Worksheet ws, String name, String type, String label,
-                               String defaultValue,
-                               WorksheetMutationSupport.VariableChoicesSpec choices)
+   /**
+    * @return a warning about the default value to surface to the caller (see
+    *         {@link WorksheetVariableDefault#LITERAL_EQUALS_WARNING}), or {@code null}
+    */
+   private String createVariable(Worksheet ws, String name, String type, String label,
+                                 String defaultValue,
+                                 WorksheetMutationSupport.VariableChoicesSpec choices,
+                                 String defaultValueType, Boolean none)
       throws PairingException
    {
       requireValidVariableName(name);
@@ -6560,37 +6816,8 @@ public class WorksheetAgentController {
          var.setTypeNode(typeNode);
       }
 
-      if(defaultValue != null) {
-         // Determine the effective type for the value node.  When a type is specified,
-         // use the typed factory so the value node matches the variable type (e.g.
-         // IntegerValue for "integer") and the value is parsed correctly through
-         // XValueNode.parse0().  Without this, createValueNode(Object, String) always
-         // creates a StringValue regardless of the variable type, and the stored
-         // default value can be silently lost on serialization round-trips.
-         String effectiveType = type != null
-            ? type : (var.getTypeNode() != null ? var.getTypeNode().getType() : null);
-         inetsoft.uql.schema.XValueNode valueNode =
-            inetsoft.uql.schema.XValueNode.createValueNode(name, effectiveType);
-
-         if(valueNode != null) {
-            try {
-               WizStrictValueParser.parse(defaultValue, effectiveType);
-               valueNode.parse0(defaultValue);
-            }
-            catch(Exception e) {
-               // L2-Group7: previously fell back to storing the raw, unparsed string (e.g.
-               // "not_a_number" on a declared-integer variable) instead of failing loud --
-               // the variable ended up with a default value inconsistent with its own
-               // declared type, silently.
-               throw new PairingException(
-                  "Default value '" + defaultValue + "' is not a valid " +
-                  (effectiveType != null ? effectiveType : "string") +
-                  " value for variable '" + name + "'.");
-            }
-
-            var.setValueNode(valueNode);
-         }
-      }
+      String warning = WorksheetVariableDefault.apply(
+         var, name, type, defaultValue, defaultValueType, none);
 
       WorksheetMutationSupport.applyVariableChoices(ws, var, choices);
 
@@ -6599,6 +6826,7 @@ public class WorksheetAgentController {
       assembly.setPixelOffset(new Point(25, 25));
       AssetEventUtil.adjustAssemblyPosition(assembly, ws);
       ws.addAssembly(assembly);
+      return warning;
    }
 
    // ---------------------------------------------------------------------------
@@ -6606,12 +6834,17 @@ public class WorksheetAgentController {
    // ---------------------------------------------------------------------------
 
    /**
-    * Returns the SQL query string for a SQL-bound table assembly.
+    * Returns the query plan of a worksheet table: the same plan tree the Composer's
+    * "Show Plan..." dialog shows (what actually runs, with worksheet conditions, merged
+    * joins and the in-memory steps), plus the stored SQL text of a SQL-bound table.
     *
     * @param sessionToken the token obtained at join time
     * @param table        the table assembly name
     * @param user         the authenticated agent principal
-    * @return the SQL string, or an error message if the table is not SQL-bound
+    * @return {@code table}; {@code sql}, the stored SQL of a SQL-bound table ({@code ""}
+    *         otherwise); {@code plan}, the runtime plan tree or {@code null} when the table
+    *         has none (then {@code message}, or {@code planError} when building it failed)
+    * @throws ResponseStatusException (404) if the worksheet has no table of that name
     */
    @GetMapping("/api/wiz/v1/agent/worksheet/{sessionToken}/query-plan")
    public Map<String, Object> getQueryPlan(@PathVariable String sessionToken,
@@ -6621,24 +6854,52 @@ public class WorksheetAgentController {
    {
       requireEnabled();
       requireWholeSheetSession(sessionToken, user);
-      RuntimeWorksheet rws = editService.resolve(sessionToken, user);
-      Worksheet ws = rws.getWorksheet();
+      WorksheetEditService.ResolvedSession resolved =
+         editService.resolveWithSession(sessionToken, user);
+      Worksheet ws = resolved.rws().getWorksheet();
       Assembly a = ws.getAssembly(table);
 
-      if(!(a instanceof SQLBoundTableAssembly sqlTable)) {
-         return Map.of("table", table, "sql", "",
-                        "message", "Not a SQL-bound table — no query plan available.");
+      if(!(a instanceof TableAssembly)) {
+         throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+                                           "Table '" + table + "' not found in the worksheet");
       }
 
-      SQLBoundTableAssemblyInfo info =
-         (SQLBoundTableAssemblyInfo) sqlTable.getInfo();
+      // the stored SQL is cheap and always returned: preview_worksheet_data's failure hint
+      // reads it to tell a SQL-bound table from the rest
       String sqlStr = "";
 
-      if(info.getQuery() != null && info.getQuery().getSQLDefinition() != null) {
-         sqlStr = info.getQuery().getSQLDefinition().getSQLString();
+      if(a instanceof SQLBoundTableAssembly sqlTable) {
+         SQLBoundTableAssemblyInfo info = (SQLBoundTableAssemblyInfo) sqlTable.getInfo();
+
+         if(info.getQuery() != null && info.getQuery().getSQLDefinition() != null &&
+            info.getQuery().getSQLDefinition().getSQLString() != null)
+         {
+            sqlStr = info.getQuery().getSQLDefinition().getSQLString();
+         }
       }
 
-      return Map.of("table", table, "sql", sqlStr != null ? sqlStr : "");
+      Map<String, Object> result = new LinkedHashMap<>();
+      result.put("table", table);
+      result.put("sql", sqlStr);
+
+      // best effort: a table whose plan cannot be built must still answer with its sql
+      try {
+         // ShowPlanService decodes the name, as the Composer sends it encoded
+         QueryTreeModel.QueryNode plan =
+            showPlanServiceProxy.showPlan(resolved.runtimeId(), Tool.byteEncode(table), user);
+         result.put("plan", plan);
+
+         if(plan == null) {
+            result.put("message", "No query plan is available for this table.");
+         }
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to build the query plan of table {}", table, e);
+         result.put("plan", null);
+         result.put("planError", e.getMessage() != null ? e.getMessage() : e.toString());
+      }
+
+      return result;
    }
 
    // ---------------------------------------------------------------------------
@@ -6747,17 +7008,28 @@ public class WorksheetAgentController {
    /**
     * @param choices the variable's enumerated "Values" picker (embedded list or query
     *               source), or {@code null} for a free-form value
+    * @param defaultValueType {@code "value"} (or {@code null}) / {@code "expression"}; see
+    *               {@link WorksheetVariableDefault}
+    * @param none   {@code true} stores no default
     */
    public record VariableRequest(String name, String type, String label, String defaultValue,
-                                 WorksheetMutationSupport.VariableChoicesSpec choices) {}
+                                 WorksheetMutationSupport.VariableChoicesSpec choices,
+                                 String defaultValueType, Boolean none)
+   {
+      public VariableRequest(String name, String type, String label, String defaultValue,
+                             WorksheetMutationSupport.VariableChoicesSpec choices)
+      {
+         this(name, type, label, defaultValue, choices, null, null);
+      }
+   }
 
    /**
     * Add a user variable to the worksheet.
     */
    @PostMapping("/api/wiz/v1/agent/worksheet/{sessionToken}/variable")
-   public void addVariable(@PathVariable String sessionToken,
-                           @RequestBody VariableRequest body,
-                           Principal user) throws Exception
+   public ResponseEntity<EditResponse> addVariable(@PathVariable String sessionToken,
+                                                   @RequestBody VariableRequest body,
+                                                   Principal user) throws Exception
    {
       requireEnabled();
       requireWholeSheetSession(sessionToken, user);
@@ -6766,11 +7038,14 @@ public class WorksheetAgentController {
          throw new PairingException("Variable name is required.");
       }
 
+      String[] warningHolder = new String[1];
+
       editService.applyOnRuntime(sessionToken, user, rws -> {
          Worksheet ws = rws.getWorksheet();
          boolean declaredBefore = declaredVariableNames(ws).contains(body.name().toLowerCase());
-         createVariable(ws, body.name(), body.type(), body.label(), body.defaultValue(),
-                        body.choices());
+         warningHolder[0] = createVariable(ws, body.name(), body.type(), body.label(),
+                                           body.defaultValue(), body.choices(),
+                                           body.defaultValueType(), body.none());
 
          if(!declaredBefore) {
             purgeStaleVariableValue(rws, body.name());
@@ -6778,76 +7053,12 @@ public class WorksheetAgentController {
 
          return null;
       });
-   }
 
-   // ---------------------------------------------------------------------------
-   // Date range endpoints (Feature #79557)
-   // ---------------------------------------------------------------------------
-
-   /**
-    * @param name    the range name
-    * @param from    first day, {@code yyyy-MM-dd}
-    * @param to      last day, {@code yyyy-MM-dd}, after {@code from}
-    * @param replace change the period of an existing date range of that name
-    */
-   public record DateRangeRequest(String name, String from, String to, Boolean replace) {}
-
-   /**
-    * @param name     the range name as stored
-    * @param from     first day as stored
-    * @param to       last day as stored
-    * @param replaced true when an existing range's period was replaced
-    * @param warnings caveats about what the range matches (see
-    *                 {@link WorksheetEditService.Editor#DATE_RANGE_END_DAY_WARNING})
-    */
-   public record DateRangeResponse(String name, String from, String to, boolean replaced,
-                                   List<String> warnings) {}
-
-   /**
-    * Create (or, with {@code replace}, edit) a named absolute date range assembly so that
-    * {@code date_in "<name>"} resolves in this worksheet.
-    */
-   @PostMapping("/api/wiz/v1/agent/worksheet/{sessionToken}/date-range")
-   public DateRangeResponse addDateRange(@PathVariable String sessionToken,
-                                         @RequestBody DateRangeRequest body,
-                                         Principal user) throws Exception
-   {
-      requireEnabled();
-      requireWholeSheetSession(sessionToken, user);
-
-      if(body.name() == null || body.name().isBlank()) {
-         throw new PairingException("Date range name is required.");
-      }
-
-      boolean replace = Boolean.TRUE.equals(body.replace());
-      String[] stored = new String[1];
-      boolean[] replaced = new boolean[1];
-
-      editService.apply(sessionToken, user, editor -> {
-         replaced[0] = replace && editor.hasDateRange(body.name());
-         stored[0] = editor.addDateRange(body.name(), body.from(), body.to(), replace);
-      });
-
-      return new DateRangeResponse(stored[0], body.from().trim(), body.to().trim(), replaced[0],
-         List.of(WorksheetEditService.Editor.DATE_RANGE_END_DAY_WARNING));
-   }
-
-   /**
-    * Delete a date range assembly. Filters already built from it are unaffected.
-    */
-   @PostMapping("/api/wiz/v1/agent/worksheet/{sessionToken}/date-range/delete")
-   public void deleteDateRange(@PathVariable String sessionToken,
-                               @RequestBody DateRangeRequest body,
-                               Principal user) throws Exception
-   {
-      requireEnabled();
-      requireWholeSheetSession(sessionToken, user);
-
-      if(body.name() == null || body.name().isBlank()) {
-         throw new PairingException("Date range name is required.");
-      }
-
-      editService.apply(sessionToken, user, editor -> editor.deleteDateRange(body.name()));
+      // 200 with the warning in the edit response's own "note" channel, else the empty 204 this
+      // endpoint always returned.
+      return warningHolder[0] == null
+         ? ResponseEntity.noContent().build()
+         : ResponseEntity.ok(new EditResponse(null, null, null, warningHolder[0], null));
    }
 
    // ---------------------------------------------------------------------------
@@ -7398,6 +7609,7 @@ public class WorksheetAgentController {
    private final SheetOpenService openService;
    private final AssetDataCache assetDataCache;
    private final AssemblyConditionDialogServiceProxy dialogServiceProxy;
+   private final ShowPlanServiceProxy showPlanServiceProxy;
    private final RawDataService rawDataService;
    private static final Logger LOG = LoggerFactory.getLogger(WorksheetAgentController.class);
 

@@ -67,8 +67,8 @@ public class WorksheetPaneContextController {
          sessionService.resolve(sessionToken, ViewsheetAgentController.agentKey(user));
 
       if(session == null) {
-         throw new PairingException(
-            PairingException.Kind.SESSION_EXPIRED, "Invalid or expired session: " + sessionToken);
+         throw SheetSessionService.notLive(
+            sessionService, sessionToken, "Invalid or expired session: " + sessionToken);
       }
 
       if(rws == null) {

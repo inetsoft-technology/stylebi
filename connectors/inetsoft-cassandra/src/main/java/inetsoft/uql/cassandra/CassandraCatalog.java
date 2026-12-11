@@ -86,8 +86,11 @@ final class CassandraCatalog {
       // asInternal()->fromInternal() round trip of the same identifier.
       String cql = "SELECT * FROM " + table.getName().asCql(true);
 
+      // sampleable (bug #82632): wiz reads one small, row-capped page per dataset through its
+      // generic tabular probe, so annotation gets real values for examples and filter matching;
+      // the declared columns carry none.
       return new TabularDatasetSchema(datasetId, columns, keyColumns,
-         Map.of("queryString", cql));
+         Map.of("queryString", cql), false, null, true);
    }
 
    /**

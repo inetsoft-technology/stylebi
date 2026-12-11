@@ -77,7 +77,7 @@ class WizDatabaseControllerSaveMessageTest {
    @Test
    void createReturnsTheRefusalTextNotAGeneric500() throws Exception {
       Fixture f = new Fixture();
-      when(f.service.saveDatabase(any(), any(), any(), any())).thenThrow(new MessageException(REFUSAL));
+      when(f.service.saveDatabase(any(), any(), any(), any(), any(), any())).thenThrow(new MessageException(REFUSAL));
 
       WizDatabaseSaveResult result = f.controller.createDatabase(
          new WizDatabaseCreateRequest("folder", wiz("orders", "secret-1")), f.principal);
@@ -92,7 +92,7 @@ class WizDatabaseControllerSaveMessageTest {
    void updateReturnsTheRefusalText() throws Exception {
       Fixture f = new Fixture();
       f.existing("db/orders");
-      when(f.service.saveDatabase(any(), any(), any(), any())).thenThrow(new MessageException(REFUSAL));
+      when(f.service.saveDatabase(any(), any(), any(), any(), any(), any())).thenThrow(new MessageException(REFUSAL));
 
       WizDatabaseSaveResult result =
          f.controller.updateDatabase("db/orders", wiz("orders", "secret-1"), f.principal);
@@ -165,6 +165,51 @@ class WizDatabaseControllerSaveMessageTest {
       assertTrue(json.contains("\"message\":\"" + REFUSAL + "\""), json);
    }
 
+   // ---- audit object name ------------------------------------------------------------------
+
+   @Test
+   void createAuditsUnderTheDataSourcePathWithoutAnActionError() throws Exception {
+      Fixture f = new Fixture();
+      when(f.service.getDataSourceAuditPath(eq("folder/sub"), any(), eq(f.principal)))
+         .thenReturn("Data Source/folder/sub/orders");
+
+      f.controller.createDatabase(
+         new WizDatabaseCreateRequest("folder/sub", wiz("orders", null)), f.principal);
+
+      verify(f.service).saveDatabase(
+         eq("folder/sub"), any(), eq(ActionRecord.ACTION_NAME_CREATE),
+         eq("Data Source/folder/sub/orders"), isNull(), eq(f.principal));
+   }
+
+   @Test
+   void updateAuditsUnderTheExistingPathAndLeavesNoActionErrorWhenNotRenamed() throws Exception {
+      Fixture f = new Fixture();
+      f.existing("folder/orders");
+      when(f.service.getDataSourceAuditPath(eq("folder/orders"), any(), eq(f.principal)))
+         .thenReturn("Data Source/folder/orders");
+
+      f.controller.updateDatabase("folder/orders", wiz("orders", null), f.principal);
+
+      verify(f.service).saveDatabase(
+         eq("folder/orders"), any(), eq(ActionRecord.ACTION_NAME_EDIT),
+         eq("Data Source/folder/orders"), isNull(), eq(f.principal));
+   }
+
+   @Test
+   void renameAuditsUnderTheOldPathAndRecordsTheNewName() throws Exception {
+      Fixture f = new Fixture();
+      f.existing("folder/orders");
+      when(f.service.getActionName("folder/orders", "sales")).thenReturn(ActionRecord.ACTION_NAME_EDIT);
+      when(f.service.getDataSourceAuditPath(eq("folder/orders"), any(), eq(f.principal)))
+         .thenReturn("Data Source/folder/orders");
+
+      f.controller.updateDatabase("folder/orders", wiz("sales", null), f.principal);
+
+      verify(f.service).saveDatabase(
+         eq("folder/orders"), any(), eq(ActionRecord.ACTION_NAME_EDIT),
+         eq("Data Source/folder/orders"), eq("new Name:sales"), eq(f.principal));
+   }
+
    // ---- G5 ---------------------------------------------------------------------------------
 
    @Test
@@ -202,7 +247,8 @@ class WizDatabaseControllerSaveMessageTest {
       ArgumentCaptor<DataSourceSettingsModel> model =
          ArgumentCaptor.forClass(DataSourceSettingsModel.class);
       verify(f.service).saveDatabase(eq("db/orders"), model.capture(),
-                                     eq(ActionRecord.ACTION_NAME_EDIT), eq(f.principal));
+                                     eq(ActionRecord.ACTION_NAME_EDIT), any(), any(),
+                                     eq(f.principal));
       assertEquals("useSSL=true", model.getValue().dataSource().getInfo().getProperties());
    }
 
@@ -225,7 +271,7 @@ class WizDatabaseControllerSaveMessageTest {
       f.stored.getAuthentication().setCredentialId("stored-id");
       WizDatabaseDefinition withPassword = new WizDatabaseDefinition(
          "orders", null, MySQLDatabaseType.TYPE, new WizNetworkLocation("h", 3306),
-         new WizAuthentication(true, "svc", "new-password"), null, false, -1, 3, null, false, false);
+         new WizAuthentication(true, "svc", "new-password"), null, false, -1, 3, null, false, false, null);
 
       f.controller.updateDatabase("db/orders", withPassword, f.principal);
 
@@ -246,8 +292,8 @@ class WizDatabaseControllerSaveMessageTest {
          "pg", null, type, new WizNetworkLocation("db.example", 5432),
          new WizAuthentication(true, "u", "p"),
          new WizDatabaseInfo("d", null, null, null, null, null, jdbcUrl, null, customEditMode,
-                             customUrl, null),
-         false, -1, 3, null, false, false);
+                             customUrl, null, null),
+         false, -1, 3, null, false, false, null);
    }
 
    @Test
@@ -368,7 +414,7 @@ class WizDatabaseControllerSaveMessageTest {
 
       return new WizDatabaseDefinition(
          name, null, MySQLDatabaseType.TYPE, new WizNetworkLocation("db.example", 3306), auth, null,
-         false, -1, 3, null, false, false);
+         false, -1, 3, null, false, false, null);
    }
 
    private static final class Fixture {
@@ -403,7 +449,8 @@ class WizDatabaseControllerSaveMessageTest {
       AuthenticationDetails savedDefinition(String action, String path) throws Exception {
          ArgumentCaptor<DataSourceSettingsModel> model =
             ArgumentCaptor.forClass(DataSourceSettingsModel.class);
-         verify(service).saveDatabase(eq(path), model.capture(), eq(action), eq(principal));
+         verify(service).saveDatabase(eq(path), model.capture(), eq(action), any(), any(),
+                                      eq(principal));
          return model.getValue().dataSource().getAuthentication();
       }
 

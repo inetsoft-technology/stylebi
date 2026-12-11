@@ -62,12 +62,27 @@ public class RawDataController {
    {
       response.setContentType("text/csv");
       ServletOutputStream outputStream = response.getOutputStream();
-      rawDataService.writeWorksheetTableCsvStream(
-         WizUtil.decodeId(worksheetId),
-         tableName,
-         principal,
-         outputStream
-      );
+
+      try {
+         rawDataService.writeWorksheetTableCsvStream(
+            WizUtil.decodeId(worksheetId),
+            tableName,
+            principal,
+            outputStream
+         );
+      }
+      catch(Exception e) {
+         // text/csv was preset above, and Spring then looks for a converter that writes the error
+         // body as text/csv and finds none, so WizControllerErrorHandler's {error} answer was
+         // never delivered (Bug #83813). The service writes no byte before its checks pass, so
+         // while the response is uncommitted, drop the preset and let the advice answer in JSON.
+         if(!response.isCommitted()) {
+            response.reset();
+            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+         }
+
+         throw e;
+      }
    }
 
    private final RawDataService rawDataService;

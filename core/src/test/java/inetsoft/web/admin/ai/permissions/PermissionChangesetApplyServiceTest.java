@@ -21,6 +21,7 @@ import inetsoft.web.admin.security.PermissionGrant;
 import inetsoft.web.admin.security.SecurityService;
 import inetsoft.sree.security.*;
 import inetsoft.util.Tool;
+import inetsoft.util.audit.ActionRecord;
 import inetsoft.util.audit.Audit;
 import inetsoft.util.audit.AdminChangeRecord;
 import inetsoft.web.admin.ai.AdminChangesetApplyService;
@@ -61,6 +62,8 @@ class PermissionChangesetApplyServiceTest {
    private MockedStatic<Tool> tool;
    private MockedStatic<Audit> auditStatic;
    private Audit auditMock;
+   // building an ActionRecord resolves the caller's organization through the security engine
+   private MockedStatic<SecurityEngine> securityEngineStatic;
 
    @BeforeEach void setUp() {
       planService = new PermissionChangePlanService(securityService, securityEngine);
@@ -97,12 +100,16 @@ class PermissionChangesetApplyServiceTest {
       auditMock = mock(Audit.class);
       auditStatic = mockStatic(Audit.class, withSettings().strictness(Strictness.LENIENT));
       auditStatic.when(Audit::getInstance).thenReturn(auditMock);
+      securityEngineStatic = mockStatic(SecurityEngine.class,
+                                        withSettings().strictness(Strictness.LENIENT));
+      securityEngineStatic.when(SecurityEngine::getSecurity).thenReturn(securityEngine);
    }
 
    @AfterEach void tearDown() {
       orgManagerStatic.close();
       tool.close();
       auditStatic.close();
+      securityEngineStatic.close();
    }
 
    // -------------------------------------------------------------------------
@@ -129,6 +136,7 @@ class PermissionChangesetApplyServiceTest {
       assertNull(result.rollbackFailures());
       verify(securityService).createPermissionGrant(eq("Examples/Census"), eq("ASSET"),
          any(PermissionGrant.class), eq(user));
+      assertModificationHistory(ActionRecord.ACTION_STATUS_SUCCESS);
    }
 
    /**
@@ -178,6 +186,7 @@ class PermissionChangesetApplyServiceTest {
       assertEquals(inetsoft.web.admin.ai.AdminChangesetApplyService.STATUS_APPLIED, result.status());
       verify(securityService).updatePermissionGrant(eq("Examples/Census"), eq("ASSET"),
          eq("bob~;~host-org"), eq("USER"), any(PermissionGrant.class), eq(user));
+      assertModificationHistory(ActionRecord.ACTION_STATUS_SUCCESS);
    }
 
    @Test void appliesADeleteAndReportsApplied() throws Exception {
@@ -199,6 +208,7 @@ class PermissionChangesetApplyServiceTest {
       assertEquals(inetsoft.web.admin.ai.AdminChangesetApplyService.STATUS_APPLIED, result.status());
       verify(securityService).deletePermissionGrant(eq("Examples/Census"), eq("ASSET"),
          eq("bob~;~host-org"), eq("USER"), eq(user));
+      assertModificationHistory(ActionRecord.ACTION_STATUS_SUCCESS);
    }
 
    // -------------------------------------------------------------------------
@@ -306,6 +316,7 @@ class PermissionChangesetApplyServiceTest {
       assertEquals(1, result.rollbackFailures().size());
       assertEquals("ASSET|Examples/Census|USER|bob~;~host-org",
                   result.rollbackFailures().get(0).property());
+      assertModificationHistory(ActionRecord.ACTION_STATUS_FAILURE);
    }
 
    // The null-vs-empty finding (spec section 4/6): when the resource had NO permission entry
@@ -454,9 +465,58 @@ class PermissionChangesetApplyServiceTest {
       verify(securityProvider).removePermission(ResourceType.ASSET, "Examples/Census", null);
    }
 
+   // The change and its rollback each change the permission table, so each writes its own
+   // Modification History row, both naming the resource.
+   @Test void rollbackWritesAModificationHistoryRowForTheAppliedChangeAndForItsUndo()
+      throws Exception
+   {
+      Permission withBob = new Permission();
+      withBob.setUserGrantsForOrg(ResourceAction.READ, Set.of("bob"), "host-org");
+      Permission empty = new Permission();
+
+      when(securityProvider.getPermission(ResourceType.ASSET, "Examples/Census", null))
+         .thenReturn(null, null, null, withBob, empty, null);
+      when(securityProvider.getPermission(ResourceType.ASSET, "Examples/Beta", null))
+         .thenReturn(null, null).thenThrow(new IllegalStateException("provider unavailable"));
+      when(securityService.getPermissionGrant(anyString(), eq("ASSET"), anyString(), eq("USER"),
+         eq(user))).thenReturn(null);
+
+      PermissionChangeRequest bobChange = grantChange("bob", List.of("READ"));
+      PermissionChangeRequest carolChange = grantChange("carol", List.of("READ"));
+      carolChange.setResourcePath("Examples/Beta");
+
+      var result = service.apply(applyRequest("two grants", bobChange, carolChange), user);
+
+      assertEquals(inetsoft.web.admin.ai.AdminChangesetApplyService.STATUS_ROLLED_BACK,
+                  result.status());
+      ArgumentCaptor<ActionRecord> records = ArgumentCaptor.forClass(ActionRecord.class);
+      verify(auditMock, times(3)).auditAction(records.capture(), eq(user));
+      // bob applied, carol failed before any write, bob rolled back
+      assertEquals(List.of("Examples/Census", "Examples/Beta", "Examples/Census"),
+                   records.getAllValues().stream().map(ActionRecord::getObjectName).toList());
+      assertEquals(List.of(ActionRecord.ACTION_STATUS_SUCCESS, ActionRecord.ACTION_STATUS_FAILURE,
+                           ActionRecord.ACTION_STATUS_SUCCESS),
+                   records.getAllValues().stream().map(ActionRecord::getActionStatus).toList());
+   }
+
    // -------------------------------------------------------------------------
    // helpers
    // -------------------------------------------------------------------------
+
+   /**
+    * One apply of a single change writes exactly one Modification History row, the one the EM
+    * Security tab writes: the resource path, object type Permission, action edit, whatever verb
+    * the change used.
+    */
+   private void assertModificationHistory(String expectedStatus) {
+      ArgumentCaptor<ActionRecord> records = ArgumentCaptor.forClass(ActionRecord.class);
+      verify(auditMock, times(1)).auditAction(records.capture(), eq(user));
+      ActionRecord record = records.getValue();
+      assertEquals("Examples/Census", record.getObjectName());
+      assertEquals(ActionRecord.OBJECT_TYPE_OBJECTPERMISSION, record.getObjectType());
+      assertEquals(ActionRecord.ACTION_NAME_EDIT, record.getActionName());
+      assertEquals(expectedStatus, record.getActionStatus());
+   }
 
    private PermissionApplyRequest applyRequest(String task, PermissionChangeRequest... changes)
       throws Exception

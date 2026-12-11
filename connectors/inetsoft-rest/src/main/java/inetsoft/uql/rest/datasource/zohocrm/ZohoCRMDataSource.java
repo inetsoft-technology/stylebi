@@ -66,6 +66,8 @@ import static inetsoft.util.AbstractPasswordEncryption.MASTER_PREFIX;
 })
 public class ZohoCRMDataSource extends EndpointJsonDataSource<ZohoCRMDataSource> {
    static final String TYPE = "Rest.ZohoCRM";
+   // Zoho access tokens live for one hour, used when the token response has no usable expires_in
+   static final long DEFAULT_EXPIRES_IN = 3600L;
 
    public ZohoCRMDataSource() {
       super(TYPE, ZohoCRMDataSource.class);
@@ -81,7 +83,7 @@ public class ZohoCRMDataSource extends EndpointJsonDataSource<ZohoCRMDataSource>
    @Property(label = "Account Domain", required = true)
    @PropertyEditor(tagsMethod = "getAccountDomains", dependsOn = "useCredentialId")
    public String getAccountDomain() {
-      return ((AuthorizationCodeGrant) getCredential()).getAccountDomain();
+      return normalizeAccountDomain(((AuthorizationCodeGrant) getCredential()).getAccountDomain());
    }
 
    public void setAccountDomain(String accountDomain) {
@@ -173,10 +175,31 @@ public class ZohoCRMDataSource extends EndpointJsonDataSource<ZohoCRMDataSource>
       return new String[][] {
          { "United States", "https://accounts.zoho.com" },
          { "Australia", "https://accounts.zoho.com.au" },
-         { "Europe", "https://accounts.zoho.com.eu" },
-         { "India", "https://accounts.zoho.com.in" },
-         { "China", "https://accounts.zoho.com.cn" }
+         { "Europe", "https://accounts.zoho.eu" },
+         { "India", "https://accounts.zoho.in" },
+         { "China", "https://accounts.zoho.com.cn" },
+         { "Japan", "https://accounts.zoho.jp" },
+         { "Canada", "https://accounts.zohocloud.ca" },
+         { "Saudi Arabia", "https://accounts.zoho.sa" },
+         { "United Kingdom", "https://accounts.zoho.uk" }
       };
+   }
+
+   /**
+    * Bug #83439, earlier versions listed Europe and India with hosts that do not exist. Data
+    * sources saved with those values are mapped to the real hosts when they are read, so the
+    * token requests, the editor and equals all see the corrected value.
+    */
+   private static String normalizeAccountDomain(String accountDomain) {
+      if("https://accounts.zoho.com.eu".equals(accountDomain)) {
+         return "https://accounts.zoho.eu";
+      }
+
+      if("https://accounts.zoho.com.in".equals(accountDomain)) {
+         return "https://accounts.zoho.in";
+      }
+
+      return accountDomain;
    }
 
    public void authorize(String sessionId) {
@@ -285,7 +308,7 @@ public class ZohoCRMDataSource extends EndpointJsonDataSource<ZohoCRMDataSource>
             String content = EntityUtils.toString(response.getEntity());
             JsonNode json = new ObjectMapper().readTree(content);
 
-            if(json.has("access_token") && json.has("api_domain")) {
+            if(json.path("access_token").isTextual() && json.path("api_domain").isTextual()) {
                setAccessToken(json.get("access_token").asText());
                setURL(json.get("api_domain").asText());
 
@@ -293,7 +316,14 @@ public class ZohoCRMDataSource extends EndpointJsonDataSource<ZohoCRMDataSource>
                   setRefreshToken(json.get("refresh_token").asText());
                }
 
-               Duration duration = Duration.of(json.get("expires_in").asLong(), ChronoUnit.SECONDS);
+               // Bug #81960, expires_in is only recommended by RFC 6749, so it may be missing
+               long expiresIn = json.path("expires_in").asLong(DEFAULT_EXPIRES_IN);
+
+               if(expiresIn <= 0L) {
+                  expiresIn = DEFAULT_EXPIRES_IN;
+               }
+
+               Duration duration = Duration.of(expiresIn, ChronoUnit.SECONDS);
                Instant instant = Instant.now().plus(duration);
                tokenExpiration = instant.toEpochMilli();
                return true;
@@ -367,7 +397,10 @@ public class ZohoCRMDataSource extends EndpointJsonDataSource<ZohoCRMDataSource>
       }
 
       ZohoCRMDataSource that = (ZohoCRMDataSource) o;
-      return tokenExpiration == that.tokenExpiration;
+      // Bug #81962, the account domain selects the Zoho data center the tokens belong to, and
+      // the credential's equals does not compare it
+      return tokenExpiration == that.tokenExpiration &&
+         Objects.equals(getAccountDomain(), that.getAccountDomain());
    }
 
    @Override

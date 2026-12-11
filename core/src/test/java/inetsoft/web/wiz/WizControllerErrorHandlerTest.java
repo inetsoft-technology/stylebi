@@ -130,6 +130,17 @@ class WizControllerErrorHandlerTest {
          .andExpect(content().string(containsString("pairing code")));
    }
 
+   /** An unknown/expired runtime id is a 404 naming the runtime, not the generic StyleBI-bug 500. */
+   @Test
+   void expiredSheetExceptionMapsToNotFoundNamingTheRuntime() throws Exception {
+      String content = mvc.perform(get("/wiz-test/throw").param("type", "expiredsheet"))
+         .andExpect(status().isNotFound())
+         .andReturn().getResponse().getContentAsString();
+
+      assertTrue(content.contains("ghost-runtime-1"), content);
+      assertFalse(content.contains("StyleBI-side bug"), content);
+   }
+
    /**
     * A capability that is declared but not wired up must say so, not 500. Without this the
     * refusal added to set_column_labels would reach the caller as an opaque server error, which
@@ -297,6 +308,21 @@ class WizControllerErrorHandlerTest {
                   "and it must not carry the catch-all's do-not-retry advice, got: [" + content + "]");
    }
 
+   /** Bug #83364: an abandoned image render holds the claim; the 2 s retry promise is false. */
+   @Test
+   void exportInProgressHeldByAnAbandonedRenderNamesItAndDropsTheTwoSecondPromise()
+      throws Exception
+   {
+      String content = mvc.perform(get("/wiz-test/throw").param("type", "renderholds"))
+         .andExpect(status().isServiceUnavailable())
+         .andReturn().getResponse().getContentAsString();
+
+      assertTrue(content.contains("get_viewsheet_image"), content);
+      assertTrue(content.contains("EXPORT_IN_PROGRESS"), content);
+      assertFalse(content.contains("retry after 2s"), content);
+      assertFalse(content.contains("should succeed once"), content);
+   }
+
    /**
     * Only the export-in-progress subtype is retryable. A plain {@code MessageException} is used
     * throughout core for permanent user-facing errors, so it keeps its old mapping.
@@ -322,6 +348,19 @@ class WizControllerErrorHandlerTest {
          .andExpect(content().string(containsString("INVALID_DEPENDENCY")))
          .andExpect(content().string(org.hamcrest.Matchers.not(
             containsString("StyleBI-side bug"))));
+   }
+
+   /**
+    * The cycle path is not in the exception message (the native Composer shows it as is), so the
+    * Wiz refusal adds it, which is what names the assemblies to the caller.
+    */
+   @Test
+   void aDependencyCycleRefusalNamesTheAssembliesOnTheCycle() throws Exception {
+      mvc.perform(get("/wiz-test/throw").param("type", "invaliddepcycle"))
+         .andExpect(status().isConflict())
+         .andExpect(content().string(containsString(
+            "Dependency cycle found! Cycle: SelectionList1 -> JT -> TA -> SelectionList1.")))
+         .andExpect(content().string(containsString("INVALID_DEPENDENCY")));
    }
 
    /**
@@ -441,6 +480,10 @@ class WizControllerErrorHandlerTest {
                "Renaming column headers is not supported yet.");
          }
 
+         if("expiredsheet".equals(type)) {
+            throw new inetsoft.report.composition.ExpiredSheetException("ghost-runtime-1", null);
+         }
+
          if("invaliduser".equals(type)) {
             throw new inetsoft.util.InvalidUserException(
                "Invalid user found: Principal[Client[admin@172.18.0.1@a2f160d8]] instead of " +
@@ -463,6 +506,10 @@ class WizControllerErrorHandlerTest {
             throw new inetsoft.web.viewsheet.service.ExportInProgressException(
                "Exporting Dashboard in progress, please wait...",
                inetsoft.util.log.LogLevel.INFO, false);
+         }
+
+         if("renderholds".equals(type)) {
+            throw new inetsoft.web.wiz.service.WizRenderHoldsExportException();
          }
 
          if("message".equals(type)) {
@@ -497,6 +544,12 @@ class WizControllerErrorHandlerTest {
 
          if("invaliddep".equals(type)) {
             throw new inetsoft.uql.asset.InvalidDependencyException("Dependency cycle found!");
+         }
+
+         if("invaliddepcycle".equals(type)) {
+            throw new inetsoft.uql.asset.InvalidDependencyException(
+               "Dependency cycle found!",
+               java.util.List.of("SelectionList1", "JT", "TA", "SelectionList1"));
          }
 
          if("unexpected".equals(type)) {

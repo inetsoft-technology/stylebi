@@ -18,6 +18,7 @@
 package inetsoft.web.wiz.viewsheet;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -36,6 +37,7 @@ import inetsoft.report.filter.HighlightGroup;
 import inetsoft.report.filter.TextHighlight;
 import inetsoft.report.internal.Util;
 import inetsoft.report.internal.binding.Field;
+import inetsoft.report.internal.table.PresenterRef;
 import inetsoft.report.internal.table.TableHighlightAttr;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.Condition;
@@ -93,12 +95,14 @@ import inetsoft.web.adhoc.model.chart.ChartFormatConstants;
 import inetsoft.web.composer.model.vs.VSObjectFormatInfoModel;
 import inetsoft.web.composer.vs.controller.FormatPainterService;
 import inetsoft.web.composer.vs.controller.FormatPainterServiceProxy;
+import inetsoft.web.composer.vs.dialog.PresenterPropertySupport;
 import inetsoft.web.composer.vs.objects.command.SetCurrentFormatCommand;
 import inetsoft.web.composer.vs.objects.event.FormatVSObjectEvent;
 import inetsoft.web.composer.vs.objects.event.GetVSObjectFormatEvent;
 import inetsoft.web.vswizard.handler.VSWizardBindingHandler;
 import inetsoft.web.wiz.binding.CalcTableService;
 import inetsoft.web.wiz.dispatch.CapturingCommandDispatcher;
+import inetsoft.web.wiz.dispatch.CommandErrorException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -342,7 +346,38 @@ public class ViewsheetFormatService {
 
       deriveDateSpec(model);
       validateFormatSpec(model, toolName);
+      validatePresenterProperties(model, toolName);
       return model;
+   }
+
+   /**
+    * Refuses {@code presenterProperties} that cannot be stored, before anything is written: an
+    * empty {@code presenter} to put them on, a presenter that does not load, a name that is not
+    * one of its properties, or a value of the wrong type. With no {@code presenter} in the
+    * request the properties go on the presenter already stored, which the painter checks.
+    */
+   private static void validatePresenterProperties(VSObjectFormatInfoModel model, String toolName) {
+      Map<String, Object> properties = model.getPresenterProperties();
+
+      if(properties == null || properties.isEmpty()) {
+         return;
+      }
+
+      String presenter = model.getPresenter();
+
+      if(presenter != null && presenter.isBlank()) {
+         throw new IllegalArgumentException(
+            toolName + ": 'presenterProperties' cannot be set together with an empty 'presenter'.");
+      }
+
+      if(presenter != null) {
+         try {
+            PresenterPropertySupport.validate(presenter, properties);
+         }
+         catch(IllegalArgumentException e) {
+            throw new IllegalArgumentException(toolName + ": " + e.getMessage(), e);
+         }
+      }
    }
 
    /**
@@ -1259,8 +1294,22 @@ public class ViewsheetFormatService {
       }
    }
 
-   /** The effective format of a chart sub-region, read back after a write or on request. */
-   public record ChartRegionFormatResult(VSObjectFormatInfoModel format, List<String> warnings) {
+   /**
+    * The effective format of a chart sub-region, read back after a write or on request.
+    *
+    * @param definedKeys on a read, the keys of {@code format} the user stored on the region
+    *                    ({@code color, backgroundColor, backgroundAlpha, font, align, format});
+    *                    the other keys are defaults, so an empty list means the region was never
+    *                    formatted (Bug #82419). Null (omitted from the JSON) after a write, and
+    *                    when the answer is not known.
+    */
+   public record ChartRegionFormatResult(VSObjectFormatInfoModel format, List<String> warnings,
+                                         @JsonInclude(JsonInclude.Include.NON_NULL)
+                                         List<String> definedKeys)
+   {
+      public ChartRegionFormatResult(VSObjectFormatInfoModel format, List<String> warnings) {
+         this(format, warnings, null);
+      }
    }
 
    private record ChartRegion(String painterRegion, String column, int index) {
@@ -1515,11 +1564,28 @@ public class ViewsheetFormatService {
    {
       RuntimeViewsheet rvs = sessions.resolve(sessionToken, user);
       ChartRegion region = resolveChartRegion(rvs, request);
+      VSObjectFormatInfoModel model = painter.getChartRegionFormatModel(
+         rvs.getID(), user, request.assembly(), region.painterRegion(), region.index(),
+         region.column(), false);
       return new ChartRegionFormatResult(
-         painter.getChartRegionFormatModel(rvs.getID(), user, request.assembly(),
-                                           region.painterRegion(), region.index(),
-                                           region.column(), false),
-         List.of());
+         model, List.of(),
+         model == null ? null : definedRegionKeys(rvs.getID(), user, request.assembly(),
+                                                  region.painterRegion(), region.index(),
+                                                  region.column(), false));
+   }
+
+   /**
+    * The keys the user stored on a chart text region (see {@code
+    * FormatPainterService#getChartRegionDefinedKeys}), or null when the painter has no answer, so
+    * the read still answers and the caller falls back to the effective values.
+    */
+   private List<String> definedRegionKeys(String runtimeId, Principal user, String assembly,
+                                          String painterRegion, int index, String column,
+                                          boolean ignoreTextField)
+      throws Exception
+   {
+      return painter.getChartRegionDefinedKeys(runtimeId, user, assembly, painterRegion, index,
+                                               column, ignoreTextField);
    }
 
    public ChartRegionFormatResult setChartRegionFormat(String sessionToken, Principal user,
@@ -1574,6 +1640,120 @@ public class ViewsheetFormatService {
          rvs.getID(), user, request.assembly(), region.painterRegion(), region.index(),
          region.column(), false);
       return new ChartRegionFormatResult(after, new ArrayList<>(warnings));
+   }
+
+   /**
+    * One part of a {@link #copyFormat} call: the body of an existing {@code set_format}
+    * ({@code kind} "format") or {@code set_chart_region_format} ({@code kind} "region") request.
+    */
+   public record FormatCopyPart(String kind, FormatRequest format, ChartRegionFormatRequest region)
+   {
+   }
+
+   /** The parts of a Format Painter copy, in the order they are applied. */
+   public record FormatCopyRequest(List<FormatCopyPart> parts) {
+   }
+
+   /**
+    * What one part did.
+    *
+    * @param ok       false when the part was refused or failed; nothing else is rolled back
+    * @param error    the refusal or failure message when {@code ok} is false, else null
+    * @param warnings the warnings that part's own route reports
+    */
+   public record FormatCopyPartResult(String kind, boolean ok, String error, List<String> warnings)
+   {
+   }
+
+   /**
+    * @param parts     one entry per requested part, in request order
+    * @param undoSteps how many undo steps the whole copy added: 1 when any part was applied
+    * @param warnings  call-level warnings (the paired browser was not refreshed)
+    */
+   public record FormatCopyResult(List<FormatCopyPartResult> parts, int undoSteps,
+                                  List<String> warnings)
+   {
+   }
+
+   /** The most parts one copy may carry. */
+   static final int MAX_COPY_PARTS = 500;
+
+   /**
+    * Applies several format writes as ONE undo step (Bug #82419, the Format Painter): every part
+    * goes through the same {@link #setFormat} / {@link #setChartRegionFormat} a single write
+    * does, so each part's validation, refusals and warnings are unchanged, but the session adds a
+    * single checkpoint and does a single refresh for the lot ({@link
+    * ViewsheetSessionService#batch}). A part that is refused or fails is reported and the rest
+    * still run; nothing is rolled back, and the one checkpoint covers whatever was applied.
+    */
+   public FormatCopyResult copyFormat(String sessionToken, Principal user,
+                                      FormatCopyRequest request, String linkUri)
+      throws Exception
+   {
+      if(request == null || request.parts() == null || request.parts().isEmpty()) {
+         throw new IllegalArgumentException(
+            "format/copy requires 'parts' with at least one part.");
+      }
+
+      if(request.parts().size() > MAX_COPY_PARTS) {
+         throw new IllegalArgumentException(
+            "format/copy takes at most " + MAX_COPY_PARTS + " parts; got " +
+            request.parts().size() + ".");
+      }
+
+      for(int i = 0; i < request.parts().size(); i++) {
+         FormatCopyPart part = request.parts().get(i);
+         String where = "format/copy parts[" + i + "]";
+
+         if(part == null || part.kind() == null) {
+            throw new IllegalArgumentException(
+               where + " needs a 'kind': \"format\" (with 'format') or \"region\" (with 'region').");
+         }
+
+         if("format".equals(part.kind())) {
+            if(part.format() == null) {
+               throw new IllegalArgumentException(
+                  where + ": kind \"format\" requires 'format', a set_format request body.");
+            }
+         }
+         else if("region".equals(part.kind())) {
+            if(part.region() == null) {
+               throw new IllegalArgumentException(
+                  where + ": kind \"region\" requires 'region', a set_chart_region_format " +
+                  "request body.");
+            }
+         }
+         else {
+            throw new IllegalArgumentException(
+               where + ": unknown kind '" + part.kind() + "'; use \"format\" or \"region\".");
+         }
+      }
+
+      List<FormatCopyPartResult> results = new ArrayList<>();
+      ViewsheetSessionService.BatchResult<Void> batch = sessions.batch(
+         sessionToken, user, () -> {
+            for(FormatCopyPart part : request.parts()) {
+               try {
+                  List<String> warnings = "format".equals(part.kind()) ?
+                     setFormat(sessionToken, user, part.format(), linkUri).warnings() :
+                     setChartRegionFormat(sessionToken, user, part.region(), linkUri).warnings();
+                  results.add(new FormatCopyPartResult(
+                     part.kind(), true, null, warnings == null ? List.of() : warnings));
+               }
+               catch(IllegalArgumentException | IllegalStateException |
+                     CommandErrorException e)
+               {
+                  results.add(new FormatCopyPartResult(part.kind(), false, e.getMessage(),
+                                                       List.of()));
+               }
+            }
+
+            return null;
+         });
+
+      return new FormatCopyResult(
+         results, batch.checkpoints(),
+         batch.notDelivered() == null ? List.of() : List.of(batch.notDelivered()));
    }
 
    public FormatResult setFormat(String sessionToken, Principal user, FormatRequest request,
@@ -1902,7 +2082,7 @@ public class ViewsheetFormatService {
                   data.add(requirePaths(
                      computeHeaderRegionPaths(rvs, name, request.field(),
                                               HEADER_ROW.equals(target)),
-                     name, "header"));
+                     name, "header", request.field()));
                }
 
                event.setData(data);
@@ -2565,6 +2745,21 @@ public class ViewsheetFormatService {
    private static TableDataPath[] requirePaths(TableDataPath[] paths, String name,
                                                String region)
    {
+      return requirePaths(paths, name, region, null);
+   }
+
+   private static TableDataPath[] requirePaths(TableDataPath[] paths, String name,
+                                               String region, String field)
+   {
+      if((paths == null || paths.length == 0) && field != null && !field.isBlank()) {
+         throw new IllegalArgumentException(
+            "set_format: could not find any " + region + " cells on '" + name + "' for field '" +
+            field + "' to format (no rendered " + region + " cell of that field matched, or the " +
+            "data could not be computed); the request was not applied as a whole-table format. " +
+            "Render or refresh the viewsheet and try again, omit 'field' to format every " +
+            region + " cell, or use target 'object'.");
+      }
+
       if(paths == null || paths.length == 0) {
          throw new IllegalArgumentException(
             "set_format: could not find any " + region + " cells on '" + name + "' to format " +
@@ -3836,6 +4031,13 @@ public class ViewsheetFormatService {
          }
       }
 
+      // A measure key named exactly wins: the second copy of a duplicated measure renders the
+      // first copy's text in its header cell, so matching on labels alone calls both of them
+      // "Sum(X)" and refuses the exact name as ambiguous.
+      if(labels.containsKey(field)) {
+         return field;
+      }
+
       List<String> matches = new ArrayList<>();
 
       for(Map.Entry<String, Set<String>> entry : labels.entrySet()) {
@@ -4327,6 +4529,16 @@ public class ViewsheetFormatService {
                }
 
                out.put("format", toChartTextWireFormat(model));
+               List<String> defined = definedRegionKeys(
+                  rvs.getID(), user, assembly,
+                  PLOT_LABEL.equals(target) ? ChartFormatConstants.PLOT_AREA :
+                     ChartFormatConstants.TEXT, 0, column, PLOT_LABEL.equals(target));
+
+               if(defined != null) {
+                  // which keys the user stored; the rest of 'format' is the effective default
+                  out.put("definedKeys", defined);
+               }
+
                return out;
             }
 
@@ -4739,12 +4951,20 @@ public class ViewsheetFormatService {
       if(!(user.isPresenterDefined() || user.isPresenterValueDefined())) {
          drop.add("presenter");
       }
+      else {
+         PresenterRef ref = user.isPresenterValueDefined() ? user.getPresenterValue() :
+            user.getPresenter();
+         all.put("presenterProperties", PresenterPropertySupport.toWire(ref));
+      }
 
       all.keySet().removeIf(key -> drop.contains(key) || all.get(key) == null);
       return all;
    }
 
-   /** A chart text region's format: the keys that region's reader fills, empty ones left out. */
+   /**
+    * A chart text region's format: the keys that region's reader fills, empty ones left out. The
+    * value format keys are the same ones {@code set_format} takes, so a read feeds back unchanged.
+    */
    private static Map<String, Object> toChartTextWireFormat(VSObjectFormatInfoModel model) {
       Map<String, Object> out = new LinkedHashMap<>();
       out.put("color", model.getColor());
@@ -4752,6 +4972,15 @@ public class ViewsheetFormatService {
       out.put("backgroundAlpha", model.getBackgroundAlpha());
       out.put("font", model.getFont());
       out.put("align", model.getAlign());
+      out.put("format", model.getFormat());
+      out.put("formatSpec", model.getFormatSpec());
+      out.put("dateSpec", model.getDateSpec());
+
+      // the model defaults padding to true and only the padding-off variant needs to travel
+      if(!model.isDurationPadZeros()) {
+         out.put("durationPadZeros", false);
+      }
+
       out.values().removeIf(value -> value == null || "".equals(value));
       return out;
    }

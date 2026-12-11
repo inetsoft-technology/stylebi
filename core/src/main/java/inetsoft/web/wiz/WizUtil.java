@@ -24,7 +24,10 @@ import inetsoft.report.filter.DCMergeCell;
 import inetsoft.report.composition.ExpiredSheetException;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.sree.security.ResourceAction;
+import inetsoft.sree.security.ResourceType;
 import inetsoft.sree.security.SRPrincipal;
+import inetsoft.sree.security.SecurityEngine;
+import inetsoft.sree.security.SecurityException;
 import inetsoft.uql.XPrincipal;
 import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.AssetEntry;
@@ -45,58 +48,25 @@ import java.util.Locale;
 
 public class WizUtil {
    /**
-    * Returns a copy of a wiz principal (same name, roles, groups and organization) with the "wiz"
-    * tag removed, so permission checks on it are evaluated against the real user's grants instead
-    * of being approved unconditionally by {@code WizDelegatingCheckPermissionStrategy}. Any other
-    * principal is returned as is.
+    * {@code securityEngine.checkPermission} for the request principal. The principal carries the
+    * user's real roles, groups and organization, so the answer is the one a direct session of the
+    * same user would get.
     */
-   public static Principal nonWizCopy(Principal user) {
-      if(!SRPrincipal.isWizPrincipal(user)) {
-         return user;
-      }
-
-      SRPrincipal real = new SRPrincipal((SRPrincipal) user);
-      real.setProperty("wiz", null);
-      return real;
+   public static boolean checkPermission(SecurityEngine engine, Principal principal,
+                                         ResourceType type, String resource,
+                                         ResourceAction action)
+      throws SecurityException
+   {
+      return engine.checkPermission(principal, type, resource, action);
    }
 
    /**
-    * The principal an agent save is permission-checked as: {@link #nonWizCopy} with the login
-    * check skipped. REPORT/ASSET checks, unlike VIEWSHEET_ACTION, require
-    * {@code SecurityEngine.isLogin}, which a plugin request's principal only satisfies through
-    * the wiz tag; skipping it keeps the check from depending on the browser session still being
-    * live. Nothing else changes: grants are still evaluated for the real roles, groups and
-    * organization.
-    */
-   public static XPrincipal saveCheckPrincipal(XPrincipal user) {
-      if(!SRPrincipal.isWizPrincipal(user)) {
-         return user;
-      }
-
-      XPrincipal real = (XPrincipal) nonWizCopy(user);
-      real.setIgnoreLogin(true);
-      return real;
-   }
-
-   /**
-    * The principal a Viewer toolbar action ({@code VIEWSHEET_TOOLBAR_ACTION}, e.g. Export) is
-    * permission-checked as, for Redmine #80497: {@link #saveCheckPrincipal} for a wiz principal,
-    * the principal itself otherwise. Unlike VIEWSHEET_ACTION, a toolbar action requires
-    * {@code SecurityEngine.isLogin}, so a bare {@link #nonWizCopy} would throw
-    * {@code security.login.error} for a plugin user whose session is not in the engine's
-    * logged-in map. Use it only for the permission check, never for the work itself.
-    */
-   public static Principal toolbarCheckPrincipal(Principal user) {
-      return user instanceof XPrincipal ? saveCheckPrincipal((XPrincipal) user) : user;
-   }
-
-   /**
-    * Redmine #79530: refuses an agent save the real user could not make from the Composer. The
-    * engine's own WRITE checks in {@code AbstractAssetEngine.setSheet} are approved for a wiz
-    * principal, so this repeats them on {@link #saveCheckPrincipal}: WRITE on the target when it
+    * Refuses an agent save the real user could not make from the Composer, before anything is
+    * written. It repeats the engine's own WRITE checks in {@code AbstractAssetEngine.setSheet}
+    * up front so that a refusal comes before any folder is created: WRITE on the target when it
     * is already stored (overwrite), otherwise WRITE on its parent folder, or on the nearest
-    * existing ancestor when the parent is missing. Run it before any folder is created or
-    * anything is written. A non-wiz principal is left to the engine's own checks.
+    * existing ancestor when the parent is missing. A non-wiz principal is left to the engine's
+    * own checks.
     *
     * @param kind "viewsheet" or "worksheet", for the error text.
     */
@@ -108,7 +78,7 @@ public class WizUtil {
          return;
       }
 
-      XPrincipal real = saveCheckPrincipal(user);
+      XPrincipal real = user;
 
       try {
          AssetEntry target = entry;
@@ -266,7 +236,9 @@ public class WizUtil {
    /**
     * Applies the sampled-preview row cap to a worksheet's DETAIL tables, leaving any lookup table
     * injected purely to label a foreign key uncapped. Pass {@code maxRows <= 0} for full data, which
-    * clears a cap left by an earlier sampled render on the same runtime.
+    * restores each table's own stored cap (including the "no limit" encoding), clearing a cap left by
+    * an earlier sampled render on the same runtime. A positive sample never raises a table's own cap:
+    * the effective cap is {@code min(own cap, sample)} (bug #83696).
     *
     * <p>Bug #75989. {@code WorksheetInfo.setDesignMaxRows} is worksheet-WIDE, so it capped every table
     * assembly independently — including the few-row lookup wiz injects to turn an FK id into a name.
@@ -289,16 +261,39 @@ public class WizUtil {
          return;
       }
 
-      final int cap = Math.max(maxRows, 0);
+      final int sample = Math.max(maxRows, 0);
 
       // Never worksheet-wide (that is the bug). Cleared unconditionally so a cap set by an earlier
       // render of this same runtime cannot linger once the caller asks for full data.
       ws.getWorksheetInfo().setDesignMaxRows(0);
 
-      for(Assembly assembly : ws.getAssemblies()) {
-         if(assembly instanceof inetsoft.uql.asset.TableAssembly table) {
-            final String name = table.getName();
-            table.setMaxRows(name != null && name.contains(FK_LABEL_LOOKUP_INFIX) ? 0 : cap);
+      synchronized(PREVIEW_CAPS) {
+         final PreviewCapState state = PREVIEW_CAPS.computeIfAbsent(ws, k -> new PreviewCapState());
+         state.sample = sample;
+
+         for(Assembly assembly : ws.getAssemblies()) {
+            if(assembly instanceof inetsoft.uql.asset.TableAssembly table) {
+               final var info = table.getTableInfo();
+               final String name = table.getName();
+               final int stored = info.getStoredMaxRows();
+               int[] caps = state.tables.get(name);
+
+               // #83696: a table's own cap (tabular/JDBC maxRows) lives in the same field as the
+               // sample cap. Remember what the table had before the first sample write, and treat a
+               // value this method did not write as a fresh user choice.
+               if(caps == null || caps[1] != stored) {
+                  caps = new int[] { stored, stored };
+                  state.tables.put(name, caps);
+               }
+
+               final int original = caps[0];
+               final boolean lookup = name != null && name.contains(FK_LABEL_LOOKUP_INFIX);
+               final int target = lookup || sample == 0 ? original
+                  : original > 0 ? Math.min(original, sample) : sample;
+
+               info.setMaxRows(target);
+               caps[1] = target;
+            }
          }
       }
    }
@@ -313,30 +308,30 @@ public class WizUtil {
     * sampled. Left reading designMaxRows, the first silently claimed a sampled chart was full data and
     * the second silently promoted it to full data.
     *
-    * Reads the DETAIL tables only, mirroring how the cap is applied: an injected FK-label lookup is
-    * intentionally uncapped, so including it would always report 0.
+    * Returns the cap {@link #applySampledPreviewCap} was last asked for, not the tables' stored caps:
+    * a table's own maxRows (#83696) is not a sample the caller can opt out of, and reporting it as one
+    * would also re-apply it as a "sample" on the lazy re-fetch.
     */
    public static int sampledPreviewCap(inetsoft.uql.asset.Worksheet ws) {
       if(ws == null) {
          return 0;
       }
 
-      int cap = 0;
-
-      for(Assembly assembly : ws.getAssemblies()) {
-         if(assembly instanceof inetsoft.uql.asset.TableAssembly table) {
-            final String name = table.getName();
-
-            if(name != null && name.contains(FK_LABEL_LOOKUP_INFIX)) {
-               continue;
-            }
-
-            cap = Math.max(cap, table.getMaxRows());
-         }
+      synchronized(PREVIEW_CAPS) {
+         final PreviewCapState state = PREVIEW_CAPS.get(ws);
+         return state == null ? 0 : state.sample;
       }
-
-      return cap;
    }
+
+   /** Per-worksheet bookkeeping that lets the sample cap coexist with the tables' own caps. */
+   private static final class PreviewCapState {
+      int sample;
+      /** table name -> {stored cap before any sample write, stored cap last written here} */
+      final java.util.Map<String, int[]> tables = new java.util.HashMap<>();
+   }
+
+   private static final java.util.Map<inetsoft.uql.asset.Worksheet, PreviewCapState> PREVIEW_CAPS =
+      new java.util.WeakHashMap<>();
 
    /**
     * Reduce one chart-data cell to something worth putting on the wire.

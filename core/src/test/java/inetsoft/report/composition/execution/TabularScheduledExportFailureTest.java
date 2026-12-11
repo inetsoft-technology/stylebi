@@ -18,6 +18,7 @@
 package inetsoft.report.composition.execution;
 
 import inetsoft.report.TableLens;
+import inetsoft.report.internal.XNodeMetaTable;
 import inetsoft.report.XSessionManager;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.sree.RepletRequest;
@@ -178,8 +179,11 @@ class TabularScheduledExportFailureTest {
       assertNotNull(TableLoadException.find(ex), String.valueOf(ex));
       assertTrue(String.valueOf(ex.getMessage()).contains(MESSAGE), String.valueOf(ex));
 
-      TableLens lens = query(new VariableTable());
-      assertFalse(lens.moreRows(1));
+      // an interactive read reports the connector failure instead of an empty table: no lens,
+      // the connector's message left for the caller, and the failure is not cached either
+      assertNull(query(new VariableTable()));
+      String cause = XNodeMetaTable.LAST_FAILED_QUERY_MESSAGE.get();
+      assertTrue(String.valueOf(cause).contains(MESSAGE), String.valueOf(cause));
       assertEquals(2, RUNS.get(), "the failed scheduled result must not be cached");
    }
 

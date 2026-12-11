@@ -24,10 +24,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import java.security.Principal;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.function.LongSupplier;
@@ -84,6 +87,71 @@ public class SheetSessionService {
    /** What {@link #endedReason} answers for a viewer session that ended with its page. */
    public static final String VIEWER_CLOSED = "viewer-closed";
 
+   /**
+    * What {@link #endedReason} answers for a Composer session (Bug #82242) that ended because its
+    * Composer browser tab was reloaded or closed.
+    */
+   public static final String COMPOSER_CLOSED = "composer-closed";
+
+   /**
+    * What {@link #endedReason} answers for a session the user ended with the Composer's
+    * Disconnect button.
+    */
+   public static final String USER_DISCONNECTED = "user-disconnected";
+
+   /** Why a session or code no longer works: the user disconnected the agent in the Composer. */
+   public static final String USER_DISCONNECTED_TEXT =
+      "The user ended the Composer pairing (Disconnect in the Composer toolbar), which ended " +
+      "every agent connection to that Composer tab. The sheets and any unsaved edits are still " +
+      "open in the Composer. Do not retry: ask the user to click the link icon in the Composer " +
+      "toolbar for a new code and run connect_sheet with it.";
+
+   /**
+    * The exception for a token that no longer resolves: the user-disconnected text when that is
+    * why, otherwise {@code genericText}. Same kind either way, so the plugin's reaper still clears
+    * the session.
+    */
+   public static PairingException notLive(SheetSessionService sessions, String token,
+                                          String genericText)
+   {
+      if(sessions != null && USER_DISCONNECTED.equals(sessions.endedReason(token))) {
+         return new PairingException(PairingException.Kind.SESSION_EXPIRED,
+                                     USER_DISCONNECTED_TEXT);
+      }
+
+      return new PairingException(PairingException.Kind.SESSION_EXPIRED, genericText);
+   }
+
+   /**
+    * How long a Composer session outlives its socket. A page that reconnects re-points the
+    * session within this window ({@link #rebindComposer}); a reload or a closed tab never does, so
+    * the session ends once it elapses. The old socket's disconnect can be processed before or
+    * after the new connection's rebind, which is why this is a grace and not an immediate end.
+    */
+   public static final long COMPOSER_GRACE_MILLIS = 30_000L;
+
+   /**
+    * Server-only facts about each live Composer session, keyed by token: the page's own tab id,
+    * the browser principal sheets are opened as, and every socket id the page has used (the
+    * mint's and each reconnect's), so the tab's open sheets can still be found by the socket id a
+    * runtime was stamped with before a reconnect. Removed with the session.
+    */
+   private final ConcurrentHashMap<String, ComposerInfo> composerInfos;
+
+   /** Composer sessions whose socket closed, keyed by token: when it closed. Cleared by a rebind. */
+   private final ConcurrentHashMap<String, Long> composerDisconnectedAt;
+
+   /** Like {@link #viewerTombstones}, for Composer sessions that ended with their tab. */
+   private final ConcurrentHashMap<String, Long> composerTombstones;
+
+   /**
+    * Like {@link #viewerTombstones}, for Composer sessions and the tab's sheet sessions that the
+    * user ended with the Composer's Disconnect button.
+    */
+   private final ConcurrentHashMap<String, Long> userDisconnectTombstones;
+
+   private record ComposerInfo(String tabId, Principal browser, Set<String> socketIds) {}
+
    private record PaneKey(String socketSessionId, String runtimeId, EditorContext editorContext) {}
 
    /** Non-null wrapper around a possibly-null {@code editorContext} -- see {@link #focusStacks}. */
@@ -118,6 +186,10 @@ public class SheetSessionService {
       this.focusStacks = new ConcurrentHashMap<>();
       this.paneStates = new ConcurrentHashMap<>();
       this.viewerTombstones = new ConcurrentHashMap<>();
+      this.composerInfos = new ConcurrentHashMap<>();
+      this.composerDisconnectedAt = new ConcurrentHashMap<>();
+      this.composerTombstones = new ConcurrentHashMap<>();
+      this.userDisconnectTombstones = new ConcurrentHashMap<>();
    }
 
    /**
@@ -140,6 +212,10 @@ public class SheetSessionService {
       this.focusStacks = new ConcurrentHashMap<>();
       this.paneStates = new ConcurrentHashMap<>();
       this.viewerTombstones = new ConcurrentHashMap<>();
+      this.composerInfos = new ConcurrentHashMap<>();
+      this.composerDisconnectedAt = new ConcurrentHashMap<>();
+      this.composerTombstones = new ConcurrentHashMap<>();
+      this.userDisconnectTombstones = new ConcurrentHashMap<>();
    }
 
    /** Test-only constructor: exercises the {@link #broadcast} call sites without needing the
@@ -152,6 +228,10 @@ public class SheetSessionService {
       this.focusStacks = new ConcurrentHashMap<>();
       this.paneStates = new ConcurrentHashMap<>();
       this.viewerTombstones = new ConcurrentHashMap<>();
+      this.composerInfos = new ConcurrentHashMap<>();
+      this.composerDisconnectedAt = new ConcurrentHashMap<>();
+      this.composerTombstones = new ConcurrentHashMap<>();
+      this.userDisconnectTombstones = new ConcurrentHashMap<>();
    }
 
    /** Test constructor: shares the sessions map (and focus stacks) of an existing service with a
@@ -164,6 +244,10 @@ public class SheetSessionService {
       this.focusStacks = source.focusStacks;
       this.paneStates = source.paneStates;
       this.viewerTombstones = source.viewerTombstones;
+      this.composerInfos = source.composerInfos;
+      this.composerDisconnectedAt = source.composerDisconnectedAt;
+      this.composerTombstones = source.composerTombstones;
+      this.userDisconnectTombstones = source.userDisconnectTombstones;
    }
 
    public JoinSession open(String runtimeId, String ownerIdentity, SheetType sheetType,
@@ -193,11 +277,60 @@ public class SheetSessionService {
       return s;
    }
 
-   /** Returns the session (TTL refreshed) iff present, unexpired, and owned by agentIdentity; else null. */
+   /**
+    * Opens a Composer session (Bug #82242): bound to the owner and the Composer tab's socket, to
+    * no runtime. Its {@code runtimeId} is the sentinel the grant carried and never changes, so it
+    * matches no runtime-keyed lookup here. Only {@link #resolveActing} and the Composer-only
+    * methods below ever return it; {@link #resolve} and {@link #peek} do not, so no sheet endpoint
+    * can act on a Composer token.
+    *
+    * @param tabId   the page's own id, used to re-point the session after a reconnect
+    * @param browser the browser principal sheets opened through this session are opened as
+    */
+   public JoinSession openComposer(String runtimeId, String ownerIdentity, String socketSessionId,
+                                   String socketUserName, String tabId, Principal browser)
+   {
+      String token = newToken();
+      JoinSession s = new JoinSession(token, runtimeId, ownerIdentity, SheetType.COMPOSER,
+                                      clock.getAsLong(), TTL_MILLIS,
+                                      JoinSession.ConnectionMode.PAIRED, socketSessionId,
+                                      socketUserName, null);
+      Set<String> socketIds = ConcurrentHashMap.newKeySet();
+      socketIds.add(socketSessionId);
+      composerInfos.put(token, new ComposerInfo(tabId, browser, socketIds));
+      sessions.put(token, s);
+      return s;
+   }
+
+   /** Whether {@code s} is a Composer session rather than a sheet session. */
+   public static boolean isComposer(JoinSession s) {
+      return s != null && s.sheetType() == SheetType.COMPOSER;
+   }
+
+   /**
+    * Returns the session (TTL refreshed) iff present, unexpired, owned by agentIdentity and a
+    * SHEET session; else null. A Composer session is never returned here: every sheet endpoint
+    * resolves through this, and a Composer token names no sheet. See {@link #resolveActing}.
+    */
    public JoinSession resolve(String token, String agentIdentity) {
+      return resolve(token, agentIdentity, false);
+   }
+
+   /**
+    * {@link #resolve} that also accepts a Composer session, for the callers that only need a
+    * session's browser connection and owner: opening, creating and attaching a sheet. A Composer
+    * session whose socket has been gone longer than {@link #COMPOSER_GRACE_MILLIS} is ended here
+    * and answers {@code null} with {@link #endedReason} {@link #COMPOSER_CLOSED}.
+    */
+   public JoinSession resolveActing(String token, String agentIdentity) {
+      return resolve(token, agentIdentity, true);
+   }
+
+   private JoinSession resolve(String token, String agentIdentity, boolean allowComposer) {
       if (token == null) return null;
       JoinSession s = sessions.get(token);
       if (s == null || s.isExpired(clock.getAsLong()) || !s.ownerIdentity().equals(agentIdentity)) return null;
+      if (isComposer(s) && (!allowComposer || endComposerIfGone(s))) return null;
       // Full 11-arg canonical constructor, NOT the 10-arg back-compat overload -- that overload
       // defaults followFocusEnabled to false, which would silently un-opt-in every session on
       // its very next refresh. Must carry s.followFocusEnabled() through explicitly.
@@ -206,8 +339,23 @@ public class SheetSessionService {
                                               s.connectionMode(), s.socketSessionId(),
                                               s.socketUserName(), s.editorContext(),
                                               s.followFocusEnabled());
-      sessions.put(token, refreshed);
-      return refreshed;
+
+      // Compare-and-set, not put: a concurrent rebind (rebindComposer/rebindSocket) or end of
+      // this session must not be undone by a refresh based on the value read above (Bug #82242).
+      // When the entry changed meanwhile, the current one is answered, re-checked like above.
+      if(sessions.replace(token, s, refreshed)) {
+         return refreshed;
+      }
+
+      JoinSession current = sessions.get(token);
+
+      if(current == null || current.isExpired(clock.getAsLong()) ||
+         !current.ownerIdentity().equals(agentIdentity) || isComposer(current) && !allowComposer)
+      {
+         return null;
+      }
+
+      return current;
    }
 
    /**
@@ -218,14 +366,180 @@ public class SheetSessionService {
    public JoinSession peek(String token, String agentIdentity) {
       if (token == null) return null;
       JoinSession s = sessions.get(token);
-      if (s == null || s.isExpired(clock.getAsLong()) || !s.ownerIdentity().equals(agentIdentity)) return null;
+      if (s == null || isComposer(s) || s.isExpired(clock.getAsLong()) || !s.ownerIdentity().equals(agentIdentity)) return null;
       return s;
+   }
+
+   /**
+    * The Composer session {@code token} names, if it is live and owned by {@code agentIdentity};
+    * else {@code null}. Does not refresh the TTL. Ends a session whose socket outlived its grace,
+    * like {@link #resolveActing}.
+    */
+   public JoinSession peekComposer(String token, String agentIdentity) {
+      if (token == null) return null;
+      JoinSession s = sessions.get(token);
+      if (!isComposer(s) || s.isExpired(clock.getAsLong()) || !s.ownerIdentity().equals(agentIdentity)) return null;
+      return endComposerIfGone(s) ? null : s;
+   }
+
+   /**
+    * Whether the Composer session {@code token} has lost its socket and is waiting out its grace
+    * (a reconnect may still re-point it). {@code false} for any other token.
+    */
+   public boolean isComposerDisconnected(String token) {
+      return token != null && composerDisconnectedAt.containsKey(token);
+   }
+
+   /** The browser principal of Composer session {@code token}, or {@code null}. */
+   public Principal composerBrowser(String token) {
+      ComposerInfo info = token == null ? null : composerInfos.get(token);
+      return info == null ? null : info.browser();
+   }
+
+   /**
+    * Every socket id the page of Composer session {@code token} has used (the mint's and each
+    * reconnect's); empty for any other token.
+    */
+   public Set<String> composerSocketIds(String token) {
+      ComposerInfo info = token == null ? null : composerInfos.get(token);
+      return info == null ? Set.of() : Set.copyOf(info.socketIds());
+   }
+
+   /**
+    * Whether a live Composer session other than {@code exceptToken} is bound to
+    * {@code socketSessionId}: the tab stays shown as connected while one is.
+    */
+   public boolean hasComposerSessionOn(String socketSessionId, String exceptToken) {
+      if(socketSessionId == null) {
+         return false;
+      }
+
+      long now = clock.getAsLong();
+
+      for(JoinSession s : sessions.values()) {
+         if(isComposer(s) && !s.isExpired(now) && !s.sessionToken().equals(exceptToken) &&
+            socketSessionId.equals(s.socketSessionId()))
+         {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   /**
+    * Ends {@code s}, a Composer session, if its socket closed more than
+    * {@link #COMPOSER_GRACE_MILLIS} ago, leaving a {@link #COMPOSER_CLOSED} tombstone.
+    *
+    * @return whether it ended
+    */
+   private boolean endComposerIfGone(JoinSession s) {
+      Long closedAt = composerDisconnectedAt.get(s.sessionToken());
+
+      if(closedAt == null || clock.getAsLong() - closedAt < COMPOSER_GRACE_MILLIS) {
+         return false;
+      }
+
+      List<JoinSession> ended =
+         removeSessionsIf(x -> x.sessionToken().equals(s.sessionToken()));
+      tombstoneComposerSessions(ended);
+      notifyAgentInactive(ended);
+      return true;
+   }
+
+   /** Ends every Composer session whose socket has been gone longer than its grace. */
+   @Scheduled(fixedDelay = 10_000)
+   void evictClosedComposers() {
+      long now = clock.getAsLong();
+      List<JoinSession> ended = removeSessionsIf(s -> {
+         Long closedAt = composerDisconnectedAt.get(s.sessionToken());
+         return isComposer(s) && closedAt != null && now - closedAt >= COMPOSER_GRACE_MILLIS;
+      });
+      tombstoneComposerSessions(ended);
+      notifyAgentInactive(ended);
+   }
+
+   private void tombstoneComposerSessions(List<JoinSession> ended) {
+      long now = clock.getAsLong();
+
+      for(JoinSession s : ended) {
+         if(isComposer(s)) {
+            composerTombstones.put(s.sessionToken(), now);
+         }
+      }
+   }
+
+   /**
+    * Points every Composer session {@code ownerIdentity} holds for the page {@code tabId} at the
+    * page's new socket, after that page reconnected (Bug #82242), and lifts the end the old
+    * socket's disconnect scheduled. A reload makes a new page with a new tab id, so it never
+    * matches and its sessions end with their grace. The {@code runtimeId} sentinel is kept.
+    *
+    * @return the sessions that were re-pointed
+    */
+   public List<JoinSession> rebindComposer(String ownerIdentity, String tabId,
+                                           String socketSessionId, String socketUserName)
+   {
+      List<JoinSession> rebound = new ArrayList<>();
+
+      if(ownerIdentity == null || tabId == null || tabId.isBlank() || socketSessionId == null) {
+         return rebound;
+      }
+
+      long now = clock.getAsLong();
+
+      for(JoinSession s : sessions.values()) {
+         ComposerInfo info = composerInfos.get(s.sessionToken());
+
+         if(!isComposer(s) || info == null || s.isExpired(now) ||
+            !ownerIdentity.equals(s.ownerIdentity()) || !tabId.equals(info.tabId()))
+         {
+            continue;
+         }
+
+         JoinSession updated = new JoinSession(s.sessionToken(), s.runtimeId(), s.ownerIdentity(),
+                                               s.sheetType(), s.lastAccess(), s.ttlMillis(),
+                                               s.connectionMode(), socketSessionId,
+                                               socketUserName, s.editorContext(),
+                                               s.followFocusEnabled());
+
+         if(sessions.replace(s.sessionToken(), s, updated)) {
+            info.socketIds().add(socketSessionId);
+            composerDisconnectedAt.remove(s.sessionToken());
+            rebound.add(updated);
+         }
+      }
+
+      return rebound;
+   }
+
+   /**
+    * Refreshes a Composer session's idle TTL (the agent's keep-alive). A Composer session ends
+    * with its tab, so keeping it from idling out while the agent is running is intended.
+    *
+    * @return the session, or {@code null} when it is not a live Composer session of the agent
+    */
+   public JoinSession touchComposer(String token, String agentIdentity) {
+      JoinSession s = peekComposer(token, agentIdentity);
+
+      if(s == null) {
+         return null;
+      }
+
+      JoinSession refreshed = new JoinSession(s.sessionToken(), s.runtimeId(), s.ownerIdentity(),
+                                              s.sheetType(), clock.getAsLong(), s.ttlMillis(),
+                                              s.connectionMode(), s.socketSessionId(),
+                                              s.socketUserName(), s.editorContext(),
+                                              s.followFocusEnabled());
+      return sessions.replace(token, s, refreshed) ? refreshed : s;
    }
 
    public void close(String token) {
       if(token != null) {
          sessions.remove(token);
          focusStacks.remove(token);
+         composerInfos.remove(token);
+         composerDisconnectedAt.remove(token);
       }
    }
 
@@ -243,7 +557,7 @@ public class SheetSessionService {
       }
 
       JoinSession s = sessions.get(token);
-      return s != null && !s.isExpired(clock.getAsLong());
+      return s != null && !s.isExpired(clock.getAsLong()) && !composerDisconnectedAt.containsKey(token);
    }
 
    /**
@@ -276,6 +590,16 @@ public class SheetSessionService {
               (s.editorContext() != null || isViewerSession(s)));
       tombstoneViewerSessions(ended);
       notifyAgentInactive(ended);
+
+      // A Composer session (Bug #82242) ends with its tab, but not on the spot: a page that
+      // reconnects re-points it (rebindComposer) within COMPOSER_GRACE_MILLIS.
+      long now = clock.getAsLong();
+
+      for(JoinSession s : sessions.values()) {
+         if(isComposer(s) && socketSessionId.equals(s.socketSessionId())) {
+            composerDisconnectedAt.putIfAbsent(s.sessionToken(), now);
+         }
+      }
    }
 
    /**
@@ -308,7 +632,75 @@ public class SheetSessionService {
     * text, never anything about the sheet; the token is a 24-character random secret.
     */
    public String endedReason(String token) {
-      return token == null || !viewerTombstones.containsKey(token) ? null : VIEWER_CLOSED;
+      if(token == null) {
+         return null;
+      }
+
+      if(userDisconnectTombstones.containsKey(token)) {
+         return USER_DISCONNECTED;
+      }
+
+      if(viewerTombstones.containsKey(token)) {
+         return VIEWER_CLOSED;
+      }
+
+      return composerTombstones.containsKey(token) ? COMPOSER_CLOSED : null;
+   }
+
+   /**
+    * The Composer's Disconnect button: ends every agent connection to the page {@code tabId} of
+    * {@code owner}. That is the owner's Composer sessions of the tab and the whole-sheet design
+    * sessions bound to any socket the tab has used, so an agent that opened or attached sheets
+    * through the Composer loses them too. Pane-scoped and viewer sessions are left alone (they
+    * end with their own page or pane), as are the sheets themselves and their unsaved edits.
+    * {@code tabId} comes from the page and is only matched against {@code owner}'s sessions;
+    * {@code socketSessionId} is the accessor's own.
+    *
+    * @return the sessions that ended, each tombstoned with {@link #USER_DISCONNECTED}
+    */
+   public List<JoinSession> endAgentSessionsOfTab(String owner, String tabId,
+                                                  String socketSessionId)
+   {
+      if(owner == null || socketSessionId == null) {
+         return List.of();
+      }
+
+      // before removal: removeSessionsIf clears composerInfos
+      Set<String> tabSockets = new HashSet<>();
+      tabSockets.add(socketSessionId);
+      Set<String> tabTokens = new HashSet<>();
+
+      for(JoinSession s : sessions.values()) {
+         ComposerInfo info = composerInfos.get(s.sessionToken());
+
+         if(isComposer(s) && owner.equals(s.ownerIdentity()) &&
+            (info != null && tabId != null && tabId.equals(info.tabId()) ||
+             socketSessionId.equals(s.socketSessionId())))
+         {
+            tabTokens.add(s.sessionToken());
+            if(s.socketSessionId() != null) {
+               tabSockets.add(s.socketSessionId());
+            }
+
+            if(info != null) {
+               tabSockets.addAll(info.socketIds());
+            }
+         }
+      }
+
+      List<JoinSession> ended = removeSessionsIf(s -> owner.equals(s.ownerIdentity()) &&
+         (tabTokens.contains(s.sessionToken()) ||
+          (s.sheetType() == SheetType.VIEWSHEET || s.sheetType() == SheetType.WORKSHEET) &&
+          s.connectionMode() == JoinSession.ConnectionMode.PAIRED &&
+          s.editorContext() == null && tabSockets.contains(s.socketSessionId())));
+      long now = clock.getAsLong();
+
+      for(JoinSession s : ended) {
+         userDisconnectTombstones.put(s.sessionToken(), now);
+      }
+
+      notifyAgentInactive(ended);
+      return ended;
    }
 
    private static boolean isViewerSession(JoinSession s) {
@@ -745,6 +1137,8 @@ public class SheetSessionService {
       long now = clock.getAsLong();
       List<JoinSession> ended = removeSessionsIf(s -> s.isExpired(now));
       viewerTombstones.values().removeIf(endedAt -> now - endedAt > TTL_MILLIS);
+      composerTombstones.values().removeIf(endedAt -> now - endedAt > TTL_MILLIS);
+      userDisconnectTombstones.values().removeIf(endedAt -> now - endedAt > TTL_MILLIS);
       notifyAgentInactive(ended);
    }
 
@@ -769,6 +1163,8 @@ public class SheetSessionService {
       sessions.values().removeIf(s -> {
          if(predicate.test(s)) {
             focusStacks.remove(s.sessionToken());
+            composerInfos.remove(s.sessionToken());
+            composerDisconnectedAt.remove(s.sessionToken());
             removed.add(s);
             return true;
          }
@@ -790,9 +1186,22 @@ public class SheetSessionService {
          return;
       }
 
+      Set<String> composerTabsNotified = new HashSet<>();
+
       for(JoinSession s : ended) {
          try {
-            broadcast.sendAgentInactive(s);
+            if(isComposer(s)) {
+               // the tab stays connected while another agent's Composer session is on it, and is
+               // told once however many of its Composer sessions ended together
+               if(!hasComposerSessionOn(s.socketSessionId(), s.sessionToken()) &&
+                  composerTabsNotified.add(s.socketSessionId()))
+               {
+                  broadcast.sendComposerAgentActive(s.socketSessionId(), false, null);
+               }
+            }
+            else {
+               broadcast.sendAgentInactive(s);
+            }
          }
          catch(Exception ex) {
             LOG.warn("Session ended, but notifying the tab bar failed (runtimeId={})",

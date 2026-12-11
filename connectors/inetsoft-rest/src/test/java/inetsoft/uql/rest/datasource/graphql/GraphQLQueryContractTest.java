@@ -127,5 +127,36 @@ class GraphQLQueryContractTest {
       assertEquals("POST", query.getRequestType());
    }
 
+   @Test
+   void cursorPaginationWithPagingOffIsAcceptedAsInapplicable() throws Exception {
+      GraphQLQuery query = new GraphQLQuery();
+
+      assertDoesNotThrow(() -> apply(query, "queryString", "{ orders { id } }",
+                                     "usePagination", "false", "cursorPagination", "true"));
+
+      assertFalse(query.isUsePagination());
+      assertFalse(query.isCursorPagination());
+   }
+
+   @Test
+   void cursorPaginationAloneIsAcceptedWhenPagingIsOffByDefault() throws Exception {
+      GraphQLQuery query = new GraphQLQuery();
+
+      assertDoesNotThrow(() -> apply(query, "queryString", "{ orders { id } }",
+                                     "cursorPagination", "true"));
+      assertFalse(query.isCursorPagination());
+   }
+
+   @Test
+   void cursorPaginationWithPagingOnIsApplied() throws Exception {
+      GraphQLQuery query = new GraphQLQuery();
+
+      apply(query, "queryString", "{ orders { id } }", "usePagination", "true",
+            "cursorPagination", "true");
+
+      assertTrue(query.isUsePagination());
+      assertTrue(query.isCursorPagination());
+   }
+
    private static ConfigurationContext previous;
 }

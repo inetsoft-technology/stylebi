@@ -147,13 +147,16 @@ public class LayoutSessionService {
                              LayoutMutation mutation) throws Exception
    {
       RuntimeViewsheet master = viewsheetSessions.resolve(sessionToken, agent);
-      Resolved resolved = resolveClone(sessionToken, agent, master, layoutName, true);
 
-      CapturingCommandDispatcher.withCapturingDispatcher(agent, dispatcher -> {
-         mutation.run(resolved.cloneRvs(), master, resolved.cloneRuntimeId(), dispatcher);
-         vsLayoutService.makeUndoable(master, dispatcher, layoutName);
-         return null;
-      });
+      try(ExportWriteGuard guard = ExportWriteGuard.begin(master, agent)) {
+         Resolved resolved = resolveClone(sessionToken, agent, master, layoutName, true);
+
+         CapturingCommandDispatcher.withCapturingDispatcher(agent, dispatcher -> {
+            mutation.run(resolved.cloneRvs(), master, resolved.cloneRuntimeId(), dispatcher);
+            vsLayoutService.makeUndoable(master, dispatcher, layoutName);
+            return null;
+         });
+      }
    }
 
    /**

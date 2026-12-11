@@ -75,8 +75,19 @@ import java.util.concurrent.TimeoutException;
  * (not after it); and state that is neither in the viewsheet XML, the variable table nor the
  * reset/touch stamps is bounded only by the TTL.</p>
  */
-final class InFlightViewsheetExport {
+public final class InFlightViewsheetExport {
    private InFlightViewsheetExport() {
+   }
+
+   /**
+    * Bug #83364 (BUG-153): whether a whole-viewsheet image render of this runtime viewsheet by
+    * this principal is still running. {@link RenderWaitSupport} stops waiting after its budget
+    * but the export keeps running and holds the runtime's export claim, so a different export
+    * (e.g. a table CSV) is refused until it ends. Lets that refusal say who holds the claim.
+    */
+   public static boolean isRunning(String runtimeId, Principal principal) {
+      Entry entry = REGISTRY.get(runtimeId + "|" + (principal == null ? "" : principal.getName()));
+      return entry != null && !entry.result.isDone();
    }
 
    /**

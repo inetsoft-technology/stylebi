@@ -17,8 +17,12 @@
  */
 package inetsoft.web.admin.ai.mv;
 
+import inetsoft.sree.internal.DataCycleManager;
+import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.OrganizationManager;
+import inetsoft.uql.XPrincipal;
 import inetsoft.util.Tool;
+import inetsoft.util.audit.ActionRecord;
 import inetsoft.util.audit.AdminChangeRecord;
 import inetsoft.util.audit.Audit;
 import inetsoft.web.admin.ai.*;
@@ -209,24 +213,42 @@ public class MvChangesetApplyService {
       // remaining risk -- a throw caught by the loop from here on genuinely leaves unknown state.
       mutationEntered.set(true);
 
-      // Folds the server's own step 5 (set-cycle) and step 6 (create) back to back, so the
-      // intermediate "cycle set, mv not yet created" durable-but-incomplete state the raw EM
-      // endpoint allows is never left visible from this apply call.
-      if(fc.source.getCycle() != null) {
-         mvGateway.setDataCycle(List.of(fc.mvName), analysisResult, fc.source.getCycle(), orgId);
+      // the same Task / create record EM's own Create/Update writes (MVService.create0), so the
+      // create shows in EM Auditing > Modification History; one row per create entry, reflecting
+      // this call's own outcome
+      ActionRecord actionRecord = newCreateActionRecord(fc.source.getCycle(), user);
+      String exception;
+      boolean verified;
+      String actionError = null;
+
+      try {
+         // Folds the server's own step 5 (set-cycle) and step 6 (create) back to back, so the
+         // intermediate "cycle set, mv not yet created" durable-but-incomplete state the raw EM
+         // endpoint allows is never left visible from this apply call.
+         if(fc.source.getCycle() != null) {
+            mvGateway.setDataCycle(List.of(fc.mvName), analysisResult, fc.source.getCycle(), orgId);
+         }
+
+         boolean noData = fc.source.getNoData() == null || fc.source.getNoData();
+         // noData:true is documented (plugin/admin mvTools.ts) as "the fast, no-background-job path" --
+         // runInBackground only controls how a real materialization job runs, so it must not apply when
+         // there is no materialization job. Passing it through unconditionally sent the request's default
+         // (noData:true, runInBackground:true) down MVSupportService.createMV0's async remoteCreatePool
+         // dispatch, racing this method's own existsInOrg check below in any scheduler-less deployment.
+         boolean background = !noData &&
+            (fc.source.getRunInBackground() == null || fc.source.getRunInBackground());
+         exception = mvGateway.createMV(List.of(fc.mvName), mvStatusList, background, noData, user);
+         verified = exception == null && mvGateway.existsInOrg(fc.mvName, orgId);
+         actionError = verified ? null : (exception != null ? exception : "mv not found after create");
+      }
+      catch(Throwable e) {
+         actionError = messageOf(e);
+         throw e;
+      }
+      finally {
+         auditCreateAction(actionRecord, actionError, user);
       }
 
-      boolean noData = fc.source.getNoData() == null || fc.source.getNoData();
-      // noData:true is documented (plugin/admin mvTools.ts) as "the fast, no-background-job path" --
-      // runInBackground only controls how a real materialization job runs, so it must not apply when
-      // there is no materialization job. Passing it through unconditionally sent the request's default
-      // (noData:true, runInBackground:true) down MVSupportService.createMV0's async remoteCreatePool
-      // dispatch, racing this method's own existsInOrg check below in any scheduler-less deployment.
-      boolean background = !noData &&
-         (fc.source.getRunInBackground() == null || fc.source.getRunInBackground());
-      String exception = mvGateway.createMV(List.of(fc.mvName), mvStatusList, background, noData,
-                                            user);
-      boolean verified = exception == null && mvGateway.existsInOrg(fc.mvName, orgId);
       String status = verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED;
       results.add(new ApplyOutcome(fc.mvName, null, change.proposedValue(), status,
                                    verified ? null : (exception != null ? exception :
@@ -350,6 +372,50 @@ public class MvChangesetApplyService {
 
    private static String normalizeCycle(String cycle) {
       return (cycle == null || cycle.isEmpty()) ? null : cycle;
+   }
+
+   /**
+    * Builds the record EM's {@code MVService.create0} writes for a create: object name is the data
+    * cycle task name ({@code "DataCycle Task: <cycle>"}, trimmed, so just {@code "DataCycle Task:"}
+    * with no cycle). Defaults to failure; {@link #auditCreateAction} flips it on success.
+    *
+    * @return the record, or {@code null} if it could not be built (it never fails the apply).
+    */
+   private static ActionRecord newCreateActionRecord(String cycle, Principal user) {
+      try {
+         ActionRecord record = SUtil.getActionRecord(
+            user, ActionRecord.ACTION_NAME_CREATE,
+            (DataCycleManager.TASK_PREFIX + (cycle == null ? "" : cycle)).trim(),
+            ActionRecord.OBJECT_TYPE_TASK);
+         record.setActionStatus(ActionRecord.ACTION_STATUS_FAILURE);
+         record.setObjectUser(XPrincipal.SYSTEM);
+         return record;
+      }
+      catch(Exception e) {
+         LOG.error("Failed to build the product audit record for an mv create", e);
+         return null;
+      }
+   }
+
+   private static void auditCreateAction(ActionRecord record, String error, Principal user) {
+      if(record == null) {
+         return;
+      }
+
+      try {
+         if(error == null) {
+            record.setActionStatus(ActionRecord.ACTION_STATUS_SUCCESS);
+         }
+         else {
+            record.setActionError(error);
+         }
+
+         Audit.getInstance().auditAction(record, user);
+      }
+      catch(Exception e) {
+         // An audit write must never replace the real outcome.
+         LOG.error("Failed to write the product audit record {}", record.getObjectName(), e);
+      }
    }
 
    private void writeAudit(String txId, String task, String mvName, String adminAction,

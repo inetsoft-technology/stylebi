@@ -498,13 +498,14 @@ class ScheduleFolderChangesetApplyServiceTest {
          new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.SCHEDULE_TASK_FOLDER, "Parent",
                         null).toIdentifier()))
          .thenReturn(parentFolder);
-      // The first two calls succeed (folder reports empty, so the plan does not require force):
-      // once for this test's own explicit preview resolve, once for apply()'s own internal
-      // re-resolve of the same plan. The third call -- applyDelete's own re-run of the same
-      // preflight, inside the apply loop -- throws, strictly before deleteFolder's own mutating
-      // call (scheduleService.removeScheduleFolders).
+      // The first four calls succeed (folder reports empty, so the plan does not require force):
+      // each resolve walks the child twice (count, then the waiting-task id collection of bug
+      // #82556), once for this test's own explicit preview resolve and once for apply()'s own
+      // internal re-resolve of the same plan. The fifth call -- applyDelete's own re-run of the
+      // same count preflight, inside the apply loop -- throws, strictly before deleteFolder's own
+      // mutating call (scheduleService.removeScheduleFolders).
       when(realTaskFolderService.getTaskFolder(childEntry.toIdentifier()))
-         .thenReturn(new AssetFolder(), new AssetFolder())
+         .thenReturn(new AssetFolder(), new AssetFolder(), new AssetFolder(), new AssetFolder())
          .thenThrow(new RuntimeException("storage layer failure"));
       when(backupService.backup(anyString())).thenReturn("snap-ref");
 

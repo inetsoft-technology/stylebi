@@ -25,9 +25,16 @@ import inetsoft.report.style.XTableStyle;
 import inetsoft.sree.security.ResourceAction;
 import inetsoft.sree.security.ResourceType;
 import inetsoft.sree.security.SecurityEngine;
+import inetsoft.sree.internal.SUtil;
+import inetsoft.util.audit.ActionRecord;
+import inetsoft.util.audit.Audit;
 import inetsoft.web.composer.tablestyle.service.TableStyleService;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
+import org.mockito.ArgumentCaptor;
+import org.mockito.MockedStatic;
+import org.mockito.Mockito;
 
 import java.security.Principal;
 import java.util.List;
@@ -313,6 +320,233 @@ class WizTableStyleFolderControllerTest {
             new WizTableStyleFolderController.UpdateFolderRequest(path, "X", null), f.principal));
          assertTrue(thrown.getMessage().contains("'path'"), thrown.getMessage());
       }
+   }
+
+
+   @Test
+   void create_writesACreateRecordForTheFolder() throws Exception {
+      Fixture f = new Fixture();
+      f.folders(null, "Sales");
+
+      List<ActionRecord> records = audited(() -> f.controller.create(
+         new WizTableStyleFolderController.CreateFolderRequest("Q1", "Sales"), f.principal));
+
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), "create", "Table Styles/Sales/Q1", "folder", ActionRecord.ACTION_STATUS_SUCCESS);
+   }
+
+   @Test
+   void create_deniedAndDuplicateWriteAFailureRecordButShapeRefusalsWriteNone() throws Exception {
+      Fixture f = new Fixture();
+      f.folders(null, "Sales");
+      when(f.securityEngine.checkPermission(any(), eq(ResourceType.TABLE_STYLE_LIBRARY), eq("*"),
+                                            eq(ResourceAction.WRITE))).thenReturn(false);
+
+      List<ActionRecord> denied = audited(() -> f.controller.create(
+         new WizTableStyleFolderController.CreateFolderRequest("New", null), f.principal));
+      assertEquals(1, denied.size());
+      assertRecord(denied.get(0), "create", "Table Styles/New", "folder", ActionRecord.ACTION_STATUS_FAILURE);
+      assertTrue(denied.get(0).getActionError().contains("No WRITE permission"));
+
+      Fixture g = new Fixture();
+      g.folders(null, "Sales");
+      List<ActionRecord> duplicate = audited(() -> g.controller.create(
+         new WizTableStyleFolderController.CreateFolderRequest("Sales", null), g.principal));
+      assertEquals(1, duplicate.size());
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE, duplicate.get(0).getActionStatus());
+      assertTrue(duplicate.get(0).getActionError().contains("already exists"));
+
+      assertEquals(0, audited(() -> g.controller.create(
+         new WizTableStyleFolderController.CreateFolderRequest("  ", null), g.principal)).size());
+      assertEquals(0, audited(() -> g.controller.create(
+         new WizTableStyleFolderController.CreateFolderRequest("Q1", "NoSuch"), g.principal)).size());
+      assertEquals(0, audited(() -> g.controller.create(
+         new WizTableStyleFolderController.CreateFolderRequest("A/B", null), g.principal)).size());
+   }
+
+   @Test
+   void create_aWriteThatThrowsWritesAFailureRecordAndRethrows() throws Exception {
+      Fixture f = new Fixture();
+      doThrow(new IllegalStateException("disk full")).when(f.lib).save();
+
+      Exception[] thrown = new Exception[1];
+      List<ActionRecord> records = audited(() -> {
+         try {
+            f.controller.create(
+               new WizTableStyleFolderController.CreateFolderRequest("New", null), f.principal);
+         }
+         catch(Exception e) {
+            thrown[0] = e;
+            throw e;
+         }
+      });
+
+      assertEquals("disk full", thrown[0].getMessage());
+      assertEquals(1, records.size());
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE, records.get(0).getActionStatus());
+      assertEquals("disk full", records.get(0).getActionError());
+   }
+
+   @Test
+   void create_anAuditFailureNeverReplacesTheOutcomeOfTheWrite() throws Exception {
+      Fixture f = new Fixture();
+      Audit audit = mock(Audit.class);
+      doThrow(new IllegalStateException("audit down")).when(audit)
+         .auditAction(any(ActionRecord.class), any());
+
+      try(MockedStatic<Audit> mocked = Mockito.mockStatic(Audit.class);
+          MockedStatic<SUtil> records = actionRecords())
+      {
+         mocked.when(Audit::getInstance).thenReturn(audit);
+         WizTableStyleFolderController.TableStyleFolderSummary created = f.controller.create(
+            new WizTableStyleFolderController.CreateFolderRequest("New", null), f.principal);
+
+         assertEquals("New", created.path());
+      }
+
+      verify(f.lib).save();
+   }
+
+   @Test
+   void rename_writesARenameRecordNamingTheTargetOnce() throws Exception {
+      Fixture f = new Fixture();
+      f.folders(null, "Sales");
+
+      List<ActionRecord> records = audited(() -> f.controller.update(
+         new WizTableStyleFolderController.UpdateFolderRequest("Sales", "Revenue", null),
+         f.principal));
+
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), "rename", "Table Styles/Sales", "folder", ActionRecord.ACTION_STATUS_SUCCESS);
+      assertEquals("Target Entry: Table Styles/Revenue", records.get(0).getActionError());
+   }
+
+   @Test
+   void move_writesAMoveRecordAndRenameWithMoveWritesBoth() throws Exception {
+      Fixture f = new Fixture();
+      f.folders(null, "Sales", "Archive");
+      f.folders("Sales", "Sales~Q1");
+
+      List<ActionRecord> moved = audited(() -> f.controller.update(
+         new WizTableStyleFolderController.UpdateFolderRequest("Sales/Q1", null, "Archive"),
+         f.principal));
+      assertEquals(1, moved.size());
+      assertRecord(moved.get(0), "move", "Table Styles/Sales/Q1", "folder", ActionRecord.ACTION_STATUS_SUCCESS);
+      assertEquals("Target Entry: Table Styles/Archive/Q1", moved.get(0).getActionError());
+
+      List<ActionRecord> both = audited(() -> f.controller.update(
+         new WizTableStyleFolderController.UpdateFolderRequest("Sales/Q1", "Q2", "Archive"),
+         f.principal));
+      assertEquals(List.of("rename", "move"),
+                   both.stream().map(ActionRecord::getActionName).toList());
+      assertEquals("Target Entry: Table Styles/Archive/Q2", both.get(1).getActionError());
+   }
+
+   @Test
+   void rename_deniedAndDuplicateWriteAFailureRecordWithTheTarget() throws Exception {
+      Fixture f = new Fixture();
+      f.folders(null, "Sales", "Taken");
+      f.styles("Sales", style("1", "Sales~Locked"));
+      when(f.securityEngine.checkPermission(any(), eq(ResourceType.TABLE_STYLE), eq("Sales~Locked"),
+                                            eq(ResourceAction.DELETE))).thenReturn(false);
+
+      List<ActionRecord> denied = audited(() -> f.controller.update(
+         new WizTableStyleFolderController.UpdateFolderRequest("Sales", "Revenue", null),
+         f.principal));
+      assertEquals(1, denied.size());
+      assertRecord(denied.get(0), "rename", "Table Styles/Sales", "folder", ActionRecord.ACTION_STATUS_FAILURE);
+      assertTrue(denied.get(0).getActionError().contains("No DELETE permission"));
+      assertTrue(denied.get(0).getActionError().endsWith("Target Entry: Table Styles/Revenue"));
+
+      List<ActionRecord> duplicate = audited(() -> f.controller.update(
+         new WizTableStyleFolderController.UpdateFolderRequest("Sales", "Taken", null),
+         f.principal));
+      assertEquals(1, duplicate.size());
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE, duplicate.get(0).getActionStatus());
+   }
+
+   @Test
+   void delete_writesOneRecordForTheFolderNotOnePerContainedItem() throws Exception {
+      Fixture f = new Fixture();
+      f.folders(null, "Sales");
+      f.folders("Sales", "Sales~Q1");
+      f.styles("Sales", style("1", "Sales~Bands"));
+      f.styles("Sales~Q1", style("2", "Sales~Q1~Deep"));
+
+      List<ActionRecord> records = audited(() -> f.controller.delete("Sales", true, f.principal));
+
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), "delete", "Table Styles/Sales", "folder", ActionRecord.ACTION_STATUS_SUCCESS);
+   }
+
+   @Test
+   void delete_nonEmptyWithoutRecursiveAndDeniedWriteAFailureRecord() throws Exception {
+      Fixture f = new Fixture();
+      f.folders(null, "Sales");
+      f.styles("Sales", style("1", "Sales~Bands"));
+
+      List<ActionRecord> notEmpty = audited(() -> f.controller.delete("Sales", false, f.principal));
+      assertEquals(1, notEmpty.size());
+      assertRecord(notEmpty.get(0), "delete", "Table Styles/Sales", "folder", ActionRecord.ACTION_STATUS_FAILURE);
+      assertTrue(notEmpty.get(0).getActionError().contains("is not empty"));
+
+      when(f.securityEngine.checkPermission(any(), eq(ResourceType.TABLE_STYLE), eq("Sales"),
+                                            eq(ResourceAction.DELETE))).thenReturn(false);
+      List<ActionRecord> denied = audited(() -> f.controller.delete("Sales", true, f.principal));
+      assertEquals(1, denied.size());
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE, denied.get(0).getActionStatus());
+
+      assertEquals(0, audited(() -> f.controller.delete("NoSuch", true, f.principal)).size());
+   }
+
+   // ---- Bug #83316: every change is written to the Modification History ----
+
+   private static List<ActionRecord> audited(Executable call) {
+      Audit audit = mock(Audit.class);
+
+      try(MockedStatic<Audit> mocked = Mockito.mockStatic(Audit.class);
+          MockedStatic<SUtil> records = actionRecords())
+      {
+         mocked.when(Audit::getInstance).thenReturn(audit);
+
+         try {
+            call.execute();
+         }
+         catch(Throwable ignored) {
+            // the refusal itself is asserted by the caller, here only the records matter
+         }
+      }
+
+      ArgumentCaptor<ActionRecord> captor = ArgumentCaptor.forClass(ActionRecord.class);
+      verify(audit, atLeast(0)).auditAction(captor.capture(), any());
+      return captor.getAllValues();
+   }
+
+   /**
+    * {@code SUtil.getActionRecord} needs the server's Spring context (host name, current
+    * organization), which these controller tests do not start, so it builds a plain record here.
+    */
+   private static MockedStatic<SUtil> actionRecords() {
+      MockedStatic<SUtil> records = Mockito.mockStatic(SUtil.class, CALLS_REAL_METHODS);
+      records.when(() -> SUtil.getActionRecord(
+         any(Principal.class), any(), any(), any())).thenAnswer(inv -> {
+            ActionRecord record = new ActionRecord();
+            record.setActionName(inv.getArgument(1));
+            record.setObjectName(inv.getArgument(2));
+            record.setObjectType(inv.getArgument(3));
+            record.setActionStatus(ActionRecord.ACTION_STATUS_SUCCESS);
+            return record;
+         });
+      return records;
+   }
+
+   private static void assertRecord(ActionRecord record, String action, String objectName,
+                                    String objectType, String status)
+   {
+      assertEquals(action, record.getActionName());
+      assertEquals(objectName, record.getObjectName());
+      assertEquals(objectType, record.getObjectType());
+      assertEquals(status, record.getActionStatus());
    }
 
    private static XTableStyle style(String id, String name) {

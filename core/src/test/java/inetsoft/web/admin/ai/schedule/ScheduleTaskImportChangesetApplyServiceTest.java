@@ -18,9 +18,11 @@
 package inetsoft.web.admin.ai.schedule;
 
 import inetsoft.sree.SreeEnv;
+import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.schedule.*;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.util.Tool;
+import inetsoft.util.audit.ActionRecord;
 import inetsoft.util.audit.Audit;
 import inetsoft.web.admin.ai.AdminBackupService;
 import inetsoft.web.admin.ai.AdminChangesetApplyService;
@@ -33,6 +35,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Answers;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -49,6 +52,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
@@ -78,6 +82,7 @@ class ScheduleTaskImportChangesetApplyServiceTest {
    private MockedStatic<SreeEnv> sreeEnv;
    private MockedStatic<Tool> tool;
    private MockedStatic<Audit> auditStatic;
+   private MockedStatic<SUtil> sutilStatic;
    private Audit auditMock;
 
    @BeforeEach void setUp() {
@@ -119,12 +124,28 @@ class ScheduleTaskImportChangesetApplyServiceTest {
       auditMock = mock(Audit.class);
       auditStatic = mockStatic(Audit.class, withSettings().strictness(Strictness.LENIENT));
       auditStatic.when(Audit::getInstance).thenReturn(auditMock);
+
+      // Building a real ActionRecord needs the security engine; this stands in for the factory
+      // and keeps the arguments the service passes, as ScheduleChangesetApplyServiceTest does.
+      sutilStatic = mockStatic(SUtil.class, withSettings().strictness(Strictness.LENIENT));
+      sutilStatic.when(() -> SUtil.getUserName(any())).thenReturn("admin");
+      sutilStatic.when(() -> SUtil.getActionRecord(
+         any(String.class), any(String.class), any(String.class), any(String.class), any(),
+         any(), any(), anyBoolean())).thenAnswer(inv -> {
+            ActionRecord record = new ActionRecord();
+            record.setActionName(inv.getArgument(1));
+            record.setObjectName(inv.getArgument(2));
+            record.setObjectType(inv.getArgument(3));
+            record.setActionStatus(ActionRecord.ACTION_STATUS_SUCCESS);
+            return record;
+         });
    }
 
    @AfterEach void tearDown() {
       sreeEnv.close();
       tool.close();
       auditStatic.close();
+      sutilStatic.close();
    }
 
    // -------------------------------------------------------------------------
@@ -413,6 +434,186 @@ class ScheduleTaskImportChangesetApplyServiceTest {
 
       assertEquals(AdminChangesetApplyService.STATUS_ROLLED_BACK, result.status());
       assertNull(result.rollbackFailures());
+   }
+
+   // -------------------------------------------------------------------------
+   // Bug #83650: Enterprise Manager's import writes a Task / import row to Modification History;
+   // the plugin import must write the same row for every task it stores, and the delete / edit rows
+   // a rollback of its own writes.
+   // -------------------------------------------------------------------------
+
+   private List<ActionRecord> taskRows() {
+      ArgumentCaptor<ActionRecord> cap = ArgumentCaptor.forClass(ActionRecord.class);
+      verify(auditMock, atLeast(0)).auditAction(cap.capture(), any());
+      return cap.getAllValues();
+   }
+
+   private List<ActionRecord> taskRows(String action) {
+      return taskRows().stream().filter(r -> action.equals(r.getActionName())).toList();
+   }
+
+   @Test void importOfANewTaskWritesOneTaskImportRow() throws Exception {
+      ScheduleTask sourceTask = taskWithViewsheetAction("t9", "http://x/");
+      String taskId = sourceTask.getTaskId();
+      String stagingToken = stage(sourceTask);
+      ScheduleTaskImportPlanRequest planReq =
+         planRequest(stagingToken, "import", importChange(taskId, false));
+      ResolvedPlan plan = planService.resolve(planReq, user, "http://x/");
+      when(scheduleManager.getScheduleTask(taskId))
+         .thenReturn(null).thenReturn(null).thenReturn(sreeTask("t9", "admin"));
+
+      ScheduleTaskImportApplyResult result =
+         applyService.apply(applyRequest(planReq, plan), user, "http://x/");
+
+      assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
+      assertEquals(1, taskRows().size());
+      ActionRecord row = taskRows(ActionRecord.ACTION_NAME_IMPORT).get(0);
+      assertEquals(taskId, row.getObjectName());
+      assertEquals(ActionRecord.OBJECT_TYPE_TASK, row.getObjectType());
+      assertEquals(ActionRecord.ACTION_STATUS_SUCCESS, row.getActionStatus());
+   }
+
+   @Test void importOverwritingATaskWritesATaskImportRowToo() throws Exception {
+      ScheduleTask sourceTask = taskWithViewsheetAction("t10", "http://x/");
+      String taskId = sourceTask.getTaskId();
+      String stagingToken = stage(sourceTask);
+      when(scheduleManager.getScheduleTask(taskId)).thenReturn(sreeTask("t10", "admin"));
+      ScheduleTaskImportPlanRequest planReq =
+         planRequest(stagingToken, "overwrite", importChange(taskId, true));
+      ResolvedPlan plan = planService.resolve(planReq, user, "http://x/");
+
+      ScheduleTaskImportApplyResult result =
+         applyService.apply(applyRequest(planReq, plan), user, "http://x/");
+
+      assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
+      assertEquals(1, taskRows().size());
+      assertEquals(ActionRecord.ACTION_STATUS_SUCCESS,
+                   taskRows(ActionRecord.ACTION_NAME_IMPORT).get(0).getActionStatus());
+   }
+
+   @Test void importWhoseWriteThrowsWritesAFailureRow() throws Exception {
+      ScheduleTask sourceTask = taskWithViewsheetAction("t11", "http://x/");
+      String taskId = sourceTask.getTaskId();
+      String stagingToken = stage(sourceTask);
+      ScheduleTaskImportPlanRequest planReq =
+         planRequest(stagingToken, "boom", importChange(taskId, false));
+      ResolvedPlan plan = planService.resolve(planReq, user, "http://x/");
+      doThrow(new IllegalStateException("storage unavailable"))
+         .when(scheduleManager).setScheduleTask(eq(taskId), any(), any(), any());
+
+      applyService.apply(applyRequest(planReq, plan), user, "http://x/");
+
+      List<ActionRecord> rows = taskRows(ActionRecord.ACTION_NAME_IMPORT);
+      assertEquals(1, rows.size());
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE, rows.get(0).getActionStatus());
+      assertEquals("storage unavailable", rows.get(0).getActionError());
+   }
+
+   @Test void importWhoseReadBackFindsNothingWritesAFailureRow() throws Exception {
+      ScheduleTask sourceTask = taskWithViewsheetAction("t12", "http://x/");
+      String taskId = sourceTask.getTaskId();
+      String stagingToken = stage(sourceTask);
+      when(scheduleManager.getScheduleTask(taskId)).thenReturn(null);
+      ScheduleTaskImportPlanRequest planReq =
+         planRequest(stagingToken, "gone", importChange(taskId, false));
+      ResolvedPlan plan = planService.resolve(planReq, user, "http://x/");
+
+      applyService.apply(applyRequest(planReq, plan), user, "http://x/");
+
+      List<ActionRecord> rows = taskRows(ActionRecord.ACTION_NAME_IMPORT);
+      assertEquals(1, rows.size());
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE, rows.get(0).getActionStatus());
+      assertEquals("schedule task not found after import", rows.get(0).getActionError());
+   }
+
+   @Test void refusalBeforeTheWriteWritesNoTaskRow() throws Exception {
+      ScheduleTask sourceTask = taskWithViewsheetAction("t13", "http://x/");
+      String taskId = sourceTask.getTaskId();
+      String stagingToken = stage(sourceTask);
+      ScheduleTaskImportPlanRequest planReq =
+         planRequest(stagingToken, "refuse", importChange(taskId, false));
+      ResolvedPlan plan = planService.resolve(planReq, user, "http://x/");
+      AtomicInteger calls = new AtomicInteger();
+      doAnswer(inv -> {
+         if(calls.incrementAndGet() >= 2) {
+            throw new SecurityException("principal cannot read viewsheet vs1");
+         }
+
+         return null;
+      }).when(scheduleManager).checkScheduleTaskSave(eq(taskId), any(), eq(user));
+
+      applyService.apply(applyRequest(planReq, plan), user, "http://x/");
+
+      assertTrue(taskRows().isEmpty());
+   }
+
+   @Test void rollbackOfAnImportedNewTaskWritesADeleteRow() throws Exception {
+      ScheduleTask a = taskWithViewsheetAction("tA2", "http://x/");
+      ScheduleTask b = taskWithViewsheetAction("tB2", "http://x/");
+      String idA = a.getTaskId();
+      String idB = b.getTaskId();
+      String stagingToken = stage(a, b);
+      ScheduleTaskImportPlanRequest planReq = planRequest(stagingToken, "mixed",
+         importChange(idA, false), importChange(idB, false));
+      ResolvedPlan plan = planService.resolve(planReq, user, "http://x/");
+
+      AtomicBoolean aStored = new AtomicBoolean();
+      when(scheduleManager.getScheduleTask(idA)).thenAnswer(
+         inv -> aStored.get() ? sreeTask("tA2", "admin") : null);
+      lenient().when(scheduleManager.getScheduleTask(idB)).thenReturn(null);
+      doAnswer(inv -> {
+         aStored.set(true);
+         return null;
+      }).when(scheduleManager).setScheduleTask(eq(idA), any(), any(), any());
+      doAnswer(inv -> {
+         aStored.set(false);
+         return null;
+      }).when(scheduleGateway).removeScheduleTask(eq(idA), any(), any());
+      AtomicInteger bCalls = new AtomicInteger();
+      lenient().doAnswer(inv -> {
+         if(bCalls.incrementAndGet() >= 2) {
+            throw new SecurityException("principal cannot read viewsheet vs1");
+         }
+
+         return null;
+      }).when(scheduleManager).checkScheduleTaskSave(eq(idB), any(), eq(user));
+
+      applyService.apply(applyRequest(planReq, plan), user, "http://x/");
+
+      assertEquals(1, taskRows(ActionRecord.ACTION_NAME_IMPORT).size());
+      List<ActionRecord> deletes = taskRows(ActionRecord.ACTION_NAME_DELETE);
+      assertEquals(1, deletes.size());
+      assertEquals(idA, deletes.get(0).getObjectName());
+      assertEquals(ActionRecord.ACTION_STATUS_SUCCESS, deletes.get(0).getActionStatus());
+   }
+
+   @Test void rollbackOfAnOverwrittenTaskWritesAnEditRow() throws Exception {
+      ScheduleTask a = taskWithViewsheetAction("tA3", "http://x/");
+      ScheduleTask b = taskWithViewsheetAction("tB3", "http://x/");
+      String idA = a.getTaskId();
+      String idB = b.getTaskId();
+      String stagingToken = stage(a, b);
+      ScheduleTaskImportPlanRequest planReq = planRequest(stagingToken, "mixed",
+         importChange(idA, true), importChange(idB, false));
+      when(scheduleManager.getScheduleTask(idA)).thenReturn(sreeTask("tA3", "admin"));
+      lenient().when(scheduleManager.getScheduleTask(idB)).thenReturn(null);
+      ResolvedPlan plan = planService.resolve(planReq, user, "http://x/");
+      AtomicInteger bCalls = new AtomicInteger();
+      lenient().doAnswer(inv -> {
+         if(bCalls.incrementAndGet() >= 2) {
+            throw new SecurityException("principal cannot read viewsheet vs1");
+         }
+
+         return null;
+      }).when(scheduleManager).checkScheduleTaskSave(eq(idB), any(), eq(user));
+
+      applyService.apply(applyRequest(planReq, plan), user, "http://x/");
+
+      assertEquals(1, taskRows(ActionRecord.ACTION_NAME_IMPORT).size());
+      List<ActionRecord> edits = taskRows(ActionRecord.ACTION_NAME_EDIT);
+      assertEquals(1, edits.size());
+      assertEquals(idA, edits.get(0).getObjectName());
+      assertEquals(ActionRecord.ACTION_STATUS_SUCCESS, edits.get(0).getActionStatus());
    }
 
    // -------------------------------------------------------------------------

@@ -23,6 +23,10 @@ docker buildx build \
   src/main/docker
 ```
 
+The base image installs `fonts-noto-cjk` so Chinese/Japanese/Korean text renders in PDF and image
+exports. After changing the Dockerfile, rebuild and push the base image under the same tag, then verify
+with `src/test/docker/check-cjk-fonts.sh <image>`.
+
 In order to push the image, you must have authenticated to `gchr.io` with the `docker login` command
 using a Github user that has write permission on the inetsoft-technology repository. If you don't
 have this permission, you can build the base image locally by replace the `--push` option with

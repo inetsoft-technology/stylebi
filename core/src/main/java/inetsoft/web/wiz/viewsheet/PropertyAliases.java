@@ -431,6 +431,14 @@ public final class PropertyAliases {
       labels.put("trailerRowCount", "Trailer Rows");
       labels.put("trailerColCount", "Trailer Columns");
       labels.put("tipOnClick", "On Click Only");
+      // Bug #81681 (feedback): the rest of the Data Tip View group of the shared tip-pane
+      // (tip-pane.component.html). tipView/tipOption/flyOverViews/flyOnClick name one control
+      // each on every assembly that aliases them; "alpha" is path-labelled, see PATH_LABELS.
+      labels.put("tipOption", "Data Tip View (checked: show a data tip view instead of the tooltip)");
+      labels.put("tipView", "Data Tip View (the component shown as the data tip; None for no view)");
+      labels.put("tipAlpha", "Alpha (of the Data Tip View popup)");
+      labels.put("flyOverViews", "Flyover (the components shown on mouse over)");
+      labels.put("flyOnClick", "On Click Only (Flyover)");
       labels.put("xGridLineStyle", "X Grid Line Style (the vertical grid lines, on any chart orientation)");
       labels.put("xGridLineColor", "X Grid Line Color (the vertical grid lines, on any chart orientation)");
       labels.put("yGridLineStyle", "Y Grid Line Style (the horizontal grid lines, on any chart orientation)");
@@ -449,8 +457,49 @@ public final class PropertyAliases {
       labels.put("maxRangeSize", "Maximum Increment");
       labels.put("applySelectionDisabled",
                  "Apply Selection is UNCHECKED when true (inverse of the Apply Selection checkbox)");
+      // Bug #83617: Selection List/Tree, Calendar and Range Slider captions that were still null.
+      // Each alias below names one control with one caption on every type that aliases it
+      // (selection-general-pane, selection-measure-pane, calendar-advanced-pane,
+      // range-slider-size-pane, slider-label-pane).
+      labels.put("showType", "Show as (list or dropdown)");
+      labels.put("listHeight", "Height (rows shown when Show as is List)");
+      labels.put("singleSelection", "Single Selection");
+      labels.put("daySelection", "Day Selection");
+      labels.put("submitOnChange", "Submit on Change");
+      labels.put("suppressBlank", "Suppress Blank");
+      labels.put("measure", "Measure");
+      labels.put("formula", "Aggregate (the measure's aggregate formula)");
+      labels.put("showText", "Text (Measure: show the measure value as text)");
+      labels.put("showBar", "Bar (Measure: show the measure value as a bar)");
+      labels.put("logScale", "Logarithmic Scale");
+      labels.put("upperInclusive", "Upper Bound Inclusive");
+      labels.put("tick", "Tick (Show Labels)");
+      labels.put("currentValue", "Current Value (Show Labels)");
+      labels.put("showMin", "Minimum (Show Labels)");
+      labels.put("showMax", "Maximum (Show Labels)");
       return Collections.unmodifiableMap(labels);
    }
+
+   /**
+    * Static captions keyed by property path, for an alias whose name is shared by controls with
+    * different captions, so {@link #LABELS} (keyed by alias name alone) would mislabel one of
+    * them (bug #81681): {@code alpha} is the Data Tip View popup's alpha on a table, crosstab
+    * and calc table but the element opacity on a chart, text or image; {@code label} on a slider
+    * is Advanced > Show Labels > Label, not the Label tab's {@code showLabel}; {@code tipOption} on
+    * a text is the tooltip-only tip pane's Tooltip checkbox, not a Data Tip View choice.
+    */
+   private static final Map<String, String> PATH_LABELS = Map.of(
+      "tableAdvancedPaneModel.tipPaneModel.alpha", "Alpha (of the Data Tip View popup)",
+      "crosstabAdvancedPaneModel.tipPaneModel.alpha", "Alpha (of the Data Tip View popup)",
+      "calcTableAdvancedPaneModel.tipPaneModel.alpha", "Alpha (of the Data Tip View popup)",
+      "sliderAdvancedPaneModel.sliderLabelPaneModel.label",
+      "Label (Advanced > Show Labels > Label: label the tick marks; not the Label tab's showLabel)",
+      "inputLabelPaneModel.showLabel",
+      "Show Label (Label tab: show the label beside the input; not Advanced > Show Labels > Label)",
+      "calendarAdvancedPaneModel.min", "Min (earliest selectable date)",
+      "calendarAdvancedPaneModel.max", "Max (latest selectable date)",
+      "textGeneralPaneModel.tipPaneModel.tipOption",
+      "Tooltip (checked: show a tooltip; the text's tip pane is tooltip-only, no Data Tip View)");
 
    /**
     * Where a property's caption is itself model state rather than a fixed string, keyed by the
@@ -524,6 +573,15 @@ public final class PropertyAliases {
     */
    public static String labelFor(String alias) {
       return LABELS.get(alias);
+   }
+
+   /**
+    * The caption of the property at {@code path} under {@code alias}: the path's own caption
+    * ({@link #PATH_LABELS}) when it has one, else {@link #labelFor(String)}.
+    */
+   public static String labelFor(String alias, String path) {
+      String byPath = path == null ? null : PATH_LABELS.get(path);
+      return byPath != null ? byPath : LABELS.get(alias);
    }
 
    /**
@@ -834,7 +892,8 @@ public final class PropertyAliases {
             "is a total no-op, a null measure or colour NPEs inside the commit, a non-numeric " +
             "value produces a line with no boundaries, and an index the descriptor does not " +
             "have is silently dropped. Use add_chart_target_line (fixed value) / add_chart_target " +
-            "(formula, band, statistics) / remove_chart_target_line, " +
+            "(formula, band, statistics) / edit_chart_target (change an existing " +
+            "one in place) / remove_chart_target_line, " +
             "which build the target from the model's own newTargetInfo template. Reading is " +
             "fine -- call get_assembly_properties with raw=true, or list_chart_target_lines.";
       }
@@ -938,6 +997,10 @@ public final class PropertyAliases {
       return String.join(".", segments);
    }
 
+   /** The only two paths under the Filters / Localization tabs that a write may name. */
+   public static final String FILTERS_SHARED_PATH = "filtersPane.sharedFilters";
+   public static final String LOCALIZED_PATH = "localizationPane.localized";
+
    /**
     * The viewsheet-level write refusals. Checked against both the input key (so
     * {@code vsScriptPane}, which is not in the vocabulary at all, still gets a specific,
@@ -957,16 +1020,20 @@ public final class PropertyAliases {
             "instead. Reading it is fine — call get_viewsheet_properties with raw=true.";
       }
 
-      if(isOrUnder(pathOrKey, "filtersPane")) {
-         return "'filtersPane' is read-only through set_viewsheet_properties in this version. " +
-            "Its filter-id assignments are relational to the sheet's own selection assemblies, " +
-            "not a simple scalar write.";
+      if(isOrUnder(pathOrKey, "filtersPane") && !FILTERS_SHARED_PATH.equals(pathOrKey)) {
+         return "'filtersPane' is only settable through set_viewsheet_properties as one list (" +
+            "'" + pathOrKey + "' is not). The Filters tab is written as: set '" + FILTERS_SHARED_PATH + "' to the " +
+            "complete array of {column, filterId} assignments (column is the selection/input " +
+            "assembly's name; filterId defaults to that name). 'filtersPane.filters' is only " +
+            "the list of assemblies that are not shared, so writing it would un-share them.";
       }
 
-      if(isOrUnder(pathOrKey, "localizationPane")) {
-         return "'localizationPane' is read-only through set_viewsheet_properties in this " +
-            "version. Its entries are keyed to the sheet's own component tree, not a simple " +
-            "scalar write.";
+      if(isOrUnder(pathOrKey, "localizationPane") && !LOCALIZED_PATH.equals(pathOrKey)) {
+         return "'localizationPane' is only settable through set_viewsheet_properties as one " +
+            "list ('" + pathOrKey + "' is not). The Localization tab is written as: set '" + LOCALIZED_PATH + "' to the " +
+            "complete array of {name, textId} entries (name is a component key from " +
+            "get_viewsheet_properties raw=true, localizationPane.components, such as " +
+            "B5Chart^_^Title). 'localizationPane.components' is the read-only component tree.";
       }
 
       // Lowercased as a whole: PropertyPath accepts a capitalized first letter on any segment
@@ -2271,12 +2338,12 @@ public final class PropertyAliases {
                   "vsOptionsPane.viewsheetParametersDialogModel.disabledParameters");
       // filtersPane and localizationPane are deliberately NOT aliased.
       //
-      // They are read-only, and they are whole object graphs rather than properties: aliasing them
-      // made every list/get response carry the entire localization component tree -- ~350 lines on
-      // a small sheet, and it grows with assembly count. That is a curated vocabulary paying a
-      // large cost for something it cannot even write. Reading them is still possible, and is what
-      // `raw: true` is for; resolveForWrite still refuses them by name, since it matches on the
-      // path rather than on membership in this map.
+      // They are whole object graphs rather than properties: aliasing them made every list/get
+      // response carry the entire localization component tree -- ~350 lines on a small sheet, and
+      // it grows with assembly count. Reading them is what `raw: true` is for; their two writable
+      // lists (FILTERS_SHARED_PATH, LOCALIZED_PATH) are written by raw path through
+      // SheetPaneListWriter; resolveForWrite refuses every other path under the panes, since it
+      // matches on the path rather than on membership in this map.
       // width/height/preview are deliberately absent. They are not sheet state: getViewsheetInfo
       // never populates them, so they read back as the Immutables defaults 0/0/false, and
       // setViewsheetInfo reads them only to size a one-off refresh. Writing one reported success

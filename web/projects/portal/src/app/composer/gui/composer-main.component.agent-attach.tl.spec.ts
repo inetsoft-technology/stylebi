@@ -196,9 +196,9 @@ describe("ComposerMainComponent.openSheet -- agent runtime vs existing worksheet
 });
 
 describe("ComposerMainComponent editAsset -- agent state survives the deferred Discard replace", () => {
-   // Review r1 #1: the replacement tab is created after the dialog answer, long after the
-   // command handler's synchronous applyAgentActive ran, so the indicator was lost.
-   it("sets agentConnected on the tab created after the human picks Discard", async () => {
+   // Bug #82242: the pairing belongs to the Composer tab, so the replacement tab created after
+   // the dialog answer carries no per-sheet agent state of its own.
+   it("opens the replacement tab after the human picks Discard without per-sheet agent state", async () => {
       const editAsset = new Subject<OpenComposerAssetCommand>();
       const mocks = makeMocks();
       mocks.composerClient.editAsset = editAsset as any;
@@ -215,12 +215,13 @@ describe("ComposerMainComponent editAsset -- agent state survives the deferred D
 
       editAsset.next({
          assetId: "wsId", folderId: null, viewsheet: false, wsWizard: false,
-         runtimeId: "W-20", agentActive: true, agentOwnerLabel: "alice(host-org)",
+         runtimeId: "W-20",
       } as OpenComposerAssetCommand);
 
       await vi.waitFor(() => expect(comp.sheets.find(s => s.runtimeId === "W-20")).toBeTruthy());
       const ws = comp.sheets.find(s => s.runtimeId === "W-20");
-      expect(ws.agentConnected).toBe(true);
-      expect(ws.agentOwnerLabel).toBe("alice(host-org)");
+      expect(ws).toBeTruthy();
+      expect((ws as any).agentConnected).toBeUndefined();
+      expect((ws as any).agentOwnerLabel).toBeUndefined();
    });
 });

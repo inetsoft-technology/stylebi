@@ -308,9 +308,17 @@
   </div>
 </div>
 @if (model && !hideNav && !mobile && model.wizVisible && (aiAssistantService.panelOpen$ | async) === false) {
+  <!-- Disabled (shown, without the Visual Composer permissions): no href, so it opens nothing,
+       and it is out of the tab order; the title says what is missing. -->
   <a class="wiz-floating-button" data-testid="wiz-portal-link" wizDraggableButton draggable="false"
-    [attr.href]="model.wizUrl" target="_blank" rel="noopener noreferrer"
-    title="_#(AI Analysis)" aria-label="_#(AI Analysis)">
+    [class.disabled]="!model.wizEnabled"
+    [attr.href]="model.wizEnabled ? model.wizUrl : null"
+    [attr.target]="model.wizEnabled ? '_blank' : null"
+    [attr.rel]="model.wizEnabled ? 'noopener noreferrer' : null"
+    [attr.aria-disabled]="model.wizEnabled ? null : 'true'"
+    [attr.tabindex]="model.wizEnabled ? null : -1"
+    [attr.title]="model.wizEnabled ? '_#(AI Analysis)' : '_#(wiz.portal.disabledTip)'"
+    aria-label="_#(AI Analysis)">
     <svg class="wiz-robot" viewBox="0 0 28 28" width="32" height="32" aria-hidden="true"
          focusable="false" fill="none" stroke="currentColor" stroke-width="1.8"
          stroke-linecap="round" stroke-linejoin="round">

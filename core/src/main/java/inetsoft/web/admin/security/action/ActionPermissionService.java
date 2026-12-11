@@ -51,22 +51,27 @@ public class ActionPermissionService {
       this.portalThemesManager = portalThemesManager;
    }
 
-   public ActionTreeNode getActionTree(Principal principal) {
-      boolean isOrgAdmin = false;
-
-      if(SUtil.isMultiTenant()) {
-         if(principal != null) {
-            SecurityProvider provider = securityEngine.getSecurityProvider();
-            List<IdentityID> roles = new ArrayList<>(Arrays.stream(provider.getRoles(IdentityID.getIdentityIDFromKey(principal.getName()))).toList());
-            roles.addAll(Arrays.stream(((XPrincipal)principal).getRoles()).toList());
-            isOrgAdmin = Arrays
-               .stream(provider.getAllRoles(roles.toArray(IdentityID[]::new)))
-               .noneMatch(provider::isSystemAdministratorRole);
-         }
-         else {
-            isOrgAdmin = false;
-         }
+   /**
+    * Whether the principal is an organization administrator for the purpose of the permission
+    * tree: the deployment is multi-tenant and none of the principal's roles, taken from the
+    * provider and the session and expanded to the inherited ones, is a system administrator role.
+    * Such a principal does not administer the global permissions listed in
+    * {@link #isOrgAdminAction}.
+    */
+   public static boolean isOrgAdministrator(SecurityProvider provider, Principal principal) {
+      if(!SUtil.isMultiTenant() || principal == null) {
+         return false;
       }
+
+      List<IdentityID> roles = new ArrayList<>(Arrays.stream(
+         provider.getRoles(IdentityID.getIdentityIDFromKey(principal.getName()))).toList());
+      roles.addAll(Arrays.stream(((XPrincipal) principal).getRoles()).toList());
+      return Arrays.stream(provider.getAllRoles(roles.toArray(IdentityID[]::new)))
+         .noneMatch(provider::isSystemAdministratorRole);
+   }
+
+   public ActionTreeNode getActionTree(Principal principal) {
+      boolean isOrgAdmin = isOrgAdministrator(securityEngine.getSecurityProvider(), principal);
 
       Catalog catalog = Catalog.getCatalog(principal);
       ActionTreeNode.Builder root = ActionTreeNode.builder()
@@ -438,7 +443,7 @@ public class ActionPermissionService {
                                         .label(permission)
                                         .resource(permission)
                                         .folder(false)
-                                        .grant(WizPermissions.isEndUser(permission))
+                                        .grant(WizPermissions.isDefaultAllow(permission))
                                         .type(ResourceType.WIZ_PERMISSION)
                                         .actions(EnumSet.of(ResourceAction.ACCESS))
                                         .build());

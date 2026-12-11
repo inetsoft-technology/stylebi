@@ -45,12 +45,18 @@ public class SheetKeepAliveService {
     *                          the agent, or the runtime is not resident on this node.
     */
    public void keepAlive(String sessionToken, Principal agent) throws PairingException {
-      JoinSession session = sessions.peek(sessionToken, PairingUtil.identityKey(agent));
+      String agentKey = PairingUtil.identityKey(agent);
+      JoinSession session = sessions.peek(sessionToken, agentKey);
+
+      // A Composer session (Bug #82242) holds no runtime; keeping it alive refreshes its own idle
+      // TTL, since it is meant to last as long as its Composer tab.
+      if(session == null && sessions.touchComposer(sessionToken, agentKey) != null) {
+         return;
+      }
 
       if(session == null) {
-         throw new PairingException(
-            PairingException.Kind.SESSION_EXPIRED,
-            "Invalid or expired sheet session: " + sessionToken);
+         throw SheetSessionService.notLive(
+            sessions, sessionToken, "Invalid or expired sheet session: " + sessionToken);
       }
 
       runtimeAccess.keepAlive(session.sheetType(), session.runtimeId());

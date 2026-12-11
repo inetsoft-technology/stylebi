@@ -24,12 +24,17 @@ import inetsoft.test.SreeHome;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.Condition;
 import inetsoft.uql.ConditionList;
+import inetsoft.uql.VariableTable;
+import inetsoft.uql.XCondition;
 import inetsoft.uql.asset.ColumnRef;
+import inetsoft.uql.asset.DateCondition;
 import inetsoft.uql.asset.DateRangeRef;
 import inetsoft.uql.asset.ExpressionValue;
 import inetsoft.uql.asset.Worksheet;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.erm.DataRef;
+import inetsoft.uql.util.XUtil;
+import inetsoft.util.Tool;
 import inetsoft.web.wiz.model.WorksheetTable;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -37,6 +42,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+
+import java.io.ByteArrayInputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.Date;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -380,6 +393,41 @@ class WorksheetTableServiceConditionTest {
    }
 
    @Test
+   void rankingConditionOnAnUnresolvableFieldIsRefusedNamingTheField() throws Exception {
+      WorksheetTable req = request("""
+         {
+           "rankingCondition": [
+             { "field": "NO_SUCH", "operation": "TOP_N",
+               "values": [{ "type": "VALUE", "value": 3 }] }
+           ]
+         }
+         """);
+      ColumnSelection cs = columns("order_date");
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> service().buildRankingConditionList(cs, req.getRankingCondition(), cs));
+
+      assertTrue(e.getMessage().contains("rankingCondition"), e.getMessage());
+      assertTrue(e.getMessage().contains("\"NO_SUCH\""), e.getMessage());
+   }
+
+   @Test
+   void rankingConditionMissingFieldOrOperationIsRefused() throws Exception {
+      WorksheetTable noOp = request("""
+         { "rankingCondition": [ { "field": "order_date" } ] }
+         """);
+      WorksheetTable noField = request("""
+         { "rankingCondition": [ { "operation": "TOP_N" } ] }
+         """);
+      ColumnSelection cs = columns("order_date");
+
+      assertThrows(IllegalArgumentException.class,
+         () -> service().buildRankingConditionList(cs, noOp.getRankingCondition(), cs));
+      assertThrows(IllegalArgumentException.class,
+         () -> service().buildRankingConditionList(cs, noField.getRankingCondition(), cs));
+   }
+
+   @Test
    void conditionDateGroupLevelReusesRegisteredColumnAcrossLeaves() throws Exception {
       // Two leaves on the same field + level must not create two private-selection entries.
       WorksheetTable req = request("""
@@ -423,5 +471,152 @@ class WorksheetTableServiceConditionTest {
          cs, req.getPreAggregateCondition(), new Worksheet(), false, null);
 
       assertEquals("sales_stage", list.getConditionItem(0).getAttribute().getName());
+   }
+
+   // ── DATE_IN named range (#83612). A label such as "Last year" stored as a plain string is
+   // turned into the current instant by Condition.parseConditionValue on every XML read, so every
+   // label read back as the same moment. The label must be stored as a DateCondition instead.
+
+   private static ConditionList dateInList(String label, boolean negated) throws Exception {
+      WorksheetTable req = request("""
+         {
+           "preAggregateCondition": [
+             { "field": "order_date", "operation": "DATE_IN", "dateGroupLevel": "day",
+               "negated": %s,
+               "values": [{ "type": "VALUE", "value": "%s" }] }
+           ]
+         }
+         """.formatted(negated, label));
+
+      return service().buildConditionList(
+         columns("order_date"), req.getPreAggregateCondition(), new Worksheet(), false,
+         columns("order_date"));
+   }
+
+   private static ConditionList xmlRoundTrip(ConditionList list) throws Exception {
+      StringWriter sw = new StringWriter();
+      PrintWriter pw = new PrintWriter(sw);
+      list.writeXML(pw);
+      pw.flush();
+      ConditionList copy = new ConditionList();
+      copy.parseXML(Tool.parseXML(new ByteArrayInputStream(
+         sw.toString().getBytes(StandardCharsets.UTF_8))).getDocumentElement());
+      return copy;
+   }
+
+   /** The year range the query engine filters on once the date condition is made SQL-mergeable. */
+   private static int[] queryYears(ConditionList list) {
+      XUtil.convertDateCondition(list, new VariableTable());
+      Condition between = (Condition) list.getConditionItem(0).getXCondition();
+      ZoneId zone = ZoneId.systemDefault();
+
+      return new int[] {
+         ((Date) between.getValue(0)).toInstant().atZone(zone).getYear(),
+         ((Date) between.getValue(1)).toInstant().atZone(zone).getYear() };
+   }
+
+   @Test
+   void dateInLabelIsStoredAsDateConditionNotAString() throws Exception {
+      XCondition last = dateInList("Last year", false).getConditionItem(0).getXCondition();
+      XCondition current = dateInList("This year", false).getConditionItem(0).getXCondition();
+
+      assertInstanceOf(DateCondition.class, last);
+      assertInstanceOf(DateCondition.class, current);
+      assertEquals(XCondition.DATE_IN, last.getOperation());
+      assertEquals("Last year", ((DateCondition) last).getName());
+      assertEquals("This year", ((DateCondition) current).getName());
+   }
+
+   @Test
+   void dateInLabelKeepsItsRelativeMeaningAfterXmlRoundTrip() throws Exception {
+      int thisYear = LocalDate.now().getYear();
+
+      ConditionList last = xmlRoundTrip(dateInList("Last year", false));
+      ConditionList current = xmlRoundTrip(dateInList("This year", false));
+
+      assertInstanceOf(DateCondition.class, last.getConditionItem(0).getXCondition());
+      assertArrayEquals(new int[] { thisYear - 1, thisYear - 1 }, queryYears(last));
+      assertArrayEquals(new int[] { thisYear, thisYear }, queryYears(current));
+   }
+
+   @Test
+   void dateInLabelMatchesCaseInsensitively() throws Exception {
+      XCondition resolved = dateInList("last YEAR", false).getConditionItem(0).getXCondition();
+
+      assertEquals("Last year", ((DateCondition) resolved).getName());
+   }
+
+   @Test
+   void dateInLabelKeepsNegation() throws Exception {
+      assertTrue(dateInList("Last year", true).getConditionItem(0).getXCondition().isNegated());
+      assertFalse(dateInList("Last year", false).getConditionItem(0).getXCondition().isNegated());
+   }
+
+   @Test
+   void dateInUnknownLabelFailsLoudNamingTheField() {
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> dateInList("Sometime ago", false));
+
+      assertTrue(ex.getMessage().contains("order_date"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("Sometime ago"), ex.getMessage());
+   }
+
+   @Test
+   void dateInWithTwoValuesFailsLoudInsteadOfDroppingOne() throws Exception {
+      WorksheetTable req = request("""
+         {
+           "preAggregateCondition": [
+             { "field": "order_date", "operation": "DATE_IN",
+               "values": [{ "type": "VALUE", "value": "Last year" },
+                          { "type": "VALUE", "value": "This year" }] }
+           ]
+         }
+         """);
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () ->
+         service().buildConditionList(
+            columns("order_date"), req.getPreAggregateCondition(), new Worksheet(), false, null));
+
+      assertTrue(ex.getMessage().contains("order_date"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("exactly one"), ex.getMessage());
+   }
+
+   // -- Bug #83512 (#9484) tests, kept: a built-in label must become the built-in DateCondition. The
+   // two behaviors below changed on purpose when #83612 merged with it: an unknown label now fails
+   // loud naming the field (it used to be left as a raw string, which reads back as "now"), and a
+   // DATE_IN with a count of labels other than one is rejected (the first used to win, the rest
+   // were ignored). --
+
+   @Test
+   void dateInBuiltInLabelBecomesTheBuiltInDateCondition() throws Exception {
+      ConditionList list = dateInList("This year", false);
+
+      assertEquals(1, list.getSize());
+      assertTrue(list.getConditionItem(0).getXCondition() instanceof DateCondition,
+                 "a built-in label must be a DateCondition, not a raw string value");
+      assertEquals("This year",
+                   ((DateCondition) list.getConditionItem(0).getXCondition()).getName());
+   }
+
+   @Test
+   void dateInBuiltInLabelMatchesCaseInsensitively() throws Exception {
+      ConditionList list = dateInList("last 12 months", false);
+
+      assertTrue(list.getConditionItem(0).getXCondition() instanceof DateCondition);
+   }
+
+   @Test
+   void dateInBuiltInLabelIgnoresSurroundingWhitespace() throws Exception {
+      ConditionList list = dateInList("  Last year ", false);
+
+      assertEquals("Last year",
+                   ((DateCondition) list.getConditionItem(0).getXCondition()).getName());
+   }
+
+   @Test
+   void dateInUnknownLabelFailsLoudInsteadOfBeingLeftAsAString() {
+      // #9484 asserted the unknown label was merely "not replaced"; a raw string value reads back
+      // as the current time, so the label is refused instead.
+      assertThrows(IllegalArgumentException.class, () -> dateInList("Not a range", false));
    }
 }

@@ -20,6 +20,7 @@ package inetsoft.web.wiz.service;
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.graph.aesthetic.GShape;
 import inetsoft.graph.aesthetic.StaticShapeFrame;
+import inetsoft.graph.coord.GeoCoord;
 import inetsoft.graph.data.DataSet;
 import inetsoft.graph.geo.solver.NameTable;
 import inetsoft.report.composition.RuntimeViewsheet;
@@ -39,8 +40,10 @@ import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.SourceInfo;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
+import inetsoft.uql.viewsheet.VSDataRef;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.XDimensionRef;
+import inetsoft.uql.viewsheet.graph.AestheticRef;
 import inetsoft.uql.viewsheet.graph.ChartDescriptor;
 import inetsoft.uql.viewsheet.graph.ChartRef;
 import inetsoft.uql.viewsheet.graph.PlotDescriptor;
@@ -61,6 +64,10 @@ import inetsoft.util.Tool;
 import inetsoft.web.binding.handler.VSChartHandler;
 import inetsoft.web.viewsheet.controller.chart.VSChartMapService;
 import inetsoft.web.wiz.WizUtil;
+import inetsoft.web.wiz.binding.BindableColumns;
+import inetsoft.web.wiz.binding.BindableFieldsService;
+import inetsoft.web.wiz.binding.model.BindableTable;
+import inetsoft.web.wiz.binding.model.FieldRef;
 import inetsoft.web.wiz.model.GeoApplyRequest;
 import inetsoft.web.wiz.model.GeoApplyResponse;
 import inetsoft.web.wiz.model.GeoDetectRequest;
@@ -90,11 +97,90 @@ import java.util.*;
 @Service
 public class WizGeoService {
    public WizGeoService(ViewsheetService viewsheetService, VSChartHandler chartHandler,
-                        SecurityEngine securityEngine)
+                        SecurityEngine securityEngine, BindableFieldsService fieldsService)
    {
       this.viewsheetService = viewsheetService;
       this.chartHandler = chartHandler;
       this.securityEngine = securityEngine;
+      this.fieldsService = fieldsService;
+   }
+
+   /**
+    * Resolves {@code column} against the columns of the chart's source: a name that only differs
+    * by case becomes the real spelling, an unknown one is refused. Runs before any chart change so
+    * a typo cannot leave a bogus geographic column behind. Fails open when the column listing is
+    * unavailable.
+    *
+    * @param runtimeId the live runtime id ({@code rvs.getID()}), not the id the client sent, which
+    *                  may belong to a reaped runtime.
+    */
+   private String resolveSourceColumn(String runtimeId, String assembly, String column,
+                                      Principal user)
+   {
+      try {
+         List<BindableTable> tables = fieldsService.list(runtimeId, assembly, user);
+         List<FieldRef> canonical = BindableColumns.canonicalize(
+            tables, assembly, null,
+            List.of(new FieldRef(column, "dimension", null, null, null, null, null, null,
+                                 null, null, null, null, null, null)));
+         String resolved = canonical.get(0).column();
+         BindableColumns.requireGeoColumns(tables, assembly, List.of(resolved));
+         return resolved;
+      }
+      catch(IllegalArgumentException e) {
+         throw e;
+      }
+      catch(Exception e) {
+         LOG.debug("Could not list bindable columns for {}; skipping the geo column check",
+                   assembly, e);
+         return column;
+      }
+   }
+
+   /**
+    * Refuses a column the chart does not bind as a dimension (x/y/group, an aesthetic field or a
+    * map geo field). The chart's own data set only carries bound columns; an unbound source column
+    * is otherwise located through {@link GraphUtil#indexOfHeader}'s base-table fallback and the
+    * values of an unrelated column (typically the measure) get detected as geographic names.
+    * Decided from the binding, before any chart change, so a refusal leaves the chart untouched.
+    */
+   static void requireBoundDimension(VSChartInfo cinfo, String column, String assembly) {
+      List<Object> refs = new ArrayList<>();
+
+      if(cinfo != null) {
+         addAll(refs, cinfo.getBindingRefs(false));
+         addAll(refs, cinfo.getAestheticRefs(false));
+      }
+
+      for(Object o : refs) {
+         DataRef ref = o instanceof AestheticRef aref ? aref.getDataRef() : (DataRef) o;
+
+         if(ref instanceof XDimensionRef dim && (matches(dim.getName(), column) ||
+            ref instanceof VSDataRef vref && matches(vref.getFullName(), column)))
+         {
+            return;
+         }
+      }
+
+      throw new IllegalArgumentException(
+         "Column '" + column + "' is not bound on chart '" + assembly + "', so its values are " +
+         "not in the chart's data. Bind it to the chart as a dimension first (viz-chat: " +
+         "update_binding; Composer: set_chart_shelf, or set_chart_geo_shelf with a layer on a map " +
+         "chart), then detect again.");
+   }
+
+   private static void addAll(List<Object> list, Object[] arr) {
+      if(arr != null) {
+         for(Object o : arr) {
+            if(o != null) {
+               list.add(o);
+            }
+         }
+      }
+   }
+
+   private static boolean matches(String name, String column) {
+      return name != null && name.equalsIgnoreCase(column);
    }
 
    /**
@@ -123,6 +209,9 @@ public class WizGeoService {
       if(Tool.isEmptyString(refName)) {
          throw new IllegalArgumentException("column is required");
       }
+
+      refName = resolveSourceColumn(rvs.getID(), request.getAssemblyName(), refName, user);
+      requireBoundDimension(cinfo, refName, request.getAssemblyName());
 
       // 1. Mark the dimension geographic (adds a VSChartGeoRef to the design geo columns).
       chartHandler.changeGeographic(cinfo, refName, VSChartHandler.SET_GEOGRAPHIC, true);
@@ -248,6 +337,9 @@ public class WizGeoService {
          throw new IllegalArgumentException("column is required");
       }
 
+      refName = resolveSourceColumn(rvs.getID(), request.getAssemblyName(), refName, user);
+      requireBoundDimension(cinfo, refName, request.getAssemblyName());
+
       // Refresh runtime geo columns + data so the geo ref and its mapping are available.
       chartHandler.updateAllGeoColumns(box, vs, chart);
       DataSet source = chartHandler.getChartData(box, chart);
@@ -277,11 +369,13 @@ public class WizGeoService {
       Set<String> originalUnmatched = new LinkedHashSet<>(MapHelper.getUnMatchedValues(
             source, GraphUtil.indexOfHeader(source, refName), mapping, cinfo).keySet());
 
-      // Apply each mapping. The supplied value is a geoCode; if a caller passed a display label,
-      // resolve it to a geoCode via getGeoCodeByLabel.
+      // Apply each mapping. The target is a geoCode, a short name or the composite label that
+      // detect lists; it is stored only when it resolves to a feature of this map type.
       Map<String, String> requested = request.getMappings() != null
          ? request.getMappings() : Collections.emptyMap();
       Map<String, String> applied = new LinkedHashMap<>();
+      List<GeoApplyResponse.RejectedTarget> rejected = new ArrayList<>();
+      WizGeoTargetResolver resolver = new WizGeoTargetResolver(type, layer);
 
       for(Map.Entry<String, String> e : requested.entrySet()) {
          String value = e.getKey();
@@ -291,9 +385,17 @@ public class WizGeoService {
             continue;
          }
 
-         String resolved = resolveGeoCode(type, layer, code);
-         mapping.addMapping(value, resolved);
-         applied.put(value, resolved);
+         WizGeoTargetResolver.Result resolved = resolver.resolve(code);
+
+         if(!resolved.accepted()) {
+            LOG.warn("Rejected geo target '{}' for '{}' (type={} layer={}): {}",
+                     code, value, type, layer, resolved.reason());
+            rejected.add(new GeoApplyResponse.RejectedTarget(value, code, resolved.reason()));
+            continue;
+         }
+
+         mapping.addMapping(value, resolved.id());
+         applied.put(value, resolved.id());
       }
 
       Set<String> dropped = request.getDrop() != null
@@ -305,6 +407,8 @@ public class WizGeoService {
       GeoApplyResponse response = new GeoApplyResponse();
       response.setStatus(stillUnmatched.isEmpty() ? GeoApplyResponse.STATUS_COMPLETE : GeoApplyResponse.STATUS_PARTIAL);
       response.setStillUnmatched(new ArrayList<>(stillUnmatched));
+      response.setApplied(applied.size());
+      response.setRejectedTargets(rejected);
 
       // If the runtime was reaped, getRuntimeViewsheet reopened it under a new id; echo it so the
       // client adopts the live runtime for its next edit (mirrors the create/modify path).
@@ -428,6 +532,7 @@ public class WizGeoService {
       ViewsheetSandbox box = getSandbox(rvs);
       ChartDescriptor desc = chart.getChartDescriptor();
       PlotDescriptor plot = desc.getPlotDescriptor();
+      List<String> warnings = new ArrayList<>();
 
       if(reset) {
          VSChartMapService.clearPanZoom(plot);
@@ -448,9 +553,17 @@ public class WizGeoService {
                   "Chart '" + name + "' has not rendered, so its map view cannot be changed");
             }
 
+            Rectangle2D bbox = ((GeoCoord) vpair.getRealSizeVGraph().getCoordinate()).getBBox();
+
             VSChartMapService.applyZoomPan(
                zoomBy == null ? 0 : zoomBy, panX == null ? 0 : panX, panY == null ? 0 : panY,
                desc, vpair.getRealSizeVGraph(), vpair.getEGraph(), vpair.getData());
+
+            // pan is a fraction of the data bbox; GeoCoord.init() and applyZoomPan clamp it
+            warnings.addAll(clampWarnings(
+               "panX", (panX == null ? 0 : panX) * bbox.getWidth(), plot.getPanX() - oldPanX));
+            warnings.addAll(clampWarnings(
+               "panY", (panY == null ? 0 : panY) * bbox.getHeight(), plot.getPanY() - oldPanY));
          }
          catch(Exception ex) {
             // applyZoomPan mutates the design plot step by step, so put every field back
@@ -466,7 +579,27 @@ public class WizGeoService {
 
       chart.getChartInfo().setRTChartDescriptor(null);
       box.clearGraph(name);
-      return mapView(chart);
+      MapViewResponse response = mapView(chart);
+      response.setClamped(!warnings.isEmpty());
+      response.setWarnings(warnings);
+      return response;
+   }
+
+   /**
+    * Compares a requested pan step with the step actually applied (both in map units). Returns a
+    * warning naming both when the applied step is smaller than requested beyond rounding, which
+    * means the map limit clamped it.
+    */
+   static List<String> clampWarnings(String axis, double requested, double applied) {
+      double tolerance = Math.max(1e-6, Math.abs(requested) * 1e-6);
+
+      if(Math.abs(requested - applied) <= tolerance) {
+         return List.of();
+      }
+
+      return List.of(String.format(
+         "%s was clamped at the map limit: requested a step of %.4f map units but %.4f was " +
+            "applied (the view may show no features at the limit)", axis, requested, applied));
    }
 
    private MapViewResponse mapView(ChartVSAssembly chart) {
@@ -739,24 +872,6 @@ public class WizGeoService {
       return ref instanceof VSChartGeoRef geoRef ? geoRef : null;
    }
 
-   /** Treats {@code code} as a geoCode; if it is a display label, resolves it to a geoCode. */
-   private String resolveGeoCode(String type, int layer, String code) {
-      NameTable names = MapData.getNameTable(layer);
-
-      if(names != null && names.getNames().contains(code)) {
-         // Already a valid geoCode.
-         return code;
-      }
-
-      String resolved = MapHelper.getGeoCodeByLabel(type, layer, code);
-
-      if(resolved == null) {
-         LOG.warn("Could not resolve '{}' to a geoCode for type={} layer={}; using as-is", code, type, layer);
-      }
-
-      return resolved != null ? resolved : code;
-   }
-
    /** Candidate feature display labels for the given layer's name table, capped at {@value MAX_CANDIDATES}. */
    private List<String> candidateFeatures(int layer) {
       NameTable names = MapData.getNameTable(layer);
@@ -776,6 +891,7 @@ public class WizGeoService {
    private final ViewsheetService viewsheetService;
    private final VSChartHandler chartHandler;
    private final SecurityEngine securityEngine;
+   private final BindableFieldsService fieldsService;
 
    private static final Logger LOG = LoggerFactory.getLogger(WizGeoService.class);
 }

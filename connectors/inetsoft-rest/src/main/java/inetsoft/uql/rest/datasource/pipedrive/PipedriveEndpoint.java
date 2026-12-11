@@ -19,5 +19,37 @@ package inetsoft.uql.rest.datasource.pipedrive;
 
 import inetsoft.uql.rest.json.AbstractEndpoint;
 
+import java.util.Objects;
+
 public class PipedriveEndpoint extends AbstractEndpoint {
+   /**
+    * Gets the largest page size, sent as the {@code limit} query parameter, that Pipedrive accepts
+    * for this endpoint.
+    *
+    * @return the page size, or 0 when the endpoint takes the default
+    *         {@link PipedriveQuery#DEFAULT_PAGE_LIMIT}.
+    */
+   public int getPageLimit() {
+      return pageLimit;
+   }
+
+   public void setPageLimit(int pageLimit) {
+      this.pageLimit = pageLimit;
+   }
+
+   @Override
+   public boolean equals(Object o) {
+      if(this == o) return true;
+      if(o == null || getClass() != o.getClass()) return false;
+      if(!super.equals(o)) return false;
+      PipedriveEndpoint that = (PipedriveEndpoint) o;
+      return pageLimit == that.pageLimit;
+   }
+
+   @Override
+   public int hashCode() {
+      return Objects.hash(super.hashCode(), pageLimit);
+   }
+
+   private int pageLimit;
 }

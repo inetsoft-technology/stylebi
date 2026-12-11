@@ -56,6 +56,7 @@ import java.security.Principal;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -128,7 +129,7 @@ class WizGeoServiceMapViewClearTest {
       when(chart.getChartDescriptor()).thenReturn(descriptor);
       when(descriptor.getPlotDescriptor()).thenReturn(plot);
 
-      service = new WizGeoService(vsService, chartHandler, securityEngine);
+      service = new WizGeoService(vsService, chartHandler, securityEngine, mock(inetsoft.web.wiz.binding.BindableFieldsService.class));
    }
 
    /** Test-side holder for set-view arguments. */
@@ -365,7 +366,13 @@ class WizGeoServiceMapViewClearTest {
    // ── map view set: success and rollback ────────────────────────────────────
 
    private void renderedGraph() throws Exception {
-      when(box.getVGraphPair(eq("Chart1"), eq(true), any())).thenReturn(mock(VGraphPair.class));
+      VGraphPair pair = mock(VGraphPair.class);
+      inetsoft.graph.VGraph vgraph = mock(inetsoft.graph.VGraph.class);
+      inetsoft.graph.coord.GeoCoord coord = mock(inetsoft.graph.coord.GeoCoord.class);
+      when(coord.getBBox()).thenReturn(new Rectangle2D.Double(0, 0, 100, 50));
+      when(vgraph.getCoordinate()).thenReturn(coord);
+      when(pair.getRealSizeVGraph()).thenReturn(vgraph);
+      when(box.getVGraphPair(eq("Chart1"), eq(true), any())).thenReturn(pair);
    }
 
    @Test
@@ -395,6 +402,54 @@ class WizGeoServiceMapViewClearTest {
 
       verify(assemblyInfo).setRTChartDescriptor(null);
       verify(box).clearGraph("Chart1");
+   }
+
+   @Test
+   void setMapViewReportsAClampedPan() throws Exception {
+      when(chartInfo.getChartType()).thenReturn(GraphTypes.CHART_MAP);
+      renderedGraph();
+      MapViewRequest request = viewRequest();
+      request.setPanX(1.0); // requests 100 map units
+      request.setPanY(0.1); // requests 5 map units
+
+      try(MockedStatic<VSChartMapService> mocked = mockStatic(VSChartMapService.class)) {
+         mocked.when(() -> VSChartMapService.applyZoomPan(
+            anyInt(), anyDouble(), anyDouble(), any(), any(), any(), any()))
+            .thenAnswer(inv -> {
+               plot.setPanX(40); // cut short
+               plot.setPanY(5);
+               return null;
+            });
+
+         MapViewResponse response = setView(request);
+
+         assertTrue(response.isClamped());
+         assertEquals(1, response.getWarnings().size());
+         assertTrue(response.getWarnings().get(0).contains("panX"));
+         assertTrue(response.getWarnings().get(0).contains("100.0000"));
+         assertTrue(response.getWarnings().get(0).contains("40.0000"));
+      }
+   }
+
+   @Test
+   void setMapViewNotClampedWhenStepAppliedInFull() throws Exception {
+      when(chartInfo.getChartType()).thenReturn(GraphTypes.CHART_MAP);
+      renderedGraph();
+      MapViewRequest request = viewRequest();
+      request.setPanX(0.25);
+
+      try(MockedStatic<VSChartMapService> mocked = mockStatic(VSChartMapService.class)) {
+         mocked.when(() -> VSChartMapService.applyZoomPan(
+            anyInt(), anyDouble(), anyDouble(), any(), any(), any(), any()))
+            .thenAnswer(inv -> {
+               plot.setPanX(25);
+               return null;
+            });
+
+         MapViewResponse response = setView(request);
+         assertFalse(response.isClamped());
+         assertTrue(response.getWarnings().isEmpty());
+      }
    }
 
    @Test

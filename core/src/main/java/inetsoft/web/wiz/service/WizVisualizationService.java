@@ -218,10 +218,7 @@ public class WizVisualizationService {
          // visualization was ever rebound to an outside worksheet (e.g. manually in Composer),
          // that asset belongs to someone else — leave it alone and mint a fresh managed one.
          if(existingWsEntry != null && existingWsEntry.isWorksheet()) {
-            if(existingWsEntry.getPath() != null &&
-               existingWsEntry.getPath().startsWith(
-                  GenerateWsService.WORKSHEET_COMPONENTS_FOLDER_PATH + "/"))
-            {
+            if(isManagedVisualizationWorksheet(existingWsEntry)) {
                updateTargetWsEntry = existingWsEntry;
             }
             else {
@@ -529,7 +526,10 @@ public class WizVisualizationService {
          assetRepository.checkAssetPermission(principal, parentEntry, ResourceAction.WRITE);
       }
       catch(MessageException e) {
-         throw new SecurityException(e.getMessage());
+         // keep the repository's refusal as the cause: it says what was refused
+         SecurityException denied = new SecurityException(e.getMessage());
+         denied.initCause(e);
+         throw denied;
       }
 
       String path = parentPath + "/" + name;
@@ -593,7 +593,18 @@ public class WizVisualizationService {
          assetRepository.checkAssetPermission(principal, entry, ResourceAction.WRITE);
       }
       catch(MessageException e) {
-         throw new SecurityException(e.getMessage());
+         // keep the repository's refusal as the cause: it says what was refused
+         SecurityException denied = new SecurityException(e.getMessage());
+         denied.initCause(e);
+         throw denied;
+      }
+
+      // changeSheet fails an absent entry with a MessageException the controller reports as a
+      // generic 500; name the identifier instead. Checked after the permission check so existence
+      // is not disclosed to callers without WRITE access.
+      if(!assetRepository.containsEntry(entry)) {
+         throw new IllegalArgumentException(
+            "No saved visualization with identifier: " + request.identifier());
       }
 
       entry.setAlias(displayName);
@@ -1119,7 +1130,7 @@ public class WizVisualizationService {
 
             assetRepository.removeSheet(entry, principal, true);
 
-            if(wsEntry != null && wsEntry.isWorksheet()) {
+            if(isManagedVisualizationWorksheet(wsEntry)) {
                try {
                   assetRepository.removeSheet(wsEntry, principal, true);
                }
@@ -1128,8 +1139,17 @@ public class WizVisualizationService {
                            wsEntry.getPath(), e);
                }
             }
+            else if(wsEntry != null) {
+               LOG.debug("Keeping base entry '{}' of deleted visualization '{}': not a managed " +
+                         "worksheet copy", wsEntry.getPath(), entry.getPath());
+            }
          }
       }
+   }
+
+   private static boolean isManagedVisualizationWorksheet(AssetEntry wsEntry) {
+      return wsEntry != null && wsEntry.isWorksheet() && wsEntry.getPath() != null &&
+         wsEntry.getPath().startsWith(GenerateWsService.WORKSHEET_COMPONENTS_FOLDER_PATH + "/");
    }
 
    private void ensureFolder(AssetEntry folder, Principal principal) throws Exception {
@@ -1187,9 +1207,12 @@ public class WizVisualizationService {
          // current=true is required: with current=false and no bookmarks, the exporter's
          // export() method is never called and write() produces 0 bytes.
          ByteArrayOutputStream baos = new ByteArrayOutputStream();
+         // an in-memory thumbnail source, not a requested export
+         ExportResponse exportResponse = new ExportResponse(baos);
+         exportResponse.setAuditExport(false);
          vsExportService.exportViewsheet(rvs, FileFormatInfo.EXPORT_TYPE_PNG,
             true, false, true, false, false, null, false,
-            new ExportResponse(baos), principal);
+            exportResponse, principal);
 
          byte[] pngBytes = baos.toByteArray();
          LOG.debug("renderFallbackThumbnail: export produced {} bytes for assembly '{}'",
@@ -1366,7 +1389,8 @@ public class WizVisualizationService {
       }
    }
 
-   public static final String VISUALIZATION_ROOT_FOLDER_PATH = "visualizations-593bb4a4-fd6d-4178-b3f0-c89dad407f02";
+   public static final String VISUALIZATION_ROOT_FOLDER_PATH =
+      inetsoft.uql.viewsheet.internal.WizUtil.SESSION_VISUALIZATION_FOLDER;
    public static final String VISUALIZATION_COMPONENTS_FOLDER_PATH = "visualization-components-b4f2e8c1-3a7d-4e9b-8c5f-1d6e0a3b7f2c";
    private final ViewsheetService viewsheetService;
    private final AssetRepository assetRepository;

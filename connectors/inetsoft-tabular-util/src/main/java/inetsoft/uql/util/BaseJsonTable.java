@@ -35,6 +35,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.*;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * A class to map a Json array to a table.
@@ -90,6 +91,12 @@ abstract public class BaseJsonTable extends XTableNode {
          return isIntegral(prev) && isIntegral(cls) ? Long.class : Double.class;
       }
 
+      if((prev == java.sql.Date.class && cls == java.sql.Timestamp.class) ||
+         (prev == java.sql.Timestamp.class && cls == java.sql.Date.class))
+      {
+         return java.sql.Timestamp.class;
+      }
+
       return String.class;
    }
 
@@ -103,6 +110,12 @@ abstract public class BaseJsonTable extends XTableNode {
     * the same class.
     */
    static Object coerceToColumnType(Object val, Class<?> type) {
+      if(type == java.sql.Timestamp.class && val instanceof java.sql.Date &&
+         !(val instanceof java.sql.Timestamp))
+      {
+         return new java.sql.Timestamp(((java.sql.Date) val).getTime());
+      }
+
       if(val instanceof Number) {
          if(type == Double.class && val.getClass() != Double.class) {
             return ((Number) val).doubleValue();
@@ -249,6 +262,42 @@ abstract public class BaseJsonTable extends XTableNode {
          DateTime.parse(str, CoreTool.getDateTimeConfig(dmyOrder));
    }
 
+   // a time instant is the instant the text denotes (Bug #83250), as for JDBC, OData and Datagov:
+   // a text with a UTC offset is converted to it, a text without one is read in the server zone
+   private java.sql.Timestamp parseTimestamp(String str) {
+      if(str.contains("/")) {
+         return java.sql.Timestamp.valueOf(parseDateTime(str));
+      }
+
+      try {
+         Object parsed = DateTimeFormatter.ISO_DATE_TIME.parseBest(
+            str, java.time.ZonedDateTime::from, LocalDateTime::from);
+
+         if(parsed instanceof java.time.ZonedDateTime) {
+            return java.sql.Timestamp.from(((java.time.ZonedDateTime) parsed).toInstant());
+         }
+
+         return java.sql.Timestamp.valueOf((LocalDateTime) parsed);
+      }
+      catch(DateTimeParseException ex) {
+         return java.sql.Timestamp.valueOf(parseDateTime(str));
+      }
+   }
+
+   // parses a text the ISO formatter did not accept; an offset (Z, +0200) is converted to the
+   // instant, a text without one is read in the server zone
+   private java.sql.Timestamp parseOffsetFallback(String str) {
+      java.util.regex.Matcher matcher = OFFSET_PATTERN.matcher(str);
+
+      if(!matcher.matches()) {
+         return parseFlexible(str).toTimestamp();
+      }
+
+      java.time.ZoneOffset offset = java.time.ZoneOffset.of(matcher.group(2));
+      LocalDateTime wall = parseFlexible(matcher.group(1)).toTimestamp().toLocalDateTime();
+      return java.sql.Timestamp.from(wall.toInstant(offset));
+   }
+
    // removes the UTC offset (Z, +02:00, +0200, +02) that follows the time of a date-time text
    private static String stripOffset(String str) {
       return OFFSET_PATTERN.matcher(str).replaceFirst("$1");
@@ -279,9 +328,28 @@ abstract public class BaseJsonTable extends XTableNode {
          return null;
       }
 
+      // true if the date/time type is guessed from the text and not set by the user; the original
+      // text is then kept with the value since the column may still end up a string column
+      boolean inferred = colTypes.get(header) == null;
       String type = getJavaType(header, str);
       String formatType = getColumnFormat(header);
       String formatExtent = getColumnFormatExtent(header);
+
+      // a cached date/time type is not trusted for later values: text that is no longer a date
+      // of that type makes the column a string column, and a date-time in a date column is read
+      // as a date-time so its time is not dropped
+      if(inferred && formatType == null && type != XSchema.STRING &&
+         type != XSchema.BOOLEAN)
+      {
+         String actual = checkDateTime(str);
+
+         if(XSchema.STRING.equals(actual)) {
+            colTypes2.remove(header);
+            return str;
+         }
+
+         type = actual;
+      }
 
       try {
          if(formatType != null) {
@@ -299,33 +367,38 @@ abstract public class BaseJsonTable extends XTableNode {
          try {
             if(XSchema.DATE.equals(type)) {
                try {
-                  if(!isoDateFailed.contains(header)) {
-                     return java.sql.Date.valueOf(parseDate(str));
+                  if(!isoDateFailed.contains(header + "|" + type)) {
+                     java.sql.Date date = java.sql.Date.valueOf(parseDate(str));
+                     return inferred ? new RawDate(date.getTime(), str) : date;
                   }
                }
                catch(DateTimeParseException ex) {
                   // don't try iso parsing again if failed.
-                  isoDateFailed.add(header);
+                  isoDateFailed.add(header + "|" + type);
                }
 
                // a date column keeps the calendar date as written, so the offset of a
                // date-time text is dropped rather than converted to the server zone
-               return new java.sql.Date(parseFlexible(stripOffset(str)).toMillis());
+               long millis = parseFlexible(stripOffset(str)).toMillis();
+               return inferred ? new RawDate(millis, str) : new java.sql.Date(millis);
             }
             else if(XSchema.TIME_INSTANT.equals(type)) {
                try {
-                  if(!isoDateFailed.contains(header)) {
-                     return java.sql.Timestamp.valueOf(parseDateTime(str));
+                  if(!isoDateFailed.contains(header + "|" + type)) {
+                     java.sql.Timestamp ts = parseTimestamp(str);
+                     return inferred ? new RawTimestamp(ts, str) : ts;
                   }
                }
                catch(DateTimeParseException ex) {
-                  isoDateFailed.add(header);
+                  isoDateFailed.add(header + "|" + type);
                }
 
-               return parseFlexible(str).toTimestamp();
+               java.sql.Timestamp ts = parseOffsetFallback(str);
+               return inferred ? new RawTimestamp(ts, str) : ts;
             }
             else if(XSchema.TIME.equals(type)) {
-               return java.sql.Time.valueOf(parseTime(str));
+               java.sql.Time time = java.sql.Time.valueOf(parseTime(str));
+               return inferred ? new RawTime(time.getTime(), str) : time;
             }
             else if(XSchema.BOOLEAN.equals(type)) {
                return Boolean.parseBoolean(str);
@@ -342,6 +415,30 @@ abstract public class BaseJsonTable extends XTableNode {
       }
 
       return str;
+   }
+
+   /**
+    * Gets the value of a cell as the table exposes it. A date/time inferred from text is a
+    * date/time only if its column is not a string column; otherwise the cell shows the original
+    * text, not the text of the converted date.
+    *
+    * @param val         the stored cell value.
+    * @param columnClass the final class of the cell's column.
+    */
+   static Object getCellValue(Object val, Class<?> columnClass) {
+      if(val instanceof RawTemporal) {
+         RawTemporal raw = (RawTemporal) val;
+         return columnClass == String.class ? raw.getRawText() : raw.toPlain();
+      }
+
+      return val;
+   }
+
+   /**
+    * Gets the class of a stored cell value for column type inference.
+    */
+   static Class<?> getValueClass(Object val) {
+      return val instanceof RawTemporal ? ((RawTemporal) val).getBaseClass() : val.getClass();
    }
 
    // get parsed column name
@@ -457,6 +554,41 @@ abstract public class BaseJsonTable extends XTableNode {
       this.declaredObjectColumns = declared == null ? Collections.emptyMap() : declared;
    }
 
+   /**
+    * Supplies column types declared by the source (e.g. a GraphQL schema), used only for a
+    * column that is null on every row. Called lazily, at most once per load, and only when such a
+    * column exists. Columns with data and types set through {@link #setColumnType} are unaffected.
+    * Null by default, which keeps the string fallback.
+    *
+    * @param supplier column name to type name; may throw, which leaves the columns as string.
+    */
+   public void setDeclaredColumnTypes(Supplier<Map<String, String>> supplier) {
+      this.declaredColumnTypes = supplier;
+      this.resolvedColumnTypes = null;
+   }
+
+   /**
+    * @return the declared type of an all-null column, or null if none is known.
+    */
+   protected Class<?> declaredNullColumnType(String name) {
+      if(declaredColumnTypes == null) {
+         return null;
+      }
+
+      if(resolvedColumnTypes == null) {
+         try {
+            final Map<String, String> map = declaredColumnTypes.get();
+            resolvedColumnTypes = map == null ? Collections.emptyMap() : map;
+         }
+         catch(Exception | LinkageError e) {
+            resolvedColumnTypes = Collections.emptyMap();
+         }
+      }
+
+      final String type = resolvedColumnTypes.get(name);
+      return type == null ? null : CoreTool.getDataClass(type);
+   }
+
    public Map<String, List<String>> getDeclaredObjectColumns() {
       return declaredObjectColumns;
    }
@@ -518,6 +650,92 @@ abstract public class BaseJsonTable extends XTableNode {
    }
 
    /**
+    * A date/time value inferred from text that remembers the text it was parsed from.
+    */
+   interface RawTemporal {
+      String getRawText();
+
+      Class<?> getBaseClass();
+
+      Object toPlain();
+   }
+
+   private static final class RawDate extends java.sql.Date implements RawTemporal {
+      RawDate(long millis, String raw) {
+         super(millis);
+         this.raw = raw;
+      }
+
+      @Override
+      public String getRawText() {
+         return raw;
+      }
+
+      @Override
+      public Class<?> getBaseClass() {
+         return java.sql.Date.class;
+      }
+
+      @Override
+      public Object toPlain() {
+         return new java.sql.Date(getTime());
+      }
+
+      private final String raw;
+   }
+
+   private static final class RawTimestamp extends java.sql.Timestamp implements RawTemporal {
+      RawTimestamp(java.sql.Timestamp ts, String raw) {
+         super(ts.getTime());
+         setNanos(ts.getNanos());
+         this.raw = raw;
+      }
+
+      @Override
+      public String getRawText() {
+         return raw;
+      }
+
+      @Override
+      public Class<?> getBaseClass() {
+         return java.sql.Timestamp.class;
+      }
+
+      @Override
+      public Object toPlain() {
+         java.sql.Timestamp ts = new java.sql.Timestamp(getTime());
+         ts.setNanos(getNanos());
+         return ts;
+      }
+
+      private final String raw;
+   }
+
+   private static final class RawTime extends java.sql.Time implements RawTemporal {
+      RawTime(long millis, String raw) {
+         super(millis);
+         this.raw = raw;
+      }
+
+      @Override
+      public String getRawText() {
+         return raw;
+      }
+
+      @Override
+      public Class<?> getBaseClass() {
+         return java.sql.Time.class;
+      }
+
+      @Override
+      public Object toPlain() {
+         return new java.sql.Time(getTime());
+      }
+
+      private final String raw;
+   }
+
+   /**
     * Value class for specifying formats.
     */
    private static final class FormatSpec {
@@ -563,9 +781,11 @@ abstract public class BaseJsonTable extends XTableNode {
    private Boolean dmyOrder;
    private Object jsonMetadata;
    private Map<String, List<String>> declaredObjectColumns = Collections.emptyMap();
+   private Supplier<Map<String, String>> declaredColumnTypes;
+   private Map<String, String> resolvedColumnTypes;
 
    private static final java.util.regex.Pattern OFFSET_PATTERN = java.util.regex.Pattern.compile(
-      "^(.*\\d:\\d{2}(?::\\d{2}(?:[.,]\\d+)?)?)\\s*(?:Z|[+-]\\d{2}(?::?\\d{2})?)$");
+      "^(.*\\d:\\d{2}(?::\\d{2}(?:[.,]\\d+)?)?)\\s*(Z|[+-]\\d{2}(?::?\\d{2})?)$");
    private final static DateTimeFormatter US_DATE = DateTimeFormatter.ofPattern("MM/dd/yyyy");
    private final static DateTimeFormatter EUROPE_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
    private final static DateTimeFormatter US_DATE_TIME = DateTimeFormatter.ofPattern("MM/dd/yyyy HH:mm:ss");

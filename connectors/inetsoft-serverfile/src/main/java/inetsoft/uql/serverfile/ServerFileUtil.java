@@ -17,6 +17,7 @@
  */
 package inetsoft.uql.serverfile;
 
+import inetsoft.report.composition.CSVInfo;
 import inetsoft.uql.*;
 import inetsoft.uql.path.XSelection;
 import inetsoft.uql.schema.XTypeNode;
@@ -112,6 +113,19 @@ public class ServerFileUtil {
       return node;
    }
 
+   /** How much of a file the encoding detector may read; it scans to the end on plain ASCII. */
+   static final int ENCODING_DETECT_BYTES = CSVInfo.ENCODING_DETECT_BYTES;
+
+   /** See {@link CSVInfo#canonicalEncoding}. */
+   static String canonicalEncoding(String encoding) {
+      return CSVInfo.canonicalEncoding(encoding);
+   }
+
+   /** See {@link CSVInfo#detectTextEncoding}. */
+   static String detectEncoding(File file) {
+      return CSVInfo.detectTextEncoding(file);
+   }
+
    /**
     * Read text file using DelimitedFileReader
     *
@@ -135,13 +149,13 @@ public class ServerFileUtil {
          delimiter = query.getDelimiter();
       }
 
-      XTypeNode header = getTextHeader(file, query.getEncoding(),
+      String encoding = query.resolveEncoding();
+      XTypeNode header = getTextHeader(file, encoding,
          delimiter, query.isRemoveQuotation(), query.isFirstRowHeader());
       setupColumnTypes(query, toutput, columnDef, header);
 
       try {
          FileInputStream input = new FileInputStream(file);
-         String encoding = query.getEncoding();
          node = filereader.read(
             input, encoding, null, toutput, -1, header.getChildCount(),
             query.isFirstRowHeader(), delimiter, query.isRemoveQuotation());
@@ -176,8 +190,9 @@ public class ServerFileUtil {
       }
 
       String delimiter = sfQuery.isTab() ? "\t" : sfQuery.getDelimiter();
-      String encoding = sfQuery.getEncoding() == null ? "UTF8" : sfQuery
-         .getEncoding();
+      String encoding = isExcel(file.getAbsolutePath()) ?
+         (sfQuery.getEncoding() == null ? "UTF8" : sfQuery.getEncoding()) :
+         sfQuery.resolveEncoding();
       ColumnDefinition[] columnDefinitions = null;
       String filePath = file.getAbsolutePath();
       XTypeNode node = null;

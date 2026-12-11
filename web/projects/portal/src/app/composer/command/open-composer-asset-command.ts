@@ -28,15 +28,6 @@ export interface OpenComposerAssetCommand {
    parentId?: string;
    runtimeId?: string;
    /**
-    * Whether an agent session is already attached to runtimeId when this command is sent -- set
-    * by open_base_worksheet/create_viewsheet/create_worksheet so a freshly-opened tab's
-    * agent-connected indicator is correct immediately, instead of racing a separate
-    * SetAgentActiveCommand push against this command establishing the tab's own subscription.
-    */
-   agentActive?: boolean;
-   /** Display label of the agent's owner, when agentActive is true. */
-   agentOwnerLabel?: string;
-   /**
     * True when runtimeId was created only for this tab (agent create_viewsheet/create_worksheet),
     * so closing the tab must close the runtime on the server. Absent/false for runtimes other
     * things depend on (open_base_worksheet).

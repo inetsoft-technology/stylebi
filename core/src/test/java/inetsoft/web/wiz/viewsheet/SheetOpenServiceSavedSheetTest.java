@@ -44,6 +44,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.MockedStatic;
 
 import java.security.Principal;
 import java.util.List;
@@ -111,7 +112,7 @@ class SheetOpenServiceSavedSheetTest {
    }
 
    private void acting(SheetType type, String socket, EditorContext context) {
-      when(sheetSessions.resolve(eq("tok-acting"), eq(OWNER)))
+      when(sheetSessions.resolveActing(eq("tok-acting"), eq(OWNER)))
          .thenReturn(new JoinSession("tok-acting", "acting-rt", OWNER, type, 0L,
                                      SheetSessionService.TTL_MILLIS,
                                      JoinSession.ConnectionMode.PAIRED, socket, SOCKET_USER,
@@ -145,6 +146,51 @@ class SheetOpenServiceSavedSheetTest {
    private IllegalArgumentException refused(SheetType type, String path, String scope) {
       return assertThrows(IllegalArgumentException.class,
          () -> service.openSavedSheet("tok-acting", agent(), type, path, scope, false));
+   }
+
+   // Redmine #81758: an open of a dashboard another user holds the lock on reports the lock,
+   // as the Composer does, and still opens it. The lock is read from the entry, because a plain
+   // open never records it on the new runtime.
+   @Test
+   void reportsALockAnotherUserHoldsOnAnOpenedViewsheet() throws Exception {
+      when(viewsheetService.getLockOwner(any(AssetEntry.class))).thenReturn("bob~;~host-org");
+
+      SheetOpenService.OpenedSheet result = service.openSavedSheet(
+         "tok-acting", agent(), SheetType.VIEWSHEET, "Sales/Dashboard", null, false);
+
+      assertEquals("tok-vs-new", result.session().sessionToken());
+      assertEquals(1, result.warnings().size());
+      assertTrue(result.warnings().get(0).contains("bob"), result.warnings().get(0));
+      assertTrue(result.warnings().get(0).contains("Sales/Dashboard"));
+   }
+
+   @Test
+   void doesNotReportALockHeldByTheSameUser() throws Exception {
+      when(viewsheetService.getLockOwner(any(AssetEntry.class))).thenReturn(browser.getName());
+
+      assertTrue(service.openSavedSheet("tok-acting", agent(), SheetType.VIEWSHEET,
+                                        "Sales/Dashboard", null, false).warnings().isEmpty());
+   }
+
+   @Test
+   void doesNotReportALockWhenNobodyHoldsIt() throws Exception {
+      when(viewsheetService.getLockOwner(any(AssetEntry.class))).thenReturn(null);
+
+      assertTrue(service.openSavedSheet("tok-acting", agent(), SheetType.VIEWSHEET,
+                                        "Sales/Dashboard", null, false).warnings().isEmpty());
+   }
+
+   @Test
+   void surfacesAFailureToReadTheLockStateInsteadOfDroppingIt() throws Exception {
+      when(viewsheetService.getLockOwner(any(AssetEntry.class)))
+         .thenThrow(new RuntimeException("gone"));
+
+      SheetOpenService.OpenedSheet result = service.openSavedSheet(
+         "tok-acting", agent(), SheetType.VIEWSHEET, "Sales/Dashboard", null, false);
+
+      assertEquals("tok-vs-new", result.session().sessionToken());
+      assertEquals(1, result.warnings().size());
+      assertTrue(result.warnings().get(0).contains("gone"));
    }
 
    @Test
@@ -260,6 +306,45 @@ class SheetOpenServiceSavedSheetTest {
       verify(broadcast).sendToComposer(eq("sock-1"), command.capture());
       assertEquals("vs-orphan", command.getValue().runtimeId());
       assertTrue(command.getValue().closeRuntimeOnTabClose());
+   }
+
+   @Test
+   void neverAttachesToAPortalViewerRuntimeOfTheSameAsset() throws Exception {
+      // Redmine #82583: the Viewer runtime is always unheld by an agent session, so it beat the
+      // design runtime, and every write on the new session was then refused with VIEWER_MODE.
+      RuntimeViewsheet viewer = openViewsheet("vs-viewer", "Sales/Dashboard", 99L);
+      when(viewer.isViewer()).thenReturn(true);
+      RuntimeViewsheet design = openViewsheet("vs-design", "Sales/Dashboard", 5L);
+      when(viewsheetService.getRuntimeViewsheets(same(browser)))
+         .thenReturn(new RuntimeViewsheet[] { viewer, design });
+      when(sheetSessions.findAllOnRuntime("vs-viewer")).thenReturn(List.of());
+      JoinSession held = session("tok-old", "vs-design", SheetType.VIEWSHEET);
+      when(sheetSessions.findAllOnRuntime("vs-design")).thenReturn(List.of(held));
+      JoinSession designSession = session("tok-vs-design", "vs-design", SheetType.VIEWSHEET);
+      when(sheetSessions.open(eq("vs-design"), eq(OWNER), eq(SheetType.VIEWSHEET), any(), any(),
+                              isNull()))
+         .thenReturn(designSession);
+
+      service.openSavedSheet("tok-acting", agent(), SheetType.VIEWSHEET, "Sales/Dashboard", null,
+                             false);
+
+      verify(sheetSessions, never()).open(eq("vs-viewer"), any(), any(), any(), any(), any());
+      verify(sheetSessions).open(eq("vs-design"), eq(OWNER), eq(SheetType.VIEWSHEET), any(),
+                                 any(), isNull());
+   }
+
+   @Test
+   void opensADesignRuntimeWhenOnlyAPortalViewerRuntimeOfTheAssetIsOpen() throws Exception {
+      RuntimeViewsheet viewer = openViewsheet("vs-viewer", "Sales/Dashboard", 99L);
+      when(viewer.isViewer()).thenReturn(true);
+      when(viewsheetService.getRuntimeViewsheets(same(browser)))
+         .thenReturn(new RuntimeViewsheet[] { viewer });
+
+      service.openSavedSheet("tok-acting", agent(), SheetType.VIEWSHEET, "Sales/Dashboard", null,
+                             false);
+
+      openedViewsheetEntry();
+      verify(sheetSessions, never()).open(eq("vs-viewer"), any(), any(), any(), any(), any());
    }
 
    @Test
@@ -588,6 +673,120 @@ class SheetOpenServiceSavedSheetTest {
    private SheetOpenService.OpenedSheet attachWorksheet() throws Exception {
       return service.openSavedSheet("tok-acting", agent(), SheetType.WORKSHEET, "Sales/WS", null,
                                     false);
+   }
+
+   @Test
+   void aCleanWorksheetWithAPendingRenameIsReloadedFromStorageInsteadOfAttached()
+      throws Exception
+   {
+      // Bug #82106: a data source move rewrote the stored worksheet and only parked the rename
+      // on the open runtime, which still names the old data source.
+      RuntimeWorksheet tab = openWorksheet("ws-tab", "Sales/WS", mock(Worksheet.class));
+      when(worksheetService.needRenameDep("ws-tab")).thenReturn(true);
+
+      SheetOpenService.OpenedSheet opened = attachWorksheet();
+
+      verify(worksheetService).closeWorksheet("ws-tab", tab.getUser());
+      verify(worksheetService).clearRenameDep("ws-tab");
+      verify(worksheetService).openWorksheet(any(AssetEntry.class), any(Principal.class));
+      assertEquals("tok-ws-new", opened.session().sessionToken());
+   }
+
+   @Test
+   void aWorksheetWithAPendingRenameAndUnsavedEditsIsKeptAndTheCallerIsTold() throws Exception {
+      RuntimeWorksheet tab = openWorksheet("ws-tab", "Sales/WS", mock(Worksheet.class));
+      when(tab.getCurrent()).thenReturn(3);
+      when(tab.getSavePoint()).thenReturn(1);
+      when(worksheetService.needRenameDep("ws-tab")).thenReturn(true);
+
+      SheetOpenService.OpenedSheet opened = attachWorksheet();
+
+      verify(worksheetService, never()).closeWorksheet(anyString(), any());
+      verify(worksheetService, never()).openWorksheet(any(AssetEntry.class), any(Principal.class));
+      assertEquals("tok-ws-tab", opened.session().sessionToken());
+      assertEquals(1, opened.warnings().size());
+      assertTrue(opened.warnings().get(0).contains("pending rename"), opened.warnings().toString());
+      // Bug #83025: saving a worksheet with a pending rename is refused, so the note must not
+      // advise it.
+      assertTrue(opened.warnings().get(0).contains("do not save"), opened.warnings().toString());
+      assertFalse(opened.warnings().get(0).contains("save or close"), opened.warnings().toString());
+      assertTrue(opened.warnings().get(0).contains("close this worksheet's tab"),
+                 opened.warnings().toString());
+      assertTrue(opened.warnings().get(0).contains("pairing code"), opened.warnings().toString());
+   }
+
+   @Test
+   void aWorksheetWithAPendingRenameThatOtherSessionsUseIsKept() throws Exception {
+      openWorksheet("ws-tab", "Sales/WS", mock(Worksheet.class));
+      when(worksheetService.needRenameDep("ws-tab")).thenReturn(true);
+      when(sheetSessions.findAllOnRuntime("ws-tab"))
+         .thenReturn(List.of(session("tok-other", "ws-tab", SheetType.WORKSHEET)));
+
+      SheetOpenService.OpenedSheet opened = attachWorksheet();
+
+      verify(worksheetService, never()).closeWorksheet(anyString(), any());
+      assertEquals("tok-ws-tab", opened.session().sessionToken());
+      assertEquals(1, opened.warnings().size());
+   }
+
+   @Test
+   void aWorksheetWithoutAPendingRenameIsStillAttached() throws Exception {
+      openWorksheet("ws-tab", "Sales/WS", mock(Worksheet.class));
+
+      assertEquals("tok-ws-tab", attachWorksheet().session().sessionToken());
+      verify(worksheetService, never()).closeWorksheet(anyString(), any());
+   }
+
+   @Test
+   void aViewsheetWithAPendingRenameIsReloadedInPlaceBeforeAttaching() throws Exception {
+      RuntimeViewsheet tab = openViewsheet("vs-tab", "Sales/Dashboard", 5L);
+      when(viewsheetService.getRuntimeViewsheets(same(browser)))
+         .thenReturn(new RuntimeViewsheet[] { tab });
+      when(sheetSessions.findAllOnRuntime("vs-tab")).thenReturn(List.of());
+      when(sheetSessions.open(eq("vs-tab"), eq(OWNER), eq(SheetType.VIEWSHEET), any(), any(),
+                              isNull()))
+         .thenReturn(session("tok-vs-tab", "vs-tab", SheetType.VIEWSHEET));
+      when(viewsheetService.needRenameDep("vs-tab")).thenReturn(true);
+
+      try(MockedStatic<StaleViewsheetReloader> reloader =
+             mockStatic(StaleViewsheetReloader.class, CALLS_REAL_METHODS))
+      {
+         reloader.when(() -> StaleViewsheetReloader.reload(any(RuntimeViewsheet.class), any()))
+            .thenReturn(true);
+
+         JoinSession opened = service.openSavedSheet(
+            "tok-acting", agent(), SheetType.VIEWSHEET, "Sales/Dashboard", null, false).session();
+
+         assertEquals("tok-vs-tab", opened.sessionToken());
+         reloader.verify(() -> StaleViewsheetReloader.reload(same(tab), any()));
+      }
+
+      verify(viewsheetService).clearRenameDep("vs-tab");
+      verify(viewsheetService, never()).openViewsheet(any(AssetEntry.class), any(Principal.class),
+                                                      anyBoolean());
+   }
+
+   @Test
+   void aViewsheetWithAPendingRenameAndUnsavedEditsIsKeptAndTheCallerIsTold() throws Exception {
+      RuntimeViewsheet tab = openViewsheet("vs-tab", "Sales/Dashboard", 5L);
+      when(tab.getCurrent()).thenReturn(2);
+      when(tab.getSavePoint()).thenReturn(0);
+      when(viewsheetService.getRuntimeViewsheets(same(browser)))
+         .thenReturn(new RuntimeViewsheet[] { tab });
+      when(sheetSessions.findAllOnRuntime("vs-tab")).thenReturn(List.of());
+      when(sheetSessions.open(eq("vs-tab"), eq(OWNER), eq(SheetType.VIEWSHEET), any(), any(),
+                              isNull()))
+         .thenReturn(session("tok-vs-tab", "vs-tab", SheetType.VIEWSHEET));
+      when(viewsheetService.needRenameDep("vs-tab")).thenReturn(true);
+
+      SheetOpenService.OpenedSheet opened = service.openSavedSheet(
+         "tok-acting", agent(), SheetType.VIEWSHEET, "Sales/Dashboard", null, false);
+
+      verify(viewsheetService, never()).clearRenameDep(anyString());
+      assertEquals(1, opened.warnings().size());
+      assertTrue(opened.warnings().get(0).contains("pending rename"), opened.warnings().toString());
+      // Bug #83025: for a viewsheet the agent save heals, so "save" stays the advice.
+      assertTrue(opened.warnings().get(0).contains("save or close"), opened.warnings().toString());
    }
 
    @Test

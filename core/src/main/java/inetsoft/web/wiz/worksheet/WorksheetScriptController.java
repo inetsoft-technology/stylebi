@@ -175,8 +175,8 @@ public class WorksheetScriptController {
       JoinSession session = sessionService.resolve(sessionToken, agentKey(user));
 
       if(session == null) {
-         throw new PairingException(
-            PairingException.Kind.SESSION_EXPIRED, "Invalid or expired session: " + sessionToken);
+         throw SheetSessionService.notLive(
+            sessionService, sessionToken, "Invalid or expired session: " + sessionToken);
       }
 
       return session;

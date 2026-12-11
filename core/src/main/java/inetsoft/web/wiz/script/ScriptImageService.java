@@ -18,7 +18,10 @@
 package inetsoft.web.wiz.script;
 
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.VSTableLens;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.internal.ParameterTool;
+import inetsoft.uql.VariableTable;
 import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.Worksheet;
@@ -29,6 +32,7 @@ import inetsoft.uql.viewsheet.GroupContainerVSAssembly;
 import inetsoft.uql.viewsheet.SelectionListVSAssembly;
 import inetsoft.uql.viewsheet.SelectionTreeVSAssembly;
 import inetsoft.uql.viewsheet.SubmitVSAssembly;
+import inetsoft.uql.viewsheet.TextVSAssembly;
 import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.graph.GraphTypes;
@@ -43,6 +47,7 @@ import inetsoft.web.service.BinaryTransferService;
 import inetsoft.web.viewsheet.controller.AssemblyImageService;
 import inetsoft.web.viewsheet.service.ExportResponse;
 import inetsoft.web.viewsheet.service.VSExportService;
+import inetsoft.web.wiz.dispatch.ConsoleMessageCapture;
 import inetsoft.web.wiz.pairing.PairingException;
 import inetsoft.web.wiz.service.RenderNotReadyException;
 import inetsoft.web.wiz.service.RenderWaitSupport;
@@ -58,7 +63,10 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.security.Principal;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /**
  * Renders a viewsheet assembly — or the whole viewsheet — to a PNG snapshot the agent can
@@ -105,6 +113,14 @@ public class ScriptImageService {
    private static final int RENDER_MAX_ATTEMPTS = 4;
    private static final long RENDER_RETRY_SLEEP_MS = 500;
 
+   // a style attribute inside a tag: whitespace before the name, so data-style does not match,
+   // and a tag opener before it, so a literal "style=" in a text node does not match
+   private static final Pattern INLINE_STYLE =
+      Pattern.compile("<[a-zA-Z][^<>]*\\sstyle\\s*=", Pattern.CASE_INSENSITIVE);
+
+   // keeps the note short on a dashboard with many styled Text assemblies
+   private static final int MAX_NAMED_TEXTS = 5;
+
    @Autowired
    public ScriptImageService(AssemblyImageService assemblyImageService,
                              BinaryTransferService binaryTransferService,
@@ -120,7 +136,14 @@ public class ScriptImageService {
     *        is a whole-viewsheet image instead — the caller should surface this to the user so
     *        they understand why the image shows more than just the assembly they asked for.
     */
-   public record ChartImage(byte[] pngBytes, boolean isPng, int width, int height, String note) {}
+   public record ChartImage(byte[] pngBytes, boolean isPng, int width, int height, String note,
+                            int naturalWidth, int naturalHeight, double scale)
+   {
+      /** An image returned at its natural size (scale 1). */
+      public ChartImage(byte[] pngBytes, boolean isPng, int width, int height, String note) {
+         this(pngBytes, isPng, width, height, note, width, height, 1.0);
+      }
+   }
 
    /**
     * @throws RenderNotReadyException if the graph hasn't finished computing after
@@ -144,6 +167,17 @@ public class ScriptImageService {
    public ChartImage getAssemblyImage(RuntimeViewsheet rvs, String assemblyName,
                                       Integer width, Integer height, Principal principal,
                                       boolean svg)
+      throws Exception
+   {
+      // the render re-runs assembly scripts, up to RENDER_MAX_ATTEMPTS times; a failure is
+      // recorded into the Console buffer only under a scope (Bug #82316)
+      return ConsoleMessageCapture.scope(rvs.getID(), () ->
+         renderAssemblyImage(rvs, assemblyName, width, height, principal, svg));
+   }
+
+   private ChartImage renderAssemblyImage(RuntimeViewsheet rvs, String assemblyName,
+                                          Integer width, Integer height, Principal principal,
+                                          boolean svg)
       throws Exception
    {
       Viewsheet vs = rvs.getViewsheet();
@@ -317,8 +351,8 @@ public class ScriptImageService {
          WizVsService.checkFailedQuery(box.get().getVSTableLens(assemblyName, false), false);
       }
 
-      return assemblyImageService.exportViewsheetTable(rvs.getID(), assemblyName, agent,
-                                                       principal);
+      return ConsoleMessageCapture.scope(rvs.getID(), () ->
+         assemblyImageService.exportViewsheetTable(rvs.getID(), assemblyName, agent, principal));
    }
 
    /** Whole-viewsheet render returned in place of a single assembly, with {@code note} leading. */
@@ -329,7 +363,7 @@ public class ScriptImageService {
       ChartImage whole = getViewsheetImage(rvs, width, height, principal);
       String fallbackNote = whole.note() != null ? note + " " + whole.note() : note;
       return new ChartImage(whole.pngBytes(), whole.isPng(), whole.width(), whole.height(),
-         fallbackNote);
+         fallbackNote, whole.naturalWidth(), whole.naturalHeight(), whole.scale());
    }
 
    /**
@@ -406,17 +440,45 @@ public class ScriptImageService {
       int w = clamp(width != null && width > 0 ? width : DEFAULT_WIDTH);
       int h = clamp(height != null && height > 0 ? height : DEFAULT_HEIGHT);
 
+      // the export runs on another thread, so the console scope is opened inside the task
       byte[] pngBytes = InFlightViewsheetExport.await(rvs, principal,
-         () -> exportViewsheetToPng(rvs, principal),
+         () -> ConsoleMessageCapture.scope(rvs.getID(), () -> exportViewsheetToPng(rvs, principal)),
          RENDER_MAX_ATTEMPTS * RENDER_RETRY_SLEEP_MS,
          (int) Math.max(1, (RENDER_MAX_ATTEMPTS * RENDER_RETRY_SLEEP_MS) / 1000));
       BufferedImage full = decodePng(pngBytes, "the viewsheet");
       BufferedImage scaled = scaleToFit(full, w, h);
       byte[] encoded = encodePng(scaled, "the viewsheet");
       Viewsheet vs = rvs.getViewsheet();
-      String note = joinNotes(dropdownSelectionListNote(vs), submitAssemblyNote(vs));
+      VariableTable vars = rvs.getViewsheetSandbox().map(ViewsheetSandbox::getVariableTable)
+         .orElse(null);
+      String note = joinNotes(scaleNote(full, scaled),
+                              joinNotes(joinNotes(dropdownSelectionListNote(vs),
+                                                  submitAssemblyNote(vs)),
+                                        htmlStyleTextNote(vs, vars)));
 
-      return new ChartImage(encoded, true, scaled.getWidth(), scaled.getHeight(), note);
+      return new ChartImage(encoded, true, scaled.getWidth(), scaled.getHeight(), note,
+                            full.getWidth(), full.getHeight(), scale(full, scaled));
+   }
+
+   /** The factor the image was shrunk by to fit the requested box; 1 when it was not. */
+   static double scale(BufferedImage full, BufferedImage scaled) {
+      return full.getWidth() <= 0 ? 1.0 : (double) scaled.getWidth() / full.getWidth();
+   }
+
+   /**
+    * Says so when the image was shrunk, since a shrunk whole-sheet image can no longer be read at
+    * the size it was drawn (small text, thin lines) and nothing in the picture itself shows it.
+    */
+   static String scaleNote(BufferedImage full, BufferedImage scaled) {
+      if(scaled.getWidth() >= full.getWidth() && scaled.getHeight() >= full.getHeight()) {
+         return null;
+      }
+
+      return "The viewsheet is " + full.getWidth() + "x" + full.getHeight() + " px and was " +
+         "scaled down by " + String.format(java.util.Locale.ROOT, "%.2f", scale(full, scaled)) +
+         " to " + scaled.getWidth() + "x" + scaled.getHeight() + " to fit the requested size, so " +
+         "small text may be unreadable. Pass width/height up to " + MAX_DIMENSION +
+         " for a larger image.";
    }
 
    /**
@@ -556,6 +618,79 @@ public class ScriptImageService {
          "behavior.";
    }
 
+   /**
+    * A Text whose HTML carries an inline {@code style} attribute is painted by the export through
+    * {@code HTMLPresenter}, which applies the CSS, while the interactive Viewer binds the same text
+    * through Angular's HTML sanitizer, which removes {@code style}. The image then shows colors and
+    * sizes the user never sees. The Viewer's stripping is a deliberate security behavior, so the
+    * image is not changed; the difference is disclosed instead.
+    *
+    * <p>The scanned string is what the exporter paints: {@code TextVSAssembly.getText()} (the
+    * runtime text, so script-set, localized and bound text are covered, unlike
+    * {@code getTextValue()}, the design value) after the same parameter substitution
+    * {@code AbstractVSExporter} applies. Only an HTML string ({@link VSTableLens#isHTML}, the
+    * exporter's own test) with {@code style=} inside a tag is named, so plain text and a literal
+    * "style=" in a text node never fire. Table and crosstab HTML cells have the same split but are
+    * data, not a design-time property, and are not scanned.
+    */
+   private static String htmlStyleTextNote(Viewsheet vs, VariableTable vars) {
+      if(vs == null) {
+         return null;
+      }
+
+      ParameterTool ptool = new ParameterTool();
+      List<String> names = new ArrayList<>();
+
+      for(Assembly assembly : vs.getAssemblies(true, true)) {
+         if(!(assembly instanceof TextVSAssembly text) || !isExported(vs, text)) {
+            continue;
+         }
+
+         // same branch as SVGVSExporter.writeText: a Text whose format has a presenter is drawn
+         // as a picture, not through HTMLPresenter, so its style is never applied
+         if(text.getVSAssemblyInfo().getFormat() != null &&
+            text.getVSAssemblyInfo().getFormat().getPresenter() != null)
+         {
+            continue;
+         }
+
+         String value = text.getText();
+
+         if(value != null && vars != null && ptool.containsParameter(value)) {
+            value = ptool.parseParameters(vars, value);
+         }
+
+         if(value != null && VSTableLens.isHTML(value) && INLINE_STYLE.matcher(value).find()) {
+            names.add(assembly.getAbsoluteName());
+         }
+      }
+
+      if(names.isEmpty()) {
+         return null;
+      }
+
+      StringBuilder list = new StringBuilder();
+
+      for(int i = 0; i < Math.min(names.size(), MAX_NAMED_TEXTS); i++) {
+         if(i > 0) {
+            list.append(", ");
+         }
+
+         list.append('"').append(names.get(i)).append('"');
+      }
+
+      if(names.size() > MAX_NAMED_TEXTS) {
+         list.append(" and ").append(names.size() - MAX_NAMED_TEXTS).append(" more");
+      }
+
+      boolean plural = names.size() > 1;
+
+      return list + (plural ? " are Text assemblies" : " is a Text assembly") +
+         " whose HTML sets an inline style attribute. This export applies it, but the interactive " +
+         "Viewer removes style attributes, so the image can show colors or sizes the Viewer does " +
+         "not. Use font or b tags, or the Text's own format, for styling that must show in both.";
+   }
+
    /** Joins two possibly-null notes with a space, so neither overwrites the other. */
    private static String joinNotes(String a, String b) {
       if(a == null) {
@@ -577,9 +712,11 @@ public class ScriptImageService {
     */
    private byte[] exportViewsheetToPng(RuntimeViewsheet rvs, Principal principal) throws Exception {
       ByteArrayOutputStream baos = new ByteArrayOutputStream();
+      // an internal snapshot the agent takes to look at its own work, not a requested export
+      ExportResponse response = new ExportResponse(baos);
+      response.setAuditExport(false);
       vsExportService.exportViewsheet(rvs, FileFormatInfo.EXPORT_TYPE_PNG,
-         true, false, true, false, false, null, false,
-         new ExportResponse(baos), principal);
+         true, false, true, false, false, null, false, response, principal);
       byte[] bytes = baos.toByteArray();
 
       if(bytes.length == 0) {

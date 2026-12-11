@@ -292,8 +292,11 @@ describe("PortalAppComponent — Wiz portal entry", () => {
    const wizLink = (result: { container: HTMLElement }) =>
       result.container.querySelector<HTMLAnchorElement>("[data-testid='wiz-portal-link']");
 
+   /** The model of a user who holds portal.tab.chat and both Visual Composer permissions. */
+   const ENABLED = { wizVisible: true, wizEnabled: true, wizUrl: "https://wiz.example.com/" };
+
    it("renders a floating link that opens the Wiz portal in a new tab when wizVisible is true", async () => {
-      const result = await renderWith({ wizVisible: true, wizUrl: "https://wiz.example.com/" });
+      const result = await renderWith(ENABLED);
 
       await waitFor(() => {
          const link = wizLink(result);
@@ -309,12 +312,40 @@ describe("PortalAppComponent — Wiz portal entry", () => {
    });
 
    it("renders the Wiz link outside the toolbar", async () => {
-      const result = await renderWith({ wizVisible: true, wizUrl: "https://wiz.example.com/" });
+      const result = await renderWith(ENABLED);
 
       await waitFor(() => expect(wizLink(result)).not.toBeNull());
       expect(result.container.querySelector("header.portal-navbar")).not.toBeNull();
       expect(wizLink(result)!.closest("header")).toBeNull();
       expect(wizLink(result)!.closest("ul")).toBeNull();
+   });
+
+   it("renders a disabled Wiz button when wizVisible is true but wizEnabled is false", async () => {
+      // the user can use Wiz chat but lacks Visual Composer > Viewsheet or Worksheet; the server
+      // sends no URL then, and the button must not open anything even if one were sent
+      const result = await renderWith({ wizVisible: true, wizEnabled: false,
+                                        wizUrl: "https://wiz.example.com/" });
+
+      await waitFor(() => expect(wizLink(result)).not.toBeNull());
+      const link = wizLink(result)!;
+      expect(link.classList.contains("disabled")).toBe(true);
+      expect(link.hasAttribute("href")).toBe(false);
+      expect(link.hasAttribute("target")).toBe(false);
+      expect(link.getAttribute("aria-disabled")).toBe("true");
+      expect(link.getAttribute("tabindex")).toBe("-1");
+      expect(link.getAttribute("title")).toBe("_#(wiz.portal.disabledTip)");
+      expect(link.getAttribute("aria-label")).toBe("_#(AI Analysis)");
+   });
+
+   it("renders an enabled Wiz button without the disabled markers", async () => {
+      const result = await renderWith(ENABLED);
+
+      await waitFor(() => expect(wizLink(result)).not.toBeNull());
+      const link = wizLink(result)!;
+      expect(link.classList.contains("disabled")).toBe(false);
+      expect(link.hasAttribute("aria-disabled")).toBe(false);
+      expect(link.hasAttribute("tabindex")).toBe(false);
+      expect(link.getAttribute("title")).toBe("_#(AI Analysis)");
    });
 
    it("renders no Wiz link when wizVisible is false", async () => {
@@ -326,7 +357,7 @@ describe("PortalAppComponent — Wiz portal entry", () => {
 
    it("renders no Wiz link on a mobile device", async () => {
       vi.spyOn(GuiTool, "isMobileDevice").mockReturnValue(true);
-      const result = await renderWith({ wizVisible: true, wizUrl: "https://wiz.example.com/" });
+      const result = await renderWith(ENABLED);
 
       await waitFor(() =>
          expect(result.container.querySelector("header.portal-navbar")).not.toBeNull());
@@ -334,8 +365,7 @@ describe("PortalAppComponent — Wiz portal entry", () => {
    });
 
    it("hides the Wiz link while the AI Assistant panel is open", async () => {
-      const result = await renderWith({ wizVisible: true, wizUrl: "https://wiz.example.com/" },
-                                      true);
+      const result = await renderWith(ENABLED, true);
 
       await waitFor(() =>
          expect(result.container.querySelector("header.portal-navbar")).not.toBeNull());
@@ -343,8 +373,7 @@ describe("PortalAppComponent — Wiz portal entry", () => {
    });
 
    it("renders no Wiz link when the portal navigation is hidden (hideNav=true)", async () => {
-      const result = await renderWith({ wizVisible: true, wizUrl: "https://wiz.example.com/" },
-                                      false, { hideNav: "true" });
+      const result = await renderWith(ENABLED, false, { hideNav: "true" });
 
       const comp = result.fixture.componentInstance as PortalAppComponent;
       await waitFor(() => expect(comp.model).toBeTruthy());
@@ -355,8 +384,7 @@ describe("PortalAppComponent — Wiz portal entry", () => {
    });
 
    it("renders the Wiz link when hideNav is explicitly false", async () => {
-      const result = await renderWith({ wizVisible: true, wizUrl: "https://wiz.example.com/" },
-                                      false, { hideNav: "false" });
+      const result = await renderWith(ENABLED, false, { hideNav: "false" });
 
       await waitFor(() => expect(wizLink(result)).not.toBeNull());
       expect(result.container.querySelector("header.portal-navbar")).not.toBeNull();

@@ -40,6 +40,7 @@ import inetsoft.util.audit.Audit;
 import inetsoft.util.dep.ScheduleTaskAsset;
 import inetsoft.util.dep.XAsset;
 import inetsoft.util.log.LogLevel;
+import inetsoft.web.security.auth.ResourceExistsException;
 import inetsoft.web.RecycleUtils;
 import inetsoft.web.admin.content.repository.model.ExportFormatModel;
 import inetsoft.web.admin.general.model.model.SMTPAuthType;
@@ -55,9 +56,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 import java.security.Principal;
 import java.sql.Timestamp;
-import java.time.Duration;
 import java.time.LocalTime;
-import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -175,15 +174,7 @@ public class ScheduleTaskService {
          }
       }
       else {
-         condition = TimeCondition.at(1, 30, 0);
-         ((TimeCondition) condition).setInterval(1);
-         ((TimeCondition) condition).setHourEnd(1);
-         ((TimeCondition) condition).setMinuteEnd(30);
-         ((TimeCondition) condition).setSecondEnd(0);
-
-         if(timeZoneId != null) {
-            ((TimeCondition) condition).setTimeZone(TimeZone.getTimeZone(timeZoneId));
-         }
+         condition = defaultNewTaskCondition(timeZoneId);
       }
 
       ScheduleTask task = new ScheduleTask(taskName);
@@ -310,19 +301,11 @@ public class ScheduleTaskService {
       throws Exception
    {
       Catalog catalog = Catalog.getCatalog(principal);
-      List<TimeRangeModel> ranges = TimeRange.getTimeRanges().stream()
-         .filter(r -> checkPermission(r, principal))
-         .sorted()
+      List<TimeRangeModel> ranges = getAllowedTimeRanges(principal).stream()
          .map(r -> TimeRangeModel.builder().from(r, catalog).build())
          .collect(Collectors.toList());
-      boolean startTimeEnabled = securityProvider.checkPermission(
-         principal, ResourceType.SCHEDULE_OPTION, "startTime", ResourceAction.READ);
-      IdentityID pId = IdentityID.getIdentityIDFromKey(principal.getName());
-      String userOrgId = pId.orgID;
-      boolean multitenant = SUtil.isMultiTenant();
-      boolean timeRangeEnabled = (!multitenant || OrganizationManager.getInstance().isSiteAdmin(principal) &&
-         Tool.equals(OrganizationManager.getInstance().getCurrentOrgID(principal), userOrgId)) && securityProvider.checkPermission(
-      principal, ResourceType.SCHEDULE_OPTION, "timeRange", ResourceAction.READ);
+      boolean startTimeEnabled = isStartTimeEnabled(principal);
+      boolean timeRangeEnabled = isTimeRangeEnabled(principal);
       List<TimeZoneModel> timeZoneOptions = TimeZoneModel.getTimeZoneOptions();
       String defaultTimeProp = SreeEnv.getProperty("schedule.condition.taskDefaultTime");
       boolean taskDefaultTime = !"false".equals(defaultTimeProp);
@@ -341,6 +324,144 @@ public class ScheduleTaskService {
          .startTimeEnabled(startTimeEnabled)
          .timeRangeEnabled(timeRangeEnabled)
          .build();
+   }
+
+   /**
+    * Whether the user may pick a start time in a schedule condition (the Start Time option).
+    */
+   public boolean isStartTimeEnabled(Principal principal) {
+      return securityProvider.checkPermission(
+         principal, ResourceType.SCHEDULE_OPTION, "startTime", ResourceAction.READ);
+   }
+
+   /**
+    * Whether the user may pick a named time range instead of a start time (the Time Range
+    * option). In a multi-tenant server only the site administrator of the user's own
+    * organization may.
+    */
+   public boolean isTimeRangeEnabled(Principal principal) {
+      IdentityID pId = IdentityID.getIdentityIDFromKey(principal.getName());
+      String userOrgId = pId.orgID;
+      boolean multitenant = SUtil.isMultiTenant();
+
+      return (!multitenant || OrganizationManager.getInstance().isSiteAdmin(principal) &&
+         Tool.equals(OrganizationManager.getInstance().getCurrentOrgID(principal), userOrgId)) &&
+         securityProvider.checkPermission(
+            principal, ResourceType.SCHEDULE_OPTION, "timeRange", ResourceAction.READ);
+   }
+
+   /**
+    * Whether the user is in the self organization (a user of a self-registered account).
+    */
+   public boolean isSelfOrganization(Principal principal) {
+      return principal instanceof SRPrincipal &&
+         OrganizationManager.getInstance().getCurrentOrgID(principal)
+            .equals(Organization.getSelfOrganizationID());
+   }
+
+   /**
+    * What the portal's Execute As picker offers the user, or empty when the Options tab disables
+    * the picker: security is off, the user is in the self organization, or the user can administer
+    * no user at all (the users model then has no admin name). When enabled, the picker lists the
+    * users and groups of the same users model the portal loads for it, nothing else (not the
+    * owner that {@link #getExecuteAsUsers} appends, which only guards a save).
+    */
+   public Optional<ExecuteAsChoices> getExecuteAsChoices(Principal principal) {
+      if(!isSecurityEnabled() || isSelfOrganization(principal)) {
+         return Optional.empty();
+      }
+
+      UsersModel model = scheduleService.getUsersModel(principal);
+
+      if(Tool.isEmptyString(model.adminName())) {
+         return Optional.empty();
+      }
+
+      return Optional.of(new ExecuteAsChoices(
+         Arrays.stream(model.owners()).map(IdentityIDWithLabel::getIdentityID).toList(),
+         Arrays.asList(model.groups())));
+   }
+
+   /** The users and groups the portal's Execute As picker lists. */
+   public record ExecuteAsChoices(List<IdentityID> users, List<IdentityID> groups) {
+   }
+
+   /**
+    * The server time ranges the user may use, in the order the Schedule dialog lists them (the
+    * per-range access right filters the list).
+    */
+   public List<TimeRange> getAllowedTimeRanges(Principal principal) {
+      return TimeRange.getTimeRanges().stream()
+         .filter(r -> checkPermission(r, principal))
+         .sorted()
+         .collect(Collectors.toList());
+   }
+
+   /**
+    * What the Action tab offers the user for the delivery of a task: the schedule options
+    * (Notification, Save to Disk, Email Delivery) that the server property and the user's right
+    * both allow, and the Viewer's Expand Components right.
+    */
+   public ActionFeatures getActionFeatures(Principal principal) throws SecurityException {
+      return new ActionFeatures(
+         getBooleanProperty("schedule.options.notificationEmail")
+            && scheduleService.checkPermission(
+            principal, ResourceType.SCHEDULE_OPTION, "notificationEmail"),
+         getBooleanProperty("schedule.options.saveToDisk")
+            && scheduleService.checkPermission(
+            principal, ResourceType.SCHEDULE_OPTION, "saveToDisk"),
+         getBooleanProperty("schedule.options.emailDelivery")
+            && scheduleService.checkPermission(
+            principal, ResourceType.SCHEDULE_OPTION, "emailDelivery"),
+         securityEngine.checkPermission(
+            principal, ResourceType.VIEWSHEET_TOOLBAR_ACTION, "ScheduleExpandComponents",
+            ResourceAction.READ));
+   }
+
+   /**
+    * The locales the Options tab offers, in its order: the stored locale code and the label the
+    * dropdown shows (null when the locale file has no label for the code).
+    */
+   public List<LocaleOption> getLocaleOptions() {
+      Properties prop = SUtil.loadLocaleProperties();
+      String[] locales = Tool.split(SreeEnv.getProperty("locale.available"), ':');
+      List<LocaleOption> options = new ArrayList<>();
+
+      for(String locale : locales) {
+         options.add(new LocaleOption(locale, prop.getProperty(locale)));
+      }
+
+      return options;
+   }
+
+   /**
+    * The labels of the server locations the Save to Disk action offers, as its dropdown lists
+    * them. The path behind a label stays on the server.
+    */
+   public List<String> getServerLocationLabels(Principal principal) {
+      return scheduleService.getServerLocations(Catalog.getCatalog(principal)).stream()
+         .map(ServerLocation::label)
+         .toList();
+   }
+
+   /**
+    * The server locations the Save to Disk action offers, as its dropdown lists them: the label,
+    * the folder and how to log in to it. A stored password is only a placeholder; the save
+    * resolves it for a path inside the location's folder.
+    */
+   public List<ServerLocation> getServerLocations(Principal principal) {
+      return scheduleService.getServerLocations(Catalog.getCatalog(principal));
+   }
+
+   /**
+    * The schedule options of the Action tab that the server and the user allow.
+    */
+   public record ActionFeatures(boolean notificationEmail, boolean saveToDisk,
+                                boolean emailDelivery, boolean expandComponents)
+   {
+   }
+
+   public record LocaleOption(String code, String label) {
    }
 
    public TaskConditionPaneModel getTaskConditions(@RequestParam("name") String taskId,
@@ -444,10 +565,45 @@ public class ScheduleTaskService {
       }
 
       boolean showFrom = "true".equals(SreeEnv.getProperty("mail.from.enabled", "false"));
+      String fromEmail = defaultFromEmail(task.getOwner());
+
+      boolean historyEnabled = "true".equalsIgnoreCase(SreeEnv.getProperty("mail.history.enabled"));
+      ActionFeatures features = getActionFeatures(principal);
+
+      return builder
+         .securityEnabled(isSecurityEnabled())
+         .administrator(scheduleService.isSecurityEnabled())
+         .emailButtonVisible(getBooleanProperty("schedule.options.emailBrowserEnable"))
+         .fromEmailEnabled(showFrom)
+         .defaultFromEmail(fromEmail)
+         .viewsheetEnabled(true)
+         .notificationEmailEnabled(features.notificationEmail())
+         .saveToDiskEnabled(features.saveToDisk())
+         .emailDeliveryEnabled(features.emailDelivery())
+         .cvsEnabled(false)
+         .dashboardMap(viewsheetMap)
+         .mailFormats(getMailFormats(principal))
+         .vsMailFormats(getVSMailFormats())
+         .saveFileFormats(getSaveFormats(principal))
+         .vsSaveFileFormats(getVSSaveFormats())
+         .serverLocations(scheduleService.getServerLocations(catalog))
+         .expandEnabled(features.expandComponents())
+         .mailHistoryEnabled(historyEnabled)
+         .fipsMode(PasswordEncryption.isFipsCompliant())
+         .cloudSecrets(Tool.isCloudSecrets())
+         .build();
+   }
+
+   /**
+    * The sender the Schedule tab shows, read-only, for an action of a task owned by
+    * {@code owner}: the owner's own address (unless {@code em.mail.defaultEmailFromSelf} is off or
+    * the server sends through an authenticated SMTP account), else {@code mail.from.address}.
+    */
+   public static String defaultFromEmail(IdentityID owner) {
       String[] emails = new String[0];
 
       try {
-         emails = SUtil.getEmails(task.getOwner());
+         emails = SUtil.getEmails(owner);
       } catch(Exception e) {
          // Do nothing
       }
@@ -457,44 +613,8 @@ public class ScheduleTaskService {
       boolean smtp =
          SMTPAuthType.forValue(SreeEnv.getProperty("mail.smtp.auth")) == SMTPAuthType.GOOGLE_AUTH ||
          SMTPAuthType.forValue(SreeEnv.getProperty("mail.smtp.auth")) == SMTPAuthType.SMTP_AUTH;
-      String fromEmail = userEmail != null && !userEmail.isEmpty() && !smtp ?
-            userEmail : SreeEnv.getProperty("mail.from.address");
-
-      boolean historyEnabled = "true".equalsIgnoreCase(SreeEnv.getProperty("mail.history.enabled"));
-
-      return builder
-         .securityEnabled(isSecurityEnabled())
-         .administrator(scheduleService.isSecurityEnabled())
-         .emailButtonVisible(getBooleanProperty("schedule.options.emailBrowserEnable"))
-         .fromEmailEnabled(showFrom)
-         .defaultFromEmail(fromEmail)
-         .viewsheetEnabled(true)
-         .notificationEmailEnabled(
-            getBooleanProperty("schedule.options.notificationEmail")
-               && scheduleService.checkPermission(
-               principal, ResourceType.SCHEDULE_OPTION, "notificationEmail"))
-         .saveToDiskEnabled(
-            getBooleanProperty("schedule.options.saveToDisk")
-               && scheduleService.checkPermission(principal,
-                                                  ResourceType.SCHEDULE_OPTION, "saveToDisk"))
-         .emailDeliveryEnabled(
-            getBooleanProperty("schedule.options.emailDelivery")
-               && scheduleService.checkPermission(principal,
-                                                  ResourceType.SCHEDULE_OPTION, "emailDelivery"))
-         .cvsEnabled(false)
-         .dashboardMap(viewsheetMap)
-         .mailFormats(getMailFormats(principal))
-         .vsMailFormats(getVSMailFormats())
-         .saveFileFormats(getSaveFormats(principal))
-         .vsSaveFileFormats(getVSSaveFormats())
-         .serverLocations(scheduleService.getServerLocations(catalog))
-         .expandEnabled(securityEngine.checkPermission(
-            principal, ResourceType.VIEWSHEET_TOOLBAR_ACTION, "ScheduleExpandComponents",
-            ResourceAction.READ))
-         .mailHistoryEnabled(historyEnabled)
-         .fipsMode(PasswordEncryption.isFipsCompliant())
-         .cloudSecrets(Tool.isCloudSecrets())
-         .build();
+      return userEmail != null && !userEmail.isEmpty() && !smtp ?
+         userEmail : SreeEnv.getProperty("mail.from.address");
    }
 
    public boolean isTaskEnabled(String name) {
@@ -537,6 +657,33 @@ public class ScheduleTaskService {
                                            Principal principal, boolean em)
       throws Exception
    {
+      return saveTask(model, linkURI, principal, em, ScheduleTaskScope.PERMITTED);
+   }
+
+   /**
+    * Saves a task, renaming it if necessary, limited to the tasks the scope lets the caller
+    * change.
+    */
+   public ScheduleTaskDialogModel saveTask(ScheduleTaskEditorModel model, String linkURI,
+                                           Principal principal, boolean em,
+                                           ScheduleTaskScope scope)
+      throws Exception
+   {
+      return saveTask(model, linkURI, principal, em, scope, true);
+   }
+
+   /**
+    * Saves a task, renaming it if necessary, limited to the tasks the scope lets the caller
+    * change.
+    *
+    * @param addRecord false when the save is a step of a create, which audits itself as one
+    *                  create and not as an edit of the task nobody has edited yet.
+    */
+   private ScheduleTaskDialogModel saveTask(ScheduleTaskEditorModel model, String linkURI,
+                                            Principal principal, boolean em,
+                                            ScheduleTaskScope scope, boolean addRecord)
+      throws Exception
+   {
       String orgId = model.orgId();
       checkOrganizationAccess(orgId, principal);
       String originalOrg = OrganizationContextHolder.getCurrentOrgId();
@@ -555,6 +702,11 @@ public class ScheduleTaskService {
       String saveTaskId = null;
 
       if(internalTask) {
+         if(scope == ScheduleTaskScope.OWN) {
+            throw new inetsoft.sree.security.SecurityException(String.format(
+               "Unauthorized access to resource \"%s\" by %s", oldTaskName, principal));
+         }
+
          task = scheduleManager.getScheduleTask(oldTaskName) == null ? null :
             scheduleManager.getScheduleTask(oldTaskName).clone();
 
@@ -570,7 +722,7 @@ public class ScheduleTaskService {
 
          IdentityID owner = null;
 
-         if(model.options() != null && model.options().owner() != null) {
+         if(model.options() != null && !Tool.isEmptyString(model.options().owner())) {
             owner = getIdentityId(model.options().owner(), principal);
          }
 
@@ -580,19 +732,8 @@ public class ScheduleTaskService {
             throw new Exception(catalog.getString("em.scheduler.taskNotFound", oldTaskName));
          }
 
-         if(!canDeleteTask(existingTask, principal)) {
-            throw new inetsoft.sree.security.SecurityException(String.format(
-               "Unauthorized access to resource \"%s\" by %s", oldTaskName, principal));
-         }
-
-         checkTaskIdentityPermission(model.options(), existingTask, principal);
-         checkContentChangeAllowed(model, existingTask, owner, taskName, linkURI, catalog,
-                                   principal, em);
-         // Bug #79236, the conditions are range checked before the rename is committed, so a
-         // refused condition leaves the task as it was
-         for(ScheduleConditionModel condition : model.conditions()) {
-            scheduleConditionService.validateModel(condition);
-         }
+         checkEdit(model, existingTask, oldTaskName, owner, taskName, linkURI, catalog,
+                   principal, em, scope);
 
          taskName = scheduleService.updateTaskName(oldTaskName, taskName, owner, principal);
          task = scheduleManager.getScheduleTask(taskName) == null ? null :
@@ -627,7 +768,14 @@ public class ScheduleTaskService {
       }
 
       // Save task
-      scheduleService.saveTask(saveTaskId != null ? saveTaskId : taskName, task, principal);
+      String savedId = saveTaskId != null ? saveTaskId : taskName;
+
+      if(addRecord) {
+         scheduleService.saveTask(savedId, task, principal);
+      }
+      else {
+         scheduleService.saveTask(savedId, task, principal, false);
+      }
 
       // Balance tasks after saving
       if(!ranges.isEmpty()) {
@@ -645,6 +793,435 @@ public class ScheduleTaskService {
             OrganizationContextHolder.setCurrentOrgId(originalOrg);
          }
       }
+   }
+
+   /**
+    * The checks a save of an editor model makes on the stored task before anything is written:
+    * the scope, the caller's right to change the task, the owner and execute-as identity, the
+    * content a task running with elevated roles may get, and the range of the conditions
+    * (Bug #79236, before the rename is committed, so a refused condition leaves the task as it
+    * was).
+    *
+    * @param owner the owner the client sent, null if it is not changed.
+    */
+   private void checkEdit(ScheduleTaskEditorModel model, ScheduleTask existingTask,
+                          String oldTaskName, IdentityID owner, String taskName, String linkURI,
+                          Catalog catalog, Principal principal, boolean em,
+                          ScheduleTaskScope scope)
+      throws Exception
+   {
+      checkScope(model, existingTask, oldTaskName, owner, principal, scope);
+      checkOwnTaskId(taskName, owner, principal, scope);
+
+      if(!canDeleteTask(existingTask, principal)) {
+         throw new inetsoft.sree.security.SecurityException(String.format(
+            "Unauthorized access to resource \"%s\" by %s", oldTaskName, principal));
+      }
+
+      checkTaskIdentityPermission(model.options(), existingTask, principal);
+      checkContentChangeAllowed(model, existingTask, owner, taskName, linkURI, catalog,
+                                principal, em);
+
+      for(ScheduleConditionModel condition : model.conditions()) {
+         scheduleConditionService.validateModel(condition);
+      }
+   }
+
+   /**
+    * Refuses, in the {@link ScheduleTaskScope#OWN} scope, a task the caller does not own (a
+    * task shared with their group included), a new owner other than the caller, and an
+    * organization other than the caller's. The other scope relies on the permission checks.
+    *
+    * @param owner the owner the client sent, null if it is not changed.
+    */
+   private static void checkScope(ScheduleTaskEditorModel model, ScheduleTask task,
+                                  String taskName, IdentityID owner, Principal principal,
+                                  ScheduleTaskScope scope)
+      throws inetsoft.sree.security.SecurityException
+   {
+      if(scope != ScheduleTaskScope.OWN) {
+         return;
+      }
+
+      IdentityID caller = principal == null ? null :
+         IdentityID.getIdentityIDFromKey(principal.getName());
+
+      if(caller == null || task == null || !caller.equals(task.getOwner()) ||
+         owner != null && !caller.equals(owner) ||
+         !Tool.isEmptyString(model.orgId()) && !Tool.equals(model.orgId(), caller.getOrgID()))
+      {
+         throw new inetsoft.sree.security.SecurityException(String.format(
+            "Unauthorized access to resource \"%s\" by %s", taskName, principal));
+      }
+   }
+
+   /**
+    * Refuses, in the {@link ScheduleTaskScope#OWN} scope, a task name that resolves to an id in
+    * another owner's namespace. A name that carries an owner key keeps that owner when it is
+    * resolved, so saving or creating a task with it would move the task to that owner. An id
+    * without an owner key (security disabled) has no namespace to leave.
+    *
+    * @param owner the owner the client sent, null if it is not changed.
+    */
+   private void checkOwnTaskId(String taskName, IdentityID owner, Principal principal,
+                               ScheduleTaskScope scope)
+      throws inetsoft.sree.security.SecurityException
+   {
+      if(scope != ScheduleTaskScope.OWN) {
+         return;
+      }
+
+      String taskId = scheduleService.resolveTaskId(taskName, owner, principal);
+
+      if(taskId == null || !taskId.contains(IdentityID.KEY_DELIMITER)) {
+         return;
+      }
+
+      IdentityID caller = principal == null ? null :
+         IdentityID.getIdentityIDFromKey(principal.getName());
+      String taskOwner = ScheduleManager.getTaskMetaData(taskId).getTaskOwnerId();
+
+      if(caller == null || !caller.convertToKey().equals(taskOwner)) {
+         throw new inetsoft.sree.security.SecurityException(String.format(
+            "Unauthorized access to resource \"%s\" by %s", taskName, principal));
+      }
+   }
+
+   /**
+    * Builds the task a {@link #saveTask save} of the editor model would store, refusing what the
+    * save would refuse, without storing or renaming anything. A caller can show the resolved
+    * task before asking for the go-ahead; the save repeats every check.
+    *
+    * @return the task as it would be stored.
+    */
+   public ScheduleTask validateTask(ScheduleTaskEditorModel model, String linkURI,
+                                    Principal principal, boolean em, ScheduleTaskScope scope)
+      throws Exception
+   {
+      String orgId = model.orgId();
+      checkOrganizationAccess(orgId, principal);
+      String originalOrg = OrganizationContextHolder.getCurrentOrgId();
+
+      if(!Tool.isEmptyString(orgId)) {
+         OrganizationContextHolder.setCurrentOrgId(orgId);
+      }
+
+      try {
+         Catalog catalog = Catalog.getCatalog(principal);
+         String oldTaskName = Tool.byteDecode(model.oldTaskName());
+
+         if(ScheduleManager.isInternalTask(oldTaskName)) {
+            throw new MessageException(
+               "An internal task cannot be checked without saving it.", LogLevel.WARN, false);
+         }
+
+         ScheduleTask existingTask = scheduleManager.getScheduleTask(oldTaskName);
+
+         if(existingTask == null) {
+            throw new Exception(catalog.getString("em.scheduler.taskNotFound", oldTaskName));
+         }
+
+         return prepareEdit(model, existingTask, oldTaskName, linkURI, catalog, principal, em,
+                            scope);
+      }
+      finally {
+         if(!Tool.isEmptyString(orgId)) {
+            OrganizationContextHolder.setCurrentOrgId(originalOrg);
+         }
+      }
+   }
+
+   /**
+    * The task a save of the editor model would make of a task, after the checks of the save.
+    * Nothing is stored and the task is not changed.
+    *
+    * @param existingTask the task as it is stored, or the new task {@link #createTask} would
+    *                     store.
+    * @param oldTaskName  the id the task is stored with.
+    */
+   private ScheduleTask prepareEdit(ScheduleTaskEditorModel model, ScheduleTask existingTask,
+                                    String oldTaskName, String linkURI, Catalog catalog,
+                                    Principal principal, boolean em, ScheduleTaskScope scope)
+      throws Exception
+   {
+      String taskName = model.taskName();
+
+      // Bug #77856, a name made only of whitespace is as empty as no name
+      if(taskName == null || taskName.trim().isEmpty()) {
+         throw new Exception(catalog.getString("em.scheduler.emptyTaskName"));
+      }
+
+      IdentityID owner = null;
+
+      if(model.options() != null && !Tool.isEmptyString(model.options().owner())) {
+         owner = getIdentityId(model.options().owner(), principal);
+      }
+
+      checkEdit(model, existingTask, oldTaskName, owner, taskName, linkURI, catalog, principal,
+                em, scope);
+      String taskId = scheduleService.resolveTaskId(taskName, owner, principal);
+
+      if(taskId != null && !taskId.equals(oldTaskName) &&
+         scheduleManager.getScheduleTask(taskId) != null)
+      {
+         throw new ResourceExistsException(catalog.getString("em.schedule.task.duplicateName"));
+      }
+
+      ScheduleTask candidate = existingTask.clone();
+      applyContent(model, candidate, existingTask.clone(), taskId != null ? taskId : oldTaskName,
+                   oldTaskName, false, linkURI, catalog, principal);
+
+      if(model.options() != null) {
+         setTaskOptions(model.options(), candidate, principal);
+      }
+
+      // Bug #83021, the save refuses a task whose action sheet the caller or the run principal may
+      // not read (and makes the manager's other save refusals); the same checks are made here so
+      // a dry run refuses what the confirmed save refuses
+      scheduleManager.checkReplaceScheduleTask(oldTaskName, candidate.getTaskId(), candidate,
+                                               principal);
+      return candidate;
+   }
+
+   /**
+    * A new task the caller would own, not stored: the owner a task created from the Schedule
+    * tab gets, and the condition the tab starts a task with.
+    *
+    * @param taskName the name of the task, without its owner.
+    */
+   public ScheduleTask newTask(String taskName, Principal principal) throws Exception {
+      Catalog catalog = Catalog.getCatalog(principal);
+
+      if(taskName == null || taskName.trim().isEmpty()) {
+         throw new Exception(catalog.getString("em.scheduler.emptyTaskName"));
+      }
+
+      IdentityID currentUser = IdentityID.getIdentityIDFromKey(principal.getName());
+      IdentityID owner = SUtil.getOwnerForNewTask(currentUser);
+
+      if(!identityChecker.isNewTaskOwnerAllowed(owner, principal)) {
+         throw new inetsoft.sree.security.SecurityException(String.format(
+            "Unauthorized creation of a task owned by \"%s\" by %s, the owner doesn't exist " +
+            "and has the name of a site admin", owner, principal));
+      }
+
+      ScheduleTask task = new ScheduleTask(taskName.trim());
+      task.addCondition(defaultNewTaskCondition(null));
+      task.setOwner(owner);
+      return task;
+   }
+
+   /**
+    * Creates a task from an editor model the way the Schedule tab does: the new task is stored
+    * in the folder, then the model is saved over it. Everything the save would refuse is refused
+    * before the new task is stored, and the new task is removed again when the save fails.
+    *
+    * @param model  the task, its {@code oldTaskName} is ignored.
+    * @param parent the task folder, null for the root folder.
+    * @param store  false to only build the task that would be stored.
+    *
+    * @return the stored task, or the one that would be stored.
+    */
+   public ScheduleTask createTask(ScheduleTaskEditorModel model, AssetEntry parent,
+                                  String linkURI, Principal principal, ScheduleTaskScope scope,
+                                  boolean store)
+      throws Exception
+   {
+      return createTask(model, parent, linkURI, principal, false, scope, store);
+   }
+
+   /**
+    * {@link #createTask(ScheduleTaskEditorModel, AssetEntry, String, Principal,
+    * ScheduleTaskScope, boolean)} from the Enterprise Manager when {@code em} is true. The model's
+    * {@code orgId}, when set, is the organization the task is created in; the owner named in its
+    * options owns the new task, with the checks a save makes on assigning that owner.
+    */
+   public ScheduleTask createTask(ScheduleTaskEditorModel model, AssetEntry parent,
+                                  String linkURI, Principal principal, boolean em,
+                                  ScheduleTaskScope scope, boolean store)
+      throws Exception
+   {
+      Catalog catalog = Catalog.getCatalog(principal);
+      String orgId = model.orgId();
+      checkOrganizationAccess(orgId, principal);
+      String originalOrg = OrganizationContextHolder.getCurrentOrgId();
+
+      // the owner named in the options is looked up in the organization of the model, as in a
+      // save of the model
+      if(!Tool.isEmptyString(orgId)) {
+         OrganizationContextHolder.setCurrentOrgId(orgId);
+      }
+
+      try {
+         return createTaskInOrganization(model, parent, linkURI, principal, em, scope, store,
+                                         catalog);
+      }
+      finally {
+         if(!Tool.isEmptyString(orgId)) {
+            OrganizationContextHolder.setCurrentOrgId(originalOrg);
+         }
+      }
+   }
+
+   private ScheduleTask createTaskInOrganization(ScheduleTaskEditorModel model, AssetEntry parent,
+                                                 String linkURI, Principal principal, boolean em,
+                                                 ScheduleTaskScope scope, boolean store,
+                                                 Catalog catalog)
+      throws Exception
+   {
+      if(parent != null && scheduleTaskFolderService != null &&
+         !scheduleTaskFolderService.checkFolderPermission(parent.getPath(), principal,
+                                                          ResourceAction.READ))
+      {
+         throw new inetsoft.sree.security.SecurityException(
+            catalog.getString("schedule.tasks.nopermission.create"));
+      }
+
+      ScheduleTask task = newTask(model.taskName(), principal);
+      IdentityID owner = model.options() == null || Tool.isEmptyString(model.options().owner()) ?
+         null : getIdentityId(model.options().owner(), principal);
+
+      // A task created for another owner is created as that owner's task, so it is checked and
+      // stored with the owner's id and not stored as the caller's task and renamed afterwards.
+      // The checks a save makes on assigning that owner are made first.
+      if(owner != null && !owner.equals(task.getOwner())) {
+         checkScope(model, task, task.getName(), owner, principal, scope);
+         checkTaskIdentityPermission(model.options(), task, principal);
+         task.setOwner(owner);
+      }
+
+      String taskId = task.getTaskId();
+
+      if(scheduleManager.getScheduleTask(taskId) != null) {
+         throw new ResourceExistsException(catalog.getString("em.schedule.task.duplicateName"));
+      }
+
+      // the organization is already the current one
+      ScheduleTaskEditorModel edit = ScheduleTaskEditorModel.builder().from(model)
+         .taskName(task.getName())
+         .oldTaskName(taskId)
+         .orgId(null)
+         .build();
+      ScheduleTask candidate = prepareEdit(edit, task, taskId, linkURI, catalog, principal,
+                                           em, scope);
+
+      if(!store) {
+         return candidate;
+      }
+
+      // The one audit row of a create, as EM's New Task writes it. The store below saves the
+      // content through the same save an edit uses, which must not audit the create as an edit.
+      try {
+         scheduleManager.setScheduleTask(taskId, task, parent, principal);
+
+         try {
+            saveTask(edit, linkURI, principal, em, scope, false);
+         }
+         catch(Exception e) {
+            try {
+               scheduleManager.removeScheduleTask(taskId, principal, false);
+            }
+            catch(Exception removeError) {
+               LOG.warn("Failed to remove the new task {} after its save failed", taskId,
+                        removeError);
+            }
+
+            throw e;
+         }
+      }
+      catch(Exception e) {
+         auditCreate(taskId, principal, false, e.getMessage());
+         throw e;
+      }
+
+      auditCreate(taskId, principal, true, null);
+      return scheduleManager.getScheduleTask(taskId);
+   }
+
+   /**
+    * Writes the Task / create row Modification History lists for a created task, a failure row
+    * carrying the message when the create failed. A failing audit never replaces the outcome of
+    * the create.
+    */
+   private void auditCreate(String taskId, Principal principal, boolean success, String error) {
+      try {
+         ActionRecord record = SUtil.getActionRecord(
+            SUtil.getUserName(principal), ActionRecord.ACTION_NAME_CREATE, taskId,
+            ActionRecord.OBJECT_TYPE_TASK, new Timestamp(System.currentTimeMillis()), error,
+            principal, false);
+         record.setActionStatus(success ? ActionRecord.ACTION_STATUS_SUCCESS :
+                                   ActionRecord.ACTION_STATUS_FAILURE);
+         Audit.getInstance().auditAction(record, principal);
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to write the create audit record of the task {}", taskId, e);
+      }
+   }
+
+   /**
+    * The editor model the Schedule tab sends back for a task it shows unchanged: the conditions
+    * and actions with their stored positions, and the task options. The task need not be
+    * stored, so a new task from {@link #newTask} can be edited the same way.
+    */
+   public ScheduleTaskEditorModel getEditorModel(ScheduleTask task, Principal principal)
+      throws Exception
+   {
+      ScheduleTaskEditorModel.Builder builder = ScheduleTaskEditorModel.builder()
+         .taskName(task.getName())
+         .oldTaskName(task.getTaskId())
+         .options(getTaskOptions(task, principal))
+         .itemsIdentified(true);
+
+      for(int i = 0; i < task.getConditionCount(); i++) {
+         builder.addConditions(withOriginalIndex(
+            scheduleConditionService.getConditionModel(task.getCondition(i), principal), i));
+      }
+
+      for(int i = 0; i < task.getActionCount(); i++) {
+         ScheduleActionModel action =
+            scheduleService.getActionModel(task.getAction(i), principal, false);
+
+         if(action != null) {
+            builder.addActions(withOriginalIndex(action, i));
+         }
+      }
+
+      return builder.build();
+   }
+
+   /**
+    * The editor model of a condition, as the Schedule tab gets it, for a condition that is not
+    * stored yet.
+    */
+   public ScheduleConditionModel getConditionModel(ScheduleCondition condition,
+                                                   Principal principal)
+   {
+      return scheduleConditionService.getConditionModel(condition, principal);
+   }
+
+   /**
+    * The editor model of an action, as the Schedule tab gets it, for an action that is not
+    * stored yet; null for an action the tab has no editor for.
+    */
+   public ScheduleActionModel getActionModel(ScheduleAction action, Principal principal) {
+      return scheduleService.getActionModel(action, principal, false);
+   }
+
+   /**
+    * The condition a new task starts with when the Schedule tab gives it none: daily at 1:30.
+    */
+   private static TimeCondition defaultNewTaskCondition(String timeZoneId) {
+      TimeCondition condition = TimeCondition.at(1, 30, 0);
+      condition.setInterval(1);
+      condition.setHourEnd(1);
+      condition.setMinuteEnd(30);
+      condition.setSecondEnd(0);
+
+      if(timeZoneId != null) {
+         condition.setTimeZone(TimeZone.getTimeZone(timeZoneId));
+      }
+
+      return condition;
    }
 
    /**
@@ -1220,87 +1797,17 @@ public class ScheduleTaskService {
          .filter(Objects::nonNull)
          .filter(task -> task.getType() != ScheduleTask.Type.CYCLE_TASK)
          .collect(Collectors.toList());
-      long count = tasks.stream()
-         .flatMap(ScheduleTask::getConditionStream)
-         .filter(TimeCondition.class::isInstance)
-         .count();
+      long count = TaskRedistributor.countTimeConditions(tasks);
 
       if(count == 0) {
          throw new MessageException(Catalog.getCatalog(principal)
             .getString("em.schedule.distribution.noTimeConditions"));
       }
 
-      long duration = Duration.between(startTime, endTime).get(ChronoUnit.SECONDS) / 60L;
-      int concurrency;
-      long interval = duration / count;
-
-      for(concurrency = 1; concurrency < maxConcurrency && interval < 10L; concurrency++) {
-         interval = duration / (long) Math.ceil(count / (double) concurrency);
-      }
-
-      interval = duration / (long) Math.ceil(count / (double) concurrency);
-
-      if(interval > 60) {
-         interval = 60;
-      }
-      else if(interval > 30) {
-         interval = 30;
-      }
-      else if(interval > 15) {
-         interval = 15;
-      }
-      else if(interval > 10) {
-         interval = 10;
-      }
-      else if(interval > 5) {
-         interval = 5;
-      }
-
-      LocalTime time = LocalTime.from(startTime);
-
-      for(ScheduleTask task : tasks) {
-         boolean modified = false;
-
-         for(int i = 0; i < task.getConditionCount(); i++) {
-            if(task.getCondition(i) instanceof TimeCondition) {
-               if(!time.isBefore(endTime)) {
-                  time = LocalTime.from(startTime);
-               }
-
-               TimeCondition condition = (TimeCondition) task.getCondition(i);
-
-               switch(condition.getType()) {
-               case TimeCondition.EVERY_HOUR:
-                  LocalTime conditionStart = LocalTime.of(
-                     condition.getHour(), condition.getMinute(), condition.getSecond());
-                  LocalTime conditionEnd = LocalTime.of(
-                     condition.getHourEnd(), condition.getMinuteEnd(), condition.getSecondEnd());
-                  Duration conditionDuration = Duration.between(conditionStart, conditionEnd);
-                  conditionEnd = time.plus(conditionDuration);
-                  condition.setHourEnd(conditionEnd.getHour());
-                  condition.setMinuteEnd(conditionEnd.getMinute());
-                  condition.setSecondEnd(0);
-               case TimeCondition.EVERY_DAY:
-               case TimeCondition.EVERY_WEEK:
-               case TimeCondition.EVERY_MONTH:
-                  condition.setHour(time.getHour());
-                  condition.setMinute(time.getMinute());
-                  condition.setSecond(0);
-                  break;
-               default:
-                  continue;
-               }
-
-               // set task start time to time
-               time = time.plusMinutes(interval);
-               modified = true;
-            }
-         }
-
-         if(modified) {
-            scheduleService.saveTask(task.getTaskId(), task, principal);
-         }
-      }
+      // each task is saved right after its own conditions were placed
+      TaskRedistributor.redistribute(
+         tasks, startTime, endTime, maxConcurrency,
+         task -> scheduleService.saveTask(task.getTaskId(), task, principal));
 
       return scheduleService.getScheduleTaskList("", "", principal);
    }
@@ -1429,7 +1936,6 @@ public class ScheduleTaskService {
    private TaskOptionsPaneModel getTaskOptions(String taskName, Principal principal)
       throws Exception
    {
-      TaskOptionsPaneModel.Builder model = TaskOptionsPaneModel.builder();
       Catalog catalog = Catalog.getCatalog(principal);
 
       if(taskName == null || "".equals(taskName)) {
@@ -1443,8 +1949,17 @@ public class ScheduleTaskService {
             "em.scheduler.taskNotFound", taskName));
       }
 
+      return getTaskOptions(task, principal);
+   }
+
+   /** The options pane of a task, stored or not. */
+   private TaskOptionsPaneModel getTaskOptions(ScheduleTask task, Principal principal)
+      throws Exception
+   {
+      TaskOptionsPaneModel.Builder model = TaskOptionsPaneModel.builder();
+
       if(principal instanceof SRPrincipal) {
-         model.selfOrg(OrganizationManager.getInstance().getCurrentOrgID(principal).equals(Organization.getSelfOrganizationID()));
+         model.selfOrg(isSelfOrganization(principal));
 
          IdentityID pId = IdentityID.getIdentityIDFromKey(principal.getName());
          if(!OrganizationManager.getInstance().isSiteAdmin(principal)) {
@@ -1499,15 +2014,7 @@ public class ScheduleTaskService {
       model.locale(taskLocale);
 
       // List of locales
-      String localesStr = SreeEnv.getProperty("locale.available");
-      String[] locales = Tool.split(localesStr, ':');
-      String[] localeTexts = new String[locales.length];
-
-      for(int i = 0; i < locales.length; i++) {
-         localeTexts[i] = prop.getProperty(locales[i]);
-      }
-
-      model.locales(localeTexts);
+      model.locales(getLocaleOptions().stream().map(LocaleOption::label).toArray(String[]::new));
 
       model.description(task.getDescription());
       model.timeZone(task.getTimeZone());
@@ -1651,6 +2158,14 @@ public class ScheduleTaskService {
       return formatModels;
    }
 
+   /**
+    * The names of the formats the email action of a dashboard schedule task offers, in the order
+    * the schedule dialog lists them. Excel is the dialog's default when it is offered.
+    */
+   public List<String> getVSMailFormatNames() {
+      return getVSMailFormats().stream().map(ExportFormatModel::getType).toList();
+   }
+
    private List<ExportFormatModel> getVSMailFormats() {
       List<ExportFormatModel> formatModels = new ArrayList<>();
       String[] vsformats = new String[]{ FileFormatInfo.EXPORT_NAME_EXCEL,
@@ -1704,38 +2219,50 @@ public class ScheduleTaskService {
       return formatModels;
    }
 
+   /**
+    * The names of the formats the Save to Disk action of a dashboard schedule task offers, in the
+    * order the schedule dialog lists them.
+    */
+   public List<String> getVSSaveFormatNames() {
+      return enabledVSSaveFormats().stream().map(i -> VS_SAVE_FORMATS[i]).toList();
+   }
+
    private List<ExportFormatModel> getVSSaveFormats() {
       List<ExportFormatModel> formatModels = new ArrayList<>();
-      String[] vsformats = new String[]{ FileFormatInfo.EXPORT_NAME_EXCEL,
-            FileFormatInfo.EXPORT_NAME_POWERPOINT,
-            FileFormatInfo.EXPORT_NAME_PDF,
-            FileFormatInfo.EXPORT_NAME_HTML,
-            FileFormatInfo.EXPORT_NAME_PNG,
-            FileFormatInfo.EXPORT_NAME_CSV};
-      String[] vsformatTypes = new String[]{ FileFormatInfo.EXPORT_TYPE_EXCEL + "",
-            FileFormatInfo.EXPORT_TYPE_POWERPOINT + "",
-            FileFormatInfo.EXPORT_TYPE_PDF + "",
-            FileFormatInfo.EXPORT_TYPE_HTML + "",
-            FileFormatInfo.EXPORT_TYPE_PNG + "",
-            FileFormatInfo.EXPORT_TYPE_CSV + ""};
-      String settingFormats = SreeEnv.getProperty("vsexport.menu.options");
-      List<String> formatsList = Arrays.asList(Tool.split(settingFormats, ','));
 
-      for(int i = 0; i < vsformats.length; i++) {
-         String vsformat = vsformats[i];
-
-         if(formatsList.contains(vsformat)) {
-            if(FileFormatInfo.EXPORT_NAME_PNG.equals(vsformat)) {
-               vsformat = FileFormatInfo.EXPORT_NAME_PNG;
-            }
-
-            formatModels.add(new ExportFormatModel(vsformatTypes[i],
-                  Catalog.getCatalog().getString(vsformat)));
-         }
+      for(int i : enabledVSSaveFormats()) {
+         formatModels.add(new ExportFormatModel(VS_SAVE_FORMAT_TYPES[i],
+               Catalog.getCatalog().getString(VS_SAVE_FORMATS[i])));
       }
 
       return formatModels;
    }
+
+   /** The positions in {@link #VS_SAVE_FORMATS} that the server's Viewer export menu enables. */
+   private List<Integer> enabledVSSaveFormats() {
+      String settingFormats = SreeEnv.getProperty("vsexport.menu.options");
+      List<String> formatsList = Arrays.asList(Tool.split(settingFormats, ','));
+      List<Integer> enabled = new ArrayList<>();
+
+      for(int i = 0; i < VS_SAVE_FORMATS.length; i++) {
+         if(formatsList.contains(VS_SAVE_FORMATS[i])) {
+            enabled.add(i);
+         }
+      }
+
+      return enabled;
+   }
+
+   private static final String[] VS_SAVE_FORMATS = {
+      FileFormatInfo.EXPORT_NAME_EXCEL, FileFormatInfo.EXPORT_NAME_POWERPOINT,
+      FileFormatInfo.EXPORT_NAME_PDF, FileFormatInfo.EXPORT_NAME_HTML,
+      FileFormatInfo.EXPORT_NAME_PNG, FileFormatInfo.EXPORT_NAME_CSV
+   };
+   private static final String[] VS_SAVE_FORMAT_TYPES = {
+      FileFormatInfo.EXPORT_TYPE_EXCEL + "", FileFormatInfo.EXPORT_TYPE_POWERPOINT + "",
+      FileFormatInfo.EXPORT_TYPE_PDF + "", FileFormatInfo.EXPORT_TYPE_HTML + "",
+      FileFormatInfo.EXPORT_TYPE_PNG + "", FileFormatInfo.EXPORT_TYPE_CSV + ""
+   };
 
    /**
     * Check if a format option should be available.
@@ -1962,7 +2489,8 @@ public class ScheduleTaskService {
    record StoredItem<T>(T paired, T secretSource) {
    }
 
-   private static ScheduleActionModel withOriginalIndex(ScheduleActionModel model, int index) {
+   /** The model of the stored action at a position, so that a save pairs it with it. */
+   public static ScheduleActionModel withOriginalIndex(ScheduleActionModel model, int index) {
       if(model instanceof GeneralActionModel general) {
          return GeneralActionModel.builder().from(general).originalIndex(index).build();
       }
@@ -1976,7 +2504,8 @@ public class ScheduleTaskService {
       return model;
    }
 
-   private static ScheduleConditionModel withOriginalIndex(ScheduleConditionModel model,
+   /** The model of the stored condition at a position, so that a save pairs it with it. */
+   public static ScheduleConditionModel withOriginalIndex(ScheduleConditionModel model,
                                                            int index)
    {
       if(model instanceof TimeConditionModel time) {

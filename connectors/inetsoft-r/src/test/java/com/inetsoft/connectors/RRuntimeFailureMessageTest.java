@@ -147,7 +147,7 @@ class RRuntimeFailureMessageTest {
       RQuery query = new RQuery();
       query.setScript("df");
 
-      assertNull(runtime.runQuery(query, new VariableTable()));
+      assertThrows(RuntimeException.class, () -> runtime.runQuery(query, new VariableTable()));
       String message = Tool.getUserMessage().getMessage();
 
       assertTrue(message.contains("log in"), message);
@@ -166,7 +166,7 @@ class RRuntimeFailureMessageTest {
       RQuery query = new RQuery();
       query.setScript("df");
 
-      assertNull(runtime.runQuery(query, new VariableTable()));
+      assertThrows(RuntimeException.class, () -> runtime.runQuery(query, new VariableTable()));
       String message = Tool.getUserMessage().getMessage();
 
       assertTrue(message.contains("Could not connect"), message);
@@ -190,7 +190,7 @@ class RRuntimeFailureMessageTest {
          RQuery query = new RQuery();
          query.setScript(script);
 
-         assertNull(runtime.runQuery(query, new VariableTable()));
+         assertThrows(RuntimeException.class, () -> runtime.runQuery(query, new VariableTable()));
          assertTrue(Tool.getUserMessage().getMessage().contains("no script"));
       }
 
@@ -225,7 +225,7 @@ class RRuntimeFailureMessageTest {
       RQuery query = new RQuery();
       query.setScript(script);
 
-      assertNull(runtime.runQuery(query, new VariableTable()));
+      assertThrows(RuntimeException.class, () -> runtime.runQuery(query, new VariableTable()));
       // reading the message clears it, so read it once
       UserMessage message = Tool.getUserMessage();
       assertNotNull(message, "a user message must be recorded");

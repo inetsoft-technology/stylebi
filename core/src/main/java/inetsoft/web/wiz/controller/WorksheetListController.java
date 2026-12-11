@@ -18,6 +18,7 @@
 
 package inetsoft.web.wiz.controller;
 
+import inetsoft.sree.security.SRPrincipal;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.web.admin.sheet.ws.WorksheetService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -50,9 +51,14 @@ public class WorksheetListController {
       this.assetRepository = assetRepository;
    }
 
+   /**
+    * Lists every worksheet the caller may READ. wiz-services also uses it as its worksheet ACL, so
+    * the listing and its permission walk run on the request principal.
+    */
    @GetMapping(value = "/v1/worksheets", produces = MediaType.APPLICATION_JSON_VALUE)
    public List<WorksheetListEntry> listWorksheets(Principal principal) throws Exception {
-      return SheetListSupport.list(worksheetService.getWorksheets(principal).getSheets(), principal,
+      Principal reader = principal;
+      return SheetListSupport.list(worksheetService.getWorksheets(reader).getSheets(), reader,
                                    assetRepository, WorksheetListEntry::new);
    }
 

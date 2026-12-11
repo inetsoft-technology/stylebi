@@ -385,7 +385,8 @@ public class ViewsheetAgentController {
     * @param note non-null when a requested assembly couldn't be rendered on its own and this
     *        image is the whole viewsheet instead — see {@link ScriptImageService.ChartImage}.
     */
-   public record ChartImageResponse(String image, String format, int width, int height, String note) {}
+   public record ChartImageResponse(String image, String format, int width, int height, String note,
+                                    int naturalWidth, int naturalHeight, double scale) {}
 
    /**
     * Renders {@code target}'s current state to a PNG snapshot — lets the agent actually see the
@@ -433,7 +434,8 @@ public class ViewsheetAgentController {
 
       String base64 = Base64.getEncoder().encodeToString(img.pngBytes());
       return new ChartImageResponse(base64, img.isPng() ? "png" : "svg", img.width(), img.height(),
-                                    img.note());
+                                    img.note(), img.naturalWidth(), img.naturalHeight(),
+                                    img.scale());
    }
 
    private static boolean isBlank(String s) {
@@ -545,8 +547,8 @@ public class ViewsheetAgentController {
       JoinSession session = sessionService.resolve(sessionToken, agentKey(user));
 
       if(session == null) {
-         throw new PairingException(
-            PairingException.Kind.SESSION_EXPIRED, "Invalid or expired session: " + sessionToken);
+         throw SheetSessionService.notLive(
+            sessionService, sessionToken, "Invalid or expired session: " + sessionToken);
       }
 
       return session;

@@ -421,39 +421,38 @@ _#(fl.action.newGroupDes)</div>
   </button>
 }
 @if (wizService.sheetAgentPairingEnabled) {
-  @if (isWorksheet || isViewsheet) {
-    <div ngbDropdown #wizConnectDropdown="ngbDropdown" placement="bottom-end" container="body">
-      <button type="button" class="btn-toolbar btn composer-btn wiz-connect-toggle"
-              [class.agent-connected]="agentConnectedCount > 0" [ngbTooltip]="WizConnect"
-              [attr.aria-label]="connectAriaLabel" triggers="hover" container="body" ngbDropdownToggle>
+  <!-- Bug #82242: one link icon, one meaning. It pairs the whole Composer tab, with or
+       without open sheets; the sheet in focus, if any, is only handed to the agent as well. -->
+  <div ngbDropdown #wizConnectDropdown="ngbDropdown" placement="bottom-end" container="body">
+    <button type="button" class="btn composer-btn toolbar-btn pb-1 ps-1 pe-1 wiz-connect-toggle"
+            [ngbTooltip]="WizConnect"
+            [attr.aria-label]="connectAriaLabel" triggers="hover" container="body" ngbDropdownToggle>
+      <div class="wiz-connect-icon-wrap">
         <i class="share-link-icon icon-size-medium"></i>
-      </button>
-      <div ngbDropdownMenu class="wiz-connect-dropdown p-2">
-        <wiz-connect-to-claude
-          [runtimeId]="sheet.runtimeId"
-          [sheetType]="isWorksheet ? 'WORKSHEET' : 'VIEWSHEET'"
-          [sheetAgentConnected]="sheet.agentConnected"
-          [socketConnection]="sheet.socketConnection">
-        </wiz-connect-to-claude>
+        <span class="wiz-connect-dot" [class.connected]="composerAgentConnected"
+              aria-hidden="true"></span>
       </div>
-    </div>
-  }
-  @else {
-    <button type="button" class="btn-toolbar btn composer-btn wiz-connect-toggle"
-            [class.agent-connected]="agentConnectedCount > 0" [class.connect-blocked]="!connectWithoutSheetAllowed"
-            [attr.aria-disabled]="!connectWithoutSheetAllowed" [ngbTooltip]="WizConnect"
-            [attr.aria-label]="connectAriaLabel" triggers="hover" container="body"
-            (click)="connectWithoutSheet()">
-      <i class="share-link-icon icon-size-medium"></i>
+      <span class="wiz-connect-label" [class.connected]="composerAgentConnected">
+        @if (composerAgentConnected) { _#(AI Connected) } @else { _#(Connect AI) }
+      </span>
     </button>
-  }
+    <div ngbDropdownMenu class="wiz-connect-dropdown p-2">
+      <wiz-connect-to-claude
+        [composerScope]="true"
+        [composerClient]="composerClient"
+        [composerAgentConnected]="composerAgentConnected"
+        [focusedRuntimeId]="focusedRuntimeId"
+        [socketConnection]="(isWorksheet || isViewsheet) ? sheet?.socketConnection : null">
+      </wiz-connect-to-claude>
+    </div>
+  </div>
 }
 </div>
 <ng-template #Assistant>
   <div class="composer-tooltip"><b>_#(Assistant)</b></div>
 </ng-template>
 <ng-template #WizConnect>
-  <div class="composer-tooltip"><b>@if (!isWorksheet && !isViewsheet && !connectWithoutSheetAllowed) { {{connectTooltipDisabledText}} } @else if (agentConnectedCount > 0) { {{connectedTooltipText}} } @else { _#(Connect Agent) }</b></div>
+  <div class="composer-tooltip"><b>@if (composerAgentConnected) { {{connectedTooltipText}} } @else { _#(Connect AI) }</b></div>
 </ng-template>
 
 <ng-template #importCsvDialog let-close="close" let-dismiss="dismiss">

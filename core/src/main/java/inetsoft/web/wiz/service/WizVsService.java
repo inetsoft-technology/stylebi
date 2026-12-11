@@ -60,6 +60,7 @@ import inetsoft.uql.viewsheet.graph.aesthetic.CategoricalColorFrameContext;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.DateCompareAbleAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.DateComparisonInfo;
+import inetsoft.uql.viewsheet.internal.DateComparisonUtil;
 import inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.TableDataVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
@@ -75,8 +76,11 @@ import inetsoft.web.wiz.BindingFieldSettings;
 import inetsoft.web.wiz.WizUtil;
 import inetsoft.web.wiz.model.*;
 import inetsoft.web.wiz.script.ScriptImageService;
+import inetsoft.web.wiz.viewsheet.DateComparisonService;
+import inetsoft.web.wiz.worksheet.DateInConditionResolver;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.awt.Color;
@@ -102,6 +106,15 @@ public class WizVsService {
       this.syncInfoHandler = syncInfoHandler;
       this.temporaryInfoService = temporaryInfoService;
       this.scriptImageService = scriptImageService;
+   }
+
+   /**
+    * The date-comparison reader for {@link #fillAssemblyState}. Setter-injected and optional, so the
+    * constructor (used directly by many tests) is unchanged; without it the comparison is omitted.
+    */
+   @Autowired(required = false)
+   public void setDateComparisonService(DateComparisonService dateComparisonService) {
+      this.dateComparisonService = dateComparisonService;
    }
 
    /**
@@ -401,11 +414,13 @@ public class WizVsService {
       }
 
       CreateViewsheetResult result;
+      DateComparisonInfo previousInfo = ((DateCompareAbleAssemblyInfo) assemblyInfo).getDateComparisonInfo();
 
       // The copy (when one was made) has already been added to rvs.getViewsheet() and marked primary.
       // Nothing below is durably committed until persistViewsheet returns, so a throw anywhere in this
-      // block must undo that live-runtime mutation (remove the copy, restore the original's primary flag)
-      // rather than leave the runtime holding an added/promoted copy the caller never learns about.
+      // block must undo that live-runtime mutation (remove the copy, restore the original's primary flag;
+      // for an in-place apply, restore the previous comparison) rather than leave the runtime holding an
+      // added/promoted copy or an inert comparison the caller never learns about.
       // Mirrors applyHighlight's identical rollback.
       try {
          // REUSE StyleBI's own JSON->DateComparisonInfo conversion (do not re-derive).
@@ -420,10 +435,22 @@ public class WizVsService {
 
          int sampleMaxRows = model.getSampleMaxRows() != null ? model.getSampleMaxRows() : 0;
          result = executeAndExtract(rvs, assembly, sampleMaxRows);
+
+         // StyleBI leaves a comparison inert when the chart has no date field on a time axis (none at
+         // all, or only on color/group), and the execution above still succeeds with the unchanged data.
+         // Report that as a rejection instead of a success; the catch below undoes the mutation.
+         if(!DateComparisonUtil.appliedDateComparison(assemblyInfo)) {
+            throw new IllegalArgumentException("Date comparison was not applied to assembly '" +
+               requestedAssemblyName + "': the chart has no date field to compare over");
+         }
+
          // Order matters: executeAndExtract runs executeView, which populates the chart's RT refs;
          // collectFlatBinding prefers RT refs, so it must come after. The binding itself is unchanged
          // by the comparison, but recomputing it keeps the response shape identical to /viewsheet/create.
          result.setBinding(collectFlatBinding(assembly));
+         // After the last change to the assembly; best-effort, it never throws, so it cannot trigger
+         // the rollback below.
+         fillAssemblyState(rvs, assembly, user, result);
          result.setAssemblyName(assembly.getName());
          result.setHasData(computeHasData(rvs.getViewsheet().getViewsheetInfo().isMetadata(), result));
 
@@ -445,6 +472,9 @@ public class WizVsService {
          if(rollbackCopy != null) {
             rvs.getViewsheet().removeAssembly(rollbackCopy.getName());
             demotedOriginal.setPrimary(true);
+         }
+         else {
+            ((DateCompareAbleAssemblyInfo) assemblyInfo).setDateComparisonInfo(previousInfo);
          }
 
          throw e;
@@ -1051,8 +1081,13 @@ public class WizVsService {
             boolean isText = !wordCloud && "dataLabel".equals(rule.getApplyArea());
             // The refs THIS rule attaches to: only the one it names when that is unambiguous, otherwise
             // every ref (the long-standing behaviour). See resolveRuleHighlightRefs.
-            List<HighlightRef> ruleRefs =
-               resolveRuleHighlightRefs(rule, highlightRefs, chartInfo, wordCloud, highlightWarnings);
+            // applyArea "axis" (Bug #83782) is the explicit route to a dimension's AXIS-label highlight; it
+            // attaches to the named axis dimension only and fails loud otherwise. It lands in the point group
+            // (AxisHLColorFrame reads the ref's regular highlight group).
+            boolean isAxis = "axis".equals(rule.getApplyArea());
+            List<HighlightRef> ruleRefs = isAxis
+               ? resolveAxisRuleRefs(rule, highlightRefs, chartInfo, wordCloud)
+               : resolveRuleHighlightRefs(rule, highlightRefs, chartInfo, wordCloud, highlightWarnings);
 
             // A rule that sets ONLY a font (no foreground) has no visible effect when the font cannot render:
             // not a data-label highlight AND no font-capable ref to carry it (all marks are continuous
@@ -1140,6 +1175,9 @@ public class WizVsService {
          // RT refs, so it must come after. The binding is unchanged by highlighting, but recomputing it keeps
          // the response shape identical to /viewsheet/create.
          result.setBinding(collectFlatBinding(assembly));
+         // After the last change to the assembly; best-effort, it never throws, so it cannot trigger
+         // the rollback below.
+         fillAssemblyState(rvs, assembly, user, result);
          result.setAssemblyName(assembly.getName());
          result.setHasData(computeHasData(rvs.getViewsheet().getViewsheetInfo().isMetadata(), result));
 
@@ -1205,6 +1243,16 @@ public class WizVsService {
                                     ColumnSelection baseColumns)
       throws Exception
    {
+      // applyArea is a chart-only option; "axis" in particular would otherwise be silently ignored here.
+      for(ApplyHighlightModel.Highlight rule : hm.getHighlights()) {
+         if("axis".equals(rule.getApplyArea())) {
+            throw new IllegalArgumentException(
+               "highlight '" + rule.getName() + "': applyArea \"axis\" is for chart axis labels and does " +
+               "not apply to table '" + assembly.getName() + "'. Remove applyArea (use applyRow to style the " +
+               "whole row).");
+         }
+      }
+
       ViewsheetSandbox box = rvs.getViewsheetSandbox()
          .orElseThrow(() -> new IllegalStateException("ViewsheetSandbox is empty"));
       VSTableLens lens = box.getVSTableLens(assembly.getAbsoluteName(), false);
@@ -1312,7 +1360,9 @@ public class WizVsService {
     * for a crosstab it is a measure/aggregate header and the cell is a summary cell of that measure
     * (a normal summary cell is preferred over a grand-total cell). Returns {@code null} when no match.
     */
-   private int[] findHighlightCell(VSTableLens lens, String field, boolean crosstab) {
+   // Package-private: HighlightTypeCarry locates the same target cell when it carries a highlight across a
+   // changeType switch.
+   static int[] findHighlightCell(VSTableLens lens, String field, boolean crosstab) {
       // The first data row. Callers (applyTableHighlight) guarantee at least one data row exists, so a
       // header-row fallback is deliberately NOT used: a header row yields a HEADER-typed TableDataPath
       // that never matches a real data cell, silently breaking the highlight.
@@ -1396,7 +1446,7 @@ public class WizVsService {
     * column order. To target a specific aggregate in that case, pass the full aggregate name
     * (e.g. {@code "Avg(Sales)"}), which takes the exact-match path above.
     */
-   private boolean measureMatches(String measureHeader, String field) {
+   static boolean measureMatches(String measureHeader, String field) {
       if(measureHeader == null) {
          return false;
       }
@@ -1416,7 +1466,8 @@ public class WizVsService {
     * e.g. "Sum(Sales)"). These are the headers the crosstab evaluates a highlight condition against, so
     * the field's data type is resolved correctly for value coercion.
     */
-   private ColumnSelection buildCrosstabConditionColumns(VSTableLens lens, TableDataPath cellPath) {
+   // Package-private: also used by HighlightTypeCarry.
+   static ColumnSelection buildCrosstabConditionColumns(VSTableLens lens, TableDataPath cellPath) {
       ColumnSelection cols = new ColumnSelection();
       Field[] fields = TableHighlightAttr.getAvailableFields(lens, cellPath);
 
@@ -1539,6 +1590,11 @@ public class WizVsService {
     * the full name (e.g. {@code "Avg(Sales)"}); a full name only ever equals {@code getFullName()}, never
     * another ref's plain name, so it resolves the same way whatever the ref order.
     *
+    * A rule that names a DIMENSION (a VSChartDimensionRef) on a plain X/Y chart is moved to the chart's
+    * measure ref(s), with a warning (Bug #83782): a group on a dimension colors only the axis labels, which
+    * a mark / data-label rule never means. The rule's condition is untouched, so "color the bars whose
+    * rating is PG or R" still tests the dimension. A chart with no measure keeps the dimension.
+    *
     * Falls back to ALL refs — the previous behaviour, so nothing that renders today regresses — when
     * the rule names no field, when the name matches no ref, or for the chart types whose highlightable
     * ref is not a plain X/Y binding: word cloud (text aesthetic), treemap (group fields), relation
@@ -1585,6 +1641,40 @@ public class WizVsService {
             (target.equalsIgnoreCase(dataRef.getFullName()) ||
              target.equalsIgnoreCase(dataRef.getName())))
          {
+            if(hlRef instanceof VSChartDimensionRef) {
+               // Bug #83782: a group on a dimension colors only its AXIS labels; the marks are keyed by
+               // the measure's full name and never match it. A mark / data-label rule that names a
+               // dimension means "color the marks whose <dimension> condition holds" - the condition is
+               // evaluated per row, so it stays on the dimension while the group moves to the measure(s).
+               List<HighlightRef> measures = new ArrayList<>();
+
+               for(HighlightRef candidate : allRefs) {
+                  if(candidate instanceof VSChartAggregateRef) {
+                     measures.add(candidate);
+                  }
+               }
+
+               if(measures.isEmpty()) {
+                  // getBindingRefs() holds only the x/y/group fields, so a measure bound only to an aesthetic
+                  // shelf is not here: there is nothing to move the rule to. Keep it on the dimension (the
+                  // previous behaviour) but say what that does.
+                  addWarning(warnings, "highlight:" + target,
+                     "'" + target + "' is a dimension and this chart has no measure on its x/y axes to move " +
+                     "the rule to, so it stays on the dimension and only colors its axis labels, not the " +
+                     "marks. To style the axis labels on purpose use applyArea \"axis\".");
+               }
+               else {
+                  addWarning(warnings, "highlight:" + target,
+                     "'" + target + "' is a dimension: a highlight on a dimension only colors the axis " +
+                     "labels, not the marks, so the rule was applied to the measure " +
+                     measures.stream().map(m -> ((VSDataRef) m).getFullName())
+                        .collect(java.util.stream.Collectors.joining(", ")) +
+                     " instead (its condition still tests '" + target + "'). To style a mark, name the " +
+                     "measure in `field`; to style the axis labels use applyArea \"axis\".");
+                  return measures;
+               }
+            }
+
             return List.of(hlRef);
          }
       }
@@ -1594,6 +1684,91 @@ public class WizVsService {
          "applied to every series instead of just that one.");
 
       return allRefs;
+   }
+
+   /**
+    * The ref an {@code applyArea = "axis"} chart rule attaches to (Bug #83782): the x/y dimension (or string
+    * measure / radar-one group field) the rule names, whose highlight group the engine draws on the AXIS
+    * labels. Mirrors {@code AssemblyHighlightService.requireAxisField} (composer set_highlight axis:true):
+    * fails loud, naming applyArea and the axis fields, when the rule names no field, the chart type has no
+    * such axis (word cloud, treemap, relation, gantt, scatter matrix), the field is not drawn on an axis
+    * (e.g. a color-shelf dimension), or it is a numeric measure (its axis shows a value scale).
+    * Package-private for {@code WizVsServiceResolveRuleHighlightRefsTest}.
+    */
+   List<HighlightRef> resolveAxisRuleRefs(
+      ApplyHighlightModel.Highlight rule, List<HighlightRef> allRefs, VSChartInfo chartInfo,
+      boolean wordCloud)
+   {
+      String field = rule.getField() == null ? "" : rule.getField().trim();
+      Map<String, ChartRef> axisFields = new LinkedHashMap<>();
+      List<ChartRef[]> sources = new ArrayList<>(List.of(
+         chartInfo.getXFields(), chartInfo.getYFields(), chartInfo.getRTXFields(), chartInfo.getRTYFields()));
+      boolean radarOne = GraphTypes.isRadarOne(chartInfo);
+
+      if(radarOne) {
+         sources.add(chartInfo.getGroupFields());
+         sources.add(chartInfo.getRTGroupFields());
+      }
+
+      for(ChartRef[] refs : sources) {
+         if(refs != null) {
+            for(ChartRef r : refs) {
+               if(r != null && (!r.isMeasure() || radarOne || XSchema.STRING.equals(r.getDataType()))) {
+                  axisFields.putIfAbsent(r.getFullName(), r);
+               }
+            }
+         }
+      }
+
+      String choices = axisFields.isEmpty() ? "" : " (axis fields: " + String.join(", ", axisFields.keySet()) + ")";
+
+      if(field.isEmpty()) {
+         throw new IllegalArgumentException(
+            "highlight '" + rule.getName() + "': applyArea \"axis\" needs a `field` naming the axis " +
+            "dimension whose labels to style" + choices + ".");
+      }
+
+      if(wordCloud || GraphTypeUtil.isScatterMatrix(chartInfo) ||
+         GraphTypes.isTreemap(chartInfo.getRTChartType()) ||
+         GraphTypes.isRelation(chartInfo.getRTChartType()) ||
+         GraphTypes.isGantt(chartInfo.getChartType()))
+      {
+         throw new IllegalArgumentException(
+            "highlight '" + rule.getName() + "': applyArea \"axis\" is not supported on this chart type " +
+            "(word cloud, treemap, relation, gantt and scatter matrix highlight their own fields). Use " +
+            "applyArea \"dataPoint\" or \"dataLabel\".");
+      }
+
+      for(HighlightRef hlRef : allRefs) {
+         if(hlRef instanceof VSDataRef dataRef &&
+            (field.equalsIgnoreCase(dataRef.getFullName()) || field.equalsIgnoreCase(dataRef.getName())))
+         {
+            ChartRef chartRef = (ChartRef) hlRef;
+
+            if(axisFields.containsKey(chartRef.getFullName())) {
+               if(inetsoft.web.wiz.viewsheet.AssemblyHighlightService.isPeriodAxis(chartInfo, chartRef)) {
+                  throw new IllegalArgumentException(
+                     "highlight '" + rule.getName() + "': applyArea \"axis\" field '" + field + "' is a date " +
+                     "comparison period axis, which is never highlighted (the rule would be stored and not " +
+                     "drawn). Use applyArea \"dataPoint\" with the measure as `field` instead.");
+               }
+
+               return List.of(hlRef);
+            }
+
+            if(chartRef.isMeasure()) {
+               throw new IllegalArgumentException(
+                  "highlight '" + rule.getName() + "': applyArea \"axis\" field '" + field + "' is a numeric " +
+                  "measure; its axis shows a value scale, not labels. Use applyArea \"dataPoint\" with " +
+                  "`field` '" + field + "' to color its marks, or name an axis dimension" + choices + ".");
+            }
+         }
+      }
+
+      throw new IllegalArgumentException(
+         "highlight '" + rule.getName() + "': applyArea \"axis\" field '" + field + "' is not a field this " +
+         "chart draws an axis for" + choices + ". An axis highlight styles the labels of an x/y dimension; " +
+         "for a field on a color/shape/size shelf use applyArea \"dataPoint\".");
    }
 
    /**
@@ -1614,7 +1789,8 @@ public class WizVsService {
     * condition is matched against (GraphConditionGroup.findColumn). Both runtime and design fields are
     * included so the lookup works whether or not the chart has been (re)executed yet.
     */
-   private ColumnSelection buildChartHighlightColumns(VSChartInfo chartInfo) {
+   // Package-private: also used by HighlightTypeCarry.
+   static ColumnSelection buildChartHighlightColumns(VSChartInfo chartInfo) {
       ColumnSelection cols = new ColumnSelection();
       List<VSDataRef> refs = new ArrayList<>();
 
@@ -1892,7 +2068,7 @@ public class WizVsService {
     * Resolves the target assembly: the named assembly if {@code name} is provided, otherwise the sole
     * {@link ChartVSAssembly}, falling back to the sole assembly when the viewsheet holds exactly one.
     */
-   private VSAssembly resolveTargetAssembly(Viewsheet vs, String name) {
+   VSAssembly resolveTargetAssembly(Viewsheet vs, String name) {
       if(name != null && !name.isEmpty()) {
          VSAssembly a = vs.getAssembly(name);
 
@@ -1939,10 +2115,13 @@ public class WizVsService {
    }
 
    /**
-    * Resolves the chart assembly to apply the comparison to: the named assembly if {@code name} is
-    * provided, otherwise the sole {@link ChartVSAssembly} in the viewsheet.
+    * Resolves the assembly to apply the comparison to: the named assembly if {@code name} is
+    * provided, otherwise the primary assembly (the chart created or copied most recently, which is
+    * what the caller is looking at). A primary that is not a chart is returned as is so the caller's
+    * type check rejects it, rather than silently retargeting an older chart. With no primary, the sole
+    * {@link ChartVSAssembly}; several charts and no primary is ambiguous and must be named.
     */
-   private VSAssembly resolveChartAssembly(Viewsheet vs, String name) {
+   VSAssembly resolveChartAssembly(Viewsheet vs, String name) {
       if(name != null && !name.isEmpty()) {
          VSAssembly a = vs.getAssembly(name);
 
@@ -1953,13 +2132,32 @@ public class WizVsService {
          return a;
       }
 
+      VSAssembly primary = findPrimaryAssembly(vs);
+
+      if(primary != null) {
+         return primary;
+      }
+
+      VSAssembly chart = null;
+      int chartCount = 0;
+
       for(Assembly a : vs.getAssemblies()) {
          if(a instanceof ChartVSAssembly) {
-            return (VSAssembly) a;
+            chart = (VSAssembly) a;
+            chartCount++;
          }
       }
 
-      throw new IllegalArgumentException("No chart assembly found in viewsheet");
+      if(chartCount > 1) {
+         throw new IllegalArgumentException(
+            "Viewsheet has multiple charts and no primary; pass assemblyName to choose the target");
+      }
+
+      if(chart == null) {
+         throw new IllegalArgumentException("No chart assembly found in viewsheet");
+      }
+
+      return chart;
    }
 
    /**
@@ -2035,6 +2233,9 @@ public class WizVsService {
          // of tracking "what was displaced").
          VSAssembly replacedAssembly = null;
          boolean replacedWasPrimary = false;
+         // Highlight rules a replace-in-place re-bind could not carry over; merged into applyWarnings
+         // below, which is declared after this branch.
+         List<ApplyWarning> highlightWarnings = new ArrayList<>();
 
          if(modificationOnly) {
             targetVs = vs;
@@ -2047,7 +2248,9 @@ public class WizVsService {
                : findPrimaryAssembly(targetVs);
 
             if(sourceAssembly == null) {
-               throw new IllegalStateException(model.getAssemblyName() != null
+               // The caller's reference is stale (the chart was removed or never existed): a
+               // correctable request error, not a server fault.
+               throw new IllegalArgumentException(model.getAssemblyName() != null
                   ? "Assembly \"" + model.getAssemblyName() + "\" not found in viewsheet for modification"
                   : "No primary assembly found in viewsheet for modification");
             }
@@ -2230,6 +2433,24 @@ public class WizVsService {
                }
             }
 
+            // A replace-in-place re-bind is the same chart bound differently, so its highlight rules go
+            // with it where they still mean the same thing (see HighlightTypeCarry.carryOnReplace); the
+            // new assembly is built from the recommender's temp chart and holds none. The carry is
+            // best-effort: a failure here must not fail the re-bind, but it is reported, not swallowed.
+            // Not on the skipExecution path: changeType carries the highlight itself after it executes
+            // (syncHighlightOnTypeChange), and this strict carry would warn about rules that carry keeps.
+            if(replaceInPlace && replacedAssembly != null && !skipExecution) {
+               try {
+                  highlightWarnings.addAll(
+                     HighlightTypeCarry.carryOnReplace(replacedAssembly, assembly, this));
+               }
+               catch(RuntimeException e) {
+                  LOG.warn("Highlight carry failed on replace-in-place of {}", targetAssemblyName, e);
+                  highlightWarnings.add(new ApplyWarning(
+                     "highlight", "The chart's highlight rules could not be kept by the re-bind."));
+               }
+            }
+
             // On a rebuild (syncConfigs), carry the source chart's configs (highlight/format/condition/
             // etc.) onto the freshly-bound assembly. syncSource is the chart being refined (named via
             // model.getAssemblyName()), falling back to the displaced assembly. Reuses the wizard's
@@ -2277,7 +2498,7 @@ public class WizVsService {
          // because the three places that fill it — the pre-aggregation push, the worksheet condition
          // write and the VS-assembly condition write — are mutually exclusive branches below, and only
          // one shared collector keeps the response's shape independent of which branch ran.
-         List<ApplyWarning> applyWarnings = new ArrayList<>();
+         List<ApplyWarning> applyWarnings = new ArrayList<>(highlightWarnings);
 
          try {
             // All mutations happen inside this try so the catch can roll back everything
@@ -2448,6 +2669,10 @@ public class WizVsService {
             }
 
             result.setBinding(binding);
+            // After the last change to the assembly (conditions, pre-aggregation rebind, hook, title)
+            // and outside executeAndExtract. Best-effort: it never throws, so it cannot trigger the
+            // rollback below. Also serves autoBinding and changeType's fast path, which come through here.
+            fillAssemblyState(rvs, assembly, user, result);
             result.setAssemblyName(assembly.getName());
 
             if(createdRuntimeId || restored) {
@@ -2665,7 +2890,7 @@ public class WizVsService {
     * Validates the given {@link RuntimeViewsheet} and returns its {@link Viewsheet}.
     * Throws if the RVS is null, its viewsheet is missing, or WizInfo is not configured.
     */
-   private Viewsheet getValidatedViewsheet(RuntimeViewsheet rvs) {
+   Viewsheet getValidatedViewsheet(RuntimeViewsheet rvs) {
       if(rvs == null) {
          throw new IllegalStateException("Runtime Viewsheet not found");
       }
@@ -3658,6 +3883,101 @@ public class WizVsService {
    }
 
    /**
+    * Fills {@code result.assemblyState}: what the assembly itself holds after the endpoint's last
+    * change — its source, its own pre-condition list (phase "chart", with junction levels), its date
+    * comparison when one is in effect, every highlight, and a plain table's visible columns.
+    *
+    * <p>Called after the endpoint's LAST change and outside {@link #executeAndExtract}, which also
+    * serves filter controls and validation whose results are discarded. Best-effort: when no state
+    * is produced for any reason (an exception, a missing runtime, a missing or null assembly) the
+    * field is left null and {@code assemblyStateUnavailable} is set to TRUE, so the caller can tell
+    * this from an endpoint that never fills the state; failures are logged at debug and never fail
+    * or roll back a mutation that already succeeded. Only a produced state leaves that flag absent.
+    */
+   public void fillAssemblyState(RuntimeViewsheet rvs, VSAssembly assembly, Principal user,
+                                 CreateViewsheetResult result)
+   {
+      if(result == null) {
+         return;
+      }
+
+      try {
+         CreateViewsheetResult.AssemblyState state = buildAssemblyState(rvs, assembly, user);
+         result.setAssemblyState(state);
+         result.setAssemblyStateUnavailable(state == null ? Boolean.TRUE : null);
+      }
+      catch(Exception e) {
+         result.setAssemblyState(null);
+         result.setAssemblyStateUnavailable(Boolean.TRUE);
+         LOG.debug("Could not read the assembly state of {}",
+                   assembly == null ? null : assembly.getName(), e);
+      }
+   }
+
+   /**
+    * {@link #fillAssemblyState(RuntimeViewsheet, VSAssembly, Principal, CreateViewsheetResult)} for a
+    * caller that holds only the runtime id and assembly name. Reads the live runtime without
+    * restoring a reaped one: a state read must not open a new runtime.
+    */
+   public void fillAssemblyState(String runtimeId, String assemblyName, Principal user,
+                                 CreateViewsheetResult result)
+   {
+      if(result == null) {
+         return;
+      }
+
+      try {
+         RuntimeViewsheet rvs = viewsheetService.getViewsheet(runtimeId, user);
+         Viewsheet vs = rvs == null ? null : rvs.getViewsheet();
+         VSAssembly assembly = vs == null ? null : vs.getAssembly(assemblyName);
+         fillAssemblyState(rvs, assembly, user, result);
+      }
+      catch(Exception e) {
+         result.setAssemblyState(null);
+         result.setAssemblyStateUnavailable(Boolean.TRUE);
+         LOG.debug("Could not read the assembly state of {} in {}", assemblyName, runtimeId, e);
+      }
+   }
+
+   private CreateViewsheetResult.AssemblyState buildAssemblyState(RuntimeViewsheet rvs,
+                                                                  VSAssembly assembly,
+                                                                  Principal user)
+      throws Exception
+   {
+      if(rvs == null || assembly == null) {
+         return null;
+      }
+
+      CreateViewsheetResult.AssemblyState state = new CreateViewsheetResult.AssemblyState();
+      state.setSource(AssemblyStateReader.readSource(rvs.getViewsheet(), assembly));
+      state.setConditions(AssemblyStateReader.readConditions(assembly));
+      state.setDateComparison(readDateComparison(rvs, assembly, user));
+      state.setHighlights(AssemblyStateReader.readHighlights(assembly));
+      state.setTableColumns(AssemblyStateReader.readTableColumns(assembly));
+      return state;
+   }
+
+   /**
+    * The normalized comparison, only when one is actually in effect on the assembly. An assembly with
+    * no comparison defined (own or shared) is skipped before the read, so the common non-comparison
+    * chart does not pay the read's runtime lookups.
+    */
+   private Map<String, Object> readDateComparison(RuntimeViewsheet rvs, VSAssembly assembly,
+                                                  Principal user)
+      throws Exception
+   {
+      if(dateComparisonService == null ||
+         !(assembly.getVSAssemblyInfo() instanceof DateCompareAbleAssemblyInfo) ||
+         !DateComparisonUtil.isDateComparisonDefined(assembly.getVSAssemblyInfo(), true))
+      {
+         return null;
+      }
+
+      Map<String, Object> read = dateComparisonService.read(rvs, assembly.getName(), user);
+      return read != null && Boolean.TRUE.equals(read.get("enabled")) ? read : null;
+   }
+
+   /**
     * Builds a {@link CreateViewsheetResult.FlatBinding} from the assembly's current binding.
     * Returns null for assembly types that carry no aggregate binding (e.g. Table, Image).
     *
@@ -4126,6 +4446,7 @@ public class WizVsService {
       }
 
       final AssetEntry entry;
+      boolean created = false;
 
       if(!Tool.isEmptyString(existingIdentifier)) {
          entry = AssetEntry.createAssetEntry(existingIdentifier);
@@ -4154,26 +4475,12 @@ public class WizVsService {
             AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.REPOSITORY_FOLDER,
             WizVisualizationService.VISUALIZATION_ROOT_FOLDER_PATH, null);
 
-         try {
-            if(!engine.containsEntry(folder)) {
-               engine.addFolder(folder, user);
-            }
-         }
-         catch(Exception e) {
-            // Folder may have been created concurrently; proceed if it now exists.
-            if(!engine.containsEntry(folder)) {
-               throw e;
-            }
-
-            // Folder exists now, but log the original exception in case it was a different error
-            // (e.g., permissions issue that succeeded on retry or a transient failure).
-            LOG.debug("Exception during folder creation (folder now exists, proceeding): {}",
-                      e.getMessage());
-         }
+         inetsoft.uql.viewsheet.internal.WizUtil.ensureSessionRootFolder(engine, folder, user);
 
          String uuid = UUID.randomUUID().toString();
          String path = WizVisualizationService.VISUALIZATION_ROOT_FOLDER_PATH + "/" + uuid;
          entry = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET, path, pId);
+         created = true;
       }
 
       // A SAVED VISUALIZATION holds exactly one chart. Enforce that here, at the single write choke
@@ -4184,7 +4491,23 @@ public class WizVsService {
          pruneSupersededCharts(vs);
       }
 
-      viewsheetService.setViewsheet(vs, entry, user, true, true);
+      if(created) {
+         // a conversation's chart is reachable by the user who creates it and nobody else; the
+         // permission goes in first, so the chart never exists without it
+         inetsoft.uql.viewsheet.internal.WizUtil.grantCreatorOnly(entry, user);
+      }
+
+      try {
+         viewsheetService.setViewsheet(vs, entry, user, true, true);
+      }
+      catch(Exception | Error e) {
+         if(created) {
+            inetsoft.uql.viewsheet.internal.WizUtil.revokeCreatorOnly(entry);
+         }
+
+         throw e;
+      }
+
       return entry.toIdentifier();
    }
 
@@ -5023,7 +5346,7 @@ public class WizVsService {
       return createVSChartDimensionRef(field instanceof DimensionFieldInfo dim ? dim : null, field);
    }
 
-   private VSChartAggregateRef createVSChartAggregateRef(MeasureFieldInfo field) {
+   VSChartAggregateRef createVSChartAggregateRef(MeasureFieldInfo field) {
       VSChartAggregateRef ref = new VSChartAggregateRef();
       ref.setColumnValue(field.getField());
 
@@ -5033,6 +5356,12 @@ public class WizVsService {
 
       if(field.getSecondaryField() != null) {
          ref.setSecondaryColumnValue(field.getSecondaryField());
+      }
+
+      // Nth/Pth parameter (NthLargest/NthSmallest/NthMostFrequent/PthPercentile). Without it the
+      // explicit chart binding silently fell back to the formula's default N (1).
+      if(field.getNOrP() != null) {
+         ref.setN(field.getNOrP());
       }
 
       if(field.getCalculateInfo() != null) {
@@ -5329,6 +5658,19 @@ public class WizVsService {
       // Resolve the assembly's candidate condition fields so condition values can be coerced
       // to each field's data type (see buildConditionItem).
       ColumnSelection columns = VSUtil.getBaseColumns(dataAssembly, true);
+
+      // A leaf naming a column the assembly does not have becomes an inert condition: the engine
+      // ignores it, every row stays, and the call reports the filter as applied. Refuse it here.
+      List<VisualizationConditionModel.ConditionNode> baseNodes =
+         checkBaseConditionFields(conditionModel.getBaseConditions(), columns, warnings);
+
+      if(baseNodes != conditionModel.getBaseConditions()) {
+         VisualizationConditionModel checked = new VisualizationConditionModel();
+         checked.setBaseConditions(baseNodes);
+         checked.setAggregateConditions(conditionModel.getAggregateConditions());
+         conditionModel = checked;
+      }
+
       ConditionList conditions = buildConditionList(conditionModel, columns, warnings);
 
       if(!canApplyConditions(conditions, conditionModel.getBaseConditions(), "base", warnings)) {
@@ -5338,6 +5680,112 @@ public class WizVsService {
       // An empty ConditionList is normalized to null by setPreConditionList0, which is what clears the
       // filter and flags INPUT_DATA_CHANGED so the chart re-executes.
       dataAssembly.setPreConditionList(conditions);
+   }
+
+   /**
+    * Checks each base (non-aggregate) leaf's field against the assembly's candidate condition
+    * columns. A name {@code columns.getAttribute(name, false)} finds (including the entity-qualified
+    * form) is kept. Otherwise a unique case-insensitive match is rewritten to the real column name
+    * and reported as a warning; anything else is refused naming the field and listing the columns.
+    * Skipped when no column list is available. Aggregate leaves are not checked here; see
+    * {@link #checkAggregateConditionFields}.
+    *
+    * @return {@code nodes} itself when nothing was rewritten, else a rewritten copy
+    */
+   static List<VisualizationConditionModel.ConditionNode> checkBaseConditionFields(
+      List<VisualizationConditionModel.ConditionNode> nodes, ColumnSelection columns,
+      List<ApplyWarning> warnings)
+   {
+      return checkConditionFields(nodes, columns, warnings, false);
+   }
+
+   /**
+    * The same check as {@link #checkBaseConditionFields} for the aggregate (HAVING) leaves of a
+    * request, whose field is the column the aggregate is computed over. Base leaves in the list are
+    * left alone. Used on the pre-aggregation path, which never reaches the base check.
+    */
+   static List<VisualizationConditionModel.ConditionNode> checkAggregateConditionFields(
+      List<VisualizationConditionModel.ConditionNode> nodes, ColumnSelection columns,
+      List<ApplyWarning> warnings)
+   {
+      return checkConditionFields(nodes, columns, warnings, true);
+   }
+
+   private static List<VisualizationConditionModel.ConditionNode> checkConditionFields(
+      List<VisualizationConditionModel.ConditionNode> nodes, ColumnSelection columns,
+      List<ApplyWarning> warnings, boolean aggregate)
+   {
+      if(nodes == null || columns == null || columns.isEmpty()) {
+         return nodes;
+      }
+
+      boolean changed = false;
+      List<VisualizationConditionModel.ConditionNode> result = new ArrayList<>();
+
+      for(VisualizationConditionModel.ConditionNode node : nodes) {
+         VisualizationConditionModel.ConditionNode out = node;
+
+         if(node instanceof VisualizationConditionModel.ConditionLeaf leaf) {
+            VisualizationConditionModel.ConditionSpec spec = leaf.getCondition();
+
+            if(spec != null && !Tool.isEmptyString(spec.getField()) &&
+               Tool.isEmptyString(spec.getAggregateFormula()) != aggregate)
+            {
+               String real = resolveBaseConditionField(spec.getField(), columns);
+
+               if(!real.equals(spec.getField())) {
+                  addWarning(warnings, "filter:" + spec.getField(),
+                     "Filter field '" + spec.getField() + "' matched column '" + real +
+                     "' and was applied to it.");
+                  out = new VisualizationConditionModel.ConditionLeaf(
+                     leaf.getJunction(), spec.withField(real));
+               }
+            }
+         }
+         else if(node instanceof VisualizationConditionModel.ConditionGroup group) {
+            List<VisualizationConditionModel.ConditionNode> items =
+               checkConditionFields(group.getItems(), columns, warnings, aggregate);
+
+            if(items != group.getItems()) {
+               out = new VisualizationConditionModel.ConditionGroup(group.getJunction(), items);
+            }
+         }
+
+         changed |= out != node;
+         result.add(out);
+      }
+
+      return changed ? result : nodes;
+   }
+
+   private static String resolveBaseConditionField(String field, ColumnSelection columns) {
+      if(columns.getAttribute(field, false) != null) {
+         return field;
+      }
+
+      List<String> names = new ArrayList<>();
+      List<String> matches = new ArrayList<>();
+
+      for(int i = 0; i < columns.getAttributeCount(); i++) {
+         String name = columns.getAttribute(i).getName();
+         names.add(name);
+
+         if(name != null && name.equalsIgnoreCase(field)) {
+            matches.add(name);
+         }
+      }
+
+      if(matches.size() == 1) {
+         return matches.get(0);
+      }
+
+      String reason = matches.size() > 1 ?
+         "matches several columns ignoring case (" + String.join(", ", matches) + ")" :
+         "is not a column of this visualization's data";
+
+      throw new IllegalArgumentException(
+         "Filter field '" + field + "' " + reason + ". Available columns: " +
+         String.join(", ", names));
    }
 
    /**
@@ -5478,6 +5926,14 @@ public class WizVsService {
       DateGroupedField grouped = spec.getAggregateFormula() != null
          ? null : resolveDateRangeField(spec, dimColumnMapping);
 
+      if(spec.getAggregateFormula() == null && condition.getOperation() == XCondition.DATE_IN) {
+         // DATE_IN names a date range ("Last year"). Stored as a plain string it reads back as the
+         // moment the viewsheet is loaded, so resolve it to the date condition now.
+         String field = grouped != null ? grouped.name() : spec.getField();
+         return new ConditionItem(
+            new AttributeRef(null, field), resolveDateInRange(spec, condition.isNegated()), level);
+      }
+
       // Set the condition's data type before adding values so each value is coerced to the type
       // the field expects (e.g. "100" -> 100.0, date strings -> Date). Without this the values
       // stay as raw strings and numeric/date comparisons fail.
@@ -5527,6 +5983,35 @@ public class WizVsService {
       String fieldName = grouped != null ? grouped.name() : spec.getField();
 
       return new ConditionItem(new AttributeRef(null, fieldName), condition, level);
+   }
+
+   static XCondition resolveDateInRange(VisualizationConditionModel.ConditionSpec spec,
+                                        boolean negated)
+   {
+      List<VisualizationConditionModel.ValueSpec> values = spec.getValues();
+      VisualizationConditionModel.ValueSpec only = values != null && values.size() == 1
+         ? values.get(0) : null;
+
+      if(only == null || only.getType() != null && !"VALUE".equals(only.getType())) {
+         throw new IllegalArgumentException(
+            "Condition on \"" + spec.getField() + "\": DATE_IN takes exactly one date range name " +
+            "(e.g. \"Last year\"), got " + (values == null ? 0 : values.size()) +
+            (only == null ? "" : " operand of type " + only.getType()) +
+            ". Use BETWEEN for an explicit from/to pair.");
+      }
+
+      try {
+         // No worksheet is in scope for a viewsheet binding condition, so only the built-in ranges
+         // resolve here; a worksheet date-range assembly name is refused as an unknown range.
+         XCondition resolved = DateInConditionResolver.resolve(
+            null, only.getValue() == null ? null : only.getValue().toString());
+         resolved.setNegated(negated);
+         return resolved;
+      }
+      catch(IllegalArgumentException e) {
+         throw new IllegalArgumentException(
+            "Condition on \"" + spec.getField() + "\": " + e.getMessage());
+      }
    }
 
    /**
@@ -5718,6 +6203,24 @@ public class WizVsService {
       List<ApplyWarning> warnings)
    {
       ColumnSelection cols = table.getColumnSelection(false);
+
+      // The base-field check in applyConditionModel is not reached on this path, so an unknown or
+      // case-mismatched field would become an inert condition and the call would report the filter as
+      // applied. Check both halves before anything on the table is changed.
+      List<VisualizationConditionModel.ConditionNode> checkedBase = checkBaseConditionFields(
+         conditionModel.getBaseConditions(), cols, warnings);
+      List<VisualizationConditionModel.ConditionNode> checkedAggregate =
+         checkAggregateConditionFields(conditionModel.getAggregateConditions(), cols, warnings);
+
+      if(checkedBase != conditionModel.getBaseConditions() ||
+         checkedAggregate != conditionModel.getAggregateConditions())
+      {
+         VisualizationConditionModel checked = new VisualizationConditionModel();
+         checked.setBaseConditions(checkedBase);
+         checked.setAggregateConditions(checkedAggregate);
+         conditionModel = checked;
+      }
+
       AggregateInfo aggInfo = new AggregateInfo();
       Set<String> dimColumnMapping = new HashSet<>();
       Set<String> pushedMeasureFullNames = new HashSet<>();
@@ -6301,6 +6804,7 @@ public class WizVsService {
    private final SyncInfoHandler syncInfoHandler;
    private final VSWizardTemporaryInfoService temporaryInfoService;
    private final ScriptImageService scriptImageService;
+   private DateComparisonService dateComparisonService;
 
    private static final Logger LOG = LoggerFactory.getLogger(WizVsService.class);
    private static final Map<Class<?>, BiFunction<Viewsheet, String, VSAssembly>> ASSEMBLY_FACTORIES = Map.of(

@@ -16,6 +16,8 @@ DENIED GET /api/wiz/v1/agent/binding/{sessionToken}/chart/type
 DENIED GET /api/wiz/v1/agent/binding/{sessionToken}/fields
 DENIED GET /api/wiz/v1/agent/binding/{sessionToken}/table/binding
 DENIED GET /api/wiz/v1/agent/binding/{sessionToken}/table/options
+DENIED GET /api/wiz/v1/agent/composer/{sessionToken}/sheets
+DENIED GET /api/wiz/v1/agent/composer/{sessionToken}/status
 UNGATED GET /api/wiz/v1/agent/pairing/peek
 UNGATED GET /api/wiz/v1/agent/script/signature
 DENIED GET /api/wiz/v1/agent/script/{sessionToken}/context
@@ -35,6 +37,7 @@ DENIED GET /api/wiz/v1/agent/viewsheet/{sessionToken}/condition
 DENIED GET /api/wiz/v1/agent/viewsheet/{sessionToken}/condition/date-ranges
 DENIED GET /api/wiz/v1/agent/viewsheet/{sessionToken}/condition/values
 DENIED GET /api/wiz/v1/agent/viewsheet/{sessionToken}/condition/vocabulary
+DENIED GET /api/wiz/v1/agent/viewsheet/{sessionToken}/console
 DENIED GET /api/wiz/v1/agent/viewsheet/{sessionToken}/date-comparison
 DENIED GET /api/wiz/v1/agent/viewsheet/{sessionToken}/format/read
 DENIED GET /api/wiz/v1/agent/viewsheet/{sessionToken}/hierarchy/dimensions
@@ -96,6 +99,10 @@ DENIED POST /api/wiz/v1/agent/binding/{sessionToken}/table/ranking
 DENIED POST /api/wiz/v1/agent/binding/{sessionToken}/table/row-height
 DENIED POST /api/wiz/v1/agent/binding/{sessionToken}/table/sort
 DENIED POST /api/wiz/v1/agent/binding/{sessionToken}/table/source
+UNGATED POST /api/wiz/v1/agent/composer/join
+DENIED POST /api/wiz/v1/agent/composer/{sessionToken}/attach
+DENIED POST /api/wiz/v1/agent/composer/{sessionToken}/detach
+DENIED POST /api/wiz/v1/agent/composer/{sessionToken}/keep-alive
 UNGATED POST /api/wiz/v1/agent/script/join
 DENIED POST /api/wiz/v1/agent/script/{sessionToken}/detach
 DENIED POST /api/wiz/v1/agent/script/{sessionToken}/enable
@@ -125,11 +132,14 @@ DENIED POST /api/wiz/v1/agent/viewsheet/{sessionToken}/chart/region/format/read
 DENIED POST /api/wiz/v1/agent/viewsheet/{sessionToken}/chart/target-lines
 DENIED POST /api/wiz/v1/agent/viewsheet/{sessionToken}/chart/target-lines/band
 DENIED POST /api/wiz/v1/agent/viewsheet/{sessionToken}/chart/target-lines/delete
+DENIED POST /api/wiz/v1/agent/viewsheet/{sessionToken}/chart/target-lines/edit
 DENIED POST /api/wiz/v1/agent/viewsheet/{sessionToken}/chart/target-lines/formula
 DENIED POST /api/wiz/v1/agent/viewsheet/{sessionToken}/chart/target-lines/statistics
 DENIED POST /api/wiz/v1/agent/viewsheet/{sessionToken}/column-options
 DENIED POST /api/wiz/v1/agent/viewsheet/{sessionToken}/condition
 DENIED POST /api/wiz/v1/agent/viewsheet/{sessionToken}/condition/clear
+DENIED POST /api/wiz/v1/agent/viewsheet/{sessionToken}/console/clear
+DENIED POST /api/wiz/v1/agent/viewsheet/{sessionToken}/console/levels
 DENIED POST /api/wiz/v1/agent/viewsheet/{sessionToken}/convert
 DENIED POST /api/wiz/v1/agent/viewsheet/{sessionToken}/convert-data-source-to-worksheet
 DENIED POST /api/wiz/v1/agent/viewsheet/{sessionToken}/date-comparison
@@ -143,6 +153,7 @@ DENIED POST /api/wiz/v1/agent/viewsheet/{sessionToken}/form-table/insert-row
 DENIED POST /api/wiz/v1/agent/viewsheet/{sessionToken}/form-table/read
 DENIED POST /api/wiz/v1/agent/viewsheet/{sessionToken}/form-table/set-cell
 DENIED POST /api/wiz/v1/agent/viewsheet/{sessionToken}/format
+DENIED POST /api/wiz/v1/agent/viewsheet/{sessionToken}/format/copy
 DENIED POST /api/wiz/v1/agent/viewsheet/{sessionToken}/hierarchy/dimensions
 DENIED POST /api/wiz/v1/agent/viewsheet/{sessionToken}/hierarchy/dimensions/delete
 DENIED POST /api/wiz/v1/agent/viewsheet/{sessionToken}/hierarchy/dimensions/update
@@ -174,8 +185,6 @@ DENIED POST /api/wiz/v1/agent/viewsheet/{sessionToken}/undo
 DENIED POST /api/wiz/v1/agent/viewsheet/{sessionToken}/vs-properties
 UNGATED POST /api/wiz/v1/agent/worksheet/create
 UNGATED POST /api/wiz/v1/agent/worksheet/join
-DENIED POST /api/wiz/v1/agent/worksheet/{sessionToken}/date-range
-DENIED POST /api/wiz/v1/agent/worksheet/{sessionToken}/date-range/delete
 DENIED POST /api/wiz/v1/agent/worksheet/{sessionToken}/detach
 DENIED POST /api/wiz/v1/agent/worksheet/{sessionToken}/edit
 DENIED POST /api/wiz/v1/agent/worksheet/{sessionToken}/import-csv

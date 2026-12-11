@@ -53,6 +53,13 @@ public class JsonTable extends BaseJsonTable {
    @Override
    public void loadStreamed(Object json) {
       Object jsonObject = prepareData(json);
+
+      // A null selection (e.g. a REST API that answers {"data": null} for an empty list)
+      // carries no records; it must not become a row with a synthetic "Column" field.
+      if(jsonObject == null) {
+         return;
+      }
+
       List<Object> dataList;
 
       if(jsonObject instanceof List) {
@@ -130,7 +137,8 @@ public class JsonTable extends BaseJsonTable {
       // Default to string when all column's values are null.
       for(int i = 0; i < types.size(); i++) {
          if(types.get(i) == null) {
-            types.set(i, String.class);
+            final Class<?> declared = declaredNullColumnType(names.get(i));
+            types.set(i, declared != null ? declared : String.class);
          }
       }
 
@@ -332,7 +340,7 @@ public class JsonTable extends BaseJsonTable {
     * Convert from JSON class to Java class.
     */
    static Class<?> getTypeClass(Object val) {
-      Class<?> cls = val.getClass();
+      Class<?> cls = getValueClass(val);
 
       if(JsonNumber.class.isAssignableFrom(cls)) {
          return Double.class;
@@ -480,7 +488,8 @@ public class JsonTable extends BaseJsonTable {
    @Override
    public synchronized Object getObject(int col) {
       Object[] row = data.get(curr);
-      return row != null && col < row.length ? coerceToColumnType(row[col], types.get(col)) : null;
+      return row != null && col < row.length ?
+         coerceToColumnType(getCellValue(row[col], types.get(col)), types.get(col)) : null;
    }
 
    @Override

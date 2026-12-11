@@ -241,6 +241,9 @@ class ElasticCatalogTests {
       assertEquals("earthquakes", schema.datasetId(), "describeDataset must echo the id it was given");
       assertFalse(schema.columnsMayBeIncomplete(),
                   "_mapping is a declared schema, not a bounded scan");
+      assertTrue(schema.sampleable(), "_mapping carries no values; annotation samples rows (bug #82630)");
+      // The flag only yields rows if core may sample this query class too.
+      assertTrue(inetsoft.uql.tabular.SandboxSampleableQuery.class.isAssignableFrom(ElasticRestQuery.class));
       assertEquals(List.of(), schema.keyColumns(), "_id is not in _source, so there is no key column");
 
       // The column list, and its ORDER, is whatever the mapping response carried -- asserted
@@ -606,8 +609,8 @@ class ElasticCatalogTests {
       ElasticRestQuery query = fill(runtime.describeDataset(dataSource, "dated"));
       query.setMappingIndex("nosuchindex");
 
-      assertNull(runtime.runQuery(query, new VariableTable()),
-                 "a table that silently fell back to inference would contradict its description");
+      assertThrows(RuntimeException.class, () -> runtime.runQuery(query, new VariableTable()),
+                "a table that silently fell back to inference would contradict its description");
    }
 
    @Test

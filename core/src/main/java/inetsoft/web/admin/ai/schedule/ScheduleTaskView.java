@@ -20,6 +20,8 @@ package inetsoft.web.admin.ai.schedule;
 import inetsoft.web.api.schedule.ScheduleTask;
 import inetsoft.web.api.schedule.UnsupportedScheduleItem;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.util.List;
 
 /**
@@ -40,6 +42,30 @@ public class ScheduleTaskView {
    public ScheduleTaskView(String taskId, String path, ScheduleTask task,
                            List<Object> conditions, List<Object> actions)
    {
+      this(taskId, path, null, task, conditions, actions);
+   }
+
+   public ScheduleTaskView(String taskId, String path, String timeZone, ScheduleTask task,
+                           List<Object> conditions, List<Object> actions)
+   {
+      this(taskId, path, timeZone, task, conditions, actions, null);
+   }
+
+   public ScheduleTaskView(String taskId, String path, String timeZone, ScheduleTask task,
+                           List<Object> conditions, List<Object> actions,
+                           List<EmailZipPasswordView> emailZipPasswords)
+   {
+      this(taskId, path, timeZone, task, conditions, actions, emailZipPasswords, null);
+   }
+
+   public ScheduleTaskView(String taskId, String path, String timeZone, ScheduleTask task,
+                           List<Object> conditions, List<Object> actions,
+                           List<EmailZipPasswordView> emailZipPasswords,
+                           List<ActionIssueView> actionIssues)
+   {
+      this.actionIssues = actionIssues == null ? List.of() : actionIssues;
+      this.emailZipPasswords = emailZipPasswords == null ? List.of() : emailZipPasswords;
+      this.timeZone = timeZone;
       this.taskId = taskId;
       this.path = path;
       this.task = task;
@@ -56,6 +82,14 @@ public class ScheduleTaskView {
       return path;
    }
 
+   /**
+    * The task-level time zone id (the portal Options tab's Time Zone), {@code null} when the task
+    * has none. Not on the public {@link ScheduleTask} DTO, which is also the public REST body.
+    */
+   public String getTimeZone() {
+      return timeZone;
+   }
+
    public ScheduleTask getTask() {
       return task;
    }
@@ -68,8 +102,29 @@ public class ScheduleTaskView {
       return actions;
    }
 
+   /**
+    * Which viewsheet actions have an email zip password or secret id stored. The password value
+    * is never part of the read. Not on the public {@link ScheduleTask} DTO.
+    */
+   public List<EmailZipPasswordView> getEmailZipPasswords() {
+      return emailZipPasswords;
+   }
+
+   /**
+    * Stored formats of viewsheet actions that the read could not represent and left out of the
+    * action (a Save to Disk format id or an email format the API has no value for). Absent when
+    * there are none. Not on the public {@link ScheduleTask} DTO.
+    */
+   @JsonInclude(JsonInclude.Include.NON_EMPTY)
+   public List<ActionIssueView> getActionIssues() {
+      return actionIssues;
+   }
+
+   private final List<ActionIssueView> actionIssues;
+   private final List<EmailZipPasswordView> emailZipPasswords;
    private final String taskId;
    private final String path;
+   private final String timeZone;
    private final ScheduleTask task;
    private final List<Object> conditions;
    private final List<Object> actions;

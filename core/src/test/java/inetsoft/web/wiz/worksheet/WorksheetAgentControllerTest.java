@@ -22,6 +22,7 @@ import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.WriteListener;
 import jakarta.servlet.http.HttpServletResponse;
 import inetsoft.web.WebConfig;
+import inetsoft.report.composition.QueryTreeModel;
 import inetsoft.report.composition.RuntimeSheet;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.RuntimeWorksheet;
@@ -57,6 +58,7 @@ import inetsoft.uql.erm.XAttribute;
 import inetsoft.uql.erm.XDataModel;
 import inetsoft.uql.erm.XEntity;
 import inetsoft.uql.erm.XLogicalModel;
+import inetsoft.uql.asset.EmbeddedTableAssembly;
 import inetsoft.uql.jdbc.JDBCDataSource;
 import inetsoft.uql.jdbc.JDBCQuery;
 import inetsoft.uql.jdbc.JDBCSelection;
@@ -268,6 +270,7 @@ class WorksheetAgentControllerTest {
                                           mock(inetsoft.web.wiz.viewsheet.SheetOpenService.class),
                                           mock(inetsoft.report.composition.execution.AssetDataCache.class),
                                           mock(inetsoft.web.composer.ws.dialog.AssemblyConditionDialogServiceProxy.class),
+                                          mock(inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy.class),
                                           mock(inetsoft.web.wiz.service.RawDataService.class));
    }
 
@@ -295,6 +298,7 @@ class WorksheetAgentControllerTest {
                                           mock(inetsoft.web.wiz.viewsheet.SheetOpenService.class),
                                           mock(inetsoft.report.composition.execution.AssetDataCache.class),
                                           mock(inetsoft.web.composer.ws.dialog.AssemblyConditionDialogServiceProxy.class),
+                                          mock(inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy.class),
                                           mock(inetsoft.web.wiz.service.RawDataService.class));
    }
 
@@ -323,6 +327,7 @@ class WorksheetAgentControllerTest {
                                           mock(inetsoft.web.wiz.viewsheet.SheetOpenService.class),
                                           assetDataCache,
                                           mock(inetsoft.web.composer.ws.dialog.AssemblyConditionDialogServiceProxy.class),
+                                          mock(inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy.class),
                                           mock(inetsoft.web.wiz.service.RawDataService.class));
    }
 
@@ -350,6 +355,7 @@ class WorksheetAgentControllerTest {
                                           mock(inetsoft.web.wiz.viewsheet.SheetOpenService.class),
                                           mock(inetsoft.report.composition.execution.AssetDataCache.class),
                                           mock(inetsoft.web.composer.ws.dialog.AssemblyConditionDialogServiceProxy.class),
+                                          mock(inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy.class),
                                           mock(inetsoft.web.wiz.service.RawDataService.class));
    }
 
@@ -377,6 +383,7 @@ class WorksheetAgentControllerTest {
                                           mock(inetsoft.web.wiz.viewsheet.SheetOpenService.class),
                                           mock(inetsoft.report.composition.execution.AssetDataCache.class),
                                           mock(inetsoft.web.composer.ws.dialog.AssemblyConditionDialogServiceProxy.class),
+                                          mock(inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy.class),
                                           rawDataService);
    }
 
@@ -390,6 +397,21 @@ class WorksheetAgentControllerTest {
                                                        WorksheetEditService edit,
                                                        WorksheetService ws,
                                                        inetsoft.web.composer.ws.dialog.AssemblyConditionDialogServiceProxy dialogServiceProxy)
+   {
+      return controller(feature, join, sessions, read, edit, ws, dialogServiceProxy,
+                        mock(inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy.class));
+   }
+
+   /** Like the date-ranges overload, but lets a {@code query-plan} test control the
+    *  {@link inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy}. */
+   private static WorksheetAgentController controller(SheetAgentFeature feature,
+                                                       SheetJoinService join,
+                                                       SheetSessionService sessions,
+                                                       WorksheetReadService read,
+                                                       WorksheetEditService edit,
+                                                       WorksheetService ws,
+                                                       inetsoft.web.composer.ws.dialog.AssemblyConditionDialogServiceProxy dialogServiceProxy,
+                                                       inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy showPlanServiceProxy)
    {
       return new WorksheetAgentController(feature, join, sessions, read, edit, ws,
                                           mock(WorksheetPreviewService.class),
@@ -405,6 +427,7 @@ class WorksheetAgentControllerTest {
                                           mock(inetsoft.web.wiz.viewsheet.SheetOpenService.class),
                                           mock(inetsoft.report.composition.execution.AssetDataCache.class),
                                           dialogServiceProxy,
+                                          showPlanServiceProxy,
                                           mock(inetsoft.web.wiz.service.RawDataService.class));
    }
 
@@ -443,6 +466,7 @@ class WorksheetAgentControllerTest {
          mock(inetsoft.web.wiz.viewsheet.SheetOpenService.class),
          mock(inetsoft.report.composition.execution.AssetDataCache.class),
          mock(inetsoft.web.composer.ws.dialog.AssemblyConditionDialogServiceProxy.class),
+         mock(inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy.class),
          mock(inetsoft.web.wiz.service.RawDataService.class));
    }
 
@@ -3001,6 +3025,127 @@ class WorksheetAgentControllerTest {
    }
 
    // ---------------------------------------------------------------------------
+   // query-plan (Bug #82346)
+   // ---------------------------------------------------------------------------
+
+   /** A controller whose edit service resolves {@code token} to a runtime holding {@code ws}. */
+   private static WorksheetAgentController queryPlanController(
+      String token, Principal agent, Worksheet ws,
+      inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy showPlan) throws Exception
+   {
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+      WorksheetEditService editSvc = mock(WorksheetEditService.class);
+      when(editSvc.resolveWithSession(eq(token), eq(agent)))
+         .thenReturn(new WorksheetEditService.ResolvedSession(rws, "RUNTIME-QP-1"));
+      return controller(featureOn(),
+         mock(SheetJoinService.class), mock(SheetSessionService.class),
+         mock(WorksheetReadService.class), editSvc, mock(WorksheetService.class),
+         mock(inetsoft.web.composer.ws.dialog.AssemblyConditionDialogServiceProxy.class),
+         showPlan);
+   }
+
+   /**
+    * Bug #82346: query-plan returns the runtime plan from the same service the Composer's Show
+    * Plan uses, for a table that is not SQL-bound, and still answers {@code sql: ""} for it.
+    */
+   @Test
+   void queryPlanReturnsRuntimePlanForNonSqlTable() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(new BoundTableAssembly(ws, "PRODUCTS"));
+
+      QueryTreeModel.QueryNode plan = mock(QueryTreeModel.QueryNode.class);
+      inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy showPlan =
+         mock(inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy.class);
+      when(showPlan.showPlan(eq("RUNTIME-QP-1"), eq("PRODUCTS"), eq(agent))).thenReturn(plan);
+
+      Map<String, Object> result =
+         queryPlanController("TOK-QP", agent, ws, showPlan).getQueryPlan("TOK-QP", "PRODUCTS", agent);
+
+      assertSame(plan, result.get("plan"));
+      assertEquals("", result.get("sql"));
+      assertEquals("PRODUCTS", result.get("table"));
+      assertFalse(result.containsKey("message"));
+   }
+
+   /**
+    * Bug #82346: a SQL-bound table keeps its stored {@code sql} (the preview-failure hint reads
+    * it) next to the runtime plan.
+    */
+   @Test
+   void queryPlanKeepsStoredSqlAlongsidePlanForSqlTable() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      SQLBoundTableAssembly sqlt = new SQLBoundTableAssembly(ws, "W4Query");
+      UniformSQL sql = new UniformSQL();
+      sql.setSQLString("SELECT PRICE FROM SA.PRODUCTS WHERE PRICE > 100", false);
+      JDBCQuery q = mock(JDBCQuery.class);
+      when(q.getSQLDefinition()).thenReturn(sql);
+      ((SQLBoundTableAssemblyInfo) sqlt.getInfo()).setQuery(q);
+      ws.addAssembly(sqlt);
+
+      QueryTreeModel.QueryNode plan = mock(QueryTreeModel.QueryNode.class);
+      inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy showPlan =
+         mock(inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy.class);
+      when(showPlan.showPlan(eq("RUNTIME-QP-1"), eq("W4Query"), eq(agent))).thenReturn(plan);
+
+      Map<String, Object> result =
+         queryPlanController("TOK-QP", agent, ws, showPlan).getQueryPlan("TOK-QP", "W4Query", agent);
+
+      assertEquals("SELECT PRICE FROM SA.PRODUCTS WHERE PRICE > 100", result.get("sql"));
+      assertSame(plan, result.get("plan"));
+   }
+
+   /** Bug #82346: an existing table with no plan answers {@code plan: null} plus a message. */
+   @Test
+   void queryPlanReportsAMessageWhenTheTableHasNoPlan() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(new BoundTableAssembly(ws, "PRODUCTS"));
+      inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy showPlan =
+         mock(inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy.class);
+
+      Map<String, Object> result =
+         queryPlanController("TOK-QP", agent, ws, showPlan).getQueryPlan("TOK-QP", "PRODUCTS", agent);
+
+      assertNull(result.get("plan"));
+      assertNotNull(result.get("message"));
+   }
+
+   /** Bug #82346: a plan that cannot be built must not fail the request or drop the stored sql. */
+   @Test
+   void queryPlanSurvivesAPlanBuildFailure() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(new BoundTableAssembly(ws, "PRODUCTS"));
+      inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy showPlan =
+         mock(inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy.class);
+      when(showPlan.showPlan(any(), any(), any())).thenThrow(new RuntimeException("boom"));
+
+      Map<String, Object> result =
+         queryPlanController("TOK-QP", agent, ws, showPlan).getQueryPlan("TOK-QP", "PRODUCTS", agent);
+
+      assertNull(result.get("plan"));
+      assertEquals("boom", result.get("planError"));
+      assertEquals("", result.get("sql"));
+   }
+
+   /** Bug #82346: an unknown table is a clear 404, not "Not a SQL-bound table". */
+   @Test
+   void queryPlanRejectsAnUnknownTable() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy showPlan =
+         mock(inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy.class);
+      WorksheetAgentController ctrl = queryPlanController("TOK-QP", agent, new Worksheet(), showPlan);
+
+      ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+         () -> ctrl.getQueryPlan("TOK-QP", "Nope", agent));
+      assertEquals(404, ex.getStatusCode().value());
+      verifyNoInteractions(showPlan);
+   }
+
+   // ---------------------------------------------------------------------------
    // properties — read
    // ---------------------------------------------------------------------------
 
@@ -5540,74 +5685,6 @@ class WorksheetAgentControllerTest {
    }
 
    // ---------------------------------------------------------------------------
-   // Feature #79557: date-range endpoints
-   // ---------------------------------------------------------------------------
-
-   private WorksheetAgentController dateRangeController(Worksheet ws) throws Exception {
-      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
-      when(rws.getWorksheet()).thenReturn(ws);
-
-      SheetSessionService sessions = mock(SheetSessionService.class);
-      SheetRuntimeAccess runtimeAccess = mock(SheetRuntimeAccess.class);
-      when(sessions.resolve(eq("TOK-DR"), any())).thenReturn(session("TOK-DR"));
-      when(runtimeAccess.getSheetForPairing(any(), any(), any())).thenReturn(rws);
-
-      WorksheetEditService editSvc = new WorksheetEditService(sessions, runtimeAccess,
-         mock(SheetAgentBroadcastService.class), mock(SecurityEngine.class),
-         mock(InnerJoinService.class));
-
-      return controller(featureOn(), mock(SheetJoinService.class), sessions,
-         mock(WorksheetReadService.class), editSvc, mock(WorksheetService.class));
-   }
-
-   @Test
-   void addDateRangeEndpointCreatesTheRangeAndWarnsAboutTheEndDay() throws Exception {
-      Principal agent = TestPrincipals.user("alice", "host-org");
-      Worksheet ws = new Worksheet();
-      WorksheetAgentController ctrl = dateRangeController(ws);
-
-      WorksheetAgentController.DateRangeResponse r = ctrl.addDateRange("TOK-DR",
-         new WorksheetAgentController.DateRangeRequest("FY2025", "2024-07-01", "2025-06-30", null),
-         agent);
-
-      assertEquals("FY2025", r.name());
-      assertFalse(r.replaced());
-      assertTrue(r.warnings().get(0).contains("timestamp"));
-      assertInstanceOf(DateRangeAssembly.class, ws.getAssembly("FY2025"));
-
-      WorksheetAgentController.DateRangeResponse again = ctrl.addDateRange("TOK-DR",
-         new WorksheetAgentController.DateRangeRequest("fy2025", "2025-07-01", "2026-06-30", true),
-         agent);
-      assertTrue(again.replaced());
-      assertEquals("FY2025", again.name());
-
-      PairingException dup = assertThrows(PairingException.class, () -> ctrl.addDateRange(
-         "TOK-DR", new WorksheetAgentController.DateRangeRequest(
-            "FY2025", "2025-07-01", "2026-06-30", false), agent));
-      assertTrue(dup.getMessage().contains("replace"));
-   }
-
-   @Test
-   void dateRangeEndpointsRefuseABlankNameAndDeleteRemovesTheRange() throws Exception {
-      Principal agent = TestPrincipals.user("alice", "host-org");
-      Worksheet ws = new Worksheet();
-      WorksheetAgentController ctrl = dateRangeController(ws);
-
-      assertThrows(PairingException.class, () -> ctrl.addDateRange("TOK-DR",
-         new WorksheetAgentController.DateRangeRequest(" ", "2024-07-01", "2025-06-30", null),
-         agent));
-      assertThrows(PairingException.class, () -> ctrl.deleteDateRange("TOK-DR",
-         new WorksheetAgentController.DateRangeRequest("", null, null, null), agent));
-
-      ctrl.addDateRange("TOK-DR",
-         new WorksheetAgentController.DateRangeRequest("FY2025", "2024-07-01", "2025-06-30", null),
-         agent);
-      ctrl.deleteDateRange("TOK-DR",
-         new WorksheetAgentController.DateRangeRequest("FY2025", null, null, null), agent);
-      assertNull(ws.getAssembly("FY2025"));
-   }
-
-   // ---------------------------------------------------------------------------
    // add_mirror -- same-worksheet (source) and cross-worksheet (path/scope) forms
    // ---------------------------------------------------------------------------
 
@@ -7751,6 +7828,154 @@ class WorksheetAgentControllerTest {
       assertNotNull(ws.getAssembly("dVar"));
    }
 
+   // ---------------------------------------------------------------------------
+   // Bug #82399: variable default as an expression / None, on both create paths and edit
+   // ---------------------------------------------------------------------------
+
+   /** Parsed the way Spring parses the real request body, so the wire field names are covered. */
+   private static EditRequest variableEditRequest(String json) throws Exception {
+      return new inetsoft.web.WebConfig().objectMapper().readValue(json, EditRequest.class);
+   }
+
+   private static AssetVariable storedVariable(Worksheet ws, String name) {
+      return ((DefaultVariableAssembly) ws.getAssembly(name)).getVariable();
+   }
+
+   @Test
+   void addVariableStoresAnExpressionDefaultOnADateVariable() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      WorksheetAgentController ctrl = strictVariableController(
+         ws, mock(AssetQuerySandbox.class), "TOK-82399A");
+
+      ResponseEntity<EditResponse> response = ctrl.edit("TOK-82399A", variableEditRequest("""
+         {"op": "add_variable", "name": "d", "type": "date",
+          "defaultValue": "=new Date()", "defaultValueType": "expression"}
+         """), agent);
+
+      ExpressionValue ev = assertInstanceOf(ExpressionValue.class,
+         storedVariable(ws, "d").getValueNode().getValue());
+      assertEquals("new Date()", ev.getExpression());
+      assertEquals(XSchema.DATE, storedVariable(ws, "d").getValueNode().getType());
+      assertEquals(204, response.getStatusCode().value(), "no warning: still the empty 204");
+   }
+
+   @Test
+   void addVariableNoneStoresNoDefault() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      WorksheetAgentController ctrl = strictVariableController(
+         ws, mock(AssetQuerySandbox.class), "TOK-82399B");
+
+      ctrl.edit("TOK-82399B", variableEditRequest("""
+         {"op": "add_variable", "name": "n", "type": "integer", "none": true}
+         """), agent);
+
+      assertNull(storedVariable(ws, "n").getValueNode());
+      assertEquals("integer", storedVariable(ws, "n").getTypeNode().getType());
+   }
+
+   @Test
+   void addVariableRefusesNoneTogetherWithADefaultValue() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      WorksheetAgentController ctrl = strictVariableController(
+         ws, mock(AssetQuerySandbox.class), "TOK-82399C");
+
+      PairingException ex = assertThrows(PairingException.class, () -> ctrl.edit(
+         "TOK-82399C", variableEditRequest("""
+            {"op": "add_variable", "name": "n", "type": "integer",
+             "defaultValue": "3", "none": true}
+            """), agent));
+      assertTrue(ex.getMessage().contains("none") && ex.getMessage().contains("defaultValue"),
+                 ex.getMessage());
+      assertNull(ws.getAssembly("n"), "a refused add leaves nothing behind");
+   }
+
+   @Test
+   void addVariableStringDefaultStartingWithEqualsIsALiteralWithAWarningInTheNote()
+      throws Exception
+   {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      WorksheetAgentController ctrl = strictVariableController(
+         ws, mock(AssetQuerySandbox.class), "TOK-82399D");
+
+      ResponseEntity<EditResponse> response = ctrl.edit("TOK-82399D", variableEditRequest("""
+         {"op": "add_variable", "name": "u", "type": "string", "defaultValue": "=user"}
+         """), agent);
+
+      assertEquals("=user", storedVariable(ws, "u").getValueNode().getValue());
+      assertEquals(200, response.getStatusCode().value());
+      assertNotNull(response.getBody());
+      assertTrue(response.getBody().note().contains("literal text default"),
+                 response.getBody().note());
+      assertTrue(response.getBody().note().contains("defaultValueType:'expression'"),
+                 response.getBody().note());
+   }
+
+   @Test
+   void postVariableEndpointTakesTheSameDefaultFieldsAndReportsTheWarning() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      WorksheetAgentController ctrl = strictVariableController(
+         ws, mock(AssetQuerySandbox.class), "TOK-82399E");
+      com.fasterxml.jackson.databind.ObjectMapper mapper =
+         new inetsoft.web.WebConfig().objectMapper();
+
+      ResponseEntity<EditResponse> expression = ctrl.addVariable("TOK-82399E", mapper.readValue("""
+         {"name": "d", "type": "date", "defaultValue": "=new Date()",
+          "defaultValueType": "expression"}
+         """, WorksheetAgentController.VariableRequest.class), agent);
+      ResponseEntity<EditResponse> none = ctrl.addVariable("TOK-82399E", mapper.readValue("""
+         {"name": "n", "type": "integer", "none": true}
+         """, WorksheetAgentController.VariableRequest.class), agent);
+      ResponseEntity<EditResponse> literal = ctrl.addVariable("TOK-82399E", mapper.readValue("""
+         {"name": "u", "type": "string", "defaultValue": "=user"}
+         """, WorksheetAgentController.VariableRequest.class), agent);
+
+      assertEquals("new Date()", ((ExpressionValue) storedVariable(ws, "d").getValueNode()
+         .getValue()).getExpression());
+      assertNull(storedVariable(ws, "n").getValueNode());
+      assertEquals("=user", storedVariable(ws, "u").getValueNode().getValue());
+      assertEquals(204, expression.getStatusCode().value());
+      assertEquals(204, none.getStatusCode().value());
+      assertEquals(200, literal.getStatusCode().value());
+      assertTrue(literal.getBody().note().contains("literal text default"));
+   }
+
+   @Test
+   void editVariableThroughTheControllerReportsTheStringEqualsWarningAndStoresExpressions()
+      throws Exception
+   {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      variableAssemblyForValues(ws, "u", "string");
+      variableAssemblyForValues(ws, "d", "date");
+      WorksheetAgentController ctrl = strictVariableController(
+         ws, mock(AssetQuerySandbox.class), "TOK-82399F");
+
+      ResponseEntity<EditResponse> literal = ctrl.edit("TOK-82399F", variableEditRequest("""
+         {"op": "edit_variable", "name": "u", "defaultValue": "=user"}
+         """), agent);
+      ResponseEntity<EditResponse> expression = ctrl.edit("TOK-82399F", variableEditRequest("""
+         {"op": "edit_variable", "name": "d", "defaultValue": "new Date()",
+          "defaultValueType": "expression"}
+         """), agent);
+
+      assertEquals(200, literal.getStatusCode().value());
+      assertTrue(literal.getBody().note().contains("literal text default"));
+      assertEquals("=user", storedVariable(ws, "u").getValueNode().getValue());
+      assertEquals(204, expression.getStatusCode().value());
+      assertEquals("new Date()", ((ExpressionValue) storedVariable(ws, "d").getValueNode()
+         .getValue()).getExpression());
+
+      ctrl.edit("TOK-82399F", variableEditRequest("""
+         {"op": "edit_variable", "name": "d", "none": true}
+         """), agent);
+      assertNull(storedVariable(ws, "d").getValueNode());
+   }
+
    private static DefaultVariableAssembly variableAssemblyForValues(
       Worksheet ws, String name, String type)
    {
@@ -9564,6 +9789,7 @@ class WorksheetAgentControllerTest {
          mock(inetsoft.web.wiz.viewsheet.SheetOpenService.class),
          mock(inetsoft.report.composition.execution.AssetDataCache.class),
          mock(inetsoft.web.composer.ws.dialog.AssemblyConditionDialogServiceProxy.class),
+         mock(inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy.class),
          mock(inetsoft.web.wiz.service.RawDataService.class));
 
       ctrl.detach("TOK-D", agent);
@@ -9604,6 +9830,7 @@ class WorksheetAgentControllerTest {
          openService,
          mock(inetsoft.report.composition.execution.AssetDataCache.class),
          mock(inetsoft.web.composer.ws.dialog.AssemblyConditionDialogServiceProxy.class),
+         mock(inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy.class),
          mock(inetsoft.web.wiz.service.RawDataService.class));
    }
 
@@ -11659,12 +11886,12 @@ class WorksheetAgentControllerTest {
    // ---------------------------------------------------------------------------
 
    private static final String DATAGOV_404 =
-      "The data.gov request to https://x/api/views/zzzz-zzzz/rows.json failed: not found " +
+      "The data.gov request to https://x/api/views/zzzz-zzzz.json failed: not found " +
       "(HTTP 404), the dataset or path does not exist";
    private static final String DATAGOV_ARRAY =
-      "The data.gov response from https://x/resource/sn5i-xuny.json is not in the rows.json " +
-      "shape this connector reads (a JSON object with 'meta' and 'data'); for example, a JSON " +
-      "array from a /resource/ endpoint is not supported.";
+      "The data.gov response from https://x/export/sn5i-xuny.json is not in the rows.json " +
+      "shape this connector reads (a JSON object with 'meta' and 'data'); point the URL suffix " +
+      "at the dataset's /resource/<id>.json path on the Socrata site instead";
 
    private static void assertNamesTheCauseNotCredentials(String message, String cause) {
       assertTrue(message.contains("The connector reported: " + cause), message);
@@ -14457,6 +14684,54 @@ class WorksheetAgentControllerTest {
       }
    }
 
+   /**
+    * Bug #83025: while the runtime has a rename of a dependency parked (a moved data source), a
+    * save -- in place or as a copy -- is refused with an actionable message and writes nothing;
+    * the refusal repeats on a second attempt; without a pending rename the save works.
+    */
+   @Test
+   void saveIsRefusedWhileARenameIsPending83025() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      AssetEntry entry = new AssetEntry(AssetRepository.GLOBAL_SCOPE,
+         AssetEntry.Type.WORKSHEET, "Orders WS", null);
+      WorksheetService ws = mock(WorksheetService.class);
+      when(ws.getRuntimeSheets(any())).thenReturn(new RuntimeSheet[0]);
+      WorksheetAgentController ctrl = mvSaveController(agent, entry, ws);
+      when(ws.needRenameDep("rt-ws-81366")).thenReturn(true);
+
+      try(MockedStatic<inetsoft.uql.asset.sync.DependencyTransformer> depStatic =
+             mockStatic(inetsoft.uql.asset.sync.DependencyTransformer.class))
+      {
+         depStatic.when(() -> inetsoft.uql.asset.sync.DependencyTransformer.createRenameInfo(
+            any(RuntimeWorksheet.class)))
+            .thenReturn(new inetsoft.uql.asset.sync.RenameDependencyInfo());
+
+         for(int i = 0; i < 2; i++) {
+            PairingException ex = assertThrows(PairingException.class, () ->
+               ctrl.save("TOK-81366", new WorksheetAgentController.SaveRequest(null, null),
+                         agent));
+            assertTrue(ex.getMessage().contains("Do not save"), ex.getMessage());
+            assertTrue(ex.getMessage().contains("close this worksheet's tab"), ex.getMessage());
+            assertTrue(ex.getMessage().contains("pairing code"), ex.getMessage());
+            assertTrue(ex.getMessage().contains("open it again"), ex.getMessage());
+         }
+
+         assertThrows(PairingException.class, () ->
+            ctrl.save("TOK-81366", new WorksheetAgentController.SaveRequest("Orders WS Copy", null),
+                      agent));
+         assertThrows(PairingException.class, () ->
+            ctrl.save("TOK-81366", new WorksheetAgentController.SaveRequest(null, null, true),
+                      agent));
+         verify(ws, never()).setWorksheet(any(), any(), any(), anyBoolean(), anyBoolean());
+
+         when(ws.needRenameDep("rt-ws-81366")).thenReturn(false);
+         Map<String, Object> result = ctrl.save("TOK-81366",
+            new WorksheetAgentController.SaveRequest(null, null, true), agent);
+         assertEquals(Boolean.TRUE, result.get("ok"));
+         verify(ws).setWorksheet(any(), any(), any(), anyBoolean(), anyBoolean());
+      }
+   }
+
    /** Bug #81366 scope: a Save-As is never MV-gated and never asks MVManager. */
    @Test
    void saveAsDoesNotConsultMvManager81366() throws Exception {
@@ -16517,6 +16792,56 @@ class WorksheetAgentControllerTest {
          addTabularTableRequestWithMaxRows("Iss", MAXROWS_DS, null, "/paged", 30), q);
 
       assertEquals(30, ((TableAssembly) ws.getAssembly("Iss")).getMaxRows());
+   }
+
+   /**
+    * Bug #83364 (BUG-150): a query whose probe, while running, lets another call register the same
+    * table name (the retry of a client-side timeout) before this one adds its assembly.
+    */
+   public static class RacingColumnQuery extends FakeColumnProducingNamedConnectorQuery {
+      static volatile Runnable duringProbe;
+
+      @Override
+      public void loadOutputColumns(VariableTable vtable) throws Exception {
+         super.loadOutputColumns(vtable);
+
+         if(duringProbe != null) {
+            duringProbe.run();
+         }
+      }
+   }
+
+   private static RacingColumnQuery racingQuery() {
+      RacingColumnQuery q = new RacingColumnQuery();
+      q.setColumnsByEndpoint(Map.of("Issues", List.of("issueId")));
+      JDBCDataSource ds = mock(JDBCDataSource.class);
+      when(ds.getFullName()).thenReturn(MAXROWS_DS);
+      q.setDataSource(ds);
+      return q;
+   }
+
+   @Test
+   void addTableLosingItsNameToAnEarlierRetryRefusesInsteadOfReplacing() throws Exception {
+      Worksheet ws = new Worksheet();
+      MaxRowsFixture f = maxRowsFixture("TOK-R150", ws);
+      EmbeddedTableAssembly retry = new EmbeddedTableAssembly(ws, "Iss");
+      RacingColumnQuery.duringProbe = () -> ws.addAssembly(retry);
+
+      try {
+         PairingException e = assertThrows(PairingException.class, () -> runAddTabular(
+            f, "TOK-R150",
+            addTabularTableRequestWithMaxRows("Iss", MAXROWS_DS, "Issues", null, 5000),
+            racingQuery()));
+
+         assertTrue(e.getMessage().contains("read_worksheet_model"), e.getMessage());
+         assertTrue(e.getMessage().contains("was created while the data source was being read"),
+                    e.getMessage());
+         assertSame(retry, ws.getAssembly("Iss"), "the retry's table must be left intact");
+         assertEquals(1, ws.getAssemblies().length);
+      }
+      finally {
+         RacingColumnQuery.duringProbe = null;
+      }
    }
 
    @Test

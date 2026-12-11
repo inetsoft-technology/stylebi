@@ -209,6 +209,9 @@ class GraphQLCatalogTest {
    void columnsMayBeIncompleteIsAlwaysFalse() throws Exception {
       TabularDatasetSchema orders =
          GraphQLCatalog.describeDataset(schemaRoot("bookstore-schema.json"), "orders");
+      assertTrue(orders.sampleable(), "bug #82632");
+      // The flag only yields rows if core may sample this query class too.
+      assertTrue(inetsoft.uql.tabular.SandboxSampleableQuery.class.isAssignableFrom(GraphQLQuery.class));
       assertFalse(orders.columnsMayBeIncomplete(),
          "introspection is declarative schema, never a bounded scan");
    }
@@ -619,5 +622,154 @@ class GraphQLCatalogTest {
    private static TabularRelationship relationshipNamed(TabularCatalog catalog, String name) {
       return catalog.relationships().stream().filter(r -> name.equals(r.name())).findFirst()
          .orElse(null);
+   }
+
+   // ===================================================================================
+   // Fields that require an argument -- described only when a query can select them as written
+   // ===================================================================================
+
+   private static final String STR = "{\"kind\":\"SCALAR\",\"name\":\"String\",\"ofType\":null}";
+   private static final String ID_T = "{\"kind\":\"SCALAR\",\"name\":\"ID\",\"ofType\":null}";
+
+   private static String nonNull(String inner) {
+      return "{\"kind\":\"NON_NULL\",\"name\":null,\"ofType\":" + inner + "}";
+   }
+
+   private static String obj(String name) {
+      return "{\"kind\":\"OBJECT\",\"name\":\"" + name + "\",\"ofType\":null}";
+   }
+
+   /** One argument; {@code type} may be null to omit the key, {@code dflt} null to omit it. */
+   private static String arg(String name, String type, String dflt) {
+      return "{\"name\":\"" + name + "\"" + (type == null ? "" : ",\"type\":" + type) +
+         (dflt == null ? "" : ",\"defaultValue\":" + dflt) + "}";
+   }
+
+   private static String field(String name, String type, String... args) {
+      return "{\"name\":\"" + name + "\",\"args\":[" + String.join(",", args) +
+         "],\"type\":" + type + "}";
+   }
+
+   /** items -> ItemConnection -> Item(itemFields), plus Meta{key,value} and Count{count}. */
+   private JsonNode argSchema(String itemFields, String extraTypes) throws Exception {
+      String edgeList = "{\"kind\":\"LIST\",\"name\":null,\"ofType\":" + obj("ItemEdge") + "}";
+      String json = "{\"queryType\":{\"name\":\"Query\"},\"types\":[" +
+         "{\"kind\":\"OBJECT\",\"name\":\"Query\",\"fields\":[" +
+         field("items", obj("ItemConnection"), arg("first", STR, null), arg("after", STR, null)) +
+         "]}," +
+         "{\"kind\":\"OBJECT\",\"name\":\"ItemConnection\",\"fields\":[" +
+         field("edges", edgeList) + "," + field("pageInfo", obj("PageInfo")) + "]}," +
+         "{\"kind\":\"OBJECT\",\"name\":\"ItemEdge\",\"fields\":[" +
+         field("node", obj("Item")) + "]}," +
+         "{\"kind\":\"OBJECT\",\"name\":\"PageInfo\",\"fields\":[" +
+         field("endCursor", STR) + "]}," +
+         "{\"kind\":\"OBJECT\",\"name\":\"Meta\",\"fields\":[" +
+         field("key", STR) + "," + field("value", STR) + "]}," +
+         "{\"kind\":\"OBJECT\",\"name\":\"Count\",\"fields\":[" + field("count", STR) + "]}," +
+         "{\"kind\":\"OBJECT\",\"name\":\"Item\",\"fields\":[" + itemFields + "]}" +
+         extraTypes + "]}";
+      return new ObjectMapper().readTree(json);
+   }
+
+   private List<String> itemColumns(JsonNode schema) {
+      return GraphQLCatalog.describeDataset(schema, "items").columns().stream()
+         .map(TabularColumn::name).toList();
+   }
+
+   @Test
+   void fieldWithRequiredArgumentIsNotDescribedAsAColumn() throws Exception {
+      String fields = field("id", ID_T) + "," +
+         field("inCollection", nonNull(STR), arg("id", nonNull(ID_T), null)) + "," +
+         field("note", STR, arg("lang", STR, null));
+      TabularDatasetSchema items =
+         GraphQLCatalog.describeDataset(argSchema(fields, ""), "items");
+      List<String> names = items.columns().stream().map(TabularColumn::name).toList();
+
+      assertEquals(List.of("id", "note"), names,
+         "a required-argument scalar is dropped, an optional-argument one stays");
+      assertTrue(items.description().contains("inCollection -> dropped: requires argument 'id'"),
+         "the drop is recorded like the other dropped fields: " + items.description());
+   }
+
+   @Test
+   void valueObjectFieldWithRequiredArgumentIsNotFlattened() throws Exception {
+      String fields = field("id", ID_T) + "," +
+         field("metafield", obj("Meta"), arg("key", nonNull(STR), null)) + "," +
+         field("countIn", obj("Count"), arg("collectionId", nonNull(ID_T), null));
+
+      assertEquals(List.of("id"), itemColumns(argSchema(fields, "")));
+   }
+
+   @Test
+   void valueObjectSubFieldWithRequiredArgumentIsSkippedSiblingsKept() throws Exception {
+      String fields = field("id", ID_T) + "," + field("meta", obj("Meta2"));
+      String extra = ",{\"kind\":\"OBJECT\",\"name\":\"Meta2\",\"fields\":[" +
+         field("plain", STR) + "," + field("needsKey", STR, arg("key", nonNull(STR), null)) + "]}";
+
+      assertEquals(List.of("id", "meta.plain"), itemColumns(argSchema(fields, extra)));
+   }
+
+   @Test
+   void listWrappedNonNullArgumentIsRequiredButNullableListIsNot() throws Exception {
+      String listNonNull = nonNull("{\"kind\":\"LIST\",\"name\":null,\"ofType\":" +
+         nonNull(ID_T) + "}");
+      String nullableList = "{\"kind\":\"LIST\",\"name\":null,\"ofType\":" + nonNull(ID_T) + "}";
+      String fields = field("id", ID_T) + "," +
+         field("a", STR, arg("ids", listNonNull, null)) + "," +
+         field("b", STR, arg("ids", nullableList, null));
+
+      assertEquals(List.of("id", "b"), itemColumns(argSchema(fields, "")));
+   }
+
+   @Test
+   void nonNullArgumentWithDefaultValueIsNotRequired() throws Exception {
+      String fields = field("id", ID_T) + "," +
+         field("withDefault", STR, arg("first", nonNull(STR), "\"10\""));
+
+      assertEquals(List.of("id", "withDefault"), itemColumns(argSchema(fields, "")));
+   }
+
+   @Test
+   void argumentWithoutTypeOrDefaultKeysIsTreatedAsNotRequired() throws Exception {
+      // A server that omits type/defaultValue from the introspection answer must not empty the
+      // catalog: every such field keeps today's behavior.
+      String fields = field("id", ID_T) + "," + field("bare", STR, arg("x", null, null));
+
+      assertEquals(List.of("id", "bare"), itemColumns(argSchema(fields, "")));
+   }
+
+   @Test
+   void requiredArgumentHelperNamesTheFirstRequiredArgument() throws Exception {
+      // findIdField / findToOneBackReference use the same helper to skip such fields
+      JsonNode f = new ObjectMapper().readTree(field("id", ID_T, arg("a", STR, null),
+         arg("k", nonNull(STR), null), arg("z", nonNull(STR), null)));
+
+      assertEquals("k", GraphQLCatalog.requiredArgument(f));
+      assertNull(GraphQLCatalog.requiredArgument(
+         new ObjectMapper().readTree(field("id", ID_T, arg("a", STR, null)))));
+   }
+
+   @Test
+   void introspectionQueryFetchesArgumentTypeKindAndDefaultButNoDeeperNesting() {
+      String q = GraphQLIntrospectionClient.INTROSPECTION_QUERY;
+
+      assertTrue(q.contains("args { name defaultValue type { kind } }"), q);
+      // the new args selection nests 2 levels under a field; the existing ofType chain is deeper
+      long maxDepth = 0;
+      long depth = 0;
+
+      for(char c : q.toCharArray()) {
+         if(c == '{') {
+            depth++;
+            maxDepth = Math.max(maxDepth, depth);
+         }
+         else if(c == '}') {
+            depth--;
+         }
+      }
+
+      // query(1) > __schema(2) > types(3) > fields(4) > args(5) > type(6) is the args branch; the
+      // type/ofType chain below fields reaches 11 -- the args branch must stay inside it
+      assertEquals(11, maxDepth, "the introspection query must not nest deeper than before");
    }
 }

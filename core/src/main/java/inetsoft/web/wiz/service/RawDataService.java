@@ -22,6 +22,7 @@ import inetsoft.web.wiz.WizUtil;
 import inetsoft.web.wiz.request.ExportDatabaseTableToCsvRequest;
 import inetsoft.report.TableLens;
 import inetsoft.report.composition.RuntimeWorksheet;
+import inetsoft.report.composition.execution.AssetDataCache;
 import inetsoft.report.composition.execution.AssetQuerySandbox;
 import inetsoft.report.internal.Util;
 import inetsoft.report.internal.XNodeMetaTable;
@@ -32,8 +33,6 @@ import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.jdbc.*;
-import inetsoft.uql.jdbc.util.JDBCUtil;
-import inetsoft.uql.util.XSourceInfo;
 import inetsoft.util.CoreTool;
 import inetsoft.util.Tool;
 import inetsoft.util.TimedQueue;
@@ -110,8 +109,7 @@ public class RawDataService {
          writeCsvContent(lens, outputStream, null);
       }
       catch(Exception e) {
-         throw new RuntimeException(
-            "Failed to export worksheet table '" + tableName + "': " + e.getMessage(), e);
+         throw exportFailure(tableName, e);
       }
    }
 
@@ -189,8 +187,7 @@ public class RawDataService {
          writeCsvContent(lens, outputStream, warningsSink);
       }
       catch(Exception e) {
-         throw new RuntimeException(
-            "Failed to export worksheet table '" + tableName + "': " + e.getMessage(), e);
+         throw exportFailure(tableName, e);
       }
       finally {
          RuntimeHeartbeatKeepAlive.stop(heartbeat);
@@ -235,7 +232,7 @@ public class RawDataService {
       query.setDataSource(dataSource);
       query.setMaxRows(RAW_DATA_MAX_ROW);
 
-      setupTable(query, tableEntry, principal);
+      WizJdbcTableSql.setupTable(query, tableEntry, xrepository, principal);
 
       AssetRepository assetRepository = AssetUtil.getAssetRepository(false);
       AssetEntry.Selector selector =
@@ -253,50 +250,6 @@ public class RawDataService {
       XNode result = service.execute(principal.getName(), query, null, principal, true, null);
 
       writeCsvContent(new XNodeTableLens(result), outputStream, null);
-   }
-
-   private void setupTable(JDBCQuery query, AssetEntry table, XPrincipal principal) throws Exception {
-      JDBCDataSource dataSource = (JDBCDataSource) query.getDataSource();
-      UniformSQL sql = (UniformSQL) query.getSQLDefinition();
-      String name = table.getProperty("source_with_no_quote");
-      String catalog = table.getProperty(XSourceInfo.CATALOG);
-      String schema = table.getProperty(XSourceInfo.SCHEMA);
-      name = buildQualifiedTableName(name, catalog, schema, table);
-      SelectTable selectTable = sql.addTable(name);
-      selectTable.setCatalog(catalog);
-      selectTable.setSchema(schema);
-      sql.removeAllFields();
-      JDBCUtil.fixUniformSQLInfo(sql, xrepository, principal.getName(), dataSource, principal);
-   }
-
-   private String buildQualifiedTableName(String name, String catalog, String schema,
-                                          AssetEntry tableEntry)
-   {
-      // Capability flags are set on the entry by MetadataApiService.buildTableAssetEntry().
-      // For databases with neither catalog nor schema (SQLite, MS Access, etc.) the
-      // catalog/schema strings on the entry are empty, so the Tool.isEmptyString() guards
-      // below are sufficient without consulting the database.
-      boolean supportsCatalog = "true".equals(tableEntry.getProperty("supportCatalog"));
-      boolean supportsSchema = "true".equals(tableEntry.getProperty("hasSchema"));
-
-      // Strip the catalog prefix already present in name before checking the schema prefix,
-      // so that "mydb.dbo.mytable" does not get a redundant "dbo." prepended.
-      String nameWithoutCatalog = !Tool.isEmptyString(catalog) && name.startsWith(catalog + ".")
-         ? name.substring(catalog.length() + 1)
-         : name;
-
-      StringBuilder qualified = new StringBuilder();
-
-      if(supportsCatalog && !Tool.isEmptyString(catalog) && !name.startsWith(catalog + ".")) {
-         qualified.append(catalog).append(".");
-      }
-
-      if(supportsSchema && !Tool.isEmptyString(schema) && !nameWithoutCatalog.startsWith(schema + ".")) {
-         qualified.append(schema).append(".");
-      }
-
-      qualified.append(name);
-      return qualified.toString();
    }
 
    private void setupColumns(JDBCQuery query, AssetEntry[] entries) {
@@ -317,6 +270,19 @@ public class RawDataService {
       }
    }
 
+   /**
+    * Wraps an export failure with the table name. A user-fixable failure
+    * ({@link IllegalArgumentException}: a failed query, a read that stopped on a database error)
+    * stays an {@code IllegalArgumentException} so {@code WizControllerErrorHandler} answers 400
+    * with the cause; wrapping it in a plain {@code RuntimeException} turned it into a cause-less
+    * 500 (Bug #83813).
+    */
+   private static RuntimeException exportFailure(String tableName, Exception e) {
+      String message = "Failed to export worksheet table '" + tableName + "': " + e.getMessage();
+      return e instanceof IllegalArgumentException
+         ? new IllegalArgumentException(message, e) : new RuntimeException(message, e);
+   }
+
    private void writeCsvContent(TableLens lens, OutputStream outputStream,
                                 Consumer<List<String>> warningsSink)
       throws IOException
@@ -332,6 +298,11 @@ public class RawDataService {
 
       int rowCount = lens.getRowCount();
       int colCount = lens.getColCount();
+
+      // Bug #82969: moreRows does not throw when the query fails part-way or is cancelled, it
+      // just stops with the rows read so far. Check before the first byte is written so the
+      // caller can still answer with an error instead of a short file passed off as complete.
+      checkReadCompleted(lens, rowCount, loadRows);
 
       // Bug #79596: the lens cuts every cell over max.cell.size while it is read below, so scan
       // the uncut values first and report before any byte is streamed.
@@ -363,6 +334,48 @@ public class RawDataService {
          // each cut cell queued a user message on this pooled thread; nothing reads them here
          CoreTool.clearUserMessage();
       }
+   }
+
+   /**
+    * Never let a cut-short read pass as a complete export, the same check
+    * WorksheetPreviewService applies to a preview. A failure that only happens after the rows
+    * this export is meant to write (the row cap) were already loaded leaves a complete file, so it
+    * is not an error.
+    *
+    * @param rowCount the lens' row count after {@code moreRows}; negative while more rows follow
+    *                 (the cap was reached)
+    * @param loadRows the number of rows the export asked the lens to load
+    */
+   private void checkReadCompleted(TableLens lens, int rowCount, int loadRows) {
+      if(!AssetDataCache.isCancelled(lens) || rowCount < 0 || rowCount >= loadRows) {
+         return;
+      }
+
+      String cause = loadFailureCause(lens);
+
+      if(cause != null) {
+         // user-fixable (a bad expression, a bad query): IllegalArgumentException so the wiz error
+         // advice answers 400 {error} with the cause instead of a cause-less 500
+         throw new IllegalArgumentException(
+            "the query failed while its rows were being read: " + cause,
+            AssetDataCache.getLoadException(lens));
+      }
+
+      throw new RuntimeException(
+         "the read was cancelled before it finished (the query was stopped, e.g. the worksheet " +
+         "was closed or loading was cancelled), so the rows are incomplete. Retry.");
+   }
+
+   /**
+    * The root-cause text of the database/expression error that stopped a lens from loading its
+    * rows (Bug #82969, #83813), or {@code null} when no load failure was recorded. Such a failure
+    * never makes {@code moreRows} throw; the lens just stops with the rows read so far. Shared by
+    * the export's completeness check and {@code WorksheetTableService}'s build-time probe so both
+    * read the same signal.
+    */
+   static String loadFailureCause(TableLens lens) {
+      Exception loadException = AssetDataCache.getLoadException(lens);
+      return loadException == null ? null : XNodeTableLens.getRootCauseMessage(loadException);
    }
 
    private void writeCsvCell(BufferedWriter writer, String cell) throws IOException {

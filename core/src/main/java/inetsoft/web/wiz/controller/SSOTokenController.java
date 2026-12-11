@@ -18,7 +18,10 @@
 package inetsoft.web.wiz.controller;
 
 import inetsoft.sree.SreeEnv;
+import inetsoft.sree.security.IdentityID;
+import inetsoft.uql.XPrincipal;
 import inetsoft.web.assistant.AIAssistantController;
+import inetsoft.web.portal.WizPortalEntry;
 import inetsoft.web.security.DefaultAuthorizationFilter;
 import inetsoft.web.viewsheet.service.LinkUriArgumentResolver;
 import inetsoft.web.wiz.security.SSOTokenService;
@@ -32,12 +35,14 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.util.HtmlUtils;
 
 import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.util.*;
 
-import static inetsoft.web.wiz.controller.WizPortalController.WIZ_SERVICE_URL;
+import static inetsoft.web.portal.WizPortalEntry.WIZ_SERVICE_URL;
 
 /**
  * Controller for SSO token endpoints.
@@ -96,7 +101,9 @@ public class SSOTokenController {
       String styleBIUrl = LinkUriArgumentResolver.getLinkUri(request);
 
       // Generate the SSO token with the StyleBI URL as issuer
-      String token = ssoTokenService.createSSOToken(principal, styleBIUrl);
+      // A plugin login is not tied to this browser session (Bug #83567)
+      String token = ssoTokenService.createSSOToken(
+         principal, styleBIUrl, null, !isPluginLoginCallback(callback, request));
 
       // Embed the CSRF token only for proxy-mode callbacks that POST back to StyleBI's own
       // /api/assistant/proxy/** path — the CSRF filter requires it for those POSTs.
@@ -127,7 +134,7 @@ public class SSOTokenController {
       // requesting access" would only confuse a user who is already signed in to StyleBI. Every
       // other caller (plugins, OAuth bindings carrying a nonce) keeps the explicit consent page.
       String html = buildAutoSubmitForm(
-         callback, token, redirectUrl, csrfToken, isFirstPartyWizCallback(callback));
+         callback, token, redirectUrl, csrfToken, isFirstPartyWizCallback(callback, request));
 
       response.setStatus(HttpServletResponse.SC_OK);
       response.setContentType(MediaType.TEXT_HTML_VALUE);
@@ -171,7 +178,7 @@ public class SSOTokenController {
          return true;
       }
 
-      List<String> allowedCallbacks = getAllowedCallbacks();
+      List<String> allowedCallbacks = getAllowedCallbacks(request);
 
       // Check if callback starts with the allowed prefix, at a path boundary
       String lowerCallback = callback.toLowerCase();
@@ -199,9 +206,11 @@ public class SSOTokenController {
    }
 
    /**
-    * Gets the allowed callback URL prefix from the assistant.base.url configuration.
+    * Gets the allowed callback URL prefixes: the chat app's and the Wiz gateway's, plus the Wiz
+    * gateway's on the signed-in user's own organization subdomain (see
+    * {@link #getWizCallbacks(HttpServletRequest)}).
     */
-   private List<String> getAllowedCallbacks() {
+   private List<String> getAllowedCallbacks(HttpServletRequest request) {
       List<String> list = new ArrayList<>();
       String assistantCallBack = getAllowedCallback(
          SreeEnv.getProperty(AIAssistantController.CHAT_APP_SERVER_URL));
@@ -210,9 +219,7 @@ public class SSOTokenController {
          list.add(assistantCallBack.toLowerCase());
       }
 
-      String wizCallBack = getAllowedCallback(SreeEnv.getProperty(WIZ_SERVICE_URL));
-
-      if(wizCallBack != null) {
+      for(String wizCallBack : getWizCallbacks(request)) {
          list.add(wizCallBack.toLowerCase());
       }
 
@@ -220,13 +227,143 @@ public class SSOTokenController {
    }
 
    /**
+    * The callbacks of the configured Wiz gateway. When organizations are told apart by subdomain,
+    * the Wiz portal opened for an organization is served on {@code <orgId>.<gateway host>}, so its
+    * callback is accepted too, but only for the signed-in user's own organization: a token is never
+    * handed to another organization's host.
+    */
+   private List<String> getWizCallbacks(HttpServletRequest request) {
+      List<String> list = new ArrayList<>();
+      String wizUrl = SreeEnv.getProperty(WIZ_SERVICE_URL);
+      String wizCallBack = getAllowedCallback(wizUrl);
+
+      if(wizCallBack == null) {
+         return list;
+      }
+
+      list.add(wizCallBack);
+      String orgId = getPrincipalOrgId(request);
+
+      if(orgId != null && WizPortalEntry.isOrganizationInDomain()) {
+         String orgCallBack = getAllowedCallback(
+            WizPortalEntry.withOrganizationSubdomain(wizUrl.trim(), orgId));
+
+         if(orgCallBack != null && !orgCallBack.equalsIgnoreCase(wizCallBack)) {
+            list.add(orgCallBack);
+         }
+      }
+
+      return list;
+   }
+
+   /**
+    * The organization of the signed-in user, read the way {@code SSOTokenService} reads it for the
+    * token: from the principal itself, or else from its identity key.
+    */
+   private String getPrincipalOrgId(HttpServletRequest request) {
+      Principal principal = request == null ? null : request.getUserPrincipal();
+
+      if(principal == null) {
+         return null;
+      }
+
+      if(principal instanceof XPrincipal xPrincipal) {
+         return xPrincipal.getOrgId();
+      }
+
+      IdentityID id = IdentityID.getIdentityIDFromKey(principal.getName());
+      return id == null ? null : id.getOrgID();
+   }
+
+   /**
     * True only for the exact, query-less callback of the configured Wiz service. A callback that
     * carries a query string (the remote-MCP OAuth flow binds a nonce there) never qualifies,
     * because that flow hands the token to a third party's client and needs the user's consent.
     */
-   private boolean isFirstPartyWizCallback(String callback) {
-      String wizCallback = getAllowedCallback(SreeEnv.getProperty(WIZ_SERVICE_URL));
-      return wizCallback != null && callback != null && callback.equalsIgnoreCase(wizCallback);
+   private boolean isFirstPartyWizCallback(String callback, HttpServletRequest request) {
+      return callback != null &&
+         getWizCallbacks(request).stream().anyMatch(callback::equalsIgnoreCase);
+   }
+
+   /**
+    * True when the callback, already accepted by {@link #isCallbackAllowed}, is a plugin login:
+    * the Wiz auth callback of the configured Wiz service (or its organization subdomain) or of
+    * StyleBI's own origin, with exactly one non-empty {@code nonce} query parameter that the
+    * plugin later redeems at the pickup endpoint. Such a token is issued session-unbound, so
+    * logging out the browser session that clicked Authorize does not end the plugin's
+    * fixed-lifetime login. Anything else stays bound to the browser session: the exact
+    * query-less Wiz portal callback, the chat app's and the assistant proxy's callbacks, any other
+    * path (also one that only ends with the callback path), an unparsable or percent-encoded
+    * URL, no, an empty or a repeated nonce, and a nonce only in the fragment. The callback is
+    * compared with the accepted bases, not with {@link #getWizCallbacks} alone, because the
+    * plugin's callback may be on StyleBI's own origin, which that list does not hold.
+    */
+   private boolean isPluginLoginCallback(String callback, HttpServletRequest request) {
+      if(callback == null) {
+         return false;
+      }
+
+      try {
+         URI uri = new URI(callback);
+         String query = uri.getRawQuery();
+
+         if(query == null) {
+            return false;
+         }
+
+         int nonces = 0;
+         boolean nonEmpty = false;
+
+         for(String param : query.split("&")) {
+            int idx = param.indexOf('=');
+
+            if(idx > 0 && "nonce".equals(param.substring(0, idx))) {
+               nonces++;
+               nonEmpty = idx < param.length() - 1;
+            }
+         }
+
+         if(nonces != 1 || !nonEmpty) {
+            return false;
+         }
+      }
+      catch(URISyntaxException e) {
+         return false;
+      }
+
+      // the callback without its query and fragment and without one trailing slash
+      int end = callback.length();
+
+      for(char c : new char[] { '?', '#' }) {
+         int idx = callback.indexOf(c);
+
+         if(idx >= 0 && idx < end) {
+            end = idx;
+         }
+      }
+
+      String base = callback.substring(0, end);
+
+      if(base.endsWith("/")) {
+         base = base.substring(0, base.length() - 1);
+      }
+
+      List<String> accepted = new ArrayList<>(getWizCallbacks(request));
+      String styleBIBase = LinkUriArgumentResolver.getLinkUri(request);
+
+      if(!styleBIBase.endsWith("/")) {
+         styleBIBase = styleBIBase + "/";
+      }
+
+      accepted.add(styleBIBase + SSO_CALLBACK_PATH.substring(1));
+
+      for(String acceptedBase : accepted) {
+         if(base.equalsIgnoreCase(acceptedBase)) {
+            return true;
+         }
+      }
+
+      return false;
    }
 
    private String getAllowedCallback(String baseUrl) {

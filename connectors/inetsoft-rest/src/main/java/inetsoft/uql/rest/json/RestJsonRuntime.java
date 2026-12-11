@@ -35,6 +35,18 @@ public class RestJsonRuntime extends AbstractRestRuntime {
       final RestJsonQuery query = (RestJsonQuery) q;
       final JsonRestDataIteratorStrategyFactory factory = new JsonRestDataIteratorStrategyFactory(transformer, parser);
       final LookupService lookupService = new LookupService();
+      return createQueryRunner(query, factory, lookupService, transformer);
+   }
+
+   /**
+    * Creates the runner of a query; a runtime whose responses need their own handling returns a
+    * subclass.
+    */
+   protected RestJsonQueryRunner createQueryRunner(RestJsonQuery query,
+                                                   JsonRestDataIteratorStrategyFactory factory,
+                                                   LookupService lookupService,
+                                                   JsonTransformer transformer)
+   {
       return new RestJsonQueryRunner(query, factory, lookupService, transformer);
    }
 

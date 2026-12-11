@@ -40,6 +40,7 @@ import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.util.Catalog;
 import inetsoft.web.wiz.WizUtil;
 import inetsoft.web.wiz.dispatch.AssetScriptFailureWarnings;
+import inetsoft.web.wiz.dispatch.CapturingCommandDispatcher;
 import inetsoft.web.composer.vs.event.CopyVSObjectsEvent;
 import inetsoft.web.composer.vs.objects.controller.ClipboardControllerService;
 import inetsoft.web.composer.vs.objects.controller.ComposerGroupService;
@@ -74,6 +75,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
 
 /**
  * Applies structural edits by delegating to the Composer's own services.
@@ -110,7 +112,7 @@ public class ViewsheetEditService {
       "move", "resize", "resize_title", "add", "remove", "rename", "copy", "cut", "paste",
       "set_z_index", "set_lock", "set_title", "group", "group_as_tab",
       "group_as_selection_container", "add_to_selection_container", "reorder_container_children",
-      "ungroup", "move_from_container", "select_tab", "align", "distribute", "refresh",
+      "ungroup", "move_from_container", "select_tab", "align", "distribute", "resize_to", "refresh",
       "refresh_viewsheet");
 
    /**
@@ -162,7 +164,7 @@ public class ViewsheetEditService {
       case "ungroup" -> ungroup(sessionToken, user, request, linkUri);
       case "select_tab" -> selectTab(sessionToken, user, request, linkUri);
       case "move_from_container" -> moveFromContainer(sessionToken, user, request, linkUri);
-      case "align", "distribute" -> arrange(sessionToken, user, request, linkUri, op);
+      case "align", "distribute", "resize_to" -> arrange(sessionToken, user, request, linkUri, op);
       case "refresh" -> refresh(sessionToken, user, request, linkUri);
       case "refresh_viewsheet" -> refreshWholeSheet(sessionToken, user, linkUri);
       default -> throw new IllegalArgumentException(
@@ -770,8 +772,8 @@ public class ViewsheetEditService {
 
    /**
     * Creates a Selection Container ({@code CurrentSelectionVSAssembly}) combining the given
-    * selection filters -- the container the native Composer's "combine filters into one
-    * compacted panel" gesture produces. Unlike {@link #groupAsTab}, {@code GroupingService}'s
+    * selection filters (one or more) -- the container the native Composer's "combine filters
+    * into one compacted panel" gesture produces. Unlike {@link #groupAsTab}, {@code GroupingService}'s
     * {@code selection=true} mode has no lazy-create fallback (it asserts the container already
     * exists), so the container is built here first via the same factory {@code add} already
     * uses, then each named filter is folded in with the same call
@@ -783,10 +785,16 @@ public class ViewsheetEditService {
    {
       List<String> names = request.assemblies();
 
-      if(names == null || names.size() < 2) {
+      if(names == null || names.isEmpty()) {
          throw new IllegalArgumentException(
-            "Edit op 'group_as_selection_container' requires 'assemblies' with at least two " +
-            "assembly names.");
+            "Edit op 'group_as_selection_container' requires 'assemblies' with at least one " +
+            "assembly name.");
+      }
+
+      if(new HashSet<>(names).size() != names.size()) {
+         throw new IllegalArgumentException(
+            "Edit op 'group_as_selection_container' requires distinct assembly names; got " +
+            names + ".");
       }
 
       return sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
@@ -818,6 +826,12 @@ public class ViewsheetEditService {
          for(VSAssembly member : members) {
             grouping.groupComponents(rvs, container, member, true, linkUri, dispatcher);
          }
+
+         // groupComponents places each child at the container's bottom edge, i.e. outside the
+         // container's own box (a single filter included); reflow under the title row, as
+         // add_to_selection_container does.
+         container.layout();
+         coreLifecycleService.refreshVSAssembly(rvs, container, dispatcher);
       });
    }
 
@@ -1073,8 +1087,8 @@ public class ViewsheetEditService {
             (parent instanceof CurrentSelectionVSAssembly
                ? " -- it is a child of Selection Container '" + parent.getAbsoluteName() +
                   "', pass that name as 'assembly'"
-               : "") + ". edit(op:'" + op + "') works on a container made by " +
-            "group_as_selection_container" +
+               : "") + ". edit(op:'" + op + "') works on a Selection Container " +
+            "(edit op 'add' type 'SelectionContainer', or group_as_selection_container)" +
             ("reorder_container_children".equals(op) ? ", or on a Tab (group_as_tab)." : "."));
       }
 
@@ -1278,8 +1292,10 @@ public class ViewsheetEditService {
       throws Exception
    {
       // assembly scripts that fail during the reset only land in ASSET_EXCEPTIONS (Bug #79623)
+      // Bug #83824: a refresh is no edit, so it adds no undo checkpoint; otherwise each layout
+      // write (which refreshes the Composer) costs the user one invisible Ctrl+Z.
       return AssetScriptFailureWarnings.collect(() ->
-         sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
+         sessions.mutateWithoutCheckpoint(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
             // Bug #80482: the refresh calls ViewsheetSandbox.syncFormData for every Form table,
             // which drops each table's pending edits. Protect them the way Bug #80034 does for a
             // script run; a refresh changes no data or condition, so keeping them is sound.
@@ -1394,9 +1410,11 @@ public class ViewsheetEditService {
       }
 
       String axis = request.axis() == null ? "" : request.axis().trim().toLowerCase();
-      List<String> valid = "align".equals(op)
-         ? List.of("left", "right", "top", "bottom")
-         : List.of("horizontal", "vertical");
+      List<String> valid = switch(op) {
+         case "align" -> List.of("left", "right", "top", "bottom", "center", "middle");
+         case "resize_to" -> List.of("min_width", "max_width", "min_height", "max_height");
+         default -> List.of("horizontal", "vertical");
+      };
 
       if(!valid.contains(axis)) {
          throw new IllegalArgumentException(
@@ -1457,6 +1475,11 @@ public class ViewsheetEditService {
                targets.size() + " qualify.");
          }
 
+         if("resize_to".equals(op)) {
+            resizeTo(rvs, runtimeId, dispatcher, user, linkUri, unlocked, axis);
+            return;
+         }
+
          MoveVSObjectEvent[] moves = "align".equals(op)
             ? alignMoves(unlocked, axis)
             : distributeMoves(unlocked, axis);
@@ -1474,8 +1497,56 @@ public class ViewsheetEditService {
       });
    }
 
+   /**
+    * Resizes every target to the smallest or largest width/height among them, mirroring
+    * composer-toolbar.component.ts's layoutResize. Each assembly keeps its current position.
+    */
+   private void resizeTo(RuntimeViewsheet rvs, String runtimeId,
+                         CapturingCommandDispatcher dispatcher, Principal user, String linkUri,
+                         List<AssemblyNode> targets, String axis)
+      throws Exception
+   {
+      boolean width = axis.endsWith("width");
+      boolean min = axis.startsWith("min");
+      IntStream sizes = targets.stream().mapToInt(n -> width ? n.width() : n.height());
+      int size = min ? sizes.min().orElseThrow() : sizes.max().orElseThrow();
+
+      for(AssemblyNode node : targets) {
+         requireOwnSize(rvs, node.name());
+         ensureTableDataReady(rvs, node.name());
+      }
+
+      for(AssemblyNode node : targets) {
+         int newWidth = width ? size : node.width();
+         int newHeight = width ? node.height() : size;
+
+         if(newWidth == node.width() && newHeight == node.height()) {
+            continue;
+         }
+
+         ResizeVSObjectEvent event = new ResizeVSObjectEvent();
+         event.setName(node.name());
+         event.setWidth(newWidth);
+         event.setHeight(newHeight);
+         // resizeObject also moves the assembly to the event's offset; seed the current position.
+         event.setxOffset(node.x());
+         event.setyOffset(node.y());
+         objects.resizeObject(runtimeId, event, user, dispatcher, linkUri);
+      }
+   }
+
    private static MoveVSObjectEvent[] alignMoves(List<AssemblyNode> targets, String axis) {
       int edge = switch(axis) {
+         case "center" -> {
+            int lo = targets.stream().mapToInt(AssemblyNode::x).min().orElseThrow();
+            int hi = targets.stream().mapToInt(n -> n.x() + n.width()).max().orElseThrow();
+            yield (lo + hi) / 2;
+         }
+         case "middle" -> {
+            int lo = targets.stream().mapToInt(AssemblyNode::y).min().orElseThrow();
+            int hi = targets.stream().mapToInt(n -> n.y() + n.height()).max().orElseThrow();
+            yield (lo + hi) / 2;
+         }
          case "left" -> targets.stream().mapToInt(AssemblyNode::x).min().orElseThrow();
          case "right" -> targets.stream().mapToInt(n -> n.x() + n.width()).max().orElseThrow();
          case "top" -> targets.stream().mapToInt(AssemblyNode::y).min().orElseThrow();
@@ -1490,11 +1561,13 @@ public class ViewsheetEditService {
                          switch(axis) {
                             case "left" -> edge;
                             case "right" -> edge - node.width();
+                            case "center" -> Math.max(0, edge - node.width() / 2);
                             default -> node.x();
                          },
                          switch(axis) {
                             case "top" -> edge;
                             case "bottom" -> edge - node.height();
+                            case "middle" -> Math.max(0, edge - node.height() / 2);
                             default -> node.y();
                          });
       }

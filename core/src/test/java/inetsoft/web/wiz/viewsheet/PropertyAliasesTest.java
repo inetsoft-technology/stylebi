@@ -227,28 +227,45 @@ class PropertyAliasesTest {
    }
 
    /**
-    * {@code filtersPane} and {@code localizationPane} are deliberately absent from the vocabulary
-    * and still refused on write.
+    * {@code filtersPane} and {@code localizationPane} are deliberately absent from the vocabulary.
+    * Only their two lists are writable (bug #82317), by raw path, as complete lists; every other
+    * path under the panes is refused with a message naming those two keys.
     *
-    * <p>They are read-only -- their entries are relational to other assemblies (filter ids keyed to
-    * selection assemblies, localization keyed to the component tree), not a simple scalar
-    * {@code info.setX}. They were briefly aliased so they could be read by name, which made every
-    * list/get carry the whole localization component tree: ~350 lines on a small sheet, growing
-    * with assembly count. Reading them is what {@code raw: true} is for.
-    *
-    * <p>These two tests matter more now, not less: the refusal has to keep working for a key that
-    * is no longer in the map, which it does because {@code resolveForWrite} matches on the path.
+    * <p>They were briefly aliased so they could be read by name, which made every list/get carry
+    * the whole localization component tree: ~350 lines on a small sheet, growing with assembly
+    * count. Reading them is what {@code raw: true} is for. The refusal has to keep working for a
+    * key that is not in the map, which it does because {@code resolveForWrite} matches on the
+    * path.
     */
    @Test
    void refusesToWriteFiltersPane() {
       assertThrows(IllegalArgumentException.class,
                    () -> PropertyAliases.resolveForWrite(PropertyAliases.SHEET, "filtersPane"));
+      IllegalArgumentException filters = assertThrows(IllegalArgumentException.class,
+         () -> PropertyAliases.resolveForWrite(PropertyAliases.SHEET, "filtersPane.filters"));
+      assertTrue(filters.getMessage().contains("filtersPane.sharedFilters"), filters.getMessage());
    }
 
    @Test
    void refusesToWriteLocalizationPane() {
       assertThrows(IllegalArgumentException.class,
                    () -> PropertyAliases.resolveForWrite(PropertyAliases.SHEET, "localizationPane"));
+      IllegalArgumentException components = assertThrows(IllegalArgumentException.class,
+         () -> PropertyAliases.resolveForWrite(PropertyAliases.SHEET,
+                                               "localizationPane.components"));
+      assertTrue(components.getMessage().contains("localizationPane.localized"),
+                 components.getMessage());
+   }
+
+   /** Bug #82317: the two lists, and only those, resolve for write. */
+   @Test
+   void theTwoPaneListsResolveForWrite() {
+      assertEquals("filtersPane.sharedFilters", PropertyAliases.resolveForWrite(
+         PropertyAliases.SHEET, "filtersPane.sharedFilters"));
+      assertEquals("localizationPane.localized", PropertyAliases.resolveForWrite(
+         PropertyAliases.SHEET, "localizationPane.localized"));
+      assertThrows(IllegalArgumentException.class, () -> PropertyAliases.resolveForWrite(
+         PropertyAliases.SHEET, "filtersPane.sharedFilters[0].filterId"));
    }
 
    /** Device layouts, print layout and the device catalogue stay their own tools' business. */
@@ -1108,10 +1125,10 @@ class PropertyAliasesTest {
    @Test
    void indexedSpellingsOfRefusedSheetPanesGetTheirSpecificRefusal() {
       Map<String, String> expected = Map.of(
-         "filtersPane[0].x", "'filtersPane' is read-only",
+         "filtersPane[0].x", "filtersPane.sharedFilters",
          "screensPane0.x", "'screensPane' is not settable",
          "vsScriptPane[0]", "update_script",
-         "localizationPane[1]", "'localizationPane' is read-only",
+         "localizationPane[1]", "localizationPane.localized",
          "vsOptionsPane.selectDataSourceDialogModel[0].dataSource", "set_viewsheet_data_source");
 
       for(Map.Entry<String, String> entry : expected.entrySet()) {
@@ -1189,6 +1206,108 @@ class PropertyAliasesTest {
    @Test
    void primaryHasTheComposerUiLabel() {
       assertEquals("Visible in External Dashboards", PropertyAliases.labelFor("primary"));
+   }
+
+   /**
+    * Bug #81681 feedback: the whole Data Tip View group of a table, crosstab and calc table
+    * carried label null (only tipOnClick was captioned), so a request phrased as "Data Tip View"
+    * could not be matched to tipView.
+    */
+   @Test
+   void dataTipViewGroupIsLabelledOnTableCrosstabAndCalcTable() {
+      for(String type : List.of("table", "crosstab", "calctable")) {
+         Map<String, String> aliases = PropertyAliases.forType(type).aliases();
+
+         for(String name : List.of("tipOption", "tipView", "alpha", "flyOverViews",
+                                   "flyOnClick", "tipOnClick"))
+         {
+            String path = aliases.get(name);
+            assertNotNull(path, type + "." + name + " is not aliased");
+            assertNotNull(PropertyAliases.labelFor(name, path), type + "." + name + " has no label");
+         }
+
+         assertTrue(PropertyAliases.labelFor("tipView", aliases.get("tipView"))
+                       .contains("Data Tip View"), type);
+         assertTrue(PropertyAliases.labelFor("alpha", aliases.get("alpha"))
+                       .contains("Data Tip View"), type);
+      }
+   }
+
+   /** The same alias name on a chart or text is a different control and must not be relabelled. */
+   @Test
+   void alphaOutsideTheTipPaneKeepsNoDataTipLabel() {
+      for(String type : List.of("chart", "text", "image")) {
+         String path = PropertyAliases.forType(type).aliases().get("alpha");
+         assertNotNull(path, type);
+         assertNull(PropertyAliases.labelFor("alpha", path), type);
+      }
+
+      assertNull(PropertyAliases.labelFor("alpha"));
+   }
+
+   /**
+    * A text's tip pane is tooltip-only: its tipOption is the "Tooltip" checkbox (true enables the
+    * tooltip), so it must not carry the Data Tip View caption used by the other assemblies.
+    */
+   @Test
+   void textTipOptionIsCaptionedAsTooltipNotDataTipView() {
+      String path = PropertyAliases.forType("text").aliases().get("tipOption");
+      assertEquals("textGeneralPaneModel.tipPaneModel.tipOption", path);
+      String label = PropertyAliases.labelFor("tipOption", path);
+      assertNotNull(label);
+      assertTrue(label.startsWith("Tooltip"), label);
+      assertFalse(label.contains("instead of the tooltip"), label);
+      assertTrue(PropertyAliases.labelFor("tipOption", PropertyAliases.forType("chart")
+                    .aliases().get("tipOption")).contains("Data Tip View"));
+   }
+
+   /** Slider's two same-worded "label" properties must be told apart by their captions. */
+   @Test
+   void sliderLabelAndShowLabelHaveDistinctCaptions() {
+      Map<String, String> aliases = PropertyAliases.forType("slider").aliases();
+      String label = PropertyAliases.labelFor("label", aliases.get("label"));
+      String showLabel = PropertyAliases.labelFor("showLabel", aliases.get("showLabel"));
+
+      assertNotNull(label);
+      assertNotNull(showLabel);
+      assertNotEquals(label, showLabel);
+      assertTrue(label.contains("Show Labels"), label);
+      assertTrue(showLabel.contains("Label tab"), showLabel);
+      // a submit button's "label" is its text, not the slider's tick-mark label
+      assertNull(PropertyAliases.labelFor("label", "submitGeneralPaneModel.labelPropPaneModel.label"));
+   }
+
+   /**
+    * Bug #83617: the Selection List/Tree, Calendar and Range Slider options carry their Composer
+    * UI captions, and the calendar's min/max do not leak onto the gauge's min/max.
+    */
+   @Test
+   void selectionCalendarAndRangeSliderOptionsAreCaptioned() {
+      Map<String, List<String>> expected = Map.of(
+         "selectionlist", List.of("showType", "listHeight", "singleSelection", "submitOnChange",
+                                  "suppressBlank", "measure", "formula", "showText", "showBar"),
+         "selectiontree", List.of("showType", "listHeight", "singleSelection", "submitOnChange",
+                                  "suppressBlank", "measure", "formula", "showText", "showBar"),
+         "calendar", List.of("showType", "daySelection", "singleSelection", "submitOnChange",
+                             "min", "max"),
+         "timeslider", List.of("logScale", "upperInclusive", "tick", "currentValue", "showMin",
+                                "showMax", "submitOnChange"));
+
+      for(Map.Entry<String, List<String>> e : expected.entrySet()) {
+         Map<String, String> aliases = PropertyAliases.forType(e.getKey()).aliases();
+
+         for(String name : e.getValue()) {
+            assertNotNull(aliases.get(name), e.getKey() + "." + name + " is not aliased");
+            assertNotNull(PropertyAliases.labelFor(name, aliases.get(name)),
+                          e.getKey() + "." + name + " has no label");
+         }
+      }
+
+      assertEquals("Submit on Change", PropertyAliases.labelFor("submitOnChange"));
+      assertTrue(PropertyAliases.labelFor("showMin").startsWith("Minimum"));
+      assertTrue(PropertyAliases.labelFor("showMax").startsWith("Maximum"));
+      assertNull(PropertyAliases.labelFor("min", PropertyAliases.forType("gauge").aliases().get("min")));
+      assertNull(PropertyAliases.labelFor("max", PropertyAliases.forType("gauge").aliases().get("max")));
    }
 
    /** An alias with no better caption than its own name must not fabricate one. */

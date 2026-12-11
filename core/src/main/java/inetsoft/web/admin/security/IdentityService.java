@@ -42,11 +42,13 @@ import inetsoft.uql.XPrincipal;
 import inetsoft.uql.XRepository;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetFolder;
+import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.asset.sync.DependencyStorageService;
 import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.service.XEngine;
 import inetsoft.uql.util.DefaultIdentity;
 import inetsoft.uql.util.Identity;
+import inetsoft.uql.viewsheet.internal.WizUtil;
 import inetsoft.util.*;
 import inetsoft.util.audit.*;
 import inetsoft.util.css.CSSDictionary;
@@ -2088,6 +2090,9 @@ public class IdentityService {
 
       String oldPrefix = PropertiesEngine.getOrgPropertyPrefix(oId);
       String newPrefix = PropertiesEngine.getOrgPropertyPrefix(id);
+      // another node may have just saved a property that this node has not reloaded yet
+      // (Bug #81618)
+      PropertiesEngine.getInstance().syncOrgScopedProperties(oId);
       Properties properties = SreeEnv.getProperties();
 
       // a change of only the org ID's case keeps the scoped property names, so there is
@@ -4759,7 +4764,9 @@ public class IdentityService {
       // Bug #77771, the deleted self user's resources are removed after the permissions are
       // written back. The registry removes their grants (and those of nested resources and
       // additional connections), which the write-back of the snapshot would otherwise re-create.
-      List<Tuple2<ResourceType, String>> selfResources = new ArrayList<>();
+      // Bug #83638, the Wiz conversation working copies of a deleted user are removed the same
+      // way, when the user was the only one granted.
+      List<RemovedResource> selfResources = new ArrayList<>();
 
       //iterate through all providers when updating permissions, else only first is found and set permissions can be lost
       for(AuthorizationProvider aprovider : securityEngine.getAuthorizationChain().get().getProviders()) {
@@ -4848,9 +4855,12 @@ public class IdentityService {
 
                         // remove self user created resources when deleting self user.
                         if(permission.isBlank() && !empty && oldName != null &&
-                           Tool.equals(oldName.getOrgID(), Organization.getSelfOrganizationID()))
+                           (Tool.equals(oldName.getOrgID(), Organization.getSelfOrganizationID()) ||
+                            newName == null &&
+                            WizUtil.isSessionWorkingCopyPath(resourceType, path)))
                         {
-                           selfResources.add(new Tuple2<>(resourceType, path));
+                           selfResources.add(new RemovedResource(aprovider, resourceType, path,
+                                                                 resourceOrgID));
                         }
                      }
                      else if(type == Identity.GROUP) {
@@ -4914,9 +4924,14 @@ public class IdentityService {
          }
       }
 
-      for(Tuple2<ResourceType, String> selfResource : selfResources) {
-         removeSelfResource(selfResource.getFirst(), selfResource.getSecond());
+      for(RemovedResource resource : selfResources) {
+         removeSelfResource(resource);
       }
+   }
+
+   private record RemovedResource(AuthorizationProvider provider, ResourceType type, String path,
+                                  String orgId)
+   {
    }
 
    /**
@@ -4955,8 +4970,16 @@ public class IdentityService {
       }
    }
 
-   private void removeSelfResource(ResourceType resourceType, String path) {
+   private void removeSelfResource(RemovedResource resource) {
+      ResourceType resourceType = resource.type();
+      String path = resource.path();
+
       if(Tool.isEmptyString(path)) {
+         return;
+      }
+
+      if(WizUtil.isSessionWorkingCopyPath(resourceType, path)) {
+         removeWizWorkingCopy(resource);
          return;
       }
 
@@ -4973,6 +4996,51 @@ public class IdentityService {
       catch(MessageException e) {
          LOG.warn("Kept {} {} of the deleted user: {}", resourceType, path, e.getMessage());
       }
+   }
+
+   /**
+    * Bug #83638, removes a Wiz conversation working copy whose only grantee was the deleted
+    * user, and its blank permission. A failure is logged and does not fail the user delete.
+    */
+   private void removeWizWorkingCopy(RemovedResource resource) {
+      boolean viewsheet = resource.type() == ResourceType.REPORT;
+
+      try {
+         OrganizationManager.runInOrgScope(resource.orgId(), () -> {
+            AssetEntry entry = new AssetEntry(
+               AssetRepository.GLOBAL_SCOPE,
+               viewsheet ? AssetEntry.Type.VIEWSHEET : AssetEntry.Type.WORKSHEET,
+               resource.path(), null, resource.orgId());
+            Boolean previous = AssetRepository.IGNORE_PERM.get();
+            AssetRepository.IGNORE_PERM.set(true);
+
+            try {
+               getAssetRepository().removeSheet(entry, null, true);
+            }
+            finally {
+               AssetRepository.IGNORE_PERM.set(previous);
+            }
+
+            return null;
+         });
+      }
+      catch(Exception e) {
+         // the blank permission is kept, so the copy that is left stays locked instead of
+         // inheriting access from its session folder
+         LOG.warn("Failed to remove the working copy {} of the deleted user", resource.path(), e);
+         return;
+      }
+
+      try {
+         resource.provider().removePermission(resource.type(), resource.path(), resource.orgId());
+      }
+      catch(RuntimeException e) {
+         LOG.warn("Failed to remove the permission of the working copy {}", resource.path(), e);
+      }
+   }
+
+   AssetRepository getAssetRepository() {
+      return AssetUtil.getAssetRepository(false);
    }
 
    private void updatePermission(AuthorizationProvider provider,
@@ -5182,7 +5250,10 @@ public class IdentityService {
                   }
                }
 
-               if(granted && !othersRemain) {
+               // Bug #83638, a Wiz working copy the deleted user alone was granted is removed
+               if(granted && !othersRemain &&
+                  !(type == Identity.USER && WizUtil.isSessionWorkingCopyPath(resourceType, path)))
+               {
                   emptied.add(resourceType + " " + path + " (org " + orgID + ")");
                }
             }

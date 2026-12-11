@@ -20,6 +20,7 @@ package inetsoft.web.portal.controller;
 import inetsoft.report.internal.license.LicenseManager;
 import inetsoft.sree.AnalyticRepository;
 import inetsoft.sree.SreeEnv;
+import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.portal.PortalThemesManager;
 import inetsoft.sree.security.*;
 import inetsoft.sree.security.support.SecurityTestDataBuilder;
@@ -30,8 +31,10 @@ import inetsoft.util.ThreadContext;
 import inetsoft.web.admin.presentation.AISettingsService;
 import inetsoft.web.portal.WizPortalEntry;
 import inetsoft.web.portal.model.PortalModel;
+import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.MockedStatic;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
@@ -52,7 +55,9 @@ import static org.mockito.Mockito.*;
 @SreeHome
 @Tag("core")
 class PortalControllerWizEntryTest {
-   private static final String ORG = "orgWizEntry";
+   // lower case: the strategy reads permissions with the lower-cased current org id, so a
+   // mixed-case id never finds the Visual Composer grants below
+   private static final String ORG = "orgwizentry";
    private static final String USER = "aliceWizEntry";
 
    private SecurityTestDataBuilder builder;
@@ -70,14 +75,21 @@ class PortalControllerWizEntryTest {
       savedPrincipal = ThreadContext.getPrincipal();
       oldProvider = SreeEnv.getProperty("security.provider");
       oldVisible = SreeEnv.getProperty(WizPortalEntry.WIZ_PORTAL_VISIBLE);
-      oldUrl = SreeEnv.getProperty(WizPortalEntry.WIZ_PORTAL_URL);
+      oldUrl = SreeEnv.getProperty(WizPortalEntry.WIZ_SERVICE_URL);
       SreeEnv.setProperty("security.provider", "file");
 
       builder = SecurityTestDataBuilder.create()
          .addOrg(ORG, ORG)
          .addUser(USER, ORG, "password")
+         // Visual Composer > Viewsheet and Worksheet: without them the button is shown disabled
+         // and gets no URL (see PortalControllerWizEntryPermissionTest)
+         .grantPermission(ResourceType.VIEWSHEET, "*", ResourceAction.ACCESS,
+                          USER, Identity.USER, ORG)
+         .grantPermission(ResourceType.WORKSHEET, "*", ResourceAction.ACCESS,
+                          USER, Identity.USER, ORG)
          .setup();
       principal = builder.principalOf(USER, ORG);
+      ThreadContext.setContextPrincipal(principal);
 
       AISettingsService aiSettings = mock(AISettingsService.class);
       LicenseManager licenseManager = mock(LicenseManager.class);
@@ -97,7 +109,7 @@ class PortalControllerWizEntryTest {
       ThreadContext.setPrincipal(savedPrincipal);
       SreeEnv.setProperty("security.provider", oldProvider == null ? "" : oldProvider);
       restore(WizPortalEntry.WIZ_PORTAL_VISIBLE, oldVisible);
-      restore(WizPortalEntry.WIZ_PORTAL_URL, oldUrl);
+      restore(WizPortalEntry.WIZ_SERVICE_URL, oldUrl);
 
       if(builder != null) {
          builder.teardown();
@@ -116,30 +128,31 @@ class PortalControllerWizEntryTest {
    @Test
    void wizEntryIsVisibleWithConfiguredUrl() throws Exception {
       SreeEnv.setProperty(WizPortalEntry.WIZ_PORTAL_VISIBLE, "true");
-      SreeEnv.setProperty(WizPortalEntry.WIZ_PORTAL_URL, "https://wiz.example.com/");
+      SreeEnv.setProperty(WizPortalEntry.WIZ_SERVICE_URL, "https://wiz.example.com/");
 
-      PortalModel model = controller.getUserPortal(principal, "/");
+      PortalModel model = controller.getUserPortal(principal, "/", null);
 
       assertTrue(model.wizVisible());
+      assertTrue(model.wizEnabled());
       assertEquals("https://wiz.example.com/", model.wizUrl());
    }
 
    @Test
    void wizEntryIsVisibleForAUserWithoutRolesGroupsOrProviderRecord() throws Exception {
       SreeEnv.setProperty(WizPortalEntry.WIZ_PORTAL_VISIBLE, "true");
-      SreeEnv.setProperty(WizPortalEntry.WIZ_PORTAL_URL, "https://wiz.example.com/");
+      SreeEnv.setProperty(WizPortalEntry.WIZ_SERVICE_URL, "https://wiz.example.com/");
       SRPrincipal sso = builder.principalOf("ssoNoRolesWizEntry", ORG);
       assertEquals(0, sso.getRoles().length);
 
-      assertTrue(controller.getUserPortal(sso, "/").wizVisible());
+      assertTrue(controller.getUserPortal(sso, "/", null).wizVisible());
    }
 
    @Test
    void wizEntryIsHiddenWhenFlagIsOff() throws Exception {
       SreeEnv.setProperty(WizPortalEntry.WIZ_PORTAL_VISIBLE, "false");
-      SreeEnv.setProperty(WizPortalEntry.WIZ_PORTAL_URL, "https://wiz.example.com/");
+      SreeEnv.setProperty(WizPortalEntry.WIZ_SERVICE_URL, "https://wiz.example.com/");
 
-      PortalModel model = controller.getUserPortal(principal, "/");
+      PortalModel model = controller.getUserPortal(principal, "/", null);
 
       assertFalse(model.wizVisible());
    }
@@ -147,11 +160,40 @@ class PortalControllerWizEntryTest {
    @Test
    void wizEntryIsHiddenWhenUrlIsUnsafe() throws Exception {
       SreeEnv.setProperty(WizPortalEntry.WIZ_PORTAL_VISIBLE, "true");
-      SreeEnv.setProperty(WizPortalEntry.WIZ_PORTAL_URL, "javascript:alert(1)");
+      SreeEnv.setProperty(WizPortalEntry.WIZ_SERVICE_URL, "javascript:alert(1)");
 
-      PortalModel model = controller.getUserPortal(principal, "/");
+      PortalModel model = controller.getUserPortal(principal, "/", null);
 
       assertFalse(model.wizVisible());
       assertNull(model.wizUrl());
+   }
+
+   @Test
+   void wizEntryIsHiddenWhenServiceUrlIsRootRelative() throws Exception {
+      SreeEnv.setProperty(WizPortalEntry.WIZ_PORTAL_VISIBLE, "true");
+      SreeEnv.setProperty(WizPortalEntry.WIZ_SERVICE_URL, "/wiz/");
+
+      PortalModel model = controller.getUserPortal(principal, "/", null);
+
+      assertFalse(model.wizVisible());
+      assertNull(model.wizUrl());
+   }
+
+   @Test
+   void wizUrlCarriesTheOrganizationSubdomainOfThePortalRequest() throws Exception {
+      // a user on organization0.localhost:8080 must land on organization0.localhost:8000, or the
+      // Wiz sign-in loses the organization and falls back to the host organization
+      SreeEnv.setProperty(WizPortalEntry.WIZ_PORTAL_VISIBLE, "true");
+      SreeEnv.setProperty(WizPortalEntry.WIZ_SERVICE_URL, "http://localhost:8000");
+      HttpServletRequest request = mock(HttpServletRequest.class);
+
+      try(MockedStatic<SUtil> sutil = mockStatic(SUtil.class, CALLS_REAL_METHODS)) {
+         sutil.when(SUtil::isMultiTenant).thenReturn(true);
+         sutil.when(() -> SUtil.getLoginOrganization(request)).thenReturn("organization0");
+
+         PortalModel model = controller.getUserPortal(principal, "/", request);
+
+         assertEquals("http://organization0.localhost:8000", model.wizUrl());
+      }
    }
 }

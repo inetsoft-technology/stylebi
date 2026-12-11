@@ -158,6 +158,13 @@ public class LicenseChangesetApplyService {
                // be treated as rolled back. Same rule every prior area's apply service follows.
                results.add(new LicenseApplyOutcome(key, null, null, AdminChangeRecord.STATUS_FAILED,
                                                    messageOf(e), null));
+
+               if(mutationEntered.get()) {
+                  // The mutating call was reached, so the server may have changed: record the
+                  // failed attempt. A throw before it touched nothing and writes no row.
+                  LicenseAudit.write(user, false, messageOf(e));
+               }
+
                unknownStateFailures.add(new RollbackFailure(key,
                   "state unknown: apply did not return a verifiable outcome (" + messageOf(e) + ")"));
                unknownStateMutationEntered = mutationEntered.get();
@@ -272,6 +279,8 @@ public class LicenseChangesetApplyService {
                                           "after add", null));
       writeAudit(txId, task, key, ActionRecord.ACTION_NAME_CREATE, AdminChangeRecord.ACTION_APPLY,
                 null, after, status, backupRef, reviewOutcome, user);
+      LicenseAudit.write(user, verified, verified ? null : "key not found among installed " +
+                         "licenses after add");
 
       if(verified) {
          undoable.add(Undo.added(key));
@@ -305,6 +314,7 @@ public class LicenseChangesetApplyService {
                                           verified ? null : "key still present after remove", null));
       writeAudit(txId, task, key, ActionRecord.ACTION_NAME_DELETE, AdminChangeRecord.ACTION_APPLY,
                 before, null, status, backupRef, reviewOutcome, user);
+      LicenseAudit.write(user, verified, verified ? null : "key still present after remove");
 
       if(verified) {
          undoable.add(Undo.removed(key));
@@ -365,6 +375,8 @@ public class LicenseChangesetApplyService {
                                           "licenses after update", null));
       writeAudit(txId, task, oldKey, ActionRecord.ACTION_NAME_EDIT, AdminChangeRecord.ACTION_APPLY,
                 before, after, status, backupRef, reviewOutcome, user);
+      LicenseAudit.write(user, verified, verified ? null : "key not found among installed " +
+                         "licenses after update");
 
       if(verified) {
          undoable.add(Undo.updated(oldKey, newKey));
@@ -419,6 +431,8 @@ public class LicenseChangesetApplyService {
                 AdminChangeRecord.ACTION_ROLLBACK, null, null,
                 verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED,
                 backupRef, reviewOutcome, user);
+      LicenseAudit.write(user, verified, verified ? null : "rollback of add reported the key as " +
+                         "still present after remove");
 
       if(!verified) {
          failures.add(new RollbackFailure(undo.key,
@@ -462,6 +476,8 @@ public class LicenseChangesetApplyService {
                 AdminChangeRecord.ACTION_ROLLBACK, null, null,
                 verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED,
                 backupRef, reviewOutcome, user);
+      LicenseAudit.write(user, verified, verified ? null : "rollback of remove reported the key " +
+                         "as still missing after re-add");
 
       if(!verified) {
          failures.add(new RollbackFailure(undo.key,
@@ -496,6 +512,8 @@ public class LicenseChangesetApplyService {
                 AdminChangeRecord.ACTION_ROLLBACK, null, null,
                 verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED,
                 backupRef, reviewOutcome, user);
+      LicenseAudit.write(user, verified, verified ? null : "rollback of update reported the " +
+                         "original key as still missing after reverting");
 
       if(!verified) {
          failures.add(new RollbackFailure(originalKey,

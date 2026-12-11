@@ -240,7 +240,8 @@ public final class MVManager implements MessageListener {
             if(provider != null && !provider.checkPermission(user, ResourceType.MATERIALIZATION,
                                                              "*", ResourceAction.ACCESS))
             {
-               return null;
+               // the permission only gates the rebuild; an existing (stale) mv is still used
+               return columnMissing ? null : rmv;
             }
 
             // prevent create too many thread for one key
@@ -1258,6 +1259,20 @@ public final class MVManager implements MessageListener {
       }
 
       return stream.toArray(MVDef[]::new);
+   }
+
+   /**
+    * Gets the names of the registered MVs of an organization without parsing the definitions.
+    */
+   public Set<String> getRegisteredNames(String orgID) {
+      getOrgLock(orgID).readLock().lock();
+
+      try {
+         return new HashSet<>(mvs.keySet(orgID));
+      }
+      finally {
+         getOrgLock(orgID).readLock().unlock();
+      }
    }
 
    public List<MVDef> list(String[] orgIDs) {

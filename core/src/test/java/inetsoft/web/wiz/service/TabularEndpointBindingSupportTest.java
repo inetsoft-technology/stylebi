@@ -225,8 +225,8 @@ class TabularEndpointBindingSupportTest {
          () -> applyWithChoiceParameter("Sort Order", "ascend|descend", false, "sideways"));
       String message = ex.getMessage();
 
-      assertTrue(message.contains("Sort Order 'sideways'"), message);
-      assertTrue(message.contains("ascend|descend"), message);
+      assertTrue(message.contains("Sort Order = 'sideways'"), message);
+      assertTrue(message.contains("ascend | descend"), message);
       assertFalse(message.contains("\n"), message);
    }
 
@@ -243,8 +243,8 @@ class TabularEndpointBindingSupportTest {
       IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
          () -> applyWithChoiceParameter("Accounting Method", "Cash|Accrual", false, "Cash basis"));
 
-      assertTrue(ex.getMessage().contains("Accounting Method 'Cash basis'"), ex.getMessage());
-      assertTrue(ex.getMessage().contains("Cash|Accrual"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("Accounting Method = 'Cash basis'"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("Cash | Accrual"), ex.getMessage());
    }
 
    @Test
@@ -258,7 +258,7 @@ class TabularEndpointBindingSupportTest {
    @Test
    void applyEndpointContractChecksEachElementOfCommaSeparatedValue() throws Exception {
       FakeLegacyEndpointQuery query =
-         applyWithChoiceParameter("Generations", "legacy|dynamic|legacy,dynamic", false,
+         applyWithChoiceParameter("Generations", "legacy|dynamic", false,
                                   "Dynamic, legacy");
 
       assertEquals("dynamic,legacy", query.getParameters().getParameters().get(0).getValue());
@@ -276,37 +276,6 @@ class TabularEndpointBindingSupportTest {
       assertEquals("$(method)", applyWithChoiceParameter(
          "Accounting Method", "Cash|Accrual", false, "$(method)")
          .getParameters().getParameters().get(0).getValue());
-   }
-
-   @Test
-   void declaredChoicesTrimsAndRejectsNonClosedPlaceholders() {
-      assertEquals(List.of("true", "false"), choicesOf("true | false"));
-      assertEquals(List.of(), choicesOf(null));
-      assertEquals(List.of(), choicesOf("YYYY-MM-DD"));
-      assertEquals(List.of(), choicesOf("open|…"));
-      assertEquals(List.of(), choicesOf("totals|utm-[campaigns|sources]"));
-      assertEquals(List.of(), choicesOf("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'|milliseconds"));
-   }
-
-   @Test
-   void contractInRefusalListsChoicesAndHints() {
-      FakeLegacyEndpointQuery query = new FakeLegacyEndpointQuery();
-      query.getParameters().getParameters().add(choiceParameter("Agency ID", "1|2", true));
-      query.getParameters().getParameters().add(choiceParameter("Start Date", "YYYY-MM-DD", false));
-      Map<String, PropertyMeta> pmap = TabularUtil.getPropertyMap(query.getClass());
-
-      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-         () -> TabularEndpointBindingSupport.applyEndpointContract(
-            query, pmap, "Repos", null, null, null, null, "myds"));
-
-      assertTrue(ex.getMessage().contains(
-         "Its parameters are: Agency ID (required) (choices: 1|2), Start Date (hint: YYYY-MM-DD)"),
-         ex.getMessage());
-   }
-
-   private static List<String> choicesOf(String placeholder) {
-      return TabularEndpointBindingSupport.declaredChoices(
-         choiceParameter("p", placeholder, false));
    }
 
    private static RestParameter choiceParameter(String name, String placeholder, boolean required) {

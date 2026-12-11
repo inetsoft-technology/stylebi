@@ -33,6 +33,8 @@ package inetsoft.sree.security;
  * [XML: missing-required-tags]   XML omits any one of clientInfo/secureID/age/accessed/properties   -> parseXML() throws IOException naming the missing element
  * [IsWizPrincipal: true]         SRPrincipal with wiz="true" property                                -> isWizPrincipal() true
  * [IsWizPrincipal: false]        SRPrincipal with no/other wiz property, or a non-SRPrincipal         -> isWizPrincipal() false
+ * [WithoutWizBypass: wiz]        wiz-tagged principal                                                -> untagged copy, same identity/roles/groups/org, still counts as logged in; original untouched
+ * [WithoutWizBypass: other]      principal that is not wiz-tagged                                    -> the same instance, unchanged
  *
  */
 

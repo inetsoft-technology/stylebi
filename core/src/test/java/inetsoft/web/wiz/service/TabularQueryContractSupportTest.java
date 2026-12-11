@@ -560,7 +560,7 @@ class TabularQueryContractSupportTest {
       // "endpoint" supplied alongside "suffix" -- otherwise required-param enforcement (added
       // since) reports the missing "endpoint" first, which is correct but not what this test
       // isolates (the silent no-op on "suffix").
-      IllegalStateException ex = assertThrows(IllegalStateException.class,
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
          () -> apply(query, params("endpoint", "Repos", "suffix", "/v1/widgets/{id}")));
       assertTrue(ex.getMessage().contains("suffix"), ex.getMessage());
    }
@@ -784,6 +784,35 @@ class TabularQueryContractSupportTest {
       assertDoesNotThrow(() -> apply(query, params("fileFolder", "sales.xlsx")));
    }
 
+   @Test
+   void queryReportedAmbiguousAfterTheFillIsRefusedWithItsOwnMessage(@TempDir Path tempDir)
+      throws Exception
+   {
+      Path root = tempDir.resolve("root");
+      Files.createDirectories(root);
+      Files.writeString(root.resolve("sales.xlsx"), "not a real workbook, just needs to exist");
+
+      FakeExcelLikeQuery query = new FakeExcelLikeQuery();
+      query.setRootFolderForTest(root.toString());
+      query.setAmbiguousSheetRefusalForTest("a workbook with 2 sheets (North, South)");
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> apply(query, params("fileFolder", "sales.xlsx")));
+      assertEquals("a workbook with 2 sheets (North, South)", ex.getMessage());
+   }
+
+   @Test
+   void queryNotReportedAmbiguousProceeds(@TempDir Path tempDir) throws Exception {
+      Path root = tempDir.resolve("root");
+      Files.createDirectories(root);
+      Files.writeString(root.resolve("sales.xlsx"), "not a real workbook, just needs to exist");
+
+      FakeExcelLikeQuery query = new FakeExcelLikeQuery();
+      query.setRootFolderForTest(root.toString());
+
+      assertDoesNotThrow(() -> apply(query, params("fileFolder", "sales.xlsx")));
+   }
+
    // ─── restating the query on edit: omitted optional params reset (#80649) ──
 
    /** What edit_table's queryParams form does to the clone of the live query. */
@@ -913,7 +942,7 @@ class TabularQueryContractSupportTest {
       FakeBlankNormalizingQuery query = new FakeBlankNormalizingQuery();
       query.presetStuck("custom");
 
-      IllegalStateException ex = assertThrows(IllegalStateException.class,
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
          () -> apply(query, params("stuck", "")));
       assertTrue(ex.getMessage().contains("stuck"), ex.getMessage());
    }
@@ -922,8 +951,34 @@ class TabularQueryContractSupportTest {
    void aNonBlankWriteThatDoesNotStickStillFails() {
       FakeBlankNormalizingQuery query = new FakeBlankNormalizingQuery();
 
-      assertThrows(IllegalStateException.class,
+      assertThrows(IllegalArgumentException.class,
          () -> apply(query, params("stuck", "wanted")));
+   }
+
+   @Test
+   void aDerivedGetterThatOverridesTheWriteIsRefusedNamingBothParameters() {
+      FakeUnpivotDerivedQuery query = new FakeUnpivotDerivedQuery();
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> apply(query, params("unpivotData", "true", "firstRowHeader", "false")));
+      assertTrue(ex.getMessage().contains("firstRowHeader"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("unpivotData"), ex.getMessage());
+   }
+
+   @Test
+   void aDerivedGetterAgreeingWithTheWriteIsAccepted() throws Exception {
+      FakeUnpivotDerivedQuery query = new FakeUnpivotDerivedQuery();
+
+      apply(query, params("unpivotData", "true", "firstRowHeader", "true"));
+      assertTrue(query.isFirstRowHeader());
+   }
+
+   @Test
+   void aDerivedGetterIsFreeWhenTheControllingParameterIsOff() throws Exception {
+      FakeUnpivotDerivedQuery query = new FakeUnpivotDerivedQuery();
+
+      apply(query, params("unpivotData", "false", "firstRowHeader", "false"));
+      assertFalse(query.isFirstRowHeader());
    }
 
    @Test

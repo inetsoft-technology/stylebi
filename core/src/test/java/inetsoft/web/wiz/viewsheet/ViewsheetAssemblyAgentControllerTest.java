@@ -38,7 +38,6 @@ import inetsoft.sree.security.SRPrincipal;
 import inetsoft.sree.security.SecurityException;
 import inetsoft.sree.security.SecurityProvider;
 import inetsoft.sree.security.User;
-import inetsoft.sree.security.WizDelegatingCheckPermissionStrategy;
 import inetsoft.uql.util.XSessionService;
 import inetsoft.uql.asset.AssetContent;
 import inetsoft.uql.asset.AssetEntry;
@@ -67,6 +66,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.MockedStatic;
@@ -1051,17 +1051,17 @@ class ViewsheetAssemblyAgentControllerTest {
    @Test
    void setHighlightPassesANullRegionWhenNoLocationWasNamed() throws Exception {
       AssemblyHighlightService highlightService = mock(AssemblyHighlightService.class);
-      when(highlightService.set(any(), any(), any(), any(), any(), anyBoolean(), any()))
+      when(highlightService.set(any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any()))
          .thenReturn(new AssemblyHighlightService.SetResult(List.of()));
       ViewsheetAssemblyAgentController controller = controllerWith(highlightService);
       var request = new ViewsheetAssemblyAgentController.HighlightRequest(
          "Table1", null, null, null, null, null, "HighRevenue", null, "#FFDDDD", null, List.of(),
-         false, false);
+         false, false, null, null);
 
       controller.setHighlight("tok", request, "", principal());
 
       verify(highlightService).set(eq("tok"), any(Principal.class), eq("Table1"), isNull(),
-                                   any(), eq(false), eq(""));
+                                   any(), eq(false), eq(""), isNull(), isNull());
    }
 
    /** Bug #78406: delete relays the warnings mutate captured, like set; clean stays an empty 200. */
@@ -1072,7 +1072,7 @@ class ViewsheetAssemblyAgentControllerTest {
          .thenReturn(List.of("script failed"));
       ViewsheetAssemblyAgentController controller = controllerWith(highlightService);
       var request = new ViewsheetAssemblyAgentController.HighlightRequest(
-         "Table1", null, null, null, null, null, "Old", null, null, null, List.of(), false, false);
+         "Table1", null, null, null, null, null, "Old", null, null, null, List.of(), false, false, null, null);
 
       assertEquals(java.util.Map.of("warnings", List.of("script failed")),
                    controller.deleteHighlight("tok", request, "", principal()));
@@ -1085,7 +1085,7 @@ class ViewsheetAssemblyAgentControllerTest {
          .thenReturn(List.of());
       ViewsheetAssemblyAgentController controller = controllerWith(highlightService);
       var request = new ViewsheetAssemblyAgentController.HighlightRequest(
-         "Table1", null, null, null, null, null, "Old", null, null, null, List.of(), false, false);
+         "Table1", null, null, null, null, null, "Old", null, null, null, List.of(), false, false, null, null);
 
       assertNull(controller.deleteHighlight("tok", request, "", principal()));
    }
@@ -1093,59 +1093,59 @@ class ViewsheetAssemblyAgentControllerTest {
    @Test
    void setHighlightPassesARealRegionWhenALocationWasNamed() throws Exception {
       AssemblyHighlightService highlightService = mock(AssemblyHighlightService.class);
-      when(highlightService.set(any(), any(), any(), any(), any(), anyBoolean(), any()))
+      when(highlightService.set(any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any()))
          .thenReturn(new AssemblyHighlightService.SetResult(List.of()));
       ViewsheetAssemblyAgentController controller = controllerWith(highlightService);
       var request = new ViewsheetAssemblyAgentController.HighlightRequest(
          "Table1", 0, 0, null, null, null, "HighRevenue", null, "#FFDDDD", null, List.of(), false,
-         false);
+         false, null, null);
 
       controller.setHighlight("tok", request, "", principal());
 
       verify(highlightService).set(eq("tok"), any(Principal.class), eq("Table1"),
                                    eq(new AssemblyHighlightService.Region(0, 0, null, false,
                                                                           false)),
-                                   any(), eq(false), eq(""));
+                                   any(), eq(false), eq(""), isNull(), isNull());
    }
 
    /** Same wiring for {@code set}, reached through {@code HighlightRequest.region()}. */
    @Test
    void setHighlightPassesAxisAndTextRegionFlagsThrough() throws Exception {
       AssemblyHighlightService highlightService = mock(AssemblyHighlightService.class);
-      when(highlightService.set(any(), any(), any(), any(), any(), anyBoolean(), any()))
+      when(highlightService.set(any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any()))
          .thenReturn(new AssemblyHighlightService.SetResult(List.of()));
       ViewsheetAssemblyAgentController controller = controllerWith(highlightService);
       var request = new ViewsheetAssemblyAgentController.HighlightRequest(
          "Chart1", null, null, "Sum(Sales)", false, true, "HighRevenue", null, "#FFDDDD", null,
-         List.of(), false, false);
+         List.of(), false, false, null, null);
 
       controller.setHighlight("tok", request, "", principal());
 
       verify(highlightService).set(eq("tok"), any(Principal.class), eq("Chart1"),
                                    eq(new AssemblyHighlightService.Region(null, null, "Sum(Sales)",
                                                                           false, true)),
-                                   any(), eq(false), eq(""));
+                                   any(), eq(false), eq(""), isNull(), isNull());
    }
 
    /** L8 parity finding 1: a {@code fontInfo} on the request reaches the built {@code Highlight}. */
    @Test
    void setHighlightBuildsTheHighlightsFontFromTheRequest() throws Exception {
       AssemblyHighlightService highlightService = mock(AssemblyHighlightService.class);
-      when(highlightService.set(any(), any(), any(), any(), any(), anyBoolean(), any()))
+      when(highlightService.set(any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any()))
          .thenReturn(new AssemblyHighlightService.SetResult(List.of()));
       ViewsheetAssemblyAgentController controller = controllerWith(highlightService);
       var font = new ViewsheetAssemblyAgentController.FontRequest(
          "Arial", 12, true, false, true, false);
       var request = new ViewsheetAssemblyAgentController.HighlightRequest(
          "Table1", null, null, null, null, null, "HighRevenue", null, "#FFDDDD", font, List.of(),
-         false, false);
+         false, false, null, null);
 
       controller.setHighlight("tok", request, "", principal());
 
       ArgumentCaptor<AssemblyHighlightService.Highlight> captor =
          ArgumentCaptor.forClass(AssemblyHighlightService.Highlight.class);
       verify(highlightService).set(eq("tok"), any(Principal.class), eq("Table1"), isNull(),
-                                   captor.capture(), eq(false), eq(""));
+                                   captor.capture(), eq(false), eq(""), isNull(), isNull());
       inetsoft.web.adhoc.model.FontInfo built = captor.getValue().font();
       assertNotNull(built);
       assertEquals("Arial", built.getFontFamily());
@@ -1159,12 +1159,12 @@ class ViewsheetAssemblyAgentControllerTest {
    @Test
    void setHighlightReturnsOkWithoutAWarningKeyWhenThereAreNone() throws Exception {
       AssemblyHighlightService highlightService = mock(AssemblyHighlightService.class);
-      when(highlightService.set(any(), any(), any(), any(), any(), anyBoolean(), any()))
+      when(highlightService.set(any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any()))
          .thenReturn(new AssemblyHighlightService.SetResult(List.of()));
       ViewsheetAssemblyAgentController controller = controllerWith(highlightService);
       var request = new ViewsheetAssemblyAgentController.HighlightRequest(
          "Table1", null, null, null, null, null, "HighRevenue", null, "#FFDDDD", null, List.of(),
-         false, false);
+         false, false, null, null);
 
       Map<String, Object> out = controller.setHighlight("tok", request, "", principal());
 
@@ -1172,16 +1172,35 @@ class ViewsheetAssemblyAgentControllerTest {
       assertFalse(out.containsKey("warning"));
    }
 
+   /** Bug #82309: newName/position reach the service and the applied values are echoed back. */
+   @Test
+   void setHighlightPassesNewNameAndPositionAndEchoesWhatWasApplied() throws Exception {
+      AssemblyHighlightService highlightService = mock(AssemblyHighlightService.class);
+      when(highlightService.set(any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any()))
+         .thenReturn(new AssemblyHighlightService.SetResult(List.of(), "B2", 1));
+      ViewsheetAssemblyAgentController controller = controllerWith(highlightService);
+      var request = new ViewsheetAssemblyAgentController.HighlightRequest(
+         "Table1", null, null, null, null, null, "B", null, "#FFDDDD", null, List.of(),
+         false, true, "B2", 1);
+
+      Map<String, Object> out = controller.setHighlight("tok", request, "", principal());
+
+      verify(highlightService).set(eq("tok"), any(Principal.class), eq("Table1"), isNull(),
+                                   any(), eq(true), eq(""), eq("B2"), eq(1));
+      assertEquals("B2", out.get("renamedTo"));
+      assertEquals(1, out.get("position"));
+   }
+
    /** Bug #78567: the plugin relays this field, so its name and joining are the contract. */
    @Test
    void setHighlightReturnsTheJoinedWarningsUnderWarning() throws Exception {
       AssemblyHighlightService highlightService = mock(AssemblyHighlightService.class);
-      when(highlightService.set(any(), any(), any(), any(), any(), anyBoolean(), any()))
+      when(highlightService.set(any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any()))
          .thenReturn(new AssemblyHighlightService.SetResult(List.of("a", "b")));
       ViewsheetAssemblyAgentController controller = controllerWith(highlightService);
       var request = new ViewsheetAssemblyAgentController.HighlightRequest(
          "Table1", null, null, null, null, null, "HighRevenue", null, "#FFDDDD", null, List.of(),
-         false, false);
+         false, false, null, null);
 
       Map<String, Object> out = controller.setHighlight("tok", request, "", principal());
 
@@ -1296,6 +1315,26 @@ class ViewsheetAssemblyAgentControllerTest {
 
       verify(targetService).remove(eq("tok"), any(Principal.class), eq("Chart1"),
                                    eq(List.of(0, 2)), eq(""));
+   }
+
+   @Test
+   void editChartTargetForwardsTheIndexAndOnlyTheGivenFields() throws Exception {
+      ChartTargetLineService targetService = mock(ChartTargetLineService.class);
+      ViewsheetAssemblyAgentController controller = controllerWith(targetService);
+
+      controller.editChartTarget(
+         "tok",
+         new ViewsheetAssemblyAgentController.EditTargetRequest(
+            "Chart1", 1, null, null, "#cc0000", null, null, null, null, null, null, null, "1500000",
+            null, null, null, null, null, null, null),
+         "", principal());
+
+      ArgumentCaptor<ChartTargetLineService.EditFields> fields =
+         ArgumentCaptor.forClass(ChartTargetLineService.EditFields.class);
+      verify(targetService).edit(eq("tok"), any(Principal.class), eq("Chart1"), eq(1),
+                                 fields.capture(), eq(""));
+      assertEquals(List.of("lineColor", "to"), fields.getValue().given());
+      assertEquals("1500000", fields.getValue().to());
    }
 
    /** Feature enabled, only {@code targetService} wired -- for the target-line route tests. */
@@ -1745,6 +1784,7 @@ class ViewsheetAssemblyAgentControllerTest {
     * save must build a {@code GLOBAL_SCOPE} {@link AssetEntry} and persist under it, mirroring
     * {@code WorksheetAgentController.save()}'s already-working Save-As.
     */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveWithNameOnATemporaryEntrySavesAsANewGlobalAsset() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -1789,6 +1829,7 @@ class ViewsheetAssemblyAgentControllerTest {
     * whenever that entry was still {@code TEMPORARY_SCOPE} -- this agent path never did, leaving
     * an orphaned draft file behind on every first save.
     */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveOutOfTemporaryScopeDeletesTheOldEntrysAutosaveDraft() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -1821,6 +1862,7 @@ class ViewsheetAssemblyAgentControllerTest {
 
    /** Companion negative case: an ordinary re-save of an already-permanent entry must not touch
     *  the autosave draft -- there is no first-save transition to clean up after. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveOnAnAlreadyPermanentEntryDoesNotDeleteAnAutosaveDraft() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -1873,6 +1915,7 @@ class ViewsheetAssemblyAgentControllerTest {
    }
 
    /** A plain save on an already-saved viewsheet (no name) must keep saving in-place. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveWithoutNameOnAnAlreadySavedEntrySavesInPlace() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -1908,6 +1951,7 @@ class ViewsheetAssemblyAgentControllerTest {
     * is chosen separately there via {@code selectFolder()}). Only the leaf segment is validated
     * for banned characters/start character; the path separator itself must not be refused.
     */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveAcceptsALegalFolderPath() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -2008,6 +2052,7 @@ class ViewsheetAssemblyAgentControllerTest {
    }
 
    /** A name starting with a letter/digit is accepted -- companion positive case. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveAcceptsANameStartingWithALetterOrDigit() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -2073,6 +2118,7 @@ class ViewsheetAssemblyAgentControllerTest {
    }
 
    /** The same collision proceeds once confirmOverwrite:true is passed. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveWithNameCollidingButConfirmOverwriteTrueProceeds() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -2101,6 +2147,7 @@ class ViewsheetAssemblyAgentControllerTest {
    }
 
    /** No collision (the common case) must not be refused. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveWithNameNotCollidingSavesWithoutConfirmation() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -2134,6 +2181,7 @@ class ViewsheetAssemblyAgentControllerTest {
    // ---------------------------------------------------------------------------
 
    /** A successful save must flush any pending rename to dependent assets. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveCallsRenameDependencyCascade() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -2168,6 +2216,7 @@ class ViewsheetAssemblyAgentControllerTest {
     * renameDep never touches) is reloaded from the just-healed copy and the caller is told so;
     * write-then-renameDep order is unchanged.
     */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveReloadsRuntimeFromStorageWhenAPendingRenameWasApplied78662() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -2213,6 +2262,7 @@ class ViewsheetAssemblyAgentControllerTest {
    }
 
    /** R3-1: a just-saved runtime reloads even if its layouts compare unequal to the stored copy. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveReloadsEvenWhenLayoutsCompareUnequal78662() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -2258,6 +2308,7 @@ class ViewsheetAssemblyAgentControllerTest {
    }
 
    /** Bug #78662: a failed reload after save must not fail the save; it is reported as a warning. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveReportsWarningWhenTheReloadFailsAfterAPendingRename78662() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -2291,6 +2342,7 @@ class ViewsheetAssemblyAgentControllerTest {
    }
 
    /** Bug #78662: a save with nothing pending leaves the runtime alone, as before. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveDoesNotReloadRuntimeWhenNoRenameWasPending78662() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -6735,9 +6787,7 @@ class ViewsheetAssemblyAgentControllerTest {
 
    /**
     * Bug #79486: Share Bookmark / Share to All are evaluated against the real user's grants even
-    * though every plugin request carries a wiz-tagged principal. The engine here routes through a
-    * real {@link WizDelegatingCheckPermissionStrategy}, so a check that still passed the wiz-tagged
-    * principal would be approved unconditionally and these tests would fail.
+    * though every plugin request carries a wiz-tagged principal.
     */
    @Nested
    class WizPrincipalSharePermission {
@@ -6868,18 +6918,6 @@ class ViewsheetAssemblyAgentControllerTest {
             anyBoolean(), anyBoolean(), any());
       }
 
-      @Test
-      void otherPermissionsKeepTheWizBypass() throws Exception {
-         CheckPermissionStrategy delegate = deny("ShareBookmark");
-         WizDelegatingCheckPermissionStrategy strategy =
-            new WizDelegatingCheckPermissionStrategy(delegate);
-
-         // OpenBookmark is not carved out; Bookmark is, at the controller's call site (#81326)
-         assertTrue(strategy.checkPermission(wizUser(true), ResourceType.VIEWSHEET_ACTION,
-                                             "OpenBookmark", ResourceAction.READ));
-         verifyNoInteractions(delegate);
-      }
-
       private SRPrincipal wizUser(boolean withRoles) {
          IdentityID id = IdentityID.getIdentityIDFromKey("admin");
          IdentityID[] roles = withRoles ? new IdentityID[] {new IdentityID("Everyone", id.orgID)}
@@ -6916,8 +6954,7 @@ class ViewsheetAssemblyAgentControllerTest {
       private SecurityEngine engine(CheckPermissionStrategy delegate, boolean providerKnowsUser)
          throws Exception
       {
-         WizDelegatingCheckPermissionStrategy strategy =
-            new WizDelegatingCheckPermissionStrategy(delegate);
+         CheckPermissionStrategy strategy = delegate;
          SecurityEngine engine = mock(SecurityEngine.class);
          when(engine.checkPermission(any(), any(), nullable(String.class), any()))
             .thenAnswer(inv -> strategy.checkPermission(inv.getArgument(0), inv.getArgument(1),
@@ -6985,8 +7022,7 @@ class ViewsheetAssemblyAgentControllerTest {
          lenient().when(org.getOrganizationID()).thenReturn(ORG);
          lenient().when(provider.getOrganization(anyString())).thenReturn(org);
 
-         WizDelegatingCheckPermissionStrategy strategy = new WizDelegatingCheckPermissionStrategy(
-            new inetsoft.sree.security.DefaultCheckPermissionStrategy(provider));
+         CheckPermissionStrategy strategy = new inetsoft.sree.security.DefaultCheckPermissionStrategy(provider);
          engine = mock(SecurityEngine.class);
          when(engine.checkPermission(any(), any(), nullable(String.class), any()))
             .thenAnswer(inv -> strategy.checkPermission(inv.getArgument(0), inv.getArgument(1),
@@ -8588,6 +8624,7 @@ class ViewsheetAssemblyAgentControllerTest {
     * READ-only user. The save pre-check repeats them on a copy of the principal without the tag.
     */
    @Nested
+   @ExtendWith(SaveAuditStubs.class)
    class SaveWritePermission79530 {
       private org.mockito.MockedStatic<XSessionService> sessionService;
       private AssetRepository repo;
@@ -8665,7 +8702,7 @@ class ViewsheetAssemblyAgentControllerTest {
       }
 
       @Test
-      void checkRunsOnANonWizCopyThatSkipsTheLoginCheckAndKeepsTheRoles() throws Exception {
+      void checkRunsOnTheRequestPrincipal() throws Exception {
          stored("D");
          ViewsheetAssemblyAgentController controller = controller(saved("D"));
 
@@ -8673,13 +8710,8 @@ class ViewsheetAssemblyAgentControllerTest {
 
          ArgumentCaptor<Principal> checked = ArgumentCaptor.forClass(Principal.class);
          verify(repo).checkAssetPermission(checked.capture(), any(), eq(ResourceAction.WRITE));
-         SRPrincipal real = (SRPrincipal) checked.getValue();
-         assertFalse(SRPrincipal.isWizPrincipal(real));
-         assertTrue(real.isIgnoreLogin());
-         assertEquals(wiz.getName(), real.getName());
-         assertArrayEquals(wiz.getRoles(), real.getRoles());
-         // the original stays tagged, and the write itself still runs as it
-         assertTrue(SRPrincipal.isWizPrincipal(wiz));
+         // the check and the write both run as the request principal, with its real roles
+         assertSame(wiz, checked.getValue());
          verify(viewsheetService).setViewsheet(any(), any(), same(wiz), eq(true), eq(true));
       }
 

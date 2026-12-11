@@ -250,9 +250,18 @@ public class ScheduleTaskImportChangesetApplyService {
       mutationEntered.set(true);
       // Bug #78592, an overwrite keeps the task in the folder it is stored in, a save without a
       // folder entry puts it in the root folder and leaves its entry in the old folder
-      scheduleManager.setScheduleTask(taskId, staged, getFolderEntry(existing), user);
+      try {
+         scheduleManager.setScheduleTask(taskId, staged, getFolderEntry(existing), user);
+      }
+      catch(Exception e) {
+         ScheduleTaskAudit.write(user, ActionRecord.ACTION_NAME_IMPORT, taskId, false, messageOf(e));
+         throw e;
+      }
 
       boolean verified = scheduleManager.getScheduleTask(taskId) != null;
+      // EM's repository import records an imported task as Task / import, new or overwrite alike
+      ScheduleTaskAudit.write(user, ActionRecord.ACTION_NAME_IMPORT, taskId, verified,
+                              "schedule task not found after import");
       // A create that reads back nothing equals its pre-state (nothing existed), but an
       // overwrite that reads back nothing has already removed the task it replaced.
       String stillChanged = !verified && existing != null
@@ -301,17 +310,30 @@ public class ScheduleTaskImportChangesetApplyService {
       throws Exception
    {
       boolean verified;
+      // undoing a create deletes the task, undoing an overwrite restores (edits) it
+      String auditAction = undo.kind == UndoKind.CREATE ? ActionRecord.ACTION_NAME_DELETE :
+         ActionRecord.ACTION_NAME_EDIT;
 
-      if(undo.kind == UndoKind.CREATE) {
-         String orgId = undo.task.getOwner() == null ? null : undo.task.getOwner().getOrgID();
-         scheduleGateway.removeScheduleTask(undo.taskId, orgId, user);
-         verified = scheduleManager.getScheduleTask(undo.taskId) == null;
+      try {
+         if(undo.kind == UndoKind.CREATE) {
+            String orgId = undo.task.getOwner() == null ? null : undo.task.getOwner().getOrgID();
+            scheduleGateway.removeScheduleTask(undo.taskId, orgId, user);
+            verified = scheduleManager.getScheduleTask(undo.taskId) == null;
+         }
+         else {
+            // restore the overwritten task in the folder it was stored in
+            scheduleManager.setScheduleTask(undo.taskId, undo.task, getFolderEntry(undo.task),
+                                            user);
+            verified = scheduleManager.getScheduleTask(undo.taskId) != null;
+         }
       }
-      else {
-         // restore the overwritten task in the folder it was stored in
-         scheduleManager.setScheduleTask(undo.taskId, undo.task, getFolderEntry(undo.task), user);
-         verified = scheduleManager.getScheduleTask(undo.taskId) != null;
+      catch(Exception e) {
+         ScheduleTaskAudit.write(user, auditAction, undo.taskId, false, messageOf(e));
+         throw e;
       }
+
+      ScheduleTaskAudit.write(user, auditAction, undo.taskId, verified,
+                              "rollback did not restore the prior state");
 
       writeAudit(txId, task, undo.key, AdminChangeRecord.RISK_LOW, AdminChangeRecord.ACTION_ROLLBACK,
                 null, null, verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED,

@@ -18,6 +18,7 @@
 
 package inetsoft.web.wiz.controller;
 
+import inetsoft.web.wiz.WizUtil;
 import inetsoft.sree.security.ResourceAction;
 import inetsoft.sree.security.ResourceType;
 import inetsoft.sree.security.SecurityEngine;
@@ -104,7 +105,7 @@ public class WizAdditionalConnectionController {
             continue;
          }
 
-         boolean deletable = securityEngine.checkPermission(
+         boolean deletable = WizUtil.checkPermission(securityEngine,
             principal, ResourceType.DATA_SOURCE, base + "::" + name, ResourceAction.DELETE);
 
          connections.add(new WizAdditionalConnection(
@@ -346,8 +347,11 @@ public class WizAdditionalConnectionController {
       ConnectionStatus status;
 
       try {
+         // Audit under "Data Source/<path>" like the Portal/EM save.
+         String auditPath = databaseDatasourcesService.getDataSourceAuditPath(
+            base, definition, principal);
          status = databaseDatasourcesService.saveDatabase(
-            base, model, ActionRecord.ACTION_NAME_EDIT, principal);
+            base, model, ActionRecord.ACTION_NAME_EDIT, auditPath, null, principal);
       }
       catch(MessageException ex) {
          LOG.info("Additional connection save rejected for \"{}\": {}", base, ex.getMessage());

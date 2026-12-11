@@ -18,10 +18,14 @@
 
 package inetsoft.web.wiz.controller;
 
+import inetsoft.report.composition.ExpiredSheetException;
+import inetsoft.web.wiz.WizControllerErrorHandler;
+import inetsoft.web.wiz.WizPermissionDeniedException;
 import inetsoft.web.wiz.model.*;
 import inetsoft.web.wiz.service.UnsatisfiableBindingException;
 import inetsoft.web.wiz.service.WizAutoBindingService;
 import inetsoft.web.wiz.service.WizGeoService;
+import inetsoft.web.wiz.service.WizHyperlinkService;
 import inetsoft.web.wiz.service.WizVsService;
 import inetsoft.util.InvalidUserException;
 import org.slf4j.Logger;
@@ -43,11 +47,13 @@ import java.util.stream.Collectors;
 public class WizViewsheetController {
    public WizViewsheetController(WizVsService wizVsService,
                                   WizAutoBindingService wizAutoBindingService,
-                                  WizGeoService wizGeoService)
+                                  WizGeoService wizGeoService,
+                                  WizHyperlinkService wizHyperlinkService)
    {
       this.wizVsService = wizVsService;
       this.wizAutoBindingService = wizAutoBindingService;
       this.wizGeoService = wizGeoService;
+      this.wizHyperlinkService = wizHyperlinkService;
    }
 
    @PostMapping(value = "/viewsheet/create", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -62,6 +68,35 @@ public class WizViewsheetController {
                                                 Principal user)
    {
       return run("apply date comparison", () -> wizVsService.applyDateComparison(model, user));
+   }
+
+   /**
+    * Sets, replaces or (linkType "none") clears a hyperlink on a chat visualization, addressed by
+    * runtime id and a bound field, and persists it to the durable asset. The viz-chat counterpart
+    * of the Composer agent API's paired hyperlink write.
+    */
+   @PostMapping(value = "/viewsheet/hyperlink", produces = MediaType.APPLICATION_JSON_VALUE)
+   public ResponseEntity<?> setHyperlink(@RequestBody HyperlinkRequest request, Principal user) {
+      return run("set hyperlink", () -> wizHyperlinkService.setHyperlink(request, user));
+   }
+
+   /** Reads the hyperlink at the spot a {@link #setHyperlink} request would address. */
+   @PostMapping(value = "/viewsheet/hyperlink/read", produces = MediaType.APPLICATION_JSON_VALUE)
+   public ResponseEntity<?> readHyperlink(@RequestBody HyperlinkRequest request, Principal user) {
+      return run("read hyperlink", () -> wizHyperlinkService.readHyperlink(request, user));
+   }
+
+   /** Viewsheets the caller may link to, or with {@code describe} one target's parameters. */
+   @GetMapping(value = "/viewsheet/hyperlink/targets", produces = MediaType.APPLICATION_JSON_VALUE)
+   public ResponseEntity<?> listHyperlinkTargets(
+      @RequestParam(value = "folder", required = false) String folder,
+      @RequestParam(value = "query", required = false) String query,
+      @RequestParam(value = "limit", required = false) Integer limit,
+      @RequestParam(value = "describe", required = false) String describe,
+      Principal user)
+   {
+      return run("list hyperlink targets",
+                 () -> wizHyperlinkService.listTargets(folder, query, limit, describe, user));
    }
 
    @PostMapping(value = "/viewsheet/highlight", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -190,6 +225,13 @@ public class WizViewsheetController {
       try {
          return ResponseEntity.ok(body.run());
       }
+      // A denial that names what is missing and who can fix it. Not echoed as the bare "Forbidden"
+      // the SecurityException catch below gives: it is a java.lang.SecurityException, which that
+      // catch does not take, so without this it would reach the catch-all and answer 500.
+      catch(WizPermissionDeniedException e) {
+         LOG.warn("Wiz permission denied ({}): {}", action, e.getCode());
+         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(e.toBody());
+      }
       // Must precede the IllegalArgumentException catch below (it is a subclass), else it is shadowed.
       catch(UnsatisfiableBindingException e) {
          // Map.of rejects null values, and String.valueOf(null) would emit the literal
@@ -226,6 +268,12 @@ public class WizViewsheetController {
       // is would answer a question they should not get to ask.
       catch(inetsoft.sree.security.SecurityException | InvalidUserException e) {
          LOG.warn("Unauthorized wiz request ({}): {}", action, e.getMessage());
+         WizPermissionDeniedException denied = WizPermissionDeniedException.translate(e);
+
+         if(denied != null) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(denied.toBody());
+         }
+
          return ResponseEntity.status(HttpStatus.FORBIDDEN)
             .body(Map.of("error", "Forbidden"));
       }
@@ -239,7 +287,24 @@ public class WizViewsheetController {
          return ResponseEntity.status(e.getStatusCode().value())
             .body(Map.of("error", nullToEmpty(e.getReason())));
       }
+      // A runtime that expired and cannot be restored is the caller's stale state, not a server
+      // fault; the catch-all below would hide it as a generic, retryable 500.
+      catch(ExpiredSheetException e) {
+         LOG.warn("Runtime sheet not found ({}): {}", action, e.getMessage());
+         return ResponseEntity.status(HttpStatus.NOT_FOUND)
+            .body(Map.of("error", "Runtime not found: " +
+               WizControllerErrorHandler.expiredSheetMessage(e)));
+      }
       catch(Exception e) {
+         // the repository's refusal (AssetPermissionException) and the Visual Composer action
+         // refusal (a java.lang.SecurityException) are denials, not faults
+         WizPermissionDeniedException denied = WizPermissionDeniedException.translate(e);
+
+         if(denied != null) {
+            LOG.warn("Wiz permission denied ({}): {}", action, denied.getCode());
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(denied.toBody());
+         }
+
          LOG.error("Failed to {}", action, e);
          return ResponseEntity.internalServerError()
             .body(Map.of("error", "An unexpected error occurred. Please try again."));
@@ -253,5 +318,6 @@ public class WizViewsheetController {
    private final WizVsService wizVsService;
    private final WizAutoBindingService wizAutoBindingService;
    private final WizGeoService wizGeoService;
+   private final WizHyperlinkService wizHyperlinkService;
    private static final Logger LOG = LoggerFactory.getLogger(WizViewsheetController.class);
 }

@@ -106,11 +106,12 @@ class WizDatasourceAuditReachabilityTest {
 
       f.database.createDatabase(new WizDatabaseCreateRequest("folder", wiz("orders")), f.principal);
       verify(f.databaseService).saveDatabase(
-         eq("folder"), any(), eq(ActionRecord.ACTION_NAME_CREATE), eq(f.principal));
+         eq("folder"), any(), eq(ActionRecord.ACTION_NAME_CREATE), any(), any(), eq(f.principal));
 
       f.database.updateDatabase("folder/orders", wiz("orders"), f.principal);
       verify(f.databaseService).saveDatabase(
-         eq("folder/orders"), any(), eq(ActionRecord.ACTION_NAME_EDIT), eq(f.principal));
+         eq("folder/orders"), any(), eq(ActionRecord.ACTION_NAME_EDIT), any(), any(),
+         eq(f.principal));
    }
 
    // ---- tabular ----------------------------------------------------------------------------
@@ -202,7 +203,7 @@ class WizDatasourceAuditReachabilityTest {
          "db/orders", new WizAdditionalRemoveRequest(List.of("analytics"), false), f.principal);
 
       verify(f.databaseService, times(3)).saveDatabase(
-         eq("db/orders"), any(), eq(ActionRecord.ACTION_NAME_EDIT), eq(f.principal));
+         eq("db/orders"), any(), eq(ActionRecord.ACTION_NAME_EDIT), any(), any(), eq(f.principal));
    }
 
    @Test
@@ -215,7 +216,7 @@ class WizDatasourceAuditReachabilityTest {
          new WizDatabaseTestRequest("db/orders", wiz("orders")), f.principal);
       f.metadata.refreshMetadata(new WizMetadataRefreshRequest("db/orders"), f.principal);
 
-      verify(f.databaseService, never()).saveDatabase(any(), any(), any(), any());
+      verify(f.databaseService, never()).saveDatabase(any(), any(), any(), any(), any(), any());
       verify(f.datasources, never()).createNewDataSource(any(), anyBoolean(), any());
       verify(f.datasources, never()).updateDataSource(any(), any(), any());
       verify(f.datasources, never()).deleteDataSource(any(), any(), anyBoolean());
@@ -239,7 +240,7 @@ class WizDatasourceAuditReachabilityTest {
    private static WizDatabaseDefinition wiz(String name) {
       return new WizDatabaseDefinition(
          name, null, MySQLDatabaseType.TYPE, new WizNetworkLocation("h", 3306),
-         new WizAuthentication(true, "u", null), null, false, -1, 3, null, false, false);
+         new WizAuthentication(true, "u", null), null, false, -1, 3, null, false, false, null);
    }
 
    private static DatabaseDefinition storedDefinition(String name) {

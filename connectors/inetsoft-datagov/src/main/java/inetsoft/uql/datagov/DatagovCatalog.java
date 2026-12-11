@@ -100,8 +100,8 @@ final class DatagovCatalog {
 
             // Belt-and-suspenders: `only=datasets` is a real, server-side filter, but this is
             // cheap insurance against a response that includes a non-dataset asset (a chart, map,
-            // filtered view, story...) despite the filter -- those are not describable via
-            // rows.json, and emitting one here would only surface as a confusing describeDataset
+            // filtered view, story...) despite the filter -- those have no dataset columns to
+            // describe, and emitting one here would only surface as a confusing describeDataset
             // failure later.
             String type = getString(resource, "type");
 
@@ -111,7 +111,7 @@ final class DatagovCatalog {
                continue;
             }
 
-            datasets.add(new TabularDatasetRef(id));
+            datasets.add(new TabularDatasetRef(id, getString(resource, "name")));
          }
 
          offset += DISCOVERY_PAGE_SIZE;
@@ -139,23 +139,22 @@ final class DatagovCatalog {
       // An ABSOLUTE-PATH reference replaces base's whole path when resolved, keeping only
       // scheme+authority -- this reaches the site's classic API root regardless of whether the
       // operator's URL points at the site root or at one specific resource's full path (see A10).
-      URI target = base.resolve("/api/views/" + datasetId + "/rows.json?max_rows=0");
+      URI target = base.resolve("/api/views/" + datasetId + ".json");
       String context = "Socrata dataset '" + datasetId + "'";
 
       String json = DatagovRuntime.getSiteMetadata(ds, target.toString());
-      JsonObject root = parseObject(json, context);
-      JsonObject meta = root.getJsonObject("meta");
-      JsonObject view = meta == null ? null : meta.getJsonObject("view");
+      // the Views API metadata is the view itself; it carries the same columns the retired
+      // rows.json export did under meta.view, minus the system columns added back below
+      JsonObject view = parseObject(json, context);
+      JsonArray declaredColumns = view.getJsonArray("columns");
 
-      if(view == null) {
-         throw new Exception(context + " answered with no meta.view block.");
-      }
-
-      JsonArray rawColumns = view.getJsonArray("columns");
-
-      if(rawColumns == null || rawColumns.isEmpty()) {
+      if(declaredColumns == null || declaredColumns.isEmpty()) {
          throw new Exception(context + " declares no columns.");
       }
+
+      // rows.json always led with Socrata's system columns and the runtime still builds them, so
+      // the described columns must include them to equal what a build returns
+      JsonArray rawColumns = DatagovSoda.withSystemColumns(declaredColumns);
 
       List<TabularColumn> columns = new ArrayList<>();
       List<String> unrecognizedTypes = new ArrayList<>();
@@ -176,7 +175,8 @@ final class DatagovCatalog {
 
          String dataTypeName = getString(col, "dataTypeName");
          String xtype = "meta_data".equals(dataTypeName)
-            ? (NUMERIC_META_COLUMNS.contains(metaColumnKey(col, name))
+            ? (isEpochSecondsColumn(dataTypeName, col, name) ? XSchema.TIME_INSTANT
+               : NUMERIC_META_COLUMNS.contains(metaColumnKey(col, name))
                ? XSchema.DECIMAL : XSchema.STRING)
             : TYPES.get(dataTypeName);
 
@@ -208,15 +208,17 @@ final class DatagovCatalog {
 
       Map<String, String> params = new LinkedHashMap<>();
       // Fully filled, with no empty value -- once the dataset id is known the exact suffix that
-      // reproduces this dataset's rows is completely determined. The classic /api/views/{id}/
-      // rows.json path is used deliberately, not the modern /resource/{id}.json path: DatagovTable's
-      // constructor requires meta.view.columns + a data array-of-arrays, exactly and only what the
-      // classic endpoint returns.
-      params.put("suffix", "/api/views/" + datasetId + "/rows.json");
+      // reproduces this dataset's rows is completely determined. The SODA /resource/{id}.json
+      // path is the supported endpoint; the retired /api/views/{id}/rows.json suffix older saved
+      // queries carry is still accepted and translated at run time (see DatagovSoda).
+      params.put("suffix", "/resource/" + datasetId + ".json");
 
+      // sampleable (bug #82632): wiz reads one small, row-capped page per dataset through its
+      // generic tabular probe, so annotation gets real values for examples and filter matching;
+      // the declared columns carry none.
       return new TabularDatasetSchema(datasetId, columns,
          keyColumnName == null ? List.of() : List.of(keyColumnName), params, false,
-         datasetDescription(datasetId, view, unrecognizedTypes));
+         datasetDescription(datasetId, view, unrecognizedTypes), true);
    }
 
    /**
@@ -260,7 +262,7 @@ final class DatagovCatalog {
 
       text.append("Socrata dataset '").append(datasetId)
          .append("'. One row per record, columns read from the dataset's own declared metadata " +
-                 "(GET /api/views/").append(datasetId).append("/rows.json?max_rows=0) -- not a " +
+                 "(GET /api/views/").append(datasetId).append(".json) -- not a " +
                  "sample, so the column list is complete for the columns Socrata declares.");
 
       if(!unrecognizedTypes.isEmpty()) {
@@ -273,7 +275,7 @@ final class DatagovCatalog {
       return text.toString();
    }
 
-   private static JsonObject parseObject(String json, String context) throws Exception {
+   static JsonObject parseObject(String json, String context) throws Exception {
       JsonValue value;
 
       try(JsonReader reader = Json.createReader(new StringReader(json))) {
@@ -346,8 +348,9 @@ final class DatagovCatalog {
     * to {@code TIME_INSTANT} (a full timestamp), not a bare {@code DATE}. {@code fixed_timestamp}
     * and {@code floating_timestamp} map to {@code STRING} because the connector builds a String
     * for them (its {@code getClassName} only knows calendar_date as a date); {@code date} (epoch
-    * seconds) maps to {@code DECIMAL} because the connector builds a BigDecimal from the JSON
-    * number. {@code meta_data} is resolved per column, see {@link #NUMERIC_META_COLUMNS}.
+    * seconds, UTC) maps to {@code TIME_INSTANT} too: {@code DatagovTable} converts the JSON
+    * number to a date-time (Bug #82648), so a filter or month grouping on it works as on any date.
+    * {@code meta_data} is resolved per column, see {@link #NUMERIC_META_COLUMNS}.
     */
    private static final Map<String, String> TYPES = Map.ofEntries(
       Map.entry("text", XSchema.STRING),
@@ -358,7 +361,7 @@ final class DatagovCatalog {
       Map.entry("calendar_date", XSchema.TIME_INSTANT),
       Map.entry("fixed_timestamp", XSchema.STRING),
       Map.entry("floating_timestamp", XSchema.STRING),
-      Map.entry("date", XSchema.DECIMAL),
+      Map.entry("date", XSchema.TIME_INSTANT),
       Map.entry("point", XSchema.STRING),
       Map.entry("location", XSchema.STRING),
       Map.entry("phone", XSchema.STRING),
@@ -377,15 +380,31 @@ final class DatagovCatalog {
       Map.entry("meta_data", XSchema.STRING));
 
    /**
-    * The Socrata system columns whose values are JSON numbers (epoch seconds for the two
-    * timestamps), keyed without the leading colon of their {@code fieldName}. The other system
-    * columns (sid, id, created_meta, updated_meta, meta) are strings or null; live rows.json
-    * carries sid as a string such as "row-ypma~p3md-z6du".
+    * The Socrata system columns whose values are JSON numbers, keyed without the leading colon of
+    * their {@code fieldName}. {@code created_at}/{@code updated_at} are epoch seconds and are
+    * reported as {@code TIME_INSTANT} (see {@link #EPOCH_SECONDS_META_COLUMNS}); {@code position}
+    * stays a number. The other system columns (sid, id, created_meta, updated_meta, meta) are
+    * strings or null; the sid is a string such as "row-ypma~p3md-z6du".
     */
    private static final Set<String> NUMERIC_META_COLUMNS =
       Set.of("position", "created_at", "updated_at");
 
-   private static String metaColumnKey(JsonObject col, String name) {
+   /** System columns whose JSON numbers are epoch seconds (UTC). */
+   private static final Set<String> EPOCH_SECONDS_META_COLUMNS =
+      Set.of("created_at", "updated_at");
+
+   /**
+    * @return true if the column's JSON values are epoch seconds, so {@code DatagovTable} converts
+    *         them to dates: Socrata {@code date}, and the {@code created_at}/{@code updated_at}
+    *         system columns. Shared by the catalog (type) and the table (values) so the two agree.
+    */
+   static boolean isEpochSecondsColumn(String dataTypeName, JsonObject col, String name) {
+      return "date".equals(dataTypeName) ||
+         "meta_data".equals(dataTypeName) &&
+         EPOCH_SECONDS_META_COLUMNS.contains(metaColumnKey(col, name));
+   }
+
+   static String metaColumnKey(JsonObject col, String name) {
       String fieldName = getString(col, "fieldName");
       String key = fieldName == null || fieldName.isBlank() ? name : fieldName;
       return key.startsWith(":") ? key.substring(1) : key;

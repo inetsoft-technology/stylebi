@@ -25,6 +25,7 @@ import { StompClientConnection } from "../../../../../../shared/stomp/stomp-clie
 import { ViewsheetClientService } from "../../../common/viewsheet-client";
 import { draftTargetLabel, dynamicValueLabel, EditorContext, isDialogRadioSwitch } from "./editor-context";
 import { FollowFocusService } from "./services/follow-focus.service";
+import { ComposerClientService } from "../composer-client.service";
 import { FormsModule } from "@angular/forms";
 
 /**
@@ -75,6 +76,27 @@ export class ConnectToClaudeComponent implements OnInit, OnChanges, OnDestroy {
     */
    @Input() viewerMode = false;
 
+   /**
+    * Bug #82242. True for the Composer toolbar: the code pairs the whole Composer browser tab, not
+    * a sheet. It is minted on {@link composerClient}'s connection (which every sheet of the page
+    * shares, so it needs no sheet and outlives every sheet), with sheet type COMPOSER and no
+    * runtime. The code and the connected state belong to the tab and survive switching sheets.
+    * Pane hosts (script pane, formula editor) and the portal Viewer leave it false.
+    */
+   @Input() composerScope = false;
+   /** With {@link composerScope}: the page's Composer connection. */
+   @Input() composerClient?: ComposerClientService;
+   /**
+    * With {@link composerScope}: the sheet the user is looking at, if any, sent with the mint so
+    * the agent is also handed that sheet. Changing it does not reset the component.
+    */
+   @Input() focusedRuntimeId?: string | null;
+   /**
+    * With {@link composerScope}: whether an agent is connected to this Composer tab, as the server
+    * last said (ComposerAgentActiveCommand). What the connected status shows.
+    */
+   @Input() composerAgentConnected?: boolean;
+
    code: string | null = null;
    loading = false;
    error: string | null = null;
@@ -100,6 +122,10 @@ export class ConnectToClaudeComponent implements OnInit, OnChanges, OnDestroy {
 
    /** What the "Agent connected" status shows. */
    get isConnected(): boolean {
+      if(this.composerScope && this.composerAgentConnected !== undefined) {
+         return this.composerAgentConnected;
+      }
+
       if(!this.editorContext && this.sheetAgentConnected !== undefined) {
          return this.sheetAgentConnected;
       }
@@ -216,7 +242,23 @@ export class ConnectToClaudeComponent implements OnInit, OnChanges, OnDestroy {
 
    toggleFollowFocus(event: Event): void {
       const enabled = (event.target as HTMLInputElement).checked;
-      this.followFocusService.setEnabled(this.runtimeId, this.socketConnection, enabled);
+
+      if(this.composerScope && (!this.focusedRuntimeId || !this.socketConnection)) {
+         this.followFocusService.setFollowTabsEnabled(enabled);
+         return;
+      }
+
+      this.followFocusService.setEnabled(
+         this.composerScope ? this.focusedRuntimeId : this.runtimeId, this.socketConnection,
+         enabled);
+   }
+
+   /**
+    * The connection mints and join notices travel on: the page's Composer connection for a
+    * Composer-scope instance, otherwise the sheet's own.
+    */
+   private get connection(): { whenConnected(): any; connectionError(): any } | null {
+      return this.composerScope ? this.composerClient ?? null : this.socketConnection ?? null;
    }
 
    /**
@@ -224,6 +266,10 @@ export class ConnectToClaudeComponent implements OnInit, OnChanges, OnDestroy {
     * the exact shape the design spec's indicator calls for.
     */
    get currentTargetLabel(): string {
+      if(this.composerScope) {
+         return "This Composer tab";
+      }
+
       // A pane instance's session is scoped to its own location, never the whole sheet.
       const target = this.currentTarget ?? this.mintedEditorContext;
 
@@ -268,11 +314,11 @@ export class ConnectToClaudeComponent implements OnInit, OnChanges, OnDestroy {
     * displayed, long after the mint round-trip has completed and unsubscribed itself.
     */
    ngOnInit(): void {
-      if(!this.socketConnection) {
+      if(!this.connection) {
          return;
       }
 
-      this.connectSubscription = this.socketConnection.whenConnected().pipe(take(1)).subscribe(
+      this.connectSubscription = this.connection.whenConnected().pipe(take(1)).subscribe(
          (conn: StompClientConnection) => {
             this.joinedSubscription = conn.subscribe(
                "/user/commands/wiz/pairing/joined", (msg: any) => this.onJoined(msg));
@@ -287,7 +333,8 @@ export class ConnectToClaudeComponent implements OnInit, OnChanges, OnDestroy {
          this.reportPaneState();
       }
 
-      if(changes["runtimeId"] && !changes["runtimeId"].firstChange) {
+      // A Composer-scope code belongs to the tab, not to the sheet in focus (Bug #82242).
+      if(changes["runtimeId"] && !changes["runtimeId"].firstChange && !this.composerScope) {
          // The viewer re-opened in the same page
          // (reopenExpiredViewsheet) on the SAME socket, so the server never sees a socket close
          // and must be told to end the session paired to the runtime that is going away.
@@ -413,7 +460,16 @@ export class ConnectToClaudeComponent implements OnInit, OnChanges, OnDestroy {
       // is already down at click; anything delivered later is a genuine post-click error.
       let subscribing = true;
       let downAtClick: string | null = null;
-      this.connectErrorSubscription = this.socketConnection.connectionError().pipe(
+      const connection = this.connection;
+
+      if(!connection) {
+         this.loading = false;
+         this.error = "Not connected to the server. Please try again.";
+         this.activeRequest = null;
+         return;
+      }
+
+      this.connectErrorSubscription = connection.connectionError().pipe(
          filter((message) => message != null)
       ).subscribe((message) => {
          if(subscribing) {
@@ -436,7 +492,7 @@ export class ConnectToClaudeComponent implements OnInit, OnChanges, OnDestroy {
          settle(() => this.error = "Timed out connecting to the server. Please try again.");
       }, MINT_REQUEST_TIMEOUT_MS);
 
-      this.connectWaitSubscription = this.socketConnection.whenConnected().pipe(take(1))
+      this.connectWaitSubscription = connection.whenConnected().pipe(take(1))
          .subscribe((conn: StompClientConnection) => {
             if(request.settled) {
                return;
@@ -464,9 +520,12 @@ export class ConnectToClaudeComponent implements OnInit, OnChanges, OnDestroy {
                });
             });
 
-            const payload: any = { runtimeId: this.runtimeId, sheetType: this.sheetType };
+            const payload: any = this.composerScope
+               ? { sheetType: "COMPOSER", tabId: this.composerClient?.tabId ?? null,
+                   focusedRuntimeId: this.focusedRuntimeId ?? null }
+               : { runtimeId: this.runtimeId, sheetType: this.sheetType };
 
-            if(requestedContext) {
+            if(requestedContext && !this.composerScope) {
                payload.editorContext = requestedContext;
             }
 
@@ -495,7 +554,25 @@ export class ConnectToClaudeComponent implements OnInit, OnChanges, OnDestroy {
          return;
       }
 
-      if(!this.hasMinted || body.runtimeId !== this.runtimeId) {
+      if(!this.hasMinted) {
+         return;
+      }
+
+      // A Composer-scope code is joined as the Composer session; its notice names no sheet.
+      if(this.composerScope) {
+         if(body.sheetType !== "COMPOSER" || body.focusChanged) {
+            return;
+         }
+
+         this.zone.run(() => {
+            this.connected = true;
+            this.code = null;
+            this.error = null;
+         });
+         return;
+      }
+
+      if(body.sheetType === "COMPOSER" || body.runtimeId !== this.runtimeId) {
          return;
       }
 
@@ -561,6 +638,23 @@ export class ConnectToClaudeComponent implements OnInit, OnChanges, OnDestroy {
          (a.assembly ?? null) === (b.assembly ?? null) &&
          (a.name ?? null) === (b.name ?? null) &&
          (a.table ?? null) === (b.table ?? null);
+   }
+
+   /** Whether the Disconnect button shows: the Composer toolbar's instance while connected. */
+   get disconnectVisible(): boolean {
+      return this.composerScope && !this.viewerMode && this.isConnected;
+   }
+
+   /**
+    * Ends every agent connection to this Composer tab (Bug #83790). The displayed state is not
+    * changed here: the server answers with the command that flips it, so the toolbar never shows
+    * "disconnected" while the server still holds a pairing.
+    */
+   disconnectAgent(): void {
+      this.composerClient?.disconnectAgent();
+      this.code = null;
+      this.connected = false;
+      this.error = null;
    }
 
    onCopySuccess(): void {

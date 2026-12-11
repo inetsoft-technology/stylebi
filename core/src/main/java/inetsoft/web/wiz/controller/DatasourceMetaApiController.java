@@ -22,6 +22,8 @@ import inetsoft.sree.security.*;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.*;
+import inetsoft.uql.jdbc.JDBCDataSource;
+import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.web.composer.model.*;
 import inetsoft.web.portal.controller.database.DataSourceService;
 import inetsoft.web.wiz.WizUtil;
@@ -59,16 +61,23 @@ public class DatasourceMetaApiController {
 
    /**
     * Lists all data sources available in the repository that the user has READ permission for.
-    * Used by the MCP plugin's list_datasources tool.
+    * Used by the MCP plugin's list_datasources tool, and by wiz-services as the datasource ACL.
+    * <p>
+    * READ is checked on the request principal, which carries the user's real roles and groups.
+    * <p>
+    * Each entry also carries {@code physicalTableAccess} ("true"/"false"): always "true" for a
+    * non-JDBC source, and for a JDBC source whether the same real user holds the global Physical
+    * Table ACCESS permission. It does not change which entries are listed.
     */
    @GetMapping(value = "/v1/datasources", produces = MediaType.APPLICATION_JSON_VALUE)
    public List<Map<String, String>> listDatasources(Principal principal) throws Exception {
       String[] names = xrepository.getDataSourceFullNames();
       List<Map<String, String>> result = new ArrayList<>();
+      Principal reader = principal;
 
       for(String name : Arrays.stream(names).sorted().toArray(String[]::new)) {
          try {
-            if(!dataSourceService.checkPermission(name, ResourceAction.READ, principal)) {
+            if(!dataSourceService.checkPermission(name, ResourceAction.READ, reader)) {
                continue;
             }
 
@@ -76,6 +85,9 @@ public class DatasourceMetaApiController {
             Map<String, String> entry = new LinkedHashMap<>();
             entry.put("name", name);
             entry.put("type", ds != null ? ds.getType() : "unknown");
+            // a data source that can not be loaded has no id to give
+            entry.put("id", ds != null ? ensureDataSourceId(name) : null);
+            entry.put("physicalTableAccess", Boolean.toString(physicalTableAccess(name, ds, reader)));
             result.add(entry);
          }
          catch(Exception e) {
@@ -84,6 +96,31 @@ public class DatasourceMetaApiController {
       }
 
       return result;
+   }
+
+   private boolean physicalTableAccess(String name, XDataSource ds, Principal reader) {
+      if(!(ds instanceof JDBCDataSource)) {
+         return true;
+      }
+
+      try {
+         return dataSourceService.checkPhysicalTableAccess(reader);
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to check Physical Table access for data source {}: {}",
+                  name, e.getMessage());
+         return false;
+      }
+   }
+
+   private static String ensureDataSourceId(String name) {
+      try {
+         return DataSourceRegistry.getRegistry().ensureDataSourceId(name);
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to get the id of data source {}: {}", name, e.getMessage());
+         return null;
+      }
    }
 
    @PostMapping("/datasource/table/meta")
@@ -170,7 +207,7 @@ public class DatasourceMetaApiController {
     * returning an unpaged full listing.
     *
     * @param dsPath       the datasource name or path.
-    * @param nameContains optional case-insensitive substring filter on the dataset/table id.
+    * @param nameContains optional case-insensitive substring filter that matches the dataset/table id or the display name.
     * @param limit        optional page size; presence is what triggers paging.
     * @param cursor       the exact {@code nextCursor} a previous paged call returned.
     * @return tables (with catalog/schema/type) and OSI relationships.
@@ -203,7 +240,10 @@ public class DatasourceMetaApiController {
    }
 
    /**
-    * Gets the child nodes of the specified parent node.
+    * Gets the child nodes of the specified parent node -- the wiz annotation picker's tree.
+    * <p>
+    * Built for the request principal, so it shows only the data sources and worksheets the user
+    * may read.
     *
     * @return the child nodes.
     */
@@ -364,11 +404,31 @@ public class DatasourceMetaApiController {
    // A permission denial must surface as 403, not be swallowed to 400 by the catch-all below.
    // More specific than the Exception handler, so it wins for SecurityException within this
    // controller (a local handler also takes precedence over WizControllerErrorHandler).
+   // A local handler beats WizControllerErrorHandler, so the structured denial is answered here too.
+   @ExceptionHandler({ inetsoft.web.wiz.WizPermissionDeniedException.class,
+                       inetsoft.uql.asset.AssetPermissionException.class })
+   public org.springframework.http.ResponseEntity<Map<String, Object>> handlePermissionDenied(
+      RuntimeException e)
+   {
+      inetsoft.web.wiz.WizPermissionDeniedException denied =
+         inetsoft.web.wiz.WizPermissionDeniedException.translate(e);
+      LOG.warn("Wiz permission denied ({})", denied.getCode());
+      return org.springframework.http.ResponseEntity.status(
+         org.springframework.http.HttpStatus.FORBIDDEN).body(denied.toBody());
+   }
+
    @ExceptionHandler({ inetsoft.sree.security.SecurityException.class, java.lang.SecurityException.class })
    @ResponseStatus(org.springframework.http.HttpStatus.FORBIDDEN)
    @ResponseBody
-   public Map<String, String> handleSecurityException(Exception e) {
+   public Map<String, ?> handleSecurityException(Exception e) {
       LOG.warn("Unauthorized datasource metadata access: {}", e.getMessage());
+      inetsoft.web.wiz.WizPermissionDeniedException denied =
+         inetsoft.web.wiz.WizPermissionDeniedException.translate(e);
+
+      if(denied != null) {
+         return denied.toBody();
+      }
+
       return Map.of("error", "Forbidden",
                     "message", e.getMessage() != null ? e.getMessage() : "Forbidden");
    }

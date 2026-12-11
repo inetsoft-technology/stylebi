@@ -3820,8 +3820,13 @@ public abstract class GraphGenerator {
             break;
          }
 
-         elem.setWidthRatio(info.getUnitWidthRatio());
-         elem.setHeightRatio(info.getUnitHeightRatio());
+         AbstractChartInfo ainfo = info instanceof AbstractChartInfo a ? a : null;
+         elem.setWidthRatio(getRelationRatio(
+            info.isWidthResized(), info.getUnitWidthRatio(),
+            ainfo != null ? ainfo.getUnitWidthRatioPercent() : 0));
+         elem.setHeightRatio(getRelationRatio(
+            info.isHeightResized(), info.getUnitHeightRatio(),
+            ainfo != null ? ainfo.getUnitHeightRatioPercent() : 0));
          elements.add(elem);
       }
       else if(GraphTypes.isMekko(chartType)) {
@@ -4880,6 +4885,15 @@ public abstract class GraphGenerator {
 
       initElementTextID(elem, chartType);
       graph.addElement(elem);
+   }
+
+   /**
+    * Get the ratio a relation element draws an axis at. A resized axis takes the author's
+    * percent, as VGraphPair folds it against the initial ratio 1; an axis the author has not
+    * resized keeps no stale ratio.
+    */
+   private static double getRelationRatio(boolean resized, double ratio, double percent) {
+      return !resized ? 1 : percent >= 1 ? percent : ratio;
    }
 
    private void setColorFrameBrightness(GraphElement elem, ColorFrame frame, ColorFrame color0) {
@@ -7263,7 +7277,27 @@ public abstract class GraphGenerator {
    }
 
    protected VSFrameVisitor.FrameInitializer getFrameInitializer() {
-      return null;
+      return this::initLegendLabelFormat;
+   }
+
+   /**
+    * Tell a categorical colour frame the format its legend will show the values in, before its
+    * colours are synced. A colour assignment typed as the legend label (e.g. "FY2025") can only
+    * be recognised as a pin then; the legend text spec gets the user format later, in
+    * processColorLegend.
+    */
+   protected void initLegendLabelFormat(VisualFrame frame) {
+      LegendsDescriptor legends = desc == null ? null : desc.getLegendsDescriptor();
+
+      if(!(frame instanceof CategoricalColorFrame) || legends == null || frame.getField() == null) {
+         return;
+      }
+
+      LegendDescriptor colorDesc = GraphUtil.getLegendDescriptor(
+         info, legends, frame.getField(), Collections.emptyList(), ChartArea.COLOR_LEGEND);
+      TextSpec spec = colorDesc == null ? null :
+         GraphUtil.getTextSpec(colorDesc.getContentTextFormat(), getDefaultFormat(frame), null);
+      frame.setLabelFormat(spec == null ? null : spec.getFormat());
    }
 
    // mark the class so it could be removed to avoid accumulation of calc rows

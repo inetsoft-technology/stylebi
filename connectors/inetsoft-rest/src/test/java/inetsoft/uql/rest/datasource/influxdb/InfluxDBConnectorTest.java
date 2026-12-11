@@ -195,8 +195,9 @@ class InfluxDBConnectorTest {
 
       assertEquals(List.of("time", "usage_user"), result.columns);
       assertEquals(24, result.rows.size());
-      assertTrue(result.rows.get(0).get(0).toString().startsWith("2023-11-14 22:00"),
-                 String.valueOf(result.rows.get(0).get(0)));
+      // Bug #83250: a time with an offset (Z) is the instant, shown in the zone of the server
+      assertEquals(java.sql.Timestamp.from(java.time.Instant.parse("2023-11-14T22:00:00Z")),
+                   result.rows.get(0).get(0), String.valueOf(result.rows.get(0).get(0)));
       assertEquals(0.5, ((Number) result.rows.get(0).get(1)).doubleValue());
    }
 

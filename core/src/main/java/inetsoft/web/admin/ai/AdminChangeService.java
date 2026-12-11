@@ -229,6 +229,15 @@ public class AdminChangeService {
             LOG.error("Failed to write admin change audit record for transaction {}",
                       req.getTransactionId(), auditFailure);
          }
+
+         // The row Enterprise Manager's All Properties page writes for the same edit. That page
+         // gets it from an @Audited controller method, which this write never goes through.
+         // Reached only on the real write path: the fault-injection branch above returns before
+         // touching SreeEnv. A rollback is a real property write too, so it is recorded the same
+         // way (an edit, or a delete when the stored value was unset).
+         PropertyAudit.write(principal, name != null ? name.key() : req.getProperty(),
+                             desired == null, AdminChangeRecord.STATUS_VERIFIED.equals(status),
+                             error);
       }
 
       return result;

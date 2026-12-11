@@ -134,7 +134,7 @@ import { ScriptPropertyDialogComponent } from "../dialog/script/script-property-
 import { WSObjectType } from "../dialog/ws/new-worksheet-dialog.component";
 import { ClipboardService } from "./clipboard.service";
 import { ComponentsPane } from "./components-pane/components-pane.component";
-import { ComposerClientService } from "./composer-client.service";
+import { ComposerAgentState, ComposerClientService } from "./composer-client.service";
 import { ComposerRecentService } from "./composer-recent.service";
 import { ComposerTabModel } from "./composer-tab-model";
 import { ResizeHandlerService } from "./resize-handler.service";
@@ -337,9 +337,11 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    printLayout: boolean = false;
    sheets: Sheet[] = [];
 
-   get agentConnectedCount(): number {
-      return this.sheets.filter(s => s.agentConnected).length;
-   }
+   /**
+    * Whether an agent is connected to this Composer tab (Bug #82242), as the server last said. The
+    * toolbar's link icon shows it, whatever sheet is focused and however many are open.
+    */
+   composerAgentState: ComposerAgentState = { active: false };
    _focusedSheet: Sheet;
    touchDevice: boolean = false;
    lastClick: Point = new Point();
@@ -386,13 +388,19 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    tabContentEleToChild: ElementRef;
    openedTabs: ComposerTabModel[] = [];
    private _focusedTab: ComposerTabModel;
-   // Follow Focus tab switching (Bug #80379): a burst of agent edits becomes one switch, and the
-   // user's own tab click wins over the agent for a short while
-   static readonly FOCUS_HINT_COALESCE_MS = 150;
+   // Follow Focus tab switching (Bug #80379): the tab follows the agent once it settles on a
+   // sheet (no hint for the quiet period, last sheet wins), at the latest after the max wait,
+   // and an agent-driven switch is held for the dwell. The user's own tab click wins over the
+   // agent for a short while.
+   static readonly FOCUS_HINT_QUIET_MS = 750;
+   static readonly FOCUS_HINT_MAX_WAIT_MS = 3000;
+   static readonly FOCUS_HINT_DWELL_MS = 1500;
    static readonly FOCUS_HINT_SUPPRESS_AFTER_USER_TAB_MS = 2000;
    private pendingFocusRuntimeId: string = null;
+   private firstPendingHintTime = 0;
    private focusHintTimer: any = null;
    private lastUserTabSelectTime = 0;
+   private lastFollowSwitchTime = 0;
    private propertyDialogModal: NgbModalRef;
    dashboardTabModel: DashboardTabModel | null = null;
 
@@ -405,7 +413,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       private hyperLinkService: ShowHyperlinkService,
       private assetTreeService: AssetTreeService,
       private uiContextService: UIContextService,
-      private composerClient: ComposerClientService,
+      public composerClient: ComposerClientService,
       private composerRecentService: ComposerRecentService,
       private changeDetectorRef: ChangeDetectorRef,
       private http: HttpClient,
@@ -662,12 +670,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
          this.subscriptions = null;
       }
 
-      if(this.focusHintTimer != null) {
-         clearTimeout(this.focusHintTimer);
-         this.focusHintTimer = null;
-      }
-
-      this.pendingFocusRuntimeId = null;
+      this.discardFocusHint();
 
       if(this.composerClient) {
          this.composerClient.disconnect();
@@ -996,6 +999,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       // a user's tab click (the tab bar is the only caller): the agent's Follow Focus hints stand
       // back for a moment so they do not pull the user away from what they just chose
       this.lastUserTabSelectTime = Date.now();
+      this.discardFocusHint();
       this.selectTab(tab);
    }
 
@@ -1781,15 +1785,6 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       }
    }
 
-   /** Opens a blank viewsheet to anchor an AI agent connection started with no sheet focused. */
-   openNewViewsheetForAgent(): void {
-      this.scriptDisabled = true;
-      this.regionsDisabled = true;
-      this.openNewViewsheet(null);
-      const vs = this.sheets[this.sheets.length - 1];
-      this.toolbar.beginAutoConnect(vs, () => this.sheets.indexOf(vs) >= 0);
-   }
-
    openNewViewsheet(baseEntry: AssetEntry, gettingStarted?: boolean, isWiz?: boolean): void {
       if(baseEntry && baseEntry.folder && baseEntry.type === AssetType.FOLDER) {
          baseEntry = null;
@@ -1837,7 +1832,6 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
          this.pendingAgentCommands.delete(runtimeId);
 
          if(command) {
-            this.applyAgentActive(command);
             this.applyCloseRuntimeOnTabClose(command);
          }
       };
@@ -3086,15 +3080,46 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
          return;
       }
 
-      // the last sheet of a burst wins
-      this.pendingFocusRuntimeId = command.runtimeId;
+      const now = Date.now();
 
-      if(this.focusHintTimer == null) {
-         this.focusHintTimer = setTimeout(() => {
-            this.focusHintTimer = null;
-            this.zone.run(() => this.applyFocusHint());
-         }, ComposerMainComponent.FOCUS_HINT_COALESCE_MS);
+      // the user just chose a tab: a hint arriving now would act only after the quiet period,
+      // past the end of the user-click guard, so drop it here as well as when it acts
+      if(now - this.lastUserTabSelectTime <
+         ComposerMainComponent.FOCUS_HINT_SUPPRESS_AFTER_USER_TAB_MS)
+      {
+         return;
       }
+
+      if(this.pendingFocusRuntimeId == null) {
+         this.firstPendingHintTime = now;
+      }
+
+      // wait until the agent stops sending hints (the last sheet wins), but no longer than the
+      // max wait from the first hint of the run, and not inside the dwell of the last agent
+      // switch: a hint that comes too soon is deferred, never dropped
+      this.pendingFocusRuntimeId = command.runtimeId;
+      const delay = Math.max(
+         Math.min(ComposerMainComponent.FOCUS_HINT_QUIET_MS,
+            this.firstPendingHintTime + ComposerMainComponent.FOCUS_HINT_MAX_WAIT_MS - now),
+         this.lastFollowSwitchTime + ComposerMainComponent.FOCUS_HINT_DWELL_MS - now, 0);
+
+      if(this.focusHintTimer != null) {
+         clearTimeout(this.focusHintTimer);
+      }
+
+      this.focusHintTimer = setTimeout(() => {
+         this.focusHintTimer = null;
+         this.zone.run(() => this.applyFocusHint());
+      }, delay);
+   }
+
+   private discardFocusHint(): void {
+      if(this.focusHintTimer != null) {
+         clearTimeout(this.focusHintTimer);
+         this.focusHintTimer = null;
+      }
+
+      this.pendingFocusRuntimeId = null;
    }
 
    private applyFocusHint(): void {
@@ -3133,6 +3158,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
          return;
       }
 
+      this.lastFollowSwitchTime = Date.now();
       this.selectTab(tab);
    }
 
@@ -3140,6 +3166,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       this.composerClient.connect();
       this.composerClient.focusSheet.subscribe(
          (command: FocusSheetCommand) => this.onFocusSheetHint(command));
+      this.composerClient.agentState.subscribe(
+         (state: ComposerAgentState) => this.composerAgentState = state);
       this.composerClient.editAsset.subscribe((command: OpenComposerAssetCommand) => {
          this.zone.run(() => {
             if(command.viewsheet) {
@@ -3161,7 +3189,6 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
 
                this.composerRecentService.addRecentlyViewed(createAssetEntry(command.assetId));
                this.openViewsheet(command.assetId, false, command.runtimeId);
-               this.applyAgentActive(command);
                this.applyCloseRuntimeOnTabClose(command);
             }
             else if(command.wsWizard) {
@@ -3175,7 +3202,6 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                this.composerRecentService.addRecentlyViewed(createAssetEntry(command.assetId));
                this.pendingAgentCommands.set(command.runtimeId, command);
                this.openWorksheet(command.assetId, false, command.runtimeId);
-               this.applyAgentActive(command);
                this.applyCloseRuntimeOnTabClose(command);
 
                // a tab that was not created in this tick (modified-tab Discard dialog) applies
@@ -3186,31 +3212,6 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
             }
          });
       });
-   }
-
-   /**
-    * Sets the tab bar's agent-connected indicator on a sheet {@link openViewsheet}/
-    * {@link openWorksheet} just opened synchronously, from state carried on the same
-    * OpenComposerAssetCommand that opened it.
-    *
-    * <p>Deliberately not left to a separate SetAgentActiveCommand push: that command is only
-    * delivered to a tab already subscribed to its runtime's own channel, which this very
-    * OpenComposerAssetCommand is what establishes -- a push sent before this command arrives (the
-    * server's own agent-tool call sites used to do exactly that) has no subscriber yet and is
-    * silently lost. openViewsheet/openWorksheet create and push the sheet's model object onto
-    * this.sheets synchronously, so it can already be found here in the same tick.
-    */
-   private applyAgentActive(command: OpenComposerAssetCommand): void {
-      if(!command.agentActive || !command.runtimeId) {
-         return;
-      }
-
-      const sheet = this.sheets.find((s) => s.runtimeId === command.runtimeId);
-
-      if(sheet) {
-         sheet.agentConnected = true;
-         sheet.agentOwnerLabel = command.agentOwnerLabel;
-      }
    }
 
    /**

@@ -18,7 +18,7 @@
 package inetsoft.web.wiz.worksheet;
 
 import inetsoft.report.composition.RuntimeWorksheet;
-import inetsoft.uql.asset.EmbeddedTableAssembly;
+import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.Worksheet;
 import inetsoft.web.wiz.pairing.*;
 import inetsoft.web.wiz.script.ScriptTarget;
@@ -105,6 +105,62 @@ class WorksheetScriptServiceTest {
       assertEquals("Margin", req.name());
       assertEquals("field['price'] - field['cost']", req.expression());
       assertNull(req.type(), "type must never change through this pane -- null means unchanged");
+   }
+
+   private TableAssembly seedGroupedExpressionTable(String groupCol, String aggCol)
+      throws PairingException
+   {
+      seedExpressionColumn("Query1", "Margin", "field['price']", false);
+      Worksheet ws = editService.resolve("TOK", agent).getWorksheet();
+      TableAssembly t = (TableAssembly) ws.getAssembly("Query1");
+      AggregateInfo ainfo = new AggregateInfo();
+      ainfo.addGroup(new GroupRef(t.getColumnSelection(false).getAttribute(groupCol)));
+      ainfo.addAggregate(new AggregateRef(
+         t.getColumnSelection(false).getAttribute(aggCol), AggregateFormula.SUM));
+      t.setAggregateInfo(ainfo);
+      return t;
+   }
+
+   @Test
+   void refusesAPaneEditOfAnExpressionColumnThatIsNeitherGroupKeyNorAggregateInput()
+      throws Exception
+   {
+      seedGroupedExpressionTable("price", "cost");
+      JoinSession session =
+         sessionScopedTo(new EditorContext("worksheetExpression", "Query1", "Margin", null));
+      ScriptTarget target = ScriptTarget.of(ScriptTarget.Kind.WORKSHEET_EXPRESSION, "Query1", "Margin");
+
+      PairingException ex = assertThrows(PairingException.class,
+         () -> service.write(session, agent, target, "field['price'] * 2"));
+
+      assertTrue(ex.getMessage().contains("Margin") && ex.getMessage().contains("add_mirror"),
+                 ex.getMessage());
+      verify(worksheetController, never()).editOp(any(), any(), any());
+   }
+
+   @Test
+   void allowsAPaneEditOfAnExpressionColumnUsedAsGroupKeyOrAggregateInput() throws Exception {
+      TableAssembly t = seedGroupedExpressionTable("price", "cost");
+      AggregateInfo ainfo = new AggregateInfo();
+      ainfo.addGroup(new GroupRef(t.getColumnSelection(false).getAttribute("Margin")));
+      t.setAggregateInfo(ainfo);
+      JoinSession session =
+         sessionScopedTo(new EditorContext("worksheetExpression", "Query1", "Margin", null));
+      ScriptTarget target = ScriptTarget.of(ScriptTarget.Kind.WORKSHEET_EXPRESSION, "Query1", "Margin");
+
+      service.write(session, agent, target, "field['price'] * 2");
+
+      verify(worksheetController).editOp(eq("TOK"), any(EditRequest.class), eq(agent));
+
+      AggregateInfo asAggregate = new AggregateInfo();
+      asAggregate.addGroup(new GroupRef(t.getColumnSelection(false).getAttribute("price")));
+      asAggregate.addAggregate(new AggregateRef(
+         t.getColumnSelection(false).getAttribute("Margin"), AggregateFormula.SUM));
+      t.setAggregateInfo(asAggregate);
+
+      service.write(session, agent, target, "field['price'] * 3");
+
+      verify(worksheetController, times(2)).editOp(eq("TOK"), any(EditRequest.class), eq(agent));
    }
 
    /**

@@ -44,13 +44,12 @@ class WizPermissionsTest {
 
    private static final List<String> EXPECTED_END_USER = List.of(
       "plugin.use",
-      "portal.tab.chat", "portal.tab.visualizations", "portal.tab.datasources",
+      "portal.tab.chat", "portal.tab.visualizations",
       "portal.tab.annotation", "portal.tab.annotationBrowser", "portal.tab.documents",
       "portal.tab.boards",
       "chart.save", "chart.saveToBoard", "chart.export",
       "visualization.delete", "visualization.rename",
       "board.delete",
-      "datasource.create", "datasource.edit", "datasource.delete", "datasource.move",
       "document.create", "document.delete");
 
    @Test
@@ -62,15 +61,63 @@ class WizPermissionsTest {
    @Test
    void endUserPermissionsArePinned() {
       assertEquals(EXPECTED_END_USER, WizPermissions.END_USER);
-      assertEquals(20, WizPermissions.END_USER.size());
+      assertEquals(15, WizPermissions.END_USER.size());
    }
 
    @Test
    void allIsAdminThenEndUserWithoutDuplicates() {
-      assertEquals(35, WizPermissions.ALL.size());
+      assertEquals(30, WizPermissions.ALL.size());
       assertEquals(WizPermissions.ALL.size(), new HashSet<>(WizPermissions.ALL).size());
       assertEquals(WizPermissions.ADMIN, WizPermissions.ALL.subList(0, 15));
-      assertEquals(WizPermissions.END_USER, WizPermissions.ALL.subList(15, 35));
+      assertEquals(WizPermissions.END_USER, WizPermissions.ALL.subList(15, 30));
+   }
+
+   @Test
+   void retiredDataSourcesTabPermissionIsNotListed() {
+      assertFalse(WizPermissions.ALL.contains("portal.tab.datasources"));
+      assertFalse(WizPermissions.isEndUser("portal.tab.datasources"));
+   }
+
+   @Test
+   void defaultAllowIsTheBasicFunctionsOnly() {
+      assertEquals(List.of("plugin.use", "portal.tab.chat", "portal.tab.visualizations",
+                           "portal.tab.boards"), WizPermissions.DEFAULT_ALLOW);
+      // every default-allow permission is an end-user one, so an organization administrator may grant it
+      WizPermissions.DEFAULT_ALLOW.forEach(p -> assertTrue(WizPermissions.isEndUser(p), p));
+   }
+
+   @Test
+   void isDefaultAllowIsTrueOnlyForTheBasicFunctions() {
+      WizPermissions.DEFAULT_ALLOW.forEach(p -> assertTrue(WizPermissions.isDefaultAllow(p), p));
+      // the data operations are end-user permissions that are denied until granted
+      for(String p : List.of("chart.save", "chart.saveToBoard", "chart.export", "visualization.rename",
+                             "visualization.delete", "board.delete", "portal.tab.documents",
+                             "document.create", "document.delete", "portal.tab.annotation",
+                             "portal.tab.annotationBrowser"))
+      {
+         assertTrue(WizPermissions.isEndUser(p), p);
+         assertFalse(WizPermissions.isDefaultAllow(p), p);
+      }
+
+      WizPermissions.ADMIN.forEach(p -> assertFalse(WizPermissions.isDefaultAllow(p), p));
+      assertFalse(WizPermissions.isDefaultAllow("unknown.permission"));
+      assertFalse(WizPermissions.isDefaultAllow(null));
+   }
+
+   @Test
+   void theRetiredDataSourcesTabIsNotAllowedByDefaultEither() {
+      assertFalse(WizPermissions.isDefaultAllow("portal.tab.datasources"));
+   }
+
+   @Test
+   void dataSourceMutationKeysAreNotWizPermissions() {
+      // Data-source create/edit/delete/move are authorized by the real user's data-source rights,
+      // not by a Wiz entitlement key; the keys were removed and must not come back.
+      for(String key : List.of("datasource.create", "datasource.edit", "datasource.delete",
+                               "datasource.move"))
+      {
+         assertFalse(WizPermissions.ALL.contains(key), key);
+      }
    }
 
    @Test

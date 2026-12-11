@@ -19,10 +19,12 @@ package inetsoft.web.admin.ai.schedule;
 
 import inetsoft.web.api.schedule.*;
 import inetsoft.sree.SreeEnv;
+import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.schedule.ScheduleManager;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.util.MessageException;
 import inetsoft.util.Tool;
+import inetsoft.util.audit.ActionRecord;
 import inetsoft.util.audit.Audit;
 import inetsoft.util.audit.AdminChangeRecord;
 import inetsoft.web.admin.ai.AdminBackupService;
@@ -67,6 +69,7 @@ class ScheduleChangesetApplyServiceTest {
    private MockedStatic<Tool> tool;
    private MockedStatic<Audit> auditStatic;
    private Audit auditMock;
+   private MockedStatic<SUtil> sutilStatic;
 
    @BeforeEach void setUp() {
       planService = new ScheduleChangePlanService(scheduleGateway, scheduleManager);
@@ -85,6 +88,11 @@ class ScheduleChangesetApplyServiceTest {
          .thenAnswer(inv -> {
             String s = inv.getArgument(0);
 
+            // an empty password (an action that has none) is read back as it is
+            if(s.isEmpty()) {
+               return s;
+            }
+
             if(!s.startsWith("TKN:")) {
                throw new IllegalArgumentException("not a token");
             }
@@ -98,12 +106,28 @@ class ScheduleChangesetApplyServiceTest {
       auditMock = mock(Audit.class);
       auditStatic = mockStatic(Audit.class, withSettings().strictness(Strictness.LENIENT));
       auditStatic.when(Audit::getInstance).thenReturn(auditMock);
+
+      // Building a real ActionRecord needs the security engine; this stands in for the factory
+      // and keeps the arguments the service passes, so the tests assert what it asked for.
+      sutilStatic = mockStatic(SUtil.class, withSettings().strictness(Strictness.LENIENT));
+      sutilStatic.when(() -> SUtil.getUserName(any())).thenReturn("admin");
+      sutilStatic.when(() -> SUtil.getActionRecord(
+         any(String.class), any(String.class), any(String.class), any(String.class), any(),
+         any(), any(), anyBoolean())).thenAnswer(inv -> {
+            ActionRecord record = new ActionRecord();
+            record.setActionName(inv.getArgument(1));
+            record.setObjectName(inv.getArgument(2));
+            record.setObjectType(inv.getArgument(3));
+            record.setActionStatus(ActionRecord.ACTION_STATUS_SUCCESS);
+            return record;
+         });
    }
 
    @AfterEach void tearDown() {
       sreeEnv.close();
       tool.close();
       auditStatic.close();
+      sutilStatic.close();
    }
 
    // -------------------------------------------------------------------------
@@ -132,7 +156,7 @@ class ScheduleChangesetApplyServiceTest {
       verify(backupService, never()).backup(anyString());
       assertNull(result.rollbackFailures());
       verify(scheduleGateway).addScheduleTask(any(), eq(true), anyBoolean(), anyLong(), anyLong(),
-         any(), any(), any(), any(), any(), any(), any(), eq(user));
+         any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), eq(user));
       verify(scheduleGateway, never()).removeScheduleTask(anyString(), any(), eq(user));
    }
 
@@ -154,6 +178,149 @@ class ScheduleChangesetApplyServiceTest {
       assertEquals("snap-ref", result.backupRef());
       verify(backupService, times(1)).backup(anyString());
       verify(scheduleGateway).removeScheduleTask(eq("t1"), any(), eq(user));
+   }
+
+   // -------------------------------------------------------------------------
+   // Bug #83343: Enterprise Manager writes a Task / create and a Task / delete row to
+   // Modification History; the plugin apply must write the same rows.
+   // -------------------------------------------------------------------------
+
+   private List<ActionRecord> taskRecords() {
+      ArgumentCaptor<ActionRecord> cap = ArgumentCaptor.forClass(ActionRecord.class);
+      verify(auditMock, atLeast(0)).auditAction(cap.capture(), any());
+      return cap.getAllValues();
+   }
+
+   private ActionRecord onlyTaskRecord(String action) {
+      List<ActionRecord> rows = taskRecords().stream()
+         .filter(r -> action.equals(r.getActionName())).toList();
+      assertEquals(1, rows.size(), "rows for " + action);
+      assertEquals(ActionRecord.OBJECT_TYPE_TASK, rows.get(0).getObjectType());
+      return rows.get(0);
+   }
+
+   // Bug #83581, the create row is written by the create itself (ScheduleTaskService.createTask),
+   // as EM's New Task writes it, so the apply writes no task row of its own: a create that applied
+   // or failed here would otherwise be audited twice.
+   @Test void aCreateWritesNoTaskRowOfItsOwn() throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      String taskId = ScheduleManager.getTaskId(spec.getOwner().convertToKey(), spec.getName());
+      when(scheduleManager.getScheduleTask(taskId))
+         .thenReturn(null, null, sreeTask("t1", "admin"));
+      when(scheduleGateway.hasDeletePermission(taskId, user)).thenReturn(true);
+      lenient().when(backupService.backup(anyString())).thenReturn("snap-ref");
+
+      service.apply(applyRequest("create a task", createChange(spec)), user, null);
+
+      assertTrue(taskRecords().isEmpty());
+   }
+
+   @Test void aFailedCreateWritesNoTaskRowOfItsOwn() throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      String taskId = ScheduleManager.getTaskId(spec.getOwner().convertToKey(), spec.getName());
+      when(scheduleManager.getScheduleTask(taskId)).thenReturn(null);
+      when(scheduleGateway.hasDeletePermission(taskId, user)).thenReturn(true);
+      lenient().when(backupService.backup(anyString())).thenReturn("snap-ref");
+      doThrow(new IllegalStateException("save refused")).when(scheduleGateway).addScheduleTask(
+         any(), anyBoolean(), anyBoolean(), anyLong(), anyLong(), any(), any(), any(), any(),
+         any(), any(), any(), any(), any(), any(), eq(user));
+
+      service.apply(applyRequest("create a task", createChange(spec)), user, null);
+
+      assertTrue(taskRecords().isEmpty());
+   }
+
+   @Test void aCreateRefusedBeforeAnyWriteWritesNoRow() throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      String taskId = ScheduleManager.getTaskId(spec.getOwner().convertToKey(), spec.getName());
+      when(scheduleManager.getScheduleTask(taskId)).thenReturn(null);
+      when(scheduleGateway.hasDeletePermission(taskId, user)).thenReturn(true);
+      lenient().when(backupService.backup(anyString())).thenReturn("snap-ref");
+      doThrow(new IllegalStateException("owner refused")).when(scheduleGateway)
+         .checkAddScheduleTaskAllowed(any(), any(), eq(user));
+
+      service.apply(applyRequest("create a task", createChange(spec)), user, null);
+
+      assertTrue(taskRecords().stream()
+                    .noneMatch(r -> ActionRecord.ACTION_NAME_CREATE.equals(r.getActionName())));
+   }
+
+   @Test void aDeleteWritesOneDeleteRowForTheTask() throws Exception {
+      inetsoft.sree.schedule.ScheduleTask existing = sreeTask("t1", "admin");
+      when(scheduleManager.getScheduleTask("t1"))
+         .thenReturn(existing, existing, existing, null);
+      when(scheduleGateway.hasOwnerAdminPermission(any(), any(), eq(user))).thenReturn(true);
+      when(backupService.backup(anyString())).thenReturn("snap-ref");
+
+      service.apply(applyRequest("delete a task", deleteChange("t1")), user, null);
+
+      ActionRecord row = onlyTaskRecord(ActionRecord.ACTION_NAME_DELETE);
+      assertEquals(ActionRecord.ACTION_STATUS_SUCCESS, row.getActionStatus());
+   }
+
+   @Test void aFailedDeleteWritesAFailureRowWithTheMessage() throws Exception {
+      inetsoft.sree.schedule.ScheduleTask existing = sreeTask("t1", "admin");
+      when(scheduleManager.getScheduleTask("t1")).thenReturn(existing);
+      when(scheduleGateway.hasOwnerAdminPermission(any(), any(), eq(user))).thenReturn(true);
+      when(backupService.backup(anyString())).thenReturn("snap-ref");
+      doThrow(new IllegalStateException("in use")).when(scheduleGateway)
+         .removeScheduleTask(eq("t1"), any(), eq(user));
+
+      service.apply(applyRequest("delete a task", deleteChange("t1")), user, null);
+
+      ActionRecord row = onlyTaskRecord(ActionRecord.ACTION_NAME_DELETE);
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE, row.getActionStatus());
+      assertEquals("in use", row.getActionError());
+   }
+
+   @Test void aDeleteThatLeavesTheTaskWritesAFailureRow() throws Exception {
+      inetsoft.sree.schedule.ScheduleTask existing = sreeTask("t1", "admin");
+      when(scheduleManager.getScheduleTask("t1")).thenReturn(existing);
+      when(scheduleGateway.hasOwnerAdminPermission(any(), any(), eq(user))).thenReturn(true);
+      when(backupService.backup(anyString())).thenReturn("snap-ref");
+
+      service.apply(applyRequest("delete a task", deleteChange("t1")), user, null);
+
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE,
+                   onlyTaskRecord(ActionRecord.ACTION_NAME_DELETE).getActionStatus());
+   }
+
+   @Test void rollingBackACreateWritesADeleteRow() throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      String createdId = ScheduleManager.getTaskId(spec.getOwner().convertToKey(), spec.getName());
+      inetsoft.sree.schedule.ScheduleTask other = sreeTask("t2", "admin");
+      when(scheduleManager.getScheduleTask(createdId))
+         .thenReturn(null, null, sreeTask("t1", "admin"), null);
+      when(scheduleManager.getScheduleTask("t2")).thenReturn(other, other, other, other);
+      when(scheduleGateway.hasDeletePermission(createdId, user)).thenReturn(true);
+      when(scheduleGateway.hasOwnerAdminPermission(any(), any(), eq(user))).thenReturn(true);
+      when(backupService.backup(anyString())).thenReturn("snap-ref");
+
+      service.apply(applyRequest("two changes", createChange(spec), deleteChange("t2")), user,
+                    null);
+
+      List<ActionRecord> deletes = taskRecords().stream()
+         .filter(r -> ActionRecord.ACTION_NAME_DELETE.equals(r.getActionName())).toList();
+      // t2's own failed delete, and the rollback's delete of the task the plan created
+      assertEquals(2, deletes.size());
+      assertTrue(deletes.stream().anyMatch(
+         r -> ActionRecord.ACTION_STATUS_SUCCESS.equals(r.getActionStatus())));
+   }
+
+   @Test void anAuditFailureDoesNotReplaceTheApplyOutcome() throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      String taskId = ScheduleManager.getTaskId(spec.getOwner().convertToKey(), spec.getName());
+      when(scheduleManager.getScheduleTask(taskId))
+         .thenReturn(null, null, sreeTask("t1", "admin"));
+      when(scheduleGateway.hasDeletePermission(taskId, user)).thenReturn(true);
+      lenient().when(backupService.backup(anyString())).thenReturn("snap-ref");
+      doThrow(new RuntimeException("audit down")).when(auditMock)
+         .auditAdminChange(any(), any());
+
+      ApplyResult result = service.apply(applyRequest("create a task", createChange(spec)), user,
+                                         null);
+
+      assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
    }
 
    // Bug #81073: a delete whose owner is in the caller's organization and whose save dry-run
@@ -252,7 +419,7 @@ class ScheduleChangesetApplyServiceTest {
                   () -> service.apply(req, user, null));
       verify(scheduleGateway, never())
          .addScheduleTask(any(), anyBoolean(), anyBoolean(), anyLong(), anyLong(), any(), any(),
-                          any(), any(), any(), any(), any(), eq(user));
+                          any(), any(), any(), any(), any(), any(), any(), any(), eq(user));
    }
 
    @Test void applyThrowsWhenReviewOutcomeMissing() throws Exception {
@@ -285,7 +452,7 @@ class ScheduleChangesetApplyServiceTest {
       assertNotNull(ex.current());
       verify(scheduleGateway, never())
          .addScheduleTask(any(), anyBoolean(), anyBoolean(), anyLong(), anyLong(), any(), any(),
-                          any(), any(), any(), any(), any(), eq(user));
+                          any(), any(), any(), any(), any(), any(), any(), any(), eq(user));
    }
 
    @Test void rejectsABlankTaskToken() throws Exception {
@@ -320,7 +487,7 @@ class ScheduleChangesetApplyServiceTest {
          () -> service.apply(req, user, null));
       verify(scheduleGateway, never())
          .addScheduleTask(any(), anyBoolean(), anyBoolean(), anyLong(), anyLong(), any(), any(),
-                          any(), any(), any(), any(), any(), eq(user));
+                          any(), any(), any(), any(), any(), any(), any(), any(), eq(user));
    }
 
    // -------------------------------------------------------------------------
@@ -337,7 +504,7 @@ class ScheduleChangesetApplyServiceTest {
       lenient().when(backupService.backup(anyString())).thenReturn("snap-ref");
       doThrow(new IllegalStateException("boom")).when(scheduleGateway)
          .addScheduleTask(any(), anyBoolean(), anyBoolean(), anyLong(), anyLong(), any(), any(),
-                          any(), any(), any(), any(), any(), eq(user));
+                          any(), any(), any(), any(), any(), any(), any(), any(), eq(user));
 
       ScheduleApplyRequest req = applyRequest("create a task", createChange(spec));
 
@@ -363,7 +530,7 @@ class ScheduleChangesetApplyServiceTest {
       lenient().doThrow(new inetsoft.web.security.auth.UnauthorizedAccessException(
          "Unauthorized access to viewsheet X"))
          .when(scheduleGateway).checkAddScheduleTaskSavable(any(), anyBoolean(), anyBoolean(),
-            anyLong(), anyLong(), any(), any(), any(), any(), any(), isNotNull(), eq(user));
+            anyLong(), anyLong(), any(), any(), any(), any(), any(), isNotNull(), any(), eq(user));
 
       ApplyResult result =
          service.apply(applyRequest("create a task", createChange(spec)), user, "http://example.com/");
@@ -371,7 +538,7 @@ class ScheduleChangesetApplyServiceTest {
       assertEquals(AdminChangesetApplyService.STATUS_ROLLED_BACK, result.status());
       assertNull(result.rollbackFailures());
       verify(scheduleGateway, never()).addScheduleTask(any(), anyBoolean(), anyBoolean(), anyLong(),
-         anyLong(), any(), any(), any(), any(), any(), any(), any(), any());
+         anyLong(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
    }
 
    @Test void createRefusedBeforeAnyWriteIsRolledBackNotRollbackFailed() throws Exception {
@@ -389,7 +556,7 @@ class ScheduleChangesetApplyServiceTest {
       assertEquals(AdminChangesetApplyService.STATUS_ROLLED_BACK, result.status());
       assertNull(result.rollbackFailures());
       verify(scheduleGateway, never()).addScheduleTask(any(), anyBoolean(), anyBoolean(), anyLong(),
-         anyLong(), any(), any(), any(), any(), any(), any(), any(), any());
+         anyLong(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
    }
 
    // The before-state capture (the deep copy of the stored task and its permission, bug #78420)
@@ -607,6 +774,208 @@ class ScheduleChangesetApplyServiceTest {
    // helpers
    // -------------------------------------------------------------------------
 
+   // -------------------------------------------------------------------------
+   // Bug #82274: update, and a create in a folder
+   // -------------------------------------------------------------------------
+
+   private static ScheduleChangeRequest updateChange(String taskId, ScheduleTaskPatch patch) {
+      ScheduleChangeRequest change = new ScheduleChangeRequest();
+      change.setVerb(ScheduleChangeRequest.VERB_UPDATE);
+      change.setTaskId(taskId);
+      change.setPatch(patch);
+      return change;
+   }
+
+   private static ScheduleTaskPatch disablePatch() {
+      ScheduleTaskPatch patch = new ScheduleTaskPatch();
+      patch.setEnabled(false);
+      return patch;
+   }
+
+   private static inetsoft.sree.schedule.ScheduleTask disabledTask() {
+      inetsoft.sree.schedule.ScheduleTask task = sreeTask("t1", "admin");
+      task.setEnabled(false);
+      return task;
+   }
+
+   @Test void appliesAnUpdateAndReportsAppliedWhenTheStoredTaskIsThePlannedOne() throws Exception {
+      inetsoft.sree.schedule.ScheduleTask existing = sreeTask("t1", "admin");
+      ScheduleTaskPatch patch = disablePatch();
+      when(scheduleManager.getScheduleTask("t1"))
+         .thenReturn(existing)         // preview
+         .thenReturn(existing)         // re-resolve inside apply()
+         .thenReturn(existing)         // apply: capture before-state
+         .thenReturn(disabledTask());  // apply: verify
+      when(scheduleGateway.buildUpdatedTask(eq("t1"), eq(patch), any(), eq(user)))
+         .thenAnswer(inv -> disabledTask());
+      lenient().when(backupService.backup(anyString())).thenReturn("snap-ref");
+
+      ApplyResult result = service.apply(applyRequest("disable a task", updateChange("t1", patch)),
+                                         user, null);
+
+      assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
+      assertNull(result.rollbackFailures());
+      verify(scheduleGateway).storeUpdatedTask(eq("t1"), any(), any(), eq(user));
+      verify(scheduleGateway, never()).removeScheduleTask(anyString(), any(), any());
+      verify(scheduleGateway, never()).addScheduleTask(any(), anyBoolean(), anyBoolean(), anyLong(),
+         anyLong(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+   }
+
+   // An update whose stored result is not the planned task is restored from the pre-image captured
+   // during apply, in the folder the task was in.
+   @Test void restoresThePreImageWhenTheStoredTaskIsNotThePlannedOne() throws Exception {
+      inetsoft.sree.schedule.ScheduleTask existing = sreeTask("t1", "admin");
+      ScheduleTaskPatch patch = disablePatch();
+      when(scheduleManager.getScheduleTask("t1"))
+         .thenReturn(existing)   // preview
+         .thenReturn(existing)   // re-resolve inside apply()
+         .thenReturn(existing)   // apply: capture before-state
+         .thenReturn(existing)   // apply: verify, still enabled so not the planned task
+         .thenReturn(existing);  // rollback verify, the pre-image is back
+      when(scheduleGateway.buildUpdatedTask(eq("t1"), eq(patch), any(), eq(user)))
+         .thenAnswer(inv -> disabledTask());
+      lenient().when(backupService.backup(anyString())).thenReturn("snap-ref");
+
+      ApplyResult result = service.apply(applyRequest("disable a task", updateChange("t1", patch)),
+                                         user, null);
+
+      assertEquals(AdminChangesetApplyService.STATUS_ROLLED_BACK, result.status());
+      ArgumentCaptor<inetsoft.sree.schedule.ScheduleTask> restored =
+         ArgumentCaptor.forClass(inetsoft.sree.schedule.ScheduleTask.class);
+      verify(scheduleManager).setScheduleTask(eq("t1"), restored.capture(), any(), eq(user), any());
+      assertTrue(restored.getValue().isEnabled());
+      assertNotSame(existing, restored.getValue());
+   }
+
+   @Test void reportsRollbackFailedWhenTheRestoredTaskIsNotThePreImage() throws Exception {
+      inetsoft.sree.schedule.ScheduleTask existing = sreeTask("t1", "admin");
+      ScheduleTaskPatch patch = disablePatch();
+      when(scheduleManager.getScheduleTask("t1"))
+         .thenReturn(existing)
+         .thenReturn(existing)
+         .thenReturn(existing)
+         .thenReturn(existing)           // verify: not the planned task
+         .thenReturn(disabledTask());    // rollback verify: still not the pre-image
+      when(scheduleGateway.buildUpdatedTask(eq("t1"), eq(patch), any(), eq(user)))
+         .thenAnswer(inv -> disabledTask());
+      lenient().when(backupService.backup(anyString())).thenReturn("snap-ref");
+
+      ApplyResult result = service.apply(applyRequest("disable a task", updateChange("t1", patch)),
+                                         user, null);
+
+      assertEquals(AdminChangesetApplyService.STATUS_ROLLBACK_FAILED, result.status());
+      assertFalse(result.rollbackFailures().isEmpty());
+   }
+
+   private static inetsoft.sree.schedule.ScheduleTask zonedTask(String zone, boolean enabled) {
+      inetsoft.sree.schedule.ScheduleTask task = sreeTask("t1", "admin");
+      task.setTimeZone(zone);
+      task.setEnabled(enabled);
+      return task;
+   }
+
+   private void applyZoneUpdate(inetsoft.sree.schedule.ScheduleTask existing,
+                                ScheduleTaskPatch patch, inetsoft.sree.schedule.ScheduleTask planned,
+                                inetsoft.sree.schedule.ScheduleTask readBack, String expectedStatus)
+      throws Exception
+   {
+      lenient().when(scheduleGateway.previewConditionResets(anyList(), eq(user)))
+         .thenReturn(java.util.Collections.singletonList(null));
+      when(scheduleManager.getScheduleTask("t1"))
+         .thenReturn(existing)    // preview
+         .thenReturn(existing)    // re-resolve inside apply()
+         .thenReturn(existing)    // apply: capture before-state
+         .thenReturn(readBack)    // apply: verify
+         .thenReturn(existing);   // rollback verify, when there is one
+      when(scheduleGateway.buildUpdatedTask(eq("t1"), eq(patch), any(), eq(user)))
+         .thenAnswer(inv -> planned);
+      lenient().when(backupService.backup(anyString())).thenReturn("snap-ref");
+
+      ApplyResult result = service.apply(applyRequest("zone", updateChange("t1", patch)), user, null);
+
+      assertEquals(expectedStatus, result.status());
+   }
+
+   private inetsoft.sree.schedule.ScheduleTask storedByUpdate() throws Exception {
+      ArgumentCaptor<inetsoft.sree.schedule.ScheduleTask> stored =
+         ArgumentCaptor.forClass(inetsoft.sree.schedule.ScheduleTask.class);
+      verify(scheduleGateway).storeUpdatedTask(eq("t1"), stored.capture(), any(), eq(user));
+      return stored.getValue();
+   }
+
+   @Test void updateSetsTheTaskTimeZoneAndVerifiesItAgainstThePlan() throws Exception {
+      ScheduleTaskPatch patch = new ScheduleTaskPatch();
+      patch.setTimeZone("Asia/Tokyo");
+
+      applyZoneUpdate(zonedTask(null, true), patch, zonedTask("Asia/Tokyo", true),
+                      zonedTask("Asia/Tokyo", true), AdminChangesetApplyService.STATUS_APPLIED);
+
+      assertEquals("Asia/Tokyo", storedByUpdate().getTimeZone());
+   }
+
+   @Test void updateClearsTheTaskTimeZoneAndVerifiesItAgainstThePlan() throws Exception {
+      ScheduleTaskPatch patch = new ScheduleTaskPatch();
+      patch.setTimeZone("");
+
+      applyZoneUpdate(zonedTask("Asia/Tokyo", true), patch, zonedTask(null, true),
+                      zonedTask(null, true), AdminChangesetApplyService.STATUS_APPLIED);
+
+      assertNull(storedByUpdate().getTimeZone());
+   }
+
+   // C1: a patch that does not name the zone keeps it, also when it replaces the conditions
+   @Test void updateWithoutATimeZoneKeepsTheStoredZoneAcrossAConditionReplacement() throws Exception {
+      inetsoft.web.api.schedule.TimeCondition time = new inetsoft.web.api.schedule.TimeCondition();
+      time.setHour(5);
+      ScheduleTaskPatch patch = new ScheduleTaskPatch();
+      patch.setEnabled(false);
+      patch.setConditions(List.of(time));
+
+      applyZoneUpdate(zonedTask("Europe/Paris", true), patch, zonedTask("Europe/Paris", false),
+                      zonedTask("Europe/Paris", false), AdminChangesetApplyService.STATUS_APPLIED);
+
+      assertEquals("Europe/Paris", storedByUpdate().getTimeZone());
+   }
+
+   // the zone is part of the pre-image: a failed verification puts the original zone back
+   @Test void rollbackOfAnUpdateRestoresTheOriginalTaskTimeZone() throws Exception {
+      ScheduleTaskPatch patch = new ScheduleTaskPatch();
+      patch.setTimeZone("Asia/Tokyo");
+      inetsoft.sree.schedule.ScheduleTask existing = zonedTask("Europe/Paris", true);
+
+      // the store reads back the old zone, so it is not the planned task
+      applyZoneUpdate(existing, patch, zonedTask("Asia/Tokyo", true), existing,
+                      AdminChangesetApplyService.STATUS_ROLLED_BACK);
+
+      ArgumentCaptor<inetsoft.sree.schedule.ScheduleTask> restored =
+         ArgumentCaptor.forClass(inetsoft.sree.schedule.ScheduleTask.class);
+      verify(scheduleManager).setScheduleTask(eq("t1"), restored.capture(), any(), eq(user), any());
+      assertEquals("Europe/Paris", restored.getValue().getTimeZone());
+      assertNotSame(existing, restored.getValue());
+   }
+
+   @Test void createsInTheFolderTheChangeNames() throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      String taskId = ScheduleManager.getTaskId(spec.getOwner().convertToKey(), spec.getName());
+      ScheduleChangeRequest change = createChange(spec);
+      change.setPath("Finance/Reports");
+      inetsoft.uql.asset.AssetEntry folder = new inetsoft.uql.asset.AssetEntry(
+         inetsoft.uql.asset.AssetRepository.GLOBAL_SCOPE,
+         inetsoft.uql.asset.AssetEntry.Type.SCHEDULE_TASK_FOLDER, "Finance/Reports", null);
+      when(scheduleGateway.resolveCreateFolder("Finance/Reports", user)).thenReturn(folder);
+      when(scheduleManager.getScheduleTask(taskId))
+         .thenReturn(null)
+         .thenReturn(null)
+         .thenReturn(sreeTask("t1", "admin"));
+      when(scheduleGateway.hasDeletePermission(taskId, user)).thenReturn(true);
+
+      ApplyResult result = service.apply(applyRequest("create in a folder", change), user, null);
+
+      assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
+      verify(scheduleGateway).addScheduleTask(any(), eq(true), anyBoolean(), anyLong(), anyLong(),
+         any(), any(), any(), any(), any(), any(), any(), eq(folder), any(), any(), eq(user));
+   }
+
    private ScheduleApplyRequest applyRequest(String task, ScheduleChangeRequest... changes)
       throws Exception
    {
@@ -680,5 +1049,184 @@ class ScheduleChangesetApplyServiceTest {
       task.setOwner(new IdentityID(owner, "host-org"));
       task.setEnabled(true);
       return task;
+   }
+
+   @Test void createPassesTheTaskTimeZoneToTheGateway() throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      String taskId = ScheduleManager.getTaskId(spec.getOwner().convertToKey(), spec.getName());
+      ScheduleChangeRequest change = createChange(spec);
+      change.setTimeZone("Asia/Tokyo");
+      when(scheduleManager.getScheduleTask(taskId))
+         .thenReturn(null)
+         .thenReturn(null)
+         .thenReturn(sreeTask("t1", "admin"));
+      when(scheduleGateway.hasDeletePermission(taskId, user)).thenReturn(true);
+
+      ApplyResult result = service.apply(applyRequest("create with a zone", change), user, null);
+
+      assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
+      verify(scheduleGateway).addScheduleTask(any(), eq(true), anyBoolean(), anyLong(), anyLong(),
+         any(), any(), any(), any(), any(), any(), any(), any(), eq("Asia/Tokyo"), any(), eq(user));
+   }
+
+   @Test void createWithoutATimeZonePassesNone() throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      String taskId = ScheduleManager.getTaskId(spec.getOwner().convertToKey(), spec.getName());
+      when(scheduleManager.getScheduleTask(taskId))
+         .thenReturn(null)
+         .thenReturn(null)
+         .thenReturn(sreeTask("t1", "admin"));
+      when(scheduleGateway.hasDeletePermission(taskId, user)).thenReturn(true);
+
+      service.apply(applyRequest("create", createChange(spec)), user, null);
+
+      verify(scheduleGateway).addScheduleTask(any(), eq(true), anyBoolean(), anyLong(), anyLong(),
+         any(), any(), any(), any(), any(), any(), any(), any(), isNull(), any(), eq(user));
+   }
+
+   // -------------------------------------------------------------------------
+   // email zip password (Bug #82325, G1)
+   // -------------------------------------------------------------------------
+
+   private static EmailZipPasswordSpec zipSpec(int index, String password) {
+      EmailZipPasswordSpec spec = new EmailZipPasswordSpec();
+      spec.setActionIndex(index);
+      spec.setPassword(password);
+      return spec;
+   }
+
+   private static inetsoft.web.api.schedule.ViewsheetAction zippedAction(boolean emailZip) {
+      inetsoft.web.api.schedule.ViewsheetAction action =
+         new inetsoft.web.api.schedule.ViewsheetAction();
+      action.setViewsheet("1^128^__NULL__^Examples/Sales Summary^host-org");
+      action.setEmails(List.of("qa@example.com"));
+      action.setEmailZip(emailZip);
+      return action;
+   }
+
+   @Test void aCreateHandsItsZipPasswordsToTheGateway() throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      spec.setActions(List.of(zippedAction(true)));
+      ScheduleChangeRequest change = createChange(spec);
+      EmailZipPasswordSpec entry = zipSpec(0, "PW-PLACEHOLDER-ZIP-1");
+      change.setEmailZipPasswords(List.of(entry));
+      String taskId = ScheduleManager.getTaskId(spec.getOwner().convertToKey(), spec.getName());
+      when(scheduleManager.getScheduleTask(taskId))
+         .thenReturn(null)
+         .thenReturn(null)
+         .thenReturn(sreeTask("t1", "admin"));
+      when(scheduleGateway.hasDeletePermission(taskId, user)).thenReturn(true);
+      lenient().when(scheduleGateway.viewsheetExists(anyString())).thenReturn(true);
+
+      ApplyResult result = service.apply(applyRequest("create a zipped task", change), user, null);
+
+      assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
+      // both the no-write save check and the write carry the entries
+      verify(scheduleGateway, atLeastOnce()).checkAddScheduleTaskSavable(any(), anyBoolean(),
+         anyBoolean(), anyLong(), anyLong(), any(), any(), any(), any(), any(), any(),
+         eq(List.of(entry)), eq(user));
+      verify(scheduleGateway).addScheduleTask(any(), eq(true), anyBoolean(), anyLong(), anyLong(),
+         any(), any(), any(), any(), any(), any(), any(), any(), any(), eq(List.of(entry)),
+         eq(user));
+      assertFalse(result.toString().contains("PW-PLACEHOLDER-ZIP-1"));
+   }
+
+   // C2: a create without entries passes none
+   @Test void aCreateWithoutZipPasswordsPassesNone() throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      String taskId = ScheduleManager.getTaskId(spec.getOwner().convertToKey(), spec.getName());
+      when(scheduleManager.getScheduleTask(taskId))
+         .thenReturn(null)
+         .thenReturn(null)
+         .thenReturn(sreeTask("t1", "admin"));
+      when(scheduleGateway.hasDeletePermission(taskId, user)).thenReturn(true);
+
+      service.apply(applyRequest("create a task", createChange(spec)), user, null);
+
+      verify(scheduleGateway).addScheduleTask(any(), eq(true), anyBoolean(), anyLong(), anyLong(),
+         any(), any(), any(), any(), any(), any(), any(), any(), any(), isNull(), eq(user));
+   }
+
+   @Test void aCreateWithAZipPasswordOnAnActionWithoutEmailZipIsRefusedBeforeAnyWrite()
+      throws Exception
+   {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      spec.setActions(List.of(zippedAction(false)));
+      ScheduleChangeRequest change = createChange(spec);
+      change.setEmailZipPasswords(List.of(zipSpec(0, "PW-PLACEHOLDER-ZIP-1")));
+      String taskId = ScheduleManager.getTaskId(spec.getOwner().convertToKey(), spec.getName());
+      lenient().when(scheduleManager.getScheduleTask(taskId)).thenReturn(null);
+      lenient().when(scheduleGateway.hasDeletePermission(taskId, user)).thenReturn(true);
+      lenient().when(scheduleGateway.viewsheetExists(anyString())).thenReturn(true);
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> applyRequest("create a zipped task", change));
+
+      assertTrue(ex.getMessage().contains("emailZip"), ex.getMessage());
+      assertFalse(ex.getMessage().contains("PW-PLACEHOLDER-ZIP-1"));
+      verify(scheduleGateway, never()).addScheduleTask(any(), anyBoolean(), anyBoolean(), anyLong(),
+         anyLong(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+   }
+
+   @Test void anUpdateHandsItsZipPasswordsToTheGatewayInThePatch() throws Exception {
+      inetsoft.sree.schedule.ScheduleTask existing = sreeTask("t1", "admin");
+      when(scheduleManager.getScheduleTask("t1"))
+         .thenReturn(existing)         // preview
+         .thenReturn(existing)         // re-resolve inside apply()
+         .thenReturn(existing)         // apply: capture before-state
+         .thenReturn(disabledTask());  // apply: verify
+      lenient().when(scheduleGateway.viewsheetExists(anyString())).thenReturn(true);
+      ScheduleTaskPatch patch = new ScheduleTaskPatch();
+      patch.setActions(List.of(zippedAction(true)));
+      patch.setEmailZipPasswords(List.of(zipSpec(0, "PW-PLACEHOLDER-ZIP-1")));
+      when(scheduleGateway.buildUpdatedTask(eq("t1"), eq(patch), any(), eq(user)))
+         .thenAnswer(inv -> disabledTask());
+      lenient().when(backupService.backup(anyString())).thenReturn("snap-ref");
+
+      service.apply(applyRequest("zip an action", updateChange("t1", patch)), user, null);
+
+      org.mockito.ArgumentCaptor<ScheduleTaskPatch> captor =
+         org.mockito.ArgumentCaptor.forClass(ScheduleTaskPatch.class);
+      verify(scheduleGateway, atLeastOnce()).buildUpdatedTask(eq("t1"), captor.capture(), any(),
+                                                              eq(user));
+      assertTrue(captor.getAllValues().stream().allMatch(p -> p.getEmailZipPasswords() != null &&
+         p.getEmailZipPasswords().get(0).getActionIndex() == 0));
+   }
+
+   private static inetsoft.sree.schedule.ScheduleTask zippedStored(String password) {
+      inetsoft.sree.schedule.ScheduleTask task = sreeTask("t1", "admin");
+      inetsoft.sree.schedule.ViewsheetAction action = new inetsoft.sree.schedule.ViewsheetAction();
+      action.setViewsheet("1^128^__NULL__^Examples/Census^host-org");
+      action.setEmails("qa@example.com");
+      action.setFileFormat("PDF");
+      action.setCompressFile(true);
+      action.setPassword(password);
+      task.addAction(action, "http://host:8080/sree/");
+      task.addCondition(inetsoft.sree.schedule.TimeCondition.at(1, 30, 0));
+      return task;
+   }
+
+   // review r1 F1: replacing a zip password is planned and the post-write check still passes
+   @Test void rotatingAZipPasswordIsPlannedAndVerifiedAfterTheWrite() throws Exception {
+      when(scheduleManager.getScheduleTask("t1"))
+         .thenReturn(zippedStored("PW-PLACEHOLDER-ZIP-1"))   // preview
+         .thenReturn(zippedStored("PW-PLACEHOLDER-ZIP-1"))   // re-resolve inside apply()
+         .thenReturn(zippedStored("PW-PLACEHOLDER-ZIP-1"))   // apply: capture before-state
+         // apply: verify, read back from the store
+         .thenReturn(ScheduleChangesetApplyService.deepCopy(zippedStored("PW-PLACEHOLDER-ZIP-2")));
+      lenient().when(scheduleGateway.viewsheetExists(anyString())).thenReturn(true);
+      ScheduleTaskPatch patch = new ScheduleTaskPatch();
+      patch.setActions(List.of(zippedAction(true)));
+      patch.setEmailZipPasswords(List.of(zipSpec(0, "PW-PLACEHOLDER-ZIP-2")));
+      when(scheduleGateway.buildUpdatedTask(eq("t1"), eq(patch), any(), eq(user)))
+         .thenAnswer(inv -> zippedStored("PW-PLACEHOLDER-ZIP-2"));
+      lenient().when(backupService.backup(anyString())).thenReturn("snap-ref");
+
+      ApplyResult result = service.apply(applyRequest("rotate zip password",
+                                                      updateChange("t1", patch)), user, null);
+
+      assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
+      verify(scheduleGateway).storeUpdatedTask(eq("t1"), any(), any(), eq(user));
+      assertFalse(result.toString().contains("PW-PLACEHOLDER-ZIP"));
    }
 }
