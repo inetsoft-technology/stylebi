@@ -19,29 +19,70 @@
   <div class="color-pane">
     <div class="color-pane__top">
       @if (!isDC && isVS && !frameModel.colorValueFrame) {
-        <label class="share-color-option">
-          <input type="checkbox" class="form-check-input" [(ngModel)]="frameModel.shareColors"
-            (ngModelChange)="shareColorsChange($event)"/>
-          _#(Share Colors)
-        </label>
+        <div class="color-pane__scope" role="group" aria-label="_#(Color scope)">
+          <button type="button" class="color-pane__scope-option"
+            [class.color-pane__scope-option--on]="frameModel.shareColors"
+            [attr.aria-pressed]="!!frameModel.shareColors"
+            (click)="setShareColors(true)">_#(Shared)</button>
+          <button type="button" class="color-pane__scope-option"
+            [class.color-pane__scope-option--on]="!frameModel.shareColors"
+            [attr.aria-pressed]="!frameModel.shareColors"
+            (click)="setShareColors(false)">_#(This chart)</button>
+        </div>
       }
-      <div class="color-pane__buttons">
-        @if (!isDC && isVS && isDimension()) {
-          <button type="button" class="color-pane__icon-button" title="_#(Assign Fixed Mapping)"
-            aria-label="_#(Assign Fixed Mapping)"
-            [disabled]="frameModel.colorValueFrame" (click)="clickColorMappingButton()">
-            <i class="color-fill-icon icon-size-small" aria-hidden="true"></i>
+      @if (colorsEditable) {
+        <div class="color-pane__buttons">
+          @if (!isDC && isVS && isDimension()) {
+            <button type="button" class="color-pane__icon-button" title="_#(Assign Fixed Mapping)"
+              aria-label="_#(Assign Fixed Mapping)"
+              [disabled]="frameModel.colorValueFrame" (click)="clickColorMappingButton()">
+              <i class="color-fill-icon icon-size-small" aria-hidden="true"></i>
+            </button>
+          }
+          <button type="button" class="color-pane__icon-button" title="_#(Select Palette)"
+            aria-label="_#(Select Palette)"
+            [disabled]="frameModel.colorValueFrame" (click)="clickPaletteButton()">
+            <i class="palette-icon icon-size-small" aria-hidden="true"></i>
           </button>
-        }
-        <button type="button" class="color-pane__icon-button" title="_#(Select Palette)"
-          aria-label="_#(Select Palette)"
-          [disabled]="frameModel.colorValueFrame" (click)="clickPaletteButton()">
-          <i class="palette-icon icon-size-small" aria-hidden="true"></i>
-        </button>
-      </div>
+        </div>
+      }
     </div>
 
-    @if (isPaneVisible()) {
+    @if (sharingUi) {
+      <p class="color-pane__hint color-pane__scope-hint">
+        @if (!frameModel.shareColors) {
+          _#(share.colors.scope.chart)
+        }
+        @else if (sharedView === 'join') {
+          _#(share.colors.scope.join)
+        }
+        @else {
+          _#(share.colors.scope.shared)
+        }
+      </p>
+    }
+
+    @if (sharingUi && frameModel.shareColors && sharedView === 'join') {
+      <div class="color-pane__join">
+        @if (sharedPreview.length > 0) {
+          <div class="color-pane__join-swatches" role="img" aria-label="_#(Shared colors)">
+            @for (c of sharedPreview; track $index) {
+              <span class="color-pane__join-swatch" [style.background-color]="c"></span>
+            }
+          </div>
+        }
+        <button type="button" class="color-pane__assign" data-test="assign-shared"
+          (click)="setSharedMode('assign')">_#(Assign shared colors)</button>
+      </div>
+    }
+
+    <!-- with nothing shared yet there is nothing to go back to -->
+    @if (sharingUi && frameModel.shareColors && sharedView === 'assign' && hasShared) {
+      <button type="button" class="color-pane__back" data-test="back-to-join"
+        (click)="setSharedMode('join')">&larr; _#(Back to join)</button>
+    }
+
+    @if (colorsEditable && isPaneVisible()) {
       <p class="color-pane__hint">
         _#(Colors are assigned to the values in order. More colors follow after the eighth.)
       </p>
@@ -83,7 +124,7 @@
         }
       }
     }
-    @if (!isDC && showColorValueFrame()) {
+    @if (colorsEditable && !isDC && showColorValueFrame()) {
       <label class="color-value-frame">
         <input type="checkbox" class="form-check-input" [(ngModel)]="frameModel.colorValueFrame"/>
         _#(Use Column Values as Colors)
@@ -91,8 +132,10 @@
     }
 
     <div class="color-pane__footer">
-      <button type="button" class="btn btn-secondary" title="_#(Reset to Default)"
-        [disabled]="isResetted()" (click)="reset()">_#(Reset to Default)</button>
+      @if (colorsEditable) {
+        <button type="button" class="btn btn-secondary" title="_#(Reset to Default)"
+          [disabled]="isResetted()" (click)="reset()">_#(Reset to Default)</button>
+      }
       <button type="button" class="btn btn-primary" title="_#(Apply)"
         (click)="applyClick()">_#(Apply)</button>
     </div>
@@ -104,7 +147,7 @@
         <label class="share-color-option">
           <input type="checkbox" [(ngModel)]="frameModel.shareColors"
             (ngModelChange)="shareColorsChange($event)"/>
-          _#(Share Colors)
+          _#(Match other charts)
         </label>
       }
       @if (!isDC && isVS && isDimension()) {

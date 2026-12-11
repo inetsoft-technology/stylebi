@@ -287,6 +287,11 @@ public class CategoricalColorFrameWrapper extends ColorFrameWrapper {
          final String value = clrsNode.getAttribute("value");
          frame.setUseGlobal("true".equals(value));
       }
+      else {
+         // a frame saved without <useGlobal> predates the explicit setting, when it was on;
+         // keep it, the default for a new frame is now off
+         frame.setUseGlobal(true);
+      }
 
       clrsNode = Tool.getChildNodeByTagName(tag, "shareColors");
 

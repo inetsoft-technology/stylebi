@@ -153,6 +153,31 @@ public class CategoricalColorModel extends ColorFrameModel {
       this.shareColors = shareColors;
    }
 
+   /**
+    * @return the palette saved with the sheet for the charts that share colors on this field, one
+    * color per palette index, empty if none has been assigned. Read only: the client shows it
+    * as what joining the shared colors gives.
+    */
+   public String[] getSharedColors() {
+      return sharedColors;
+   }
+
+   public void setSharedColors(String[] sharedColors) {
+      this.sharedColors = sharedColors == null ? new String[0] : sharedColors;
+   }
+
+   /**
+    * @return true if the user chose to assign the palette of this chart as the shared palette
+    * with this apply. Without it applying never changes the shared palette.
+    */
+   public boolean isAssignSharedPalette() {
+      return assignSharedPalette;
+   }
+
+   public void setAssignSharedPalette(boolean assignSharedPalette) {
+      this.assignSharedPalette = assignSharedPalette;
+   }
+
    public Integer getDateFormat() {
       return dateFormat;
    }
@@ -187,8 +212,10 @@ public class CategoricalColorModel extends ColorFrameModel {
    private String[] defaultColors;
    private ColorMapModel[] colorMaps = new ColorMapModel[0];
    private ColorMapModel[] globalColorMaps = new ColorMapModel[0];
-   private boolean useGlobal = true;
-   private boolean shareColors = true;
+   private boolean useGlobal = false;
+   private boolean shareColors = false;
+   private String[] sharedColors = new String[0];
+   private boolean assignSharedPalette = false;
    private boolean colorValueFrame;
    private Integer dateFormat;
    private boolean hidden;

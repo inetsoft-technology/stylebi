@@ -48,6 +48,10 @@ export class CategoricalColorModel extends ColorFrameModel {
    globalColorMaps: ColorMap[];
    useGlobal: boolean;
    shareColors: boolean;
+   // the palette saved with the dashboard for charts sharing colors on this field (read only)
+   sharedColors?: string[];
+   // set for one apply when the user assigns this chart's palette as the shared palette
+   assignSharedPalette?: boolean;
    dateFormat: number;
    colorValueFrame?: boolean;
    hidden?: boolean;

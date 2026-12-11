@@ -234,7 +234,10 @@ class FunnelColorOrderRenderTest {
    private static VSAestheticRef color() {
       VSAestheticRef color = new VSAestheticRef();
       color.setALLDataRef(dim("Stage"));
-      color.setVisualFrameWrapper(new CategoricalColorFrameWrapper());
+      CategoricalColorFrameWrapper wrapper = new CategoricalColorFrameWrapper();
+      // a new frame no longer shares by default; these tests are about charts that do
+      wrapper.setShareColors(true);
+      color.setVisualFrameWrapper(wrapper);
       return color;
    }
 

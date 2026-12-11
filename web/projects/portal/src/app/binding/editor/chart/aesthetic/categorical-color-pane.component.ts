@@ -76,6 +76,10 @@ export class CategoricalColorPane extends CategoricalFramePane implements OnInit
    customChartFrames: string[];
    // null until the user opens or closes "More colors"; then it follows moreColorsOpen
    private moreColorsToggled: boolean | null = null;
+   // on the Shared side: joining only follows the shared colors, assigning edits them. Never
+   // saved, so the pane always opens on joining and nothing is published by accident.
+   sharedMode: "join" | "assign" = "join";
+   private assignSnapshot: { colors: string[], globalColorMaps: ColorMap[] } | null = null;
 
    constructor(private modalService: NgbModal, private modelService: ModelService,
                private uiContextService: UIContextService,
@@ -322,17 +326,91 @@ export class CategoricalColorPane extends CategoricalFramePane implements OnInit
    }
 
    applyClick() {
+      // only assigning changes the shared palette; joining and applying leaves it as it is
+      this.frameModel.assignSharedPalette =
+         this.sharingUi && !!this.frameModel.shareColors && this.sharedView === "assign";
       this.apply.emit(false);
+      this.sharedMode = "join";
+      this.assignSnapshot = null;
+   }
+
+   /** Whether the Shared / This chart switch and its explanation are shown. */
+   get sharingUi(): boolean {
+      return !this.isDC && this.isVS && !this.frameModel?.colorValueFrame;
+   }
+
+   /** Whether any chart has assigned shared colors for this field yet, a palette or mappings. */
+   get hasShared(): boolean {
+      return (this.frameModel?.sharedColors?.length ?? 0) > 0 ||
+         !!this.frameModel?.globalColorMaps?.some(m => !!m.color);
+   }
+
+   /**
+    * What the Shared side shows. Joining needs something to join, so until colors have been
+    * shared the only choice is to assign them.
+    */
+   get sharedView(): "join" | "assign" {
+      return this.hasShared ? this.sharedMode : "assign";
+   }
+
+   /**
+    * Whether the swatches and mapping can be edited. Not while only joining the shared colors:
+    * there is nothing to change then.
+    */
+   get colorsEditable(): boolean {
+      return !this.sharingUi || !this.frameModel.shareColors || this.sharedView === "assign";
+   }
+
+   /** The first few shared colors, as the preview of joining. */
+   get sharedPreview(): string[] {
+      return (this.frameModel?.sharedColors || []).slice(0, this.NUM_EDITORS);
+   }
+
+   setSharedMode(mode: "join" | "assign") {
+      if(mode === this.sharedMode) {
+         return;
+      }
+
+      if(mode === "assign") {
+         // edit the shared palette from where it is now, not from this chart's own colors
+         this.assignSnapshot = {
+            colors: [...(this.frameModel.colors || [])],
+            globalColorMaps: [...(this.frameModel.globalColorMaps || [])]
+         };
+         const shared = this.frameModel.sharedColors || [];
+
+         for(let i = 0; i < shared.length && i < this.frameModel.colors.length; i++) {
+            this.frameModel.colors[i] = shared[i];
+         }
+      }
+      else if(this.assignSnapshot) {
+         // back to join drops what was edited while assigning
+         this.frameModel.colors = this.assignSnapshot.colors;
+         this.frameModel.globalColorMaps = this.assignSnapshot.globalColorMaps;
+         this.assignSnapshot = null;
+      }
+
+      this.sharedMode = mode;
+   }
+
+   setShareColors(share: boolean) {
+      if(!!this.frameModel.shareColors !== share) {
+         this.frameModel.shareColors = share;
+         // joining always starts as joining
+         this.sharedMode = "join";
+         this.assignSnapshot = null;
+         this.shareColorsChange(share);
+      }
    }
 
    shareColorsChange(share: boolean) {
       this.frameModel.useGlobal = share;
       this.frameModel.shareColors = share;
 
-      if(share) {
-         this.frameModel.globalColorMaps = this.frameModel.colorMaps;
-      }
-      else {
+      // joining the shared colors adopts what the dashboard already has, loaded below. This
+      // chart's own mappings are not sent as the shared ones, only an edit made while shared
+      // is. Leaving keeps a copy of the shared colors as this chart's own.
+      if(!share) {
          this.frameModel.colorMaps = this.frameModel.globalColorMaps;
       }
 

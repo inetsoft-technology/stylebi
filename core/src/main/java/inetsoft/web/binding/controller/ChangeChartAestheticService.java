@@ -26,6 +26,7 @@ import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.graph.GraphUtil;
 import inetsoft.report.internal.graph.ChangeChartDataProcessor;
 import inetsoft.report.internal.graph.ChangeChartProcessor;
+import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
@@ -151,6 +152,10 @@ public class ChangeChartAestheticService {
          BindingModel binding = bindingFactory.createModel(assembly);
          SetVSBindingModelCommand bcommand = new SetVSBindingModelCommand(binding);
          dispatcher.sendCommand(bcommand);
+      }
+
+      if("color".equals(event.getFieldType())) {
+         coreLifecycleService.refreshSharingCharts(rvs, assembly, dispatcher);
       }
 
       return null;

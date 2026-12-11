@@ -390,6 +390,23 @@ async function dismissColorMappingDialog(mode: DismissMode, frame: CategoricalCo
    await userEvent.click(trigger);
    fixture.detectChanges();
    await fixture.whenStable();
+
+   // a chart joining shared colors edits them only after choosing to assign; with nothing shared
+   // yet the pane goes straight to assigning
+   if(useGlobal) {
+      await waitFor(() => {
+         expect(document.querySelector(
+            "categorical-color-pane [data-test='assign-shared'], " +
+            "categorical-color-pane [title='_#(Assign Fixed Mapping)']")).toBeTruthy();
+      });
+      const assign = document.querySelector(
+         "categorical-color-pane [data-test='assign-shared']") as HTMLElement;
+
+      if(assign) {
+         await userEvent.click(assign);
+      }
+   }
+
    const icon = await waitFor(() => {
       const found = document.querySelector(
          "categorical-color-pane [title='_#(Assign Fixed Mapping)']") as HTMLElement;

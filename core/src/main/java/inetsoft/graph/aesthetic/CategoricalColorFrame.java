@@ -773,8 +773,9 @@ public class CategoricalColorFrame extends ColorFrame implements CategoricalFram
    private Set<Object> derived = new HashSet<>(1);
    private Color defaultColor = null;
    private ArrayList<Color> negcolors = new ArrayList<>();
-   private boolean useGlobal = true;
-   private boolean shareColors = true;
+   // a new frame keeps its own colors; sharing with other charts is an explicit choice
+   private boolean useGlobal = false;
+   private boolean shareColors = false;
    private transient CategoricalScale unassignedScale;
    private transient ArrayList<Color> unusedColors;
    private ReentrantLock unusedLock = new ReentrantLock();

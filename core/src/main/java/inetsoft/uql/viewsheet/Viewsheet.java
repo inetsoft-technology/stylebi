@@ -156,6 +156,7 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
       this.childrenIds = new ArrayList<>();
       this.addActionListener(listener);
       dimensionColors = new HashMap<>();
+      sharedPalettes = new HashMap<>();
       sharedFrames = new HashMap<>();
    }
 
@@ -1640,6 +1641,10 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
 
          if(dimensionColors != null) {
             vs.dimensionColors = new HashMap<>(dimensionColors);
+         }
+
+         if(sharedPalettes != null) {
+            vs.sharedPalettes = new HashMap<>(sharedPalettes);
          }
 
          if(calcmap != null) {
@@ -3924,6 +3929,7 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
     */
    public void copyDimensionColors(Viewsheet vs) {
       this.dimensionColors.putAll(vs.dimensionColors);
+      this.sharedPalettes.putAll(vs.sharedPalettes);
    }
 
    /**
@@ -3976,6 +3982,47 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
     */
    public void clearDimensionColors() {
       dimensionColors.clear();
+      sharedPalettes.clear();
+   }
+
+   /**
+    * Get the palette that charts sharing the colors of a column all use, one color per palette
+    * index. It is saved with the sheet, so every chart that joins the shared colors gets the same
+    * palette whatever order the charts render in.
+    *
+    * @param column the name of the column the charts are colored by.
+    *
+    * @return the shared palette, or an empty list if none has been assigned.
+    */
+   public List<Color> getSharedPalette(String column) {
+      if(column == null) {
+         return Collections.emptyList();
+      }
+
+      List<Color> palette = sharedPalettes.get(getAttribute(column, false));
+
+      if(palette == null) {
+         palette = sharedPalettes.get(getAttribute(column, true));
+      }
+
+      return palette == null ? Collections.emptyList() : palette;
+   }
+
+   /**
+    * Assign the palette of the charts sharing the colors of a column.
+    *
+    * @param column  the name of the column the charts are colored by.
+    * @param palette one color per palette index, null or empty to remove the shared palette.
+    */
+   public void setSharedPalette(String column, List<Color> palette) {
+      final String key = getAttribute(column, false);
+
+      if(palette == null || palette.isEmpty()) {
+         sharedPalettes.remove(key);
+      }
+      else {
+         sharedPalettes.put(key, new ArrayList<>(palette));
+      }
    }
 
    /**
@@ -4353,6 +4400,25 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
 
       writer.println("</dimensionColors>");
 
+      if(!sharedPalettes.isEmpty()) {
+         writer.println("<sharedPalettes>");
+
+         for(Map.Entry<String, List<Color>> entry :
+            VersionControlComparators.sortStringKeyMap(sharedPalettes))
+         {
+            writer.println("<sharedPalette>");
+            writer.format("<column><![CDATA[%s]]></column>%n", Tool.cdataData(entry.getKey()));
+
+            for(Color color : entry.getValue()) {
+               writer.format("<color><![CDATA[%s]]></color>%n", Tool.colorToHTMLString(color));
+            }
+
+            writer.println("</sharedPalette>");
+         }
+
+         writer.println("</sharedPalettes>");
+      }
+
 
       List<Map.Entry<String, List<AggregateRef>>> aggEntries
          = VersionControlComparators.sortStringKeyMap(aggregatemap);
@@ -4508,6 +4574,32 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
             final String colorValue = Tool.getValue(colorNode);
             final Color color = Tool.getColorFromHexString(colorValue);
             this.dimensionColors.put(dimension, color);
+         }
+      }
+
+      final Element palettesNode = Tool.getChildNodeByTagName(elem, "sharedPalettes");
+
+      if(palettesNode != null) {
+         final NodeList palettes = Tool.getChildNodesByTagName(palettesNode, "sharedPalette");
+
+         for(int i = 0; i < palettes.getLength(); i++) {
+            final Element paletteNode = (Element) palettes.item(i);
+            final String column =
+               Tool.getCDATAData(Tool.getChildNodeByTagName(paletteNode, "column"));
+            final List<Color> palette = new ArrayList<>();
+            final NodeList colors = Tool.getChildNodesByTagName(paletteNode, "color");
+
+            for(int j = 0; j < colors.getLength(); j++) {
+               final Color color = Tool.getColorFromHexString(Tool.getValue(colors.item(j)));
+
+               if(color != null) {
+                  palette.add(color);
+               }
+            }
+
+            if(column != null && !palette.isEmpty()) {
+               this.sharedPalettes.put(column, palette);
+            }
          }
       }
 
@@ -5745,6 +5837,8 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
    private Set<AssetEntry> dependencies; // outer dependencies
    private Map<String, byte[]> imgmap; // embedded image map
    private Map<String, Color> dimensionColors;
+   // column -> palette shared by the charts that join the shared colors, saved with the sheet
+   private Map<String, List<Color>> sharedPalettes;
    private final Map<SharedFrameParameters, VisualFrame> sharedFrames;
    // calc field map
    private Map<String, List<CalculateRef>> calcmap;

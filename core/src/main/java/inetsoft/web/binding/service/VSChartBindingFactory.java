@@ -189,6 +189,13 @@ public class VSChartBindingFactory extends VSBindingFactory<ChartVSAssembly, Cha
             final ColorMapModel[] globalColorMaps = colors.toArray(new ColorMapModel[0]);
             ((CategoricalColorModel) frame).setGlobalColorMaps(globalColorMaps);
          }
+
+         // the palette other charts get by joining, for the client to preview. "#rrggbb" like the
+         // model's own colors; colorToHTMLString has no '#', which is not a CSS color.
+         ((CategoricalColorModel) frame).setSharedColors(
+            viewsheet.getSharedPalette(frame.getField()).stream()
+               .map(color -> Tool.toString(color))
+               .toArray(String[]::new));
       }
    }
 
@@ -247,6 +254,24 @@ public class VSChartBindingFactory extends VSBindingFactory<ChartVSAssembly, Cha
             }
 
             viewsheet.setDimensionColors(colorField.getFrame().getField(), colors);
+
+            // joining the shared colors never changes the shared palette, only an explicit
+            // assignment does
+            final CategoricalColorModel model = (CategoricalColorModel) frame;
+
+            if(model.isAssignSharedPalette() && model.getColors() != null) {
+               final List<Color> palette = new ArrayList<>();
+
+               for(String hex : model.getColors()) {
+                  final Color color = Tool.getColorFromHexString(hex);
+
+                  if(color != null) {
+                     palette.add(color);
+                  }
+               }
+
+               viewsheet.setSharedPalette(colorField.getFrame().getField(), palette);
+            }
          }
       }
    }

@@ -50,7 +50,10 @@ import { CategoricalColorPane } from "./categorical-color-pane.component";
 
 const SELECT_PALETTE = "_#(Select Palette)";
 const ASSIGN_MAPPING = "_#(Assign Fixed Mapping)";
-const SHARE_COLORS = "_#(Share Colors)";
+const SHARED = "_#(Shared)";
+const THIS_CHART = "_#(This chart)";
+const ASSIGN = "_#(Assign shared colors)";
+const APPLY = "_#(Apply)";
 const USE_COLUMN_VALUES = "_#(Use Column Values as Colors)";
 
 function mockColorMap(option: string, color: string): ColorMap {
@@ -66,6 +69,7 @@ function createFrameModel(): CategoricalColorModel {
    model.globalColorMaps = [mockColorMap("A", "#00ff00")];
    model.useGlobal = false;
    model.shareColors = false;
+   model.sharedColors = ["#112233", "#445566"];
    return model;
 }
 
@@ -85,8 +89,11 @@ function createSyncedMappingModel(): ColorMappingDialogModel {
    };
 }
 
-async function renderPane(mappingModel?: ColorMappingDialogModel, customFrames: string[] = ["ColorValueColorFrame"]) {
-   const frameModel = createFrameModel();
+async function renderPane(mappingModel?: ColorMappingDialogModel,
+                          customFrames: string[] = ["ColorValueColorFrame"],
+                          overrides: Partial<CategoricalColorModel> = {})
+{
+   const frameModel = Object.assign(createFrameModel(), overrides);
    const field = {
       fullName: "Employee",
       dataInfo: Object.assign(TestUtils.createMockChartDimensionRef("Employee"), { classType: "dimension" }),
@@ -129,18 +136,173 @@ describe("CategoricalColorPane — shareColorsChange [Group 1, Risk 3]", () => {
    it("should reload mapping model and sync frame maps after enabling share", async () => {
       const { modelService, fixture } = await renderPane();
 
-      await userEvent.click(screen.getByLabelText(SHARE_COLORS));
+      await userEvent.click(screen.getByRole("button", { name: SHARED }));
 
       await waitFor(() => expect(modelService.sendModel).toHaveBeenCalled());
       await waitFor(() => {
-         expect(screen.getByLabelText(SHARE_COLORS)).toBeChecked();
+         expect(screen.getByRole("button", { name: SHARED })).toHaveAttribute("aria-pressed", "true");
       });
+      expect(screen.getByRole("button", { name: THIS_CHART })).toHaveAttribute("aria-pressed", "false");
       expect(fixture.componentInstance.frameModel.useGlobal).toBe(true);
       expect(fixture.componentInstance.frameModel.shareColors).toBe(true);
       expect(fixture.componentInstance.colorMappingDialogModel.shareColors).toBe(true);
       expect(fixture.componentInstance.frameModel.globalColorMaps).toEqual(
          fixture.componentInstance.colorMappingDialogModel.globalModel.colorMaps
       );
+   });
+});
+
+describe("CategoricalColorPane — scope switch", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   it("should show the scope line that matches the selected side", async () => {
+      const { modelService } = await renderPane();
+
+      expect(screen.getByText("_#(share.colors.scope.chart)")).toBeTruthy();
+
+      await userEvent.click(screen.getByRole("button", { name: SHARED }));
+      await waitFor(() => expect(modelService.sendModel).toHaveBeenCalled());
+
+      expect(screen.getByText("_#(share.colors.scope.join)")).toBeTruthy();
+      expect(screen.queryByText("_#(share.colors.scope.chart)")).toBeNull();
+   });
+
+   it("should only preview the shared colors while joining", async () => {
+      const { modelService } = await renderPane();
+      await userEvent.click(screen.getByRole("button", { name: SHARED }));
+      await waitFor(() => expect(modelService.sendModel).toHaveBeenCalled());
+
+      expect(screen.getByRole("img", { name: "_#(Shared colors)" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: ASSIGN })).toBeTruthy();
+      // nothing to edit while joining
+      expect(screen.queryByTitle("_#(Select Palette)")).toBeNull();
+      expect(screen.queryByTitle("_#(Assign Fixed Mapping)")).toBeNull();
+      expect(screen.queryByTitle("_#(Reset to Default)")).toBeNull();
+   });
+
+   it("should replace the join view with the editing controls when assigning", async () => {
+      const { modelService } = await renderPane();
+      await userEvent.click(screen.getByRole("button", { name: SHARED }));
+      await waitFor(() => expect(modelService.sendModel).toHaveBeenCalled());
+
+      await userEvent.click(screen.getByRole("button", { name: ASSIGN }));
+
+      expect(screen.queryByRole("img", { name: "_#(Shared colors)" })).toBeNull();
+      expect(screen.queryByRole("button", { name: ASSIGN })).toBeNull();
+      expect(screen.getByTitle("_#(Select Palette)")).toBeTruthy();
+      expect(screen.getByText("_#(share.colors.scope.shared)")).toBeTruthy();
+      expect(screen.getByRole("button", { name: /Back to join/ })).toBeTruthy();
+   });
+
+   it("should start assigning from the shared palette, not this chart's own", async () => {
+      const { modelService, fixture } = await renderPane();
+      await userEvent.click(screen.getByRole("button", { name: SHARED }));
+      await waitFor(() => expect(modelService.sendModel).toHaveBeenCalled());
+
+      await userEvent.click(screen.getByRole("button", { name: ASSIGN }));
+
+      expect(fixture.componentInstance.frameModel.colors[0]).toBe("#112233");
+   });
+
+   it("should drop what was edited when going back to join", async () => {
+      const { modelService, fixture } = await renderPane();
+      await userEvent.click(screen.getByRole("button", { name: SHARED }));
+      await waitFor(() => expect(modelService.sendModel).toHaveBeenCalled());
+
+      await userEvent.click(screen.getByRole("button", { name: ASSIGN }));
+      fixture.componentInstance.changeColor("#abcdef", 0);
+      await userEvent.click(screen.getByRole("button", { name: /Back to join/ }));
+
+      expect(fixture.componentInstance.frameModel.colors[0]).toBe("#aa0000");
+      expect(screen.getByRole("button", { name: ASSIGN })).toBeTruthy();
+   });
+
+   it("should not assign the shared palette when applying while joining", async () => {
+      const { modelService, fixture } = await renderPane();
+      const applied = vi.fn();
+      fixture.componentInstance.apply.subscribe(applied);
+      await userEvent.click(screen.getByRole("button", { name: SHARED }));
+      await waitFor(() => expect(modelService.sendModel).toHaveBeenCalled());
+
+      await userEvent.click(screen.getByRole("button", { name: APPLY }));
+
+      expect(applied).toHaveBeenCalled();
+      expect(fixture.componentInstance.frameModel.assignSharedPalette).toBe(false);
+   });
+
+   it("should assign the shared palette when applying after choosing to assign", async () => {
+      const { modelService, fixture } = await renderPane();
+      await userEvent.click(screen.getByRole("button", { name: SHARED }));
+      await waitFor(() => expect(modelService.sendModel).toHaveBeenCalled());
+      await userEvent.click(screen.getByRole("button", { name: ASSIGN }));
+
+      await userEvent.click(screen.getByRole("button", { name: APPLY }));
+
+      expect(fixture.componentInstance.frameModel.assignSharedPalette).toBe(true);
+   });
+
+   it("should go straight to assigning when nothing is shared yet", async () => {
+      const { modelService } = await renderPane(undefined, ["ColorValueColorFrame"],
+         { sharedColors: [], globalColorMaps: [], shareColors: true, useGlobal: true });
+      void modelService;
+
+      // nothing to join: no join view, nothing to go back to, the editing controls are there
+      expect(screen.queryByRole("button", { name: ASSIGN })).toBeNull();
+      expect(screen.queryByRole("button", { name: /Back to join/ })).toBeNull();
+      expect(screen.getByTitle("_#(Select Palette)")).toBeTruthy();
+      expect(screen.getByText("_#(share.colors.scope.shared)")).toBeTruthy();
+   });
+
+   it("should assign when applying with nothing shared yet", async () => {
+      const { fixture } = await renderPane(undefined, ["ColorValueColorFrame"],
+         { sharedColors: [], globalColorMaps: [], shareColors: true, useGlobal: true });
+
+      await userEvent.click(screen.getByRole("button", { name: APPLY }));
+
+      expect(fixture.componentInstance.frameModel.assignSharedPalette).toBe(true);
+   });
+
+   it("should keep today's pane on This chart", async () => {
+      await renderPane();
+
+      expect(screen.getByTitle("_#(Select Palette)")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: ASSIGN })).toBeNull();
+   });
+
+   it("should not send this chart's own mappings as the shared ones when joining", async () => {
+      const { modelService } = await renderPane();
+      let sent: ColorMap[] = null;
+      modelService.sendModel.mockImplementation((_uri: string, model: any) => {
+         sent = JSON.parse(JSON.stringify(model.globalColorMaps));
+         return of({ body: createSyncedMappingModel() });
+      });
+
+      await userEvent.click(screen.getByRole("button", { name: SHARED }));
+      await waitFor(() => expect(modelService.sendModel).toHaveBeenCalled());
+
+      // the chart's own map is A=#aa0000; the shared one it joins is A=#00ff00
+      expect(sent).toEqual([mockColorMap("A", "#00ff00")]);
+   });
+
+   it("should keep a copy of the shared colors as its own when leaving", async () => {
+      const { fixture } = await renderPane();
+      const pane = fixture.componentInstance;
+      pane.frameModel.shareColors = true;
+      pane.frameModel.useGlobal = true;
+
+      await userEvent.click(screen.getByRole("button", { name: THIS_CHART }));
+
+      await waitFor(() => expect(pane.frameModel.shareColors).toBe(false));
+      expect(pane.frameModel.useGlobal).toBe(false);
+   });
+
+   it("should not reload the mapping model when the selected side is clicked again", async () => {
+      const { modelService } = await renderPane();
+
+      await userEvent.click(screen.getByRole("button", { name: THIS_CHART }));
+
+      expect(modelService.sendModel).not.toHaveBeenCalled();
    });
 });
 
