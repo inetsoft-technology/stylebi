@@ -170,10 +170,91 @@ class RichTitleXmlTest {
       String xml = write(title);
 
       for(String name : new String[] { "rowSpan", "colSpan", "hideWhenNarrow", "font", "fg",
-                                       "breakBefore", "nullText", "<box" })
+                                       "breakBefore", "nullText", "<box", "maxLines",
+                                       "valueRun" })
       {
          assertFalse(xml.contains(name), name + " must not be written for a default: " + xml);
       }
+   }
+
+   @Test
+   void aValueRunAndAWrapCellRoundTrip() throws Exception {
+      RichTitle title = new RichTitle();
+      TitleCell cell = new TitleCell(0, 0);
+      cell.setMaxLines(2);
+      TextRun run = new TextRun("r1", "x");
+      run.setValueRun(true);
+      cell.getRuns().add(run);
+      title.getCells().add(cell);
+
+      String xml = write(title);
+      assertTrue(xml.contains("maxLines=\"2\""), xml);
+      assertTrue(xml.contains("<text id=\"r1\" valueRun=\"true\""), xml);
+
+      RichTitle back = parse(xml);
+      assertEquals(title, back);
+      assertEquals(2, findCell(back, 0, 0).getMaxLines());
+      assertTrue(((TextRun) back.getRuns().get(0)).isValueRun());
+   }
+
+   @Test
+   void aBadgeNeverCarriesValueRun() throws Exception {
+      RichTitle title = parse("<richTitle><cell row=\"0\" col=\"0\">" +
+         "<badge id=\"b1\" valueRun=\"true\"><value><![CDATA[OK]]></value></badge>" +
+         "</cell></richTitle>");
+      BadgeRun badge = (BadgeRun) title.getRuns().get(0);
+      assertFalse(badge.isValueRun());
+      assertFalse(write(title).contains("valueRun"));
+
+      badge.setValueRun(true);
+      assertFalse(badge.isValueRun());
+   }
+
+   @Test
+   void maxLinesLoadsAsOneOrTwo() throws Exception {
+      String[] values = { "3", "2", "0", "x", "1" };
+      int[] expected = { 2, 2, 1, 1, 1 };
+
+      for(int i = 0; i < values.length; i++) {
+         RichTitle title = parse("<richTitle><cell row=\"0\" col=\"0\" maxLines=\"" +
+            values[i] + "\"><text id=\"r1\"><value><![CDATA[x]]></value></text>" +
+            "</cell></richTitle>");
+         assertEquals(expected[i], findCell(title, 0, 0).getMaxLines(), values[i]);
+      }
+
+      TitleCell cell = new TitleCell(0, 0);
+      assertEquals(1, cell.getMaxLines());
+      cell.setMaxLines(5);
+      assertEquals(2, cell.getMaxLines());
+      cell.setMaxLines(-1);
+      assertEquals(1, cell.getMaxLines());
+   }
+
+   @Test
+   void equalsSeesMaxLinesAndValueRun() throws Exception {
+      RichTitle base = pattern("B");
+      RichTitle t = pattern("B");
+      findCell(t, 0, 1).setMaxLines(2);
+      assertNotEquals(base, t, "cell maxLines");
+      assertNotEquals(base.hashCode(), t.hashCode());
+
+      t = pattern("B");
+      ((TextRun) t.getRuns().get(0)).setValueRun(true);
+      assertNotEquals(base, t, "run valueRun");
+   }
+
+   @Test
+   void cloneKeepsMaxLinesAndValueRun() {
+      TitleCell cell = new TitleCell(0, 0);
+      cell.setMaxLines(2);
+      TextRun run = new TextRun("r1", "x");
+      run.setValueRun(true);
+      cell.getRuns().add(run);
+
+      TitleCell copy = cell.clone();
+      assertEquals(2, copy.getMaxLines());
+      assertTrue(((TextRun) copy.getRuns().get(0)).isValueRun());
+      assertEquals(cell, copy);
    }
 
    @Test

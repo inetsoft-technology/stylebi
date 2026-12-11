@@ -141,6 +141,18 @@ public class BadgeRun extends TextRun {
       return leading.resolve(source.getRuntimeValue(true));
    }
 
+   /**
+    * @return false; a badge is dropped whole, never kept as a value.
+    */
+   @Override
+   public boolean isValueRun() {
+      return false;
+   }
+
+   @Override
+   public void setValueRun(boolean valueRun) {
+   }
+
    @Override
    protected String getTagName() {
       return "badge";

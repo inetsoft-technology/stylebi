@@ -73,6 +73,24 @@ public class TextRun extends TitleRun {
       this.nullText = nullText;
    }
 
+   /**
+    * @return true if the run is a value that is never cut or shrunk below its floor.
+    */
+   public boolean isValueRun() {
+      return valueRun;
+   }
+
+   public void setValueRun(boolean valueRun) {
+      this.valueRun = valueRun;
+   }
+
+   @Override
+   protected void writeKindAttributes(PrintWriter writer) {
+      if(valueRun) {
+         writer.print(" valueRun=\"true\"");
+      }
+   }
+
    @Override
    public List<DynamicValue> getDynamicValues() {
       List<DynamicValue> values = new ArrayList<>();
@@ -129,6 +147,7 @@ public class TextRun extends TitleRun {
    void parseXML(Element elem) throws Exception {
       parseCommonAttributes(elem);
       nullText = Tool.getAttribute(elem, "nullText");
+      setValueRun("true".equals(Tool.getAttribute(elem, "valueRun")));
       String text = Tool.getChildValueByTagName(elem, "value");
       value.setDValue(text == null ? "" : text);
       Element fnode = Tool.getChildNodeByTagName(elem, "XFormatInfo");
@@ -157,14 +176,17 @@ public class TextRun extends TitleRun {
 
       TextRun run = (TextRun) obj;
       return Objects.equals(value.getDValue(), run.value.getDValue()) &&
-         Objects.equals(format, run.format) && Objects.equals(nullText, run.nullText);
+         Objects.equals(format, run.format) && Objects.equals(nullText, run.nullText) &&
+         isValueRun() == run.isValueRun();
    }
 
    @Override
    public int hashCode() {
-      return Objects.hash(super.hashCode(), value.getDValue(), format, nullText);
+      return Objects.hash(super.hashCode(), value.getDValue(), format, nullText,
+                          isValueRun());
    }
 
+   private boolean valueRun;
    private DynamicValue2 value;
    private XFormatInfo format;
    private String nullText;

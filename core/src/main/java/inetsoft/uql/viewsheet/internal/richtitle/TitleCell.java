@@ -64,6 +64,20 @@ public class TitleCell implements Cloneable, Serializable {
    }
 
    /**
+    * @return the most lines the cell may wrap to, 1 or 2.
+    */
+   public int getMaxLines() {
+      return maxLines;
+   }
+
+   /**
+    * Sets the most lines the cell may wrap to; below 2 stores 1, else 2.
+    */
+   public void setMaxLines(int maxLines) {
+      this.maxLines = maxLines < 2 ? 1 : 2;
+   }
+
+   /**
     * @return the box, or null for no box.
     */
    public CellBox getBox() {
@@ -108,12 +122,12 @@ public class TitleCell implements Cloneable, Serializable {
       TitleCell cell = (TitleCell) obj;
       return row == cell.row && col == cell.col && rowSpan == cell.rowSpan &&
          colSpan == cell.colSpan && hideWhenNarrow == cell.hideWhenNarrow &&
-         Objects.equals(box, cell.box) && runs.equals(cell.runs);
+         maxLines == cell.maxLines && Objects.equals(box, cell.box) && runs.equals(cell.runs);
    }
 
    @Override
    public int hashCode() {
-      return Objects.hash(row, col, rowSpan, colSpan, hideWhenNarrow, box, runs);
+      return Objects.hash(row, col, rowSpan, colSpan, hideWhenNarrow, maxLines, box, runs);
    }
 
    private final int row;
@@ -121,6 +135,7 @@ public class TitleCell implements Cloneable, Serializable {
    private int rowSpan = 1;
    private int colSpan = 1;
    private boolean hideWhenNarrow;
+   private int maxLines = 1;
    private CellBox box;
    private List<TitleRun> runs = new ArrayList<>();
 }

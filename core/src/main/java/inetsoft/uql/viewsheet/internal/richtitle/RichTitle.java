@@ -253,6 +253,10 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
          writer.print(" hideWhenNarrow=\"true\"");
       }
 
+      if(cell.getMaxLines() == 2) {
+         writer.print(" maxLines=\"2\"");
+      }
+
       writer.println(">");
       CellBox box = cell.getBox();
 
@@ -333,6 +337,7 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
       cell.setRowSpan(parseInt(node, "rowSpan", 1));
       cell.setColSpan(parseInt(node, "colSpan", 1));
       cell.setHideWhenNarrow("true".equals(Tool.getAttribute(node, "hideWhenNarrow")));
+      cell.setMaxLines(parseInt(node, "maxLines", 1));
       Element bnode = Tool.getChildNodeByTagName(node, "box");
 
       if(bnode != null) {
