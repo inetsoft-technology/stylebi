@@ -735,7 +735,7 @@ describe("one hover grey per surface (D7)", () => {
          ":where(:root:not(.custom-theme)) :where(.vs-pane, .viewer-root, .wizard-preview-container .assembly-container, .object-view .vs-object-container, .vs-combo-box__list, .dropdown-datepicker, .hidden__annotation-tooltip, .vs-annotation__tooltip):where(:not(.dropdown-datepicker.viz-dark))",
          ":where(:root:not(.custom-theme):not(.shell-dark)) .dropdown-datepicker.viz-dark",
          ":root.shell-dark",
-         ":root.shell-dark :is(.vs-pane, .viewer-root, .wizard-preview-container .assembly-container, .object-view .vs-object-container, .hidden__annotation-tooltip, .vs-annotation__tooltip, .vs-combo-box__list:not(.viz-dark), .dropdown-datepicker:not(.viz-dark))",
+         ":root.shell-dark :is(.vs-pane, .viewer-root, .wizard-preview-container .assembly-container, .object-view .vs-object-container, .hidden__annotation-tooltip, .vs-annotation__tooltip, .vs-combo-box__list:not(.viz-dark), .dropdown-datepicker:not(.viz-dark), table-style-preview-pane .table-container)",
       ]);
    });
 });

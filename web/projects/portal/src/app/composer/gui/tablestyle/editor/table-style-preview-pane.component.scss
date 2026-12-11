@@ -74,3 +74,26 @@ table {
    margin-right: 130px;
    margin-top: -10px;
 }
+
+// In the dark shell the preview is content. It sits on the restored light paper (_shell-dark.scss,
+// $content-preview-light), like a dashboard, so on this light card the style's own colours, its unset
+// defaults and the editor's region highlights render exactly as in the light shell. An org whose
+// dashboards are dark by default gets the dark card instead (_shell-dark.scss), with its own
+// highlights. The 24px inset keeps the border labels on the paper. These rules match nothing in
+// table-style-border-region, which loads this stylesheet too.
+:host-context(.shell-dark) .table-container {
+   background-color: var(--inet-main-panel-bg-color);
+   padding: 24px;
+   border-radius: 4px;
+   margin-inline: auto;
+}
+
+// 798px is the wrapper's minimum: the 750px design width plus the 24px inset on each side (Q4). The card
+// itself is wider, about 810-824px, because the border labels and thick borders widen the table, so the
+// pane starts to scroll from about 810px. The auto margins centre the card while it fits. When it
+// doesn't fit they drop to 0, and flex-start keeps its left edge at the start of the scroll area, so the
+// overflow goes to the right, where it can be scrolled to.
+:host-context(.shell-dark) .table-wrapper {
+   min-width: 798px;
+   justify-content: flex-start;
+}

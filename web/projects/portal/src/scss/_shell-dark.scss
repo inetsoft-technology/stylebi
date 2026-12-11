@@ -28,6 +28,10 @@
 // blocks at the end of this file). The list carries viz-dark only on its dark surface (Bug #82946).
 // Same specificity as the others.
 $content-popup-light: ".vs-combo-box__list:not(.viz-dark), .dropdown-datepicker:not(.viz-dark)";
+// The Table Style editor's sample table: content drawn in the style being edited, laid on the light
+// paper a dashboard gets (dark shell only, PR16). Only the restore below and the dark-default card
+// after it name it, never $outside-content, so the shell rules that skip content still reach it as before.
+$content-preview-light: "table-style-preview-pane .table-container";
 
 /***
  * Shell dark
@@ -651,7 +655,7 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
   selected-tint-color, neutral-chip-color, neutral-chip-border-color,
   disabled-primary-bg, disabled-primary-text, disabled-selected-color, disabled-selected-mark-color;
 
-:root.shell-dark :is(#{$dashboard-content}, #{$annotation-tooltip}, #{$content-popup-light}) {
+:root.shell-dark :is(#{$dashboard-content}, #{$annotation-tooltip}, #{$content-popup-light}, #{$content-preview-light}) {
   color-scheme: light;
   // content inherits the body's text color, computed from the dark token before this point
   color: var(--inet-text-color);
@@ -705,6 +709,32 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
   }
   @each $color, $value in $theme-colors-border-subtle {
     --bs-#{$color}-border-subtle: #{$value};
+  }
+}
+
+// An org whose dashboards are dark by default sees the style on a dark-marked dashboard's tokens
+// (Q6). The card is the page, as in the light card; both omit the table's card tint. The outline
+// (an inset shadow, so the width stays 798px) frames the card where the paper equals the pane.
+// The selected fill reads the border token $dark-composer-selected-border as a fill on purpose
+// (the composer's selected teal; no new literal); the spec ties the two, so changing that token is
+// a deliberate choice for the preview too. The green and blue fills give 1.07-1.40 under light
+// text, so the card takes the dark mark's hover and the composer's selected teal. Hover still wins
+// over selected, as in light.
+:root.shell-dark body.viz-shell-dark #{$content-preview-light} {
+  color-scheme: dark;
+  color: var(--inet-viz-text-emphasis-dark);
+  --inet-text-color: var(--inet-viz-text-emphasis-dark);
+  --inet-icon-color: var(--inet-viz-text-subtle-dark);
+  --inet-selected-item-text-color: var(--inet-viz-selected-text-dark);
+  --inet-main-panel-bg-color: #{$dark-surface-canvas};
+  box-shadow: inset 0 0 0 1px $dark-border-default;
+
+  .selected {
+    background-color: $dark-composer-selected-border !important;
+  }
+
+  .hover {
+    background-color: var(--inet-viz-hover-bg-dark) !important;
   }
 }
 
