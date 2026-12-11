@@ -127,6 +127,7 @@ public class RichTitleDialogService {
 
       RichTitlePreviewModel model = new RichTitlePreviewModel();
       model.setTitle(resolved);
+      model.setDark(VizContext.of(copy).dark);
       model.setLaneWidth(copy.getRichTitleLaneWidth(copy.getPixelSize().width));
       model.setLaneHeight(resolved.getLaneHeight());
       model.setBackground(RunColor.fixed(getBackground(copy, titleFormat)).toAttribute());

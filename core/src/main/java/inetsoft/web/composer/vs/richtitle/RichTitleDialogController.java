@@ -22,6 +22,7 @@ import inetsoft.web.factory.RemainingPath;
 import org.springframework.web.bind.annotation.*;
 
 import java.security.Principal;
+import java.util.List;
 
 /**
  * The REST endpoints of the rich title dialog.
@@ -57,6 +58,14 @@ public class RichTitleDialogController {
       throws Exception
    {
       return serviceProxy.preview(Tool.byteDecode(runtimeId), objectId, request, principal);
+   }
+
+   /**
+    * @return the tone colours for the dialog's swatches.
+    */
+   @GetMapping("/api/composer/vs/rich-title/tones")
+   public List<RichTitleToneModel> getTones() {
+      return RichTitleToneModel.all();
    }
 
    private final RichTitleDialogServiceProxy serviceProxy;

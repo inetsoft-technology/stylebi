@@ -118,7 +118,19 @@ public class RichTitlePreviewModel implements Serializable {
       this.flatText = flatText;
    }
 
+   /**
+    * @return true if the chart has the dark look.
+    */
+   public boolean isDark() {
+      return dark;
+   }
+
+   public void setDark(boolean dark) {
+      this.dark = dark;
+   }
+
    private ResolvedRichTitle title;
+   private boolean dark;
    private int laneWidth;
    private int laneHeight;
    private String background;

@@ -17,7 +17,9 @@
  */
 package inetsoft.web.composer.vs.richtitle;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
@@ -56,6 +58,117 @@ class RichTitleDraftsTest {
 
          assertEquals(pattern, back, "pattern " + name);
       }
+   }
+
+   @Test
+   void everyS3PatternRoundTripsThroughTheDraft() throws Exception {
+      ObjectMapper mapper = new ObjectMapper();
+
+      for(String name : new String[] { "A", "B", "C", "D" }) {
+         RichTitle pattern = RichTitleFixtures.pattern("gallery-s3.xml", name);
+         String json = mapper.writeValueAsString(RichTitleDrafts.fromRichTitle(pattern));
+         RichTitle back = RichTitleDrafts.toRichTitle(mapper.readValue(json, RichTitleDraft.class));
+
+         assertEquals(pattern, back, "pattern " + name);
+      }
+   }
+
+   @Test
+   void toneColoursTravelAsNames() throws Exception {
+      RichTitle pattern = RichTitleFixtures.pattern("gallery-s3.xml", "A");
+      RichTitleDraft draft = RichTitleDrafts.fromRichTitle(pattern);
+      RichTitleDraft.Run badge = draft.getCells().get(2).getRuns().get(1);
+
+      assertEquals("badge", badge.getType());
+      assertEquals("tone:good", badge.getForeground());
+      assertEquals("tone:good", badge.getBackground());
+      assertEquals("AUTO", badge.getShape());
+      assertEquals("0.124", badge.getDriver());
+   }
+
+   @Test
+   void aSymbolDraftHasAnEmptyValue() throws Exception {
+      RichTitle pattern = RichTitleFixtures.pattern("gallery-s3.xml", "B");
+      RichTitleDraft.Run symbol = RichTitleDrafts.fromRichTitle(pattern)
+         .getCells().get(2).getRuns().get(1);
+
+      assertEquals("symbol", symbol.getType());
+      assertEquals("", symbol.getValue());
+      assertEquals("AUTO", symbol.getShape());
+      assertEquals("0.031", symbol.getDriver());
+   }
+
+   @Test
+   void aSlice2DraftConvertsAsBefore() throws Exception {
+      ObjectMapper mapper = new ObjectMapper();
+      RichTitle pattern = RichTitleFixtures.pattern("A");
+      JsonNode tree = mapper.valueToTree(RichTitleDrafts.fromRichTitle(pattern));
+
+      for(JsonNode cell : tree.get("cells")) {
+         for(JsonNode run : cell.get("runs")) {
+            ((ObjectNode) run).remove(List.of("shape", "driver", "background"));
+         }
+      }
+
+      RichTitle back = RichTitleDrafts.toRichTitle(mapper.treeToValue(tree, RichTitleDraft.class));
+
+      assertEquals(pattern, back);
+   }
+
+   @Test
+   void anEmptyDriverIsNoDriver() {
+      RichTitleDraft draft = RichTitleDrafts.fromPlain("x");
+      RichTitleDraft.Run symbol = run("r2", "");
+      symbol.setType("symbol");
+      symbol.setDriver("");
+      draft.getCells().get(0).getRuns().add(symbol);
+
+      TitleRun out = RichTitleDrafts.toRichTitle(draft).getRuns().get(1);
+
+      assertInstanceOf(SymbolRun.class, out);
+      assertNull(out.getDriver());
+      assertEquals(SymbolShape.AUTO, ((SymbolRun) out).getShape());
+   }
+
+   @Test
+   void aBadgeWithAnUnknownShapeHasNoLeadingSymbol() {
+      RichTitleDraft draft = RichTitleDrafts.fromPlain("x");
+      RichTitleDraft.Run badge = run("r2", "ok");
+      badge.setType("badge");
+      badge.setShape("zigzag");
+      badge.setBackground("#112233");
+      draft.getCells().get(0).getRuns().add(badge);
+
+      BadgeRun out = (BadgeRun) RichTitleDrafts.toRichTitle(draft).getRuns().get(1);
+
+      assertNull(out.getLeading());
+      assertEquals("#112233", out.getBackground().toAttribute());
+   }
+
+   @Test
+   void anUnknownToneIsNoColour() {
+      RichTitleDraft draft = RichTitleDrafts.fromPlain("x");
+      RichTitleDraft.Run badge = run("r2", "ok");
+      badge.setType("badge");
+      badge.setBackground("tone:bogus");
+      badge.setForeground("tone:pink");
+      draft.getCells().get(0).getRuns().add(badge);
+
+      BadgeRun out = (BadgeRun) RichTitleDrafts.toRichTitle(draft).getRuns().get(1);
+
+      assertNull(out.getBackground());
+      assertNull(out.getForeground());
+   }
+
+   @Test
+   void aTextRunKeepsItsDriver() {
+      RichTitleDraft draft = RichTitleDrafts.fromPlain("x");
+      draft.getCells().get(0).getRuns().get(0).setDriver("=a");
+      RichTitle title = RichTitleDrafts.toRichTitle(draft);
+
+      assertEquals("=a", title.getRuns().get(0).getDriver().getDValue());
+      assertEquals("=a", RichTitleDrafts.fromRichTitle(title)
+                       .getCells().get(0).getRuns().get(0).getDriver());
    }
 
    @Test
@@ -132,7 +245,7 @@ class RichTitleDraftsTest {
       RichTitleDraft.Cell cell = new RichTitleDraft.Cell();
       cell.setRowSpan(-2);
       RichTitleDraft.Run symbol = run("r1", "x");
-      symbol.setType("symbol");
+      symbol.setType("sticker");
       cell.setRuns(new ArrayList<>(List.of(symbol, run("r2", "y"))));
       RichTitleDraft.Cell far = new RichTitleDraft.Cell();
       far.setRow(9);

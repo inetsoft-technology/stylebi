@@ -325,6 +325,16 @@ class RichTitleDialogServiceTest {
    }
 
    @Test
+   void thePreviewSaysWhichLookTheChartHas() throws Exception {
+      RichTitleDraft draft = RichTitleDrafts.fromPlain("Sales");
+      assertFalse(service.preview(id(), CHART, request(draft), null).isDark());
+
+      info().setVizMark(VizMark.MODERN_DARK);
+
+      assertTrue(service.preview(id(), CHART, request(draft), null).isDark());
+   }
+
+   @Test
    void thePlainValueFollowsD7() throws Exception {
       RichTitlePreviewModel model = service.preview(
          id(), CHART, request(RichTitleDrafts.fromPlain("=revenue")), null);

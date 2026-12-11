@@ -90,21 +90,56 @@ public final class RichTitleDrafts {
          if(run instanceof TextRun) {
             c.getRuns().add(fromRun((TextRun) run));
          }
+         else if(run instanceof SymbolRun) {
+            c.getRuns().add(fromSymbol((SymbolRun) run));
+         }
       }
 
       return c;
    }
 
-   private static RichTitleDraft.Run fromRun(TextRun run) {
+   private static RichTitleDraft.Run fromSymbol(SymbolRun run) {
       RichTitleDraft.Run r = new RichTitleDraft.Run();
-      r.setType("text");
+      r.setType("symbol");
       r.setId(run.getId());
-      r.setValue(run.getValue().getDValue() == null ? "" : run.getValue().getDValue());
-      String nullText = run.getNullText();
-      r.setNullText(TextRun.DEFAULT_NULL_TEXT.equals(nullText) ? null : nullText);
+      r.setValue("");
+      r.setShape(run.getShape().name());
+      copyCommon(run, r);
+      return r;
+   }
+
+   private static void copyCommon(TitleRun run, RichTitleDraft.Run r) {
+      r.setId(run.getId());
+      r.setDriver(run.getDriver() == null ? null : run.getDriver().getDValue());
       r.setFont(run.getFont() == null ? null : new FontInfo(run.getFont()));
       r.setForeground(run.getForeground() == null ? null : run.getForeground().toAttribute());
       r.setBreakBefore(run.isBreakBefore());
+   }
+
+   private static void applyCommon(RichTitleDraft.Run r, TitleRun run) {
+      run.setDriver(r.getDriver());
+      run.setBreakBefore(r.isBreakBefore());
+      run.setForeground(RunColor.parse(r.getForeground()));
+      run.setFont(toFont(r.getFont()));
+   }
+
+   private static RichTitleDraft.Run fromRun(TextRun run) {
+      RichTitleDraft.Run r = new RichTitleDraft.Run();
+      copyCommon(run, r);
+
+      if(run instanceof BadgeRun) {
+         BadgeRun badge = (BadgeRun) run;
+         r.setType("badge");
+         r.setShape(badge.getLeading() == null ? null : badge.getLeading().name());
+         r.setBackground(badge.getBackground() == null ? null : badge.getBackground().toAttribute());
+      }
+      else {
+         r.setType("text");
+      }
+
+      r.setValue(run.getValue().getDValue() == null ? "" : run.getValue().getDValue());
+      String nullText = run.getNullText();
+      r.setNullText(TextRun.DEFAULT_NULL_TEXT.equals(nullText) ? null : nullText);
       XFormatInfo format = run.getFormat();
 
       if(format != null) {
@@ -195,8 +230,25 @@ public final class RichTitleDrafts {
                break;
             }
 
-            if(r != null && "text".equals(r.getType())) {
-               cell.getRuns().add(toRun(r));
+            if(r == null) {
+               continue;
+            }
+
+            if("badge".equals(r.getType())) {
+               BadgeRun badge = new BadgeRun(r.getId(), r.getValue() == null ? "" : r.getValue());
+               badge.setLeading(SymbolShape.of(r.getShape(), null));
+               badge.setBackground(RunColor.parse(r.getBackground()));
+               cell.getRuns().add(fillText(badge, r));
+            }
+            else if("symbol".equals(r.getType())) {
+               SymbolRun symbol = new SymbolRun(r.getId(), SymbolShape.of(r.getShape(),
+                                                                          SymbolShape.AUTO));
+               applyCommon(r, symbol);
+               cell.getRuns().add(symbol);
+            }
+            else if("text".equals(r.getType())) {
+               cell.getRuns().add(fillText(
+                  new TextRun(r.getId(), r.getValue() == null ? "" : r.getValue()), r));
             }
          }
       }
@@ -204,14 +256,9 @@ public final class RichTitleDrafts {
       return cell;
    }
 
-   private static TextRun toRun(RichTitleDraft.Run r) {
-      TextRun run = new TextRun(r.getId(), r.getValue() == null ? "" : r.getValue());
+   private static TextRun fillText(TextRun run, RichTitleDraft.Run r) {
+      applyCommon(r, run);
       run.setNullText(r.getNullText());
-      run.setBreakBefore(r.isBreakBefore());
-      run.setForeground(RunColor.parse(r.getForeground()));
-
-      run.setFont(toFont(r.getFont()));
-
       FormatInfoModel m = r.getFormat();
 
       if(m != null && m.getFormat() != null && !m.getFormat().isEmpty()) {

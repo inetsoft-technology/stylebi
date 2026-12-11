@@ -336,6 +336,39 @@ public class RichTitleDraft implements Serializable {
          this.breakBefore = breakBefore;
       }
 
+      /**
+       * @return a symbol's shape or a badge's leading symbol, or null for none.
+       */
+      public String getShape() {
+         return shape;
+      }
+
+      public void setShape(String shape) {
+         this.shape = shape;
+      }
+
+      /**
+       * @return the expression or value a symbol follows, or null for none.
+       */
+      public String getDriver() {
+         return driver;
+      }
+
+      public void setDriver(String driver) {
+         this.driver = driver;
+      }
+
+      /**
+       * @return a badge's pill colour, or null for the default.
+       */
+      public String getBackground() {
+         return background;
+      }
+
+      public void setBackground(String background) {
+         this.background = background;
+      }
+
       private String type = "text";
       private String id;
       private String value = "";
@@ -344,5 +377,8 @@ public class RichTitleDraft implements Serializable {
       private FontInfo font;
       private String foreground;
       private boolean breakBefore;
+      private String shape;
+      private String driver;
+      private String background;
    }
 }
