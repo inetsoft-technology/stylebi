@@ -180,6 +180,25 @@
   box-shadow: var(--inet-shadow-low);
 }
 
+// Modern only. A floating kebab is a round button: the pill radius makes the resting strip a circle
+// (26px wide to match its 26px height) and the revealed strip a capsule, instead of a 30 x 26
+// rounded rectangle. Under a coarse pointer the kebab keeps its touch floor, which is as tall as
+// the strip, so that strip is a circle too.
+:host-context(.viz-modern) .mini-toolbar--corner .mini-toolbar-container {
+  border-radius: var(--inet-radius-pill);
+}
+
+@media (pointer: fine) {
+  :host-context(.viz-modern) .mini-toolbar--corner .mini-toolbar-container .mini-toolbar-kebab {
+    min-width: 26px;
+    padding-left: 0;
+    padding-right: 0;
+    // the button is an inline-flex box that only centres vertically; with no side padding the
+    // glyph would sit at its left edge
+    justify-content: center;
+  }
+}
+
 // The action groups leave layout at rest -- display: none, not merely transparent -- so the pill
 // shrinks to the kebab alone and grows leftward on reveal (the auto margin absorbs the width).
 // `.mini-toolbar-button-group` sets pointer-events: all unconditionally for the non-anchored
