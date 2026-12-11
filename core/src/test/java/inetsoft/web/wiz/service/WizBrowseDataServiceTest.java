@@ -142,11 +142,26 @@ class WizBrowseDataServiceTest {
    }
 
    @Test
-   void aggregateHeadersAreNotSourceColumnsAndPassThrough() throws Exception {
-      WizBrowseDataService service = serviceListing("PRODUCT_NAME");
+   void measureHeaderIsRefusedNamingIt() throws Exception {
+      WizBrowseDataService service = serviceListing("PRODUCT_NAME", "SUM_NUMBER_INSTOCK");
 
-      assertEquals("Sum(Total)",
-                   service.resolveColumn("live", "Chart1", "Sum(Total)", mock(Principal.class)));
+      for(String header : new String[] { "Sum(SUM_NUMBER_INSTOCK)", "Sum(NO_SUCH_COL)" }) {
+         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+            () -> service.resolveColumn("live", "Chart1", header, mock(Principal.class)));
+         assertTrue(e.getMessage().contains(header), e.getMessage());
+      }
+   }
+
+   @Test
+   void sourceColumnsWithParenthesesResolveNormally() throws Exception {
+      WizBrowseDataService service = serviceListing("Amount (USD)", "Sum(Sales)");
+
+      assertEquals("Amount (USD)",
+                   service.resolveColumn("live", "Chart1", "Amount (USD)", mock(Principal.class)));
+      assertEquals("Amount (USD)",
+                   service.resolveColumn("live", "Chart1", "amount (usd)", mock(Principal.class)));
+      assertEquals("Sum(Sales)",
+                   service.resolveColumn("live", "Chart1", "Sum(Sales)", mock(Principal.class)));
    }
 
    @Test

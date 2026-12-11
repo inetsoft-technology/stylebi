@@ -23,9 +23,8 @@ import inetsoft.report.composition.*;
 import inetsoft.uql.asset.ColumnRef;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.erm.DataRef;
-import inetsoft.uql.viewsheet.BindableVSAssembly;
-import inetsoft.uql.viewsheet.VSAssembly;
-import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.erm.DataRefWrapper;
+import inetsoft.uql.viewsheet.*;
 import inetsoft.web.binding.drm.DataRefModel;
 import inetsoft.web.composer.BrowseDataController;
 import inetsoft.web.composer.model.BrowseDataModel;
@@ -40,7 +39,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.security.Principal;
-import java.util.List;
+import java.util.*;
 import java.util.regex.Pattern;
 
 @Service
@@ -133,14 +132,15 @@ public class WizBrowseDataService {
 
    /**
     * Resolves {@code column} against the columns of the assembly's source: a case-only difference
-    * becomes the real spelling, an unknown name is refused. Aggregate headers such as
-    * {@code Sum(Total)} are not source columns and are passed through untouched, as are dynamic
-    * references; the check fails open when the column listing is unavailable.
+    * becomes the real spelling, an unknown name is refused. A name that is not a source column
+    * but is shaped like an aggregate header ({@code Sum(Total)}) is a measure, not a column a
+    * condition value can be resolved against; it is refused naming it. The check fails open when
+    * the column listing is unavailable.
     *
     * @param runtimeId the live runtime id ({@code rvs.getID()}).
     */
    String resolveColumn(String runtimeId, String assemblyName, String column, Principal principal) {
-      if(column == null || column.isBlank() || FORMULA_HEADER.matcher(column).matches()) {
+      if(column == null || column.isBlank()) {
          return column;
       }
 
@@ -155,6 +155,12 @@ public class WizBrowseDataService {
          return resolved;
       }
       catch(IllegalArgumentException e) {
+         if(FORMULA_HEADER.matcher(column).matches()) {
+            throw new IllegalArgumentException(
+               "'" + column + "' is not a source column of '" + assemblyName + "'; a measure " +
+               "header cannot be resolved as a condition value column. " + e.getMessage(), e);
+         }
+
          throw e;
       }
       catch(Exception e) {
