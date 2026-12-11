@@ -88,10 +88,11 @@ table {
    margin-inline: auto;
 }
 
-// 798px (the 750px table plus the 24px inset on each side) is the point where the pane starts to scroll (Q4).
-// The card can be wider: the border labels and thick borders widen the table. The auto margins centre the
-// card while it fits. When it doesn't fit they drop to 0, and flex-start keeps its left edge at the start of
-// the scroll area, so the overflow goes to the right, where it can be scrolled to.
+// 798px is the wrapper's minimum: the 750px design width plus the 24px inset on each side (Q4). The card
+// itself is wider, about 810-824px, because the border labels and thick borders widen the table, so the
+// pane starts to scroll from about 810px. The auto margins centre the card while it fits. When it
+// doesn't fit they drop to 0, and flex-start keeps its left edge at the start of the scroll area, so the
+// overflow goes to the right, where it can be scrolled to.
 :host-context(.shell-dark) .table-wrapper {
    min-width: 798px;
    justify-content: flex-start;

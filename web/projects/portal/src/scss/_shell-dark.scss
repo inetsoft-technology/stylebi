@@ -30,8 +30,7 @@
 $content-popup-light: ".vs-combo-box__list:not(.viz-dark), .dropdown-datepicker:not(.viz-dark)";
 // The Table Style editor's sample table: content drawn in the style being edited, laid on the light
 // paper a dashboard gets (dark shell only, PR16). Only the restore below and the dark-default card
-// after it name it, never $outside-content, so the shell rules that skip content still reach it as
-// before.
+// after it name it, never $outside-content, so the shell rules that skip content still reach it as before.
 $content-preview-light: "table-style-preview-pane .table-container";
 
 /***
