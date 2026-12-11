@@ -1,0 +1,296 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * Guards the worksheet editor in the dark shell (Feature #80673, shell dark mode phase 2): the
+ * worksheet graph's endpoint discs and concatenation operator icon read their own role,
+ * --inet-graph-endpoint-color, teal in both shells, with a dark glyph on the dark shell's disc.
+ */
+import { execFileSync } from "node:child_process";
+import { execPath } from "node:process";
+import { readFileSync } from "fs";
+import { dirname, join } from "path";
+import { fileURLToPath } from "url";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const read = (name: string): string => readFileSync(join(__dirname, name), "utf-8");
+const variables = read("_variables.scss");
+const shellDark = read("_shell-dark.scss");
+const directives = read(join("internal", "_directives.scss"));
+
+// global.scss compiled once, without comments, by the sass command line in a node child process
+// (as shell-dark-combo-list.spec.ts)
+let compiledCss: string;
+
+beforeAll(() => {
+   const web = join(__dirname, "..", "..", "..", "..");
+   compiledCss = execFileSync(execPath, [
+      join(web, "node_modules", "sass", "sass.js"),
+      `--load-path=${web}`,
+      `--load-path=${join(web, "node_modules")}`,
+      "--no-source-map",
+      "--quiet",
+      join(__dirname, "..", "global.scss"),
+   ], { encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 }).replace(/\/\*[\s\S]*?\*\//g, "");
+}, 60000);
+
+interface Rule {
+   // the selector list, whitespace-normalised, joined by ", "
+   selector: string;
+   // the declarations, whitespace-normalised, joined by "; ", no trailing semicolon
+   body: string;
+   // the enclosing at-rule preludes, outermost first; empty for a top-level rule
+   at: string[];
+   // the rule's position in the compiled CSS
+   index: number;
+}
+
+const normSelector = (s: string): string => s.trim().replace(/\s*,\s*/g, ", ").replace(/\s+/g, " ");
+const normBody = (s: string): string => s.split(";").map(d => d.trim().replace(/\s+/g, " ")
+   .replace(/^([\w-]+)\s*:\s*/, "$1: ")).filter(d => d.length > 0).join("; ");
+
+// every style rule of the compiled CSS, with its at-rule context; strings are skipped
+let parsedRules: Rule[];
+const rules = (): Rule[] => {
+   if(parsedRules != null) {
+      return parsedRules;
+   }
+
+   const css = compiledCss;
+   const result: Rule[] = [];
+   const stack: { prelude: string, start: number, at: boolean }[] = [];
+   let start = 0;
+
+   for(let i = 0; i < css.length; i++) {
+      const c = css[i];
+
+      if(c === "\"" || c === "'") {
+         for(i++; i < css.length && css[i] !== c; i++) {
+            if(css[i] === "\\") {
+               i++;
+            }
+         }
+      }
+      else if(c === "{") {
+         const prelude = css.slice(start, i).trim();
+         stack.push({ prelude, start: i + 1, at: prelude.startsWith("@") });
+         start = i + 1;
+      }
+      else if(c === "}") {
+         const open = stack.pop();
+
+         if(open != null && !open.at) {
+            const at = stack.filter(s => s.at).map(s => s.prelude);
+            const nested = stack.some(s => !s.at);
+
+            if(!nested) {
+               result.push({ selector: normSelector(open.prelude), body: normBody(css.slice(open.start, i)),
+                  at, index: css.lastIndexOf(open.prelude, open.start) });
+            }
+         }
+
+         start = i + 1;
+      }
+      else if(c === ";" && (stack.length === 0 || stack[stack.length - 1].at)) {
+         // a statement at-rule (@charset, @import) at the top level or in a block at-rule
+         start = i + 1;
+      }
+   }
+
+   parsedRules = result;
+   return result;
+};
+
+const ruleNamed = (selector: string): Rule[] => rules().filter(r => r.selector === normSelector(selector));
+const sameBody = (a: string, b: string): boolean => normBody(a).toLowerCase() === normBody(b).toLowerCase();
+const declares = (r: Rule, decl: string): boolean =>
+   r.body.toLowerCase().split("; ").includes(normBody(decl).toLowerCase());
+const selectorsOf = (r: Rule): string[] => r.selector.split(", ");
+
+// a scss variable's hex value, read by name
+const hexOf = (scss: string, name: string): string => {
+   const m = scss.match(new RegExp(`^\\$${name}:\\s*(#[0-9a-fA-F]{6});`, "m"));
+   expect(m, `$${name}`).not.toBeNull();
+   return m[1];
+};
+
+// WCAG 2.x contrast ratio of two #rrggbb colours
+const luminance = (hex: string): number => {
+   const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map(c => c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a: string, b: string): number => {
+   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+   return (hi + 0.05) / (lo + 0.05);
+};
+const expectRatio = (a: string, b: string, expected: number, label: string) => {
+   const ratio = contrast(a, b);
+   expect(ratio, label).toBeGreaterThanOrEqual(3);
+   expect(Math.abs(ratio - expected), `${label}: ${ratio.toFixed(3)} vs ${expected}`).toBeLessThanOrEqual(0.01);
+};
+
+const LIGHT_ENDPOINT = "#105E5A";
+const DARK_ENDPOINT = "#4FB3BC";
+
+describe("worksheet endpoint discs and concatenation icon (E1, E2, C2, G)", () => {
+   it("names the endpoint colour in both shells", () => {
+      expect(variables).toMatch(/^\$graph-endpoint-color:\s*#105E5A;/m);
+      expect(shellDark).toMatch(/^\$dark-graph-endpoint:\s*#4FB3BC;/m);
+   });
+
+   it("declares the role on the root, dark and themed pages", () => {
+      const root = ruleNamed(":root").filter(r => r.body.includes("--inet-graph-connection-color:"));
+
+      expect(root.length, "the runtime-token :root rule").toBeGreaterThan(0);
+
+      for(const r of root) {
+         expect(declares(r, `--inet-graph-endpoint-color: ${LIGHT_ENDPOINT}`), "the :root runtime tokens")
+            .toBe(true);
+      }
+
+      const dark = ruleNamed(":root.shell-dark")
+         .filter(r => declares(r, `--inet-graph-endpoint-color: ${DARK_ENDPOINT}`));
+      expect(dark.length).toBe(1);
+   });
+
+   it("keeps a themed page's secondary", () => {
+      const themed = ruleNamed(":root:where(.custom-theme)");
+      const plain = themed.filter(r => r.at.length === 0);
+      const guarded = themed.filter(r => r.at.some(a => a.startsWith("@supports")));
+
+      expect(plain.length).toBe(1);
+      expect(sameBody(plain[0].body, "--inet-graph-endpoint-color: var(--inet-secondary-color)"),
+         plain[0].body).toBe(true);
+      expect(guarded.length).toBeGreaterThan(0);
+      expect(plain[0].index).toBeGreaterThan(guarded[0].index);
+      // shell-contrast-gaps.spec.ts finds the guarded rule as the first occurrence
+      expect(compiledCss.indexOf(":root:where(.custom-theme)")).toBe(guarded[0].index);
+   });
+
+   it("fills the discs and the operator icon from the role", () => {
+      const expected: [string, string][] = [
+         [".table-endpoint-join", "fill: var(--inet-graph-endpoint-color)"],
+         [".table-endpoint-concat--valid", "fill: var(--inet-graph-endpoint-color)"],
+         [".concat-icon-stroke-fill",
+            "stroke: var(--inet-composer-main-panel-bg-color); fill: var(--inet-graph-endpoint-color)"],
+      ];
+
+      for(const [selector, body] of expected) {
+         const found = ruleNamed(selector).filter(r => r.at.length === 0);
+         expect(found.length, selector).toBe(1);
+         expect(sameBody(found[0].body, body), `${selector} { ${found[0].body} }`).toBe(true);
+      }
+   });
+
+   it("keeps hover orange and the error discs red", () => {
+      const hover = ruleNamed(".table-endpoint--hover");
+      expect(hover.length).toBe(1);
+      expect(sameBody(hover[0].body, "fill: var(--inet-primary-color)")).toBe(true);
+
+      // the disc rules that read the role; hover wins over them at equal specificity by coming later
+      for(const disc of [".table-endpoint-join", ".table-endpoint-concat--valid"]) {
+         const found = ruleNamed(disc).filter(r => sameBody(r.body, "fill: var(--inet-graph-endpoint-color)"));
+         expect(found.length, disc).toBe(1);
+         expect(hover[0].index, disc).toBeGreaterThan(found[0].index);
+      }
+
+      for(const error of [".table-endpoint-concat--invalid", ".table-endpoint-concat--indeterminate"]) {
+         const found = ruleNamed(error);
+         expect(found.length, error).toBe(1);
+         expect(sameBody(found[0].body, "fill: var(--inet-danger-color)"), error).toBe(true);
+      }
+
+      for(const r of rules()) {
+         if(!/(^|;\s)fill:/.test(r.body)) {
+            continue;
+         }
+
+         for(const s of selectorsOf(r)) {
+            if(s.includes(".shell-dark") && s.includes("table-endpoint")) {
+               expect(s, `${r.selector} { ${r.body} }`).toContain(".jtk-dragging");
+            }
+         }
+      }
+   });
+
+   it("draws a dark glyph on the teal disc, dark shell only", () => {
+      const glyphSelectors = [
+         ".shell-dark .table-endpoint-join::before",
+         ".shell-dark .table-endpoint-concat--valid::before",
+         ".shell-dark .table-endpoint--hover::before",
+      ];
+      const glyph = rules().filter(r => {
+         const s = selectorsOf(r);
+         const rest = s.filter(x => !glyphSelectors.includes(x));
+         return glyphSelectors.every(x => s.includes(x)) &&
+            (rest.length === 0 || rest.length === 1 && rest[0] === ".shell-dark .table-endpoint-concat.jtk-dragging::before");
+      });
+
+      expect(glyph.length).toBe(1);
+      expect(glyph[0].at.length).toBe(0);
+      expect(sameBody(glyph[0].body, "color: #1C1B1F"), glyph[0].body).toBe(true);
+
+      for(const r of rules()) {
+         for(const s of selectorsOf(r)) {
+            if(s.includes(".shell-dark")) {
+               expect(s).not.toMatch(/table-endpoint-concat--(invalid|indeterminate)/);
+            }
+         }
+      }
+
+      // the light glyph stays white, in the file only styles.scss loads
+      for(const block of ["table-endpoint-join", "table-endpoint-concat"]) {
+         const m = directives.match(new RegExp(`^\\.${block}\\s*\\{\\s*&::before\\s*\\{([^}]*)\\}`, "m"));
+         expect(m, block).not.toBeNull();
+         expect(m[1]).toMatch(/(^|\s)color:\s*white;/);
+      }
+   });
+
+   it("leaves the secondary colour alone", () => {
+      expect(shellDark).not.toMatch(/--inet-secondary-color\s*:/);
+      expect(variables).toContain("--inet-secondary-color: #{$secondary};");
+   });
+
+   it("keeps the discs readable", () => {
+      const light: [string, number][] = [
+         ["shell-surface-canvas", 7.07], ["shell-surface-default", 7.58],
+         ["composer-selected-bg", 6.49], ["composer-context-bg", 6.55],
+      ];
+
+      for(const [name, ratio] of light) {
+         expectRatio(LIGHT_ENDPOINT, hexOf(variables, name), ratio, `light role on $${name}`);
+      }
+
+      expectRatio("#FFFFFF", LIGHT_ENDPOINT, 7.58, "white glyph on the light role");
+
+      const dark: [string, number][] = [
+         ["dark-surface-canvas", 6.94], ["dark-surface-default", 6.25],
+         ["dark-composer-selected-bg", 4.92], ["dark-composer-context-bg", 5.79],
+         ["dark-fourth-soft", 5.50],
+      ];
+
+      for(const [name, ratio] of dark) {
+         expectRatio(DARK_ENDPOINT, hexOf(shellDark, name), ratio, `dark role on $${name}`);
+      }
+
+      const glyph = hexOf(shellDark, "dark-surface-canvas");
+      expectRatio(glyph, DARK_ENDPOINT, 6.94, "dark glyph on the dark role");
+      expectRatio(glyph, hexOf(variables, "shell-primary"), 5.51, "dark glyph on the hovered disc");
+   });
+});

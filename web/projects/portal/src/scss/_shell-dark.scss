@@ -107,6 +107,9 @@ $dark-composer-dimmed-text: #6F6B76;
 $dark-graph-connection: #A09CA7;
 $dark-ws-connection-schema: #8E8A94;
 $dark-ws-connection-muted: #5E5A64;
+// The endpoint discs and concatenation operator icon: 6.94 on the canvas, >= 4.9 on every node
+// title; white on it is 2.47, so the glyph turns dark (the .shell-dark block below).
+$dark-graph-endpoint: #4FB3BC;
 $dark-ws-schema-highlight-bg: #2E2A22;
 $dark-ws-row-odd-bg: $dark-surface-default;
 $dark-ws-row-even-bg: #2A292E;
@@ -192,6 +195,7 @@ $dark-ws-row-hover-bg: #302D27;
   // worksheet
   --inet-graph-assembly-error-text-color: #{$dark-danger-text};
   --inet-graph-connection-color: #{$dark-graph-connection};
+  --inet-graph-endpoint-color: #{$dark-graph-endpoint};
   --inet-ws-connection-schema: #{$dark-ws-connection-schema};
   --inet-ws-connection-muted: #{$dark-ws-connection-muted};
   --inet-ws-schema-highlight-bg: #{$dark-ws-schema-highlight-bg};
@@ -966,6 +970,21 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
   --inet-default-border-color: #{$dark-border-default};
   background-color: var(--inet-viz-surface-dark);
   scrollbar-color: color-mix(in srgb, #{$dark-text-muted} 55%, transparent) transparent;
+}
+
+// PR17: worksheet graph
+.shell-dark {
+  // The glyph on a teal endpoint disc is dark: white on #{$dark-graph-endpoint} is 2.47, the canvas
+  // colour 6.94. The light glyph is white at _directives.scss:510-529; this is (0,2,1) against
+  // (0,1,1). Invalid and indeterminate discs keep white (4.57 on the danger red). A hovered disc of
+  // any state turns orange (.table-endpoint--hover, _themeable.scss, after the error rules at equal
+  // specificity; pre-existing) and takes the dark glyph here, 5.51, so one orange disc never shows
+  // two glyph colours.
+  .table-endpoint-join::before,
+  .table-endpoint-concat--valid::before,
+  .table-endpoint--hover::before {
+    color: $dark-surface-canvas;
+  }
 }
 
 // Forced colors (Windows High Contrast) replace the fill and the mark with system colors, so the
