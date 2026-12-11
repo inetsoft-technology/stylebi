@@ -22,6 +22,7 @@ import inetsoft.report.composition.ExpiredSheetException;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.VSTableLens;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.composition.graph.GraphUtil;
 import inetsoft.report.internal.graph.ChangeChartTypeProcessor;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
@@ -3524,6 +3525,10 @@ public class WizAutoBindingService {
          throw new IllegalArgumentException("Chart assembly not found: " + request.getAssemblyName());
       }
 
+      // Refuse an impossible axis scale BEFORE anything is mutated (the copy below, the titles, the
+      // axis block): a rejected request must leave the chart exactly as it was.
+      requireValidAxisScale(request, chart.getChartInfo().getVSChartInfo());
+
       String copyNote = null;
       // Options this request asked for that end up not taking effect. Collected as the options are
       // walked rather than derived afterwards: by the time the method returns, the reason a particular
@@ -3589,25 +3594,24 @@ public class WizAutoBindingService {
             }
          }
 
-         // Y-axis scale — applied to each bound measure's axis descriptor.
+         // Y-axis scale — applied to the descriptor the RENDERER reads for each measure axis (see
+         // scaleAxisDescriptors), not to whichever descriptor the ref happens to carry.
          boolean scaleChange = request.getYAxisMin() != null || request.getYAxisMax() != null ||
             request.getYAxisIncrement() != null || request.getYAxisLogarithmic() != null;
+         // Set when a write below targets a descriptor the renderer also holds a runtime copy of, so
+         // the copy must be rebuilt before the re-render (bug #83836).
+         boolean axisRuntimeStale = false;
 
-         // Counted rather than inferred from an else branch, because the two ways this silently does
-         // nothing are both INSIDE the success path: getYFields() can return an empty array (the outer
-         // condition holds and the loop runs zero times), or every ref can lack an AxisDescriptor and
-         // continue past. A pie chart asked to set a Y-axis maximum takes the first of those and
-         // returns a perfectly ordinary 200 with a chart that did not change.
+         // Counted rather than inferred from an else branch, because the ways this silently does
+         // nothing are inside the success path: a pie has no measure on an axis shelf at all, and a
+         // horizontal chart's Y shelf holds only the dimension (its descriptor is non-null, so a count
+         // of "descriptors written" would call that an applied axis). Only a measure axis counts.
          int appliedAxes = 0;
 
-         if(scaleChange && vsChartInfo != null && vsChartInfo.getYFields() != null) {
-            for(ChartRef yref : vsChartInfo.getYFields()) {
-               if(yref == null || yref.getAxisDescriptor() == null) {
-                  continue;
-               }
+         if(scaleChange) {
+            List<AxisDescriptor> targets = scaleAxisDescriptors(vsChartInfo);
 
-               AxisDescriptor ax = yref.getAxisDescriptor();
-
+            for(AxisDescriptor ax : targets) {
                if(request.getYAxisMin() != null) {
                   ax.setMinimum(request.getYAxisMin());
                }
@@ -3626,11 +3630,14 @@ public class WizAutoBindingService {
 
                appliedAxes++;
             }
+
+            axisRuntimeStale = appliedAxes > 0;
          }
 
          if(scaleChange && appliedAxes == 0) {
             warnings.add(new ApplyWarning("yAxisScale",
-               "This chart has no Y axis, so the axis scale settings were not applied."));
+               "This chart has no Y axis measure (a pie, donut, radar or map has no linear value " +
+               "axis), so the axis scale settings were not applied."));
          }
 
          // Axis color — the axis's OWN line and label color, distinct from the chart's DATA/series
@@ -3639,7 +3646,8 @@ public class WizAutoBindingService {
          if(request.getXAxisColor() != null) {
             Color color = parseColor(request.getXAxisColor());
             int appliedXAxes = vsChartInfo != null
-               ? applyAxisColor(vsChartInfo.getXFields(), color) : 0;
+               ? applyAxisColor(vsChartInfo, vsChartInfo.getXFields(), color) : 0;
+            axisRuntimeStale |= appliedXAxes > 0;
 
             if(appliedXAxes == 0) {
                warnings.add(new ApplyWarning("xAxisColor",
@@ -3650,7 +3658,8 @@ public class WizAutoBindingService {
          if(request.getYAxisColor() != null) {
             Color color = parseColor(request.getYAxisColor());
             int appliedYAxes = vsChartInfo != null
-               ? applyAxisColor(vsChartInfo.getYFields(), color) : 0;
+               ? applyAxisColor(vsChartInfo, vsChartInfo.getYFields(), color) : 0;
+            axisRuntimeStale |= appliedYAxes > 0;
 
             if(appliedYAxes == 0) {
                warnings.add(new ApplyWarning("yAxisColor",
@@ -3738,12 +3747,38 @@ public class WizAutoBindingService {
          // Invalidate the cached runtime descriptor so the change regenerates on re-execute.
          info.setRTChartDescriptor(null);
 
+         // An axis scale / axis color edit is only picked up by the renderer after the runtime copies
+         // of the axis descriptors are rebuilt: once a chart has rendered, each runtime ref holds its
+         // own clone of the design descriptor and the renderer prefers it. This is the same sequence
+         // the Composer's axis dialog (RegionPropertyDialogService.setAxisPropertyDialogModel) and
+         // ChartRegionPropertyService run after an axis write. Nulling the RT descriptors is NOT
+         // enough for a separated chart; VSChartInfo.clearRuntime() is what rebuilds the runtime refs.
+         final boolean rebuildAxisRuntime = axisRuntimeStale;
+
+         if(rebuildAxisRuntime) {
+            if(chart.getVSAssemblyInfo() instanceof ChartVSAssemblyInfo chartAssemblyInfo) {
+               chartAssemblyInfo.resetRuntimeValues();
+            }
+
+            if(vsChartInfo != null) {
+               vsChartInfo.clearRuntime();
+            }
+         }
+
          // The cached VGraphPair holds a reference to this same VSChartInfo, so the sandbox's
          // staleness check (equalsContent against itself) can never detect the in-place mutation
          // above. Clear the cached graph explicitly — mirroring VSChartDataHandler — or every
          // subsequent render (including brand-new embed connections) serves the stale graph.
          final String assemblyNameForGraphClear = targetAssemblyName;
-         rvs.getViewsheetSandbox().ifPresent(box -> box.clearGraph(assemblyNameForGraphClear));
+         ViewsheetSandbox sandbox = rvs.getViewsheetSandbox().orElse(null);
+
+         if(sandbox != null) {
+            if(rebuildAxisRuntime) {
+               sandbox.updateAssembly(assemblyNameForGraphClear);
+            }
+
+            sandbox.clearGraph(assemblyNameForGraphClear);
+         }
 
          // Fetch BEFORE persisting: fetchAssemblyData only reads the live runtime sandbox (already
          // mutated above), so its result doesn't depend on persist order, and keeping persistViewsheet
@@ -4530,16 +4565,17 @@ public class WizAutoBindingService {
     * appliedAxes counting, for the same reason: a chart with no matching axis still returns 200 and
     * nothing else marks that as a no-op).
     */
-   private static int applyAxisColor(ChartRef[] refs, Color color) {
+   private static int applyAxisColor(VSChartInfo info, ChartRef[] refs, Color color) {
       int applied = 0;
 
       if(refs != null) {
          for(ChartRef ref : refs) {
-            if(ref == null || ref.getAxisDescriptor() == null) {
+            AxisDescriptor axis = rendererAxisDescriptor(info, ref);
+
+            if(axis == null) {
                continue;
             }
 
-            AxisDescriptor axis = ref.getAxisDescriptor();
             axis.setLineColor(color);
             axis.getAxisLabelTextFormat().setColor(color);
             applied++;
@@ -4547,6 +4583,116 @@ public class WizAutoBindingService {
       }
 
       return applied;
+   }
+
+   /**
+    * The descriptor the renderer reads for {@code ref}'s axis: the ref's own when the graph is
+    * separated (or the ref is a dimension), the chart's shared primary descriptor for a measure of a
+    * shared graph, and the shared secondary descriptor for a secondary-Y measure. This is the choice
+    * the Composer's axis dialog makes ({@code ChartRegionHandler.getAxisDescriptor}); writing the
+    * ref's own descriptor of a shared graph is invisible (bug #83836). Falls back to the ref's own
+    * descriptor when the chart has no shared one.
+    */
+   private static AxisDescriptor rendererAxisDescriptor(VSChartInfo info, ChartRef ref) {
+      if(ref == null) {
+         return null;
+      }
+
+      AxisDescriptor axis = info == null ? null : GraphUtil.getAxisDescriptor(info, ref);
+      return axis != null ? axis : ref.getAxisDescriptor();
+   }
+
+   /**
+    * The distinct renderer-side descriptors of the chart's value (measure) axes. The value axis is
+    * the Y shelf's measures, or the X shelf's when the Y shelf holds none (a horizontal bar). A
+    * dimension ref never counts: its descriptor is a category axis with no scale, and counting it
+    * would report an applied axis for a chart that did not change. Empty for a pie, donut, radar or
+    * map, which have no measure on an axis shelf.
+    */
+   private static List<AxisDescriptor> scaleAxisDescriptors(VSChartInfo info) {
+      List<AxisDescriptor> result = new ArrayList<>();
+
+      if(info == null) {
+         return result;
+      }
+
+      List<ChartRef> measures = measureRefs(info.getYFields());
+
+      if(measures.isEmpty()) {
+         measures = measureRefs(info.getXFields());
+      }
+
+      for(ChartRef ref : measures) {
+         AxisDescriptor axis = rendererAxisDescriptor(info, ref);
+
+         // A shared descriptor serves every measure of its side: write (and count) it once.
+         if(axis != null && result.stream().noneMatch(a -> a == axis)) {
+            result.add(axis);
+         }
+      }
+
+      return result;
+   }
+
+   private static List<ChartRef> measureRefs(ChartRef[] refs) {
+      List<ChartRef> measures = new ArrayList<>();
+
+      if(refs != null) {
+         for(ChartRef ref : refs) {
+            if(ref instanceof ChartAggregateRef) {
+               measures.add(ref);
+            }
+         }
+      }
+
+      return measures;
+   }
+
+   /**
+    * Rejects an axis scale the renderer cannot draw, naming the request field. Mirrors the rules the
+    * Composer's axis dialog enforces (and ChartRegionPropertyService.requireConsistentAxisScale):
+    * the increment must be positive and the minimum below the maximum, where a lone minimum or
+    * maximum is judged against the value already stored on the axis. Also refuses NaN / infinity.
+    * Throws IllegalArgumentException (the controller maps it to 400 with the message). A log scale
+    * has no extra rule here: the native path has none either.
+    */
+   static void requireValidAxisScale(ChartFormatRequest request, VSChartInfo info) {
+      Double reqMin = request.getYAxisMin();
+      Double reqMax = request.getYAxisMax();
+      Double reqInc = request.getYAxisIncrement();
+
+      for(Object[] field : new Object[][] { { "yAxisMin", reqMin }, { "yAxisMax", reqMax },
+                                            { "yAxisIncrement", reqInc } })
+      {
+         Double value = (Double) field[1];
+
+         if(value != null && (value.isNaN() || value.isInfinite())) {
+            throw new IllegalArgumentException(
+               field[0] + " must be a finite number; '" + value + "' is not. Nothing was changed.");
+         }
+      }
+
+      if(reqInc != null && reqInc <= 0) {
+         throw new IllegalArgumentException(
+            "yAxisIncrement must be greater than 0; '" + reqInc + "' is not. Nothing was changed.");
+      }
+
+      if(reqMin == null && reqMax == null) {
+         return;
+      }
+
+      // The side the caller did not send is judged against what the axis holds now.
+      List<AxisDescriptor> current = scaleAxisDescriptors(info);
+      Number storedMin = current.isEmpty() ? null : current.get(0).getMinimum();
+      Number storedMax = current.isEmpty() ? null : current.get(0).getMaximum();
+      Double min = reqMin != null ? reqMin : storedMin == null ? null : storedMin.doubleValue();
+      Double max = reqMax != null ? reqMax : storedMax == null ? null : storedMax.doubleValue();
+
+      if(min != null && max != null && min >= max) {
+         throw new IllegalArgumentException(
+            "yAxisMin must be less than yAxisMax (resulting range " + min + " to " + max +
+            "; a value you did not send is the one already set on the axis). Nothing was changed.");
+      }
    }
 
    /** Parses a #RRGGBB hex string into a Color; throws on a malformed value. */
