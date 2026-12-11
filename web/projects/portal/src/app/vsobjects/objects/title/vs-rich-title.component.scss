@@ -35,3 +35,17 @@
 .rich-title-badge-text {
   position: absolute;
 }
+
+// the font from a rule, so line-height 0 after it holds; the strut alone sets the line's top
+.rich-title-run,
+.rich-title-badge-text {
+  font: var(--rich-title-font);
+  line-height: 0;
+
+  // its bottom edge is the baseline, the model's ascent below the top
+  &::before {
+    content: "";
+    display: inline-block;
+    height: var(--rich-title-ascent);
+  }
+}

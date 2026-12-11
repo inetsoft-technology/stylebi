@@ -43,8 +43,8 @@
                     [style.left.px]="run.badge.textX"
                     [style.top.px]="run.badge.textTop"
                     [style.height.px]="run.badge.textHeight"
-                    [style.line-height.px]="run.badge.textHeight"
-                    [safeFont]="run.cssFont"
+                    [style.--rich-title-font]="run.cssFont"
+                    [style.--rich-title-ascent.px]="run.ascent"
                     [style.color]="run.color"
                     style="white-space: pre">{{run.text}}</span>
                 </span>
@@ -54,8 +54,8 @@
                   [style.left.px]="run.x"
                   [style.top.px]="run.top"
                   [style.height.px]="run.height"
-                  [style.line-height.px]="run.height"
-                  [safeFont]="run.cssFont"
+                  [style.--rich-title-font]="run.cssFont"
+                  [style.--rich-title-ascent.px]="run.ascent"
                   [style.color]="run.color"
                   style="white-space: pre">{{run.text}}</span>
               }

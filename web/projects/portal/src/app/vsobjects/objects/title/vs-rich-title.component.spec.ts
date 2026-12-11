@@ -131,6 +131,26 @@ describe("VSRichTitle", () => {
          (r: HTMLElement) => expect(r.style.whiteSpace).toBe("pre"));
    });
 
+   describe("baseline", () => {
+      it("gives a text run its font through the stylesheet, with no inline shorthand", () => {
+         const runEl = el.querySelector(".rich-title-run") as HTMLElement;
+         expect(runEl.style.getPropertyValue("--rich-title-font"))
+            .toBe("bold 14px Roboto, roboto, arial, helvetica, sans-serif");
+         expect(runEl.style.font).toBe("");
+         expect(runEl.style.lineHeight).toBe("");
+      });
+
+      it("sets a text run's strut to the model's ascent", () => {
+         const runEl = el.querySelector(".rich-title-run") as HTMLElement;
+         expect(runEl.style.getPropertyValue("--rich-title-ascent")).toBe("11px");
+      });
+
+      it("zeroes a text run's line height so the strut places the baseline", () => {
+         const runEl = el.querySelector(".rich-title-run") as HTMLElement;
+         expect(["0", "0px"]).toContain(getComputedStyle(runEl).lineHeight);
+      });
+   });
+
    describe("symbols and badges", () => {
       const symbolRun = (x: number, top: number, size: number): any => ({
          kind: "symbol", path: "M5 1L9.5 9L0.5 9Z", text: "", x, top, width: size, height: size,
@@ -196,6 +216,15 @@ describe("VSRichTitle", () => {
          expect(svgs.length).toBe(1);
          expect((svgs[0] as SVGElement).style.left).toBe("5px");
          expect(root.querySelectorAll("svg").length).toBe(1);
+      });
+
+      it("badgeTextSitsOnTheModelBaselineLikeATextRun", () => {
+         const text = renderRuns([badgeRun()]).querySelector(".rich-title-badge-text") as HTMLElement;
+         expect(text.style.getPropertyValue("--rich-title-font"))
+            .toBe("bold 12px Roboto, roboto, arial, helvetica, sans-serif");
+         expect(text.style.getPropertyValue("--rich-title-ascent")).toBe("11px");
+         expect(text.style.font).toBe("");
+         expect(["0", "0px"]).toContain(getComputedStyle(text).lineHeight);
       });
 
       it("aBadgeWithoutASymbolDrawsNoSvg", () => {

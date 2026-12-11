@@ -18,14 +18,13 @@
 import { NgTemplateOutlet } from "@angular/common";
 import { ChangeDetectionStrategy, Component, Input } from "@angular/core";
 import { RichTitleModel } from "../../model/rich-title-model";
-import { SafeFontDirective } from "../../directives/safe-font.directive";
 
 @Component({
     selector: "vs-rich-title",
     templateUrl: "vs-rich-title.component.html",
     styleUrls: ["vs-rich-title.component.scss"],
     changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [SafeFontDirective, NgTemplateOutlet]
+    imports: [NgTemplateOutlet]
 })
 export class VSRichTitle {
    @Input() model: RichTitleModel;
