@@ -19,15 +19,30 @@ package inetsoft.web.composer.vs.richtitle;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import inetsoft.report.StyleFont;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
+import inetsoft.uql.Condition;
+import inetsoft.uql.ConditionList;
+import inetsoft.uql.VariableTable;
+import inetsoft.uql.XCondition;
 import inetsoft.uql.XConstants;
 import inetsoft.uql.XFormatInfo;
+import inetsoft.uql.asset.ColumnRef;
+import inetsoft.uql.asset.ExpressionValue;
+import inetsoft.uql.erm.DataRef;
+import inetsoft.uql.schema.UserVariable;
+import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.web.adhoc.model.FontInfo;
 import inetsoft.web.adhoc.model.FormatInfoModel;
+import inetsoft.web.binding.drm.ColumnRefModel;
+import inetsoft.web.composer.model.condition.ConditionModel;
+import inetsoft.web.composer.model.condition.ConditionUtil;
+import inetsoft.web.composer.model.condition.ConditionValueModel;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -35,12 +50,17 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.awt.Color;
 import java.awt.Insets;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.List;
 
+import static inetsoft.uql.viewsheet.internal.richtitle.RichTitleRuleFixtures.pair;
+import static inetsoft.uql.viewsheet.internal.richtitle.RichTitleRuleFixtures.rule;
 import static org.junit.jupiter.api.Assertions.*;
 
 @ExtendWith(SpringExtension.class)
@@ -116,6 +136,256 @@ class RichTitleDraftsTest {
       RichTitle back = RichTitleDrafts.toRichTitle(mapper.treeToValue(tree, RichTitleDraft.class));
 
       assertEquals(pattern, back);
+   }
+
+   @Test
+   void aSeededPairFromTheBrowserEvaluates() throws Exception {
+      ObjectNode badge = runNode("badge", "r2", "12.4%");
+      badge.set("highlights", seededPair());
+
+      RunHighlightGroup group = convert(badge).getHighlightGroup();
+
+      assertNotNull(group);
+      assertEquals(List.of("Better", "Worse"), names(group));
+      ConditionList first = group.getRules().get(0).getConditionGroup();
+      assertEquals(XSchema.DOUBLE, first.getXCondition(0).getType());
+      assertEquals("Driver", first.getConditionItem(0).getAttribute().getAttribute());
+      assertEquals("Better",
+                   RichTitleMatch.firstMatch(group, 5, new VariableTable(), null).getName());
+      assertEquals("Worse",
+                   RichTitleMatch.firstMatch(group, -5, new VariableTable(), null).getName());
+   }
+
+   @Test
+   void aBrowserRuleStoresTheServerDriverField() throws Exception {
+      ObjectNode node = runNode("badge", "r2", "12.4%");
+      node.set("highlights", seededPair());
+      BadgeRun browser = (BadgeRun) convert(node);
+      ColumnRef expected = RunHighlightGroup.driverRef(XSchema.DOUBLE);
+
+      for(RunHighlight rule : browser.getHighlightGroup().getRules()) {
+         DataRef field = rule.getConditionGroup().getConditionItem(0).getAttribute();
+         String label = rule.getName();
+
+         assertEquals(ColumnRef.class, field.getClass(), label);
+         ColumnRef ref = (ColumnRef) field;
+         assertEquals(expected.getName(), ref.getName(), label);
+         assertEquals(expected.getDataType(), ref.getDataType(), label);
+         assertEquals(expected.isVisible(), ref.isVisible(), label);
+         assertEquals(expected.isValid(), ref.isValid(), label);
+         assertEquals(expected.isSQL(), ref.isSQL(), label);
+         assertEquals(expected.getDataRef().getClass(), ref.getDataRef().getClass(), label);
+         assertTrue(expected.equals(ref, true), label);
+      }
+
+      BadgeRun server = new BadgeRun("r2", "12.4%");
+      server.setHighlightGroup(pair(Polarity.HIGHER_BETTER));
+
+      assertEquals(xml(server), xml(browser));
+   }
+
+   @Test
+   void rulesRoundTripThroughTheDraft() throws Exception {
+      RichTitle title = ruledTitle();
+      String json = MAPPER.writeValueAsString(RichTitleDrafts.fromRichTitle(title));
+      RichTitle back = RichTitleDrafts.toRichTitle(MAPPER.readValue(json, RichTitleDraft.class));
+
+      assertEquals(title, back);
+
+      TitleRun text = back.getRuns().get(0);
+      RunHighlight over = text.getHighlightGroup().getRules().get(0);
+      assertTrue(text.isHideWhenEmpty());
+      assertEquals("=actual - plan", text.getDriver().getDValue());
+      assertEquals(RunColor.fixed(new Color(0xc0392b)), over.getRunForeground());
+      assertEquals("Roboto-BOLD-13", StyleFont.toString(over.getFont()));
+      assertInstanceOf(UserVariable.class,
+                       ((Condition) over.getConditionGroup().getXCondition(0)).getValue(0));
+
+      RunHighlight up = back.getRuns().get(1).getHighlightGroup().getRules().get(0);
+      assertEquals(RunColor.tone(Tone.GOOD), up.getRunForeground());
+      assertInstanceOf(ExpressionValue.class,
+                       ((Condition) up.getConditionGroup().getXCondition(0)).getValue(0));
+
+      BadgeRun badge = (BadgeRun) back.getRuns().get(2);
+      assertEquals(List.of("Worse", "Better"), names(badge.getHighlightGroup()));
+      assertEquals(RunColor.tone(Tone.BAD),
+                   badge.getHighlightGroup().getRules().get(0).getRunBackground());
+      assertEquals(Polarity.HIGHER_WORSE, badge.getPolarity());
+      assertTrue(badge.isShowStateWord());
+      assertTrue(badge.isHideWhenEmpty());
+      assertEquals("=vsLastQuarter", badge.getLeadingDriver().getDValue());
+      assertEquals("=vsPlan", badge.getDriver().getDValue());
+   }
+
+   @Test
+   void theRuleJsonUsesTheAgreedNames() {
+      JsonNode runs = MAPPER.valueToTree(RichTitleDrafts.fromRichTitle(ruledTitle()))
+         .get("cells").get(0).get("runs");
+      JsonNode text = runs.get(0);
+      JsonNode badge = runs.get(2);
+
+      assertTrue(text.path("hideWhenEmpty").asBoolean(), text.toString());
+      assertTrue(text.path("polarity").isNull(), text.toString());
+      assertFalse(text.path("showStateWord").asBoolean(), text.toString());
+      assertTrue(text.path("leadingDriver").isNull(), text.toString());
+      assertEquals("#c0392b", text.path("highlights").path(0).path("foreground").asText());
+      assertEquals("Roboto",
+                   text.path("highlights").path(0).path("font").path("fontFamily").asText());
+
+      assertEquals("HIGHER_WORSE", badge.path("polarity").asText(), badge.toString());
+      assertTrue(badge.path("showStateWord").asBoolean(), badge.toString());
+      assertEquals("=vsLastQuarter", badge.path("leadingDriver").asText(), badge.toString());
+      JsonNode rule = badge.path("highlights").path(0);
+      assertEquals("Worse", rule.path("name").asText(), rule.toString());
+      assertEquals("tone:bad", rule.path("foreground").asText(), rule.toString());
+      assertEquals("tone:bad", rule.path("background").asText(), rule.toString());
+      assertTrue(rule.path("font").isNull(), rule.toString());
+      JsonNode condition = rule.path("conditions").path(0);
+      assertEquals("condition", condition.path("jsonType").asText(), condition.toString());
+      assertEquals(XCondition.GREATER_THAN, condition.path("operation").asInt());
+      assertEquals("ColumnRef", condition.path("field").path("classType").asText());
+      assertEquals(XSchema.DOUBLE, condition.path("field").path("dataType").asText());
+      assertEquals("AttributeRef",
+                   condition.path("field").path("dataRefModel").path("classType").asText());
+      assertEquals("Driver",
+                   condition.path("field").path("dataRefModel").path("attribute").asText());
+   }
+
+   @Test
+   void aSlice3DraftConvertsAsBefore() throws Exception {
+      for(String name : new String[] { "A", "B", "C", "D" }) {
+         RichTitle pattern = RichTitleFixtures.pattern("gallery-s3.xml", name);
+         JsonNode tree = MAPPER.valueToTree(RichTitleDrafts.fromRichTitle(pattern));
+
+         for(JsonNode cell : tree.get("cells")) {
+            for(JsonNode run : cell.get("runs")) {
+               ((ObjectNode) run).remove(NEW_RUN_KEYS);
+            }
+         }
+
+         RichTitle back =
+            RichTitleDrafts.toRichTitle(MAPPER.treeToValue(tree, RichTitleDraft.class));
+
+         assertEquals(pattern, back, "pattern " + name);
+
+         for(TitleRun run : back.getRuns()) {
+            String label = name + " " + run.getId();
+            assertNull(run.getHighlightGroup(), label);
+            assertFalse(run.isHideWhenEmpty(), label);
+
+            if(run instanceof BadgeRun) {
+               assertNull(((BadgeRun) run).getPolarity(), label);
+               assertFalse(((BadgeRun) run).isShowStateWord(), label);
+               assertNull(((BadgeRun) run).getLeadingDriver(), label);
+            }
+         }
+      }
+   }
+
+   @Test
+   void aRuleWithoutConditionsIsNotKept() throws Exception {
+      ArrayNode pair = seededPair();
+      ObjectNode empty = ((ObjectNode) pair.get(0).deepCopy()).put("name", "Empty");
+      empty.set("conditions", MAPPER.createArrayNode());
+      ObjectNode missing = ((ObjectNode) pair.get(0).deepCopy()).put("name", "Missing");
+      missing.remove("conditions");
+      ObjectNode broken = ((ObjectNode) pair.get(0).deepCopy()).put("name", "Broken");
+      broken.set("conditions",
+                 MAPPER.readTree("[{\"jsonType\":\"junction\",\"type\":0,\"level\":0}]"));
+      ObjectNode text = runNode("text", "r2", "a");
+      text.put("driver", "=a");
+      text.set("highlights", MAPPER.createArrayNode().add(empty).add(missing).add(broken));
+
+      TitleRun none = convert(text);
+
+      assertNull(none.getHighlightGroup());
+      assertNull(none.getDriver(), "no rule is left, so the text run keeps no driver");
+
+      ((ArrayNode) text.get("highlights")).add(pair.get(1));
+      TitleRun one = convert(text);
+
+      assertEquals(List.of("Worse"), names(one.getHighlightGroup()));
+      assertEquals("=a", one.getDriver().getDValue());
+   }
+
+   @Test
+   void aDuplicateRuleNameKeepsTheFirst() throws Exception {
+      ArrayNode pair = seededPair();
+      ObjectNode second = ((ObjectNode) pair.get(1).deepCopy()).put("name", "Better");
+      ObjectNode badge = runNode("badge", "r2", "x");
+      badge.set("highlights", MAPPER.createArrayNode().add(pair.get(0)).add(second));
+
+      RunHighlightGroup group = convert(badge).getHighlightGroup();
+
+      assertEquals(List.of("Better"), names(group));
+      assertEquals(XCondition.GREATER_THAN,
+                   group.getRules().get(0).getConditionGroup().getXCondition(0).getOperation());
+      assertEquals(RunColor.tone(Tone.GOOD), group.getRules().get(0).getRunForeground());
+   }
+
+   @Test
+   void driversFollowTheStorageRule() throws Exception {
+      // text run: a rule, hide when empty, neither
+      assertDriver(true, "text", null, true, false);
+      assertDriver(true, "text", null, false, true);
+      assertDriver(false, "text", null, false, false);
+
+      // symbol: auto, a rule, hide when empty, neither
+      assertDriver(true, "symbol", "AUTO", false, false);
+      assertDriver(true, "symbol", "DOT", true, false);
+      assertDriver(true, "symbol", "UP", false, true);
+      assertDriver(false, "symbol", "DOT", false, false);
+
+      // badge: auto leading symbol, a rule, hide when empty, neither
+      assertDriver(true, "badge", "AUTO", false, false);
+      assertDriver(true, "badge", null, true, false);
+      assertDriver(true, "badge", "UP", false, true);
+      assertDriver(false, "badge", "UP", false, false);
+      assertDriver(false, "badge", null, false, false);
+   }
+
+   @Test
+   void aLeadingDriverNeedsAnAutoLeadingSymbol() throws Exception {
+      ObjectNode auto = runNode("badge", "r2", "ok");
+      auto.put("shape", "AUTO");
+      auto.put("leadingDriver", "=q");
+
+      assertEquals("=q", ((BadgeRun) convert(auto)).getLeadingDriver().getDValue());
+
+      for(String shape : new String[] { null, "UP", "DOWN", "FLAT", "DOT" }) {
+         ObjectNode badge = runNode("badge", "r2", "ok");
+         badge.put("shape", shape);
+         badge.put("leadingDriver", "=q");
+         BadgeRun out = (BadgeRun) convert(badge);
+
+         assertNull(out.getLeadingDriver(), String.valueOf(shape));
+         assertFalse(xml(out).contains("leadingDriver"), String.valueOf(shape));
+      }
+   }
+
+   @Test
+   void polarityIsABadgeSetting() throws Exception {
+      ObjectNode text = runNode("text", "r2", "a");
+      text.put("polarity", "HIGHER_BETTER");
+      text.put("showStateWord", true);
+      TitleRun out = convert(text);
+      String xml = xml(out);
+
+      assertEquals(TextRun.class, out.getClass());
+      assertFalse(xml.contains("polarity"), xml);
+      assertFalse(xml.contains("stateWord"), xml);
+
+      ObjectNode badge = runNode("badge", "r2", "b");
+      badge.put("polarity", "HIGHER_BETTER");
+      badge.put("showStateWord", true);
+      BadgeRun pill = (BadgeRun) convert(badge);
+
+      assertEquals(Polarity.HIGHER_BETTER, pill.getPolarity());
+      assertTrue(pill.isShowStateWord());
+
+      badge.put("polarity", "sideways");
+
+      assertNull(((BadgeRun) convert(badge)).getPolarity());
    }
 
    @Test
@@ -499,4 +769,133 @@ class RichTitleDraftsTest {
       run.setValue(value);
       return run;
    }
+
+   private static void assertDriver(boolean kept, String type, String shape, boolean rule,
+                                    boolean hide) throws Exception
+   {
+      ObjectNode run = runNode(type, "r2", "v");
+      run.put("shape", shape);
+      run.put("driver", "=d");
+      run.put("hideWhenEmpty", hide);
+
+      if(rule) {
+         run.set("highlights", MAPPER.createArrayNode().add(seededPair().get(0)));
+      }
+
+      TitleRun out = convert(run);
+      String label = type + " " + shape + (rule ? " rule" : "") + (hide ? " hide" : "");
+
+      assertEquals(kept ? "=d" : null, out.getDriver() == null ? null : out.getDriver().getDValue(),
+                   label);
+      assertEquals(hide, out.isHideWhenEmpty(), label);
+      assertEquals(rule, out.getHighlightGroup() != null, label);
+   }
+
+   // a draft of a plain title plus the run, converted; returns the run
+   private static TitleRun convert(ObjectNode run) throws Exception {
+      ObjectNode tree = MAPPER.valueToTree(RichTitleDrafts.fromPlain("x"));
+      ((ArrayNode) tree.get("cells").get(0).get("runs")).add(run);
+      RichTitleDraft draft = MAPPER.treeToValue(tree, RichTitleDraft.class);
+      return RichTitleDrafts.toRichTitle(draft).getRuns().get(1);
+   }
+
+   private static ObjectNode runNode(String type, String id, String value) {
+      ObjectNode run = MAPPER.createObjectNode();
+      run.put("type", type);
+      run.put("id", id);
+      run.put("value", value);
+      return run;
+   }
+
+   // the rules the browser sends for a higher-is-better badge
+   private static ArrayNode seededPair() throws IOException {
+      try(InputStream in = RichTitleDraftsTest.class.getResourceAsStream("seeded-pair.json")) {
+         return (ArrayNode) MAPPER.readTree(in);
+      }
+   }
+
+   private static List<String> names(RunHighlightGroup group) {
+      return group.getRules().stream().map(RunHighlight::getName).toList();
+   }
+
+   // a text run, a symbol and a badge, each with rules and the new settings
+   private static RichTitle ruledTitle() {
+      RichTitle title = new RichTitle();
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      TitleCell cell = new TitleCell(0, 0);
+
+      TextRun text = new TextRun("r1", "Revenue");
+      text.setDriver("=actual - plan");
+      text.setHideWhenEmpty(true);
+      RunHighlight over = variableRule("Over", "limit");
+      over.setRunForeground(RunColor.fixed(new Color(0xc0392b)));
+      over.setFont(StyleFont.decode("Roboto-BOLD-13"));
+      text.setHighlightGroup(group(over));
+      cell.getRuns().add(text);
+
+      SymbolRun symbol = new SymbolRun("r2", SymbolShape.DOT);
+      symbol.setDriver("=growth");
+      RunHighlight up = rule("Up", XSchema.DOUBLE, XCondition.GREATER_THAN, expression("1+1"));
+      up.setRunForeground(RunColor.tone(Tone.GOOD));
+      symbol.setHighlightGroup(group(up));
+      cell.getRuns().add(symbol);
+
+      BadgeRun badge = new BadgeRun("r3", "12.4%");
+      badge.setLeading(SymbolShape.AUTO);
+      badge.setDriver("=vsPlan");
+      badge.setLeadingDriver("=vsLastQuarter");
+      badge.setHighlightGroup(pair(Polarity.HIGHER_WORSE));
+      badge.setPolarity(Polarity.HIGHER_WORSE);
+      badge.setShowStateWord(true);
+      badge.setHideWhenEmpty(true);
+      cell.getRuns().add(badge);
+
+      title.getCells().add(cell);
+      return title;
+   }
+
+   private static RunHighlightGroup group(RunHighlight... rules) {
+      RunHighlightGroup group = new RunHighlightGroup();
+
+      for(RunHighlight rule : rules) {
+         group.addHighlight(rule.getName(), rule);
+      }
+
+      return group;
+   }
+
+   // a $(variable) threshold, as the condition dialog stores it
+   private static RunHighlight variableRule(String name, String variable) {
+      ConditionModel condition = new ConditionModel();
+      condition.setField(new ColumnRefModel(RunHighlightGroup.driverRef(XSchema.DOUBLE)));
+      condition.setOperation(XCondition.GREATER_THAN);
+      ConditionValueModel value = new ConditionValueModel();
+      value.setType(ConditionValueModel.VARIABLE);
+      value.setValue("$(" + variable + ")");
+      condition.setValues(new ConditionValueModel[] { value });
+      RunHighlight rule = new RunHighlight();
+      rule.setName(name);
+
+      try {
+         rule.setConditionGroup(
+            ConditionUtil.fromModelToConditionList(new Object[] { condition }, null, null, null));
+      }
+      catch(Exception ex) {
+         throw new IllegalStateException(ex);
+      }
+
+      return rule;
+   }
+
+   private static ExpressionValue expression(String script) {
+      ExpressionValue value = new ExpressionValue();
+      value.setType(ExpressionValue.JAVASCRIPT);
+      value.setExpression(script);
+      return value;
+   }
+
+   private static final ObjectMapper MAPPER = new ObjectMapper();
+   private static final List<String> NEW_RUN_KEYS =
+      List.of("highlights", "hideWhenEmpty", "polarity", "showStateWord", "leadingDriver");
 }

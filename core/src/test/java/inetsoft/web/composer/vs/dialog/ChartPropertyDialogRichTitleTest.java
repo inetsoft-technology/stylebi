@@ -25,8 +25,11 @@ import inetsoft.test.LibManagerTestConfiguration;
 import inetsoft.test.SreeHome;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
+import inetsoft.uql.viewsheet.internal.richtitle.BadgeRun;
+import inetsoft.uql.viewsheet.internal.richtitle.Polarity;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFixtures;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleRuleFixtures;
 import inetsoft.web.composer.model.vs.TitlePropPaneModel;
 import inetsoft.web.composer.vs.richtitle.RichTitleDraft;
 import inetsoft.web.composer.vs.richtitle.RichTitleDrafts;
@@ -162,6 +165,34 @@ class ChartPropertyDialogRichTitleTest {
 
       assertNull(info.getRichTitle());
       assertEquals("Typed over", info.getTitleValue());
+   }
+
+   @Test
+   void rulesSurviveThePropertyDialog() throws Exception {
+      ChartVSAssemblyInfo info = chart(true);
+      info.setRichTitle(ruledPattern());
+      TitlePropPaneModel m = new TitlePropPaneModel();
+      m.setTitle(info.getTitleValue());
+
+      ChartPropertyDialogService.fillRichTitle(info, m);
+      ChartPropertyDialogService.applyRichTitle(info, m);
+
+      RichTitle expected = ruledPattern();
+      assertEquals(expected, info.getRichTitle());
+      BadgeRun badge = (BadgeRun) info.getRichTitle().getRuns().get(3);
+      assertEquals(RichTitleRuleFixtures.pair(Polarity.HIGHER_BETTER), badge.getHighlightGroup());
+      assertEquals(Polarity.HIGHER_BETTER, badge.getPolarity());
+      assertTrue(badge.isShowStateWord());
+   }
+
+   // pattern A of the slice 3 gallery, its delta badge holding the seeded pair
+   private static RichTitle ruledPattern() throws Exception {
+      RichTitle rt = RichTitleFixtures.pattern("gallery-s3.xml", "A");
+      BadgeRun badge = (BadgeRun) rt.getRuns().get(3);
+      badge.setHighlightGroup(RichTitleRuleFixtures.pair(Polarity.HIGHER_BETTER));
+      badge.setPolarity(Polarity.HIGHER_BETTER);
+      badge.setShowStateWord(true);
+      return rt;
    }
 
    @Test

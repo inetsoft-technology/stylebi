@@ -19,8 +19,12 @@ package inetsoft.web.composer.vs.richtitle;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonSubTypes;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import inetsoft.web.adhoc.model.FontInfo;
 import inetsoft.web.adhoc.model.FormatInfoModel;
+import inetsoft.web.composer.model.condition.ConditionModel;
+import inetsoft.web.composer.model.condition.JunctionOperatorModel;
 
 import java.io.Serializable;
 import java.util.ArrayList;
@@ -348,7 +352,8 @@ public class RichTitleDraft implements Serializable {
       }
 
       /**
-       * @return the expression or value a symbol follows, or null for none.
+       * @return the expression or value the run's rules and auto symbol follow, or null for
+       * none.
        */
       public String getDriver() {
          return driver;
@@ -369,6 +374,55 @@ public class RichTitleDraft implements Serializable {
          this.background = background;
       }
 
+      /**
+       * @return the highlight rules, top to bottom, or null for none.
+       */
+      public List<Rule> getHighlights() {
+         return highlights;
+      }
+
+      public void setHighlights(List<Rule> highlights) {
+         this.highlights = highlights;
+      }
+
+      public boolean isHideWhenEmpty() {
+         return hideWhenEmpty;
+      }
+
+      public void setHideWhenEmpty(boolean hideWhenEmpty) {
+         this.hideWhenEmpty = hideWhenEmpty;
+      }
+
+      /**
+       * @return a badge's polarity, {@code HIGHER_BETTER} or {@code HIGHER_WORSE}, or null.
+       */
+      public String getPolarity() {
+         return polarity;
+      }
+
+      public void setPolarity(String polarity) {
+         this.polarity = polarity;
+      }
+
+      public boolean isShowStateWord() {
+         return showStateWord;
+      }
+
+      public void setShowStateWord(boolean showStateWord) {
+         this.showStateWord = showStateWord;
+      }
+
+      /**
+       * @return the driver of a badge's leading symbol, or null for the badge's driver.
+       */
+      public String getLeadingDriver() {
+         return leadingDriver;
+      }
+
+      public void setLeadingDriver(String leadingDriver) {
+         this.leadingDriver = leadingDriver;
+      }
+
       private String type = "text";
       private String id;
       private String value = "";
@@ -380,5 +434,69 @@ public class RichTitleDraft implements Serializable {
       private String shape;
       private String driver;
       private String background;
+      private List<Rule> highlights;
+      private boolean hideWhenEmpty;
+      private String polarity;
+      private boolean showStateWord;
+      private String leadingDriver;
+   }
+
+   /**
+    * A highlight rule of a run.
+    */
+   @JsonIgnoreProperties(ignoreUnknown = true)
+   public static class Rule implements Serializable {
+      public String getName() {
+         return name;
+      }
+
+      public void setName(String name) {
+         this.name = name;
+      }
+
+      /**
+       * @return the condition list in the condition dialog's model form.
+       */
+      public Object[] getConditions() {
+         return conditions;
+      }
+
+      public void setConditions(Object[] conditions) {
+         this.conditions = conditions;
+      }
+
+      public String getForeground() {
+         return foreground;
+      }
+
+      public void setForeground(String foreground) {
+         this.foreground = foreground;
+      }
+
+      public String getBackground() {
+         return background;
+      }
+
+      public void setBackground(String background) {
+         this.background = background;
+      }
+
+      public FontInfo getFont() {
+         return font;
+      }
+
+      public void setFont(FontInfo font) {
+         this.font = font;
+      }
+
+      private String name;
+      @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, include = JsonTypeInfo.As.PROPERTY,
+                    property = "jsonType")
+      @JsonSubTypes({ @JsonSubTypes.Type(value = ConditionModel.class, name = "condition"),
+                      @JsonSubTypes.Type(value = JunctionOperatorModel.class, name = "junction") })
+      private Object[] conditions;
+      private String foreground;
+      private String background;
+      private FontInfo font;
    }
 }

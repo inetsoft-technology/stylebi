@@ -17,11 +17,19 @@
  */
 package inetsoft.web.composer.vs.richtitle;
 
+import inetsoft.uql.ConditionItem;
+import inetsoft.uql.ConditionList;
 import inetsoft.uql.XConstants;
 import inetsoft.uql.XFormatInfo;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.web.adhoc.model.FontInfo;
 import inetsoft.web.adhoc.model.FormatInfoModel;
+import inetsoft.web.binding.drm.AttributeRefModel;
+import inetsoft.web.binding.drm.ColumnRefModel;
+import inetsoft.web.binding.service.DataRefModelFactoryService;
+import inetsoft.web.composer.model.condition.ConditionUtil;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.awt.Font;
 import java.awt.Insets;
@@ -114,16 +122,123 @@ public final class RichTitleDrafts {
       r.setFont(run.getFont() == null ? null : new FontInfo(run.getFont()));
       r.setForeground(run.getForeground() == null ? null : run.getForeground().toAttribute());
       r.setBreakBefore(run.isBreakBefore());
+      r.setHideWhenEmpty(run.isHideWhenEmpty());
+      r.setHighlights(fromRules(run.getHighlightGroup()));
+   }
+
+   private static List<RichTitleDraft.Rule> fromRules(RunHighlightGroup group) {
+      List<RichTitleDraft.Rule> rules = new ArrayList<>();
+
+      if(group != null) {
+         for(RunHighlight rule : group.getRules()) {
+            RichTitleDraft.Rule r = new RichTitleDraft.Rule();
+            r.setName(rule.getName());
+            r.setConditions(toModel(rule));
+            r.setForeground(attribute(rule.getRunForeground()));
+            r.setBackground(attribute(rule.getRunBackground()));
+            r.setFont(rule.getFont() == null ? null : new FontInfo(rule.getFont()));
+            rules.add(r);
+         }
+      }
+
+      return rules;
+   }
+
+   // a list the dialog can't show, such as a malformed one, goes as no condition
+   private static Object[] toModel(RunHighlight rule) {
+      ConditionList list = rule.getConditionGroup();
+
+      if(list == null) {
+         return new Object[0];
+      }
+
+      try {
+         return ConditionUtil.fromConditionListToModel(list, REFS);
+      }
+      catch(RuntimeException ex) {
+         LOG.debug("Rich title rule \"{}\" could not be written", rule.getName(), ex);
+         return new Object[0];
+      }
+   }
+
+   private static String attribute(RunColor color) {
+      return color == null ? null : color.toAttribute();
    }
 
    /**
-    * @param driven true when the run's kind reads a driver; else none is stored.
+    * Fills what every run kind shares. The driver is kept only while the dialog shows its
+    * field: when the run follows a driver anyway, has a rule, or hides when empty.
+    * @param auto true for an auto symbol, or a badge led by one.
     */
-   private static void applyCommon(RichTitleDraft.Run r, TitleRun run, boolean driven) {
-      run.setDriver(driven ? r.getDriver() : null);
+   private static void applyCommon(RichTitleDraft.Run r, TitleRun run, boolean auto) {
+      RunHighlightGroup group = toRules(r.getHighlights());
+      run.setHighlightGroup(group);
+      run.setHideWhenEmpty(r.isHideWhenEmpty());
+      run.setDriver(auto || group != null || r.isHideWhenEmpty() ? r.getDriver() : null);
       run.setBreakBefore(r.isBreakBefore());
       run.setForeground(RunColor.parse(r.getForeground()));
       run.setFont(toFont(r.getFont()));
+   }
+
+   /**
+    * @return the rules that have a condition, the first of each name, or null for none.
+    */
+   private static RunHighlightGroup toRules(List<RichTitleDraft.Rule> rules) {
+      if(rules == null) {
+         return null;
+      }
+
+      RunHighlightGroup group = new RunHighlightGroup();
+
+      for(RichTitleDraft.Rule r : rules) {
+         RunHighlight rule = r == null ? null : toRule(r);
+
+         if(rule != null && group.getHighlight(rule.getName()) == null) {
+            group.addHighlight(rule.getName(), rule);
+         }
+      }
+
+      return group.isEmpty() ? null : group;
+   }
+
+   /**
+    * @return the rule, or null when it has no name or no condition that converts.
+    */
+   private static RunHighlight toRule(RichTitleDraft.Rule r) {
+      Object[] conditions = r.getConditions();
+
+      if(r.getName() == null || conditions == null || conditions.length == 0) {
+         return null;
+      }
+
+      ConditionList list;
+
+      try {
+         list = ConditionUtil.fromModelToConditionList(conditions, null, null, null);
+      }
+      catch(Exception ex) {
+         LOG.debug("Rich title rule \"{}\" could not be read", r.getName(), ex);
+         return null;
+      }
+
+      if(list == null || list.getSize() == 0) {
+         return null;
+      }
+
+      // every condition tests the driver, whatever field the draft names
+      for(int i = 0; i < list.getSize(); i++) {
+         if(list.getItem(i) instanceof ConditionItem item && item.getXCondition() != null) {
+            item.setAttribute(RunHighlightGroup.driverRef(item.getXCondition().getType()));
+         }
+      }
+
+      RunHighlight rule = new RunHighlight();
+      rule.setName(r.getName());
+      rule.setConditionGroup(list);
+      rule.setRunForeground(RunColor.parse(r.getForeground()));
+      rule.setRunBackground(RunColor.parse(r.getBackground()));
+      rule.setFont(toFont(r.getFont()));
+      return rule;
    }
 
    private static RichTitleDraft.Run fromRun(TextRun run) {
@@ -135,6 +250,10 @@ public final class RichTitleDrafts {
          r.setType("badge");
          r.setShape(badge.getLeading() == null ? null : badge.getLeading().name());
          r.setBackground(badge.getBackground() == null ? null : badge.getBackground().toAttribute());
+         r.setPolarity(badge.getPolarity() == null ? null : badge.getPolarity().name());
+         r.setShowStateWord(badge.isShowStateWord());
+         r.setLeadingDriver(badge.getLeadingDriver() == null ?
+                               null : badge.getLeadingDriver().getDValue());
       }
       else {
          r.setType("text");
@@ -237,12 +356,15 @@ public final class RichTitleDrafts {
                continue;
             }
 
-            // only an auto symbol, or a badge led by one, keeps the draft's driver
             if("badge".equals(r.getType())) {
                BadgeRun badge = new BadgeRun(r.getId(), r.getValue() == null ? "" : r.getValue());
                badge.setLeading(SymbolShape.of(r.getShape(), null));
                badge.setBackground(RunColor.parse(r.getBackground()));
-               cell.getRuns().add(fillText(badge, r, badge.getLeading() == SymbolShape.AUTO));
+               boolean auto = badge.getLeading() == SymbolShape.AUTO;
+               badge.setPolarity(parseEnum(Polarity.class, r.getPolarity(), null));
+               badge.setShowStateWord(r.isShowStateWord());
+               badge.setLeadingDriver(auto ? r.getLeadingDriver() : null);
+               cell.getRuns().add(fillText(badge, r, auto));
             }
             else if("symbol".equals(r.getType())) {
                SymbolRun symbol = new SymbolRun(r.getId(), SymbolShape.of(r.getShape(),
@@ -260,8 +382,8 @@ public final class RichTitleDrafts {
       return cell;
    }
 
-   private static TextRun fillText(TextRun run, RichTitleDraft.Run r, boolean driven) {
-      applyCommon(r, run, driven);
+   private static TextRun fillText(TextRun run, RichTitleDraft.Run r, boolean auto) {
+      applyCommon(r, run, auto);
       run.setNullText(r.getNullText());
       FormatInfoModel m = r.getFormat();
 
@@ -326,9 +448,20 @@ public final class RichTitleDrafts {
       }
    }
 
+   // writes the models of a rule's driver field
+   private static DataRefModelFactoryService refs() {
+      ColumnRefModel.ColumnRefModelFactory columns = new ColumnRefModel.ColumnRefModelFactory();
+      DataRefModelFactoryService refs = new DataRefModelFactoryService(
+         List.of(columns, new AttributeRefModel.AttributeRefModelFactory()));
+      columns.setDataRefModelFactoryService(refs);
+      return refs;
+   }
+
    // far above the dialog's caps; only guard the server against an oversized request
    private static final int MAX_ROWS = 100;
    private static final int MAX_COLUMNS = 100;
    private static final int MAX_CELLS = 1000;
    private static final int MAX_RUNS = 1000;
+   private static final DataRefModelFactoryService REFS = refs();
+   private static final Logger LOG = LoggerFactory.getLogger(RichTitleDrafts.class);
 }
