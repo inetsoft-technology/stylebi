@@ -125,7 +125,7 @@ class WizBrowseDataServiceTest {
       WizBrowseDataService service = serviceListing("PRODUCT_NAME", "STATE");
 
       IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-         () -> service.resolveColumn("live", "Chart1", "NO_SUCH_COL", mock(Principal.class), NO_AGGS));
+         () -> service.resolveColumn("live", "Chart1", "NO_SUCH_COL", mock(Principal.class)));
       assertTrue(e.getMessage().contains("NO_SUCH_COL"), e.getMessage());
       assertTrue(e.getMessage().contains("Chart1"), e.getMessage());
       assertFalse(e.getMessage().toLowerCase().contains("geo"), e.getMessage());
@@ -136,51 +136,32 @@ class WizBrowseDataServiceTest {
       WizBrowseDataService service = serviceListing("PRODUCT_NAME", "STATE");
 
       assertEquals("PRODUCT_NAME",
-                   service.resolveColumn("live", "Chart1", "product_name", mock(Principal.class), NO_AGGS));
+                   service.resolveColumn("live", "Chart1", "product_name", mock(Principal.class)));
       assertEquals("STATE",
-                   service.resolveColumn("live", "Chart1", "STATE", mock(Principal.class), NO_AGGS));
+                   service.resolveColumn("live", "Chart1", "STATE", mock(Principal.class)));
    }
 
-   private static final java.util.Map<String, String> NO_AGGS = java.util.Map.of();
-
    @Test
-   void aggregateHeaderOfAChartMeasureResolvesToItsBaseColumn() throws Exception {
+   void measureHeaderIsRefusedNamingIt() throws Exception {
       WizBrowseDataService service = serviceListing("PRODUCT_NAME", "SUM_NUMBER_INSTOCK");
-      java.util.Map<String, String> aggs =
-         java.util.Map.of("Sum(SUM_NUMBER_INSTOCK)", "SUM_NUMBER_INSTOCK");
 
-      assertEquals("SUM_NUMBER_INSTOCK",
-                   service.resolveColumn("live", "Chart1", "Sum(SUM_NUMBER_INSTOCK)",
-                                         mock(Principal.class), aggs));
-      // another formula over a column the chart measures resolves to that column too
-      assertEquals("SUM_NUMBER_INSTOCK",
-                   service.resolveColumn("live", "Chart1", "Max(SUM_NUMBER_INSTOCK)",
-                                         mock(Principal.class), aggs));
+      for(String header : new String[] { "Sum(SUM_NUMBER_INSTOCK)", "Sum(NO_SUCH_COL)" }) {
+         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+            () -> service.resolveColumn("live", "Chart1", header, mock(Principal.class)));
+         assertTrue(e.getMessage().contains(header), e.getMessage());
+      }
    }
 
    @Test
-   void customMeasureAliasThatIsARefOfTheChartResolves() throws Exception {
-      WizBrowseDataService service = serviceListing("PRODUCT_NAME", "TOTAL");
-      java.util.Map<String, String> aggs = java.util.Map.of("Revenue (USD)", "TOTAL");
+   void sourceColumnsWithParenthesesResolveNormally() throws Exception {
+      WizBrowseDataService service = serviceListing("Amount (USD)", "Sum(Sales)");
 
-      assertEquals("TOTAL",
-                   service.resolveColumn("live", "Chart1", "Revenue (USD)",
-                                         mock(Principal.class), aggs));
-   }
-
-   @Test
-   void aggregateShapedNameThatIsNotOnTheChartIsRefusedNamingIt() throws Exception {
-      WizBrowseDataService service = serviceListing("PRODUCT_NAME", "SUM_NUMBER_INSTOCK");
-      java.util.Map<String, String> aggs =
-         java.util.Map.of("Sum(SUM_NUMBER_INSTOCK)", "SUM_NUMBER_INSTOCK");
-
-      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-         () -> service.resolveColumn("live", "Chart1", "Sum(NO_SUCH_COL)",
-                                     mock(Principal.class), aggs));
-      assertTrue(e.getMessage().contains("Sum(NO_SUCH_COL)"), e.getMessage());
-      assertThrows(IllegalArgumentException.class,
-         () -> service.resolveColumn("live", "Chart1", "Sum(NO_SUCH_COL)",
-                                     mock(Principal.class), NO_AGGS));
+      assertEquals("Amount (USD)",
+                   service.resolveColumn("live", "Chart1", "Amount (USD)", mock(Principal.class)));
+      assertEquals("Amount (USD)",
+                   service.resolveColumn("live", "Chart1", "amount (usd)", mock(Principal.class)));
+      assertEquals("Sum(Sales)",
+                   service.resolveColumn("live", "Chart1", "Sum(Sales)", mock(Principal.class)));
    }
 
    @Test
@@ -191,6 +172,6 @@ class WizBrowseDataServiceTest {
          new WizBrowseDataService(mock(ViewsheetService.class), fieldsService);
 
       assertEquals("ANY",
-                   service.resolveColumn("live", "Chart1", "ANY", mock(Principal.class), NO_AGGS));
+                   service.resolveColumn("live", "Chart1", "ANY", mock(Principal.class)));
    }
 }

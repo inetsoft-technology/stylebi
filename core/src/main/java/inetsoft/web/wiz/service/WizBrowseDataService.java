@@ -97,8 +97,7 @@ public class WizBrowseDataService {
       // value list, which the caller reads as "the column has no such value". A name that differs
       // only by case is browsed under the column's real spelling.
       String column = columnRef.getAttribute();
-      String resolved = resolveColumn(rvs.getID(), assemblyName, column, principal,
-                                      aggregateColumns(rvs.getViewsheet(), assemblyName));
+      String resolved = resolveColumn(rvs.getID(), assemblyName, column, principal);
 
       if(resolved != null && !resolved.equals(column)) {
          columnRef = new ColumnRef(new AttributeRef(resolved));
@@ -133,32 +132,16 @@ public class WizBrowseDataService {
 
    /**
     * Resolves {@code column} against the columns of the assembly's source: a case-only difference
-    * becomes the real spelling, an unknown name is refused. An aggregate-shaped name such as
-    * {@code Sum(Total)} is not a source column: it is matched against the assembly's own
-    * aggregate refs (the full name, then the inner base column) and resolved to that base column,
-    * and refused when the assembly has no such aggregate. The check fails open when the column
-    * listing is unavailable.
+    * becomes the real spelling, an unknown name is refused. A name that is not a source column
+    * but is shaped like an aggregate header ({@code Sum(Total)}) is a measure, not a column a
+    * condition value can be resolved against; it is refused naming it. The check fails open when
+    * the column listing is unavailable.
     *
-    * @param runtimeId  the live runtime id ({@code rvs.getID()}).
-    * @param aggregates the assembly's aggregate refs: full name to base column.
+    * @param runtimeId the live runtime id ({@code rvs.getID()}).
     */
-   String resolveColumn(String runtimeId, String assemblyName, String column, Principal principal,
-                        Map<String, String> aggregates)
-   {
+   String resolveColumn(String runtimeId, String assemblyName, String column, Principal principal) {
       if(column == null || column.isBlank()) {
          return column;
-      }
-
-      if(FORMULA_HEADER.matcher(column).matches()) {
-         String base = baseColumnOf(column, aggregates);
-
-         if(base == null) {
-            throw new IllegalArgumentException(
-               "Column '" + column + "' is not a column of '" + assemblyName +
-               "' nor one of its measures");
-         }
-
-         column = base;
       }
 
       try {
@@ -172,6 +155,12 @@ public class WizBrowseDataService {
          return resolved;
       }
       catch(IllegalArgumentException e) {
+         if(FORMULA_HEADER.matcher(column).matches()) {
+            throw new IllegalArgumentException(
+               "'" + column + "' is not a source column of '" + assemblyName + "'; a measure " +
+               "header cannot be resolved as a condition value column. " + e.getMessage(), e);
+         }
+
          throw e;
       }
       catch(Exception e) {
@@ -179,75 +168,6 @@ public class WizBrowseDataService {
                    assemblyName, e);
          return column;
       }
-   }
-
-   private static String baseColumnOf(String header, Map<String, String> aggregates) {
-      if(aggregates == null || aggregates.isEmpty()) {
-         return null;
-      }
-
-      for(Map.Entry<String, String> e : aggregates.entrySet()) {
-         if(e.getKey() != null && e.getKey().equalsIgnoreCase(header)) {
-            return e.getValue();
-         }
-      }
-
-      int open = header.indexOf('(');
-      String inner = header.substring(open + 1, header.length() - 1).trim();
-
-      for(String base : aggregates.values()) {
-         if(base != null && base.equalsIgnoreCase(inner)) {
-            return base;
-         }
-      }
-
-      return null;
-   }
-
-   /**
-    * The aggregate refs bound on {@code assemblyName}, as full name (every spelling the ref
-    * carries) to its base source column. Empty for an assembly without aggregates.
-    */
-   static Map<String, String> aggregateColumns(Viewsheet vs, String assemblyName) {
-      Map<String, String> result = new LinkedHashMap<>();
-      VSAssembly assembly = vs != null ? vs.getAssembly(assemblyName) : null;
-      List<DataRef> refs = new ArrayList<>();
-
-      if(assembly instanceof ChartVSAssembly chart && chart.getVSChartInfo() != null) {
-         VSDataRef[] aggs = chart.getVSChartInfo().getAggregateRefs();
-
-         if(aggs != null) {
-            refs.addAll(Arrays.asList(aggs));
-         }
-      }
-      else if(assembly instanceof CrosstabVSAssembly crosstab &&
-         crosstab.getVSCrosstabInfo() != null)
-      {
-         DataRef[] aggs = crosstab.getVSCrosstabInfo().getAggregates();
-
-         if(aggs != null) {
-            refs.addAll(Arrays.asList(aggs));
-         }
-      }
-
-      for(DataRef ref : refs) {
-         if(!(ref instanceof XAggregateRef agg)) {
-            continue;
-         }
-
-         DataRef inner = ref instanceof DataRefWrapper w ? w.getDataRef() : null;
-         String base = inner != null ? inner.getAttribute() : ref.getAttribute();
-
-         for(String name : new String[] { agg.getFullName(true), agg.getFullName(false),
-                                          ref.getName() })
-         {
-            if(name != null && !name.isBlank()) {
-               result.putIfAbsent(name, base);
-            }
-         }
-      }
-
-      return result;
    }
 
    /**
