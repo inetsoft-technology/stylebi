@@ -21,6 +21,7 @@ import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.sree.security.*;
 import inetsoft.test.*;
 import inetsoft.uql.XRepository;
+import inetsoft.uql.asset.sync.DependencyStorageService;
 import inetsoft.uql.erm.XDataModel;
 import inetsoft.uql.erm.XLogicalModel;
 import inetsoft.uql.service.DataSourceRegistry;
@@ -41,6 +42,8 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.MockedStatic;
 import org.springframework.aop.aspectj.annotation.AspectJProxyFactory;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
@@ -62,11 +65,25 @@ import static org.mockito.Mockito.*;
  * a mocked {@code Audit}.
  */
 @ExtendWith(SpringExtension.class)
-@ContextConfiguration(classes = BaseTestConfiguration.class,
+@ContextConfiguration(classes = { BaseTestConfiguration.class,
+                                  DataSourceDeleteDependencyCheckTest.Beans.class },
                       initializers = ConfigurationContextInitializer.class)
 @SreeHome
 @Tag("core")
 class DataSourceDeleteDependencyCheckTest {
+   /**
+    * The dependency check reads the dependency storage through its Spring bean, which
+    * {@code BaseTestConfiguration} does not provide. An empty storage: the dependencies of the
+    * test come from the data model.
+    */
+   @Configuration
+   static class Beans {
+      @Bean
+      public DependencyStorageService dependencyStorageService() {
+         return mock(DependencyStorageService.class);
+      }
+   }
+
    private static final String USED = "F/used";
    private static final String FREE = "F/free";
 
