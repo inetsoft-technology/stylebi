@@ -116,12 +116,25 @@ public class GroupRowSelectorTest {
       assertEquals(RangeProcessor.YES, groupRowSelector.match(mockGroupedTable, 1, 0));
    }
 
+   // Bug #82915: a group value * resolved at run time is a group of its own; only a * typed
+   // in the range text selects all the groups.
+   @Test
+   void onlyAnAsteriskInTheRangeTextIsAWildcard() {
+      Map<String, Object> specs = new HashMap<>();
+      specs.put("name", new NamedCellRange.GroupSpec((Object) "*"));
+      assertFalse(new GroupRowSelector(defaultSummaryTable, specs).isWildCard());
+
+      specs.put("name", new NamedCellRange.GroupSpec("*"));
+      assertTrue(new GroupRowSelector(defaultSummaryTable, specs).isWildCard());
+   }
+
    private Map<String, Object> provideMockGroupSpecs(Map<String, String> groupSpecMap) {
       Map<String, Object> groupSpecs = new HashMap<>();
       for (Map.Entry<String, String> entry : groupSpecMap.entrySet()) {
          NamedCellRange.GroupSpec mockSpec = mock(NamedCellRange.GroupSpec.class);
          when(mockSpec.isByValue()).thenReturn(false);
          when(mockSpec.getValue()).thenReturn(entry.getValue());
+         when(mockSpec.isWildCard()).thenReturn("*".equals(entry.getValue()));
          groupSpecs.put(entry.getKey(), mockSpec);
       }
       return groupSpecs;

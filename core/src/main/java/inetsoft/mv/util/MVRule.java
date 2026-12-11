@@ -120,7 +120,7 @@ public class MVRule {
       }
    }
 
-   private static void removeIfExpired(MVManager mgr, MVDef mv) {
+   public static void removeIfExpired(MVManager mgr, MVDef mv) {
       if(mv != null && isExpired(mv.getLastUpdateTime())) {
          ClusterUtil.deleteClusterMV(mv.getName());
          mgr.remove(mv);

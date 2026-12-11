@@ -65,6 +65,7 @@ class SQLHelperOperationSupportTest {
                       Set.of("access", "derby", "informix", "mysql", "sybase"));
       UNSUPPORTED.put(SQLHelper.AGGREGATE_ORDERBY, Set.of("informix"));
       UNSUPPORTED.put(SQLHelper.CONDITION_SUBQUERY, Set.of("sybase"));
+      UNSUPPORTED.put(SQLHelper.CONDITION_SUBQUERY_ANY, Set.of("clickhouse"));
       UNSUPPORTED.put(SQLHelper.FROM_SUBQUERY, Set.of("informix"));
       UNSUPPORTED.put(SQLHelper.FULL_OUTERJOIN, Set.of("access", "mysql", "derby", "sybase", "h2"));
       UNSUPPORTED.put(SQLHelper.HIDDEN_ORDERBY, Set.of("informix"));
@@ -103,6 +104,38 @@ class SQLHelperOperationSupportTest {
       });
 
       assertTrue(problems.isEmpty(), String.join("\n", problems));
+   }
+
+   // Bug #82567: SQLite has no 'op any (select ...)', so its helper keeps the comparison with a
+   // sub query in memory. The other databases without a dedicated helper (the "default" one)
+   // keep pushing it down, and the rest of the "default" configuration is unchanged.
+   @Test
+   void sqliteHasNoQuantifiedSubQueryComparison() {
+      SQLHelper sqlite = SQLHelper.getSQLHelper("sqlite");
+      assertFalse(sqlite.supportsOperation(SQLHelper.CONDITION_SUBQUERY_ANY));
+      assertEquals("default", sqlite.getSQLHelperType());
+      assertFalse(sqlite.supportsOperation("maxrows"));
+      assertTrue(sqlite.supportsOperation(SQLHelper.CONDITION_SUBQUERY));
+
+      assertTrue(SQLHelper.getSQLHelper("default").supportsOperation(
+         SQLHelper.CONDITION_SUBQUERY_ANY));
+      assertTrue(SQLHelper.getSQLHelper("hsqldb").supportsOperation(
+         SQLHelper.CONDITION_SUBQUERY_ANY));
+
+      for(String type : List.of("oracle", "mysql", "postgresql", "sql server", "h2", "derby",
+                                "access"))
+      {
+         assertTrue(SQLHelper.getSQLHelper(type).supportsOperation(
+            SQLHelper.CONDITION_SUBQUERY_ANY), type);
+      }
+   }
+
+   // the product name of a jdbc:sqlite: data source is "sqlite" (SQLHelper.getProductName), the
+   // type the SQLite helper is registered for
+   @Test
+   void sqliteHelperIsRegisteredForTheSqliteProductName() {
+      assertEquals("inetsoft.uql.jdbc.SQLiteHelper",
+                   SQLHelper.getSQLHelper("sqlite").getClass().getName());
    }
 
    // multiple distinct aggregates in one query: the default and the embedded databases do not

@@ -18,11 +18,13 @@
 package inetsoft.web.viewsheet.model;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.uql.viewsheet.ListInputVSAssembly;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.uql.viewsheet.internal.ListInputVSAssemblyInfo;
 import inetsoft.util.Catalog;
+import inetsoft.web.json.TimestampMillisSerializer;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 
 import java.util.*;
@@ -76,6 +78,7 @@ public abstract class ListInputModel<T extends ListInputVSAssembly> extends VSIn
       return labels;
    }
 
+   @JsonSerialize(contentUsing = TimestampMillisSerializer.class)
    public Object[] getValues() {
       return values;
    }

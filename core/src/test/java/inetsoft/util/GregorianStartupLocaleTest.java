@@ -38,7 +38,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * default locale is set before any of them is loaded, as on a th_TH or ja_JP_JP server, and
  * checks that they format and parse Gregorian dates (Bug #77605).
  */
-@Tag("core")
+@Tag("slow")
 class GregorianStartupLocaleTest {
    @ParameterizedTest
    @ValueSource(strings = { "th-TH", "th-TH-u-nu-thai", "ja-JP-u-ca-japanese", "ja-JP-x-lvariant-JP" })

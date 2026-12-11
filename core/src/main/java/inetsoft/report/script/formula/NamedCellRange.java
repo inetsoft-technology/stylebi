@@ -105,8 +105,11 @@ public class NamedCellRange extends CellRange {
                throw new Exception("Group value missing from range: " + this.range);
             }
 
-            String group = decodeEscaped(arr[i].substring(0, idx).trim());
-            group = Tool.replaceAll(group, LayoutTool.SCRIPT_ESCAPED_COLON, ":");
+            // convert the colon marker before the escapes are decoded, so that an escaped ^_^
+            // (a real ^_^ in the column name) is not taken for the marker
+            String group = Tool.replaceAll(arr[i].substring(0, idx).trim(),
+                                           LayoutTool.SCRIPT_ESCAPED_COLON, ":");
+            group = decodeEscaped(group);
             String value = decodeEscaped(arr[i].substring(idx + 1).trim());
             groupspecs.put(group, new GroupSpec(value));
          }
@@ -315,7 +318,10 @@ public class NamedCellRange extends CellRange {
                   idx += group.getPosition();
                }
 
-               groups.put(gname, new GroupSpec(context, group, idx));
+               GroupSpec pspec = new GroupSpec(context, group, idx);
+               pspec.blankMerged = FormulaFunctions.isBlankMergedCell(
+                  calc.getCalcTableLens(), gname);
+               groups.put(gname, pspec);
             }
          }
          else {
@@ -327,14 +333,21 @@ public class NamedCellRange extends CellRange {
 
                // named cell is only supported in calc table
                if(calc != null && str.startsWith("$")) {
-                  CalcRef ref = new CalcRef(calc, str.substring(1));
-
-                  groups.put(gname, new GroupSpec(ref.unwrap()));
+                  String cname = str.substring(1);
+                  CalcRef ref = new CalcRef(calc, cname);
+                  GroupSpec rspec = new GroupSpec(ref.unwrap());
+                  // the cell lists a null and an empty string as one group, so its group
+                  // selects the rows of both (Bug #82990)
+                  rspec.blankMerged = FormulaFunctions.isBlankMergedCell(
+                     calc.getCalcTableLens(), cname);
+                  groups.put(gname, rspec);
                }
                else if(str.startsWith("=")) {
                   Object rc = FormulaEvaluator.exec(str.substring(1), null);
-
-                  groups.put(gname, new GroupSpec(rc));
+                  GroupSpec rspec = new GroupSpec(rc);
+                  // an expression that returns * keeps selecting all groups, as before
+                  rspec.wildcard = "*".equals(rc);
+                  groups.put(gname, rspec);
                }
             }
          }
@@ -411,8 +424,8 @@ public class NamedCellRange extends CellRange {
 
       Vector cells = new Vector();
       Map<String, GroupSpec> specs = getRuntimeGroups();
-      RangeSelector selector = CrosstabGroupSelector.getSelector(
-              Tool.replaceAll(colexpr, LayoutTool.SCRIPT_ESCAPED_COLON, ":"), table, specs);
+      // the colon marker was converted in the constructor, before the escapes were decoded
+      RangeSelector selector = CrosstabGroupSelector.getSelector(colexpr, table, specs);
       CrosstabRangeProcessor proc = new CrosstabRangeProcessor(table, FormulaContext.getScope());
       proc.setProcessCalc(processCalc);
       proc.selectCells(cells, selector, condition, position);
@@ -513,6 +526,7 @@ public class NamedCellRange extends CellRange {
          CachedRowSelector selector = null;
          int startrow = table.getHeaderRowCount();
          int endrow = Integer.MAX_VALUE;
+         int[] grows = null;
 
          try {
             if(groupspecs.size() > 0) {
@@ -521,15 +535,27 @@ public class NamedCellRange extends CellRange {
                // optimization
                selector = CachedRowSelector.getSelector(table, specs);
                selector.prepare(specs);
-               startrow = Math.max(startrow, selector.getStartRow());
-               endrow = Math.min(endrow, selector.getEndRow() + 1);
+               // visit the rows of the group, not the interval between its first and last
+               // row, which is the whole table if the group's rows are interleaved (#82482)
+               grows = selector.getGroupRows();
+
+               if(grows == null) {
+                  startrow = Math.max(startrow, selector.getStartRow());
+                  endrow = Math.min(endrow, selector.getEndRow() + 1);
+               }
             }
 
             TableRangeProcessor proc = new TableRangeProcessor(
                table, FormulaContext.getScope());
 
-            proc.selectCells(cells, colexpr, expression, startrow, endrow, 1,
-                             selector, condition, position);
+            if(grows != null) {
+               proc.selectCells(cells, colexpr, expression, grows, startrow, selector,
+                                condition, position);
+            }
+            else {
+               proc.selectCells(cells, colexpr, expression, startrow, endrow, 1,
+                                selector, condition, position);
+            }
          }
          finally {
             if(selector != null) {
@@ -573,6 +599,10 @@ public class NamedCellRange extends CellRange {
                byValue = true;
             }
          }
+
+         // only a * typed in the range text selects all groups. A group value that is
+         // resolved at run time ($cell, cell context) and happens to be * is a real value
+         wildcard = byValue && "*".equals(value);
       }
 
       public GroupSpec(CalcCellContext context, CalcCellContext.Group group) {
@@ -634,15 +664,29 @@ public class NamedCellRange extends CellRange {
       }
 
       /**
-       * Check if this is a wildcard specification.
+       * Check if this is a wildcard specification, a * written in the range text
+       * (e.g. data['col@group:*']) that selects all groups. A group value resolved at
+       * run time is never a wildcard, even if the value is *.
        */
       public boolean isWildCard() {
-         return "*".equals(value);
+         return wildcard;
+      }
+
+      /**
+       * Check if the group value is of a calc cell that lists a null and an empty string as
+       * one (blank) group, so the group selects the rows of both (Bug #82990).
+       */
+      public boolean isBlankMerged() {
+         return blankMerged;
+      }
+
+      void setBlankMerged(boolean blankMerged) {
+         this.blankMerged = blankMerged;
       }
 
       public String toString() {
          return "GroupSpec[" + value + "," + index + "," + relative + "," +
-            byValue + "," + byPosition + "]";
+            byValue + "," + byPosition + "," + wildcard + "," + blankMerged + "]";
       }
 
       public boolean equals(Object obj) {
@@ -656,7 +700,9 @@ public class NamedCellRange extends CellRange {
             index == spec.index &&
             relative == spec.relative &&
             byValue == spec.byValue &&
-            byPosition == spec.byPosition;
+            byPosition == spec.byPosition &&
+            wildcard == spec.wildcard &&
+            blankMerged == spec.blankMerged;
       }
 
       private Object value = null; // group value
@@ -664,6 +710,8 @@ public class NamedCellRange extends CellRange {
       private boolean relative = false;
       private boolean byValue = false;
       private boolean byPosition = false;
+      private boolean wildcard = false; // true for a * in the range text, see isWildCard()
+      private boolean blankMerged = false; // see isBlankMerged()
    }
 
    private String range;

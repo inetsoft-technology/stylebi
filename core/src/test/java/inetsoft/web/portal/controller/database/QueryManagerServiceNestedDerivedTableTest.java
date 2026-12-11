@@ -73,7 +73,7 @@ import static org.mockito.Mockito.*;
                                   QueryManagerServiceNestedDerivedTableTest.JdbcConfig.class },
                       initializers = ConfigurationContextInitializer.class)
 @SreeHome
-@Tag("core")
+@Tag("slow")
 class QueryManagerServiceNestedDerivedTableTest {
    private static final String DB = "memory:bug78119";
    private static final String RID = "rq-78119";

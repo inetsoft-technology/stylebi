@@ -1292,7 +1292,7 @@ public class VSSelectionService {
          for(List<String> selectedPath : selectedPaths) {
             final int level = selectedPath.size() - 1;
 
-            if(level > dataRefSubsets.size() - 1 || !assembly.isIDMode()) {
+            if(level > dataRefSubsets.size() - 1) {
                continue;
             }
 
@@ -1378,10 +1378,13 @@ public class VSSelectionService {
          final Map<List<String>, Set<List<String>>> newConditions =
             findConditionPaths((AssociatedSelectionVSAssembly) assembly);
 
-         final Map<List<String>, Set<List<String>>> removedConditions =
-            findRemovedConditions(oldConditions, newConditions);
-
          for(AssociatedSelectionVSAssembly neighbor : neighbors) {
+            // diff what the neighbor can see: a neighbor that shares only leading levels
+            // (L1 > L2 next to L1 > L3) must not lose its own deeper selection when this
+            // assembly's change leaves the shared levels as they were
+            final Map<List<String>, Set<List<String>>> removedConditions =
+               findRemovedConditions(projectSelectionConditions(neighbor, oldConditions),
+                                     projectSelectionConditions(neighbor, newConditions));
             boolean removed = applySelectionConditions(neighbor, removedConditions, false);
             boolean added = applySelectionConditions(neighbor, newConditions, true);
 
@@ -1455,10 +1458,50 @@ public class VSSelectionService {
       Map<List<String>, Set<List<String>>> conditions,
       boolean select)
    {
+      final SelectionList selectionList = assembly.getSelectionList();
+      // an ID tree's one-segment [id] path may name a node at any depth; any other path has
+      // one segment per level, and a deeper node with the same value must not be matched
+      final boolean recursive = assembly instanceof SelectionTreeVSAssembly &&
+         ((SelectionTreeVSAssembly) assembly).isIDMode();
+      boolean changed = false;
+
+      // a neighbor with no values (e.g. a selection tree whose query returned no usable
+      // data) has nothing to select or deselect; its state is rebuilt when the selection
+      // is executed
+      if(selectionList == null) {
+         return false;
+      }
+
+      for(Set<List<String>> paths : projectSelectionConditions(assembly, conditions).values()) {
+         for(List<String> path : paths) {
+            updateSelectionPath(path.toArray(new String[0]), 0, selectionList, select,
+                                recursive);
+            changed = true;
+         }
+      }
+
+      return changed;
+   }
+
+   /**
+    * Project the condition paths in {@code conditions} onto the dataRef sublists of
+    * {@code assembly}. Each condition key is mapped to the longest sublist of the assembly
+    * that is a prefix of the key, and each path is cut to that sublist's levels. Conditions
+    * that share no leading level with the assembly are dropped. Projecting an already
+    * projected map gives the same map.
+    *
+    * @param assembly   the assembly to project the conditions onto
+    * @param conditions the condition paths to project
+    *
+    * @return the projected condition paths, keyed by the assembly's own dataRef sublists
+    */
+   private Map<List<String>, Set<List<String>>> projectSelectionConditions(
+      AssociatedSelectionVSAssembly assembly,
+      Map<List<String>, Set<List<String>>> conditions)
+   {
       final List<List<String>> dataRefSublists = SelectionVSUtil.createDataRefSubLists(assembly);
       final Map<String, Integer> refNameIndices = new HashMap<>();
-      final SelectionList selectionList = assembly.getSelectionList();
-      boolean changed = false;
+      final Map<List<String>, Set<List<String>>> projected = new HashMap<>();
 
       for(Map.Entry<List<String>, Set<List<String>>> condition : conditions.entrySet()) {
          final List<String> conditionDataRefSublist = condition.getKey();
@@ -1475,25 +1518,24 @@ public class VSSelectionService {
          }
 
          if(dataRefSublist != null) {
-            final Set<List<String>> paths = condition.getValue();
+            final List<String> key = dataRefSublist;
 
-            for(List<String> path : paths) {
-               final String[] pathArr = new String[dataRefSublist.size()];
+            for(List<String> path : condition.getValue()) {
+               final String[] pathArr = new String[key.size()];
 
-               for(int i = 0; i < dataRefSublist.size(); i++) {
+               for(int i = 0; i < key.size(); i++) {
                   final String refName = conditionDataRefSublist.get(i);
-                  final int index = refNameIndices.computeIfAbsent(
-                     refName, dataRefSublist::indexOf);
+                  final int index = refNameIndices.computeIfAbsent(refName, key::indexOf);
                   pathArr[index] = path.get(i);
                }
 
-               updateSelectionPath(pathArr, 0, selectionList, select);
-               changed = true;
+               projected.computeIfAbsent(key, k -> new LinkedHashSet<>())
+                  .add(Arrays.asList(pathArr));
             }
          }
       }
 
-      return changed;
+      return projected;
    }
 
    /**
@@ -1503,13 +1545,20 @@ public class VSSelectionService {
     * @param index         the index of the path to update
     * @param selectionList the selection list to update
     * @param selected      if true, the selection values will be selected, otherwise deselected
+    * @param recursive     if true, the value at {@code index} may be found at any depth below
+    *                      {@code selectionList}, otherwise only at its top level
     */
    private void updateSelectionPath(String[] path,
                                     int index,
                                     SelectionList selectionList,
-                                    boolean selected)
+                                    boolean selected,
+                                    boolean recursive)
    {
-      final SelectionValue value = selectionList.findValue(path[index]);
+      if(selectionList == null) {
+         return;
+      }
+
+      final SelectionValue value = selectionList.findValue(path[index], recursive);
 
       if(value == null) {
          return;
@@ -1517,7 +1566,8 @@ public class VSSelectionService {
 
       if((value instanceof CompositeSelectionValue) && index < path.length - 1) {
          updateSelectionPath(path, index + 1,
-                             ((CompositeSelectionValue) value).getSelectionList(), selected);
+                             ((CompositeSelectionValue) value).getSelectionList(), selected,
+                             recursive);
       }
       else if(value instanceof CompositeSelectionValue && !selected) {
          unselectChildren(((CompositeSelectionValue) value).getSelectionList());

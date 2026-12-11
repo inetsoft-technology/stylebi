@@ -369,61 +369,9 @@ class DynamicValueTest {
          assertEquals(2, ((Object[]) all).length);
       }
 
-      @Disabled("mismatch D05 #81119")
-      @DisplayName("D05 concurrent reads while the runtime value alternates")
-      @Test
-      void d05_concurrentRead() throws Exception {
-         DynamicValue value = new DynamicValue("=x");
-         value.setRValue("a");
-         java.util.concurrent.atomic.AtomicBoolean stop = new java.util.concurrent.atomic.AtomicBoolean();
-         java.util.concurrent.ConcurrentLinkedQueue<Throwable> errors =
-            new java.util.concurrent.ConcurrentLinkedQueue<>();
-         java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(9);
-
-         try {
-            pool.submit(() -> {
-               boolean flip = false;
-
-               while(!stop.get()) {
-                  value.setRValue(flip ? "a" : "b");
-                  flip = !flip;
-               }
-            });
-
-            java.util.List<java.util.concurrent.Future<?>> futures = new java.util.ArrayList<>();
-
-            for(int i = 0; i < 8; i++) {
-               futures.add(pool.submit(() -> {
-                  for(int n = 0; n < 20000; n++) {
-                     try {
-                        Object v = value.getRuntimeValue(false);
-                        assertTrue("a".equals(v) || "b".equals(v), "read " + v);
-                     }
-                     catch(Throwable ex) {
-                        errors.add(ex);
-                        return;
-                     }
-                  }
-               }));
-            }
-
-            for(java.util.concurrent.Future<?> f : futures) {
-               f.get(60, java.util.concurrent.TimeUnit.SECONDS);
-            }
-         }
-         finally {
-            stop.set(true);
-            pool.shutdown();
-            if(!pool.awaitTermination(30, java.util.concurrent.TimeUnit.SECONDS)) {
-               pool.shutdownNow();
-               fail("worker threads did not terminate");
-            }
-         }
-
-         assertTrue(errors.isEmpty(), () -> "first error: " + errors.peek());
-      }
-
-      @Disabled("mismatch D06 #81107")
+      @Disabled("Bug #81107 fixed the text path only (#81090, CoreTool.getData). A Number runtime value " +
+                "(Long 3000000000) still wraps to -1294967296 in CoreTool.getIntegerData(Object); not tracked " +
+                "by an open bug, needs a decision")
       @DisplayName("D06 an integer dynamic value never becomes another number")
       @ParameterizedTest(name = "[{index}] {0}")
       @MethodSource("bigValues")

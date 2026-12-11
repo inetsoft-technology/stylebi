@@ -43,7 +43,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class },
                       initializers = ConfigurationContextInitializer.class)
 @SreeHome
-@Tag("core")
+@Tag("slow")
 class XSwapperThreadWaitTest {
    @Test
    void threadRegisteredBeforeFirstLoopSweepsWithoutNotify() throws Exception {

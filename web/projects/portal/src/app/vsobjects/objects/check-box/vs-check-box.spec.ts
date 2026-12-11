@@ -496,4 +496,18 @@ describe.each([
       checkBox.model.values = null;
       expect(checkBox.isSelected(0)).toBe(false);
    });
+
+   // Bug #83268: values a double cannot hold exactly are sent by the server as strings
+   it("selects only the clicked item among large integers that differ in the last digit", async () => {
+      const values = ["9007199254740992", "9007199254740993"];
+      const model = createModel([], values);
+      fixture.componentRef.setInput("model", model);
+      expect(await checked()).toEqual([false, false]);
+
+      await click(1);
+      expect(await checked()).toEqual([false, true]);
+
+      flushDebounce();
+      expect(sentValues()).toEqual([["9007199254740993"]]);
+   });
 });

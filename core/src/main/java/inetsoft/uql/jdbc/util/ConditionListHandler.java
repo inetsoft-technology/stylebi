@@ -78,6 +78,7 @@ public class ConditionListHandler {
       this.partition = partition;
       Queue queue = new Queue();
       conditions.validate();
+      oracleBlankPartners = findOracleBlankPartners(conditions);
 
       for(int i = 0, varcnt = 1; i < conditions.getSize(); i++) {
          HierarchyItem item = (HierarchyItem) conditions.getItem(i);
@@ -108,6 +109,7 @@ public class ConditionListHandler {
       this.sql = sql;
       // @by davyc, the original logic for enhance between is wrong
       conditions = ConditionUtil.expandBetween(conditions, vars);
+      oracleBlankPartners = findOracleBlankPartners(conditions);
       Queue queue = new Queue();
 
       for(int i = 0, varcnt = 1; i < conditions.getSize(); i++) {
@@ -214,8 +216,155 @@ public class ConditionListHandler {
          field = dataRefToExpression(dref);
       }
 
-      XFilterNode condnode = createCondNode(cond, field, vars);
+      XFilterNode condnode = createItemNode(item, cond, field, vars);
       return new XFilterNodeItem(condnode, item.getLevel());
+   }
+
+   /**
+    * Create the filter node of a condition item on the field built for it. Subclasses that
+    * build the field their own way in createItem must call this, not createCondNode directly,
+    * so the "= ''" of an Oracle blank pair is pushed as never true (#82547, #83180).
+    * @param item the condition item, as it is in the list passed to createXFilterNode.
+    * @param cond the item's condition.
+    * @param field the expression of the item's attribute.
+    * @param vars variable values for the query.
+    */
+   protected XFilterNode createItemNode(ConditionItem item, Condition cond, XExpression field,
+                                        VariableTable vars)
+   {
+      if(oracleBlankPartners.contains(item)) {
+         return createNoRowNode(field, cond.isNegated());
+      }
+
+      // Bug #83604: Oracle stores '' as NULL, so an unpaired "not (col = '')" is unknown for
+      // every row. In memory every non-null value differs from '', so push "col is not null".
+      if(cond != null && cond.isNegated() && isOracle() && isEmptyStringItem(item)) {
+         XUnaryCondition notNull = new XUnaryCondition(field, "IS NULL");
+         notNull.setIsNot(true);
+         return notNull;
+      }
+
+      return createCondNode(cond, field, vars);
+   }
+
+   /**
+    * Bug #83755: check if the condition is a negated "one of" of a string or char column on an
+    * Oracle data source, whose pushed list must not hold ''.
+    */
+   private boolean isOracleNegatedStringOneOf(Condition cond) {
+      String type = cond.getType();
+      return cond.getOperation() == XCondition.ONE_OF && cond.isNegated() && isOracle() &&
+         (inetsoft.uql.schema.XSchema.STRING.equals(type) ||
+          inetsoft.uql.schema.XSchema.CHAR.equals(type));
+   }
+
+   /**
+    * @return a copy of the array without its '' elements (the array itself is not changed).
+    */
+   private static Object[] removeBlank(Object[] arr) {
+      List<Object> kept = new ArrayList<>(arr.length);
+
+      for(Object elem : arr) {
+         if(!"".equals(elem)) {
+            kept.add(elem);
+         }
+      }
+
+      return kept.toArray();
+   }
+
+   private boolean isOracle() {
+      return sql != null && sql.getDataSource() instanceof JDBCDataSource &&
+         ((JDBCDataSource) sql.getDataSource()).getDatabaseType() == JDBCDataSource.JDBC_ORACLE;
+   }
+
+   /**
+    * Bug #82547: Oracle stores '' as NULL, so "col = ''" is unknown for every row, and so is
+    * its negation. In memory a row of an Oracle column never holds '', so "= ''" is false for
+    * every row and its negation true. A blank cell or member is the pair
+    * "col is null or col = ''", negated "col is not null and not (col = '')" (e.g. the Others
+    * of a crosstab that shows the blank, the Others of a named group with a blank member).
+    * Pushed as is, the
+    * negated pair keeps no row on Oracle. So on Oracle the "= ''" of such a pair is pushed as
+    * a condition that is false for every row (see createNoRowNode), which gives the same rows
+    * as in memory, i.e. the pair's "is null" alone. A "= ''" that is not paired with an
+    * "is null" of the same column is left as is, except that an unpaired negated one is pushed
+    * as "is not null" (#83604, see createItemNode).
+    * @return the "= ''" items of the blank pairs in the list, empty if not on Oracle.
+    */
+   private Set<ConditionItem> findOracleBlankPartners(ConditionList conds) {
+      if(sql == null || !(sql.getDataSource() instanceof JDBCDataSource) ||
+         ((JDBCDataSource) sql.getDataSource()).getDatabaseType() != JDBCDataSource.JDBC_ORACLE)
+      {
+         return Collections.emptySet();
+      }
+
+      Set<ConditionItem> partners = Collections.newSetFromMap(new IdentityHashMap<>());
+
+      for(int i = 0; i < conds.getSize(); i++) {
+         if(conds.getItem(i) instanceof ConditionItem item && isEmptyStringItem(item) &&
+            (isBlankPair(conds, i, i - 2) || isBlankPair(conds, i, i + 2)))
+         {
+            partners.add(item);
+         }
+      }
+
+      return partners;
+   }
+
+   /**
+    * Check if a string condition is "= ''".
+    */
+   private static boolean isEmptyStringItem(ConditionItem item) {
+      Condition cond = item.getCondition();
+
+      String type = cond == null ? null : cond.getType();
+
+      if(cond == null || cond.getOperation() != XCondition.EQUAL_TO ||
+         cond.getValueCount() != 1 || !(inetsoft.uql.schema.XSchema.STRING.equals(type) ||
+         inetsoft.uql.schema.XSchema.CHAR.equals(type)))
+      {
+         return false;
+      }
+
+      Object val = cond.getValues().get(0);
+      return "".equals(val) || XConstants.CONDITION_EMPTY_STRING.equals(val);
+   }
+
+   /**
+    * Check if the "= ''" item and the item next to it are a blank pair: "is null" of the same
+    * column with the same negation, joined by or (and if negated).
+    */
+   private static boolean isBlankPair(ConditionList conds, int empty, int other) {
+      if(other < 0 || other >= conds.getSize() ||
+         !(conds.getItem(other) instanceof ConditionItem item) ||
+         !(conds.getItem((empty + other) / 2) instanceof JunctionOperator junction))
+      {
+         return false;
+      }
+
+      ConditionItem emptyItem = (ConditionItem) conds.getItem(empty);
+      Condition cond = item.getCondition();
+      boolean negated = emptyItem.getCondition().isNegated();
+
+      return cond != null && cond.getOperation() == XCondition.NULL &&
+         cond.isNegated() == negated &&
+         Objects.equals(item.getAttribute(), emptyItem.getAttribute()) &&
+         junction.getJunction() == (negated ? JunctionOperator.AND : JunctionOperator.OR);
+   }
+
+   /**
+    * Create "(field is null and field is not null)", which is false for every row (null too),
+    * so that its negation is true for every row.
+    */
+   private static XFilterNode createNoRowNode(XExpression field, boolean negated) {
+      XUnaryCondition notNull = new XUnaryCondition(field, "IS NULL");
+      notNull.setIsNot(true);
+      XSet set = new XSet(XSet.AND);
+      set.addChild(new XUnaryCondition(field, "IS NULL"));
+      set.addChild(notNull);
+      set.setIsNot(negated);
+      return set;
    }
 
    /**
@@ -339,8 +488,60 @@ public class ConditionListHandler {
             return new XExpression("time(" + expressionValue + ")", XExpression.EXPRESSION);
          }
 
+         // the SQL Server driver sends a java.sql.Time parameter as a datetime (the default
+         // sendTimeAsDatetime=true), and SQL Server rejects 'time column = datetime' ("The data
+         // types time and datetime are incompatible"). Cast the parameter back to time. It is
+         // needed by every operator (=, in, between, <, >, ...), so it is not limited to
+         // forCondition, which is only set for '=' (bug #82475)
+         if(val instanceof Time && sql != null && sql.getDataSource() != null &&
+            sql.getDataSource().getDatabaseType() == JDBCDataSource.JDBC_SQLSERVER)
+         {
+            return new XExpression("CAST(" + expressionValue + " AS TIME)", XExpression.EXPRESSION);
+         }
+
          return new XExpression(expressionValue, XExpression.EXPRESSION);
       }
+   }
+
+   /**
+    * Get the pattern operand of starting with, contains and like. The operand is spliced into
+    * a quoted literal, so a SQL Server Time value must stay the raw placeholder (a CAST would
+    * end up in the literal text) (bug #82568).
+    */
+   private XExpression getLikeExpression(Condition cond, VariableTable vars) {
+      Object val = cond.getValue(0);
+
+      if(isSqlServerTime(val)) {
+         String varname = prefix + (varcnt++);
+         vars.put(varname, val);
+         return new XExpression("$(" + varname + ")", XExpression.EXPRESSION);
+      }
+
+      return getExpression(cond, val, vars);
+   }
+
+   /**
+    * Check if the value is a Time (or an array holding one) on a SQL Server data source, which
+    * is the case that needs CAST(? AS TIME).
+    */
+   private boolean isSqlServerTime(Object val) {
+      if(sql == null || sql.getDataSource() == null ||
+         sql.getDataSource().getDatabaseType() != JDBCDataSource.JDBC_SQLSERVER)
+      {
+         return false;
+      }
+
+      if(val instanceof Object[]) {
+         for(Object item : (Object[]) val) {
+            if(item instanceof Time) {
+               return true;
+            }
+         }
+
+         return false;
+      }
+
+      return val instanceof Time;
    }
 
    /**
@@ -410,33 +611,134 @@ public class ConditionListHandler {
          }
       }
 
-      switch(cond.getOperation()) {
+      int condOp = cond.getOperation();
+
+      // Bug #82491: a like, starting with or contains value that is not a number (e.g. 2%)
+      // matches no row of a numeric column (it was sent as LIKE '0'). Compare the column with
+      // itself, as for an inexact integer value below: "col <> col" matches no row, and its
+      // negation matches every non-null row, as in memory and in the mv.
+      if((condOp == XCondition.LIKE || condOp == XCondition.STARTING_WITH ||
+         condOp == XCondition.CONTAINS) && cond.getValueCount() > 0 &&
+         cond.isNonNumericPatternValue(values.get(0)))
+      {
+         condnode = new XBinaryCondition(field, field, "<>");
+         condnode.setIsNot(cond.isNegated());
+         return condnode;
+      }
+
+      // Bug #83269: text that is not a number (e.g. abc from a text input variable) matches no
+      // row of a numeric column. It was bound as the default value 0, which matches the rows
+      // holding 0. Same as above: "col <> col", negated it matches every non-null row.
+      if(cond.isNonNumericComparison()) {
+         condnode = new XBinaryCondition(field, field, "<>");
+         condnode.setIsNot(cond.isNegated());
+         return condnode;
+      }
+
+      // Bug #82476: an Oracle DATE holds a time of day, but a date condition compares by day in
+      // memory, so push the same day ranges (no TRUNC(col), keep the index usable)
+      XFilterNode dayRange = createOracleDayRangeNode(cond, field, vars, condOp);
+
+      if(dayRange != null) {
+         dayRange.setIsNot(cond.isNegated());
+         return dayRange;
+      }
+
+      // Bug #83008: the left side of the comparison, see toDoubleField
+      XExpression lhs = toDoubleField(cond, field, condOp);
+
+      switch(condOp) {
       case XCondition.ONE_OF:
          StringBuilder value = new StringBuilder();
          value.append('(');
 
+         int itemCount = 0;
+         boolean dropBlank = isOracleNegatedStringOneOf(cond);
+         boolean dropped = false;
+
          for(int j = 0; j < cond.getValueCount(); j++) {
-            if(j > 0) {
+            // bug #83269: text that is not a number matches nothing, it is left out
+            if(cond.isNonNumericOneOfValue(values.get(j))) {
+               continue;
+            }
+
+            Object item = toBindValue(field, cond.getComparisonValue(j));
+
+            // Bug #83755: Oracle binds '' as NULL, and "not col in (..., NULL)" is never true, so
+            // the negated list kept no row, while in memory it keeps the non-null rows that are
+            // not in the list. No stored value equals '' on Oracle, so leave '' out of the
+            // pushed list (only the pushed text, the condition's values are not changed). An
+            // emptied list is "col <> col", negated it keeps every non-null row (SQLHelper).
+            if(dropBlank) {
+               if("".equals(item)) {
+                  dropped = true;
+                  continue;
+               }
+
+               if(item instanceof Object[] arr) {
+                  Object[] kept = removeBlank(arr);
+                  dropped |= kept.length < arr.length;
+
+                  if(kept.length == 0) {
+                     continue;
+                  }
+
+                  item = kept;
+               }
+            }
+
+            // an array whose values all are such text
+            if(item instanceof Object[] && ((Object[]) item).length == 0 &&
+               cond.getValueCount() > 1)
+            {
+               continue;
+            }
+
+            if(itemCount++ > 0) {
                value.append(',');
             }
 
-            value.append(getExpression(cond, cond.getValue(j), vars));
+            // a multi-value variable of Time values arrives as an array that VarSQL expands to
+            // "?, ?", which the SQL Server driver binds as datetimes. Cast every element (bug
+            // #82568)
+            if(item instanceof Object[] && isSqlServerTime((Object[]) item)) {
+               Object[] items = (Object[]) item;
+
+               for(int k = 0; k < items.length; k++) {
+                  if(k > 0) {
+                     value.append(',');
+                  }
+
+                  value.append(getExpression(cond, items[k], vars));
+               }
+            }
+            else {
+               value.append(getExpression(cond, item, vars));
+            }
          }
 
          value.append(')');
+
+         // the list was only '': OracleSQLHelper does not turn an empty "in ()" into a false
+         // condition (SQLHelper does), so push "col <> col" as for the cases above
+         if(dropped && itemCount == 0) {
+            condnode = new XBinaryCondition(field, field, "<>");
+            break;
+         }
+
          condnode = new XBinaryCondition(
-            field, new XExpression(value.toString(), XExpression.EXPRESSION),
+            lhs, new XExpression(value.toString(), XExpression.EXPRESSION),
             "IN");
          break;
       case XCondition.BETWEEN:
-         condnode = new XTrinaryCondition(field,
-                                          getExpression(cond, cond.getValue(0), vars),
-                                          getExpression(cond, cond.getValue(1), vars),
+         condnode = new XTrinaryCondition(lhs,
+                                          getExpression(cond, toBindValue(field, cond.getComparisonValue(0)), vars),
+                                          getExpression(cond, toBindValue(field, cond.getComparisonValue(1)), vars),
                                           "BETWEEN");
          break;
       case XCondition.STARTING_WITH:
-         XExpression xexpression = getExpression(cond, cond.getValue(0), vars);
-         String startEscape = escapeLikeVariable(xexpression, vars);
+         XExpression xexpression = getLikeExpression(cond, vars);
+         String startEscape = escapeLikeVariable(xexpression, vars, false);
          String startStr = getStripQuotesString(sqlTypes, xexpression.getValue());
          condnode = new XBinaryCondition(
             field,
@@ -444,8 +746,8 @@ public class ConditionListHandler {
             "LIKE");
          break;
       case XCondition.CONTAINS:
-         XExpression containsExpression = getExpression(cond, cond.getValue(0), vars);
-         String containsEscape = escapeLikeVariable(containsExpression, vars);
+         XExpression containsExpression = getLikeExpression(cond, vars);
+         String containsEscape = escapeLikeVariable(containsExpression, vars, false);
          String containsStr = getStripQuotesString(sqlTypes, containsExpression.getValue());
          condnode = new XBinaryCondition(
             field,
@@ -454,29 +756,31 @@ public class ConditionListHandler {
             "LIKE");
          break;
       case XCondition.LIKE:
-         XExpression likeExpression = getExpression(cond, cond.getValue(0), vars);
+         XExpression likeExpression = getLikeExpression(cond, vars);
+         String likeEscape = escapeLikeVariable(likeExpression, vars, true);
          translateLikeWildcards(likeExpression, vars);
          String likeStr = getStripQuotesString(sqlTypes, likeExpression.getValue());
          condnode = new XBinaryCondition(
             field,
-            new XExpression("'" + likeStr + "'", XExpression.EXPRESSION),
+            new XExpression("'" + likeStr + (isSqlServerTime(cond.getValue(0)) ? "%" : "") + "'" +
+                            likeEscape, XExpression.EXPRESSION),
             "LIKE");
          break;
       case XCondition.NULL:
          condnode = new XUnaryCondition(field, "IS NULL");
          break;
       case XCondition.LESS_THAN:
-         condnode = new XBinaryCondition(field,
-                                         getExpression(cond, cond.getValue(0), vars),
+         condnode = new XBinaryCondition(lhs,
+                                         getExpression(cond, toBindValue(field, cond.getComparisonValue(0)), vars),
                                          cond.isEqual() ? "<=" : "<");
          break;
       case XCondition.GREATER_THAN:
-         condnode = new XBinaryCondition(field,
-                                         getExpression(cond, cond.getValue(0), vars),
+         condnode = new XBinaryCondition(lhs,
+                                         getExpression(cond, toBindValue(field, cond.getComparisonValue(0)), vars),
                                          cond.isEqual() ? ">=" : ">");
          break;
       default: // EQUAL_TO
-         Object condValue = cond.getValue(0);
+         Object condValue = cond.getComparisonValue(0);
 
          // a number that is not exactly an int (out of the int range, or fractional) can
          // never equal an INTEGER column value. It can't be bound as is (the database may
@@ -489,13 +793,143 @@ public class ConditionListHandler {
             break;
          }
 
-         condValue = fixConditionValue(field, condValue);
-         condnode = new XBinaryCondition(field, getExpression(cond, condValue, vars, true), "=");
+         condValue = toBindValue(field, fixConditionValue(field, condValue, cond.getType()));
+         condnode = new XBinaryCondition(lhs, getExpression(cond, condValue, vars, true), "=");
          break;
       }
 
       condnode.setIsNot(cond.isNegated());
       return condnode;
+   }
+
+   /**
+    * Bug #82476: in memory a date condition whose values are java.sql.Date compares by day
+    * (DateComparer). An Oracle DATE column can hold a time of day, so comparing it with the
+    * bound midnight value is exact and disagrees for '=', 'one of', '<=', '>' and 'between'.
+    * Those operators are pushed as day ranges: '=' is "c >= D and c < D+1", '<=' is
+    * "c < D+1", '>' is "c >= D+1", 'between' is "c >= D1 and c < D2+1" and 'one of' is an OR
+    * of the ranges of its days (adjacent days merged). '<' and '>=' already agree.
+    * Only a date typed condition on an Oracle data source whose values are all plain
+    * java.sql.Date at local midnight is changed; anything else (Timestamp, a Date with a time
+    * of day such as a builtin 'to date' end, other dialects) returns null, i.e. keeps the
+    * exact comparison.
+    *
+    * @return the node (not negated yet), or null if the condition is not rewritten.
+    */
+   private XFilterNode createOracleDayRangeNode(Condition cond, XExpression field,
+                                                VariableTable vars, int condOp)
+   {
+      if(sql == null || sql.getDataSource() == null ||
+         sql.getDataSource().getDatabaseType() != JDBCDataSource.JDBC_ORACLE ||
+         !inetsoft.uql.schema.XSchema.DATE.equals(cond.getType()))
+      {
+         return null;
+      }
+
+      boolean oneOf = condOp == XCondition.ONE_OF;
+      boolean between = condOp == XCondition.BETWEEN;
+
+      if(!oneOf && !between && condOp != XCondition.EQUAL_TO &&
+         !(condOp == XCondition.LESS_THAN && cond.isEqual()) &&
+         !(condOp == XCondition.GREATER_THAN && !cond.isEqual()))
+      {
+         return null;
+      }
+
+      List<Object> raw = new ArrayList<>();
+
+      for(int i = 0; i < cond.getValueCount(); i++) {
+         Object val = cond.getValue(i);
+
+         if(oneOf && val instanceof Object[]) {
+            raw.addAll(Arrays.asList((Object[]) val));
+         }
+         else {
+            raw.add(val);
+         }
+      }
+
+      if(raw.isEmpty() || between && raw.size() != 2 || !oneOf && !between && raw.size() != 1) {
+         return null;
+      }
+
+      TreeSet<java.time.LocalDate> days = new TreeSet<>();
+      java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+
+      for(Object val : raw) {
+         if(val == null || val.getClass() != java.sql.Date.class) {
+            return null;
+         }
+
+         java.sql.Date date = (java.sql.Date) val;
+         java.time.LocalDate day = date.toLocalDate();
+
+         if(date.getTime() != day.atStartOfDay(zone).toInstant().toEpochMilli()) {
+            return null;
+         }
+
+         days.add(day);
+      }
+
+      if(oneOf) {
+         List<XFilterNode> ranges = new ArrayList<>();
+         java.time.LocalDate start = null;
+         java.time.LocalDate end = null;
+
+         for(java.time.LocalDate day : days) {
+            if(start != null && day.equals(end.plusDays(1))) {
+               end = day;
+               continue;
+            }
+
+            if(start != null) {
+               ranges.add(createDayRange(cond, field, start, end, vars));
+            }
+
+            start = day;
+            end = day;
+         }
+
+         ranges.add(createDayRange(cond, field, start, end, vars));
+
+         if(ranges.size() == 1) {
+            return ranges.get(0);
+         }
+
+         XSet set = new XSet(XSet.OR);
+         ranges.forEach(set::addChild);
+         return set;
+      }
+
+      java.time.LocalDate first = ((java.sql.Date) raw.get(0)).toLocalDate();
+
+      switch(condOp) {
+      case XCondition.LESS_THAN:
+         return new XBinaryCondition(
+            field, getExpression(cond, java.sql.Date.valueOf(first.plusDays(1)), vars), "<");
+      case XCondition.GREATER_THAN:
+         return new XBinaryCondition(
+            field, getExpression(cond, java.sql.Date.valueOf(first.plusDays(1)), vars), ">=");
+      case XCondition.BETWEEN:
+         return createDayRange(cond, field, first, ((java.sql.Date) raw.get(1)).toLocalDate(), vars);
+      default:
+         return createDayRange(cond, field, first, first, vars);
+      }
+   }
+
+   /**
+    * Create "field >= first and field < last + 1 day".
+    */
+   private XFilterNode createDayRange(Condition cond, XExpression field,
+                                      java.time.LocalDate first,
+                                      java.time.LocalDate last, VariableTable vars)
+   {
+      XSet set = new XSet(XSet.AND);
+      set.addChild(new XBinaryCondition(
+         field, getExpression(cond, java.sql.Date.valueOf(first), vars), ">="));
+      set.addChild(new XBinaryCondition(
+         field, getExpression(cond, java.sql.Date.valueOf(last.plusDays(1)), vars), "<"));
+      return set;
    }
 
    /**
@@ -536,12 +970,22 @@ public class ConditionListHandler {
     * Make a contains / starting with value match literally. The value is a variable that
     * VarSQL splices into the quoted pattern later, so it is replaced in the variable table
     * by its LIKE-escaped form (%, _ and the escape character, plus [ on SQL Server), and
-    * the matching ESCAPE clause is returned for the caller to append to the pattern.
-    * Returns an empty string and leaves the value as is when the data source's dialect is
-    * not known to support ESCAPE, or when the value is not a string variable (an inline
+    * the dialect's escape clause ({@link SQLHelper#getLikeEscapeClause(char)}, empty for
+    * ClickHouse, whose LIKE escape is a built-in backslash) is returned for the caller to
+    * append to the pattern.
+    * Returns an empty string and leaves the value as is when the data source's dialect has
+    * no LIKE escape character, or when the value is not a string variable (an inline
     * literal or a SQL expression), so the generated SQL is unchanged there.
+    * <p>
+    * A like condition value ({@code pattern} is true) keeps % and _ as wildcards and is
+    * escaped only where the in-memory LIKE would match literally what the database would
+    * not (the escape character, a backslash, [ on SQL Server, see
+    * {@link SQLHelper#isLikePatternEscapeNeeded(String)}); a value without such a character
+    * is left as is and gets no escape clause (Bug #82271).
     */
-   private String escapeLikeVariable(XExpression expression, VariableTable vars) {
+   private String escapeLikeVariable(XExpression expression, VariableTable vars,
+                                     boolean pattern)
+   {
       Object text = expression.getValue();
 
       if(sql == null || !(text instanceof String) ||
@@ -578,11 +1022,288 @@ public class ConditionListHandler {
          return "";
       }
 
-      vars.put(name, helper.escapeLikeValue((String) value));
-      return " ESCAPE '" + esc + "'";
+      if(pattern) {
+         if(!helper.isLikePatternEscapeNeeded((String) value)) {
+            return "";
+         }
+
+         vars.put(name, helper.escapeLikePattern((String) value));
+      }
+      else {
+         vars.put(name, helper.escapeLikeValue((String) value));
+      }
+
+      return helper.getLikeEscapeClause(esc);
    }
 
-   private Object fixConditionValue(XExpression field, Object condValue) {
+   /**
+    * Bug #83055: DB2 types an expression built only on REAL columns (e.g. real_col * 1) as a
+    * double that holds the widened REAL values, so a Float value compared with it must be bound
+    * as the widened double (0.1f -> 0.10000000149011612), not as the decimal 0.1. Other
+    * databases and fields are handled by {@link #toDecimalValue(XExpression, Object)}.
+    */
+   private Object toBindValue(XExpression field, Object condValue) {
+      if(field != null && !field.isSqlTypeSet() && field.isFloatAsReal() && isDb2()) {
+         return widenFloats(condValue);
+      }
+
+      // Bug #82976: PostgreSQL compares a double parameter with the widened real of a REAL
+      // aggregate, so the Double of the selection list never matches; bind the Float it is the text of.
+      if(field != null && field.isSqlTypeSet() && field.getSqlType() == Types.REAL && isPostgreSql()) {
+         return toRealValues(condValue);
+      }
+
+      return toDecimalValue(field, condValue);
+   }
+
+   /**
+    * Bug #83008: DB2 types the parameter markers of "expr between ? and ?" from expr and
+    * converts the bound double to that type. A worksheet expression column of type double can
+    * be a high-scale decimal on the database side (e.g. DECIMAL(12,4) / 3 is DECIMAL(31,23)),
+    * and then the double of a value of the chart (0.3333333333333333) never equals it, so
+    * brushing a bar or showing its details selected no row. For such an expression and a Double
+    * value the expression is cast to DOUBLE, so that the comparison is made in double space,
+    * as in memory, and the bound is kept exact. The cast goes through DECFLOAT(34) because
+    * DB2 11.x converts a DECIMAL straight to DOUBLE inexactly (the result can be one ulp off
+    * the nearest double); the exact DECFLOAT intermediate makes it correctly rounded. A column with a sql type, a BigDecimal (the
+    * exact decimal of a decimal cell), a Float and other databases are not changed.
+    *
+    * @return the expression to compare, the field itself if it is not cast.
+    */
+   private XExpression toDoubleField(Condition cond, XExpression field, int condOp) {
+      // compareAsDouble is set only for a column that is a worksheet expression, whether the
+      // field is the expression text or a qualified field of a table derived from it
+      if(field == null || !isDb2() || !field.isCompareAsDouble() || field.isSqlTypeSet() ||
+         XExpression.SUBQUERY.equals(field.getType()) || XExpression.VALUE.equals(field.getType()))
+      {
+         return field;
+      }
+
+      switch(condOp) {
+      case XCondition.ONE_OF:
+      case XCondition.BETWEEN:
+      case XCondition.LESS_THAN:
+      case XCondition.GREATER_THAN:
+      case XCondition.EQUAL_TO:
+         break;
+      default:
+         return field;
+      }
+
+      boolean hasDouble = false;
+
+      for(int i = 0; i < cond.getValueCount(); i++) {
+         Object val = cond.getComparisonValue(i);
+
+         if(val instanceof Object[] arr) {
+            for(Object item : arr) {
+               if(item instanceof Double) {
+                  hasDouble = true;
+               }
+               else if(item != null) {
+                  return field;
+               }
+            }
+         }
+         else if(val instanceof Double) {
+            hasDouble = true;
+         }
+         else if(val != null) {
+            // one value that is not a Double (a BigDecimal, a Float, a String...) keeps the
+            // exact comparison
+            return field;
+         }
+      }
+
+      if(!hasDouble) {
+         return field;
+      }
+
+      // a copy, the field is also the one the values are bound by. SQLHelper wraps the field text
+      // it builds (a qualified alias, quoted) in the cast
+      XExpression cast = (XExpression) field.clone();
+      cast.setCastToDouble(true);
+      return cast;
+   }
+
+   private boolean isPostgreSql() {
+      return sql != null && sql.getDataSource() != null &&
+         sql.getDataSource().getDatabaseType() == JDBCDataSource.JDBC_POSTGRESQL;
+   }
+
+   private boolean isDb2() {
+      return sql != null && sql.getDataSource() != null &&
+         sql.getDataSource().getDatabaseType() == JDBCDataSource.JDBC_DB2;
+   }
+
+   private static Object widenFloats(Object condValue) {
+      if(condValue instanceof Float f) {
+         return (double) f;
+      }
+
+      if(condValue instanceof Object[] arr) {
+         Object[] widened = null;
+
+         for(int i = 0; i < arr.length; i++) {
+            if(arr[i] instanceof Float f) {
+               if(widened == null) {
+                  // a new Object[], a Float[] can't hold a Double
+                  widened = Arrays.copyOf(arr, arr.length, Object[].class);
+               }
+
+               widened[i] = (double) f;
+            }
+         }
+
+         return widened == null ? condValue : widened;
+      }
+
+      return condValue;
+   }
+
+   /**
+    * A Float condition value (e.g. from a Float variable) bound as is is sent as a REAL,
+    * 0.15f = 0.15000000596..., which some databases (e.g. Derby) then compare at that
+    * precision and so never match a DECIMAL 0.15. Bind it as the decimal the user typed
+    * when the field is a DECIMAL, NUMERIC, DOUBLE or FLOAT (double precision) column
+    * (bug #82410). A REAL field is left alone. A field without a known sql type (an
+    * expression) is converted only when it is marked with XExpression.setFloatAsDecimal().
+    * The elements of an array (a multi-value variable of one of) are converted into a new
+    * array, the condition's own value is not changed.
+    */
+   static Object toDecimalValue(XExpression field, Object condValue) {
+      if(field == null) {
+         return condValue;
+      }
+
+      if(!field.isSqlTypeSet()) {
+         return field.isFloatAsDecimal() ? toDecimalValues(condValue) : condValue;
+      }
+
+      switch(field.getSqlType()) {
+      case Types.DECIMAL:
+      case Types.NUMERIC:
+         // bug #83027: a Double of 2^53 or more (a selection item or tree node written as
+         // exponent text) is compared by the database as a double with a decimal column, so
+         // it also selects the neighbours that round to it; bind its exact decimal instead
+         condValue = toExactBigValues(condValue);
+         break;
+      case Types.DOUBLE:
+      case Types.FLOAT:
+         break;
+      default:
+         return condValue;
+      }
+
+      return toDecimalValues(condValue);
+   }
+
+   /**
+    * Convert a Double of 2^53 or more to the BigDecimal of its exact value. Any other value
+    * is left alone. The elements of an array are converted into a new array.
+    */
+   static Object toExactBigValues(Object condValue) {
+      if(condValue instanceof Object[] arr) {
+         Object[] converted = null;
+
+         for(int i = 0; i < arr.length; i++) {
+            Object val = toExactBigValue(arr[i]);
+
+            if(val != arr[i]) {
+               if(converted == null) {
+                  converted = Arrays.copyOf(arr, arr.length, Object[].class);
+               }
+
+               converted[i] = val;
+            }
+         }
+
+         return converted == null ? condValue : converted;
+      }
+
+      return toExactBigValue(condValue);
+   }
+
+   private static Object toExactBigValue(Object value) {
+      if(value instanceof Double d && !d.isInfinite() && !d.isNaN() &&
+         Math.abs(d) >= 9007199254740992.0)
+      {
+         // a double of this size is a whole number, its decimal has scale 0
+         return new BigDecimal(d);
+      }
+
+      return value;
+   }
+
+   /**
+    * A Double that is the decimal text of a Float (the value of a REAL aggregate as read from the
+    * database and shown as text) is bound as that Float. PostgreSQL compares a double parameter
+    * with the widened real value, which differs from the typed decimal (bug #82976). Any other
+    * value is left alone.
+    */
+   private static Object toRealValues(Object condValue) {
+      if(condValue instanceof Object[] arr) {
+         Object[] converted = null;
+
+         for(int i = 0; i < arr.length; i++) {
+            Object val = toRealValue(arr[i]);
+
+            if(val != arr[i]) {
+               if(converted == null) {
+                  converted = Arrays.copyOf(arr, arr.length, Object[].class);
+               }
+
+               converted[i] = val;
+            }
+         }
+
+         return converted == null ? condValue : converted;
+      }
+
+      return toRealValue(condValue);
+   }
+
+   private static Object toRealValue(Object value) {
+      if(value instanceof Double d && Double.isFinite(d)) {
+         float f = d.floatValue();
+
+         if(Double.valueOf(Float.toString(f)).equals(d)) {
+            return f;
+         }
+      }
+
+      return value;
+   }
+
+   private static Object toDecimalValues(Object condValue) {
+      if(condValue instanceof Object[] arr) {
+         Object[] converted = null;
+
+         for(int i = 0; i < arr.length; i++) {
+            Object val = toDecimalValue(arr[i]);
+
+            if(val != arr[i]) {
+               if(converted == null) {
+                  // a new Object[], a Float[] can't hold a BigDecimal
+                  converted = Arrays.copyOf(arr, arr.length, Object[].class);
+               }
+
+               converted[i] = val;
+            }
+         }
+
+         return converted == null ? condValue : converted;
+      }
+
+      return toDecimalValue(condValue);
+   }
+
+   private static Object toDecimalValue(Object value) {
+      BigDecimal decimal = value instanceof Float ? Condition.getFloatDecimal((Float) value) : null;
+      return decimal == null ? value : decimal;
+   }
+
+   private Object fixConditionValue(XExpression field, Object condValue, String condType) {
       if(field == null || condValue == null || !field.isSqlTypeSet()) {
          return condValue;
       }
@@ -602,6 +1323,16 @@ public class ConditionListHandler {
       // filtered with a Boolean value is unaffected and keeps its existing string coercion.
       if(condValue instanceof Boolean && sql_type == Types.VARCHAR &&
          XExpression.EXPRESSION.equals(field.getType()))
+      {
+         return condValue;
+      }
+
+      // bug #82976: the sql type of a column that is not a database column (an aggregate)
+      // defaults to VARCHAR. A floating point condition on it must not be bound as a string,
+      // PostgreSQL has no implicit cast from varchar to a number.
+      if(sql_type == Types.VARCHAR && condValue instanceof Number &&
+         (inetsoft.uql.schema.XSchema.DOUBLE.equals(condType) ||
+          inetsoft.uql.schema.XSchema.FLOAT.equals(condType)))
       {
          return condValue;
       }
@@ -983,6 +1714,8 @@ public class ConditionListHandler {
    protected transient int varcnt = 1;
    protected transient String prefix;
    private UniformSQL sql; // the query the handler is creating
+   // the "= ''" items of the blank pairs pushed to Oracle (82547)
+   private Set<ConditionItem> oracleBlankPartners = Collections.emptySet();
    private XLogicalModel lmodel; // the model if query is from datamodel binding
    private XPartition partition;
    private boolean replaceVariables = true;

@@ -376,3 +376,43 @@ describe("TaskOptionsPane Execute As owner fallback rendering (Bug #78038)", () 
       expect(input.placeholder).not.toBe("dave");
    });
 });
+
+describe("TaskOptionsPane time zone outside the options list (Bug #83031)", () => {
+   it("binds every field when the task zone is not in the options and dates are set", () => {
+      TestBed.configureTestingModule({
+         imports: [HttpClientTestingModule, TaskOptionsPane],
+         providers: [
+            {
+               provide: ScheduleUsersService,
+               useValue: {
+                  getOwners: () => new BehaviorSubject([owner("dave")]),
+                  getAdminName: () => new BehaviorSubject("dave" + KEY_DELIMITER + ORG),
+                  getSSOEnable: () => new BehaviorSubject(false)
+               }
+            },
+            { provide: MatDialog, useValue: { open: () => ({ afterClosed: () => of(undefined) }) } }
+         ]
+      });
+      TestBed.overrideComponent(TaskOptionsPane, { set: { template: "", imports: [] } });
+
+      const fixture = TestBed.createComponent(TaskOptionsPane);
+      TestBed.inject(HttpTestingController).expectOne("../api/em/navbar/organization").flush(ORG);
+      const comp = fixture.componentInstance;
+      comp.timeZoneOptions = [<any>{ timeZoneId: "Asia/Shanghai", label: "Shanghai", minuteOffset: 480 }];
+
+      expect(() => {
+         comp.model = taskModel({
+            owner: "dave", description: "desc", locale: "en_US",
+            timeZone: "America/New_York",
+            startFrom: Date.UTC(2026, 0, 1), stopOn: Date.UTC(2026, 11, 31)
+         });
+      }).not.toThrow();
+
+      expect(comp.optionsForm.get("owner").value).toBe("dave");
+      expect(comp.optionsForm.get("description").value).toBe("desc");
+      expect(comp.optionsForm.get("locale").value).toBe("en_US");
+      expect(comp.optionsForm.get("timeZone").value.timeZoneId).toBe("America/New_York");
+      expect(comp.optionsForm.get("startDate").value).toBeTruthy();
+      expect(comp.optionsForm.get("endDate").value).toBeTruthy();
+   });
+});

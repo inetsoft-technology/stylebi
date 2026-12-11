@@ -45,7 +45,6 @@ import javax.cache.expiry.Duration;
 import javax.cache.expiry.TouchedExpiryPolicy;
 import java.awt.*;
 import java.lang.reflect.*;
-import java.net.ServerSocket;
 import java.nio.file.*;
 import java.util.*;
 import java.util.List;
@@ -70,10 +69,12 @@ class RuntimePartitionRaceTest {
    @BeforeAll
    static void startNodes() throws Exception {
       clusterDir = Files.createTempDirectory("cluster-78428");
-      int port1 = freePort();
-      int port2 = freePort();
-      node1 = startNode("rt78428a-" + UUID.randomUUID(), port1, port1, port2);
-      node2 = startNode("rt78428b-" + UUID.randomUUID(), port2, port1, port2);
+      int[] ports1 = IgniteClusterTestUtils.freePorts(2);
+      node1 = startNode("rt78428a-" + UUID.randomUUID(), ports1[0], ports1[1], ports1[0]);
+      // reserved once node 1 holds its ports, so none is handed out twice
+      int[] ports2 = IgniteClusterTestUtils.freePorts(2);
+      node2 = startNode("rt78428b-" + UUID.randomUUID(), ports2[0], ports2[1],
+                        ports1[0], ports2[0]);
       long end = System.currentTimeMillis() + 30000L;
 
       while(node1.getClusterNodeIds().size() != 2 && System.currentTimeMillis() < end) {
@@ -588,7 +589,8 @@ class RuntimePartitionRaceTest {
       return join;
    }
 
-   private static IgniteCluster startNode(String instance, int discoPort, int... ports)
+   private static IgniteCluster startNode(String instance, int discoPort, int commPort,
+                                          int... ports)
       throws Exception
    {
       TcpDiscoveryVmIpFinder ipFinder = new TcpDiscoveryVmIpFinder();
@@ -600,7 +602,7 @@ class RuntimePartitionRaceTest {
       disco.setIpFinder(ipFinder);
       TcpCommunicationSpi comm = new TcpCommunicationSpi();
       comm.setLocalAddress("127.0.0.1");
-      comm.setLocalPort(freePort());
+      comm.setLocalPort(commPort);
       comm.setLocalPortRange(0);
       IgniteConfiguration config = IgniteCluster.getDefaultConfig(clusterDir.resolve(instance));
       config.setIgniteInstanceName(instance);
@@ -608,12 +610,6 @@ class RuntimePartitionRaceTest {
       config.setDiscoverySpi(disco);
       config.setCommunicationSpi(comm);
       return IgniteClusterTestUtils.getIgniteCluster(config);
-   }
-
-   private static int freePort() throws Exception {
-      try(ServerSocket socket = new ServerSocket(0)) {
-         return socket.getLocalPort();
-      }
    }
 
    private static Path clusterDir;

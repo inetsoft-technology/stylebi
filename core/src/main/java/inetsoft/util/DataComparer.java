@@ -382,6 +382,46 @@ public class DataComparer {
     * Number comparer.
     */
    public static final class NumberComparer implements Comparer {
+      private static boolean isBig(Object v) {
+         return v instanceof java.math.BigDecimal || v instanceof java.math.BigInteger;
+      }
+
+      private static boolean isExact(Object v) {
+         return v instanceof java.math.BigDecimal || v instanceof java.math.BigInteger ||
+            v instanceof Long || v instanceof Integer || v instanceof Short ||
+            v instanceof Byte;
+      }
+
+      private static boolean isFloating(Object v) {
+         return v instanceof Double || v instanceof Float;
+      }
+
+      private static boolean isFinite(Number n) {
+         double d = n.doubleValue();
+         return !Double.isNaN(d) && !Double.isInfinite(d);
+      }
+
+      // a float widens to double without loss, so new BigDecimal(double) is the exact value
+      private static java.math.BigDecimal exactDecimal(Number n) {
+         if(n instanceof Double || n instanceof Float) {
+            return new java.math.BigDecimal(n.doubleValue());
+         }
+
+         return java.math.BigDecimal.valueOf(n.longValue());
+      }
+
+      private static java.math.BigDecimal toBigDecimal(Number n) {
+         if(n instanceof java.math.BigDecimal) {
+            return (java.math.BigDecimal) n;
+         }
+
+         if(n instanceof java.math.BigInteger) {
+            return new java.math.BigDecimal((java.math.BigInteger) n);
+         }
+
+         return java.math.BigDecimal.valueOf(n.longValue());
+      }
+
       /**
        * This method should return > 0 if v1 is greater than v2, 0 if
        * v1 is equal to v2, or < 0 if v1 is less than v2.
@@ -399,10 +439,24 @@ public class DataComparer {
             return 1;
          }
 
+         // exact comparison for arbitrary precision values, a double cannot tell
+         // apart decimals/integers that differ beyond 2^53
+         if(isExact(v1) && isExact(v2) && (isBig(v1) || isBig(v2))) {
+            return Integer.signum(toBigDecimal((Number) v1).compareTo(toBigDecimal((Number) v2)));
+         }
+
+         // a Long against a Double/Float: truncating the fractional side to long makes
+         // 75 equal to 75.5; compare the exact values, NaN and infinities by double
+         if((v1 instanceof Long && isFloating(v2) || v2 instanceof Long && isFloating(v1)) &&
+            isFinite((Number) v1) && isFinite((Number) v2))
+         {
+            return Integer.signum(exactDecimal((Number) v1).compareTo(exactDecimal((Number) v2)));
+         }
+
          String type = Tool.DOUBLE;
          boolean dbl = true;
 
-         if(v1 instanceof Long || v2 instanceof Long) {
+         if(v1 instanceof Long && !isFloating(v2) || v2 instanceof Long && !isFloating(v1)) {
             type = Tool.LONG;
             dbl = false;
          }

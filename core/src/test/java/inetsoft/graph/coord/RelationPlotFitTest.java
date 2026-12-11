@@ -171,8 +171,9 @@ class RelationPlotFitTest {
 
       assertTrue(c.elem().getLayoutRadius() >= 120 * maxNode * 0.75 / Math.PI - 0.5,
                  "radius " + c.elem().getLayoutRadius());
-      assertTrue(c.vgraph().getMinPlotWidth() > c.vgraph().getPlotBounds().getWidth(),
-                 "scrolls horizontally");
+      // Bug #82367: an unfaceted classic circle is shrunk into its plot, it no longer scrolls
+      assertTrue(c.vgraph().getMinPlotWidth() <= c.vgraph().getPlotBounds().getWidth(),
+                 "fits the plot instead of scrolling horizontally");
    }
 
    @Test

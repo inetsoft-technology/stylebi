@@ -172,6 +172,17 @@ public class RelationCoord extends Coordinate {
       return allBounds;
    }
 
+   // an unfaceted circle the author has not enlarged, which fit() shrinks into the plot
+   private boolean isShrunkCircle() {
+      VGraph vgraph = getVGraph();
+      EGraph egraph = vgraph != null ? vgraph.getEGraph() : null;
+
+      return getParentCoordinate() == null && egraph != null && egraph.getElementCount() > 0 &&
+         egraph.getElement(0) instanceof RelationElement elem &&
+         elem.getAlgorithm() == RelationElement.Algorithm.CIRCLE &&
+         elem.getWidthRatio() <= 1 && elem.getHeightRatio() <= 1;
+   }
+
    @Override
    public int getDimCount() {
       return 0;
@@ -216,6 +227,11 @@ public class RelationCoord extends Coordinate {
          if(natural != null) {
             return natural.getWidth() + GAP * 2;
          }
+      }
+
+      // the circle fits the plot instead of scrolling
+      if(isShrunkCircle()) {
+         return 1;
       }
 
       Rectangle2D box = getVisualObjectBounds();
@@ -265,6 +281,11 @@ public class RelationCoord extends Coordinate {
          if(natural != null) {
             return natural.getHeight() + GAP * 2;
          }
+      }
+
+      // the circle fits the plot instead of scrolling
+      if(isShrunkCircle()) {
+         return 1;
       }
 
       Rectangle2D box = getVisualObjectBounds();

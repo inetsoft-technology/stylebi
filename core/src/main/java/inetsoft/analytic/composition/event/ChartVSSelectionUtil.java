@@ -336,7 +336,9 @@ public abstract class ChartVSSelectionUtil {
                   value = value.substring(0, ridx);
                }
 
-               if("".equals(value) || Tool.FAKE_NULL.equals(value)) {
+               boolean fakeNull = Tool.FAKE_NULL.equals(value);
+
+               if("".equals(value) || fakeNull) {
                   if(lens.getRowCount() > 1) {
                      Object obj = lens.getData(header, 1);
 
@@ -347,7 +349,11 @@ public abstract class ChartVSSelectionUtil {
                      }
                   }
 
-                  value = null;
+                  // bug #83089: only the null label is null; the blank label is the '' value, a
+                  // separate value from null that must not select the null rows
+                  if(fakeNull) {
+                     value = null;
+                  }
                }
 
                VSFieldValue[] pairs = lens.getFieldValues(

@@ -184,6 +184,22 @@ class DateRangeRefDialectTest {
       }
    }
 
+   /** Bug #83551: the DB2 Second group of a timestamp must drop the fraction of the second. */
+   @Test
+   void db2SecondOfTimestampTruncatesFraction() {
+      String expression = DateRangeRef.getExpression(
+         "db2", new AttributeRef(null, "c"), DateRangeRef.SECOND_INTERVAL);
+      assertEquals("timestamp(date(TIMESTAMP_ISO(field['c'])), time(TIMESTAMP_ISO(field['c'])))",
+                   expression);
+
+      // the other DB2 levels are not changed by the fix
+      assertFalse(DateRangeRef.getExpression(
+         "db2", new AttributeRef(null, "c"), DateRangeRef.MINUTE_INTERVAL).contains("date("));
+      assertTrue(DateRangeRef.getExpression(
+         "db2", new AttributeRef(null, "c"), DateRangeRef.MINUTE_INTERVAL)
+                    .contains("substr(char(time("));
+   }
+
    @Test
    void noGroupIsTheColumnItself() {
       for(Object[] row : (Iterable<Object[]>) pushedLevels()::iterator) {
@@ -303,8 +319,8 @@ class DateRangeRefDialectTest {
             Object actual = timestamp ? timestampOrNull(rs) : intOrNull(rs);
 
             if(id == 0) {
-               // a null date: a truncation is null, the hour of day is defined as 0
-               Object nullValue = "hour of day".equals(level) ? Integer.valueOf(0) : null;
+               // a null date stays null for every level, the hour of day included (Bug #82978)
+               Object nullValue = null;
 
                if(!java.util.Objects.equals(nullValue, actual)) {
                   problems.add("null date -> " + actual + ", expected " + nullValue);

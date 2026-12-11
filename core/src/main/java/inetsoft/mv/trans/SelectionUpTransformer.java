@@ -26,6 +26,8 @@ import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.asset.internal.ConditionUtil;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.erm.ExpressionRef;
+import inetsoft.uql.util.HierarchyListModel;
+import inetsoft.uql.viewsheet.CalculateRef;
 import inetsoft.uql.viewsheet.Viewsheet;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -608,9 +610,10 @@ public final class SelectionUpTransformer extends AbstractTransformer {
       }
       else {
          ConditionListWrapper wrapper = ptbl.getPreRuntimeConditionList();
-         ConditionListWrapper swrapper = tbl.getPreRuntimeConditionList();
+         ConditionListWrapper swrapper =
+            removeMissingColumnConditions(tbl, tbl.getPreRuntimeConditionList());
          wrapper = mergeConditions(ptbl, tbl.getName(), swrapper, wrapper, desc);
-         swrapper = tbl.getPostRuntimeConditionList();
+         swrapper = removeMissingColumnConditions(tbl, tbl.getPostRuntimeConditionList());
          wrapper = mergeConditions(ptbl, tbl.getName(), swrapper, wrapper, desc);
          ptbl.setPreRuntimeConditionList(wrapper);
          // do not clear tbl's runtime conditions here: tbl may have several parents and each
@@ -706,6 +709,7 @@ public final class SelectionUpTransformer extends AbstractTransformer {
          ConditionListWrapper wrapper = preruntime ?
             tables[i].getPreRuntimeConditionList() :
             tables[i].getPostRuntimeConditionList();
+         wrapper = removeMissingColumnConditions(tables[i], wrapper);
 
          if(isEmptyFilter(wrapper)) {
             continue;
@@ -723,6 +727,74 @@ public final class SelectionUpTransformer extends AbstractTransformer {
       }
 
       return ConditionUtil.mergeConditionList(list, JunctionOperator.OR);
+   }
+
+   /**
+    * Remove the runtime condition items on columns the table does not have (e.g. a calendar
+    * bound to a column that is not in the table), with the rule
+    * PreAssetQuery.validateConditionList applies to the query without mv. Once moved up, the
+    * parent no longer validates the conditions (mv.cond.parent) and getOrAddColumn would add
+    * the missing column to it, so the mv query fails with "Dimension not found" (82492).
+    * @return the list without those items, or the original list if nothing is removed.
+    */
+   static ConditionListWrapper removeMissingColumnConditions(TableAssembly tbl,
+                                                             ConditionListWrapper wrapper)
+   {
+      // validateConditionList doesn't validate these tables either
+      if(isEmptyFilter(wrapper) || "true".equals(tbl.getProperty("selection.down")) ||
+         MVTool.isMVConditionParent(tbl) || tbl instanceof RotatedTableAssembly ||
+         tbl.getAggregateInfo() != null && tbl.getAggregateInfo().isCrosstab())
+      {
+         return wrapper;
+      }
+
+      ConditionList conds = (ConditionList) wrapper.getConditionList().clone();
+      HierarchyListModel model = new HierarchyListModel(conds);
+      boolean removed = false;
+
+      for(int i = model.getSize() - 1; i >= 0; i--) {
+         if(i >= model.getSize() || !model.isConditionItem(i)) {
+            continue;
+         }
+
+         DataRef attr = ((ConditionItem) model.getElementAt(i)).getAttribute();
+
+         if(isMissingColumn(tbl, attr)) {
+            LOG.debug("Runtime condition column not found in table {}, ignored: {}",
+                      tbl.getName(), attr);
+            model.removeConditionItem(i);
+            removed = true;
+         }
+      }
+
+      return removed ? conds : wrapper;
+   }
+
+   /**
+    * Check if a condition column is not in the table, as PreAssetQuery.validateConditionList
+    * does (attribute lookup with the entity fallback, calc fields and composite aggregates
+    * exempt).
+    */
+   private static boolean isMissingColumn(TableAssembly tbl, DataRef attr) {
+      if(attr == null) {
+         return true;
+      }
+
+      if(attr instanceof CalculateRef || attr instanceof CompositeAggregateRef) {
+         return false;
+      }
+
+      for(ColumnSelection columns :
+             new ColumnSelection[] { tbl.getColumnSelection(), tbl.getColumnSelection(true) })
+      {
+         if(columns != null && (columns.findAttribute(attr) != null ||
+            columns.getAttribute(attr.getAttribute(), true) != null))
+         {
+            return false;
+         }
+      }
+
+      return true;
    }
 
    /**
@@ -1752,7 +1824,7 @@ public final class SelectionUpTransformer extends AbstractTransformer {
                if(result == null) {
                   // only distinct union could move up selection
                   result = !op.isDistinct() ? Boolean.FALSE :
-                     Boolean.valueOf(isMoveableToUnionTable(ptbl2));
+                     Boolean.valueOf(isMoveableToUnionTable(ptbl2, desc));
                   umap.put(pname, result);
                }
 
@@ -1895,7 +1967,9 @@ public final class SelectionUpTransformer extends AbstractTransformer {
     * Check if the selections defined on tbl can be moved up to its parent
     * as a union table.
     */
-   private boolean isMoveableToUnionTable(ConcatenatedTableAssembly ptable) {
+   private boolean isMoveableToUnionTable(ConcatenatedTableAssembly ptable,
+                                          TransformationDescriptor desc)
+   {
       TableAssembly[] tarr = ptable.getTableAssemblies(false);
 
       if(tarr == null) {
@@ -1927,6 +2001,32 @@ public final class SelectionUpTransformer extends AbstractTransformer {
          return false;
       }
 
+      if(!isUnionSelectionAligned(tarr, attrcnt, false)) {
+         return false;
+      }
+
+      // at runtime, a child that only carries the pseudo condition (nothing selected) is
+      // not restricted. The pseudo condition is removed after the transformation, so a
+      // union condition made of a real condition OR a pseudo one would be applied as the
+      // real condition alone and drop all rows of the unrestricted child (bug #82210).
+      // Neither the moved up MV nor a recreated MV can answer that, so do not use the MV
+      // for this query.
+      if(desc.isRuntime() && !isUnionSelectionAligned(tarr, attrcnt, true)) {
+         recreate = false;
+         mixedUnionSelection = true;
+         return false;
+      }
+
+      return true;
+   }
+
+   /**
+    * Check if every child of a union has, or none has, a selection on each column.
+    *
+    * @param strict true if a pseudo condition (nothing selected) in the runtime
+    *               conditions does not count as a selection.
+    */
+   private boolean isUnionSelectionAligned(TableAssembly[] tarr, int attrcnt, boolean strict) {
       for(int i = 0; i < attrcnt; i++) {
 	 String[] condTypes = {"pre", "post", "update", "delete"};
 
@@ -1953,7 +2053,9 @@ public final class SelectionUpTransformer extends AbstractTransformer {
 		  break;
 	       }
 
-	       boolean temp = isSelectionDefined(tarr[j], attr, wrapper);
+	       boolean temp = isSelectionDefined(
+                          tarr[j], attr, wrapper,
+                          strict && ("pre".equals(condType) || "post".equals(condType)));
 
 	       if(j == 0) {
 		  defined = temp;
@@ -1973,7 +2075,7 @@ public final class SelectionUpTransformer extends AbstractTransformer {
     * Check if selection is defined.
     */
    private boolean isSelectionDefined(TableAssembly table, DataRef ref,
-                                      ConditionListWrapper wrapper)
+                                      ConditionListWrapper wrapper, boolean ignorePseudo)
    {
       ConditionList conds = wrapper == null ? null : wrapper.getConditionList();
 
@@ -1988,6 +2090,13 @@ public final class SelectionUpTransformer extends AbstractTransformer {
          DataRef attr = citem.getAttribute();
 
          if(ref.equals(attr)) {
+            XCondition cond = citem.getXCondition();
+
+            // pseudo condition is created for a selection that has nothing selected
+            if(ignorePseudo && cond != null && cond.getOperation() == XCondition.PSEUDO) {
+               continue;
+            }
+
             return true;
          }
       }
@@ -2054,6 +2163,14 @@ public final class SelectionUpTransformer extends AbstractTransformer {
       return recreate;
    }
 
+   /**
+    * Check if the selections were not moved up because a union has a selection on only some
+    * of its children at runtime. The MV can not answer such a query (bug #82210).
+    */
+   public boolean isMixedUnionSelection() {
+      return mixedUnionSelection;
+   }
+
    private static final Logger LOG = LoggerFactory.getLogger(SelectionUpTransformer.class);
 
    private List<XNode> list = new ArrayList<>();
@@ -2063,4 +2180,5 @@ public final class SelectionUpTransformer extends AbstractTransformer {
    private Set uset = new HashSet();
    private String rootMirror = null;
    private boolean recreate = true;
+   private boolean mixedUnionSelection = false;
 }

@@ -71,6 +71,7 @@ import { CurrentSelection } from "../../../../../vsobjects/objects/selection/cur
 
 import { OutOfZoneDirective } from "../../../../../widget/directive/out-of-zone.directive";
 import { ActionsContextmenuAnchorDirective } from "../../../../../widget/fixed-dropdown/actions-contextmenu-anchor.directive";
+import { selectionContainerClipPath } from "../../../../../vsobjects/objects/selection/selection-container-clip";
 
 export enum DragBorderType {
    NONE = 0, // "none"
@@ -209,6 +210,35 @@ export class ComposerSelectionContainerChildren extends VSSelectionContainerChil
          this.setChildrenHeight();
          this.updateCachedDimensions();
       }
+   }
+
+   /**
+    * The body is painted over the container's rounded box below the title, so it carries the
+    * container's bottom corners itself. Only for a rounded container, so a square one renders as
+    * before.
+    */
+   get bodyBorderRadius(): string {
+      const radius = this.vsObject.objectFormat.roundCorner ?? 0;
+      return radius > 0 ? `0px 0px ${radius}px ${radius}px` : null;
+   }
+
+   /**
+    * Clips the children to the body's rounded bottom corners. It is on the scroll container, which
+    * neither scrolls with the content nor hides the hover scrollbar outside the body's right edge.
+    */
+   get scrollClipPath(): string {
+      const border = this.vsObject.objectFormat.border;
+      return selectionContainerClipPath({
+         bodyWidth: this.bodyWidth,
+         bodyHeight: this.bodyHeight,
+         radius: this.vsObject.objectFormat.roundCorner ?? 0,
+         borderTop: 0,
+         borderRight: Tool.getMarginSize(border.right),
+         borderBottom: Tool.getMarginSize(border.bottom),
+         borderLeft: Tool.getMarginSize(border.left),
+         roundTop: false,
+         scrollbarWidth: this.isSelected() ? 0 : 16
+      });
    }
 
    getObjectTop(): number {

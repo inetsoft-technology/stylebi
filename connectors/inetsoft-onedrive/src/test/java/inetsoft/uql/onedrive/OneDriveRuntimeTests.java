@@ -36,7 +36,9 @@ import java.io.IOException;
 import java.io.InputStream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(SpringExtension.class)
@@ -107,6 +109,52 @@ public class OneDriveRuntimeTests {
       finally {
          table.dispose();
       }
+   }
+
+   // Bug #83225: a workbook whose name has an upper-case extension must be read as Excel,
+   // not as delimited text (which produced one column of zip bytes).
+   @Test
+   void shouldReadExcelWithUpperCaseExtension() throws Exception {
+      Object[][] expected = readExpected("shouldReadExcel.expected.json");
+
+      OneDriveQuery query0 = new OneDriveQuery();
+      OneDriveQuery query = spy(query0);
+      query.setDataSource(dataSource);
+      query.setName("OneDrive Test Query");
+      query.setPath("Test/TestExcel.XLSX");
+
+      doAnswer((invocation) -> readFile("TestExcel.xlsx")).when(query).getFile();
+      query.setExcelSheet("Sheet2");
+      XNodeTableLens table = getTable(query);
+
+      try {
+         assertTrue(query.isExcel());
+         assertFalse(query.isText());
+         Object[][] actual = getData(table);
+         assertArrayEquals(expected, actual);
+      }
+      finally {
+         table.dispose();
+      }
+   }
+
+   // Bug #83225: the file type is decided by the extension regardless of its case.
+   @Test
+   void fileTypeIgnoresExtensionCase() {
+      for(String path : new String[] { "a/summary.xlsx", "a/SUMMARY.XLSX", "a/Summary.Xlsx",
+                                       "a/old.xls", "a/OLD.XLS" })
+      {
+         assertTrue(OneDriveFileUtil.isExcel(path), path);
+         assertFalse(OneDriveFileUtil.isText(path), path);
+      }
+
+      for(String path : new String[] { "a/data.csv", "a/DATA.CSV", "a/notes.txt", "a/NOTES.TXT" }) {
+         assertTrue(OneDriveFileUtil.isText(path), path);
+         assertFalse(OneDriveFileUtil.isExcel(path), path);
+      }
+
+      assertFalse(OneDriveFileUtil.isExcel("a/table.tbl"));
+      assertFalse(OneDriveFileUtil.isText("a/table.tbl"));
    }
 
    private Object[][] readExpected(String file) throws IOException {

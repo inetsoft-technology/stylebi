@@ -41,7 +41,7 @@ import static org.mockito.Mockito.*;
  * through to the global quartz scheduler.
  */
 @ExtendWith(MockitoExtension.class)
-@Tag("core")
+@Tag("slow")
 class ScheduleServiceRunStopTest {
    private static final String ORG_A = "orgA";
    private static final String FOREIGN_TASK = "bob~;~orgB:Nightly";

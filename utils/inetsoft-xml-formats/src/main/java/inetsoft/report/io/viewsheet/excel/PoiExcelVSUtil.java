@@ -469,6 +469,30 @@ public class PoiExcelVSUtil {
    }
 
    /**
+    * Create the rich text string of a cell value, cut to the text length Excel allows in a cell.
+    * POI throws an IllegalArgumentException for a longer cell text. Text boxes and comments
+    * have no such limit, so they use {@link #createRichTextString(Workbook, String)}.
+    * @param book the workbook of the rich text string.
+    * @param value the cell text.
+    */
+   public static RichTextString createCellRichTextString(Workbook book, String value) {
+      return createRichTextString(book, cutCellText(value));
+   }
+
+   /**
+    * Cut a cell text to the text length Excel allows in a cell.
+    */
+   public static String cutCellText(String value) {
+      return value != null && value.length() > MAX_CELL_LENGTH ?
+         value.substring(0, MAX_CELL_LENGTH) : value;
+   }
+
+   /**
+    * The maximum number of characters Excel allows in a cell.
+    */
+   public static final int MAX_CELL_LENGTH = SpreadsheetVersion.EXCEL2007.getMaxTextLength();
+
+   /**
     * Create client anchor.
     * @param book the specified workbook.
     */
@@ -773,7 +797,7 @@ public class PoiExcelVSUtil {
                                       (short) (startX + icol), row);
       PoiExcelVSUtil.setHyperlinkToCell(book, cell, hyperlink);
 
-      RichTextString hrText = PoiExcelVSUtil.createRichTextString(book,
+      RichTextString hrText = PoiExcelVSUtil.createCellRichTextString(book,
                                                                   Tool.convertHTMLSymbol(dispText));
 
       if(dispObj != null && dispObjValue) {
@@ -1083,7 +1107,7 @@ public class PoiExcelVSUtil {
             ExportUtil.getTextInTitleCell(title, displayValue,
                                           size.width, getAdjustFont(hf), titleRatio));
 
-         RichTextString hrText = PoiExcelVSUtil.createRichTextString(book, text);
+         RichTextString hrText = PoiExcelVSUtil.createCellRichTextString(book, text);
 
          hrText.applyFont(hf);
          mcell.setCellValue(hrText);

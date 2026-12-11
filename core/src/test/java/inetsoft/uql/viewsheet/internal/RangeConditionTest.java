@@ -71,7 +71,7 @@ class RangeConditionTest {
             .setDataTypes(new String[] {XSchema.STRING})
             .setNullable(true)
             .setInRange(new Object[][] {{null}})
-            .setOutOfRange(new Object[][] {{"A"}})
+            .setOutOfRange(new Object[][] {{"A"}, {""}})
             .createTestCase(),
 
          new TestCase.TestCaseBuilder()
@@ -241,6 +241,26 @@ class RangeConditionTest {
             .setNullable(true)
             .setInRange(new Object[][] {{null, null}, {null, 1}})
             .setOutOfRange(new Object[][] {{null, 3}, {"A", null}, {"A", 1}})
+            .createTestCase(),
+
+         new TestCase.TestCaseBuilder()
+            .setTestCaseDescription("Composite nullable range ending at an empty string value [null, 25 - '', 6]")
+            .setMins(new Object[] {null, 25})
+            .setMaxes(new Object[] {"", 6})
+            .setDataTypes(new String[] {XSchema.STRING, XSchema.INTEGER})
+            .setNullable(true)
+            .setInRange(new Object[][] {{null, 25}, {"", 1}, {"", 6}})
+            .setOutOfRange(new Object[][] {{null, 12}, {"", 7}, {"a", 1}})
+            .createTestCase(),
+
+         new TestCase.TestCaseBuilder()
+            .setTestCaseDescription("Composite nullable range starting at an empty string value ['', 6 - ' abc', 5]")
+            .setMins(new Object[] {"", 6})
+            .setMaxes(new Object[] {" abc", 5})
+            .setDataTypes(new String[] {XSchema.STRING, XSchema.INTEGER})
+            .setNullable(true)
+            .setInRange(new Object[][] {{"", 6}, {"", 9}, {" abc", 1}, {" abc", 5}})
+            .setOutOfRange(new Object[][] {{null, 12}, {"", 5}, {" abc", 6}})
             .createTestCase()
          );
    }

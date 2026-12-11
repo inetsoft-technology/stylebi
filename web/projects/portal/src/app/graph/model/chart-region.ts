@@ -24,6 +24,11 @@ export interface ChartRegion {
    centroid?: Point;
    index?: number;
    tipIdx: number;
+   // set instead of tipIdx (-1) when the chart has too many points for a tooltip per point
+   // in the string dictionary: the key to request the tooltip from the server on hover.
+   tipKey?: number;
+   // for a value label, the index of the label within the point of tipKey
+   tipSub?: number;
    rowIdx: number;
    metaIdx?: number;
    valIdx: number;

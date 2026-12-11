@@ -17,10 +17,12 @@
  */
 package inetsoft.web.viewsheet.model;
 
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import inetsoft.report.TableDataPath;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.RadioButtonVSAssemblyInfo;
+import inetsoft.web.json.TimestampMillisSerializer;
 import org.springframework.stereotype.Component;
 
 import java.awt.*;
@@ -80,6 +82,7 @@ public class VSRadioButtonModel extends ListInputModel<RadioButtonVSAssembly> {
       return selectedLabel;
    }
 
+   @JsonSerialize(using = TimestampMillisSerializer.class)
    public Object getSelectedObject() {
       return selectedObject;
    }

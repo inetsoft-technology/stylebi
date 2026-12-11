@@ -19,6 +19,7 @@ package inetsoft.mv;
 
 import inetsoft.analytic.composition.event.CheckMissingMVEvent;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.mv.fs.internal.ClusterUtil;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.cluster.Cluster;
 import inetsoft.sree.security.*;
@@ -60,7 +61,7 @@ import static org.mockito.Mockito.*;
                                  MVManagerFindRuntimeMVTest.StorageConfiguration.class },
                       initializers = ConfigurationContextInitializer.class)
 @SreeHome
-@Tag("core")
+@Tag("slow")
 class MVManagerFindRuntimeMVTest {
    /**
     * The storage the manager's map of definitions is kept in (the lookups are stubbed), and the
@@ -230,6 +231,37 @@ class MVManagerFindRuntimeMVTest {
    }
 
    @Test
+   void anMVWithInexactNumericDataIsNotBuiltOnDemandAgain() throws Exception {
+      // Bug #82941: the MV of the table is not used (its long measure reaches 2^53), and a
+      // rebuild would store the measure the same way, so the table is queried live
+      SreeEnv.setProperty("mv.ondemand", "true");
+      vs.getViewsheetInfo().setMVOnDemand(true);
+      AssetEntry entry = entry();
+      MVDef inexact = def("mv-orders", false);
+      MVMetaData data = mock(MVMetaData.class);
+      when(data.isRegistered(entry.toIdentifier())).thenReturn(true);
+      when(inexact.getMetaData()).thenReturn(data);
+      when(inexact.getBoundTable()).thenReturn("Orders");
+      when(inexact.hasInexactNumericData()).thenReturn(true);
+      doAnswer(inv -> Arrays.stream(new MVDef[] { inexact })
+         .filter(((MVManager.MVFilter) inv.getArgument(1))::accept).toArray(MVDef[]::new))
+         .when(manager).list(eq(false), any(MVManager.MVFilter.class));
+
+      try(MockedStatic<SecurityEngine> security = permission(true)) {
+         assertNull(manager.findRuntimeMV(entry, vs, "", "Orders", user, box, true));
+         assertFalse(manager.isPending(entry, user), "no rebuild of the inexact MV");
+         assertNull(entry.getProperty("mv_ignored"), "the entry's other tables are not ignored");
+
+         // another table of the same viewsheet is still built on demand
+         ConfirmException progress = assertThrows(ConfirmException.class, () ->
+            manager.findRuntimeMV(entry, vs, "", "Customers", user, box, true));
+         assertEquals(ConfirmException.PROGRESS, progress.getLevel());
+      }
+
+      waitUntilIdle(entry);
+   }
+
+   @Test
    void aNewViewsheetIsNeverMaterializedOnDemand() {
       SreeEnv.setProperty("mv.ondemand", "true");
       vs.getViewsheetInfo().setMVOnDemand(true);
@@ -371,7 +403,9 @@ class MVManagerFindRuntimeMVTest {
       AssetEntry entry = entry();
       staleMV(entry);
 
-      try(MockedStatic<SecurityEngine> security = permission(true)) {
+      try(MockedStatic<SecurityEngine> security = permission(true);
+          MockedStatic<ClusterUtil> cluster = mockStatic(ClusterUtil.class))
+      {
          ConfirmException wait = assertThrows(ConfirmException.class, () ->
             manager.findRuntimeMV(entry, vs, "", "Orders", user, box, true));
          assertEquals(ConfirmException.PROGRESS, wait.getLevel());
@@ -383,15 +417,146 @@ class MVManagerFindRuntimeMVTest {
    }
 
    @Test
-   void theMaxAgeAloneDoesNotRebuildAnMVThatIsStillThere() throws Exception {
-      // pinned: only mv.freshness starts a rebuild here; with mv.maxAge alone the expired MV is
-      // used until MVRule.cleanup removes it, and then it is rebuilt as a missing MV
+   void anMVPastTheMaxAgeIsRemovedAndRebuiltAsMissing() throws Exception {
+      // mv.maxAge does not rebuild by itself: the lookup removes the expired MV, as the cleanup
+      // would, and the MV is then rebuilt as a missing one
       SreeEnv.setProperty("mv.maxAge", "60000");
       AssetEntry entry = entry();
-      staleMV(entry);
+      MVDef def = staleMV(entry);
+
+      try(MockedStatic<SecurityEngine> security = permission(true);
+          MockedStatic<ClusterUtil> cluster = mockStatic(ClusterUtil.class))
+      {
+         ConfirmException wait = assertThrows(ConfirmException.class, () ->
+            manager.findRuntimeMV(entry, vs, "", "Orders", user, box, true));
+         assertEquals(ConfirmException.PROGRESS, wait.getLevel());
+         assertInstanceOf(CheckMissingMVEvent.class, wait.getEvent());
+         cluster.verify(() -> ClusterUtil.deleteClusterMV("mv-orders"));
+         verify(manager).remove(def);
+         verify(box, timeout(30000L)).updateAssemblies();
+         waitUntilIdle(entry);
+      }
+   }
+
+   @Test
+   void anMVWithinTheMaxAgeIsUsedAndKept() throws Exception {
+      SreeEnv.setProperty("mv.maxAge", "3600000");
+      AssetEntry entry = entry();
+      MVDef def = def("mv-orders", false);
+      when(def.getLastUpdateTime()).thenReturn(System.currentTimeMillis());
+      doReturn(def).when(manager).findMV(any(), eq("Orders"), any(), any(), any());
 
       assertEquals("mv-orders", findWithPermission(entry, true).getMV());
+      verify(manager, never()).remove(any(MVDef.class));
       assertNoRebuild(entry);
+   }
+
+   @Test
+   void theDesignerKeepsUsingAnMVPastTheMaxAge() throws Exception {
+      SreeEnv.setProperty("mv.maxAge", "60000");
+      AssetEntry entry = entry();
+      MVDef def = staleMV(entry);
+
+      assertEquals("mv-orders", findWithPermission(entry, false).getMV());
+      verify(manager, never()).remove(any(MVDef.class));
+      assertNoRebuild(entry);
+   }
+
+   @Test
+   void anMVPastTheMaxAgeIsRemovedButNotUsedForAUserWithoutThePermission() throws Exception {
+      SreeEnv.setProperty("mv.maxAge", "60000");
+      AssetEntry entry = entry();
+      MVDef def = staleMV(entry);
+
+      try(MockedStatic<SecurityEngine> security = permission(false);
+          MockedStatic<ClusterUtil> cluster = mockStatic(ClusterUtil.class))
+      {
+         assertNull(manager.findRuntimeMV(entry, vs, "", "Orders", user, box, true));
+         verify(manager).remove(def);
+      }
+
+      assertNoRebuild(entry);
+   }
+
+   @Test
+   void anMVPastTheMaxAgeWithARebuildPendingIsNotRemovedAgain() throws Exception {
+      SreeEnv.setProperty("mv.maxAge", "60000");
+      AssetEntry entry = entry();
+      MVDef def = staleMV(entry);
+      pending().put(entry + ":" + user, mock(MVCreator.class));
+
+      try(MockedStatic<SecurityEngine> security = permission(true);
+          MockedStatic<ClusterUtil> cluster = mockStatic(ClusterUtil.class))
+      {
+         // the viewer waits as for a missing MV, and no second job is started
+         assertThrows(ConfirmException.class, () ->
+            manager.findRuntimeMV(entry, vs, "", "Orders", user, box, true));
+         verify(manager, never()).remove(def);
+      }
+
+      verify(box, after(500L).never()).updateAssemblies();
+   }
+
+   @Test
+   void anMVPastTheMaxAgeIsRemovedButNotRebuiltAfterACreationFailure() throws Exception {
+      SreeEnv.setProperty("mv.maxAge", "60000");
+      AssetEntry entry = failedEntry();
+      MVDef def = staleMV(entry);
+
+      try(MockedStatic<SecurityEngine> security = permission(true);
+          MockedStatic<ClusterUtil> cluster = mockStatic(ClusterUtil.class))
+      {
+         assertNull(manager.findRuntimeMV(entry, vs, "", "Orders", user, box, true));
+         verify(manager).remove(def);
+      }
+
+      assertNoRebuild(entry);
+   }
+
+   @Test
+   void theLogGivesTheRealUpdateTimeOfAnExpiredMV() throws Exception {
+      SreeEnv.setProperty("mv.maxAge", "60000");
+      AssetEntry entry = entry();
+      MVDef def = staleMV(entry);
+      long updated = def.getLastUpdateTime();
+
+      List<String> messages = captureLog(() -> {
+         try(MockedStatic<SecurityEngine> security = permission(true);
+             MockedStatic<ClusterUtil> cluster = mockStatic(ClusterUtil.class))
+         {
+            assertThrows(ConfirmException.class, () ->
+               manager.findRuntimeMV(entry, vs, "", "Orders", user, box, true));
+            verify(box, timeout(30000L)).updateAssemblies();
+            waitUntilIdle(entry);
+         }
+      });
+
+      String expected = "Recreating MV as it exceeds max age: " + entry + " updated at " +
+         new Date(updated);
+      assertTrue(messages.contains(expected), messages.toString());
+      assertTrue(messages.stream().noneMatch(m -> m.contains("1970")), messages.toString());
+   }
+
+   @Test
+   void aMissingMVIsNotLoggedAsPastTheMaxAge() throws Exception {
+      SreeEnv.setProperty("mv.maxAge", "60000");
+      AssetEntry entry = entry();
+      // the MV is not there: the table Orders has none; the hourly cleanup is marked as done
+      Field last = MVManager.class.getDeclaredField("lastCleanup");
+      last.setAccessible(true);
+      last.setLong(manager, System.currentTimeMillis());
+
+      List<String> messages = captureLog(() -> {
+         try(MockedStatic<SecurityEngine> security = permission(true)) {
+            assertThrows(ConfirmException.class, () ->
+               manager.findRuntimeMV(entry, vs, "", "Orders", user, box, true));
+            verify(box, timeout(30000L)).updateAssemblies();
+            waitUntilIdle(entry);
+         }
+      });
+
+      assertTrue(messages.stream().noneMatch(m -> m.contains("exceeds max age")),
+                 messages.toString());
    }
 
    @Test
@@ -478,13 +643,41 @@ class MVManagerFindRuntimeMVTest {
     * The table Orders has an MV last updated an hour ago. The hourly MVRule.cleanup that the
     * background rebuild may start is marked as just done, so that it does not run.
     */
-   private void staleMV(AssetEntry entry) throws Exception {
+   private MVDef staleMV(AssetEntry entry) throws Exception {
       MVDef def = def("mv-orders", false);
       when(def.getLastUpdateTime()).thenReturn(System.currentTimeMillis() - 3600000L);
       doReturn(def).when(manager).findMV(any(), eq("Orders"), any(), any(), any());
       Field field = MVManager.class.getDeclaredField("lastCleanup");
       field.setAccessible(true);
       field.setLong(manager, System.currentTimeMillis());
+      return def;
+   }
+
+   private List<String> captureLog(ThrowingRunnable action) throws Exception {
+      ch.qos.logback.classic.Logger logger =
+         (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(MVManager.class);
+      ch.qos.logback.classic.Level level = logger.getLevel();
+      ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender =
+         new ch.qos.logback.core.read.ListAppender<>();
+      appender.start();
+      logger.addAppender(appender);
+      logger.setLevel(ch.qos.logback.classic.Level.INFO);
+
+      try {
+         action.run();
+      }
+      finally {
+         logger.detachAppender(appender);
+         logger.setLevel(level);
+      }
+
+      List<String> messages = new ArrayList<>();
+      appender.list.forEach(e -> messages.add(e.getFormattedMessage()));
+      return messages;
+   }
+
+   private interface ThrowingRunnable {
+      void run() throws Exception;
    }
 
    private RuntimeMV findWithPermission(AssetEntry entry, boolean runtime) {

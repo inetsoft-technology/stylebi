@@ -18,6 +18,7 @@
 package inetsoft.mv;
 
 import inetsoft.mv.data.MV;
+import inetsoft.mv.data.MVColumnInfo;
 import inetsoft.mv.data.MVStorage;
 import inetsoft.mv.fs.*;
 import inetsoft.mv.fs.internal.ClusterUtil;
@@ -2494,6 +2495,125 @@ public final class MVDef implements Comparable, XMLSerializable, Serializable, C
    public boolean isValidMV() {
       // pre-11.1 MV is not compatible with 11.1
       return version != null;
+   }
+
+   /**
+    * Check if a long or double measure of this MV has values a double can't hold exactly
+    * (bug #82941). The MV stores every measure as a double, so a long or decimal measure
+    * whose data reaches 2^53 is rounded: the MV would return other rows and values than the
+    * live data. Rebuilding the MV does not change that. The persisted range is rounded too,
+    * but a value of 2^53 or more never rounds to below 2^53, so the check holds for it.
+    */
+   public boolean hasInexactNumericRange() {
+      for(MVColumn col : getColumns()) {
+         if(col == null || col.isDimension() || col.getColumn() == null) {
+            continue;
+         }
+
+         String dtype = col.getColumn().getDataType();
+
+         if(!XSchema.LONG.equals(dtype) && !XSchema.DOUBLE.equals(dtype)) {
+            continue;
+         }
+
+         if(isBeyondExactDouble(col.getOriginalMin()) ||
+            isBeyondExactDouble(col.getOriginalMax()))
+         {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   /**
+    * Check if a long or double measure of this MV has values a double can't hold exactly, from
+    * the range of this def or from the MV file (bug #82941). An MV built by MVAction (EM, API,
+    * schedule) persists a def without the range the build found, the range is only kept in the
+    * MV file, so the file is read when this def doesn't hold the answer. The per-block column
+    * ranges of the file cover every block, including the ones an incremental update appended.
+    */
+   public boolean hasInexactNumericData() {
+      if(hasInexactNumericRange()) {
+         return true;
+      }
+
+      List<MVColumn> cols = new ArrayList<>();
+
+      for(MVColumn col : getColumns()) {
+         if(col != null && !col.isDimension() && col.getColumn() != null &&
+            (XSchema.LONG.equals(col.getColumn().getDataType()) ||
+             XSchema.DOUBLE.equals(col.getColumn().getDataType())))
+         {
+            cols.add(col);
+         }
+      }
+
+      if(cols.isEmpty()) {
+         return false;
+      }
+
+      MV mv = getStoredMV();
+
+      if(mv == null) {
+         return false;
+      }
+
+      MVDef fileDef = mv.getDef(false, SUtil.getOrgIDFromMVPath(mvname));
+
+      if(fileDef != null && fileDef != this && fileDef.hasInexactNumericRange()) {
+         return true;
+      }
+
+      for(MVColumn col : cols) {
+         int c = mv.indexOfHeader(col.getName(), 0);
+
+         if(c < 0) {
+            continue;
+         }
+
+         for(int b = 0; b < mv.getBlockSize(); b++) {
+            MVColumnInfo[] infos = mv.getBlockInfo(b).getColumnInfos();
+            MVColumnInfo info = infos != null && c < infos.length ? infos[c] : null;
+
+            if(info != null && (isBeyondExactValue(info.getMin()) ||
+                                isBeyondExactValue(info.getMax())))
+            {
+               return true;
+            }
+         }
+      }
+
+      return false;
+   }
+
+   /**
+    * Get the MV file of this def, or null if it can't be read (e.g. not built yet).
+    * Package-private so tests without a storage can stub it.
+    */
+   MV getStoredMV() {
+      String file = MVStorage.getFile(mvname);
+
+      try {
+         return MVStorage.getInstance().get(file, SUtil.getOrgIDFromMVPath(mvname));
+      }
+      catch(Exception ex) {
+         LOG.debug("Materialized view file {} is not read: {}", file, ex.toString());
+         return null;
+      }
+   }
+
+   private static boolean isBeyondExactValue(Object val) {
+      return val instanceof Number && isBeyondExactDouble((Number) val);
+   }
+
+   private static boolean isBeyondExactDouble(Number val) {
+      if(val == null) {
+         return false;
+      }
+
+      double dval = Math.abs(val.doubleValue());
+      return Double.isFinite(dval) && dval >= 9007199254740992.0;
    }
 
    /**

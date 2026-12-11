@@ -1262,6 +1262,8 @@ public class GraphBuilder {
       // Get tooltips and other necessary strings
       int measureNameIndex = -1;
       String tooltipString = null;
+      Integer tipKey = null;
+      Integer tipSub = null;
       int dimensionNameIndex = -1;
       int rowIndex = -1;
       int colIndex = -1;
@@ -1292,9 +1294,16 @@ public class GraphBuilder {
       }
       else if(childArea instanceof InteractiveArea) {
          InteractiveArea iarea = (InteractiveArea) childArea;
-         tooltipString = iarea
-            .getToolTipString()
-            .replaceAll(ChartToolTip.ENTER, "\r\n");
+         tipKey = iarea.getTipKey();
+         tipSub = iarea.getTipSub();
+
+         // the tooltip is requested when the area is hovered, see PlotArea.getLazyToolTip
+         if(tipKey == null) {
+            tooltipString = iarea
+               .getToolTipString()
+               .replaceAll(ChartToolTip.ENTER, "\r\n");
+         }
+
          measureNameIndex = getIndex(GraphUtil.getHyperlinkMeasure(iarea));
          rowIndex = iarea.getRowIndex();
          colIndex = iarea.getColIndex();
@@ -1571,7 +1580,9 @@ public class GraphBuilder {
          .pts(subRegionsCoordinates)
          // optimization, filled on client in ChartTool.fillIndex
          //.index(idx)
-         .tipIdx(getIndex(tooltipString))
+         .tipIdx(tipKey != null ? -1 : getIndex(tooltipString))
+         .tipKey(tipKey)
+         .tipSub(tipSub)
          .metaIdx(getRegionMetaIndex(new RegionMeta(measureNameIndex, dimensionNameIndex,
                                                     colIndex, areaType, supportReference,
                                                     containsMeasure, dataType,

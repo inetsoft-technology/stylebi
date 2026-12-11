@@ -38,6 +38,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.sql.*;
 import java.sql.Date;
 import java.time.*;
@@ -51,16 +52,16 @@ public class GDataRuntime extends TabularRuntime {
       GDataDataSource ds = (GDataDataSource) query.getDataSource();
 
       if(gdataQuery.getSpreadsheet().getSelectedFile() == null) {
-         table.complete();
-         table.dispose();
-         String msg = ResourceBundle.getBundle("inetsoft.uql.gdata.Bundle")
-            .getString("error.nullSheet");
-         Tool.addUserMessage(msg);
-         return new XTableTableNode(table);
+         return emptyResult(table, "error.nullSheet");
+      }
+
+      // no worksheet chosen in the query dialog (Bug #83463)
+      if(gdataQuery.getWorksheetId() == null || gdataQuery.getWorksheetId().isEmpty()) {
+         return emptyResult(table, "error.nullWorksheet");
       }
 
       try {
-         Sheets service = getSheets(ds, true);
+         Sheets service = createSheets(ds);
          Spreadsheet spreadsheet = service.spreadsheets()
             .get(gdataQuery.getSpreadsheet().getSelectedFile().getId())
             .setFields("properties.title,sheets(properties.sheetId,properties.title,properties.gridProperties)")
@@ -69,9 +70,17 @@ public class GDataRuntime extends TabularRuntime {
             .filter(s -> gdataQuery.getWorksheetId().equals(s.getProperties().getSheetId().toString()))
             .findFirst()
             .orElseThrow(() -> new IllegalStateException("Worksheet not found"));
+
+         GridProperties grid = worksheet.getProperties().getGridProperties();
+
+         // a chart (object) sheet has no grid and no cells (Bug #83463)
+         if(grid == null || grid.getColumnCount() == null || grid.getRowCount() == null) {
+            return emptyResult(table, "error.notGridSheet");
+         }
+
          String wsName = worksheet.getProperties().getTitle();
-         int columnCount = worksheet.getProperties().getGridProperties().getColumnCount();
-         int rowCount = worksheet.getProperties().getGridProperties().getRowCount();
+         int columnCount = grid.getColumnCount();
+         int rowCount = grid.getRowCount();
          String range = wsName + "!" + "A1:" + getColumnName(columnCount) + rowCount;
 
          spreadsheet = service.spreadsheets()
@@ -80,9 +89,16 @@ public class GDataRuntime extends TabularRuntime {
             .setRanges(Collections.singletonList(range))
             .execute();
 
+         List<RowData> rows = getRowData(spreadsheet);
+
+         // a sheet without any cell has no row data in the response (Bug #83463)
+         if(rows == null) {
+            return emptyResult(table, "error.emptySheet");
+         }
+
          int maxColumns = 0;
 
-         for(RowData rowData : spreadsheet.getSheets().get(0).getData().get(0).getRowData()) {
+         for(RowData rowData : rows) {
             if(rowData != null && rowData.getValues() != null) {
                maxColumns = Math.max(maxColumns, rowData.getValues().size());
             }
@@ -113,7 +129,7 @@ public class GDataRuntime extends TabularRuntime {
             headersInit = true;
          }
 
-         for(RowData rowData : spreadsheet.getSheets().get(0).getData().get(0).getRowData()) {
+         for(RowData rowData : rows) {
             if(rowData == null || rowData.getValues() == null) {
                continue;
             }
@@ -144,10 +160,6 @@ public class GDataRuntime extends TabularRuntime {
                }
                else {
                   data[c] = cellData.getEffectiveValue().getStringValue();
-
-                  if(!headersInit && data[c] instanceof String) {
-                     data[c] = getValidHeaderName(((String) data[c]), c, gdataQuery);
-                  }
                }
 
                if(headers[c] instanceof String && query.getColumnType((String) headers[c]) != null)
@@ -158,6 +170,12 @@ public class GDataRuntime extends TabularRuntime {
 
             for(int c = cols; c < columnCount; c++) {
                data[c] = null;
+            }
+
+            if(!headersInit) {
+               // names for the whole header row are computed before they are copied to headers
+               // and before any data row is transformed by column name
+               buildHeaderNames(data, gdataQuery.getOutputColumns());
             }
 
             table.addRow(data);
@@ -174,13 +192,44 @@ public class GDataRuntime extends TabularRuntime {
          table.complete();
          table.dispose();
          LOG.error("Failed to execute Google query: {}", ds.getName(), ex);
-         String msg = "Failed to execute Google query: " + ds.getName() +
-            " (" + ex.getMessage() + ")";
-         Tool.addUserMessage(msg);
-         handleError(params, ex, () -> null);
+         // Bug #83465, fail the query instead of returning an empty table: an empty table is
+         // indistinguishable from real data and would be cached as the query result
+         throw new RuntimeException(
+            "Failed to execute Google query: " + ds.getName() + " (" + ex.getMessage() + ")", ex);
       }
 
       return new XTableTableNode(table);
+   }
+
+   /**
+    * Completes the table without data and tells the user why via a message from the bundle.
+    */
+   private XTableNode emptyResult(XSwappableTable table, String messageKey) {
+      table.complete();
+      table.dispose();
+      Tool.addUserMessage(ResourceBundle.getBundle("inetsoft.uql.gdata.Bundle")
+                             .getString(messageKey));
+      return new XTableTableNode(table);
+   }
+
+   /**
+    * Gets the row data of the first range of the first sheet, or null if the response has none.
+    */
+   private static List<RowData> getRowData(Spreadsheet spreadsheet) {
+      if(spreadsheet.getSheets() == null || spreadsheet.getSheets().isEmpty()) {
+         return null;
+      }
+
+      List<GridData> data = spreadsheet.getSheets().get(0).getData();
+      return data == null || data.isEmpty() || data.get(0) == null ?
+         null : data.get(0).getRowData();
+   }
+
+   /**
+    * Creates the Sheets client; overridable so that tests can supply a mock transport.
+    */
+   Sheets createSheets(GDataDataSource ds) {
+      return getSheets(ds, true);
    }
 
    public void testDataSource(TabularDataSource ds, VariableTable params) throws Exception {
@@ -237,10 +286,19 @@ public class GDataRuntime extends TabularRuntime {
    }
 
    static String[][] listWorksheets(GDataDataSource ds, String spreadsheetId) throws IOException {
+      return listWorksheets(getSheets(ds, false), spreadsheetId);
+   }
+
+   static String[][] listWorksheets(Sheets service, String spreadsheetId) throws IOException {
       List<String[]> worksheets = new ArrayList<>();
-      Spreadsheet response = getSheets(ds, false).spreadsheets().get(spreadsheetId).execute();
+      Spreadsheet response = service.spreadsheets().get(spreadsheetId).execute();
 
       for(Sheet sheet : response.getSheets()) {
+         // skip chart (object) sheets, they have no cells to query (Bug #83463)
+         if(sheet.getProperties().getGridProperties() == null) {
+            continue;
+         }
+
          worksheets.add(new String[] {
             sheet.getProperties().getTitle(), Integer.toString(sheet.getProperties().getSheetId())
          });
@@ -266,7 +324,7 @@ public class GDataRuntime extends TabularRuntime {
    /**
     * Get a valid header name that doesn't contain leading or trailing spaces
     */
-   private String getValidHeaderName(String name, int col, GDataQuery query) {
+   private static String getValidHeaderName(String name, int col, XTypeNode[] cols) {
       if(name == null) {
          return null;
       }
@@ -277,8 +335,6 @@ public class GDataRuntime extends TabularRuntime {
       if(trimmedName.equals(name)) {
          return name;
       }
-
-      XTypeNode[] cols = query.getOutputColumns();
 
       // if a new query
       if(cols == null || cols.length <= col) {
@@ -291,6 +347,73 @@ public class GDataRuntime extends TabularRuntime {
       }
 
       return trimmedName;
+   }
+
+   /**
+    * Normalizes the header row in place: strings are trimmed, numbers become plain text, and
+    * every name is made unique (exact, case-sensitive comparison, the same as the worksheet column
+    * selection) by appending _1, _2, ... to the later duplicate. All real header names are
+    * reserved first so a generated name never takes the name of another header cell.
+    *
+    * @param cells   the header cells of the first row.
+    * @param oldCols the output columns saved in the query, or null for a new query.
+    */
+   static void buildHeaderNames(Object[] cells, XTypeNode[] oldCols) {
+      Set<String> used = new HashSet<>();
+
+      for(int i = 0; i < cells.length; i++) {
+         Object cell = cells[i];
+
+         if(cell instanceof String) {
+            cells[i] = getValidHeaderName((String) cell, i, oldCols);
+         }
+         else if(cell instanceof Double) {
+            double d = (Double) cell;
+            String old = oldCols != null && oldCols.length > i && oldCols[i] != null ?
+               oldCols[i].getName() : null;
+
+            // for an existing query keep the name it was saved with so that ws/vs bindings
+            // are not broken
+            if(Double.toString(d).equals(old)) {
+               cells[i] = old;
+            }
+            else if(Double.isFinite(d)) {
+               cells[i] = BigDecimal.valueOf(d).stripTrailingZeros().toPlainString();
+            }
+            else {
+               cells[i] = Double.toString(d);
+            }
+         }
+
+         if(cells[i] != null) {
+            used.add(cells[i].toString());
+         }
+      }
+
+      Set<String> seen = new HashSet<>();
+
+      for(int i = 0; i < cells.length; i++) {
+         if(cells[i] == null) {
+            continue;
+         }
+
+         String name = cells[i].toString();
+
+         if(seen.add(name)) {
+            continue;
+         }
+
+         int n = 1;
+         String unique = name + "_" + n;
+
+         while(used.contains(unique)) {
+            unique = name + "_" + (++n);
+         }
+
+         used.add(unique);
+         seen.add(unique);
+         cells[i] = unique;
+      }
    }
 
    private static final Logger LOG = LoggerFactory.getLogger(GDataRuntime.class.getName());

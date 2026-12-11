@@ -41,11 +41,14 @@ class GroupRowSelector extends AbstractGroupRowSelector {
 
             int tempi = gcolumns[j - 1];
             Object tempv = values[j - 1];
+            boolean tempw = wildcards[j - 1];
                
             gcolumns[j - 1] = gcolumns[j];
             values[j - 1] = values[j];
+            wildcards[j - 1] = wildcards[j];
             gcolumns[j] = tempi;
             values[j] = tempv;
+            wildcards[j] = tempw;
          }
       }
 
@@ -59,7 +62,7 @@ class GroupRowSelector extends AbstractGroupRowSelector {
          singleGroup = true;
             
          for(int i = 0; i < values.length; i++) {
-            if(values[i].equals("*")) {
+            if(wildcards[i]) {
                singleGroup = false;
                break;
             }
@@ -100,7 +103,7 @@ class GroupRowSelector extends AbstractGroupRowSelector {
          
          if((summary && filter.isSummaryRow(row) ||
             !summary && filter.isGroupHeaderCell(row, gcolumn)) &&
-            (values[i].equals("*") || 
+            (wildcards[i] || 
              equalsGroup(values[i], getValue(table, row, i))))
          {
             if(filter.isAddGroupHeader()) {
@@ -128,8 +131,8 @@ class GroupRowSelector extends AbstractGroupRowSelector {
     * Check if this group selector will select all groups.
     */
    public boolean isWildCard() {
-      for(int i = 0; i < values.length; i++) {
-         if(!"*".equals(values[i])) {
+      for(int i = 0; i < wildcards.length; i++) {
+         if(!wildcards[i]) {
             return false;
          }
       }

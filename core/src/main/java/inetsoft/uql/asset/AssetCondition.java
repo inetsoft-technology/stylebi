@@ -144,6 +144,8 @@ public class AssetCondition extends Condition implements AssetObject {
 
                if(userv != null) {
                   setDynamicValue(i, userv, vart.isAsIs(name));
+                  // bug #83563: a blank variable value matches no row of a numeric column
+                  checkBlankVariable(i);
                }
                else {
                   if(vart.isNotIgnoredNull(name)) {
@@ -170,6 +172,7 @@ public class AssetCondition extends Condition implements AssetObject {
 
                if(userv != null) {
                   setValue(i, userv);
+                  checkBlankVariable(i);
                }
                else {
                   setIgnored(true);
@@ -209,7 +212,8 @@ public class AssetCondition extends Condition implements AssetObject {
 
             uvar.setName(name);
             uvar.setAlias(name);
-            uvar.setTypeNode(XSchema.createPrimitiveType(type));
+            // a pattern on a numeric column is text (bug #82491)
+            uvar.setTypeNode(XSchema.createPrimitiveType(getVariableType()));
 
             if(!v.contains(uvar)) {
                v.add(uvar);
@@ -490,6 +494,16 @@ public class AssetCondition extends Condition implements AssetObject {
     */
    public DataRef getMainAttribute() {
       return sub == null ? null : sub.getMainAttribute();
+   }
+
+   @Override
+   protected boolean isSubQueryComparison() {
+      return sub != null;
+   }
+
+   @Override
+   protected boolean isFixedSubQueryValues() {
+      return sub != null && !sub.isCorrelated();
    }
 
    /**

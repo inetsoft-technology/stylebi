@@ -28,7 +28,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
-import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
@@ -56,11 +55,13 @@ class IgniteClusterInterruptedUnlockTest {
    @BeforeAll
    static void startNodes() throws Exception {
       clusterDir = Files.createTempDirectory("cluster-78096");
-      int port1 = freePort();
-      int port2 = freePort();
-      node = startNode("u78096-" + UUID.randomUUID(), port1, port1, port2);
+      int[] ports = IgniteClusterTestUtils.freePorts(2);
+      node = startNode("u78096-" + UUID.randomUUID(), ports[0], ports[1], ports[0]);
+      // reserved once the first node holds its ports, so none is handed out twice
+      int[] otherPorts = IgniteClusterTestUtils.freePorts(2);
       // a lock that is held on one node is held for every node
-      otherNode = startNode("u78096-other-" + UUID.randomUUID(), port2, port1, port2);
+      otherNode = startNode("u78096-other-" + UUID.randomUUID(), otherPorts[0], otherPorts[1],
+                            ports[0], otherPorts[0]);
       long end = System.currentTimeMillis() + 30000L;
 
       while(node.getClusterNodeIds().size() != 2 && System.currentTimeMillis() < end) {
@@ -157,7 +158,8 @@ class IgniteClusterInterruptedUnlockTest {
       return task.get(30, TimeUnit.SECONDS);
    }
 
-   private static IgniteCluster startNode(String instance, int discoPort, int... ports)
+   private static IgniteCluster startNode(String instance, int discoPort, int commPort,
+                                          int... ports)
       throws Exception
    {
       TcpDiscoveryVmIpFinder ipFinder = new TcpDiscoveryVmIpFinder();
@@ -169,7 +171,7 @@ class IgniteClusterInterruptedUnlockTest {
       disco.setIpFinder(ipFinder);
       TcpCommunicationSpi comm = new TcpCommunicationSpi();
       comm.setLocalAddress("127.0.0.1");
-      comm.setLocalPort(freePort());
+      comm.setLocalPort(commPort);
       comm.setLocalPortRange(0);
 
       IgniteConfiguration config = IgniteCluster.getDefaultConfig(clusterDir.resolve(instance));
@@ -178,12 +180,6 @@ class IgniteClusterInterruptedUnlockTest {
       config.setDiscoverySpi(disco);
       config.setCommunicationSpi(comm);
       return IgniteClusterTestUtils.getIgniteCluster(config);
-   }
-
-   private static int freePort() throws Exception {
-      try(ServerSocket socket = new ServerSocket(0)) {
-         return socket.getLocalPort();
-      }
    }
 
    private static Path clusterDir;

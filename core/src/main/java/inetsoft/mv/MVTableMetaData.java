@@ -122,6 +122,16 @@ public final class MVTableMetaData extends TableMetaData {
     */
    @Override
    public XTable getColumnTable(String vname, String[] columns) {
+      // a column the selection table doesn't have (e.g. a tree level on a column that is not
+      // in the table): return null so the caller runs its own query, as RealtimeTableMetaData
+      // does. a rebuild of the association mv can't add it, so don't revert or flag it (82492)
+      for(String col : columns) {
+         if(!isTableColumn(col)) {
+            LOG.debug("Selection column not found in table {}, ignored: {}", oname, col);
+            return null;
+         }
+      }
+
       // Verify that the requested column(s) are present in the association
       if(meta_rmv != null && meta_rmv.getMV() != null) {
          MVManager mgr = MVManager.getManager();
@@ -132,7 +142,7 @@ public final class MVTableMetaData extends TableMetaData {
             boolean found = false;
 
             for(MVColumn mvcol: mvcols) {
-               if(mvcol.getName().equals(col)) {
+               if(mvcol.getName().equals(col) || isEntityName(col, mvcol.getName())) {
                   found = true;
                   break;
                }
@@ -210,10 +220,46 @@ public final class MVTableMetaData extends TableMetaData {
 
          otable.setRuntimeMV(ormv);
          table = TableMetaDataTransformer.createMirror(otable);
+
+         // the association mv can't be applied to the table (e.g. a column was removed from
+         // the table after the mv was created), use the full mv instead (82492)
+         if(table == null) {
+            otable.setRuntimeMV(ormv0);
+            // have the association mv recreated, as getColumnTable does for a missing column
+            if(meta_rmv.getEntry() != null) {
+               meta_rmv.getEntry().setProperty("mv_column_missing", "true");
+            }
+
+            revertToFullMV();
+            // recurse once with no association mv: the else branch builds the table on the
+            // full mv, and revertToFullMV has cleared meta_rmv so later calls don't retry it
+            return createTempTable(vname, name, null);
+         }
+
          table.setRuntimeMV(meta_rmv);
          table.setProperty("force.transform", "true");
-         table = MVTransformer.transform(user, table);
-         otable.setRuntimeMV(ormv0);
+         boolean noMV = false;
+
+         try {
+            table = MVTransformer.transform(user, table);
+         }
+         catch(MVExecutionException mex) {
+            // the association mv can't answer this selection (e.g. a union with a selection
+            // on only some of its children, 82573), query the full mv or no mv instead
+            if(mex.isNeedRecreateMV()) {
+               throw mex;
+            }
+
+            noMV = true;
+         }
+         finally {
+            // restore the shared selection table even if the transformation fails
+            otable.setRuntimeMV(ormv0);
+         }
+
+         if(noMV) {
+            return createTempTable(vname, name, null);
+         }
       }
       else {
          String tname = VSAssembly.SELECTION + oname;
@@ -232,7 +278,18 @@ public final class MVTableMetaData extends TableMetaData {
          }
 
          // Bug #53708, transform so that RuntimeMV is set on sub tables
-         table = MVTransformer.transform(user, table);
+         try {
+            table = MVTransformer.transform(user, table);
+         }
+         catch(MVExecutionException mex) {
+            // no usable mv for this selection (e.g. a union with a selection on only some of
+            // its children, 82573), fall back to the query without mv as AssetQuery does
+            if(mex.isNeedRecreateMV()) {
+               throw mex;
+            }
+
+            MVTransformer.removeMV(table);
+         }
       }
 
       VSAQuery.normalizeTable(table);
@@ -286,6 +343,13 @@ public final class MVTableMetaData extends TableMetaData {
 
       for(Object cname : cols) {
          ColumnRef col = findColumn(cname, columns);
+
+         // never group by a null column (NPE in AggregateInfo.addGroup), let the caller
+         // try the full mv or give up (82492)
+         if(col == null) {
+            throw new ColumnNotFoundException("Column not found: " + cname + " in " + columns);
+         }
+
          GroupRef ref = new GroupRef(col);
          ainfo.addGroup(ref);
          csel.addAttribute(col);
@@ -390,7 +454,48 @@ public final class MVTableMetaData extends TableMetaData {
          }
       }
 
-      return ref2;
+      return ref2 != null ? ref2 : findEntityColumn(cname, name, cols);
+   }
+
+   /**
+    * Find the column of a name in the entity.attribute form, the name of a ref bound with
+    * its entity set (e.g. Customer.Customer:STATE for a logical model attribute), which is
+    * not a column name of the table (82493). A column whose entity is the name's entity is
+    * preferred. Returns null if no column or more than one column matches.
+    */
+   private static ColumnRef findEntityColumn(Object cname, String name, ColumnSelection cols) {
+      String entity = cname instanceof DataRef ? ((DataRef) cname).getEntity() : null;
+      ColumnRef found = null;
+      int count = 0;
+
+      for(int i = 0; i < cols.getAttributeCount(); i++) {
+         ColumnRef ref = (ColumnRef) cols.getAttribute(i);
+         String alias = ref.getAlias();
+         String colName = alias == null || alias.isEmpty() ? ref.getAttribute() : alias;
+
+         if(!isEntityName(name, colName)) {
+            continue;
+         }
+
+         String prefix = name.substring(0, name.length() - colName.length() - 1);
+
+         if(prefix.equals(ref.getEntity()) || entity != null && entity.equals(ref.getEntity())) {
+            return ref;
+         }
+
+         found = ref;
+         count++;
+      }
+
+      return count == 1 ? found : null;
+   }
+
+   /**
+    * Check if a name is the entity.attribute form of a column name.
+    */
+   private static boolean isEntityName(String name, String colName) {
+      return colName != null && !colName.isEmpty() && name.length() > colName.length() + 1 &&
+         name.endsWith("." + colName);
    }
 
    /**
@@ -420,8 +525,17 @@ public final class MVTableMetaData extends TableMetaData {
                                            SelectionMeasureAggregation measureAggregation)
       throws Exception
    {
+      // a column the selection table doesn't have has no associated values, as in
+      // RealtimeTableMetaData. don't revert to the full mv for it (82492)
+      for(DataRef ref : refs) {
+         if(!isTableColumn(ref.getName())) {
+            LOG.debug("Selection column not found in table {}, ignored: {}", oname, ref);
+            return new SelectionSet();
+         }
+      }
+
       TableAssembly table = createTempTable(vname, createUniqueName("MVASS"), meta_rmv);
-      ConditionList conds = getConditionList(selections, refs, table);
+      ConditionList conds;
       SelectionSet aset = new SelectionSet(); // associated values
       Formula mformula = getAggregateFormula(measure);
       final Map<SelectionSet.Tuple, Formula> formulaMap = measureAggregation.getFormulas();
@@ -436,6 +550,9 @@ public final class MVTableMetaData extends TableMetaData {
                throw new ColumnNotFoundException();
             }
 
+            // throws ColumnNotFoundException if a selection column is not in the
+            // association mv (82492)
+            conds = getConditionList(selections, refs, table);
             maggr = transform(table, refs, measure, conds);
          }
          catch(ColumnNotFoundException ex) {
@@ -567,6 +684,14 @@ public final class MVTableMetaData extends TableMetaData {
                continue;
             }
 
+            ColumnRef[] levelRefs = findSelectionColumns(refNames, cols);
+
+            // a level the table doesn't have, ignore the tree selection as
+            // RealtimeTableMetaData does (82492)
+            if(levelRefs == null) {
+               continue;
+            }
+
             List<String> parentSelections = new ArrayList<>();
 
             // find all parent selections first and sort them by length in descending order
@@ -610,9 +735,8 @@ public final class MVTableMetaData extends TableMetaData {
 
                   // build the condition list
                   for(int i = 0; i < refValues.length; i++) {
-                     ColumnRef ref = findColumn(refNames[i], cols);
                      refConds.add(VSUtil.createConditionList(
-                        ref, Collections.singletonList(refValues[i])));
+                        levelRefs[i], Collections.singletonList(refValues[i])));
                   }
 
                   treeConds.add(VSUtil.mergeConditionList(refConds, JunctionOperator.AND));
@@ -623,6 +747,14 @@ public final class MVTableMetaData extends TableMetaData {
             continue;
          }
          else if(col.startsWith(SelectionVSAssembly.RANGE)) {
+            final String key = col.substring(SelectionVSAssembly.RANGE.length());
+
+            // a calendar or time slider on a column the table doesn't have is ignored, as
+            // RealtimeTableMetaData does (82492)
+            if(findSelectionColumns(VSUtil.parseSelectionKey(key), cols) == null) {
+               continue;
+            }
+
             List<Object> rconds = (List<Object>) tmap.get(col);
 
             for(int i = 0; i < rconds.size(); ) {
@@ -630,7 +762,7 @@ public final class MVTableMetaData extends TableMetaData {
                int end = i + 1;
                RangeCondition rcond = (RangeCondition) rconds.get(i);
                String id = rcond.getId();
-               list.add(rcond.createConditionList());
+               list.add(rcond.createMemoryOrderConditionList());
 
                for(; end < rconds.size(); end++) {
                   RangeCondition rcond2 = (RangeCondition) rconds.get(end);
@@ -640,7 +772,7 @@ public final class MVTableMetaData extends TableMetaData {
                      break;
                   }
 
-                  list.add(rcond2.createConditionList());
+                  list.add(rcond2.createMemoryOrderConditionList());
                }
 
                // date range conditions (from calendar) are OR conditions. (46883)
@@ -670,12 +802,82 @@ public final class MVTableMetaData extends TableMetaData {
       // build conditions
       for(String col : valuemap.keySet()) {
          List<Object> values = (List<Object>) valuemap.get(col);
-         ColumnRef ref = findColumn(col, cols);
+         ColumnRef[] refs2 = findSelectionColumns(new String[] { col }, cols);
+
+         // a selection on a column the table doesn't have (e.g. removed from the worksheet
+         // after the value was selected) is ignored, as RealtimeTableMetaData does (82492)
+         if(refs2 == null) {
+            continue;
+         }
+
+         ColumnRef ref = refs2[0];
          ConditionList colcond = VSUtil.createConditionList(ref, values);
          conds.add(colcond);
       }
 
       return VSUtil.mergeConditionList(conds, JunctionOperator.AND);
+   }
+
+   /**
+    * Find the columns of a selection key in the columns of the table the conditions are built
+    * for (the association mv or the full mv table). A key is a column name or the
+    * entity.attribute name of a ref bound with its entity set (see findColumn).
+    * @param names the column names of the key, one per tree level.
+    * @param cols the columns of the table the conditions are built for.
+    * @return the columns, or null if a column is not in the full selection table either (see
+    * isTableColumn), so the selection is ignored, as RealtimeTableMetaData does (82492).
+    * @throws ColumnNotFoundException if a column is in the full selection table but not in
+    * {@code cols} (e.g. a stale association mv), so the caller can try the full mv.
+    */
+   private ColumnRef[] findSelectionColumns(String[] names, ColumnSelection cols) {
+      ColumnRef[] refs = new ColumnRef[names.length];
+      boolean missing = false;
+
+      for(int i = 0; i < names.length; i++) {
+         refs[i] = findColumn(names[i], cols);
+
+         if(refs[i] == null) {
+            if(isTableColumn(names[i])) {
+               throw new ColumnNotFoundException("Selection column not in mv table: " + names[i]);
+            }
+
+            LOG.debug("Selection column not found in table {}, ignored: {}", oname, names[i]);
+            missing = true;
+         }
+      }
+
+      return missing ? null : refs;
+   }
+
+   /**
+    * Check if a column is a column of the full selection table (with the calc fields of the
+    * viewsheet), the table that RealtimeTableMetaData finds the selection columns in.
+    */
+   private boolean isTableColumn(String name) {
+      Viewsheet vs = box.getViewsheet();
+
+      if(vs != null && vs.getCalcField(oname, name) != null) {
+         return true;
+      }
+
+      // the S_ table (without creating its V_ mirror as getVSTableAssembly would)
+      String sname = VSAssembly.SELECTION + oname;
+      Assembly assembly = ws == null ? null : ws.getAssembly(Assembly.TABLE_VS + sname);
+
+      if(assembly == null && ws != null) {
+         assembly = ws.getAssembly(sname);
+      }
+
+      TableAssembly table = assembly instanceof TableAssembly ? (TableAssembly) assembly : null;
+
+      // can't tell, don't ignore the selection
+      if(table == null) {
+         return true;
+      }
+
+      ColumnSelection sel = (ColumnSelection) table.getColumnSelection(false).clone();
+      VSUtil.appendCalcFields(sel, oname, vs);
+      return findColumn(name, sel) != null;
    }
 
    /**

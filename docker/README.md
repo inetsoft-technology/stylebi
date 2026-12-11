@@ -8,16 +8,25 @@ You must create a Buildx builder instance. This is step is only required once:
 docker buildx create --use --name multiplatform
 ```
 
-The image tag is the version of the base Java image in the Dockerfile's `FROM` line (for
-`eclipse-temurin:21.0.13_9-jdk-noble`, the tag is `21.0.13_9`). The Dockerfile upgrades all
-installed OS packages, so rebuild and push the image periodically, even when the Java version
-has not changed, to pick up OS security fixes. The tag in `docker/pom.xml` stays the same.
+The base image is `ubuntu` (pinned to a dated `noble` tag in the Dockerfile's `FROM` line) with
+the Eclipse Temurin JDK installed from the binaries Adoptium publishes. The image tag is the JDK
+version in the Dockerfile's `JAVA_VERSION` (for `jdk-21.0.13.1+2`, the tag is `21.0.13.1_2`).
+
+To update the JDK, change `JAVA_VERSION` and the checksum and download URL for each architecture
+in the Dockerfile. The checksums are in the `.sha256.txt` files next to each binary on the
+release page of the [temurin21-binaries](https://github.com/adoptium/temurin21-binaries/releases)
+repository. Then build and push the image with the new tag, and change the tag in `docker/pom.xml`.
+To roll back, change the tag in `docker/pom.xml` back to the previous one.
+
+The Dockerfile upgrades all installed OS packages, so rebuild and push the image periodically, even
+when the JDK version has not changed, to pick up OS security fixes. The tag in `docker/pom.xml`
+stays the same. Update the dated `ubuntu` tag in the `FROM` line from time to time as well.
 
 To build and push the image, run the following command:
 
 ```shell
 docker buildx build \
-  -t ghcr.io/inetsoft-technology/java:21.0.13_9 \
+  -t ghcr.io/inetsoft-technology/java:21.0.13.1_2 \
   --platform linux/amd64,linux/arm64 \
   --push \
   src/main/docker

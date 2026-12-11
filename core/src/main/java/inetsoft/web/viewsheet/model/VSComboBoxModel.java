@@ -18,6 +18,7 @@
 package inetsoft.web.viewsheet.model;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.internal.table.TableFormat;
 import inetsoft.uql.schema.XSchema;
@@ -26,6 +27,7 @@ import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.uql.viewsheet.internal.ComboBoxVSAssemblyInfo;
 import inetsoft.util.Catalog;
 import inetsoft.util.Tool;
+import inetsoft.web.json.TimestampMillisSerializer;
 import org.springframework.stereotype.Component;
 
 import java.sql.Timestamp;
@@ -118,6 +120,7 @@ public class VSComboBoxModel extends ListInputModel<ComboBoxVSAssembly> {
       return selectedLabel;
    }
 
+   @JsonSerialize(using = TimestampMillisSerializer.class)
    public Object getSelectedObject() {
       return selectedObject;
    }

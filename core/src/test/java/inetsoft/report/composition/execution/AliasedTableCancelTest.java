@@ -64,7 +64,7 @@ import static org.junit.jupiter.api.Assertions.*;
                                   RowFetchFailureTest.JdbcConfig.class },
                       initializers = ConfigurationContextInitializer.class)
 @SreeHome
-@Tag("core")
+@Tag("slow")
 class AliasedTableCancelTest {
    // the Derby database of RowFetchFailureTest.JdbcConfig
    private static final String DB = "memory:rowfetchfailure";

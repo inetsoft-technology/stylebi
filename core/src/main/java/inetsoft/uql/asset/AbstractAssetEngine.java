@@ -49,6 +49,7 @@ import org.xml.sax.SAXParseException;
 import java.lang.ref.WeakReference;
 import java.security.Principal;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
@@ -2453,6 +2454,11 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
       }
    }
 
+   private boolean isParentBeingRemoved(AssetEntry entry) {
+      Set<String> removing = foldersBeingRemoved.get();
+      return removing != null && removing.contains(entry.getParent().toIdentifier());
+   }
+
    private void removeFolder1(AssetEntry entry, IndexedStorage storage, boolean root)
       throws Exception
    {
@@ -2460,13 +2466,64 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
          clearCache(entry);
          AssetFolder folder = getFolder(entry, storage);
          AssetEntry[] entries = folder.getEntries();
+         String identifier = entry.toIdentifier();
 
-         for(AssetEntry childEntry : entries) {
-            if(childEntry.isFolder()) {
-               removeFolder0(childEntry, storage, false);
+         // Bug #82457: this folder is removed below, so its children need not each rewrite it
+         // (that made clearing a large Recycle Bin quadratic). Write it once if a removal fails.
+         // ASSET_DELETED listeners may therefore see this folder still listing children that
+         // are already deleted until the folder itself is removed.
+         Set<String> removing = foldersBeingRemoved.get();
+         boolean ownsSet = removing == null;
+
+         if(ownsSet) {
+            removing = new HashSet<>();
+            foldersBeingRemoved.set(removing);
+         }
+
+         boolean added = removing.add(identifier);
+         int removed = 0;
+
+         try {
+            for(AssetEntry childEntry : entries) {
+               if(childEntry.isFolder()) {
+                  removeFolder0(childEntry, storage, false);
+               }
+               else {
+                  removeSheet0(childEntry, storage, true);
+               }
+
+               removed++;
             }
-            else {
-               removeSheet0(childEntry, storage, true);
+         }
+         catch(Exception ex) {
+            for(int i = 0; i < removed; i++) {
+               folder.removeEntry(entries[i]);
+            }
+
+            // a child that failed after its blob was removed must not stay listed
+            if(removed < entries.length &&
+               !storage.contains(entries[removed].toIdentifier(),
+                                 entries[removed].getOrgID()))
+            {
+               folder.removeEntry(entries[removed]);
+            }
+
+            try {
+               storage.putXMLSerializable(identifier, folder);
+            }
+            catch(Exception ex2) {
+               ex.addSuppressed(ex2);
+            }
+
+            throw ex;
+         }
+         finally {
+            if(added) {
+               removing.remove(identifier);
+            }
+
+            if(ownsSet) {
+               foldersBeingRemoved.remove();
             }
          }
       }
@@ -2482,7 +2539,7 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
          }
       }
 
-      if(!entry.isRoot()) {
+      if(!entry.isRoot() && !isParentBeingRemoved(entry)) {
          try {
             AssetEntry pentry = entry.getParent();
             AssetFolder pfolder = getParentFolder(entry, storage);
@@ -2641,7 +2698,9 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
 
       if(modified != lastMod) {
          lastMod = modified;
-         contextmap.clear();
+         // contextmap entries are not cleared, they are revalidated by content digest on the
+         // next hit (Bug #82422)
+         contextGeneration.incrementAndGet();
          sheetmap.clear();
          foldermap.clear();
          bookmarkmap.clear();
@@ -2719,7 +2778,28 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
          // optimization, cache context object since it's requested often and
          // parsing a large xml to dom could be expensive
          else if(ctype == AssetContent.CONTEXT) {
-            sheet = contextmap.get(eidentifier);
+            ContextEntry centry = contextmap.get(eidentifier);
+
+            if(centry != null) {
+               long cgen = contextGeneration.get();
+
+               if(centry.generation == cgen) {
+                  sheet = centry.sheet;
+               }
+               else {
+                  // the storage was modified since the entry was validated, keep the parsed
+                  // sheet only if the stored content is unchanged. null digest: cannot validate.
+                  String cdigest = storage.getDigest(identifier, orgID);
+
+                  if(cdigest != null && cdigest.equals(centry.digest)) {
+                     centry.generation = cgen;
+                     sheet = centry.sheet;
+                  }
+                  else {
+                     contextmap.remove(eidentifier);
+                  }
+               }
+            }
          }
          //else if(ctype == AssetContent.ALL) {
          // cache no_data and all in sheetmap
@@ -2730,7 +2810,17 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
          }
 
          if(sheet == null) {
+            long cgen = 0;
+            String cdigest = null;
+
             if(obj == null) {
+               if(ctype == AssetContent.CONTEXT) {
+                  // read the generation and digest before the parse, so a concurrent write at
+                  // worst causes one extra reload
+                  cgen = contextGeneration.get();
+                  cdigest = storage.getDigest(identifier, orgID);
+               }
+
                obj = storage.getXMLSerializable(identifier, ctype, orgID);
             }
 
@@ -2749,7 +2839,7 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
             sheet = (AbstractSheet) obj;
 
             if(ctype == AssetContent.CONTEXT) {
-               contextmap.put(eidentifier, sheet);
+               contextmap.put(eidentifier, new ContextEntry(sheet, cdigest, cgen));
             }
             else if(ctype == AssetContent.ALL) {
                sheetmap.put(eidentifier, sheet);
@@ -2981,9 +3071,24 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
 
             // maintain sheet dependency
             if(entry.getScope() != REPORT_SCOPE) {
+               // Bug #82450, during an import the shared sheets (the worksheet used by many
+               // dashboards) are rewritten once at the end, not once per saved asset
+               DependencyStorageService.Batch batch = DependencyStorageService.currentBatch();
+               Map<String, Set<AssetEntry>> deferredOuters = batch == null ? null :
+                  batch.attachment(Arrays.asList(this, "sheetOuters"), LinkedHashMap::new);
+
                nextd:
                for(AssetEntry dentry : dentries) {
                   AbstractSheet dsheet = null;
+
+                  if(deferredOuters != null) {
+                     Set<AssetEntry> pending = deferredOuters.get(dentry.toIdentifier());
+
+                     if(pending != null) {
+                        pending.add(entry);
+                        continue;
+                     }
+                  }
 
                   try {
                      dsheet = getSheet(dentry, user, false, AssetContent.CONTEXT);
@@ -3003,6 +3108,14 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
                      if(entry.equals(outer)) {
                         continue nextd;
                      }
+                  }
+
+                  if(batch != null) {
+                     Set<AssetEntry> pending = new LinkedHashSet<>();
+                     pending.add(entry);
+                     deferredOuters.put(dentry.toIdentifier(), pending);
+                     batch.addFlushAction(() -> flushSheetOuterDependencies(dentry, user, pending));
+                     continue;
                   }
 
                   //Set correct org context for the dependent worksheet's org
@@ -3115,7 +3228,9 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
                DependencyHandler.getInstance().updateSheetDependencies(sheet, osheet, entry);
             }
 
-            storage.putXMLSerializable(identifier, sheet);
+            // don't persist the runtime bottomTabs value of tabs, Bug #82256
+            storage.putXMLSerializable(
+               identifier, sheet instanceof Viewsheet vs ? VSUtil.forDesignPersist(vs) : sheet);
             EmbeddedDataCacheHandler.clearWSCache(identifier);
 
             // @by jasonshobe, add the entry to the parent after saving the
@@ -3709,7 +3824,7 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
    {
       String identifier = entry.toIdentifier();
       AssetEntry pentry = entry.getParent();
-      AssetFolder pfolder = getParentFolder(entry, storage);
+      AssetFolder pfolder = isParentBeingRemoved(entry) ? null : getParentFolder(entry, storage);
       String pidentifier = pentry.toIdentifier();
 
       /* should allow folder to save in case things get out of sync
@@ -3977,6 +4092,15 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
     * @param permission the specified permission.
     * @return <tt>true</tt> if passed, <tt>false</tt> otherwise.
     */
+   /**
+    * Cheap org comparison, evaluated before the costly site admin lookup. A null org on either
+    * side is not "same org", so the site admin check still decides such a case as before.
+    */
+   private static boolean isSameOrg(Principal user, AssetEntry entry) {
+      String orgId = ((XPrincipal) user).getOrgId();
+      return orgId != null && orgId.equalsIgnoreCase(entry.getOrgID());
+   }
+
    private boolean checkAssetPermission0(Principal user, AssetEntry entry,
                                          ResourceAction permission) throws Exception
    {
@@ -4016,15 +4140,16 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
       }
 
       //reject if attempting to get another organization's assets
-      if(!OrganizationManager.getInstance().isSiteAdmin(user) && user != null &&
-         !((XPrincipal)user).getOrgId().equalsIgnoreCase(entry.getOrgID())) {
+      if(user != null && !isSameOrg(user, entry) &&
+         !OrganizationManager.getInstance().isSiteAdmin(user))
+      {
          return false;
       }
 
       //reject if non site admin accessing another's private repo
-      if(checkUserAsset && !OrganizationManager.getInstance().isSiteAdmin(user) && user != null &&
-         entry.getScope() == AssetRepository.USER_SCOPE &&
+      if(checkUserAsset && user != null && entry.getScope() == AssetRepository.USER_SCOPE &&
          !(user.getName().equals(entry.getUser().convertToKey())) &&
+         !OrganizationManager.getInstance().isSiteAdmin(user) &&
          !isSecurityOffAnonymousOwned(entry))
       {
          return false;
@@ -4605,6 +4730,58 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
     * @param dentry  the specified dependent asset entry.
     * @return the existing asset entries.
     */
+   /**
+    * Adds the outer dependencies deferred by {@link #setSheet} to the stored sheet, merging with
+    * what the sheet holds now, and writes it once.
+    */
+   private void flushSheetOuterDependencies(AssetEntry dentry, Principal user,
+                                            Set<AssetEntry> outers)
+   {
+      lockWrite();
+      String prevOrgId = OrganizationContextHolder.getCurrentOrgId();
+
+      try {
+         if(dentry.getOrgID() != null) {
+            OrganizationContextHolder.setCurrentOrgId(dentry.getOrgID());
+         }
+
+         AbstractSheet dsheet = getSheet(dentry, user, false, AssetContent.ALL);
+
+         if(dsheet == null) {
+            return;
+         }
+
+         Set<AssetEntry> existing = new HashSet<>(Arrays.asList(dsheet.getOuterDependencies()));
+         boolean changed = false;
+
+         for(AssetEntry outer : outers) {
+            if(!existing.contains(outer)) {
+               dsheet.addOuterDependency(outer);
+               changed = true;
+            }
+         }
+
+         if(changed) {
+            String didentifier = dentry.toIdentifier();
+            getStorage(dentry).putXMLSerializable(didentifier, dsheet);
+            sheetmap.put(didentifier, dsheet);
+         }
+      }
+      catch(Exception ex) {
+         LOG.error("Failed to add the outer dependencies to sheet: {}", dentry, ex);
+      }
+      finally {
+         if(prevOrgId != null) {
+            OrganizationContextHolder.setCurrentOrgId(prevOrgId);
+         }
+         else {
+            OrganizationContextHolder.clear();
+         }
+
+         unlockWrite();
+      }
+   }
+
    private AssetEntry[] getExistingEntries(AssetEntry[] entries, AssetEntry dentry)
       throws Exception
    {
@@ -5356,7 +5533,9 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
    protected Catalog catalog = Catalog.getCatalog();
    private final Map<AssetChangeListener,Object> listeners = new WeakHashMap<>();
    // context cache
-   private DataCache<String, AbstractSheet> contextmap = new DataCache<>(5000, 3600000);
+   private DataCache<String, ContextEntry> contextmap = new DataCache<>(5000, 3600000);
+   // bumped each time the storage timestamp is seen to change, see checkStorageModified
+   private final AtomicLong contextGeneration = new AtomicLong();
    // sheet cache
    private DataCache<String, AbstractSheet> sheetmap = new DataCache<>(100, 3600000);
    // folder cache
@@ -5372,6 +5551,7 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
 
    // set while a storage refresh event is being fired, see refreshListener
    private final ThreadLocal<Boolean> storageRefreshing = new ThreadLocal<>();
+   private final ThreadLocal<Set<String>> foldersBeingRemoved = new ThreadLocal<>();
    // Bug #80473: per-org bookmark path to owners index, live only during a folder delete
    private final ThreadLocal<Map<String, Map<String, List<IdentityID>>>> bookmarkIndex =
       new ThreadLocal<>();
@@ -5405,4 +5585,19 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
 
    private static final Logger LOG =
       LoggerFactory.getLogger(AbstractAssetEngine.class);
+
+   /**
+    * A cached CONTEXT sheet with the content digest and storage generation it was validated at.
+    */
+   private static final class ContextEntry {
+      ContextEntry(AbstractSheet sheet, String digest, long generation) {
+         this.sheet = sheet;
+         this.digest = digest;
+         this.generation = generation;
+      }
+
+      private final AbstractSheet sheet;
+      private final String digest;
+      private volatile long generation;
+   }
 }

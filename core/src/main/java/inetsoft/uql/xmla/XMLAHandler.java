@@ -95,6 +95,16 @@ public class XMLAHandler extends XHandler {
       String[] catalogs = getCatalogs(
          ((XMLADataSource) datasource).getCatalogName());
 
+      String catalogName = ((XMLADataSource) datasource).getCatalogName();
+
+      // the server answered, but has no such catalog
+      if(catalogName != null && !catalogName.isEmpty() &&
+         catalogs != null && catalogs.length == 0)
+      {
+         throw new RuntimeException(Catalog.getCatalog().getString(
+            "common.datasource.xmla.catalogNotFound", catalogName));
+      }
+
       // make sure we got exactly one catalog back
       if(catalogs == null || catalogs.length != 1) {
          throw new RuntimeException(Catalog.getCatalog().getString(
@@ -824,7 +834,10 @@ public class XMLAHandler extends XHandler {
          return null;
       }
 
-      if("OK".equals(conn.getResponseMessage())) {
+      // the reason phrase is optional (RFC 9112), so decide on the status code
+      int status = conn.getResponseCode();
+
+      if(status == HttpURLConnection.HTTP_OK) {
          try {
             BufferedInputStream input =
                new BufferedInputStream(conn.getInputStream());
@@ -839,8 +852,13 @@ public class XMLAHandler extends XHandler {
       else {
          throw new RuntimeException(
             Catalog.getCatalog().getString(
-               "viewer.viewsheet.cube.actionErr", conn.getResponseMessage()));
+               "viewer.viewsheet.cube.actionErr", getErrorDetail(status, conn.getResponseMessage())));
       }
+   }
+
+   private static String getErrorDetail(int status, String message) {
+      return message == null || message.isEmpty() ? "HTTP " + status :
+         "HTTP " + status + " " + message;
    }
 
    /**

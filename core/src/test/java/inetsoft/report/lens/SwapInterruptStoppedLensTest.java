@@ -64,7 +64,7 @@ import static org.mockito.Mockito.mock;
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class, SwapInterruptStoppedLensTest.TestConfig.class }, initializers = ConfigurationContextInitializer.class)
 @SreeHome
-@Tag("core")
+@Tag("slow")
 class SwapInterruptStoppedLensTest {
    @Configuration
    static class TestConfig {

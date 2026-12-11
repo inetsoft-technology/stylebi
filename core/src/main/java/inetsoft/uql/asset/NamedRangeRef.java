@@ -312,6 +312,7 @@ public class NamedRangeRef extends ExpressionRef implements AssetObject,
          }
 
          boolean includeLastDay = false;
+         Object lastDayEnd = null;
 
          for(int j = 0; j < clist.getConditionSize(); j++) {
             ConditionItem item = clist.getConditionItem(j);
@@ -347,6 +348,10 @@ public class NamedRangeRef extends ExpressionRef implements AssetObject,
                for(int k = 0; k < condition.getValueCount(); k++) {
                   Object value = condition.getValue(k);
 
+                  if(j == 2 && k == 0) {
+                     lastDayEnd = value;
+                  }
+
                   if(isdate) {
                      value = condition.getValueSQLString(value);
                   }
@@ -379,6 +384,17 @@ public class NamedRangeRef extends ExpressionRef implements AssetObject,
          // the code to use SQLHelper to produce a condition expression instead
          // of hardcoding the logic for a couple of known condition types
          if(between && list.size() == 2) {
+            // a date comparison period includes its whole end day. The end value carries
+            // 23:59:59.999 but the SQL literal has no fraction, so '<= 23:59:59' would drop the
+            // rows of the end day after the last whole second (#83664). Use the start of the
+            // next day as an exclusive bound instead, which holds for any column precision.
+            if(isdate && includeLastDay && groupNameInfo instanceof DCNamedGroupInfo &&
+               lastDayEnd instanceof Date)
+            {
+               list.set(1, getNextDayLiteral((Date) lastDayEnd));
+               includeLastDay = false;
+            }
+
             sb.append(" >= " + list.get(0) + " AND " + field +
                (includeLastDay ? " <= " : " < ") + list.get(1));
          }
@@ -410,6 +426,23 @@ public class NamedRangeRef extends ExpressionRef implements AssetObject,
       sb.append(" END)");
 
       return sb.toString();
+   }
+
+   /**
+    * Get the SQL literal of the start of the day after the specified date.
+    */
+   private static String getNextDayLiteral(Date date) {
+      Calendar cal = Calendar.getInstance();
+      cal.setTime(date);
+      cal.set(Calendar.HOUR_OF_DAY, 0);
+      cal.set(Calendar.MINUTE, 0);
+      cal.set(Calendar.SECOND, 0);
+      cal.set(Calendar.MILLISECOND, 0);
+      cal.add(Calendar.DAY_OF_MONTH, 1);
+      long time = cal.getTimeInMillis();
+      Date next = date instanceof java.sql.Date ? new java.sql.Date(time) :
+         new java.sql.Timestamp(time);
+      return AbstractCondition.getValueSQLString(next);
    }
 
    /**
@@ -497,8 +530,8 @@ public class NamedRangeRef extends ExpressionRef implements AssetObject,
             int op = condition.getOperation();
 
             if(op == XCondition.NULL) {
-               sb.append(" (null == (!" + field + "? null : " +
-                            tfield + "))");
+               // a real null test: "!field" would also be true for "", 0 and false
+               sb.append(" (null == (" + field + " == null ? null : " + tfield + "))");
             }
             else {
                for(int k = 0; k < condition.getValueCount(); k++) {
@@ -508,6 +541,10 @@ public class NamedRangeRef extends ExpressionRef implements AssetObject,
                      CoreTool.formatDateTime((Date) value) :  "" + value;
 
                   boolean isNull = val == null || "".equals(val);
+                  // an empty string member only matches "" (a NULL member is a separate
+                  // condition, see SNamedGroupInfo.getGroupCondition), same as the SQL form
+                  boolean isEmptyStr = "".equals(val) &&
+                     "string".equalsIgnoreCase(ref.getDataType());
                   boolean isNullStr = "null".equalsIgnoreCase(val);
                   val = encodeScript(val);
 
@@ -545,7 +582,10 @@ public class NamedRangeRef extends ExpressionRef implements AssetObject,
                      continue;
                   }
 
-                  if(isNull) {
+                  if(isEmptyStr && op == XCondition.EQUAL_TO) {
+                     sb.append("\"\"");
+                  }
+                  else if(isNull) {
                      sb.append("null");
                   }
                   else {
@@ -578,15 +618,8 @@ public class NamedRangeRef extends ExpressionRef implements AssetObject,
                      replaceAll = ".replace(/\\\\/g, \"\\\\\\\\\").replace(/\\n/g, \"\\\\n\")";
                   }
 
-                  boolean isEqualsNull = XCondition.EQUAL_TO == op && isNull;
-
-                  if(isEqualsNull) {
-                     sb.append("(!" + field0 + "? null :" + tfield0 + replaceAll + "))");
-                  }
-                  else {
-                     sb.append("(" + field0 + " == null ? " + field0 + " : " +
-                        tfield0 + replaceAll + "))");
-                  }
+                  sb.append("(" + field0 + " == null ? " + field0 + " : " +
+                     tfield0 + replaceAll + "))");
 
                }
             }
@@ -634,6 +667,29 @@ public class NamedRangeRef extends ExpressionRef implements AssetObject,
     *
     */
    private String getConvertField(String field) {
+      String dbType = getDBType();
+
+      // bug #83089: postgresql and h2 do not coerce the text of the group name to the type of the
+      // other branch of the CASE, so the column must be converted to text. The conversion is also
+      // needed for decimal and boolean columns, which XSchema.isNumericType() does not include.
+      if(("postgresql".equals(dbType) || "h2".equals(dbType)) &&
+         (XSchema.isNumericType(getBaseDataType()) || XSchema.DECIMAL.equals(getBaseDataType()) ||
+          XSchema.BOOLEAN.equals(getBaseDataType())))
+      {
+         return "CAST(" + field + " AS VARCHAR)";
+      }
+
+      // bug #83266: clickhouse multiIf has no common supertype for a String and a number, so
+      // the numeric ELSE branch must be text (error 386, NO_COMMON_TYPE). toString is used rather
+      // than CAST(.. AS String), which fails on the NULLs of a Nullable column (error 349), and
+      // rather than concat(x, ''), which is rejected for integer arguments (ILLEGAL_COLUMN).
+      if("clickhouse".equals(dbType) &&
+         (XSchema.isNumericType(getBaseDataType()) || XSchema.DECIMAL.equals(getBaseDataType()) ||
+          XSchema.BOOLEAN.equals(getBaseDataType())))
+      {
+         return "toString(" + field + ")";
+      }
+
       if(!XSchema.isNumericType(getBaseDataType())) {
          return field;
       }

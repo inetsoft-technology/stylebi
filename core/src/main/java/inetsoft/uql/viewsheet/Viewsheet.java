@@ -4906,6 +4906,18 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
          }
       }
 
+      // The runtime item list of a list input (combobox, checkbox, radio button) can hold every
+      // distinct value of a bound column. It is rebuilt from the data source by the reset that
+      // always follows restoring a checkpoint, so do not keep a copy of it in each checkpoint.
+      // Only the clone is changed, never the live sheet that shares the arrays. (Bug #82546)
+      for(Assembly assembly : vs.getAssemblies(true)) {
+         AssemblyInfo info = assembly.getInfo();
+
+         if(info instanceof ListInputVSAssemblyInfo) {
+            ((ListInputVSAssemblyInfo) info).clearRuntimeList();
+         }
+      }
+
       return vs;
    }
 

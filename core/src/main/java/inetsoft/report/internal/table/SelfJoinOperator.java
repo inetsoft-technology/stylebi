@@ -22,12 +22,16 @@ import inetsoft.uql.XConstants;
 import inetsoft.uql.XTable;
 import inetsoft.util.DataComparer;
 import inetsoft.util.script.graal.ScriptTimeoutGuard;
+import inetsoft.util.pojava.datetime.DateTime;
 import inetsoft.util.stall.LockStallException;
 import inetsoft.util.swap.SwapFileReadException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.Serializable;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.util.Date;
 
 /**
  * Selft Join operator performs the evaluation task of one self-join operation.
@@ -116,8 +120,8 @@ public final class SelfJoinOperator implements Serializable {
          this.comp = DataComparer.STRING_COMPARER;
       }
       else if(lcomp != rcomp || lcomp == null || rcomp == null) {
-         LOG.warn("Data type does not match");
-
+         // the pair is decided per row by compareMixed(), a comparer that cannot compare the
+         // values (IGNORED) never means a match (bug #82264)
          this.comp = DataComparer.DEFAULT_COMPARER;
       }
       else {
@@ -174,19 +178,31 @@ public final class SelfJoinOperator implements Serializable {
 
          int result = comp.compare(obj1, obj2);
 
+         if(result == DataComparer.IGNORED) {
+            // the comparer cannot compare the two values, IGNORED is not a match for any
+            // operator (bug #82264)
+            Integer mixed = compareMixed(obj1, obj2);
+
+            if(mixed == null) {
+               return false;
+            }
+
+            result = mixed;
+         }
+
          switch(op) {
             case XConstants.INNER_JOIN:
-               return result == 0 || result == DataComparer.IGNORED;
+               return result == 0;
             case XConstants.NOT_EQUAL_JOIN:
-               return result != 0 || result == DataComparer.IGNORED;
+               return result != 0;
             case XConstants.GREATER_JOIN:
-               return result > 0 || result == DataComparer.IGNORED;
+               return result > 0;
             case XConstants.GREATER_EQUAL_JOIN:
-               return result >= 0 || result == DataComparer.IGNORED;
+               return result >= 0;
             case XConstants.LESS_JOIN:
-               return result < 0 || result == DataComparer.IGNORED;
+               return result < 0;
             case XConstants.LESS_EQUAL_JOIN:
-               return result <= 0 || result == DataComparer.IGNORED;
+               return result <= 0;
          }
 
          return true;
@@ -208,11 +224,104 @@ public final class SelfJoinOperator implements Serializable {
       }
    }
 
+   /**
+    * Compare two non-null values of different (or unknown) types. A number and a string that
+    * holds a number are compared as numbers (BigDecimal, as Condition and the sql pushdown
+    * do), a date and a string that holds a date as dates.
+    * @return the comparison result, or null if the values cannot be compared (no match).
+    */
+   private Integer compareMixed(Object obj1, Object obj2) {
+      try {
+         boolean num1 = obj1 instanceof Number;
+         boolean num2 = obj2 instanceof Number;
+
+         if(num1 && (num2 || obj2 instanceof String) ||
+            obj1 instanceof String && num2)
+         {
+            BigDecimal n1 = toDecimal(obj1);
+            BigDecimal n2 = toDecimal(obj2);
+            return n1 == null || n2 == null ? null : n1.compareTo(n2);
+         }
+
+         if(obj1 instanceof Character && obj2 instanceof String ||
+            obj1 instanceof String && obj2 instanceof Character)
+         {
+            return DataComparer.STRING_COMPARER.compare(obj1.toString(), obj2.toString());
+         }
+
+         if(obj1 instanceof Date && obj2 instanceof String) {
+            Date d2 = toDate((String) obj2);
+            return d2 == null ? null : Long.compare(((Date) obj1).getTime(), d2.getTime());
+         }
+
+         if(obj1 instanceof String && obj2 instanceof Date) {
+            Date d1 = toDate((String) obj1);
+            return d1 == null ? null : Long.compare(d1.getTime(), ((Date) obj2).getTime());
+         }
+
+         if(obj1.getClass() == obj2.getClass() && obj1 instanceof Comparable) {
+            @SuppressWarnings("unchecked")
+            int result = ((Comparable<Object>) obj1).compareTo(obj2);
+            return result;
+         }
+      }
+      catch(RuntimeException ex) {
+         // not comparable, no match
+      }
+
+      if(!warned) {
+         warned = true;
+         LOG.warn("Data type does not match, the rows with values of type {} and {} are not " +
+                  "joined", obj1.getClass().getName(), obj2.getClass().getName());
+      }
+
+      return null;
+   }
+
+   /**
+    * Convert a number or a string to BigDecimal, null if it is not a finite number.
+    */
+   private static BigDecimal toDecimal(Object obj) {
+      try {
+         if(obj instanceof BigDecimal) {
+            return (BigDecimal) obj;
+         }
+
+         if(obj instanceof BigInteger) {
+            return new BigDecimal((BigInteger) obj);
+         }
+
+         if(obj instanceof Double || obj instanceof Float) {
+            double d = ((Number) obj).doubleValue();
+            return Double.isNaN(d) || Double.isInfinite(d) ? null : BigDecimal.valueOf(d);
+         }
+
+         if(obj instanceof Number) {
+            return BigDecimal.valueOf(((Number) obj).longValue());
+         }
+
+         return new BigDecimal(obj.toString().trim());
+      }
+      catch(NumberFormatException ex) {
+         return null;
+      }
+   }
+
+   private static Date toDate(String str) {
+      try {
+         return DateTime.parse(str.trim()).toDate();
+      }
+      catch(RuntimeException ex) {
+         return null;
+      }
+   }
+
    private XTable table;
    private int col1;
    private int op;
    private int col2;
    private Comparer comp;
+   private boolean warned;
 
    private static final Logger LOG =
       LoggerFactory.getLogger(SelfJoinOperator.class);

@@ -297,7 +297,6 @@ class SessionLicenseServiceTest {
       assertDoesNotThrow(() -> service.newSession(second));
    }
 
-   @Disabled("Bug #81813: <License> NamedSessionService.newSession(principal, sessionIdToReplace) does not log out the same user's session on another IP address")
    @Test
    void namedSessionWithReplaceIdLogsOutSameUserActiveOnOtherAddressLikeSingleArgument() {
       SessionLicenseService.NamedSessionService service =

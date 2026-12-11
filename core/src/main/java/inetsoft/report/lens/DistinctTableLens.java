@@ -1483,8 +1483,86 @@ public class DistinctTableLens extends AbstractTableLens
 
          for(int i = 0; i < arr.length; i++) {
             arr[i] = table.getObject(row, cols[i]);
-            hash += arr[i] == null ? 0 : arr[i].hashCode();
+            hash += hash(arr[i]);
          }
+      }
+
+      /**
+       * The hash of a value, consistent with Tool.equals: numbers that are equal in value but
+       * of different types (1, 1L, 1.0, 1.00) hash alike (bug #82621).
+       */
+      static int hash(Object val) {
+         if(val instanceof Number) {
+            return hashNumber((Number) val);
+         }
+
+         return val == null ? 0 : val.hashCode();
+      }
+
+      /**
+       * Hash a number so that values Tool.equals equates hash alike, while consecutive values
+       * spread (bug #82981). Whole values that fit a long hash as that long, whatever their type.
+       * A BigDecimal/BigInteger that a double cannot hold exactly (a whole value beyond the long
+       * range, or a fraction with more than 15 significant digits) hashes by its exact
+       * stripTrailingZeros value; hashing it by its double would put up to 16384 consecutive
+       * values at 1e20 into one bucket and make the distinct quadratic. The rest hash by double,
+       * which is how Tool.equals compares them.
+       * Residual: Tool.equals compares anything involving a Double/Float by the rounded double,
+       * which is not transitive and no hash can satisfy. Long 2^60+1 equals Double 2^60 but not
+       * Long 2^60, and likewise a BigDecimal/BigInteger with more than 15 significant digits that
+       * is not exactly a double (1e20+1, 12345678901234.56) no longer merges with a Double/Float
+       * of the same rounded value; such a mixed column may keep the Double as a separate row.
+       * Columns of exact types (Long, BigDecimal, BigInteger...) are unaffected.
+       */
+      private static int hashNumber(Number num) {
+         if(num instanceof Long || num instanceof Integer || num instanceof Short ||
+            num instanceof Byte || num instanceof java.util.concurrent.atomic.AtomicInteger ||
+            num instanceof java.util.concurrent.atomic.AtomicLong)
+         {
+            return Long.hashCode(num.longValue());
+         }
+
+         if(num instanceof java.math.BigDecimal || num instanceof java.math.BigInteger) {
+            java.math.BigDecimal dec = num instanceof java.math.BigDecimal ?
+               (java.math.BigDecimal) num : new java.math.BigDecimal((java.math.BigInteger) num);
+            // equal under compareTo means the same stripped form, so 1, 1.00 and 1E+0 hash alike
+            java.math.BigDecimal stripped = dec.signum() == 0 ? java.math.BigDecimal.ZERO :
+               dec.stripTrailingZeros();
+            // number of integer digits, no expansion of a huge exponent
+            long magnitude = (long) stripped.precision() - stripped.scale();
+
+            if(stripped.scale() <= 0 && magnitude <= 19) {
+               java.math.BigInteger big = stripped.toBigIntegerExact();
+
+               if(big.bitLength() <= 63) {
+                  return Long.hashCode(big.longValue());
+               }
+            }
+
+            // beyond the double range (also keeps a huge exponent O(1)), or more digits than a
+            // double holds and not exactly a double: hash by the exact value
+            if(magnitude > 309 || stripped.precision() > 15) {
+               if(magnitude > 309) {
+                  return stripped.hashCode();
+               }
+
+               double dd = stripped.doubleValue();
+
+               if(Double.isInfinite(dd) || new java.math.BigDecimal(dd).compareTo(stripped) != 0) {
+                  return stripped.hashCode();
+               }
+            }
+         }
+
+         double d = num.doubleValue();
+
+         // a whole double within the long range equals the long of the same value
+         if(d >= -0x1p63 && d < 0x1p63 && d == Math.rint(d)) {
+            // also folds 0.0 and -0.0
+            return Long.hashCode((long) d);
+         }
+
+         return Double.hashCode(d);
       }
 
       public int hashCode() {

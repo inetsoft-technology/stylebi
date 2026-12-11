@@ -727,6 +727,36 @@ class DataSourcePathClashModelEntriesTest {
                    state("slP"));
    }
 
+   // Bug #82577: a caller without WRITE on the data source gets no VPMs listed, so the VPM
+   // search returns an empty result instead of throwing an NPE
+   @Test
+   void searchVpmWithoutWriteIsEmptyNotNpe() throws Exception {
+      addSource("svP");
+      registry.getDataModel("svP").addVirtualPrivateModel(new VirtualPrivateModel("vA"), true);
+      registry.clearCache();
+      when(security.checkPermission(any(), eq(ResourceType.DATA_SOURCE), anyString(),
+                                    eq(ResourceAction.WRITE))).thenReturn(false);
+
+      var found = portal().getSearchVpmBrowseModel("svP", "v", principal);
+      assertNotNull(found.getItems());
+      assertEquals(0, found.getItems().length);
+      var names = portal().getSearchVpmBrowseModelNames("svP", "v", principal);
+      assertNotNull(names.getNames());
+      assertEquals(0, names.getNames().length);
+   }
+
+   // Bug #82577 control: with WRITE the search lists the VPM
+   @Test
+   void searchVpmWithWriteListsIt() throws Exception {
+      addSource("swP");
+      registry.getDataModel("swP").addVirtualPrivateModel(new VirtualPrivateModel("vA"), true);
+      registry.clearCache();
+
+      assertEquals(1, portal().getSearchVpmBrowseModel("swP", "v", principal).getItems().length);
+      assertArrayEquals(new String[] { "vA" },
+                        portal().getSearchVpmBrowseModelNames("swP", "v", principal).getNames());
+   }
+
    // no clash: a data source in a folder is deleted and renamed with everything under it
    @Test
    void folderDataSourceNoClash() throws Exception {
@@ -1296,7 +1326,7 @@ class DataSourcePathClashModelEntriesTest {
       xmlaSource("exP");
       xmlaRename("exP", "exQ");
 
-      // (the old domain exP is also left behind, the same without the fix: not checked here)
+      // (the rename moves the domain exP to exQ, Bug #77843)
       List<String> after = state("exP", "exQ");
       assertTrue(after.containsAll(
          List.of("DATA_SOURCE exQ [exQ]", "DOMAIN exQ", "grant DATA_SOURCE|exQ")), "" + after);

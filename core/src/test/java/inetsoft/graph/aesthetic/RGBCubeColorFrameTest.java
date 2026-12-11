@@ -17,7 +17,6 @@
  */
 package inetsoft.graph.aesthetic;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -85,7 +84,6 @@ class RGBCubeColorFrameTest {
       }
    }
 
-   @Disabled("Bug #82070: RGBCubeColorFrame with one colour path or an end component above 1 throws")
    @Test
    void singleColorPathHasThatColorEverywhere() {
       RGBCubeColorFrame frame = new RGBCubeColorFrame(new double[][] { { 1, 0, 0 } });
@@ -109,7 +107,6 @@ class RGBCubeColorFrameTest {
       assertRgb(255, 0, 0, frame.getColor(0.75));
    }
 
-   @Disabled("Bug #82070: RGBCubeColorFrame with one colour path or an end component above 1 throws")
    @Test
    void endComponentAboveOneIsClampedLikeTheInterior() {
       RGBCubeColorFrame frame = new RGBCubeColorFrame(new double[][] { { 0, 0, 0 }, { 1.2, 0, 0 } });

@@ -19,6 +19,7 @@ package inetsoft.uql.viewsheet.internal;
 
 import inetsoft.report.StyleConstants;
 import inetsoft.report.TableDataPath;
+import inetsoft.uql.Condition;
 import inetsoft.uql.XConstants;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.schema.XSchema;
@@ -32,7 +33,13 @@ import org.w3c.dom.NodeList;
 import java.awt.Color;
 import java.awt.Insets;
 import java.io.PrintWriter;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.util.Arrays;
 import java.util.BitSet;
+import java.util.IdentityHashMap;
+import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * ListInputVSAssemblyInfo, the assembly info of a list input assembly.
@@ -86,6 +93,24 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
     */
    public void setRListData(ListData rdata) {
       this.rdata = rdata;
+   }
+
+   /**
+    * Drop the runtime (data derived) item list: values, labels, formats and, unless this is a
+    * form input whose runtime list data cannot be rebuilt from the cached data, the runtime
+    * list data. The list is rebuilt by the sandbox from the data source on the next reset, so
+    * snapshots that are always followed by a reset (undo/redo checkpoints) need not hold it.
+    * The arrays are replaced, never emptied in place, since a shallow clone shares them with
+    * the live assembly.
+    */
+   public void clearRuntimeList() {
+      values = new Object[0];
+      labels = new String[0];
+      formats = new VSCompositeFormat[0];
+
+      if(!form) {
+         rdata = null;
+      }
    }
 
    /**
@@ -295,7 +320,7 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
       this.values = values == null ? new Object[0] : values;
 
       for(int i = 0; i < this.values.length; i++) {
-         this.values[i] = Tool.getData(getDataType(), values[i]);
+         this.values[i] = getInputData(getDataType(), values[i]);
 
          if(getDataType().equals("boolean") && this.values[i] == null){
             this.values[i] = "";
@@ -453,11 +478,19 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
          binding.writeXML(writer);
       }
 
-      if(values != null && values.length > 0) {
+      // the runtime list is rebuilt by the sandbox, so a state snapshot may omit it
+      final boolean writeList = !SKIP_RUNTIME_LIST.get();
+
+      if(writeList && values != null && values.length > 0) {
          writer.print("<values>");
 
          for(int i = 0; i < values.length; i++) {
-            String str = Tool.getDataString(values[i], getDataType());
+            String str = getMillisString(values[i], getDataType());
+
+            if(str == null) {
+               str = Tool.getDataString(values[i], getDataType());
+            }
+
             writer.print("<value" + Tool.cdataDataAttr(str) + ">");
             writer.print("<![CDATA[" + Tool.cdataData(str) + "]]>");
             writer.print("</value>");
@@ -466,7 +499,7 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
          writer.println("</values>");
       }
 
-      if(labels != null && labels.length > 0) {
+      if(writeList && labels != null && labels.length > 0) {
          writer.print("<labels>");
 
          for(int i = 0; i < labels.length; i++) {
@@ -478,13 +511,36 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
          writer.println("</labels>");
       }
 
-      if(formats != null && formats.length > 0) {
-         writer.print("<formats>");
+      if(writeList && formats != null && formats.length > 0) {
+         // the items usually share one format object, so write each distinct format once
+         // and the index of its format for each item (-1 for no format)
+         Map<VSCompositeFormat, Integer> distinct = new IdentityHashMap<>();
+         StringBuilder indexes = new StringBuilder();
+         boolean nullSlot = false;
+         writer.print("<formats count=\"" + formats.length + "\">");
 
          for(int i = 0; i < formats.length; i++) {
-            if(formats[i] != null) {
-               formats[i].writeXML(writer);
+            Integer index = -1;
+
+            if(formats[i] == null) {
+               nullSlot = true;
             }
+            else {
+               index = distinct.get(formats[i]);
+
+               if(index == null) {
+                  index = distinct.size();
+                  distinct.put(formats[i], index);
+                  formats[i].writeXML(writer);
+               }
+            }
+
+            indexes.append(i == 0 ? "" : ",").append(index);
+         }
+
+         // all items share one format, no index list is needed
+         if(distinct.size() != 1 || nullSlot) {
+            writer.print("<formatIndexes>" + indexes + "</formatIndexes>");
          }
 
          writer.println("</formats>");
@@ -524,7 +580,7 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
 
             for(int i = 0; i < valuesList.getLength(); i++) {
                // a date saved before #77605 may have a Buddhist or Japanese year
-               values[i] = Tool.getPersistentData(getDataType(),
+               values[i] = getPersistentData(getDataType(),
                   Tool.getCDATAData(valuesList.item(i)), false);
             }
          }
@@ -550,7 +606,13 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
          NodeList formatsList =
             Tool.getChildNodesByTagName(formatsNode, "VSCompositeFormat");
 
-         if(formatsList != null && formatsList.getLength() > 0) {
+         String count = Tool.getAttribute(formatsNode, "count");
+
+         if(count != null) {
+            formats = parseFormats(formatsNode, formatsList, Integer.parseInt(count));
+         }
+         // an asset saved before #82541 has one format per item
+         else if(formatsList != null && formatsList.getLength() > 0) {
              formats = new VSCompositeFormat[formatsList.getLength()];
 
             for(int i = 0; i < formatsList.getLength(); i++) {
@@ -559,6 +621,41 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
             }
          }
       }
+   }
+
+   /**
+    * Parse the item formats written as distinct formats plus a format index per item.
+    * Items with the same index share one format object, as they do at runtime.
+    */
+   private static VSCompositeFormat[] parseFormats(Element formatsNode, NodeList formatsList,
+                                                   int count)
+      throws Exception
+   {
+      VSCompositeFormat[] distinct =
+         new VSCompositeFormat[formatsList == null ? 0 : formatsList.getLength()];
+
+      for(int i = 0; i < distinct.length; i++) {
+         distinct[i] = new VSCompositeFormat();
+         distinct[i].parseXML((Element) formatsList.item(i));
+      }
+
+      VSCompositeFormat[] result = new VSCompositeFormat[count];
+      Element indexesNode = Tool.getChildNodeByTagName(formatsNode, "formatIndexes");
+
+      // no index list: every item has the one format
+      if(indexesNode == null) {
+         Arrays.fill(result, distinct.length > 0 ? distinct[0] : null);
+         return result;
+      }
+
+      String[] indexes = Tool.getValue(indexesNode).split(",");
+
+      for(int i = 0; i < count && i < indexes.length; i++) {
+         int index = Integer.parseInt(indexes[i].trim());
+         result[i] = index >= 0 && index < distinct.length ? distinct[index] : null;
+      }
+
+      return result;
    }
 
    /**
@@ -846,6 +943,15 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
          return null;
       }
 
+      // exact match first so that items with the same text but different values (e.g.
+      // timestamps differing only by the milliseconds) keep their own label (Bug #83267)
+      for(int i = 0; i < values.length; i++) {
+         if(Tool.equals(values[i], obj) && !indexs.get(i)) {
+            indexs.set(i);
+            return labels[i];
+         }
+      }
+
       for(int i = 0; i < values.length; i++) {
          if(isSelectedObjectEqual(values[i], obj) && !indexs.get(i)) {
             indexs.set(i);
@@ -907,6 +1013,119 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
     */
    public abstract void validate();
 
+   /**
+    * Find the index of the value that matches the selected object. An exact match is preferred
+    * over the text match so that values that have the same text but are not equal (e.g.
+    * timestamps that differ only by the milliseconds) are not collapsed into the first one.
+    *
+    * @param selected the selected object.
+    * @param values   the candidate values.
+    * @param convert  converts a candidate value before the comparison, null for none.
+    *
+    * @return the index of the matching value, or -1 if none matches.
+    */
+   protected int findSelectedIndex(Object selected, Object[] values,
+                                   java.util.function.UnaryOperator<Object> convert)
+   {
+      for(int i = 0; i < values.length; i++) {
+         if(selected != null && Tool.equals(selected, convert == null ? values[i] :
+            convert.apply(values[i])))
+         {
+            return i;
+         }
+      }
+
+      for(int i = 0; i < values.length; i++) {
+         if(isSelectedObjectEqual(selected, convert == null ? values[i] :
+            convert.apply(values[i])))
+         {
+            return i;
+         }
+      }
+
+      return -1;
+   }
+
+   /**
+    * Check if the selected object is the default value. A timestamp with milliseconds only
+    * matches a default value that carries the same milliseconds.
+    */
+   protected boolean isDefaultValueEqual(Object selected, String defaultValue) {
+      if(selected instanceof java.sql.Timestamp && defaultValue != null &&
+         ((java.sql.Timestamp) selected).getTime() % 1000 != 0)
+      {
+         return Tool.equals(selected, getInputData(Tool.TIME_INSTANT, defaultValue));
+      }
+
+      return isSelectedObjectEqual(selected, defaultValue);
+   }
+
+   /**
+    * Get a typed value from the string sent by the client. A time instant string with
+    * milliseconds ("yyyy-MM-dd HH:mm:ss.SSS") keeps the milliseconds, which the default time
+    * instant parsing drops. Everything else is handled by {@link Tool#getData(String, Object)}.
+    */
+   public static Object getInputData(String type, Object val) {
+      if(Tool.TIME_INSTANT.equals(type) && val instanceof String &&
+         TIMESTAMP_MILLIS_PATTERN.matcher((String) val).matches())
+      {
+         try {
+            return new java.sql.Timestamp(
+               Tool.createGregorianDateFormat("yyyy-MM-dd HH:mm:ss.SSS").parse((String) val)
+                  .getTime());
+         }
+         catch(java.text.ParseException ignore) {
+            // fall back to the default parsing
+         }
+      }
+
+      // bug #82378: a whole number a double cannot tell from its neighbour stays exact
+      Object big = getBigDoubleData(type, val);
+      return big != null ? big : Tool.getData(type, val);
+   }
+
+   /**
+    * Get the exact value of a whole number whose magnitude is at least 2^53 for a double typed
+    * list, so that the items 2^53 and 2^53 + 1 are not rounded to the same Double.
+    *
+    * @return the exact BigDecimal, or null if the regular conversion applies.
+    */
+   public static Object getBigDoubleData(String type, Object val) {
+      if(!XSchema.DOUBLE.equals(type) || val == null) {
+         return null;
+      }
+
+      BigDecimal dec = null;
+
+      try {
+         if(val instanceof String) {
+            String str = ((String) val).trim();
+            Object parsed = str.isEmpty() ? null : Condition.parseDoubleValue(str);
+            dec = parsed instanceof BigDecimal ? (BigDecimal) parsed : null;
+         }
+         else if(val instanceof BigDecimal) {
+            dec = (BigDecimal) val;
+         }
+         else if(val instanceof BigInteger) {
+            dec = new BigDecimal((BigInteger) val);
+         }
+         else if(val instanceof Long) {
+            dec = BigDecimal.valueOf((Long) val);
+         }
+      }
+      catch(NumberFormatException ex) {
+         return null;
+      }
+
+      if(dec == null || dec.abs().compareTo(UNSAFE_LIMIT) < 0 ||
+         dec.stripTrailingZeros().scale() > 0)
+      {
+         return null;
+      }
+
+      return dec;
+   }
+
    protected boolean isSelectedObjectEqual(Object selectedObject, Object value) {
       if(Tool.equals(selectedObject, value)) {
          return true;
@@ -923,6 +1142,8 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
          Tool.toString(value);
       return Tool.equals(selStr, valStr);
    }
+
+   private static final BigDecimal UNSAFE_LIMIT = new BigDecimal("9007199254740992");
 
    // input data
    private int stype;
@@ -948,4 +1169,33 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
    private static final String BLACK_VALUE = "0";
    private static final Logger LOG =
       LoggerFactory.getLogger(ListInputVSAssemblyInfo.class);
+
+   /**
+    * Set on the writing thread while a runtime sheet state snapshot is serialized, so that
+    * {@link #writeContents(PrintWriter)} omits the runtime values/labels/formats, which can hold
+    * every distinct value of a bound column. Saving the asset never sets it.
+    */
+   private static final ThreadLocal<Boolean> SKIP_RUNTIME_LIST =
+      ThreadLocal.withInitial(() -> Boolean.FALSE);
+
+   /**
+    * Run a state serialization with the runtime item list of list inputs omitted. The flag is
+    * restored afterwards, also when the action throws.
+    */
+   public static <T> T skipRuntimeList(Supplier<T> action) {
+      final boolean old = SKIP_RUNTIME_LIST.get();
+      SKIP_RUNTIME_LIST.set(Boolean.TRUE);
+
+      try {
+         return action.get();
+      }
+      finally {
+         if(old) {
+            SKIP_RUNTIME_LIST.set(Boolean.TRUE);
+         }
+         else {
+            SKIP_RUNTIME_LIST.remove();
+         }
+      }
+   }
 }

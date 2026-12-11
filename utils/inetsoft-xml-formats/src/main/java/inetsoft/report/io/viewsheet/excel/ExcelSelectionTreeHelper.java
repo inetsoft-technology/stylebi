@@ -119,7 +119,7 @@ public class ExcelSelectionTreeHelper extends VSSelectionTreeHelper {
 
       String title = Tool.localize(info.getTitle());
       RichTextString hrText =
-         PoiExcelVSUtil.createRichTextString(book, Tool.convertHTMLSymbol(title));
+         PoiExcelVSUtil.createCellRichTextString(book, Tool.convertHTMLSymbol(title));
       Font font = PoiExcelVSUtil.getPOIFont(format, book, true);
       hrText.applyFont(font);
       mcell.setCellValue(hrText);
@@ -225,7 +225,7 @@ public class ExcelSelectionTreeHelper extends VSSelectionTreeHelper {
                sb.append(" (").append(sv.getMeasureLabel()).append(")");
             }
 
-            RichTextString hrText = PoiExcelVSUtil.createRichTextString(book,
+            RichTextString hrText = PoiExcelVSUtil.createCellRichTextString(book,
                                                                         Tool.convertHTMLSymbol(sb.toString()));
             format = sv.getFormat();
             format = ExcelSelectionListHelper.applyDarkOptOut(format, VizContext.of(info).dark);

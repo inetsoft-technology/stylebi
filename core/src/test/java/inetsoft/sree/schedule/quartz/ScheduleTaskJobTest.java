@@ -30,7 +30,6 @@ import inetsoft.util.Tool;
 import inetsoft.sree.security.OrganizationContextHolder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -242,7 +241,6 @@ class ScheduleTaskJobTest {
    }
 
    @Test
-   @Disabled("Bug #81691: Internal schedule task inherits the previous user task's principal on the same worker thread")
    void internalTaskDoesNotSeeThePreviousTasksPrincipal() throws Exception {
       try(Rig rig = new Rig(true)) {
          ThreadContext.setContextPrincipal(mock(SRPrincipal.class));

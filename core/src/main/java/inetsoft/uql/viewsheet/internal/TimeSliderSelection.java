@@ -332,7 +332,7 @@ public class TimeSliderSelection implements Cloneable {
 
       for(int i = 0; i < ticks.length; i++) {
          double s = ticks[i];
-         String val = Tool.toString(s);
+         String val = TimeSliderVSAssembly.getTickValue(s);
          String label = (fmt != null && !(fmt instanceof DateFormat))
             ? fmt.format(s) : Tool.toString(s);
 

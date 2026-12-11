@@ -17,6 +17,7 @@
  */
 package inetsoft.uql.viewsheet;
 
+import inetsoft.uql.viewsheet.internal.InputVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.ComboBoxVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
 import inetsoft.util.Tool;
@@ -76,6 +77,14 @@ public class ComboBoxVSAssembly extends ListInputVSAssembly
    }
 
    /**
+    * Get the selected value for data use, null for the blank item of a non-string list.
+    */
+   @Override
+   public Object getSelectedDataObject() {
+      return getComboBoxInfo().getSelectedDataObject();
+   }
+
+   /**
     * Set the selected object of this assembly info.
     * @param obj the selected object of this assembly info.
     * @return the hint to reset output data.
@@ -116,7 +125,7 @@ public class ComboBoxVSAssembly extends ListInputVSAssembly
       super.writeStateContent(writer, runtime);
       Object obj = getSelectedObject();
 
-      String str = Tool.getPersistentDataString(obj, getDataType());
+      String str = InputVSAssemblyInfo.getPersistentDataString(obj, getDataType());
       writer.print("<state_selectedObject" + Tool.cdataDataAttr(str) + ">");
       writer.print("<![CDATA[" + Tool.cdataData(str) + "]]>");
       writer.print("</state_selectedObject>");

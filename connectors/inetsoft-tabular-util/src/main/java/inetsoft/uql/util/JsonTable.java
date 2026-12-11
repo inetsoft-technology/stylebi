@@ -42,7 +42,7 @@ public class JsonTable extends BaseJsonTable {
 
    @Override
    public void beginStreamedLoading() {
-      data = new XSwappableObjectList<>(null);
+      data = new XSwappableObjectList<>(null, JsonTable.class.getClassLoader());
 
       if(getJsonMetadata() != null) {
          metadata = new JsonTable(getJsonMetadata(), getMaxRows());

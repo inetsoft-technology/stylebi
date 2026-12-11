@@ -76,6 +76,8 @@ export class FieldPane {
       return this.editorService.isDropPaneAccept(this.dndService, this.binding, this.fieldType);
    }
 
+   readonly dropAccept = () => this.isDropPaneAccept();
+
    @HostListener("drop", ["$event"])
    public onDrop(event: DragEvent): void {
       event.preventDefault();

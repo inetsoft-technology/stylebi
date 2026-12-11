@@ -52,6 +52,12 @@ class ScriptFunctionTest {
 
       public long big = -1L;
       public short small = -1;
+      public Object any;
+
+      public void setAny(Object any) {
+         this.called = true;
+         this.any = any;
+      }
 
       public void setBig(long big) {
          this.called = true;
@@ -89,6 +95,33 @@ class ScriptFunctionTest {
       public String ok() {
          return "fine";
       }
+   }
+
+   /**
+    * Bug #82781: a host Long that a double cannot hold (a row value above 2^53) passed to a
+    * script function must arrive as that exact Long, not fail as a lossy coercion to double.
+    */
+   @Test
+   void hostLongAbove2Pow53ArgArrivesExact() {
+      Target t = new Target();
+      ctx.getBindings("js").putMember(
+         "setAny", new ScriptFunction(t, Target.class, "setAny", Object.class));
+      ctx.getBindings("js").putMember(
+         "setBig", new ScriptFunction(t, Target.class, "setBig", long.class));
+      ctx.getBindings("js").putMember("lng", Long.valueOf(9007199254740993L));
+
+      ctx.eval("js", "setAny(lng)");
+      assertEquals(Long.valueOf(9007199254740993L), t.any);
+
+      ctx.eval("js", "setAny([lng, 'x'])");
+      assertArrayEquals(new Object[] { 9007199254740993L, "x" }, (Object[]) t.any);
+
+      ctx.eval("js", "setBig(lng)");
+      assertEquals(9007199254740993L, t.big);
+
+      ctx.getBindings("js").putMember("lng", Long.valueOf(Long.MIN_VALUE + 1));
+      ctx.eval("js", "setAny(lng)");
+      assertEquals(Long.valueOf(Long.MIN_VALUE + 1), t.any);
    }
 
    @Test

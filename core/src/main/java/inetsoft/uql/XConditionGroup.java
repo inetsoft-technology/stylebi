@@ -413,9 +413,10 @@ public class XConditionGroup implements Cloneable, Serializable {
       }
 
       /**
-       * Check if this is a "not equal to" a non-null value that is evaluated on a null value,
-       * which SQL evaluates as unknown (false). An empty string is a value and is not matched
-       * here, so it is kept, as in SQL (the MV folds it into null, a known limit).
+       * Check if this is a "not equal to" a value (the empty string too) that is evaluated on a
+       * null value, which SQL evaluates as unknown (false). An empty string row value is a
+       * value and is not matched here, so it is kept, as in SQL (the MV folds it into null, a
+       * known limit).
        */
       private boolean isNullNotEqual(Object obj) {
          if(obj != null || !(condition instanceof Condition)) {
@@ -431,7 +432,7 @@ public class XConditionGroup implements Cloneable, Serializable {
          }
 
          Object val = cond.getValue(0);
-         return val != null && !"".equals(val);
+         return val != null;
       }
 
       @Override

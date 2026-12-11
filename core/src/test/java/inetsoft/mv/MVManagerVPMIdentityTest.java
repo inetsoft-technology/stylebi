@@ -21,6 +21,8 @@ import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.*;
 import inetsoft.uql.XPrincipal;
 import inetsoft.uql.asset.*;
+import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.util.*;
 import inetsoft.util.ThreadContext;
@@ -345,6 +347,72 @@ class MVManagerVPMIdentityTest {
       assertEquals(viewer.getName(), user.getValue().getName());
    }
 
+   // ---------------------------------------------------------------- bug #82941
+
+   /**
+    * Bug #82941: the MV stores a measure as a double, so an MV whose long or decimal measure
+    * reaches 2^53 has rounded data and is not used; the table is queried live.
+    */
+   @Test
+   void mvWithALongMeasureBeyond2Pow53IsNotUsed() throws Exception {
+      MVDef own = wsDef(false, user(viewer));
+      doReturn(List.of(measure(XSchema.LONG, P53 - 1, P53 + 3))).when(own).getColumns();
+      assertNull(findWSMV(viewer, own));
+
+      MVDef sub = vsSubDef(user(viewer));
+      doReturn(List.of(measure(XSchema.LONG, P53 - 1, P53 + 3))).when(sub).getColumns();
+      assertNull(getSubMV(viewer, sub));
+   }
+
+   @Test
+   void mvWithADecimalMeasureRoundedTo2Pow53IsNotUsed() throws Exception {
+      // a persisted range of 2^53 + 1 is read back as the double 2^53
+      MVDef own = wsDef(false, user(viewer));
+      doReturn(List.of(measure(XSchema.DOUBLE, -(double) (P53 + 1), 10.0)))
+         .when(own).getColumns();
+      assertNull(findWSMV(viewer, own));
+   }
+
+   @Test
+   void mvWithMeasuresADoubleHoldsIsUsed() throws Exception {
+      MVDef own = wsDef(false, user(viewer));
+      doReturn(List.of(measure(XSchema.LONG, -(P53 - 1), P53 - 1),
+                       measure(XSchema.DOUBLE, 0.5, 9007199254740991.0)))
+         .when(own).getColumns();
+      assertSame(own, findWSMV(viewer, own));
+
+      MVDef sub = vsSubDef(user(viewer));
+      doReturn(List.of(measure(XSchema.LONG, 1L, P53 - 1))).when(sub).getColumns();
+      assertSame(sub, getSubMV(viewer, sub));
+   }
+
+   @Test
+   void onlyLongAndDoubleMeasuresAreChecked() throws Exception {
+      MVColumn dim = new MVColumn(column(XSchema.LONG), true);
+      dim.setRange(P53, P53 + 3);
+      MVColumn date = new MVColumn(column(XSchema.TIME_INSTANT), false);
+      date.setRange(P53, P53 + 3);
+      MVDef own = wsDef(false, user(viewer));
+      doReturn(List.of(dim, date)).when(own).getColumns();
+
+      assertSame(own, findWSMV(viewer, own));
+   }
+
+   private static MVColumn measure(String type, Number min, Number max) {
+      MVColumn col = new MVColumn(column(type));
+      assertFalse(col.isDimension());
+      col.setRange(min, max);
+      return col;
+   }
+
+   private static ColumnRef column(String type) {
+      ColumnRef ref = new ColumnRef(new AttributeRef(null, "BIG"));
+      ref.setDataType(type);
+      return ref;
+   }
+
+   private static final long P53 = 9007199254740992L; // 2^53
+
    private boolean planEqual(String build, String user, XPrincipal principal) throws Exception {
       MVDef def = planDef();
       doReturn(user).when(def).getUserPlan(principal);
@@ -403,6 +471,9 @@ class MVManagerVPMIdentityTest {
       doReturn(null).when(def).getVsId();
       doReturn("mv" + (++defCount) + "-" + System.nanoTime()).when(def).getName();
       doReturn(1L).when(def).getLastUpdateTime();
+      doReturn(List.of()).when(def).getColumns();
+      // no MV file, the range of the columns decides (bug #82941)
+      doReturn(null).when(def).getStoredMV();
       return def;
    }
 

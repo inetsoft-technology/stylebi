@@ -207,6 +207,24 @@ public final class MVManager implements MessageListener {
 
       final String key = entry + ":" + user;
       long mvTS = rmv != null ? rmv.getMVLastUpdateTime() : 0;
+      boolean expiredRemoved = false;
+      final long expiredTS = mvTS;
+
+      // an mv past mv.maxAge is removed when it is looked up (what the periodic cleanup would
+      // do) and then handled as a missing mv. if a rebuild is already pending, it is not deleted
+      // again, the viewer just waits as for a missing mv.
+      if(rmv != null && runtime && MVRule.isExpired(mvTS)) {
+         MVDef expiredDef = mv != null ? mv : smv;
+
+         if(!pending.containsKey(key) && expiredDef != null) {
+            MVRule.removeIfExpired(this, expiredDef);
+         }
+
+         rmv = null;
+         expiredRemoved = true;
+      }
+
+      final boolean expiredRemovedFinal = expiredRemoved;
       final boolean stale = rmv != null && runtime && MVRule.isStale(mvTS) &&
          !pending.containsKey(key);
       final boolean columnMissing = "true".equals(entry.getProperty("mv_column_missing"));
@@ -221,6 +239,15 @@ public final class MVManager implements MessageListener {
             stale) && !failed;
 
          if(ondemand) {
+            // bug #82941: the MV of this table is not used because its numeric data is
+            // inexact, and a rebuild would store it the same way, so don't build it again.
+            // only this table is affected, the entry's other tables are still built
+            if(mvMissing && hasInexactMV(entry, tname)) {
+               LOG.debug("Materialized view is not created on demand, a measure has values " +
+                            "a double can't hold exactly: asset={}, table={}", entry, tname);
+               return null;
+            }
+
             SecurityProvider provider = SecurityEngine.getSecurity().getSecurityProvider();
 
             // check for permission
@@ -243,12 +270,10 @@ public final class MVManager implements MessageListener {
                }
             }
 
-            boolean expired = runtime && MVRule.isExpired(mvTS);
-
             if(!contains) {
-               if(expired) {
+               if(expiredRemovedFinal) {
                   LOG.info("Recreating MV as it exceeds max age: {} updated at {}",
-                           entry, new Date(mvTS));
+                           entry, new Date(expiredTS));
                }
                else if(stale) {
                   LOG.info("Recreating MV as it exceeds freshness: {} updated at {}",
@@ -265,7 +290,8 @@ public final class MVManager implements MessageListener {
                         // don't ues stale cache data if updating stale mv. in this case
                         // the stale mv is used and the update in background should get the
                         // most up-to-date data
-                        ThreadContext.setSessionInfo("data.cache.no.stale", stale + "");
+                        ThreadContext.setSessionInfo("data.cache.no.stale",
+                                                      (stale || expiredRemovedFinal) + "");
                         // make sure runtime refs are populated
                         vbox.setMVDisabled(columnMissing || mvMissing);
 
@@ -323,7 +349,7 @@ public final class MVManager implements MessageListener {
 
             // if data is cached, don't wait for MV, proceed and use the cached data.
             // and build the MV in background
-            if((mvMissing || expired) && !Drivers.getInstance().isDataCached()) {
+            if(mvMissing && !Drivers.getInstance().isDataCached()) {
                // thread exception if waiting for MV, and the viewer will refresh
                // and wait for MV to complete
                throwCheckMV(entry);
@@ -623,7 +649,7 @@ public final class MVManager implements MessageListener {
 
       final String sheetId = entry.toIdentifier();
       boolean wsMV = entry.isWorksheet();
-      MVFilter filter = def -> {
+      MVFilter match = def -> {
          if(def.isWSMV() != wsMV) {
             return false;
          }
@@ -665,6 +691,7 @@ public final class MVManager implements MessageListener {
 
          return true;
       };
+      MVFilter filter = def -> match.accept(def) && isExactMV(def, sheetId, tname);
 
       MVDef[] marr = list(defs, filter);
 
@@ -731,6 +758,41 @@ public final class MVManager implements MessageListener {
    }
 
    /**
+    * Check if an MV holds its numeric data exactly. An MV whose long or decimal measure reaches
+    * 2^53 is not used, the table is queried live instead (bug #82941).
+    */
+   private static boolean isExactMV(MVDef def, String sheetId, String tname) {
+      if(def.hasInexactNumericData()) {
+         // logged once per MV, the lookup runs on every query of the table
+         if(INEXACT_MV_LOGGED.add(def.getName())) {
+            LOG.info("Materialized view {} is not used, it holds numeric values of 2^53 or " +
+                        "more (e.g. 64-bit ids) that it can't store exactly, the table is " +
+                        "queried live: asset={}, table={}", def.getName(), sheetId, tname);
+         }
+         else {
+            LOG.debug("Materialized view {} is not used, a measure has values a double " +
+                         "can't hold exactly: asset={}, table={}", def.getName(), sheetId, tname);
+         }
+
+         return false;
+      }
+
+      return true;
+   }
+
+   /**
+    * Check if an MV of a viewsheet table is not used because its numeric data is inexact
+    * (bug #82941). Building it again would not change that.
+    */
+   private boolean hasInexactMV(AssetEntry entry, String tname) {
+      final String vsId = entry.toIdentifier();
+
+      return list(false, def -> !def.isWSMV() && def.getMetaData() != null &&
+         def.getMetaData().isRegistered(vsId) && Tool.equals(tname, def.getBoundTable()) &&
+         def.hasInexactNumericData()).length > 0;
+   }
+
+   /**
     * Check if sub MVDef exists by providing viewsheet entry and table name.
     */
    public boolean containsSubMV(AssetEntry entry, final String tname, XPrincipal user) {
@@ -760,7 +822,7 @@ public final class MVManager implements MessageListener {
 
       final String vsId = entry.toIdentifier();
 
-      MVFilter filter = def -> {
+      MVFilter match = def -> {
          // only check sub mv
          if(!def.isSub()) {
             return false;
@@ -785,6 +847,7 @@ public final class MVManager implements MessageListener {
 
          return true;
       };
+      MVFilter filter = def -> match.accept(def) && isExactMV(def, vsId, tname);
 
       MVDef[] marr = list(defs, filter);
 
@@ -1926,6 +1989,8 @@ public final class MVManager implements MessageListener {
    }
 
    private static final Logger LOG = LoggerFactory.getLogger(MVManager.class);
+   // the MVs whose skip (bug #82941) has been logged at info
+   private static final Set<String> INEXACT_MV_LOGGED = ConcurrentHashMap.newKeySet();
    private static final long VPM_CHECK_TIMEOUT = 300000L;
    private static final int VPM_CHECK_MAX = 10000;
    private static final int BUILD_PLAN_MAX = 1000;

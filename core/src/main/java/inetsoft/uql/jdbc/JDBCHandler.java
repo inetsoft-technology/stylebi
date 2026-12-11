@@ -262,6 +262,137 @@ public class JDBCHandler extends XHandler {
    }
 
    /**
+    * Get the value a Float is bound with, given the type the database reports for the
+    * parameter. A Float bound with setObject() is sent as REAL, which never equals the same
+    * decimal in a NUMERIC/DECIMAL/DOUBLE column (0.15f widens to 0.15000000596), so for those
+    * columns the decimal the user typed is bound instead (the rule of bug #82410). A REAL
+    * column keeps the Float (a REAL only matches a REAL on PostgreSQL, bug #82976). Any other,
+    * unknown or money type keeps the Float, as does a value that is not a Float.
+    *
+    * @param val       the value to bind.
+    * @param type      the parameter's java.sql.Types code.
+    * @param className the parameter's java class name, may be null.
+    */
+   static Object bindFloatByParameterType(Object val, int type, String className) {
+      if(!(val instanceof Float)) {
+         return val;
+      }
+
+      // PostgreSQL money reports DOUBLE, but is not comparable with a decimal
+      if(className != null && className.endsWith("PGmoney")) {
+         return val;
+      }
+
+      if(type == Types.DECIMAL || type == Types.NUMERIC || type == Types.DOUBLE ||
+         type == Types.FLOAT)
+      {
+         java.math.BigDecimal decimal = inetsoft.uql.Condition.getFloatDecimal((Float) val);
+         return decimal == null ? val : decimal;
+      }
+
+      return val;
+   }
+
+   /**
+    * Get the metadata of the parameters of a statement.
+    *
+    * @return the metadata, or null if the driver can not provide it.
+    */
+   private static ParameterMetaData getParameterMetaData(Statement stmt) {
+      try {
+         return ((PreparedStatement) stmt).getParameterMetaData();
+      }
+      catch(Throwable ex) {
+         LOG.debug("Parameter metadata is not available", ex);
+         return null;
+      }
+   }
+
+   /**
+    * Bind a Float by the type of its parameter; the metadata is looked up by the caller.
+    */
+   static Object bindFloat(Object val, ParameterMetaData meta, int idx) {
+      if(meta == null) {
+         return val;
+      }
+
+      try {
+         return bindFloatByParameterType(val, meta.getParameterType(idx),
+                                         meta.getParameterClassName(idx));
+      }
+      catch(Throwable ex) {
+         LOG.debug("Parameter type #{} is not available", idx, ex);
+         return val;
+      }
+   }
+
+   /**
+    * Get the text a number is bound with on DB2 (the parameter is bound as a string).
+    * <p>
+    * {@link Tool#toString(Object)} tidies the binary round-off of a computed double (0.1 + 0.2
+    * to 0.3) by rewriting a number whose fraction has a run of six 0s or 9s, which also damages
+    * a legitimate decimal value (1.9999999 to 2, 1.5000000123 to 1.5). A number that has at most
+    * 15 significant digits is not round-off, so its exact text is used when the tidy text is a
+    * different number. A number with more digits is round-off (0.1 + 0.2) and keeps the tidy
+    * text only if that is the same number up to round-off (within 1e-12 relative); otherwise it
+    * is a value with a margin of a few ulps (1.0000001 + 16 ulps, which tidies to 1) and is
+    * bound rounded to 15 significant digits. Whole numbers and every other number type are
+    * bound exactly as before. (Bug #83008)
+    */
+   static String db2NumberString(Object val) {
+      String tidy = Tool.toString(val);
+
+      if(!(val instanceof Double || val instanceof Float || val instanceof java.math.BigDecimal)) {
+         return tidy;
+      }
+
+      try {
+         java.math.BigDecimal exact;
+
+         if(val instanceof java.math.BigDecimal) {
+            exact = (java.math.BigDecimal) val;
+         }
+         else if(val instanceof Float) {
+            exact = new java.math.BigDecimal(Float.toString((Float) val));
+         }
+         else {
+            exact = new java.math.BigDecimal(Double.toString((Double) val));
+         }
+
+         exact = exact.stripTrailingZeros();
+
+         java.math.BigDecimal tidyValue = new java.math.BigDecimal(tidy.trim());
+
+         if(exact.scale() <= 0 || exact.compareTo(tidyValue) == 0) {
+            return tidy;
+         }
+
+         if(exact.precision() <= 15) {
+            return exact.toPlainString();
+         }
+
+         // a decimal is exact data, not round-off: the digits beyond the 17 of a double (the
+         // tidy text drops them, or a run of 0/9 in them) are values (bug #83008)
+         if(val instanceof java.math.BigDecimal && exact.precision() > 17) {
+            return exact.toPlainString();
+         }
+
+         // round-off: the tidy text is the same number to within a few ulps
+         if(exact.subtract(tidyValue).abs().compareTo(
+            exact.abs().multiply(new java.math.BigDecimal("1E-12"))) <= 0)
+         {
+            return tidy;
+         }
+
+         return exact.round(new java.math.MathContext(15)).stripTrailingZeros().toPlainString();
+      }
+      catch(NumberFormatException ex) {
+         // NaN, infinity or a text that is not a plain number
+         return tidy;
+      }
+   }
+
+   /**
     * A parsed query that still holds its sql string (e.g. a sql-edited worksheet table that
     * can't be merged) runs the string as written, XUtil.validateConditions returns early for
     * it, so a sentinel parameter (NULL_VALUE, EMPTY_STRING, NULL_STRING) would be bound as its
@@ -505,6 +636,9 @@ public class JDBCHandler extends XHandler {
          uniformSQL.clearCachedString();
       }
 
+      // the text is generated from the structure, not the user's sql string kept as written,
+      // which may end with ';' or a line comment (Bug #82305)
+      boolean generatedSql = uniformSQL != null && !uniformSQL.hasSQLString();
       String sql = replaceEscCharacter(xquery.getSQLAsString(), JDBCUtil.getAllTableAliases(xquery));
       // the hint was reset on the private clone above, so it is true only if sql generated in
       // this method was sorted, whether it is generated now or was saved as the sql string
@@ -622,12 +756,20 @@ public class JDBCHandler extends XHandler {
          }
 
          sql = applyQueryFilter(conn, sql, params, user);
+         // the flags depend only on the dialect, so look the helper up by product name
+         // instead of getSQLHelper(xds), which may query DB metadata through XRepository
+         SQLHelper dialect = SQLHelper.getSQLHelper(SQLHelper.getProductName(xds));
+         // appended before the variables are replaced and the cache key is built, e.g. the
+         // ClickHouse join_use_nulls setting (Bug #82305)
+         String executionSuffix = generatedSql ? dialect.getExecutionSuffix(uniformSQL) : null;
+
+         if(executionSuffix != null) {
+            sql += executionSuffix;
+         }
+
          VarSQL varsql = new VarSQL();
          varsql.setSQLType(isproc ? VarSQL.SQLType.PROC : VarSQL.SQLType.STATEMENT);
-         // the flag depends only on the dialect, so look the helper up by product name
-         // instead of getSQLHelper(xds), which may query DB metadata through XRepository
-         varsql.setBackslashIsEscapeChar(
-            SQLHelper.getSQLHelper(SQLHelper.getProductName(xds)).isBackslashEscapeChar());
+         varsql.setBackslashIsEscapeChar(dialect.isBackslashEscapeChar());
          sql = varsql.replaceVariables(sql, params);
          List<Object> vars = varsql.getParameterValues();
          List<String> names = varsql.getParameterNames();
@@ -948,6 +1090,8 @@ public class JDBCHandler extends XHandler {
                }
 
                int nullCount = 0;
+               ParameterMetaData paramMeta = null;
+               boolean paramMetaLoaded = false;
 
                // set the in and inout parameters
                for(int i = 0, paramIdx = 0; i < vars.size(); i++, paramIdx++) {
@@ -1034,9 +1178,14 @@ public class JDBCHandler extends XHandler {
                               ((PreparedStatement) stmt).setString(inIdx,
                                  (String) SQLTypes.convert(val, translations));
                            }
+                           // a Double goes as a double: Tool.toString() rewrites digit runs such
+                           // as 3.699999988079071 into 3.7, which no longer equals the value
+                           else if(db2 && val instanceof Double) {
+                              ((PreparedStatement) stmt).setDouble(inIdx, (Double) val);
+                           }
                            else if(db2 && val instanceof Number) {
                               ((PreparedStatement) stmt).
-                                 setString(inIdx, Tool.toString(val));
+                                 setString(inIdx, db2NumberString(val));
                            }
                            else if(clickhouse && val instanceof java.sql.Date) {
                               ((PreparedStatement) stmt).setDate(inIdx, (java.sql.Date) val);
@@ -1060,8 +1209,20 @@ public class JDBCHandler extends XHandler {
                                  ((Boolean) val).booleanValue());
                            }
                            else {
+                              Object bindVal = val;
+
+                              // a Float is bound by the type of its column (bug #83221)
+                              if(!isproc && val instanceof Float) {
+                                 if(!paramMetaLoaded) {
+                                    paramMeta = getParameterMetaData(stmt);
+                                    paramMetaLoaded = true;
+                                 }
+
+                                 bindVal = bindFloat(val, paramMeta, inIdx);
+                              }
+
                               ((PreparedStatement) stmt).setObject(inIdx,
-                                 SQLTypes.convert(val, translations));
+                                 SQLTypes.convert(bindVal, translations));
                            }
                         }
                         catch(Exception ex) {
@@ -1189,6 +1350,30 @@ public class JDBCHandler extends XHandler {
                      else {
                         throw ex;
                      }
+                  }
+                  else if(!querytimeout && !cancelled && executionSuffix != null &&
+                          retry == 0 && origSQL.endsWith(executionSuffix) &&
+                          dialect.isExecutionSuffixRejected(ex))
+                  {
+                     // e.g. a readonly ClickHouse user can't set join_use_nulls, run the
+                     // query as before rather than fail it (Bug #82305)
+                     LOG.warn("The database rejected \"{}\" for data source {}, the query " +
+                                 "runs without it: {}", executionSuffix.trim(),
+                              xds.getFullName(), ex.getMessage());
+                     origSQL = origSQL.substring(0, origSQL.length() - executionSuffix.length());
+
+                     try {
+                        stmt.close();
+                     }
+                     catch(Exception ignore) {
+                        // the statement failed, it may be closed already
+                     }
+
+                     if(conn.isClosed()) {
+                        conn = getConnection(params, user);
+                     }
+
+                     retry++;
                   }
                   else if(!querytimeout && !cancelled &&
                           isproc && hasNullParams && retry == 0)
@@ -1364,6 +1549,15 @@ public class JDBCHandler extends XHandler {
          }
       }
       finally {
+         // a node that took the connection is not returned on an error (e.g. a query
+         // cancelled during execute), so close it here. Otherwise the pooled connection
+         // stays borrowed, in an aborted transaction, until the node is finalized (Bug #82529)
+         if(berror && tnode != null) {
+            tnode.close();
+            // the node released the connection, don't release it twice
+            conn = null;
+         }
+
          if(tnode == null || berror) {
             // release the connection directly
             Tool.closeQuietly(conn);
@@ -2992,8 +3186,17 @@ public class JDBCHandler extends XHandler {
             String name = meta.getColumnName(i + 1);
             String alias = meta.getColumnLabel(i + 1);
             int type = meta.getColumnType(i + 1);
+            String tname = null;
+
+            try {
+               tname = meta.getColumnTypeName(i + 1);
+            }
+            catch(SQLException ex) {
+               // type name not supported, fall back to the type code only
+            }
+
             XTypeNode node =
-               XSchema.createPrimitiveType(stypes.convertToXType(type));
+               XSchema.createPrimitiveType(stypes.convertToXType(type, tname));
 
             if(alias != null) {
                name = alias;

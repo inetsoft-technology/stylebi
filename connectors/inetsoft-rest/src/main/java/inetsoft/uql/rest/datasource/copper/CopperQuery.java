@@ -112,11 +112,15 @@ public class CopperQuery extends EndpointJsonQuery<CopperEndpoint> {
    protected void updatePagination(CopperEndpoint endpoint) {
       if(endpoint.isPaged()) {
          paginationSpec.setMaxResultsPerPage(200);
+         // the activity timelines read page_number/page_size from the JSON request body
+         final PaginationParamType pageParamType = endpoint.isPageInBody() ?
+            PaginationParamType.JSON_PATH : PaginationParamType.QUERY;
+         final String pagePrefix = endpoint.isPageInBody() ? "$." : "";
          paginationSpec = PaginationSpec.builder()
             .type(PaginationType.TOTAL_COUNT_AND_PAGE)
             .totalCountParam(PaginationParamType.HEADER, "X-PW-TOTAL")
-            .pageNumberParamToWrite(PaginationParamType.QUERY, "page_number")
-            .maxResultsPerPageParam(PaginationParamType.QUERY, "page_size")
+            .pageNumberParamToWrite(pageParamType, pagePrefix + "page_number")
+            .maxResultsPerPageParam(pageParamType, pagePrefix + "page_size")
             .maxResultsPerPage(200)
             .build();
       }

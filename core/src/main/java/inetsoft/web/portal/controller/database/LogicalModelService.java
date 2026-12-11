@@ -255,6 +255,7 @@ public class LogicalModelService {
          path);
       validateAttributeNames(model, null,
          isExtended ? dataModel.getLogicalModel(parent) : null);
+      long storedModified;
 
       if(isExtended) {
          XLogicalModel pLogicalModel = dataModel.getLogicalModel(parent);
@@ -265,10 +266,12 @@ public class LogicalModelService {
 
          XLogicalModel newModel = createModel(model, dataModel, pLogicalModel);
          pLogicalModel.addLogicalModel(newModel, false);
+         storedModified = newModel.getLastModified();
       }
       else {
          XLogicalModel nmodel = createModel(model, dataModel);
          dataModel.addLogicalModel(nmodel);
+         storedModified = nmodel.getLastModified();
          dependencyHandler.updateModelDependencies(nmodel, true);
       }
 
@@ -279,6 +282,9 @@ public class LogicalModelService {
       entry.setCreatedUsername(pId.name);
       dataSourceService.updateDataSourceAssetEntry(entry);
 
+      // the editor keeps the definition it is handed back, so it needs the baseline of the
+      // model just stored for its next save
+      model.setLastModified(storedModified);
       return model;
    }
 
@@ -370,6 +376,17 @@ public class LogicalModelService {
 
       validateAttributeNames(model, storedModel,
          isExtended ? dataModel.getLogicalModel(parent) : null);
+
+      // the definition replaces the stored model as a whole, so a definition read before another
+      // change was stored would silently undo that change. A null baseline is a caller that
+      // does not take part in the check (public API, scripts, older front-end bundles)
+      Long baseline = model.getLastModified();
+
+      if(baseline != null && baseline != storedModel.getLastModified()) {
+         throw new MessageException(Catalog.getCatalog().getString(
+            "data.logicalmodel.staleModel", name));
+      }
+
       String path = isExtended ? dataSource + "/" + parent + "/" + name :
          dataSource + "/" + name;
       AssetEntry entry = getModelEntry(path, isExtended);
@@ -416,6 +433,11 @@ public class LogicalModelService {
       if(!isExtended) {
          // the permission is stored under the folder of the model, so it moves with the model
          renameModelPermission(dataSource, storedFolder, name, targetFolder, name);
+      }
+
+      // hand back the new baseline, or the editor's next save would be refused as stale
+      if(nlogicalModel != null) {
+         model.setLastModified(nlogicalModel.getLastModified());
       }
 
       return model;
@@ -691,6 +713,7 @@ public class LogicalModelService {
       result.setPartition(logicalModel.getPartition());
       result.setDescription(logicalModel.getDescription());
       result.setConnection(logicalModel.getConnection());
+      result.setLastModified(logicalModel.getLastModified());
       String folder = logicalModel.getFolder();
 
       if(logicalModel.getBaseModel() != null) {

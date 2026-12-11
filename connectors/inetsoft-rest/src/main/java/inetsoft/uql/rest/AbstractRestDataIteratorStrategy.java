@@ -119,7 +119,7 @@ public abstract class AbstractRestDataIteratorStrategy<Q extends AbstractRestQue
          else if(maxResultsParam.getType() == PaginationParamType.JSON_PATH &&
             query.getContentType().equals("application/json"))
          {
-            String content = query.getRequestBody();
+            String content = isEmpty(query.getRequestBody()) ? "{}" : query.getRequestBody();
             content = transformer.updateOutputString(content, maxResultsParam.getValue(), spec.getMaxResultsPerPage());
             query.setRequestBody(content);
          }

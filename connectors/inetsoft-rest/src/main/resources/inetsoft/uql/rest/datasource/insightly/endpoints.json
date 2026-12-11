@@ -180,7 +180,7 @@
     {
       "paged": "false", 
       "name": "Custom Field", 
-      "suffix": "/v3.0/CustomFields/{Object Name}/Search?fieldName={Field Name}"
+      "suffix": "/v3.1/CustomFields/{Object Name}/Search?fieldName={Field Name}"
     }, 
     {
       "paged": "false", 
@@ -189,7 +189,6 @@
       "lookups": [
         {
           "endpoints": [
-            "Custom Field",
             "Custom Object Records"
           ],
           "jsonPath": "$.[*]",
@@ -1106,7 +1105,7 @@
     {
       "paged": "true", 
       "name": "Record Type Tags", 
-      "suffix": "/v3.0/Tags?record_type={Record Type?}&count_total=true"
+      "suffix": "/v3.0/Tags?record_type={Record Type}&count_total=true"
     }, 
     {
       "paged": "true", 

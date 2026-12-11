@@ -74,6 +74,7 @@ import java.awt.image.BufferedImage;
 import java.io.*;
 import java.util.List;
 import java.util.*;
+import java.util.concurrent.CancellationException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -1390,7 +1391,7 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
          Row row = PoiExcelVSUtil.getRow(pos.y, sheet);
          Cell mcell = PoiExcelVSUtil.getCell((short) (pos.x), row);
 
-         RichTextString hrText = PoiExcelVSUtil.createRichTextString(book,
+         RichTextString hrText = PoiExcelVSUtil.createCellRichTextString(book,
                                                                      Tool.convertHTMLSymbol(text));
          Font ft = PoiExcelVSUtil.getPOIFont(format, book, true);
          hrText.applyFont(ft);
@@ -1555,7 +1556,7 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
          Row row = PoiExcelVSUtil.getRow(p1.y, sheet);
          Cell mcell = PoiExcelVSUtil.getCell((short) (p1.x), row);
 
-         RichTextString hrText = PoiExcelVSUtil.createRichTextString(book,
+         RichTextString hrText = PoiExcelVSUtil.createCellRichTextString(book,
                                                                      Tool.convertHTMLSymbol(stext));
          Font ft = PoiExcelVSUtil.getPOIFont(format, book, true);
          hrText.applyFont(ft);
@@ -1796,17 +1797,11 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
                      style);
                }
                else {
-                  // this is the limit by excel
-                  final int MAXLEN = 32767;
                   // a date earlier than 1900 can't be a date cell, write the text
                   String text = obj instanceof java.util.Date ?
                      getDataTabDateText((java.util.Date) obj) : obj.toString();
-
-                  if(text.length() > MAXLEN) {
-                     text = text.substring(0, MAXLEN);
-                  }
-
-                  cell.setCellValue(text);
+                  // cut to the cell text length allowed by excel
+                  cell.setCellValue(PoiExcelVSUtil.cutCellText(text));
                }
             }
 
@@ -2032,37 +2027,17 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
     * Write chart asset.
     */
    private void writeChartAsset(ChartVSAssembly chartAsm, VGraph vgraph) {
-      final BufferedImage chartImage = getChartImage(chartAsm, vgraph);
       final ClientAnchor anchor = getAnchorPosition(chartAsm.getVSAssemblyInfo());
 
       try {
-         writePicture(chartImage, anchor);
+         writeChartImage(chartAsm, vgraph, chartImage -> writePicture(chartImage, anchor));
       }
-      catch(SheetMaxRowsException e) {
+      catch(SheetMaxRowsException | CancellationException e) {
          throw e;
       }
       catch(Exception e) {
          LOG.error("Failed to write chart image: " + chartAsm.getAbsoluteName(), e);
       }
-   }
-
-   /**
-    * @param chartAsm the chart assembly.
-    * @param vgraph the chart's vgraph.
-    *
-    * @return the chart image.
-    */
-   private BufferedImage getChartImage(ChartVSAssembly chartAsm, VGraph vgraph) {
-      final int scale = 2;
-      final Dimension size = chartAsm.getPixelSize();
-      final BufferedImage img = new BufferedImage(size.width * scale,
-         size.height * scale, BufferedImage.TYPE_4BYTE_ABGR);
-      final Graphics2D g2 = ((Graphics2D) img.getGraphics());
-
-      writeChart(g2, chartAsm, vgraph, scale);
-      g2.dispose();
-
-      return img;
    }
 
    /**

@@ -29,9 +29,11 @@ import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.asset.internal.ColumnIndexMap;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.erm.DataRef;
+import inetsoft.uql.erm.ExpressionRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.XEmbeddedTable;
 import inetsoft.uql.util.XSourceInfo;
+import inetsoft.uql.util.XUtil;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.xmla.*;
@@ -44,6 +46,8 @@ import inetsoft.util.script.JavaScriptEngine;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.sql.Time;
 import java.text.*;
 import java.util.*;
@@ -168,7 +172,8 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
 
                         if(omin != null && omax != null) {
                            return createEmbeddedTable(
-                              ws, vname, omin, omax, XSchema.TIME_INSTANT, col.getXMetaInfo());
+                              ws, vname, omin, omax, XSchema.TIME_INSTANT, col.getXMetaInfo(),
+                              isYearDateRange(tassembly, column));
                         }
                      }
                   }
@@ -417,6 +422,19 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
                                                  Object min, Object max,
                                                  String type, XMetaInfo meta)
    {
+      return createEmbeddedTable(ws, vname, min, max, type, meta, false);
+   }
+
+   /**
+    * Create an embedded table assembly of min and max values.
+    * @param yearRange true if the bound column is a year level date range column, whose
+    *                  yyyy format the query without MV shows too.
+    */
+   private DataTableAssembly createEmbeddedTable(Worksheet ws, String vname,
+                                                 Object min, Object max,
+                                                 String type, XMetaInfo meta,
+                                                 boolean yearRange)
+   {
       Object[][] arr = {{"max", "min"}, {max, min}};
       String[] types = new String[] {type, type};
       XEmbeddedTable table = new XEmbeddedTable(types, arr);
@@ -425,16 +443,145 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
       if(meta != null && meta.getXFormatInfo() != null) {
          // refreshSingleSelectionValue supplies a default date format depending on the
          // interval type. the default format from meta should not be used. (53446, 53446, 53530)
+         // a year level date range column has yyyy as its own format, which the query
+         // without MV shows as well, so keep it there. (82320)
          boolean defaultFmt = "yyyy".equals(meta.getXFormatInfo().getFormatSpec());
 
-         if(!defaultFmt || !(min instanceof Date && max instanceof Date)) {
+         if(!defaultFmt || yearRange || !(min instanceof Date && max instanceof Date)) {
             table.setXMetaInfo("max", meta);
             table.setXMetaInfo("min", meta);
          }
       }
+      else if(yearRange && min instanceof Date && max instanceof Date) {
+         // the MV date column of a year level range may have no format (e.g. a calc field
+         // over the year range column), supply the yyyy the query without MV gets from the
+         // column. the MV meta is shared, so work on a copy. (83056)
+         XMetaInfo ymeta = meta == null ? new XMetaInfo() : meta.clone();
+         ymeta.setXFormatInfo(new XFormatInfo(TableFormat.DATE_FORMAT, "yyyy"));
+         ymeta.setProperty("autoCreatedFormat", "true");
+         table.setXMetaInfo("max", ymeta);
+         table.setXMetaInfo("min", ymeta);
+      }
 
       dtable.setData(table);
       return dtable;
+   }
+
+   /**
+    * Check if the column of the slider table resolves to a year level date range column.
+    * The slider table is a mirror (V_) of the selection table, so its columns are plain
+    * attributes; follow each one down the table chain to the column that defines it, and
+    * judge by the first date range found there.
+    */
+   static boolean isYearDateRange(TableAssembly table, ColumnRef column) {
+      for(int depth = 0; depth < 32 && column != null; depth++) {
+         DateRangeRef range = XUtil.findDateRage(column);
+
+         if(range != null) {
+            return range.getDateOption() == DateRangeRef.YEAR_INTERVAL;
+         }
+
+         // a calc field that only forwards another column, field['X'], has the date level
+         // of that column (the meta of the query without MV is inherited the same way).
+         // any other expression is not known to be a year. (83056)
+         if(column instanceof CalculateRef && column.getDataRef() instanceof ExpressionRef exp) {
+            column = findForwardedColumn(table, exp.getExpression());
+
+            if(column == null) {
+               return false;
+            }
+
+            continue;
+         }
+
+         if(!(column.getDataRef() instanceof AttributeRef) ||
+            !(table instanceof ComposedTableAssembly))
+         {
+            return false;
+         }
+
+         TableAssembly child;
+
+         if(table instanceof MirrorTableAssembly) {
+            child = ((MirrorTableAssembly) table).getTableAssembly();
+         }
+         else {
+            String entity = column.getEntity();
+            child = entity == null ? null :
+               ((ComposedTableAssembly) table).getTableAssembly(entity);
+         }
+
+         if(child == null) {
+            return false;
+         }
+
+         column = findInnerColumn(child.getColumnSelection(true), column.getAttribute());
+         table = child;
+      }
+
+      return false;
+   }
+
+   /**
+    * Find the column of a table that a calc field expression of the exact form field['X']
+    * (or field['Entity.X']) refers to, the same form PreAssetQuery.getRefForXMetaInfo
+    * resolves for the meta. Returns null for any other expression.
+    */
+   private static ColumnRef findForwardedColumn(TableAssembly table, String exp) {
+      if(exp == null || !exp.startsWith("field['") || !exp.endsWith("']") ||
+         exp.length() < 10)
+      {
+         return null;
+      }
+
+      String name = exp.substring(7, exp.length() - 2);
+      ColumnSelection columns = table.getColumnSelection(true);
+      ColumnRef found = findInnerColumn(columns, name);
+
+      if(found != null) {
+         return found;
+      }
+
+      int dot = name.lastIndexOf('.');
+
+      if(dot < 0) {
+         return null;
+      }
+
+      String entity = name.substring(0, dot);
+      String attr = name.substring(dot + 1);
+
+      for(int i = 0; i < columns.getAttributeCount(); i++) {
+         if(columns.getAttribute(i) instanceof ColumnRef inner &&
+            entity.equals(inner.getEntity()) && attr.equals(inner.getAttribute()))
+         {
+            return inner;
+         }
+      }
+
+      return null;
+   }
+
+   /**
+    * Find the column of an inner table that an outer table column refers to, the reverse
+    * of AssetUtil.getOuterAttribute (the outer attribute is the alias or the attribute).
+    */
+   private static ColumnRef findInnerColumn(ColumnSelection columns, String attr) {
+      if(attr == null) {
+         return null;
+      }
+
+      for(int i = 0; i < columns.getAttributeCount(); i++) {
+         if(columns.getAttribute(i) instanceof ColumnRef inner) {
+            String name = inner.getAlias() != null ? inner.getAlias() : inner.getAttribute();
+
+            if(attr.equals(name)) {
+               return inner;
+            }
+         }
+      }
+
+      return null;
    }
 
    /**
@@ -580,7 +727,10 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
             XTable tbl = meta.getColumnTable(assembly.getName(), columns);
 
             if(tbl != null) {
-               return tbl;
+               // Bug #83086: the ticks from the MV come in the MV group order (a case-only
+               // tie is split by the first column). Sort them as the ticks of a table without
+               // the MV (getTableLens), so the ticks and the rows selected by them agree.
+               return tbl instanceof TableLens ? sortNullFirst((TableLens) tbl) : tbl;
             }
          }
 
@@ -1056,7 +1206,7 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
                pos = counter;
             }
 
-            String val = Tool.toString(tick);
+            String val = TimeSliderVSAssembly.getTickValue(tick);
             String label = (fmt != null) ? fmt.format(tick) : Tool.toString(tick);
 
             SelectionValue sval = new SelectionValue(label, val);
@@ -1230,68 +1380,84 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
             curr = Math.round(curr * factor);
          }
 
-         double[] ticks = TimeSliderVSAssembly.getPreferredTicks(mind, maxd,
-            tickN, excludeRight, assembly.isLogScale(), rsize0);
+         // bug #82645: a long column with a whole increment gets exact long ticks (a double
+         // can't hold every long above 2^53, so the double grid repeats and skips values)
+         Object[] exactRange = getExactRange(min, max, data[0], data[1]);
+         long[] lticks = rangecol == null ?
+            getExactLongTicks(exactRange[0], exactRange[1], mind, maxd, rsize0, excludeRight) :
+            null;
 
-         if(maxd <= mind) {
-            ticks = new double[] {mind};
+         if(lticks != null) {
+            sliderSelection.setIncrement(rsize0);
+            sliderSelection.setLabelFormat(fmt);
+            pos = addLongTicks(slist, lticks, (long) rsize0, minObj == null ? min : minObj, fmt,
+                               assembly.getSourceType() == XSourceInfo.VS_ASSEMBLY);
          }
+         else {
+            double[] ticks = TimeSliderVSAssembly.getPreferredTicks(mind, maxd,
+               tickN, excludeRight, assembly.isLogScale(), rsize0);
 
-         long currV = rsize != 0 ? ((long) (curr - ticks[0] * factor) / rsize) : -1;
+            if(maxd <= mind) {
+               ticks = new double[] {mind};
+            }
 
-         sliderSelection.setIncrement(rsize0);
-         sliderSelection.setLabelFormat(fmt);
+            long currV = rsize != 0 ? ((long) (curr - ticks[0] * factor) / rsize) : -1;
 
-         // bug #76942: track the tick closest to the previously selected value (curr,
-         // unscaled by factor) while we build the (possibly freshly recomputed) tick grid,
-         // in case the exact bucket-index match below fails.
-         double currActual = curr / factor;
-         int nearestPos = -1;
-         double nearestDist = Double.MAX_VALUE;
+            sliderSelection.setIncrement(rsize0);
+            sliderSelection.setLabelFormat(fmt);
 
-         for(double tick : ticks) {
-            if(rsize != 0 && pos == -1 &&
-               Math.round((tick - ticks[0]) * factor) / rsize == currV)
+            // bug #76942: track the tick closest to the previously selected value (curr,
+            // unscaled by factor) while we build the (possibly freshly recomputed) tick grid,
+            // in case the exact bucket-index match below fails.
+            double currActual = curr / factor;
+            int nearestPos = -1;
+            double nearestDist = Double.MAX_VALUE;
+
+            for(double tick : ticks) {
+               if(rsize != 0 && pos == -1 &&
+                  Math.round((tick - ticks[0]) * factor) / rsize == currV)
+               {
+                  pos = counter;
+               }
+
+               double dist = Math.abs(tick - currActual);
+
+               if(dist < nearestDist) {
+                  nearestDist = dist;
+                  nearestPos = counter;
+               }
+
+               // bug #82941: the exact value, so the bound parsed from it is the tick
+               String val = TimeSliderVSAssembly.getTickValue(tick);
+               String label = (fmt != null && !(fmt instanceof DateFormat))
+                  ? fmt.format(tick) : Tool.toString(tick);
+               SelectionValue sval = new SelectionValue(label, val);
+               sval.setLevel(0);
+               slist.addSelectionValue(sval);
+               counter++;
+            }
+
+            // bug #76942: the tick grid above is recomputed fresh from this query's own min/max
+            // every time (e.g. TimeSliderVSAQuery.getNiceNumbers()/getPreferredTicks()), and two
+            // structurally different query pipelines over conceptually the same underlying data
+            // (e.g. a Wizard Chart -> Crosstab type change repointing an ad hoc VS_ASSEMBLY range
+            // filter) can legitimately compute a slightly different "nice" grid even when nothing
+            // about the data itself changed. Requiring an exact bucket-index match above then
+            // fails to find the previous selection, and the fallback below would otherwise clear
+            // the selection to the full range. Only apply this tolerant, nearest-tick recovery
+            // when the previously selected value is still within (a tick's width of) the freshly
+            // computed data range -- if it isn't, the underlying data itself has genuinely moved
+            // out from under the selection, and falling back to the full range remains correct.
+            // The rescue is limited to ad hoc VS_ASSEMBLY sliders: for any other slider a missing
+            // tick means the data itself changed, and the bug1295840324493 full-range fallback
+            // applies. The last tick only closes the grid (no bucket starts there), so never
+            // land on it.
+            if(pos < 0 && rsize != 0 && nearestPos >= 0 &&
+               assembly.getSourceType() == XSourceInfo.VS_ASSEMBLY &&
+               currActual >= mind - rsize0 && currActual <= maxd + rsize0)
             {
-               pos = counter;
+               pos = ticks.length >= 2 ? Math.min(nearestPos, ticks.length - 2) : nearestPos;
             }
-
-            double dist = Math.abs(tick - currActual);
-
-            if(dist < nearestDist) {
-               nearestDist = dist;
-               nearestPos = counter;
-            }
-
-            String val = Tool.toString(tick);
-            String label = (fmt != null && !(fmt instanceof DateFormat))
-               ? fmt.format(tick) : Tool.toString(tick);
-            SelectionValue sval = new SelectionValue(label, val);
-            sval.setLevel(0);
-            slist.addSelectionValue(sval);
-            counter++;
-         }
-
-         // bug #76942: the tick grid above is recomputed fresh from this query's own min/max
-         // every time (e.g. TimeSliderVSAQuery.getNiceNumbers()/getPreferredTicks()), and two
-         // structurally different query pipelines over conceptually the same underlying data
-         // (e.g. a Wizard Chart -> Crosstab type change repointing an ad hoc VS_ASSEMBLY range
-         // filter) can legitimately compute a slightly different "nice" grid even when nothing
-         // about the data itself changed. Requiring an exact bucket-index match above then
-         // fails to find the previous selection, and the fallback below would otherwise clear
-         // the selection to the full range. Only apply this tolerant, nearest-tick recovery
-         // when the previously selected value is still within (a tick's width of) the freshly
-         // computed data range -- if it isn't, the underlying data itself has genuinely moved
-         // out from under the selection, and falling back to the full range remains correct.
-         // The rescue is limited to ad hoc VS_ASSEMBLY sliders: for any other slider a missing
-         // tick means the data itself changed, and the bug1295840324493 full-range fallback
-         // applies. The last tick only closes the grid (no bucket starts there), so never
-         // land on it.
-         if(pos < 0 && rsize != 0 && nearestPos >= 0 &&
-            assembly.getSourceType() == XSourceInfo.VS_ASSEMBLY &&
-            currActual >= mind - rsize0 && currActual <= maxd + rsize0)
-         {
-            pos = ticks.length >= 2 ? Math.min(nearestPos, ticks.length - 2) : nearestPos;
          }
       }
       else if(min instanceof Date && max instanceof Date) {
@@ -1655,6 +1821,167 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
    }
 
    /**
+    * Get the data min and max to build the exact long ticks from (bug #82941). A double column
+    * (e.g. a DECIMAL(19,0) column read as BigDecimal) gets the exact ticks only when its data
+    * is whole and reaches 2^53, where the double grid repeats and skips values. The raw data
+    * values are used there, since the min/max converted to the column type are already rounded.
+    * Every other slider keeps the min/max it has.
+    * @param min the data min converted to the column type.
+    * @param max the data max converted to the column type.
+    * @param rawMin the data min as queried.
+    * @param rawMax the data max as queried.
+    * @return the min and max.
+    */
+   private static Object[] getExactRange(Object min, Object max, Object rawMin, Object rawMax) {
+      if(TimeSliderVSAssembly.toExactLong(min) != null &&
+         TimeSliderVSAssembly.toExactLong(max) != null)
+      {
+         return new Object[] { min, max };
+      }
+
+      Long minL = toWholeLong(rawMin);
+      Long maxL = toWholeLong(rawMax);
+
+      if(minL != null && maxL != null && (Math.abs((double) minL) >= MAX_EXACT_DOUBLE ||
+         Math.abs((double) maxL) >= MAX_EXACT_DOUBLE))
+      {
+         return new Object[] { minL, maxL };
+      }
+
+      return new Object[] { min, max };
+   }
+
+   /**
+    * Get the exact long value of a whole number, including a whole Double or Float, or null.
+    */
+   private static Long toWholeLong(Object val) {
+      if(val instanceof Double || val instanceof Float) {
+         double dval = ((Number) val).doubleValue();
+
+         return Double.isFinite(dval) && dval == Math.rint(dval) ?
+            TimeSliderVSAssembly.toExactLong(new BigDecimal(dval)) : null;
+      }
+
+      return TimeSliderVSAssembly.toExactLong(val);
+   }
+
+   /**
+    * Get the exact ticks of a number slider on whole data (a long column) with a whole
+    * increment, or null to use the double ticks (bug #82645).
+    * @param min the data min.
+    * @param max the data max.
+    * @param mind the nice min of the double grid.
+    * @param maxd the nice max of the double grid.
+    * @param rsize0 the increment.
+    */
+   private static long[] getExactLongTicks(Object min, Object max, double mind, double maxd,
+                                           double rsize0, boolean excludeRight)
+   {
+      Long minL = TimeSliderVSAssembly.toExactLong(min);
+      Long maxL = TimeSliderVSAssembly.toExactLong(max);
+
+      if(minL == null || maxL == null || !(rsize0 >= 1) || rsize0 != Math.rint(rsize0) ||
+         rsize0 >= MAX_EXACT_DOUBLE)
+      {
+         return null;
+      }
+
+      long inc = (long) rsize0;
+
+      try {
+         long lmin = getExactBound(mind, minL, inc, false);
+         long lmax = getExactBound(maxd, maxL, inc, true);
+
+         return lmax <= lmin ? new long[] { lmin } :
+            TimeSliderVSAssembly.getPreferredTicks(lmin, lmax, excludeRight, inc);
+      }
+      catch(ArithmeticException ex) {
+         LOG.debug("Exact ticks not computed for {} .. {}, using double ticks", min, max, ex);
+         return null;
+      }
+   }
+
+   /**
+    * Get the nice bound of the double grid if a double holds it exactly and it covers the data
+    * value, otherwise the data value aligned to the increment.
+    */
+   private static long getExactBound(double nice, long data, long inc, boolean upper) {
+      if(Math.abs(nice) < MAX_EXACT_DOUBLE && nice == Math.rint(nice) &&
+         (upper ? (long) nice >= data : (long) nice <= data))
+      {
+         return (long) nice;
+      }
+
+      long aligned = Math.multiplyExact(Math.floorDiv(data, inc), inc);
+      return upper && aligned < data ? Math.addExact(aligned, inc) : aligned;
+   }
+
+   /**
+    * Add exact long ticks to the selection list, the same way as the double ticks.
+    * @param curr the previously selected min, or the data min.
+    * @param nearestRecovery true to fall back to the tick nearest to curr (bug #76942).
+    * @return the position of the previously selected min, or -1.
+    */
+   private static int addLongTicks(SelectionList slist, long[] ticks, long inc, Object curr,
+                                   Format fmt, boolean nearestRecovery)
+   {
+      long t0 = ticks[0];
+      Long currL = TimeSliderVSAssembly.toExactLong(curr);
+      // offset of the previously selected value from the first tick
+      BigDecimal offset = null;
+
+      if(currL != null) {
+         offset = BigDecimal.valueOf(currL).subtract(BigDecimal.valueOf(t0));
+      }
+      else if(curr instanceof Number && Double.isFinite(((Number) curr).doubleValue())) {
+         offset = new BigDecimal(((Number) curr).doubleValue()).subtract(BigDecimal.valueOf(t0));
+      }
+
+      // the bucket of curr, truncated as the double grid does
+      BigInteger currV = offset == null ? null :
+         offset.toBigInteger().divide(BigInteger.valueOf(inc));
+      int pos = -1;
+      int nearestPos = -1;
+      BigDecimal nearestDist = null;
+
+      for(int i = 0; i < ticks.length; i++) {
+         long tick = ticks[i];
+         // ticks[i] - t0 is within the range checked by getPreferredTicks
+         long diff = tick - t0;
+
+         if(pos == -1 && currV != null && BigInteger.valueOf(diff / inc).equals(currV)) {
+            pos = i;
+         }
+
+         if(offset != null) {
+            BigDecimal dist = offset.subtract(BigDecimal.valueOf(diff)).abs();
+
+            if(nearestDist == null || dist.compareTo(nearestDist) < 0) {
+               nearestDist = dist;
+               nearestPos = i;
+            }
+         }
+
+         String val = Long.toString(tick);
+         String label = (fmt != null && !(fmt instanceof DateFormat)) ? fmt.format(tick) : val;
+         SelectionValue sval = new SelectionValue(label, val);
+         sval.setLevel(0);
+         slist.addSelectionValue(sval);
+      }
+
+      // the same tolerant recovery as the double ticks: only when curr is still within a
+      // tick's width of the grid, and never on the last tick
+      if(pos < 0 && nearestRecovery && nearestPos >= 0 &&
+         offset.compareTo(BigDecimal.valueOf(-inc)) >= 0 &&
+         offset.compareTo(BigDecimal.valueOf(ticks[ticks.length - 1] - t0 + inc)) <= 0)
+      {
+         pos = ticks.length >= 2 ? Math.min(nearestPos, ticks.length - 2) : nearestPos;
+      }
+
+      return pos;
+   }
+
+   /**
     * Refresh the values for dimension.
     */
    private void refreshDimensionsValue(XTable data, int hint, DataRef[] refs, boolean excludeRight)
@@ -1681,6 +2008,7 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
          Object[] objs = new Object[refs.length];
          MemberObject memberObj = null;
          Object cellData = null;
+         int appended = 0;
 
          for(int idx = 0; idx < refs.length; idx++) {
             int j = Util.findColumn(data, refs[idx], columnIndexMap);
@@ -1689,7 +2017,9 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
                continue;
             }
 
-            if(vstr.length() > 0) {
+            // test the number of appended parts, not vstr's length: an empty first value leaves
+            // vstr empty, which would drop its separator and corrupt the composite value
+            if(appended > 0) {
                vstr.append("::");
                caption.append("::");
                label.append(",");
@@ -1728,6 +2058,7 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
             }
 
             vstr.append(str);
+            appended++;
 
             if(obj instanceof MemberObject) {
                memberObj = (MemberObject) obj;
@@ -1887,5 +2218,7 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
    private static final int FIRST_N = 2; // first n selection
    private static final int LAST_N = 4; // last n selection
 
+   // 2^53: every whole number below it is a double
+   private static final double MAX_EXACT_DOUBLE = 9007199254740992.0;
    private static final Logger LOG = LoggerFactory.getLogger(TimeSliderVSAQuery.class);
 }

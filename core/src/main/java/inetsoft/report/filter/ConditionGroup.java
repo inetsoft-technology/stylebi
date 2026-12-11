@@ -20,6 +20,7 @@ package inetsoft.report.filter;
 import inetsoft.report.TableFilter;
 import inetsoft.report.TableLens;
 import inetsoft.report.composition.execution.AssetQuerySandbox;
+import inetsoft.report.composition.execution.PreAssetQuery;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.internal.Util;
 import inetsoft.uql.*;
@@ -562,7 +563,7 @@ public class ConditionGroup extends XConditionGroup implements Cloneable, Serial
 
          if(eval != null) {
             boolean dateRange = acond.getOperation() == XCondition.DATE_IN;
-            Object val = getExpressionVal(eval, box, attr, type, dateRange);
+            Object val = getExpressionVal(eval, box, attr, type, dateRange, acond);
             acond.setDynamicValue(i, val, false);
          }
       }
@@ -574,10 +575,11 @@ public class ConditionGroup extends XConditionGroup implements Cloneable, Serial
     * @param box the specified asset query sandbox.
     * @param attr the attribute for condition.
     * @param type the data type of the value.
+    * @param cond the condition the value is computed for.
     * @return the expression value.
     */
    private Object getExpressionVal(ExpressionValue eval,
-      AssetQuerySandbox box, DataRef attr, String type, boolean dateRange)
+      AssetQuerySandbox box, DataRef attr, String type, boolean dateRange, XCondition cond)
    {
       String exp = eval.getExpression();
       ScriptEnv senv = box.getScriptEnv();
@@ -700,6 +702,10 @@ public class ConditionGroup extends XConditionGroup implements Cloneable, Serial
       }
       else if(dateRange && val instanceof String) {
          // don't convert, name of date range
+      }
+      else if(PreAssetQuery.isNonNumericPatternScriptValue(val, cond)) {
+         // Bug #82491: keep a pattern such as 2% or _1 as text, it matches no row
+         val = val.toString();
       }
       else if(!(val instanceof ColumnRef)) {
          val = getScriptValue(val, type);

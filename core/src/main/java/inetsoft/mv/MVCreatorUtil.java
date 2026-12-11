@@ -27,6 +27,7 @@ import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.asset.internal.ConditionUtil;
+import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.QueryManager;
 import inetsoft.uql.util.XUtil;
@@ -455,6 +456,20 @@ public class MVCreatorUtil {
    }
 
    /**
+    * Get the double stored in the MV for a numeric value. A Float is stored as the shortest
+    * decimal double that identifies it (0.1f -> 0.1) instead of the widened binary value
+    * (0.10000000149011612), so that selection list items and the conditions built from
+    * them (parsed from the decimal text) match the stored value (Bug #83426).
+    */
+   private static double toMeasureDouble(Number val) {
+      if(val instanceof Float) {
+         return Double.parseDouble(val.toString());
+      }
+
+      return val.doubleValue();
+   }
+
+   /**
     * Convert physical measure value to logic value.
     */
    public static double convertMeasureValue(Object obj, int row,
@@ -474,7 +489,7 @@ public class MVCreatorUtil {
          // outright error.
 
          if(obj instanceof Number) {
-            mval = ((Number) obj).doubleValue();
+            mval = toMeasureDouble((Number) obj);
          }
          // parse number string to match the logic in post processing (42596)
          else if(obj instanceof String && !((String) obj).isEmpty()) {
@@ -773,6 +788,11 @@ public class MVCreatorUtil {
     * Set range for MVColumnInfo.
     */
    public static void setRange(MVColumnInfo info, Number val) {
+      // keep the range consistent with the stored measure values (Bug #83426)
+      if(val instanceof Float) {
+         val = toMeasureDouble(val);
+      }
+
       if(info.getMin() == null) {
          info.setMin(val);
          info.setMax(val);
@@ -923,6 +943,23 @@ public class MVCreatorUtil {
     * Gets the column type
     */
    public static Class getColType(XTable table, MVColumn column, int index) {
+      return getColType(table, column, index, false);
+   }
+
+   /**
+    * Gets the column type.
+    *
+    * @param keepIntegral true if the column is an aggregate output (measure) of an
+    *                        aggregated MV table, or a measure of a detail MV. Its declared
+    *                        type is the type of the
+    *                        aggregate formula (e.g. double for Sum), but the live query of
+    *                        the table returns the values with the type the database gives
+    *                        them (e.g. integer for a SUM of an integer column on DB2), so
+    *                        the integral type of the data is kept for it (Bug #82319).
+    */
+   public static Class getColType(XTable table, MVColumn column, int index,
+                                  boolean keepIntegral)
+   {
       String dtype = column.getColumn() != null ? column.getColumn().getDataType() : null;
       Class result = Tool.getDataClass(dtype);
 
@@ -932,6 +969,17 @@ public class MVCreatorUtil {
          // optimization, if the type is explicitly set, shouldn't get type from data. (54341)
          if(String.class.equals(result)) {
             result = Util.getColType(table, index, result, 1000);
+         }
+         // a DATE column whose values are timestamps (e.g. an Oracle DATE, which the driver
+         // returns as a java.sql.Timestamp with the time of day) is stored and returned as a
+         // timestamp, otherwise the time of day is lost. This is decided once per column
+         // when the MV is built (the type is kept in MV.types for every block and for
+         // incremental builds), and a column of real java.sql.Date values stays a date
+         // (Bug #83422).
+         else if(java.sql.Date.class.equals(result) &&
+                 java.sql.Timestamp.class.equals(Util.getColType(table, index, result, 1000)))
+         {
+            result = java.sql.Timestamp.class;
          }
          else if(Tool.isNumberClass(result)) {
             // numbers of different types are not a mixed type column, use the type that holds
@@ -944,10 +992,71 @@ public class MVCreatorUtil {
             if(Util.needEnlargeNumberType(result, originalCls)) {
                result = originalCls;
             }
+            // the aggregate of an aggregated MV holds the values of its build query, which
+            // is the live query of the table, so keep their integral type instead of the
+            // declared double/float, as the live query returns them (Bug #82319). The same
+            // for a measure of a detail MV (Bug #82257)
+            else if(keepIntegral && (result == Double.class || result == Float.class) &&
+               isIntegralClass(originalCls))
+            {
+               result = originalCls;
+            }
          }
       }
 
       return result;
+   }
+
+   private static boolean isIntegralClass(Class cls) {
+      return cls == Integer.class || cls == Long.class || cls == Short.class ||
+         cls == Byte.class;
+   }
+
+   public static boolean isMeasureColumn(MVColumn column) {
+      return column != null && column.getColumn() != null && !column.isDimension() &&
+         !(column instanceof DateMVColumn) && !(column instanceof RangeMVColumn);
+   }
+
+   /**
+    * Checks if the integral type of the data should be kept for the column of the MV, instead of
+    * the declared double/float, so the values are returned as the live query returns them.
+    */
+   public static boolean keepIntegralType(MVDef def, MVColumn column, boolean aggregated) {
+      return aggregated ? isAggregateOutput(def, column) : isMeasureColumn(column);
+   }
+
+   /**
+    * Checks if the measure column of an aggregated MV holds the output of an aggregate, i.e.
+    * it is not a group column of the aggregated MV table.
+    */
+   public static boolean isAggregateOutput(MVDef def, MVColumn column) {
+      ColumnRef ref = column == null ? null : column.getColumn();
+
+      if(ref == null || column.isDimension() || column instanceof DateMVColumn ||
+         column instanceof RangeMVColumn)
+      {
+         return false;
+      }
+
+      Worksheet ws = def == null ? null : def.getWorksheet();
+      TableAssembly assembly = ws == null ? null :
+         (TableAssembly) ws.getAssembly(def.getMVTable());
+      AggregateInfo ainfo = assembly == null ? null : assembly.getAggregateInfo();
+
+      if(ainfo != null) {
+         for(GroupRef group : ainfo.getGroups()) {
+            DataRef gref = group.getDataRef();
+            String alias = gref instanceof ColumnRef ? ((ColumnRef) gref).getAlias() : null;
+
+            if(gref != null && (Tool.equals(gref.getAttribute(), ref.getAttribute()) ||
+               Tool.equals(alias, ref.getAttribute())))
+            {
+               return false;
+            }
+         }
+      }
+
+      return true;
    }
 
    /**

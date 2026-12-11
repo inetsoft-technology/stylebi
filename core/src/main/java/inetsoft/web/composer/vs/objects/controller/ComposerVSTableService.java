@@ -500,6 +500,7 @@ public class ComposerVSTableService {
       final VSTableLens lens = box.get().getVSTableLens(assembly.getAbsoluteName(), false);
       boolean mergeSpan = false;
       List<String> clearCalcs = null;
+      List<String> lostPercents = new ArrayList<>();
 
       if(assembly instanceof CrosstabVSAssembly) {
          VSCrosstabInfo crosstabInfo = ((CrosstabVSAssembly) assembly).getVSCrosstabInfo();
@@ -525,6 +526,10 @@ public class ComposerVSTableService {
          VSCrosstabInfo crosstabInfo = ((CrosstabVSAssembly) assembly).getVSCrosstabInfo();
          // clear calculator(exclude Percent Calc), because freehand does not support calculator.
          clearCalcs = clearCalculators(crosstabInfo.getAggregates());
+
+         // the crosstab is gone after the conversion, so find the percentages that the
+         // freehand table cannot keep (Bug #82462) while it is still there
+         lostPercents = CrosstabPercentLoss.findLostPercentColumns(crosstabInfo);
       }
 
       boolean vsSrc = sourceInfo != null && sourceInfo.getType() == SourceInfo.VS_ASSEMBLY;
@@ -543,6 +548,12 @@ public class ComposerVSTableService {
       // crosstab/table
       ((CalcTableVSAssembly) freehandAssembly).setTableLayout(nlayout);
       hint |= freehandInfo.copyInfo(info, false);
+
+      // max rows is not shared by the base class, carry the stored value (not
+      // the global-limit-folded one) from a table; a crosstab has no max rows
+      if(info instanceof TableVSAssemblyInfo) {
+         freehandInfo.setMaxRows(((TableVSAssemblyInfo) info).getRawMaxRows());
+      }
 
       // useless for calc, because calc lens is not a filter
       // based on the base script table
@@ -619,6 +630,14 @@ public class ComposerVSTableService {
 
       PopulateVSObjectTreeCommand treeCommand = new PopulateVSObjectTreeCommand(tree);
       dispatcher.sendCommand(treeCommand);
+
+      if(!lostPercents.isEmpty()) {
+         MessageCommand command = new MessageCommand();
+         command.setType(MessageCommand.Type.WARNING);
+         command.setMessage(Catalog.getCatalog().getString(
+            "composer.vs.table.convertPercentLost", String.join(", ", lostPercents)));
+         dispatcher.sendCommand(command);
+      }
 
       return null;
    }

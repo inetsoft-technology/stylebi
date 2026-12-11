@@ -83,7 +83,7 @@ public class ZohoCRMDataSource extends EndpointJsonDataSource<ZohoCRMDataSource>
    @Property(label = "Account Domain", required = true)
    @PropertyEditor(tagsMethod = "getAccountDomains", dependsOn = "useCredentialId")
    public String getAccountDomain() {
-      return ((AuthorizationCodeGrant) getCredential()).getAccountDomain();
+      return normalizeAccountDomain(((AuthorizationCodeGrant) getCredential()).getAccountDomain());
    }
 
    public void setAccountDomain(String accountDomain) {
@@ -175,10 +175,31 @@ public class ZohoCRMDataSource extends EndpointJsonDataSource<ZohoCRMDataSource>
       return new String[][] {
          { "United States", "https://accounts.zoho.com" },
          { "Australia", "https://accounts.zoho.com.au" },
-         { "Europe", "https://accounts.zoho.com.eu" },
-         { "India", "https://accounts.zoho.com.in" },
-         { "China", "https://accounts.zoho.com.cn" }
+         { "Europe", "https://accounts.zoho.eu" },
+         { "India", "https://accounts.zoho.in" },
+         { "China", "https://accounts.zoho.com.cn" },
+         { "Japan", "https://accounts.zoho.jp" },
+         { "Canada", "https://accounts.zohocloud.ca" },
+         { "Saudi Arabia", "https://accounts.zoho.sa" },
+         { "United Kingdom", "https://accounts.zoho.uk" }
       };
+   }
+
+   /**
+    * Bug #83439, earlier versions listed Europe and India with hosts that do not exist. Data
+    * sources saved with those values are mapped to the real hosts when they are read, so the
+    * token requests, the editor and equals all see the corrected value.
+    */
+   private static String normalizeAccountDomain(String accountDomain) {
+      if("https://accounts.zoho.com.eu".equals(accountDomain)) {
+         return "https://accounts.zoho.eu";
+      }
+
+      if("https://accounts.zoho.com.in".equals(accountDomain)) {
+         return "https://accounts.zoho.in";
+      }
+
+      return accountDomain;
    }
 
    public void authorize(String sessionId) {

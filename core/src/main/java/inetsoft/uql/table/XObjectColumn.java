@@ -29,6 +29,7 @@ import org.slf4j.LoggerFactory;
 import java.awt.*;
 import java.io.*;
 import java.nio.ByteBuffer;
+import java.util.function.UnaryOperator;
 
 /**
  * XObjectColumn, maintains the meta information and data of one object column.
@@ -142,6 +143,11 @@ public final class XObjectColumn extends AbstractTableColumn {
    @Override
    public XTableColumn addObject(Object obj) {
       ensureCapacity();
+
+      if(normalizer != null) {
+         obj = normalizer.apply(obj);
+      }
+
       obj = tryCache(obj);
       arr[pos++] = obj;
 
@@ -157,7 +163,12 @@ public final class XObjectColumn extends AbstractTableColumn {
 
             if(column != null) {
                for(int i = 0; i < pos; i++) {
-                  column.addObject(arr[i]);
+                  // the column may ask to be replaced, e.g. for a big decimal it can not hold
+                  XTableColumn replacement = column.addObject(arr[i]);
+
+                  if(replacement != null) {
+                     column = replacement;
+                  }
                }
 
                return column;
@@ -166,6 +177,14 @@ public final class XObjectColumn extends AbstractTableColumn {
       }
 
       return null;
+   }
+
+   /**
+    * Set a function applied to every value before it is stored, so a block that was rebuilt from
+    * another column type holds the same value classes as the blocks that were not (bug #82378).
+    */
+   void setNormalizer(UnaryOperator<Object> normalizer) {
+      this.normalizer = normalizer;
    }
 
    private Object tryCache(Object obj) {
@@ -672,5 +691,6 @@ public final class XObjectColumn extends AbstractTableColumn {
    private boolean partial; // some values could not be written by copyToBuffer()
    private XObjectCache<Object> cache; // object cache
    private XTableColumnCreator creator; // column creator
+   private transient UnaryOperator<Object> normalizer; // value normalizer
    private static final Logger LOG = LoggerFactory.getLogger(XObjectColumn.class);
 }

@@ -1096,7 +1096,11 @@ public class VSDataSet extends AbstractDataSet implements AttributeDataSet {
                if(!all.contains(val)) {
                   String text = Tool.getDataString(val);
                   VSFieldValue pair = new VSFieldValue(col, text);
+                  // bug #83745, '' is a value distinct from NULL, as in getFieldValue()
+                  pair.setNullValueIsObjectNull(val == null);
                   pair.setStringData(val instanceof String);
+                  // bug #83008, the text of a float cell is the exact float, not the double
+                  pair.setFloatData(val instanceof Float);
                   otherset.add(pair);
                }
             }
@@ -1165,7 +1169,40 @@ public class VSDataSet extends AbstractDataSet implements AttributeDataSet {
          }
       }
 
-      return new VSFieldValue(col, value, true);
+      VSFieldValue pair = new VSFieldValue(col, value, true);
+      // bug #83008: the text of a float (REAL) cell is not the double of that text, the pair
+      // is marked so that the condition is the exact float, as for a plot point
+      pair.setFloatData(isFloatText(cidx, value));
+
+      return pair;
+   }
+
+   /**
+    * Check if the text is the text of a float cell of the column.
+    */
+   private boolean isFloatText(int cidx, String text) {
+      if(text == null || text.isEmpty()) {
+         return false;
+      }
+
+      for(int i = 0; i < getRowCount(); i++) {
+         Object obj = getData(cidx, i);
+
+         if(obj == null) {
+            continue;
+         }
+
+         // the cells of a column have one class, only a float column is searched
+         if(!(obj instanceof Float)) {
+            return false;
+         }
+
+         if(text.equals(Tool.getDataString(obj, true, true))) {
+            return true;
+         }
+      }
+
+      return false;
    }
 
    /**
@@ -1458,12 +1495,13 @@ public class VSDataSet extends AbstractDataSet implements AttributeDataSet {
       XDrillInfo dinfo = data.getXDrillInfo(brow, col);
 
       if(dinfo != null) {
-         int size = dinfo.getDrillPathCount();
+         List<DrillPath> paths = dinfo.getSupportedDrillPaths();
+         int size = paths.size();
          Hyperlink.Ref[] refs = new Hyperlink.Ref[size];
          DataRef dcol = dinfo.getColumn();
 
          for(int k = 0; k < size; k++) {
-            DrillPath path = dinfo.getDrillPath(k);
+            DrillPath path = paths.get(k);
             refs[k] = new Hyperlink.Ref(path, data, brow, col);
             DrillSubQuery query = path.getQuery();
             String queryParam = null;

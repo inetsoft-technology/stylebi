@@ -73,6 +73,29 @@ public class ComboBoxVSAssemblyInfo extends ListInputVSAssemblyInfo {
    }
 
    /**
+    * Get the selected value for data use (variables, conditions, shared filters, write-back).
+    * The blank item of a combo box list is displayed as "", but for a list that is not a string
+    * list it has no typed value and stands for NULL; passing "" on would make a condition such as
+    * <tt>col = $(var)</tt> match 0 / true / now() instead of being ignored like the radio
+    * button's blank item (Bug #83521). The display value of {@link #getSelectedObject()} is
+    * unchanged.
+    * @return the selected object, or null for the blank item of a non-string, non-calendar list.
+    */
+   public Object getSelectedDataObject() {
+      Object obj = getSelectedObject();
+
+      if("".equals(obj) && !isCalendar()) {
+         String type = getDataType();
+
+         if(!XSchema.STRING.equals(type) && !XSchema.CHAR.equals(type)) {
+            return null;
+         }
+      }
+
+      return obj;
+   }
+
+   /**
     * Get the values of this assembly info.
     * @return the values of this assembly info.
     */
@@ -117,8 +140,11 @@ public class ComboBoxVSAssemblyInfo extends ListInputVSAssemblyInfo {
          return;
       }
 
-      //If the type of the value changes, selectObject should be null
-      if(selectedObject != null && !Tool.equals(Tool.getDataType(selectedObject), getDataType())) {
+      //If the type of the value changes, selectObject should be null. The blank item "" has
+      //no typed value and is kept so that it can be matched below (Bug #83268).
+      if(selectedObject != null && !"".equals(selectedObject) &&
+         !Tool.equals(Tool.getDataType(selectedObject), getDataType()))
+      {
          selectedObject = null;
       }
 
@@ -144,15 +170,18 @@ public class ComboBoxVSAssemblyInfo extends ListInputVSAssemblyInfo {
       boolean contained = false;
       boolean containedDefault =false;
 
-      for(int i = 0; i < values.length; i++) {
-         if(isSelectedObjectEqual(selectedObject, values[i])) {
-            selectedObject = values[i];
-            contained = true;
-            break;
-         }
+      int index = findSelectedIndex(selectedObject, values, null);
 
-         if(isSelectedObjectEqual(defaultValue, values[i])) {
-            containedDefault = true;
+      if(index >= 0) {
+         selectedObject = values[index];
+         contained = true;
+      }
+      else {
+         for(int i = 0; i < values.length; i++) {
+            if(isDefaultValueEqual(values[i], defaultValue)) {
+               containedDefault = true;
+               break;
+            }
          }
       }
 
@@ -178,7 +207,7 @@ public class ComboBoxVSAssemblyInfo extends ListInputVSAssemblyInfo {
          return VSAssembly.NONE_CHANGED;
       }
 
-      if(isSelectedObjectEqual(obj, defaultValue)) {
+      if(isDefaultValueEqual(obj, defaultValue)) {
          this.selectedObject = null;
          return VSAssembly.NONE_CHANGED;
       }
@@ -243,7 +272,7 @@ public class ComboBoxVSAssemblyInfo extends ListInputVSAssemblyInfo {
    protected void writeContents(PrintWriter writer) {
       super.writeContents(writer);
 
-      String str = Tool.getPersistentDataString(selectedObject, getDataType());
+      String str = getPersistentDataString(selectedObject, getDataType());
       writer.print("<selectedObject" + Tool.cdataDataAttr(str) + ">");
       writer.print("<![CDATA[" + Tool.cdataData(str) + "]]>");
       writer.print("</selectedObject>");

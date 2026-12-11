@@ -88,7 +88,8 @@ public class DateComparisonUtil {
          namedGroupInfo.addGroupName(groups.get(i));
          List list = new ArrayList();
          list.add(period.getStart());
-         list.add(period.getEnd());
+         // the period includes its whole end day, same as its filter condition (83277)
+         list.add(DateComparisonInfo.setTimeToEndOfDay(period.getEnd()));
          namedGroupInfo.setGroupValue(groups.get(i), list);
       }
 

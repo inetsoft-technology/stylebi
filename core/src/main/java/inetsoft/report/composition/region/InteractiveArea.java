@@ -239,6 +239,39 @@ public class InteractiveArea extends DefaultArea {
       this.groupValues = groupValues;
    }
 
+   /**
+    * Get the key to request the tooltip of this area on demand, or <tt>null</tt> if the
+    * tooltip was built with the area. The key is the position of the owning element visual
+    * object in the plot's flattened visual object list (see PlotArea.TipIndex).
+    */
+   public Integer getTipKey() {
+      return tipKey;
+   }
+
+   /**
+    * Set the key to request the tooltip of this area on demand.
+    */
+   public void setTipKey(Integer tipKey) {
+      this.tipKey = tipKey;
+   }
+
+   /**
+    * Get the index of the value label (text) within the owning visual object that this area
+    * shows, or <tt>null</tt> if this area is the visual object itself.
+    */
+   public Integer getTipSub() {
+      return tipSub;
+   }
+
+   /**
+    * Set the index of the value label within the owning visual object.
+    */
+   public void setTipSub(Integer tipSub) {
+      this.tipSub = tipSub;
+   }
+
+   private Integer tipKey;
+   private Integer tipSub;
    private Hyperlink.Ref href;
    private List<String> groupValues;
    private String hyperlinkLabel;

@@ -1711,7 +1711,8 @@ public abstract class AssetQuery extends PreAssetQuery {
 
          if(!column.isExpression() ||
             (!groupedExpression && column.isVisible() && column.isProcessed() &&
-             AssetUtil.findColumn(base, column, true) >= 0))
+             AssetUtil.findColumn(base, column, true) >= 0) ||
+            isPushedDownSQLExpression(column, base))
          {
             continue;
          }
@@ -1842,6 +1843,25 @@ public abstract class AssetQuery extends PreAssetQuery {
       }
 
       return base;
+   }
+
+   /**
+    * A visible SQL expression column that is not in the base table after the group by was
+    * pushed down to the database (e.g. only the secondary column of a covariance) has no input
+    * left to be computed from, and its SQL text is not a script.
+    */
+   private boolean isPushedDownSQLExpression(ColumnRef column, TableLens base) {
+      if(!column.isExpression() || !column.isSQL() || !column.isVisible() || !gmerged) {
+         return false;
+      }
+
+      try {
+         return isSourceMergeable() && isMergePreferred() &&
+            AssetUtil.findColumn(base, column, true) < 0;
+      }
+      catch(Exception ex) {
+         return false;
+      }
    }
 
    private boolean isGroupedExpression(ColumnRef column) {
@@ -2027,6 +2047,21 @@ public abstract class AssetQuery extends PreAssetQuery {
                   added.add(column2.getName());
                }
             }
+         }
+      }
+
+      // an alias column is a plain copy of another column (e.g. the __MAX/__MIN columns of a
+      // range slider). when the copy converts the type (an Integer/Long measure whose Sum
+      // comes back from an MV as a Double), PostProcessor.formula can't use a ColumnMapFilter,
+      // so point the FormulaTableLens at the copied column to get its runtime meta info.
+      // the meta info is left null so the copied column's format is kept as is. (82591)
+      if(exp instanceof AliasDataRef && needKeepMetaInfo(column) &&
+         hinfos.stream().noneMatch(h -> column.getName().equals(h.getFormualName())))
+      {
+         DataRef aliased = ((AliasDataRef) exp).getDataRef();
+
+         if(aliased != null) {
+            hinfos.add(new FormulaHeaderInfo(column.getName(), aliased.getName(), true, null));
          }
       }
 
@@ -2297,7 +2332,8 @@ public abstract class AssetQuery extends PreAssetQuery {
             new DimensionSortOrder(order, attr.getRefType(),
                                    Util.getColumnComparator(base, attr));
 
-         comparers.add(group == null ? comp : applyGroupNullOrder(comp, base, col, vars));
+         comparers.add(group == null ? applyDetailNullOrder(comp, base, col, vars) :
+                       applyGroupNullOrder(comp, base, col, vars));
          cols.add(col);
          orders.add(order == XConstants.SORT_ASC);
       }
@@ -2338,8 +2374,10 @@ public abstract class AssetQuery extends PreAssetQuery {
     * truncated by max rows (Bug #80446). Without a materialized view the database applies the
     * row limit to its own group order, and DB2, Oracle and PostgreSQL return NULL after every
     * other value, while the in-memory sort puts NULL first, so max rows kept a different set
-    * of groups. Only a grouped table with max rows and a single known source dialect that
-    * sorts NULL high is affected; everything else keeps NULL lowest, which other consumers
+    * of groups. Without max rows an explicit group sort is affected the same way if the
+    * database would have performed it ({@link #isSortPushedWithoutMV}, Bug #83216). Only a
+    * grouped table with a single known source dialect that sorts NULL high is affected;
+    * everything else keeps NULL lowest, which other consumers
     * (e.g. TimeSliderVSAQuery.sortNullFirst) rely on.
     * @param comp the comparer of the group column, null for the default comparer.
     * @param base the table to sort.
@@ -2367,17 +2405,142 @@ public abstract class AssetQuery extends PreAssetQuery {
       int max = vars != null && vars.get(BROWSE_MAXROWS) != null ?
          (int) vars.get(BROWSE_MAXROWS) : getMaxRows(true);
 
-      if(max <= 0) {
+      SQLHelper helper = getSourceHelper(getNullOrderSourceTable());
+
+      if(helper == null || !(helper.isNullsSortHigh() || helper.isNullsSortAlwaysLast())) {
+         return comp;
+      }
+
+      // without max rows the NULL group order is visible only if the database would have
+      // sorted the groups itself (Bug #83216); a sort that stays in memory keeps NULL lowest
+      if(max <= 0 && !isSortPushedWithoutMV(vars)) {
+         return comp;
+      }
+
+      return createNullOrderComparer(helper, comp, base, col);
+   }
+
+   /**
+    * Wrap the comparer so that NULL is placed like the data source does, for a dialect that
+    * sorts NULL high or always last.
+    */
+   private Comparer createNullOrderComparer(SQLHelper helper, Comparer comp, TableLens base,
+                                            int col)
+   {
+      return new NullsHighComparer(comp != null ? comp : SortFilter.getDefaultComparer(base, col),
+                                   !helper.isNullsSortHigh());
+   }
+
+   /**
+    * Order NULL in the sort of an aggregate column of an MV-backed table like the data source
+    * does (Bug #83671). Same gates as the detail sort: MV-backed, a single known source dialect
+    * with a non-default NULL order, and the database would have performed the whole sort.
+    * @return the comparer, or null for the default comparer.
+    */
+   private Comparer applyAggregateNullOrder(TableLens base, int col, VariableTable vars) {
+      if(!isNullOrderMVBacked()) {
+         return null;
+      }
+
+      SQLHelper helper = getSourceHelper(getNullOrderSourceTable());
+
+      if(helper == null || !(helper.isNullsSortHigh() || helper.isNullsSortAlwaysLast()) ||
+         !isSortPushedWithoutMV(vars))
+      {
+         return null;
+      }
+
+      return createNullOrderComparer(helper, null, base, col);
+   }
+
+   /**
+    * Order NULL in the explicit sort of a detail (non-grouped) column of an MV-backed table like
+    * the data source does (Bug #82322). Without a materialized view the sort is merged into the
+    * SQL ORDER BY, and DB2, Oracle and PostgreSQL return NULL after every other value when
+    * ascending and before every other value when descending, while the in-memory sort puts NULL
+    * lowest. Only an MV-backed table with a single known source dialect that sorts NULL high is
+    * affected, and only if the query without the MV would have had the database perform the whole
+    * sort ({@link #isSortPushedWithoutMV}); a sort that stays in memory without the MV keeps NULL
+    * lowest. Date level and cube comparers define their own order and are kept.
+    * @param comp the comparer of the sort column, null for the default comparer.
+    * @param base the table to sort.
+    * @param col the sort column index in base.
+    * @param vars the specified variable table.
+    * @return the comparer to sort the column with.
+    */
+   private Comparer applyDetailNullOrder(Comparer comp, TableLens base, int col,
+                                         VariableTable vars)
+   {
+      if(!isNullOrderMVBacked() || comp instanceof SortOrder) {
          return comp;
       }
 
       SQLHelper helper = getSourceHelper(getNullOrderSourceTable());
 
-      if(helper == null || !helper.isNullsSortHigh()) {
+      if(helper == null || !(helper.isNullsSortHigh() || helper.isNullsSortAlwaysLast()) ||
+         !isSortPushedWithoutMV(vars))
+      {
          return comp;
       }
 
-      return new NullsHighComparer(comp != null ? comp : SortFilter.getDefaultComparer(base, col));
+      return createNullOrderComparer(helper, comp, base, col);
+   }
+
+   /**
+    * Get the table as the query would run it without the materialized view, to find out which
+    * part of the sort the database would have performed. A copy that the caller may change.
+    * @return the table without MV, or null if this query is not MV-backed or has no sort.
+    */
+   protected TableAssembly getNoMVSortProbeTable() {
+      return null;
+   }
+
+   /**
+    * Check if the query without the materialized view would have had the database perform the
+    * whole sort. The merge of the sort into the SQL is all or nothing for a table: one sort
+    * column that cannot be merged (a script expression, an unsupported type) or a source that is
+    * not merged into one SQL (a mirror whose base cannot be merged, a join of two data sources)
+    * leaves every sort column to the in-memory sort, where NULL is lowest. So this is a property
+    * of the whole sort info and the source of the table, not of one column or of the dialect.
+    * The answer is found by merging the table without MV and checking that no sort is left; if
+    * that cannot be done the sort is treated as not pushed, which is the order before Bug #82322.
+    * The result is cached for the query.
+    * @param vars the specified variable table.
+    */
+   protected boolean isSortPushedWithoutMV(VariableTable vars) {
+      if(sortPushedWithoutMV != null) {
+         return sortPushedWithoutMV;
+      }
+
+      boolean pushed = false;
+
+      try {
+         TableAssembly ptable = getNoMVSortProbeTable();
+
+         if(ptable != null) {
+            // the sub tables of a composed table are found in the worksheet, so isolate the copy
+            // in a wrapper that copies them when they are looked up; removing the MV must not
+            // reach the tables that other queries of the worksheet share
+            if(ptable.getWorksheet() != null) {
+               new WorksheetWrapper(ptable.getWorksheet(), true).addAssembly(ptable);
+            }
+
+            MVTransformer.removeMV(ptable);
+            VariableTable pvars = vars != null ? vars : new VariableTable();
+            AssetQuerySandbox pbox =
+               new AssetQuerySandbox(ptable.getWorksheet(), (XPrincipal) box.getUser(), pvars);
+            AssetQuery probe = createAssetQuery(ptable, mode, pbox, false, 0L, false, false);
+            probe.merge(pvars);
+            pushed = probe.isSourceMergeable() && probe.getTable().getSortInfo().isEmpty();
+         }
+      }
+      catch(Exception ex) {
+         LOG.warn("Failed to find if the sort of {} is pushed to the database without MV",
+                   getTable().getName(), ex);
+      }
+
+      sortPushedWithoutMV = pushed;
+      return pushed;
    }
 
    /**
@@ -3201,7 +3364,7 @@ public abstract class AssetQuery extends PreAssetQuery {
          }
          else if(aggregate != null) {
             cols.add(col);
-            comps.add(null);
+            comps.add(applyAggregateNullOrder(base, col, vars));
             orders.add(order == XConstants.SORT_ASC);
             saggregated = true;
          }
@@ -4740,7 +4903,12 @@ public abstract class AssetQuery extends PreAssetQuery {
                            FormulaContext.setRestricted(restricted);
                         }
 
-                        if(val instanceof Object[]) {
+                        if(PreAssetQuery.isNonNumericPatternScriptValue(val, cond)) {
+                           // Bug #82491: keep a pattern such as 2% or _1 as text,
+                           // it matches no row
+                           val = val.toString();
+                        }
+                        else if(val instanceof Object[]) {
                            Object[] objs = (Object[]) val;
 
                            for(int k = 0; k < objs.length; k++) {
@@ -5288,6 +5456,7 @@ public abstract class AssetQuery extends PreAssetQuery {
    private QueryManager qmgr = null;
    private boolean mexecuted; // true if this is for meta data only
    private Set<String> formulaCols;
+   private Boolean sortPushedWithoutMV;
    private JDBCQuery pushdownQuery; // the query pushdowned grouping/aggregation for report-worksheet.
    private final static String PUSH_DOWN_QUERY = "_asset_push_down_query_";
    // col type cache, (table, column) -> Class

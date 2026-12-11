@@ -17,8 +17,11 @@
  */
 package inetsoft.uql.onedrive;
 
+import com.microsoft.graph.http.GraphError;
+import com.microsoft.graph.http.GraphServiceException;
 import inetsoft.report.composition.CSVInfo;
 import inetsoft.uql.VariableTable;
+import inetsoft.uql.asset.ConfirmException;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.schema.XTypeNode;
 import inetsoft.uql.tabular.*;
@@ -31,7 +34,10 @@ import org.slf4j.LoggerFactory;
 import org.w3c.dom.Element;
 
 import java.io.*;
+import java.text.MessageFormat;
 import java.util.List;
+import java.util.Objects;
+import java.util.ResourceBundle;
 
 @View(vertical = false, value = {
    @View1(value = "path", align=ViewAlign.FILL),
@@ -85,12 +91,21 @@ public class OneDriveQuery extends SelectableTabularQuery  {
     * Set the excel sheet.
     */
    public void setExcelSheet(String excelSheet) {
+      boolean changed = !Objects.equals(this.excelSheet, excelSheet);
       this.excelSheet = excelSheet;
+
+      // the dialog calls this setter on every refresh and on OK; reloading then would replace
+      // the type, alias and selection edits of the user, so reload only when the sheet of an
+      // Excel file really changes (a text file has no sheet)
+      if(!changed || !isExcel()) {
+         return;
+      }
 
       try {
          this.loadColumns();
       }
       catch(Exception e) {
+         LOG.debug("Failed to reload columns for sheet {}", excelSheet, e);
       }
    }
 
@@ -289,11 +304,11 @@ public class OneDriveQuery extends SelectableTabularQuery  {
       try {
          fileInput = new FileInputStream(temp.getAbsolutePath());
 
-         if(path.endsWith(".xlsx")) {
+         if(OneDriveFileUtil.isXlsx(path)) {
             ExcelFileReader xlsx = ExcelFileSupport.getInstance().createXLSXReader();
             sheets = xlsx.getSheetNames(fileInput);
          }
-         else if(path.endsWith("xls")) {
+         else if(OneDriveFileUtil.isExcel(path)) {
             ExcelFileReader xls = ExcelFileSupport.getInstance().createXLSReader();
             sheets = xls.getSheetNames(fileInput);
          }
@@ -474,17 +489,65 @@ public class OneDriveQuery extends SelectableTabularQuery  {
       try {
          temp = File.createTempFile("oneDrive", ".dat");
          InputStream inputStream = getFile();
-         FileOutputStream outputStream = new FileOutputStream(temp);
-         IOUtils.copy(inputStream, outputStream);
-         outputStream.close();
-         inputStream.close();
+
+         // the Graph client returns no stream for a file with no content
+         if(inputStream == null) {
+            throw new EmptyFileException();
+         }
+
+         try(inputStream; FileOutputStream outputStream = new FileOutputStream(temp)) {
+            IOUtils.copy(inputStream, outputStream);
+         }
+
          temp.deleteOnExit();
       }
       catch(Exception e) {
          LOG.error("Failed to create temp file", e);
-         temp.delete();
+
+         if(temp != null) {
+            temp.delete();
+         }
+
          temp = null;
+         // the button that calls this method can't show an exception, report the cause so that
+         // it isn't taken for a file with no columns
+         Tool.addUserMessage(getLoadFailureMessage(e), ConfirmException.ERROR);
       }
+   }
+
+   private String getLoadFailureMessage(Throwable error) {
+      ResourceBundle bundle = ResourceBundle.getBundle("inetsoft.uql.onedrive.Bundle");
+
+      for(Throwable t = error; t != null; t = t.getCause() == t ? null : t.getCause()) {
+         if(t instanceof OneDriveTokenRefreshException) {
+            return bundle.getString("error.loadFile.tokenRefresh");
+         }
+
+         if(t instanceof EmptyFileException) {
+            return MessageFormat.format(bundle.getString("error.loadFile.empty"), path);
+         }
+
+         if(t instanceof GraphServiceException) {
+            GraphServiceException gse = (GraphServiceException) t;
+            GraphError serviceError = gse.getServiceError();
+
+            if(gse.getResponseCode() == 401) {
+               return bundle.getString("error.loadFile.unauthorized");
+            }
+
+            if(gse.getResponseCode() == 404 ||
+               serviceError != null && "itemNotFound".equalsIgnoreCase(serviceError.code))
+            {
+               return MessageFormat.format(bundle.getString("error.loadFile.notFound"), path);
+            }
+         }
+      }
+
+      return MessageFormat.format(bundle.getString("error.loadFile.failed"), path,
+                                  error.getMessage());
+   }
+
+   private static final class EmptyFileException extends IOException {
    }
 
    public void loadFile(String sessionId) throws Exception {

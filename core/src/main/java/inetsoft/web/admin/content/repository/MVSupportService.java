@@ -641,6 +641,9 @@ public class MVSupportService {
 
          status.setScheduled(true);
          status.setExists(true);
+         // the scheduler works on its own copy of the def and writes it back only on success
+         // (MVAction.postCreate), so a failed build must not leave the registered def successful
+         status.getDefinition().setSuccess(false);
          mvManager.add(status.getDefinition(), false);
       }
 

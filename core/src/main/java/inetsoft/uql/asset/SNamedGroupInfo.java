@@ -21,6 +21,7 @@ import inetsoft.uql.*;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.schema.UserVariable;
+import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.XNamedGroupInfo;
 import inetsoft.util.*;
 import inetsoft.util.xml.VersionControlComparators;
@@ -86,7 +87,8 @@ public class SNamedGroupInfo implements XNamedGroupInfo, XMLSerializable {
       for(int i = 0; i < value.size(); i++) {
          Condition cond = new Condition(ref.getDataType());
          Object ovalue = value.get(i);
-         ovalue = "".equals(ovalue) ? null : ovalue;
+         boolean emptyString = "".equals(ovalue);
+         ovalue = emptyString ? null : ovalue;
 
          if(ovalue instanceof String && "null".equalsIgnoreCase(ovalue + "")) {
             ovalue = "null";
@@ -118,6 +120,16 @@ public class SNamedGroupInfo implements XNamedGroupInfo, XMLSerializable {
          }
 
          conds.append(item);
+
+         // an empty member must also match '' when pushed to SQL, where NULL does not
+         // match an empty string (except on databases that treat '' as NULL)
+         if(emptyString && XSchema.STRING.equals(ref.getDataType())) {
+            Condition econd = new Condition(ref.getDataType());
+            econd.setOperation(XCondition.EQUAL_TO);
+            econd.addValue("");
+            conds.append(new JunctionOperator(JunctionOperator.OR, 0));
+            conds.append(new ConditionItem(ref, econd, 0));
+         }
       }
 
       return conds;

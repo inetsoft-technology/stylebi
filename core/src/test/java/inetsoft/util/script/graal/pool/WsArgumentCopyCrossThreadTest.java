@@ -34,7 +34,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * reads the same copy, nested values too, whatever the script does to its own value
  * afterwards. The script does not see Java's writes (C1, a documented limitation).
  */
-@Tag("core")
+@Tag("slow")
 // a separate thread, so a script that never ends (a guest loop may not see the interrupt of
 // a same-thread timeout) fails this test instead of hanging the whole test run
 @Timeout(value = 120, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)

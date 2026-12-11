@@ -309,7 +309,10 @@ public final class MVBuilder {
          if(infos[i + dcnt] != null &&
             "true".equals(infos[i + dcnt].getProperty("autoCreatedFormat")))
          {
-            path = desc.getCellDataPath(lens.getHeaderRowCount(), col);
+            // a table without a data row (e.g. a condition that leaves no rows) has no data
+            // path to read, and a filter throws for the row (Bug #83217)
+            path = lens.moreRows(lens.getHeaderRowCount())
+               ? desc.getCellDataPath(lens.getHeaderRowCount(), col) : null;
 
             if(path != null) {
                XMetaInfo xMetaInfo = desc.getXMetaInfo(path);
@@ -335,7 +338,10 @@ public final class MVBuilder {
 
             // if info is still null then get the path from the descriptor
             if(infos[i + dcnt] == null) {
-               path = desc.getCellDataPath(lens.getHeaderRowCount(), col);
+               // a table without a data row (e.g. a condition that leaves no rows) has no data
+               // path to read, and a filter throws for the row (Bug #83217)
+               path = lens.moreRows(lens.getHeaderRowCount())
+                  ? desc.getCellDataPath(lens.getHeaderRowCount(), col) : null;
 
                if(path != null) {
                   infos[i + dcnt] = desc.getXMetaInfo(path);
@@ -519,6 +525,8 @@ public final class MVBuilder {
       final String[] identifiers = new String[dcnt + mcnt];
       final Class[] types = omv != null ? omv.getTypes() : new Class[dcnt + mcnt];
       final XMetaInfo[] infos = omv != null ? omv.infos : new XMetaInfo[dcnt + mcnt];
+      this.mvdef = def;
+      this.aggregated = aggregated;
       initBreakOption(dimensions, measures);
 
       // Clear the range of mv columns since the values from
@@ -628,6 +636,10 @@ public final class MVBuilder {
           */
          private int getBlockSize() {
             int size = preferred;
+
+            // only the call that fires the append branch below targets the old last block;
+            // later sub-MVs of the same incremental must go to new blocks
+            subMVBlockIndex = -1;
 
             // append specified row to last block
             if(append && omv != null && omv.getBlockSize() > 0) {
@@ -992,7 +1004,8 @@ public final class MVBuilder {
       Class result = coltypes[index];
 
       if(result == null) {
-         result = MVCreatorUtil.getColType(table, column, index);
+         result = MVCreatorUtil.getColType(table, column, index,
+            MVCreatorUtil.keepIntegralType(mvdef, column, aggregated));
          coltypes[index] = result;
       }
 
@@ -1016,6 +1029,8 @@ public final class MVBuilder {
    private static final Logger LOG =
       LoggerFactory.getLogger(MVBuilder.class);
    private MV mv;
+   private MVDef mvdef;
+   private boolean aggregated; // true if the mv table is aggregated
    // if set, the valid boundary to break blocks
    private int breakcol = -1;
    private int dbreak = -1; // break column in dimension index

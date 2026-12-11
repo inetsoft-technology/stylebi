@@ -17,6 +17,7 @@
  */
 package inetsoft.uql.viewsheet;
 
+import inetsoft.uql.viewsheet.internal.InputVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.CheckBoxVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
 import inetsoft.util.Tool;
@@ -166,7 +167,7 @@ public class CheckBoxVSAssembly extends ListInputVSAssembly
       writer.print("<state_selectedObjects>");
 
       for(int i = 0; i < objs.length; i++) {
-         String str = Tool.getPersistentDataString(objs[i], getDataType());
+         String str = InputVSAssemblyInfo.getPersistentDataString(objs[i], getDataType());
          writer.print("<selectedObject" + Tool.cdataDataAttr(str) + ">");
          writer.print("<![CDATA[" + Tool.cdataData(str) + "]]>");
          writer.print("</selectedObject>");

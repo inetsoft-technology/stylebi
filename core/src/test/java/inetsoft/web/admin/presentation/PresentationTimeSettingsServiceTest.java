@@ -38,6 +38,7 @@ package inetsoft.web.admin.presentation;
  * [G3] week.start passes through untouched.
  */
 
+import inetsoft.report.composition.execution.AssetDataCache;
 import inetsoft.sree.SreeEnv;
 import inetsoft.web.admin.presentation.model.PresentationTimeSettingsModel;
 import org.junit.jupiter.api.*;
@@ -87,5 +88,24 @@ class PresentationTimeSettingsServiceTest {
    void weekStartPassesThrough() {
       sreeEnvStatic.when(() -> SreeEnv.getProperty("week.start", false, false)).thenReturn("2");
       assertEquals("2", model("false").weekStart());
+   }
+
+   /**
+    * Bug #82200: the week of year is pushed to SQL with the week start as a literal and the data
+    * cache key has no week start, so a change of the week start must drop the cached data.
+    */
+   @Test
+   void changingTheWeekStartClearsTheWorksheetDataCache() throws Exception {
+      AssetDataCache cache = mock(AssetDataCache.class);
+
+      try(MockedStatic<AssetDataCache> cacheStatic = mockStatic(AssetDataCache.class)) {
+         cacheStatic.when(AssetDataCache::getCache).thenReturn(cache);
+         service.setModel(PresentationTimeSettingsModel.builder()
+                             .weekStart("2").scheduleTime12Hours(false).build(), true);
+         verify(cache, times(1)).clearCache();
+
+         service.resetSettings(true);
+         verify(cache, times(2)).clearCache();
+      }
    }
 }

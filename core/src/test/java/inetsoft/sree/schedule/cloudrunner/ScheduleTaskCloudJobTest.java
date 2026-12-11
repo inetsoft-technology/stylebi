@@ -88,7 +88,7 @@ import static org.mockito.Mockito.*;
  * <p>These tests verify steps 3–5 of that flow using {@link FakeCloudJobFactory} in place of
  * a real container factory.
  */
-@Tag("core")
+@Tag("slow")
 class ScheduleTaskCloudJobTest {
 
    private static final String CLOUD_TASK = "org~;admin:T";

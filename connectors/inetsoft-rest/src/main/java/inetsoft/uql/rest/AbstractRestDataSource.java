@@ -1178,7 +1178,25 @@ public abstract class AbstractRestDataSource<SELF extends AbstractRestDataSource
     */
    protected boolean isTokenValid() {
       return tokenExpiration == 0L || getRefreshToken() == null || getRefreshToken().isEmpty() ||
-         Instant.now().isBefore(Instant.ofEpochMilli(tokenExpiration));
+         Instant.now().plusMillis(AuthorizationClient.TOKEN_EXPIRY_MARGIN_MS)
+            .isBefore(Instant.ofEpochMilli(tokenExpiration));
+   }
+
+   /**
+    * Called when the service rejected the access token with a 401 although the stored expiration
+    * has not passed (the clocks differ, or the token was revoked). Marks the access token as
+    * expired so the next request refreshes it.
+    *
+    * @return true if the data source has a refresh token and so a refresh can be attempted.
+    */
+   public boolean expireRejectedAccessToken() {
+      if(getRefreshToken() == null || getRefreshToken().isEmpty()) {
+         return false;
+      }
+
+      // 0 means that the token never expires
+      tokenExpiration = 1L;
+      return true;
    }
 
    private String url = "";

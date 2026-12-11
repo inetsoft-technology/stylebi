@@ -61,6 +61,7 @@ import java.io.PrintWriter;
 import java.io.Serializable;
 import java.util.List;
 import java.util.*;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
 /**
@@ -833,10 +834,35 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     * Get the zoom condition list.
     */
    public ConditionList getZoomConditionList(ColumnSelection cols) {
+      return getZoomConditionList(cols, null);
+   }
+
+   /**
+    * Get the zoom condition list.
+    * @param cols the specified column selection.
+    * @param replacer applied to the zoom and the exclude condition lists before the exclude
+    *                 list is negated, e.g. to replace named group names with their members.
+    *                 The exclude list must be negated on the member values: on a group name,
+    *                 the null-safe "or is null" that the negation adds would keep the null
+    *                 rows a group claims. Null for no replacement.
+    */
+   public ConditionList getZoomConditionList(ColumnSelection cols,
+                                             UnaryOperator<ConditionList> replacer)
+   {
       VSSelection zselection = getZoomSelection();
       VSSelection xselection = getExcludeSelection();
       ConditionList zconds = getConditionList(zselection, cols);
       ConditionList xconds = getConditionList(xselection, cols);
+
+      if(replacer != null) {
+         if(zconds != null && !zconds.isEmpty()) {
+            zconds = replacer.apply(zconds);
+         }
+
+         if(xconds != null && !xconds.isEmpty()) {
+            xconds = replacer.apply(xconds);
+         }
+      }
 
       if(zconds == null) {
          zconds = new ConditionList();
@@ -1373,6 +1399,10 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
          return null;
       }
 
+      // a measure is computed (summed in a different order by the database), a dimension is a
+      // value of the data and is selected by its own text
+      boolean measure = ref instanceof VSAggregateRef;
+
       // measure?
       if(ref instanceof VSAggregateRef) {
          AggregateRef aggregate = ((VSAggregateRef) ref).createAggregateRef(cols);
@@ -1409,6 +1439,20 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
          val = pair.getFieldValue().getValue();
       }
 
+      // bug #83007: a decimal value is not parsed by getObject() and stays a string, which a
+      // database such as PostgreSQL does not compare with a numeric column
+      val = toDecimal(dtype, val);
+
+      // bug #83008: a number with more digits than a double holds is selected by its exact
+      // decimal, parsing it as a double (dtype double of a DECIMAL column) drops the digits
+      java.math.BigDecimal exact = toExactDecimal(dtype, pair.getFieldValue());
+      java.math.BigDecimal exact2 = toExactDecimal(dtype, pair.getFieldValue2());
+      boolean exactDecimal = exact != null || exact2 != null;
+
+      if(exact != null) {
+         val = exact;
+      }
+
       Object val2 = null;
 
       // val could be 'Others'
@@ -1421,7 +1465,8 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       }
 
       if(pair.getFieldValue2() != null) {
-         val2 = pair.getFieldValue2().getObject(dtype);
+         val2 = exact2 != null ? exact2 :
+            toDecimal(dtype, pair.getFieldValue2().getObject(dtype));
       }
 
       boolean convertType = true;
@@ -1445,11 +1490,16 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       int operation = val2 != null ? XCondition.BETWEEN : XCondition.EQUAL_TO;
       boolean isfloat = val instanceof Number &&
          ((Number) val).doubleValue() != ((Number) val).longValue();
+      // bug #83089: the blank bar of a string dimension is the '' value, which is not the NULL
+      // value (a separate bar). Select it by '' so that it does not select the NULL rows when
+      // the condition is pushed to the database (IS NULL does not match '').
+      boolean emptyString = "".equals(val) && XSchema.STRING.equals(dtype) &&
+         (ref.getRefType() & DataRef.CUBE_DIMENSION) != DataRef.CUBE_DIMENSION;
 
-      if(StringUtils.isEmpty(val)) {
+      if(val == null || StringUtils.isEmpty(val) && !emptyString) {
          operation = XCondition.NULL;
       }
-      else if(isfloat) {
+      else if(isfloat && !exactDecimal) {
          operation = XCondition.BETWEEN;
 
          // use between for float number to account for rounding error
@@ -1464,8 +1514,29 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
          else {
             double fval1 = ((Number) val).doubleValue();
             double fval2 = val2 != null ? ((Number) val2).doubleValue() : fval1;
-            cond.addValue(fval1 - moe);
-            cond.addValue(fval2 + moe);
+
+            // Bug #83008, a value of the data is selected exactly: the text of a double or a
+            // decimal cell is its own shortest text and parses back to the same value, so no
+            // margin is needed; and a margin turns a bound into a text that a database which
+            // binds a number that is not a Double as text (DB2; a Double is bound by setDouble) rounds
+            // or truncates to a different number (1.0000001 + 16 ulps is tidied to 1). A Double bound
+            // is compared by the database as it is typed by its expression, see ConditionListHandler.toDoubleField. The text of a float cell (e.g. 0.1) is a
+            // float, not the double 0.1, so the bound is the double that is exactly that
+            // float, which is how a database and Condition compare a float with a double.
+            // (a measure whose cell is a float, e.g. the none formula of a REAL column, is the same)
+            if(pair.isFloatData()) {
+               fval1 = toFloatValue(pair.getFieldValue(), fval1);
+               fval2 = val2 != null ? toFloatValue(pair.getFieldValue2(), fval2) : fval1;
+            }
+            // a computed value only absorbs binary round-off (a few ulps); a fixed 1e-4 selected
+            // neighbouring decimal values (e.g. 2.4999 and 2.5001 for 2.5)
+            else if(measure) {
+               fval1 -= doubleMargin(fval1);
+               fval2 += doubleMargin(fval2);
+            }
+
+            cond.addValue(fval1);
+            cond.addValue(fval2);
          }
       }
       else {
@@ -1477,7 +1548,8 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       }
 
       cond.setOperation(operation);
-      cond.setConvertingType(convertType);
+      // '' must not be converted to null
+      cond.setConvertingType(convertType && !emptyString);
 
       if(GraphTypes.isBoxplot(cinfo.getChartType()) && pair.getFieldValue2() == null &&
          operation == XCondition.BETWEEN)
@@ -1487,6 +1559,96 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       }
 
       return new ConditionItem(ref, cond, level);
+   }
+
+   // the most significant digits the text of a double has (Double.toString)
+   private static final int MAX_DOUBLE_DIGITS = 17;
+   // the largest whole number below which every integer is a double (2^53)
+   private static final java.math.BigDecimal MAX_EXACT_DOUBLE_INTEGER =
+      new java.math.BigDecimal(9007199254740992L);
+   private static final java.util.regex.Pattern PLAIN_WHOLE_NUMBER =
+      java.util.regex.Pattern.compile("[+-]?\\d+");
+
+   /**
+    * Get the exact decimal of a number text that has more significant digits than a double holds
+    * (17), so that the digits are not lost by parsing it as a double (bug #83008). The text of a
+    * double or a float cell never has more digits, so only the text of a decimal cell qualifies.
+    * @param dtype the data type of the column.
+    * @param value the text of the selected value, may be null.
+    * @return the decimal, or null if the text is not such a number.
+    */
+   private static java.math.BigDecimal toExactDecimal(String dtype, VSValue value) {
+      if(value == null || value.getValue() == null ||
+         !XSchema.DOUBLE.equals(dtype) && !XSchema.DECIMAL.equals(dtype))
+      {
+         return null;
+      }
+
+      try {
+         java.math.BigDecimal decimal = new java.math.BigDecimal(value.getValue().trim());
+
+         if(decimal.stripTrailingZeros().precision() > MAX_DOUBLE_DIGITS) {
+            return decimal;
+         }
+
+         // bug #83757: a whole number above 2^53 written in plain digits (the text of a decimal
+         // cell; a double cell is written with an exponent) is not always a double (2^53 + 1),
+         // parsing it as a double selects the rows of the neighbouring double
+         String text = value.getValue().trim();
+
+         if(PLAIN_WHOLE_NUMBER.matcher(text).matches() &&
+            decimal.abs().compareTo(MAX_EXACT_DOUBLE_INTEGER) > 0)
+         {
+            return decimal;
+         }
+
+         return null;
+      }
+      catch(NumberFormatException ex) {
+         // not a number (e.g. Others)
+         return null;
+      }
+   }
+
+   /**
+    * Convert a numeric string of a decimal column to a number. Other values are returned as is.
+    */
+   private static Object toDecimal(String dtype, Object val) {
+      if(XSchema.DECIMAL.equals(dtype) && val instanceof String) {
+         try {
+            return new java.math.BigDecimal(((String) val).trim());
+         }
+         catch(NumberFormatException ignore) {
+            // not a number (e.g. Others), keep the string
+         }
+      }
+
+      return val;
+   }
+
+   /**
+    * Get the double that is exactly the float the text of a float cell stands for. A float is
+    * shown by its shortest float text (0.1 for the float nearest to 0.1), parsing it as a double
+    * gives a different number than the cell (widened to a double) has.
+    * @param value the text of the cell.
+    * @param parsed the text parsed as a double, used when the text is not a number.
+    */
+   private static double toFloatValue(VSValue value, double parsed) {
+      try {
+         return Float.parseFloat(value.getValue().trim());
+      }
+      catch(NumberFormatException | NullPointerException ex) {
+         return (float) parsed;
+      }
+   }
+
+   /**
+    * Get the margin used to absorb binary round-off of a double value (e.g. 0.1 + 0.2 vs 0.3).
+    * It is a few ulps of the value, so for any magnitude double can resolve it stays far below
+    * the step of a decimal column and never reaches the next stored value.
+    */
+   static double doubleMargin(double val) {
+      return 16 * Math.ulp(val);
    }
 
    /**
@@ -1514,6 +1676,8 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
                continue;
             }
 
+            boolean measure = ref instanceof VSAggregateRef;
+
             // measure?
             if(ref instanceof VSAggregateRef) {
                AggregateRef aggregate = ((VSAggregateRef) ref).createAggregateRef(cols);
@@ -1527,10 +1691,22 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
 
             String dtype = ref.getDataType();
             Object val = pair.getFieldValue().getObject(dtype);
+            java.math.BigDecimal exact = toExactDecimal(dtype, pair.getFieldValue());
+
+            // bug #83008, a number with more digits than a double holds is kept exact
+            if(exact != null) {
+               val = exact;
+            }
+
+            // bug #83008, the bound of a float cell is the double that is exactly the float
+            if(pair.isFloatData() && val instanceof Double) {
+               val = toFloatValue(pair.getFieldValue(), (Double) val);
+            }
+
             RangeCondition cc = rmap.get(ref);
 
             if(cc == null) {
-               cc = new RangeCondition();
+               cc = new RangeCondition(measure && !pair.isFloatData());
                rmap.put(ref, cc);
             }
 
@@ -2592,6 +2768,14 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    }
 
    /**
+    * Get the dynamic values of the chart title. They are part of {@link #getDynamicValues()},
+    * but unlike the other assemblies the chart title is not a view dynamic value.
+    */
+   public List<DynamicValue> getTitleDynamicValues() {
+      return titleInfo.getViewDynamicValues();
+   }
+
+   /**
     * Get the dynamic property values. Dynamic properties are properties that
     * can be a variable or a script.
     * @return the dynamic values.
@@ -2936,8 +3120,9 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     * Range condition, min <= val <= max
     */
    private static class RangeCondition {
-      RangeCondition() {
+      RangeCondition(boolean measure) {
          super();
+         this.measure = measure;
       }
 
       // add to range, update min or max if necessary
@@ -2957,12 +3142,6 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
          min = val < 0 ? obj : min;
          val = CoreTool.compare(obj, max, false, true);
          max = val > 0 ? obj : max;
-
-         // handle rounding error for double comparison.
-         if(min instanceof Double && max instanceof Double) {
-            min = (Double) min - 0.0001;
-            max = (Double) max + 0.0001;
-         }
       }
 
       /**
@@ -3028,6 +3207,16 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
             }
             // normal? (min <= col <= max)
             else {
+               Object min = this.min;
+               Object max = this.max;
+
+               // handle rounding error for double comparison, once per range. A value of the
+               // data (a dimension) is selected exactly, see createCondition (bug #83008).
+               if(measure && min instanceof Double && max instanceof Double) {
+                  min = (Double) min - doubleMargin((Double) min);
+                  max = (Double) max + doubleMargin((Double) max);
+               }
+
                Condition cond = new Condition(dtype);
                int operation = XCondition.GREATER_THAN;
                cond.setOperation(operation);
@@ -3055,6 +3244,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       private Object min; // min object
       private Object max; // max object
       private boolean nflag; // null flag
+      private final boolean measure; // computed value (margin) or value of the data (exact)
    }
 
    /**
@@ -3225,6 +3415,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       }
 
       cinfo.setToolTip(null);
+      cinfo.clearRuntimeTooltipVisible();
       cinfo.clearCombinedTooltipValue();
       cinfo.clearTooltipRuntimeValues();
       cinfo.setRTAxisDescriptor(null);

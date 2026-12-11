@@ -37,6 +37,7 @@ import org.w3c.dom.Element;
 
 import java.io.PrintWriter;
 import java.util.*;
+import java.util.function.UnaryOperator;
 
 /**
  * ChartVSAssembly represents one chart assembly contained in a
@@ -234,6 +235,17 @@ public class ChartVSAssembly extends DataVSAssembly
     */
    public ConditionList getZoomConditionList(ColumnSelection cols) {
       return getChartInfo().getZoomConditionList(cols);
+   }
+
+   /**
+    * Get the zoom condition list, applying the replacer to the zoom and exclude lists before
+    * the exclude list is negated.
+    * @see ChartVSAssemblyInfo#getZoomConditionList(ColumnSelection, UnaryOperator)
+    */
+   public ConditionList getZoomConditionList(ColumnSelection cols,
+                                             UnaryOperator<ConditionList> replacer)
+   {
+      return getChartInfo().getZoomConditionList(cols, replacer);
    }
 
    /**

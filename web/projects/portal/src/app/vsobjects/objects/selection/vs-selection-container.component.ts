@@ -121,15 +121,21 @@ export class VSSelectionContainer extends AbstractVSObject<VSSelectionContainerM
    }
 
    /**
-    * Title corners that meet the card's corners take the card's radius, or they draw square over
-    * it. A title as tall as the card meets its bottom corners too.
+    * Title corners that meet the card's corners are at least as round as the card, or they draw
+    * square over it (same rule as VSSelection.headerBorderRadius). A title as tall as the card
+    * meets its bottom corners too. A title rounder than the card keeps its own radius. Null
+    * leaves the title's own format radius in place, as for a card with no radius.
     */
    get titleCornerRadius(): string {
       const card = this.model.objectFormat.roundCorner ?? 0;
+
+      if(card <= 0) {
+         return null;
+      }
+
       const title = this.model.titleFormat.roundCorner ?? 0;
-      const top = card > 0 ? card : title;
-      const bottom = card > 0 && this.model.titleFormat.height >= this.model.objectFormat.height
-         ? card : title;
+      const top = Math.max(card, title);
+      const bottom = this.model.titleFormat.height >= this.model.objectFormat.height ? top : title;
       return `${top}px ${top}px ${bottom}px ${bottom}px`;
    }
 

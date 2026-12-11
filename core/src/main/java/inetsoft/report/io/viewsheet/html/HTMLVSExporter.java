@@ -41,6 +41,7 @@ import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.*;
 import java.text.Format;
+import java.util.concurrent.CancellationException;
 
 /**
  * Viewsheet exporter that creates HTML elements.
@@ -592,32 +593,16 @@ public class HTMLVSExporter extends AbstractVSExporter {
       try {
          ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) chartAsm.getInfo();
          Rectangle2D bounds = helper.getBounds(info);
-         final BufferedImage chartImage = getChartImage(chartAsm, vgraph);
-         helper.writeImage(chartImage, writer, info.getAbsoluteName(), bounds,
-            info.getHyperlinkRef(), info.getFormat(), true, null, info.getZIndex());
+         writeChartImage(chartAsm, vgraph, chartImage -> helper.writeImage(
+            chartImage, writer, info.getAbsoluteName(), bounds, info.getHyperlinkRef(),
+            info.getFormat(), true, null, info.getZIndex()));
+      }
+      catch(CancellationException e) {
+         throw e;
       }
       catch(Exception e) {
          LOG.error("Failed to write chart: " + chartAsm.getAbsoluteName(), e);
       }
-   }
-
-   /**
-    * @param chartAsm the chart assembly.
-    * @param vgraph the chart's vgraph.
-    *
-    * @return the chart image.
-    */
-   private BufferedImage getChartImage(ChartVSAssembly chartAsm, VGraph vgraph) {
-      final int scale = 2;
-      final Dimension size = chartAsm.getPixelSize();
-      final BufferedImage img =
-         new BufferedImage(size.width * scale, size.height * scale, BufferedImage.TYPE_4BYTE_ABGR);
-      final Graphics2D g2 = ((Graphics2D) img.getGraphics());
-
-      writeChart(g2, chartAsm, vgraph, scale);
-      g2.dispose();
-
-      return img;
    }
 
    @Override

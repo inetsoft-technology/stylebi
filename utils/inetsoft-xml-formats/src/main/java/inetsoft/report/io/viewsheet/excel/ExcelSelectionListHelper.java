@@ -178,7 +178,7 @@ public class ExcelSelectionListHelper extends ExporterHelper {
       String title = Tool.localize(info.getTitle());
 
       RichTextString hrText =
-         PoiExcelVSUtil.createRichTextString(book, Tool.convertHTMLSymbol(title));
+         PoiExcelVSUtil.createCellRichTextString(book, Tool.convertHTMLSymbol(title));
 
       Font font = PoiExcelVSUtil.getPOIFont(format, book, true);
       hrText.applyFont(font);
@@ -312,7 +312,7 @@ public class ExcelSelectionListHelper extends ExporterHelper {
          p1.y -= incs && !info.isTitleVisible() ? 1 : 0;
          row = PoiExcelVSUtil.getRow(p1.y, sheet);
          cell = PoiExcelVSUtil.getCell(p1.x, row);
-         RichTextString hrText = PoiExcelVSUtil.createRichTextString(book,
+         RichTextString hrText = PoiExcelVSUtil.createCellRichTextString(book,
                                                                      Tool.convertHTMLSymbol(valueLabel));
          Font ft = PoiExcelVSUtil.getPOIFont(format, book, false);
 

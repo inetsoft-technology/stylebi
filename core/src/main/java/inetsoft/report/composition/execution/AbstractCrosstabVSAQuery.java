@@ -511,7 +511,10 @@ public abstract class AbstractCrosstabVSAQuery extends CubeVSAQuery
             for(int i = 0; i < idxs.length; i++) {
                int col = -1;
 
-               if(groupInfo != null) {
+               // when the aggregate is not pushed down (groupInfo is null), the date range
+               // column is still added to the table by addDateRangeColumns, so look it up
+               // through the dimension too instead of matching the raw column by name
+               if(groupInfo != null || headers[i] instanceof VSDimensionRef) {
                   GroupRef gref = headers[i] instanceof VSDimensionRef ?
                      ((VSDimensionRef) headers[i]).createGroupRef(null) :
                      getGroupRef(groupInfo, headers[i]);
@@ -635,28 +638,19 @@ public abstract class AbstractCrosstabVSAQuery extends CubeVSAQuery
             hasFormula = hasFormula || formula[i] != null && !(formula[i] instanceof NoneFormula);
          }
 
+         // aggrh is never empty here: null/empty aggregates return above and
+         // aggrh.length == aggregates.length
          if(rowh.length == 0 && colh.length == 0) {
-            if(aggrh.length > 0) {
-               if(hasFormula) {
-                  String[] measurename = getMeasureHeader(formula, aggregates);
-                  SummaryFilter filter = new SummaryFilter(base, rowh, aggrh, formula, formula);
-                  filter.setMeasureNames(measurename);
-                  return filter;
-               }
-               else {
-                  // if aggregate only and summary is set to None,
-                  // the table is a plain table (for scatter chart)
-                  return new SubTableLens(base, null, aggrh);
-               }
-            }
-            else if(cinfo.getDesignRowHeaders().length > 0 ||
-                    cinfo.getDesignColHeaders().length > 0 ||
-                    cinfo.getDesignAggregates().length > 0)
-            {
-               return new DefaultTableLens(1, 0);
+            if(hasFormula) {
+               String[] measurename = getMeasureHeader(formula, aggregates);
+               SummaryFilter filter = new SummaryFilter(base, rowh, aggrh, formula, formula);
+               filter.setMeasureNames(measurename);
+               return filter;
             }
 
-            return new RotatedTableLens(base);
+            // if aggregate only and summary is set to None,
+            // the table is a plain table (for scatter chart)
+            return new SubTableLens(base, null, aggrh);
          }
 
          CrossTabFilter crosstab;
@@ -2013,7 +2007,10 @@ public abstract class AbstractCrosstabVSAQuery extends CubeVSAQuery
       }
 
       // Bug #56918, incorrect avg result, handle in post
-      if(topN && AggregateFormula.AVG.equals(formula)) {
+      // Bug #82921, top n others merges several pre-aggregated groups into one cell, which
+      // the parent formula (sum for a formula without one) can't re-aggregate correctly for
+      // median, distinct count, variance, etc. Handle them in post too.
+      if(topN && (AggregateFormula.AVG.equals(formula) || formula.getParentFormula() == null)) {
          return false;
       }
 
