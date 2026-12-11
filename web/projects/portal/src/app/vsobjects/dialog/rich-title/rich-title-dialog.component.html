@@ -149,6 +149,11 @@
           [scriptTreeModel]="scriptTreeModel" [tones]="tones" [dark]="dark"
           (changed)="paneChanged()">
         </rich-title-run-pane>
+        <rich-title-highlight-pane [draft]="draft" [cell]="sel.cell" [run]="sel.run"
+          [tones]="tones" [dark]="dark" [preview]="previewOf(sel.run)"
+          [runtimeId]="runtimeId" [objectId]="objectId" [variableValues]="variableValues"
+          (changed)="paneChanged()">
+        </rich-title-highlight-pane>
         <rich-title-cell-pane [draft]="draft" [cell]="sel.cell" [tones]="tones"
           (changed)="paneChanged()">
         </rich-title-cell-pane>

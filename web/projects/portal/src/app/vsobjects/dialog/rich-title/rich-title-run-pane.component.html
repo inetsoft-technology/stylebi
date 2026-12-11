@@ -109,8 +109,26 @@
         <label for="rich-title-leading">_#(js:Leading symbol)</label>
       </div>
     </div>
+    @if (showsLeadingDriver(run)) {
+      <div class="shell-form-row--field">
+        <div class="form-floating">
+          <dynamic-combo-box id="rich-title-leading-driver" [editable]="true"
+            [variables]="variableValues"
+            [vsId]="vsId" [isCondition]="true"
+            [columnTreeRoot]="scriptTreeModel?.columnTree"
+            [functionTreeRoot]="scriptTreeModel?.functionTree"
+            [operatorTreeRoot]="scriptTreeModel?.operatorTree"
+            [scriptDefinitions]="scriptTreeModel?.scriptDefinitions"
+            [value]="run.leadingDriver == null ? '' : run.leadingDriver"
+            (valueChange)="setLeadingDriver($event)">
+          </dynamic-combo-box>
+          <label>_#(js:Driven by)</label>
+        </div>
+        <small class="form-text text-muted">_#(js:Empty means the badge's driver.)</small>
+      </div>
+    }
   }
-  @if (run.type !== 'text' && run.shape === 'AUTO') {
+  @if (showsDriver(run)) {
     <div class="shell-form-row--field">
       <div class="form-floating">
         <dynamic-combo-box #driverBox id="rich-title-driver" [editable]="true"
@@ -124,8 +142,21 @@
         </dynamic-combo-box>
         <label>_#(js:Driver)</label>
       </div>
-      <small class="form-text text-muted">{{run.type === 'badge' ?
-        '_#(js:Empty means the value.)' : '_#(js:Empty means no change.)'}}</small>
+      <small class="form-text text-muted">{{run.type === 'symbol' ?
+        '_#(js:Empty means no change.)' : '_#(js:Empty means the value.)'}}</small>
+    </div>
+  }
+  @if (run.type === 'badge') {
+    <div class="shell-form-row--field">
+      <div class="form-floating">
+        <select class="form-control" id="rich-title-polarity"
+          (change)="setPolarity($any($event.target))">
+          <option value="NONE" [selected]="!run.polarity">_#(js:None)</option>
+          <option value="HIGHER_BETTER" [selected]="run.polarity === 'HIGHER_BETTER'">_#(js:Higher is better)</option>
+          <option value="HIGHER_WORSE" [selected]="run.polarity === 'HIGHER_WORSE'">_#(js:Higher is worse)</option>
+        </select>
+        <label for="rich-title-polarity">_#(js:Polarity)</label>
+      </div>
     </div>
   }
   @if (run.type === 'symbol') {
@@ -170,6 +201,18 @@
       </select>
       <label for="rich-title-column">_#(js:Column)</label>
     </div>
+  </div>
+  @if (run.type === 'badge') {
+    <div class="form-check">
+      <input class="form-check-input" type="checkbox" id="rich-title-state-word"
+        [checked]="run.showStateWord" (change)="setStateWord($any($event.target).checked)">
+      <label class="form-check-label" for="rich-title-state-word">_#(js:Show state word)</label>
+    </div>
+  }
+  <div class="form-check">
+    <input class="form-check-input" type="checkbox" id="rich-title-hide-empty"
+      [checked]="run.hideWhenEmpty" (change)="setHideWhenEmpty($any($event.target).checked)">
+    <label class="form-check-label" for="rich-title-hide-empty">_#(js:Hide when empty)</label>
   </div>
   <div class="form-check">
     <input class="form-check-input" type="checkbox" id="rich-title-break"

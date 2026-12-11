@@ -31,14 +31,15 @@ import { ScriptPaneTreeModel } from "../../../widget/dialog/script-pane/script-p
 import { VSRichTitle } from "../../objects/title/vs-rich-title.component";
 import {
    RichTitleCellDraft, RichTitleColumnDraft, RichTitleDraft, RichTitlePreviewModel,
-   RichTitlePreviewOverrides, RichTitlePreviewRequest, RichTitleRunDraft, RichTitleRunType,
-   RichTitleTone
+   RichTitlePreviewOverrides, RichTitlePreviewRequest, RichTitleRunDraft, RichTitleRunPreview,
+   RichTitleRunType, RichTitleTone
 } from "./rich-title-draft";
 import {
    addColumn, addRow, addRun, canMoveRun, capMessage, coveringCell, deleteColumn, deleteRow,
    deleteRun, moveRun, RICH_TITLE_CAPS, rowEntries, RowEntry
 } from "./rich-title-draft-ops";
 import { RichTitleCellPane } from "./rich-title-cell-pane.component";
+import { RichTitleHighlightPane } from "./rich-title-highlight-pane.component";
 import { RichTitleRowPane } from "./rich-title-row-pane.component";
 import { RichTitleRunPane } from "./rich-title-run-pane.component";
 
@@ -61,8 +62,8 @@ export type RichTitleSelection =
    templateUrl: "rich-title-dialog.component.html",
    styleUrls: ["rich-title-dialog.component.scss"],
    imports: [
-      FormsModule, ModalHeaderComponent, VSRichTitle, RichTitleRunPane, RichTitleCellPane,
-      RichTitleRowPane
+      FormsModule, ModalHeaderComponent, VSRichTitle, RichTitleRunPane, RichTitleHighlightPane,
+      RichTitleCellPane, RichTitleRowPane
    ]
 })
 export class RichTitleDialog implements OnInit, OnDestroy {
@@ -215,6 +216,10 @@ export class RichTitleDialog implements OnInit, OnDestroy {
 
    get selectedRowIndex(): number {
       return this.selected && "row" in this.selected ? this.selected.row : -1;
+   }
+
+   previewOf(run: RichTitleRunDraft): RichTitleRunPreview | null {
+      return this.preview?.runs?.find(r => r.id === run.id) || null;
    }
 
    paneChanged(): void {

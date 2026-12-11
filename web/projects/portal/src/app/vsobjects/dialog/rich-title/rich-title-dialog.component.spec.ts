@@ -29,6 +29,7 @@ import { RichTitleBadgeColorField } from "./rich-title-badge-color-field.compone
 import { RichTitleCellPane } from "./rich-title-cell-pane.component";
 import { RichTitleColorField } from "./rich-title-color-field.component";
 import { RichTitleDialog, RichTitleDialogResult } from "./rich-title-dialog.component";
+import { RichTitleHighlightPane } from "./rich-title-highlight-pane.component";
 import { RichTitleRunPane } from "./rich-title-run-pane.component";
 import { TONES } from "./rich-title-test-tones";
 
@@ -557,6 +558,43 @@ describe("RichTitleDialog", () => {
       settle();
    });
 
+   it("theHighlightRegionSitsBetweenRunAndCellPanes", () => {
+      create();
+      settle();
+      comp.nativeElement.querySelectorAll(".rich-title-run-entry")[0].click();
+      comp.detectChanges();
+      const tags = Array.from<Element>(
+         comp.nativeElement.querySelector(".rich-title-detail").children)
+         .map(e => e.tagName.toLowerCase());
+      expect(tags).toEqual(
+         ["rich-title-run-pane", "rich-title-highlight-pane", "rich-title-cell-pane"]);
+   });
+
+   it("theRegionGetsTheSelectedRunsPreview", () => {
+      create();
+      const runs = [
+         { id: "r1", match: "Better", driverType: "double", driverText: "4" },
+         { id: "r2", match: null, driverType: "string", driverText: null }
+      ];
+      settle(previewModel(1, { runs }));
+      comp.nativeElement.querySelectorAll(".rich-title-run-entry")[0].click();
+      comp.detectChanges();
+      const region = () => comp.debugElement.query(By.directive(RichTitleHighlightPane))
+         .componentInstance;
+      expect(region().preview).toBe(runs[0]);
+      expect(region().run.id).toBe("r1");
+      comp.nativeElement.querySelectorAll(".rich-title-run-entry")[1].click();
+      comp.detectChanges();
+      expect(region().preview).toBe(runs[1]);
+      comp.nativeElement.querySelectorAll(".rich-title-run-entry")[2].click();
+      comp.detectChanges();
+      expect(region().preview).toBeNull();
+      region().changed.emit();
+      expect(pending().length).toBe(0);
+      vi.advanceTimersByTime(400);
+      expect(pending().length).toBe(1);
+      settle();
+   });
    it("keeps the run selected in its new cell after a column change", () => {
       create();
       settle();

@@ -19,6 +19,7 @@ import { HttpClientTestingModule } from "@angular/common/http/testing";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { By } from "@angular/platform-browser";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
+import { ComponentTool } from "../../../common/util/component-tool";
 import { FontInfo } from "../../../common/data/format-info-model";
 import { FormattingPane } from "../../../format/objects/formatting-pane.component";
 import {
@@ -279,7 +280,7 @@ describe("RichTitleRunPane", () => {
       symbolRun();
       expect(labels()).toEqual([
          "_#(js:Type)", "_#(js:Shape)", "_#(js:Driver)", "_#(js:Size)", "_#(js:Colour)",
-         "_#(js:Column)", "_#(js:Start a new line)"
+         "_#(js:Column)", "_#(js:Hide when empty)", "_#(js:Start a new line)"
       ]);
       const shape = select("rich-title-shape");
       expect(Array.from(shape.options).map(o => o.value))
@@ -310,7 +311,8 @@ describe("RichTitleRunPane", () => {
       badgeRun();
       expect(labels()).toEqual([
          "_#(js:Type)", "_#(js:Value)", "_#(js:When empty)", "_#(js:Format)", "_#(js:Font)",
-         "_#(js:Leading symbol)", "_#(js:Colour)", "_#(js:Column)", "_#(js:Start a new line)"
+         "_#(js:Leading symbol)", "_#(js:Polarity)", "_#(js:Colour)", "_#(js:Column)",
+         "_#(js:Show state word)", "_#(js:Hide when empty)", "_#(js:Start a new line)"
       ]);
       const leading = select("rich-title-leading");
       expect(Array.from(leading.options).map(o => o.value))
@@ -334,7 +336,8 @@ describe("RichTitleRunPane", () => {
       expect(comp.nativeElement.querySelector("#rich-title-driver")).not.toBeNull();
       expect(labels()).toEqual([
          "_#(js:Type)", "_#(js:Value)", "_#(js:When empty)", "_#(js:Format)", "_#(js:Font)",
-         "_#(js:Leading symbol)", "_#(js:Driver)", "_#(js:Colour)", "_#(js:Column)",
+         "_#(js:Leading symbol)", "_#(js:Driven by)", "_#(js:Driver)", "_#(js:Polarity)",
+         "_#(js:Colour)", "_#(js:Column)", "_#(js:Show state word)", "_#(js:Hide when empty)",
          "_#(js:Start a new line)"
       ]);
       expect(comp.nativeElement.textContent).toContain("_#(js:Empty means the value.)");
@@ -448,6 +451,157 @@ describe("RichTitleRunPane", () => {
       expect(document.activeElement)
          .toBe(comp.nativeElement.querySelector("#rich-title-value input"));
       comp.nativeElement.remove();
+   });
+
+   function check(id: string, on: boolean): void {
+      const box: HTMLInputElement = comp.nativeElement.querySelector("#" + id);
+      box.checked = on;
+      box.dispatchEvent(new Event("change"));
+      comp.detectChanges();
+   }
+
+   function edited(r: RichTitleRunDraft): void {
+      r.highlights = [{
+         name: "Mine", conditions: [], foreground: "tone:good", background: null, font: null
+      }];
+   }
+
+   it("hideWhenEmptyOnEveryKind", () => {
+      for(const make of [() => create(), symbolRun, () => badgeRun()]) {
+         make();
+         const box: HTMLInputElement = comp.nativeElement.querySelector("#rich-title-hide-empty");
+         expect(box.checked).toBe(false);
+         expect(box.labels[0].textContent.trim()).toBe("_#(js:Hide when empty)");
+         const before = changed;
+         check("rich-title-hide-empty", true);
+         expect(pane.run.hideWhenEmpty).toBe(true);
+         check("rich-title-hide-empty", false);
+         expect(pane.run.hideWhenEmpty).toBe(false);
+         expect(changed).toBe(before + 2);
+      }
+   });
+
+   it("theDriverFieldFollowsTheTable", () => {
+      create();
+      expect(comp.nativeElement.querySelector("#rich-title-driver")).toBeNull();
+      check("rich-title-hide-empty", true);
+      expect(comp.nativeElement.querySelector("#rich-title-driver")).not.toBeNull();
+      expect(comp.nativeElement.textContent).toContain("_#(js:Empty means the value.)");
+      check("rich-title-hide-empty", false);
+      expect(comp.nativeElement.querySelector("#rich-title-driver")).toBeNull();
+      pane.run.driver = "[x]";
+      edited(pane.run);
+      comp.detectChanges();
+      expect(comp.nativeElement.querySelector("#rich-title-driver")).not.toBeNull();
+      expect(pane.run.driver).toBe("[x]");
+      symbolRun();
+      expect(comp.nativeElement.textContent).toContain("_#(js:Empty means no change.)");
+      choose("rich-title-shape", "UP");
+      expect(comp.nativeElement.querySelector("#rich-title-driver")).toBeNull();
+      check("rich-title-hide-empty", true);
+      expect(comp.nativeElement.querySelector("#rich-title-driver")).not.toBeNull();
+   });
+
+   it("onlyABadgeHasPolarityAndStateWord", () => {
+      create();
+      expect(select("rich-title-polarity")).toBeNull();
+      expect(comp.nativeElement.querySelector("#rich-title-state-word")).toBeNull();
+      symbolRun();
+      expect(select("rich-title-polarity")).toBeNull();
+      expect(comp.nativeElement.querySelector("#rich-title-state-word")).toBeNull();
+      badgeRun();
+      const polarity = select("rich-title-polarity");
+      expect(Array.from(polarity.options).map(o => o.value))
+         .toEqual(["NONE", "HIGHER_BETTER", "HIGHER_WORSE"]);
+      expect(Array.from(polarity.options).map(o => o.textContent.trim()))
+         .toEqual(["_#(js:None)", "_#(js:Higher is better)", "_#(js:Higher is worse)"]);
+      expect(polarity.value).toBe("NONE");
+      const before = changed;
+      check("rich-title-state-word", true);
+      expect(pane.run.showStateWord).toBe(true);
+      check("rich-title-state-word", false);
+      expect(pane.run.showStateWord).toBe(false);
+      expect(changed).toBe(before + 2);
+   });
+
+   it("pickingADirectionSeedsThePair", async () => {
+      badgeRun();
+      const confirm = vi.spyOn(ComponentTool, "showConfirmDialog");
+      choose("rich-title-polarity", "HIGHER_WORSE");
+      await comp.whenStable();
+      expect(confirm).not.toHaveBeenCalled();
+      expect(pane.run.polarity).toBe("HIGHER_WORSE");
+      expect(pane.run.highlights.map(r => r.name)).toEqual(["_#(js:Worse)", "_#(js:Better)"]);
+      expect(changed).toBe(1);
+      choose("rich-title-polarity", "NONE");
+      expect(pane.run.polarity).toBeNull();
+      expect(pane.run.highlights).toEqual([]);
+   });
+
+   it("editedRulesAskAndNoKeepsThem", async () => {
+      badgeRun();
+      edited(pane.run);
+      const rules = pane.run.highlights;
+      const confirm = vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("cancel");
+      choose("rich-title-polarity", "HIGHER_BETTER");
+      await comp.whenStable();
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(confirm.mock.calls[0][1]).toBe("_#(js:Polarity)");
+      expect(confirm.mock.calls[0][2])
+         .toBe("_#(js:Replace this badge's rules with the Better / Worse pair?)");
+      expect(pane.run.highlights).toBe(rules);
+      expect(pane.run.polarity).toBe("HIGHER_BETTER");
+      expect(changed).toBe(1);
+   });
+
+   it("aDismissedConfirmChangesNothing", async () => {
+      badgeRun();
+      edited(pane.run);
+      pane.run.polarity = "HIGHER_WORSE";
+      comp.detectChanges();
+      const rules = pane.run.highlights;
+      const names = rules.map(r => r.name);
+      vi.spyOn(ComponentTool, "showConfirmDialog").mockRejectedValue("dismissed");
+      choose("rich-title-polarity", "HIGHER_BETTER");
+      await comp.whenStable();
+      expect(pane.run.highlights).toBe(rules);
+      expect(rules.map(r => r.name)).toEqual(names);
+      expect(pane.run.polarity).toBe("HIGHER_WORSE");
+      expect(select("rich-title-polarity").value).toBe("HIGHER_WORSE");
+      expect(changed).toBe(0);
+   });
+
+   it("yesReplacesThem", async () => {
+      badgeRun();
+      edited(pane.run);
+      vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("ok");
+      choose("rich-title-polarity", "HIGHER_BETTER");
+      await comp.whenStable();
+      expect(pane.run.polarity).toBe("HIGHER_BETTER");
+      expect(pane.run.highlights.map(r => r.name)).toEqual(["_#(js:Better)", "_#(js:Worse)"]);
+      expect(changed).toBe(1);
+   });
+
+   it("drivenByShowsOnlyForAnAutoLeadingSymbol", () => {
+      badgeRun();
+      expect(comp.nativeElement.querySelector("#rich-title-leading-driver")).toBeNull();
+      choose("rich-title-leading", "AUTO");
+      expect(comp.nativeElement.querySelector("#rich-title-leading-driver")).not.toBeNull();
+      expect(comp.nativeElement.textContent)
+         .toContain("_#(js:Empty means the badge's driver.)");
+      const box = comp.debugElement.query(By.css("#rich-title-leading-driver")).componentInstance;
+      const before = changed;
+      box.valueChange.emit(" [v] ");
+      expect(pane.run.leadingDriver).toBe(" [v] ");
+      box.valueChange.emit("  ");
+      expect(pane.run.leadingDriver).toBeNull();
+      expect(changed).toBe(before + 2);
+      box.valueChange.emit("[w]");
+      choose("rich-title-leading", "UP");
+      expect(comp.nativeElement.querySelector("#rich-title-leading-driver")).toBeNull();
+      expect(pane.run.leadingDriver).toBe("[w]");
+      symbolRun();
+      expect(comp.nativeElement.querySelector("#rich-title-leading-driver")).toBeNull();
    });
 
    it("never shows the run id", () => {

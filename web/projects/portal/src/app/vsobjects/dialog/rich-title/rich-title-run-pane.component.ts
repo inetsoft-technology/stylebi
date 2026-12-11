@@ -16,15 +16,18 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { Component, EventEmitter, Input, Output, ViewChild } from "@angular/core";
+import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { FontInfo, FormatInfoModel } from "../../../common/data/format-info-model";
+import { ComponentTool } from "../../../common/util/component-tool";
 import { FormattingPane } from "../../../format/objects/formatting-pane.component";
 import { DynamicComboBox } from "../../../widget/dynamic-combo-box/dynamic-combo-box.component";
 import { ScriptPaneTreeModel } from "../../../widget/dialog/script-pane/script-pane-tree-model";
 import { FontPane } from "../../../widget/font-pane/font-pane.component";
 import {
-   RichTitleCellDraft, RichTitleDraft, RichTitleRunDraft, RichTitleRunType, RichTitleShape,
-   RichTitleTone
+   RichTitleCellDraft, RichTitleDraft, RichTitlePolarity, RichTitleRunDraft, RichTitleRunType,
+   RichTitleShape, RichTitleTone
 } from "./rich-title-draft";
+import { replaceWithPair, setPolarity, showsDriver, showsLeadingDriver } from "./rich-title-rule-ops";
 import {
    capMessage, convertRun, coveringCell, moveRunToColumn, RICH_TITLE_CAPS
 } from "./rich-title-draft-ops";
@@ -67,6 +70,53 @@ export class RichTitleRunPane {
    @Output() changed = new EventEmitter<void>();
    @ViewChild("valueBox") valueBox: DynamicComboBox;
    @ViewChild("driverBox") driverBox: DynamicComboBox;
+   readonly showsDriver = showsDriver;
+   readonly showsLeadingDriver = showsLeadingDriver;
+
+   constructor(private modalService: NgbModal) {
+   }
+
+   async setPolarity(select: HTMLSelectElement): Promise<void> {
+      const value = select.value;
+      const polarity = value === "NONE" ? null : <RichTitlePolarity> value;
+
+      if(setPolarity(this.run, polarity) === "ask") {
+         // a dismissed or rejected confirm changes nothing
+         const answer = await ComponentTool.showConfirmDialog(this.modalService,
+            "_#(js:Polarity)",
+            "_#(js:Replace this badge's rules with the Better / Worse pair?)")
+            .catch(() => null);
+
+         if(answer == null) {
+            select.value = this.run.polarity || "NONE";
+            return;
+         }
+
+         if(answer === "ok") {
+            replaceWithPair(this.run, polarity);
+         }
+         else {
+            this.run.polarity = polarity;
+         }
+      }
+
+      this.changed.emit();
+   }
+
+   setStateWord(on: boolean): void {
+      this.run.showStateWord = on;
+      this.changed.emit();
+   }
+
+   setHideWhenEmpty(on: boolean): void {
+      this.run.hideWhenEmpty = on;
+      this.changed.emit();
+   }
+
+   setLeadingDriver(driver: string): void {
+      this.run.leadingDriver = driver == null || driver.trim() === "" ? null : driver;
+      this.changed.emit();
+   }
 
    focusValue(): void {
       const box = this.run?.type === "symbol" ? this.driverBox : this.valueBox;
