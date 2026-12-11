@@ -18,6 +18,7 @@
 import { Component, Input } from "@angular/core";
 import { NgTemplateOutlet } from "@angular/common";
 import * as V from "../../../../common/data/visual-frame-model";
+import { StyleConstants } from "../../../../common/util/style-constants";
 import { AestheticIconCell } from "./aesthetic-icon-cell";
 import { LineItem } from "./line-item.component";
 import { TextureItem } from "./texture-item.component";
@@ -72,7 +73,10 @@ export class ShapeCell extends AestheticIconCell {
          return null;
       }
 
-      if(this.isStaticShape) {
+      if(this.isNoShape) {
+         state = "_#(js:No shape)";
+      }
+      else if(this.isStaticShape) {
          state = this.isMixed ? "_#(js:Mixed shapes)" : "_#(js:Static shape)";
       }
       else if(this.isLinearShape) {
@@ -97,6 +101,15 @@ export class ShapeCell extends AestheticIconCell {
    get isStaticShape(): boolean {
       return this.frameModel ?
          this.frameModel.clazz == (new V.StaticShapeModel()).clazz : false;
+   }
+
+   /**
+    * A single static shape set to "none" (the default on a polygon map). shape-item draws nothing
+    * for it, so the modern tile shows a crossed-out circle instead of an empty box.
+    */
+   get isNoShape(): boolean {
+      return this.vizShell && this.isStaticShape && !this.isMixed &&
+         this.shapeModel?.shape == StyleConstants.NIL + "";
    }
 
    get isStaticTexture(): boolean {
