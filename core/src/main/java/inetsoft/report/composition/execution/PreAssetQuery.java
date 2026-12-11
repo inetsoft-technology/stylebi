@@ -359,37 +359,103 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       ConditionList oldConds = conds.clone();
       ConditionList newConds = new ConditionList();
 
-      boolean onlyAndJunction = true;
       boolean mergeSuccess = true;
+      boolean allAnd = true;
+      int minLevel = Integer.MAX_VALUE;
 
       for(int i = 1; i < conds.getSize(); i += 2) {
+         minLevel = Math.min(minLevel, conds.getItem(i).getLevel());
+
          if(conds.getJunction(i) == JunctionOperator.OR) {
+            allAnd = false;
+         }
+      }
+
+      // The list can be separated if the junctions of its top level are all AND. An OR
+      // nested inside a group (e.g. the range of a composite slider) does not matter, the
+      // group is kept or removed as a whole. Bug #83806.
+      boolean onlyAndJunction = true;
+
+      for(int i = 1; i < conds.getSize(); i += 2) {
+         if(conds.getItem(i).getLevel() == minLevel &&
+            conds.getJunction(i) == JunctionOperator.OR)
+         {
             onlyAndJunction = false;
             break;
          }
       }
 
-      //Only separates the condition list if it has no OR junctions
+      // Only separates the condition list if it has no top level OR junctions
       if(onlyAndJunction) {
          SQLHelper sqlHelper = getSQLHelper(getUniformSQL());
+         List<int[]> groups = new ArrayList<>();
+         int groupStart = 0;
 
-         for(int i = 0; i < conds.getSize(); i += 2) {
-            ConditionItem item = conds.getConditionItem(i);
+         // a group is the items between two top level junctions; if every junction is
+         // an AND each item is its own group
+         for(int i = 1; i <= conds.getSize(); i += 2) {
+            if(i == conds.getSize() ||
+               allAnd || conds.getItem(i).getLevel() == minLevel)
+            {
+               groups.add(new int[] { groupStart, i - 1 });
+               groupStart = i + 1;
+            }
+         }
 
-            if(!isConditionItemMergeable(item, sqlHelper)) {
+         // from the last group so the indexes of the other groups stay valid
+         List<List<HierarchyItem>> removed = new ArrayList<>();
+
+         for(int g = groups.size() - 1; g >= 0; g--) {
+            int from = groups.get(g)[0];
+            int to = groups.get(g)[1];
+            boolean mergeable = true;
+
+            for(int i = from; i <= to; i += 2) {
+               if(!isConditionItemMergeable(conds.getConditionItem(i), sqlHelper)) {
+                  mergeable = false;
+                  break;
+               }
+            }
+
+            if(mergeable) {
+               continue;
+            }
+
+            List<HierarchyItem> items = new ArrayList<>();
+
+            for(int i = from; i <= to; i++) {
+               items.add(conds.getItem(i));
+            }
+
+            removed.add(0, items);
+
+            // remove the group and the top level junction next to it
+            int rmFrom = from;
+            int rmTo = to;
+
+            if(to + 1 < conds.getSize()) {
+               rmTo = to + 1;
+            }
+            else if(from > 0) {
+               rmFrom = from - 1;
+            }
+
+            for(int i = rmTo; i >= rmFrom; i--) {
                conds.remove(i);
+            }
+         }
 
-               if(i >= 0) {
-                  conds.remove(i);
-               }
+         for(List<HierarchyItem> items : removed) {
+            if(newConds.getSize() != 0) {
+               newConds.append(new JunctionOperator());
+            }
 
-               if(newConds.getSize() != 0) {
-                  newConds.append(new JunctionOperator());
-               }
+            if(items.size() == 1) {
+               ((ConditionItem) items.get(0)).setLevel(0);
+            }
 
-               item.setLevel(0);
+            for(HierarchyItem item : items) {
                newConds.append(item);
-               i -= 2;
             }
          }
 
