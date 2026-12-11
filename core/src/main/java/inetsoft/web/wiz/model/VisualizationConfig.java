@@ -79,6 +79,18 @@ public class VisualizationConfig {
          this.source = source;
       }
 
+      /**
+       * The worksheet table to bind. Optional: when absent the worksheet's primary assembly is used.
+       */
+      public String getTable() {
+         return table;
+      }
+
+      public void setTable(String table) {
+         this.table = table;
+      }
+
       private String source;
+      private String table;
    }
 }
