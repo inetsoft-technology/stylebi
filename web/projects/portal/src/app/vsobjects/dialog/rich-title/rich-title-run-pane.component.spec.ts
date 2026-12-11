@@ -183,6 +183,23 @@ describe("RichTitleRunPane", () => {
       expect(changed).toBe(1);
    });
 
+   it("disables a column whose cell is full with the cap reason", () => {
+      create(d => d.cells[1].runs = Array.from({ length: 12 }, (_, i) => run("f" + i, "v")));
+      const options = Array.from(select("rich-title-column").options);
+      expect(options[2].textContent.trim()).toBe("3 (_#(js:A cell can have at most 12 text runs.))");
+      expect(options[2].disabled).toBe(true);
+      expect(options[0].disabled).toBe(false);
+   });
+
+   it("a move that fails emits nothing and shows the run's own column again", () => {
+      create(d => d.cells[1].runs = Array.from({ length: 12 }, (_, i) => run("f" + i, "v")));
+      choose("rich-title-column", "2");
+      expect(changed).toBe(0);
+      expect(draft.cells[0].runs.map(r => r.id)).toEqual(["r1"]);
+      expect(draft.cells[1].runs.length).toBe(12);
+      expect(select("rich-title-column").value).toBe("0");
+   });
+
    it("start a new line toggles breakBefore", () => {
       create();
       const box: HTMLInputElement = comp.nativeElement.querySelector("#rich-title-break");

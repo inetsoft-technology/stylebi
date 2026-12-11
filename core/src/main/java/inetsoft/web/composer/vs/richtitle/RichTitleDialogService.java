@@ -26,8 +26,6 @@ import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.awt.Color;
@@ -52,6 +50,13 @@ public class RichTitleDialogService {
    @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
    public RichTitleDialogModel getModel(@ClusterProxyKey String runtimeId, String objectId,
                                         Principal principal)
+      throws Exception
+   {
+      return VSUtil.globalShareVsRunInHostScope(runtimeId, principal,
+                                                () -> getModel0(runtimeId, objectId, principal));
+   }
+
+   private RichTitleDialogModel getModel0(String runtimeId, String objectId, Principal principal)
       throws Exception
    {
       RuntimeViewsheet rvs = viewsheetService.getViewsheet(runtimeId, principal);
@@ -81,6 +86,14 @@ public class RichTitleDialogService {
                                         RichTitlePreviewRequest request, Principal principal)
       throws Exception
    {
+      return VSUtil.globalShareVsRunInHostScope(runtimeId, principal,
+         () -> preview0(runtimeId, objectId, request, principal));
+   }
+
+   private RichTitlePreviewModel preview0(String runtimeId, String objectId,
+                                          RichTitlePreviewRequest request, Principal principal)
+      throws Exception
+   {
       RuntimeViewsheet rvs = viewsheetService.getViewsheet(runtimeId, principal);
       ChartVSAssemblyInfo info = getMarkedChart(rvs, objectId);
 
@@ -92,30 +105,28 @@ public class RichTitleDialogService {
       RichTitle rich = RichTitleDrafts.toRichTitle(request == null ? null : request.getDraft());
       copy.setRichTitle(rich);
       applyOverrides(copy, request);
-      ViewsheetSandbox box = rvs.getViewsheetSandbox().orElse(null);
 
-      if(box != null) {
-         try {
-            box.executeDynamicValues(objectId, rich.getDynamicValues());
-         }
-         catch(Exception ex) {
-            // a failed expression leaves its run's value null
-            LOG.debug("Failed to evaluate the rich title draft of {}", objectId, ex);
-         }
+      // a first rich title drops the set height on OK
+      if(info.getRichTitle() == null) {
+         copy.setUserTitleHeight(false);
+         copy.setTitleHeightValue(copy.getLegacyTitleHeight());
       }
+
+      ViewsheetSandbox box = rvs.getViewsheetSandbox().orElse(null);
+      // a failed expression leaves its run's value null
+      RichTitleEvaluation.execute(box, objectId, rich.getDynamicValues());
 
       ResolvedRichTitle resolved = copy.resolveRichTitle();
       Insets insets = copy.getRichTitleInsets();
       VSCompositeFormat titleFormat =
          copy.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH, false);
-      Color background = titleFormat == null ? null : titleFormat.getBackground();
       boolean userHeight = copy.isUserTitleHeight();
 
       RichTitlePreviewModel model = new RichTitlePreviewModel();
       model.setTitle(resolved);
       model.setLaneWidth(copy.getRichTitleLaneWidth(copy.getPixelSize().width));
       model.setLaneHeight(resolved.getLaneHeight());
-      model.setBackground(background == null ? null : RunColor.fixed(background).toAttribute());
+      model.setBackground(RunColor.fixed(getBackground(copy, titleFormat)).toAttribute());
       model.setSetHeight(userHeight ? copy.getTitleHeightValue() : 0);
       model.setTooTall(userHeight && resolved.getContentHeight() + insets.top + insets.bottom >
          copy.getTitleHeightValue());
@@ -123,6 +134,21 @@ public class RichTitleDialogService {
       model.setPlainValue(RichTitleText.plainValue(rich, titleFormat));
       model.setFlatText(RichTitleText.flatten(rich, titleFormat));
       return model;
+   }
+
+   /**
+    * @return the colour behind the title: its own fill, else the chart's, else the card surface.
+    */
+   private static Color getBackground(ChartVSAssemblyInfo info, VSCompositeFormat titleFormat) {
+      Color background = titleFormat == null ? null : titleFormat.getBackground();
+      VSCompositeFormat objectFormat = info.getFormat();
+
+      if(background == null && objectFormat != null && !objectFormat.isDefaultCardTint()) {
+         background = objectFormat.getBackground();
+      }
+
+      return background != null ? background :
+         VSObjectChromeDefaults.cardComposite(VizContext.of(info));
    }
 
    /**
@@ -170,5 +196,4 @@ public class RichTitleDialogService {
    }
 
    private final ViewsheetService viewsheetService;
-   private static final Logger LOG = LoggerFactory.getLogger(RichTitleDialogService.class);
 }

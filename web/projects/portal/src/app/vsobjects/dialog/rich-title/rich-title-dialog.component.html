@@ -19,7 +19,7 @@
 <div class="modal-body rich-title-dialog-body">
   <div class="rich-title-preview-section">
     <div class="rich-title-preview-header">
-      <span>_#(js:Preview · current data)</span>
+      <span>_#(js:Preview) · _#(js:current data)</span>
       @if (preview) {
         <span>_#(js:Width) {{preview.laneWidth}} px · _#(js:height) {{preview.laneHeight}} px</span>
       }
@@ -53,9 +53,11 @@
             [class.active]="selectedColumn === $index"
             (click)="selectColumn($index)">{{chipLabel(col, $index)}}</button>
         }
-        <button type="button" class="btn btn-default btn-sm"
-          [disabled]="!!columnsCapMessage" [attr.title]="columnsCapMessage"
-          (click)="addColumn()">_#(js:+ Column)</button>
+        <span class="rich-title-cap" [attr.title]="columnsCapMessage">
+          <button type="button" class="btn btn-default btn-sm"
+            [disabled]="!!columnsCapMessage"
+            (click)="addColumn()">_#(js:+ Column)</button>
+        </span>
       </div>
       @if (selectedColumn >= 0 && draft.columns[selectedColumn]) {
         <div class="rich-title-column-editor">
@@ -89,9 +91,11 @@
       }
       <div class="rich-title-section-label rich-title-rows-label">
         <span>_#(js:Rows and runs)</span>
-        <button type="button" class="btn btn-default btn-sm"
-          [disabled]="!!rowsCapMessage" [attr.title]="rowsCapMessage"
-          (click)="addRow()">_#(js:+ Row)</button>
+        <span class="rich-title-cap" [attr.title]="rowsCapMessage">
+          <button type="button" class="btn btn-default btn-sm"
+            [disabled]="!!rowsCapMessage"
+            (click)="addRow()">_#(js:+ Row)</button>
+        </span>
       </div>
       <div class="rich-title-entries">
         @for (entry of entries; track entry.row) {
@@ -108,17 +112,21 @@
         }
       </div>
       <div class="rich-title-run-buttons">
-        <button type="button" class="btn btn-default btn-sm"
-          [disabled]="!canAddText" [attr.title]="textCapMessage"
-          (click)="addText()">_#(js:+ Text)</button>
-        <button type="button" class="btn btn-default btn-sm"
-          [disabled]="!canMove(-1)"
-          [attr.title]="moveBlockedByCap(-1) ? capRunsMessage : null"
-          (click)="moveRun(-1)">_#(js:Move up)</button>
-        <button type="button" class="btn btn-default btn-sm"
-          [disabled]="!canMove(1)"
-          [attr.title]="moveBlockedByCap(1) ? capRunsMessage : null"
-          (click)="moveRun(1)">_#(js:Move down)</button>
+        <span class="rich-title-cap" [attr.title]="textCapMessage">
+          <button type="button" class="btn btn-default btn-sm"
+            [disabled]="!canAddText"
+            (click)="addText()">_#(js:+ Text)</button>
+        </span>
+        <span class="rich-title-cap" [attr.title]="moveBlockedByCap(-1) ? capRunsMessage : null">
+          <button type="button" class="btn btn-default btn-sm"
+            [disabled]="!canMove(-1)"
+            (click)="moveRun(-1)">_#(js:Move up)</button>
+        </span>
+        <span class="rich-title-cap" [attr.title]="moveBlockedByCap(1) ? capRunsMessage : null">
+          <button type="button" class="btn btn-default btn-sm"
+            [disabled]="!canMove(1)"
+            (click)="moveRun(1)">_#(js:Move down)</button>
+        </span>
         <button type="button" class="btn btn-default btn-sm"
           [disabled]="!isRunSelectedAny"
           (click)="deleteSelectedRun()">_#(js:Delete)</button>

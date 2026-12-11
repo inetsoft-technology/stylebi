@@ -343,6 +343,24 @@ class RichTitleLayoutTest {
    }
 
    @Test
+   void aBoxOnACellWithNoLinesTakesTheWholeCell() {
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      col(TitleColumn.Width.FILL, TitleColumn.Align.END);
+      row(0, TitleRow.VAlign.BASELINE);
+      text(0, 0, "BIG", F20);
+      TitleCell empty = cell(0, 1);
+      empty.setBox(new CellBox());
+      ResolvedCell c = at(layout(400), 0, 1);
+      assertNotNull(c);
+      assertTrue(c.getLines().isEmpty(), "premise: no lines");
+      assertTrue(c.getWidth() > 0 && c.getHeight() > 0, "premise: a cell with a size");
+      assertEquals(0, c.getBoxX());
+      assertEquals(0, c.getBoxY());
+      assertEquals(c.getWidth(), c.getBoxWidth());
+      assertEquals(c.getHeight(), c.getBoxHeight());
+   }
+
+   @Test
    void cellsOutsideTheGridAreSkippedAndSpansClamped() {
       col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
       col(TitleColumn.Width.AUTO, TitleColumn.Align.START);

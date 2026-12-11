@@ -222,7 +222,7 @@ describe("RichTitleDialog", () => {
    it("shows the preview header and the lane size", () => {
       create();
       settle();
-      expect(text()).toContain("_#(js:Preview · current data)");
+      expect(text()).toContain("_#(js:Preview) · _#(js:current data)");
       expect(text()).toContain("_#(js:Width) 300 px · _#(js:height) 40 px");
    });
 
@@ -315,9 +315,73 @@ describe("RichTitleDialog", () => {
          .toBe("_#(js:The rich title's layout, fonts and colours will be lost.)");
       await vi.advanceTimersByTimeAsync(0);
       expect(result.toPlain).toBe(true);
-      expect(result.draft).toBeNull();
+      expect(result.draft).toBe(dialog.draft);
       expect(result.plainValue).toBe("Sales plain");
       expect(result.flatText).toBeNull();
+   });
+
+   it("converts only once the first preview answers, with its plain value", async () => {
+      vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("ok");
+      create();
+      let result: RichTitleDialogResult = null;
+      dialog.onCommit.subscribe(r => result = r);
+      button("_#(js:Convert to plain title...)").click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(result).toBeNull();
+      const reqs = pending();
+      expect(reqs.length).toBe(1);
+      reqs[0].flush(previewModel(1, { plainValue: "Fresh plain" }));
+      expect(result.toPlain).toBe(true);
+      expect(result.draft).toBe(dialog.draft);
+      expect(result.plainValue).toBe("Fresh plain");
+      expect(result.flatText).toBeNull();
+   });
+
+   it("does not convert when the preview fails", async () => {
+      vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("ok");
+      create();
+      vi.advanceTimersByTime(400);
+      pending()[0].flush("boom", { status: 500, statusText: "Server Error" });
+      comp.detectChanges();
+      let result: RichTitleDialogResult = null;
+      dialog.onCommit.subscribe(r => result = r);
+      button("_#(js:Convert to plain title...)").click();
+      await vi.advanceTimersByTimeAsync(0);
+      const reqs = pending();
+      expect(reqs.length).toBe(1);
+      reqs[0].flush("boom", { status: 500, statusText: "Server Error" });
+      comp.detectChanges();
+      expect(result).toBeNull();
+      expect(comp.nativeElement.querySelector(".rich-title-preview-error")).not.toBeNull();
+   });
+
+   it("ok right after an edit waits for its preview and emits the fresh flat text", () => {
+      create();
+      settle(previewModel(1, { flatText: "old" }));
+      dialog.draft.rows.push({ height: 0, vAlign: "BASELINE" });
+      dialog.edited();
+      vi.advanceTimersByTime(100);
+      let result: RichTitleDialogResult = null;
+      dialog.onCommit.subscribe(r => result = r);
+      button("_#(js:OK)").click();
+      expect(result).toBeNull();
+      const reqs = pending();
+      expect(reqs.length).toBe(1);
+      expect(reqs[0].request.body.draft.rows.length).toBe(3);
+      reqs[0].flush(previewModel(1, { flatText: "new" }));
+      expect(result.draft).toBe(dialog.draft);
+      expect(result.flatText).toBe("new");
+   });
+
+   it("ok is never blocked: a failed preview gives the last flat text", () => {
+      create();
+      settle(previewModel(1, { flatText: "old" }));
+      dialog.edited();
+      let result: RichTitleDialogResult = null;
+      dialog.onCommit.subscribe(r => result = r);
+      button("_#(js:OK)").click();
+      pending()[0].flush("boom", { status: 500, statusText: "Server Error" });
+      expect(result.flatText).toBe("old");
    });
 
    it("does not convert when the confirmation is declined", async () => {
@@ -348,7 +412,26 @@ describe("RichTitleDialog", () => {
       settle();
       const add = button("_#(js:+ Row)");
       expect(add.disabled).toBe(true);
-      expect(add.title).toBe("_#(js:A title can have at most 6 rows.)");
+      // a disabled button gets no pointer events, so its wrapper carries the reason
+      expect(add.parentElement.tagName).toBe("SPAN");
+      expect(add.parentElement.title).toBe("_#(js:A title can have at most 6 rows.)");
+   });
+
+   it("puts the column and run cap reasons on the wrappers of their buttons", () => {
+      const draft = fixture();
+      draft.columns.push({ width: "AUTO", align: "START" }, { width: "AUTO", align: "START" });
+      draft.cells[0].runs = Array.from({ length: 12 }, (_, i) => run("c" + i, "v"));
+      create(true, draft);
+      settle();
+      dialog.selectRun(draft.cells[0], dialog.draft.cells[0].runs[0]);
+      comp.detectChanges();
+      const column = button("_#(js:+ Column)");
+      expect(column.disabled).toBe(true);
+      expect(column.parentElement.title).toBe("_#(js:A title can have at most 4 columns.)");
+      const text = button("_#(js:+ Text)");
+      expect(text.disabled).toBe(true);
+      expect(text.parentElement.title).toBe("_#(js:A cell can have at most 12 text runs.)");
+      expect(button("_#(js:+ Row)").parentElement.hasAttribute("title")).toBe(false);
    });
 
    it("lists chips, row headers and run entries", () => {

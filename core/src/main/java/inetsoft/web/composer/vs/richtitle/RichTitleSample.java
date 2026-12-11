@@ -17,6 +17,7 @@
  */
 package inetsoft.web.composer.vs.richtitle;
 
+import inetsoft.report.composition.execution.DataMap;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.graph.VSDataSet;
 import inetsoft.report.internal.Util;
@@ -53,7 +54,8 @@ public final class RichTitleSample {
             return false;
          }
 
-         Object data = box.getData(chartName);
+         // only data already queried; a cold cache runs no query here
+         Object data = box.getData(chartName, false, DataMap.NORMAL);
          XTable table = data instanceof VSDataSet ? ((VSDataSet) data).getTable() :
             data instanceof XTable ? (XTable) data : null;
          return isCut(table, sample);

@@ -22,8 +22,8 @@ import {
 import { HttpClient, HttpHeaders } from "@angular/common/http";
 import { FormsModule } from "@angular/forms";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
-import { Observable, Subject, Subscription, of } from "rxjs";
-import { catchError, debounceTime, map, switchMap } from "rxjs/operators";
+import { Observable, Subject, Subscription, of, timer } from "rxjs";
+import { catchError, map, switchMap } from "rxjs/operators";
 import { Tool } from "../../../../../../shared/util/tool";
 import { ComponentTool } from "../../../common/util/component-tool";
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
@@ -78,8 +78,13 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    selectedColumn: number = -1;
    preview: RichTitlePreviewModel = null;
    previewError: string = null;
-   private queue = new Subject<void>();
+   // true sends at once, false after the delay
+   private queue = new Subject<boolean>();
    private subscription: Subscription;
+   private revision = 0;
+   private answeredRevision = -1;
+   // waits for the answer to the current draft
+   private pendingCommit: ((answered: boolean) => void) | null = null;
 
    @ViewChild(RichTitleRunPane) runPane: RichTitleRunPane;
 
@@ -91,18 +96,45 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    ngOnInit(): void {
       this.draft = JSON.parse(JSON.stringify(this.draft));
       this.subscription = this.queue.pipe(
-         debounceTime(PREVIEW_DELAY),
-         switchMap(() => this.requestPreview())
-      ).subscribe(result => {
-         if(result.error != null) {
-            this.previewError = result.error;
-         }
-         else if(result.model) {
-            this.preview = result.model;
-            this.previewError = null;
-         }
-      });
+         switchMap(now => (now ? of(0) : timer(PREVIEW_DELAY)).pipe(
+            switchMap(() => {
+               const revision = this.revision;
+               return this.requestPreview().pipe(map(result => ({ result, revision })));
+            })
+         ))
+      ).subscribe(({ result, revision }) => this.answer(result, revision));
       this.edited();
+   }
+
+   private answer(result: { model: RichTitlePreviewModel, error: string },
+                  revision: number): void
+   {
+      const answered = result.error == null && !!result.model;
+
+      if(result.error != null) {
+         this.previewError = result.error;
+      }
+      else if(result.model) {
+         this.preview = result.model;
+         this.previewError = null;
+         this.answeredRevision = revision;
+      }
+
+      if(revision === this.revision && this.pendingCommit) {
+         const commit = this.pendingCommit;
+         this.pendingCommit = null;
+         commit(answered);
+      }
+   }
+
+   private get answered(): boolean {
+      return this.answeredRevision === this.revision;
+   }
+
+   // sends the current draft now, then commits with its answer
+   private flush(commit: (answered: boolean) => void): void {
+      this.pendingCommit = commit;
+      this.queue.next(true);
    }
 
    ngOnDestroy(): void {
@@ -135,7 +167,8 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    }
 
    edited(): void {
-      this.queue.next();
+      this.revision++;
+      this.queue.next(!!this.pendingCommit);
    }
 
    get entries(): RowEntry[] {
@@ -366,10 +399,18 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    }
 
    ok(): void {
-      this.onCommit.emit({
+      // never blocked: a failed preview leaves the last flat text
+      const emit = () => this.onCommit.emit({
          draft: this.draft, toPlain: false, plainValue: null,
          flatText: this.preview?.flatText ?? null
       });
+
+      if(this.answered) {
+         emit();
+      }
+      else {
+         this.flush(emit);
+      }
    }
 
    @HostListener("keydown.escape")
@@ -378,12 +419,26 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    }
 
    async convertToPlain(): Promise<void> {
-      if(await this.confirm("_#(js:Convert to Plain Title)",
+      if(!await this.confirm("_#(js:Convert to Plain Title)",
          "_#(js:The rich title's layout, fonts and colours will be lost.)"))
       {
-         this.onCommit.emit({
-            draft: null, toPlain: true, plainValue: this.preview?.plainValue ?? null,
-            flatText: null
+         return;
+      }
+
+      const emit = () => this.onCommit.emit({
+         draft: this.draft, toPlain: true, plainValue: this.preview?.plainValue ?? null,
+         flatText: null
+      });
+
+      if(this.answered) {
+         emit();
+      }
+      else {
+         // a failed preview shows its error and converts nothing
+         this.flush(answered => {
+            if(answered) {
+               emit();
+            }
          });
       }
    }

@@ -192,6 +192,30 @@
   }
 }
 
+// A rich lane's strip: right-aligned, and its buttons stay tab stops, so it is transparent and
+// unclickable at rest rather than hidden. Assembly-hover reveal is in _moving-resize.scss
+.mini-toolbar.mini-toolbar--rich-lane {
+  visibility: visible;
+}
+
+.mini-toolbar--rich-lane .mini-toolbar-container {
+  margin-left: auto;
+  opacity: 0;
+}
+
+.mini-toolbar--rich-lane .mini-toolbar-button-group {
+  pointer-events: none;
+}
+
+.mini-toolbar--rich-lane:not(.hidden-mini-toolbar):hover .mini-toolbar-container,
+.mini-toolbar--rich-lane:not(.hidden-mini-toolbar):has(:focus-visible) .mini-toolbar-container {
+  opacity: 1;
+}
+
+.mini-toolbar--rich-lane:not(.hidden-mini-toolbar):hover .mini-toolbar-button-group,
+.mini-toolbar--rich-lane:not(.hidden-mini-toolbar):has(:focus-visible) .mini-toolbar-button-group {
+  pointer-events: all;
+}
 // The corner pill floats over the assembly with no lane behind it, so it carries a shadow. It has
 // no tone, so it keeps the base pill's fill, border and radius.
 .mini-toolbar--corner .mini-toolbar-container {

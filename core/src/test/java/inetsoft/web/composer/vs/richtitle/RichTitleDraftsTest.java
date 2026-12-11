@@ -32,6 +32,7 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.awt.Insets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -168,6 +169,98 @@ class RichTitleDraftsTest {
       assertEquals(2, title.getRuns().size());
       assertEquals("r5", title.getRuns().get(1).getId());
       assertNull(((TextRun) title.getRuns().get(1)).getFont());
+   }
+
+   @Test
+   void negativeSizesBecomeZero() {
+      RichTitleDraft draft = RichTitleDrafts.fromPlain("x");
+      draft.getRows().get(0).setHeight(-5);
+      RichTitleDraft.Box box = new RichTitleDraft.Box();
+      box.setRadius(-3);
+      RichTitleDraft.Padding padding = new RichTitleDraft.Padding();
+      padding.setTop(-1);
+      padding.setLeft(-2);
+      padding.setBottom(4);
+      padding.setRight(-8);
+      box.setPadding(padding);
+      draft.getCells().get(0).setBox(box);
+
+      RichTitle title = RichTitleDrafts.toRichTitle(draft);
+
+      assertEquals(0, title.getRows().get(0).getHeight());
+      CellBox out = title.getCells().get(0).getBox();
+      assertEquals(0, out.getRadius());
+      assertEquals(new Insets(0, 0, 4, 0), out.getPadding());
+   }
+
+   @Test
+   void aDraftFarOverTheBoundsIsCut() {
+      RichTitleDraft draft = RichTitleDrafts.fromPlain("x");
+
+      for(int i = 0; i < 150; i++) {
+         draft.getColumns().add(new RichTitleDraft.Column());
+         draft.getRows().add(new RichTitleDraft.Row());
+      }
+
+      List<RichTitleDraft.Run> runs = draft.getCells().get(0).getRuns();
+
+      for(int i = 0; i < 600; i++) {
+         runs.add(run("r" + (i + 1), "a"));
+      }
+
+      for(int i = 0; i < 1200; i++) {
+         RichTitleDraft.Cell cell = new RichTitleDraft.Cell();
+         cell.setRow(1);
+         cell.getRuns().add(run("s" + i, "b"));
+         draft.getCells().add(cell);
+      }
+
+      RichTitle title = RichTitleDrafts.toRichTitle(draft);
+
+      assertEquals(100, title.getColumns().size());
+      assertEquals(100, title.getRows().size());
+      assertEquals(1000, title.getRuns().size());
+      assertTrue(title.getCells().size() <= 1000, "cells: " + title.getCells().size());
+      assertEquals(601, title.getCells().get(0).getRuns().size(), "the first cell keeps its runs");
+   }
+
+   @Test
+   void aTitleOverTheDialogCapsStillConverts() {
+      RichTitleDraft draft = RichTitleDrafts.fromPlain("x");
+
+      for(int i = 0; i < 6; i++) {
+         draft.getRows().add(new RichTitleDraft.Row());
+      }
+
+      for(int i = 0; i < 4; i++) {
+         draft.getColumns().add(new RichTitleDraft.Column());
+      }
+
+      for(int i = 0; i < 12; i++) {
+         draft.getCells().get(0).getRuns().add(run("r" + (i + 1), "a"));
+      }
+
+      RichTitle title = RichTitleDrafts.toRichTitle(draft);
+
+      assertEquals(7, title.getRows().size());
+      assertEquals(5, title.getColumns().size());
+      assertEquals(13, title.getRuns().size());
+   }
+
+   @Test
+   void theDraftCarriesTheEffectiveMark() {
+      RichTitle title = new RichTitle();
+      TitleCell cell = new TitleCell(0, 0);
+      cell.getRuns().add(new TextRun("r7", "a"));
+      title.getCells().add(cell);
+      title.setRunIdMark(3);
+
+      assertEquals(7, title.getEffectiveRunIdMark());
+      assertEquals(7, RichTitleDrafts.fromRichTitle(title).getRunIdMark());
+
+      title.setRunIdMark(9);
+
+      assertEquals(9, RichTitleDrafts.fromRichTitle(title).getRunIdMark());
    }
 
    @Test

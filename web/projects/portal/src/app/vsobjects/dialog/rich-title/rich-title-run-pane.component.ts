@@ -22,7 +22,9 @@ import { DynamicComboBox } from "../../../widget/dynamic-combo-box/dynamic-combo
 import { ScriptPaneTreeModel } from "../../../widget/dialog/script-pane/script-pane-tree-model";
 import { FontPane } from "../../../widget/font-pane/font-pane.component";
 import { RichTitleCellDraft, RichTitleDraft, RichTitleRunDraft } from "./rich-title-draft";
-import { coveringCell, moveRunToColumn } from "./rich-title-draft-ops";
+import {
+   capMessage, coveringCell, moveRunToColumn, RICH_TITLE_CAPS
+} from "./rich-title-draft-ops";
 import { RichTitleColorField } from "./rich-title-color-field.component";
 
 const FORMAT_TYPE = "inetsoft.web.adhoc.model.FormatInfoModel";
@@ -55,14 +57,17 @@ export class RichTitleRunPane {
    get columns(): RunColumnOption[] {
       return this.draft.columns.map((_, index) => {
          const cover = coveringCell(this.draft, this.cell.row, index);
+         const target = cover ? null : this.draft.cells.find(
+            c => c !== this.cell && c.row === this.cell.row && c.col === index);
+         const full = !!target && target.runs.length >= RICH_TITLE_CAPS.runsPerCell;
 
          return {
             index,
             label: cover ?
                `${index + 1} (_#(js:Covered by the cell in row) ${cover.row + 1}, ` +
                   `_#(js:column) ${cover.col + 1})` :
-               String(index + 1),
-            disabled: !!cover
+               full ? `${index + 1} (${capMessage("runs")})` : String(index + 1),
+            disabled: !!cover || full
          };
       });
    }
@@ -114,12 +119,15 @@ export class RichTitleRunPane {
       this.changed.emit();
    }
 
-   setColumn(col: string): void {
-      if(moveRunToColumn(this.draft, this.cell, this.run, +col)) {
+   setColumn(select: HTMLSelectElement): void {
+      if(moveRunToColumn(this.draft, this.cell, this.run, +select.value)) {
          this.cell = this.draft.cells.find(c => c.runs.includes(this.run));
+         this.changed.emit();
       }
-
-      this.changed.emit();
+      else {
+         // the run stays put, so show its column again
+         select.value = String(this.cell.col);
+      }
    }
 
    setBreakBefore(on: boolean): void {

@@ -601,6 +601,55 @@ class ComposerObjectServiceTest {
    }
 
    @Test
+   void convertingToPlainTakesTheDraftsSingleRunAsWritten() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      ChartVSAssembly chart = richChart(vs, true);
+      chart.getChartInfo().setRichTitle(
+         RichTitleDrafts.toRichTitle(RichTitleDrafts.fromPlain("Stored")));
+
+      changeRichTitle(vs, "Chart1", RichTitleDrafts.fromPlain("=edited"), true);
+
+      assertEquals("=edited", chart.getChartInfo().getTitleValue());
+      assertNull(chart.getChartInfo().getRichTitle());
+      verify(coreLifecycleService, times(1)).refreshVSAssembly(rvs, chart, dispatcher);
+   }
+
+   @Test
+   void convertingToPlainFlattensTheDraftsRuns() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      ChartVSAssembly chart = richChart(vs, true);
+      chart.getChartInfo().setRichTitle(
+         RichTitleDrafts.toRichTitle(RichTitleDrafts.fromPlain("Stored")));
+      RichTitleDraft two = RichTitleDrafts.fromPlain("Revenue");
+      two.getColumns().add(new RichTitleDraft.Column());
+      RichTitleDraft.Cell cell = new RichTitleDraft.Cell();
+      cell.setCol(1);
+      RichTitleDraft.Run run = new RichTitleDraft.Run();
+      run.setId("r2");
+      run.setValue("Q4");
+      cell.getRuns().add(run);
+      two.getCells().add(cell);
+
+      changeRichTitle(vs, "Chart1", two, true);
+
+      assertEquals("Revenue · Q4", chart.getChartInfo().getTitleValue());
+      assertNull(chart.getChartInfo().getRichTitle());
+   }
+
+   @Test
+   void anEventWithNoDraftThatIsNotAConversionDoesNothing() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      ChartVSAssembly chart = richChart(vs, true);
+      chart.getChartInfo().setUserTitleHeight(true);
+
+      changeRichTitle(vs, "Chart1", null, false);
+
+      assertNull(chart.getChartInfo().getRichTitle());
+      assertTrue(chart.getChartInfo().isUserTitleHeight());
+      verify(coreLifecycleService, never()).refreshVSAssembly(any(), any(VSAssembly.class), any());
+   }
+
+   @Test
    void anUnmarkedChartIsRefused() throws Exception {
       Viewsheet vs = new Viewsheet();
       ChartVSAssembly chart = richChart(vs, false);

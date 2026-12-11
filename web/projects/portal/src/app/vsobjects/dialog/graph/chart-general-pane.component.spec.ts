@@ -127,7 +127,7 @@ describe("ChartGeneralPane rich title", () => {
       expect(tp.flatTitle).toBeNull();
    });
 
-   it("cancellingTheNestedDialogKeepsTheDraft", () => {
+   it("keeps the draft when the nested dialog is cancelled", () => {
       const comp = pane({
          titlePropPaneModel: {visible: true, title: "t", richTitle: draftFromPlain("old"),
                               richTitleMarked: true, flatTitle: "old"}

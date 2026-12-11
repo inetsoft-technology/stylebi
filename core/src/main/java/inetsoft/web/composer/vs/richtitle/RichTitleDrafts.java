@@ -38,7 +38,7 @@ public final class RichTitleDrafts {
 
    public static RichTitleDraft fromRichTitle(RichTitle title) {
       RichTitleDraft draft = new RichTitleDraft();
-      draft.setRunIdMark(title.getRunIdMark());
+      draft.setRunIdMark(title.getEffectiveRunIdMark());
 
       for(TitleColumn column : title.getColumns()) {
          RichTitleDraft.Column c = new RichTitleDraft.Column();
@@ -118,6 +118,10 @@ public final class RichTitleDrafts {
       return r;
    }
 
+   /**
+    * Converts a draft. Negative sizes become 0, and a draft past the size bounds loses its
+    * excess columns, rows, cells and runs.
+    */
    public static RichTitle toRichTitle(RichTitleDraft draft) {
       RichTitle title = new RichTitle();
 
@@ -127,7 +131,7 @@ public final class RichTitleDrafts {
 
       if(draft.getColumns() != null) {
          for(RichTitleDraft.Column c : draft.getColumns()) {
-            if(c != null) {
+            if(c != null && title.getColumns().size() < MAX_COLUMNS) {
                title.getColumns().add(new TitleColumn(
                   parseEnum(TitleColumn.Width.class, c.getWidth(), TitleColumn.Width.AUTO),
                   parseEnum(TitleColumn.Align.class, c.getAlign(), TitleColumn.Align.START)));
@@ -137,18 +141,22 @@ public final class RichTitleDrafts {
 
       if(draft.getRows() != null) {
          for(RichTitleDraft.Row r : draft.getRows()) {
-            if(r != null) {
+            if(r != null && title.getRows().size() < MAX_ROWS) {
                title.getRows().add(new TitleRow(
-                  r.getHeight(),
+                  Math.max(0, r.getHeight()),
                   parseEnum(TitleRow.VAlign.class, r.getVAlign(), TitleRow.VAlign.BASELINE)));
             }
          }
       }
 
       if(draft.getCells() != null) {
+         int runs = 0;
+
          for(RichTitleDraft.Cell c : draft.getCells()) {
-            if(c != null) {
-               title.getCells().add(toCell(c));
+            if(c != null && title.getCells().size() < MAX_CELLS) {
+               TitleCell cell = toCell(c, MAX_RUNS - runs);
+               runs += cell.getRuns().size();
+               title.getCells().add(cell);
             }
          }
       }
@@ -158,7 +166,7 @@ public final class RichTitleDrafts {
       return title;
    }
 
-   private static TitleCell toCell(RichTitleDraft.Cell c) {
+   private static TitleCell toCell(RichTitleDraft.Cell c, int maxRuns) {
       TitleCell cell = new TitleCell(c.getRow(), c.getCol());
       cell.setRowSpan(Math.max(1, c.getRowSpan()));
       cell.setColSpan(Math.max(1, c.getColSpan()));
@@ -169,12 +177,13 @@ public final class RichTitleDrafts {
          CellBox box = new CellBox();
          box.setBackground(RunColor.parse(b.getBackground()));
          box.setForeground(RunColor.parse(b.getForeground()));
-         box.setRadius(b.getRadius());
+         box.setRadius(Math.max(0, b.getRadius()));
          box.setFill(b.isFill());
 
          if(b.getPadding() != null) {
             RichTitleDraft.Padding p = b.getPadding();
-            box.setPadding(new Insets(p.getTop(), p.getLeft(), p.getBottom(), p.getRight()));
+            box.setPadding(new Insets(Math.max(0, p.getTop()), Math.max(0, p.getLeft()),
+                                      Math.max(0, p.getBottom()), Math.max(0, p.getRight())));
          }
 
          cell.setBox(box);
@@ -182,6 +191,10 @@ public final class RichTitleDrafts {
 
       if(c.getRuns() != null) {
          for(RichTitleDraft.Run r : c.getRuns()) {
+            if(cell.getRuns().size() >= maxRuns) {
+               break;
+            }
+
             if(r != null && "text".equals(r.getType())) {
                cell.getRuns().add(toRun(r));
             }
@@ -261,4 +274,10 @@ public final class RichTitleDrafts {
          return def;
       }
    }
+
+   // far above the dialog's caps; only guard the server against an oversized request
+   private static final int MAX_ROWS = 100;
+   private static final int MAX_COLUMNS = 100;
+   private static final int MAX_CELLS = 1000;
+   private static final int MAX_RUNS = 1000;
 }

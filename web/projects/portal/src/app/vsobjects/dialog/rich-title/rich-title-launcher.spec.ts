@@ -114,6 +114,16 @@ describe("rich title launcher", () => {
       expect(instance.rich).toBe(false);
    });
 
+   it("leaves the object id off a seeded window, whose host dialog owns the change", () => {
+      const seed: RichTitleDialogModel = { draft: draft(), rich: true };
+      openRichTitleDialog({ modelService, dialogService },
+                          { runtimeId: "rt1", objectId: "Chart1", variableValues: [], seed },
+                          vi.fn());
+      expect(dialogService.open).toHaveBeenCalledTimes(1);
+      expect(dialogService.open.mock.calls[0][1].objectId).toBeUndefined();
+      expect(instance.objectId).toBe("Chart1");
+   });
+
    it("calls onResult once when the dialog commits", async () => {
       vi.useFakeTimers();
       const onResult = vi.fn();

@@ -3543,6 +3543,13 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    }
 
    /**
+    * @return the dynamic values of the title, the plain value and the rich title's runs.
+    */
+   public List<DynamicValue> getTitleDynamicValues() {
+      return titleInfo.getViewDynamicValues();
+   }
+
+   /**
     * Set the rich title.
     * @param richTitle the rich title, or null for a plain text title.
     */

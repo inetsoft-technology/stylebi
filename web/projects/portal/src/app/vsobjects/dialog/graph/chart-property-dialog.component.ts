@@ -31,8 +31,9 @@ import { VSAssemblyScriptPane } from "../../../widget/dialog/vsassembly-script-p
 import { HierarchyPropertyPane } from "../cube/hierarchy-property-pane.component";
 import { ChartLinePane } from "./chart-line-pane.component";
 import { ChartAdvancedPane } from "./chart-advanced-pane.component";
-import { NgbNav, NgbNavItem, NgbNavLink, NgbNavLinkBase, NgbNavContent, NgbNavOutlet } from "@ng-bootstrap/ng-bootstrap";
-import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
+import {
+   NgbModal, NgbNav, NgbNavItem, NgbNavLink, NgbNavLinkBase, NgbNavContent, NgbNavOutlet
+} from "@ng-bootstrap/ng-bootstrap";
 import { ComponentTool } from "../../../common/util/component-tool";
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
 

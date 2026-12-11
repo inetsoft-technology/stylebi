@@ -108,7 +108,7 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
    /**
     * @return the larger of the mark and the highest {@code rN} id in use.
     */
-   private int effectiveMark() {
+   public int getEffectiveRunIdMark() {
       return Math.max(runIdMark, highestRunId(getRuns()));
    }
 
@@ -137,7 +137,7 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
     * @return an id above every one issued so far, and records it in the mark.
     */
    public String nextRunId() {
-      int max = effectiveMark();
+      int max = getEffectiveRunIdMark();
 
       if(max == Integer.MAX_VALUE) {
          Set<String> used = new HashSet<>();
@@ -184,9 +184,10 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
 
       runIdMark = Math.max(runIdMark, highestRunId(runs));
    }
+
    @Override
    public void writeXML(PrintWriter writer) {
-      int mark = effectiveMark();
+      int mark = getEffectiveRunIdMark();
       writer.println("<richTitle" +
                      (mark > highestRunId(getRuns()) ? " runIdMark=\"" + mark + "\"" : "") + ">");
 
@@ -416,12 +417,12 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
 
       RichTitle title = (RichTitle) obj;
       return columns.equals(title.columns) && rows.equals(title.rows) &&
-         cells.equals(title.cells) && effectiveMark() == title.effectiveMark();
+         cells.equals(title.cells) && getEffectiveRunIdMark() == title.getEffectiveRunIdMark();
    }
 
    @Override
    public int hashCode() {
-      return Objects.hash(columns, rows, cells, effectiveMark());
+      return Objects.hash(columns, rows, cells, getEffectiveRunIdMark());
    }
 
    private static final Pattern RUN_ID = Pattern.compile("r(\\d+)");

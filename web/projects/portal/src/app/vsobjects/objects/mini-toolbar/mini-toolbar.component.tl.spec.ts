@@ -1117,3 +1117,119 @@ describe("MiniToolbar state marker (#83893)", () => {
       expect(container.querySelector(".mini-toolbar-chip-clear")).toBeNull();
    });
 });
+
+// A rich title fills its lane, so its strip keeps every action as an ordinary hover strip, sitting
+// right-aligned in the lane. Its buttons stay tab stops at rest, so the strip is transparent and
+// takes no clicks there instead of being visibility: hidden.
+describe("MiniToolbar rendered - rich title lane strip", () => {
+   async function renderRichLane(forceHide: boolean = false) {
+      const miniToolbarService = new MiniToolbarService(
+         { runOutsideAngular: (fn: () => any) => fn() } as any);
+
+      return render(MiniToolbar, {
+         providers: [
+            { provide: ContextProvider, useValue: { composer: false, vsWizard: false, binding: false } },
+            { provide: MiniToolbarService, useValue: miniToolbarService },
+            { provide: PopComponentService, useValue: { isPopComponentShow: () => false } }
+         ],
+         componentInputs: {
+            actions: {
+               showingActions: [
+                  new AssemblyActionGroup([makeAction("chart show-data")]),
+                  new AssemblyActionGroup([makeAction("more actions")])
+               ]
+            } as any,
+            top: 10,
+            left: 0,
+            width: 100,
+            assembly: "Chart1",
+            anchorInTitleLane: true,
+            richTitleLane: true,
+            forceHide
+         }
+      });
+   }
+
+   it("right-aligns the pill in the lane", async () => {
+      const { fixture } = await renderRichLane();
+      const host: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar");
+      const pill: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar-container");
+
+      expect(host.classList.contains("mini-toolbar--rich-lane")).toBe(true);
+      expect(host.style.width).toBe("100px");
+      expect(window.getComputedStyle(pill).marginLeft).toBe("auto");
+   });
+
+   it("at rest: keeps its buttons tab stops, transparent and out of hit-testing", async () => {
+      const { fixture } = await renderRichLane();
+      const host: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar");
+      const pill: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar-container");
+      const groups = Array.from<HTMLElement>(
+         fixture.nativeElement.querySelectorAll(".mini-toolbar-button-group"));
+
+      expect(window.getComputedStyle(host).visibility).not.toBe("hidden");
+      expect(window.getComputedStyle(pill).visibility).not.toBe("hidden");
+      expect(window.getComputedStyle(pill).opacity).toBe("0");
+      expect(groups.length).toBe(2);
+      groups.forEach(g => {
+         expect(window.getComputedStyle(g).pointerEvents).toBe("none");
+         expect(window.getComputedStyle(g).display).not.toBe("none");
+      });
+   });
+
+   it("stays hidden once dismissed", async () => {
+      const { fixture } = await renderRichLane(true);
+      const host: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar");
+
+      expect(window.getComputedStyle(host).visibility).toBe("hidden");
+   });
+
+   it("reveals on strip hover and keyboard focus, never on a dismissed strip", async () => {
+      await renderRichLane();
+      const styleText = Array.from(document.querySelectorAll("style"))
+         .map(s => s.textContent)
+         .join("\n");
+
+      for(const state of [":hover", ":has\\([^)]*:focus-visible\\)"]) {
+         const lane = "\\.mini-toolbar--rich-lane[^{},]*:not\\(\\.hidden-mini-toolbar\\)[^{},]*" +
+            state + "[^{},]*";
+         expect(styleText).toMatch(
+            new RegExp(lane + "\\.mini-toolbar-container[^{},]*[,{][^}]*opacity:\\s*1"));
+         expect(styleText).toMatch(
+            new RegExp(lane + "\\.mini-toolbar-button-group[^{},]*[,{][^}]*pointer-events:\\s*all"));
+      }
+   });
+
+   // The TL render injects only component styles, so the global rule is read as source.
+   it("reveals on assembly hover and on keyboard focus in the chart, from the global stylesheet", () => {
+      const source = readFileSync(
+         join(dirname(fileURLToPath(import.meta.url)), "../../../../scss/internal/_moving-resize.scss"),
+         "utf-8").replace(/\r\n/g, "\n");
+      const reveals = new RegExp([
+         ".vs-object-parent-container:not(.popup-showing):hover + mini-toolbar > ",
+         ".object-editor:not(.moving-resizing):hover + mini-toolbar > ",
+         ".vs-object-container:hover ",
+         ".force-show-toolbar.vs-object-parent-container + mini-toolbar > ",
+         ".vs-object-parent-container:not(.popup-showing):has(:focus-visible) + mini-toolbar > ",
+         "mini-toolbar:has(:focus-visible) > "
+      ].map(prefix => (prefix + ".mini-toolbar--rich-lane:not(.hidden-mini-toolbar)")
+         .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(",\\s*") + "\\s*\\{");
+      const m = reveals.exec(source);
+
+      expect(m).not.toBeNull();
+      let depth = 1;
+      let i = m.index + m[0].length;
+
+      while(depth > 0 && i < source.length) {
+         depth += source[i] == "{" ? 1 : source[i] == "}" ? -1 : 0;
+         i++;
+      }
+
+      const body = source.substring(m.index + m[0].length, i);
+      expect(body).toMatch(/(^|\n)\s*\.mini-toolbar-container\s*\{[^}]*opacity:\s*1;/);
+      expect(body).toMatch(
+         /\.mini-toolbar-container \.mini-toolbar-button-group\s*\{\s*pointer-events:\s*all;/);
+      // the old visibility-only focus rule is gone
+      expect(source).not.toMatch(/mini-toolbar--rich-lane\s*\{\s*visibility:\s*visible/);
+   });
+});

@@ -47,8 +47,9 @@ export interface RichTitleLauncherArgs {
 export function openRichTitleDialog(deps: RichTitleLauncherDeps, args: RichTitleLauncherArgs,
                                     onResult: (r: RichTitleDialogResult) => void): void
 {
+   // a seeded window belongs to the host dialog, which reports the object change itself
    if(args.seed) {
-      open(deps, args, args.seed, onResult);
+      open(deps, args, args.seed, onResult, false);
       return;
    }
 
@@ -56,18 +57,19 @@ export function openRichTitleDialog(deps: RichTitleLauncherDeps, args: RichTitle
       Tool.byteEncode(args.runtimeId);
    deps.modelService.getModel<RichTitleDialogModel>(uri).subscribe(model => {
       if(model) {
-         open(deps, args, model, onResult);
+         open(deps, args, model, onResult, true);
       }
    });
 }
 
 function open(deps: RichTitleLauncherDeps, args: RichTitleLauncherArgs,
-              model: RichTitleDialogModel, onResult: (r: RichTitleDialogResult) => void): void
+              model: RichTitleDialogModel, onResult: (r: RichTitleDialogResult) => void,
+              ownsObject: boolean): void
 {
    const dialog = ComponentTool.showDialog(
       deps.dialogService, RichTitleDialog, onResult,
-      { windowClass: "rich-title-dialog-window", popup: true, objectId: args.objectId,
-        limitResize: false });
+      { windowClass: "rich-title-dialog-window", popup: true,
+        objectId: ownsObject ? args.objectId : undefined, limitResize: false });
    dialog.draft = model.draft;
    dialog.rich = model.rich;
    dialog.runtimeId = args.runtimeId;

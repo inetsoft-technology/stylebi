@@ -21,6 +21,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.execution.AssetDataCache;
+import inetsoft.report.composition.execution.DataMap;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.internal.Util;
 import inetsoft.report.lens.xnode.XNodeTableLens;
@@ -29,8 +30,11 @@ import inetsoft.uql.XTable;
 import inetsoft.uql.asset.EmbeddedTableAssembly;
 import inetsoft.uql.asset.MirrorTableAssembly;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
+import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.VizContext;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
@@ -166,6 +170,8 @@ class RichTitleDialogServiceTest {
 
    @Test
    void aSetHeightBelowTheContentIsTooTall() throws Exception {
+      // a plain chart's set height is cleared on OK, so only a rich one keeps it
+      info().setRichTitle(RichTitleDrafts.toRichTitle(RichTitleDrafts.fromPlain("Old")));
       RichTitlePreviewRequest request = request(RichTitleDrafts.fromPlain("Sales"));
       request.setUserTitleHeight(true);
       request.setTitleHeight(10);
@@ -180,6 +186,95 @@ class RichTitleDialogServiceTest {
 
       assertFalse(model.isTooTall());
       assertEquals(0, model.getSetHeight());
+   }
+
+   @Test
+   void aPlainChartPreviewsWithoutItsSetHeight() throws Exception {
+      ChartVSAssemblyInfo info = info();
+      assertNull(info.getRichTitle(), "premise: a plain chart");
+      info.setUserTitleHeight(true);
+      info.setTitleHeightValue(40);
+
+      RichTitlePreviewModel model = service.preview(
+         id(), CHART, request(RichTitleDrafts.fromPlain("Sales")), null);
+
+      assertEquals(0, model.getSetHeight());
+      assertNotEquals(40, model.getLaneHeight(), "the density height, as after OK");
+      assertTrue(info().isUserTitleHeight(), "the stored chart is untouched");
+
+      RichTitlePreviewRequest request = request(RichTitleDrafts.fromPlain("Sales"));
+      request.setUserTitleHeight(true);
+      request.setTitleHeight(40);
+      model = service.preview(id(), CHART, request, null);
+
+      assertEquals(0, model.getSetHeight(), "after the property dialog's overrides too");
+   }
+
+   @Test
+   void aRichChartPreviewsWithItsSetHeight() throws Exception {
+      ChartVSAssemblyInfo info = info();
+      info.setRichTitle(RichTitleDrafts.toRichTitle(RichTitleDrafts.fromPlain("Old")));
+      info.setUserTitleHeight(true);
+      info.setTitleHeightValue(40);
+
+      RichTitlePreviewModel model = service.preview(
+         id(), CHART, request(RichTitleDrafts.fromPlain("Sales")), null);
+
+      assertEquals(40, model.getSetHeight());
+      assertEquals(40, model.getLaneHeight());
+   }
+
+   @Test
+   void theTitleBackgroundComesFirst() throws Exception {
+      ChartVSAssemblyInfo info = info();
+      info.getFormat().getUserDefinedFormat().setBackgroundValue("#123456");
+      info.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH, false).getUserDefinedFormat()
+         .setBackgroundValue("#336699");
+
+      assertEquals("#336699", previewBackground());
+   }
+
+   @Test
+   void theChartBackgroundIsNext() throws Exception {
+      ChartVSAssemblyInfo info = info();
+      VSCompositeFormat title = info.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH);
+      assertTrue(title == null || title.getUserDefinedFormat().getBackgroundValue() == null,
+                 "premise: no title background of its own");
+      info.getFormat().getUserDefinedFormat().setBackgroundValue("#123456");
+
+      assertEquals("#123456", previewBackground());
+   }
+
+   @Test
+   void theCardSurfaceIsLast() throws Exception {
+      ChartVSAssemblyInfo info = info();
+      info.seedCardSurface(VizContext.of(info));
+      assertTrue(info.getFormat().isDefaultCardTint(), "premise: the translucent card tint");
+
+      // #aaaaaa at 15% over the light page, #f8f7f4
+      assertEquals("#ecebe9", previewBackground());
+
+      info.setVizMark(VizMark.MODERN_DARK);
+      info.seedCardSurface(VizContext.of(info));
+
+      // over the dark page, #1c1b1f
+      assertEquals("#313034", previewBackground());
+   }
+
+   @Test
+   void theSampleCheckReadsOnlyAWarmCache() throws Exception {
+      RuntimeViewsheet rvs = composer.getRuntimeViewsheet();
+      ViewsheetSandbox box = box();
+      rvs.getViewsheet().getViewsheetInfo().setDesignMaxRows(SAMPLE);
+      rvs.resetRuntime();
+      AssetDataCache.getCache().clear();
+      box.resetDataMap(CHART);
+      assertEquals(SAMPLE, box.getWorksheet().getWorksheetInfo().getDesignMaxRows(),
+                   "premise: the queries read the sample size");
+      assertNull(box.getData(CHART, false, DataMap.NORMAL), "premise: a cold cache");
+
+      assertFalse(RichTitleSample.isCut(box, CHART));
+      assertNull(box.getData(CHART, false, DataMap.NORMAL), "the check ran no query");
    }
 
    @Test
@@ -214,6 +309,11 @@ class RichTitleDialogServiceTest {
          id(), CHART, request(RichTitleDrafts.fromPlain("=revenue")), null);
 
       assertEquals("=revenue", model.getPlainValue());
+   }
+
+   private String previewBackground() throws Exception {
+      return service.preview(id(), CHART, request(RichTitleDrafts.fromPlain("Sales")), null)
+         .getBackground();
    }
 
    private static RichTitlePreviewRequest request(RichTitleDraft draft) {

@@ -28,9 +28,21 @@ $handle-mid: calc(50% - 4px);
   visibility: visible;
 }
 
-.vs-object-parent-container:not(.popup-showing):has(:focus-visible) + mini-toolbar > .mini-toolbar--rich-lane,
-mini-toolbar:has(:focus-visible) > .mini-toolbar--rich-lane {
-  visibility: visible;
+// A rich lane's strip is transparent and unclickable at rest (mini-toolbar.component.scss); assembly
+// hover and keyboard focus in the chart reveal it
+.vs-object-parent-container:not(.popup-showing):hover + mini-toolbar > .mini-toolbar--rich-lane:not(.hidden-mini-toolbar),
+.object-editor:not(.moving-resizing):hover + mini-toolbar > .mini-toolbar--rich-lane:not(.hidden-mini-toolbar),
+.vs-object-container:hover .mini-toolbar--rich-lane:not(.hidden-mini-toolbar),
+.force-show-toolbar.vs-object-parent-container + mini-toolbar > .mini-toolbar--rich-lane:not(.hidden-mini-toolbar),
+.vs-object-parent-container:not(.popup-showing):has(:focus-visible) + mini-toolbar > .mini-toolbar--rich-lane:not(.hidden-mini-toolbar),
+mini-toolbar:has(:focus-visible) > .mini-toolbar--rich-lane:not(.hidden-mini-toolbar) {
+  .mini-toolbar-container {
+    opacity: 1;
+  }
+
+  .mini-toolbar-container .mini-toolbar-button-group {
+    pointer-events: all;
+  }
 }
 
 // The anchored strip keeps visibility: visible at rest so its kebab stays a tab stop (see

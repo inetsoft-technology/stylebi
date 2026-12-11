@@ -77,7 +77,7 @@
   <div class="shell-form-row--field">
     <div class="form-floating">
       <select class="form-control" id="rich-title-column"
-        (change)="setColumn($any($event.target).value)">
+        (change)="setColumn($any($event.target))">
         @for (option of columns; track option.index) {
           <option [value]="option.index" [disabled]="option.disabled"
             [selected]="option.index === cell.col">{{option.label}}</option>

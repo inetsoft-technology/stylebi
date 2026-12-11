@@ -30,7 +30,9 @@ import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleText;
+import inetsoft.web.composer.vs.richtitle.RichTitleDraft;
 import inetsoft.web.composer.vs.richtitle.RichTitleDrafts;
+import inetsoft.web.composer.vs.richtitle.RichTitleEvaluation;
 import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
 import inetsoft.web.composer.vs.VSObjectTreeNode;
 import inetsoft.web.composer.vs.VSObjectTreeService;
@@ -722,6 +724,9 @@ public class ComposerObjectService {
       }
 
       RichTitle stored = info.getRichTitle();
+      RichTitleDraft draft = event.getDraft();
+      ViewsheetSandbox box = rvs.getViewsheetSandbox().orElse(null);
+      String name = assembly.getAbsoluteName();
 
       if(event.isToPlain()) {
          if(stored == null) {
@@ -729,11 +734,18 @@ public class ComposerObjectService {
          }
 
          VSCompositeFormat titleFormat = info.getFormatInfo().getFormat(TITLEPATH, false);
-         info.setTitleValue(RichTitleText.plainValue(stored, titleFormat));
+         // the dialog's unsaved draft wins over the stored title
+         String plain = draft == null ? RichTitleText.plainValue(stored, titleFormat) :
+            RichTitleEvaluation.plainValue(box, name, RichTitleDrafts.toRichTitle(draft),
+                                           titleFormat);
+         info.setTitleValue(plain);
          info.setRichTitle(null);
       }
+      else if(draft == null) {
+         return null;
+      }
       else {
-         info.setRichTitle(RichTitleDrafts.toRichTitle(event.getDraft()));
+         info.setRichTitle(RichTitleDrafts.toRichTitle(draft));
 
          if(stored == null) {
             info.setUserTitleHeight(false);
@@ -741,6 +753,8 @@ public class ComposerObjectService {
          }
       }
 
+      // the new values have no runtime value until run
+      RichTitleEvaluation.execute(box, name, info.getTitleDynamicValues());
       coreLifecycleService.refreshVSAssembly(rvs, assembly, dispatcher);
       return null;
    }
