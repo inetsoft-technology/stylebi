@@ -880,11 +880,12 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
    }
 
    /**
-    * Where the label text of an x axis row is centred, from the top of the row. The labels sit in
-    * the lower part of the row, below the tick: ink rows 13 to 21 of a 24px row.
+    * Where the label text of an x axis row is centred, from the top of the row. On a bottom axis the
+    * labels sit in the lower part of the row, below the tick: ink rows 13 to 21 of a 24px row. On a
+    * top axis the ticks face down, toward the plot, so the labels sit in the upper part instead.
     */
    private getLabelCenter(rowSize: number): number {
-      return rowSize * 0.7;
+      return rowSize * (this.getAreaName() == "top_x_axis" ? 0.3 : 0.7);
    }
 
    public updateChartObject(): void {
