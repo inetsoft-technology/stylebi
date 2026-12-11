@@ -78,6 +78,64 @@ class WizPermissionDeniedTranslateTest {
       assertEquals(body.get("message"), body.get("errorMessage"));
    }
 
+   private static final String UUID_TEXT = "b4f2e8c1-3a7d-4e9b-8c5f-1d6e0a3b7f2c";
+
+   private static void assertNamed(WizPermissionDeniedException d) {
+      Map<String, Object> body = d.toBody();
+      Map<?, ?> resource = (Map<?, ?>) body.get("resource");
+      String display = (String) resource.get("displayName");
+      String label = (String) ((Map<?, ?>) ((java.util.List<?>) body.get("required")).get(0))
+         .get("label");
+      String message = (String) body.get("message");
+
+      assertFalse(display.isBlank(), "displayName is empty");
+      assertEquals("WRITE on " + display, label);
+      assertTrue(message.contains("save into \"" + display + "\""), message);
+      assertTrue(message.matches("(?s).*save into \"[^\"]+\".*"), message);
+      assertFalse(body.toString().contains("b4f2e8c1"), "uuid leaked: " + body);
+   }
+
+   @Test
+   void theRepositoryRootIsNamedAndTheRemedyIsForAnAdministrator() {
+      for(String path : new String[] { "/", "//" }) {
+         for(AssetEntry.Type type : new AssetEntry.Type[] { AssetEntry.Type.FOLDER,
+                                                            AssetEntry.Type.REPOSITORY_FOLDER })
+         {
+            WizPermissionDeniedException d = WizPermissionDeniedException.translate(
+               denied(ResourceAction.WRITE, type, path));
+
+            assertEquals(WizPermissionDeniedException.Code.FOLDER_WRITE_DENIED, d.getCode());
+            assertNamed(d);
+            assertEquals("the repository root",
+                         ((Map<?, ?>) d.toBody().get("resource")).get("displayName"));
+            assertEquals("folder", ((Map<?, ?>) d.toBody().get("resource")).get("kind"));
+            assertEquals("stylebi_admin",
+                         ((Map<?, ?>) d.toBody().get("remediation")).get("actor"));
+            assertFalse(d.getMessage().contains("choose another folder"), d.getMessage());
+            assertEquals(d.getMessage(), d.toBody().get("errorMessage"));
+         }
+      }
+   }
+
+   @Test
+   void aLeadingSlashDoesNotLeakTheRootUuid() {
+      String[][] cases = {
+         { "/visualization-components-" + UUID_TEXT, "Visualization Components" },
+         { "/visualization-components-" + UUID_TEXT + "/Sub", "Visualization Components/Sub" },
+         { "/worksheet-components-" + UUID_TEXT, "Worksheet Components" },
+         { "worksheet-components-" + UUID_TEXT, "Worksheet Components" }
+      };
+
+      for(String[] c : cases) {
+         WizPermissionDeniedException d = WizPermissionDeniedException.translate(
+            denied(ResourceAction.WRITE, AssetEntry.Type.FOLDER, c[0]));
+
+         assertNamed(d);
+         assertEquals(c[1], ((Map<?, ?>) d.toBody().get("resource")).get("displayName"));
+         assertTrue(d.getMessage().contains("choose another folder"), d.getMessage());
+      }
+   }
+
    @Test
    void aSavedChartIsNamedWithoutItsUuid() {
       WizPermissionDeniedException d = WizPermissionDeniedException.translate(denied(

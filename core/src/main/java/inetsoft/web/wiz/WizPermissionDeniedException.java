@@ -159,7 +159,8 @@ public class WizPermissionDeniedException extends SecurityException {
       String message = "You do not have permission to " + verb + " \"" + display + "\". Ask a " +
          "StyleBI administrator to grant you " + need + " on it in Enterprise Manager " +
          "(Settings > Content > Repository > Security)" +
-         (code == Code.FOLDER_WRITE_DENIED ? ", or choose another folder" : "") +
+         (code == Code.FOLDER_WRITE_DENIED && !isRepositoryRoot(path) ?
+            ", or choose another folder" : "") +
          ". Retrying will not help.";
 
       return new WizPermissionDeniedException(
@@ -198,6 +199,11 @@ public class WizPermissionDeniedException extends SecurityException {
       return null;
    }
 
+   /** True for the repository root: a path of nothing but slashes. */
+   private static boolean isRepositoryRoot(String path) {
+      return path != null && !path.isEmpty() && path.chars().allMatch(c -> c == '/');
+   }
+
    /**
     * What a person is shown for {@code path}: a wiz folder root by name, the rest of a path under
     * it as is, and any UUID segment (a conversation's working copy) replaced.
@@ -207,11 +213,25 @@ public class WizPermissionDeniedException extends SecurityException {
          return "this item";
       }
 
+      int start = 0;
+
+      while(start < path.length() && path.charAt(start) == '/') {
+         start++;
+      }
+
+      if(start == path.length()) {
+         return REPOSITORY_ROOT;
+      }
+
       String shown = path;
       String components = "visualization-components-";
       String worksheets = "worksheet-components-";
 
-      if(shown.startsWith(components) || shown.startsWith(worksheets)) {
+      // a leading slash must not hide the root name, or its UUID would be shown
+      String trimmed = path.substring(start);
+
+      if(trimmed.startsWith(components) || trimmed.startsWith(worksheets)) {
+         shown = trimmed;
          int slash = shown.indexOf('/');
          String root = shown.startsWith(components) ? "Visualization Components" :
             "Worksheet Components";
@@ -282,6 +302,7 @@ public class WizPermissionDeniedException extends SecurityException {
       return body;
    }
 
+   private static final String REPOSITORY_ROOT = "the repository root";
    private static final Pattern UUID_SEGMENT = Pattern.compile(
       "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
    private final Code code;
