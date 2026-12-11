@@ -1509,6 +1509,130 @@ wizard-binding-tree .bg-node-selected {
   color: var(--inet-viz-sorted-color) !important;
 }
 
+// Table / crosstab sort button and crosstab drill +/- chip: the chart pill look (#83864).
+// Modern look only: every rule is under .viz-modern (the content mark); the unscoped base rules
+// above and in base-table.scss are untouched, so classic dashboards and Modern visualization off
+// keep today's look. Needs :has(), color-mix() and filter: drop-shadow(). This block must stay after
+// the sort-button fill rules above, and must use only compound selectors rooted at td.table-cell
+// (header-sort-mask.spec.ts reads the bare dark-scope rule form and the bare modern-scope rule form).
+/* ---- SORT BUTTON, one column (S4) ---- */
+/* the 24x24 hit box and right:2px stay; the pill circle is drawn at (10,10) so it stays inside the cell */
+.viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort {
+  overflow: visible; padding: 0 4px 4px 0; gap: 2px;
+}
+/* the axis sort icon's chevrons (chart-axis-area.component.scss .axis__sort-icon--surface): 5px squares, 2px stroke */
+.viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort::before,
+.viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort::after {
+  box-sizing: border-box; width: 5px; height: 5px; border: 0; transform: rotate(45deg);
+}
+.viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort::before { border-left: 2px solid currentColor; border-top: 2px solid currentColor; margin-top: 3px; }
+.viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort::after  { border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; margin-bottom: 3px; }
+/* rest .6 (2.15:1 light, 3.59:1 dark; soft cue), cell or button hover 1 */
+.viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort:not(.col-sorted) { opacity: .6; }
+.viz-modern td.table-cell:hover i.sort-button.vs-header-cell-button-sort:not(.col-sorted),
+.viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort:hover { opacity: 1; }
+/* pill only on button hover and on a sorted column: axis formula, ring = 55% of the ink, axis shadow */
+.viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort:hover,
+.viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted {
+  background: radial-gradient(circle at 10px 10px, var(--sort-bg, var(--inet-toolbar-bg-color)) 8px, color-mix(in srgb, currentColor 55%, transparent) 8.5px, color-mix(in srgb, currentColor 55%, transparent) 9px, transparent 9.5px);
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .18));
+}
+/* crosstab only: with a pointer that can hover, the sort arrows of a sorted header are hidden at rest (the header cell stays clean, the drill chip and the arrow show on hover; a touch screen keeps them visible at .6); neutral ink at .85 while the header cell is hovered, brown + pill on button hover. The table keeps brown + pill on a sorted column. */
+.viz-modern vs-crosstab td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted:not(:hover) { background-image: none; filter: none; opacity: .6; color: var(--inet-icon-color) !important; }
+@media (hover: hover) {
+  .viz-modern vs-crosstab td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted:not(:hover) { opacity: 0; }
+}
+.viz-modern vs-crosstab td.table-cell:hover i.sort-button.vs-header-cell-button-sort.col-sorted:not(:hover) { opacity: .85; }
+/* dark-marked scope: the icon ink (--inet-ui-neutral-color) is not dark-aware, lift it to the viz dark text token */
+.viz-modern.viz-dark td.table-cell i.sort-button.vs-header-cell-button-sort:not(.col-sorted) { color: var(--inet-viz-text-dark) !important; }
+
+/* needs :has(): without it the badge keeps its single-sort look (a plain number badge); supported since Chrome/Edge 105, Safari 15.4, Firefox 121 */
+@supports selector(:has(*)) {
+  /* ---- SORT BUTTON, multi-column sort (M1): [number][active chevron] capsule ---- */
+  .viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted:has(> .sort-number):not(.sort-narrow) {
+    box-sizing: border-box; width: 40px; height: 20px; padding: 0 7px; gap: 3px; flex-direction: row; justify-content: center;
+    border: 1px solid color-mix(in srgb, currentColor 55%, transparent); border-radius: var(--inet-radius-pill);
+    background: var(--sort-bg, var(--inet-toolbar-bg-color));
+  }
+  .viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted:has(> .sort-number):not(.sort-narrow) > .sort-number {
+    position: static; order: 1; margin: 0; padding: 0; background: none; color: currentColor; /* the sorted colour */
+    font-size: 13px; font-weight: bold; line-height: 1; min-width: 0;
+  }
+  .viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted:has(> .sort-number):not(.sort-narrow)::before,
+  .viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted:has(> .sort-number):not(.sort-narrow)::after { order: 2; margin: 0; }
+  /* the inactive chevron's slot becomes a transparent extension of the hit area to 24px high */
+  .viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted:has(> .sort-number):not(.sort-narrow).sort-ascending-icon::after,
+  .viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted:has(> .sort-number):not(.sort-narrow).sort-descending-icon::before {
+    content: ""; position: absolute; inset: -3px; width: auto; height: auto; border: 0; transform: none; opacity: 0;
+  }
+  /* header text room: a multi-sorted header keeps 46px for the capsule (a single sort keeps 28px) */
+  .viz-modern td.table-cell:has(i.sort-button.col-sorted:not(.sort-narrow) > .sort-number) .table-cell-content.sort-space { padding-right: 46px !important; }
+
+  /* ---- multi-column sort in a narrow column (<100px): a 20px circle with the number, direction as a small triangle (M2) ---- */
+  .viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted:has(> .sort-number).sort-narrow {
+    padding: 0; gap: 0;
+    background: radial-gradient(circle at 12px 10px, var(--sort-bg, var(--inet-toolbar-bg-color)) 9px, color-mix(in srgb, currentColor 55%, transparent) 9.5px, color-mix(in srgb, currentColor 55%, transparent) 10px, transparent 10.5px);
+  }
+  .viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted:has(> .sort-number).sort-narrow::before,
+  .viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted:has(> .sort-number).sort-narrow::after {
+    position: absolute; left: 9px; width: 0; height: 0; margin: 0; transform: none; border: 0;
+    border-left: 3px solid transparent; border-right: 3px solid transparent; opacity: 0;
+  }
+  .viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted:has(> .sort-number).sort-narrow.sort-ascending-icon::before { top: 2px; border-bottom: 3.5px solid currentColor; opacity: 1; }
+  .viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted:has(> .sort-number).sort-narrow.sort-descending-icon::after { top: 14.5px; border-top: 3.5px solid currentColor; opacity: 1; }
+  .viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted:has(> .sort-number).sort-narrow > .sort-number {
+    position: absolute; left: 0; top: 0; width: 24px; height: 20px; margin: 0; padding: 0; display: flex; align-items: center; justify-content: center;
+    background: none; color: currentColor; font-size: 12px; font-weight: bold; line-height: 1; min-width: 0;
+  }
+}
+
+/* ---- DRILL CHIP (D2): only .table-cell__drill-icon; the font glyph is hidden (font-size 0 hides its ::before), +/- are drawn ---- */
+.viz-modern td.table-cell .table-cell__drill-icon {
+  font-size: 0; box-sizing: border-box; width: 18px; height: 18px; left: 3px; top: 3px;
+  border: 1px solid color-mix(in srgb, currentColor 55%, transparent);
+  border-radius: var(--inet-radius-pill); box-shadow: var(--inet-shadow-low);
+  background-color: var(--sort-bg, var(--inet-toolbar-bg-color));
+  background-repeat: no-repeat; background-position: center;
+  background-image: linear-gradient(currentColor, currentColor); background-size: 8px 2px;       /* minus */
+}
+.viz-modern td.table-cell .table-cell__drill-icon.plus-box-outline-icon {
+  background-image: linear-gradient(currentColor, currentColor), linear-gradient(currentColor, currentColor);
+  background-size: 8px 2px, 2px 8px;                                                                /* plus */
+}
+.viz-modern td.table-cell .table-cell__drill-icon::before { content: none; }
+.viz-modern td.table-cell .table-cell__drill-icon::after { content: ""; position: absolute; inset: -4px; } /* 26px hit box */
+.viz-modern td.table-cell .table-cell__drill-icon:hover { background-color: color-mix(in srgb, currentColor 14%, var(--sort-bg, var(--inet-toolbar-bg-color))); }
+/* dark-marked scope: the chip glyph also takes the viz dark text token (the default ink is not dark-aware) */
+.viz-modern.viz-dark td.table-cell .table-cell__drill-icon { color: var(--inet-viz-text-dark); }
+
+/* ---- dark-marked scope: when the header has no background format (--sort-bg unset) the fills fall back to the viz dark surface,
+   never to the light --inet-toolbar-bg-color ---- */
+.viz-modern.viz-dark td.table-cell i.sort-button.vs-header-cell-button-sort:hover,
+.viz-modern.viz-dark td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted {
+  background: radial-gradient(circle at 10px 10px, var(--sort-bg, var(--inet-viz-surface-dark)) 8px, color-mix(in srgb, currentColor 55%, transparent) 8.5px, color-mix(in srgb, currentColor 55%, transparent) 9px, transparent 9.5px);
+}
+.viz-modern.viz-dark vs-crosstab td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted:not(:hover) { background-image: none; color: var(--inet-viz-text-dark) !important; }
+.viz-modern.viz-dark .table-cell__drill-icon { background-color: var(--sort-bg, var(--inet-viz-surface-dark)); }
+.viz-modern.viz-dark td.table-cell .table-cell__drill-icon:hover { background-color: color-mix(in srgb, currentColor 14%, var(--sort-bg, var(--inet-viz-surface-dark))); }
+@supports selector(:has(*)) {
+  .viz-modern.viz-dark td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted:has(> .sort-number):not(.sort-narrow) { background: var(--sort-bg, var(--inet-viz-surface-dark)); }
+  .viz-modern.viz-dark td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted:has(> .sort-number).sort-narrow {
+    background: radial-gradient(circle at 12px 10px, var(--sort-bg, var(--inet-viz-surface-dark)) 9px, color-mix(in srgb, currentColor 55%, transparent) 9.5px, color-mix(in srgb, currentColor 55%, transparent) 10px, transparent 10.5px);
+  }
+}
+
+/* ---- Windows high contrast: drawn shapes do not survive forced colours, so use system colours, an outline for the pill and
+   real +/- characters for the chip ---- */
+@media (forced-colors: active) {
+  .viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort:hover,
+  .viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted { outline: 1px solid CanvasText; outline-offset: -3px; border-radius: 999px; filter: none; }
+  .viz-modern vs-crosstab td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted:not(:hover) { outline: 0; }
+  .viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted:has(> .sort-number):not(.sort-narrow) { outline: 0; }   /* the capsule keeps its own system-colour border */   /* crosstab: pill on hover only */
+  .viz-modern td.table-cell .table-cell__drill-icon.table-cell__drill-icon { background-image: none; forced-color-adjust: none; color: CanvasText; background: Canvas; border-color: CanvasText; box-shadow: none; }
+  .viz-modern td.table-cell .table-cell__drill-icon::before { content: '+'; font: bold 14px/16px sans-serif; display: block; text-align: center; }
+  .viz-modern td.table-cell .table-cell__drill-icon.minus-box-outline-icon::before { content: '\2212'; }
+}
+
 .cancelled-sheet-overlay {
   pointer-events: none;
   width: 100%;
