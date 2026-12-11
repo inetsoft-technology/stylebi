@@ -1527,8 +1527,11 @@ wizard-binding-tree .bg-node-selected {
 }
 .viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort::before { border-left: 2px solid currentColor; border-top: 2px solid currentColor; margin-top: 3px; }
 .viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort::after  { border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; margin-bottom: 3px; }
-/* rest .6 (2.15:1 light, 3.59:1 dark; soft cue), cell or button hover 1 */
+/* unsorted: rest .6 on touch (2.15:1 light, 3.59:1 dark; soft cue); with a pointer that can hover the arrows are hidden at rest and show on header cell hover. A sorted column always shows its arrow. Cell or button hover 1. */
 .viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort:not(.col-sorted) { opacity: .6; }
+@media (hover: hover) {
+  .viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort:not(.col-sorted):not(:hover) { opacity: 0; }
+}
 .viz-modern td.table-cell:hover i.sort-button.vs-header-cell-button-sort:not(.col-sorted),
 .viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort:hover { opacity: 1; }
 /* pill only on button hover and on a sorted column: axis formula, ring = 55% of the ink, axis shadow */
