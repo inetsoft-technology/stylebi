@@ -656,6 +656,8 @@ public class LogicalModelService {
       }
 
       validatePermission(dataSource, model, ResourceAction.DELETE, principal);
+      // the extended models go with their base model, and so must their dependency entries
+      String[] extended = isExtended ? null : model.getLogicalModelNames();
 
       if(isExtended) {
          baseModel.removeLogicalModel(name);
@@ -669,6 +671,17 @@ public class LogicalModelService {
          path, null);
       dependencyHandler.deleteDependencies(entry);
       dependencyHandler.deleteDependenciesKey(entry);
+
+      if(extended != null) {
+         // the entry of an extended model is "data source/base model/extended model", and it
+         // lives in the dependent list of the view
+         for(String child : extended) {
+            AssetEntry childEntry = new AssetEntry(AssetRepository.QUERY_SCOPE,
+               AssetEntry.Type.LOGIC_MODEL, path + "/" + child, null);
+            dependencyHandler.deleteDependencies(childEntry);
+            dependencyHandler.deleteDependenciesKey(childEntry);
+         }
+      }
 
       repository.updateDataModel(dataModel);
 
