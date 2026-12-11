@@ -563,6 +563,92 @@ class WizDataModelBridgeTest {
       assertTrue(item.dependents().stream().noneMatch(d -> "SecretModel".equals(d.name())));
    }
 
+   /** Records the dependents of a view in the dependency store, as an update of a model does. */
+   private void seedViewDependents(String view, AssetEntry... dependents)
+      throws Exception
+   {
+      DependenciesInfo info = new DependenciesInfo();
+      info.setDependencies(new ArrayList<AssetObject>(List.of(dependents)));
+      when(dependencyStorage.getWithOrg(
+         eq(DependencyHandler.getAssetId(ds + "/" + view, AssetEntry.Type.PARTITION)), any()))
+         .thenReturn(info);
+   }
+
+   private AssetEntry modelEntry(String path) {
+      return new AssetEntry(AssetRepository.QUERY_SCOPE, AssetEntry.Type.LOGIC_MODEL, path, null);
+   }
+
+   private DepItem viewDependencies(String view) throws Exception {
+      return only(ok(items.dependencies(new DependenciesRequest(ds, List.of(
+         new Ref(KIND_PHYSICAL_VIEW, view, null))), bob), DependenciesResponse.class).items());
+   }
+
+   /** Bug #83849: an extended model rides with its base model, which already is a user. */
+   @Test
+   void theEntryOfAnExtendedModelIsNotAnotherUserOfTheView() throws Exception {
+      addView("V", null);
+      addLogical("B", "V", null);
+      dm.getLogicalModel("B").addLogicalModel(new XLogicalModel("E"), true);
+      seedViewDependents("V", modelEntry(ds + "/B/E"));
+
+      DepItem item = viewDependencies("V");
+
+      assertEquals(List.of("B"), item.dependents().stream().map(Dependent::name).toList(),
+                   "only the base model uses the view, and nothing is hidden");
+      assertEquals(VIEW_IN_USE, item.reason());
+   }
+
+   @Test
+   void aViewIsFreeOnceTheBaseOfItsExtendedModelIsDeleted() throws Exception {
+      addView("V", null);
+      addLogical("B", "V", null);
+      dm.getLogicalModel("B").addLogicalModel(new XLogicalModel("E"), true);
+      // the entry the update of E wrote, left behind by the delete of B
+      seedViewDependents("V", modelEntry(ds + "/B/E"));
+
+      DeleteResult baseDeleted = only(ok(items.delete(new DeleteRequest(ds, List.of(
+         new DeleteItem(KIND_LOGICAL_MODEL, "B", null, false, null))), bob),
+                                         DeleteResponse.class).results());
+      assertTrue(baseDeleted.ok(), baseDeleted.message());
+      assertNull(registry().getLogicalModel("B"));
+
+      DepItem item = viewDependencies("V");
+      assertTrue(item.dependents().isEmpty(), String.valueOf(item.dependents()));
+      assertNull(item.reason());
+
+      DeleteResult viewDeleted = only(ok(items.delete(new DeleteRequest(ds, List.of(
+         new DeleteItem(KIND_PHYSICAL_VIEW, "V", null, false, null))), bob),
+                                         DeleteResponse.class).results());
+      assertTrue(viewDeleted.ok(), viewDeleted.message());
+      assertNull(registry().getPartition("V"));
+   }
+
+   @Test
+   void aStaleExtendedEntryNeverMatchesATopLevelModelOfTheSameName() throws Exception {
+      addView("V", null);
+      addLogical("E", "V", null);
+      // the entry of an extended model E of a base model that is gone or was renamed
+      seedViewDependents("V", modelEntry(ds + "/Gone/E"));
+
+      DepItem item = viewDependencies("V");
+
+      Dependent only = only(item.dependents());
+      assertEquals("E", only.name());
+      assertEquals(ds + "/E", only.path(), "the top-level model E, not the stale extended entry");
+   }
+
+   @Test
+   void theEntriesOfOtherUsersOfAViewAreKeptNextToAStaleExtendedEntry() throws Exception {
+      addView("V", null);
+      AssetEntry sheet = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.WORKSHEET,
+                                        "wsUses", null);
+      seedViewDependents("V", modelEntry(ds + "/Gone/E"), sheet);
+
+      DepItem item = viewDependencies("V");
+
+      assertEquals(List.of("wsUses"), item.dependents().stream().map(Dependent::name).toList());
+   }
+
    @Test
    void aViewWhoseOnlyUsersAreDeletedInTheSameCallIsDeleted() throws Exception {
       addView("V", null);
