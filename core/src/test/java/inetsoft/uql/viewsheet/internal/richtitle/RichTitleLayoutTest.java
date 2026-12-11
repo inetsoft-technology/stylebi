@@ -533,7 +533,7 @@ class RichTitleLayoutTest {
       ResolvedRun symbol = line.getRuns().get(1);
       assertEquals("symbol", symbol.getKind());
       assertEquals(13, symbol.getX());
-      assertEquals(2, symbol.getTop());
+      assertEquals(3, symbol.getTop());
       assertEquals(8, symbol.getWidth());
       assertEquals(8, symbol.getHeight());
       assertEquals(0, symbol.getAscent());
@@ -586,7 +586,7 @@ class RichTitleLayoutTest {
       assertEquals("symbol", symbol.getKind());
       assertEquals(SymbolShape.UP.svgPath(), symbol.getPath());
       assertEquals(6, symbol.getX());
-      assertEquals(5, symbol.getTop());
+      assertEquals(6, symbol.getTop());
       assertEquals(8, symbol.getWidth());
       assertEquals(8, symbol.getHeight());
    }
@@ -651,7 +651,7 @@ class RichTitleLayoutTest {
       TitleCell cell = autoCell();
       run(cell, "AB", F20, false);
       symbol(cell, SymbolShape.UP, F10, false);
-      assertEquals(12, firstLine(layout(400)).getRuns().get(1).getTop());
+      assertEquals(13, firstLine(layout(400)).getRuns().get(1).getTop());
    }
 
    @Test
@@ -660,6 +660,79 @@ class RichTitleLayoutTest {
       ResolvedLine line = firstLine(layout(400));
       assertEquals(14, line.getHeight());
       assertEquals(10, line.getAscent());
+   }
+
+   @Test
+   void everyTriangleStandsOnTheBaseline() {
+      symbolsAtEverySize(SymbolShape.UP, SymbolShape.DOWN);
+      ResolvedRichTitle rt = layout(4000);
+
+      for(int size = MIN_SIZE; size <= MAX_SIZE; size++) {
+         forEachSymbol(rt, size, (baseline, symbol) -> {
+            // grid row 9 of 10 is the bottom of both triangles
+            double bottom = symbol.getTop() + symbol.getHeight() * 0.9;
+            assertEquals(baseline, bottom, 0.5, symbol.getPath() + " " + symbol.getHeight());
+         });
+      }
+   }
+
+   @Test
+   void aFlatBarAndADotCentreHalfwayUpTheCapitals() {
+      symbolsAtEverySize(SymbolShape.FLAT, SymbolShape.DOT);
+      ResolvedRichTitle rt = layout(4000);
+
+      for(int size = MIN_SIZE; size <= MAX_SIZE; size++) {
+         double capHeight = M.capHeight(new Font("Dialog", Font.PLAIN, size));
+
+         forEachSymbol(rt, size, (baseline, symbol) -> {
+            double centre = symbol.getTop() + symbol.getHeight() / 2.0;
+            assertEquals(baseline - capHeight / 2, centre, 0.5 + 1e-6,
+                         symbol.getPath() + " " + symbol.getHeight());
+         });
+      }
+   }
+
+   private static final int MIN_SIZE = 6;
+   private static final int MAX_SIZE = 72;
+
+   // one row a size: each shape as a symbol run, then as a badge's leading symbol
+   private void symbolsAtEverySize(SymbolShape... shapes) {
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+
+      for(int size = MIN_SIZE; size <= MAX_SIZE; size++) {
+         Font font = new Font("Dialog", Font.PLAIN, size);
+         row(0, TitleRow.VAlign.BASELINE);
+         TitleCell cell = cell(size - MIN_SIZE, 0);
+
+         for(SymbolShape shape : shapes) {
+            symbol(cell, shape, font, false);
+         }
+
+         for(SymbolShape shape : shapes) {
+            badge(cell, "OK", font, PILL, shape);
+         }
+      }
+   }
+
+   // each symbol of the size's row with the baseline it stands on, in its own coordinates
+   private static void forEachSymbol(ResolvedRichTitle rt, int size,
+                                     java.util.function.BiConsumer<Integer, ResolvedRun> check)
+   {
+      ResolvedLine line = at(rt, size - MIN_SIZE, 0).getLines().get(0);
+      int checked = 0;
+
+      for(ResolvedRun run : line.getRuns()) {
+         if(run.getBadge() == null) {
+            check.accept(line.getAscent(), run);
+         }
+         else {
+            check.accept(run.getBadge().getTextTop() + run.getAscent(), run.getBadge().getSymbol());
+         }
+
+         checked++;
+      }
+
+      assertEquals(4, checked);
    }
 
    @Test

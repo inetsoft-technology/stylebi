@@ -44,9 +44,9 @@ public enum SymbolShape {
    public Shape outline() {
       switch(this) {
       case UP:
-         return triangle(5, 1, 9.5f, 9, 0.5f, 9);
+         return triangle(5, 1, 9.5f, TRIANGLE_BOTTOM, 0.5f, TRIANGLE_BOTTOM);
       case DOWN:
-         return triangle(5, 9, 9.5f, 1, 0.5f, 1);
+         return triangle(5, TRIANGLE_BOTTOM, 9.5f, 1, 0.5f, 1);
       case FLAT:
          return new RoundRectangle2D.Float(1, 4, 8, 2, 2, 2);
       case DOT:
@@ -89,6 +89,14 @@ public enum SymbolShape {
       }
 
       return path.toString();
+   }
+
+   /**
+    * @return true for the triangles, which stand on the baseline; the other shapes are
+    * centred halfway up the capitals.
+    */
+   public boolean standsOnBaseline() {
+      return this == UP || this == DOWN;
    }
 
    /**
@@ -161,6 +169,9 @@ public enum SymbolShape {
 
       return def;
    }
+
+   // the grid row both triangles end on
+   static final int TRIANGLE_BOTTOM = 9;
 
    private static Shape triangle(float x1, float y1, float x2, float y2, float x3, float y3) {
       Path2D.Float path = new Path2D.Float();

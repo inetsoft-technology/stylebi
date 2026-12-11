@@ -527,6 +527,13 @@ public final class RichTitleLayout {
          symbolGap = Math.round(0.3f * em);
          // box centred halfway up the capitals
          lift = Math.round(m.capHeight(font) / 2 + size / 2f);
+         // a triangle's bottom row on the baseline, to the nearest pixel
+         triangleLift = (SymbolShape.TRIANGLE_BOTTOM * size + 5) / 10;
+      }
+
+      // how far the box's top sits above the baseline
+      int lift(SymbolShape shape) {
+         return shape != null && shape.standsOnBaseline() ? triangleLift : lift;
       }
 
       final int size;
@@ -535,7 +542,8 @@ public final class RichTitleLayout {
       final int padV;
       final int padH;
       final int symbolGap;
-      final int lift;
+      private final int lift;
+      private final int triangleLift;
    }
 
    private static final class Seg {
@@ -546,14 +554,14 @@ public final class RichTitleLayout {
 
       ResolvedRun resolve(int x, int lineAscent) {
          if(kind == RunKind.SYMBOL) {
-            return ResolvedRun.symbol(shape, font, color, x, lineAscent - metrics.lift,
+            return ResolvedRun.symbol(shape, font, color, x, lineAscent - metrics.lift(shape),
                                       metrics.size);
          }
 
          if(kind == RunKind.BADGE) {
             ResolvedRun lead = shape == null ? null :
                ResolvedRun.symbol(shape, font, color, metrics.padH,
-                                  metrics.padV + textAscent - metrics.lift, metrics.size);
+                                  metrics.padV + textAscent - metrics.lift(shape), metrics.size);
             ResolvedBadge badge = new ResolvedBadge(fill, (height + 1) / 2, textX, metrics.padV,
                                                     textHeight, lead);
             return ResolvedRun.badge(text, font, color, x, lineAscent - ascent, width, height,

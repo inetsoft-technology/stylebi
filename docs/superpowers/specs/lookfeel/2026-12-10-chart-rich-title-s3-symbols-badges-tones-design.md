@@ -104,8 +104,11 @@ The tones are fixed values: an organisation that overrides the direction colours
 - Symbol box: a square, 0.75 em, rounded to whole pixels (10 px at 13 px).
 - Shapes, on a 10-unit grid inside the box (the design boards' paths): up `M5 1 L9.5 9 L0.5 9 Z`; down
   `M5 9 L9.5 1 L0.5 1 Z`; flat a bar from (1,4) to (9,6) with rounded ends; dot a circle at (5,5), radius 4.
-- Vertical place: the box is centred halfway up the font's capital height, so a triangle's base sits on the baseline,
-  its tip reaches the top of the digits, and the flat bar sits mid-digit like a minus.
+- Vertical place: both triangles stand on the baseline: the box sits so that grid row 9, the up triangle's base and
+  the down triangle's tip, is on the baseline to the nearest pixel. The flat bar and the dot keep the box centred
+  halfway up the font's capital height, so the bar sits mid-digit like a minus. (Owner ruling, 2026-12-11. The
+  first rule centred every box on the capitals; that left a triangle's base about 0.06 em above the baseline, 1 px
+  at 13 px, in every output.) A triangle's tip reaches 0.6 em, a little below the top of the digits.
 - Set-off: a symbol gets 0.25 em on each side, a badge 0.75 em. Where two runs meet, the larger of their two set-offs
   is the gap (gaps never add up). Nothing is added at the start or end of a line (a line also starts after a "start a
   new line" break). Text runs keep abutting; authors type their own spaces.
