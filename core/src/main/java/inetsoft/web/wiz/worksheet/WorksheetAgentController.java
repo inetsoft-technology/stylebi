@@ -1808,6 +1808,7 @@ public class WorksheetAgentController {
             WorksheetEditService.applyAssemblyMaxRows(assembly, req.maxRows());
          }
 
+         requireNameStillFreeAfterProbe(assemblyName, ws);
          ws.addAssembly(assembly);
 
          // A warning the probe raised (e.g. a paged source whose page count did not resolve, so
@@ -1818,6 +1819,27 @@ public class WorksheetAgentController {
 
          return null;
       });
+   }
+
+   /**
+    * Bug #83364 (BUG-150): the name was picked before the live column probe, which can run for
+    * minutes and is not serialised against other edits. A caller that timed out client-side keeps
+    * running here, so by the time its probe returns the retry may already own the name, and
+    * {@link Worksheet#addAssembly} would silently replace the retry's table. Refuse instead.
+    */
+   private static void requireNameStillFreeAfterProbe(String name, Worksheet ws)
+      throws PairingException
+   {
+      try {
+         WorksheetEditService.Editor.requireNoNameCollision(name, ws);
+      }
+      catch(PairingException e) {
+         throw new PairingException(
+            "A table named '" + name + "' was created while the data source was being read, so " +
+            "nothing was added. An earlier add_table call that timed out on the client may have " +
+            "created it. Check read_worksheet_model before retrying, and use a different table " +
+            "name if you still need another one.");
+      }
    }
 
    /**
@@ -1921,6 +1943,7 @@ public class WorksheetAgentController {
             WorksheetEditService.applyAssemblyMaxRows(assembly, req.maxRows());
          }
 
+         requireNameStillFreeAfterProbe(assemblyName, ws);
          ws.addAssembly(assembly);
 
          // A warning the probe raised (e.g. a paged source whose page count did not resolve, so

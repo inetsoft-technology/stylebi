@@ -32,9 +32,12 @@ import inetsoft.web.viewsheet.command.MessageCommand;
 import inetsoft.web.viewsheet.controller.AssemblyImageServiceProxy;
 import inetsoft.web.viewsheet.controller.dialog.ExportDialogServiceProxy;
 import inetsoft.web.viewsheet.model.dialog.ExportDialogModel;
+import inetsoft.web.viewsheet.service.ExportInProgressException;
 import inetsoft.web.viewsheet.service.ExportResponse;
 import inetsoft.web.viewsheet.service.VSExportService;
 import inetsoft.web.wiz.model.ExportViewsheetRequest;
+import inetsoft.web.wiz.script.InFlightViewsheetExport;
+import inetsoft.web.wiz.service.WizRenderHoldsExportException;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -148,10 +151,22 @@ public class WizExportController {
 
       // type=null (no output-extension override), matchesAssetIdFormat=false (see class doc),
       // previewPrintLayout=false, print=false — wiz never sets either of the last two.
-      ExportControllerService.ViewsheetExportResult result = exportControllerServiceProxy.exportViewsheet(
-         request.getRuntimeId(), format, null, false, match, request.isExpandSelections(),
-         request.isCurrent(), false, false, bookmarks, request.isOnlyDataComponents(),
-         request.isExportAllTabbedTables(), csvConfig, principal);
+      ExportControllerService.ViewsheetExportResult result;
+
+      try {
+         result = exportControllerServiceProxy.exportViewsheet(
+            request.getRuntimeId(), format, null, false, match, request.isExpandSelections(),
+            request.isCurrent(), false, false, bookmarks, request.isOnlyDataComponents(),
+            request.isExportAllTabbedTables(), csvConfig, principal);
+      }
+      catch(ExportInProgressException e) {
+         // the claim may be held by a whole-sheet image render this agent gave up waiting for
+         if(InFlightViewsheetExport.isRunning(request.getRuntimeId(), principal)) {
+            throw new WizRenderHoldsExportException();
+         }
+
+         throw e;
+      }
 
       VSExportService.setResponseHeader(new ExportResponse(response), result.getSuffix(),
          "attachment", result.getFileName(), result.getMime());

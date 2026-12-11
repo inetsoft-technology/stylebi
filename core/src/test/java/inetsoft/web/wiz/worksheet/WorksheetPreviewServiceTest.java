@@ -983,6 +983,25 @@ class WorksheetPreviewServiceTest {
       assertTrue(e.getMessage().contains("cancelled"), e.getMessage());
    }
 
+   /**
+    * Bug #83364 (BUG-151): a call that waited on another preview's shared fetch gets the lens that
+    * preview's watchdog cancelled; the message must name that cause, not only "closed".
+    */
+   @Test
+   void lensCancelledByAnEarlierPreviewNamesTheEarlierPreviewsTimeLimit() throws Exception {
+      BlockingLens lens = new BlockingLens(false);
+      lens.cancel();
+      RuntimeWorksheet rws = rwsFor(lens);
+      service.setTimeoutMillis(0);
+
+      PairingException e = assertThrows(PairingException.class,
+                                        () -> service.preview(rws, "T", 0, 10));
+
+      assertTrue(e.getMessage().contains("earlier preview"), e.getMessage());
+      assertTrue(e.getMessage().contains("time limit"), e.getMessage());
+      assertTrue(e.getMessage().contains("fresh fetch"), e.getMessage());
+   }
+
    @Test
    void fastPreviewIsUnchangedAndNotCancelled() throws Exception {
       BlockingLens lens = new BlockingLens(false);
