@@ -74,3 +74,21 @@ table {
    margin-right: 130px;
    margin-top: -10px;
 }
+
+// In the dark shell the preview is content. It sits on the restored light paper (_shell-dark.scss,
+// $content-preview-light), like a dashboard, so on this light card the style's own colours, its unset
+// defaults and the editor's region highlights render exactly as in the light shell. An org whose
+// dashboards are dark by default gets the dark card instead (_shell-dark.scss), with its own
+// highlights. The 24px inset keeps the border labels on the paper. These rules match nothing in
+// table-style-border-region, which loads this stylesheet too.
+:host-context(.shell-dark) .table-container {
+   background-color: var(--inet-main-panel-bg-color);
+   padding: 24px;
+   border-radius: 4px;
+}
+
+// the card's room: 750px and the 24px inset on each side, so the centred wrapper doesn't clip the
+// card's left edge on a narrow pane, where it can't be scrolled to
+:host-context(.shell-dark) .table-wrapper {
+   min-width: 798px;
+}

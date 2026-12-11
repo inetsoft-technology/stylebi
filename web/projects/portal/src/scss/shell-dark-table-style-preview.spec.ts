@@ -175,3 +175,70 @@ describe("the Table Style preview restores the light content tokens (PR16 Task 1
       expect(where[0]).not.toContain("content-preview-light");
    });
 });
+
+// the preview pane's component scss
+const previewScssPath = join(__dirname, "..", "app", "composer", "gui", "tablestyle", "editor",
+   "table-style-preview-pane.component.scss");
+
+// the component scss compiled, without comments. Compiled by the sass command line in a node child
+// process (sass's JS API refuses to compile in jsdom), once, from the describe's beforeAll.
+const compiledPreview = (): string => {
+   const web = join(__dirname, "..", "..", "..", "..");
+   return execFileSync(execPath, [
+      join(web, "node_modules", "sass", "sass.js"),
+      `--load-path=${web}`,
+      `--load-path=${join(web, "node_modules")}`,
+      "--no-source-map",
+      "--quiet",
+      previewScssPath,
+   ], { encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 }).replace(/\/\*[\s\S]*?\*\//g, "");
+};
+
+const CARD = ":host-context(.shell-dark) .table-container";
+const CARD_ROOM = ":host-context(.shell-dark) .table-wrapper";
+
+// the base preview-pane rules, as at the base 4227fb6fd2 (the light shell compiles them unchanged)
+const PREVIEW_BASE = [
+   { selector: "th", body: "text-align: center;" },
+   { selector: "table", body: "height: 230px; width: 750px;" },
+   { selector: ".style-table", body: "height: 205px; width: 666px;" },
+   { selector: ".style-cell", body: "height: 20px; width: 110px; white-space: nowrap; overflow: hidden;" },
+   { selector: ".table-wrapper",
+     body: "display: flex; justify-content: center; align-items: center; height: 360px; min-width: 750px;" },
+   { selector: ".table-container", body: "display: flex; justify-content: center; align-items: center;" },
+   { selector: ".selected", body: "background-color: #8bccf8 !important;" },
+   { selector: ".hover", body: "background-color: #dcf396 !important;" },
+   { selector: ".border-row", body: "width: 750px; display: flex; justify-content: center;" },
+   { selector: ".border-col",
+     body: "display: flex; height: 205px; flex-direction: column; justify-content: center;" },
+   { selector: ".margin-top-right", body: "margin-right: 130px; margin-top: -10px;" },
+];
+
+describe("the Table Style preview sits on a light card in the dark shell (PR16 Task 2)", () => {
+   // the compiled rules, as (selector, declarations) in source order
+   let rules: { selector: string, body: string }[];
+
+   beforeAll(() => {
+      rules = [...compiledPreview().matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(m => ({
+         selector: m[1].replace(/\s+/g, " ").trim(),
+         body: m[2].replace(/\s+/g, " ").trim(),
+      }));
+   }, 60000);
+
+   it("lays the preview on the restored light paper in the dark shell", () => {
+      const card = rules.filter(r => r.selector === CARD);
+      expect(card.length, `rules for ${CARD}`).toBe(1);
+      expect(card[0].body).toBe(
+         "background-color: var(--inet-main-panel-bg-color); padding: 24px; border-radius: 4px;");
+   });
+
+   it("gives the card room in the pane", () => {
+      const room = rules.filter(r => r.selector === CARD_ROOM);
+      expect(room.length, `rules for ${CARD_ROOM}`).toBe(1);
+      expect(room[0].body).toBe("min-width: 798px;");
+   });
+
+   it("leaves the highlights and the light rules as they are", () => {
+      expect(rules.filter(r => r.selector !== CARD && r.selector !== CARD_ROOM)).toEqual(PREVIEW_BASE);
+   });
+});
