@@ -154,6 +154,45 @@ class WizWorksheetSaveServiceTest {
    }
 
    @Test
+   void refusesASourceFromAnotherOrganizationAsNotFound() {
+      AssetRepository repo = repo(Set.of(SOURCE.getPath()));
+      ViewsheetService vss = mock(ViewsheetService.class);
+      AssetEntry foreign = new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.WORKSHEET, SOURCE.getPath(), null,
+         "other-org");
+
+      assertThrows(WizWorksheetSaveService.SourceNotFoundException.class,
+                   () -> service(repo, vss, true).saveWorksheet(
+                      new WizWorksheetSaveRequest(foreign.toIdentifier(), "My WS", null),
+                      principal()));
+
+      // refused before the source is even looked up, so its existence is not disclosed
+      verifyNoInteractions(repo);
+      verifyNoInteractions(vss);
+   }
+
+   @Test
+   void writesTheCopyAndItsFoldersInTheCallersOrganization() throws Exception {
+      AssetEntry source = new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.WORKSHEET, "src/ws", null, "org-a");
+      AssetRepository repo = repo(Set.of(source.getPath()));
+      when(repo.getSheet(any(), any(), eq(false), eq(AssetContent.ALL))).thenReturn(new Worksheet());
+      ViewsheetService vss = mock(ViewsheetService.class);
+      Principal principal = mock(Principal.class);
+      when(principal.getName()).thenReturn("bob~;~org-a");
+
+      WizWorksheetSaveResult result = service(repo, vss, true).saveWorksheet(
+         new WizWorksheetSaveRequest(source.toIdentifier(), "My WS", "New"), principal);
+
+      ArgumentCaptor<AssetEntry> entry = ArgumentCaptor.forClass(AssetEntry.class);
+      verify(vss).setWorksheet(any(), entry.capture(), eq(principal), eq(true), eq(true));
+      assertEquals("org-a", entry.getValue().getOrgID());
+      assertTrue(result.identifier().endsWith("^org-a"), result.identifier());
+      verify(repo).addFolder(argThat(e -> "New".equals(e.getPath()) &&
+         "org-a".equals(e.getOrgID())), eq(principal));
+   }
+
+   @Test
    void reportsAnUnknownSourceAsNotFound() {
       AssetRepository repo = repo(Set.of());
 

@@ -21,10 +21,13 @@ package inetsoft.web.wiz.service;
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.IdentityID;
+import inetsoft.sree.security.Organization;
+import inetsoft.sree.security.OrganizationManager;
 import inetsoft.sree.security.ResourceAction;
 import inetsoft.sree.security.ResourceType;
 import inetsoft.sree.security.SecurityEngine;
 import inetsoft.sree.security.SecurityException;
+import inetsoft.uql.XPrincipal;
 import inetsoft.uql.asset.AssetContent;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
@@ -97,6 +100,16 @@ public class WizWorksheetSaveService {
             "worksheetIdentifier is not a worksheet identifier: " + request.worksheetIdentifier());
       }
 
+      String orgId = orgOf(principal);
+
+      // The organization comes from the caller-supplied identifier, and the READ check below does
+      // not compare it with the caller's. A source of another organization is answered exactly
+      // like an unknown one (404), so a forged identifier learns nothing about that organization.
+      if(!isSourceOrgAllowed(sourceEntry, orgId, principal)) {
+         throw new SourceNotFoundException(
+            "No worksheet with identifier: " + request.worksheetIdentifier());
+      }
+
       // Permission before existence, so a caller without READ learns nothing about the source.
       checkPermission(principal, sourceEntry, ResourceAction.READ);
 
@@ -113,7 +126,6 @@ public class WizWorksheetSaveService {
             "No worksheet with identifier: " + request.worksheetIdentifier());
       }
 
-      String orgId = orgOf(principal);
       String name = requestedName;
       AssetEntry target = worksheetEntry(folderPath, name, orgId);
 
@@ -173,10 +185,31 @@ public class WizWorksheetSaveService {
                             null, orgId);
    }
 
+   /** The caller's organization; the copy and its folders are always written there. */
    private static String orgOf(Principal principal) {
       IdentityID id = principal == null ? null :
          IdentityID.getIdentityIDFromKey(principal.getName());
-      return id == null ? null : id.orgID;
+      return id != null && !Tool.isEmptyString(id.orgID) ? id.orgID :
+         OrganizationManager.getInstance().getCurrentOrgID();
+   }
+
+   /**
+    * A source is copied only from the caller's own organization, or from the host organization's
+    * global tree when that tree is shared with every organization (exposeDefaultOrgToAll). An
+    * identifier without an organization resolves in the caller's.
+    */
+   private static boolean isSourceOrgAllowed(AssetEntry source, String callerOrg,
+                                             Principal principal)
+   {
+      String sourceOrg = source.getOrgID();
+
+      if(Tool.isEmptyString(sourceOrg) || sourceOrg.equalsIgnoreCase(callerOrg)) {
+         return true;
+      }
+
+      return source.getScope() == AssetRepository.GLOBAL_SCOPE &&
+         sourceOrg.equalsIgnoreCase(Organization.getDefaultOrganizationID()) &&
+         principal instanceof XPrincipal && SUtil.isDefaultVSGloballyVisible(principal);
    }
 
    private static List<String> parseFolderPath(String folderPath) {
