@@ -225,7 +225,9 @@ public class RealtimeTableMetaData extends TableMetaData {
          Map<ColumnMetaData[], List<Object>> ranges = new HashMap<>();
          // a selected string also selects the items that differ from it only by case, as the
          // condition that filters the table treats them as equal (83527). The tree path check in
-         // find() compares the exact strings, so the columns of a tree path stay exact.
+         // find() compares the exact strings, so the columns of a multi-level tree path stay
+         // exact. The check starts at level 2, so the key of a one-level tree (one column) has
+         // nothing to compare and its column is folded like any other (83760).
          boolean foldCase = caseInsensitiveSelection && !cube && !Tool.isCaseSensitive();
          Set<ColumnMetaData> exactCols = new HashSet<>();
 
@@ -236,6 +238,10 @@ public class RealtimeTableMetaData extends TableMetaData {
                {
                   String[] cols = VSUtil.parseSelectionKey(
                      key.substring(SelectionVSAssembly.SELECTION_PATH.length()));
+
+                  if(cols.length < 2) {
+                     continue;
+                  }
 
                   for(String pcol : cols) {
                      ColumnMetaData pmeta = colmap.get(pcol);
