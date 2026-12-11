@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { Component, Inject, NgZone, OnDestroy, OnInit, ViewChild, DOCUMENT } from "@angular/core";
+import { AfterViewInit, Component, Inject, NgZone, OnDestroy, OnInit, ViewChild, DOCUMENT } from "@angular/core";
 import { NavigationEnd, Router, RouterOutlet } from "@angular/router";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { Subscription } from "rxjs";
@@ -29,6 +29,7 @@ import { CloudLicenseState } from "../../../shared/util/security/cloud-license-s
 import { ComponentTool } from "./common/util/component-tool";
 import { SessionExpirationDialog } from "./widget/dialog/session-expiration-dialog/session-expiration-dialog.component";
 import { NotificationsComponent } from "./widget/notifications/notifications.component";
+import { NotificationsHostService } from "./widget/notifications/notifications-host.service";
 
 declare const window: any;
 
@@ -42,7 +43,7 @@ interface NotificationMessage {
     styleUrls: ["./app.component.scss"],
     imports: [RouterOutlet, NotificationsComponent]
 })
-export class AppComponent implements OnInit, OnDestroy {
+export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
    @ViewChild("notifications") notifications: NotificationsComponent;
    loading = true;
 
@@ -56,7 +57,8 @@ export class AppComponent implements OnInit, OnDestroy {
                private modalService: NgbModal, private zone: NgZone,
                @Inject(DOCUMENT) document: Document,
                private ssoHeartbeatDispatcher: SsoHeartbeatDispatcherService,
-               private logoutService: LogoutService)
+               private logoutService: LogoutService,
+               private notificationsHost?: NotificationsHostService)
    {
       const subscription = router.events.subscribe((e) => {
          if(e instanceof NavigationEnd) {
@@ -118,7 +120,12 @@ export class AppComponent implements OnInit, OnDestroy {
       this.ssoHeartbeatDispatcher.dispatch();
    }
 
+   ngAfterViewInit(): void {
+      this.notificationsHost?.register(this.notifications);
+   }
+
    ngOnDestroy(): void {
+      this.notificationsHost?.unregister(this.notifications);
       window.removeEventListener("message", this.windowListener);
 
       if(this.subscription) {
