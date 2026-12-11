@@ -56,6 +56,22 @@ class OracleSQLHelper extends SQLHelper {
    }
 
    /**
+    * Bug #83008: Oracle compares a Double with a decimal expression in decimal space.
+    */
+   @Override
+   public boolean isCastToDoubleSupported() {
+      return true;
+   }
+
+   /**
+    * Write an expression as a double, so that it is compared in double space.
+    */
+   @Override
+   protected String castToDoubleSql(String str) {
+      return "CAST(" + str + " AS BINARY_DOUBLE)";
+   }
+
+   /**
     * Check if supports alias sorting.
     */
    @Override

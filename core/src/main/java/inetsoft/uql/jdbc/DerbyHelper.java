@@ -51,6 +51,22 @@ public class DerbyHelper extends SQLHelper {
    }
 
    /**
+    * Bug #83008: Derby compares a Double with a decimal expression in decimal space.
+    */
+   @Override
+   public boolean isCastToDoubleSupported() {
+      return true;
+   }
+
+   /**
+    * Write an expression as a double, so that it is compared in double space.
+    */
+   @Override
+   protected String castToDoubleSql(String str) {
+      return "CAST(" + str + " AS DOUBLE)";
+   }
+
+   /**
     * Check if a word is a keyword.
     * @param word the specified keyword.
     * @return <tt>true</tt> is a keyword, <tt>false</tt> otherwise.

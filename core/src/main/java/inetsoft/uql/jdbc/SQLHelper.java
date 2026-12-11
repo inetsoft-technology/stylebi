@@ -4821,15 +4821,25 @@ public class SQLHelper implements KeywordProvider {
    }
 
    /**
-    * Write an expression as a double (see {@link XExpression#isCastToDouble()}). It is only
-    * set for DB2. DB2 11.x converts a DECIMAL to DOUBLE directly and the result is not always
-    * the nearest double (DECIMAL(31,23) 0.33333333333333333333333 gives 0.33333333333333337,
-    * while Java and the other databases give 0.3333333333333333), so the bound double never
-    * equals it. A DECFLOAT(34) intermediate holds any decimal of up to 31 digits exactly, and
-    * the conversion from it to DOUBLE is correctly rounded. DB2 12.1 gives the same value
-    * either way.
+    * Check if this database compares a Double against a decimal expression in decimal space, so
+    * that the condition casts the expression to double, see {@link #castToDoubleSql(String)}.
+    * False for a database that compares in double space or whose cast is not verified.
     */
-   private static String castToDoubleSql(String str) {
+   public boolean isCastToDoubleSupported() {
+      return false;
+   }
+
+   /**
+    * Write an expression as a double (see {@link XExpression#isCastToDouble()}). It is set for
+    * DB2 and for the databases whose {@link #isCastToDoubleSupported()} is true, which override
+    * this method with their own form. This default is the DB2 form: DB2 11.x converts a DECIMAL
+    * to DOUBLE directly and the result is not always the nearest double (DECIMAL(31,23)
+    * 0.33333333333333333333333 gives 0.33333333333333337, while Java and the other databases give
+    * 0.3333333333333333), so the bound double never equals it. A DECFLOAT(34) intermediate holds
+    * any decimal of up to 31 digits exactly, and the conversion from it to DOUBLE is correctly
+    * rounded. DB2 12.1 gives the same value either way.
+    */
+   protected String castToDoubleSql(String str) {
       return "CAST(CAST(" + str + " AS DECFLOAT(34)) AS DOUBLE)";
    }
 
