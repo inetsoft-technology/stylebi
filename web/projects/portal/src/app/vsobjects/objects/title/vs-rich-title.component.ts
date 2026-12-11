@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { NgTemplateOutlet } from "@angular/common";
 import { ChangeDetectionStrategy, Component, Input } from "@angular/core";
 import { RichTitleModel } from "../../model/rich-title-model";
 import { SafeFontDirective } from "../../directives/safe-font.directive";
@@ -24,7 +25,7 @@ import { SafeFontDirective } from "../../directives/safe-font.directive";
     templateUrl: "vs-rich-title.component.html",
     styleUrls: ["vs-rich-title.component.scss"],
     changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [SafeFontDirective]
+    imports: [SafeFontDirective, NgTemplateOutlet]
 })
 export class VSRichTitle {
    @Input() model: RichTitleModel;

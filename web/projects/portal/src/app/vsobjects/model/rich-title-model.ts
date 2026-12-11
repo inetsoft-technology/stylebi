@@ -25,6 +25,18 @@ export interface RichTitleRunModel {
    ascent: number;
    cssFont: string;
    color: string;
+   kind?: "symbol" | "badge";
+   path?: string;
+   badge?: RichTitleBadgeModel;
+}
+
+export interface RichTitleBadgeModel {
+   background: string;
+   radius: number;
+   textX: number;
+   textTop: number;
+   textHeight: number;
+   symbol?: RichTitleRunModel;
 }
 
 export interface RichTitleLineModel {

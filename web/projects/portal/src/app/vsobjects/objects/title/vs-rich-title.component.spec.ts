@@ -130,4 +130,83 @@ describe("VSRichTitle", () => {
       el.querySelectorAll(".rich-title-run").forEach(
          (r: HTMLElement) => expect(r.style.whiteSpace).toBe("pre"));
    });
+
+   describe("symbols and badges", () => {
+      const symbolRun = (x: number, top: number, size: number): any => ({
+         kind: "symbol", path: "M5 1L9.5 9L0.5 9Z", text: "", x, top, width: size, height: size,
+         ascent: 0, cssFont: null, color: "#19766d"
+      });
+
+      function renderRuns(runs: any[]): HTMLElement {
+         const fixture = TestBed.createComponent(TestApp);
+         fixture.componentInstance.model = {
+            ...createModel(),
+            cells: [cell(0, 0, 0, 0, 100, 20, [line(0, 0, runs)])]
+         };
+         fixture.detectChanges();
+         return fixture.nativeElement;
+      }
+
+      const badgeRun = (symbol?: any): any => ({
+         kind: "badge", text: "OK", x: 18, top: 0, width: 22, height: 20, ascent: 11,
+         cssFont: "bold 12px Roboto, roboto, arial, helvetica, sans-serif", color: "#19766d",
+         badge: { background: "#e0f5f3", radius: 10, textX: 6, textTop: 3, textHeight: 14, symbol }
+      });
+
+      it("drawsASymbolAsTheServersPath", () => {
+         const root = renderRuns([symbolRun(13, 2, 8)]);
+         const svgs = root.querySelectorAll("svg.rich-title-symbol");
+         expect(svgs.length).toBe(1);
+         const svg = svgs[0] as SVGElement;
+         expect(svg.getAttribute("viewBox")).toBe("0 0 10 10");
+         expect(svg.getAttribute("aria-hidden")).toBe("true");
+         expect(svg.style.left).toBe("13px");
+         expect(svg.style.top).toBe("2px");
+         expect(svg.style.width).toBe("8px");
+         expect(svg.style.height).toBe("8px");
+         const path = svg.querySelector("path");
+         expect(path.getAttribute("d")).toBe("M5 1L9.5 9L0.5 9Z");
+         expect(path.getAttribute("fill")).toBe("#19766d");
+      });
+
+      it("drawsABadgeAsAPillWithItsText", () => {
+         const root = renderRuns([badgeRun()]);
+         const badges = root.querySelectorAll(".rich-title-badge");
+         expect(badges.length).toBe(1);
+         const badge = badges[0] as HTMLElement;
+         expect(badge.style.left).toBe("18px");
+         expect(badge.style.top).toBe("0px");
+         expect(badge.style.width).toBe("22px");
+         expect(badge.style.height).toBe("20px");
+         expect(badge.style.background).toContain("rgb(224, 245, 243)");
+         expect(badge.style.borderRadius).toBe("10px");
+         const text = badge.querySelector(".rich-title-badge-text") as HTMLElement;
+         expect(text.style.left).toBe("6px");
+         expect(text.style.top).toBe("3px");
+         expect(text.style.height).toBe("14px");
+         expect(text.style.whiteSpace).toBe("pre");
+         expect(text.textContent).toBe("OK");
+         expect(root.querySelector(".rich-title-run")).toBeNull();
+      });
+
+      it("aBadgeDrawsItsLeadingSymbol", () => {
+         const root = renderRuns([badgeRun(symbolRun(5, 6, 8))]);
+         const badge = root.querySelector(".rich-title-badge");
+         const svgs = badge.querySelectorAll("svg.rich-title-symbol");
+         expect(svgs.length).toBe(1);
+         expect((svgs[0] as SVGElement).style.left).toBe("5px");
+         expect(root.querySelectorAll("svg").length).toBe(1);
+      });
+
+      it("aBadgeWithoutASymbolDrawsNoSvg", () => {
+         expect(renderRuns([badgeRun()]).querySelector("svg")).toBeNull();
+      });
+
+      it("aTextRunDrawsAsBefore", () => {
+         const root = renderRuns([run("Plain", 0, 0, "#111827")]);
+         expect(root.querySelector("svg")).toBeNull();
+         expect(root.querySelector(".rich-title-badge")).toBeNull();
+         expect(root.querySelectorAll(".rich-title-run").length).toBe(1);
+      });
+   });
 });
