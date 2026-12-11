@@ -378,7 +378,30 @@ class RichTitleXmlTest {
       assertEquals(RunColor.fixed(new Color(0x0f766e)), color);
       assertNull(RunColor.parse(null));
       assertNull(RunColor.parse(""));
-      assertNull(RunColor.parse("tone:good"));
+      assertNull(RunColor.parse("pink"));
+   }
+
+   @Test
+   void aToneColourRoundTripsByName() {
+      RunColor good = RunColor.parse("tone:good");
+      assertEquals(Tone.GOOD, good.getTone());
+      assertEquals("tone:good", good.toAttribute());
+      assertNull(good.getColor());
+      assertEquals(RunColor.tone(Tone.GOOD), good);
+      assertEquals(RunColor.tone(Tone.GOOD).hashCode(), good.hashCode());
+      assertNotEquals(RunColor.fixed(new Color(0x19766D)), RunColor.tone(Tone.GOOD));
+      assertNotEquals(RunColor.tone(Tone.GOOD), RunColor.fixed(new Color(0x19766D)));
+      assertNull(RunColor.parse("tone:pink"));
+
+      RunColor hex = RunColor.parse("#19766d");
+      assertEquals(new Color(0x19766d), hex.getColor());
+      assertNull(hex.getTone());
+
+      assertEquals(new Color(0x3fbfb2), RunColor.tone(Tone.GOOD).resolve(RunColor.Role.INK, true));
+      assertEquals(new Color(0xe0f5f3),
+                   RunColor.tone(Tone.GOOD).resolve(RunColor.Role.FILL, false));
+      assertEquals(Color.RED, RunColor.fixed(Color.RED).resolve(RunColor.Role.FILL, true));
+      assertNull(RunColor.tone(null));
    }
 
    private static TitleCell findCell(RichTitle title, int row, int col) {

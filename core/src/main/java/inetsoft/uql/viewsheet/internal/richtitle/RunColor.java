@@ -22,39 +22,84 @@ import java.io.Serializable;
 import java.util.Objects;
 
 /**
- * An immutable colour of a title run or cell box.
+ * An immutable colour of a title run or cell box, a fixed colour or a tone.
  */
 public final class RunColor implements Serializable {
-   private RunColor(Color color) {
+   /**
+    * Which part of a tone a colour is used for.
+    */
+   public enum Role {
+      INK, FILL
+   }
+
+   private RunColor(Color color, Tone tone) {
       this.color = color;
+      this.tone = tone;
    }
 
    public static RunColor fixed(Color color) {
-      return color == null ? null : new RunColor(color);
+      return color == null ? null : new RunColor(color, null);
    }
 
+   public static RunColor tone(Tone tone) {
+      return tone == null ? null : new RunColor(null, tone);
+   }
+
+   /**
+    * @return the fixed colour, or null for a tone.
+    */
    public Color getColor() {
       return color;
    }
 
    /**
-    * The colour as {@code #rrggbb}, lower case.
+    * @return the tone, or null for a fixed colour.
+    */
+   public Tone getTone() {
+      return tone;
+   }
+
+   /**
+    * The colour for a role in a look; a fixed colour ignores both.
+    */
+   public Color resolve(Role role, boolean dark) {
+      if(tone == null) {
+         return color;
+      }
+
+      return role == Role.FILL ? tone.fill(dark) : tone.ink(dark);
+   }
+
+   /**
+    * The colour as {@code #rrggbb}, lower case, or {@code tone:<name>} for a tone.
     */
    public String toAttribute() {
+      if(tone != null) {
+         return TONE_PREFIX + tone.getName();
+      }
+
       return String.format("#%06x", color.getRGB() & 0xffffff);
    }
 
    /**
-    * Parses a {@code #rrggbb} value.
+    * Parses a {@code #rrggbb} or {@code tone:<name>} value.
     * @return the colour, or null for null, empty or unrecognised text.
     */
    public static RunColor parse(String text) {
-      if(text == null || text.length() != 7 || text.charAt(0) != '#') {
+      if(text == null) {
+         return null;
+      }
+
+      if(text.startsWith(TONE_PREFIX)) {
+         return tone(Tone.of(text.substring(TONE_PREFIX.length())));
+      }
+
+      if(text.length() != 7 || text.charAt(0) != '#') {
          return null;
       }
 
       try {
-         return new RunColor(new Color(Integer.parseInt(text.substring(1), 16)));
+         return new RunColor(new Color(Integer.parseInt(text.substring(1), 16)), null);
       }
       catch(NumberFormatException ex) {
          return null;
@@ -63,12 +108,13 @@ public final class RunColor implements Serializable {
 
    @Override
    public boolean equals(Object obj) {
-      return obj instanceof RunColor && Objects.equals(color, ((RunColor) obj).color);
+      return obj instanceof RunColor && Objects.equals(color, ((RunColor) obj).color) &&
+         tone == ((RunColor) obj).tone;
    }
 
    @Override
    public int hashCode() {
-      return Objects.hashCode(color);
+      return Objects.hash(color, tone);
    }
 
    @Override
@@ -76,5 +122,7 @@ public final class RunColor implements Serializable {
       return toAttribute();
    }
 
+   private static final String TONE_PREFIX = "tone:";
    private final Color color;
+   private final Tone tone;
 }
