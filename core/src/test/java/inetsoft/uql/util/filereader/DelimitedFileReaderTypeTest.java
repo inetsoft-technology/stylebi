@@ -179,7 +179,7 @@ class DelimitedFileReaderTypeTest {
    @ParameterizedTest(name = "{0} -> {1} {2}")
    @CsvSource(delimiter = '|', value = {
       "9:00,14:30 | time | H:mm",
-      "9:05 PM,10:15 AM | time | K:mm a",
+      "9:05 PM,10:15 AM | time | h:mm a",
       "2026-02-05,2026-02-06 14:30:00 | timeInstant | yyyy-MM-dd HH:mm:ss",
       "2026-02-05 14:30:00,2026-02-06 | timeInstant | yyyy-MM-dd HH:mm:ss",
       "2026-02-05 14:30:00,2026-02-06 14:30:00.123 | timeInstant | yyyy-MM-dd HH:mm:ss.S",
