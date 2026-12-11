@@ -1292,8 +1292,10 @@ public class ViewsheetEditService {
       throws Exception
    {
       // assembly scripts that fail during the reset only land in ASSET_EXCEPTIONS (Bug #79623)
+      // Bug #83824: a refresh is no edit, so it adds no undo checkpoint; otherwise each layout
+      // write (which refreshes the Composer) costs the user one invisible Ctrl+Z.
       return AssetScriptFailureWarnings.collect(() ->
-         sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
+         sessions.mutateWithoutCheckpoint(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
             // Bug #80482: the refresh calls ViewsheetSandbox.syncFormData for every Form table,
             // which drops each table's pending edits. Protect them the way Bug #80034 does for a
             // script run; a refresh changes no data or condition, so keeping them is sound.

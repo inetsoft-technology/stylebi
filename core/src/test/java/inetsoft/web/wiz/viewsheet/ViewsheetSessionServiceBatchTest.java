@@ -76,6 +76,31 @@ class ViewsheetSessionServiceBatchTest {
       verify(broadcast, times(3)).focusSheet(any(), any());
    }
 
+   /**
+    * Bug #83824: the whole-sheet refresh is no edit; a checkpoint for it made a plain undo revert
+    * the invisible refresh instead of the user's last canvas edit.
+    */
+   @Test
+   void mutateWithoutCheckpointAddsNoUndoStepButStillBroadcasts() throws Exception {
+      svc.mutateWithoutCheckpoint("TOK", agent, (r, runtimeId, dispatcher) -> {});
+
+      verify(rvs, never()).addCheckpoint(any());
+      verify(rvs, times(1)).bumpWriteRevision();
+      verify(broadcast, times(1)).broadcastRefresh(any(), any(), any(), any(), any());
+      verify(broadcast, times(1)).focusSheet(any(), any());
+   }
+
+   @Test
+   void mutateWithoutCheckpointInsideABatchStaysOutOfTheBatchCheckpoint() throws Exception {
+      ViewsheetSessionService.BatchResult<Void> result = svc.batch("TOK", agent, () -> {
+         svc.mutateWithoutCheckpoint("TOK", agent, (r, runtimeId, dispatcher) -> {});
+         return null;
+      });
+
+      assertEquals(0, result.checkpoints());
+      verify(rvs, never()).addCheckpoint(any());
+   }
+
    @Test
    void threeMutatesInABatchAreOneCheckpointAndOneBroadcast() throws Exception {
       ViewsheetSessionService.BatchResult<String> result = svc.batch("TOK", agent, () -> {

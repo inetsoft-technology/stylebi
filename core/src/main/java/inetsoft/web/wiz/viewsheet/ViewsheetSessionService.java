@@ -279,7 +279,22 @@ public class ViewsheetSessionService {
    {
       return mutate(requireSession(sessionToken, agent), agent,
                     (rvs, runtimeId, dispatcher, cellScoped) ->
-                       mutation.run(rvs, runtimeId, dispatcher));
+                       mutation.run(rvs, runtimeId, dispatcher), true);
+   }
+
+   /**
+    * {@link #mutate} for a call that changes nothing the user could take back, such as the
+    * whole-sheet refresh (Bug #83824). Everything else is the same (capture, write-revision bump,
+    * broadcast to the paired browser), but no undo checkpoint is added, so the human's Ctrl+Z
+    * still reverts their last real edit instead of the invisible refresh.
+    */
+   public List<String> mutateWithoutCheckpoint(String sessionToken, Principal agent,
+                                               Mutation mutation)
+      throws Exception
+   {
+      return mutate(requireSession(sessionToken, agent), agent,
+                    (rvs, runtimeId, dispatcher, cellScoped) ->
+                       mutation.run(rvs, runtimeId, dispatcher), false);
    }
 
    /**
@@ -291,22 +306,25 @@ public class ViewsheetSessionService {
                                      int row, int col, CellMutation mutation)
       throws Exception
    {
-      return mutate(requireCellSession(sessionToken, agent, assembly, row, col), agent, mutation);
+      return mutate(requireCellSession(sessionToken, agent, assembly, row, col), agent, mutation,
+                    true);
    }
 
-   private List<String> mutate(JoinSession session, Principal agent, CellMutation mutation)
+   private List<String> mutate(JoinSession session, Principal agent, CellMutation mutation,
+                               boolean checkpoint)
       throws Exception
    {
       RuntimeViewsheet rvs = open(session, agent);
 
       // refused before any write, including persistCalcFieldAggregates below (Bug #82612)
       try(ExportWriteGuard guard = ExportWriteGuard.begin(rvs, agent)) {
-         return mutateGuarded(session, agent, mutation, rvs);
+         return mutateGuarded(session, agent, mutation, rvs, checkpoint);
       }
    }
 
    private List<String> mutateGuarded(JoinSession session, Principal agent,
-                                      CellMutation mutation, RuntimeViewsheet rvs)
+                                      CellMutation mutation, RuntimeViewsheet rvs,
+                                      boolean checkpoint)
       throws Exception
    {
       boolean cellScoped = PaneScopeService.isCellGrant(session.editorContext());
@@ -379,14 +397,18 @@ public class ViewsheetSessionService {
       finally {
          Viewsheet vs = rvs.getViewsheet();
 
-         if(batch != null) {
+         if(batch != null && checkpoint) {
             // the batch adds the one checkpoint and does the one broadcast when it ends
             batch.record(drawnBefore, producedCommands);
          }
          else if(vs != null && !rolledBack) {
             // also covers a binder this very mutation added, and puts it in the undo snapshot
             persistCalcFieldAggregates(rvs);
-            rvs.addCheckpoint(vs.prepareCheckpoint());
+
+            if(checkpoint) {
+               rvs.addCheckpoint(vs.prepareCheckpoint());
+            }
+
             // a table that shows an aggregate calc field depends on aggregates bound in other
             // assemblies, and the native edit loads only the written one (Bug #82590); a batch
             // writes formats only, so it is left out
@@ -406,7 +428,7 @@ public class ViewsheetSessionService {
          // 2026-08-17-write-coordination-design.md / -implementation.md.
          rvs.bumpWriteRevision();
 
-         if(batch == null) {
+         if(batch == null || !checkpoint) {
             producedCommands.addAll(
                broadcast.broadcastVisibilityChanges(rvs, session.runtimeId(), agent, drawnBefore,
                                                        producedCommands));
@@ -418,7 +440,7 @@ public class ViewsheetSessionService {
 
       // Reached only when the mutation did not throw: a failed edit (the finally block above
       // already refreshed the browser) must not move the user's tab (Bug #80379).
-      if(batch == null) {
+      if(batch == null || !checkpoint) {
          broadcast.focusSheet(rvs, session.runtimeId());
       }
 
