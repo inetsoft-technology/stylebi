@@ -60,7 +60,12 @@ public final class RichTitleLayout {
             continue;
          }
 
-         items.add(measure(cell, content, nr, nc, m));
+         Item item = measure(cell, content, nr, nc, m);
+
+         // a cell with nothing to show draws nothing, its box included
+         if(!item.lines.isEmpty()) {
+            items.add(item);
+         }
       }
 
       items.sort((a, b) -> a.row != b.row ? Integer.compare(a.row, b.row) :
@@ -263,19 +268,22 @@ public final class RichTitleLayout {
       item.b = p.bottom;
       item.r = p.right;
       Line line = null;
+      boolean pendingBreak = false;
 
       for(TitleRun run : cell.getRuns()) {
          RunContent rc = run.getId() == null ? null : content.get(run.getId());
+         pendingBreak |= run.isBreakBefore();
 
-         if(rc == null) {
+         if(rc == null || !hasContent(rc)) {
             continue;
          }
 
-         if(line == null || run.isBreakBefore() && !line.runs.isEmpty()) {
+         if(line == null || pendingBreak) {
             line = new Line();
             item.lines.add(line);
          }
 
+         pendingBreak = false;
          Seg seg = new Seg();
          seg.kind = rc.getKind();
          seg.text = rc.getText() == null ? "" : rc.getText();
@@ -307,6 +315,21 @@ public final class RichTitleLayout {
       item.contentW = maxW + item.l + item.r;
       item.contentH = sumH + item.t + item.b;
       return item;
+   }
+
+   // empty text and a badge with neither text nor symbol show nothing
+   private static boolean hasContent(RunContent rc) {
+      boolean empty = rc.getText() == null || rc.getText().isEmpty();
+
+      if(rc.getKind() == RunKind.TEXT) {
+         return !empty;
+      }
+
+      if(rc.getKind() == RunKind.BADGE) {
+         return !empty || rc.getShape() != null;
+      }
+
+      return true;
    }
 
    // the symbol's box wide, a line of its font tall
@@ -547,11 +570,6 @@ public final class RichTitleLayout {
    }
 
    private static final class Seg {
-      // an empty text takes no gap
-      boolean isVisible() {
-         return kind != RunKind.TEXT || !text.isEmpty();
-      }
-
       ResolvedRun resolve(int x, int lineAscent) {
          if(kind == RunKind.SYMBOL) {
             return ResolvedRun.symbol(shape, font, color, x, lineAscent - metrics.lift(shape),
@@ -601,15 +619,8 @@ public final class RichTitleLayout {
          Seg prev = null;
 
          for(Seg seg : runs) {
-            seg.gap = 0;
-
-            if(seg.isVisible()) {
-               if(prev != null) {
-                  seg.gap = Math.max(prev.setOff, seg.setOff);
-               }
-
-               prev = seg;
-            }
+            seg.gap = prev == null ? 0 : Math.max(prev.setOff, seg.setOff);
+            prev = seg;
 
             width += seg.gap + seg.width;
             height = Math.max(height, seg.height);
@@ -624,14 +635,10 @@ public final class RichTitleLayout {
          }
       }
 
-      // a text-only line's last run; with a symbol or badge, the last text that shows
+      // the last text run, whatever else the line holds
       Seg lastText() {
-         if(!mixed) {
-            return runs.get(runs.size() - 1);
-         }
-
          for(int i = runs.size() - 1; i >= 0; i--) {
-            if(runs.get(i).kind == RunKind.TEXT && runs.get(i).isVisible()) {
+            if(runs.get(i).kind == RunKind.TEXT) {
                return runs.get(i);
             }
          }

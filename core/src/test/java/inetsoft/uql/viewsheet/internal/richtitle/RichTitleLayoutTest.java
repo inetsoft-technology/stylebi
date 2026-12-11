@@ -384,21 +384,13 @@ class RichTitleLayoutTest {
    }
 
    @Test
-   void aBoxOnACellWithNoLinesTakesTheWholeCell() {
+   void aBoxOnACellWithoutContentEntriesDrawsNothing() {
       col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
       col(TitleColumn.Width.FILL, TitleColumn.Align.END);
       row(0, TitleRow.VAlign.BASELINE);
       text(0, 0, "BIG", F20);
-      TitleCell empty = cell(0, 1);
-      empty.setBox(new CellBox());
-      ResolvedCell c = at(layout(400), 0, 1);
-      assertNotNull(c);
-      assertTrue(c.getLines().isEmpty(), "premise: no lines");
-      assertTrue(c.getWidth() > 0 && c.getHeight() > 0, "premise: a cell with a size");
-      assertEquals(0, c.getBoxX());
-      assertEquals(0, c.getBoxY());
-      assertEquals(c.getWidth(), c.getBoxWidth());
-      assertEquals(c.getHeight(), c.getBoxHeight());
+      cell(0, 1).setBox(new CellBox());
+      assertNull(at(layout(400), 0, 1));
    }
 
    @Test
@@ -619,7 +611,7 @@ class RichTitleLayoutTest {
       run(cell, "", F10, false);
       symbol(cell, SymbolShape.UP, F10, false);
       ResolvedLine line = firstLine(layout(400));
-      assertEquals(0, line.getRuns().get(1).getX());
+      assertEquals(0, line.getRuns().get(0).getX());
       assertEquals(8, line.getWidth());
    }
 
@@ -630,7 +622,7 @@ class RichTitleLayoutTest {
       run(cell, "", F10, false);
       symbol(cell, SymbolShape.DOWN, F10, false);
       ResolvedLine line = firstLine(layout(400));
-      assertEquals(11, line.getRuns().get(2).getX());
+      assertEquals(11, line.getRuns().get(1).getX());
       assertEquals(19, line.getWidth());
    }
 
@@ -761,17 +753,119 @@ class RichTitleLayoutTest {
    }
 
    @Test
-   void aTextOnlyLineEndingInAnEmptyRunClipsAsBefore() {
+   void aTextOnlyLineCutsItsLastNonEmptyRun() {
       TitleCell cell = fillCell();
       run(cell, "ABCDEFGHIJ", F10, false);
       run(cell, "", F10, false);
       ResolvedLine line = firstLine(layout(30));
-      // a text-only line cuts its last run; an empty one leaves the line to clip
-      assertEquals("ABCDEFGHIJ", line.getRuns().get(0).getText());
-      assertEquals(50, line.getRuns().get(0).getWidth());
-      assertEquals("", line.getRuns().get(1).getText());
-      assertEquals(50, line.getRuns().get(1).getX());
-      assertEquals(50, line.getWidth());
+      assertEquals(1, line.getRuns().size());
+      assertEquals("ABCDE…", line.getRuns().get(0).getText());
+      assertEquals(30, line.getWidth());
+   }
+
+   @Test
+   void aRunWithoutContentPassesItsBreakOn() {
+      TitleCell cell = autoCell();
+      run(cell, "a", F10, false);
+      cell.getRuns().add(brk(new TextRun("missing", "zzz")));
+      run(cell, "b", F10, false);
+      assertLines(at(layout(400), 0, 0), "a", "b");
+   }
+
+   @Test
+   void aBlankRunPassesItsBreakOn() {
+      TitleCell cell = autoCell();
+      run(cell, "a", F10, false);
+      run(cell, "", F10, true);
+      run(cell, "b", F10, false);
+      assertLines(at(layout(400), 0, 0), "a", "b");
+   }
+
+   private static TitleRun brk(TitleRun run) {
+      run.setBreakBefore(true);
+      return run;
+   }
+
+   private static void assertLines(ResolvedCell cell, String... texts) {
+      assertEquals(texts.length, cell.getLines().size());
+
+      for(int i = 0; i < texts.length; i++) {
+         assertEquals(texts[i], cell.getLines().get(i).getRuns().get(0).getText());
+      }
+   }
+
+   @Test
+   void aBlankTextRunTakesNoHeight() {
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      row(0, TitleRow.VAlign.BASELINE);
+      row(0, TitleRow.VAlign.BASELINE);
+      text(0, 0, "", F10);
+      text(1, 0, "AB", F10);
+      ResolvedRichTitle rt = layout(400);
+      assertEquals(0, rt.getRowHeights()[0]);
+      assertEquals(0, at(rt, 1, 0).getY());
+      assertEquals(14, rt.getContentHeight());
+   }
+
+   @Test
+   void aLineOfOnlyBlankRunsIsDropped() {
+      TitleCell cell = autoCell();
+      run(cell, "AB", F10, false);
+      run(cell, "", F10, true);
+      ResolvedRichTitle rt = layout(400);
+      assertEquals(1, at(rt, 0, 0).getLines().size());
+      assertEquals(14, rt.getRowHeights()[0]);
+   }
+
+   @Test
+   void aCellWithNothingToShowDrawsNothingNotEvenItsBox() {
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      col(TitleColumn.Width.FILL, TitleColumn.Align.END);
+      row(0, TitleRow.VAlign.BASELINE);
+      text(0, 0, "BIG", F20);
+      TitleCell empty = text(0, 1, "", F10);
+      empty.setBox(new CellBox());
+      assertNull(at(layout(400), 0, 1));
+   }
+
+   @Test
+   void anAutoColumnOfEmptyCellsShrinksAwayWithItsGap() {
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      row(0, TitleRow.VAlign.BASELINE);
+      text(0, 0, "AB", F10);
+      text(0, 1, "x", F10);
+      TitleCell boxed = text(0, 2, "", F10);
+      boxed.setBox(new CellBox());
+      ResolvedRichTitle rt = layout(400);
+      assertEquals(0, rt.getColumnWidths()[2]);
+      assertEquals(400 - 10 - RichTitleLayout.COLUMN_GAP, rt.getColumnWidths()[1]);
+   }
+
+   @Test
+   void aFixedRowKeepsItsHeightWhenEmpty() {
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      row(30, TitleRow.VAlign.BASELINE);
+      text(0, 0, "", F10);
+      assertEquals(30, layout(400).getRowHeights()[0]);
+   }
+
+   @Test
+   void aBadgeWithNothingToShowTakesNoSpace() {
+      TitleCell cell = autoCell();
+      run(cell, "AB", F10, false);
+      badge(cell, "", F10, PILL, null);
+      ResolvedLine line = firstLine(layout(400));
+      assertEquals(1, line.getRuns().size());
+      assertEquals(10, line.getWidth());
+   }
+
+   @Test
+   void aBadgeWithOnlyALeadingSymbolStays() {
+      TitleCell cell = autoCell();
+      badge(cell, "", F10, PILL, SymbolShape.FLAT);
+      assertEquals(1, firstLine(layout(400)).getRuns().size());
    }
 
    @Test
