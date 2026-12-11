@@ -120,6 +120,19 @@ class ChartRichTitleResolveTest {
    }
 
    @Test
+   void theLookComesFromTheChartUnlessGiven() {
+      ChartVSAssemblyInfo info = new ChartVSAssemblyInfo();
+      info.setVizMark(VizMark.MODERN_DARK);
+      info.initDefaultFormat();
+      RichTitle title = oneRun(null, null);
+      ((TextRun) title.getCells().get(0).getRuns().get(0))
+         .setForeground(RunColor.tone(Tone.of("good")));
+      info.setRichTitle(title);
+      assertEquals(new Color(0x3FBFB2), first(info.resolveRichTitle(600)).getAwtColor());
+      assertEquals(new Color(0x19766D), first(info.resolveRichTitle(600, false)).getAwtColor());
+   }
+
+   @Test
    void theLaneIsTheContentPlusTitlePaddingAtLeastTheDensityHeight() throws Exception {
       SreeEnv.setProperty("viewsheet.density", "compact");
       ChartVSAssemblyInfo info = marked();

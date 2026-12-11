@@ -34,30 +34,64 @@ public final class RichTitleResolver {
    }
 
    /**
-    * @param insets the space between the lane's edges and its content box (the title border
-    *               and padding), or null for none.
-    * @param laneWidth the width of the content box.
-    * @param authorHeight the author's lane height, or 0 or less for automatic.
+    * Resolves for a light chart.
     */
    public static ResolvedRichTitle resolve(RichTitle rt, VSCompositeFormat titleFormat,
                                            Insets insets, int laneWidth,
                                            int minLaneHeight, int authorHeight,
                                            TextMeasurer m)
    {
+      return resolve(rt, titleFormat, insets, laneWidth, minLaneHeight, authorHeight, false, m);
+   }
+
+   /**
+    * @param insets the space between the lane's edges and its content box (the title border
+    *               and padding), or null for none.
+    * @param laneWidth the width of the content box.
+    * @param authorHeight the author's lane height, or 0 or less for automatic.
+    * @param dark true to resolve tones for a dark chart.
+    */
+   public static ResolvedRichTitle resolve(RichTitle rt, VSCompositeFormat titleFormat,
+                                           Insets insets, int laneWidth,
+                                           int minLaneHeight, int authorHeight,
+                                           boolean dark, TextMeasurer m)
+   {
       Map<String, RunContent> content = new HashMap<>();
 
       for(TitleCell cell : rt.getCells()) {
-         Color boxColor = cell.getBox() == null || cell.getBox().getForeground() == null ?
-            null : cell.getBox().getForeground().getColor();
+         Color boxColor = cell.getBox() == null ? null : ink(cell.getBox().getForeground(), dark);
+         Color inherited = boxColor;
+
+         if(inherited == null && titleFormat != null) {
+            inherited = titleFormat.getForeground();
+         }
+
+         if(inherited == null) {
+            inherited = Color.BLACK;
+         }
 
          for(TitleRun run : cell.getRuns()) {
-            if(run instanceof TextRun && run.getId() != null) {
-               content.put(run.getId(), content((TextRun) run, titleFormat, boxColor));
+            if(run.getId() == null) {
+               continue;
+            }
+
+            if(run instanceof BadgeRun) {
+               content.put(run.getId(), badge((BadgeRun) run, titleFormat, inherited, dark));
+            }
+            else if(run instanceof TextRun) {
+               content.put(run.getId(), new RunContent(
+                  RichTitleText.runText((TextRun) run, titleFormat), font(run, titleFormat),
+                  ink(run, inherited, dark)));
+            }
+            else if(run instanceof SymbolRun) {
+               content.put(run.getId(), RunContent.symbol(
+                  ((SymbolRun) run).direction(), font(run, titleFormat),
+                  ink(run, inherited, dark)));
             }
          }
       }
 
-      ResolvedRichTitle resolved = RichTitleLayout.layout(rt, content, laneWidth, m);
+      ResolvedRichTitle resolved = RichTitleLayout.layout(rt, content, laneWidth, m, dark);
       int top = insets == null ? 0 : insets.top;
       int bottom = insets == null ? 0 : insets.bottom;
 
@@ -75,7 +109,39 @@ public final class RichTitleResolver {
       return resolved;
    }
 
-   private static RunContent content(TextRun run, VSCompositeFormat titleFormat, Color boxColor) {
+   private static RunContent badge(BadgeRun run, VSCompositeFormat titleFormat, Color inherited,
+                                   boolean dark)
+   {
+      RunColor bg = run.getBackground();
+      Color fill = bg == null ? Tone.NEUTRAL.fill(dark) : bg.resolve(RunColor.Role.FILL, dark);
+      Color ink = ink(run.getForeground(), dark);
+
+      if(ink == null) {
+         if(bg == null) {
+            ink = Tone.NEUTRAL.ink(dark);
+         }
+         else if(bg.getTone() != null) {
+            ink = bg.getTone().ink(dark);
+         }
+         else {
+            ink = inherited;
+         }
+      }
+
+      return RunContent.badge(RichTitleText.runText(run, titleFormat), font(run, titleFormat),
+                              ink, fill, run.leadingDirection());
+   }
+
+   private static Color ink(TitleRun run, Color inherited, boolean dark) {
+      Color color = ink(run.getForeground(), dark);
+      return color == null ? inherited : color;
+   }
+
+   private static Color ink(RunColor color, boolean dark) {
+      return color == null ? null : color.resolve(RunColor.Role.INK, dark);
+   }
+
+   private static Font font(TitleRun run, VSCompositeFormat titleFormat) {
       Font font = run.getFont();
 
       if(font != null && titleFormat != null) {
@@ -94,20 +160,6 @@ public final class RichTitleResolver {
          font = new StyleFont(StyleFont.DEFAULT_FONT_FAMILY, Font.BOLD, 11);
       }
 
-      Color color = run.getForeground() == null ? null : run.getForeground().getColor();
-
-      if(color == null) {
-         color = boxColor;
-      }
-
-      if(color == null && titleFormat != null) {
-         color = titleFormat.getForeground();
-      }
-
-      if(color == null) {
-         color = Color.BLACK;
-      }
-
-      return new RunContent(RichTitleText.runText(run, titleFormat), font, color);
+      return font;
    }
 }

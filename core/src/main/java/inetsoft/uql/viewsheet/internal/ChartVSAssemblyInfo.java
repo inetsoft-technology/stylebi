@@ -3583,6 +3583,16 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     * @return the resolved title, or null unless the rich title is active.
     */
    public ResolvedRichTitle resolveRichTitle(int laneWidth) {
+      return resolveRichTitle(laneWidth, VizContext.of(this).dark);
+   }
+
+   /**
+    * Resolve the rich title at a given lane width for a given look.
+    * @param laneWidth the width of the lane's content box.
+    * @param dark true to resolve tones for a dark chart.
+    * @return the resolved title, or null unless the rich title is active.
+    */
+   public ResolvedRichTitle resolveRichTitle(int laneWidth, boolean dark) {
       if(!isRichTitleActive()) {
          return null;
       }
@@ -3591,7 +3601,8 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       VSCompositeFormat titleFormat = getFormatInfo().getFormat(TITLEPATH, false);
       return RichTitleResolver.resolve(
          getRichTitle(), titleFormat, getRichTitleInsets(titleFormat), laneWidth,
-         VSDensityDefaults.titleHeight(VizContext.of(this)), author, TextMeasurer.common());
+         VSDensityDefaults.titleHeight(VizContext.of(this)), author, dark,
+         TextMeasurer.common());
    }
 
    /**
