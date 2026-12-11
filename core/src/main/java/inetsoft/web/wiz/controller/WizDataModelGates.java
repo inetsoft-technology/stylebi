@@ -18,13 +18,17 @@
 package inetsoft.web.wiz.controller;
 
 import inetsoft.sree.security.ResourceAction;
+import inetsoft.uql.XDataSource;
 import inetsoft.uql.erm.XDataModel;
 import inetsoft.uql.erm.XLogicalModel;
 import inetsoft.uql.erm.XPartition;
+import inetsoft.uql.jdbc.JDBCDataSource;
 import inetsoft.web.portal.controller.database.DataSourceService;
 import inetsoft.web.portal.controller.database.LogicalModelService;
+import inetsoft.web.wiz.controller.WizDataModelWire.Err;
 
 import java.security.Principal;
+import java.util.List;
 
 /**
  * The permission gates the data model bridge routes apply before calling a service, as the Portal
@@ -85,6 +89,28 @@ class WizDataModelGates {
       throws Exception
    {
       dataSourceService.checkDataModelEditPermission(database, additional, principal);
+   }
+
+   /**
+    * Fails unless the named additional connection exists on the JDBC data source; a null or
+    * empty name is the default connection and always passes. The refusal names {@code field}
+    * and the connection, so every route that takes a connection answers a mistyped name alike.
+    */
+   void requireAdditionalConnection(String database, String connection, String field)
+   {
+      if(connection == null || connection.isEmpty()) {
+         return;
+      }
+
+      XDataSource dataSource = dataSourceService.getDataSource(database);
+
+      if(!(dataSource instanceof JDBCDataSource) ||
+         ((JDBCDataSource) dataSource).getDataSource(connection) == null)
+      {
+         throw WizPhysicalViewMapper.invalid(List.of(new Err(
+            field, "no additional connection \"" + connection + "\" on " + database,
+            "CONNECTION_NOT_FOUND")));
+      }
    }
 
    // -- answer a not-visible item exactly like a missing one (DM-A9, review R1-4) --------------

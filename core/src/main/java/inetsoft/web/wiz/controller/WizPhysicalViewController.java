@@ -502,14 +502,7 @@ public class WizPhysicalViewController {
 
       gates.requireDataSourcePermission(database + "::" + connection, ResourceAction.READ,
                                         principal);
-      XDataSource dataSource = dataSourceService.getDataSource(database);
-
-      if(!(dataSource instanceof JDBCDataSource) ||
-         ((JDBCDataSource) dataSource).getDataSource(connection) == null)
-      {
-         throw invalid("definition.connection", "CONNECTION_NOT_FOUND",
-                       "no additional connection \"" + connection + "\" on " + database);
-      }
+      gates.requireAdditionalConnection(database, connection, "definition.connection");
    }
 
    private static DmFailure invalid(String field, String code, String message) {

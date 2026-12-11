@@ -316,6 +316,47 @@ class WizDataModelBridgeTest {
       failure(browse.physicalTables(new PhysicalTablesRequest(ds, "missing", null), bob), NOT_FOUND);
    }
 
+   @Test
+   void physicalTablesRefuseAnUnknownConnectionByNamingIt() throws Exception {
+      JDBCDataSource source = mock(JDBCDataSource.class);
+      when(source.getDataSource("extra")).thenReturn(mock(JDBCDataSource.class));
+      when(dss.getDataSource(ds)).thenReturn(source);
+
+      Failure failure = failure(
+         browse.physicalTables(new PhysicalTablesRequest(ds, "pv", "no-such-connection"), bob),
+         INVALID);
+
+      assertTrue(failure.message().contains("connection: no additional connection " +
+                                            "\"no-such-connection\" on " + ds), failure.message());
+      assertFalse(failure.message().contains("metadata"), failure.message());
+      assertFalse(failure.message().contains("tables"), failure.message());
+      verifyNoInteractions(tree);
+   }
+
+   @Test
+   void physicalTablesStillReadAnExistingBlankOrDefaultConnection() throws Exception {
+      JDBCDataSource source = mock(JDBCDataSource.class);
+      when(source.getDataSource("extra")).thenReturn(mock(JDBCDataSource.class));
+      when(dss.getDataSource(ds)).thenReturn(source);
+      XAttributeModel column = new XAttributeModel();
+      column.setName("ID");
+      column.setDataType("integer");
+      TreeNodeModel table = TreeNodeModel.builder().label("T1")
+         .addChildren(TreeNodeModel.builder().label("ID").data(column).leaf(true).build())
+         .build();
+      TreeNodeModel root = TreeNodeModel.builder().label("root").addChildren(table).build();
+
+      for(String connection : new String[] { null, "", XDataModel.DEFAULTCONNECTION, "extra" }) {
+         when(tree.getPhysicalModelTree(ds, "pv", null, null, connection)).thenReturn(root);
+
+         PhysicalTablesResponse response = ok(
+            browse.physicalTables(new PhysicalTablesRequest(ds, "pv", connection), bob),
+            PhysicalTablesResponse.class);
+
+         assertEquals("T1", only(response.tables()).name(), "connection " + connection);
+      }
+   }
+
    // -- folders (DM-A7) -------------------------------------------------------------------
 
    @Test
