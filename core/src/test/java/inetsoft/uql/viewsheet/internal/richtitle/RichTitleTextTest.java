@@ -259,6 +259,43 @@ class RichTitleTextTest {
                    oneCell(new TextRun("a", "A"), new BadgeRun("g", "OK"), new TextRun("b", "B")));
    }
 
+   @Test
+   void theStateWordIsSpokenAfterTheBadgeText() {
+      assertEquals("$4.82M up 12.4% Worse vs Q2",
+                   oneCell(new TextRun("a", "$4.82M"), stateBadge(true, "Worse"),
+                           new TextRun("b", "vs Q2")));
+   }
+
+   @Test
+   void noMatchNoWord() {
+      assertEquals("$4.82M up 12.4% vs Q2",
+                   oneCell(new TextRun("a", "$4.82M"), stateBadge(true, null),
+                           new TextRun("b", "vs Q2")));
+      assertEquals("$4.82M up 12.4% vs Q2",
+                   oneCell(new TextRun("a", "$4.82M"), stateBadge(false, "Worse"),
+                           new TextRun("b", "vs Q2")));
+   }
+
+   @Test
+   void aHiddenRunIsLeftOut() {
+      TextRun hidden = new TextRun("b", "vs Q2");
+      hidden.setDriver("=driver");
+      hidden.setHideWhenEmpty(true);
+      assertTrue(hidden.isHidden());
+
+      assertEquals("Revenue Q3", oneCell(new TextRun("a", "Revenue "), hidden,
+                                         new TextRun("c", "Q3")));
+   }
+
+   private static BadgeRun stateBadge(boolean showWord, String match) {
+      BadgeRun badge = new BadgeRun("g", "12.4%");
+      badge.setLeading(SymbolShape.UP);
+      badge.setHighlightGroup(RichTitleRuleFixtures.pair(Polarity.HIGHER_WORSE));
+      badge.setMatchName(match);
+      badge.setShowStateWord(showWord);
+      return badge;
+   }
+
    private static BadgeRun emptyUpBadge() {
       BadgeRun badge = new BadgeRun("g", "");
       badge.setLeading(SymbolShape.AUTO);

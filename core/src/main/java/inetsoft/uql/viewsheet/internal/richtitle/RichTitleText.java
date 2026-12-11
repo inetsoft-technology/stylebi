@@ -77,16 +77,28 @@ public final class RichTitleText {
             setOff = false;
          }
 
+         // a hidden run leaves no text; its line break still applies
+         if(run.isHidden()) {
+            continue;
+         }
+
          String word;
          boolean marker = true;
 
          if(run instanceof BadgeRun) {
             BadgeRun badge = (BadgeRun) run;
             SymbolShape leading = badge.leadingDirection();
-            String text = runText(badge, titleFormat);
             String leadWord = leading == null ? null : leading.word();
-            word = leadWord == null || leadWord.isEmpty() ? text :
-               text.isEmpty() ? leadWord : leadWord + " " + text;
+            String stateWord = badge.stateWord();
+            StringBuilder spoken = new StringBuilder();
+
+            for(String part : new String[] { leadWord, runText(badge, titleFormat), stateWord }) {
+               if(part != null && !part.isEmpty()) {
+                  spoken.append(spoken.length() > 0 ? " " : "").append(part);
+               }
+            }
+
+            word = spoken.toString();
          }
          else if(run instanceof SymbolRun) {
             word = ((SymbolRun) run).direction().word();
