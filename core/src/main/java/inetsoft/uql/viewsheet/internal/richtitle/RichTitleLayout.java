@@ -223,7 +223,11 @@ public final class RichTitleLayout {
 
          item.x = colX[first];
          item.width = colX[last] + colW[last] - colX[first];
-         ellipsize(item, m);
+         int avail = item.width - item.l - item.r;
+
+         for(Line line : item.lines) {
+            RichTitleFit.fit(line, avail, m);
+         }
       }
 
       int[] rowH = layoutRows(rt, items, nr);
@@ -289,9 +293,12 @@ public final class RichTitleLayout {
          seg.text = rc.getText() == null ? "" : rc.getText();
          seg.font = rc.getFont();
          seg.color = rc.getColor();
-         seg.width = (int) Math.ceil(m.width(seg.text, seg.font));
-         seg.height = (int) Math.ceil(m.height(seg.font));
-         seg.ascent = (int) Math.ceil(m.ascent(seg.font));
+         seg.valueRun = rc.isValueRun();
+         seg.fullText = seg.text;
+         seg.compact = rc.getCompactText();
+         seg.floor = rc.getFloor();
+         seg.ownFont = seg.font;
+         seg.measureText(m);
 
          if(seg.kind == RunKind.SYMBOL) {
             symbol(seg, rc, m);
@@ -356,46 +363,6 @@ public final class RichTitleLayout {
       seg.height = th + 2 * mt.padV;
       seg.ascent = mt.padV + ta;
       seg.setOff = mt.badgeSetOff;
-   }
-
-   private static void ellipsize(Item item, TextMeasurer m) {
-      int avail = item.width - item.l - item.r;
-
-      for(Line line : item.lines) {
-         if(line.width <= avail) {
-            continue;
-         }
-
-         Seg seg = line.lastText();
-
-         // only text is cut; without it the cell clips
-         if(seg == null) {
-            continue;
-         }
-
-         int room = avail - (line.width - seg.width);
-         String text = "";
-         int lo = 0;
-         int hi = seg.text.length() - 1;
-
-         // the longest prefix that fits with the ellipsis; width grows with the prefix
-         while(lo <= hi) {
-            int n = (lo + hi) >>> 1;
-            String candidate = seg.text.substring(0, n).stripTrailing() + ELLIPSIS;
-
-            if(Math.ceil(m.width(candidate, seg.font)) <= room) {
-               text = candidate;
-               lo = n + 1;
-            }
-            else {
-               hi = n - 1;
-            }
-         }
-
-         seg.text = text;
-         seg.width = text.isEmpty() ? 0 : (int) Math.ceil(m.width(text, seg.font));
-         line.update();
-      }
    }
 
    private static int[] layoutRows(RichTitle rt, List<Item> items, int nr) {
@@ -569,7 +536,14 @@ public final class RichTitleLayout {
       private final int triangleLift;
    }
 
-   private static final class Seg {
+   static final class Seg {
+      // width, height and ascent of the text in the font
+      void measureText(TextMeasurer m) {
+         width = (int) Math.ceil(m.width(text, font));
+         height = (int) Math.ceil(m.height(font));
+         ascent = (int) Math.ceil(m.ascent(font));
+      }
+
       ResolvedRun resolve(int x, int lineAscent) {
          if(kind == RunKind.SYMBOL) {
             return ResolvedRun.symbol(shape, font, color, x, lineAscent - metrics.lift(shape),
@@ -607,9 +581,17 @@ public final class RichTitleLayout {
       int textX;
       int textHeight;
       int textAscent;
+      // a value run may shrink toward its floor or take its compact text
+      boolean valueRun;
+      String fullText;
+      // null for none
+      String compact;
+      float floor;
+      // the font before fitting
+      Font ownFont;
    }
 
-   private static final class Line {
+   static final class Line {
       void update() {
          width = 0;
          height = 0;
@@ -633,17 +615,9 @@ public final class RichTitleLayout {
          if(mixed) {
             height = Math.max(height, ascent + descent);
          }
-      }
 
-      // the last text run, whatever else the line holds
-      Seg lastText() {
-         for(int i = runs.size() - 1; i >= 0; i--) {
-            if(runs.get(i).kind == RunKind.TEXT) {
-               return runs.get(i);
-            }
-         }
-
-         return null;
+         height = Math.max(height, minHeight);
+         ascent = Math.max(ascent, minAscent);
       }
 
       final List<Seg> runs = new ArrayList<>();
@@ -652,6 +626,9 @@ public final class RichTitleLayout {
       int ascent;
       // true when the line holds a symbol or badge
       boolean mixed;
+      // kept from before fitting, so fitting never moves the baseline
+      int minHeight;
+      int minAscent;
    }
 
    private static final class Item {

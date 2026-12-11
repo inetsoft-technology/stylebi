@@ -298,7 +298,7 @@ class RichTitleLayoutTest {
       ResolvedRichTitle rt = layout(30);
       assertArrayEquals(new int[] { 0, 35 }, rt.getColumnWidths());
       assertEquals(16, at(rt, 0, 1).getX());
-      assertEquals("", at(rt, 0, 0).getLines().get(0).getRuns().get(0).getText());
+      assertTrue(at(rt, 0, 0).getLines().get(0).getRuns().isEmpty());
 
       for(ResolvedCell c : rt.getCells()) {
          assertTrue(c.getX() >= 0 && c.getWidth() >= 0 && c.getY() >= 0);
@@ -869,11 +869,13 @@ class RichTitleLayoutTest {
    }
 
    @Test
-   void aLineOfOnlyBadgesIsNeverCut() {
+   void aBadgeTooWideForItsLineIsDropped() {
       badge(fillCell(), "OK", F10, PILL, null);
-      ResolvedRun pill = firstLine(layout(20)).getRuns().get(0);
-      assertEquals("OK", pill.getText());
-      assertEquals(22, pill.getWidth());
+      ResolvedRichTitle rt = layout(20);
+      assertNotNull(at(rt, 0, 0));
+      ResolvedLine line = firstLine(rt);
+      assertTrue(line.getRuns().isEmpty());
+      assertEquals(20, line.getHeight());
    }
 
    @Test
