@@ -45,21 +45,37 @@ public final class RichTitleText {
          return run.getNullText();
       }
 
-      Format format;
+      String text = XUtil.format(runFormat(run, titleFormat), value);
+      return text == null ? "" : text;
+   }
+
+   /**
+    * @return the format of a run: its own, else the title's, else null.
+    */
+   public static Format runFormat(TextRun run, VSCompositeFormat titleFormat) {
       XFormatInfo info = run.getFormat();
 
       if(info != null) {
-         format = TableFormat.getFormat(info.getFormat(), info.getFormatSpec());
-      }
-      else if(titleFormat != null) {
-         format = TableFormat.getFormat(titleFormat.getFormat(), titleFormat.getFormatExtent());
-      }
-      else {
-         format = null;
+         return TableFormat.getFormat(info.getFormat(), info.getFormatSpec());
       }
 
-      String text = XUtil.format(format, value);
-      return text == null ? "" : text;
+      if(titleFormat != null) {
+         return TableFormat.getFormat(titleFormat.getFormat(), titleFormat.getFormatExtent());
+      }
+
+      return null;
+   }
+
+   /**
+    * @return the compact text of a value run, or null when it has none.
+    */
+   public static String compactText(TextRun run, VSCompositeFormat titleFormat) {
+      if(!run.isValueRun()) {
+         return null;
+      }
+
+      return CompactNumber.format(run.getValue().getRuntimeValue(true),
+                                  runFormat(run, titleFormat));
    }
 
    /**

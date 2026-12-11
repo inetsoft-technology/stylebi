@@ -91,6 +91,31 @@ class RichTitleTextTest {
    }
 
    @Test
+   void compactTextOnlyForAValueRun() {
+      TextRun run = new TextRun("r1", "=script");
+      run.getValue().setRValue(4823117);
+      run.setFormat(new XFormatInfo(XConstants.DECIMAL_FORMAT, "$#,##0"));
+      VSCompositeFormat format = new VSCompositeFormat();
+
+      assertNull(RichTitleText.compactText(run, format));
+
+      run.setValueRun(true);
+      assertEquals("$4.82M", RichTitleText.compactText(run, format));
+   }
+
+   @Test
+   void theOneLineTextReadsAValueRunInFull() {
+      TextRun run = new TextRun("r1", "=script");
+      run.getValue().setRValue(4823117);
+      run.setFormat(new XFormatInfo(XConstants.DECIMAL_FORMAT, "$#,##0"));
+      run.setValueRun(true);
+      TitleCell cell = new TitleCell(0, 0);
+      cell.getRuns().add(run);
+
+      assertEquals("$4,823,117", RichTitleText.cellText(cell, new VSCompositeFormat()));
+   }
+
+   @Test
    void hiddenWhenNarrowCellsAreIncluded() throws Exception {
       String text = RichTitleText.flatten(RichTitleFixtures.pattern("B"), new VSCompositeFormat());
       assertTrue(text.contains("Updated 9:40 AM"), text);
