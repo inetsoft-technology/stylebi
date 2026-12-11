@@ -18,6 +18,7 @@
 package inetsoft.uql.viewsheet.internal.richtitle;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import inetsoft.analytic.composition.VSCSSUtil;
 
 import java.awt.Color;
@@ -25,12 +26,24 @@ import java.awt.Font;
 import java.io.Serializable;
 
 /**
- * A positioned run of text; x and top are relative to its line.
+ * A positioned run of text, a symbol box or a badge pill; x and top are relative to its
+ * line.
  */
 public final class ResolvedRun implements Serializable {
+   /**
+    * A text run.
+    */
    public ResolvedRun(String text, Font font, Color color, int x, int top, int width,
                       int height, int ascent)
    {
+      this(RunKind.TEXT, text, font, color, x, top, width, height, ascent, null, null);
+   }
+
+   private ResolvedRun(RunKind kind, String text, Font font, Color color, int x, int top,
+                       int width, int height, int ascent, SymbolShape shape,
+                       ResolvedBadge badge)
+   {
+      this.kind = kind;
       this.text = text;
       this.font = font;
       this.color = color;
@@ -39,6 +52,42 @@ public final class ResolvedRun implements Serializable {
       this.width = width;
       this.height = height;
       this.ascent = ascent;
+      this.shape = shape;
+      this.badge = badge;
+   }
+
+   /**
+    * A symbol in a square box of the size.
+    */
+   public static ResolvedRun symbol(SymbolShape shape, Font font, Color ink, int x, int top,
+                                    int size)
+   {
+      return new ResolvedRun(RunKind.SYMBOL, "", font, ink, x, top, size, size, 0, shape, null);
+   }
+
+   /**
+    * A badge; the box is the pill and the ascent is its text's.
+    */
+   public static ResolvedRun badge(String text, Font font, Color ink, int x, int top,
+                                   int width, int height, int ascent, ResolvedBadge badge)
+   {
+      return new ResolvedRun(RunKind.BADGE, text, font, ink, x, top, width, height, ascent,
+                             null, badge);
+   }
+
+   /**
+    * @return "symbol" or "badge", or null for text.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public String getKind() {
+      switch(kind) {
+      case SYMBOL:
+         return "symbol";
+      case BADGE:
+         return "badge";
+      default:
+         return null;
+      }
    }
 
    public String getText() {
@@ -83,6 +132,31 @@ public final class ResolvedRun implements Serializable {
       return String.format("#%06x", color.getRGB() & 0xFFFFFF);
    }
 
+   /**
+    * @return a symbol's shape, or null.
+    */
+   @JsonIgnore
+   public SymbolShape getShape() {
+      return shape;
+   }
+
+   /**
+    * @return a symbol's SVG path on the 10 by 10 grid, or null.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public String getPath() {
+      return shape == null ? null : shape.svgPath();
+   }
+
+   /**
+    * @return a badge's pill parts, or null.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public ResolvedBadge getBadge() {
+      return badge;
+   }
+
+   private final RunKind kind;
    private final String text;
    private final Font font;
    private final Color color;
@@ -91,4 +165,6 @@ public final class ResolvedRun implements Serializable {
    private final int width;
    private final int height;
    private final int ascent;
+   private final SymbolShape shape;
+   private final ResolvedBadge badge;
 }

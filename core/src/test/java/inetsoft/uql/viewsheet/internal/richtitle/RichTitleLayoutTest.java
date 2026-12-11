@@ -32,6 +32,7 @@ class RichTitleLayoutTest {
    private static final Font F10 = new Font("Dialog", Font.PLAIN, 10);
    private static final Font F20 = new Font("Dialog", Font.PLAIN, 20);
    private static final TextMeasurer M = new FakeTextMeasurer();
+   private static final Color PILL = new Color(0xe0f5f3);
 
    private final RichTitle title = new RichTitle();
    private final Map<String, RunContent> content = new HashMap<>();
@@ -66,8 +67,48 @@ class RichTitleLayoutTest {
       return cell;
    }
 
+   private TitleRun symbol(TitleCell cell, SymbolShape shape, Font font, boolean breakBefore) {
+      String id = "r" + nextId++;
+      SymbolRun run = new SymbolRun(id, shape);
+      run.setBreakBefore(breakBefore);
+      cell.getRuns().add(run);
+      content.put(id, RunContent.symbol(shape, font, Color.BLACK));
+      return run;
+   }
+
+   private TitleRun badge(TitleCell cell, String text, Font font, Color fill,
+                          SymbolShape leading)
+   {
+      String id = "r" + nextId++;
+      BadgeRun run = new BadgeRun(id, text);
+      run.setLeading(leading);
+      cell.getRuns().add(run);
+      content.put(id, RunContent.badge(text, font, Color.BLACK, fill, leading));
+      return run;
+   }
+
    private ResolvedRichTitle layout(int width) {
       return RichTitleLayout.layout(title, content, width, M);
+   }
+
+   private ResolvedRichTitle layout(int width, boolean dark) {
+      return RichTitleLayout.layout(title, content, width, M, dark);
+   }
+
+   private TitleCell autoCell() {
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      row(0, TitleRow.VAlign.BASELINE);
+      return cell(0, 0);
+   }
+
+   private TitleCell fillCell() {
+      col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      row(0, TitleRow.VAlign.BASELINE);
+      return cell(0, 0);
+   }
+
+   private static ResolvedLine firstLine(ResolvedRichTitle rt) {
+      return at(rt, 0, 0).getLines().get(0);
    }
 
    private static ResolvedCell at(ResolvedRichTitle rt, int r, int c) {
@@ -477,5 +518,216 @@ class RichTitleLayoutTest {
       ResolvedCell c = at(rt, 0, 0);
       assertEquals(117, c.getWidth());
       assertEquals("x".repeat(22), c.getLines().get(0).getRuns().get(0).getText());
+   }
+
+   @Test
+   void aSymbolIsSetOffByAQuarterEm() {
+      TitleCell cell = autoCell();
+      run(cell, "AB", F10, false);
+      symbol(cell, SymbolShape.UP, F10, false);
+      run(cell, "CD", F10, false);
+      ResolvedLine line = firstLine(layout(400));
+      assertEquals(34, line.getWidth());
+      assertEquals(14, line.getHeight());
+      assertEquals(10, line.getAscent());
+      ResolvedRun symbol = line.getRuns().get(1);
+      assertEquals("symbol", symbol.getKind());
+      assertEquals(13, symbol.getX());
+      assertEquals(2, symbol.getTop());
+      assertEquals(8, symbol.getWidth());
+      assertEquals(8, symbol.getHeight());
+      assertEquals(0, symbol.getAscent());
+      assertEquals(SymbolShape.UP.svgPath(), symbol.getPath());
+      ResolvedRun cd = line.getRuns().get(2);
+      assertEquals(24, cd.getX());
+      assertEquals(0, cd.getTop());
+   }
+
+   @Test
+   void aBadgeIsSetOffByThreeQuartersEmAndSitsOnTheBaseline() {
+      TitleCell cell = autoCell();
+      run(cell, "AB", F10, false);
+      badge(cell, "OK", F10, PILL, null);
+      run(cell, "vs", F10, false);
+      ResolvedLine line = firstLine(layout(400));
+      assertEquals(58, line.getWidth());
+      assertEquals(20, line.getHeight());
+      assertEquals(13, line.getAscent());
+      ResolvedRun ab = line.getRuns().get(0);
+      assertEquals(0, ab.getX());
+      assertEquals(3, ab.getTop());
+      ResolvedRun pill = line.getRuns().get(1);
+      assertEquals("badge", pill.getKind());
+      assertEquals("OK", pill.getText());
+      assertEquals(18, pill.getX());
+      assertEquals(0, pill.getTop());
+      assertEquals(22, pill.getWidth());
+      assertEquals(20, pill.getHeight());
+      assertEquals(10, pill.getAscent());
+      ResolvedBadge badge = pill.getBadge();
+      assertEquals(PILL, badge.getAwtFill());
+      assertEquals(10, badge.getRadius());
+      assertEquals(6, badge.getTextX());
+      assertEquals(3, badge.getTextTop());
+      assertEquals(14, badge.getTextHeight());
+      assertNull(badge.getSymbol());
+      ResolvedRun vs = line.getRuns().get(2);
+      assertEquals(48, vs.getX());
+      assertEquals(3, vs.getTop());
+   }
+
+   @Test
+   void aBadgeWithALeadingSymbol() {
+      badge(autoCell(), "OK", F10, PILL, SymbolShape.UP);
+      ResolvedRun pill = firstLine(layout(400)).getRuns().get(0);
+      assertEquals(33, pill.getWidth());
+      assertEquals(17, pill.getBadge().getTextX());
+      ResolvedRun symbol = pill.getBadge().getSymbol();
+      assertEquals("symbol", symbol.getKind());
+      assertEquals(SymbolShape.UP.svgPath(), symbol.getPath());
+      assertEquals(6, symbol.getX());
+      assertEquals(5, symbol.getTop());
+      assertEquals(8, symbol.getWidth());
+      assertEquals(8, symbol.getHeight());
+   }
+
+   @Test
+   void theLargerSetOffWinsAndNoneAtTheEnds() {
+      TitleCell cell = autoCell();
+      symbol(cell, SymbolShape.UP, F10, false);
+      symbol(cell, SymbolShape.DOWN, F20, false);
+      ResolvedLine line = firstLine(layout(400));
+      assertEquals(0, line.getRuns().get(0).getX());
+      assertEquals(13, line.getRuns().get(1).getX());
+      assertEquals(28, line.getWidth());
+   }
+
+   @Test
+   void aNewLineStartsWithoutASetOff() {
+      TitleCell cell = autoCell();
+      run(cell, "AB", F10, false);
+      symbol(cell, SymbolShape.UP, F10, true);
+      List<ResolvedLine> lines = at(layout(400), 0, 0).getLines();
+      assertEquals(2, lines.size());
+      assertEquals(0, lines.get(1).getRuns().get(0).getX());
+      assertEquals(8, lines.get(1).getWidth());
+   }
+
+   @Test
+   void anEmptyTextRunTakesNoSetOff() {
+      TitleCell cell = autoCell();
+      run(cell, "", F10, false);
+      symbol(cell, SymbolShape.UP, F10, false);
+      ResolvedLine line = firstLine(layout(400));
+      assertEquals(0, line.getRuns().get(1).getX());
+      assertEquals(8, line.getWidth());
+   }
+
+   @Test
+   void anEmptyTextBetweenTwoSymbolsTakesNoGap() {
+      TitleCell cell = autoCell();
+      symbol(cell, SymbolShape.UP, F10, false);
+      run(cell, "", F10, false);
+      symbol(cell, SymbolShape.DOWN, F10, false);
+      ResolvedLine line = firstLine(layout(400));
+      assertEquals(11, line.getRuns().get(2).getX());
+      assertEquals(19, line.getWidth());
+   }
+
+   @Test
+   void mixedLineHeightTakesTheDeepestDescent() {
+      TitleCell cell = autoCell();
+      run(cell, "AB", F20, false);
+      badge(cell, "OK", F10, PILL, null);
+      ResolvedLine line = firstLine(layout(400));
+      assertEquals(20, line.getAscent());
+      assertEquals(27, line.getHeight());
+      assertEquals(0, line.getRuns().get(0).getTop());
+      assertEquals(7, line.getRuns().get(1).getTop());
+   }
+
+   @Test
+   void aSymbolBesideLargerTextSitsOnItsBaseline() {
+      TitleCell cell = autoCell();
+      run(cell, "AB", F20, false);
+      symbol(cell, SymbolShape.UP, F10, false);
+      assertEquals(12, firstLine(layout(400)).getRuns().get(1).getTop());
+   }
+
+   @Test
+   void aSymbolAloneIsOneLineOfItsFontTall() {
+      symbol(autoCell(), SymbolShape.UP, F10, false);
+      ResolvedLine line = firstLine(layout(400));
+      assertEquals(14, line.getHeight());
+      assertEquals(10, line.getAscent());
+   }
+
+   @Test
+   void theEllipsisCutsTheLastTextRunNeverABadge() {
+      TitleCell cell = fillCell();
+      run(cell, "ABCDEFGHIJ", F10, false);
+      badge(cell, "OK", F10, PILL, null);
+      ResolvedLine line = firstLine(layout(60));
+      assertEquals("ABCDE\u2026", line.getRuns().get(0).getText());
+      assertEquals("OK", line.getRuns().get(1).getText());
+      assertEquals(22, line.getRuns().get(1).getWidth());
+      assertEquals(60, line.getWidth());
+   }
+
+   @Test
+   void theEllipsisSkipsATrailingEmptyTextRun() {
+      TitleCell cell = fillCell();
+      run(cell, "ABCDEFGHIJ", F10, false);
+      badge(cell, "OK", F10, PILL, null);
+      run(cell, "", F10, false);
+      ResolvedLine line = firstLine(layout(60));
+      assertEquals("ABCDE\u2026", line.getRuns().get(0).getText());
+      assertEquals("OK", line.getRuns().get(1).getText());
+      assertEquals(22, line.getRuns().get(1).getWidth());
+      assertEquals(60, line.getWidth());
+   }
+
+   @Test
+   void aTextOnlyLineEndingInAnEmptyRunIsEllipsized() {
+      TitleCell cell = fillCell();
+      run(cell, "ABCDEFGHIJ", F10, false);
+      run(cell, "", F10, false);
+      assertEquals("ABCDE\u2026", firstLine(layout(30)).getRuns().get(0).getText());
+   }
+
+   @Test
+   void aLineOfOnlyBadgesIsNeverCut() {
+      badge(fillCell(), "OK", F10, PILL, null);
+      ResolvedRun pill = firstLine(layout(20)).getRuns().get(0);
+      assertEquals("OK", pill.getText());
+      assertEquals(22, pill.getWidth());
+   }
+
+   @Test
+   void aHuggingBoxIncludesThePills() {
+      TitleCell cell = autoCell();
+      run(cell, "AB", F10, false);
+      badge(cell, "OK", F10, PILL, null);
+      CellBox box = new CellBox();
+      box.setPadding(new Insets(2, 8, 2, 8));
+      box.setBackground(RunColor.parse("#e0f5f3"));
+      cell.setBox(box);
+      ResolvedCell c = at(layout(400), 0, 0);
+      assertEquals(0, c.getBoxX());
+      assertEquals(0, c.getBoxY());
+      assertEquals(56, c.getBoxWidth());
+      assertEquals(24, c.getBoxHeight());
+   }
+
+   @Test
+   void aToneBoxBackgroundUsesItsFill() {
+      TitleCell cell = autoCell();
+      run(cell, "OK", F10, false);
+      CellBox box = new CellBox();
+      box.setBackground(RunColor.tone(Tone.WARNING));
+      cell.setBox(box);
+      assertEquals(new Color(0x46412F), at(layout(400, true), 0, 0).getBackgroundColor());
+      assertEquals(new Color(0xFBF1CC), at(layout(400, false), 0, 0).getBackgroundColor());
+      assertEquals(new Color(0xFBF1CC), at(layout(400), 0, 0).getBackgroundColor());
    }
 }

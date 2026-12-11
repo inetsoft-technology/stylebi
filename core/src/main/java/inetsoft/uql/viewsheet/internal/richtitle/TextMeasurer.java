@@ -20,6 +20,8 @@ package inetsoft.uql.viewsheet.internal.richtitle;
 import inetsoft.report.internal.Common;
 
 import java.awt.Font;
+import java.awt.font.FontRenderContext;
+import java.awt.font.GlyphVector;
 
 /**
  * Measures text for the rich title layout.
@@ -30,6 +32,11 @@ public interface TextMeasurer {
    float height(Font font);
 
    float ascent(Font font);
+
+   /**
+    * @return the height of a capital letter above the baseline.
+    */
+   float capHeight(Font font);
 
    /**
     * @return the measurer backed by {@link Common}.
@@ -49,6 +56,14 @@ public interface TextMeasurer {
          @Override
          public float ascent(Font font) {
             return Common.getAscent(font);
+         }
+
+         @Override
+         public float capHeight(Font font) {
+            GlyphVector glyphs = font.createGlyphVector(
+               new FontRenderContext(null, true, true), "H");
+            float cap = (float) glyphs.getVisualBounds().getHeight();
+            return cap > 0 ? cap : font.getSize2D() * 0.7f;
          }
       };
    }

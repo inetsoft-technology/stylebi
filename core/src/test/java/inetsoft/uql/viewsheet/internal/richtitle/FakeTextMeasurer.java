@@ -20,7 +20,8 @@ package inetsoft.uql.viewsheet.internal.richtitle;
 import java.awt.Font;
 
 /**
- * Deterministic measurer: width = chars * size / 2, height = size + 4, ascent = size.
+ * Deterministic measurer: width = chars * size / 2, height = size + 4, ascent = size,
+ * cap height = size * 0.7.
  */
 public class FakeTextMeasurer implements TextMeasurer {
    @Override
@@ -36,5 +37,10 @@ public class FakeTextMeasurer implements TextMeasurer {
    @Override
    public float ascent(Font font) {
       return font.getSize();
+   }
+
+   @Override
+   public float capHeight(Font font) {
+      return font.getSize() * 0.7f;
    }
 }

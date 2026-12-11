@@ -25,7 +25,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Turns resolved run text and fonts into cell, line and run geometry.
+ * Turns resolved run content into cell, line and run geometry.
  */
 public final class RichTitleLayout {
    public static final int COLUMN_GAP = 16;
@@ -36,10 +36,20 @@ public final class RichTitleLayout {
    }
 
    /**
-    * @param content the run content by run id; a run without content is skipped.
+    * Lays out in the light look.
     */
    public static ResolvedRichTitle layout(RichTitle rt, Map<String, RunContent> content,
                                           int width, TextMeasurer m)
+   {
+      return layout(rt, content, width, m, false);
+   }
+
+   /**
+    * @param content the run content by run id; a run without content is skipped.
+    * @param dark true to take a box background tone's dark fill.
+    */
+   public static ResolvedRichTitle layout(RichTitle rt, Map<String, RunContent> content,
+                                          int width, TextMeasurer m, boolean dark)
    {
       int nc = rt.getColumns().size();
       int nr = rt.getRows().size();
@@ -230,7 +240,7 @@ public final class RichTitleLayout {
          item.y = rowY[item.row];
          item.height = rowY[last] + rowH[last] - rowY[item.row];
          TitleColumn.Align align = rt.getColumns().get(item.col).getAlign();
-         cells.add(resolve(item, align));
+         cells.add(resolve(item, align, dark));
       }
 
       return new ResolvedRichTitle(width, colW, rowH, cells);
@@ -267,12 +277,21 @@ public final class RichTitleLayout {
          }
 
          Seg seg = new Seg();
+         seg.kind = rc.getKind();
          seg.text = rc.getText() == null ? "" : rc.getText();
          seg.font = rc.getFont();
          seg.color = rc.getColor();
          seg.width = (int) Math.ceil(m.width(seg.text, seg.font));
          seg.height = (int) Math.ceil(m.height(seg.font));
          seg.ascent = (int) Math.ceil(m.ascent(seg.font));
+
+         if(seg.kind == RunKind.SYMBOL) {
+            symbol(seg, rc, m);
+         }
+         else if(seg.kind == RunKind.BADGE) {
+            badge(seg, rc, m);
+         }
+
          line.runs.add(seg);
       }
 
@@ -290,6 +309,32 @@ public final class RichTitleLayout {
       return item;
    }
 
+   // the symbol's box wide, a line of its font tall
+   private static void symbol(Seg seg, RunContent rc, TextMeasurer m) {
+      seg.metrics = new Metrics(seg.font, m);
+      seg.shape = rc.getShape();
+      seg.width = seg.metrics.size;
+      seg.setOff = seg.metrics.symbolSetOff;
+   }
+
+   // the pill around the measured text and any leading symbol
+   private static void badge(Seg seg, RunContent rc, TextMeasurer m) {
+      Metrics mt = new Metrics(seg.font, m);
+      int tw = seg.width;
+      int th = seg.height;
+      int ta = seg.ascent;
+      seg.metrics = mt;
+      seg.shape = rc.getShape();
+      seg.fill = rc.getFill();
+      seg.textHeight = th;
+      seg.textAscent = ta;
+      seg.textX = mt.padH + (seg.shape == null ? 0 : mt.size + mt.symbolGap);
+      seg.width = seg.textX + tw + mt.padH;
+      seg.height = th + 2 * mt.padV;
+      seg.ascent = mt.padV + ta;
+      seg.setOff = mt.badgeSetOff;
+   }
+
    private static void ellipsize(Item item, TextMeasurer m) {
       int avail = item.width - item.l - item.r;
 
@@ -298,7 +343,13 @@ public final class RichTitleLayout {
             continue;
          }
 
-         Seg seg = line.runs.get(line.runs.size() - 1);
+         Seg seg = line.lastText();
+
+         // only text is cut; without it the cell clips
+         if(seg == null) {
+            continue;
+         }
+
          int room = avail - (line.width - seg.width);
          String text = "";
          int lo = 0;
@@ -398,14 +449,14 @@ public final class RichTitleLayout {
       return rowH;
    }
 
-   private static ResolvedCell resolve(Item item, TitleColumn.Align align) {
+   private static ResolvedCell resolve(Item item, TitleColumn.Align align, boolean dark) {
       ResolvedCell cell = new ResolvedCell(item.row, item.col, item.rowSpan, item.colSpan,
                                            item.x, item.y, item.width, item.height);
       CellBox box = item.cell.getBox();
 
       if(box != null) {
          cell.setBackgroundColor(box.getBackground() == null ? null :
-                                    box.getBackground().getColor());
+                                    box.getBackground().resolve(RunColor.Role.FILL, dark));
          cell.setRadius(box.getRadius());
       }
 
@@ -428,8 +479,8 @@ public final class RichTitleLayout {
          int rx = 0;
 
          for(Seg seg : line.runs) {
-            runs.add(new ResolvedRun(seg.text, seg.font, seg.color, rx, line.ascent - seg.ascent,
-                                     seg.width, seg.height, seg.ascent));
+            rx += seg.gap;
+            runs.add(seg.resolve(rx, line.ascent));
             rx += seg.width;
          }
 
@@ -464,13 +515,72 @@ public final class RichTitleLayout {
       return cell;
    }
 
+   // symbol and badge sizes of one font
+   private static final class Metrics {
+      Metrics(Font font, TextMeasurer m) {
+         float em = font.getSize2D();
+         size = Math.max(1, Math.round(0.75f * em));
+         symbolSetOff = Math.round(0.25f * em);
+         badgeSetOff = Math.round(0.75f * em);
+         padV = Math.round(0.25f * em);
+         padH = Math.round(0.6f * em);
+         symbolGap = Math.round(0.3f * em);
+         // box centred halfway up the capitals
+         lift = Math.round(m.capHeight(font) / 2 + size / 2f);
+      }
+
+      final int size;
+      final int symbolSetOff;
+      final int badgeSetOff;
+      final int padV;
+      final int padH;
+      final int symbolGap;
+      final int lift;
+   }
+
    private static final class Seg {
+      // an empty text takes no gap
+      boolean isVisible() {
+         return kind != RunKind.TEXT || !text.isEmpty();
+      }
+
+      ResolvedRun resolve(int x, int lineAscent) {
+         if(kind == RunKind.SYMBOL) {
+            return ResolvedRun.symbol(shape, font, color, x, lineAscent - metrics.lift,
+                                      metrics.size);
+         }
+
+         if(kind == RunKind.BADGE) {
+            ResolvedRun lead = shape == null ? null :
+               ResolvedRun.symbol(shape, font, color, metrics.padH,
+                                  metrics.padV + textAscent - metrics.lift, metrics.size);
+            ResolvedBadge badge = new ResolvedBadge(fill, (height + 1) / 2, textX, metrics.padV,
+                                                    textHeight, lead);
+            return ResolvedRun.badge(text, font, color, x, lineAscent - ascent, width, height,
+                                     textAscent, badge);
+         }
+
+         return new ResolvedRun(text, font, color, x, lineAscent - ascent, width, height,
+                                ascent);
+      }
+
+      RunKind kind;
       String text;
       Font font;
       Color color;
       int width;
       int height;
       int ascent;
+      // the space before this segment, set by its line
+      int gap;
+      int setOff;
+      Metrics metrics;
+      // a symbol's shape or a badge's leading symbol
+      SymbolShape shape;
+      Color fill;
+      int textX;
+      int textHeight;
+      int textAscent;
    }
 
    private static final class Line {
@@ -478,12 +588,43 @@ public final class RichTitleLayout {
          width = 0;
          height = 0;
          ascent = 0;
+         int descent = 0;
+         boolean mixed = false;
+         Seg prev = null;
 
          for(Seg seg : runs) {
-            width += seg.width;
+            seg.gap = 0;
+
+            if(seg.isVisible()) {
+               if(prev != null) {
+                  seg.gap = Math.max(prev.setOff, seg.setOff);
+               }
+
+               prev = seg;
+            }
+
+            width += seg.gap + seg.width;
             height = Math.max(height, seg.height);
             ascent = Math.max(ascent, seg.ascent);
+            descent = Math.max(descent, seg.height - seg.ascent);
+            mixed |= seg.kind != RunKind.TEXT;
          }
+
+         // on the shared baseline, the tallest ascent over the deepest descent
+         if(mixed) {
+            height = Math.max(height, ascent + descent);
+         }
+      }
+
+      // the last text that shows; an empty text is never cut
+      Seg lastText() {
+         for(int i = runs.size() - 1; i >= 0; i--) {
+            if(runs.get(i).kind == RunKind.TEXT && runs.get(i).isVisible()) {
+               return runs.get(i);
+            }
+         }
+
+         return null;
       }
 
       final List<Seg> runs = new ArrayList<>();
