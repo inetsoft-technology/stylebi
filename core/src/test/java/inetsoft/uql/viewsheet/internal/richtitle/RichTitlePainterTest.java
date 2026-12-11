@@ -156,6 +156,56 @@ class RichTitlePainterTest {
    }
 
    @Test
+   void drawsSymbolsAndBadgesFromTheirParts() {
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      row();
+      TitleCell cell = text(0, 0, "AB", F10);
+      Color ink = Color.decode("#19766D");
+      SymbolRun symbol = new SymbolRun("s1", SymbolShape.UP);
+      cell.getRuns().add(symbol);
+      content.put("s1", RunContent.symbol(SymbolShape.UP, F10, ink));
+      BadgeRun badge = new BadgeRun("b1", "OK");
+      cell.getRuns().add(badge);
+      content.put("b1", RunContent.badge("OK", F10, ink, Color.decode("#E0F5F3"), null));
+      ResolvedRichTitle rt = RichTitleLayout.layout(title, content, 400, M);
+      Recorder p = new Recorder(rt);
+      assertSame(rt, p.getTitle());
+      BufferedImage img = new BufferedImage(60, 24, BufferedImage.TYPE_INT_ARGB);
+      Graphics2D g = img.createGraphics();
+      p.paint(g, 0, 0, 60, 24);
+      g.dispose();
+      assertEquals(0xff19766d, img.getRGB(17, 9));
+      assertEquals(0, img.getRGB(21, 12) >>> 24);
+      assertEquals(0xffe0f5f3, img.getRGB(32, 10));
+      assertEquals(0, img.getRGB(29, 0) >>> 24);
+      assertEquals(new HashSet<>(List.of("AB", "OK")), p.drawn.keySet());
+      assertArrayEquals(new float[] { 0, 13 }, p.drawn.get("AB"));
+      assertArrayEquals(new float[] { 35, 13 }, p.drawn.get("OK"));
+   }
+
+   @Test
+   void drawsABadgeLeadingSymbolInsideThePill() {
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      row();
+      TitleCell cell = new TitleCell(0, 0);
+      title.getCells().add(cell);
+      Color ink = Color.decode("#19766D");
+      BadgeRun badge = new BadgeRun("b1", "OK");
+      badge.setLeading(SymbolShape.UP);
+      cell.getRuns().add(badge);
+      content.put("b1", RunContent.badge("OK", F10, ink, Color.decode("#E0F5F3"),
+                                         SymbolShape.UP));
+      Recorder p = new Recorder(RichTitleLayout.layout(title, content, 400, M));
+      BufferedImage img = new BufferedImage(60, 24, BufferedImage.TYPE_INT_ARGB);
+      Graphics2D g = img.createGraphics();
+      p.paint(g, 0, 0, 60, 24);
+      g.dispose();
+      assertEquals(0xff19766d, img.getRGB(10, 9));
+      assertEquals(Set.of("OK"), p.drawn.keySet());
+      assertArrayEquals(new float[] { 17, 13 }, p.drawn.get("OK"));
+   }
+
+   @Test
    void preferredSizeIsTheContent() {
       ResolvedRichTitle rt = twoRows();
       rt.setOffsetY(5);

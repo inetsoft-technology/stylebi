@@ -21,6 +21,8 @@ import inetsoft.report.Painter;
 import inetsoft.report.internal.Common;
 
 import java.awt.*;
+import java.awt.geom.AffineTransform;
+import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
 
 /**
@@ -46,8 +48,18 @@ public class RichTitlePainter implements Painter {
 
             for(ResolvedLine line : cell.getLines()) {
                for(ResolvedRun run : line.getRuns()) {
-                  drawRun(g2, run, cx + line.getX() + run.getX(),
-                          cy + line.getTop() + run.getTop() + run.getAscent());
+                  float rx = cx + line.getX() + run.getX();
+                  float ry = cy + line.getTop() + run.getTop();
+
+                  if("symbol".equals(run.getKind())) {
+                     fillSymbol(g2, run, rx, ry);
+                  }
+                  else if("badge".equals(run.getKind())) {
+                     drawBadge(g2, run, rx, ry);
+                  }
+                  else {
+                     drawRun(g2, run, rx, ry + run.getAscent());
+                  }
                }
             }
          }
@@ -67,6 +79,48 @@ public class RichTitlePainter implements Painter {
       g2.setColor(cell.getBackgroundColor());
       g2.fillRoundRect(cx + cell.getBoxX(), cy + cell.getBoxY(), cell.getBoxWidth(),
                        cell.getBoxHeight(), arc, arc);
+   }
+
+   private void fillSymbol(Graphics2D g2, ResolvedRun run, float x, float top) {
+      Shape outline = run.getShape() == null ? null : run.getShape().outline();
+
+      if(outline == null) {
+         return;
+      }
+
+      AffineTransform at = AffineTransform.getTranslateInstance(x, top);
+      at.scale(run.getWidth() / 10.0, run.getWidth() / 10.0);
+      fillAntialiased(g2, at.createTransformedShape(outline), run.getAwtColor());
+   }
+
+   private void fillAntialiased(Graphics2D g2, Shape shape, Color color) {
+      Object hint = g2.getRenderingHint(RenderingHints.KEY_ANTIALIASING);
+      Paint paint = g2.getPaint();
+      g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+      g2.setColor(color);
+      g2.fill(shape);
+      g2.setPaint(paint);
+      g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                          hint == null ? RenderingHints.VALUE_ANTIALIAS_DEFAULT : hint);
+   }
+
+   private void drawBadge(Graphics2D g2, ResolvedRun run, float x, float top) {
+      ResolvedBadge badge = run.getBadge();
+      float arc = Math.min(2 * badge.getRadius(), Math.min(run.getWidth(), run.getHeight()));
+      fillAntialiased(g2, new RoundRectangle2D.Float(x, top, run.getWidth(), run.getHeight(),
+                                                     arc, arc), badge.getAwtFill());
+
+      ResolvedRun symbol = badge.getSymbol();
+
+      if(symbol != null) {
+         fillSymbol(g2, symbol, x + symbol.getX(), top + symbol.getTop());
+      }
+
+      drawRun(g2, run, x + badge.getTextX(), top + badge.getTextTop() + run.getAscent());
+   }
+
+   public ResolvedRichTitle getTitle() {
+      return rt;
    }
 
    protected void drawRun(Graphics g, ResolvedRun run, float x, float baseline) {
