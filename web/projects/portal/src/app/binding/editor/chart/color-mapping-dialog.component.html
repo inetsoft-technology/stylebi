@@ -23,23 +23,12 @@
   </modal-header>
   @if (model) {
     <div class="modal-body" blockMouse>
-      <div class="bordered-box bordered-box-lg bd-gray">
+      <div class="color-mapping-list">
         <form class="container-fluid">
           @for (colorMap of currentColorMaps; track $index; let _j = $index) {
-            <div class="row shell-form-row--field"
-              >
-              <div class="col-auto">
-                <button type="button" class="btn btn-default btn-sm"
-                  (click)="deleteRow(_j)" title="_#(Delete Row)"
-                  [ngStyle]="{'visibility': currentColorMaps.length > 1 ? 'visible' : 'hidden'}">
-                  <i class="shape-horizontal-bar-icon icon-size-small icon-color-default"
-                  aria-hidden="true"></i>
-                </button>
-              </div>
-              <div class="form-check col-auto px-0">
-                <input class="form-check-input mx-0" type="checkbox" title="_#(Switch To Manual Input)"
-                  [ngModel]="colorMap.manualInput" [ngModelOptions]="{standalone: true}"
-                  (ngModelChange)="onManualInputToggle(colorMap, $event)">
+            <div class="row shell-form-row--field align-items-center">
+              <div class="col-auto pe-0">
+                <color-editor [(color)]="colorMap.color" [palette]="palette"></color-editor>
               </div>
               <div class="col">
                 @if (truncatedDimensionData?.length > 0 && !colorMap.manualInput) {
@@ -55,16 +44,28 @@
                 }
               </div>
               <div class="col-auto ps-0">
-                <color-editor [(color)]="colorMap.color" [palette]="palette"></color-editor>
+                <button type="button" class="btn btn-default btn-sm"
+                  title="_#(Switch To Manual Input)"
+                  (click)="onManualInputToggle(colorMap, !colorMap.manualInput)">
+                  {{ colorMap.manualInput ? '_#(Choose From List)' : '_#(Type Value)' }}
+                </button>
+              </div>
+              <div class="col-auto ps-0">
+                <button type="button" class="btn btn-default btn-sm"
+                  (click)="deleteRow(_j)" title="_#(Delete Row)"
+                  [ngStyle]="{'visibility': currentColorMaps.length > 1 ? 'visible' : 'hidden'}">
+                  <i class="close-icon icon-size-small icon-color-default"
+                  aria-hidden="true"></i>
+                </button>
               </div>
             </div>
           }
           <div class="row">
             <div class="col-auto">
-              <button type="button" class="btn btn-default btn-sm"
+              <button type="button" class="btn btn-sm add-row-btn"
                 (click)="addRow()" title="_#(Add Row)">
                 <i class="shape-plus-icon icon-size-small icon-color-default"
-                aria-hidden="true"></i>
+                aria-hidden="true"></i> _#(Add Row)
               </button>
             </div>
           </div>

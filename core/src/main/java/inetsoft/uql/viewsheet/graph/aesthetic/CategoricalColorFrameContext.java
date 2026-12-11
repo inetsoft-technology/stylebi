@@ -43,6 +43,18 @@ public class CategoricalColorFrameContext {
       this.dimensionColors = dimensionColors;
    }
 
+   /**
+    * The palette saved with the sheet for the color column being rendered, one color per palette
+    * index. A chart that shares colors takes it over its own palette.
+    */
+   public List<Color> getSharedPalette() {
+      return Collections.unmodifiableList(sharedPalette);
+   }
+
+   public void setSharedPalette(List<Color> sharedPalette) {
+      this.sharedPalette = sharedPalette == null ? Collections.emptyList() : sharedPalette;
+   }
+
    public void setSharedFrames(Map<SharedFrameParameters, VisualFrame> frames) {
       sharedFrames = frames;
    }
@@ -142,4 +154,5 @@ public class CategoricalColorFrameContext {
       ThreadLocal.withInitial(CategoricalColorFrameContext::new);
    private Map<SharedFrameParameters, VisualFrame> sharedFrames = new WeakHashMap<>();
    private Map<String, Color> dimensionColors = new HashMap<>();
+   private List<Color> sharedPalette = Collections.emptyList();
 }

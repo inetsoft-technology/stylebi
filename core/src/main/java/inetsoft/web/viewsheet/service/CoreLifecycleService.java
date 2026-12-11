@@ -1359,6 +1359,60 @@ public class CoreLifecycleService {
       }
    }
 
+   /**
+    * Draw again the other charts that share their colors with a chart whose shared colors were
+    * just applied. The shared colors are saved with the sheet, so a chart that is not drawn again
+    * keeps showing the old ones until something else refreshes it.
+    *
+    * @param rvs        the runtime viewsheet the charts are in.
+    * @param chart      the chart whose colors were applied.
+    * @param dispatcher the command dispatcher.
+    */
+   public void refreshSharingCharts(RuntimeViewsheet rvs, VSAssembly chart,
+                                    CommandDispatcher dispatcher)
+      throws Exception
+   {
+      final Viewsheet vs = rvs.getViewsheet();
+      final String field = chart instanceof ChartVSAssembly ?
+         getSharedColorField((ChartVSAssembly) chart) : null;
+
+      if(vs == null || field == null) {
+         return;
+      }
+
+      final Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
+
+      for(Assembly other : vs.getAssemblies(true)) {
+         if(other != chart && other instanceof ChartVSAssembly &&
+            field.equals(getSharedColorField((ChartVSAssembly) other)))
+         {
+            // the chart keeps its drawn graph until it is cleared, so a refresh alone shows the
+            // old colors
+            box.ifPresent(b -> b.clearGraph(other.getAbsoluteName()));
+            // sending the chart's model makes the client ask for its chart areas, which draws
+            // the graph again
+            refreshVSAssembly(rvs, (VSAssembly) other, dispatcher);
+         }
+      }
+   }
+
+   /**
+    * @return the name of the field a chart colors by if its colors are shared, otherwise null.
+    */
+   private static String getSharedColorField(ChartVSAssembly chart) {
+      final inetsoft.uql.viewsheet.graph.VSChartInfo info = chart.getVSChartInfo();
+      final inetsoft.uql.viewsheet.graph.AestheticRef ref =
+         info == null ? null : info.getColorField();
+
+      if(ref != null && ref.getVisualFrame() instanceof inetsoft.graph.aesthetic.CategoricalColorFrame &&
+         ((inetsoft.graph.aesthetic.CategoricalColorFrame) ref.getVisualFrame()).isShareColors())
+      {
+         return ref.getFullName();
+      }
+
+      return null;
+   }
+
    public void refreshVSAssembly(RuntimeViewsheet rvs, String name,
                                  CommandDispatcher dispatcher, boolean recursive)
       throws Exception

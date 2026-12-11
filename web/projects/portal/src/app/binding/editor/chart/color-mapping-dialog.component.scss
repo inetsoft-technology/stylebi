@@ -19,6 +19,22 @@
    margin-right:85px;
 }
 
+.color-mapping-list {
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.add-row-btn {
+  border: none;
+  background: transparent;
+  color: var(--bs-primary);
+  padding-left: 0;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
 .share-color-option {
   display: flex;
   width: 100%;

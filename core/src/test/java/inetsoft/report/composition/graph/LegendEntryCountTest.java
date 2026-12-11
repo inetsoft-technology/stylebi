@@ -136,7 +136,9 @@ class LegendEntryCountTest {
    @Test
    void aLegendTwoElementsShareCountsOnce() {
       IntervalElement first = bar();
-      first.setColorFrame(colorOn("Five"));
+      CategoricalColorFrame shared = colorOn("Five");
+      shared.setShareColors(true);
+      first.setColorFrame(shared);
       IntervalElement second = bar();
       CategoricalColorFrame other = colorOn("Five");
       // unequal frame, same legend

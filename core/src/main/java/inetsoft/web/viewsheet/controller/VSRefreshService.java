@@ -93,6 +93,9 @@ public class VSRefreshService {
       // reset the assembly and dependencies.
       if(assembly != null) {
          refreshAssemblyAndDependencies(rvs, assembly, linkUri, dispatcher);
+         // the binding editor changes a copy of the sheet, so the charts that share this
+         // chart's colors are only drawn again here, when the change reaches the real sheet
+         coreLifecycleService.refreshSharingCharts(rvs, assembly, dispatcher);
       }
 
       updateUndoState(rvs, dispatcher);

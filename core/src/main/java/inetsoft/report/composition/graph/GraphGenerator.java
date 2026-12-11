@@ -322,6 +322,8 @@ public abstract class GraphGenerator {
          // for sharing color frames and viewsheet color mappings across charts
          if(vs != null) {
             final CategoricalColorFrameContext context = CategoricalColorFrameContext.getContext();
+            // not left over from the chart rendered before this one
+            context.setSharedPalette(null);
 
             if(info.isMultiAesthetic()) {
                List<Map<String, Color>> colorMaps = new ArrayList<>();
@@ -331,6 +333,10 @@ public abstract class GraphGenerator {
                      if(((ChartAggregateRef) ref).getColorField() != null) {
                         final AestheticRef colorField = ((ChartAggregateRef) ref).getColorField();
                         colorMaps.add(vs.getDimensionColors(colorField.getFullName()));
+
+                        if(context.getSharedPalette().isEmpty()) {
+                           context.setSharedPalette(vs.getSharedPalette(colorField.getFullName()));
+                        }
                      }
                   }
                }
@@ -351,6 +357,7 @@ public abstract class GraphGenerator {
                   .ifPresent(colorField -> {
                      String name = colorField.getFullName();
                      context.setDimensionColors(vs.getDimensionColors(name));
+                     context.setSharedPalette(vs.getSharedPalette(name));
                   });
             }
 
@@ -1605,6 +1612,7 @@ public abstract class GraphGenerator {
          if(vs != null) {
             final CategoricalColorFrameContext context = CategoricalColorFrameContext.getContext();
             context.setDimensionColors(vs.getDimensionColors(columnName));
+            context.setSharedPalette(vs.getSharedPalette(columnName));
          }
 
          colorFrame = (ColorFrame) rinfo.getNodeColorField().getVisualFrame().clone();
@@ -1645,6 +1653,7 @@ public abstract class GraphGenerator {
                tref.setVisualFrame(colorFrame);
             }
 
+            VSFrameVisitor.applySharedPalette(colorFrame);
             VSFrameVisitor.syncCategoricalFrame(colorFrame, data, innerRef, null, false);
             final VisualFrame saveFrame = (VisualFrame) colorFrame.clone();
             context.addSharedFrame(columnName, saveFrame, innerRef);

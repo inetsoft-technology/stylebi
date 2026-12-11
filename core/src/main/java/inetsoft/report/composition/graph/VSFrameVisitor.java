@@ -463,6 +463,9 @@ public class VSFrameVisitor {
             tref.setVisualFrame(frame);
          }
 
+         // the palette assigned for the shared colors outranks whichever chart rendered first
+         applySharedPalette(frame);
+
          // need to sync for both original shared frame and frames using the shared frame.
          // otherwise the color assignment may be different. (52245)
          syncCategoricalFrame(frame, data, ref, dc, tref.isRuntime());
@@ -828,6 +831,22 @@ public class VSFrameVisitor {
                frame.setDerivedColor(vals[i], clr);
             }
          }
+      }
+   }
+
+   /**
+    * Put the palette saved with the sheet for the color column on a frame that shares its colors.
+    * Does nothing for another kind of frame or when no palette has been assigned.
+    */
+   public static void applySharedPalette(VisualFrame frame) {
+      if(!(frame instanceof CategoricalColorFrame)) {
+         return;
+      }
+
+      final List<Color> palette = CategoricalColorFrameContext.getContext().getSharedPalette();
+
+      for(int i = 0; i < palette.size(); i++) {
+         ((CategoricalColorFrame) frame).setUserColor(i, palette.get(i));
       }
    }
 
