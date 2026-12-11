@@ -2233,6 +2233,9 @@ public class WizVsService {
          // of tracking "what was displaced").
          VSAssembly replacedAssembly = null;
          boolean replacedWasPrimary = false;
+         // Highlight rules a replace-in-place re-bind could not carry over; merged into applyWarnings
+         // below, which is declared after this branch.
+         List<ApplyWarning> highlightWarnings = new ArrayList<>();
 
          if(modificationOnly) {
             targetVs = vs;
@@ -2430,6 +2433,22 @@ public class WizVsService {
                }
             }
 
+            // A replace-in-place re-bind is the same chart bound differently, so its highlight rules go
+            // with it where they still mean the same thing (see HighlightTypeCarry.carryOnReplace); the
+            // new assembly is built from the recommender's temp chart and holds none. The carry is
+            // best-effort: a failure here must not fail the re-bind, but it is reported, not swallowed.
+            if(replaceInPlace && replacedAssembly != null) {
+               try {
+                  highlightWarnings.addAll(
+                     HighlightTypeCarry.carryOnReplace(replacedAssembly, assembly, this));
+               }
+               catch(RuntimeException e) {
+                  LOG.warn("Highlight carry failed on replace-in-place of {}", targetAssemblyName, e);
+                  highlightWarnings.add(new ApplyWarning(
+                     "highlight", "The chart's highlight rules could not be kept by the re-bind."));
+               }
+            }
+
             // On a rebuild (syncConfigs), carry the source chart's configs (highlight/format/condition/
             // etc.) onto the freshly-bound assembly. syncSource is the chart being refined (named via
             // model.getAssemblyName()), falling back to the displaced assembly. Reuses the wizard's
@@ -2477,7 +2496,7 @@ public class WizVsService {
          // because the three places that fill it — the pre-aggregation push, the worksheet condition
          // write and the VS-assembly condition write — are mutually exclusive branches below, and only
          // one shared collector keeps the response's shape independent of which branch ran.
-         List<ApplyWarning> applyWarnings = new ArrayList<>();
+         List<ApplyWarning> applyWarnings = new ArrayList<>(highlightWarnings);
 
          try {
             // All mutations happen inside this try so the catch can roll back everything
