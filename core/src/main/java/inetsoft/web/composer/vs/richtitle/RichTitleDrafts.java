@@ -116,8 +116,11 @@ public final class RichTitleDrafts {
       r.setBreakBefore(run.isBreakBefore());
    }
 
-   private static void applyCommon(RichTitleDraft.Run r, TitleRun run) {
-      run.setDriver(r.getDriver());
+   /**
+    * @param driven true when the run's kind reads a driver; else none is stored.
+    */
+   private static void applyCommon(RichTitleDraft.Run r, TitleRun run, boolean driven) {
+      run.setDriver(driven ? r.getDriver() : null);
       run.setBreakBefore(r.isBreakBefore());
       run.setForeground(RunColor.parse(r.getForeground()));
       run.setFont(toFont(r.getFont()));
@@ -234,21 +237,22 @@ public final class RichTitleDrafts {
                continue;
             }
 
+            // only an auto symbol, or a badge led by one, keeps the draft's driver
             if("badge".equals(r.getType())) {
                BadgeRun badge = new BadgeRun(r.getId(), r.getValue() == null ? "" : r.getValue());
                badge.setLeading(SymbolShape.of(r.getShape(), null));
                badge.setBackground(RunColor.parse(r.getBackground()));
-               cell.getRuns().add(fillText(badge, r));
+               cell.getRuns().add(fillText(badge, r, badge.getLeading() == SymbolShape.AUTO));
             }
             else if("symbol".equals(r.getType())) {
                SymbolRun symbol = new SymbolRun(r.getId(), SymbolShape.of(r.getShape(),
                                                                           SymbolShape.AUTO));
-               applyCommon(r, symbol);
+               applyCommon(r, symbol, symbol.getShape() == SymbolShape.AUTO);
                cell.getRuns().add(symbol);
             }
             else if("text".equals(r.getType())) {
                cell.getRuns().add(fillText(
-                  new TextRun(r.getId(), r.getValue() == null ? "" : r.getValue()), r));
+                  new TextRun(r.getId(), r.getValue() == null ? "" : r.getValue()), r, false));
             }
          }
       }
@@ -256,8 +260,8 @@ public final class RichTitleDrafts {
       return cell;
    }
 
-   private static TextRun fillText(TextRun run, RichTitleDraft.Run r) {
-      applyCommon(r, run);
+   private static TextRun fillText(TextRun run, RichTitleDraft.Run r, boolean driven) {
+      applyCommon(r, run, driven);
       run.setNullText(r.getNullText());
       FormatInfoModel m = r.getFormat();
 

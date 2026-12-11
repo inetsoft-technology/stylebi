@@ -589,7 +589,7 @@ public final class RichTitleLayout {
          height = 0;
          ascent = 0;
          int descent = 0;
-         boolean mixed = false;
+         mixed = false;
          Seg prev = null;
 
          for(Seg seg : runs) {
@@ -616,8 +616,12 @@ public final class RichTitleLayout {
          }
       }
 
-      // the last text that shows; an empty text is never cut
+      // a text-only line's last run; with a symbol or badge, the last text that shows
       Seg lastText() {
+         if(!mixed) {
+            return runs.get(runs.size() - 1);
+         }
+
          for(int i = runs.size() - 1; i >= 0; i--) {
             if(runs.get(i).kind == RunKind.TEXT && runs.get(i).isVisible()) {
                return runs.get(i);
@@ -631,6 +635,8 @@ public final class RichTitleLayout {
       int width;
       int height;
       int ascent;
+      // true when the line holds a symbol or badge
+      boolean mixed;
    }
 
    private static final class Item {

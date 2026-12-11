@@ -20,10 +20,12 @@ package inetsoft.report.io.viewsheet;
 import inetsoft.graph.VGraph;
 import inetsoft.graph.data.DataSet;
 import inetsoft.report.LibManagerProvider;
+import inetsoft.report.PDFPrinter;
 import inetsoft.report.StyleConstants;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.graph.VGraphPair;
+import inetsoft.report.io.viewsheet.pdf.PDFCoordinateHelper;
 import inetsoft.report.io.viewsheet.pdf.PDFVSExporter;
 import inetsoft.sree.internal.cluster.Cluster;
 import inetsoft.test.*;
@@ -51,8 +53,12 @@ import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
-import java.util.ArrayList;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
 import java.util.List;
+import java.util.function.BiPredicate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.AdditionalAnswers.delegatesTo;
@@ -278,6 +284,158 @@ class RichTitleExportTest {
       assertEquals(GOOD_LIGHT, firstRunColor(exporter.rich, 0, 0));
    }
 
+   @Test
+   void aPdfDrawsTheTitleImageOpaqueAfterATranslucentTitleFill() throws Exception {
+      ChartVSAssemblyInfo info = titledChart();
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.setRichTitle(RichTitleFixtures.pattern("A"));
+      // a card colour at the tint's alpha: the title chrome fills translucent
+      VSFormat title = titleFormat(info).getUserDefinedFormat();
+      title.setBackgroundValue("#1f2933");
+      title.setAlphaValue(VSObjectChromeDefaults.CARD_TINT_ALPHA);
+      PaintingPdfExporter exporter = new PaintingPdfExporter();
+
+      export(exporter);
+      String pdf = exporter.page();
+
+      float lowest = lowestAlphaBeforeFirstImage(pdf);
+      assertTrue(lowest < 0.2f, "precondition: a translucent fill comes before the image: " + lowest);
+      assertEquals(List.of(1f), imageAlphas(pdf), "the title image is drawn opaque");
+   }
+
+   @Test
+   void aPdfTitleImageIsOpaqueWhenAnOpaqueColourWasSetInsideAnEarlierClip() throws Exception {
+      PaintingPdfExporter exporter = new PaintingPdfExporter();
+      PDFCoordinateHelper helper = exporter.pdfHelper();
+      PDFPrinter printer = helper.getPrinter();
+      TextVSAssembly titleObj = new TextVSAssembly();
+      TextVSAssemblyInfo titleInfo = (TextVSAssemblyInfo) titleObj.getInfo();
+      titleInfo.setPixelOffset(new Point(20, 20));
+      titleInfo.setPixelSize(new Dimension(300, 40));
+      titleObj.setViewsheet(new Viewsheet());
+      // sets the helper's viewsheet, as the chart branch does
+      ((AbstractVSExporter) exporter).prepareAssembly(titleObj);
+      helper.createPage(new Dimension(400, 200));
+      // a translucent fill, an earlier image, then an opaque colour that its clip level holds
+      printer.setColor(new Color(31, 41, 51, 38));
+      printer.fillRect(20, 20, 300, 40);
+      helper.drawImage(solidImage(), new Rectangle2D.Double(20, 100, 20, 20));
+      printer.setColor(Color.BLACK);
+
+      exporter.writeTitleImage(getChartInfo(), titleObj, solidImage(), new Insets(0, 0, 0, 0));
+      List<Float> alphas = imageAlphas(exporter.page());
+
+      assertEquals(2, alphas.size(), "precondition: the earlier image and the title image");
+      assertEquals(1f, alphas.get(1), "the title image is drawn opaque");
+   }
+
+   private static BufferedImage solidImage() {
+      BufferedImage img = new BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB);
+      Graphics2D g = img.createGraphics();
+      g.setColor(Color.RED);
+      g.fillRect(0, 0, 4, 4);
+      g.dispose();
+      return img;
+   }
+
+   private static VSCompositeFormat titleFormat(ChartVSAssemblyInfo info) {
+      VSCompositeFormat fmt = info.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH);
+
+      if(fmt == null) {
+         fmt = new VSCompositeFormat();
+         info.getFormatInfo().setFormat(VSAssemblyInfo.TITLEPATH, fmt);
+      }
+
+      return fmt;
+   }
+
+   // the fill alpha in force at each image the page draws, in order
+   private static List<Float> imageAlphas(String pdf) {
+      List<Float> alphas = new ArrayList<>();
+      walkContent(pdf, (op, alpha) -> {
+         if("Do".equals(op)) {
+            alphas.add(alpha);
+         }
+
+         return true;
+      });
+      return alphas;
+   }
+
+   private static float lowestAlphaBeforeFirstImage(String pdf) {
+      float[] lowest = { 1f };
+      walkContent(pdf, (op, alpha) -> {
+         lowest[0] = Math.min(lowest[0], alpha);
+         return !"Do".equals(op);
+      });
+      return lowest[0];
+   }
+
+   /**
+    * Walks the page's content stream, tracking the ExtGState through q and Q. The visitor gets
+    * each gs and Do operator with the fill alpha then in force, and returns false to stop.
+    */
+   private static void walkContent(String pdf, BiPredicate<String, Float> visitor) {
+      Map<String, Float> alphas = extGStateAlphas(pdf);
+      int start = pdf.indexOf("BX /GS1 gs EX");
+      assertTrue(start >= 0, "precondition: an uncompressed page");
+      String content = pdf.substring(start, pdf.indexOf("endstream", start));
+      Deque<String> saved = new ArrayDeque<>();
+      String gs = "GS1";
+      String prev = null;
+
+      for(String token : content.split("\\s+")) {
+         switch(token) {
+         case "q":
+            saved.push(gs);
+            break;
+         case "Q":
+            gs = saved.isEmpty() ? gs : saved.pop();
+            break;
+         case "gs":
+            gs = prev.substring(1);
+            break;
+         default:
+         }
+
+         if("gs".equals(token) || "Do".equals(token)) {
+            Float alpha = alphas.get(gs);
+            assertNotNull(alpha, "an ExtGState of the page: " + gs);
+
+            if(!visitor.test(token, alpha)) {
+               return;
+            }
+         }
+
+         prev = token;
+      }
+   }
+
+   // each ExtGState name of the page and its fill alpha; GS1 is the opaque default
+   private static Map<String, Float> extGStateAlphas(String pdf) {
+      Map<String, Float> byObject = new HashMap<>();
+      Matcher objects = Pattern.compile("(\\d+) 0 obj\\s*<<\\s*/Type /ExtGState\\s*/ca ([0-9.]+)")
+         .matcher(pdf);
+
+      while(objects.find()) {
+         byObject.put(objects.group(1), Float.parseFloat(objects.group(2)));
+      }
+
+      Map<String, Float> byName = new HashMap<>();
+      byName.put("GS1", 1f);
+      Matcher names = Pattern.compile("/(GS\\d+) (\\d+) 0 R").matcher(pdf);
+
+      while(names.find()) {
+         Float alpha = byObject.get(names.group(2));
+
+         if(alpha != null) {
+            byName.put(names.group(1), alpha);
+         }
+      }
+
+      return byName;
+   }
+
    // the fixture chart, dark and seeded, titled by one run in the good tone
    private ChartVSAssemblyInfo darkToneChart() {
       ChartVSAssemblyInfo info = getChartInfo();
@@ -468,6 +626,56 @@ class RichTitleExportTest {
       protected Color cardTintSubstitute(VSAssemblyInfo info) {
          return VSObjectChromeDefaults.excelCardFill(info);
       }
+   }
+
+   /**
+    * Exports only the chart into a real, uncompressed PDF. The title chrome and the rich title
+    * are drawn; the chart body is not, as painting it needs batik.
+    */
+   private static final class PaintingPdfExporter extends PDFVSExporter {
+      PaintingPdfExporter() {
+         this(new ByteArrayOutputStream());
+      }
+
+      private PaintingPdfExporter(ByteArrayOutputStream out) {
+         super(LibManagerProvider.getInstance(), Cluster.getInstance(),
+               FileSystemService.getInstance(), DataSpace.getDataSpace(), out);
+         this.out = out;
+         printer().setCompressText(false);
+      }
+
+      // the PDF with its page written, once the export is done
+      private String page() {
+         printer().dispose();
+         return out.toString(StandardCharsets.ISO_8859_1);
+      }
+
+      private PDFPrinter printer() {
+         return pdfHelper().getPrinter();
+      }
+
+      private PDFCoordinateHelper pdfHelper() {
+         return (PDFCoordinateHelper) getHelper();
+      }
+
+      @Override
+      protected boolean needExport(VSAssembly assembly) {
+         return super.needExport(assembly) && isChart(assembly);
+      }
+
+      @Override
+      protected void writeChart(ChartVSAssembly chartAsm, VGraph vgraph, DataSet data,
+                                boolean imgOnly)
+      {
+      }
+
+      @Override
+      protected void writeSliceChart(ChartVSAssembly assembly, DataSet data, VGraphPair pair,
+                                     boolean match, boolean imgOnly)
+      {
+      }
+
+      private final ByteArrayOutputStream out;
    }
 
    private static final class HelperPdfExporter extends PDFVSExporter {

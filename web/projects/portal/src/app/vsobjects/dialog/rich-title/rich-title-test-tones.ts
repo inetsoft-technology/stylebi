@@ -19,8 +19,8 @@ import { RichTitleTone } from "./rich-title-draft";
 
 export const TONES: RichTitleTone[] = [
    { name: "good", lightInk: "#19766d", lightFill: "#e0f5f3", darkInk: "#3fbfb2", darkFill: "#2a4344" },
-   { name: "bad", lightInk: "#b4561a", lightFill: "#fbe9dc", darkInk: "#e8954a", darkFill: "#463a31" },
-   { name: "warning", lightInk: "#8a6d00", lightFill: "#fff4cc", darkInk: "#e0b93a", darkFill: "#463f26" },
-   { name: "neutral", lightInk: "#444444", lightFill: "#eeeeee", darkInk: "#cccccc", darkFill: "#333333" },
-   { name: "muted", lightInk: "#777777", lightFill: "#f4f4f4", darkInk: "#999999", darkFill: "#2b2b2b" }
+   { name: "bad", lightInk: "#9d5817", lightFill: "#fbeee2", darkInk: "#e8954a", darkFill: "#463a31" },
+   { name: "warning", lightInk: "#7d6200", lightFill: "#fbf1cc", darkInk: "#e8c547", darkFill: "#46412f" },
+   { name: "neutral", lightInk: "#555555", lightFill: "#dedcd8", darkInk: "#cac4d0", darkFill: "#47454c" },
+   { name: "muted", lightInk: "#646464", lightFill: "#e4e3e0", darkInk: "#a8a5ad", darkFill: "#3d3b41" }
 ];

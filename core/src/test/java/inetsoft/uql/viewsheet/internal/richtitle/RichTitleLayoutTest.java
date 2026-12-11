@@ -688,11 +688,17 @@ class RichTitleLayoutTest {
    }
 
    @Test
-   void aTextOnlyLineEndingInAnEmptyRunIsEllipsized() {
+   void aTextOnlyLineEndingInAnEmptyRunClipsAsBefore() {
       TitleCell cell = fillCell();
       run(cell, "ABCDEFGHIJ", F10, false);
       run(cell, "", F10, false);
-      assertEquals("ABCDE\u2026", firstLine(layout(30)).getRuns().get(0).getText());
+      ResolvedLine line = firstLine(layout(30));
+      // a text-only line cuts its last run; an empty one leaves the line to clip
+      assertEquals("ABCDEFGHIJ", line.getRuns().get(0).getText());
+      assertEquals(50, line.getRuns().get(0).getWidth());
+      assertEquals("", line.getRuns().get(1).getText());
+      assertEquals(50, line.getRuns().get(1).getX());
+      assertEquals(50, line.getWidth());
    }
 
    @Test

@@ -17,11 +17,26 @@
 -->
 <div class="d-flex flex-wrap align-items-center gap-2">
   <button type="button" class="btn btn-sm btn-outline-secondary rich-title-badge-choice"
-    [class.active]="isNeutral" [attr.aria-pressed]="isNeutral" (click)="chooseNeutral()">_#(js:Neutral)</button>
+    [class.active]="isNeutral" [attr.aria-pressed]="isNeutral"
+    [attr.title]="toneTitle('neutral')" (click)="chooseNeutral()">
+    <span class="rich-title-swatch d-inline-flex align-middle me-1">
+      <span class="rich-title-swatch-half" [style.background]="swatchFill('neutral', false)"
+        [style.box-shadow]="swatchInk('neutral', false)"></span><span
+        class="rich-title-swatch-half" [style.background]="swatchFill('neutral', true)"
+        [style.box-shadow]="swatchInk('neutral', true)"></span>
+    </span>_#(js:Neutral)
+  </button>
   @for (name of toneNames; track name) {
     <button type="button" class="btn btn-sm btn-outline-secondary rich-title-badge-choice"
       [class.active]="isToneSelected(name)" [attr.aria-pressed]="isToneSelected(name)"
-      (click)="chooseTone(name)">{{toneLabel(name)}}</button>
+      [attr.title]="toneTitle(name)" (click)="chooseTone(name)">
+      <span class="rich-title-swatch d-inline-flex align-middle me-1">
+        <span class="rich-title-swatch-half" [style.background]="swatchFill(name, false)"
+          [style.box-shadow]="swatchInk(name, false)"></span><span
+          class="rich-title-swatch-half" [style.background]="swatchFill(name, true)"
+          [style.box-shadow]="swatchInk(name, true)"></span>
+      </span>{{toneLabel(name)}}
+    </button>
   }
   <button type="button" class="btn btn-sm btn-outline-secondary rich-title-badge-choice"
     [class.active]="isCustom" [attr.aria-pressed]="isCustom" (click)="chooseCustom()">_#(js:Custom colour)…</button>

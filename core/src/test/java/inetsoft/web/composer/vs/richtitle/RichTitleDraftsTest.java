@@ -27,6 +27,7 @@ import inetsoft.uql.XConstants;
 import inetsoft.uql.XFormatInfo;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.web.adhoc.model.FontInfo;
+import inetsoft.web.adhoc.model.FormatInfoModel;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -35,6 +36,8 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.awt.Insets;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -161,14 +164,103 @@ class RichTitleDraftsTest {
    }
 
    @Test
-   void aTextRunKeepsItsDriver() {
+   void aTextRunStoresNoDriver() {
       RichTitleDraft draft = RichTitleDrafts.fromPlain("x");
       draft.getCells().get(0).getRuns().get(0).setDriver("=a");
       RichTitle title = RichTitleDrafts.toRichTitle(draft);
 
-      assertEquals("=a", title.getRuns().get(0).getDriver().getDValue());
-      assertEquals("=a", RichTitleDrafts.fromRichTitle(title)
-                       .getCells().get(0).getRuns().get(0).getDriver());
+      assertNull(title.getRuns().get(0).getDriver());
+      assertFalse(xml(title.getRuns().get(0)).contains("<driver"));
+      assertNull(RichTitleDrafts.fromRichTitle(title)
+                    .getCells().get(0).getRuns().get(0).getDriver());
+   }
+
+   @Test
+   void aNonAutoSymbolStoresNoDriver() {
+      for(String shape : new String[] { "UP", "DOWN", "FLAT", "DOT" }) {
+         RichTitleDraft draft = RichTitleDrafts.fromPlain("x");
+         RichTitleDraft.Run symbol = run("r2", "v");
+         symbol.setType("symbol");
+         symbol.setShape(shape);
+         symbol.setDriver("=a");
+         symbol.setNullText("n/a");
+         symbol.setFormat(percentFormat());
+         draft.getCells().get(0).getRuns().add(symbol);
+
+         SymbolRun out = (SymbolRun) RichTitleDrafts.toRichTitle(draft).getRuns().get(1);
+         String xml = xml(out);
+
+         assertEquals(SymbolShape.of(shape, null), out.getShape(), shape);
+         assertNull(out.getDriver(), shape);
+         assertFalse(xml.contains("<driver"), xml);
+         assertFalse(xml.contains("<value"), xml);
+         assertFalse(xml.contains("nullText"), xml);
+         assertFalse(xml.contains("XFormatInfo"), xml);
+      }
+
+      RichTitleDraft draft = RichTitleDrafts.fromPlain("x");
+      RichTitleDraft.Run auto = run("r2", "");
+      auto.setType("symbol");
+      auto.setShape("AUTO");
+      auto.setDriver("=a");
+      draft.getCells().get(0).getRuns().add(auto);
+
+      assertEquals("=a", RichTitleDrafts.toRichTitle(draft).getRuns().get(1)
+                     .getDriver().getDValue());
+   }
+
+   @Test
+   void aBadgeWithoutAnAutoLeadingSymbolStoresNoDriver() {
+      for(String shape : new String[] { null, "UP", "DOWN", "FLAT", "DOT" }) {
+         RichTitleDraft draft = RichTitleDrafts.fromPlain("x");
+         RichTitleDraft.Run badge = run("r2", "ok");
+         badge.setType("badge");
+         badge.setShape(shape);
+         badge.setDriver("=a");
+         draft.getCells().get(0).getRuns().add(badge);
+
+         BadgeRun out = (BadgeRun) RichTitleDrafts.toRichTitle(draft).getRuns().get(1);
+
+         assertEquals(SymbolShape.of(shape, null), out.getLeading(), shape);
+         assertNull(out.getDriver(), shape);
+         assertFalse(xml(out).contains("<driver"), shape);
+      }
+
+      RichTitleDraft draft = RichTitleDrafts.fromPlain("x");
+      RichTitleDraft.Run auto = run("r2", "ok");
+      auto.setType("badge");
+      auto.setShape("AUTO");
+      auto.setDriver("=a");
+      draft.getCells().get(0).getRuns().add(auto);
+
+      assertEquals("=a", RichTitleDrafts.toRichTitle(draft).getRuns().get(1)
+                     .getDriver().getDValue());
+   }
+
+   @Test
+   void aRunConvertedToTextStoresOnlyTextFields() {
+      RichTitleDraft draft = RichTitleDrafts.fromPlain("x");
+      RichTitleDraft.Run text = draft.getCells().get(0).getRuns().get(0);
+      text.setShape("AUTO");
+      text.setDriver("x");
+      text.setBackground("tone:good");
+      text.setForeground("tone:muted");
+      text.setNullText("n/a");
+      text.setFormat(percentFormat());
+
+      TitleRun out = RichTitleDrafts.toRichTitle(draft).getRuns().get(0);
+      String xml = xml(out);
+
+      assertEquals(TextRun.class, out.getClass());
+      assertNull(out.getDriver());
+      assertFalse(xml.contains("<driver"), xml);
+      assertFalse(xml.contains("shape="), xml);
+      assertFalse(xml.contains("leading="), xml);
+      assertFalse(xml.contains(" bg="), xml);
+      assertTrue(xml.startsWith("<text "), xml);
+      assertTrue(xml.contains(" fg=\"tone:muted\""), xml);
+      assertTrue(xml.contains(" nullText=\"n/a\""), xml);
+      assertTrue(xml.contains("<XFormatInfo>"), xml);
    }
 
    @Test
@@ -384,6 +476,20 @@ class RichTitleDraftsTest {
       assertTrue(json.contains("\"runIdMark\":0"), json);
       assertTrue(json.contains("\"hideWhenNarrow\":false"), json);
       assertTrue(json.contains("\"breakBefore\":false"), json);
+   }
+
+   private static FormatInfoModel percentFormat() {
+      FormatInfoModel format = new FormatInfoModel();
+      format.setFormat(XConstants.PERCENT_FORMAT);
+      return format;
+   }
+
+   private static String xml(TitleRun run) {
+      StringWriter out = new StringWriter();
+      PrintWriter writer = new PrintWriter(out);
+      run.writeXML(writer);
+      writer.flush();
+      return out.toString();
    }
 
    private static RichTitleDraft.Run run(String id, String value) {

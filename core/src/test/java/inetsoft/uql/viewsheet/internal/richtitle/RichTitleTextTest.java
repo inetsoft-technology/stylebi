@@ -182,6 +182,18 @@ class RichTitleTextTest {
    }
 
    @Test
+   void aBadgeWithNoTextAddsNoStraySpace() {
+      TextRun nextLine = new TextRun("b", "B");
+      nextLine.setBreakBefore(true);
+
+      assertEquals("A up B", oneCell(new TextRun("a", "A"), emptyUpBadge(), nextLine));
+      assertEquals("A up B", oneCell(new TextRun("a", "A"), emptyUpBadge(),
+                                     new TextRun("b", " B")));
+      assertEquals("A up B", oneCell(new TextRun("a", "A"), emptyUpBadge(),
+                                     new TextRun("b", "B")));
+   }
+
+   @Test
    void aFlatSymbolSaysNoChange() {
       assertEquals("A no change B",
                    oneCell(new TextRun("a", "A"), new SymbolRun("s", SymbolShape.FLAT),
@@ -245,6 +257,14 @@ class RichTitleTextTest {
       assertEquals("A up", oneCell(new TextRun("a", "A"), up));
       assertEquals("A OK B",
                    oneCell(new TextRun("a", "A"), new BadgeRun("g", "OK"), new TextRun("b", "B")));
+   }
+
+   private static BadgeRun emptyUpBadge() {
+      BadgeRun badge = new BadgeRun("g", "");
+      badge.setLeading(SymbolShape.AUTO);
+      badge.setDriver("=driver");
+      badge.getDriver().setRValue(0.124);
+      return badge;
    }
 
    private static String oneCell(TitleRun... runs) {

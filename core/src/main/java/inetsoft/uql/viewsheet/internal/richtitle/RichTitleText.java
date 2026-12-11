@@ -85,7 +85,8 @@ public final class RichTitleText {
             SymbolShape leading = badge.leadingDirection();
             String text = runText(badge, titleFormat);
             String leadWord = leading == null ? null : leading.word();
-            word = leadWord == null || leadWord.isEmpty() ? text : leadWord + " " + text;
+            word = leadWord == null || leadWord.isEmpty() ? text :
+               text.isEmpty() ? leadWord : leadWord + " " + text;
          }
          else if(run instanceof SymbolRun) {
             word = ((SymbolRun) run).direction().word();

@@ -30,6 +30,7 @@ export interface BadgeColors {
 @Component({
    selector: "rich-title-badge-color-field",
    templateUrl: "rich-title-badge-color-field.component.html",
+   styleUrls: ["rich-title-color-field.component.scss"],
    imports: [RichTitleColorField]
 })
 export class RichTitleBadgeColorField {
@@ -52,6 +53,28 @@ export class RichTitleBadgeColorField {
    isToneSelected(name: string): boolean {
       const tone = TONE_PREFIX + name;
       return this.background === tone && this.foreground === tone;
+   }
+
+   swatchFill(name: string, darkLook: boolean): string | null {
+      const tone = this.findTone(name);
+      return !tone ? null : darkLook ? tone.darkFill : tone.lightFill;
+   }
+
+   // the pill's ink as a 1px inner border
+   swatchInk(name: string, darkLook: boolean): string | null {
+      const tone = this.findTone(name);
+      return !tone ? null : `inset 0 0 0 1px ${darkLook ? tone.darkInk : tone.lightInk}`;
+   }
+
+   toneTitle(name: string): string | null {
+      const tone = this.findTone(name);
+      return !tone ? null :
+         `${toneLabel(name)}: _#(js:Light) ${tone.lightInk}/${tone.lightFill} · ` +
+         `_#(js:Dark) ${tone.darkInk}/${tone.darkFill}`;
+   }
+
+   private findTone(name: string): RichTitleTone | undefined {
+      return this.tones.find(t => t.name === name);
    }
 
    chooseNeutral(): void {

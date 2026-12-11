@@ -19,6 +19,7 @@ import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { By } from "@angular/platform-browser";
 import { RichTitleBadgeColorField } from "./rich-title-badge-color-field.component";
 import { RichTitleColorField } from "./rich-title-color-field.component";
+import { RichTitleTone } from "./rich-title-draft";
 import { TONES } from "./rich-title-test-tones";
 
 interface Pair { background: string | null; foreground: string | null }
@@ -28,12 +29,12 @@ describe("RichTitleBadgeColorField", () => {
    let emitted: Pair[];
 
    function create(background: string | null, foreground: string | null,
-                   dark: boolean = false): void
+                   dark: boolean = false, tones: RichTitleTone[] = TONES): void
    {
       comp = TestBed.createComponent(RichTitleBadgeColorField);
       comp.componentInstance.background = background;
       comp.componentInstance.foreground = foreground;
-      comp.componentInstance.tones = TONES;
+      comp.componentInstance.tones = tones;
       comp.componentInstance.dark = dark;
       emitted = [];
       comp.componentInstance.colorsChange.subscribe(c => emitted.push(c));
@@ -46,6 +47,16 @@ describe("RichTitleBadgeColorField", () => {
 
    function button(text: string): HTMLButtonElement {
       return buttons().find(b => b.textContent.trim() === text);
+   }
+
+   function halves(text: string): HTMLElement[] {
+      return Array.from(button(text).querySelectorAll<HTMLElement>(
+         ".rich-title-swatch .rich-title-swatch-half"));
+   }
+
+   function rgb(hex: string): string {
+      const n = parseInt(hex.substring(1), 16);
+      return `rgb(${n >> 16}, ${(n >> 8) & 255}, ${n & 255})`;
    }
 
    function fields(): RichTitleColorField[] {
@@ -106,7 +117,7 @@ describe("RichTitleBadgeColorField", () => {
    it("customSeedsFromNeutral", () => {
       create(null, null);
       button("_#(js:Custom colour)…").click();
-      expect(emitted).toEqual([{ background: "#eeeeee", foreground: "#444444" }]);
+      expect(emitted).toEqual([{ background: "#dedcd8", foreground: "#555555" }]);
    });
 
    it("customSeedsFromTheToneInTheChartsLook", () => {
@@ -118,7 +129,54 @@ describe("RichTitleBadgeColorField", () => {
    it("customSeedsFromTheLightToneWhenNotDark", () => {
       create("tone:bad", "tone:bad", false);
       button("_#(js:Custom colour)…").click();
-      expect(emitted).toEqual([{ background: "#fbe9dc", foreground: "#b4561a" }]);
+      expect(emitted).toEqual([{ background: "#fbeee2", foreground: "#9d5817" }]);
+   });
+
+   it("eachToneSwatchShowsTheLightThenTheDarkFill", () => {
+      create(null, null);
+      const labels = ["_#(js:Good)", "_#(js:Bad)", "_#(js:Warning)", "_#(js:Muted)"];
+
+      ["good", "bad", "warning", "muted"].forEach((name, i) => {
+         const tone = TONES.find(t => t.name === name);
+         const [light, dark] = halves(labels[i]);
+         expect(halves(labels[i]).length).toBe(2);
+         expect(light.style.background).toBe(rgb(tone.lightFill));
+         expect(dark.style.background).toBe(rgb(tone.darkFill));
+         expect(light.style.boxShadow).toBe(`inset 0 0 0 1px ${tone.lightInk}`);
+         expect(dark.style.boxShadow).toBe(`inset 0 0 0 1px ${tone.darkInk}`);
+      });
+   });
+
+   it("hoverListsBothLooks", () => {
+      create(null, null);
+      expect(button("_#(js:Good)").getAttribute("title")).toBe(
+         "_#(js:Good): _#(js:Light) #19766d/#e0f5f3 · _#(js:Dark) #3fbfb2/#2a4344");
+   });
+
+   it("neutralShowsTheNeutralToneSwatchAndStillStoresNothing", () => {
+      create("tone:good", "tone:good");
+      const [light, dark] = halves("_#(js:Neutral)");
+      expect(halves("_#(js:Neutral)").length).toBe(2);
+      expect(light.style.background).toBe(rgb("#dedcd8"));
+      expect(dark.style.background).toBe(rgb("#47454c"));
+      expect(light.style.boxShadow).toBe("inset 0 0 0 1px #555555");
+      expect(dark.style.boxShadow).toBe("inset 0 0 0 1px #cac4d0");
+      expect(button("_#(js:Neutral)").getAttribute("title")).toBe(
+         "_#(js:Neutral): _#(js:Light) #555555/#dedcd8 · _#(js:Dark) #cac4d0/#47454c");
+      button("_#(js:Neutral)").click();
+      expect(emitted).toEqual([{ background: null, foreground: null }]);
+   });
+
+   it("withoutTonesTheSwatchesAreBlankWithNoTitle", () => {
+      create(null, null, false, []);
+
+      ["_#(js:Neutral)", "_#(js:Good)"].forEach(label => {
+         const [light, dark] = halves(label);
+         expect(light.style.background).toBe("");
+         expect(dark.style.background).toBe("");
+         expect(light.style.boxShadow).toBe("");
+         expect(button(label).hasAttribute("title")).toBe(false);
+      });
    });
 
    it("customIsNeverADeadClickWithoutTones", () => {
