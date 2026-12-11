@@ -121,10 +121,16 @@ public class DelimitedFileReader implements TextFileReader {
          reader = new BufferedReader(new InputStreamReader(input, encoding));
       }
 
-      String fline = isCSV ? TextUtil.readCSVLine(reader) : reader.readLine();
+      DelimitedFileInfo headerInfo = (DelimitedFileInfo) output.getHeaderInfo();
+      DelimitedFileInfo firstInfo = headerInfo != null ? headerInfo
+         : (DelimitedFileInfo) output.getBodyInfo();
+      String firstDelimiter = firstInfo == null ? null : firstInfo.getDelimiter();
+      String fline = TextUtil.readDelimitedRecord(reader, firstDelimiter);
 
       if(fline != null) {
-         String sline = isCSV ? TextUtil.readCSVLine(reader) : reader.readLine();
+         DelimitedFileInfo secondInfo = (DelimitedFileInfo) output.getBodyInfo();
+         String sline = TextUtil.readDelimitedRecord(
+            reader, secondInfo == null ? null : secondInfo.getDelimiter());
          DelimitedFileInfo info = (DelimitedFileInfo) output.getHeaderInfo();
 
          if(output.getHeaderInfo() != null) {
@@ -218,6 +224,7 @@ public class DelimitedFileReader implements TextFileReader {
       {
          super(reader, query, columnCount, maxRows, firstRowHeader,
                delimiter, removeQuote);
+         this.delimiter = delimiter;
       }
 
       @Override
@@ -233,7 +240,10 @@ public class DelimitedFileReader implements TextFileReader {
 
       @Override
       protected String readLine() throws Exception {
-         return isCSV() ? TextUtil.readCSVLine(reader) : reader.readLine();
+         return isCSV() ? TextUtil.readCSVLine(reader)
+            : TextUtil.readDelimitedRecord(reader, delimiter);
       }
+
+      private final String delimiter;
    }
 }
