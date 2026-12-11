@@ -1882,6 +1882,19 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
     * it cannot be traced (the same as a column that is not an expression).
     */
    private ColumnRef getMirroredExpression(ColumnRef column) {
+      return traceMirroredColumn(column, false);
+   }
+
+   /**
+    * Check if a column of the table of this query is the output of an aggregate of the table
+    * it mirrors (through any mirror/join/concatenation nesting). The sql type of such a column
+    * is not that of a database column (Bug #82976).
+    */
+   private boolean isMirroredAggregate(ColumnRef column) {
+      return traceMirroredColumn(column, true) != null;
+   }
+
+   private ColumnRef traceMirroredColumn(ColumnRef column, boolean aggregate) {
       TableAssembly table = getTable();
 
       for(int depth = 0; column != null && depth < 32; depth++) {
@@ -1918,7 +1931,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
             return null;
          }
 
-         ColumnSelection cols = source.getColumnSelection(false);
+         ColumnSelection cols = source.getColumnSelection(aggregate && source.isAggregate());
          DataRef found = cols.getAttribute(attr.getAttribute());
 
          if(found == null) {
@@ -1941,7 +1954,9 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
             return null;
          }
 
-         if(getBaseAttribute(scol).isExpression()) {
+         if(aggregate ? source.isAggregate() && source.getAggregateInfo().getAggregate(scol) != null :
+            getBaseAttribute(scol).isExpression())
+         {
             return scol;
          }
 
@@ -4956,6 +4971,11 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
             field.setFloatAsDecimal(isFloatAsDecimal(getMirroredExpression(column)));
             field.setFloatAsReal(isAllRealExpression(getMirroredExpression(column)));
             field.setCompareAsDouble(true);
+         }
+         // The output of an aggregate is not a database column either: its sqlType is the
+         // VARCHAR default, so leave it unset and keep a numeric value numeric (Bug #82976).
+         else if(isMirroredAggregate(column)) {
+            // sqlType stays unset
          }
          else if(ref instanceof AttributeRef attributeRef && attributeRef.isSqlTypeSet()) {
             field.setSqlType(((AttributeRef) ref).getSqlType());
