@@ -21,6 +21,7 @@ import inetsoft.sree.security.ResourceAction;
 import inetsoft.uql.XRepository;
 import inetsoft.uql.erm.XDataModel;
 import inetsoft.uql.erm.XPartition;
+import inetsoft.uql.util.XUtil;
 import inetsoft.web.composer.model.TreeNodeModel;
 import inetsoft.web.portal.controller.database.*;
 import inetsoft.web.portal.model.database.*;
@@ -87,6 +88,16 @@ public class WizDataModelBrowseController {
          }
 
          gates.requireEditAccess(database, request.connection(), principal);
+
+         // the default connection may be named by its display name, and the outer mosaic layer is
+         // not an additional connection; any other name must exist before the tree is read
+         String connection = request.connection();
+
+         if(!XDataModel.DEFAULTCONNECTION.equals(connection) &&
+            !XUtil.OUTER_MOSE_LAYER_DATABASE.equals(connection))
+         {
+            gates.requireAdditionalConnection(database, connection, "connection");
+         }
 
          TreeNodeModel root = treeService.getPhysicalModelTree(
             database, view, null, null, request.connection());
