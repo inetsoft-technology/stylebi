@@ -328,6 +328,14 @@ describe("dimmed worksheet nodes and connections, dark shell (D, T, K; Q5 A)", (
       expect(dark.length).toBeGreaterThan(0);
    });
 
+   it("draws a dimmed connection's arrowhead in the dimmed colour", () => {
+      // jsPlumb's Arrow overlay path sits inside the connection's svg and carries only its own
+      // cssClass, so the dimmed class reaches it from the svg; the warning arrow follows its line
+      const D = ".shell-dark .ws-assembly-graph-pane .ws-assembly-graph-element--dimmed";
+      expectOnly(`${D} .ws-assembly-connector-arrow, ${D} .ws-assembly-connector-arrow--composition-warning`,
+         "fill: var(--inet-ws-connection-muted); stroke: var(--inet-ws-connection-muted)");
+   });
+
    it("leaves the physical and query graphs and the light dim alone", () => {
       expect(directives).toMatch(/^\.ws-assembly-graph-element--dimmed\s*\{\s*opacity:\s*0\.5;/m);
 

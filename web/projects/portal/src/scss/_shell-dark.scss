@@ -999,6 +999,20 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
     opacity: 1;
   }
 
+  // The arrowhead is jsPlumb's Arrow overlay, a path appended inside the connection's svg with only
+  // its own cssClass (jsplumb.js:14930-14935, 14952-14954), so _themeable.scss:719's
+  // .ws-assembly-connector-arrow.ws-assembly-graph-element--dimmed never matches it; at .5 the svg's
+  // opacity hid that. The dimmed class sits on the svg, so match it as an ancestor: (0,4,0) against
+  // the arrow's #{$dark-graph-connection} (0,1,0, _themeable.scss:687) and the warning arrow's red
+  // (0,1,0, :706). A dimmed warning line is muted (:718, 0,2,0, beats :724), so its arrow is too.
+  .ws-assembly-graph-pane .ws-assembly-graph-element--dimmed {
+    .ws-assembly-connector-arrow,
+    .ws-assembly-connector-arrow--composition-warning {
+      fill: var(--inet-ws-connection-muted);
+      stroke: var(--inet-ws-connection-muted);
+    }
+  }
+
   .ws-assembly-graph-pane .ws-graph-thumbnail.ws-assembly-graph-element--dimmed {
     border-color: var(--inet-composer-dimmed-border);
 
