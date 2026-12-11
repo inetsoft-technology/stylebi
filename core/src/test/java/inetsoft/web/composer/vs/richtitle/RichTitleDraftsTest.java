@@ -748,6 +748,77 @@ class RichTitleDraftsTest {
       assertTrue(json.contains("\"breakBefore\":false"), json);
    }
 
+   @Test
+   void wrapAndValueRunRoundTrip() throws Exception {
+      RichTitleDraft source = RichTitleDrafts.fromPlain("x");
+      source.getCells().get(0).setWrap(true);
+      source.getCells().get(0).getRuns().get(0).setValueRun(true);
+      RichTitle original = RichTitleDrafts.toRichTitle(source);
+      assertEquals(2, original.getCells().get(0).getMaxLines());
+      assertTrue(((TextRun) original.getRuns().get(0)).isValueRun());
+
+      ObjectMapper mapper = new ObjectMapper();
+      String json = mapper.writeValueAsString(RichTitleDrafts.fromRichTitle(original));
+      RichTitle back = RichTitleDrafts.toRichTitle(mapper.readValue(json, RichTitleDraft.class));
+
+      assertTrue(json.contains("\"wrap\":true"), json);
+      assertTrue(json.contains("\"valueRun\":true"), json);
+      assertEquals(original, back);
+   }
+
+   @Test
+   void aSlice4DraftConvertsAsBefore() throws Exception {
+      ObjectMapper mapper = new ObjectMapper();
+      RichTitle pattern = RichTitleFixtures.pattern("gallery-s3.xml", "A");
+      JsonNode tree = mapper.valueToTree(RichTitleDrafts.fromRichTitle(pattern));
+
+      for(JsonNode cell : tree.get("cells")) {
+         ((ObjectNode) cell).remove("wrap");
+
+         for(JsonNode run : cell.get("runs")) {
+            ((ObjectNode) run).remove("valueRun");
+         }
+      }
+
+      RichTitle without = RichTitleDrafts.toRichTitle(mapper.treeToValue(tree, RichTitleDraft.class));
+
+      for(JsonNode cell : tree.get("cells")) {
+         ((ObjectNode) cell).put("wrap", false);
+
+         for(JsonNode run : cell.get("runs")) {
+            ((ObjectNode) run).put("valueRun", false);
+         }
+      }
+
+      RichTitle explicit = RichTitleDrafts.toRichTitle(mapper.treeToValue(tree, RichTitleDraft.class));
+
+      for(TitleCell cell : without.getCells()) {
+         assertEquals(1, cell.getMaxLines());
+
+         for(TitleRun run : cell.getRuns()) {
+            if(run instanceof TextRun) {
+               assertFalse(((TextRun) run).isValueRun());
+            }
+         }
+      }
+
+      assertEquals(explicit, without);
+   }
+
+   @Test
+   void aBadgeDraftWithValueRunStoresNone() {
+      RichTitleDraft draft = RichTitleDrafts.fromPlain("x");
+      RichTitleDraft.Run badge = run("r2", "ok");
+      badge.setType("badge");
+      badge.setValueRun(true);
+      draft.getCells().get(0).getRuns().add(badge);
+
+      BadgeRun out = (BadgeRun) RichTitleDrafts.toRichTitle(draft).getRuns().get(1);
+
+      assertFalse(out.isValueRun());
+      assertFalse(xml(out).contains("valueRun"));
+   }
+
    private static FormatInfoModel percentFormat() {
       FormatInfoModel format = new FormatInfoModel();
       format.setFormat(XConstants.PERCENT_FORMAT);

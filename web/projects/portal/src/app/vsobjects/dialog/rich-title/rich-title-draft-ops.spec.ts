@@ -22,7 +22,7 @@ import {
    addColumn, addRow, addRun, addText, canMoveRun, capMessage, convertRun, coveringCell,
    deleteColumn, deleteRow,
    deleteRun, draftFromPlain, maxColSpan, maxRowSpan, moveRun, moveRunToColumn, newRunId,
-   RICH_TITLE_CAPS, rowEntries, runLabel
+   RICH_TITLE_CAPS, rowEntries, runLabel, spansFillColumn
 } from "./rich-title-draft-ops";
 
 function run(id: string, value: string): RichTitleRunDraft {
@@ -365,5 +365,31 @@ describe("rich title draft ops", () => {
       expect(r.polarity).toBe("HIGHER_BETTER");
       expect(r.showStateWord).toBe(true);
       expect(r.leadingDriver).toBe("=d");
+   });
+
+   it("convertRun clears valueRun when a text run becomes a badge or a symbol", () => {
+      const r = run("r1", "x");
+      r.valueRun = true;
+      convertRun(r, "text");
+      expect(r.valueRun).toBe(true);
+      convertRun(r, "badge");
+      expect(r.valueRun).toBe(false);
+
+      const s = run("r2", "y");
+      s.valueRun = true;
+      convertRun(s, "symbol");
+      expect(s.valueRun).toBe(false);
+   });
+
+   it("spansFillColumn tells whether a cell reaches a FILL column", () => {
+      const d = fixture();
+      d.columns = [{ width: "AUTO", align: "START" }, { width: "FILL", align: "START" }];
+      const auto = cell(0, 0, []);
+      const fill = cell(0, 1, []);
+      const both = cell(0, 0, []);
+      both.colSpan = 2;
+      expect(spansFillColumn(d, auto)).toBe(false);
+      expect(spansFillColumn(d, fill)).toBe(true);
+      expect(spansFillColumn(d, both)).toBe(true);
    });
 });

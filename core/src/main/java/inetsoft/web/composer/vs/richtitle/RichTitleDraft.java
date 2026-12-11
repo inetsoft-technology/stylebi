@@ -160,6 +160,17 @@ public class RichTitleDraft implements Serializable {
          this.hideWhenNarrow = hideWhenNarrow;
       }
 
+      /**
+       * @return true when the cell may break to a second line.
+       */
+      public boolean isWrap() {
+         return wrap;
+      }
+
+      public void setWrap(boolean wrap) {
+         this.wrap = wrap;
+      }
+
       public Box getBox() {
          return box;
       }
@@ -181,6 +192,7 @@ public class RichTitleDraft implements Serializable {
       private int rowSpan = 1;
       private int colSpan = 1;
       private boolean hideWhenNarrow;
+      private boolean wrap;
       private Box box;
       private List<Run> runs = new ArrayList<>();
    }
@@ -424,7 +436,20 @@ public class RichTitleDraft implements Serializable {
          this.leadingDriver = leadingDriver;
       }
 
+      /**
+       * @return true when the run is a value run, which a narrow cell never shrinks past its
+       * floor; only a text run has it.
+       */
+      public boolean isValueRun() {
+         return valueRun;
+      }
+
+      public void setValueRun(boolean valueRun) {
+         this.valueRun = valueRun;
+      }
+
       private String type = "text";
+      private boolean valueRun;
       private String id;
       private String value = "";
       private String nullText;

@@ -156,7 +156,22 @@ export function convertRun(run: RichTitleRunDraft, type: RichTitleRunType): void
       run.shape = "AUTO";
    }
 
+   if(type !== "text") {
+      run.valueRun = false;
+   }
+
    run.type = type;
+}
+
+/** True when any column the cell spans is FILL. */
+export function spansFillColumn(draft: RichTitleDraft, cell: RichTitleCellDraft): boolean {
+   for(let c = cell.col; c < cell.col + cell.colSpan; c++) {
+      if(draft.columns[c]?.width === "FILL") {
+         return true;
+      }
+   }
+
+   return false;
 }
 
 function createCell(draft: RichTitleDraft, row: number, col: number): RichTitleCellDraft {

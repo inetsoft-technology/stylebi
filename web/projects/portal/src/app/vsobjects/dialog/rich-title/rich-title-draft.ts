@@ -73,6 +73,7 @@ export interface RichTitleRunDraft {
    font: FontInfo | null;
    foreground: string | null;
    breakBefore: boolean;
+   valueRun?: boolean;
    shape?: RichTitleShape | null;
    driver?: string | null;
    background?: string | null;
@@ -89,6 +90,7 @@ export interface RichTitleCellDraft {
    rowSpan: number;
    colSpan: number;
    hideWhenNarrow: boolean;
+   wrap?: boolean;
    box: RichTitleBoxDraft | null;
    runs: RichTitleRunDraft[];
 }

@@ -76,6 +76,7 @@ public final class RichTitleDrafts {
       c.setRowSpan(cell.getRowSpan());
       c.setColSpan(cell.getColSpan());
       c.setHideWhenNarrow(cell.isHideWhenNarrow());
+      c.setWrap(cell.getMaxLines() == 2);
       CellBox box = cell.getBox();
 
       if(box != null) {
@@ -259,6 +260,7 @@ public final class RichTitleDrafts {
          r.setType("text");
       }
 
+      r.setValueRun(run.isValueRun());
       r.setValue(run.getValue().getDValue() == null ? "" : run.getValue().getDValue());
       String nullText = run.getNullText();
       r.setNullText(TextRun.DEFAULT_NULL_TEXT.equals(nullText) ? null : nullText);
@@ -328,6 +330,7 @@ public final class RichTitleDrafts {
       cell.setRowSpan(Math.max(1, c.getRowSpan()));
       cell.setColSpan(Math.max(1, c.getColSpan()));
       cell.setHideWhenNarrow(c.isHideWhenNarrow());
+      cell.setMaxLines(c.isWrap() ? 2 : 1);
       RichTitleDraft.Box b = c.getBox();
 
       if(b != null) {
@@ -385,6 +388,7 @@ public final class RichTitleDrafts {
    private static TextRun fillText(TextRun run, RichTitleDraft.Run r, boolean auto) {
       applyCommon(r, run, auto);
       run.setNullText(r.getNullText());
+      run.setValueRun(r.isValueRun());
       FormatInfoModel m = r.getFormat();
 
       if(m != null && m.getFormat() != null && !m.getFormat().isEmpty()) {
