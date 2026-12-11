@@ -354,8 +354,50 @@ describe("VSTable multi-sort tip", () => {
    });
 
    it("still sorts when storage is blocked", () => {
-      const comp = make([0, 0, 0]);
+      const { comp, viewsheetClient } = createTableComponent();
+      (comp as any).notificationsHost = { info: vi.fn() };
+      comp.model.headersSortType = [0, 0, 0];
       vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked"); });
+
       expect(() => click(comp)).not.toThrow();
+      expect(viewsheetClient.sendEvent).toHaveBeenCalledWith(
+         "/events/table/sort-column", expect.anything());
+      expect((comp as any).notificationsHost.info).not.toHaveBeenCalled();
+   });
+
+   it("does not show it on a Cmd click, and never again after one", () => {
+      const comp = make([0, 0, 0]);
+      click(comp, { metaKey: true });
+      click(comp);
+
+      expect((comp as any).notificationsHost.info).not.toHaveBeenCalled();
+      expect(localStorage.getItem(KEY)).toBe("3");
+   });
+
+   it("does not show it on a touch-only device", () => {
+      vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(hover: none)" }));
+      const comp = make([0, 0, 0]);
+
+      try {
+         click(comp);
+         expect((comp as any).notificationsHost.info).not.toHaveBeenCalled();
+         expect(localStorage.getItem(KEY)).toBeNull();
+      }
+      finally {
+         vi.unstubAllGlobals();
+      }
+   });
+
+   it("shows it on a device that can hover", () => {
+      vi.stubGlobal("matchMedia", () => ({ matches: false }));
+      const comp = make([0, 0, 0]);
+
+      try {
+         click(comp);
+         expect((comp as any).notificationsHost.info).toHaveBeenCalledTimes(1);
+      }
+      finally {
+         vi.unstubAllGlobals();
+      }
    });
 });
