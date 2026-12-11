@@ -2437,7 +2437,9 @@ public class WizVsService {
             // with it where they still mean the same thing (see HighlightTypeCarry.carryOnReplace); the
             // new assembly is built from the recommender's temp chart and holds none. The carry is
             // best-effort: a failure here must not fail the re-bind, but it is reported, not swallowed.
-            if(replaceInPlace && replacedAssembly != null) {
+            // Not on the skipExecution path: changeType carries the highlight itself after it executes
+            // (syncHighlightOnTypeChange), and this strict carry would warn about rules that carry keeps.
+            if(replaceInPlace && replacedAssembly != null && !skipExecution) {
                try {
                   highlightWarnings.addAll(
                      HighlightTypeCarry.carryOnReplace(replacedAssembly, assembly, this));

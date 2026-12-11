@@ -78,6 +78,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
@@ -209,6 +210,15 @@ class WizVsServiceReplaceInPlaceHighlightTest {
 
    /** What update_binding sends: re-bind the named chart in place to {@code replacement}. */
    private CreateViewsheetResult rebind(VSAssembly replacement) throws Exception {
+      return service.createViewsheet(modelFor(replacement), user);
+   }
+
+   /** What changeType's fast path sends: the same model, executed by createViewsheetSkipExecution. */
+   private CreateViewsheetResult rebindSkippingExecution(VSAssembly replacement) throws Exception {
+      return service.createViewsheetSkipExecution(modelFor(replacement), user);
+   }
+
+   private CreateVisualizationModel modelFor(VSAssembly replacement) {
       VisualizationConfig.DataSource dataSource = new VisualizationConfig.DataSource();
       dataSource.setSource(sourceWsEntry.toIdentifier());
       VisualizationConfig config = new VisualizationConfig();
@@ -219,7 +229,7 @@ class WizVsServiceReplaceInPlaceHighlightTest {
       model.setAssemblyName("vs_1");
       model.setConfig(config);
       model.setPrimaryAssembly(replacement);
-      return service.createViewsheet(model, user);
+      return model;
    }
 
    private ChartVSAssembly rebound(CreateViewsheetResult result) {
@@ -301,6 +311,8 @@ class WizVsServiceReplaceInPlaceHighlightTest {
       HighlightGroup carried = rebound(result).getVSChartInfo().getHighlightGroup();
       assertNotNull(carried, "the re-bind dropped the merged chart's chart-level rule");
       assertEquals(List.of("hi"), List.of(carried.getNames()));
+      assertNull(firstMeasure(rebound(result)).getHighlightGroup(),
+                 "a merged chart's rule must live only in the chart-level group");
       assertEquals(List.of(), warningOptions(result));
    }
 
@@ -452,5 +464,63 @@ class WizVsServiceReplaceInPlaceHighlightTest {
 
       assertInstanceOf(CrosstabVSAssembly.class, vs.getAssembly(result.getAssemblyName()));
       assertEquals(List.of("highlight:hi"), warningOptions(result));
+   }
+
+   /**
+    * changeType's fast path (createViewsheetSkipExecution) replaces the chart in place too, but it
+    * carries the highlight itself after executing (syncHighlightOnTypeChange). The strict carry must
+    * stay out of it, or it warns about rules changeType then keeps.
+    */
+   @Test
+   void theChangeTypePathCarriesNothingAndWarnsNothingForACrosstab() throws Exception {
+      existing(group("hi", rule("Sum(PRICE)", 1000)), null);
+
+      CreateViewsheetResult result =
+         rebindSkippingExecution(new CrosstabVSAssembly(new Viewsheet(), "wizardCrosstab"));
+
+      assertInstanceOf(CrosstabVSAssembly.class, vs.getAssembly(result.getAssemblyName()));
+      assertEquals(List.of(), warningOptions(result));
+   }
+
+   @Test
+   void theChangeTypePathLeavesAChartToChartCarryToChangeType() throws Exception {
+      existing(group("hi", rule("Sum(PRICE)", 1000)), null);
+
+      CreateViewsheetResult same = rebindSkippingExecution(recommended("PRICE", "Sum"));
+
+      assertNull(firstMeasure(rebound(same)).getHighlightGroup(),
+                 "changeType owns the carry on its path; carrying here too would double it");
+      assertEquals(List.of(), warningOptions(same));
+   }
+
+   @Test
+   void aRuleKeptOnlyOnSomeOfItsFieldsNamesTheOnesItLost() throws Exception {
+      VSChartAggregateRef price = measure("PRICE", "Sum");
+      price.setHighlightGroup(group("hi", rule("Sum(PRICE)", 1000)));
+      VSChartAggregateRef cost = measure("COST", "Sum");
+      cost.setHighlightGroup(group("hi", rule("Sum(PRICE)", 1000)));
+      VSChartInfo info = barOf(dimension("CATEGORY"), price);
+      info.addYField(cost);
+      ChartVSAssembly old = chart(vs, "vs_1", info);
+      old.setPrimary(true);
+      vs.addAssembly(old);
+
+      CreateViewsheetResult result = rebind(recommended("PRICE", "Sum"));
+
+      assertNotNull(firstMeasure(rebound(result)).getHighlightGroup());
+      assertEquals(List.of("highlight:hi"), warningOptions(result));
+      assertTrue(result.getWarnings().get(0).getReason().contains("Sum(COST)"));
+   }
+
+   @Test
+   void aFailingCarryStillRebindsAndSaysSo() throws Exception {
+      existing(group("hi", rule("Sum(PRICE)", 1000)), null);
+      doThrow(new IllegalStateException("boom")).when(service)
+         .rebindConditionFieldsToViewColumns(any(), any());
+
+      CreateViewsheetResult result = rebind(recommended("PRICE", "Sum"));
+
+      assertNotNull(rebound(result));
+      assertEquals(List.of("highlight"), warningOptions(result));
    }
 }

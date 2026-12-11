@@ -430,16 +430,12 @@ final class HighlightTypeCarry {
 
       for(CarriedHighlight hl : carried) {
          String problem = changedBinding(hl, cols, refNames, vsService);
+         // A merged chart reads its point highlights from one chart-level group, not from its refs.
+         boolean chartLevel = info instanceof MergedChartInfo && hl.fields().isEmpty() && !hl.text();
 
-         if(problem == null && applyToChart(List.of(hl), info, vsService) == 0) {
-            problem = "the re-bound chart has no field to attach it to";
-         }
-
-         if(problem != null) {
-            warnings.add(dropped(hl, problem));
-         }
-         else if(info instanceof MergedChartInfo && hl.fields().isEmpty() && !hl.text()) {
-            // A merged chart reads its point highlights from one chart-level group, not from its refs.
+         if(problem == null && chartLevel) {
+            Highlight rule = hl.highlight().clone();
+            vsService.rebindConditionFieldsToViewColumns(rule.getConditionGroup(), cols);
             HighlightGroup group = info.getHighlightGroup();
 
             if(group == null) {
@@ -447,7 +443,25 @@ final class HighlightTypeCarry {
                info.setHighlightGroup(group);
             }
 
-            group.addHighlight(hl.name(), hl.highlight().clone());
+            group.addHighlight(hl.name(), rule);
+         }
+         else if(problem == null && applyToChart(List.of(hl), info, vsService) == 0) {
+            problem = "the re-bound chart has no field to attach it to";
+         }
+
+         if(problem != null) {
+            warnings.add(dropped(hl, problem));
+            continue;
+         }
+
+         // Kept on the fields that are still bound; say which ones lost it.
+         List<String> missing = hl.fields().stream().filter(f -> !refNames.contains(f)).toList();
+
+         if(!missing.isEmpty()) {
+            warnings.add(new ApplyWarning(
+               "highlight:" + hl.name(),
+               "The highlight rule '" + hl.name() + "' was kept only on the fields that are still bound; " +
+                  "it was not kept on " + String.join(", ", missing) + ", which the re-bind removed."));
          }
       }
 
@@ -470,7 +484,7 @@ final class HighlightTypeCarry {
             exact++;
          }
          else if(namesField(refNames, field)) {
-            return "its field " + field + " is now bound with a different aggregate";
+            return "its field " + field + " is now bound differently (for example with another aggregate)";
          }
       }
 
