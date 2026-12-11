@@ -11,6 +11,8 @@ on:
 permissions:
   contents: read
   packages: read
+  # the Redmine filer reads this run's jobs to find the failed steps
+  actions: read
 
 jobs:
   # The core tests tagged slow (long-running timing, concurrency, stress and large
@@ -68,12 +70,41 @@ jobs:
       # the PR and Jenkins builds run the lockcycle suite pooled, as production runs worksheet
       # scripts by default; script.ws.contextPool=false is still supported, so it is checked
       # here. Runs even when the slow tests failed
+      # The pooled slow run's reports are moved aside first and this run's are moved to
+      # surefire-reports-nopool after, so neither overwrites the other and the Redmine filer
+      # can tell a pool-off failure apart
       - name: Lockcycle suite with the pool off
         if: ${{ !cancelled() }}
-        run: >-
-          ./mvnw --batch-mode test -pl core
-          -Dtest='**/lockcycle/*Test'
-          -Dlockcycle.pool=false
-          '-Dsurefire.groups=core | slow'
+        run: |
+          if [ -d core/target/surefire-reports ]; then
+            mv core/target/surefire-reports core/target/surefire-reports-slow
+          fi
+          rc=0
+          ./mvnw --batch-mode test -pl core \
+            -Dtest='**/lockcycle/*Test' \
+            -Dlockcycle.pool=false \
+            '-Dsurefire.groups=core | slow' || rc=$?
+          if [ -d core/target/surefire-reports ]; then
+            mv core/target/surefire-reports core/target/surefire-reports-nopool
+          fi
+          exit $rc
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Files a Redmine bug for the failure, or adds the run to the open bug for the same
+      # commit (.github/scripts/file_slow_test_failure.py). The enterprise debug workflows
+      # pick it up by its "Slow tests failure:" first line. A failed setup step files nothing.
+      # Only for main, so a dispatch on another branch is a trial run. Never fails the run.
+      # SLOW_STAGES must list the names of the steps above that count as a real failure.
+      - name: File Redmine bug for the failure
+        if: ${{ failure() && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        env:
+          REDMINE_API_KEY: ${{ secrets.REDMINE_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          SLOW_STAGES: "Build core and its dependencies|Slow core tests|Slow tests in server and inetsoft-rest|Lockcycle suite with the pool off"
+        run: |
+          BUILT_SHA="$(git rev-parse --verify -q HEAD || true)"
+          VERSION_LINE="$(grep -m1 -oP '^  <version>\K[0-9]+\.[0-9]+' pom.xml || true)"
+          export BUILT_SHA VERSION_LINE
+          python3 .github/scripts/file_slow_test_failure.py
