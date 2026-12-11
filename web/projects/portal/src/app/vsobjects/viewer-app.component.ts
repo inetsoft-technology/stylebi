@@ -446,6 +446,8 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    undoEnabled: boolean = false;
    redoEnabled: boolean = false;
    maxMode: boolean = false;
+   // the viewer zoom to restore when the enlarged object is restored
+   private scaleBeforeMaxMode: number = null;
    /** Toolbar Dialog/Models */
    exportDialogModel: ExportDialogModel;
    emailDialogModel: EmailDialogModel;
@@ -1647,7 +1649,9 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       const root = this.viewerRoot?.nativeElement;
       const bounds = this.allAssemblyBounds;
 
-      if(!this.fitMode || !root || !bounds || !(bounds.right > 0) || !(bounds.bottom > 0)) {
+      if(this.maxMode || !this.fitMode || !root || !bounds || !(bounds.right > 0) ||
+         !(bounds.bottom > 0))
+      {
          return;
       }
 
@@ -3881,7 +3885,29 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    }
 
    changeMaxMode($event: {assembly: string, maxMode: boolean}) {
+      const wasMaxMode = this.maxMode;
       this.maxMode = $event.maxMode;
+
+      // an enlarged object is sized and centered in unscaled viewer pixels, so the viewer zoom
+      // (fit width, fit to screen or manual) would shift and resize it and leave blank space
+      // at the left. Show it at 100% while enlarged and restore the zoom afterwards.
+      if(this.maxMode && !wasMaxMode) {
+         this.scaleBeforeMaxMode = this.scale;
+
+         if(this.scale !== 1) {
+            this.scale = 1;
+            this.scaleService.setScale(this.scale);
+         }
+      }
+      else if(!this.maxMode && wasMaxMode) {
+         if(this.scaleBeforeMaxMode != null && this.scaleBeforeMaxMode !== this.scale) {
+            this.scale = this.scaleBeforeMaxMode;
+            this.scaleService.setScale(this.scale);
+         }
+
+         this.scaleBeforeMaxMode = null;
+         this.applyFitScale();
+      }
 
       //on change to max mode, toggle off all other object max modes to prevent lingering stale flags.
       //if the max-mode assembly is nested inside an embedded viewsheet, the containing
