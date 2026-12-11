@@ -36,6 +36,11 @@ import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFixtures;
 import inetsoft.uql.viewsheet.internal.richtitle.TextRun;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleCell;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleColumn;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleRow;
+import inetsoft.uql.viewsheet.internal.VSUtil;
+import inetsoft.report.internal.Common;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -162,6 +167,68 @@ class VSChartModelRichTitleTest {
 
       assertEquals(info.resolveRichTitle().getWidth(), model.getRichTitle().getWidth());
       assertEquals(600 - 20 - 16, model.getRichTitle().getWidth());
+   }
+
+   @Test
+   void theBandIsTheLaneHeightAtTheDrawnWidth() throws Exception {
+      ChartVSAssembly assembly = wrapping(600);
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
+      info.setLayoutSize(new Dimension(320, 240));
+
+      VSChartModel model = model(assembly);
+
+      assertEquals(320, model.getObjectFormat().getWidth(), 0, "precondition: the drawn size");
+      assertEquals(model.getRichTitle().getLaneHeight(), model.getTitleFormat().getHeight(), 0);
+      assertNotEquals(info.getTitleHeight(), model.getTitleFormat().getHeight(), 0,
+                      "the band is not the height at the stored pixel width");
+   }
+
+   @Test
+   void thePlotIsSizedWithTheSameBand() throws Exception {
+      ChartVSAssembly assembly = wrapping(600);
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
+      info.setLayoutSize(new Dimension(320, 240));
+      VSChartModel model = model(assembly);
+      Insets borders = info.getFormat() == null ? null : info.getFormat().getBorders();
+      float lines = borders == null ? 0 : Common.getLineWidth(borders.top) +
+         Common.getLineWidth(borders.bottom);
+
+      Dimension plot = VSUtil.getContentSize(assembly, null);
+
+      assertEquals((int) (240 - lines - model.getRichTitle().getLaneHeight()), plot.height);
+      assertEquals((int) (240 - lines - model.getTitleFormat().getHeight()), plot.height);
+   }
+
+   @Test
+   void maxModeResizesTheBand() throws Exception {
+      ChartVSAssembly assembly = wrapping(300);
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
+      int atPixelSize = info.getTitleHeight();
+      info.setMaxSize(new Dimension(1049, 262));
+
+      VSChartModel model = createModel(assembly);
+
+      assertEquals(1049, model.getObjectFormat().getWidth(), 0, "precondition: the drawn size");
+      assertEquals(model.getRichTitle().getLaneHeight(), model.getTitleFormat().getHeight(), 0);
+      assertTrue(model.getTitleFormat().getHeight() < atPixelSize,
+                 "the title no longer wraps in max mode");
+      assertEquals(300, model.getTitleFormat().getWidth(), 0, "the width is kept");
+   }
+
+   private static ChartVSAssembly wrapping(int pixelWidth) throws Exception {
+      ChartVSAssembly assembly = assembly(VizMark.MODERN_LIGHT, true, true);
+      ChartVSAssemblyInfo info = sized(assembly);
+      info.setPixelSize(new Dimension(pixelWidth, 300));
+      RichTitle title = new RichTitle();
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      TitleCell cell = new TitleCell(0, 0);
+      cell.setMaxLines(2);
+      TextRun run = new TextRun("r1", "Revenue by region and quarter for the current fiscal year");
+      cell.getRuns().add(run);
+      title.getCells().add(cell);
+      info.setRichTitle(title);
+      return assembly;
    }
 
    private static ChartVSAssemblyInfo sized(ChartVSAssembly assembly) {

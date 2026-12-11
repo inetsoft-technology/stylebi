@@ -31,10 +31,13 @@ import inetsoft.uql.viewsheet.BorderColors;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.uql.viewsheet.Viewsheet;
-import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRun;
-import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFixtures;
-import inetsoft.uql.viewsheet.internal.richtitle.RichTitlePainter;
-import inetsoft.uql.viewsheet.internal.richtitle.Tone;
+import inetsoft.graph.data.DataSet;
+import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.uql.viewsheet.internal.richtitle.*;
+import org.mockito.ArgumentCaptor;
+import java.awt.Dimension;
+import java.awt.Point;
+import java.lang.reflect.Method;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -50,6 +53,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 /**
  * Feature #83691: the print layout draws a marked chart's rich title as a painter over an
@@ -150,6 +156,67 @@ class VsToReportConverterRichTitleTest {
       ResolvedRun run =
          painter.getTitle().getCells().get(0).getLines().get(0).getRuns().get(0);
       assertEquals(new Color(0x3FBFB2), run.getAwtColor(), "the good tone's dark ink");
+   }
+
+   @Test
+   void aWrappingTitleSizesThePlotWithTheBandItDraws() throws Exception {
+      ChartVSAssembly assembly = new ChartVSAssembly(new Viewsheet(), "Chart1");
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
+      info.setTitleVisibleValue(true);
+      info.setTitleValue("Chart");
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      // wraps in the narrow print box, not at the pixel width
+      info.setPixelSize(new Dimension(900, 400));
+      info.setRichTitle(wrappingTitle());
+      info.setLayoutPosition(new Point(0, 0));
+      info.setLayoutSize(new Dimension(150, 240));
+      Insets padding = info.getLayoutPadding();
+      assertTrue(info.getTitleHeight() < info.getTitleHeight(150),
+                 "precondition: the title wraps only in print");
+
+      ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      VsToReportConverter converter = new VsToReportConverter(null, null, null, null, null);
+      TabularSheet report = new TabularSheet(null, null);
+      set(converter, "report", report);
+      set(converter, "box", box);
+      SectionElementDef section = new SectionElementDef(report);
+      section.setID(SECTION);
+      report.addElement(0, 0, section);
+
+      Method addChart = VsToReportConverter.class.getDeclaredMethod(
+         "addChart", ChartVSAssembly.class, DataSet.class, String.class);
+      addChart.setAccessible(true);
+      addChart.invoke(converter, assembly, null, SECTION);
+
+      RichTitlePainter painter = (RichTitlePainter) richPainters(
+         section.getSection().getSectionContent()[0]).get(0).getPainter();
+      int theight = painter.getTitle().getLaneHeight();
+      ArgumentCaptor<Dimension> size = ArgumentCaptor.forClass(Dimension.class);
+      verify(box).getVGraphPair(any(), anyBoolean(), size.capture(), anyBoolean(),
+                                anyDouble(), anyBoolean());
+      // the graph size adds the padding top back
+      int plotHeight = size.getValue().height - padding.top;
+      assertEquals(240 - padding.top - theight, plotHeight);
+   }
+
+   private static RichTitle wrappingTitle() {
+      RichTitle title = new RichTitle();
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      TitleCell cell = new TitleCell(0, 0);
+      cell.setMaxLines(2);
+      cell.getRuns().add(new TextRun(
+         "r1", "Revenue by region and quarter for the current fiscal year"));
+      title.getCells().add(cell);
+      return title;
+   }
+
+   private static void set(VsToReportConverter converter, String name, Object value)
+      throws Exception
+   {
+      Field field = VsToReportConverter.class.getDeclaredField(name);
+      field.setAccessible(true);
+      field.set(converter, value);
    }
 
    private static ChartVSAssemblyInfo chart() {

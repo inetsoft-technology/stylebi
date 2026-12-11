@@ -1767,7 +1767,18 @@ public class VsToReportConverter {
          assembly = assembly.clone();
          cinfo = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
 
-         int theight = cinfo.getTitleHeight();
+         int theight;
+
+         if(cinfo.isRichTitleActive()) {
+            // the lane addChartTitle draws
+            Insets tinsets = cinfo.getRichTitleInsets();
+            theight = cinfo.getTitleHeightAtLane(
+               cbounds.width - padding.right - tinsets.left - tinsets.right);
+         }
+         else {
+            theight = cinfo.getTitleHeight();
+         }
+
          Rectangle tbounds = new Rectangle(cbounds.x, cbounds.y, cbounds.width - padding.right,
                                            theight);
          addChartTitle(cinfo, tbounds, sectionName);

@@ -598,6 +598,9 @@ public final class VSUtil {
          height = size.height;
       }
 
+      // the width the title band is drawn at, before the borders come off
+      int drawnWidth = width;
+
       VSCompositeFormat format = cinfo.getFormat();
 
       if(format != null && format.getBorders() != null) {
@@ -609,7 +612,7 @@ public final class VSUtil {
       }
 
       if(((ChartVSAssemblyInfo) cinfo).isTitleVisible()) {
-         height -= ((ChartVSAssemblyInfo) cinfo).getTitleHeight();
+         height -= ((ChartVSAssemblyInfo) cinfo).getTitleHeight(drawnWidth);
       }
 
       return new Dimension(width, height);

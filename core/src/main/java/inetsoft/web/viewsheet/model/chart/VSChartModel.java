@@ -59,7 +59,8 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
       TableDataPath titlePath = new TableDataPath(-1, TableDataPath.TITLE);
       VSCompositeFormat compositeFormat = info.getFormatInfo().getFormat(titlePath, false);
 
-      int titleHeight = info.getTitleHeight();
+      // the band at the width the chart is drawn at
+      int titleHeight = info.getTitleHeight((int) getObjectFormat().getWidth());
 
       this.titleFormat = new VSFormatModel(compositeFormat, info);
       this.titleFormat.setPositions(new Point(0, 0),
@@ -807,6 +808,10 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
             // the enlarged chart draws a wider lane
             if(model.richTitle != null) {
                model.richTitle = info.resolveRichTitle(info.getRichTitleLaneWidth(maxSize.width));
+               model.titleFormat.setPositions(
+                  new Point(0, 0),
+                  new Dimension((int) model.titleFormat.getWidth(),
+                                info.getTitleHeight(maxSize.width)));
             }
          }
 

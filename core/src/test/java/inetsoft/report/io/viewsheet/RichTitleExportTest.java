@@ -35,6 +35,11 @@ import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedCell;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFixtures;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
+import inetsoft.uql.viewsheet.internal.richtitle.TextRun;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleCell;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleColumn;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleRow;
 import inetsoft.uql.viewsheet.internal.richtitle.Tone;
 import inetsoft.util.DataSpace;
 import inetsoft.util.FileSystemService;
@@ -111,6 +116,31 @@ class RichTitleExportTest {
       assertEquals(2 * content.getWidth(), image.image().getWidth(), "the image is drawn at 2x");
       assertEquals(2 * content.getHeight(), image.image().getHeight(),
                    "the image is drawn at 2x");
+   }
+
+   @Test
+   void anExportDrawsTheBandItOffsetsThePlotBy() throws Exception {
+      ChartVSAssemblyInfo info = titledChart();
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.setPixelSize(new Dimension(200, 300));
+      info.setTitlePadding(new Insets(4, 8, 4, 8), CompositeValue.Type.CSS);
+      RichTitle title = new RichTitle();
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      TitleCell cell = new TitleCell(0, 0);
+      cell.setMaxLines(2);
+      cell.getRuns().add(new TextRun(
+         "r1", "Revenue by region and quarter for the current fiscal year"));
+      title.getCells().add(cell);
+      info.setRichTitle(title);
+      assertTrue(info.getTitleHeight() > info.getTitleHeight(2000),
+                 "precondition: the title wraps at the pixel width");
+      CapturingPdfExporter exporter = new CapturingPdfExporter();
+
+      export(exporter);
+
+      assertNotNull(exporter.rich, "precondition: the rich title is written");
+      assertEquals(info.getTitleHeight(), exporter.rich.getLaneHeight());
    }
 
    @Test
