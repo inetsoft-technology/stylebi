@@ -33,6 +33,7 @@ import {
    ViewChild
 } from "@angular/core";
 import { NgbModal, NgbTooltip } from "@ng-bootstrap/ng-bootstrap";
+import { NotificationsHostService } from "../../../widget/notifications/notifications-host.service";
 import { DownloadService } from "../../../../../../shared/download/download.service";
 import { Tool } from "../../../../../../shared/util/tool";
 import { SourceInfoType } from "../../../binding/data/source-info-type";
@@ -108,6 +109,8 @@ const UPDATE_COLUMNS = "/events/vswizard/binding/update-columns";
     imports: [VSDataTipDirective, VSPopComponentDirective, OutOfZoneDirective, VSTitle, NgbTooltip, VSTableCell, TooltipDirective, SafeFontDirective, TouchScrollDirective, SelectionBoxDirective, VSHiddenAnnotation, VSAnnotation, VSLoadingDisplay, VSPreviewTable]
 })
 export class VSTable extends BaseTable<VSTableModel> implements OnInit, OnDestroy, AfterViewInit {
+   private static readonly SORT_HINT_KEY = "inetsoft.table.sortHintShown";
+   private static readonly SORT_HINT_MAX = 3;
    @Input()
    set model(model: VSTableModel) {
       if(this._model) {
@@ -299,7 +302,8 @@ export class VSTable extends BaseTable<VSTableModel> implements OnInit, OnDestro
                protected tabService: VSTabService,
                @Optional() viewerResizeService: ViewerResizeService,
                private richTextService: RichTextService,
-               protected adhocFilterService: AdhocFilterService)
+               protected adhocFilterService: AdhocFilterService,
+               @Optional() private notificationsHost?: NotificationsHostService)
    {
       super(viewsheetClient, dropdownService, downloadService, renderer,
             changeDetectorRef, contextProvider, formDataService, debounceService,
@@ -508,14 +512,49 @@ export class VSTable extends BaseTable<VSTableModel> implements OnInit, OnDestro
 
    sortColumn(mouseEvent: MouseEvent, cell: BaseTableCellModel): void {
       mouseEvent.stopPropagation();
+      const multi = mouseEvent.ctrlKey || mouseEvent.shiftKey || mouseEvent.metaKey;
 
       let event = SortColumnEvent.builder(this.getAssemblyName())
          .row(cell.row)
          .col(cell.col)
          .colName(cell.field)
-         .multi(mouseEvent.ctrlKey || mouseEvent.shiftKey || mouseEvent.metaKey)
+         .multi(multi)
          .build();
       this.viewsheetClient.sendEvent("/events/table/sort-column", event);
+      this.showSortHint(cell.col, multi);
+   }
+
+   /**
+    * Tell the user once or twice that Ctrl/Shift-click adds a column to the sort. Shown right
+    * after a plain click when no other column is sorted; never again once the user has used
+    * Ctrl/Shift on a header, and at most SORT_HINT_MAX times in total.
+    */
+   private showSortHint(col: number, multi: boolean): void {
+      try {
+         if(multi) {
+            localStorage.setItem(VSTable.SORT_HINT_KEY, String(VSTable.SORT_HINT_MAX));
+            return;
+         }
+
+         // no hover or no modifier keys on a touch-only device
+         if(!this.notificationsHost || window.matchMedia?.("(hover: none)").matches) {
+            return;
+         }
+
+         const shown = Number(localStorage.getItem(VSTable.SORT_HINT_KEY)) || 0;
+         const otherSorted = (this.model.headersSortType || [])
+            .some((type, i) => i != col && !!type);
+
+         if(shown >= VSTable.SORT_HINT_MAX || otherSorted) {
+            return;
+         }
+
+         localStorage.setItem(VSTable.SORT_HINT_KEY, String(shown + 1));
+         this.notificationsHost.info("_#(js:viewer.viewsheet.table.sortHint)");
+      }
+      catch(e) {
+         // storage may be blocked (embedded or private browsing); the hint is optional
+      }
    }
 
    focusNext(event: any) {

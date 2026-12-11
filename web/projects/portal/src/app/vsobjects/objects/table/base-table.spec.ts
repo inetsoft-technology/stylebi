@@ -309,3 +309,53 @@ describe("VSTable header sort modifiers", () => {
       expect(sortWith({ metaKey: true }).multi).toBe(true);
    });
 });
+
+// A one-time tip that Ctrl/Shift-click adds a column to the sort (#83864 follow-up).
+describe("VSTable multi-sort tip", () => {
+   const KEY = "inetsoft.table.sortHintShown";
+   const click = (comp: any, init: any = {}, col = 1) => comp.sortColumn(
+      { stopPropagation: () => {}, ctrlKey: false, shiftKey: false, metaKey: false, ...init } as any,
+      { row: 0, col, field: "a" } as any);
+   const make = (headersSortType?: number[]) => {
+      const { comp } = createTableComponent();
+      (comp as any).notificationsHost = { info: vi.fn() };
+      comp.model.headersSortType = headersSortType;
+      return comp;
+   };
+
+   beforeEach(() => localStorage.removeItem(KEY));
+   afterEach(() => localStorage.removeItem(KEY));
+
+   it("shows the tip after a plain click when no other column is sorted", () => {
+      const comp = make([0, 0, 0]);
+      click(comp);
+      expect((comp as any).notificationsHost.info).toHaveBeenCalledTimes(1);
+   });
+
+   it("does not show it when another column is already sorted", () => {
+      const comp = make([1, 0, 0]);
+      click(comp);
+      expect((comp as any).notificationsHost.info).not.toHaveBeenCalled();
+   });
+
+   it("does not show it for a Ctrl/Shift click, and never again after one", () => {
+      const comp = make([0, 0, 0]);
+      click(comp, { ctrlKey: true });
+      click(comp);
+      expect((comp as any).notificationsHost.info).not.toHaveBeenCalled();
+   });
+
+   it("shows it at most three times", () => {
+      const comp = make([0, 0, 0]);
+      for(let i = 0; i < 5; i++) {
+         click(comp);
+      }
+      expect((comp as any).notificationsHost.info).toHaveBeenCalledTimes(3);
+   });
+
+   it("still sorts when storage is blocked", () => {
+      const comp = make([0, 0, 0]);
+      vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked"); });
+      expect(() => click(comp)).not.toThrow();
+   });
+});
