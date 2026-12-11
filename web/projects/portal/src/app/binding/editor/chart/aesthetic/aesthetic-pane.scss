@@ -32,6 +32,8 @@
   align-items: center;
   box-sizing: border-box;
   min-height: 32px;
+  width: 100%;
+  text-align: left;
   cursor: pointer;
   overflow: hidden;
 }
@@ -50,11 +52,20 @@
   flex: 0 0 auto;
   width: 24px;
   height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
   cursor: pointer;
   color: var(--inet-icon-color);
 
   &:hover {
     color: var(--inet-text-color);
+  }
+
+  &:focus-visible {
+    border-radius: 3px;
+    box-shadow: var(--inet-focus-ring);
+    outline: var(--inet-focus-ring-outline);
   }
 }
 
