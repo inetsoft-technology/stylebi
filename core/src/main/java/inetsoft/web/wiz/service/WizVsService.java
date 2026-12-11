@@ -2929,13 +2929,33 @@ public class WizVsService {
          throw new IllegalStateException("Cannot find worksheet");
       }
 
+      String tableName = resolveSourceTableName(worksheet, config.getData().getTable());
+      return new SourceContext(config, sourceWs, tableName, title);
+   }
+
+   /**
+    * Returns the worksheet table the chart binds to: {@code requestedTable} when the caller named
+    * one, else the worksheet's primary assembly. A named table that is not in the worksheet is an
+    * error rather than a silent fall back to the primary table, which would move the chart onto
+    * other data.
+    */
+   static String resolveSourceTableName(Worksheet worksheet, String requestedTable) {
+      if(requestedTable != null && !requestedTable.isEmpty()) {
+         if(!(worksheet.getAssembly(requestedTable) instanceof TableAssembly)) {
+            throw new IllegalArgumentException(
+               "Worksheet table not found: config.data.table '" + requestedTable + "'");
+         }
+
+         return requestedTable;
+      }
+
       WSAssembly primaryAssembly = worksheet.getPrimaryAssembly();
 
       if(primaryAssembly == null) {
          throw new IllegalStateException("Worksheet has no primary assembly");
       }
 
-      return new SourceContext(config, sourceWs, primaryAssembly.getName(), title);
+      return primaryAssembly.getName();
    }
 
    /**
