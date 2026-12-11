@@ -106,8 +106,11 @@ public class RichTitleDialogService {
       copy.setRichTitle(rich);
       applyOverrides(copy, request);
 
-      // a first rich title drops the set height on OK
-      if(info.getRichTitle() == null) {
+      // only a first rich title drops the set height on OK
+      boolean openedPlain = request != null && request.getOpenedPlain() != null ?
+         request.getOpenedPlain() : info.getRichTitle() == null;
+
+      if(openedPlain) {
          copy.setUserTitleHeight(false);
          copy.setTitleHeightValue(copy.getLegacyTitleHeight());
       }

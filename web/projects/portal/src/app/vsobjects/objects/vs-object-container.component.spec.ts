@@ -422,6 +422,44 @@ describe("VSObjectContainer corner kebab", () => {
          expect(comp.isToolbarAnchored(obj)).toBe(false);
          expect(comp.hasRichTitleLane(obj)).toBe(false);
       });
+
+      // a 56px lane, where a plain title centres the strip 15px down
+      const twoRows = (rowHeights: number[]): any => richChart({
+         titleFormat: { height: 56 }, richTitle: { rowHeights, cells: [] },
+      });
+
+      it("keeps the strip on row 1 of a two-row lane with a small first row", () => {
+         // a 13pt label over a 30pt figure, and a 16pt label over a row with a chip
+         for(const rowHeights of [[18, 38], [21, 23]]) {
+            const obj = twoRows(rowHeights);
+            const comp = viewerComponent(obj);
+
+            expect(comp.getToolbarTop(obj, 0)).toBe(40 + 12);
+         }
+      });
+
+      it("centres the strip on a first row taller than the strip", () => {
+         const obj = twoRows([40, 16]);
+         const comp = viewerComponent(obj);
+
+         expect(comp.getToolbarTop(obj, 0)).toBe(40 + 12 + 7);   // (40 - 26) / 2
+      });
+
+      it("puts the strip at the lane's top inset when the rich title has no rows", () => {
+         for(const richTitle of [{ cells: [] }, { rowHeights: [], cells: [] }]) {
+            const obj = richChart({ titleFormat: { height: 56 }, richTitle });
+            const comp = viewerComponent(obj);
+
+            expect(comp.getToolbarTop(obj, 0)).toBe(40 + 12);
+         }
+      });
+
+      it("keeps a plain anchored lane's centring", () => {
+         const obj = richChart({ titleFormat: { height: 56 }, richTitle: undefined });
+         const comp = viewerComponent(obj);
+
+         expect(comp.getToolbarTop(obj, 0)).toBe(40 + 12 + 15);   // (56 - 26) / 2
+      });
    });
 
    it("leaves an untitled max-mode selection list on the floating strip", () => {

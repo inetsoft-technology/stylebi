@@ -216,6 +216,7 @@
 .mini-toolbar--rich-lane:not(.hidden-mini-toolbar):has(:focus-visible) .mini-toolbar-button-group {
   pointer-events: all;
 }
+
 // The corner pill floats over the assembly with no lane behind it, so it carries a shadow. It has
 // no tone, so it keeps the base pill's fill, border and radius.
 .mini-toolbar--corner .mini-toolbar-container {

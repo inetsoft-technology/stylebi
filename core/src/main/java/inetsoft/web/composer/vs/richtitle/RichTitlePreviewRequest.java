@@ -78,9 +78,21 @@ public class RichTitlePreviewRequest implements Serializable {
       this.titleHeight = titleHeight;
    }
 
+   /**
+    * @return whether the dialog opened on a plain title, or null to read the stored title.
+    */
+   public Boolean getOpenedPlain() {
+      return openedPlain;
+   }
+
+   public void setOpenedPlain(Boolean openedPlain) {
+      this.openedPlain = openedPlain;
+   }
+
    private RichTitleDraft draft;
    private Integer width;
    private RichTitleDraft.Padding padding;
    private Boolean userTitleHeight;
    private Integer titleHeight;
+   private Boolean openedPlain;
 }

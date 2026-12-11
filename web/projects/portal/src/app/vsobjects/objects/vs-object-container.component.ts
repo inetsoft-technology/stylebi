@@ -814,7 +814,10 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
          // Inside the assembly, at the lane's top inset. The inset is the assembly's own card
          // inset — what vs-title already positions against. Centre the fixed-height strip in
          // whatever lane it has.
-         const slack = anchoredLaneHeight(object) - GuiTool.MINI_TOOLBAR_HEIGHT_MODERN;
+         // A rich lane centres it on the first row instead, clear of the rows below.
+         const band = this.hasRichTitleLane(object) ?
+            ((<VSChartModel> object).richTitle.rowHeights?.[0] ?? 0) : anchoredLaneHeight(object);
+         const slack = band - GuiTool.MINI_TOOLBAR_HEIGHT_MODERN;
          const centring = Math.floor(Math.max(0, slack) / 2);
 
          // a shrunk table in bottom tabs draws its card below objectFormat.top

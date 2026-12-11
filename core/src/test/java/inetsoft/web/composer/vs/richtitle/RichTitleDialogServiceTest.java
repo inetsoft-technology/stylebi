@@ -225,6 +225,27 @@ class RichTitleDialogServiceTest {
    }
 
    @Test
+   void aHeightSetAgainAfterTheFirstConversionIsKept() throws Exception {
+      // the property dialog's pane turned rich, then the author set a height again
+      ChartVSAssemblyInfo info = info();
+      assertNull(info.getRichTitle(), "premise: the stored chart is still plain");
+      RichTitlePreviewRequest request = request(RichTitleDrafts.fromPlain("Sales"));
+      request.setUserTitleHeight(true);
+      request.setTitleHeight(40);
+      request.setOpenedPlain(false);
+
+      RichTitlePreviewModel model = service.preview(id(), CHART, request, null);
+
+      assertEquals(40, model.getSetHeight());
+      assertEquals(40, model.getLaneHeight());
+
+      request.setOpenedPlain(true);
+      model = service.preview(id(), CHART, request, null);
+
+      assertEquals(0, model.getSetHeight(), "a dialog opened on a plain title clears it");
+   }
+
+   @Test
    void theTitleBackgroundComesFirst() throws Exception {
       ChartVSAssemblyInfo info = info();
       info.getFormat().getUserDefinedFormat().setBackgroundValue("#123456");

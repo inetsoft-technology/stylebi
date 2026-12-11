@@ -31,7 +31,7 @@ import { ScriptPaneTreeModel } from "../../../widget/dialog/script-pane/script-p
 import { VSRichTitle } from "../../objects/title/vs-rich-title.component";
 import {
    RichTitleCellDraft, RichTitleColumnDraft, RichTitleDraft, RichTitlePreviewModel,
-   RichTitlePreviewOverrides, RichTitleRunDraft
+   RichTitlePreviewOverrides, RichTitlePreviewRequest, RichTitleRunDraft
 } from "./rich-title-draft";
 import {
    addColumn, addRow, addText, canMoveRun, capMessage, coveringCell, deleteColumn, deleteRow,
@@ -142,13 +142,19 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    }
 
    private requestPreview(): Observable<{ model: RichTitlePreviewModel, error: string }> {
-      const request = { draft: JSON.parse(JSON.stringify(this.draft)), ...this.overrides };
+      const request: RichTitlePreviewRequest = {
+         draft: JSON.parse(JSON.stringify(this.draft)), ...this.overrides,
+         openedPlain: !this.rich
+      };
 
       const headers = new HttpHeaders({ "X-Requested-With": "XMLHttpRequest" });
 
       return this.http.post<RichTitlePreviewModel>(this.previewUri(), request, { headers })
          .pipe(
-            map(model => ({ model, error: null as string })),
+            // no model, e.g. the chart is no longer marked, fails like an error
+            map(model => ({
+               model, error: model ? null as string : "_#(js:The preview is not available.)"
+            })),
             catchError(err => of({
                model: null as RichTitlePreviewModel, error: RichTitleDialog.errorText(err)
             }))

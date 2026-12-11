@@ -156,6 +156,41 @@ describe("RichTitleDialog", () => {
       reqs[0].flush(previewModel(1));
    });
 
+   it("tells the server whether it opened on a plain title", () => {
+      create(false);
+      vi.advanceTimersByTime(400);
+      const plain = pending();
+      expect(plain[0].request.body.openedPlain).toBe(true);
+      plain[0].flush(previewModel(1));
+      comp.destroy();
+
+      create(true);
+      vi.advanceTimersByTime(400);
+      const rich = pending();
+      expect(rich.length).toBe(1);
+      expect(rich[0].request.body.openedPlain).toBe(false);
+      rich[0].flush(previewModel(1));
+   });
+
+   it("counts a preview the server answers with nothing as failed", async () => {
+      vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("ok");
+      create();
+      vi.advanceTimersByTime(400);
+      pending()[0].flush(null);
+      comp.detectChanges();
+      const error = comp.nativeElement.querySelector(".rich-title-preview-error");
+      expect(error).not.toBeNull();
+      expect(error.textContent.trim()).toBe("_#(js:The preview is not available.)");
+      let result: RichTitleDialogResult = null;
+      dialog.onCommit.subscribe(r => result = r);
+      button("_#(js:Convert to plain title...)").click();
+      await vi.advanceTimersByTimeAsync(0);
+      const reqs = pending();
+      expect(reqs.length).toBe(1);
+      reqs[0].flush(null);
+      expect(result).toBeNull();
+   });
+
    it("draws only the newest preview", () => {
       create();
       settle();

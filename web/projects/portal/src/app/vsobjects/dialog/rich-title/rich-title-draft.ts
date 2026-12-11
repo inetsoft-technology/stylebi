@@ -82,6 +82,7 @@ export interface RichTitlePreviewRequest {
    padding?: RichTitlePaddingDraft;
    userTitleHeight?: boolean;
    titleHeight?: number;
+   openedPlain?: boolean;
 }
 
 export interface RichTitlePreviewModel {
@@ -96,4 +97,4 @@ export interface RichTitlePreviewModel {
    flatText: string;
 }
 
-export type RichTitlePreviewOverrides = Omit<RichTitlePreviewRequest, "draft">;
+export type RichTitlePreviewOverrides = Omit<RichTitlePreviewRequest, "draft" | "openedPlain">;
