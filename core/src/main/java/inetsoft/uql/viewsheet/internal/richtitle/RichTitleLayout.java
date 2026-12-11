@@ -205,6 +205,11 @@ public final class RichTitleLayout {
          }
       }
 
+      // before any cell wraps; wrapping never moves a baseline down
+      for(Item item : items) {
+         item.firstBase = item.baseline();
+      }
+
       for(Item item : items) {
          int first = -1;
          int last = -1;
@@ -224,10 +229,33 @@ public final class RichTitleLayout {
          item.x = colX[first];
          item.width = colX[last] + colW[last] - colX[first];
          int avail = item.width - item.l - item.r;
+         List<Line> unwrapped = wrap(rt, items, item, avail, m);
+         boolean blank = false;
 
          for(Line line : item.lines) {
             RichTitleFit.fit(line, avail, m);
+            blank |= unwrapped != null && line.runs.isEmpty() && !unwrapped.contains(line);
          }
+
+         // a wrapped line emptied by fitting: the row never grows by a blank line
+         if(blank) {
+            for(Line line : unwrapped) {
+               if(!item.lines.contains(line)) {
+                  RichTitleFit.fit(line, avail, m);
+               }
+            }
+
+            item.lines.clear();
+            item.lines.addAll(unwrapped);
+         }
+
+         int sumH = 0;
+
+         for(Line line : item.lines) {
+            sumH += line.height;
+         }
+
+         item.contentH = sumH + item.t + item.b;
       }
 
       int[] rowH = layoutRows(rt, items, nr);
@@ -363,6 +391,94 @@ public final class RichTitleLayout {
       seg.height = th + 2 * mt.padV;
       seg.ascent = mt.padV + ta;
       seg.setOff = mt.badgeSetOff;
+   }
+
+   /**
+    * A wrapping cell in a fill column breaks each too-wide line in two, if its rows hold them.
+    * @return the unwrapped lines if the cell wrapped, else null.
+    */
+   private static List<Line> wrap(RichTitle rt, List<Item> items, Item item, int avail,
+                                  TextMeasurer m)
+   {
+      if(item.cell.getMaxLines() < 2 || !inFill(rt, item)) {
+         return null;
+      }
+
+      List<Line> lines = new ArrayList<>();
+      int sumH = 0;
+
+      for(Line line : item.lines) {
+         for(Line part : RichTitleFit.wrap(line, avail, m)) {
+            lines.add(part);
+            sumH += part.height;
+         }
+      }
+
+      if(lines.size() == item.lines.size()) {
+         return null;
+      }
+
+      // a baseline row pushes the cell down to the row's baseline
+      int shift = 0;
+
+      if(item.rowSpan == 1 &&
+         rt.getRows().get(item.row).getVAlign() == TitleRow.VAlign.BASELINE)
+      {
+         int base = item.t + lines.get(0).ascent;
+         int rowBase = base;
+
+         // the other cells before they wrap: never above the row's real baseline
+         for(Item other : items) {
+            if(other != item && other.row == item.row && other.rowSpan == 1) {
+               rowBase = Math.max(rowBase, other.firstBase);
+            }
+         }
+
+         shift = rowBase - base;
+      }
+
+      // a fixed row never grows: too short, the cell keeps its lines
+      if(shift + item.t + item.b + sumH > holds(rt, item)) {
+         return null;
+      }
+
+      List<Line> unwrapped = new ArrayList<>(item.lines);
+      item.lines.clear();
+      item.lines.addAll(lines);
+      return unwrapped;
+   }
+
+   private static boolean inFill(RichTitle rt, Item item) {
+      for(int c = item.col; c < item.col + item.colSpan; c++) {
+         if(rt.getColumns().get(c).getWidth() == TitleColumn.Width.FILL) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   // the content height the cell's rows hold; unlimited when the last row is auto
+   private static int holds(RichTitle rt, Item item) {
+      int last = item.row + item.rowSpan - 1;
+
+      if(rt.getRows().get(last).getHeight() <= 0) {
+         return Integer.MAX_VALUE;
+      }
+
+      int sum = 0;
+      int shown = 0;
+
+      for(int r = item.row; r <= last; r++) {
+         int h = rt.getRows().get(r).getHeight();
+
+         if(h > 0) {
+            sum += h;
+            shown++;
+         }
+      }
+
+      return sum + ROW_GAP * (shown - 1);
    }
 
    private static int[] layoutRows(RichTitle rt, List<Item> items, int nr) {
@@ -536,7 +652,25 @@ public final class RichTitleLayout {
       private final int triangleLift;
    }
 
-   static final class Seg {
+   static final class Seg implements Cloneable {
+      Seg copy() {
+         try {
+            return (Seg) super.clone();
+         }
+         catch(CloneNotSupportedException e) {
+            throw new IllegalStateException(e);
+         }
+      }
+
+      // a piece of a plain text segment, in the same font and colour
+      Seg part(String piece, TextMeasurer m) {
+         Seg seg = copy();
+         seg.text = piece;
+         seg.fullText = piece;
+         seg.measureText(m);
+         return seg;
+      }
+
       // width, height and ascent of the text in the font
       void measureText(TextMeasurer m) {
          width = (int) Math.ceil(m.width(text, font));
@@ -649,6 +783,8 @@ public final class RichTitleLayout {
       final List<Line> lines = new ArrayList<>();
       int contentW;
       int contentH;
+      // the baseline before any cell wraps
+      int firstBase;
       int shift;
       int x;
       int y;
