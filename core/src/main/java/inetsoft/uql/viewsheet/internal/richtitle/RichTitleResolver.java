@@ -71,7 +71,7 @@ public final class RichTitleResolver {
          }
 
          for(TitleRun run : cell.getRuns()) {
-            if(run.getId() == null) {
+            if(run.getId() == null || run.isHidden()) {
                continue;
             }
 
@@ -80,12 +80,12 @@ public final class RichTitleResolver {
             }
             else if(run instanceof TextRun) {
                content.put(run.getId(), new RunContent(
-                  RichTitleText.runText((TextRun) run, titleFormat), font(run, titleFormat),
-                  ink(run, inherited, dark)));
+                  RichTitleText.runText((TextRun) run, titleFormat),
+                  font(run, titleFormat, true), ink(run, inherited, dark)));
             }
             else if(run instanceof SymbolRun) {
                content.put(run.getId(), RunContent.symbol(
-                  ((SymbolRun) run).direction(), font(run, titleFormat),
+                  ((SymbolRun) run).direction(), font(run, titleFormat, false),
                   ink(run, inherited, dark)));
             }
          }
@@ -112,9 +112,13 @@ public final class RichTitleResolver {
    private static RunContent badge(BadgeRun run, VSCompositeFormat titleFormat, Color inherited,
                                    boolean dark)
    {
-      RunColor bg = run.getBackground();
+      RunHighlight match = run.getMatch();
+      RunColor bg = match != null && match.getRunBackground() != null ?
+         match.getRunBackground() : run.getBackground();
+      RunColor fg = match != null && match.getRunForeground() != null ?
+         match.getRunForeground() : run.getForeground();
       Color fill = bg == null ? Tone.NEUTRAL.fill(dark) : bg.resolve(RunColor.Role.FILL, dark);
-      Color ink = ink(run.getForeground(), dark);
+      Color ink = ink(fg, dark);
 
       if(ink == null) {
          if(bg == null) {
@@ -128,12 +132,22 @@ public final class RichTitleResolver {
          }
       }
 
-      return RunContent.badge(RichTitleText.runText(run, titleFormat), font(run, titleFormat),
-                              ink, fill, run.leadingDirection());
+      String text = RichTitleText.runText(run, titleFormat);
+      String word = run.stateWord();
+
+      if(word != null) {
+         text = text == null || text.isEmpty() ? word : text + " " + word;
+      }
+
+      return RunContent.badge(text, font(run, titleFormat, true), ink, fill,
+                              run.leadingDirection());
    }
 
    private static Color ink(TitleRun run, Color inherited, boolean dark) {
-      Color color = ink(run.getForeground(), dark);
+      RunHighlight match = run.getMatch();
+      RunColor fg = match != null && match.getRunForeground() != null ?
+         match.getRunForeground() : run.getForeground();
+      Color color = ink(fg, dark);
       return color == null ? inherited : color;
    }
 
@@ -141,8 +155,10 @@ public final class RichTitleResolver {
       return color == null ? null : color.resolve(RunColor.Role.INK, dark);
    }
 
-   private static Font font(TitleRun run, VSCompositeFormat titleFormat) {
-      Font font = run.getFont();
+   // a symbol ignores the rule's font
+   private static Font font(TitleRun run, VSCompositeFormat titleFormat, boolean useRule) {
+      RunHighlight match = useRule ? run.getMatch() : null;
+      Font font = match != null && match.getFont() != null ? match.getFont() : run.getFont();
 
       if(font != null && titleFormat != null) {
          float scale = titleFormat.getRScaleFont();
