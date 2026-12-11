@@ -40,6 +40,7 @@ import inetsoft.uql.util.XEmbeddedTable;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.util.*;
+import inetsoft.util.script.ScriptException;
 import inetsoft.web.binding.event.VSOnClickEvent;
 import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
 import inetsoft.web.binding.handler.VSColumnHandler;
@@ -3170,6 +3171,10 @@ public class VSInputService {
                   if(a instanceof OutputVSAssembly) {
                      box.get().updateAssembly(a.getAbsoluteName());
                   }
+                  // match a rich title's rules before the refresh copies the chart
+                  else if(isRichTitleChart(a)) {
+                     updateRichTitleChart(box.get(), a.getAbsoluteName());
+                  }
 
                   clist.getDataList().add(a.getAssemblyEntry());
                }
@@ -3230,12 +3235,49 @@ public class VSInputService {
          }
       }
 
+      if(assembly instanceof ChartVSAssembly chart && isRichTitleReferenced(input, chart)) {
+         return true;
+      }
+
       if(assembly instanceof CalcTableVSAssembly calc) {
          TableLayout layout = calc.getTableLayout();
          return layout != null && isTableLayoutReferenced(inputName, layout);
       }
 
       return false;
+   }
+
+   private static boolean isRichTitleChart(Assembly assembly) {
+      return assembly instanceof ChartVSAssembly chart &&
+         chart.getChartInfo().getRichTitle() != null;
+   }
+
+   // a failing title script must not abort the submit, as in the chart's own refresh
+   private static void updateRichTitleChart(ViewsheetSandbox box, String name) {
+      try {
+         box.updateAssembly(name);
+      }
+      catch(ConfirmException ex) {
+         // ignored, as in the chart's own refresh
+      }
+      catch(ScriptException ex) {
+         VSEventUtil.tolerateScriptError(ex);
+      }
+      catch(LockRestoreException ex) {
+         // the caller's sandbox lock was lost, don't go on as if it were held
+         throw ex;
+      }
+      catch(Exception ex) {
+         LOG.warn("Failed to update a viewsheet assembly before its refresh", ex);
+      }
+   }
+
+   // a threshold of the rich title's rules reads the input
+   private static boolean isRichTitleReferenced(InputVSAssembly input, ChartVSAssembly chart) {
+      Set<AssemblyRef> refs = new HashSet<>();
+      chart.getRichTitleDependeds(refs);
+      AssemblyEntry entry = input.getAssemblyEntry();
+      return refs.stream().anyMatch(ref -> entry.equals(ref.getEntry()));
    }
 
    private boolean isVariableProviderReferenced(String varName, VariableProvider provider) {

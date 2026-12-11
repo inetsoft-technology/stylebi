@@ -375,7 +375,8 @@ public class RichTitleDraft implements Serializable {
       }
 
       /**
-       * @return the highlight rules, top to bottom, or null for none.
+       * @return the highlight rules, top to bottom, empty for none; null only when a
+       *         received draft leaves them out.
        */
       public List<Rule> getHighlights() {
          return highlights;

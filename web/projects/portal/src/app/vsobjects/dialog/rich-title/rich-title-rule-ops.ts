@@ -158,8 +158,9 @@ export function deleteRule(run: RichTitleRunDraft, index: number): void {
    }
 }
 
+// a rule counts only once it has a condition
 function hasRules(run: RichTitleRunDraft): boolean {
-   return !!run.highlights && run.highlights.length > 0;
+   return (run.highlights || []).some(r => r.conditions?.length > 0);
 }
 
 export function showsDriver(run: RichTitleRunDraft): boolean {

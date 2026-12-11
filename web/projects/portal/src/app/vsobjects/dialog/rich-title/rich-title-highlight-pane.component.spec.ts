@@ -569,6 +569,17 @@ describe("RichTitleHighlightPane", () => {
       expect(changed).toBe(0);
    });
 
+   it("theCapMessageClearsOnceTheCellHasRoom", () => {
+      create(twoRules(), Array.from({ length: 11 }, (_, i) => textRun("o" + i, null, null)));
+      button("+ _#(js:Up/down symbol)").click();
+      comp.detectChanges();
+      expect(text(".rich-title-hint")).toContain(capMessage("runs"));
+      draft.cells[0].runs.pop();
+      comp.detectChanges();
+      expect(comp.nativeElement.querySelector(".rich-title-hint")).not.toBeNull();
+      expect(text(".rich-title-hint")).not.toContain(capMessage("runs"));
+   });
+
    it("aBadgeHintTurnsOnTheStateWord", () => {
       create(badgeRun([rule("Worse", [cond(GREATER_THAN, 0)], "tone:bad", "tone:bad")]));
       expect(text(".rich-title-hint")).toContain("_#(js:Only colour shows the state.)");

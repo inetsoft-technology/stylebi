@@ -29,6 +29,7 @@ import { FontPane } from "../../../widget/font-pane/font-pane.component";
 import { RichTitleColorField } from "./rich-title-color-field.component";
 import { RichTitleBadgeColorField } from "./rich-title-badge-color-field.component";
 import { RichTitleRunPane } from "./rich-title-run-pane.component";
+import { seedPair } from "./rich-title-rule-ops";
 import { TONES } from "./rich-title-test-tones";
 
 function run(id: string, value: string): RichTitleRunDraft {
@@ -492,6 +493,9 @@ describe("RichTitleRunPane", () => {
       pane.run.driver = "[x]";
       edited(pane.run);
       comp.detectChanges();
+      expect(comp.nativeElement.querySelector("#rich-title-driver")).toBeNull();
+      pane.run.highlights = seedPair("HIGHER_BETTER");
+      comp.detectChanges();
       expect(comp.nativeElement.querySelector("#rich-title-driver")).not.toBeNull();
       expect(pane.run.driver).toBe("[x]");
       symbolRun();
@@ -542,13 +546,14 @@ describe("RichTitleRunPane", () => {
       badgeRun();
       edited(pane.run);
       const rules = pane.run.highlights;
-      const confirm = vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("cancel");
+      const confirm = vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("no");
       choose("rich-title-polarity", "HIGHER_BETTER");
       await comp.whenStable();
       expect(confirm).toHaveBeenCalledTimes(1);
       expect(confirm.mock.calls[0][1]).toBe("_#(js:Polarity)");
       expect(confirm.mock.calls[0][2])
          .toBe("_#(js:Replace this badge's rules with the Better / Worse pair?)");
+      expect(confirm.mock.calls[0][3]).toEqual({"yes": "_#(js:Yes)", "no": "_#(js:No)"});
       expect(pane.run.highlights).toBe(rules);
       expect(pane.run.polarity).toBe("HIGHER_BETTER");
       expect(changed).toBe(1);
@@ -574,7 +579,7 @@ describe("RichTitleRunPane", () => {
    it("yesReplacesThem", async () => {
       badgeRun();
       edited(pane.run);
-      vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("ok");
+      vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("yes");
       choose("rich-title-polarity", "HIGHER_BETTER");
       await comp.whenStable();
       expect(pane.run.polarity).toBe("HIGHER_BETTER");

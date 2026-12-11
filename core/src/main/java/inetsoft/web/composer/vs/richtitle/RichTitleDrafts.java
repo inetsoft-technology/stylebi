@@ -156,7 +156,7 @@ public final class RichTitleDrafts {
          return ConditionUtil.fromConditionListToModel(list, REFS);
       }
       catch(RuntimeException ex) {
-         LOG.debug("Rich title rule \"{}\" could not be written", rule.getName(), ex);
+         LOG.warn("Rich title rule \"{}\" could not be written", rule.getName(), ex);
          return new Object[0];
       }
    }
@@ -217,7 +217,7 @@ public final class RichTitleDrafts {
          list = ConditionUtil.fromModelToConditionList(conditions, null, null, null);
       }
       catch(Exception ex) {
-         LOG.debug("Rich title rule \"{}\" could not be read", r.getName(), ex);
+         LOG.warn("Rich title rule \"{}\" could not be read", r.getName(), ex);
          return null;
       }
 

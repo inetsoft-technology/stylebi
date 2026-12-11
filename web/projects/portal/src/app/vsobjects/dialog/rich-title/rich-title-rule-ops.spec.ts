@@ -1,4 +1,4 @@
-﻿/*
+/*
  * This file is part of StyleBI.
  * Copyright (C) 2024  InetSoft Technology
  *
@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { RichTitleCellDraft, RichTitleRunDraft } from "./rich-title-draft";
+import { RichTitleCellDraft, RichTitleRuleDraft, RichTitleRunDraft } from "./rich-title-draft";
 import { RICH_TITLE_CAPS } from "./rich-title-draft-ops";
 import {
    addRule, colourAloneHint, deleteRule, driverField, insertDirectionSymbol, insertStateBadge,
@@ -162,6 +162,33 @@ describe("rich title rule ops", () => {
       expect(showsDriver(badge)).toBe(true);
       badge.highlights = null;
       badge.hideWhenEmpty = true;
+      expect(showsDriver(badge)).toBe(true);
+   });
+
+   it("aRuleWithoutAConditionDoesNotShowTheDriver", () => {
+      const empty = (): RichTitleRuleDraft => ({
+         name: "a", conditions: [], foreground: "#ff0000", background: null, font: null
+      });
+      const withCondition = seedPair("HIGHER_BETTER")[0];
+
+      const text = run("text");
+      text.highlights = [empty()];
+      expect(showsDriver(text)).toBe(false);
+      text.highlights = [empty(), withCondition];
+      expect(showsDriver(text)).toBe(true);
+
+      const symbol = run("symbol");
+      symbol.shape = "UP";
+      symbol.highlights = [empty()];
+      expect(showsDriver(symbol)).toBe(false);
+      symbol.highlights = [withCondition];
+      expect(showsDriver(symbol)).toBe(true);
+
+      const badge = run("badge");
+      badge.shape = "UP";
+      badge.highlights = [empty()];
+      expect(showsDriver(badge)).toBe(false);
+      badge.highlights = [withCondition];
       expect(showsDriver(badge)).toBe(true);
    });
 

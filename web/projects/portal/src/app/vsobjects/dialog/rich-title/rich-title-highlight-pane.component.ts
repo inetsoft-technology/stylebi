@@ -34,7 +34,7 @@ import {
    RichTitleCellDraft, RichTitleDraft, RichTitleRuleDraft, RichTitleRunDraft,
    RichTitleRunPreview, RichTitleTone
 } from "./rich-title-draft";
-import { capMessage } from "./rich-title-draft-ops";
+import { capMessage, RICH_TITLE_CAPS } from "./rich-title-draft-ops";
 import {
    addRule, colourAloneHint, deleteRule, driverField, insertDirectionSymbol, insertStateBadge,
    moveRule, renameRule, RICH_TITLE_RULE_CAP
@@ -95,7 +95,8 @@ export class RichTitleHighlightPane {
    }
 
    get capNote(): string | null {
-      return this.blocked && this.blocked === this.run ? capMessage("runs") : null;
+      const full = !!this.cell && this.cell.runs.length >= RICH_TITLE_CAPS.runsPerCell;
+      return full && this.blocked && this.blocked === this.run ? capMessage("runs") : null;
    }
 
    get driverLine(): string {

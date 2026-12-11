@@ -30,6 +30,8 @@ import inetsoft.uql.util.XSourceInfo;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.graph.aesthetic.LinearColorFrameWrapper;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleRun;
 import inetsoft.util.Tool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -747,6 +749,25 @@ public class ChartVSAssembly extends DataVSAssembly
       getHighlightDependeds(set, refs);
       refs = cinfo.getYFields();
       getHighlightDependeds(set, refs);
+      getRichTitleDependeds(set);
+   }
+
+   /**
+    * Get the assemblies the thresholds of the rich title's rules read.
+    * @param set the set stores the assemblies depended on.
+    */
+   public void getRichTitleDependeds(Set<AssemblyRef> set) {
+      RichTitle rt = getChartInfo().getRichTitle();
+
+      if(rt == null) {
+         return;
+      }
+
+      Viewsheet vs = getViewsheet();
+
+      for(TitleRun run : rt.getRuns()) {
+         VSUtil.getHighlightDependeds(run.getHighlightGroup(), set, vs);
+      }
    }
 
    /**

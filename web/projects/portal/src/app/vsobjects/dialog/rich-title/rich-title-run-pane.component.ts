@@ -84,19 +84,19 @@ export class RichTitleRunPane {
          // a dismissed or rejected confirm changes nothing
          const answer = await ComponentTool.showConfirmDialog(this.modalService,
             "_#(js:Polarity)",
-            "_#(js:Replace this badge's rules with the Better / Worse pair?)")
+            "_#(js:Replace this badge's rules with the Better / Worse pair?)",
+            {"yes": "_#(js:Yes)", "no": "_#(js:No)"})
             .catch(() => null);
 
-         if(answer == null) {
-            select.value = this.run.polarity || "NONE";
-            return;
-         }
-
-         if(answer === "ok") {
+         if(answer === "yes") {
             replaceWithPair(this.run, polarity);
          }
-         else {
+         else if(answer === "no") {
             this.run.polarity = polarity;
+         }
+         else {
+            select.value = this.run.polarity || "NONE";
+            return;
          }
       }
 
