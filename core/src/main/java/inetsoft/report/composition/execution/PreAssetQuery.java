@@ -2222,11 +2222,78 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
 
       // the source type, a column relabelled Double can still be BIGINT in the database
       // (Bug #83756)
-      int sqlType = dref instanceof ColumnRef ? ((ColumnRef) dref).getSqlType() :
-         java.sql.Types.NULL;
+      int sqlType = getIntegralSourceSqlType(dref);
 
       return aggregate.getExpression(ahelper, dref == null ? null : dref.getDataType(),
                                      sqlType);
+   }
+
+   /**
+    * Get the integral java.sql.Types a column is built on, or <tt>Types.NULL</tt> if it is not
+    * known to be integral. The declared type of a column is only a label, so a column
+    * relabelled Double can still be an integer in the database (Bug #83756). Besides the sql
+    * type of a physical column, an expression column is resolved from the columns it
+    * contains (all of them integral) or from a top level cast to an integer type, which is
+    * how a free sql table or sql expression column carries no sql type of its own.
+    */
+   private int getIntegralSourceSqlType(DataRef dref) {
+      if(dref == null) {
+         return java.sql.Types.NULL;
+      }
+
+      if(dref instanceof ColumnRef && ((ColumnRef) dref).isSqlTypeSet() ||
+         dref instanceof AttributeRef && ((AttributeRef) dref).isSqlTypeSet())
+      {
+         int type = dref instanceof ColumnRef ? ((ColumnRef) dref).getSqlType() :
+            ((AttributeRef) dref).getSqlType();
+
+         if(AggregateRef.isIntegralSqlType(type)) {
+            return type;
+         }
+      }
+
+      DataRef base = getBaseAttribute(dref);
+
+      if(base instanceof AttributeRef) {
+         AttributeRef attr = (AttributeRef) base;
+         return attr.isSqlTypeSet() && AggregateRef.isIntegralSqlType(attr.getSqlType()) ?
+            attr.getSqlType() : java.sql.Types.NULL;
+      }
+
+      if(base == null || !base.isExpression()) {
+         return java.sql.Types.NULL;
+      }
+
+      if(base instanceof ExpressionRef) {
+         int cast = AggregateRef.getCastIntegralSqlType(((ExpressionRef) base).getExpression());
+
+         if(cast != java.sql.Types.NULL) {
+            return cast;
+         }
+      }
+
+      List<AttributeRef> attrs = getContainedAttributes(dref);
+
+      if(attrs == null || attrs.isEmpty()) {
+         return java.sql.Types.NULL;
+      }
+
+      int result = java.sql.Types.NULL;
+
+      for(AttributeRef attr : attrs) {
+         if(attr == null || !attr.isSqlTypeSet() ||
+            !AggregateRef.isIntegralSqlType(attr.getSqlType()))
+         {
+            return java.sql.Types.NULL;
+         }
+
+         // the widest member decides, an integer member can overflow an integer sum
+         if(result == java.sql.Types.NULL || attr.getSqlType() == java.sql.Types.BIGINT) {
+            result = attr.getSqlType();
+         }
+      }
+
+      return result;
    }
 
    /**

@@ -27,6 +27,8 @@ import org.w3c.dom.Element;
 
 import java.io.*;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * AggregateRef represents a data ref has aggregate.
@@ -212,7 +214,8 @@ public class AggregateRef extends AbstractDataRef implements AssetObject,
          ("sql server".equals(dbType) || "db2".equals(dbType) || "derby".equals(dbType)) &&
          (formula == AggregateFormula.SUM || formula == AggregateFormula.AVG) &&
          (XSchema.INTEGER.equals(dtype) || XSchema.SHORT.equals(dtype) ||
-          XSchema.BYTE.equals(dtype) || needsFloatAverage(formula, dtype, sqlType));
+          XSchema.BYTE.equals(dtype) || needsFloatAverage(formula, dtype, sqlType) ||
+          needsBigintSum(formula, dtype, sqlType));
    }
 
    /**
@@ -232,10 +235,56 @@ public class AggregateRef extends AbstractDataRef implements AssetObject,
          AggregateFormula.AVG.getDataType() != null;
    }
 
-   private static boolean isIntegralSqlType(int sqlType) {
+   /**
+    * A SUM of an integer column accumulates in that type and overflows, also when the column
+    * is relabelled Double or Float (Bug #83756). A BIGINT source needs no widening.
+    */
+   private static boolean needsBigintSum(AggregateFormula formula, String dtype, int sqlType) {
+      return formula == AggregateFormula.SUM &&
+         (XSchema.DOUBLE.equals(dtype) || XSchema.FLOAT.equals(dtype)) &&
+         (sqlType == java.sql.Types.INTEGER || sqlType == java.sql.Types.SMALLINT ||
+          sqlType == java.sql.Types.TINYINT);
+   }
+
+   /**
+    * Check if a java.sql.Types is an integral type.
+    */
+   public static boolean isIntegralSqlType(int sqlType) {
       return sqlType == java.sql.Types.BIGINT || sqlType == java.sql.Types.INTEGER ||
          sqlType == java.sql.Types.SMALLINT || sqlType == java.sql.Types.TINYINT;
    }
+
+   /**
+    * Get the integral type of an expression that is a single cast to an integer type, such as
+    * <tt>CAST(col AS BIGINT)</tt>.
+    * @return the java.sql.Types, <tt>Types.NULL</tt> if the expression is not such a cast.
+    */
+   public static int getCastIntegralSqlType(String expr) {
+      if(expr == null) {
+         return java.sql.Types.NULL;
+      }
+
+      Matcher matcher = INTEGRAL_CAST.matcher(expr);
+
+      if(!matcher.matches()) {
+         return java.sql.Types.NULL;
+      }
+
+      switch(matcher.group(1).toUpperCase()) {
+      case "BIGINT":
+         return java.sql.Types.BIGINT;
+      case "SMALLINT":
+         return java.sql.Types.SMALLINT;
+      case "TINYINT":
+         return java.sql.Types.TINYINT;
+      default:
+         return java.sql.Types.INTEGER;
+      }
+   }
+
+   private static final Pattern INTEGRAL_CAST = Pattern.compile(
+      "\\s*CAST\\s*\\((?:[^()]|\\([^()]*\\))*\\s+AS\\s+(BIGINT|INTEGER|INT|SMALLINT|TINYINT)\\s*\\)\\s*",
+      Pattern.CASE_INSENSITIVE);
 
    /**
     * Get an unique id for the formula that can be used to identify an
