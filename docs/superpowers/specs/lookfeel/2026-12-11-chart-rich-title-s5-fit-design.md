@@ -155,9 +155,11 @@ practice only lines in a fill column are fitted.
 
 Slice 4's one ellipsis rule (C9: cut the last non-empty text segment) becomes step 1 of the last zone. Slice 4's
 collapse rule (Q4) is unchanged: blank and hidden runs never reach a line, and a cell with nothing to show takes no
-space. A line emptied by fitting (only possible when even one character and "…" do not fit) keeps its height, and its
-cell keeps its box: fitting changes a row's height only through wrapping, and nothing collapses for width. So a line
-keeps the height and baseline it had before fitting, even when its value run shrinks.
+space. A line emptied by fitting (when even one character and "…" do not fit, or when its only runs are symbols and
+badges that drop) keeps its height, and its cell keeps its space: fitting changes a row's height only through wrapping,
+and nothing collapses for width. So a line keeps the height and baseline it had before fitting, even when its value run
+shrinks. A hugging box is drawn around only the lines that still show something, and not at all when every line was
+emptied (no empty pill); a box that fills its cell still paints (owner's ruling, 2026-12-11).
 
 **C2. The floor.** N5: the larger of the title format's font size (what a run with no font of its own gets) and 10 px,
 both after the layout's font scale (slice 2 C6), so a print layout scaled to 0.8 floors at 8 px. The floor is rounded up to a whole pixel, so the browser, which draws integer pixel sizes, draws exactly the measured floor (an 11 px title font at 0.8 is 8.8, so 9). A value run whose own

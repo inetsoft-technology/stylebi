@@ -605,16 +605,27 @@ public final class RichTitleLayout {
             int maxX = Integer.MIN_VALUE;
             int maxY = Integer.MIN_VALUE;
 
+            // hug only the lines that still show something
             for(ResolvedLine line : cell.getLines()) {
+               if(line.getRuns().isEmpty()) {
+                  continue;
+               }
+
                minX = Math.min(minX, line.getX());
                minY = Math.min(minY, line.getTop());
                maxX = Math.max(maxX, line.getX() + line.getWidth());
                maxY = Math.max(maxY, line.getTop() + line.getHeight());
             }
 
-            Insets p = box.getPadding();
-            cell.setBox(minX - p.left, minY - p.top, maxX - minX + p.left + p.right,
-                        maxY - minY + p.top + p.bottom);
+            if(minX == Integer.MAX_VALUE) {
+               // every line emptied by fitting: keep the space, paint nothing
+               cell.setBackgroundColor(null);
+            }
+            else {
+               Insets p = box.getPadding();
+               cell.setBox(minX - p.left, minY - p.top, maxX - minX + p.left + p.right,
+                           maxY - minY + p.top + p.bottom);
+            }
          }
       }
 

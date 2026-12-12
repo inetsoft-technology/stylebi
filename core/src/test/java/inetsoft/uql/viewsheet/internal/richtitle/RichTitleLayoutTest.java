@@ -894,6 +894,69 @@ class RichTitleLayoutTest {
       assertEquals(24, c.getBoxHeight());
    }
 
+   private static CellBox pillBox(boolean fill) {
+      CellBox box = new CellBox();
+      box.setPadding(new Insets(2, 8, 2, 8));
+      box.setBackground(RunColor.parse("#e0f5f3"));
+      box.setFill(fill);
+      return box;
+   }
+
+   @Test
+   void aHuggingBoxWhoseBadgesAllDroppedKeepsItsSpaceButPaintsNothing() {
+      TitleCell cell = fillCell();
+      badge(cell, "OK", F10, PILL, null);
+      cell.setBox(pillBox(false));
+      ResolvedRichTitle wide = layout(400);
+      ResolvedCell shown = at(wide, 0, 0);
+      assertEquals("#e0f5f3", shown.getBackground());
+      assertTrue(shown.getBoxWidth() > 16);
+
+      ResolvedRichTitle narrow = layout(20);
+      ResolvedCell c = at(narrow, 0, 0);
+      assertNotNull(c);
+      assertTrue(c.getLines().get(0).getRuns().isEmpty());
+      assertEquals(wide.getRowHeights()[0], narrow.getRowHeights()[0]);
+      assertEquals(shown.getHeight(), c.getHeight());
+      assertNull(c.getBackground());
+      assertNull(c.getBackgroundColor());
+      assertEquals(0, c.getBoxWidth());
+      assertEquals(0, c.getBoxHeight());
+   }
+
+   @Test
+   void aFillBoxStillPaintsItsCellWhenItsBadgesDrop() {
+      TitleCell cell = fillCell();
+      badge(cell, "OK", F10, PILL, null);
+      cell.setBox(pillBox(true));
+      ResolvedCell c = at(layout(20), 0, 0);
+      assertTrue(c.getLines().get(0).getRuns().isEmpty());
+      assertEquals("#e0f5f3", c.getBackground());
+      assertEquals(0, c.getBoxX());
+      assertEquals(0, c.getBoxY());
+      assertEquals(20, c.getBoxWidth());
+      assertEquals(c.getHeight(), c.getBoxHeight());
+   }
+
+   @Test
+   void aHuggingBoxCoversOnlyTheLinesThatStillShow() {
+      TitleCell cell = fillCell();
+      run(cell, "AB", F10, false);
+      badge(cell, "OK", F10, PILL, null).setBreakBefore(true);
+      cell.setBox(pillBox(false));
+      ResolvedCell c = at(layout(28), 0, 0);
+      assertEquals(2, c.getLines().size());
+      ResolvedLine shown = c.getLines().get(0);
+      ResolvedLine emptied = c.getLines().get(1);
+      assertEquals(1, shown.getRuns().size());
+      assertTrue(emptied.getRuns().isEmpty());
+      assertEquals(2 + shown.getHeight() + emptied.getHeight() + 2, c.getHeight());
+      assertEquals(shown.getX() - 8, c.getBoxX());
+      assertEquals(0, c.getBoxY());
+      assertEquals(10 + 16, c.getBoxWidth());
+      assertEquals(14 + 4, c.getBoxHeight());
+   }
+
    @Test
    void aToneBoxBackgroundUsesItsFill() {
       TitleCell cell = autoCell();
