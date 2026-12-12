@@ -22,9 +22,16 @@
  */
 import { renderComponent, resetMocks } from "./viewer-app.test-fixtures";
 
+// another spec file in the same worker can unstub the global the fixtures stubbed at import
 beforeEach(() => {
+   vi.stubGlobal("IntersectionObserver", class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+   });
    resetMocks();
 });
+
 
 async function render0(modern = true) {
    const result = await renderComponent();
