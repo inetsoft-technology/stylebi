@@ -1748,8 +1748,54 @@ public class SummaryFilter extends AbstractGroupedTable
             }
          }
 
-         pass.addRow(nvals);
+         // keep the base rows of an "Others" row, which show details needs (bug #83878)
+         if(node.includedRows != null && node.nodes == null && isOthersRow(nvals)) {
+            pass.addRow(nvals, getGroupKey(nvals), node.includedRows);
+         }
+         else {
+            pass.addRow(nvals);
+         }
       }
+   }
+
+   /**
+    * Check if a row of the group values and sums is an "Others" row.
+    */
+   private boolean isOthersRow(Object[] nvals) {
+      for(int i = 0; i < cols.length; i++) {
+         if("Others".equals(nvals[i])) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   /**
+    * Get the key of an output row, its group values. A list keeps null, the string "null"
+    * and '' as different keys.
+    */
+   private List<Object> getGroupKey(Object[] vals) {
+      return new ArrayList<>(Arrays.asList(vals).subList(0, cols.length));
+   }
+
+   /**
+    * Get the number of the group values of a row, the leading columns.
+    */
+   public int getGroupValueCount() {
+      return cols.length;
+   }
+
+   /**
+    * Get the base table rows that an "Others" row aggregates.
+    *
+    * @param groupVals the group values of the row, as many as getGroupValueCount().
+    * @return the row indices of the base table (getTable()), or null if the row is not an
+    * "Others" row or its rows are not known (e.g. the table was serialized or is
+    * being processed again), in which case the caller must not rely on it.
+    */
+   public BitSet getOthersBaseRows(Object[] groupVals) {
+      return groupVals.length != cols.length ? null : pass.getOthersRows(getGroupKey(groupVals));
    }
 
    /**
@@ -4017,6 +4063,42 @@ public class SummaryFilter extends AbstractGroupedTable
       }
 
       /**
+       * Add a row and keep the base rows it aggregates.
+       */
+      synchronized void addRow(Object[] row, List<Object> key, BitSet included) {
+         if(!superseded) {
+            if(othersRows == null) {
+               othersRows = new HashMap<>();
+            }
+
+            // the same group values from separate nodes are one group
+            BitSet prev = othersRows.get(key);
+
+            if(prev == null) {
+               othersRows.put(key, included);
+            }
+            else {
+               BitSet merged = new SparseBitSet();
+
+               // SparseBitSet.or() only takes a SparseBitSet, so copy the bits one by one
+               for(BitSet set : new BitSet[] { prev, included }) {
+                  for(int r = set.nextSetBit(0); r >= 0; r = set.nextSetBit(r + 1)) {
+                     merged.set(r);
+                  }
+               }
+
+               othersRows.put(key, merged);
+            }
+
+            rows.addRow(row);
+         }
+      }
+
+      synchronized BitSet getOthersRows(List<Object> key) {
+         return othersRows == null ? null : othersRows.get(key);
+      }
+
+      /**
        * Replace the pass. Its rows are completed, which ends the waits of their readers, who
        * read the next pass then.
        */
@@ -4064,6 +4146,8 @@ public class SummaryFilter extends AbstractGroupedTable
       final BitSet grpset = new BitSet(); // group row set
       final Hashtable<Integer, Integer> groupmap = new Hashtable<>();
       transient SparseMatrix summaryLabelArea;
+      // the base rows of each "Others" row by its group values (bug #83878)
+      private transient Map<List<Object>, BitSet> othersRows;
       private boolean superseded;
       // the state of the worker, created when the pass starts. a pass that is not complete
       // is processed again once read back, see readObject()
