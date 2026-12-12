@@ -173,6 +173,15 @@ export abstract class ChartObjectAreaBase<T extends ChartObject>
    // instead: all canvases are measured first, which takes one layout, then drawn.
    private static pendingPaints = new Map<ChartObjectAreaBase<any>, ChartRegion[]>();
 
+   /**
+    * Forget every paint that is waiting. A page never needs this, an area is dropped when it is
+    * destroyed; tests that drop timers (clearAllTimers) or never destroy an area use it so a
+    * request left in the queue is not painted by a later test's flush.
+    */
+   public static discardPendingPaints(): void {
+      ChartObjectAreaBase.pendingPaints.clear();
+   }
+
    private static schedulePaint(area: ChartObjectAreaBase<any>, regions: ChartRegion[]): void {
       // the latest request of an area replaces its earlier one, the result would be the same
       ChartObjectAreaBase.pendingPaints.delete(area);
