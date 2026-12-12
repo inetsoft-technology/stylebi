@@ -438,6 +438,8 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    // catalog texts, overridable in tests (the test build does not localize _#())
    dataStampAsOfTemplate: string = "_#(js:viewer.dataStamp.asOf)";
    dataStampMvText: string = "_#(js:viewer.dataStamp.mv)";
+   private firstDataFreshnessAt: number = 0;
+   private static readonly FRESHNESS_SETTLE_MS = 10000;
    private toolbarObserver: ResizeObserver | null = null;
    private observedToolbar: Element | null = null;
    vizDensity: string = "dense";
@@ -2803,11 +2805,20 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    }
 
    processSetDataFreshnessCommand(command: SetDataFreshnessCommand): void {
+      const now = Date.now();
+
+      if(this.dataFreshness == null && command.oldestFetchTime != null) {
+         this.firstDataFreshnessAt = now;
+      }
+
+      // tables of the first load arrive one assembly at a time: until it settles, an older
+      // time is part of the first value, not a table that entered later
+      const loading = now - this.firstDataFreshnessAt < ViewerAppComponent.FRESHNESS_SETTLE_MS;
       const merged = mergeDataFreshness(this.dataFreshness, {
          oldestFetchTime: command.oldestFetchTime,
          mvBacked: command.mvBacked,
          mvTime: command.mvTime
-      });
+      }, loading);
 
       if(merged !== this.dataFreshness) {
          this.dataFreshness = merged;

@@ -96,6 +96,11 @@ describe("viewer data stamp (bug #83868)", () => {
       expect(kept).toBe(cur);
       expect(kept.oldestFetchTime).toBe(t(10, 20));
 
+      // during the first load an older time (a table that arrives later) is taken
+      const early = mergeDataFreshness(cur, {oldestFetchTime: t(9, 0), mvBacked: true, mvTime: t(9, 0)}, true);
+      expect(early.oldestFetchTime).toBe(t(9, 0));
+      expect(early.mvBacked).toBe(true);
+
       expect(mergeDataFreshness(cur, {oldestFetchTime: null, mvBacked: false, mvTime: null}))
          .toBe(cur);
    });

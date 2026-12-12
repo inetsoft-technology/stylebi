@@ -945,7 +945,9 @@ public abstract class AssetQuery extends PreAssetQuery {
                                                              () -> this.doGetTableLens(vars));
 
          // bug #83868: remember when the data of this table was fetched
-         if(lens != null && fetchTime > 0 && box != null) {
+         if(lens != null && fetchTime > 0 && box != null &&
+            DataFreshnessTracker.hasQuery(getTable()))
+         {
             box.recordFetch(getTable().getName(), fetchTime, false);
          }
 

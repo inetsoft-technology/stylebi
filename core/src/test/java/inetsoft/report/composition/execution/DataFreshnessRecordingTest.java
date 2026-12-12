@@ -152,7 +152,7 @@ class DataFreshnessRecordingTest {
       when(data.getTimestamp()).thenReturn(9_000_000L);
       XUtil.VS_ASSEMBLY.set("Chart1");
 
-      AssetDataCache.recordFetch(table, box, data);
+      AssetDataCache.recordFetch(table, box, data, 0L);
 
       verify(box).recordFetch("M1", mvTime, true);
       verify(box).recordAssemblyFetch("Chart1", mvTime, true);
@@ -172,9 +172,72 @@ class DataFreshnessRecordingTest {
       TableFilter2 data = mock(TableFilter2.class);
       when(data.getTimestamp()).thenReturn(9_000_000L);
 
-      AssetDataCache.recordFetch(table, box, data);
+      AssetDataCache.recordFetch(table, box, data, 0L);
 
       verify(box).recordFetch("M2", 9_000_000L, false);
+   }
+
+   // E1: embedded data has no fetch, a mirror of an embedded table neither
+   @Test
+   void embeddedAndMirrorOfEmbeddedAreNotRecorded() {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly embedded = new EmbeddedTableAssembly(ws, "Data");
+      ws.addAssembly(embedded);
+      MirrorTableAssembly mirror = new MirrorTableAssembly(ws, "Mirror", embedded);
+      ws.addAssembly(mirror);
+
+      assertFalse(DataFreshnessTracker.hasQuery(embedded));
+      assertFalse(DataFreshnessTracker.hasQuery(mirror));
+
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      TableFilter2 data = mock(TableFilter2.class);
+      when(data.getTimestamp()).thenReturn(System.currentTimeMillis());
+      AssetDataCache.recordFetch(embedded, box, data, 0L);
+      AssetDataCache.recordFetch(mirror, box, data, 0L);
+
+      verify(box, never()).recordFetch(anyString(), anyLong(), anyBoolean());
+      verify(box, never()).recordAssemblyFetch(any(), anyLong(), anyBoolean());
+      // embedded only: nothing to tell the viewer
+      assertNull(DataFreshnessTracker.compute(List.of()));
+   }
+
+   // E2: embedded + query table: only the query table counts
+   @Test
+   void embeddedPlusQueryOnlyTheQueryCounts() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly embedded = new EmbeddedTableAssembly(ws, "Data");
+      ws.addAssembly(embedded);
+      SQLBoundTableAssembly sql = sqlTable(ws, "Q1", "select dfr.id from dfr");
+      assertTrue(DataFreshnessTracker.hasQuery(sql));
+
+      AssetQuerySandbox box = new AssetQuerySandbox(ws);
+      TableFilter2 data = mock(TableFilter2.class);
+      when(data.getTimestamp()).thenReturn(5_000L);
+      XUtil.VS_ASSEMBLY.set("Table1");
+      AssetDataCache.recordFetch(embedded, box, data, 0L);
+      XUtil.VS_ASSEMBLY.set("Table2");
+      AssetDataCache.recordFetch(sql, box, data, 0L);
+
+      assertNull(box.getFetchRecord("Data"));
+      assertNull(box.getAssemblyFetchRecord("Table1"));
+      assertEquals(5_000L, box.getAssemblyFetchRecord("Table2").time());
+   }
+
+   // B: the MV time travels with the cached result, so a hit knows it is an MV result
+   @Test
+   void mvTimeOfTheResultIsUsedOnAHit() throws Exception {
+      Worksheet ws = new Worksheet();
+      SQLBoundTableAssembly sql = sqlTable(ws, "V1", "select dfr.id from dfr");
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      TableFilter2 data = mock(TableFilter2.class);
+      when(data.getTimestamp()).thenReturn(9_000_000L);
+      when(data.getMVTime()).thenReturn(3_000L);
+      XUtil.VS_ASSEMBLY.set("Chart1");
+
+      AssetDataCache.recordFetch(sql, box, data, 0L);
+
+      verify(box).recordFetch("V1", 3_000L, true);
+      verify(box).recordAssemblyFetch("Chart1", 3_000L, true);
    }
 
    // the tracker over a real sandbox's records: mixed MV and plain, oldest wins, not MV-backed

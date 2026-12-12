@@ -123,6 +123,8 @@ describe("ViewerAppComponent data stamp (#83868)", () => {
       fixture.detectChanges();
       const before = stamp(fixture).textContent;
 
+      // after the first load has settled an older time does not lower it
+      comp.firstDataFreshnessAt = Date.now() - 60000;
       comp.processSetDataFreshnessCommand(command(t(9, 0)));
       fixture.detectChanges();
       expect(stamp(fixture).textContent).toBe(before);
@@ -130,6 +132,16 @@ describe("ViewerAppComponent data stamp (#83868)", () => {
       // a failed refresh sends nothing: still the same
       fixture.detectChanges();
       expect(stamp(fixture).textContent).toBe(before);
+   });
+
+   // while the first data is still arriving, an older table is part of the first value
+   it("c9: during the first load an older time replaces the value", async () => {
+      const {comp} = await render0();
+      const t = (h: number, m: number) => new Date(2026, 11, 10, h, m).getTime();
+      comp.processSetDataFreshnessCommand(command(t(10, 20)));
+      comp.processSetDataFreshnessCommand(command(t(9, 0), true, t(9, 0)));
+      expect(comp.dataFreshness.oldestFetchTime).toBe(t(9, 0));
+      expect(comp.dataFreshness.mvBacked).toBe(true);
    });
 
    // criterion 14: the stamp does not depend on the Refresh permission

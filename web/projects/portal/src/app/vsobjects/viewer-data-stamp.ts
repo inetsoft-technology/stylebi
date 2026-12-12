@@ -33,16 +33,21 @@ export interface DataFreshness {
  * Applies a new value. The shown time never decreases while the dashboard stays open: an
  * older incoming time (for example a table that entered the screen with an older shared
  * result) leaves the current value as it is. A missing time never clears the stamp.
+ *
+ * While the dashboard is still loading its first data (`allowDecrease`), the tables arrive one
+ * assembly at a time, so a table that arrives later is part of "what is on screen" from the
+ * start: its older time replaces the value, so the first settled value is the true oldest.
  */
 export function mergeDataFreshness(current: DataFreshness | null,
-                                   incoming: DataFreshness | null): DataFreshness | null
+                                   incoming: DataFreshness | null,
+                                   allowDecrease: boolean = false): DataFreshness | null
 {
    if(!incoming || incoming.oldestFetchTime == null) {
       return current;
    }
 
    if(!current || current.oldestFetchTime == null ||
-      incoming.oldestFetchTime >= current.oldestFetchTime)
+      allowDecrease || incoming.oldestFetchTime >= current.oldestFetchTime)
    {
       return {
          oldestFetchTime: incoming.oldestFetchTime,

@@ -22,6 +22,9 @@ import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.VSUtil;
 import inetsoft.web.viewsheet.command.SetDataFreshnessCommand;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.util.*;
 
 /**
@@ -65,6 +68,34 @@ public final class DataFreshnessTracker {
    }
 
    /**
+    * Checks whether a table has a query behind it. Embedded (and snapshot) tables have no fetch,
+    * and neither has a table built only on them (a mirror of an embedded table).
+    */
+   public static boolean hasQuery(TableAssembly table) {
+      if(table instanceof EmbeddedTableAssembly) {
+         return false;
+      }
+
+      if(table instanceof ComposedTableAssembly composed) {
+         TableAssembly[] children = composed.getTableAssemblies(false);
+
+         if(children == null || children.length == 0) {
+            return true;
+         }
+
+         for(TableAssembly child : children) {
+            if(hasQuery(child)) {
+               return true;
+            }
+         }
+
+         return false;
+      }
+
+      return true;
+   }
+
+   /**
     * Collects the fetch records of the tables behind the assemblies on screen: the visible
     * assemblies of the viewsheet itself (not of embedded viewsheets, not those in an inactive
     * tab), their source tables and the worksheet tables those depend on.
@@ -81,24 +112,30 @@ public final class DataFreshnessTracker {
       Set<Fetch> fetches = new LinkedHashSet<>();
 
       for(Assembly obj : vs.getAssemblies()) {
-         if(!(obj instanceof VSAssembly assembly) ||
-            !vs.isVisible(assembly, Viewsheet.SHEET_RUNTIME_MODE) ||
-            !VSUtil.isVisibleInTab(assembly, vs, true))
-         {
-            continue;
+         // one assembly that cannot be inspected must not hide the others
+         try {
+            if(!(obj instanceof VSAssembly assembly) ||
+               !vs.isVisible(assembly, Viewsheet.SHEET_RUNTIME_MODE) ||
+               !VSUtil.isVisibleInTab(assembly, vs, true))
+            {
+               continue;
+            }
+
+            // the data the assembly itself was given, found whatever its table is called
+            Fetch own = wbox.getAssemblyFetchRecord(assembly.getName());
+
+            if(own != null) {
+               fetches.add(own);
+            }
+
+            String table = assembly.getTableName();
+
+            if(table != null && !table.isEmpty()) {
+               addTables(ws, wbox, table, names);
+            }
          }
-
-         // the data the assembly itself was given, found whatever its table is called
-         Fetch own = wbox.getAssemblyFetchRecord(assembly.getName());
-
-         if(own != null) {
-            fetches.add(own);
-         }
-
-         String table = assembly.getTableName();
-
-         if(table != null && !table.isEmpty()) {
-            addTables(ws, table, names);
+         catch(Exception ex) {
+            LOG.debug("Failed to collect the fetch time of {}", obj, ex);
          }
       }
 
@@ -114,8 +151,17 @@ public final class DataFreshnessTracker {
       return list;
    }
 
-   private static void addTables(Worksheet ws, String table, Set<String> names) {
+   private static void addTables(Worksheet ws, AssetQuerySandbox wbox, String table,
+                                 Set<String> names)
+   {
       if(!names.add(table) || ws == null) {
+         return;
+      }
+
+      // a table an MV serves does not run its base tables: they are not part of its data
+      Fetch own = wbox.getFetchRecord(table);
+
+      if(own != null && own.mv()) {
          return;
       }
 
@@ -126,7 +172,7 @@ public final class DataFreshnessTracker {
       }
 
       for(AssemblyRef ref : ws.getDependeds(assembly.getAssemblyEntry())) {
-         addTables(ws, ref.getEntry().getName(), names);
+         addTables(ws, wbox, ref.getEntry().getName(), names);
       }
    }
 
@@ -154,4 +200,5 @@ public final class DataFreshnessTracker {
    }
 
    private SetDataFreshnessCommand sent;
+   private static final Logger LOG = LoggerFactory.getLogger(DataFreshnessTracker.class);
 }

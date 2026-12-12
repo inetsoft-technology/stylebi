@@ -18,6 +18,7 @@
 package inetsoft.report.composition.execution;
 
 import com.google.common.util.concurrent.Striped;
+import inetsoft.mv.MVAssetQuery;
 import inetsoft.mv.RuntimeMV;
 import inetsoft.report.TableFilter;
 import inetsoft.report.TableLens;
@@ -917,6 +918,7 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
       throws Exception
    {
       DataKey key = null;
+      long mvTime = 0L; // MV creation time if the MV query ran for this data (bug #83868)
       // taken before the query runs or is waited for, a cancel of the caller since is its own
       TableFilter2.Reader reader = new TableFilter2.Reader(
          isScheduler(box, box == null ? null : box.getVariableTable()),
@@ -1028,6 +1030,7 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
             }
 
             data = processor.getData();
+            mvTime = processor.getMVTime();
 
             if(userMessage == null) {
                userMessage = processor.getUserMessage();
@@ -1045,6 +1048,10 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
                }
 
                resetMV(table, (TableFilter2) data);
+
+               if(mvTime > 0) {
+                  ((TableFilter2) data).setMVTime(mvTime);
+               }
 
                // a result that came with an error message is not cached: a cache hit does not
                // replay the message, and the user would see the bad result without the
@@ -1072,7 +1079,7 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
          data = filter;
       }
 
-      recordFetch(table, box, data);
+      recordFetch(table, box, data, mvTime);
       return data;
    }
 
@@ -1081,14 +1088,26 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
     * time its query ran, an MV table counts its MV creation time. The record is also kept for
     * the viewsheet assembly that asked, so it is found whatever the table is called.
     */
-   static void recordFetch(TableAssembly table, AssetQuerySandbox box, TableLens data) {
-      if(table == null || box == null || data == null) {
+   static void recordFetch(TableAssembly table, AssetQuerySandbox box, TableLens data,
+                           long mvTime)
+   {
+      // embedded and snapshot data has no fetch, a table built only on them neither
+      if(table == null || box == null || data == null || !DataFreshnessTracker.hasQuery(table)) {
          return;
       }
 
-      RuntimeMV rinfo = AssetQuery.getChosenMV(table, box);
-      boolean mv = rinfo != null && rinfo.getMVLastUpdateTime() > 0;
-      long time = mv ? rinfo.getMVLastUpdateTime() :
+      // the MV time travels with the result, so a cache hit knows it was an MV result
+      if(mvTime <= 0 && data instanceof TableFilter2) {
+         mvTime = ((TableFilter2) data).getMVTime();
+      }
+
+      if(mvTime <= 0) {
+         RuntimeMV rinfo = AssetQuery.getChosenMV(table, box);
+         mvTime = rinfo == null ? 0L : rinfo.getMVLastUpdateTime();
+      }
+
+      boolean mv = mvTime > 0;
+      long time = mv ? mvTime :
          data instanceof TableFilter2 ? ((TableFilter2) data).getTimestamp() :
          System.currentTimeMillis();
 
@@ -1307,6 +1326,7 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
          }
 
          AssetQuery query = AssetQuery.createAssetQuery(table, mode, box, false, ts, true, false);
+         mvTime = query instanceof MVAssetQuery ? ((MVAssetQuery) query).getMVTime() : 0L;
          query.setTimeLimited(limit);
          query.setQueryManager(qmgr);
          VariableTable vtable = new VariableTable();
@@ -1391,6 +1411,15 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
       public TableLens getData() {
          return data;
       }
+
+      /**
+       * Get the MV creation time if the MV query was chosen for this run, 0 otherwise.
+       */
+      public long getMVTime() {
+         return mvTime;
+      }
+
+      private volatile long mvTime = 0L;
 
       /**
        * Get the uncaught exception.

@@ -472,6 +472,14 @@ public class MVAssetQuery extends AssetQuery {
       return lens;
    }
 
+   /**
+    * Get the MV creation time of the runtime MV this query reads, 0 if unknown.
+    */
+   public long getMVTime() {
+      RuntimeMV rinfo = getRuntimeTable().getRuntimeMV();
+      return rinfo == null ? 0L : rinfo.getMVLastUpdateTime();
+   }
+
    private TableLens getTableLens0(VariableTable vars) throws Exception {
       if(AssetQuerySandbox.isDesignMode(mode)) {
          return this.getDesignTableLens(vars);
