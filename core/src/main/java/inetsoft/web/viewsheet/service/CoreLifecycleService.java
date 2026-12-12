@@ -2285,6 +2285,79 @@ public class CoreLifecycleService {
       execute(rvs, name, uri, clist, dispatcher, included, refreshData, null);
    }
 
+   // Telling charts to drop their old pictures first only pays off on a page with many charts.
+   // The browser lays the whole page out for every chart that swaps its picture, so the cost
+   // grows with (charts re-sent) x (charts on the page). Measured on a 28-chart dashboard: 16
+   // (4 charts) took under a second either way, 64 (8 charts) took 7 s without it and 1 s with
+   // it. A chart that keeps its old picture looks smoother, so a small update keeps it.
+   static final int CHART_RELOAD_MIN_CHARTS = 2;
+   static final int CHART_RELOAD_MIN_COST = 40;
+
+   /**
+    * Whether re-sending <tt>reloading</tt> of the <tt>total</tt> charts of a viewsheet is costly
+    * enough that they should drop their old pictures before the new ones arrive.
+    */
+   static boolean isChartReloadCostly(int reloading, int total) {
+      return reloading >= CHART_RELOAD_MIN_CHARTS &&
+         (long) reloading * total >= CHART_RELOAD_MIN_COST;
+   }
+
+   /**
+    * The charts that {@link #execute} is about to send again. These are the ones its loops send
+    * through addDeleteVSObject, so every chart named here is followed by a new model.
+    */
+   static Set<String> getReloadingCharts(Viewsheet vs, String name, ChangedAssemblyList clist,
+                                         boolean included, List<String> removed)
+   {
+      Set<String> names = new LinkedHashSet<>();
+
+      for(List<AssemblyEntry> entries : List.of(clist.getDataList(), clist.getViewList())) {
+         for(AssemblyEntry entry : entries) {
+            String vname = entry.getAbsoluteName();
+
+            if(clist.getProcessedList().contains(entry) ||
+               removed != null && removed.contains(vname) ||
+               !included && vname.equals(name))
+            {
+               continue;
+            }
+
+            VSAssembly assembly = vs.getAssembly(vname);
+
+            if(assembly instanceof ChartVSAssembly && !AnnotationVSUtil.isAnnotation(assembly)) {
+               names.add(vname);
+            }
+         }
+      }
+
+      return names;
+   }
+
+   private void sendChartReloading(Viewsheet vs, String name, ChangedAssemblyList clist,
+                                   boolean included, List<String> removed,
+                                   CommandDispatcher dispatcher)
+   {
+      Set<String> reloading = getReloadingCharts(vs, name, clist, included, removed);
+
+      if(reloading.isEmpty()) {
+         return;
+      }
+
+      int total = 0;
+
+      for(Assembly assembly : vs.getAssemblies(true)) {
+         if(assembly instanceof ChartVSAssembly) {
+            total++;
+         }
+      }
+
+      if(isChartReloadCostly(reloading.size(), total)) {
+         for(String chart : reloading) {
+            dispatcher.sendCommand(chart, new ChartReloadingCommand());
+         }
+      }
+   }
+
    /**
     * Execute the changed assemblies and refresh them if necessary.
     */
@@ -2305,6 +2378,10 @@ public class CoreLifecycleService {
       List<AssemblyEntry> dataList = clist.getDataList();
       List<AssemblyEntry> viewList = clist.getViewList();
       Set<String> tableDataAssemblies = new HashSet<>();
+
+      if(refreshData && rvs.getEmbedAssemblyInfo() == null) {
+         sendChartReloading(vs, name, clist, included, removed, dispatcher);
+      }
 
       for(AssemblyEntry entry : dataList) {
          String vname = entry.getAbsoluteName();
