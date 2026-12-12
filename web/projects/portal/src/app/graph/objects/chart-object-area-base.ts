@@ -187,7 +187,9 @@ export abstract class ChartObjectAreaBase<T extends ChartObject>
          return;
       }
 
-      const batch = Array.from(ChartObjectAreaBase.pendingPaints);
+      // an area whose canvas is gone (destroyed, or its view torn down) has nothing to paint
+      const batch = Array.from(ChartObjectAreaBase.pendingPaints)
+         .filter(([area]) => !!area.objectCanvas);
       ChartObjectAreaBase.pendingPaints = new Map();
       const rects = batch.map(([area]) => area.measureCanvas());
 
@@ -259,6 +261,8 @@ export abstract class ChartObjectAreaBase<T extends ChartObject>
    }
 
    ngOnDestroy(): void {
+      // do not keep a destroyed area alive in the queue, or paint it
+      ChartObjectAreaBase.pendingPaints.delete(this);
       this.subscriptions.unsubscribe();
       this.subscriptions = null;
       this.cleanup();

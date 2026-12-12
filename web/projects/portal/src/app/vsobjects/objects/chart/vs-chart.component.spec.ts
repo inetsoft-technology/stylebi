@@ -295,6 +295,27 @@ describe("VSChart Tests", () => {
          expect(chartComponent.reloadRequested).toBe(false);
       });
 
+      it("should forget a reload whose model never arrives", () => {
+         vi.useFakeTimers();
+
+         try {
+            chartComponent.chartArea = { clearTiles: vi.fn() };
+            chartComponent.processChartReloadingCommand({});
+            expect(chartComponent.reloadRequested).toBe(true);
+
+            vi.advanceTimersByTime(61000);
+            expect(chartComponent.reloadRequested).toBe(false);
+
+            // a later, unrelated model keeps the old picture
+            setModel();
+            chartComponent.captureChartSnapshot();
+            expect(chartComponent.chartSnapshot).not.toBeNull();
+         }
+         finally {
+            vi.useRealTimers();
+         }
+      });
+
       it("should not touch the other charts when one chart is told it is reloading", () => {
          const clearTiles = vi.fn();
          chartComponent.chartArea = { clearTiles };
