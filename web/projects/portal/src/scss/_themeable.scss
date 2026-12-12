@@ -1608,6 +1608,41 @@ wizard-binding-tree .bg-node-selected {
 /* dark-marked scope: the chip glyph also takes the viz dark text token (the default ink is not dark-aware) */
 .viz-modern.viz-dark td.table-cell .table-cell__drill-icon { color: var(--inet-viz-text-dark); }
 
+/* ---- CROSSTAB ICON CAPSULE (#83864 follow-up): the drill chip and the sort arrow share one capsule at the right of the header cell.
+   Only the segments the cell has are drawn. With a pointer that can hover the capsule shows on cell hover only; touch keeps it visible.
+   It overlays the tail of the label (the head stays readable). Centered with top:50% so it follows any row height. ---- */
+.viz-modern vs-crosstab td.table-cell .table-cell__icons { display: none; }
+.viz-modern vs-crosstab td.table-cell .table-cell__icons:has(> *) {
+  display: flex; align-items: stretch; position: absolute; right: 2px; top: 50%; transform: translateY(-50%);
+  box-sizing: border-box; height: 20px; overflow: hidden; z-index: 20;
+  border: 1px solid color-mix(in srgb, currentColor 55%, transparent); border-radius: var(--inet-radius-pill);
+  box-shadow: var(--inet-shadow-low); background-color: var(--sort-bg, var(--inet-toolbar-bg-color));
+}
+@media (hover: hover) {
+  .viz-modern vs-crosstab td.table-cell .table-cell__icons:has(> *) { visibility: hidden; }
+  .viz-modern vs-crosstab td.table-cell:hover .table-cell__icons:has(> *) { visibility: visible; }
+}
+.viz-modern vs-crosstab td.table-cell .table-cell__icons > .table-cell__drill-icon {
+  display: block; position: static; flex: none; width: 20px; height: auto; border: 0; border-radius: 0; box-shadow: none; background-color: transparent;
+}
+.viz-modern vs-crosstab td.table-cell .table-cell__icons > .table-cell__drill-icon::after { content: none; }
+.viz-modern vs-crosstab td.table-cell .table-cell__icons > i.sort-button.vs-header-cell-button-sort {
+  position: static; flex: none; width: 20px; height: auto; padding: 0; opacity: 1; visibility: visible;
+  border-radius: 0; background: transparent; filter: none; color: var(--inet-icon-color) !important;
+}
+.viz-modern vs-crosstab td.table-cell .table-cell__icons > i.sort-button.vs-header-cell-button-sort.col-sorted { color: var(--inet-viz-sorted-color) !important; }
+.viz-modern vs-crosstab td.table-cell .table-cell__icons > .table-cell__drill-icon + i.sort-button.vs-header-cell-button-sort {
+  border-left: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+}
+.viz-modern vs-crosstab td.table-cell .table-cell__icons > .table-cell__drill-icon:hover,
+.viz-modern vs-crosstab td.table-cell .table-cell__icons > i.sort-button.vs-header-cell-button-sort:hover {
+  background: color-mix(in srgb, currentColor 14%, transparent); filter: none;
+}
+.viz-modern.viz-dark vs-crosstab td.table-cell .table-cell__icons:has(> *) {
+  background-color: var(--sort-bg, var(--inet-viz-surface-dark));
+}
+.viz-modern.viz-dark vs-crosstab td.table-cell .table-cell__icons > i.sort-button.vs-header-cell-button-sort:not(.col-sorted) { color: var(--inet-viz-text-dark) !important; }
+
 /* ---- dark-marked scope: when the header has no background format (--sort-bg unset) the fills fall back to the viz dark surface,
    never to the light --inet-toolbar-bg-color ---- */
 .viz-modern.viz-dark td.table-cell i.sort-button.vs-header-cell-button-sort:hover,
