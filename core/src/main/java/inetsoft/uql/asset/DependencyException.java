@@ -21,10 +21,12 @@ import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.erm.*;
 import inetsoft.uql.erm.vpm.VirtualPrivateModel;
 import inetsoft.util.Catalog;
+import inetsoft.web.RecycleUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -79,7 +81,9 @@ public class DependencyException extends ConfirmException {
    /**
     * Get the outer dependencies that still exist. Logical models and their attributes keep the
     * entries of the sheets that use them, and may still list sheets that were renamed, moved or
-    * deleted before Bug #78430 was fixed. Those must not be reported as dependents. Entries other
+    * deleted before Bug #78430 was fixed. Those must not be reported as dependents. Sheets in the
+    * Recycle Bin are not reported either: the lists keep them under their Recycle Bin entry so that
+    * a restore or a purge can find them, but the user has already deleted them. Entries other
     * than sheets, and sheets that can't be checked, are kept.
     *
     * @param entries the outer dependencies.
@@ -90,6 +94,11 @@ public class DependencyException extends ConfirmException {
       if(entries == null || entries.length == 0) {
          return entries;
       }
+
+      // drop the recycled sheets first, so they are left out even if the repository is unavailable
+      entries = Arrays.stream(entries)
+         .filter(entry -> !isRecycledSheet(entry))
+         .toArray();
 
       AssetRepository repository;
 
@@ -125,6 +134,21 @@ public class DependencyException extends ConfirmException {
       }
 
       return result.toArray(new Object[0]);
+   }
+
+   /**
+    * Check if an entry is a sheet in the Recycle Bin, or in a folder in it. The path must be the
+    * Recycle Bin folder itself or start with it as a whole folder name, so a folder like
+    * "Recycle Bin Reports" is not matched.
+    */
+   private static boolean isRecycledSheet(Object entry) {
+      if(!(entry instanceof AssetEntry) || !((AssetEntry) entry).isSheet()) {
+         return false;
+      }
+
+      String path = ((AssetEntry) entry).getPath();
+      return path != null && (path.equals(RecycleUtils.RECYCLE_BIN_FOLDER) ||
+         path.startsWith(RecycleUtils.RECYCLE_BIN_FOLDER + "/"));
    }
 
    /**

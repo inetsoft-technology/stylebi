@@ -202,7 +202,8 @@ public class ServerFileUtil {
       else { // if(isText(filePath)) {
          try {
             node = getTextHeader(file, encoding, delimiter,
-               sfQuery.isRemoveQuotation(), sfQuery.isFirstRowHeader());
+               sfQuery.isRemoveQuotation(), sfQuery.isFirstRowHeader(),
+               DelimitedFileReader.TYPE_ROWS);
          }
          catch(Exception exc) {
             LOG.error("Failed to retrieve text column definitions.", exc);
@@ -234,8 +235,22 @@ public class ServerFileUtil {
       return columnDefinitions;
    }
 
+   /**
+    * Reads the header of a text file. The column types are taken from the first data row only,
+    * which is enough where only the column names and count are used.
+    */
    protected static XTypeNode getTextHeader(File file, String encoding,
       String delimiter, boolean removeQuote, boolean firstRow)
+   {
+      return getTextHeader(file, encoding, delimiter, removeQuote, firstRow, 1);
+   }
+
+   /**
+    * Reads the header of a text file, with the column types merged from up to
+    * <tt>typeRows</tt> data rows.
+    */
+   protected static XTypeNode getTextHeader(File file, String encoding,
+      String delimiter, boolean removeQuote, boolean firstRow, int typeRows)
    {
       TextOutput toutput = new TextOutput();
 
@@ -259,10 +274,10 @@ public class ServerFileUtil {
          input = new FileInputStream(file);
 
          if(hasExtension(file.getAbsolutePath(), ".csv")) {
-            header = filereader.importHeader(input, encoding, toutput, true, false);
+            header = filereader.importHeader(input, encoding, toutput, true, false, typeRows);
          }
          else {
-            header = filereader.importHeader(input, encoding, toutput, false, true);
+            header = filereader.importHeader(input, encoding, toutput, false, true, typeRows);
          }
       }
       catch(Exception ex) {

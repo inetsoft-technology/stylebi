@@ -614,7 +614,7 @@ class ViewsheetResetWSBoundTableTest {
    }
 
    private static final String EXPECTED =
-      "grp|null|Sum(id)/acf\n1|Sum(id)|4.0\n1|acf|1.0\n2|Sum(id)|2.0\n2|acf|1.0\n";
+      "grp|null|Sum(id)/acf\n1|Sum(id)|4.0\n1|acf|1\n2|Sum(id)|2.0\n2|acf|1\n";
    private static final String[] DATES = { "y2024", "m2024-0" };
    private static volatile Consumer<TableAssembly> HOOK;
    private static volatile Runnable BOUND_HOOK;

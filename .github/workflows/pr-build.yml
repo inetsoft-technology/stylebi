@@ -95,7 +95,7 @@ jobs:
 
       # one job, so a PR uses one runner. web does not depend on core, so it builds while core
       # compiles; tests tagged slow, and the lockcycle suite with the pool off, are left to the
-      # daily slow-tests.yml. -T 4 matters after core: nothing but web and a few small modules
+      # daily Slow Tests run. -T 4 matters after core: nothing but web and a few small modules
       # can build beside core, while the connectors, server and schedule-server all wait on it.
       # The javadoc jar (core) is left to the main builds.
       #

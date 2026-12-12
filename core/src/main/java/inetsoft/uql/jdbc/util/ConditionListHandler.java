@@ -1063,17 +1063,20 @@ public class ConditionListHandler {
     * and then the double of a value of the chart (0.3333333333333333) never equals it, so
     * brushing a bar or showing its details selected no row. For such an expression and a Double
     * value the expression is cast to DOUBLE, so that the comparison is made in double space,
-    * as in memory, and the bound is kept exact. The cast goes through DECFLOAT(34) because
+    * as in memory, and the bound is kept exact. This is done for DB2, Derby, H2 and Oracle (the
+    * cast form is the SQLHelper's, see SQLHelper#castToDoubleSql); PostgreSQL and SQL Server
+    * compare in double space already. On DB2 the cast goes through DECFLOAT(34) because
     * DB2 11.x converts a DECIMAL straight to DOUBLE inexactly (the result can be one ulp off
     * the nearest double); the exact DECFLOAT intermediate makes it correctly rounded. A column with a sql type, a BigDecimal (the
-    * exact decimal of a decimal cell), a Float and other databases are not changed.
+    * exact decimal of a decimal cell), a Float and the other databases are not changed.
     *
     * @return the expression to compare, the field itself if it is not cast.
     */
    private XExpression toDoubleField(Condition cond, XExpression field, int condOp) {
       // compareAsDouble is set only for a column that is a worksheet expression, whether the
       // field is the expression text or a qualified field of a table derived from it
-      if(field == null || !isDb2() || !field.isCompareAsDouble() || field.isSqlTypeSet() ||
+      if(field == null || !field.isCompareAsDouble() || !isCastToDoubleDatabase() ||
+         field.isSqlTypeSet() ||
          XExpression.SUBQUERY.equals(field.getType()) || XExpression.VALUE.equals(field.getType()))
       {
          return field;
@@ -1129,6 +1132,25 @@ public class ConditionListHandler {
    private boolean isPostgreSql() {
       return sql != null && sql.getDataSource() != null &&
          sql.getDataSource().getDatabaseType() == JDBCDataSource.JDBC_POSTGRESQL;
+   }
+
+   /**
+    * Check if the database compares a Double with a decimal expression in decimal space and has a
+    * verified cast to double: DB2, Derby, H2 and Oracle. PostgreSQL and SQL Server compare in
+    * double space; MySQL does not gain from the cast (its comparison differs from the cell for
+    * another reason).
+    */
+   private boolean isCastToDoubleDatabase() {
+      if(isDb2()) {
+         return true;
+      }
+
+      if(sql == null || sql.getDataSource() == null) {
+         return false;
+      }
+
+      return SQLHelper.getSQLHelper(SQLHelper.getProductName(sql.getDataSource(), true))
+         .isCastToDoubleSupported();
    }
 
    private boolean isDb2() {

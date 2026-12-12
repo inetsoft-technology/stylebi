@@ -239,6 +239,78 @@ class LogicalModelSheetDependencyListTest {
       assertReportsOnlyLive(ex, live, gone);
    }
 
+   /**
+    * Bug #83804: the lists keep a sheet in the Recycle Bin under its Recycle Bin entry so that a
+    * restore or purge finds it, but the warnings must not report it as a dependent.
+    */
+   @Test
+   void dependencyWarningsLeaveOutRecycledSheets() throws Exception {
+      XEntity entity = model.getEntity(ENTITY);
+      AssetEntry dash = sheet(AssetEntry.Type.VIEWSHEET, prefix + "dash");
+      AssetEntry ws = sheet(AssetEntry.Type.WORKSHEET, prefix + "ws");
+      save(dash, viewsheet(NAME));
+      save(ws, worksheet(NAME));
+
+      AssetEntry recycledDash = moveToRecycleBin(dash);
+      AssetEntry recycledWs = moveToRecycleBin(ws);
+
+      // the stored lists still hold the Recycle Bin entries
+      assertListed(recycledDash.getPath(), recycledWs.getPath());
+      assertNull(name.getDependencyException());
+      assertNull(entity.getDependencyException());
+      assertDoesNotThrow(() -> modelCheck().checkModelOuterDependencies(model));
+
+      // a live sheet next to the recycled ones is the only one reported
+      AssetEntry live = sheet(AssetEntry.Type.VIEWSHEET, prefix + "Live");
+      save(live, viewsheet(NAME));
+      assertReportsOnlyLive(name.getDependencyException(), live, recycledDash);
+      assertReportsOnlyLive(entity.getDependencyException(), live, recycledDash);
+      DependencyException ex = assertThrows(DependencyException.class,
+                                            () -> modelCheck().checkModelOuterDependencies(model));
+      assertReportsOnlyLive(ex, live, recycledWs);
+
+      // after the restore the sheet is reported again
+      engine.changeSheet(recycledDash, dash, null, true);
+      ex = name.getDependencyException();
+      assertNotNull(ex);
+      assertEquals(Set.of(live.getPath(), dash.getPath()), paths(ex.getEntries().toArray()));
+   }
+
+   /**
+    * A sheet in a folder that was moved to the Recycle Bin is listed as Recycle Bin/hash/sheet.
+    */
+   @Test
+   void dependencyWarningsLeaveOutSheetsOfRecycledFolders() throws Exception {
+      AssetEntry vsFolder = addFolder(AssetEntry.Type.VIEWSHEET, prefix + "F");
+      AssetEntry dash = sheet(AssetEntry.Type.VIEWSHEET, vsFolder.getPath() + "/dash");
+      save(dash, viewsheet(NAME));
+
+      String binPath = RecycleUtils.getRecycleBinPath(prefix + "BF");
+      engine.changeFolder(vsFolder, folder(vsFolder.getType(), binPath), null, true);
+      assertListed(binPath + "/dash");
+      assertTrue(binPath.startsWith("Recycle Bin/"));
+
+      assertNull(name.getDependencyException());
+      assertDoesNotThrow(() -> modelCheck().checkModelOuterDependencies(model));
+   }
+
+   /**
+    * Only the Recycle Bin folder itself is left out, not a folder whose name starts with it.
+    */
+   @Test
+   void dependencyWarningsKeepSheetsOfSimilarlyNamedFolders() throws Exception {
+      for(String folderName : List.of("Recycle Bin Reports", "x Recycle Bin")) {
+         AssetEntry folder = addFolder(folderName);
+         AssetEntry dash = sheet(AssetEntry.Type.VIEWSHEET, folder.getPath() + "/" + prefix);
+         save(dash, viewsheet(NAME));
+
+         DependencyException ex = name.getDependencyException();
+         assertNotNull(ex, folderName);
+         assertTrue(paths(ex.getEntries().toArray()).contains(dash.getPath()), folderName);
+         engine.removeSheet(dash, null, true);
+      }
+   }
+
    private static void assertReportsOnlyLive(DependencyException ex, AssetEntry live,
                                              AssetEntry gone)
    {

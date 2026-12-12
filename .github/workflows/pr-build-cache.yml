@@ -1,8 +1,8 @@
-# Writes the Maven and npm caches that pr-build.yml and slow-tests.yml restore.
+# Writes the Maven and npm caches that pr-build.yml restores.
 #
 # A pull_request run can restore the caches of its own ref, its base branch and main, so a cache
 # saved here on main serves every PR, including those against release branches (through the
-# restore-keys prefix). The PR and slow-tests runs only restore: when every PR saved its own
+# restore-keys prefix). The PR runs only restore: when every PR saved its own
 # 1.4 GB copy, those copies pushed main's out of the repository's 10 GB and every PR started
 # cold (3,000 downloads, about 2 minutes).
 #
@@ -10,7 +10,7 @@
 # missing: after a pom.xml or package-lock.json change, or once GitHub has evicted the cache
 # (7 days without a restore, or the 10 GB limit). The daily schedule covers eviction.
 #
-# The path lists must stay identical in all three workflows: the cache version is a hash of them,
+# The path lists must stay identical in both workflows: the cache version is a hash of them,
 # and a restore with a different list misses. com/inetsoft/stylebi is left out because the
 # reactor builds it; caching it would only add stale snapshots.
 name: PR Build Cache
@@ -22,7 +22,7 @@ on:
       - 'web/package-lock.json'
       - '.github/workflows/pr-build-cache.yml'
   schedule:
-    # daily, 05:00 UTC, before slow-tests.yml
+    # daily, 05:00 UTC
     - cron: '0 5 * * *'
   workflow_dispatch:
 
