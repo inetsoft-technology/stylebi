@@ -223,6 +223,31 @@ class DataFreshnessRecordingTest {
       assertEquals(5_000L, box.getAssemblyFetchRecord("Table2").time());
    }
 
+   // an MV built on an embedded table is a real snapshot: it is recorded although the table
+   // itself has no query (Construction Dashboard, Census)
+   @Test
+   void mvOnEmbeddedTableIsRecorded() {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly embedded = new EmbeddedTableAssembly(ws, "Data");
+      ws.addAssembly(embedded);
+      embedded.setRuntimeMV(
+         new RuntimeMV(null, null, "Chart1", "Data", "some.mv", false, 2_000L, null));
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      TableFilter2 data = mock(TableFilter2.class);
+      when(data.getTimestamp()).thenReturn(9_000L);
+      XUtil.VS_ASSEMBLY.set("Chart1");
+
+      AssetDataCache.recordFetch(embedded, box, data, 0L);
+      verify(box).recordFetch("Data", 2_000L, true);
+
+      // a hit carrying the MV time of the result
+      AssetQuerySandbox box2 = mock(AssetQuerySandbox.class);
+      EmbeddedTableAssembly plain = new EmbeddedTableAssembly(ws, "Data2");
+      when(data.getMVTime()).thenReturn(2_000L);
+      AssetDataCache.recordFetch(plain, box2, data, 0L);
+      verify(box2).recordFetch("Data2", 2_000L, true);
+   }
+
    // B: the MV time travels with the cached result, so a hit knows it is an MV result
    @Test
    void mvTimeOfTheResultIsUsedOnAHit() throws Exception {

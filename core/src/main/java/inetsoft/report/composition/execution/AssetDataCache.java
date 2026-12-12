@@ -1091,8 +1091,7 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
    static void recordFetch(TableAssembly table, AssetQuerySandbox box, TableLens data,
                            long mvTime)
    {
-      // embedded and snapshot data has no fetch, a table built only on them neither
-      if(table == null || box == null || data == null || !DataFreshnessTracker.hasQuery(table)) {
+      if(table == null || box == null || data == null) {
          return;
       }
 
@@ -1104,6 +1103,12 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
       if(mvTime <= 0) {
          RuntimeMV rinfo = AssetQuery.getChosenMV(table, box);
          mvTime = rinfo == null ? 0L : rinfo.getMVLastUpdateTime();
+      }
+
+      // embedded and snapshot data has no fetch, a table built only on them neither.
+      // An MV built on such a table is a real snapshot with its own time, so it is kept.
+      if(mvTime <= 0 && !DataFreshnessTracker.hasQuery(table)) {
+         return;
       }
 
       boolean mv = mvTime > 0;
