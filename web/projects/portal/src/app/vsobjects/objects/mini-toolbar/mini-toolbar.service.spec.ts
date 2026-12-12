@@ -225,3 +225,24 @@ describe("isCornerKebab", () => {
       expect(isCornerKebab("VSText", true, 0, 200)).toBe(false);
    });
 });
+
+// getActionsWidth() is called from templates for every object on every change detection;
+// reading the computed style each time forced a page-wide style recalculation while charts
+// were replacing their pictures.
+describe("MiniToolbarService.getActionsWidth root font size", () => {
+   afterEach(() => vi.restoreAllMocks());
+
+   it("should read the root font size once for repeated calls", () => {
+      const service = new MiniToolbarService({ runOutsideAngular: (f: any) => f() } as any);
+      const spy = vi.spyOn(window, "getComputedStyle");
+      const actions = [{ visible: true, actions: [{ visible: () => true }, { visible: () => true }] }] as any;
+
+      const first = service.getActionsWidth(actions);
+
+      for(let i = 0; i < 50; i++) {
+         expect(service.getActionsWidth(actions)).toBe(first);
+      }
+
+      expect(spy).toHaveBeenCalledTimes(1);
+   });
+});

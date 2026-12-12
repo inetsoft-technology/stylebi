@@ -280,6 +280,33 @@ describe("VSChart Tests", () => {
          expect(clearTiles).toHaveBeenCalledTimes(1);
       });
 
+      it("should empty its tiles and handle its next model like a Refresh when the server says it is reloading", () => {
+         const clearTiles = vi.fn();
+         chartComponent.chartArea = { clearTiles };
+
+         chartComponent.processChartReloadingCommand({});
+         expect(clearTiles).toHaveBeenCalledTimes(1);
+
+         setModel();
+         chartComponent.captureChartSnapshot();
+
+         expect(chartComponent.chartSnapshot).toBeNull();
+         // only that one model: the next update of the chart keeps the old picture again
+         expect(chartComponent.reloadRequested).toBe(false);
+      });
+
+      it("should not touch the other charts when one chart is told it is reloading", () => {
+         const clearTiles = vi.fn();
+         chartComponent.chartArea = { clearTiles };
+
+         // no reloading command for this chart: neither Refresh bookkeeping nor tiles change
+         setModel();
+         chartComponent.captureChartSnapshot();
+
+         expect(clearTiles).not.toHaveBeenCalled();
+         expect(chartComponent.chartSnapshot).not.toBeNull();
+      });
+
       it("should hold the reveal of a Refresh until its chart areas are applied", () => {
          vi.useFakeTimers();
 

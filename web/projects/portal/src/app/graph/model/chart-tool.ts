@@ -854,6 +854,8 @@ export namespace ChartTool {
     * @param offsetY the distance this context is shifted from its origin.
     * @param areaName the area being drawn, used to decide whether the selection is chrome
     *                 (stroke only) or data (stroke plus fill). Omitted means data.
+    * @param canvasRect the canvas's bounding rect when the caller already measured it, to avoid
+    *                   a layout per canvas when many are painted together. Measured here if omitted.
     * @param vizModern the drawn assembly's own resolved modern-visualization mark; not the org
     *                  gate. Defaults to false so callers that have not reached a model yet keep
     *                  the legacy fill.
@@ -865,7 +867,8 @@ export namespace ChartTool {
                                scaleX?: number, scaleY?: number,
                                drawReferLine: boolean = false,
                                areaName: ChartAreaName = null,
-                               vizModern: boolean = false): void
+                               vizModern: boolean = false,
+                               canvasRect: DOMRect = null): void
    {
       if(context && regions) {
          // the area keeps something on top of its canvas (the focus ring of an axis label): a
@@ -878,7 +881,9 @@ export namespace ChartTool {
 
          let deviceRatio = window.devicePixelRatio;
          let nativeElement = context.canvas;
-         let rect = nativeElement.getBoundingClientRect();
+         // a caller painting many canvases at once measures them all up front (one layout) and
+         // passes the sizes in, instead of every canvas forcing its own layout here
+         let rect = canvasRect || nativeElement.getBoundingClientRect();
          let dpr = deviceRatio || 1;
          nativeElement.width = rect.width * dpr;
          nativeElement.height = rect.height * dpr;
