@@ -152,15 +152,17 @@
         <div class="w-100" [style.height]="'20px'"
           [class.highlightable]="selected && (viewer || preview)"
           [class.disable-actions]="!enabled">
-          @if (drillVisible) {
-            <span #drillIcon
-              class="table-cell__drill-icon hover-bg-secondary"
-              [ngClass]="cell.drillOp === '+' ? 'plus-box-outline-icon': 'minus-box-outline-icon'"
-              [attr.title]="cell.drillOp === '+' ? '_#(Drill Down)': '_#(Drill Up)'"
-              (click)="$event.stopPropagation(); drillClicked.emit(); ">
-            </span>
-          }
-          <ng-content select="[sortButton]"></ng-content>
+          <div class="table-cell__icons">
+            @if (drillVisible) {
+              <span #drillIcon
+                class="table-cell__drill-icon hover-bg-secondary"
+                [ngClass]="cell.drillOp === '+' ? 'plus-box-outline-icon': 'minus-box-outline-icon'"
+                [attr.title]="cell.drillOp === '+' ? '_#(Drill Down)': '_#(Drill Up)'"
+                (click)="$event.stopPropagation(); drillClicked.emit(); ">
+              </span>
+            }
+            <ng-content select="[sortButton]"></ng-content>
+          </div>
         </div>
       </div>
     }

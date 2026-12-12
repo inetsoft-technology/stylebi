@@ -76,6 +76,11 @@
   text-overflow: ellipsis;
 }
 
+// groups the drill chip and the projected sort button; transparent to layout unless a look styles it
+.table-cell__icons {
+  display: contents;
+}
+
 .table-cell__drill-icon {
   position: absolute;
   left: 0;

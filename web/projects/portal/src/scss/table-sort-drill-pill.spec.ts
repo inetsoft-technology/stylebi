@@ -57,4 +57,22 @@ describe("table and crosstab sort button / drill chip pill look", () => {
       expect(block).toContain("@supports selector(:has(*))");
       expect(block).toContain("@media (forced-colors: active)");
    });
+
+   it("styles the crosstab icon capsule only for the crosstab, hidden when the cell has no icon", () => {
+      const capsule = block.split(/\r?\n/).filter(l => l.includes(".table-cell__icons"));
+      expect(capsule.length).toBeGreaterThan(5);
+
+      for(const line of capsule) {
+         expect(line).toMatch(/\.viz-modern(\.viz-dark)? vs-crosstab td\.table-cell/);
+      }
+
+      expect(block).toContain(".table-cell__icons { display: none; }");
+      expect(block).toMatch(/\.table-cell__icons:has\(> \*\)\s*\{[^}]*top: 50%;[^}]*translateY\(-50%\)/);
+   });
+
+   it("draws the narrow-column multi-sort badge as the same capsule, only narrower", () => {
+      // no radial-gradient circle special case is left for .sort-narrow (the old 20px circle)
+      expect(block).not.toMatch(/\.sort-narrow\s*\{[^}]*radial-gradient/);
+      expect(block).toMatch(/\.sort-narrow\s*\{\s*width: 30px;/);
+   });
 });
