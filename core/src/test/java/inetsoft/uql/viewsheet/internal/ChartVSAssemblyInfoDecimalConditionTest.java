@@ -70,6 +70,18 @@ class ChartVSAssemblyInfoDecimalConditionTest {
       assertEquals(new BigDecimal("9007199254740993"), val);
    }
 
+   // Bug #83757 feedback: the 2^53 bar itself must not match the rows of 2^53 + 1
+   @ParameterizedTest
+   @ValueSource(strings = {"9007199254740992", "-9007199254740992"})
+   void twoPow53OfDoubleDimensionIsExact(String value) {
+      assertEquals(new BigDecimal(value), conditionValue(XSchema.DOUBLE, value));
+   }
+
+   @Test
+   void belowTwoPow53StaysDouble() {
+      assertTrue(conditionValue(XSchema.DOUBLE, "9007199254740991") instanceof Double);
+   }
+
    @Test
    void doubleCellTextWithExponentStaysDouble() {
       assertTrue(conditionValue(XSchema.DOUBLE, "9.007199254740994E15") instanceof Double);

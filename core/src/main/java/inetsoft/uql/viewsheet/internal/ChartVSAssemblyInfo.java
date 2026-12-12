@@ -922,7 +922,8 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
 
    // the most significant digits the text of a double has (Double.toString)
    private static final int MAX_DOUBLE_DIGITS = 17;
-   // the largest whole number below which every integer is a double (2^53)
+   // 2^53, from which a whole number is no longer safely a double: the database compares 2^53 and
+   // 2^53 + 1 equal as doubles, so 2^53 itself is selected exactly too (bug #83757)
    private static final java.math.BigDecimal MAX_EXACT_DOUBLE_INTEGER =
       new java.math.BigDecimal(9007199254740992L);
    private static final java.util.regex.Pattern PLAIN_WHOLE_NUMBER =
@@ -950,13 +951,13 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
             return decimal;
          }
 
-         // bug #83757: a whole number above 2^53 written in plain digits (the text of a decimal
+         // bug #83757: a whole number of 2^53 or more written in plain digits (the text of a decimal
          // cell; a double cell is written with an exponent) is not always a double (2^53 + 1),
          // parsing it as a double selects the rows of the neighbouring double
          String text = value.getValue().trim();
 
          if(PLAIN_WHOLE_NUMBER.matcher(text).matches() &&
-            decimal.abs().compareTo(MAX_EXACT_DOUBLE_INTEGER) > 0)
+            decimal.abs().compareTo(MAX_EXACT_DOUBLE_INTEGER) >= 0)
          {
             return decimal;
          }
