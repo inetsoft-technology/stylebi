@@ -155,6 +155,8 @@ export function isAnchoredChromeSuppressed(objectType: string, vizModern: boolea
 
 @Injectable()
 export class MiniToolbarService {
+   private rootFontSize: number;
+   private rootFontSizeListener: () => void = null;
    private listeners = new Map<HTMLElement, Observable<any>>();
    private scrollbarWidth = GuiTool.measureScrollbars();
    private hideMiniToolbarAssembly: string;
@@ -296,6 +298,28 @@ export class MiniToolbarService {
       return left;
    }
 
+   /**
+    * The root font size. getComputedStyle() forces a style recalculation of the whole page when
+    * the DOM has changed, and getActionsWidth() is called from templates for every object on
+    * every change detection, so on a page whose charts are replacing their pictures the calls
+    * alone took most of the time (14 s of 27 s when brushing a 28-chart dashboard). The value
+    * only changes with the root font size, so it is kept until the window is resized.
+    */
+   private getRootFontSize(): number {
+      if(this.rootFontSize === undefined) {
+         this.rootFontSize = parseInt(
+            getComputedStyle(window.document.documentElement)["font-size"], 10);
+
+         // browser zoom and the font-size setting both show up as a window resize
+         if(!this.rootFontSizeListener) {
+            this.rootFontSizeListener = () => this.rootFontSize = undefined;
+            window.addEventListener("resize", this.rootFontSizeListener);
+         }
+      }
+
+      return this.rootFontSize;
+   }
+
    public getActionsWidth(actions: AssemblyActionGroup[]) {
       let count = 0;
       let groupCount = 0;
@@ -304,7 +328,7 @@ export class MiniToolbarService {
       let buttonPaddingRem = 0.5; // see .btn-group-sm>.btn, .btn-sm
       let buttonBorder = 1; // see .bd-gray
       let actionWidth = 40;
-      let rootFontSize = parseInt(getComputedStyle(window.document.documentElement)["font-size"], 10);
+      const rootFontSize = this.getRootFontSize();
 
       if(rootFontSize) {
          actionWidth = actionIconSize + 2 * actionsIconPadding +

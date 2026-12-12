@@ -162,8 +162,48 @@ export abstract class ChartObjectAreaBase<T extends ChartObject>
          const regions = this.getSelectedRegionsToDraw();
 
          // draw the region after convas is updated in case size changed.
-         setTimeout(() => this.paintCanvas(regions), 0);
+         ChartObjectAreaBase.schedulePaint(this, regions);
       }
+   }
+
+   // Areas waiting for their selection paint. Every area of every chart on the page asks for one
+   // when its chart object changes, and painting measures the canvas. Measuring right after
+   // another chart changed the DOM forces a layout, so painting each area in its own timer cost a
+   // layout per area (18 s of 27 s when brushing a 28-chart dashboard). They are painted together
+   // instead: all canvases are measured first, which takes one layout, then drawn.
+   private static pendingPaints = new Map<ChartObjectAreaBase<any>, ChartRegion[]>();
+
+   private static schedulePaint(area: ChartObjectAreaBase<any>, regions: ChartRegion[]): void {
+      // the latest request of an area replaces its earlier one, the result would be the same
+      ChartObjectAreaBase.pendingPaints.delete(area);
+      ChartObjectAreaBase.pendingPaints.set(area, regions);
+      // every request gets its own timer, the first to fire paints the whole batch and the
+      // others find it empty. A shared "timer pending" flag would stay set if a timer is dropped.
+      setTimeout(() => ChartObjectAreaBase.flushPaints(), 0);
+   }
+
+   private static flushPaints(): void {
+      if(ChartObjectAreaBase.pendingPaints.size == 0) {
+         return;
+      }
+
+      const batch = Array.from(ChartObjectAreaBase.pendingPaints);
+      ChartObjectAreaBase.pendingPaints = new Map();
+      const rects = batch.map(([area]) => area.measureCanvas());
+
+      batch.forEach(([area, regions], i) => {
+         try {
+            area.paintCanvas(regions, rects[i]);
+         }
+         catch(e) {
+            // one area failing must not stop the others, as when each had its own timer
+            setTimeout(() => { throw e; }, 0);
+         }
+      });
+   }
+
+   private measureCanvas(): DOMRect {
+      return this.objectCanvas?.nativeElement?.getBoundingClientRect?.() || null;
    }
 
    // the selected regions of this area, as they are in the current chart object
@@ -195,13 +235,13 @@ export abstract class ChartObjectAreaBase<T extends ChartObject>
       }
    }
 
-   private paintCanvas(regions: ChartRegion[]): void {
+   private paintCanvas(regions: ChartRegion[], canvasRect: DOMRect = null): void {
       // this.model is typed ChartModel, but VSChartModel extends VSObjectModel, ChartModel, so
       // on the viewsheet path it always carries vizModern too; the cast mirrors the established
       // idiom this file already uses for the same situation (sheetMaxMode below).
       ChartTool.drawRegions(this.getContext(), regions, this.canvasX, this.canvasY,
                             this.viewsheetScale, undefined, undefined, false,
-                            this._chartObject.areaName, (<any> this.model)?.vizModern);
+                            this._chartObject.areaName, (<any> this.model)?.vizModern, canvasRect);
       this.drawOverlay();
    }
 

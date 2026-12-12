@@ -71,6 +71,7 @@ import { ModelService } from "../../../widget/services/model.service";
 import { ScaleService } from "../../../widget/services/scale/scale-service";
 import { DialogService } from "../../../widget/slide-out/dialog-service.service";
 import { ChartActions } from "../../action/chart-actions";
+import { ChartReloadingCommand } from "../../command/chart-reloading-command";
 import { ClearChartLoadingCommand } from "../../command/clear-chart-loading-command";
 import { ClearMapPanCommand } from "../../command/clear-map-pan-command";
 import { SetChartAreasCommand } from "../../command/set-chart-areas-command";
@@ -244,6 +245,9 @@ export class VSChart extends AbstractVSObject<VSChartModel>
    // again between them, so it is only cleared once the chart areas of the Refresh were applied
    // and loading has ended after that.
    private discardSnapshot: boolean = false;
+   // the server said a new model is coming for this chart only (e.g. a brush), as opposed to a
+   // user Refresh that restarts every chart; the next model is then handled like a Refresh's
+   private reloadRequested: boolean = false;
    private refreshAreasApplied: boolean = false;
    // the plot of a Refresh arrived while the chart was visible, so its entrance animation was seen
    private plotSeenOnArrival: boolean = false;
@@ -260,8 +264,11 @@ export class VSChart extends AbstractVSObject<VSChartModel>
       // a new model carries the committed sizes, so the live slider values are stale
       this.sliderTickRatio = {};
 
-      if(this.chartService.refreshGeneration !== this.refreshGenerationSeen) {
+      if(this.chartService.refreshGeneration !== this.refreshGenerationSeen ||
+         this.reloadRequested)
+      {
          this.refreshGenerationSeen = this.chartService.refreshGeneration;
+         this.reloadRequested = false;
          this.discardSnapshot = true;
          this.startRefreshHold();
       }
@@ -1603,6 +1610,17 @@ export class VSChart extends AbstractVSObject<VSChartModel>
 
    processClearChartLoadingCommand(command: ClearChartLoadingCommand): void {
       this.clearChartLoading();
+   }
+
+   /**
+    * A new model is on its way for this chart. Drop the old tiles now, as a Refresh does for
+    * every chart, so the page does not hold the old and the new pictures of all the charts that
+    * are being reloaded at once, which makes every layout the browser does very expensive.
+    */
+   processChartReloadingCommand(command: ChartReloadingCommand): void {
+      this.reloadRequested = true;
+      this.plotSeenOnArrival = false;
+      this.chartArea?.clearTiles();
    }
 
    processClearMapPanCommand(command: ClearMapPanCommand): void {
