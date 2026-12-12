@@ -123,8 +123,8 @@ describe("ViewerAppComponent data stamp (#83868)", () => {
       fixture.detectChanges();
       const before = stamp(fixture).textContent;
 
-      // after the first load has settled an older time does not lower it
-      comp.firstDataFreshnessAt = Date.now() - 60000;
+      // after the first user action an older time does not lower it
+      comp.onUserActionSettleDataFreshness();
       comp.processSetDataFreshnessCommand(command(t(9, 0)));
       fixture.detectChanges();
       expect(stamp(fixture).textContent).toBe(before);
@@ -134,7 +134,8 @@ describe("ViewerAppComponent data stamp (#83868)", () => {
       expect(stamp(fixture).textContent).toBe(before);
    });
 
-   // while the first data is still arriving, an older table is part of the first value
+   // while the first data is still arriving, an older table is part of the first value, however
+   // long the user takes: only the first user action ends the window
    it("c9: during the first load an older time replaces the value", async () => {
       const {comp} = await render0();
       const t = (h: number, m: number) => new Date(2026, 11, 10, h, m).getTime();
@@ -143,6 +144,25 @@ describe("ViewerAppComponent data stamp (#83868)", () => {
       expect(comp.dataFreshness.oldestFetchTime).toBe(t(9, 0));
       expect(comp.dataFreshness.mvBacked).toBe(true);
    });
+
+   // the first user action ends the window; Refresh still brings the new time
+   it("c9b: after a user action an older time does not lower it, Refresh shows the new one",
+      async () => {
+         const {fixture, comp} = await render0();
+         const t = (h: number, m: number) => new Date(2026, 11, 10, h, m).getTime();
+         comp.processSetDataFreshnessCommand(command(t(10, 20)));
+         fixture.nativeElement.dispatchEvent(new Event("click"));
+         comp.processSetDataFreshnessCommand(command(t(9, 0)));
+         expect(comp.dataFreshness.oldestFetchTime).toBe(t(10, 20));
+
+         comp.processSetDataFreshnessCommand(command(t(10, 40)));
+         expect(comp.dataFreshness.oldestFetchTime).toBe(t(10, 40));
+         comp.chartService = {requestRefresh: () => {}};
+         comp.refreshViewsheet = () => {};
+         comp.refreshViewsheetByUser();
+         comp.processSetDataFreshnessCommand(command(t(10, 50)));
+         expect(comp.dataFreshness.oldestFetchTime).toBe(t(10, 50));
+      });
 
    // criterion 14: the stamp does not depend on the Refresh permission
    it("c14: the stamp is shown when Refresh is forbidden", async () => {

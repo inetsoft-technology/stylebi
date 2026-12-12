@@ -438,8 +438,8 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    // catalog texts, overridable in tests (the test build does not localize _#())
    dataStampAsOfTemplate: string = "_#(js:viewer.dataStamp.asOf)";
    dataStampMvText: string = "_#(js:viewer.dataStamp.mv)";
-   private firstDataFreshnessAt: number = 0;
-   private static readonly FRESHNESS_SETTLE_MS = 10000;
+   // the first load ends with the first user action: Refresh, or a click or key in the viewer
+   private dataFreshnessSettled: boolean = false;
    private toolbarObserver: ResizeObserver | null = null;
    private observedToolbar: Element | null = null;
    vizDensity: string = "dense";
@@ -1106,6 +1106,15 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
     *
     * @param {KeyboardEvent} event
     */
+   @HostListener("click")
+   @HostListener("keydown")
+   onUserActionSettleDataFreshness(): void {
+      // only an action after the first data stamp value counts
+      if(this.dataFreshness != null) {
+         this.dataFreshnessSettled = true;
+      }
+   }
+
    @HostListener("keyup", ["$event"])
    onKeyUp(event: KeyboardEvent) {
       // delete key
@@ -1540,6 +1549,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
     * is new. Other refreshes (shared filters, resizing) keep the old charts visible.
     */
    refreshViewsheetByUser(): void {
+      this.dataFreshnessSettled = true;
       this.chartService.requestRefresh();
       this.refreshViewsheet();
    }
@@ -2805,15 +2815,9 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    }
 
    processSetDataFreshnessCommand(command: SetDataFreshnessCommand): void {
-      const now = Date.now();
-
-      if(this.dataFreshness == null && command.oldestFetchTime != null) {
-         this.firstDataFreshnessAt = now;
-      }
-
-      // tables of the first load arrive one assembly at a time: until it settles, an older
-      // time is part of the first value, not a table that entered later
-      const loading = now - this.firstDataFreshnessAt < ViewerAppComponent.FRESHNESS_SETTLE_MS;
+      // tables of the first load arrive one assembly at a time: until the first user action,
+      // an older time is part of the first value, not a table that entered later
+      const loading = !this.dataFreshnessSettled;
       const merged = mergeDataFreshness(this.dataFreshness, {
          oldestFetchTime: command.oldestFetchTime,
          mvBacked: command.mvBacked,
