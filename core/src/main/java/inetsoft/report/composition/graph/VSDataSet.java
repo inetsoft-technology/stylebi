@@ -994,14 +994,14 @@ public class VSDataSet extends AbstractDataSet implements AttributeDataSet {
             int gidx = indexOfHeader(Tool.getDataString(summary.getObject(0, k)));
 
             if(gidx < 0) {
-               groupVals = null;
-               break;
+               // the row can't be identified, use the other way
+               return null;
             }
 
             groupVals[k] = getData(gidx, row);
          }
 
-         BitSet included = groupVals == null ? null : summary.getOthersBaseRows(groupVals);
+         BitSet included = summary.getOthersBaseRows(groupVals);
 
          if(included == null) {
             continue;

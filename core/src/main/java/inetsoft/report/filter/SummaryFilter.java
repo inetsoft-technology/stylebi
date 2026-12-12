@@ -4079,8 +4079,14 @@ public class SummaryFilter extends AbstractGroupedTable
             }
             else {
                BitSet merged = new SparseBitSet();
-               merged.or(prev);
-               merged.or(included);
+
+               // SparseBitSet.or() only takes a SparseBitSet, so copy the bits one by one
+               for(BitSet set : new BitSet[] { prev, included }) {
+                  for(int r = set.nextSetBit(0); r >= 0; r = set.nextSetBit(r + 1)) {
+                     merged.set(r);
+                  }
+               }
+
                othersRows.put(key, merged);
             }
 
