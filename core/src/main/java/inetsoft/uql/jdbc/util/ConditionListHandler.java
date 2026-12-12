@@ -1100,13 +1100,21 @@ public class ConditionListHandler {
 
          if(val instanceof Object[] arr) {
             for(Object item : arr) {
-               if(item instanceof Double) {
+               if(isExactBigDouble(item)) {
+                  return field;
+               }
+               else if(item instanceof Double) {
                   hasDouble = true;
                }
                else if(item != null) {
                   return field;
                }
             }
+         }
+         else if(isExactBigDouble(val)) {
+            // bug #83027: a Double of 2^53 or more is bound as its exact decimal, see
+            // toDecimalValue; a cast of the expression to double would compare 2^53+1 equal to it
+            return field;
          }
          else if(val instanceof Double) {
             hasDouble = true;
@@ -1199,6 +1207,11 @@ public class ConditionListHandler {
       }
 
       if(!field.isSqlTypeSet()) {
+         // bug #83027: a worksheet expression column has no sql type, and its decimal values of
+         // 2^53 or more are compared by the database as doubles with a Double parameter (SQL
+         // Server, MySQL) or after the #83008 cast (Oracle, Derby, DB2), so 2^53 also selects
+         // 2^53+1. Bind the exact decimal of such a Double instead.
+         condValue = toExactBigValues(condValue);
          return field.isFloatAsDecimal() ? toDecimalValues(condValue) : condValue;
       }
 
@@ -1246,10 +1259,14 @@ public class ConditionListHandler {
       return toExactBigValue(condValue);
    }
 
+   private static boolean isExactBigDouble(Object value) {
+      return value instanceof Double d && !d.isInfinite() && !d.isNaN() &&
+         Math.abs(d) >= 9007199254740992.0;
+   }
+
    private static Object toExactBigValue(Object value) {
-      if(value instanceof Double d && !d.isInfinite() && !d.isNaN() &&
-         Math.abs(d) >= 9007199254740992.0)
-      {
+      if(isExactBigDouble(value)) {
+         Double d = (Double) value;
          // a double of this size is a whole number, its decimal has scale 0
          return new BigDecimal(d);
       }
