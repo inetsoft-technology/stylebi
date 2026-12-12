@@ -120,6 +120,10 @@ import { SlideOutService } from "../widget/slide-out/slide-out.service";
 import { AbstractVSActions } from "./action/abstract-vs-actions";
 import { AssemblyActionFactory } from "./action/assembly-action-factory.service";
 import { AddVSObjectCommand } from "./command/add-vs-object-command";
+import { SetDataFreshnessCommand } from "./command/set-data-freshness-command";
+import {
+   buildDataStampText, DataFreshness, isDataStampVisible, mergeDataFreshness
+} from "./viewer-data-stamp";
 import { AnnotationChangedCommand } from "./command/annotation-changed-command";
 import { ClearLoadingCommand } from "./command/clear-loading-command";
 import { CollectParametersCommand } from "./command/collect-parameters-command";
@@ -428,6 +432,16 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    previewBaseId: string;
    accessible: boolean = false;
    modernVisualization: boolean = false;
+   // when the data on screen was fetched (bug #83868); never decreases while open
+   dataFreshness: DataFreshness | null = null;
+   dataStampText: string = "";
+   // catalog texts, overridable in tests (the test build does not localize _#())
+   dataStampAsOfTemplate: string = "_#(js:viewer.dataStamp.asOf)";
+   dataStampMvText: string = "_#(js:viewer.dataStamp.mv)";
+   // the first load ends with the first user action: Refresh, or a click or key in the viewer
+   private dataFreshnessSettled: boolean = false;
+   private toolbarObserver: ResizeObserver | null = null;
+   private observedToolbar: Element | null = null;
    vizDensity: string = "dense";
    darkMode: boolean = false;
    exportTypes: { label: string, value: string }[] = [];
@@ -717,6 +731,8 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    }
 
    ngAfterViewInit(): void {
+      this.observeToolbar();
+
       // Force a single check to populate @ViewChild refs (e.g. viewerRoot) when the component
       // is created while the change detector is detached (inactive tab). This can produce
       // ExpressionChangedAfterItHasBeenCheckedError in dev mode but is harmless in production.
@@ -817,6 +833,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       this.dialogService.ngOnDestroy();
 
       this.clearServerUpdateInterval();
+      this.toolbarObserver?.disconnect();
       this.subscriptions.unsubscribe();
 
       if(!!this.mobileActionSubscription) {
@@ -1089,6 +1106,15 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
     *
     * @param {KeyboardEvent} event
     */
+   @HostListener("click")
+   @HostListener("keydown")
+   onUserActionSettleDataFreshness(): void {
+      // only an action after the first data stamp value counts
+      if(this.dataFreshness != null) {
+         this.dataFreshnessSettled = true;
+      }
+   }
+
    @HostListener("keyup", ["$event"])
    onKeyUp(event: KeyboardEvent) {
       // delete key
@@ -1523,6 +1549,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
     * is new. Other refreshes (shared filters, resizing) keep the old charts visible.
     */
    refreshViewsheetByUser(): void {
+      this.dataFreshnessSettled = true;
       this.chartService.requestRefresh();
       this.refreshViewsheet();
    }
@@ -2785,6 +2812,99 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
                console.error("Failed to show message dialog: ", error);
             });
       }
+   }
+
+   processSetDataFreshnessCommand(command: SetDataFreshnessCommand): void {
+      // tables of the first load arrive one assembly at a time: until the first user action,
+      // an older time is part of the first value, not a table that entered later
+      const loading = !this.dataFreshnessSettled;
+      const merged = mergeDataFreshness(this.dataFreshness, {
+         oldestFetchTime: command.oldestFetchTime,
+         mvBacked: command.mvBacked,
+         mvTime: command.mvTime
+      }, loading);
+
+      if(merged !== this.dataFreshness) {
+         this.dataFreshness = merged;
+         this.updateDataStampText();
+      }
+   }
+
+   /**
+    * The data stamp is shell chrome of the modern look: not for the mobile toolbar, an
+    * embedded (iframe) toolbar, a hidden toolbar, a snapshot or a preview.
+    */
+   get showDataStamp(): boolean {
+      return !!this.modernVisualization && !this.mobileDevice && !this.hideToolbar &&
+         !this.isIframe && !this.snapshot && !this.preview &&
+         this.dataFreshness?.oldestFetchTime != null;
+   }
+
+   private updateDataStampText(): void {
+      const fresh = this.dataFreshness;
+
+      if(fresh?.oldestFetchTime == null) {
+         this.dataStampText = "";
+         return;
+      }
+
+      // locale: the browser's (undefined), see criteria N4
+      this.dataStampText = buildDataStampText(
+         this.dataStampAsOfTemplate, this.dataStampMvText,
+         fresh.mvBacked && fresh.mvTime != null ? fresh.mvTime : fresh.oldestFetchTime,
+         fresh.mvBacked, Date.now());
+      setTimeout(() => {
+         this.observeToolbar();
+         this.updateDataStampVisibility();
+      });
+   }
+
+   /**
+    * Tooltip of the toolbar Refresh button: the MV text only when every table on screen is
+    * read from a materialized view, the plain one otherwise (mixed included).
+    */
+   getRefreshTooltip(): string {
+      return this.dataFreshness?.mvBacked ? "_#(js:viewer.refresh.tooltip.mv)" :
+         "_#(js:viewer.refresh.tooltip)";
+   }
+
+   /**
+    * Shows or hides the stamp by the width rule. The stamp is measured while shown (it is
+    * un-hidden for the measurement and hidden again before anything is painted).
+    */
+   updateDataStampVisibility(): void {
+      const toolbar: HTMLElement = this.viewerToolbar?.nativeElement;
+      const stamp: HTMLElement = toolbar?.querySelector(".viewer-data-stamp");
+
+      if(!toolbar || !stamp) {
+         return;
+      }
+
+      const left: HTMLElement = toolbar.querySelector(".viewer-left-toolbar");
+      const right: HTMLElement = toolbar.querySelector(".viewer-right-toolbar");
+      stamp.classList.remove("data-stamp-hidden");
+      const stampWidth = stamp.getBoundingClientRect().width;
+      const used = (left?.getBoundingClientRect().width ?? 0) +
+         (right?.getBoundingClientRect().width ?? 0) - stampWidth;
+      const free = toolbar.clientWidth - used;
+
+      stamp.classList.toggle(
+         "data-stamp-hidden", !isDataStampVisible(toolbar.clientWidth, stampWidth, free));
+   }
+
+   private observeToolbar(): void {
+      const toolbar: Element = this.viewerToolbar?.nativeElement;
+
+      if(!toolbar || toolbar === this.observedToolbar || typeof ResizeObserver === "undefined") {
+         return;
+      }
+
+      this.toolbarObserver?.disconnect();
+      this.observedToolbar = toolbar;
+      this.zone.runOutsideAngular(() => {
+         this.toolbarObserver = new ResizeObserver(() => this.updateDataStampVisibility());
+         this.toolbarObserver.observe(toolbar);
+      });
    }
 
    processSetComposedDashboardCommand(command: SetComposedDashboardCommand): void {
@@ -4179,7 +4299,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
             action: () => this.editViewsheet()
          },
          {
-            name: "_#(js:Refresh Viewsheet)",
+            name: "_#(js:Refresh Viewsheet Embed)",
             visible: toolbarVisible && this.isRefreshViewsheetVisible(),
             disabled: false,
             action: () => this.refreshViewsheetByUser()

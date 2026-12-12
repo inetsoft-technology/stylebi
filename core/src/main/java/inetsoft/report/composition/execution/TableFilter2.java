@@ -860,6 +860,25 @@ public class TableFilter2 extends AbstractTableLens
       setTable(table);
    }
 
+   /**
+    * Get the time this result was fetched (it travels with the result and its copies).
+    */
+   public long getTimestamp() {
+      return ts;
+   }
+
+   /**
+    * Get the MV creation time when this result was read from a materialized view (decided where
+    * the MV query was chosen), 0 otherwise. It travels with the result like the timestamp.
+    */
+   public long getMVTime() {
+      return mvTime;
+   }
+
+   public void setMVTime(long mvTime) {
+      this.mvTime = mvTime;
+   }
+
    private static final Logger LOG =
       LoggerFactory.getLogger(TableFilter2.class);
    private TableLens table;
@@ -867,6 +886,7 @@ public class TableFilter2 extends AbstractTableLens
    private SparseMatrix matrix = null;
    private String mv;
    private long ts = System.currentTimeMillis();
+   private long mvTime = 0L;
    private transient boolean embedded = false;
    private boolean cancelled = false;
    private transient Reader reader;

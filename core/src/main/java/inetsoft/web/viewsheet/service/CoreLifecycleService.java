@@ -1489,6 +1489,34 @@ public class CoreLifecycleService {
       else {
          dispatcher.sendCommand(command);
       }
+
+      sendDataFreshness(rvs, dispatcher);
+   }
+
+   /**
+    * Tell the viewer when the data on screen was fetched, if that changed (bug #83868).
+    */
+   public static void sendDataFreshness(RuntimeViewsheet rvs, CommandDispatcher dispatcher) {
+      Optional<ViewsheetSandbox> root = rvs == null ? Optional.empty() :
+         rvs.getViewsheetSandbox();
+      sendDataFreshness(root.orElse(null), dispatcher);
+   }
+
+   /**
+    * Tell the viewer when the data on screen was fetched, if that changed. Called wherever the
+    * data of an assembly was just read, since tables and charts read it after the open.
+    */
+   public static void sendDataFreshness(ViewsheetSandbox box, CommandDispatcher dispatcher) {
+      try {
+         SetDataFreshnessCommand freshness = box == null ? null : box.getDataFreshnessCommand();
+
+         if(freshness != null && dispatcher != null) {
+            dispatcher.sendCommand(freshness);
+         }
+      }
+      catch(Exception ex) {
+         LOG.debug("Failed to send the data freshness", ex);
+      }
    }
 
    public ViewsheetSandbox getSandbox(ViewsheetSandbox box, String name) {

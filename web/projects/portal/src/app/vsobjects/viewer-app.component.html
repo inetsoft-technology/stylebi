@@ -91,7 +91,7 @@
         </button>
         <button type="button" class="viewer-toolbar-btn icon-hover-bg bg-white1" (click)="refreshViewsheetByUser()"
                 *ngIf="isRefreshViewsheetVisible()"
-                title="_#(Refresh Viewsheet)"
+                [attr.title]="getRefreshTooltip()"
                 (vsToolbarButton)="onToolbarButtonFocus($event)">
           <i class="refresh-icon viewer-toolbar-icon-align" aria-hidden="true"></i>
           <span class="visually-hidden">_#(Refresh Viewsheet)</span>
@@ -330,6 +330,10 @@
     </viewer-mobile-toolbar>
     <div *ngIf="!mobileToolbarVisible" class="btn-group viewer-right-toolbar"
          role="group" (keydown)="onKeyDown($event)">
+      <span *ngIf="showDataStamp" class="viewer-data-stamp">
+         <i *ngIf="dataFreshness.mvBacked" class="clock-icon" aria-hidden="true"></i>
+         <span>{{dataStampText}}</span>
+      </span>
       <ng-container *ngIf="!snapshot && annotated && !isPermissionForbidden('Annotation')">
         <ng-container *ngIf="showAnnotations">
           <button type="button" class="viewer-toolbar-btn icon-hover-bg bg-white1"

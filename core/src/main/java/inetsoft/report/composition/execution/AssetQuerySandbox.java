@@ -1535,6 +1535,43 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
    }
 
    /**
+    * Record when the data of a table was fetched. It is kept beside the table cache and is
+    * only replaced by a later successful fetch of the same table.
+    * @param table the table name.
+    * @param time the fetch time in epoch ms (the MV creation time for an MV table).
+    * @param mv true if the data was read from a materialized view.
+    */
+   public void recordFetch(String table, long time, boolean mv) {
+      if(table != null) {
+         fetchRecords.put(table, new DataFreshnessTracker.Fetch(time, mv));
+      }
+   }
+
+   /**
+    * Record when the data an assembly of the viewsheet got was fetched.
+    */
+   public void recordAssemblyFetch(String assembly, long time, boolean mv) {
+      if(assembly != null) {
+         assemblyFetchRecords.put(assembly, new DataFreshnessTracker.Fetch(time, mv));
+      }
+   }
+
+   /**
+    * Get the fetch record of the data an assembly of the viewsheet got.
+    */
+   public DataFreshnessTracker.Fetch getAssemblyFetchRecord(String assembly) {
+      return assembly == null ? null : assemblyFetchRecords.get(assembly);
+   }
+
+   /**
+    * Get the fetch record of a table.
+    * @return the record, or null if the table was not fetched in this sandbox.
+    */
+   public DataFreshnessTracker.Fetch getFetchRecord(String table) {
+      return table == null ? null : fetchRecords.get(table);
+   }
+
+   /**
     * Get the data of a table in one mode if it is already cached, without running its query
     * or waiting for a query that is running.
     * @param name the specified table name.
@@ -2541,6 +2578,11 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
    private VariableTable vars = new VariableTable(); // box variable table
    private transient VariableTable ovars; // old box variable table
    private Map<TableEntry, TableLens> tmap; // data map, TableEntry -> TableLens
+   // fetch records, table name -> when its data was fetched (bug #83868)
+   private final Map<String, DataFreshnessTracker.Fetch> fetchRecords = new ConcurrentHashMap<>();
+   // the same by viewsheet assembly name, the last data the assembly was given
+   private final Map<String, DataFreshnessTracker.Fetch> assemblyFetchRecords =
+      new ConcurrentHashMap<>();
    // the table queries the user stopped, not run again until the table is reset (Bug #82529)
    private transient volatile Set<StoppedQuery> stoppedQueries;
    // default column selection map, name -> ColumnSelection

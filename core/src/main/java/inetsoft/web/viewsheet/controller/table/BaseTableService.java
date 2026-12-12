@@ -126,6 +126,8 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
             loadTableData0(rvs, name, mode, start, rowCount, linkUri, dispatcher, refreshData);
          }
       );
+
+      CoreLifecycleService.sendDataFreshness(sandbox.get(), dispatcher);
    }
 
    /**

@@ -60,6 +60,8 @@ import inetsoft.web.vswizard.recommender.WizardRecommenderUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import inetsoft.web.viewsheet.command.SetDataFreshnessCommand;
+
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
@@ -546,6 +548,26 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
     */
    public Hashtable<String, SelectionVSAssembly> getSelections() {
       return wbox == null ? new Hashtable<>() : wbox.getSelections();
+   }
+
+   /**
+    * Get the command that tells the viewer when the data on screen was fetched, if it
+    * changed since the last call (bug #83868).
+    * @return the command or null when there is nothing new.
+    */
+   public SetDataFreshnessCommand getDataFreshnessCommand() {
+      if(root != null && root != this) {
+         return root.getDataFreshnessCommand();
+      }
+
+      AssetQuerySandbox wbox0 = wbox;
+      Viewsheet vs0 = vs;
+
+      if(disposed || wbox0 == null || vs0 == null) {
+         return null;
+      }
+
+      return dataFreshness.update(DataFreshnessTracker.collect(vs0, wbox0));
    }
 
    /**
@@ -9660,6 +9682,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    private final Map<String, FormTableLens> fmap; // form table map
    // the times each form table is reset, a form table built across a reset isn't cached
    private final Map<String, Long> fgens;
+   private final DataFreshnessTracker dataFreshness = new DataFreshnessTracker();
    private final Set<String> scriptChangedFormSet; // form table updated by script.
    private final Map<String, Long> tmap; // clear timestamp map
    // the times a query cancelled by newer changes is run at most, see
