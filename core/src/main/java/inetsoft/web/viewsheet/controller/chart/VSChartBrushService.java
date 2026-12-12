@@ -29,7 +29,6 @@ import inetsoft.report.composition.execution.DataMap;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.graph.VGraphPair;
 import inetsoft.report.composition.graph.VSDataSet;
-import inetsoft.uql.asset.AssemblyEntry;
 import inetsoft.uql.asset.SourceInfo;
 import inetsoft.uql.util.XSourceInfo;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
@@ -38,7 +37,6 @@ import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.graph.VSSelection;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.util.Tool;
-import inetsoft.web.viewsheet.command.ChartReloadingCommand;
 import inetsoft.web.viewsheet.command.ClearChartLoadingCommand;
 import inetsoft.web.viewsheet.event.chart.VSChartBrushEvent;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
@@ -48,8 +46,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.security.Principal;
-import java.util.LinkedHashSet;
-import java.util.Set;
 
 @Service
 @ClusterProxy
@@ -160,40 +156,11 @@ public class VSChartBrushService extends VSChartControllerService<VSChartBrushEv
          box.updateAssembly(name);
          ChangedAssemblyList clist = createList(false, dispatcher, rvs, linkUri);
          box.processChange(name, hint, clist);
-         sendChartReloading(vs, name, clist, dispatcher);
          execute(rvs, name, linkUri, hint, dispatcher);
       }
       finally {
          box.unlockRead();
          vs.setBrush(table, null);
-      }
-   }
-
-   /**
-    * Tell the charts that are about to be re-sent (the brushed chart and the charts whose data
-    * the brush changes) so they can drop their old pictures first. When every chart keeps its
-    * old picture while the new ones come in one by one, every layout the browser has to do
-    * covers all the old and new pictures at once, which took most of the time on a dashboard
-    * with many charts. Charts the brush does not change are not told and keep their picture.
-    */
-   private void sendChartReloading(Viewsheet vs, String name, ChangedAssemblyList clist,
-                                   CommandDispatcher dispatcher)
-   {
-      Set<String> names = new LinkedHashSet<>();
-      names.add(name);
-
-      for(AssemblyEntry entry : clist.getDataList()) {
-         names.add(entry.getAbsoluteName());
-      }
-
-      for(AssemblyEntry entry : clist.getViewList()) {
-         names.add(entry.getAbsoluteName());
-      }
-
-      for(String cname : names) {
-         if(vs.getAssembly(cname) instanceof ChartVSAssembly) {
-            dispatcher.sendCommand(cname, new ChartReloadingCommand());
-         }
       }
    }
 

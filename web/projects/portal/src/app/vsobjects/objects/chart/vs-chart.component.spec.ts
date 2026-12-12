@@ -295,6 +295,12 @@ describe("VSChart Tests", () => {
          expect(chartComponent.reloadRequested).toBe(false);
       });
 
+      it("should handle the reloading command outside the zone, so it costs no page-wide change detection", () => {
+         expect((<any> chartComponent).isInZone("ChartReloadingCommand")).toBe(false);
+         expect((<any> chartComponent).isInZone("SetChartAreasCommand")).toBe(true);
+         expect((<any> chartComponent).isInZone("ClearChartLoadingCommand")).toBe(true);
+      });
+
       it("should forget a reload whose model never arrives", () => {
          vi.useFakeTimers();
 

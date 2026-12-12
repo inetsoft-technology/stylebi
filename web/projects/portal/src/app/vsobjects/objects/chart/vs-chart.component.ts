@@ -1623,6 +1623,14 @@ export class VSChart extends AbstractVSObject<VSChartModel>
     * every chart, so the page does not hold the old and the new pictures of all the charts that
     * are being reloaded at once, which makes every layout the browser does very expensive.
     */
+   // A command run in the zone is followed by a change detection of the whole page, which takes
+   // about half a second on a dashboard with 28 charts, and the server sends one reloading command
+   // per chart. They were handled one after the other, so the last chart was emptied seconds after
+   // the first. Emptying the tiles changes the DOM directly and needs no change detection.
+   protected isInZone(messageType: string): boolean {
+      return messageType != "ChartReloadingCommand";
+   }
+
    processChartReloadingCommand(command: ChartReloadingCommand): void {
       this.reloadRequested = true;
       this.plotSeenOnArrival = false;
