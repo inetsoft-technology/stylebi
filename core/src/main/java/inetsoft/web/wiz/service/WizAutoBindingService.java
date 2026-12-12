@@ -768,6 +768,61 @@ public class WizAutoBindingService {
    }
 
    /**
+    * {@link #deriveFieldConfigs} minus the wizard's generated refs, for a rebuild whose list is handed
+    * to {@link #selectBindColumns} as authoritative.
+    *
+    * <p>The recommender pads some charts with refs that are not worksheet columns: a histogram's
+    * {@code Range@<measure>} x dimension (a calc field on the rendered chart) and a donut's
+    * {@code Total@<measure>} aggregate. Both are rebuilt by the recommender for the types that want
+    * them, and {@code selectBindColumns} rejects them as unknown columns. A {@code Range@} dimension
+    * is dropped; a {@code Total@} measure duplicates the real measure it totals (same formula), so
+    * it is dropped when that measure is bound too and otherwise folded into it. Every other field,
+    * including the real measure's own aggregate formula, is kept as derived.
+    */
+   List<SimpleFieldInfo> deriveRebuildFieldConfigs(VSAssembly target) {
+      List<SimpleFieldInfo> derived = deriveFieldConfigs(target);
+      Set<String> measureColumns = new HashSet<>();
+
+      for(SimpleFieldInfo fc : derived) {
+         if(fc instanceof MeasureFieldInfo && fc.getField() != null &&
+            !fc.getField().startsWith(TOTAL_PREFIX))
+         {
+            measureColumns.add(fc.getField());
+         }
+      }
+
+      List<SimpleFieldInfo> configs = new ArrayList<>();
+
+      for(SimpleFieldInfo fc : derived) {
+         String field = fc == null ? null : fc.getField();
+
+         if(field == null) {
+            configs.add(fc);
+         }
+         else if(fc instanceof DimensionFieldInfo && field.startsWith(RANGE_PREFIX)) {
+            continue;
+         }
+         else if(fc instanceof MeasureFieldInfo mea && field.startsWith(TOTAL_PREFIX)) {
+            String base = field.substring(TOTAL_PREFIX.length());
+
+            if(measureColumns.add(base)) {
+               mea.setField(base);
+               configs.add(mea);
+            }
+         }
+         else {
+            configs.add(fc);
+         }
+      }
+
+      return configs;
+   }
+
+   // Wizard-generated ref prefixes (see HistogramChartFilter / DonutChartFilter): not worksheet columns.
+   private static final String RANGE_PREFIX = "Range@";
+   private static final String TOTAL_PREFIX = "Total@";
+
+   /**
     * Rewrites any "$(ComponentName)" field name in {@code configs} to the worksheet column that
     * reference currently resolves to, remembering the original literal on the config so
     * {@link #restoreChartDynamicColumnValues} / {@link #applyCrosstabAggregateFormulas} can put the
@@ -3215,7 +3270,7 @@ public class WizAutoBindingService {
       // worksheet's columns, so passing one with no worksheet to read turns what used to be an empty
       // result into "Unknown field(s) in fieldConfigs … Available worksheet columns: []".
       List<SimpleFieldInfo> targetFieldConfigs = Tool.isEmptyString(worksheetId)
-         ? Collections.emptyList() : deriveFieldConfigs(targetAssembly);
+         ? Collections.emptyList() : deriveRebuildFieldConfigs(targetAssembly);
       boolean staleForTarget = !targetFieldConfigs.isEmpty()
          && !tempChartDescribes(autoBindingTempInfo, targetAssembly);
 
