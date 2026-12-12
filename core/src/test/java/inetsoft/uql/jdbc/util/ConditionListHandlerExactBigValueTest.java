@@ -79,6 +79,16 @@ class ConditionListHandlerExactBigValueTest {
       assertSame(value, ConditionListHandler.toDecimalValue(field(sqlType), value));
    }
 
+   // a worksheet expression column has no sql type
+   @Test
+   void bigDoubleOfAFieldWithoutSqlTypeIsBoundAsExactDecimal() {
+      XExpression field = new XExpression("big", XExpression.FIELD);
+
+      assertEquals(new BigDecimal("9007199254740992"),
+                   ConditionListHandler.toDecimalValue(field, 9007199254740992.0));
+      assertEquals(0.5, ConditionListHandler.toDecimalValue(field, 0.5));
+   }
+
    private static XExpression field(int sqlType) {
       XExpression field = new XExpression("big", XExpression.FIELD);
       field.setSqlType(sqlType);
