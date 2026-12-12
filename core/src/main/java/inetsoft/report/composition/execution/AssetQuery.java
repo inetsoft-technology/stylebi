@@ -906,6 +906,34 @@ public abstract class AssetQuery extends PreAssetQuery {
       throws Exception;
 
    /**
+    * Get the runtime MV a table is read from, decided the way {@link #createAssetQuery} chooses
+    * the MV query: the table carries a physical MV that is valid for it, is enabled for the
+    * viewsheet and, for a detail table, can be hit. Used for data that is served from the
+    * cache, where no query is created (bug #83868).
+    *
+    * @return the runtime MV, or null if the table is not read from a materialized view.
+    */
+   public static RuntimeMV getChosenMV(TableAssembly table, AssetQuerySandbox box) {
+      RuntimeMV rinfo = table == null ? null : table.getRuntimeMV();
+
+      if(rinfo == null || !rinfo.isPhysical() || box == null) {
+         return null;
+      }
+
+      MVDef def = MVManager.getManager().get(rinfo.getMV());
+      ViewsheetSandbox vbox = box.getViewsheetSandbox();
+      boolean detail = "true".equals(table.getProperty("isDetail"));
+
+      if((def == null || def.isValidMV(table)) && (vbox == null || vbox.isMVEnabled(detail)) &&
+         !(detail && def != null && !def.canHitMV(table)))
+      {
+         return rinfo;
+      }
+
+      return null;
+   }
+
+   /**
     * Get the table.
     * @param vars the specified variable table.
     * @return the table of the query.

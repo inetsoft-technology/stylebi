@@ -1548,6 +1548,22 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
    }
 
    /**
+    * Record when the data an assembly of the viewsheet got was fetched.
+    */
+   public void recordAssemblyFetch(String assembly, long time, boolean mv) {
+      if(assembly != null) {
+         assemblyFetchRecords.put(assembly, new DataFreshnessTracker.Fetch(time, mv));
+      }
+   }
+
+   /**
+    * Get the fetch record of the data an assembly of the viewsheet got.
+    */
+   public DataFreshnessTracker.Fetch getAssemblyFetchRecord(String assembly) {
+      return assembly == null ? null : assemblyFetchRecords.get(assembly);
+   }
+
+   /**
     * Get the fetch record of a table.
     * @return the record, or null if the table was not fetched in this sandbox.
     */
@@ -2564,6 +2580,9 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
    private Map<TableEntry, TableLens> tmap; // data map, TableEntry -> TableLens
    // fetch records, table name -> when its data was fetched (bug #83868)
    private final Map<String, DataFreshnessTracker.Fetch> fetchRecords = new ConcurrentHashMap<>();
+   // the same by viewsheet assembly name, the last data the assembly was given
+   private final Map<String, DataFreshnessTracker.Fetch> assemblyFetchRecords =
+      new ConcurrentHashMap<>();
    // the table queries the user stopped, not run again until the table is reset (Bug #82529)
    private transient volatile Set<StoppedQuery> stoppedQueries;
    // default column selection map, name -> ColumnSelection

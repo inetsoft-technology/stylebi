@@ -4284,7 +4284,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
             action: () => this.editViewsheet()
          },
          {
-            name: "_#(js:Refresh Viewsheet (embed\))",
+            name: "_#(js:Refresh Viewsheet Embed)",
             visible: toolbarVisible && this.isRefreshViewsheetVisible(),
             disabled: false,
             action: () => this.refreshViewsheetByUser()

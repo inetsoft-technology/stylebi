@@ -69,7 +69,7 @@ class DataFreshnessBundleTest {
    void coreBundle() throws IOException {
       Properties p = core();
       assertNew(p);
-      assertEquals("Refresh Dashboard", p.getProperty("Refresh Viewsheet (embed)"));
+      assertEquals("Refresh Dashboard", p.getProperty("Refresh Viewsheet Embed"));
       assertEquals("Refresh Dashboard after Submit", p.getProperty("Refresh Viewsheet after Submit"));
    }
 
@@ -98,12 +98,12 @@ class DataFreshnessBundleTest {
       }
 
       assertEquals("Refresh Dashboard",
-                   load(dir.resolve("srinter_en_US.properties")).getProperty("Refresh Viewsheet (embed)"));
+                   load(dir.resolve("srinter_en_US.properties")).getProperty("Refresh Viewsheet Embed"));
       assertEquals("\u30c0\u30c3\u30b7\u30e5\u30dc\u30fc\u30c9\u3092\u66f4\u65b0",
-                   load(dir.resolve("srinter_ja_JP.properties")).getProperty("Refresh Viewsheet (embed)"));
+                   load(dir.resolve("srinter_ja_JP.properties")).getProperty("Refresh Viewsheet Embed"));
       assertEquals("\u5237\u65b0\u4eea\u8868\u677f",
-                   load(dir.resolve("srinter_zh_CN.properties")).getProperty("Refresh Viewsheet (embed)"));
+                   load(dir.resolve("srinter_zh_CN.properties")).getProperty("Refresh Viewsheet Embed"));
       assertEquals("Rafra\u00eechir le Tableau de Bord",
-                   load(dir.resolve("srinter_fr_FR.properties")).getProperty("Refresh Viewsheet (embed)"));
+                   load(dir.resolve("srinter_fr_FR.properties")).getProperty("Refresh Viewsheet Embed"));
    }
 }

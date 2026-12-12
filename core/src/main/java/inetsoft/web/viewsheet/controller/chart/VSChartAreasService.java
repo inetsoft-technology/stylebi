@@ -51,6 +51,7 @@ import inetsoft.web.viewsheet.command.SetChartAreasCommand;
 import inetsoft.web.viewsheet.event.chart.VSChartEvent;
 import inetsoft.web.viewsheet.model.chart.VSChartModel;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
+import inetsoft.web.viewsheet.service.CoreLifecycleService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -254,6 +255,7 @@ public class VSChartAreasService {
                .lazyTips(lazyTips ? Boolean.TRUE : null)
                .build();
             dispatcher.sendCommand(absoluteName, command);
+            CoreLifecycleService.sendDataFreshness(box, dispatcher);
          }
       }
       catch(DynamicColumnNotFoundException de) {

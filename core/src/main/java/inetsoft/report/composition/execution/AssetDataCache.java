@@ -1072,7 +1072,28 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
          data = filter;
       }
 
+      recordFetch(table, box, data);
       return data;
+   }
+
+   /**
+    * Remember when the data of a table was fetched (bug #83868). A cached result brings the
+    * time its query ran, an MV table counts its MV creation time. The record is also kept for
+    * the viewsheet assembly that asked, so it is found whatever the table is called.
+    */
+   static void recordFetch(TableAssembly table, AssetQuerySandbox box, TableLens data) {
+      if(table == null || box == null || data == null) {
+         return;
+      }
+
+      RuntimeMV rinfo = AssetQuery.getChosenMV(table, box);
+      boolean mv = rinfo != null && rinfo.getMVLastUpdateTime() > 0;
+      long time = mv ? rinfo.getMVLastUpdateTime() :
+         data instanceof TableFilter2 ? ((TableFilter2) data).getTimestamp() :
+         System.currentTimeMillis();
+
+      box.recordFetch(table.getName(), time, mv);
+      box.recordAssemblyFetch(XUtil.VS_ASSEMBLY.get(), time, mv);
    }
 
    /**

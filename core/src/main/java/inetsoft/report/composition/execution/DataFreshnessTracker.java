@@ -78,12 +78,21 @@ public final class DataFreshnessTracker {
 
       Worksheet ws = wbox.getWorksheet();
       Set<String> names = new LinkedHashSet<>();
+      Set<Fetch> fetches = new LinkedHashSet<>();
 
       for(Assembly obj : vs.getAssemblies()) {
-         if(!(obj instanceof VSAssembly assembly) || !vs.isVisible(assembly, Viewsheet.SHEET_RUNTIME_MODE) ||
+         if(!(obj instanceof VSAssembly assembly) ||
+            !vs.isVisible(assembly, Viewsheet.SHEET_RUNTIME_MODE) ||
             !VSUtil.isVisibleInTab(assembly, vs, true))
          {
             continue;
+         }
+
+         // the data the assembly itself was given, found whatever its table is called
+         Fetch own = wbox.getAssemblyFetchRecord(assembly.getName());
+
+         if(own != null) {
+            fetches.add(own);
          }
 
          String table = assembly.getTableName();
@@ -97,10 +106,11 @@ public final class DataFreshnessTracker {
          Fetch fetch = wbox.getFetchRecord(name);
 
          if(fetch != null) {
-            list.add(fetch);
+            fetches.add(fetch);
          }
       }
 
+      list.addAll(fetches);
       return list;
    }
 

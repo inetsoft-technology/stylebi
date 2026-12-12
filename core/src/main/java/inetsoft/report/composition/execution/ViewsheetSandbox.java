@@ -556,6 +556,10 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
     * @return the command or null when there is nothing new.
     */
    public SetDataFreshnessCommand getDataFreshnessCommand() {
+      if(root != null && root != this) {
+         return root.getDataFreshnessCommand();
+      }
+
       AssetQuerySandbox wbox0 = wbox;
       Viewsheet vs0 = vs;
 
