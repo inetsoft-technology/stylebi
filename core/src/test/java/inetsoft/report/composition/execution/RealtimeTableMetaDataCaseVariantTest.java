@@ -203,6 +203,34 @@ class RealtimeTableMetaDataCaseVariantTest {
    }
 
    @Test
+   void oneLevelTreeIsAssociatedLikeTheFilter() {
+      // Bug #83760: a one-level tree sends the plain key and a one-column path key. The path
+      // check starts at level 2, so nothing is compared exactly and the case variants are
+      // associated like the condition that filters the table does it, in both directions.
+      RealtimeTableMetaData md = metadata(true);
+
+      for(String sel : new String[] { "abc", "ABC" }) {
+         Map<String, Collection<Object>> selections = new HashMap<>();
+         selections.put("VS", new HashSet<>(List.of(sel)));
+         selections.put(SelectionVSAssembly.SELECTION_PATH + "VS",
+                        new HashSet<>(List.of(sel, sel + "/CHILD_SELECTION_EXISTS")));
+         assertEquals(shownGroups(sel), association(md, selections), "selection '" + sel + "'");
+         assertEquals(Set.of("A", "B"), association(md, selections));
+      }
+   }
+
+   @Test
+   void oneLevelTreeStaysExactWhenCaseSensitiveOrDatabaseApplied() {
+      Map<String, Collection<Object>> selections = new HashMap<>();
+      selections.put("VS", new HashSet<>(List.of("ABC")));
+      selections.put(SelectionVSAssembly.SELECTION_PATH + "VS", new HashSet<>(List.of("ABC")));
+      assertEquals(Set.of("B"), association(metadata(false), selections));
+
+      caseSensitive("true");
+      assertEquals(Set.of("B"), association(metadata(true), selections));
+   }
+
+   @Test
    void itemsAddedAfterTheOrderWasBuiltAreFound() {
       ColumnMetaData col = new ColumnMetaData();
       col.addValue("abc");

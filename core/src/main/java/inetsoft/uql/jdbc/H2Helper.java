@@ -44,6 +44,22 @@ public class H2Helper extends SQLHelper {
    }
 
    /**
+    * Bug #83008: H2 compares a Double with a decimal expression in decimal space.
+    */
+   @Override
+   public boolean isCastToDoubleSupported() {
+      return true;
+   }
+
+   /**
+    * Write an expression as a double, so that it is compared in double space.
+    */
+   @Override
+   protected String castToDoubleSql(String str) {
+      return "CAST(" + str + " AS DOUBLE PRECISION)";
+   }
+
+   /**
     * Create a query that limits the output to the specified number of rows.
     */
    @Override

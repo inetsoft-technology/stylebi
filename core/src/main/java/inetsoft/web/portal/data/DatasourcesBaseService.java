@@ -25,6 +25,7 @@ import inetsoft.sree.security.SecurityException;
 import inetsoft.sree.security.*;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
+import inetsoft.uql.asset.sync.DependencyTool;
 import inetsoft.uql.erm.XDataModel;
 import inetsoft.uql.erm.XLogicalModel;
 import inetsoft.uql.jdbc.util.JDBCUtil;
@@ -483,18 +484,99 @@ public abstract class DatasourcesBaseService {
       }
    }
 
+   /**
+    * Checks every user of a data source, so that the delete warning names all of them in one
+    * answer (Bug #83802): the users of each of its logical models, and the sheets that use the
+    * data source itself (a physical table, a cube, a SQL or tabular query). The data source's own
+    * children (physical models, VPMs) are deleted with it and are not users.
+    *
+    * @throws ConfirmException if there are users, the message lists all of them and asks once
+    *                          whether to proceed.
+    */
    public void checkDataSourceOuterDependencies(String dxname) throws Exception {
+      List<DependencyException> found = new ArrayList<>();
+      DependencyException own = getDataSourceOwnDependencies(dxname);
+
+      if(own != null) {
+         found.add(own);
+      }
+
       XDataModel model = repository.getDataModel(dxname);
 
       if(model != null) {
          for(String name : model.getLogicalModelNames()) {
-            XLogicalModel lmodel = model.getLogicalModel(name);
-            checkModelOuterDependencies(lmodel);
+            DependencyException ex = getModelOuterDependencies(model.getLogicalModel(name));
+
+            if(ex != null) {
+               found.add(ex);
+            }
          }
       }
+
+      if(found.isEmpty()) {
+         return;
+      }
+
+      // one "Proceed?" for the whole answer, as DataModelFolderManagerService does
+      StringBuilder message = new StringBuilder();
+
+      for(DependencyException ex : found) {
+         if(message.length() != 0) {
+            message.append("\n");
+         }
+
+         message.append(ex.getMessage(false));
+      }
+
+      message.append(' ').append(Catalog.getCatalog().getString("Proceed")).append('?');
+      throw new ConfirmException(message.toString());
+   }
+
+   /**
+    * Gets the sheets that use the data source itself, from the outer dependencies kept on the
+    * data source and from the dependency storage, which also records the SQL, tabular and VPM
+    * users. Only existing sheets count: the entries of the data source's own physical models,
+    * VPMs and the like are not users.
+    */
+   private DependencyException getDataSourceOwnDependencies(String dxname) throws Exception {
+      Set<Object> entries = new LinkedHashSet<>();
+      XDataSource xds = repository.getDataSource(dxname);
+
+      if(xds != null) {
+         entries.addAll(Arrays.asList(xds.getOuterDependencies()));
+      }
+
+      entries.addAll(DependencyTool.getDependencies(
+         DependencyHandler.getAssetId(dxname, AssetEntry.Type.DATA_SOURCE)));
+      List<Object> sheets = new ArrayList<>();
+
+      for(Object entry : entries) {
+         if(entry instanceof AssetEntry && ((AssetEntry) entry).isSheet()) {
+            sheets.add(entry);
+         }
+      }
+
+      // Bug #78430, don't report sheets that were renamed, moved or deleted
+      Object[] existing = DependencyException.getExistingDependencies(sheets.toArray());
+
+      if(existing == null || existing.length == 0) {
+         return null;
+      }
+
+      DependencyException ex = new DependencyException(dxname);
+      ex.addDependencies(existing);
+      return ex;
    }
 
    public void checkModelOuterDependencies(XLogicalModel model) {
+      DependencyException ex = getModelOuterDependencies(model);
+
+      if(ex != null) {
+         throw ex;
+      }
+   }
+
+   private DependencyException getModelOuterDependencies(XLogicalModel model) {
       // Bug #78430, don't report sheets that were renamed, moved or deleted
       Object[] entries = DependencyException.getExistingDependencies(model.getOuterDependencies());
 
@@ -503,9 +585,11 @@ public abstract class DatasourcesBaseService {
          ex.addDependencies(entries);
 
          if(!ex.isEmpty()) {
-            throw ex;
+            return ex;
          }
       }
+
+      return null;
    }
 
    /**

@@ -566,6 +566,10 @@ public class CoreLifecycleService {
       // here while the frames below catch the error, checked after the unlock (77153)
       long lostLocks = box.get().getLockLostCount();
       Throwable failure = null;
+      // taken under the write lock, stored after it is released: replaceCheckpoint() is
+      // synchronized on the runtime viewsheet, which an export holds while it waits for
+      // the sandbox lock, so calling it under the write lock can deadlock (83835)
+      Viewsheet pendingCheckpoint = null;
       box.get().lockWrite();
 
       try {
@@ -821,7 +825,7 @@ public class CoreLifecycleService {
                   return;
                }
 
-               rvs.replaceCheckpoint(sheet.prepareCheckpoint());
+               pendingCheckpoint = sheet.prepareCheckpoint();
                // visibility may be changed in reset
                sheet.layout();
             }
@@ -908,6 +912,20 @@ public class CoreLifecycleService {
          box.get().clearDelayedVisibilityAssemblies();
          box.get().unlockWrite();
          viewsheetService.removeExecution(id);
+
+         // runs on every exit that took the checkpoint, now that the write lock is released
+         if(pendingCheckpoint != null) {
+            try {
+               rvs.replaceCheckpoint(pendingCheckpoint);
+            }
+            catch(Throwable ex) {
+               if(failure == null) {
+                  throw ex;
+               }
+
+               failure.addSuppressed(ex);
+            }
+         }
 
          // after the cleanup, and only if no other exception is on its way out, so it
          // replaces neither (the early returns above are covered too)

@@ -40,6 +40,7 @@ import inetsoft.web.admin.viewsheet.ViewsheetService;
 import inetsoft.web.cluster.ServerClusterClient;
 import inetsoft.web.reportviewer.service.HttpServletRequestWrapper;
 import inetsoft.web.security.*;
+import inetsoft.web.security.auth.MissingResourceException;
 import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -240,30 +241,103 @@ public class ServerMonitoringController {
    )
    @GetMapping("/em/monitoring/scheduler/get-thread-dump")
    public void getSchedulerThreadDump(@RequestParam(value = "clusterNode", required = false) String clusterNode,
-                                      HttpServletResponse response)
+                                      HttpServletResponse response) throws Exception
    {
-      writeSchedulerThreadDump(clusterNode, response);
+      String node = getRequiredSchedulerNode(clusterNode, "thread");
+      String threadDump;
+
+      try {
+         threadDump = serverService.getThreadDump(node);
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to generate scheduler thread dump for {}", node, e);
+         throw new MessageException(
+            Catalog.getCatalog().getString("em.schedule.dump.failed", node), e);
+      }
+
+      writeThreadDumpResponse(node, response, threadDump);
    }
 
+   /**
+    * Writes the thread dump of the scheduler on the given host, used as the fallback of the
+    * server thread dump when the host names no server node.
+    *
+    * @return {@code true} if the dump was written, {@code false} if there is no scheduler on the
+    *         host or the dump failed.
+    */
    private boolean writeSchedulerThreadDump(String clusterNode, HttpServletResponse response) {
+      String node = resolveSchedulerNode(clusterNode);
+
+      if(node != null) {
+         try {
+            final String threadDump = serverService.getThreadDump(node);
+            writeThreadDumpResponse(node, response, threadDump);
+            return true;
+         }
+         catch(Exception e) {
+            LOG.error("Failed to generate scheduler thread dump", e);
+         }
+      }
+
+      return false;
+   }
+
+   /**
+    * Finds the cluster node that runs the scheduler shown in a row of the scheduler status.
+    * When a cloud runner is used, the scheduler runs in the server JVMs and the row is the host
+    * of a server node, so the server node on that host is used (the local member when the row is
+    * empty or the local host). Otherwise the scheduler is a separate JVM that publishes the
+    * {@code scheduler} node property.
+    *
+    * @param clusterNode the host shown in the row, or empty if there is no row.
+    *
+    * @return the cluster node, or {@code null} if no scheduler runs on the host.
+    */
+   private String resolveSchedulerNode(String clusterNode) {
+      if(scheduleClient.isCloud()) {
+         String localMember = cluster.getLocalMember();
+
+         if(Tool.isEmptyString(clusterNode) ||
+            localMember != null && clusterNode.equals(cluster.getClusterNodeHost(localMember)))
+         {
+            return localMember;
+         }
+
+         return SUtil.computeServerClusterNode(clusterNode);
+      }
 
       for(String node : cluster.getClusterNodes()) {
          boolean isScheduleNode = Boolean.TRUE.equals(cluster.getClusterNodeProperty(node, "scheduler"));
          String nodeIp = node != null && node.contains(":") ? node.substring(0, node.indexOf(":")) : node;
 
          if((Tool.isEmptyString(clusterNode) || clusterNode.equals(nodeIp)) &&  isScheduleNode) {
-            try {
-               final String threadDump = serverService.getThreadDump(node);
-               writeThreadDumpResponse(node, response, threadDump);
-               return true;
-            }
-            catch(Exception e) {
-               LOG.error("Failed to generate scheduler thread dump", e);
-            }
+            return node;
          }
       }
 
-      return false;
+      return null;
+   }
+
+   /**
+    * Resolves the scheduler node of a scheduler dump request.
+    *
+    * @throws MissingResourceException if no scheduler runs on the host.
+    */
+   private String getRequiredSchedulerNode(String clusterNode, String dumpType)
+      throws MissingResourceException
+   {
+      String node = resolveSchedulerNode(clusterNode);
+
+      if(node == null) {
+         LOG.warn("Cannot create the scheduler {} dump, no scheduler node found for \"{}\"",
+                  dumpType, clusterNode);
+         Catalog catalog = Catalog.getCatalog();
+         throw new MissingResourceException(Tool.isEmptyString(clusterNode) ?
+            catalog.getString("em.schedule.dump.noSchedulerRunning") :
+            catalog.getString("em.schedule.dump.noScheduler", clusterNode));
+      }
+
+      return node;
    }
 
    @Secured(
@@ -322,12 +396,18 @@ public class ServerMonitoringController {
       )
    )
    @PostMapping("/api/em/monitoring/scheduler/get-heap-dump")
-   public void getSchedulerHeapDump(@RequestBody HeapDumpRequest request) {
+   public void getSchedulerHeapDump(@RequestBody HeapDumpRequest request)
+      throws MissingResourceException
+   {
+      // resolve the node before queueing the dump so that the request fails when there is no
+      // scheduler on the host
+      String node = getRequiredSchedulerNode(request.clusterNode(), "heap");
+
       ThreadPool.addOnDemand(new Runnable() {
          @Override
          public void run() {
             try {
-               writeSchedulerHeapDump(request.clusterNode());
+               writeHeapDump(node);
             }
             catch(Exception e) {
                LOG.error("Failed to get scheduler heap dump", e);
@@ -336,18 +416,20 @@ public class ServerMonitoringController {
       });
    }
 
+   /**
+    * Writes the heap dump of the scheduler on the given host, used as the fallback of the
+    * server heap dump when the host names no server node.
+    *
+    * @return {@code true} if there is a scheduler on the host, {@code false} otherwise.
+    */
    private boolean writeSchedulerHeapDump(String clusterNode)
       throws Exception
    {
+      String node = resolveSchedulerNode(clusterNode);
 
-      for(String node : cluster.getClusterNodes()) {
-         boolean isScheduleNode = Boolean.TRUE.equals(cluster.getClusterNodeProperty(node, "scheduler"));
-         String nodeIp = node != null && node.contains(":") ? node.substring(0, node.indexOf(":")) : node;
-
-         if((Tool.isEmptyString(clusterNode) || clusterNode.equals(nodeIp)) &&  isScheduleNode) {
-            writeHeapDump(node);
-            return true;
-         }
+      if(node != null) {
+         writeHeapDump(node);
+         return true;
       }
 
       return false;
