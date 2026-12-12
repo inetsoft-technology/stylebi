@@ -173,6 +173,15 @@ export abstract class ChartObjectAreaBase<T extends ChartObject>
    // instead: all canvases are measured first, which takes one layout, then drawn.
    private static pendingPaints = new Map<ChartObjectAreaBase<any>, ChartRegion[]>();
 
+   /**
+    * Forget every paint that is waiting. A page never needs this, an area is dropped when it is
+    * destroyed; tests that drop timers (clearAllTimers) or never destroy an area use it so a
+    * request left in the queue is not painted by a later test's flush.
+    */
+   public static discardPendingPaints(): void {
+      ChartObjectAreaBase.pendingPaints.clear();
+   }
+
    private static schedulePaint(area: ChartObjectAreaBase<any>, regions: ChartRegion[]): void {
       // the latest request of an area replaces its earlier one, the result would be the same
       ChartObjectAreaBase.pendingPaints.delete(area);
@@ -187,7 +196,9 @@ export abstract class ChartObjectAreaBase<T extends ChartObject>
          return;
       }
 
-      const batch = Array.from(ChartObjectAreaBase.pendingPaints);
+      // an area whose canvas is gone (destroyed, or its view torn down) has nothing to paint
+      const batch = Array.from(ChartObjectAreaBase.pendingPaints)
+         .filter(([area]) => !!area.objectCanvas);
       ChartObjectAreaBase.pendingPaints = new Map();
       const rects = batch.map(([area]) => area.measureCanvas());
 
@@ -259,6 +270,8 @@ export abstract class ChartObjectAreaBase<T extends ChartObject>
    }
 
    ngOnDestroy(): void {
+      // do not keep a destroyed area alive in the queue, or paint it
+      ChartObjectAreaBase.pendingPaints.delete(this);
       this.subscriptions.unsubscribe();
       this.subscriptions = null;
       this.cleanup();

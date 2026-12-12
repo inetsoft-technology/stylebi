@@ -21,6 +21,7 @@
 import { getTestBed } from "@angular/core/testing";
 import { afterAll, afterEach, beforeAll, beforeEach, vi } from "vitest";
 import { server } from "@test-mocks/server";
+import { ChartObjectAreaBase } from "./app/graph/objects/chart-object-area-base";
 
 // With isolate off, a worker runs about 140 TL files in one process. Its retained heap grew from
 // about 150 MB to 1.4 GB, mostly from the testing-library fixtures fixed below; it still grows
@@ -63,6 +64,11 @@ if(!atlCleanup.wrapped) {
 }
 
 afterEach(() => atlCleanup.fn?.());
+
+// Chart areas queue their selection paint in a static map that one timer flushes. A spec that drops
+// timers (vi.clearAllTimers) or never destroys its area leaves a request behind, and the next
+// spec's flush would paint it against a canvas mock that is gone. Empty the queue after each test.
+afterEach(() => ChartObjectAreaBase.discardPendingPaints());
 
 // Spec files in a worker share one jsdom window, so a value one file leaves in web storage (e.g.
 // the schedule condition history written by SimpleScheduleDialog.ok()) is read by the next file.

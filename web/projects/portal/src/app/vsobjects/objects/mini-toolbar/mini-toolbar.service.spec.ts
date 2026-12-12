@@ -245,4 +245,15 @@ describe("MiniToolbarService.getActionsWidth root font size", () => {
 
       expect(spy).toHaveBeenCalledTimes(1);
    });
+
+   it("should remove its resize listener when destroyed", () => {
+      const service = new MiniToolbarService({ runOutsideAngular: (f: any) => f() } as any);
+      const remove = vi.spyOn(window, "removeEventListener");
+      service.getActionsWidth(
+         [{ visible: true, actions: [{ visible: () => true }] }] as any);
+
+      service.ngOnDestroy();
+
+      expect(remove).toHaveBeenCalledWith("resize", expect.any(Function));
+   });
 });

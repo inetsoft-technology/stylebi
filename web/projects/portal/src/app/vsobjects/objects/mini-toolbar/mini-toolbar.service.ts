@@ -15,7 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { Injectable, NgZone } from "@angular/core";
+import { Injectable, NgZone, OnDestroy } from "@angular/core";
 import { ResizeSensor } from "css-element-queries";
 import { fromEvent, Observable, Subscription, TeardownLogic } from "rxjs";
 import { AssemblyActionGroup } from "../../../common/action/assembly-action-group";
@@ -154,7 +154,7 @@ export function isAnchoredChromeSuppressed(objectType: string, vizModern: boolea
 }
 
 @Injectable()
-export class MiniToolbarService {
+export class MiniToolbarService implements OnDestroy {
    private rootFontSize: number;
    private rootFontSizeListener: () => void = null;
    private listeners = new Map<HTMLElement, Observable<any>>();
@@ -165,6 +165,13 @@ export class MiniToolbarService {
    private unfreezeTimer: any;
 
    constructor(private zone: NgZone) {
+   }
+
+   ngOnDestroy(): void {
+      if(this.rootFontSizeListener) {
+         window.removeEventListener("resize", this.rootFontSizeListener);
+         this.rootFontSizeListener = null;
+      }
    }
 
    hideMiniToolbar(assemblyName: string, visited: boolean = false) {

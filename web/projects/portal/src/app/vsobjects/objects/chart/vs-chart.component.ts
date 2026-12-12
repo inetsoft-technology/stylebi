@@ -248,6 +248,8 @@ export class VSChart extends AbstractVSObject<VSChartModel>
    // the server said a new model is coming for this chart only (e.g. a brush), as opposed to a
    // user Refresh that restarts every chart; the next model is then handled like a Refresh's
    private reloadRequested: boolean = false;
+   private reloadTimer: ReturnType<typeof setTimeout> = null;
+   private static readonly RELOAD_WAIT_MS = 60000;
    private refreshAreasApplied: boolean = false;
    // the plot of a Refresh arrived while the chart was visible, so its entrance animation was seen
    private plotSeenOnArrival: boolean = false;
@@ -269,6 +271,8 @@ export class VSChart extends AbstractVSObject<VSChartModel>
       {
          this.refreshGenerationSeen = this.chartService.refreshGeneration;
          this.reloadRequested = false;
+         clearTimeout(this.reloadTimer);
+         this.reloadTimer = null;
          this.discardSnapshot = true;
          this.startRefreshHold();
       }
@@ -1326,6 +1330,8 @@ export class VSChart extends AbstractVSObject<VSChartModel>
 
       clearTimeout(this.refreshHoldTimer);
       this.refreshHoldTimer = null;
+      clearTimeout(this.reloadTimer);
+      this.reloadTimer = null;
       this.subscriptions.unsubscribe();
 
       if(this.actionSubscription) {
@@ -1621,6 +1627,14 @@ export class VSChart extends AbstractVSObject<VSChartModel>
       this.reloadRequested = true;
       this.plotSeenOnArrival = false;
       this.chartArea?.clearTiles();
+
+      // if the model never comes (the request failed), do not let a much later, unrelated model be
+      // treated as the reload's
+      clearTimeout(this.reloadTimer);
+      this.reloadTimer = setTimeout(() => {
+         this.reloadTimer = null;
+         this.reloadRequested = false;
+      }, VSChart.RELOAD_WAIT_MS);
    }
 
    processClearMapPanCommand(command: ClearMapPanCommand): void {
