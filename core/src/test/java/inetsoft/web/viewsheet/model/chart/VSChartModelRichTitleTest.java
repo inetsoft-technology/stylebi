@@ -213,6 +213,12 @@ class VSChartModelRichTitleTest {
       assertTrue(model.getTitleFormat().getHeight() < atPixelSize,
                  "the title no longer wraps in max mode");
       assertEquals(300, model.getTitleFormat().getWidth(), 0, "the width is kept");
+
+      Insets borders = info.getFormat() == null ? null : info.getFormat().getBorders();
+      float lines = borders == null ? 0 : Common.getLineWidth(borders.top) +
+         Common.getLineWidth(borders.bottom);
+      Dimension plot = VSUtil.getContentSize(assembly, info.getMaxSize());
+      assertEquals((int) (262 - lines - model.getTitleFormat().getHeight()), plot.height);
    }
 
    private static ChartVSAssembly wrapping(int pixelWidth) throws Exception {

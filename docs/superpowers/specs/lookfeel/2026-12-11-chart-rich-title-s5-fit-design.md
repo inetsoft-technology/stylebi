@@ -114,6 +114,10 @@ not:   Open deals by stage and owner, fiscal          even:   Open deals by stag
        year 2027 to date                                      fiscal year 2027 to date
 ```
 
+The example's break is at the layout tests' measurer widths. With a real font the same rule (the wider line as short as
+possible) can place the break a word earlier, e.g. Roboto italic 12 at a 274 px cell gives "Open deals by stage and" /
+"owner, fiscal year 2027 to date".
+
 When it would need a third line, line 1 takes as much as fits and line 2 is fitted by §3.1's order (cut with "…").
 
 **Q5. "Value run" is offered on text runs only** ("text runs only"). Badges keep the Q3 rule: they stay until the
@@ -156,7 +160,7 @@ cell keeps its box: fitting changes a row's height only through wrapping, and no
 keeps the height and baseline it had before fitting, even when its value run shrinks.
 
 **C2. The floor.** N5: the larger of the title format's font size (what a run with no font of its own gets) and 10 px,
-both after the layout's font scale (slice 2 C6), so a print layout scaled to 0.8 floors at 8 px. A value run whose own
+both after the layout's font scale (slice 2 C6), so a print layout scaled to 0.8 floors at 8 px. The floor is rounded up to a whole pixel, so the browser, which draws integer pixel sizes, draws exactly the measured floor (an 11 px title font at 0.8 is 8.8, so 9). A value run whose own
 size is at or below the floor never shrinks (and never grows); it can still switch to compact.
 
 **C3. Shrink steps.** Whole pixels: the run's own size (which may be fractional after the font scale), then each whole

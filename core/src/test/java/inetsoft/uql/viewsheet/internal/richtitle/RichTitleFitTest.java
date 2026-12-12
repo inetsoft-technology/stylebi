@@ -251,6 +251,36 @@ class RichTitleFitTest {
    }
 
    @Test
+   void aBareEllipsisThatFitsStillLetsTheLabelGo() {
+      TitleCell cell = fillCell();
+      run(cell, "ABC", F10);
+      run(cell, " xyz", F10);
+      assertEquals(List.of("ABC"), texts(line(22)));
+   }
+
+   @Test
+   void aDroppedBadgeGivesTheValueItsFullTextBackWhenItFits() {
+      TitleCell cell = fillCell();
+      value(cell, "$4,823,117", "$4.82M", F30, 10);
+      badge(cell, "12.4%", F10);
+      ResolvedLine line = line(60);
+      assertEquals(List.of("$4,823,117"), texts(line));
+      assertEquals(12f, size(line.getRuns().get(0)));
+      assertEquals(60, line.getWidth());
+   }
+
+   @Test
+   void aDroppedBadgeLeavesTheValueCompactWhenTheFullTextCannotFit() {
+      TitleCell cell = fillCell();
+      value(cell, "$4,823,117", "$4.82M", F30, 10);
+      badge(cell, "12.4%", F10);
+      ResolvedLine line = line(45);
+      assertEquals(List.of("$4.82M"), texts(line));
+      assertEquals(15f, size(line.getRuns().get(0)));
+      assertEquals(45, line.getWidth());
+   }
+
+   @Test
    void aFractionalSizeStepsDownToWholePixels() {
       value(fillCell(), "$4.82M", null, F10.deriveFont(22.4f), 10);
       assertEquals(20f, size(line(60).getRuns().get(0)));

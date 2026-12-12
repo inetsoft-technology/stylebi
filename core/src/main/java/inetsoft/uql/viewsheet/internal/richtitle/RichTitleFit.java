@@ -327,7 +327,7 @@ final class RichTitleFit {
             return true;
          }
 
-         // a symbol or badge between two labels led the label that goes
+         // a symbol or badge between two labels preceded the label that goes
          int prev = lastLabel(zone, i);
          int from = prev < 0 ? i : prev + 1;
 

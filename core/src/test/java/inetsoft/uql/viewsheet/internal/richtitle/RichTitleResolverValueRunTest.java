@@ -89,7 +89,7 @@ class RichTitleResolverValueRunTest {
 
    @Test
    void theFloorFollowsTheFontScale() {
-      assertEquals(8.8f, content(valueRun(), format(11, 0.8f)).getFloor(), 0.001f);
+      assertEquals(9f, content(valueRun(), format(11, 0.8f)).getFloor(), 0.001f);
    }
 
    @Test

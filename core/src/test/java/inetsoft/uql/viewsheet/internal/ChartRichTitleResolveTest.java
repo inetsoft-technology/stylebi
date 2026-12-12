@@ -155,6 +155,22 @@ class ChartRichTitleResolveTest {
    }
 
    @Test
+   void aChangedTitleFormatMissesWithTheRichTitleUntouched() {
+      ChartVSAssemblyInfo info = marked();
+      info.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH).getDefaultFormat()
+         .setForeground(Color.MAGENTA);
+      info.setRichTitle(oneRun(null, null));
+      ResolvedRichTitle first = info.resolveRichTitle(400);
+      assertEquals(Color.MAGENTA, first(first).getAwtColor());
+
+      info.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH).getDefaultFormat()
+         .setForeground(Color.GREEN);
+      ResolvedRichTitle changed = info.resolveRichTitle(400);
+      assertNotSame(first, changed);
+      assertEquals(Color.GREEN, first(changed).getAwtColor());
+   }
+
+   @Test
    void aCloneStartsWithAnEmptyCache() {
       ChartVSAssemblyInfo info = wrapping();
       ResolvedRichTitle orig = info.resolveRichTitle(300);

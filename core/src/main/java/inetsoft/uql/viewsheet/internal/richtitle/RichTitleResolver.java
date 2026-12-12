@@ -153,7 +153,8 @@ public final class RichTitleResolver {
          return 11;
       }
 
-      return Math.max(font.getSize2D(), 10 * titleFormat.getRScaleFont());
+      // the browser draws whole pixels
+      return (float) Math.ceil(Math.max(font.getSize2D(), 10 * titleFormat.getRScaleFont()));
    }
 
    private static RunContent badge(BadgeRun run, VSCompositeFormat titleFormat, Color inherited,

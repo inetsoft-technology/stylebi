@@ -4535,6 +4535,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    private transient boolean legendCountPending = false;
    private transient boolean drillCountGuard = false;
    private transient boolean drillCountPending = false;
+   // fitted titles; a clone starts empty
    private transient ResolvedTitleCache richTitleCache;
    private transient List<String> seededLegendKey;
    // the viewer's Gantt collapse level; null is fully expanded. Not saved, a clone carries it
