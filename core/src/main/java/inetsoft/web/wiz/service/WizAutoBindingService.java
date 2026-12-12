@@ -23,6 +23,7 @@ import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.VSTableLens;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.graph.GraphUtil;
+import inetsoft.report.composition.graph.VGraphPair;
 import inetsoft.report.internal.graph.ChangeChartTypeProcessor;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
@@ -4080,6 +4081,9 @@ public class WizAutoBindingService {
       VSChartInfo vsChartInfo = info.getVSChartInfo();
       AestheticRef colorField = vsChartInfo == null ? null : vsChartInfo.getColorField();
       CreateViewsheetResult result;
+      // What the caller must be told about a dimension-colour request that still applied (pinned values
+      // that kept their colour, keys that matched nothing, charts that follow the change).
+      List<ApplyWarning> colorWarnings = new ArrayList<>();
 
       // The copy (when one was made) has already been added to rvs.getViewsheet() and marked primary —
       // demotedOriginal/rollbackCopy stay non-null only in that case. Nothing through persistViewsheet
@@ -4107,7 +4111,14 @@ public class WizAutoBindingService {
             applyGradient(colorField, request);
          }
          else {
-            applyCategoricalColors(colorField, request);
+            // A dimension on color. Viewsheet.sharedFrames caches the frame the FIRST render of this
+            // column produced and VSFrameVisitor.createVisualFrame swaps it back in (and writes it over the
+            // design frame), so without this clear the new frame is discarded on the next render. Pure
+            // cache invalidation, as every other colour-channel writer does, so the copy rollback below
+            // does not undo it. Bug #83880.
+            rvs.getViewsheet().clearSharedFrames();
+            applyCategoricalColors(
+               rvs.getViewsheet(), chart, colorField, request, rollbackCopy != null, colorWarnings);
          }
 
          info.setRTChartDescriptor(null);
@@ -4153,6 +4164,15 @@ public class WizAutoBindingService {
 
       if(result == null) {
          result = new CreateViewsheetResult();
+      }
+
+      colorWarnings.forEach(result::addWarning);
+
+      if(request.getCategoryColors() != null && !request.getCategoryColors().isEmpty() &&
+         colorField != null && colorField.getDataRef() != null &&
+         !(colorField.getDataRef() instanceof VSChartAggregateRef))
+      {
+         warnUnknownCategoryKeys(rvs, targetAssemblyName, colorField, request, result);
       }
 
       // After the last change, the fetch and the persist, outside the rollback try and not inside
@@ -4492,9 +4512,34 @@ public class WizAutoBindingService {
    /**
     * Applies categorical colors to a dimension that is bound to the color aesthetic. Every fit check ran
     * in validateColorRequest before any mutation, so this only has to apply.
+    *
+    * Semantics (Bug #83880), for a chart that may already have rendered:
+    *  - paletteName / colorList REPLACE the earlier per-value colours of the frame (the palette clone
+    *    starts empty; for a list the frame's static assignments are dropped first, because the render
+    *    writes every assigned colour back into the design frame and getColor prefers them to the list);
+    *  - categoryColors alone MERGES into the existing colours; combined with a palette or list it is
+    *    applied on top of them;
+    *  - the previous frame's shareColors / useGlobal flags survive (a colour call must not silently change
+    *    sharing; a palette clone would otherwise reset both to true);
+    *  - viewsheet-level pins (Viewsheet.dimensionColors, the Composer's "fixed mapping") are re-imposed by
+    *    the renderer over the frame while useGlobal, so a named pinned value is updated in the pin set
+    *    (in place only) and a palette / list reports the pinned values that kept their colour;
+    *  - a copy is never allowed to share colours with the original (shareColors=false) and never writes
+    *    the viewsheet-level pins, or the original chart would adopt the copy's colours.
     */
-   private void applyCategoricalColors(AestheticRef colorField, ChartColorsRequest request) {
-      if(request.getPaletteName() != null) {
+   private void applyCategoricalColors(Viewsheet vs, ChartVSAssembly target, AestheticRef colorField,
+                                       ChartColorsRequest request, boolean copy,
+                                       List<ApplyWarning> warnings)
+   {
+      boolean hasPalette = request.getPaletteName() != null;
+      boolean hasList = request.getColorList() != null && !request.getColorList().isEmpty();
+      boolean hasCategories = request.getCategoryColors() != null &&
+         !request.getCategoryColors().isEmpty();
+      CategoricalColorFrame prev = colorField.getVisualFrame() instanceof CategoricalColorFrame cat ?
+         cat : null;
+      CategoricalColorFrame frame;
+
+      if(hasPalette) {
          CategoricalColorFrame palette = ColorPalettes.getPalette(request.getPaletteName());
 
          if(palette == null) {
@@ -4504,33 +4549,170 @@ public class WizAutoBindingService {
          }
 
          // Clone: getPalette() returns the shared singleton frame; never set/mutate it directly.
-         colorField.setVisualFrame((CategoricalColorFrame) palette.clone());
+         frame = (CategoricalColorFrame) palette.clone();
+
+         if(prev != null) {
+            frame.setShareColors(prev.isShareColors());
+            frame.setUseGlobal(prev.isUseGlobal());
+         }
+      }
+      else {
+         frame = prev != null ? prev : new CategoricalColorFrame();
       }
 
-      if(request.getColorList() != null && !request.getColorList().isEmpty()) {
-         CategoricalColorFrame frame = asCategoricalFrame(colorField);
+      if(hasList) {
          Color[] colors = request.getColorList().stream()
             .map(WizAutoBindingService::parseColor)
             .toArray(Color[]::new);
+         frame.clearStatic();
          frame.setDefaultColors(colors);
-         colorField.setVisualFrame(frame);
       }
 
-      if(request.getCategoryColors() != null && !request.getCategoryColors().isEmpty()) {
-         CategoricalColorFrame frame = asCategoricalFrame(colorField);
-
+      if(hasCategories) {
          for(Map.Entry<String, String> e : request.getCategoryColors().entrySet()) {
             frame.setColor(Tool.getData(colorField.getDataType(), e.getKey()), parseColor(e.getValue()));
          }
+      }
 
-         colorField.setVisualFrame(frame);
+      if(copy) {
+         // With shareColors the copy's frame becomes the column's shared frame and the ORIGINAL chart
+         // adopts its colours on its next render (and writes them into its own design frame).
+         frame.setShareColors(false);
+      }
+
+      String column = colorField.getFullName();
+      Map<String, Color> pins = frame.isUseGlobal() ? vs.getDimensionColors(column) : Map.of();
+
+      if(!pins.isEmpty()) {
+         Set<String> keptPinned = new TreeSet<>(pins.keySet());
+         Set<String> conflict = new TreeSet<>();
+
+         if(hasCategories) {
+            conflict.addAll(request.getCategoryColors().keySet());
+            conflict.retainAll(pins.keySet());
+         }
+
+         if(!conflict.isEmpty() && copy) {
+            // A pin write is viewsheet-wide, so it would recolour the original. Detach the copy from the
+            // pins instead; its pinned values then follow the palette / list / named colours.
+            frame.setUseGlobal(false);
+            keptPinned.clear();
+            warnings.add(new ApplyWarning("categoryColors", "Value(s) " + quote(conflict) +
+               " are pinned for '" + column + "' at viewsheet level. The copy no longer follows the " +
+               "pinned colours (useGlobal=false) so the requested colours show; the original chart and " +
+               "the pins are unchanged."));
+         }
+         else if(!conflict.isEmpty()) {
+            Map<String, Color> merged = new HashMap<>(pins);
+
+            for(String key : conflict) {
+               merged.put(key, parseColor(request.getCategoryColors().get(key)));
+            }
+
+            vs.setDimensionColors(column, merged);
+            keptPinned.removeAll(conflict);
+            warnings.add(new ApplyWarning("categoryColors", "Value(s) " + quote(conflict) +
+               " are pinned for '" + column + "' at viewsheet level, so the pin was updated to the " +
+               "requested colour. Other charts coloured by '" + column + "' now show it too."));
+         }
+
+         if(!keptPinned.isEmpty() && (hasPalette || hasList)) {
+            warnings.add(new ApplyWarning(hasPalette ? "paletteName" : "colorList",
+               "Value(s) " + quote(keptPinned) + " are pinned for '" + column + "' at viewsheet level " +
+               "and kept their pinned colour; the " + (hasPalette ? "palette" : "list") +
+               " applies to the other values. Name a pinned value in categoryColors to change it."));
+         }
+      }
+
+      colorField.setVisualFrame(frame);
+
+      if(!copy && frame.isShareColors()) {
+         List<String> followers = new ArrayList<>();
+
+         for(Assembly other : vs.getAssemblies()) {
+            if(other != target && other instanceof ChartVSAssembly oc &&
+               oc.getVSChartInfo() != null && oc.getVSChartInfo().getColorField() != null)
+            {
+               AestheticRef of = oc.getVSChartInfo().getColorField();
+
+               if(of.getVisualFrame() instanceof CategoricalColorFrame ocf && ocf.isShareColors() &&
+                  column.equals(of.getFullName()))
+               {
+                  followers.add(oc.getName());
+               }
+            }
+         }
+
+         if(!followers.isEmpty()) {
+            warnings.add(new ApplyWarning("sharedColors", "Chart(s) " + quote(followers) +
+               " colour '" + column + "' with shared colours and follow this change on their next render."));
+         }
+      }
+
+      if(target.getVSChartInfo() != null && target.getVSChartInfo().isMultiAesthetic()) {
+         warnings.add(new ApplyWarning("multiStyle", "This chart colours each measure separately " +
+            "(multi-style); the colour was set on its chart-level colour field and may not change " +
+            "the rendered marks."));
       }
    }
 
-   /** Returns the color field's current CategoricalColorFrame, or a fresh one if it isn't categorical. */
-   private CategoricalColorFrame asCategoricalFrame(AestheticRef colorField) {
-      VisualFrame frame = colorField.getVisualFrame();
-      return frame instanceof CategoricalColorFrame cat ? cat : new CategoricalColorFrame();
+   private static String quote(Collection<String> values) {
+      return values.stream().map(v -> "'" + v + "'").collect(Collectors.joining(", "));
+   }
+
+   /**
+    * A categoryColors key that equals no value of the colour field is otherwise a silent no-op (the
+    * frame just keeps an assignment for a value that never occurs). Reads the values the chart actually
+    * rendered with, so it runs after fetchAssemblyData. Best effort: never throws, adds nothing when the
+    * rendered frame cannot be read.
+    */
+   private void warnUnknownCategoryKeys(RuntimeViewsheet rvs, String assemblyName,
+                                        AestheticRef colorField, ChartColorsRequest request,
+                                        CreateViewsheetResult result)
+   {
+      try {
+         ViewsheetSandbox box = rvs.getViewsheetSandbox().orElse(null);
+
+         if(box == null) {
+            return;
+         }
+
+         VGraphPair pair = box.getVGraphPair(assemblyName, true, null);
+
+         if(pair == null || pair.getEGraph() == null || pair.getEGraph().getElementCount() == 0) {
+            return;
+         }
+
+         ColorFrame rendered = pair.getEGraph().getElement(0).getColorFrame();
+
+         if(!(rendered instanceof CategoricalColorFrame cat) || cat.getScale() == null) {
+            return;
+         }
+
+         Set<String> values = new LinkedHashSet<>();
+
+         for(Object v : cat.getScale().getValues()) {
+            values.add(Tool.getDataString(v));
+         }
+
+         if(values.isEmpty()) {
+            return;
+         }
+
+         List<String> unknown = request.getCategoryColors().keySet().stream()
+            .filter(k -> !values.contains(k)).sorted().collect(Collectors.toList());
+
+         if(!unknown.isEmpty()) {
+            result.addWarning("categoryColors", "Key(s) " + quote(unknown) + " match no value of '" +
+               colorField.getFullName() + "' on this chart (matching is exact, case-sensitive), so " +
+               "nothing was coloured for them. Values: " +
+               values.stream().limit(20).map(v -> "'" + v + "'").collect(Collectors.joining(", ")) +
+               (values.size() > 20 ? ", ..." : ""));
+         }
+      }
+      catch(Exception ex) {
+         LOG.debug("setChartColors: could not check categoryColors keys against the rendered values", ex);
+      }
    }
 
    /**
