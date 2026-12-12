@@ -69,4 +69,10 @@ describe("table and crosstab sort button / drill chip pill look", () => {
       expect(block).toContain(".table-cell__icons { display: none; }");
       expect(block).toMatch(/\.table-cell__icons:has\(> \*\)\s*\{[^}]*top: 50%;[^}]*translateY\(-50%\)/);
    });
+
+   it("draws the narrow-column multi-sort badge as the same capsule, only narrower", () => {
+      // no radial-gradient circle special case is left for .sort-narrow (the old 20px circle)
+      expect(block).not.toMatch(/\.sort-narrow\s*\{[^}]*radial-gradient/);
+      expect(block).toMatch(/\.sort-narrow\s*\{\s*width: 30px;/);
+   });
 });
