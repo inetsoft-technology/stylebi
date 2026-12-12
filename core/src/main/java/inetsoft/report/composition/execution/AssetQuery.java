@@ -912,9 +912,26 @@ public abstract class AssetQuery extends PreAssetQuery {
     */
    public TableLens getTableLens(VariableTable vars) throws Exception {
       try(SlotClaim.Build ignored = openScriptBuild()) {
-         return GroupedThread.runWithRecordContext(this::getLogRecord,
-                                                   () -> this.doGetTableLens(vars));
+         fetchTime = 0L;
+         TableLens lens = GroupedThread.runWithRecordContext(this::getLogRecord,
+                                                             () -> this.doGetTableLens(vars));
+
+         // bug #83868: remember when the data of this table was fetched
+         if(lens != null && fetchTime > 0 && box != null) {
+            box.recordFetch(getTable().getName(), fetchTime, false);
+         }
+
+         return lens;
       }
+   }
+
+   /**
+    * Get the time the data of a table lens was fetched: a shared result carries the time its
+    * query ran, anything else was fetched now.
+    */
+   private static long getFetchTime(TableLens lens) {
+      return lens instanceof TableFilter2 ? ((TableFilter2) lens).getTimestamp() :
+         System.currentTimeMillis();
    }
 
    /**
@@ -1014,6 +1031,8 @@ public abstract class AssetQuery extends PreAssetQuery {
 
                   base = cached;
                }
+
+               fetchTime = getFetchTime(base);
             }
             catch(ConfirmException | CancelledException | MVExecutionException ex) {
                throw ex;
@@ -1093,6 +1112,7 @@ public abstract class AssetQuery extends PreAssetQuery {
          }
          else {
             fixColumnSelection(base, vars);
+            fetchTime = getFetchTime(base);
          }
       }
 
@@ -5455,6 +5475,7 @@ public abstract class AssetQuery extends PreAssetQuery {
    private boolean limitTime = true;
    private QueryManager qmgr = null;
    private boolean mexecuted; // true if this is for meta data only
+   private volatile long fetchTime; // when the data of the last getTableLens was fetched
    private Set<String> formulaCols;
    private Boolean sortPushedWithoutMV;
    private JDBCQuery pushdownQuery; // the query pushdowned grouping/aggregation for report-worksheet.

@@ -860,6 +860,13 @@ public class TableFilter2 extends AbstractTableLens
       setTable(table);
    }
 
+   /**
+    * Get the time this result was fetched (it travels with the result and its copies).
+    */
+   public long getTimestamp() {
+      return ts;
+   }
+
    private static final Logger LOG =
       LoggerFactory.getLogger(TableFilter2.class);
    private TableLens table;

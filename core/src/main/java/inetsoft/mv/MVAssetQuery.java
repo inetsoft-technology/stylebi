@@ -456,6 +456,23 @@ public class MVAssetQuery extends AssetQuery {
     */
    @Override
    public TableLens getTableLens(VariableTable vars) throws Exception {
+      TableLens lens = getTableLens0(vars);
+
+      // bug #83868: an MV table counts its MV creation time as the fetch time. The MV is
+      // decided here, where the MV query was chosen, not from TableFilter2.getMV().
+      if(lens != null && !AssetQuerySandbox.isDesignMode(mode) && box != null) {
+         RuntimeMV rinfo = getRuntimeTable().getRuntimeMV();
+         long time = rinfo == null ? 0L : rinfo.getMVLastUpdateTime();
+
+         if(time > 0) {
+            box.recordFetch(getTable().getName(), time, true);
+         }
+      }
+
+      return lens;
+   }
+
+   private TableLens getTableLens0(VariableTable vars) throws Exception {
       if(AssetQuerySandbox.isDesignMode(mode)) {
          return this.getDesignTableLens(vars);
       }
