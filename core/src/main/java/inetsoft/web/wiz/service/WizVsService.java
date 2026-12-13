@@ -43,6 +43,7 @@ import inetsoft.report.composition.graph.VSDataSet;
 import inetsoft.report.filter.Highlight;
 import inetsoft.report.filter.HighlightGroup;
 import inetsoft.report.filter.TextHighlight;
+import inetsoft.report.internal.graph.ChangeChartTypeProcessor;
 import inetsoft.report.internal.graph.MapData;
 import inetsoft.report.internal.graph.MapHelper;
 import inetsoft.sree.security.IdentityID;
@@ -485,6 +486,148 @@ public class WizVsService {
 
       if(copyNote != null) {
          result.setNote(copyNote);
+      }
+
+      return result;
+   }
+
+   /**
+    * Removes the date comparison from an existing runtime chart, in place, and returns the
+    * recomputed result in the same shape as {@code /viewsheet/create}.
+    *
+    * <p>Mirrors {@code DateComparisonDialogService.clearDateComparison} /
+    * {@code setDateComparison(..., null, null, ...)}: drop the comparison info and any share-from,
+    * re-resolve the auto chart type and its shape field, re-run, clean the share dependencies of
+    * other assemblies, then fix the visual frames. An assembly with no comparison is not an error:
+    * the current result is returned with a note.
+    */
+   public CreateViewsheetResult clearDateComparison(ClearDateComparisonModel model, Principal user)
+      throws Exception
+   {
+      String requestedRuntimeId = model.getRuntimeId();
+      RuntimeViewsheet rvs = WizUtil.getViewsheetOrRestore(
+         viewsheetService, requestedRuntimeId, model.getViewsheetIdentifier(), user);
+      boolean restored = !Objects.equals(requestedRuntimeId, rvs.getID());
+      Viewsheet vs = getValidatedViewsheet(rvs);
+      VSAssembly assembly = resolveChartAssembly(vs, model.getAssemblyName());
+      final String assemblyName = assembly.getName();
+      VSAssemblyInfo assemblyInfo = assembly.getVSAssemblyInfo();
+
+      if(!(assemblyInfo instanceof DateCompareAbleAssemblyInfo)) {
+         throw new IllegalArgumentException(
+            "Assembly '" + assemblyName + "' does not support date comparison");
+      }
+
+      DateCompareAbleAssemblyInfo dinfo = (DateCompareAbleAssemblyInfo) assemblyInfo;
+      int sampleMaxRows = model.getSampleMaxRows() != null ? model.getSampleMaxRows() : 0;
+      boolean hadComparison = dinfo.getDateComparisonInfo() != null ||
+         !Tool.isEmptyString(dinfo.getComparisonShareFrom());
+      CreateViewsheetResult result;
+
+      if(!hadComparison) {
+         result = executeAndExtract(rvs, assembly, sampleMaxRows);
+         result.setBinding(collectFlatBinding(assembly));
+         fillAssemblyState(rvs, assembly, user, result);
+         result.setAssemblyName(assembly.getName());
+         result.setHasData(computeHasData(vs.getViewsheetInfo().isMetadata(), result));
+
+         if(restored) {
+            result.setRuntimeId(rvs.getID());
+         }
+
+         result.setNote("Assembly '" + assemblyName + "' has no date comparison; nothing was cleared.");
+         return result;
+      }
+
+      // Everything below mutates the live runtime, and nothing is durable until persistViewsheet
+      // returns. Snapshot what the clear can touch: this assembly's whole info (comparison, share-from,
+      // chart type, shape/color frames - the native service works on a clone for the same reason) and
+      // the share-from of every other assembly (cleanShareDependencies / updateNestedShareFrom).
+      VSAssemblyInfo infoSnapshot = assemblyInfo.clone();
+      Map<String, String> shareFromSnapshot = new HashMap<>();
+
+      for(Assembly other : vs.getAssemblies()) {
+         if(other instanceof VSAssembly &&
+            ((VSAssembly) other).getVSAssemblyInfo() instanceof DateCompareAbleAssemblyInfo)
+         {
+            shareFromSnapshot.put(
+               other.getName(),
+               ((DateCompareAbleAssemblyInfo) ((VSAssembly) other).getVSAssemblyInfo())
+                  .getComparisonShareFrom());
+         }
+      }
+
+      VSChartInfo chartInfo = assemblyInfo instanceof ChartVSAssemblyInfo ?
+         ((ChartVSAssemblyInfo) assemblyInfo).getVSChartInfo() : null;
+
+      try {
+         // color aesthetic may change (viewsheet-level cache invalidation, not restored on rollback)
+         vs.clearSharedFrames();
+         dinfo.setDateComparisonInfo(null);
+         dinfo.setComparisonShareFrom(null);
+
+         if(chartInfo != null && GraphTypes.CHART_AUTO == chartInfo.getChartType() &&
+            !chartInfo.isMultiStyles())
+         {
+            chartInfo.updateChartType(!chartInfo.isMultiStyles(), chartInfo.getXFields(),
+                                      chartInfo.getYFields());
+            new ChangeChartTypeProcessor(chartInfo.getRTChartType(), chartInfo.getRTChartType(),
+                                         null, chartInfo)
+               .fixShapeField(chartInfo, chartInfo, chartInfo.getRTChartType());
+         }
+
+         result = executeAndExtract(rvs, assembly, sampleMaxRows);
+         DateComparisonUtil.updateNestedShareFrom(vs, assemblyInfo);
+         DateCompareAbleAssemblyInfo.cleanShareDependencies(assemblyName, vs);
+
+         if(assembly instanceof ChartVSAssembly) {
+            try(CategoricalColorFrameContext.Scope scope = CategoricalColorFrameContext.bind(vs)) {
+               GraphUtil.fixVisualFrames(((ChartVSAssembly) assembly).getVSChartInfo());
+            }
+         }
+
+         result.setBinding(collectFlatBinding(assembly));
+         fillAssemblyState(rvs, assembly, user, result);
+         result.setAssemblyName(assembly.getName());
+         result.setHasData(computeHasData(vs.getViewsheetInfo().isMetadata(), result));
+
+         if(restored) {
+            result.setRuntimeId(rvs.getID());
+         }
+
+         if(!Tool.isEmptyString(model.getViewsheetIdentifier())) {
+            result.setViewsheetIdentifier(persistViewsheet(vs, model.getViewsheetIdentifier(), user));
+         }
+      }
+      catch(Exception e) {
+         assembly.setVSAssemblyInfo(infoSnapshot);
+
+         // copyInfo keeps the live chart info when it only differs in runtime state (runtime chart
+         // type, shape field), so put the snapshot's chart info back explicitly.
+         if(infoSnapshot instanceof ChartVSAssemblyInfo) {
+            ((ChartVSAssemblyInfo) assembly.getVSAssemblyInfo())
+               .setVSChartInfo(((ChartVSAssemblyInfo) infoSnapshot).getVSChartInfo());
+         }
+
+         for(Assembly other : vs.getAssemblies()) {
+            if(other instanceof VSAssembly && shareFromSnapshot.containsKey(other.getName())) {
+               ((DateCompareAbleAssemblyInfo) ((VSAssembly) other).getVSAssemblyInfo())
+                  .setComparisonShareFrom(shareFromSnapshot.get(other.getName()));
+            }
+         }
+
+         // executeAndExtract may already have cached the cleared data/graph; drop it so the runtime
+         // does not serve a result that no longer matches the restored comparison.
+         rvs.getViewsheetSandbox().ifPresent(box -> {
+            try {
+               box.resetDataMap(assemblyName);
+               box.clearGraph(assemblyName);
+            }
+            catch(Exception ignore) {
+            }
+         });
+
+         throw e;
       }
 
       return result;
