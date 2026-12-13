@@ -17,6 +17,7 @@
  */
 package inetsoft.web.composer.vs.richtitle;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
 
 import java.io.Serializable;
@@ -142,6 +143,64 @@ public class RichTitlePreviewModel implements Serializable {
       this.runs = runs == null ? new ArrayList<>() : runs;
    }
 
+   /**
+    * @return the chart's colour series in legend order, a hidden colour legend's too; only the
+    *         items the legend hides one by one are left out; empty for none.
+    */
+   public List<RichTitleSeriesModel> getSeries() {
+      return series;
+   }
+
+   public void setSeries(List<RichTitleSeriesModel> series) {
+      this.series = series == null ? new ArrayList<>() : series;
+   }
+
+   /**
+    * @return true if some colour legend of the chart is shown.
+    */
+   public boolean isColorLegendShown() {
+      return colorLegendShown;
+   }
+
+   public void setColorLegendShown(boolean colorLegendShown) {
+      this.colorLegendShown = colorLegendShown;
+   }
+
+   /**
+    * @return true if the dialog offers to hide the colour legend: it shows, and a visible
+    *         text run names each of its series.
+    */
+   public boolean isLegendOffer() {
+      return legendOffer;
+   }
+
+   public void setLegendOffer(boolean legendOffer) {
+      this.legendOffer = legendOffer;
+   }
+
+   /**
+    * @return the generated spoken sentence, whatever alt text the draft sets, or null.
+    */
+   public String getSpoken() {
+      return spoken;
+   }
+
+   public void setSpoken(String spoken) {
+      this.spoken = spoken;
+   }
+
+   /**
+    * @return true if exports add the info text as a footnote: the option is on and the
+    *         title has an info symbol.
+    */
+   public boolean isFootnoteNote() {
+      return footnoteNote;
+   }
+
+   public void setFootnoteNote(boolean footnoteNote) {
+      this.footnoteNote = footnoteNote;
+   }
+
    private ResolvedRichTitle title;
    private boolean dark;
    private int laneWidth;
@@ -153,4 +212,14 @@ public class RichTitlePreviewModel implements Serializable {
    private String plainValue;
    private String flatText;
    private List<RichTitleRunPreview> runs = new ArrayList<>();
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   private List<RichTitleSeriesModel> series = new ArrayList<>();
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   private boolean colorLegendShown;
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   private boolean legendOffer;
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   private String spoken;
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   private boolean footnoteNote;
 }

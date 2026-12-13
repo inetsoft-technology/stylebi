@@ -47,6 +47,8 @@ public final class RichTitleDrafts {
    public static RichTitleDraft fromRichTitle(RichTitle title) {
       RichTitleDraft draft = new RichTitleDraft();
       draft.setRunIdMark(title.getEffectiveRunIdMark());
+      draft.setAltText(title.getAltTextValue());
+      draft.setInfoFootnote(title.isInfoFootnote());
 
       for(TitleColumn column : title.getColumns()) {
          RichTitleDraft.Column c = new RichTitleDraft.Column();
@@ -113,6 +115,7 @@ public final class RichTitleDrafts {
       r.setId(run.getId());
       r.setValue("");
       r.setShape(run.getShape().name());
+      r.setTooltip(run.getTooltipValue());
       copyCommon(run, r);
       return r;
    }
@@ -177,8 +180,18 @@ public final class RichTitleDrafts {
       run.setHideWhenEmpty(r.isHideWhenEmpty());
       run.setDriver(auto || group != null || r.isHideWhenEmpty() ? r.getDriver() : null);
       run.setBreakBefore(r.isBreakBefore());
-      run.setForeground(RunColor.parse(r.getForeground()));
+      run.setForeground(run instanceof BadgeRun ?
+                           plainColor(r.getForeground()) : RunColor.parse(r.getForeground()));
       run.setFont(toFont(r.getFont()));
+   }
+
+   /**
+    * @return the colour, or null when it is missing, unrecognised or follows a series, which
+    *         only a text run's or a symbol's own colour may.
+    */
+   private static RunColor plainColor(String text) {
+      RunColor color = RunColor.parse(text);
+      return color == null || color.getSeries() != null ? null : color;
    }
 
    /**
@@ -236,8 +249,8 @@ public final class RichTitleDrafts {
       RunHighlight rule = new RunHighlight();
       rule.setName(r.getName());
       rule.setConditionGroup(list);
-      rule.setRunForeground(RunColor.parse(r.getForeground()));
-      rule.setRunBackground(RunColor.parse(r.getBackground()));
+      rule.setRunForeground(plainColor(r.getForeground()));
+      rule.setRunBackground(plainColor(r.getBackground()));
       rule.setFont(toFont(r.getFont()));
       return rule;
    }
@@ -321,6 +334,8 @@ public final class RichTitleDrafts {
       }
 
       title.setRunIdMark(draft.getRunIdMark());
+      title.setAltTextValue(draft.getAltText());
+      title.setInfoFootnote(draft.isInfoFootnote());
       title.repairRunIds();
       return title;
    }
@@ -335,8 +350,8 @@ public final class RichTitleDrafts {
 
       if(b != null) {
          CellBox box = new CellBox();
-         box.setBackground(RunColor.parse(b.getBackground()));
-         box.setForeground(RunColor.parse(b.getForeground()));
+         box.setBackground(plainColor(b.getBackground()));
+         box.setForeground(plainColor(b.getForeground()));
          box.setRadius(Math.max(0, b.getRadius()));
          box.setFill(b.isFill());
 
@@ -361,8 +376,10 @@ public final class RichTitleDrafts {
 
             if("badge".equals(r.getType())) {
                BadgeRun badge = new BadgeRun(r.getId(), r.getValue() == null ? "" : r.getValue());
-               badge.setLeading(SymbolShape.of(r.getShape(), null));
-               badge.setBackground(RunColor.parse(r.getBackground()));
+               SymbolShape leading = SymbolShape.of(r.getShape(), null);
+               // an info symbol never leads a badge
+               badge.setLeading(leading == SymbolShape.INFO ? null : leading);
+               badge.setBackground(plainColor(r.getBackground()));
                boolean auto = badge.getLeading() == SymbolShape.AUTO;
                badge.setPolarity(parseEnum(Polarity.class, r.getPolarity(), null));
                badge.setShowStateWord(r.isShowStateWord());
@@ -373,6 +390,15 @@ public final class RichTitleDrafts {
                SymbolRun symbol = new SymbolRun(r.getId(), SymbolShape.of(r.getShape(),
                                                                           SymbolShape.AUTO));
                applyCommon(r, symbol, symbol.getShape() == SymbolShape.AUTO);
+
+               // only an info symbol has a tooltip; it has no driver, so no rule either
+               if(symbol.getShape() == SymbolShape.INFO) {
+                  symbol.setTooltipValue(r.getTooltip());
+                  symbol.setDriver(null);
+                  symbol.setHideWhenEmpty(false);
+                  symbol.setHighlightGroup(null);
+               }
+
                cell.getRuns().add(symbol);
             }
             else if("text".equals(r.getType())) {

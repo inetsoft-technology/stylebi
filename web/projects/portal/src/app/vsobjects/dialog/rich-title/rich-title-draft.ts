@@ -44,7 +44,7 @@ export interface RichTitleBoxDraft {
 }
 
 export type RichTitleRunType = "text" | "symbol" | "badge";
-export type RichTitleShape = "UP" | "DOWN" | "AUTO" | "DOT" | "FLAT";
+export type RichTitleShape = "UP" | "DOWN" | "AUTO" | "DOT" | "FLAT" | "INFO";
 
 export interface RichTitleTone {
    name: string;
@@ -82,6 +82,7 @@ export interface RichTitleRunDraft {
    polarity?: RichTitlePolarity | null;
    showStateWord?: boolean;
    leadingDriver?: string | null;
+   tooltip?: string | null;
 }
 
 export interface RichTitleCellDraft {
@@ -100,6 +101,8 @@ export interface RichTitleDraft {
    rows: RichTitleRowDraft[];
    cells: RichTitleCellDraft[];
    runIdMark: number;
+   altText?: string | null;
+   infoFootnote?: boolean;
 }
 
 export interface RichTitleDialogModel {
@@ -123,6 +126,16 @@ export interface RichTitleRunPreview {
    driverText: string | null;
 }
 
+export interface RichTitleSeriesOption {
+   key: string;
+   label: string;
+   color: string | null;
+   fixed: boolean;
+   measure: boolean;
+   field: string | null;
+   aggregate: string | null;
+}
+
 export interface RichTitlePreviewModel {
    title: RichTitleModel;
    runs: RichTitleRunPreview[];
@@ -135,6 +148,11 @@ export interface RichTitlePreviewModel {
    plainValue: string;
    flatText: string;
    dark: boolean;
+   series?: RichTitleSeriesOption[];
+   colorLegendShown?: boolean;
+   legendOffer?: boolean;
+   spoken?: string | null;
+   footnoteNote?: boolean;
 }
 
 export type RichTitlePreviewOverrides = Omit<RichTitlePreviewRequest, "draft" | "openedPlain">;

@@ -19,13 +19,26 @@ package inetsoft.web.composer.vs.richtitle;
 
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.cluster.*;
+import inetsoft.graph.EGraph;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.WorksheetEngine;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.composition.graph.ChartSeriesTable;
+import inetsoft.report.composition.graph.GraphUtil;
+import inetsoft.report.composition.graph.VGraphPair;
+import inetsoft.report.composition.region.ChartArea;
 import inetsoft.uql.asset.Assembly;
+import inetsoft.uql.asset.ConfirmException;
 import inetsoft.uql.viewsheet.*;
+import inetsoft.uql.viewsheet.graph.ChartDescriptor;
+import inetsoft.uql.viewsheet.graph.LegendDescriptor;
+import inetsoft.uql.viewsheet.graph.LegendsDescriptor;
+import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
+import inetsoft.util.MessageException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.awt.Color;
@@ -33,7 +46,9 @@ import java.awt.Dimension;
 import java.awt.Insets;
 import java.security.Principal;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Opens a chart's title in the rich title dialog and resolves the dialog's drafts.
@@ -122,6 +137,8 @@ public class RichTitleDialogService {
       // a failed expression leaves its run's value null
       RichTitleEvaluation.evaluate(box, assembly, rich.getDynamicValues(), rich);
 
+      ChartSeriesTable table = seriesTable(box, objectId, info);
+      copy.setSeriesColors(table);
       ResolvedRichTitle resolved = copy.resolveRichTitle();
       Insets insets = copy.getRichTitleInsets();
       VSCompositeFormat titleFormat =
@@ -141,7 +158,188 @@ public class RichTitleDialogService {
       model.setPlainValue(RichTitleText.plainValue(rich, titleFormat));
       model.setFlatText(RichTitleText.flatten(rich, titleFormat));
       model.setRuns(runPreviews(rich));
+
+      List<ChartSeriesTable.Entry> entries = legendEntries(table);
+      boolean legendShown = isColorLegendShown(info);
+      model.setSeries(seriesModels(entries));
+      model.setColorLegendShown(legendShown);
+      model.setLegendOffer(legendShown && isLegendOffer(info, rich, entries));
+      // the field's placeholder, so without the author's own sentence
+      RichTitle generated = rich.clone();
+      generated.setAltTextValue(null);
+      model.setSpoken(RichTitleSpeech.sentence(generated, titleFormat));
+      model.setFootnoteNote(rich.isInfoFootnote() && hasShownInfo(rich));
       return model;
+   }
+
+   /**
+    * @return true if some info symbol shows, which needs tooltip text.
+    */
+   private static boolean hasShownInfo(RichTitle rich) {
+      for(TitleRun run : rich.getRuns()) {
+         if(run instanceof SymbolRun && ((SymbolRun) run).getShape() == SymbolShape.INFO &&
+            !run.isHidden())
+         {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   /**
+    * @return the series of the chart's plot, built if needed; none when it can't be built.
+    */
+   private static ChartSeriesTable seriesTable(ViewsheetSandbox box, String objectId,
+                                               ChartVSAssemblyInfo info)
+   {
+      VGraphPair pair = null;
+
+      if(box != null) {
+         try {
+            // the chart-areas size, so neither path rebuilds the other's plot
+            pair = box.getVGraphPair(objectId, true, info.getMaxSize());
+         }
+         catch(MessageException | ConfirmException ex) {
+            LOG.debug("Rich title preview has no plot of {}", objectId, ex);
+         }
+         catch(Exception ex) {
+            LOG.warn("Rich title preview could not build the plot of {}", objectId, ex);
+         }
+      }
+
+      EGraph graph = pair == null || pair.isCancelled() ? null : pair.getEGraph();
+      return ChartSeriesTable.of(graph, info.getVSChartInfo());
+   }
+
+   /**
+    * @return the series in legend order, a hidden colour legend's too; only the items the
+    *         legend hides one by one are left out.
+    */
+   private static List<ChartSeriesTable.Entry> legendEntries(ChartSeriesTable table) {
+      List<ChartSeriesTable.Entry> entries = new ArrayList<>();
+
+      for(ChartSeriesTable.Entry entry : table.getEntries()) {
+         if(!table.isLegendItemHidden(entry.key())) {
+            entries.add(entry);
+         }
+      }
+
+      return entries;
+   }
+
+   static List<RichTitleSeriesModel> seriesModels(List<ChartSeriesTable.Entry> entries) {
+      List<RichTitleSeriesModel> series = new ArrayList<>();
+
+      for(ChartSeriesTable.Entry entry : entries) {
+         SeriesKey key = entry.key();
+         RichTitleSeriesModel model = new RichTitleSeriesModel();
+         model.setKey(key.toAttribute());
+         model.setLabel(entry.label());
+         model.setColor(entry.color() == null ? null : RunColor.fixed(entry.color()).toAttribute());
+         model.setFixed(entry.fixed());
+         model.setMeasure(key.isMeasure());
+         model.setField(key.getField());
+         model.setAggregate(key.isMeasure() ? null : key.getAggregate());
+         series.add(model);
+      }
+
+      return series;
+   }
+
+   /**
+    * @return true if some series is in a shown colour legend and a shown text run names each
+    *         such series; a symbol or a badge names none.
+    */
+   static boolean isLegendOffer(ChartVSAssemblyInfo info, RichTitle rich,
+                                List<ChartSeriesTable.Entry> entries)
+   {
+      VSChartInfo cinfo = info.getVSChartInfo();
+      LegendsDescriptor legends = getLegends(info);
+
+      if(cinfo == null || legends == null || legends.getLayout() == LegendsDescriptor.NO_LEGEND) {
+         return false;
+      }
+
+      Set<SeriesKey> named = new HashSet<>();
+
+      for(TitleRun run : rich.getRuns()) {
+         if(run instanceof TextRun && !(run instanceof BadgeRun) && run.getSeries() != null &&
+            !run.isHidden())
+         {
+            named.add(run.getSeries());
+         }
+      }
+
+      boolean shown = false;
+
+      for(ChartSeriesTable.Entry entry : entries) {
+         LegendDescriptor legend = getColorLegend(cinfo, legends, entry.key());
+
+         // a hidden colour legend's series need no name
+         if(legend == null || !legend.isVisible()) {
+            continue;
+         }
+
+         if(!named.contains(entry.key())) {
+            return false;
+         }
+
+         shown = true;
+      }
+
+      return shown;
+   }
+
+   /**
+    * @return the colour legend a series shows in: on a multi-style chart a value's own
+    *         measure's when it has one for the field, else the chart's.
+    */
+   private static LegendDescriptor getColorLegend(VSChartInfo cinfo, LegendsDescriptor legends,
+                                                  SeriesKey key)
+   {
+      if(!key.isMeasure() && key.getAggregate() != null && cinfo.isMultiAesthetic()) {
+         LegendDescriptor legend = GraphUtil.getLegendDescriptor(
+            cinfo, legends, key.getField(), key.getAggregate(), ChartArea.COLOR_LEGEND);
+
+         if(legend != null) {
+            return legend;
+         }
+      }
+
+      return legends.getColorLegendDescriptor();
+   }
+
+   /**
+    * @return the legends the plot draws with: the runtime descriptor's, else the design one's.
+    */
+   private static LegendsDescriptor getLegends(ChartVSAssemblyInfo info) {
+      ChartDescriptor desc = info.getRTChartDescriptor() != null ?
+         info.getRTChartDescriptor() : info.getChartDescriptor();
+      return desc == null ? null : desc.getLegendsDescriptor();
+   }
+
+   /**
+    * @return true if some colour legend of the chart is shown, as the plot draws it.
+    */
+   private static boolean isColorLegendShown(ChartVSAssemblyInfo info) {
+      LegendsDescriptor legends = getLegends(info);
+
+      if(info.getVSChartInfo() == null || legends == null ||
+         legends.getLayout() == LegendsDescriptor.NO_LEGEND)
+      {
+         return false;
+      }
+
+      for(LegendDescriptor legend : GraphUtil.getLegendDescriptors(
+         info.getVSChartInfo(), legends, ChartArea.COLOR_LEGEND))
+      {
+         if(legend.isVisible()) {
+            return true;
+         }
+      }
+
+      return false;
    }
 
    /**
@@ -220,4 +418,5 @@ public class RichTitleDialogService {
    }
 
    private final ViewsheetService viewsheetService;
+   private static final Logger LOG = LoggerFactory.getLogger(RichTitleDialogService.class);
 }

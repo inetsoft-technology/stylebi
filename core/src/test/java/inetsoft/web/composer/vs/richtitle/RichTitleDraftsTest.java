@@ -819,6 +819,296 @@ class RichTitleDraftsTest {
       assertFalse(xml(out).contains("valueRun"));
    }
 
+   @Test
+   void infoTooltipAltTextAndFootnoteRoundTrip() throws Exception {
+      RichTitle title = infoTitle();
+      RichTitleDraft draft = RichTitleDrafts.fromRichTitle(title);
+
+      assertEquals(ALT_TEXT, draft.getAltText());
+      assertTrue(draft.isInfoFootnote());
+      RichTitleDraft.Run info = draft.getCells().get(0).getRuns().get(1);
+      assertEquals("symbol", info.getType());
+      assertEquals("INFO", info.getShape());
+      assertEquals(TOOLTIP, info.getTooltip());
+      assertNull(draft.getCells().get(0).getRuns().get(0).getTooltip());
+
+      JsonNode json = MAPPER.valueToTree(draft);
+
+      assertEquals(ALT_TEXT, json.path("altText").asText(), json.toString());
+      assertTrue(json.path("infoFootnote").asBoolean(), json.toString());
+      assertEquals(TOOLTIP, json.path("cells").path(0).path("runs").path(1).path("tooltip").asText());
+
+      RichTitle back = RichTitleDrafts.toRichTitle(MAPPER.treeToValue(json, RichTitleDraft.class));
+
+      assertEquals(title, back);
+      assertEquals(ALT_TEXT, back.getAltTextValue());
+      assertTrue(back.isInfoFootnote());
+      SymbolRun symbol = (SymbolRun) back.getRuns().get(1);
+      assertEquals(SymbolShape.INFO, symbol.getShape());
+      assertEquals(TOOLTIP, symbol.getTooltipValue());
+
+      // no alt text and the option off
+      draft.setAltText(null);
+      draft.setInfoFootnote(false);
+      RichTitle plain = RichTitleDrafts.toRichTitle(draft);
+
+      assertNull(plain.getAltText());
+      assertFalse(plain.isInfoFootnote());
+      assertNull(RichTitleDrafts.fromRichTitle(plain).getAltText());
+   }
+
+   @Test
+   void seriesForegroundRoundTrips() throws Exception {
+      SeriesKey value = SeriesKey.value(ODD_FIELD, ODD_VALUE);
+      SeriesKey multi = SeriesKey.value("Sum(" + ODD_VALUE + ")", ODD_FIELD, ODD_VALUE);
+      SeriesKey measure = SeriesKey.measure("Sum(Region=East;x)");
+      RichTitle title = new RichTitle();
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      TitleCell cell = new TitleCell(0, 0);
+      TextRun word = new TextRun("r1", "West");
+      word.setForeground(RunColor.series(value));
+      cell.getRuns().add(word);
+      SymbolRun dot = new SymbolRun("r2", SymbolShape.DOT);
+      dot.setForeground(RunColor.series(multi));
+      cell.getRuns().add(dot);
+      TextRun sales = new TextRun("r3", "Sales");
+      sales.setForeground(RunColor.series(measure));
+      sales.setHideWhenEmpty(true);
+      cell.getRuns().add(sales);
+      title.getCells().add(cell);
+
+      RichTitleDraft draft = RichTitleDrafts.fromRichTitle(title);
+      List<RichTitleDraft.Run> runs = draft.getCells().get(0).getRuns();
+
+      // as written in XML
+      assertEquals("series:" + value.toAttribute(), runs.get(0).getForeground());
+      assertEquals("series:" + multi.toAttribute(), runs.get(1).getForeground());
+      assertEquals("series:" + measure.toAttribute(), runs.get(2).getForeground());
+
+      String json = MAPPER.writeValueAsString(draft);
+      RichTitle back = RichTitleDrafts.toRichTitle(MAPPER.readValue(json, RichTitleDraft.class));
+
+      assertEquals(title, back);
+      assertEquals(value, back.getRuns().get(0).getSeries());
+      assertEquals(ODD_FIELD, back.getRuns().get(0).getSeries().getField());
+      assertEquals(ODD_VALUE, back.getRuns().get(0).getSeries().getValue());
+      assertEquals(multi, back.getRuns().get(1).getSeries());
+      assertEquals(measure, back.getRuns().get(2).getSeries());
+      assertEquals(xml(title.getRuns().get(0)), xml(back.getRuns().get(0)));
+   }
+
+   @Test
+   void aSlice5DraftConvertsAsBefore() throws Exception {
+      List<RichTitle> titles = new ArrayList<>();
+
+      for(String name : new String[] { "A", "B", "C", "D" }) {
+         titles.add(RichTitleFixtures.pattern(name));
+         titles.add(RichTitleFixtures.pattern("gallery-s3.xml", name));
+      }
+
+      titles.add(ruledTitle());
+
+      for(RichTitle title : titles) {
+         ObjectNode tree = MAPPER.valueToTree(RichTitleDrafts.fromRichTitle(title));
+         tree.remove(List.of("altText", "infoFootnote"));
+
+         for(JsonNode cell : tree.get("cells")) {
+            for(JsonNode run : cell.get("runs")) {
+               ((ObjectNode) run).remove("tooltip");
+            }
+         }
+
+         RichTitle back = RichTitleDrafts.toRichTitle(MAPPER.treeToValue(tree, RichTitleDraft.class));
+         String xml = xml(back);
+         ObjectNode explicit = tree.deepCopy();
+         explicit.putNull("altText");
+         explicit.put("infoFootnote", false);
+
+         for(JsonNode cell : explicit.get("cells")) {
+            for(JsonNode run : cell.get("runs")) {
+               ((ObjectNode) run).putNull("tooltip");
+            }
+         }
+
+         // slice 5 gave back the title itself
+         assertEquals(title, back);
+         assertEquals(xml(RichTitleDrafts.toRichTitle(
+            MAPPER.treeToValue(explicit, RichTitleDraft.class))), xml);
+         assertNull(back.getAltText());
+         assertFalse(back.isInfoFootnote());
+         assertFalse(xml.contains("infoFootnote"), xml);
+         assertFalse(xml.contains("<altText"), xml);
+         assertFalse(xml.contains("<tooltip"), xml);
+      }
+   }
+
+   @Test
+   void aTooltipOnANonInfoSymbolIsDropped() throws Exception {
+      for(String shape : new String[] { "AUTO", "UP", "DOWN", "FLAT", "DOT" }) {
+         ObjectNode symbol = runNode("symbol", "r2", "");
+         symbol.put("shape", shape);
+         symbol.put("tooltip", TOOLTIP);
+         SymbolRun out = (SymbolRun) convert(symbol);
+
+         assertNull(out.getTooltip(), shape);
+         assertFalse(xml(out).contains("tooltip"), shape);
+      }
+
+      ObjectNode text = runNode("text", "r2", "a");
+      text.put("tooltip", TOOLTIP);
+
+      assertFalse(xml(convert(text)).contains("tooltip"));
+
+      ObjectNode info = runNode("symbol", "r2", "");
+      info.put("shape", "INFO");
+      info.put("tooltip", TOOLTIP);
+
+      assertEquals(TOOLTIP, ((SymbolRun) convert(info)).getTooltipValue());
+   }
+
+   @Test
+   void aSeriesForegroundOnABadgeIsDropped() throws Exception {
+      ObjectNode badge = runNode("badge", "r2", "12.4%");
+      badge.put("foreground", SERIES);
+      badge.put("background", SERIES);
+      BadgeRun out = (BadgeRun) convert(badge);
+
+      assertNull(out.getForeground());
+      assertNull(out.getBackground());
+      assertFalse(xml(out).contains("series:"), xml(out));
+
+      badge.put("foreground", "tone:good");
+      badge.put("background", "#112233");
+      BadgeRun kept = (BadgeRun) convert(badge);
+
+      assertEquals(RunColor.tone(Tone.GOOD), kept.getForeground());
+      assertEquals("#112233", kept.getBackground().toAttribute());
+
+      // a text run and a symbol keep theirs
+      for(String type : new String[] { "text", "symbol" }) {
+         ObjectNode run = runNode(type, "r2", "West");
+         run.put("foreground", SERIES);
+
+         assertEquals(RunColor.parse(SERIES), convert(run).getForeground(), type);
+      }
+   }
+
+   @Test
+   void aSeriesColourOnARuleOrACellBoxIsDropped() throws Exception {
+      ObjectNode rule = (ObjectNode) seededPair().get(0);
+      rule.put("foreground", SERIES);
+      rule.put("background", SERIES);
+      ObjectNode text = runNode("text", "r2", "a");
+      text.put("driver", "=a");
+      text.set("highlights", MAPPER.createArrayNode().add(rule));
+      TitleRun run = convert(text);
+      RunHighlight out = run.getHighlightGroup().getRules().get(0);
+
+      assertNull(out.getRunForeground());
+      assertNull(out.getRunBackground());
+      assertFalse(xml(run).contains("series:"), xml(run));
+
+      RichTitleDraft draft = RichTitleDrafts.fromPlain("x");
+      RichTitleDraft.Box box = new RichTitleDraft.Box();
+      box.setBackground(SERIES);
+      box.setForeground(SERIES);
+      draft.getCells().get(0).setBox(box);
+      RichTitle title = RichTitleDrafts.toRichTitle(draft);
+      CellBox cellBox = title.getCells().get(0).getBox();
+
+      assertNotNull(cellBox);
+      assertNull(cellBox.getBackground());
+      assertNull(cellBox.getForeground());
+      assertFalse(xml(title).contains("series:"), xml(title));
+   }
+
+   @Test
+   void anInfoSymbolStoresNoDriverAndNoHideWhenEmpty() throws Exception {
+      ObjectNode info = runNode("symbol", "r2", "");
+      info.put("shape", "INFO");
+      info.put("tooltip", TOOLTIP);
+      info.put("driver", "=a");
+      info.put("hideWhenEmpty", true);
+      info.set("highlights", MAPPER.createArrayNode().add(seededPair().get(0)));
+      SymbolRun out = (SymbolRun) convert(info);
+      String xml = xml(out);
+
+      assertEquals(SymbolShape.INFO, out.getShape());
+      assertNull(out.getDriver());
+      assertFalse(out.isHideWhenEmpty());
+      assertFalse(xml.contains("<driver"), xml);
+      assertFalse(xml.contains("hideWhenEmpty"), xml);
+      assertEquals(TOOLTIP, out.getTooltipValue());
+
+      // any other symbol keeps both
+      info.put("shape", "DOT");
+      SymbolRun dot = (SymbolRun) convert(info);
+
+      assertEquals("=a", dot.getDriver().getDValue());
+      assertTrue(dot.isHideWhenEmpty());
+   }
+
+   @Test
+   void anInfoSymbolCarriesNoRules() throws Exception {
+      ObjectNode info = runNode("symbol", "r2", "");
+      info.put("shape", "INFO");
+      info.put("tooltip", TOOLTIP);
+      info.set("highlights", MAPPER.createArrayNode().add(seededPair().get(0)));
+      SymbolRun out = (SymbolRun) convert(info);
+      String xml = xml(out);
+
+      assertNull(out.getHighlightGroup());
+      assertFalse(xml.contains("HighlightGroup"), xml);
+      assertNull(out.getDriver());
+
+      // any other symbol keeps its rule
+      info.put("shape", "DOT");
+
+      assertNotNull(convert(info).getHighlightGroup());
+   }
+
+   @Test
+   void aBadgeNeverLeadsWithAnInfoSymbol() throws Exception {
+      ObjectNode badge = runNode("badge", "r2", "12.4%");
+      badge.put("shape", "INFO");
+      badge.put("tooltip", TOOLTIP);
+      BadgeRun out = (BadgeRun) convert(badge);
+      String xml = xml(out);
+
+      assertNull(out.getLeading());
+      assertFalse(xml.contains("leading="), xml);
+      assertFalse(xml.contains("tooltip"), xml);
+
+      badge.put("shape", "UP");
+
+      assertEquals(SymbolShape.UP, ((BadgeRun) convert(badge)).getLeading());
+   }
+
+   // a label, an info symbol with its tooltip, the spoken sentence and the footnote option
+   private static RichTitle infoTitle() {
+      RichTitle title = new RichTitle();
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      TitleCell cell = new TitleCell(0, 0);
+      cell.getRuns().add(new TextRun("r1", "Net revenue retention"));
+      SymbolRun info = new SymbolRun("r2", SymbolShape.INFO);
+      info.setTooltipValue(TOOLTIP);
+      cell.getRuns().add(info);
+      title.getCells().add(cell);
+      title.setAltTextValue(ALT_TEXT);
+      title.setInfoFootnote(true);
+      return title;
+   }
+
+   private static String xml(RichTitle title) {
+      StringWriter out = new StringWriter();
+      PrintWriter writer = new PrintWriter(out);
+      title.writeXML(writer);
+      writer.flush();
+      return out.toString();
+   }
+
    private static FormatInfoModel percentFormat() {
       FormatInfoModel format = new FormatInfoModel();
       format.setFormat(XConstants.PERCENT_FORMAT);
@@ -969,4 +1259,10 @@ class RichTitleDraftsTest {
    private static final ObjectMapper MAPPER = new ObjectMapper();
    private static final List<String> NEW_RUN_KEYS =
       List.of("highlights", "hideWhenEmpty", "polarity", "showStateWord", "leadingDriver");
+   private static final String TOOLTIP =
+      "Revenue this month from customers active 12 months ago.\nExcludes new customers.";
+   private static final String ALT_TEXT = "Revenue, $(total) (vs Q2) \\ ü";
+   private static final String ODD_FIELD = "Region=East;x";
+   private static final String ODD_VALUE = "a;b=c% ü";
+   private static final String SERIES = "series:f=Region;v=West";
 }

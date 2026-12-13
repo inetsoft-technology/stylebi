@@ -303,6 +303,57 @@ class ChartSeriesTableTest {
                    table.getEntries().stream().map(e -> e.key().getValue()).toList());
    }
 
+   @Test
+   void anItemTheLegendHidesIsMarkedAndKeepsItsColour() {
+      MultiMeasureColorFrame measures = new MultiMeasureColorFrame(
+         false, new String[] { SALES, PROFIT }, new Color[] { Color.RED, Color.BLUE });
+      // as date comparison hides a measure's item
+      measures.getLegendSpec().setVisible(PROFIT, false);
+
+      ChartSeriesTable table = ChartSeriesTable.of(graph(measures), null);
+
+      assertTrue(table.isLegendItemHidden(SeriesKey.measure(PROFIT)));
+      assertFalse(table.isLegendItemHidden(SeriesKey.measure(SALES)));
+      assertEquals(measures.getColor(PROFIT), table.colorOf(SeriesKey.measure(PROFIT)));
+      assertEquals(2, table.getEntries().size());
+      assertFalse(table.isLegendItemHidden(null));
+      assertFalse(table.isLegendItemHidden(SeriesKey.measure("Sum(Cost)")));
+
+      CategoricalColorFrame region = regionFrame();
+      region.getLegendSpec().setVisible("East", false);
+      ChartSeriesTable values = ChartSeriesTable.of(graph(region), null);
+
+      assertTrue(values.isLegendItemHidden(SeriesKey.value(REGION, "East")));
+      assertFalse(values.isLegendItemHidden(SeriesKey.value(REGION, "West")));
+      assertEquals(region.getColor("East"), values.colorOf(SeriesKey.value(REGION, "East")));
+   }
+
+   @Test
+   void aHiddenItemIsFoundByItsLegendLabel() {
+      CategoricalColorFrame frame = regionFrame();
+      DefaultTextFrame aliases = new DefaultTextFrame();
+      aliases.setText("West", "Western");
+      frame.getLegendSpec().setTextFrame(aliases);
+      // the legend tests the label it shows
+      frame.getLegendSpec().setVisible("Western", false);
+
+      ChartSeriesTable table = ChartSeriesTable.of(graph(frame), null);
+
+      assertTrue(table.isLegendItemHidden(SeriesKey.value(REGION, "West")));
+      assertFalse(table.isLegendItemHidden(SeriesKey.value(REGION, "East")));
+   }
+
+   @Test
+   void aHiddenLegendHidesNoSingleItem() {
+      CategoricalColorFrame frame = regionFrame();
+      frame.getLegendSpec().setVisible(false);
+
+      ChartSeriesTable table = ChartSeriesTable.of(graph(frame), null);
+
+      assertFalse(table.isLegendItemHidden(SeriesKey.value(REGION, "West")));
+      assertFalse(table.isLegendItemHidden(SeriesKey.value(REGION, "East")));
+   }
+
    private static ChartSeriesTable.Entry entry(ChartSeriesTable table, SeriesKey key) {
       return table.getEntries().stream()
          .filter(e -> e.key().equals(key))

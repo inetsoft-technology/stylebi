@@ -17,15 +17,23 @@
  */
 package inetsoft.web.composer.vs.richtitle;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import inetsoft.analytic.composition.ViewsheetService;
+import inetsoft.graph.EGraph;
+import inetsoft.graph.aesthetic.CategoricalColorFrame;
+import inetsoft.graph.aesthetic.CompositeColorFrame;
+import inetsoft.graph.aesthetic.VisualFrame;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.execution.AssetDataCache;
 import inetsoft.report.composition.execution.DataMap;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.composition.graph.ChartSeriesTable;
+import inetsoft.report.composition.graph.VGraphPair;
 import inetsoft.report.internal.Util;
+import inetsoft.report.internal.binding.BaseField;
 import inetsoft.report.lens.xnode.XNodeTableLens;
 import inetsoft.test.*;
 import inetsoft.uql.XTable;
@@ -34,12 +42,20 @@ import inetsoft.uql.asset.MirrorTableAssembly;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
+import inetsoft.uql.viewsheet.VSDimensionRef;
 import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.graph.ChartDescriptor;
+import inetsoft.uql.viewsheet.graph.LegendDescriptor;
+import inetsoft.uql.viewsheet.graph.LegendsDescriptor;
+import inetsoft.uql.viewsheet.graph.VSAestheticRef;
+import inetsoft.uql.viewsheet.graph.VSChartAggregateRef;
+import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizContext;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
+import inetsoft.web.viewsheet.controller.chart.VSChartLegendsVisibilityService;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -49,14 +65,23 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.awt.Color;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -417,10 +442,427 @@ class RichTitleDialogServiceTest {
       assertEquals("#ff0000", up.getColor());
    }
 
+   @Test
+   void thePreviewListsTheChartsColourSeries() throws Exception {
+      RichTitlePreviewModel model = preview(RichTitleDrafts.fromPlain("Sales"));
+      List<ChartSeriesTable.Entry> entries = plotTable().getEntries();
+      assertTrue(entries.size() > 1, "premise: the plot colours by " + FIELD);
+
+      assertEquals(entries.stream().map(e -> e.key().toAttribute()).toList(),
+                   keys(model.getSeries()));
+
+      SeriesKey key = SeriesKey.value(FIELD, PRESENT);
+      ChartSeriesTable.Entry entry = entries.stream()
+         .filter(e -> e.key().equals(key)).findFirst().orElseThrow();
+      RichTitleSeriesModel east = model.getSeries().stream()
+         .filter(s -> s.getKey().equals(key.toAttribute())).findFirst().orElseThrow();
+
+      assertEquals("f=Region;v=USA+East", east.getKey());
+      assertEquals(entry.label(), east.getLabel());
+      assertEquals(hex(entry.color()), east.getColor());
+      assertEquals(entry.fixed(), east.isFixed());
+      assertFalse(east.isMeasure());
+      assertEquals(FIELD, east.getField());
+
+      JsonNode json = MAPPER.valueToTree(model);
+      JsonNode first = json.path("series").path(0);
+
+      assertNull(east.getAggregate());
+
+      for(String name : new String[] { "key", "label", "color", "fixed", "measure", "field",
+                                       "aggregate" })
+      {
+         assertTrue(first.has(name), name + " in " + first);
+      }
+
+      for(String name : new String[] { "colorLegendShown", "legendOffer", "spoken",
+                                       "footnoteNote" })
+      {
+         assertTrue(json.has(name), name);
+      }
+   }
+
+   @Test
+   void thePreviewDrawsSeriesColours() throws Exception {
+      assertNull(info().getRichTitle(), "premise: a plain chart records no series colours");
+      SeriesKey key = SeriesKey.value(FIELD, PRESENT);
+      ObjectNode east = runNode("text", "r2", " East");
+      east.put("foreground", "series:" + key.toAttribute());
+
+      RichTitlePreviewModel model = preview(draftWith(east));
+
+      Color expected = plotTable().colorOf(key);
+      assertNotNull(expected, "premise: the plot gives the series a colour");
+      ResolvedRun run = resolvedRuns(model).stream()
+         .filter(r -> "East".equals(r.getText().trim())).findFirst().orElseThrow();
+      assertEquals(hex(expected), run.getColor());
+      assertSame(SeriesColors.NONE, info().getSeriesColors(), "the stored chart is untouched");
+   }
+
+   @Test
+   void theLegendOfferNeedsEverySeriesNamedByAVisibleTextRun() throws Exception {
+      List<RichTitleSeriesModel> series = preview(RichTitleDrafts.fromPlain("Sales")).getSeries();
+      assertTrue(series.size() > 1, "premise: several series");
+      RichTitleSeriesModel first = series.get(0);
+      List<RichTitleSeriesModel> rest = series.subList(1, series.size());
+
+      RichTitlePreviewModel all = preview(draftWith(namedRuns(series)));
+
+      assertTrue(all.isColorLegendShown(), "premise: the colour legend shows");
+      assertTrue(all.isLegendOffer());
+      assertFalse(preview(draftWith(namedRuns(rest))).isLegendOffer(), "all but one named");
+      assertFalse(preview(RichTitleDrafts.fromPlain("Sales")).isLegendOffer(), "none named");
+
+      List<ObjectNode> dot = namedRuns(rest);
+      ObjectNode symbol = runNode("symbol", "d1", "");
+      symbol.put("shape", "DOT");
+      symbol.put("foreground", "series:" + first.getKey());
+      dot.add(symbol);
+
+      assertFalse(preview(draftWith(dot)).isLegendOffer(), "a dot alone names nothing");
+
+      List<ObjectNode> hidden = namedRuns(rest);
+      ObjectNode empty = namedRun(first, "h1");
+      empty.put("hideWhenEmpty", true);
+      empty.put("driver", "=null");
+      hidden.add(empty);
+
+      assertFalse(preview(draftWith(hidden)).isLegendOffer(), "a hidden run names nothing");
+   }
+
+   @Test
+   void theOfferNeedsAShownColourLegend() throws Exception {
+      List<RichTitleSeriesModel> series = preview(RichTitleDrafts.fromPlain("Sales")).getSeries();
+      RichTitleDraft all = draftWith(namedRuns(series));
+      assertTrue(preview(all).isLegendOffer(), "premise: offered while the colour legend shows");
+
+      List<LegendsDescriptor> legends = legendsDescriptors();
+      int layout = legends.get(0).getLayout();
+      legends.forEach(l -> l.setLayout(LegendsDescriptor.NO_LEGEND));
+      RichTitlePreviewModel none = preview(all);
+
+      assertFalse(none.isColorLegendShown(), "no legend at all");
+      assertFalse(none.isLegendOffer());
+
+      legends.forEach(l -> l.setLayout(layout));
+      assertTrue(preview(all).isColorLegendShown(), "premise: the layout is back");
+      VSChartLegendsVisibilityService.hideColorLegends(info());
+      RichTitlePreviewModel hidden = preview(all);
+
+      assertFalse(hidden.isColorLegendShown());
+      assertFalse(hidden.isLegendOffer());
+      assertEquals(keys(series), keys(hidden.getSeries()), "the series are still listed");
+   }
+
+   @Test
+   void onAMultiStyleChartTheOfferCountsOnlyTheShownColourLegends() {
+      ChartVSAssemblyInfo chart = new ChartVSAssemblyInfo();
+      VSChartInfo binding = new VSChartInfo();
+      binding.setMultiStyles(true);
+      VSChartAggregateRef total = aggregate("Total");
+      VSChartAggregateRef paid = aggregate("Paid");
+      binding.addYField(total);
+      binding.addYField(paid);
+      chart.setVSChartInfo(binding);
+      assertTrue(binding.isMultiAesthetic(), "premise: each aggregate has its own legends");
+      LegendDescriptor totalLegend = total.getColorField().getLegendDescriptor();
+      LegendDescriptor paidLegend = paid.getColorField().getLegendDescriptor();
+      totalLegend.setVisible(true);
+      paidLegend.setVisible(false);
+      SeriesKey totalWest = valueOf(total, "West");
+      SeriesKey totalEast = valueOf(total, "East");
+      SeriesKey paidWest = valueOf(paid, "West");
+      SeriesKey paidEast = valueOf(paid, "East");
+      List<ChartSeriesTable.Entry> entries = new ArrayList<>();
+
+      for(SeriesKey key : List.of(totalWest, totalEast, paidWest, paidEast)) {
+         entries.add(new ChartSeriesTable.Entry(key, key.getValue(), Color.RED, true));
+      }
+
+      assertTrue(RichTitleDialogService.isLegendOffer(chart, naming(totalWest, totalEast), entries),
+                 "every series of the shown legend is named");
+      assertFalse(RichTitleDialogService.isLegendOffer(chart, naming(totalWest), entries),
+                  "a series of the shown legend is not named");
+      assertFalse(RichTitleDialogService.isLegendOffer(chart, naming(paidWest, paidEast), entries),
+                  "only the hidden legend's series are named");
+
+      paidLegend.setVisible(true);
+
+      assertFalse(RichTitleDialogService.isLegendOffer(chart, naming(totalWest, totalEast), entries),
+                  "both legends shown");
+      assertTrue(RichTitleDialogService.isLegendOffer(
+         chart, naming(totalWest, totalEast, paidWest, paidEast), entries));
+
+      totalLegend.setVisible(false);
+      paidLegend.setVisible(false);
+
+      assertFalse(RichTitleDialogService.isLegendOffer(
+         chart, naming(totalWest, totalEast, paidWest, paidEast), entries), "no legend shown");
+   }
+
+   @Test
+   void aSeriesWithoutItsOwnColourLegendFollowsTheChartsColourLegend() {
+      ChartVSAssemblyInfo chart = new ChartVSAssemblyInfo();
+      VSChartInfo binding = new VSChartInfo();
+      binding.setMultiStyles(true);
+      VSChartAggregateRef total = aggregate("Total");
+      binding.addYField(total);
+      chart.setVSChartInfo(binding);
+      total.getColorField().getLegendDescriptor().setVisible(true);
+      SeriesKey totalWest = valueOf(total, "West");
+      // a measure the binding no longer has
+      SeriesKey gone = SeriesKey.value("Sum(Gone)", "GoneRegion", "West");
+      List<ChartSeriesTable.Entry> entries = List.of(
+         new ChartSeriesTable.Entry(totalWest, "West", Color.RED, true),
+         new ChartSeriesTable.Entry(gone, "West", Color.BLUE, true));
+      List<LegendDescriptor> chartLegends = colorLegends(chart);
+      chartLegends.forEach(l -> l.setVisible(true));
+
+      assertFalse(RichTitleDialogService.isLegendOffer(chart, naming(totalWest), entries),
+                  "the chart's colour legend shows the unnamed series");
+      assertTrue(RichTitleDialogService.isLegendOffer(chart, naming(totalWest, gone), entries));
+
+      chartLegends.forEach(l -> l.setVisible(false));
+
+      assertTrue(RichTitleDialogService.isLegendOffer(chart, naming(totalWest), entries),
+                 "the chart's colour legend is hidden");
+   }
+
+   @Test
+   void aMultiStyleValueCarriesItsAggregate() {
+      VSChartAggregateRef total = aggregate("Total");
+      SeriesKey value = valueOf(total, "West");
+
+      List<RichTitleSeriesModel> series = RichTitleDialogService.seriesModels(List.of(
+         new ChartSeriesTable.Entry(value, "West", Color.RED, true),
+         new ChartSeriesTable.Entry(SeriesKey.measure("Sum(Sales)"), "Sales", Color.BLUE, true),
+         new ChartSeriesTable.Entry(SeriesKey.value(FIELD, PRESENT), PRESENT, null, false)));
+
+      assertEquals(total.getFullName(), series.get(0).getAggregate());
+      assertEquals(total.getColorField().getFullName(), series.get(0).getField());
+      assertNull(series.get(1).getAggregate(), "a measure");
+      assertTrue(series.get(1).isMeasure());
+      assertNull(series.get(2).getAggregate(), "a value of a chart without multiple styles");
+      assertNull(series.get(2).getColor());
+   }
+
+   @Test
+   void aFailingPlotGivesNoSeriesButThePreviewAnswers() throws Exception {
+      assertFalse(preview(RichTitleDrafts.fromPlain("Sales")).getSeries().isEmpty(),
+                  "premise: the chart has series");
+      RuntimeViewsheet rvs = spy(composer.getRuntimeViewsheet());
+      ViewsheetSandbox box = spy(box());
+      doThrow(new IllegalStateException("no plot")).when(box)
+         .getVGraphPair(eq(CHART), anyBoolean(), any());
+      doReturn(Optional.of(box)).when(rvs).getViewsheetSandbox();
+      ViewsheetService engine = mock(ViewsheetService.class);
+      when(engine.getViewsheet(id(), null)).thenReturn(rvs);
+      ObjectNode east = runNode("text", "r2", " East");
+      east.put("foreground", "series:" + SeriesKey.value(FIELD, PRESENT).toAttribute());
+
+      RichTitlePreviewModel model = new RichTitleDialogService(engine)
+         .preview(id(), CHART, request(draftWith(east)), null);
+
+      verify(box).getVGraphPair(eq(CHART), anyBoolean(), any());
+      assertNotNull(model);
+      assertTrue(model.getSeries().isEmpty());
+      assertFalse(model.isLegendOffer());
+      assertEquals("Sales East", model.getSpoken());
+      assertTrue(resolvedRuns(model).stream().anyMatch(r -> "East".equals(r.getText().trim())),
+                 "the bound word still shows");
+   }
+
+   @Test
+   void theFootnoteNoteNeedsAShownInfoSymbol() throws Exception {
+      for(String tooltip : new String[] { "", "=' '" }) {
+         ObjectNode info = runNode("symbol", "r2", "");
+         info.put("shape", "INFO");
+         info.put("tooltip", tooltip);
+         RichTitleDraft draft = draftWith(info);
+         draft.setInfoFootnote(true);
+
+         assertFalse(preview(draft).isFootnoteNote(), "tooltip [" + tooltip + "]");
+      }
+   }
+
+   @Test
+   void aSeriesTheLegendHidesIsNotListed() throws Exception {
+      VGraphPair pair = box().getVGraphPair(CHART, true, info().getMaxSize());
+      SeriesKey key = SeriesKey.value(FIELD, PRESENT);
+      // hides one value's item, as date comparison hides a measure's
+      drawnFrame(pair.getEGraph()).getLegendSpec().setVisible(PRESENT, false);
+
+      RichTitlePreviewModel model = preview(RichTitleDrafts.fromPlain("Sales"));
+
+      assertSame(pair, box().getVGraphPair(CHART, true, info().getMaxSize()),
+                 "premise: the plot is reused");
+      List<ChartSeriesTable.Entry> entries = plotTable().getEntries();
+      assertTrue(entries.stream().anyMatch(e -> e.key().equals(key)),
+                 "premise: the plot still colours it");
+      assertFalse(keys(model.getSeries()).contains(key.toAttribute()));
+      assertEquals(entries.size() - 1, model.getSeries().size());
+
+      RichTitlePreviewModel named = preview(draftWith(namedRuns(model.getSeries())));
+
+      assertTrue(named.isLegendOffer(), "a series the legend hides needs no name");
+   }
+
+   @Test
+   void thePreviewCarriesTheGeneratedSentenceEvenWithAltText() throws Exception {
+      RichTitleDraft draft = draftWith(runNode("text", "r2", " up"));
+
+      assertEquals("Sales up", preview(draft).getSpoken());
+
+      draft.setAltText("Custom words");
+      RichTitlePreviewModel model = preview(draft);
+
+      assertEquals("Sales up", model.getSpoken());
+   }
+
+   @Test
+   void theFootnoteNoteShowsOnlyWithTheOptionAndAnInfoSymbol() throws Exception {
+      ObjectNode info = runNode("symbol", "r2", "");
+      info.put("shape", "INFO");
+      info.put("tooltip", "Revenue this month.");
+      RichTitleDraft draft = draftWith(info);
+      draft.setInfoFootnote(true);
+
+      assertTrue(preview(draft).isFootnoteNote());
+
+      draft.setInfoFootnote(false);
+
+      assertFalse(preview(draft).isFootnoteNote(), "the option is off");
+
+      RichTitleDraft plain = RichTitleDrafts.fromPlain("Sales");
+      plain.setInfoFootnote(true);
+
+      assertFalse(preview(plain).isFootnoteNote(), "no info symbol");
+   }
+
+   // an aggregate with its own colour field
+   private static VSChartAggregateRef aggregate(String name) {
+      VSChartAggregateRef ref = new VSChartAggregateRef();
+      ref.setDataRef(new BaseField(name));
+      VSDimensionRef dimension = new VSDimensionRef();
+      dimension.setDataRef(new BaseField(name + "Region"));
+      VSAestheticRef color = new VSAestheticRef();
+      color.setDataRef(dimension);
+      ref.setColorField(color);
+      return ref;
+   }
+
+   // a value of the aggregate's colour field, as the series table keys it
+   private static SeriesKey valueOf(VSChartAggregateRef aggregate, String value) {
+      return SeriesKey.value(aggregate.getFullName(), aggregate.getColorField().getFullName(),
+                             value);
+   }
+
+   // a title with a shown text run bound to each series
+   private static RichTitle naming(SeriesKey... keys) {
+      RichTitle title = new RichTitle();
+      TitleCell cell = new TitleCell(0, 0);
+
+      for(int i = 0; i < keys.length; i++) {
+         TextRun run = new TextRun("r" + (i + 1), keys[i].getValue());
+         run.setForeground(RunColor.series(keys[i]));
+         cell.getRuns().add(run);
+      }
+
+      title.getCells().add(cell);
+      return title;
+   }
+
+   private RichTitlePreviewModel preview(RichTitleDraft draft) throws Exception {
+      return service.preview(id(), CHART, request(draft), null);
+   }
+
+   // the table of the chart's built plot
+   private ChartSeriesTable plotTable() throws Exception {
+      return ChartSeriesTable.of(box().getVGraphPair(CHART, true, info().getMaxSize()).getEGraph(),
+                                 info().getVSChartInfo());
+   }
+
+   // the chart's own colour legend, design and runtime
+   private static List<LegendDescriptor> colorLegends(ChartVSAssemblyInfo chart) {
+      List<LegendDescriptor> legends = new ArrayList<>();
+
+      for(ChartDescriptor desc : new ChartDescriptor[] { chart.getChartDescriptor(),
+                                                         chart.getRTChartDescriptor() })
+      {
+         if(desc != null && desc.getLegendsDescriptor() != null) {
+            legends.add(desc.getLegendsDescriptor().getColorLegendDescriptor());
+         }
+      }
+
+      assertFalse(legends.isEmpty(), "premise: the chart has a colour legend");
+      return legends;
+   }
+
+   // the design and runtime legends of the chart
+   private List<LegendsDescriptor> legendsDescriptors() {
+      List<LegendsDescriptor> legends = new ArrayList<>();
+
+      for(ChartDescriptor desc : new ChartDescriptor[] { info().getChartDescriptor(),
+                                                         info().getRTChartDescriptor() })
+      {
+         if(desc != null && desc.getLegendsDescriptor() != null) {
+            legends.add(desc.getLegendsDescriptor());
+         }
+      }
+
+      assertFalse(legends.isEmpty(), "premise: the chart has legends");
+      return legends;
+   }
+
+   // a text run naming each series
+   private static List<ObjectNode> namedRuns(List<RichTitleSeriesModel> series) {
+      List<ObjectNode> runs = new ArrayList<>();
+
+      for(int i = 0; i < series.size(); i++) {
+         runs.add(namedRun(series.get(i), "n" + i));
+      }
+
+      return runs;
+   }
+
+   private static ObjectNode namedRun(RichTitleSeriesModel series, String id) {
+      ObjectNode run = runNode("text", id, " " + series.getLabel());
+      run.put("foreground", "series:" + series.getKey());
+      return run;
+   }
+
+   private static List<String> keys(List<RichTitleSeriesModel> series) {
+      return series.stream().map(RichTitleSeriesModel::getKey).toList();
+   }
+
+   private static String hex(Color color) {
+      return String.format("#%06x", color.getRGB() & 0xFFFFFF);
+   }
+
+   // the colour field's frame on the graph's first element
+   private static CategoricalColorFrame drawnFrame(EGraph graph) {
+      VisualFrame frame = graph.getElement(0).getColorFrame();
+
+      while(frame instanceof CompositeColorFrame) {
+         CompositeColorFrame composite = (CompositeColorFrame) frame;
+         frame = composite.getFrame(composite.getFrameCount() - 1);
+      }
+
+      assertTrue(frame instanceof CategoricalColorFrame, "premise: a categorical frame drawn");
+      assertEquals(FIELD, frame.getField(), "premise: the colour field's frame");
+      return (CategoricalColorFrame) frame;
+   }
+
    // a plain "Sales" title followed by the run, in the browser's form
    private static RichTitleDraft draftWith(ObjectNode run) throws IOException {
+      return draftWith(List.of(run));
+   }
+
+   // a plain "Sales" title followed by the runs, in the browser's form
+   private static RichTitleDraft draftWith(List<ObjectNode> runs) throws IOException {
       ObjectNode tree = MAPPER.valueToTree(RichTitleDrafts.fromPlain("Sales"));
-      ((ArrayNode) tree.get("cells").get(0).get("runs")).add(run);
+      ArrayNode cell = (ArrayNode) tree.get("cells").get(0).get("runs");
+      runs.forEach(cell::add);
       return MAPPER.treeToValue(tree, RichTitleDraft.class);
    }
 
@@ -518,6 +960,8 @@ class RichTitleDialogServiceTest {
 
    private static final String ASSET_ID = "1^128^__NULL__^TEST_GraphRender";
    private static final String CHART = "Chart1";
+   private static final String FIELD = "Region";
+   private static final String PRESENT = "USA East";
    private static final String TABLE = "RegionalProductSales";
    private static final int SAMPLE = 100;
    private static final ObjectMapper MAPPER = new ObjectMapper();

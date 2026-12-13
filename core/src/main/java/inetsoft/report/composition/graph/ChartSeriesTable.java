@@ -51,9 +51,12 @@ public final class ChartSeriesTable implements SeriesColors {
    {
    }
 
-   private ChartSeriesTable(EGraph source, Map<SeriesKey, Entry> entries) {
+   private ChartSeriesTable(EGraph source, Map<SeriesKey, Entry> entries,
+                            Set<SeriesKey> hidden)
+   {
       this.source = new WeakReference<>(source);
       this.entries = Collections.unmodifiableMap(entries);
+      this.hidden = Set.copyOf(hidden);
    }
 
    /**
@@ -74,7 +77,7 @@ public final class ChartSeriesTable implements SeriesColors {
          }
       }
 
-      return new ChartSeriesTable(graph, walk.entries);
+      return new ChartSeriesTable(graph, walk.entries, walk.hidden);
    }
 
    /**
@@ -102,6 +105,14 @@ public final class ChartSeriesTable implements SeriesColors {
     */
    public List<Entry> getEntries() {
       return List.copyOf(entries.values());
+   }
+
+   /**
+    * @return true when the legend hides the series' own item; a hidden legend as a whole
+    *         hides no single item.
+    */
+   public boolean isLegendItemHidden(SeriesKey key) {
+      return key != null && hidden.contains(key);
    }
 
    @Override
@@ -173,13 +184,18 @@ public final class ChartSeriesTable implements SeriesColors {
       private void collectMeasures(MultiMeasureColorFrame frame, TextFrame outer) {
          Set<String> measures = frame.getMeasures();
          Set<String> names = new LinkedHashSet<>();
+         Set<String> hiddenNames = new HashSet<>();
+         Object[] values = frame.getValues();
+         Object[] labels = frame.getLabels();
 
          // the legend's order, then any measure outside it
-         for(Object value : frame.getValues()) {
-            String name = String.valueOf(value);
+         for(int i = 0; i < values.length; i++) {
+            String name = String.valueOf(values[i]);
 
-            if(measures.contains(name)) {
-               names.add(name);
+            if(measures.contains(name) && names.add(name) &&
+               isItemHidden(frame, values, labels, i))
+            {
+               hiddenNames.add(name);
             }
          }
 
@@ -187,7 +203,7 @@ public final class ChartSeriesTable implements SeriesColors {
 
          for(String name : names) {
             add(SeriesKey.measure(name), label(frame, name, name, outer), frame.getColor(name),
-                true);
+                true, hiddenNames.contains(name));
          }
       }
 
@@ -195,20 +211,35 @@ public final class ChartSeriesTable implements SeriesColors {
                                  TextFrame outer)
       {
          String field = frame.getField();
+         Object[] values = frame.getValues();
+         Object[] labels = frame.getLabels();
 
-         for(Object value : frame.getValues()) {
+         for(int i = 0; i < values.length; i++) {
+            Object value = values[i];
             String text = SeriesKey.text(value);
             // a colour the render took from the palette is not an assigned one
             boolean fixed = frame.isStatic(value) && !frame.isDerived(value);
             add(SeriesKey.value(aggregate, field, text), label(frame, value, text, outer),
-                frame.getColor(value), fixed);
+                frame.getColor(value), fixed, isItemHidden(frame, values, labels, i));
          }
       }
 
-      private void add(SeriesKey key, String label, Color color, boolean fixed) {
-         if(key != null) {
-            entries.putIfAbsent(key, new Entry(key, label, color, fixed));
+      private void add(SeriesKey key, String label, Color color, boolean fixed,
+                       boolean itemHidden)
+      {
+         if(key != null && entries.putIfAbsent(key, new Entry(key, label, color, fixed)) == null &&
+            itemHidden)
+         {
+            hidden.add(key);
          }
+      }
+
+      // as the legend tests an item: by its label, else its value
+      private static boolean isItemHidden(VisualFrame frame, Object[] values, Object[] labels,
+                                          int i)
+      {
+         Object label = i < labels.length && labels[i] != null ? labels[i] : values[i];
+         return !frame.getLegendSpec().isVisible(label);
       }
 
       // the legend's alias of the value, else the value's text
@@ -231,10 +262,13 @@ public final class ChartSeriesTable implements SeriesColors {
 
       private final boolean multiStyles;
       private final Map<SeriesKey, Entry> entries = new LinkedHashMap<>();
+      private final Set<SeriesKey> hidden = new HashSet<>();
    }
 
    // weak, so the table keeps no cleared pair's graph alive
    private final transient WeakReference<EGraph> source;
    private final Map<SeriesKey, Entry> entries;
+   // the series whose own legend item is hidden
+   private final Set<SeriesKey> hidden;
    private static final long serialVersionUID = 1L;
 }

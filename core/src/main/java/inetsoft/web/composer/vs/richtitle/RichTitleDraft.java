@@ -67,10 +67,34 @@ public class RichTitleDraft implements Serializable {
       this.runIdMark = runIdMark;
    }
 
+   /**
+    * @return the spoken sentence's design value, or null for the generated one.
+    */
+   public String getAltText() {
+      return altText;
+   }
+
+   public void setAltText(String altText) {
+      this.altText = altText;
+   }
+
+   /**
+    * @return true if exports add the info text as a footnote.
+    */
+   public boolean isInfoFootnote() {
+      return infoFootnote;
+   }
+
+   public void setInfoFootnote(boolean infoFootnote) {
+      this.infoFootnote = infoFootnote;
+   }
+
    private List<Column> columns = new ArrayList<>();
    private List<Row> rows = new ArrayList<>();
    private List<Cell> cells = new ArrayList<>();
    private int runIdMark;
+   private String altText;
+   private boolean infoFootnote;
 
    @JsonIgnoreProperties(ignoreUnknown = true)
    public static class Column implements Serializable {
@@ -448,6 +472,17 @@ public class RichTitleDraft implements Serializable {
          this.valueRun = valueRun;
       }
 
+      /**
+       * @return an info symbol's tooltip design value, or null for none.
+       */
+      public String getTooltip() {
+         return tooltip;
+      }
+
+      public void setTooltip(String tooltip) {
+         this.tooltip = tooltip;
+      }
+
       private String type = "text";
       private boolean valueRun;
       private String id;
@@ -465,6 +500,7 @@ public class RichTitleDraft implements Serializable {
       private String polarity;
       private boolean showStateWord;
       private String leadingDriver;
+      private String tooltip;
    }
 
    /**
