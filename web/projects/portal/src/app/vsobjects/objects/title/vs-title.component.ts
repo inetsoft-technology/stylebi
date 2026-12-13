@@ -40,6 +40,7 @@ import { VSRichTitle } from "./vs-rich-title.component";
 export class VSTitle implements OnChanges {
    @Input() titleContent: string;
    @Input() richTitle: RichTitleModel;
+   @Input() richTitleSpoken: string;
    @Input() titleFormat: VSFormatModel;
    @Input() titleWidth: number;
    @Input() titleSelected: boolean;

@@ -238,4 +238,154 @@ describe("VSRichTitle", () => {
          expect(root.querySelectorAll(".rich-title-run").length).toBe(1);
       });
    });
+
+   describe("info button and spoken sentence", () => {
+      @Component({
+         selector: "info-host",
+         template: "<div (mousedown)='downs = downs + 1' (click)='clicks = clicks + 1'><vs-rich-title [model]='model' " +
+            "[spoken]='spoken' [interactive]='interactive'></vs-rich-title></div>",
+         standalone: true,
+         imports: [VSRichTitle]
+      })
+      class InfoHost {
+         model: RichTitleModel;
+         spoken = "Net revenue retention is 104%";
+         interactive = true;
+         downs = 0;
+         clicks = 0;
+      }
+
+      const infoRun = (extra: any = {}): any => ({
+         kind: "symbol", path: "M5 1L9.5 9L0.5 9Z", text: "", x: 13, top: 6, width: 8, height: 8,
+         ascent: 0, cssFont: null, color: "#19766d", tooltip: "Trailing twelve months",
+         label: "Net revenue retention", ...extra
+      });
+
+      function render(runs: any[], interactive = true): any {
+         const fixture = TestBed.createComponent(InfoHost);
+         fixture.componentInstance.interactive = interactive;
+         fixture.componentInstance.model = {
+            ...createModel(),
+            cells: [cell(0, 0, 0, 0, 100, 20,
+               [{ x: 0, top: 0, width: 100, height: 20, ascent: 11, runs }])]
+         };
+         fixture.detectChanges();
+         return fixture;
+      }
+
+      const button = (fixture: any) =>
+         fixture.nativeElement.querySelector("button.rich-title-info") as HTMLButtonElement;
+
+      beforeEach(() => {
+         const matches = Element.prototype.matches;
+         vi.spyOn(Element.prototype, "matches").mockImplementation(function(this: Element, s: string) {
+            return s === ":focus-visible" ? true : matches.call(this, s);
+         });
+      });
+
+      afterEach(() => {
+         document.querySelectorAll("w-tooltip").forEach(e => e.remove());
+         vi.restoreAllMocks();
+      });
+
+      it("an info run is a button named after its label", () => {
+         const b = button(render([infoRun()]));
+         expect(b.type).toBe("button");
+         expect(b.getAttribute("aria-label")).toBe("_#(js:About) Net revenue retention");
+         expect(b.getAttribute("aria-description")).toBe("Trailing twelve months");
+         expect(b.getAttribute("title")).toBe("");
+      });
+
+      it("an info run without a label is named Info", () => {
+         const b = button(render([infoRun({ label: undefined })]));
+         expect(b.getAttribute("aria-label")).toBe("_#(js:Info)");
+      });
+
+      it("a symbol without a tooltip stays a plain symbol", () => {
+         const fixture = render([infoRun({ tooltip: undefined })]);
+         expect(button(fixture)).toBeNull();
+         expect(fixture.nativeElement.querySelectorAll("svg.rich-title-symbol").length).toBe(1);
+      });
+
+      it("the runs are hidden from screen readers and the sentence is read", () => {
+         const fixture = render([run("Revenue", 0, 0, "#111827"), infoRun()]);
+         const hidden = fixture.nativeElement.querySelectorAll(
+            ".rich-title-run, .rich-title-badge, svg");
+         expect(hidden.length).toBeGreaterThan(1);
+         hidden.forEach((e: Element) => expect(e.getAttribute("aria-hidden")).toBe("true"));
+         expect(fixture.nativeElement.querySelector(".rich-title-spoken").textContent)
+            .toBe("Net revenue retention is 104%");
+      });
+
+      it("a tooltip with markup shows as text", () => {
+         const markup = "<b>x</b> & <img src=x onerror=alert(1)>";
+         const fixture = render([infoRun({ tooltip: markup })]);
+         button(fixture).dispatchEvent(new FocusEvent("focus"));
+         const tip = document.querySelector("w-tooltip") as HTMLElement;
+         expect(tip).not.toBeNull();
+         expect(tip.textContent).toContain(markup);
+         expect(tip.querySelector("img")).toBeNull();
+         expect(tip.querySelector("b")).toBeNull();
+      });
+
+      it("a tooltip line break shows as a break", () => {
+         const fixture = render([infoRun({ tooltip: "a\nb" })]);
+         button(fixture).dispatchEvent(new FocusEvent("focus"));
+         const tip = document.querySelector("w-tooltip") as HTMLElement;
+         expect(tip.querySelectorAll("br").length).toBe(1);
+      });
+
+      it("in the viewer the button is a tab stop and a mousedown does not reach the title", () => {
+         const fixture = render([infoRun()]);
+         const b = button(fixture);
+         expect(b.getAttribute("tabindex")).toBe("0");
+         b.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+         expect(fixture.componentInstance.downs).toBe(0);
+         b.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+         expect(fixture.componentInstance.clicks).toBe(0);
+      });
+
+      it("in the composer the button is not a tab stop and clicks pass through", () => {
+         const fixture = render([infoRun()], false);
+         const b = button(fixture);
+         expect(b.getAttribute("tabindex")).toBe("-1");
+         b.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+         expect(fixture.componentInstance.downs).toBe(1);
+         b.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+         expect(fixture.componentInstance.clicks).toBe(1);
+         b.dispatchEvent(new FocusEvent("focus"));
+         expect(document.querySelector("w-tooltip")).toBeNull();
+      });
+
+      it("Escape closes a click-opened tooltip", () => {
+         const fixture = render([infoRun()]);
+         button(fixture).dispatchEvent(new MouseEvent("click", { bubbles: true }));
+         expect(document.querySelector("w-tooltip")).not.toBeNull();
+         document.body.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+         document.body.dispatchEvent(
+            new KeyboardEvent("keyup", { key: "Escape", bubbles: true, cancelable: true }));
+         expect(document.querySelector("w-tooltip")).toBeNull();
+      });
+
+      it("the button grows to 24 px around a small icon but stays inside its line", () => {
+         const b = button(render([infoRun()]));
+         expect(b.style.width).toBe("24px");
+         expect(b.style.height).toBe("20px");
+         expect(b.style.left).toBe("5px");
+         expect(b.style.top).toBe("0px");
+         const svg = b.querySelector("svg") as SVGElement;
+         expect(svg.style.left).toBe("8px");
+         expect(svg.style.top).toBe("6px");
+         expect(svg.style.width).toBe("8px");
+         expect(svg.style.height).toBe("8px");
+      });
+
+      it("the button does not leave the line at its left edge", () => {
+         const b = button(render([infoRun({ x: 0 })]));
+         expect(b.style.left).toBe("0px");
+         const svg = b.querySelector("svg") as SVGElement;
+         expect(svg.style.left).toBe("0px");
+      });
+   });
 });

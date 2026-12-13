@@ -22,6 +22,7 @@ import { LegendContainer } from "../../graph/model/legend-container";
 import { LegendOption } from "../../graph/model/legend-option";
 import { Plot } from "../../graph/model/plot";
 import { Title } from "../../graph/model/title";
+import { RichTitleModel } from "../model/rich-title-model";
 
 export interface SetChartAreasCommand {
    invalid: boolean;
@@ -49,4 +50,5 @@ export interface SetChartAreasCommand {
    completed?: boolean;
    tipVersion?: number;
    lazyTips?: boolean;
+   richTitle?: RichTitleModel;
 }

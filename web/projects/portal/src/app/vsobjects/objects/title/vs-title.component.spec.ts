@@ -26,12 +26,13 @@ import {
    VSWizardPreviewContextProviderFactory
 } from "../../context-provider.service";
 import { InteractService } from "../../../widget/interact/interact.service";
+import { VSRichTitle } from "./vs-rich-title.component";
 import { VSTitle } from "./vs-title.component";
 
 @Component({
    selector: "test-app",
    template: "<vs-title [titleFormat]='titleFormat' [titleVisible]='titleVisible' " +
-      "[cornerRadius]='cornerRadius' [richTitle]='richTitle' (editRichTitle)='edits = edits + 1'>" +
+      "[cornerRadius]='cornerRadius' [richTitle]='richTitle' [richTitleSpoken]='spoken' (editRichTitle)='edits = edits + 1'>" +
       "</vs-title>",
    standalone: true,
    imports: [VSTitle]
@@ -41,6 +42,7 @@ class TestApp {
    public titleVisible: boolean = true;
    public cornerRadius: string = null;
    public richTitle: any = null;
+   public spoken: string = null;
    public edits: number = 0;
 }
 
@@ -102,6 +104,37 @@ describe("VSTitle", () => {
       contentHeight: 14, laneHeight: 20, offsetY: 0,
       cells: [{ row: 0, col: 0, rowSpan: 1, colSpan: 1, x: 0, y: 0, width: 100, height: 14,
                 background: null, radius: 0, lines: [] }]
+   });
+
+   it("passes the sentence and interactive to the rich title", () => {
+      const fixture = TestBed.createComponent(TestApp);
+      fixture.componentInstance.richTitle = richTitle();
+      fixture.componentInstance.spoken = "Revenue is 4.82M";
+      fixture.detectChanges();
+
+      const rich = fixture.debugElement.query(By.directive(VSRichTitle)).componentInstance;
+      expect(rich.spoken).toBe("Revenue is 4.82M");
+      expect(rich.interactive).toBe(true);
+   });
+
+   it("is not interactive in the composer or the binding editor", () => {
+      for(const ctx of [ComposerContextProviderFactory(), BindingContextProviderFactory(false)]) {
+         TestBed.resetTestingModule();
+         TestBed.configureTestingModule({
+            imports: [TestApp, VSTitle],
+            providers: [
+               { provide: ContextProvider, useValue: ctx },
+               { provide: InteractService, useValue: { addInteractable: vi.fn(), removeInteractable: vi.fn(), notify: vi.fn() } }
+            ],
+            schemas: [NO_ERRORS_SCHEMA]
+         });
+         const fixture = TestBed.createComponent(TestApp);
+         fixture.componentInstance.richTitle = richTitle();
+         fixture.detectChanges();
+
+         const rich = fixture.debugElement.query(By.directive(VSRichTitle)).componentInstance;
+         expect(rich.interactive).toBe(false);
+      }
    });
 
    it("draws vs-rich-title instead of the HTML text when it has a rich title", () => {

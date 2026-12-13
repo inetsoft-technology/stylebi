@@ -42,6 +42,7 @@ export interface VSChartModel extends VSObjectModel, ChartModel {
    titleFormat: VSFormatModel;
    title: string;
    richTitle?: RichTitleModel;
+   richTitleSpoken?: string;
    titleVisible: boolean;
    titleSelected: boolean;
    multiSelect?: boolean;

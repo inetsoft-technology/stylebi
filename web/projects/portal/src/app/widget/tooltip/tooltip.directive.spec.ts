@@ -18,6 +18,7 @@
 import { Component } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { TooltipDirective } from "./tooltip.directive";
+import { TooltipService } from "./tooltip.service";
 import { TailAnchor } from "./tooltip-tail-placement";
 
 @Component({
@@ -270,12 +271,13 @@ describe("TooltipDirective dark resolution", () => {
    standalone: true,
    imports: [TooltipDirective],
    template: `<button [wTooltip]="text" [tooltipOnFocus]="onFocus" [tooltipHoverable]="hoverable"
-                      [waitTime]="0" [tooltipCloseGrace]="150">x</button>`
+                      [tooltipOnClick]="onClick" [waitTime]="0" [tooltipCloseGrace]="150">x</button>`
 })
 class FocusHostComponent {
    text: string | null = "tip";
    onFocus = true;
    hoverable = true;
+   onClick = false;
 }
 
 // Bug #83489: the opt-in focus, hover and Escape behaviour of the shelf tile tooltip.
@@ -419,6 +421,90 @@ describe("TooltipDirective focus, hoverable and Escape [#83489]", () => {
       tip().dispatchEvent(new MouseEvent("mouseleave"));
       vi.advanceTimersByTime(151);
       expect(tip()).toBeNull();
+   });
+
+   describe("tooltipOnClick", () => {
+      it("opens on click and closes on a tap elsewhere", () => {
+         fixture.componentInstance.onClick = true;
+         fixture.detectChanges();
+         host.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+         expect(tip()).not.toBeNull();
+         host.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+         expect(tip()).not.toBeNull();
+         document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+         expect(tip()).toBeNull();
+      });
+
+      it("toggles closed on a second click", () => {
+         fixture.componentInstance.onClick = true;
+         fixture.detectChanges();
+         host.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+         host.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+         expect(tip()).toBeNull();
+      });
+
+      it("hover, wait, mousedown and click: still open", () => {
+         fixture.componentInstance.onClick = true;
+         fixture.detectChanges();
+         host.dispatchEvent(new MouseEvent("mouseenter"));
+         host.dispatchEvent(new MouseEvent("mousemove", { clientX: 5, clientY: 5 }));
+         vi.advanceTimersByTime(10);
+         expect(tip()).not.toBeNull();
+         host.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+         host.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+         expect(tip()).not.toBeNull();
+         host.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+         expect(tip()).toBeNull();
+      });
+
+      it("focus, click without mousedown: still open", () => {
+         fixture.componentInstance.onClick = true;
+         fixture.detectChanges();
+         focus();
+         expect(tip()).not.toBeNull();
+         host.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+         expect(tip()).not.toBeNull();
+      });
+
+      it("click-opened, click again: closes", () => {
+         fixture.componentInstance.onClick = true;
+         fixture.detectChanges();
+         host.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+         host.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+         expect(tip()).not.toBeNull();
+         host.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+         expect(tip()).not.toBeNull();
+         host.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+         expect(tip()).toBeNull();
+      });
+
+      it("Escape closes a click-opened tooltip", () => {
+         fixture.componentInstance.onClick = true;
+         fixture.detectChanges();
+         host.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+         expect(tip()).not.toBeNull();
+         esc();
+         esc("keyup");
+         expect(tip()).toBeNull();
+      });
+
+      it("a tooltip taken over by another host does not leave the host click-opened", () => {
+         fixture.componentInstance.onClick = true;
+         fixture.detectChanges();
+         host.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+         expect(tip()).not.toBeNull();
+         TestBed.inject(TooltipService).createTooltip();
+         expect(directive.isShowing()).toBe(false);
+         focus();
+         expect(directive.isShowing()).toBe(true);
+         host.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+         expect(directive.isShowing()).toBe(true);
+      });
+
+      it("does nothing on click without tooltipOnClick", () => {
+         host.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+         expect(tip()).toBeNull();
+      });
    });
 
    describe("defaults off", () => {

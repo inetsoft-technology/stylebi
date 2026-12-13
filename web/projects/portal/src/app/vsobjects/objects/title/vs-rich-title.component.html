@@ -1,3 +1,6 @@
+@if (spoken) {
+  <span class="rich-title-spoken visually-hidden">{{spoken}}</span>
+}
 <div class="rich-title-content"
   [style.height.px]="model.contentHeight"
   [style.margin-top.px]="model.offsetY">
@@ -26,10 +29,32 @@
           @for (run of line.runs; track $index) {
             @switch (run.kind) {
               @case ("symbol") {
-                <ng-container *ngTemplateOutlet="symbolTemplate; context: {$implicit: run}"></ng-container>
+                @if (run.tooltip != null) {
+                  @let box = infoBox(run, line);
+                  <button type="button" class="rich-title-info"
+                    [style.left.px]="box.left"
+                    [style.top.px]="box.top"
+                    [style.width.px]="box.width"
+                    [style.height.px]="box.height"
+                    [attr.aria-label]="infoName(run)"
+                    [attr.aria-description]="run.tooltip"
+                    [attr.title]="''"
+                    [attr.tabindex]="interactive ? 0 : -1"
+                    [wTooltip]="infoTip(run)"
+                    [tooltipOnFocus]="interactive"
+                    [tooltipHoverable]="true"
+                    [tooltipOnClick]="interactive"
+                    (mousedown)="interactive && $event.stopPropagation()"
+                    (click)="interactive && $event.stopPropagation()">
+                    <ng-container *ngTemplateOutlet="symbolTemplate; context: {$implicit: run, dx: box.left, dy: box.top}"></ng-container>
+                  </button>
+                }
+                @else {
+                  <ng-container *ngTemplateOutlet="symbolTemplate; context: {$implicit: run}"></ng-container>
+                }
               }
               @case ("badge") {
-                <span class="rich-title-badge"
+                <span class="rich-title-badge" aria-hidden="true"
                   [style.left.px]="run.x"
                   [style.top.px]="run.top"
                   [style.width.px]="run.width"
@@ -50,7 +75,7 @@
                 </span>
               }
               @default {
-                <span class="rich-title-run"
+                <span class="rich-title-run" aria-hidden="true"
                   [style.left.px]="run.x"
                   [style.top.px]="run.top"
                   [style.height.px]="run.height"
@@ -66,10 +91,10 @@
     </div>
   }
 </div>
-<ng-template #symbolTemplate let-symbol>
+<ng-template #symbolTemplate let-symbol let-dx="dx" let-dy="dy">
   <svg class="rich-title-symbol" viewBox="0 0 10 10" aria-hidden="true"
-    [style.left.px]="symbol.x"
-    [style.top.px]="symbol.top"
+    [style.left.px]="symbol.x - (dx ?? 0)"
+    [style.top.px]="symbol.top - (dy ?? 0)"
     [style.width.px]="symbol.width"
     [style.height.px]="symbol.height">
     <path [attr.d]="symbol.path" [attr.fill]="symbol.color"></path>

@@ -28,6 +28,8 @@ export interface RichTitleRunModel {
    kind?: "symbol" | "badge";
    path?: string;
    badge?: RichTitleBadgeModel;
+   tooltip?: string;
+   label?: string;
 }
 
 export interface RichTitleBadgeModel {

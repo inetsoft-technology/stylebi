@@ -1073,6 +1073,16 @@ describe("VSChart Tests", () => {
          vi.advanceTimersByTime(100);
          expect(chart.model.maxBox).toBeUndefined();
       });
+
+      it("a chart-areas reply replaces the rich title", () => {
+         const chart = createChart();
+         (<any> chart).chartArea = { axisLoaded: vi.fn(), resetScrollPosition: vi.fn() };
+         const reply = { width: 100, cells: [], contentHeight: 14 };
+         chart.model.richTitle = <any> { width: 50, cells: [], contentHeight: 14 };
+         chart.processSetChartAreasCommand(
+            <any> {completed: true, genTime: 5, axes: [], richTitle: reply});
+         expect(chart.model.richTitle).toBe(<any> reply);
+      });
    });
 
    // Bug #82566: the tooltip of a point of a chart with too many points is not in the chart

@@ -63,7 +63,8 @@
       [class.cursor-pointer]="cursorPointer"
       (dblclick)="(!viewer || binding) && !preview && startEditing()">
       @if (richTitle) {
-        <vs-rich-title [model]="richTitle"></vs-rich-title>
+        <vs-rich-title [model]="richTitle" [spoken]="richTitleSpoken"
+          [interactive]="(viewer || preview) && !binding"></vs-rich-title>
       }
       @else {
         <div class="title-text" [innerHTML]="htmlText"></div>
