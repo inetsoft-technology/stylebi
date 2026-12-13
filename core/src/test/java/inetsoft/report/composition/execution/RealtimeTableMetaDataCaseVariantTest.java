@@ -192,8 +192,8 @@ class RealtimeTableMetaDataCaseVariantTest {
 
    @Test
    void treePathColumnsStayExact() {
-      // a selection tree: the exact path strings of the deeper levels are compared by the path
-      // check, so the case variants are not selected for the columns of a tree path
+      // a selection tree that selects only abc > A: the row of 'ABC' (group B) is not under a
+      // selected path either way, so the folded path check still rejects it
       RealtimeTableMetaData md = metadata(true);
       Map<String, Collection<Object>> selections = new HashMap<>();
       selections.put("VS", new HashSet<>(List.of("abc")));
@@ -228,6 +228,163 @@ class RealtimeTableMetaDataCaseVariantTest {
 
       caseSensitive("true");
       assertEquals(Set.of("B"), association(metadata(true), selections));
+   }
+
+   // Bug #83879: multi-level trees. Rows (VS, X, GRP) of the tree table.
+   private static final String[] TVS = { "abc", "abc", "ABC", "ABC", " abc", "abc ", "", null };
+   private static final String[] TX = { "x", "x", "x", "z", "x", "x", "x", "x" };
+   private static final String[] TGRP = { "A", "A", "B", "H", "F", "C", "D", "E" };
+   private static final String MARK = "/CHILD_SELECTION_EXISTS";
+
+   private static RealtimeTableMetaData treeMetadata(boolean inMemory) {
+      String[] cols = { "VS", "X", "GRP" };
+      DefaultTableLens table = new DefaultTableLens(TVS.length + 1, cols.length);
+      table.setHeaderRowCount(1);
+
+      for(int c = 0; c < cols.length; c++) {
+         table.setObject(0, c, cols[c]);
+      }
+
+      for(int r = 0; r < TVS.length; r++) {
+         table.setObject(r + 1, 0, TVS[r]);
+         table.setObject(r + 1, 1, TX[r]);
+         table.setObject(r + 1, 2, TGRP[r]);
+      }
+
+      RealtimeTableMetaData md = new RealtimeTableMetaData("t");
+      md.setCaseInsensitiveSelection(inMemory);
+      md.process(table, cols, new ArrayList<>());
+      return md;
+   }
+
+   private static boolean ones(String val, String sel) {
+      Condition cond = new Condition(XSchema.STRING);
+      cond.setOperation(XCondition.ONE_OF);
+      cond.addValue(sel);
+      return cond.evaluate(val);
+   }
+
+   /**
+    * The groups of the rows that the condition of a two level tree keeps: an OR over the selected
+    * nodes of the AND of the in memory conditions of its levels, as SelectionTreeVSAssembly
+    * builds it. A node with one value has no child selected.
+    */
+   private static Set<String> treeShown(boolean vsFirst, String[]... nodes) {
+      Set<String> shown = new TreeSet<>();
+
+      for(int r = 0; r < TVS.length; r++) {
+         if(TVS[r] == null) {
+            continue;
+         }
+
+         String v1 = vsFirst ? TVS[r] : TX[r];
+         String v2 = vsFirst ? TX[r] : TVS[r];
+
+         for(String[] node : nodes) {
+            if(ones(v1, node[0]) && (node.length < 2 || ones(v2, node[1]))) {
+               shown.add(TGRP[r]);
+            }
+         }
+      }
+
+      return shown;
+   }
+
+   private static Map<String, Collection<Object>> tree(String first, String second,
+                                                       String... paths)
+   {
+      Map<String, Collection<Object>> selections = new HashMap<>();
+      selections.put(SelectionVSAssembly.SELECTION_PATH + first + "^/^" + second,
+                     new HashSet<>(List.of(paths)));
+      Set<Object> level1 = new HashSet<>();
+
+      for(String path : paths) {
+         if(!path.contains("/")) {
+            level1.add(path);
+         }
+      }
+
+      selections.put(first, level1);
+      return selections;
+   }
+
+   @Test
+   void multiLevelTreeParentCaseVariantIsAssociated() {
+      // tree [VS, X], abc > x
+      Set<String> expected = treeShown(true, new String[] { "abc", "x" });
+      assertEquals(Set.of("A", "B"), expected);
+
+      for(String sel : new String[] { "abc", "aBc", "ABC" }) {
+         assertEquals(expected, association(treeMetadata(true),
+                                            tree("VS", "X", sel, sel + "/x", sel + MARK)),
+                      "selection '" + sel + "'");
+      }
+   }
+
+   @Test
+   void multiLevelTreeLeafCaseVariantIsAssociated() {
+      // tree [X, VS], x > abc; VS is the leaf, so only the path check restricts it
+      Set<String> expected = treeShown(false, new String[] { "x", "abc" });
+      assertEquals(Set.of("A", "B"), expected);
+
+      for(String sel : new String[] { "abc", "ABC" }) {
+         assertEquals(expected, association(treeMetadata(true),
+                                            tree("X", "VS", "x", "x/" + sel, "x" + MARK)),
+                      "selection '" + sel + "'");
+      }
+   }
+
+   @Test
+   void oneLevelTreeSharedWithMultiLevelTree() {
+      // a one-level tree on VS and a tree [VS, X] on the same table
+      Map<String, Collection<Object>> sel = tree("VS", "X", "abc", "abc/x", "abc" + MARK);
+      sel.put(SelectionVSAssembly.SELECTION_PATH + "VS",
+              new HashSet<>(List.of("abc", "abc" + MARK)));
+      assertEquals(Set.of("A", "B"), association(treeMetadata(true), sel));
+   }
+
+   @Test
+   void multiLevelTreeKeepsDifferentValuesDistinct() {
+      // the second level x is not z, and the blanks stay distinct
+      assertEquals(Set.of("A", "B"), association(
+         treeMetadata(true), tree("VS", "X", "abc", "abc/x", "abc" + MARK)));
+      assertEquals(Set.of("C"), association(
+         treeMetadata(true), tree("VS", "X", "abc ", "abc /x", "abc " + MARK)));
+      assertEquals(Set.of("F"), association(
+         treeMetadata(true), tree("VS", "X", " abc", " abc/x", " abc" + MARK)));
+      assertEquals(Set.of("H"), association(
+         treeMetadata(true), tree("VS", "X", "abc", "abc/z", "abc" + MARK)));
+   }
+
+   @Test
+   void siblingCaseVariantParentsKeepTheirOwnChildSelection() {
+      // abc > x and ABC without a child: the condition is (VS=abc AND X=x) OR (VS=ABC), which
+      // keeps the row of ABC and z too
+      assertEquals(Set.of("A", "B", "H"), association(
+         treeMetadata(true), tree("VS", "X", "abc", "abc/x", "abc" + MARK, "ABC")));
+      assertEquals(treeShown(true, new String[] { "abc", "x" }, new String[] { "ABC" }),
+                   association(treeMetadata(true),
+                               tree("VS", "X", "abc", "abc/x", "abc" + MARK, "ABC")));
+   }
+
+   @Test
+   void multiLevelTreeIsExactWhenDatabaseAppliedOrCaseSensitive() {
+      assertEquals(Set.of("A"), association(
+         treeMetadata(false), tree("VS", "X", "abc", "abc/x", "abc" + MARK)));
+      assertEquals(Set.of("A"), association(
+         treeMetadata(false), tree("X", "VS", "x", "x/abc", "x" + MARK)));
+
+      caseSensitive("true");
+      assertEquals(Set.of("A"), association(
+         treeMetadata(true), tree("VS", "X", "abc", "abc/x", "abc" + MARK)));
+      assertEquals(Set.of("A"), association(
+         treeMetadata(true), tree("X", "VS", "x", "x/abc", "x" + MARK)));
+   }
+
+   @Test
+   void multiLevelTreeEmptyValueStaysExact() {
+      Map<String, Collection<Object>> sel = tree("VS", "X", "", "/x", "" + MARK);
+      assertEquals(association(treeMetadata(false), sel), association(treeMetadata(true), sel));
    }
 
    @Test
