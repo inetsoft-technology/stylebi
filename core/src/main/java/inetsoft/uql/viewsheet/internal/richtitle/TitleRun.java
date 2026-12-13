@@ -137,10 +137,39 @@ public abstract class TitleRun implements Cloneable, Serializable {
    }
 
    /**
-    * @return true if the run is hidden when empty and its driver value is empty.
+    * @return true if the run is hidden when empty and is empty: a run that follows a series
+    *         when the series is absent or its driver is set and empty, any other run when its
+    *         driver value is empty.
     */
    public boolean isHidden() {
-      return hideWhenEmpty && isEmptyValue(getDriverValue());
+      if(!hideWhenEmpty) {
+         return false;
+      }
+
+      if(getSeries() != null) {
+         return Boolean.FALSE.equals(seriesPresent) ||
+            hasDriver() && isEmptyValue(getDriverValue());
+      }
+
+      return isEmptyValue(getDriverValue());
+   }
+
+   /**
+    * @return the series the foreground follows, or null.
+    */
+   public SeriesKey getSeries() {
+      return foreground == null ? null : foreground.getSeries();
+   }
+
+   /**
+    * @return whether the run's series is in the chart's data at runtime, or null when unknown.
+    */
+   public Boolean getSeriesPresent() {
+      return seriesPresent;
+   }
+
+   public void setSeriesPresent(Boolean seriesPresent) {
+      this.seriesPresent = seriesPresent;
    }
 
    /**
@@ -179,6 +208,7 @@ public abstract class TitleRun implements Cloneable, Serializable {
       }
 
       matchName = null;
+      seriesPresent = null;
    }
 
    public abstract void writeXML(PrintWriter writer);
@@ -347,4 +377,6 @@ public abstract class TitleRun implements Cloneable, Serializable {
    private boolean hideWhenEmpty;
    private RunHighlightGroup highlightGroup;
    private String matchName;
+   // runtime only, set by the sandbox
+   private Boolean seriesPresent;
 }

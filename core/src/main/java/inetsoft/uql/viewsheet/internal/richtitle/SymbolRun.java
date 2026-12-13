@@ -84,6 +84,20 @@ public class SymbolRun extends TitleRun {
       return value == null ? null : value.toString();
    }
 
+   /**
+    * @return for an info symbol, true when its tooltip text is null or blank; otherwise the
+    *         rule of every run.
+    */
+   @Override
+   public boolean isHidden() {
+      if(shape == SymbolShape.INFO) {
+         String text = getTooltipText();
+         return text == null || text.isBlank();
+      }
+
+      return super.isHidden();
+   }
+
    @Override
    public List<DynamicValue> getDynamicValues() {
       List<DynamicValue> values = new ArrayList<>(super.getDynamicValues());

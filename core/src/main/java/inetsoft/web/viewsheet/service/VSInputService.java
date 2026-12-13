@@ -3173,7 +3173,7 @@ public class VSInputService {
                   }
                   // match a rich title's rules before the refresh copies the chart
                   else if(isRichTitleChart(a)) {
-                     updateRichTitleChart(box.get(), a.getAbsoluteName());
+                     updateRichTitleChart(box.get(), (ChartVSAssembly) a);
                   }
 
                   clist.getDataList().add(a.getAssemblyEntry());
@@ -3253,9 +3253,9 @@ public class VSInputService {
    }
 
    // a failing title script must not abort the submit, as in the chart's own refresh
-   private static void updateRichTitleChart(ViewsheetSandbox box, String name) {
+   private static void updateRichTitleChart(ViewsheetSandbox box, ChartVSAssembly chart) {
       try {
-         box.updateAssembly(name);
+         box.updateAssembly(chart.getAbsoluteName());
       }
       catch(ConfirmException ex) {
          // ignored, as in the chart's own refresh
@@ -3269,6 +3269,16 @@ public class VSInputService {
       }
       catch(Exception ex) {
          LOG.warn("Failed to update a viewsheet assembly before its refresh", ex);
+      }
+
+      // the refresh sends the chart without executing its view; a failed read shows the runs
+      try {
+         box.updateRichTitlePresence(chart, chart.getChartInfo().getRichTitle());
+      }
+      catch(ChangeCancelledException ex) {
+         // a newer change or query loads the chart, go on with the submit
+         LOG.debug("Series presence of {} skipped, cancelled by a newer request",
+                   chart.getAbsoluteName(), ex);
       }
    }
 

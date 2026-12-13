@@ -37,7 +37,8 @@ public final class RichTitleEvaluation {
 
    /**
     * Runs each value in the scope of the assembly, then tests the title's rules against the
-    * new values. A failing value keeps its old runtime value and does not stop the rest.
+    * new values and tells its series runs whether their series are in the chart. A failing
+    * value keeps its old runtime value and does not stop the rest.
     * @param box the sandbox, or null to run nothing.
     * @param rt the rich title whose rules are tested, or null to only run the values.
     */
@@ -52,6 +53,7 @@ public final class RichTitleEvaluation {
 
       if(rt != null) {
          box.matchRichTitle(assembly, rt);
+         box.updateRichTitlePresence(assembly, rt);
       }
    }
 

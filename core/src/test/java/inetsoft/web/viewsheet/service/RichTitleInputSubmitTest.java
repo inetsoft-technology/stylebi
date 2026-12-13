@@ -188,9 +188,47 @@ class RichTitleInputSubmitTest {
                  "the text reading the same input is still refreshed");
    }
 
+   @Test
+   void aRefreshOffSubmitReadsTheSeriesPresence() throws Exception {
+      textInput("limit");
+      ruledChart(limit());
+      TextRun gone = new TextRun("r2", " Gone");
+      gone.setForeground(RunColor.series(SeriesKey.value("Region", "NoSuchValue")));
+      gone.setHideWhenEmpty(true);
+      markedTitle().getCells().get(0).getRuns().add(gone);
+      box().executeView(CHART, true);
+      assertTrue(gone.isHidden(), "premise: the value is absent");
+      // a stale presence, and no data cached for the update to read
+      gone.setSeriesPresent(true);
+      box().resetDataMap(CHART);
+
+      List<String> texts = runTexts(lastChartModel(send("limit", "3")));
+
+      assertEquals(List.of("Sales"), texts);
+   }
+
    // the colour of the title's first run in the last chart model the submit sent
    private String submit(String input, String value) throws Exception {
-      List<ViewsheetCommand> sent = send(input, value);
+      VSChartModel model = lastChartModel(send(input, value));
+      return model.getRichTitle().getCells().get(0).getLines().get(0).getRuns().get(0)
+         .getColor();
+   }
+
+   private static List<String> runTexts(VSChartModel model) {
+      List<String> texts = new ArrayList<>();
+
+      for(ResolvedCell cell : model.getRichTitle().getCells()) {
+         for(ResolvedLine line : cell.getLines()) {
+            for(ResolvedRun run : line.getRuns()) {
+               texts.add(run.getText());
+            }
+         }
+      }
+
+      return texts;
+   }
+
+   private static VSChartModel lastChartModel(List<ViewsheetCommand> sent) {
       VSChartModel model = sent.stream()
          .map(RichTitleInputSubmitTest::modelOf)
          .filter(VSChartModel.class::isInstance)
@@ -199,8 +237,7 @@ class RichTitleInputSubmitTest {
          .reduce((a, b) -> b)
          .orElseThrow(() -> new AssertionError("the submit sent no chart refresh"));
       assertNotNull(model.getRichTitle(), "premise: the chart draws a rich title");
-      return model.getRichTitle().getCells().get(0).getLines().get(0).getRuns().get(0)
-         .getColor();
+      return model;
    }
 
    // the commands a Refresh-off submit of the input sends
