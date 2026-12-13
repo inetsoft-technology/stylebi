@@ -1,0 +1,359 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.report.composition.graph;
+
+import inetsoft.graph.EGraph;
+import inetsoft.graph.aesthetic.*;
+import inetsoft.graph.data.DataSet;
+import inetsoft.graph.data.DefaultDataSet;
+import inetsoft.graph.element.GraphElement;
+import inetsoft.graph.element.IntervalElement;
+import inetsoft.test.BaseTestConfiguration;
+import inetsoft.test.ConfigurationContextInitializer;
+import inetsoft.test.SreeHome;
+import inetsoft.uql.viewsheet.graph.VSChartInfo;
+import inetsoft.uql.viewsheet.internal.richtitle.SeriesKey;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.junit.jupiter.SpringExtension;
+
+import java.awt.Color;
+import java.util.Arrays;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/**
+ * The series table takes each colour-legend series and its colour from a built graph.
+ */
+@ExtendWith(SpringExtension.class)
+@ContextConfiguration(classes = { BaseTestConfiguration.class },
+                      initializers = ConfigurationContextInitializer.class)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@SreeHome
+@Tag("core")
+class ChartSeriesTableTest {
+   @Test
+   void aCategoricalFrameGivesEachValueItsColour() {
+      CategoricalColorFrame frame = regionFrame();
+      ChartSeriesTable table = ChartSeriesTable.of(graph(frame), null);
+
+      assertEquals(frame.getColor("West"), table.colorOf(SeriesKey.value(REGION, "West")));
+      assertEquals(frame.getColor("East"), table.colorOf(SeriesKey.value(REGION, "East")));
+      assertNotNull(table.colorOf(SeriesKey.value(REGION, "West")));
+      assertNull(table.colorOf(SeriesKey.value(REGION, "North")));
+      assertNull(table.colorOf(SeriesKey.value("Other", "West")));
+      assertNull(table.colorOf(null));
+      // the legend's order
+      assertEquals(Arrays.stream(frame.getValues()).map(SeriesKey::text).toList(),
+                   table.getEntries().stream().map(e -> e.key().getValue()).toList());
+      assertEquals("West", entry(table, SeriesKey.value(REGION, "West")).label());
+   }
+
+   @Test
+   void aMultiMeasureFrameGivesEachMeasureItsColour() {
+      MultiMeasureColorFrame frame = new MultiMeasureColorFrame(
+         false, new String[] { SALES, PROFIT }, new Color[] { Color.RED, Color.BLUE });
+      ChartSeriesTable table = ChartSeriesTable.of(graph(frame), null);
+
+      assertEquals(frame.getColor(SALES), table.colorOf(SeriesKey.measure(SALES)));
+      assertEquals(frame.getColor(PROFIT), table.colorOf(SeriesKey.measure(PROFIT)));
+      assertNotNull(table.colorOf(SeriesKey.measure(SALES)));
+      assertNull(table.colorOf(SeriesKey.measure("Sum(Cost)")));
+      assertEquals(List.of(SALES, PROFIT),
+                   table.getEntries().stream().map(e -> e.key().getAggregate()).toList());
+
+      for(ChartSeriesTable.Entry entry : table.getEntries()) {
+         assertTrue(entry.key().isMeasure());
+         assertTrue(entry.fixed(), entry.key() + " is a fixed measure colour");
+         assertEquals(entry.key().getAggregate(), entry.label());
+      }
+   }
+
+   @Test
+   void aHiddenColourLegendStillGivesColours() {
+      CategoricalColorFrame frame = regionFrame();
+      Color west = frame.getColor("West");
+      Color east = frame.getColor("East");
+      frame.getLegendSpec().setVisible(false);
+      assertFalse(frame.isVisible(), "premise: the legend frame is hidden");
+
+      ChartSeriesTable table = ChartSeriesTable.of(graph(frame), null);
+
+      assertEquals(west, table.colorOf(SeriesKey.value(REGION, "West")));
+      assertEquals(east, table.colorOf(SeriesKey.value(REGION, "East")));
+   }
+
+   @Test
+   void brushingDoesNotDimTheTable() {
+      CategoricalColorFrame frame = regionFrame();
+      HLColorFrame highlight = new HLColorFrame(null, null, null);
+      highlight.setDefaultColor(Color.LIGHT_GRAY);
+      CompositeColorFrame source = new CompositeColorFrame();
+      source.addFrame(highlight);
+      source.addFrame(frame);
+
+      ChartSeriesTable table = ChartSeriesTable.of(graph(source), null);
+
+      assertEquals(frame.getColor("West"), table.colorOf(SeriesKey.value(REGION, "West")));
+      assertEquals(frame.getColor("East"), table.colorOf(SeriesKey.value(REGION, "East")));
+      assertEquals(2, table.getEntries().size());
+
+      CompositeColorFrame companion = new CompositeColorFrame();
+      companion.addFrame(new CompanionBrushColorFrame(highlight, false, frame, false));
+      companion.addFrame(frame);
+      ChartSeriesTable table2 = ChartSeriesTable.of(graph(companion), null);
+
+      assertEquals(frame.getColor("West"), table2.colorOf(SeriesKey.value(REGION, "West")));
+      assertEquals(2, table2.getEntries().size());
+   }
+
+   @Test
+   void aGradientGivesNoEntries() {
+      GradientColorFrame frame = new GradientColorFrame(SALES_COL);
+      frame.init(data());
+
+      ChartSeriesTable table = ChartSeriesTable.of(graph(frame), null);
+
+      assertTrue(table.getEntries().isEmpty());
+      assertNull(table.colorOf(SeriesKey.value(SALES_COL, "100")));
+   }
+
+   @Test
+   void anExplicitMappingIsFixed() {
+      CategoricalColorFrame frame = regionFrame();
+      frame.setColor("West", Color.RED);
+
+      ChartSeriesTable table = ChartSeriesTable.of(graph(frame), null);
+
+      assertEquals(Color.RED, table.colorOf(SeriesKey.value(REGION, "West")));
+      assertTrue(entry(table, SeriesKey.value(REGION, "West")).fixed());
+      assertFalse(entry(table, SeriesKey.value(REGION, "East")).fixed());
+   }
+
+   @Test
+   void aPaletteDerivedColourIsNotFixed() {
+      CategoricalColorFrame frame = regionFrame();
+      // as a render's colour sync leaves it
+      frame.setDerivedColor("East", frame.getColor("East"));
+      assertTrue(frame.isStatic("East"), "premise: a derived colour reads as static");
+
+      ChartSeriesTable table = ChartSeriesTable.of(graph(frame), null);
+
+      assertFalse(entry(table, SeriesKey.value(REGION, "East")).fixed());
+   }
+
+   @Test
+   void aLegendAliasIsTheLabel() {
+      CategoricalColorFrame frame = regionFrame();
+      DefaultTextFrame aliases = new DefaultTextFrame();
+      aliases.setText("West", "Western");
+      frame.getLegendSpec().setTextFrame(aliases);
+
+      ChartSeriesTable table = ChartSeriesTable.of(graph(frame), null);
+
+      assertEquals("Western", entry(table, SeriesKey.value(REGION, "West")).label());
+      assertEquals("East", entry(table, SeriesKey.value(REGION, "East")).label());
+   }
+
+   @Test
+   void multiStyleValuesCarryTheirAggregate() {
+      CategoricalColorFrame salesFrame = new CategoricalColorFrame(REGION);
+      salesFrame.init(new Object[] { "West", "East" }, new Color[] { Color.RED, Color.ORANGE });
+      CategoricalColorFrame profitFrame = new CategoricalColorFrame(REGION);
+      profitFrame.init(new Object[] { "West", "East" }, new Color[] { Color.BLUE, Color.CYAN });
+      EGraph graph = new EGraph();
+      // a brushed chart's all-data element carries a prefixed var
+      graph.addElement(element(BrushDataSet.ALL_HEADER_PREFIX + SALES, salesFrame));
+      graph.addElement(element(PROFIT, profitFrame));
+      VSChartInfo info = mock(VSChartInfo.class);
+      when(info.isMultiStyles()).thenReturn(true);
+
+      ChartSeriesTable table = ChartSeriesTable.of(graph, info);
+
+      assertEquals(salesFrame.getColor("West"),
+                   table.colorOf(SeriesKey.value(SALES, REGION, "West")));
+      assertEquals(profitFrame.getColor("West"),
+                   table.colorOf(SeriesKey.value(PROFIT, REGION, "West")));
+      assertNotEquals(table.colorOf(SeriesKey.value(SALES, REGION, "West")),
+                      table.colorOf(SeriesKey.value(PROFIT, REGION, "West")));
+      assertNull(table.colorOf(SeriesKey.value(REGION, "West")));
+      assertEquals(4, table.getEntries().size());
+   }
+
+   @Test
+   void aStackedMeasuresFrameGivesEachMeasureItsColour() {
+      // as GraphGenerator.getColorFrame builds it for stacked measures with no colour field
+      MultiMeasureColorFrame measures = new MultiMeasureColorFrame(
+         false, new String[] { SALES, PROFIT }, new Color[] { Color.RED, Color.BLUE });
+      StackedMeasuresColorFrame stacked = new StackedMeasuresColorFrame(measures);
+      EGraph graph = new EGraph();
+      graph.addElement(stackedElement(stacked));
+      DataSet data = measureData();
+
+      ChartSeriesTable table = ChartSeriesTable.of(graph, null);
+
+      // the colour the plot draws each measure's segment with
+      assertEquals(stacked.getColor(data, SALES, 0), table.colorOf(SeriesKey.measure(SALES)));
+      assertEquals(stacked.getColor(data, PROFIT, 0), table.colorOf(SeriesKey.measure(PROFIT)));
+      assertNotNull(table.colorOf(SeriesKey.measure(SALES)));
+      assertNotEquals(table.colorOf(SeriesKey.measure(SALES)),
+                      table.colorOf(SeriesKey.measure(PROFIT)));
+      assertEquals(List.of(SALES, PROFIT),
+                   table.getEntries().stream().map(e -> e.key().getAggregate()).toList());
+      assertTrue(table.getEntries().stream().allMatch(ChartSeriesTable.Entry::fixed));
+   }
+
+   @Test
+   void aStackedFrameListsTheValuesOfItsMeasureFrames() {
+      // as GraphGenerator.setupStackedMeasureFrame fills it from each measure's colour field
+      CategoricalColorFrame salesFrame = new CategoricalColorFrame(REGION);
+      salesFrame.init(new Object[] { "West", "East" }, new Color[] { Color.RED, Color.ORANGE });
+      CategoricalColorFrame profitFrame = new CategoricalColorFrame(REGION);
+      profitFrame.init(new Object[] { "West", "East" }, new Color[] { Color.BLUE, Color.CYAN });
+      MultiMeasureColorFrame others = new MultiMeasureColorFrame(
+         false, new String[] { SALES, PROFIT }, new Color[] { Color.GREEN, Color.PINK });
+      StackedMeasuresColorFrame stacked = new StackedMeasuresColorFrame(others);
+      stacked.setFrame(SALES, salesFrame);
+      stacked.setFrame(PROFIT, profitFrame);
+      stacked.setLegendSpec(salesFrame.getLegendSpec());
+      EGraph graph = new EGraph();
+      graph.addElement(stackedElement(stacked));
+      DataSet data = measureData();
+
+      ChartSeriesTable plain = ChartSeriesTable.of(graph, null);
+
+      assertEquals(stacked.getColor(data, SALES, 0),
+                   plain.colorOf(SeriesKey.value(REGION, "West")));
+      assertEquals(salesFrame.getColor("East"), plain.colorOf(SeriesKey.value(REGION, "East")));
+      // the legend shows the measures' frames, not the default
+      assertNull(plain.colorOf(SeriesKey.measure(SALES)));
+
+      VSChartInfo info = mock(VSChartInfo.class);
+      when(info.isMultiStyles()).thenReturn(true);
+      ChartSeriesTable multi = ChartSeriesTable.of(graph, info);
+
+      assertEquals(stacked.getColor(data, SALES, 0),
+                   multi.colorOf(SeriesKey.value(SALES, REGION, "West")));
+      assertEquals(stacked.getColor(data, PROFIT, 0),
+                   multi.colorOf(SeriesKey.value(PROFIT, REGION, "West")));
+      assertEquals(profitFrame.getColor("East"),
+                   multi.colorOf(SeriesKey.value(PROFIT, REGION, "East")));
+      assertEquals(4, multi.getEntries().size());
+   }
+
+   @Test
+   void aStackedFrameSkipsAFrameNoVarReaches() {
+      CategoricalColorFrame salesFrame = new CategoricalColorFrame(REGION);
+      salesFrame.init(new Object[] { "West" }, new Color[] { Color.RED });
+      CategoricalColorFrame stray = new CategoricalColorFrame(REGION);
+      stray.init(new Object[] { "North" }, new Color[] { Color.BLUE });
+      StackedMeasuresColorFrame stacked = new StackedMeasuresColorFrame(null);
+      stacked.setFrame(SALES, salesFrame);
+      stacked.setFrame("Sum(Cost)", stray);
+      EGraph graph = new EGraph();
+      graph.addElement(stackedElement(stacked));
+      VSChartInfo info = mock(VSChartInfo.class);
+      when(info.isMultiStyles()).thenReturn(true);
+
+      ChartSeriesTable table = ChartSeriesTable.of(graph, info);
+
+      assertEquals(salesFrame.getColor("West"),
+                   table.colorOf(SeriesKey.value(SALES, REGION, "West")));
+      // its measure is unknown, so it is not listed under another one
+      assertNull(table.colorOf(SeriesKey.value(SALES, REGION, "North")));
+      assertEquals(1, table.getEntries().size());
+   }
+
+   @Test
+   void theFirstKeyWins() {
+      CategoricalColorFrame first = new CategoricalColorFrame(REGION);
+      first.init(new Object[] { "West" }, new Color[] { Color.RED });
+      CategoricalColorFrame second = new CategoricalColorFrame(REGION);
+      second.init(new Object[] { "West", "East" }, new Color[] { Color.BLUE, Color.CYAN });
+      EGraph graph = new EGraph();
+      graph.addElement(element(SALES, first));
+      graph.addElement(element(SALES, second));
+
+      ChartSeriesTable table = ChartSeriesTable.of(graph, null);
+
+      assertEquals(first.getColor("West"), table.colorOf(SeriesKey.value(REGION, "West")));
+      assertEquals(second.getColor("East"), table.colorOf(SeriesKey.value(REGION, "East")));
+      assertEquals(List.of("West", "East"),
+                   table.getEntries().stream().map(e -> e.key().getValue()).toList());
+   }
+
+   private static ChartSeriesTable.Entry entry(ChartSeriesTable table, SeriesKey key) {
+      return table.getEntries().stream()
+         .filter(e -> e.key().equals(key))
+         .findFirst()
+         .orElseThrow(() -> new AssertionError("no entry for " + key));
+   }
+
+   private static CategoricalColorFrame regionFrame() {
+      CategoricalColorFrame frame = new CategoricalColorFrame(REGION);
+      frame.init(data());
+      return frame;
+   }
+
+   private static EGraph graph(ColorFrame frame) {
+      EGraph graph = new EGraph();
+      graph.addElement(element(SALES_COL, frame));
+      return graph;
+   }
+
+   private static GraphElement element(String var, ColorFrame frame) {
+      IntervalElement elem = new IntervalElement(REGION, var);
+      elem.setColorFrame(frame);
+      return elem;
+   }
+
+   // one bar stacking both measures
+   private static GraphElement stackedElement(StackedMeasuresColorFrame frame) {
+      IntervalElement elem = new IntervalElement(REGION, SALES);
+      elem.addVar(PROFIT);
+      elem.setColorFrame(frame);
+      return elem;
+   }
+
+   private static DataSet measureData() {
+      return new DefaultDataSet(new Object[][] {
+         { REGION, SALES, PROFIT },
+         { "West", 100, 10 },
+         { "East", 200, 20 }
+      });
+   }
+
+   private static DataSet data() {
+      return new DefaultDataSet(new Object[][] {
+         { REGION, SALES_COL },
+         { "West", 100 },
+         { "East", 200 }
+      });
+   }
+
+   private static final String REGION = "Region";
+   private static final String SALES_COL = "Sales";
+   private static final String SALES = "Sum(Sales)";
+   private static final String PROFIT = "Sum(Profit)";
+}

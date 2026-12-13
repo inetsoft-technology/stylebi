@@ -843,6 +843,8 @@ public class VGraphPair {
             return;
          }
 
+         // after the cancel check, a cancelled pair's plot is stale
+         ChartSeriesTable.record(this, ainfo);
          DateComparisonUtil.checkGraphValidity(ainfo, vgraph);
          final boolean scrollable = GraphUtil.isScrollable(vgraph, info);
          evgraph = null;

@@ -17,8 +17,14 @@
  */
 package inetsoft.web.composer.vs.objects.controller;
 
+import inetsoft.graph.EGraph;
+import inetsoft.graph.aesthetic.CategoricalColorFrame;
+import inetsoft.graph.aesthetic.CompositeColorFrame;
+import inetsoft.graph.aesthetic.VisualFrame;
 import inetsoft.graph.data.DataSet;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.composition.graph.ChartSeriesTable;
+import inetsoft.report.composition.graph.VGraphPair;
 import inetsoft.test.*;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
@@ -33,10 +39,15 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.awt.Color;
+
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
- * A run bound to a chart series hides when the chart's data lacks the series.
+ * A run bound to a chart series hides when the chart's data lacks the series, and takes the
+ * colour the chart's plot gives the series.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(
@@ -98,6 +109,124 @@ class ChartRichTitleSeriesTest {
 
       assertEquals(Boolean.FALSE, run.getSeriesPresent());
       assertTrue(run.isHidden());
+   }
+
+   @Test
+   void thePlotRecordsTheTableOnTheChart() throws Exception {
+      seriesTitle(PRESENT, " East");
+      SeriesKey key = SeriesKey.value(FIELD, PRESENT);
+      assertSame(SeriesColors.NONE, info().getSeriesColors(), "premise: nothing before a plot");
+
+      VGraphPair pair = box().getVGraphPair(CHART, true, null);
+
+      assertNotNull(pair.getEGraph(), "premise: a built graph");
+      Color expected = ChartSeriesTable.of(pair.getEGraph(), info().getVSChartInfo()).colorOf(key);
+      assertNotNull(expected);
+      assertEquals(expected, info().getSeriesColors().colorOf(key));
+      assertNull(info().getSeriesColors().colorOf(SeriesKey.value(FIELD, "NoSuchValue")));
+
+      // the same plot keeps its table
+      SeriesColors recorded = info().getSeriesColors();
+      ChartSeriesTable.record(pair, info());
+      assertSame(recorded, info().getSeriesColors());
+   }
+
+   @Test
+   void aPlainChartRecordsNothing() throws Exception {
+      info().setRichTitle(null);
+
+      box().getVGraphPair(CHART, true, null);
+
+      assertSame(SeriesColors.NONE, info().getSeriesColors());
+   }
+
+   @Test
+   void aClassicChartRecordsNothing() throws Exception {
+      seriesTitle(PRESENT, " East");
+      info().setVizMark(null);
+      assertFalse(info().isRichTitleActive(), "premise: the rich title is not drawn");
+
+      box().getVGraphPair(CHART, true, null);
+
+      assertSame(SeriesColors.NONE, info().getSeriesColors());
+   }
+
+   @Test
+   void aCancelledPairRecordsNothing() throws Exception {
+      seriesTitle(PRESENT, " East");
+      EGraph graph = box().getVGraphPair(CHART, true, null).getEGraph();
+      info().setSeriesColors(null);
+      VGraphPair pair = mock(VGraphPair.class);
+      when(pair.getEGraph()).thenReturn(graph);
+      when(pair.isCancelled()).thenReturn(true);
+
+      ChartSeriesTable.record(pair, info());
+
+      assertSame(SeriesColors.NONE, info().getSeriesColors());
+
+      when(pair.isCancelled()).thenReturn(false);
+      ChartSeriesTable.record(pair, info());
+
+      assertNotNull(info().getSeriesColors().colorOf(SeriesKey.value(FIELD, PRESENT)));
+   }
+
+   @Test
+   void aTitleWithoutSeriesRecordsNothing() throws Exception {
+      TextRun run = seriesTitle(PRESENT, " East");
+      run.setForeground(null);
+      assertFalse(info().getRichTitle().hasSeries(), "premise: no series run");
+
+      box().getVGraphPair(CHART, true, null);
+
+      assertSame(SeriesColors.NONE, info().getSeriesColors());
+   }
+
+   @Test
+   void aPaletteChangeChangesTheColour() throws Exception {
+      seriesTitle(PRESENT, " East");
+      SeriesKey key = SeriesKey.value(FIELD, PRESENT);
+      VGraphPair first = box().getVGraphPair(CHART, true, null);
+      Color before = info().getSeriesColors().colorOf(key);
+      assertNotNull(before, "premise: a colour from the first plot");
+      CategoricalColorFrame drawn = drawnFrame(first.getEGraph());
+      assertTrue(drawn.isStatic(PRESENT) && drawn.isDerived(PRESENT),
+                 "premise: the render's colour sync pinned the palette colour");
+      // still a palette colour
+      assertFalse(fixed(key));
+      Color changed = Color.MAGENTA.equals(before) ? Color.ORANGE : Color.MAGENTA;
+
+      VisualFrame frame = chart().getVSChartInfo().getColorField().getVisualFrame();
+      assertTrue(frame instanceof CategoricalColorFrame, "premise: a categorical colour frame");
+      ((CategoricalColorFrame) frame).setColor(PRESENT, changed);
+      box().clearGraph(CHART);
+      VGraphPair pair = box().getVGraphPair(CHART, true, null);
+
+      assertEquals(changed, info().getSeriesColors().colorOf(key));
+      assertEquals(ChartSeriesTable.of(pair.getEGraph(), info().getVSChartInfo()).colorOf(key),
+                   info().getSeriesColors().colorOf(key));
+      assertTrue(fixed(key));
+   }
+
+   // the colour field's frame on the graph's first element
+   private static CategoricalColorFrame drawnFrame(EGraph graph) {
+      VisualFrame frame = graph.getElement(0).getColorFrame();
+
+      while(frame instanceof CompositeColorFrame) {
+         CompositeColorFrame composite = (CompositeColorFrame) frame;
+         frame = composite.getFrame(composite.getFrameCount() - 1);
+      }
+
+      assertTrue(frame instanceof CategoricalColorFrame, "premise: a categorical frame drawn");
+      assertEquals(FIELD, frame.getField(), "premise: the colour field's frame");
+      return (CategoricalColorFrame) frame;
+   }
+
+   private boolean fixed(SeriesKey key) {
+      return ((ChartSeriesTable) info().getSeriesColors()).getEntries().stream()
+         .filter(e -> e.key().equals(key))
+         .findFirst()
+         .orElseThrow(() -> new AssertionError("no entry for " + key))
+         .fixed();
    }
 
    // the title "Sales" and a run bound to a Region value that hides when empty

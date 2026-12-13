@@ -1,0 +1,240 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.report.composition.graph;
+
+import inetsoft.graph.EGraph;
+import inetsoft.graph.aesthetic.*;
+import inetsoft.graph.element.GraphElement;
+import inetsoft.graph.element.RelationElement;
+import inetsoft.uql.viewsheet.graph.VSChartInfo;
+import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
+import inetsoft.uql.viewsheet.internal.richtitle.SeriesColors;
+import inetsoft.uql.viewsheet.internal.richtitle.SeriesKey;
+
+import java.awt.Color;
+import java.io.Serializable;
+import java.lang.ref.WeakReference;
+import java.util.*;
+
+/**
+ * The colour-legend series of a built graph and the colours the graph gives them: each measure
+ * of a measure frame and each value of a categorical colour field. Taken from every element's
+ * colour frames, so a hidden legend still supplies them, and brushing's dimmed colours never do.
+ */
+public final class ChartSeriesTable implements SeriesColors {
+   /**
+    * A series of the table.
+    * @param key the series.
+    * @param label the series' text in the legend.
+    * @param color the series' colour in the plot.
+    * @param fixed true when the colour is assigned to the series rather than taken from the
+    *              palette by position.
+    */
+   public record Entry(SeriesKey key, String label, Color color, boolean fixed)
+      implements Serializable
+   {
+   }
+
+   private ChartSeriesTable(EGraph source, Map<SeriesKey, Entry> entries) {
+      this.source = new WeakReference<>(source);
+      this.entries = Collections.unmodifiableMap(entries);
+   }
+
+   /**
+    * Build the table of a graph.
+    * @param graph the built graph.
+    * @param info the chart's binding, or null for a chart without multiple styles.
+    */
+   public static ChartSeriesTable of(EGraph graph, VSChartInfo info) {
+      Walk walk = new Walk(info != null && info.isMultiStyles());
+
+      for(int i = 0; graph != null && i < graph.getElementCount(); i++) {
+         GraphElement elem = graph.getElement(i);
+         String aggregate = walk.aggregate(elem.getVarCount() > 0 ? elem.getVar(0) : null);
+         walk.collect(elem.getColorFrame(), elem, aggregate, null);
+
+         if(elem instanceof RelationElement) {
+            walk.collect(((RelationElement) elem).getNodeColorFrame(), elem, aggregate, null);
+         }
+      }
+
+      return new ChartSeriesTable(graph, walk.entries);
+   }
+
+   /**
+    * Record the table of a pair's graph on the chart, when the pair is not cancelled, its
+    * active rich title has a run bound to a series and the chart holds no table of this graph
+    * yet.
+    */
+   public static void record(VGraphPair pair, ChartVSAssemblyInfo info) {
+      EGraph graph = pair == null || pair.isCancelled() ? null : pair.getEGraph();
+      RichTitle title = info == null ? null : info.getRichTitle();
+
+      if(graph == null || title == null || !info.isRichTitleActive() || !title.hasSeries()) {
+         return;
+      }
+
+      if(info.getSeriesColors() instanceof ChartSeriesTable table && table.isFrom(graph)) {
+         return;
+      }
+
+      info.setSeriesColors(of(graph, info.getVSChartInfo()));
+   }
+
+   /**
+    * @return the series in legend order.
+    */
+   public List<Entry> getEntries() {
+      return List.copyOf(entries.values());
+   }
+
+   @Override
+   public Color colorOf(SeriesKey key) {
+      Entry entry = key == null ? null : entries.get(key);
+      return entry == null ? null : entry.color();
+   }
+
+   // by identity; a collected or deserialized source matches nothing
+   private boolean isFrom(EGraph graph) {
+      return source != null && source.get() == graph;
+   }
+
+   // one pass over a graph's colour frames; the first key wins
+   private static final class Walk {
+      Walk(boolean multiStyles) {
+         this.multiStyles = multiStyles;
+      }
+
+      // the measure a multi-style value belongs to
+      String aggregate(String var) {
+         return multiStyles && var != null ? GraphUtil.getOriginalCol(var) : null;
+      }
+
+      /**
+       * @param outer the legend aliases of an enclosing stacked frame, or null.
+       */
+      void collect(VisualFrame frame, GraphElement elem, String aggregate, TextFrame outer) {
+         // brushing and highlight wrap the frame in a composite
+         if(frame instanceof CompositeColorFrame) {
+            CompositeColorFrame composite = (CompositeColorFrame) frame;
+
+            for(int i = 0; i < composite.getFrameCount(); i++) {
+               collect(composite.getFrame(i), elem, aggregate, outer);
+            }
+         }
+         else if(frame instanceof StackedMeasuresColorFrame) {
+            collectStacked((StackedMeasuresColorFrame) frame, elem, aggregate);
+         }
+         else if(frame instanceof MultiMeasureColorFrame) {
+            collectMeasures((MultiMeasureColorFrame) frame, outer);
+         }
+         else if(frame instanceof CategoricalColorFrame) {
+            collectValues((CategoricalColorFrame) frame, aggregate, outer);
+         }
+      }
+
+      // as its legend: the measures' own frames, else the default frame
+      private void collectStacked(StackedMeasuresColorFrame frame, GraphElement elem,
+                                  String aggregate)
+      {
+         TextFrame aliases = frame.getLegendSpec().getTextFrame();
+
+         if(frame.getFrames().isEmpty()) {
+            collect(frame.getDefaultFrame(), elem, aggregate, aliases);
+            return;
+         }
+
+         // a frame no var reaches has no known measure
+         for(int i = 0; i < elem.getVarCount(); i++) {
+            ColorFrame child = frame.getFrame(elem.getVar(i));
+
+            if(child != null) {
+               collect(child, elem, aggregate(elem.getVar(i)), aliases);
+            }
+         }
+      }
+
+      private void collectMeasures(MultiMeasureColorFrame frame, TextFrame outer) {
+         Set<String> measures = frame.getMeasures();
+         Set<String> names = new LinkedHashSet<>();
+
+         // the legend's order, then any measure outside it
+         for(Object value : frame.getValues()) {
+            String name = String.valueOf(value);
+
+            if(measures.contains(name)) {
+               names.add(name);
+            }
+         }
+
+         names.addAll(measures);
+
+         for(String name : names) {
+            add(SeriesKey.measure(name), label(frame, name, name, outer), frame.getColor(name),
+                true);
+         }
+      }
+
+      private void collectValues(CategoricalColorFrame frame, String aggregate,
+                                 TextFrame outer)
+      {
+         String field = frame.getField();
+
+         for(Object value : frame.getValues()) {
+            String text = SeriesKey.text(value);
+            // a colour the render took from the palette is not an assigned one
+            boolean fixed = frame.isStatic(value) && !frame.isDerived(value);
+            add(SeriesKey.value(aggregate, field, text), label(frame, value, text, outer),
+                frame.getColor(value), fixed);
+         }
+      }
+
+      private void add(SeriesKey key, String label, Color color, boolean fixed) {
+         if(key != null) {
+            entries.putIfAbsent(key, new Entry(key, label, color, fixed));
+         }
+      }
+
+      // the legend's alias of the value, else the value's text
+      private static String label(VisualFrame frame, Object value, String text,
+                                  TextFrame outer)
+      {
+         String alias = alias(outer, value);
+
+         if(alias == null) {
+            alias = alias(frame.getLegendSpec().getTextFrame(), value);
+         }
+
+         return alias != null ? alias : text;
+      }
+
+      private static String alias(TextFrame aliases, Object value) {
+         Object alias = aliases == null ? null : aliases.getText(value);
+         return alias == null || alias == value ? null : SeriesKey.text(alias);
+      }
+
+      private final boolean multiStyles;
+      private final Map<SeriesKey, Entry> entries = new LinkedHashMap<>();
+   }
+
+   // weak, so the table keeps no cleared pair's graph alive
+   private final transient WeakReference<EGraph> source;
+   private final Map<SeriesKey, Entry> entries;
+   private static final long serialVersionUID = 1L;
+}

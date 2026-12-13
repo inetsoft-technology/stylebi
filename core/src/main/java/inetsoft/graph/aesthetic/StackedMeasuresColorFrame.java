@@ -83,6 +83,14 @@ public class StackedMeasuresColorFrame extends ColorFrame implements StackedMeas
       return frameMap.values();
    }
 
+   /**
+    * Get the frame set for a measure.
+    * @return the measure's frame, or null when it has none.
+    */
+   public ColorFrame getFrame(String measure) {
+      return frameMap.get(measure);
+   }
+
    @Override
    public ColorFrame getDefaultFrame() {
       return defaultFrame;

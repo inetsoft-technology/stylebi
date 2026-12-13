@@ -55,6 +55,7 @@ import inetsoft.uql.viewsheet.internal.richtitle.RichTitleResolver;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedTitleCache;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleText;
 import inetsoft.uql.viewsheet.internal.richtitle.RunContent;
+import inetsoft.uql.viewsheet.internal.richtitle.SeriesColors;
 import inetsoft.uql.viewsheet.internal.richtitle.TextMeasurer;
 import inetsoft.util.*;
 import inetsoft.util.css.*;
@@ -3569,6 +3570,23 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    }
 
    /**
+    * Get the series colours of the chart's last built plot.
+    * @return the series colours, or {@link SeriesColors#NONE} before any are recorded.
+    */
+   public SeriesColors getSeriesColors() {
+      SeriesColors colors = seriesColors;
+      return colors == null ? SeriesColors.NONE : colors;
+   }
+
+   /**
+    * Set the series colours of the chart's last built plot.
+    * @param seriesColors the series colours, or null for none.
+    */
+   public void setSeriesColors(SeriesColors seriesColors) {
+      this.seriesColors = seriesColors;
+   }
+
+   /**
     * Resolve the rich title at the lane width of the chart's own pixel size.
     * @return the resolved title, or null unless the rich title is active.
     */
@@ -4537,6 +4555,8 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    private transient boolean drillCountPending = false;
    // fitted titles; a clone starts empty
    private transient ResolvedTitleCache richTitleCache;
+   // the last plot's series colours; not saved, a clone carries it
+   private transient volatile SeriesColors seriesColors;
    private transient List<String> seededLegendKey;
    // the viewer's Gantt collapse level; null is fully expanded. Not saved, a clone carries it
    private transient Integer ganttDeepestLevel;
