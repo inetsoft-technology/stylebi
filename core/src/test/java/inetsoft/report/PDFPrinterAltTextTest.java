@@ -27,10 +27,14 @@ import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedFootnote;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRun;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFixtures;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFootnote;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFootnotePainter;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitlePainter;
+import inetsoft.uql.viewsheet.internal.richtitle.TextMeasurer;
 import inetsoft.uql.viewsheet.internal.richtitle.Tone;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -40,6 +44,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.awt.Dimension;
+import java.awt.Font;
 import java.awt.Graphics;
 import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Method;
@@ -180,6 +185,38 @@ class PDFPrinterAltTextTest {
       assertFalse(pdf.contains("/Figure"));
    }
 
+   @Test
+   void aFootnoteWithTextPrintsAsAFigure() throws Exception {
+      String pdf = printFootnote("Net (NRR): Revenue " + UMLAUT);
+
+      assertTrue(pdf.contains("/Figure"), "the footnote is a figure");
+      assertEquals(List.of("Net (NRR): Revenue " + UMLAUT), PdfAltTexts.altTexts(pdf));
+   }
+
+   @Test
+   void aFootnoteWithoutTextStaysAnArtifact() throws Exception {
+      String pdf = printFootnote(null);
+
+      assertTrue(pdf.contains("/Artifact"), "the footnote is an artifact");
+      assertFalse(pdf.contains("/Figure"));
+   }
+
+   // an accessible PDF of a print layout's footnote painter
+   private static String printFootnote(String alt) throws Exception {
+      ResolvedFootnote fn = RichTitleFootnote.layout(
+         List.of(new RichTitleFootnote.Note("Net", "Revenue")),
+         new Font("Dialog", Font.PLAIN, 12), 300, 100, false, TextMeasurer.common());
+      assertNotNull(fn, "precondition: a footnote");
+      RichTitleFootnotePainter painter = new RichTitleFootnotePainter(fn, alt) {
+         // drawing PDF text needs ArabicTextUtilImpl, which is not available in core
+         @Override
+         protected void drawRun(Graphics g, ResolvedFootnote.Run run, float x, float baseline) {
+         }
+      };
+
+      return printPainter(painter);
+   }
+
    // an accessible PDF of a print layout's rich title painter
    private static String printRichTitle(String alt) throws Exception {
       ChartVSAssemblyInfo info = new ChartVSAssemblyInfo();
@@ -194,6 +231,11 @@ class PDFPrinterAltTextTest {
          protected void drawRun(Graphics g, ResolvedRun run, float x, float baseline) {
          }
       };
+
+      return printPainter(painter);
+   }
+
+   private static String printPainter(Painter painter) throws Exception {
       PainterElementDef elem = new PainterElementDef(new TabularSheet(null, null), painter);
       PainterPaintable pt = new PainterPaintable(
          10, 10, 300, 30, new Dimension(300, 30), 300, 30, elem, painter, 0, 0, 0);

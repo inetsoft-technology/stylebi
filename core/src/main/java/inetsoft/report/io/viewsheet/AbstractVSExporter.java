@@ -65,7 +65,9 @@ import inetsoft.uql.util.XUtil;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedFootnote;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFootnotePainter;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitlePainter;
 import inetsoft.uql.viewsheet.vslayout.LayoutInfo;
 import inetsoft.util.*;
@@ -1611,6 +1613,7 @@ public abstract class AbstractVSExporter implements VSExporter {
                      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
                      TextVSAssembly titleObj = null;
                      ResolvedRichTitle rich = null;
+                     ResolvedFootnote footnote = null;
                      info.setScalingRatio(new DimensionD(1.0, 1.0));
                      Point pos = viewsheet.getPixelPosition(info);
                      Dimension size = info.getPixelSize();
@@ -1680,6 +1683,8 @@ public abstract class AbstractVSExporter implements VSExporter {
                      if(titleObj != null) {
                         ChartSeriesTable.record(pair, info);
                         rich = info.resolveRichTitle(richTitleDark(info, name), true);
+                        footnote = info.getFootnote(size.width, size.height,
+                                                    richTitleDark(info, name));
                      }
 
                      DataSet data = (DataSet) box.getData(name);
@@ -1698,6 +1703,7 @@ public abstract class AbstractVSExporter implements VSExporter {
                      // emit before writeChart so per-region links overlay on top
                      if(emptyPlotLink != null) {
                         int titleHeight = info.isTitleVisible() ? info.getExportTitleHeight() : 0;
+                        int band = footnote == null ? 0 : footnote.getBand();
                         // the plot area, so the same padding the graph is laid out and drawn with
                         Insets padding = info.getLayoutPadding();
                         Insets2D border = getBorderOffset(info.getFormat());
@@ -1705,7 +1711,7 @@ public abstract class AbstractVSExporter implements VSExporter {
                            pos.x + padding.left + border.left,
                            pos.y + padding.top + border.top + titleHeight,
                            size.width - padding.left - padding.right - border.left - border.right,
-                           size.height - padding.top - padding.bottom - border.top - border.bottom - titleHeight);
+                           size.height - padding.top - padding.bottom - border.top - border.bottom - titleHeight - band);
                         writeEmptyPlotHyperlink(new Hyperlink.Ref(emptyPlotLink), graph, chartBounds);
                      }
 
@@ -1714,12 +1720,19 @@ public abstract class AbstractVSExporter implements VSExporter {
                         // chart not included in onlyDataComponents. (59989)
                         boolean needSlice = !isMatchLayout() && !isOnlyDataComponents() &&
                            bounds.getWidth() * bounds.getHeight() > EXPORT_SIZE * EXPORT_SIZE;
+                        // an expanded graph can run past the plot, it stops at the footnote
+                        chartFootnote = footnote;
 
-                        if(!needSlice) {
-                           writeChart(chart, graph, data, imgOnly);
+                        try {
+                           if(!needSlice) {
+                              writeChart(chart, graph, data, imgOnly);
+                           }
+                           else {
+                              writeSliceChart(chart, data, pair, realSize, imgOnly);
+                           }
                         }
-                        else {
-                           writeSliceChart(chart, data, pair, realSize, imgOnly);
+                        finally {
+                           chartFootnote = null;
                         }
                      }
 
@@ -1730,6 +1743,10 @@ public abstract class AbstractVSExporter implements VSExporter {
 
                         if(rich != null) {
                            writeRichTitle(titleObj, info, rich);
+                        }
+
+                        if(footnote != null) {
+                           writeFootnote(assembly, info, footnote, pos, size);
                         }
                      }
 
@@ -1882,6 +1899,8 @@ public abstract class AbstractVSExporter implements VSExporter {
       Integer sy = ninfo.getPixelOffset().y;
       Integer ex = ninfo.getPixelOffset().x + ninfo.getPixelSize().width;
       Integer ey = ninfo.getPixelOffset().y + ninfo.getPixelSize().height;
+      // the pieces paint the whole box, their graph stops at the info footnote
+      double graphBottom = chartFootnote == null ? Double.NaN : getFootnoteTop(ninfo);
       boolean firstTime = true;
 
       for(int i = 0; i < ys.length; i++) {
@@ -1900,7 +1919,9 @@ public abstract class AbstractVSExporter implements VSExporter {
 
             if(chartsize.width > 0 && chartsize.height > 0) {
                updateAssembly(nassembly, infostart, infosize);
-               img = pair.getImage(match, chartstart, chartsize, chart);
+               img = chartFootnote == null ?
+                  pair.getImage(match, chartstart, chartsize, chart) :
+                  pair.getImage(match, chartstart, chartsize, chart, graphBottom);
                // here do not need the param for image position and size,
                // the nassembly will handle it
                writeChart(assembly, nassembly, graph, data, img, firstTime, imgOnly);
@@ -1908,6 +1929,20 @@ public abstract class AbstractVSExporter implements VSExporter {
             }
          }
       }
+   }
+
+   /**
+    * The info footnote drawn under the chart being written.
+    * @return the footnote, or null when the chart has none.
+    */
+   protected ResolvedFootnote getChartFootnote() {
+      return chartFootnote;
+   }
+
+   // the top of the chart's info footnote, from the top of its box
+   private double getFootnoteTop(ChartVSAssemblyInfo info) {
+      return info.getPixelSize().height - info.getFootnoteInsets().bottom -
+         chartFootnote.getHeight();
    }
 
    /**
@@ -2422,6 +2457,8 @@ public abstract class AbstractVSExporter implements VSExporter {
          double h = Math.min(10000, evgraph.getSize().getHeight());
          int titleHeight = getTitleHeight(info);
          h += titleHeight;
+         // the info footnote's band, with its notes in full, so the graph keeps its height
+         h += info.getFootnoteBand(info.getPixelSize().width, Integer.MAX_VALUE);
          // the graph was laid out with the layout padding, so the page is sized with it too
          Insets padding = info.getLayoutPadding();
 
@@ -2864,6 +2901,12 @@ public abstract class AbstractVSExporter implements VSExporter {
       final int titleHeight = getTitleHeight(info);
       final Insets2D border = getBorderOffset(info.getFormat());
       chart.paint(g2);
+
+      // a graph that runs past the plot stops at the info footnote; only the bottom is cut
+      if(chartFootnote != null) {
+         final double far = 100000;
+         g2.clip(new Rectangle2D.Double(-far, -far, 2 * far, far + getFootnoteTop(info)));
+      }
 
       // draw at the same offset the graph was laid out with (see ChartVSAssemblyInfo.getLayoutPadding)
       final Insets layoutPadding = info.getLayoutPadding();
@@ -4328,6 +4371,37 @@ public abstract class AbstractVSExporter implements VSExporter {
    }
 
    /**
+    * Draw a chart's info footnote as an image at the bottom of the chart's content box.
+    * @param pos the chart's position, as its title text box is placed from.
+    * @param size the chart's size.
+    */
+   protected void writeFootnote(VSAssembly chart, ChartVSAssemblyInfo info,
+                                ResolvedFootnote footnote, Point pos, Dimension size)
+   {
+      Insets insets = info.getFootnoteInsets();
+      int width = footnote.getWidth();
+      int height = footnote.getHeight();
+
+      if(width <= 0 || height <= 0) {
+         return;
+      }
+
+      // a box at the band's bounds, placed as the title text box is
+      TextVSAssembly box = new TextVSAssembly();
+      TextVSAssemblyInfo boxInfo = (TextVSAssemblyInfo) box.getInfo();
+      boxInfo.setPixelOffset(new Point(pos.x + insets.left,
+                                       pos.y + size.height - insets.bottom - height));
+      boxInfo.setPixelSize(new Dimension(width, height));
+      boxInfo.setZIndex(info.getZIndex());
+      box.setViewsheet(chart.getViewsheet());
+      prepareAssembly(box);
+
+      BufferedImage img = RichTitleFootnotePainter.toImage(footnote, width, height,
+                                                           RICH_TITLE_IMAGE_SCALE);
+      writeTitleImage(info, box, img, new Insets(0, 0, 0, 0), footnote.getText(), true);
+   }
+
+   /**
     * Write a chart's rich title image over the title text box, inset by the title border and
     * padding. Draws through the coordinate helper, if any, or for a PDF through its printer;
     * formats without one override this.
@@ -5050,6 +5124,8 @@ public abstract class AbstractVSExporter implements VSExporter {
    private final Set<String> cappedCharts = new HashSet<>();
    // assemblies whose title ink prepareAssembly put back to near-black in the current sheet
    private final Set<String> darkOptOutTitles = new HashSet<>();
+   // the info footnote drawn under the chart being written, or null
+   ResolvedFootnote chartFootnote;
    private static int fileType = -1;
    // the resolution of a rich title image, relative to its pixel size
    public static final int RICH_TITLE_IMAGE_SCALE = 2;

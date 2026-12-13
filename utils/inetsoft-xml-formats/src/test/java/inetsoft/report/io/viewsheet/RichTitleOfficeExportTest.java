@@ -17,15 +17,26 @@
  */
 package inetsoft.report.io.viewsheet;
 
+import inetsoft.graph.VGraph;
 import inetsoft.report.Hyperlink;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.gui.viewsheet.VSChart;
+import inetsoft.report.io.viewsheet.svg.SVGVSExporter;
 import inetsoft.sree.portal.PortalThemesManager;
 import inetsoft.test.*;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedFootnote;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFixtures;
+import inetsoft.uql.viewsheet.internal.richtitle.SymbolRun;
+import inetsoft.uql.viewsheet.internal.richtitle.SymbolShape;
+import inetsoft.uql.viewsheet.internal.richtitle.TextRun;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleCell;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleColumn;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleRow;
 import inetsoft.uql.viewsheet.internal.richtitle.Tone;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
 import org.junit.jupiter.api.Tag;
@@ -36,6 +47,12 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.awt.Dimension;
+import java.awt.Graphics2D;
+import java.awt.Insets;
+import java.awt.geom.Dimension2D;
+import java.awt.geom.Rectangle2D;
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -47,6 +64,8 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * Feature #83691: the HTML, Excel and PowerPoint exports draw a modern-marked chart's rich
@@ -144,6 +163,140 @@ class RichTitleOfficeExportTest {
                  "the Excel picture's description: " + descriptions(excel, "xl/drawings/"));
       assertTrue(descriptions(ppt, "ppt/slides/").contains(SENTENCE),
                  "the PowerPoint picture's description: " + descriptions(ppt, "ppt/slides/"));
+   }
+
+   @Test
+   void everyFormatWritesTheFootnoteImage() throws Exception {
+      ChartVSAssemblyInfo info = markedChart();
+      RichTitle title = new RichTitle();
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      TitleCell cell = new TitleCell(0, 0);
+      cell.getRuns().add(new TextRun("r1", "Revenue"));
+      SymbolRun symbol = new SymbolRun("r2", SymbolShape.INFO);
+      symbol.setTooltipValue("Revenue this month from active customers.");
+      cell.getRuns().add(symbol);
+      title.getCells().add(cell);
+      info.setRichTitle(title);
+      String htmlOff = new String(export(FileFormatInfo.EXPORT_TYPE_HTML), StandardCharsets.UTF_8);
+      int excelOff = countEntries(export(FileFormatInfo.EXPORT_TYPE_EXCEL), "xl/media/");
+      int pptOff = countEntries(export(FileFormatInfo.EXPORT_TYPE_POWERPOINT), "ppt/media/");
+
+      title.setInfoFootnote(true);
+      String html = new String(export(FileFormatInfo.EXPORT_TYPE_HTML), StandardCharsets.UTF_8);
+      int excel = countEntries(export(FileFormatInfo.EXPORT_TYPE_EXCEL), "xl/media/");
+      int ppt = countEntries(export(FileFormatInfo.EXPORT_TYPE_POWERPOINT), "ppt/media/");
+
+      assertFalse(htmlOff.contains(FOOTNOTE_ID), "no footnote with the option off");
+      assertTrue(html.contains("<img id='" + FOOTNOTE_ID + "'"), "the footnote image is written");
+      assertEquals(excelOff + 1, excel, "the footnote adds one Excel picture");
+      assertEquals(pptOff + 1, ppt, "the footnote adds one PowerPoint picture");
+   }
+
+   @Test
+   void aPngCardKeepsTheFootnotesBand() throws Exception {
+      ChartVSAssemblyInfo info = markedChart();
+      RichTitle title = infoTitle();
+      info.setRichTitle(title);
+      CardExporter off = new CardExporter();
+      export(off);
+      title.setInfoFootnote(true);
+      CardExporter on = new CardExporter();
+
+      export(on);
+
+      assertNotNull(off.card, "precondition: the card is sized to its graph");
+      assertNull(off.note, "precondition: no footnote with the option off");
+      assertNotNull(on.note, "precondition: the footnote is written");
+      // the card ends as far above the box bottom as without the footnote
+      assertEquals(off.box.getMaxY() - off.card.getMaxY(), on.box.getMaxY() - on.card.getMaxY(),
+                   0.001, "the card keeps the band: " + on.card + " in " + on.box);
+      assertTrue(on.note.getY() >= on.card.getY() && on.note.getMaxY() <= on.card.getMaxY(),
+                 "the footnote sits on the card: " + on.note + " " + on.card);
+   }
+
+   @Test
+   void anExpandedPngCardStopsAtTheBoxWithAFootnote() {
+      ChartVSAssemblyInfo info = markedChart();
+      RichTitle title = infoTitle();
+      title.setInfoFootnote(true);
+      info.setRichTitle(title);
+      Dimension box = info.getPixelSize();
+      VGraph tall = mock(VGraph.class);
+      when(tall.getBounds()).thenReturn(new Rectangle2D.Double(0, 0, box.width, box.height * 3));
+      CardExporter exporter = new CardExporter();
+
+      Dimension2D plain = exporter.cardSize(info, tall);
+      ((AbstractVSExporter) exporter).chartFootnote = new ResolvedFootnote(
+         List.of(new ResolvedFootnote.Line(List.of())), 30, 10, box.width, "note");
+      Dimension2D noted = exporter.cardSize(info, tall);
+
+      assertTrue(plain.getHeight() > box.height, "precondition: the card grows to the graph");
+      assertEquals(box.height, noted.getHeight(), 0.001,
+                   "with a footnote the card ends at the box, where the footnote is");
+      assertEquals(plain.getWidth(), noted.getWidth(), 0.001);
+   }
+
+   // "Revenue" and an info symbol with text
+   private static RichTitle infoTitle() {
+      RichTitle title = new RichTitle();
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      TitleCell cell = new TitleCell(0, 0);
+      cell.getRuns().add(new TextRun("r1", "Revenue"));
+      SymbolRun symbol = new SymbolRun("r2", SymbolShape.INFO);
+      symbol.setTooltipValue("Revenue this month from active customers.");
+      cell.getRuns().add(symbol);
+      title.getCells().add(cell);
+      return title;
+   }
+
+   private void export(AbstractVSExporter exporter) throws Exception {
+      RuntimeViewsheet rvs = viewsheetResource.getRuntimeViewsheet();
+      ViewsheetSandbox box = rvs.getViewsheetSandbox().orElseThrow();
+      exporter.setSandbox(box);
+      exporter.setAssetEntry(rvs.getEntry());
+      exporter.setRuntimeViewsheet(rvs);
+      exporter.export(box, "Current View", 0, null);
+   }
+
+   /**
+    * A PNG exporter that records the chart's card, its box and the footnote's bounds.
+    */
+   private static final class CardExporter extends SVGVSExporter {
+      CardExporter() {
+         super(new ByteArrayOutputStream());
+      }
+
+      @Override
+      protected void writeChart(Graphics2D g2, VSChart chart, VGraph vgraph,
+                                Rectangle2D bounds)
+      {
+         Dimension size = chart.getPixelSize();
+         box = bounds;
+         card = new Rectangle2D.Double(bounds.getX(), bounds.getY(), size.width, size.height);
+         super.writeChart(g2, chart, vgraph, bounds);
+      }
+
+      @Override
+      protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly titleBox,
+                                     BufferedImage img, Insets insets, String alt,
+                                     boolean footnote)
+      {
+         if(footnote) {
+            note = getTitleImageBounds(getHelper(), titleBox, insets);
+         }
+
+         super.writeTitleImage(info, titleBox, img, insets, alt, footnote);
+      }
+
+      Dimension2D cardSize(ChartVSAssemblyInfo info, VGraph graph) {
+         return getGraphCardSize(info, graph);
+      }
+
+      private Rectangle2D box;
+      private Rectangle2D card;
+      private Rectangle2D note;
    }
 
    // the descr attribute values of the XML parts in a package folder
@@ -259,6 +412,7 @@ class RichTitleOfficeExportTest {
 
    private static final String CHART = "Chart1";
    private static final String TITLE_ID = "richTitle_" + CHART;
+   private static final String FOOTNOTE_ID = "richTitleFootnote_" + CHART;
    private static final String LINK = "https://example.com/rich";
    // markup, quotes and non-ASCII a writer must escape
    private static final String SENTENCE = "Revenue <up> & 'steady' \"Q3\" " + (char) 0xFC;

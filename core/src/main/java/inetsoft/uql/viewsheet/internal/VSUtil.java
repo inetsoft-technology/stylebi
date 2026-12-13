@@ -585,7 +585,7 @@ public final class VSUtil {
    /**
     * Get content size.
     * @param export true to take off the title lane an export draws, which leaves out info
-    *               symbols.
+    *               symbols, and the info footnote band.
     */
    public static Dimension getContentSize(FloatableVSAssembly chart, Dimension maxsize,
                                           boolean export)
@@ -609,8 +609,9 @@ public final class VSUtil {
          height = size.height;
       }
 
-      // the width the title band is drawn at, before the borders come off
+      // the size the title band and the footnote are drawn at, before the borders come off
       int drawnWidth = width;
+      int drawnHeight = height;
 
       VSCompositeFormat format = cinfo.getFormat();
 
@@ -624,6 +625,11 @@ public final class VSUtil {
 
       if(((ChartVSAssemblyInfo) cinfo).isTitleVisible()) {
          height -= ((ChartVSAssemblyInfo) cinfo).getTitleHeight(drawnWidth, export);
+      }
+
+      // an export draws the info footnote under the plot
+      if(export) {
+         height -= ((ChartVSAssemblyInfo) cinfo).getFootnoteBand(drawnWidth, drawnHeight);
       }
 
       return new Dimension(width, height);

@@ -19,6 +19,7 @@ package inetsoft.report.io.viewsheet.svg;
 
 import inetsoft.graph.VGraph;
 import inetsoft.graph.data.DataSet;
+import inetsoft.graph.internal.DimensionD;
 import inetsoft.report.*;
 import inetsoft.report.composition.VSTableLens;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
@@ -32,6 +33,7 @@ import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedFootnote;
 import inetsoft.util.Tool;
 import inetsoft.util.XPortalHelper;
 import org.slf4j.Logger;
@@ -39,6 +41,7 @@ import org.slf4j.LoggerFactory;
 
 import javax.swing.*;
 import java.awt.*;
+import java.awt.geom.Dimension2D;
 import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -143,18 +146,12 @@ public class SVGVSExporter extends AbstractVSExporter {
       Rectangle2D bounds = helper.getBounds(chartAsm.getVSAssemblyInfo());
 
       if(!isMatchLayout()) {
-         Rectangle2D rect = vgraph.getBounds();
-         // the graph was laid out with the layout padding, so the exported size uses it too
-         Insets padding = info.getLayoutPadding();
-         double w = rect.getWidth() + padding.left + padding.right;
-         double h = rect.getHeight() + padding.top + padding.bottom;
-
-         if(info.isTitleVisible()) {
-            h += info.getExportTitleHeight();
-         }
-
+         Dimension2D card = getGraphCardSize(info, vgraph);
+         double w = card.getWidth();
+         double h = card.getHeight();
          chart.setPixelSize(new Dimension((int) w, (int) h));
-         rect = new Rectangle2D.Double(bounds.getX(), bounds.getY(), (float) w, (float) h);
+         Rectangle2D rect =
+            new Rectangle2D.Double(bounds.getX(), bounds.getY(), (float) w, (float) h);
          g2.setClip(rect);
       }
       else {
@@ -163,6 +160,31 @@ public class SVGVSExporter extends AbstractVSExporter {
 
       writeChart(g2, chart, vgraph, bounds);
       g2.dispose();
+   }
+
+   /**
+    * The size of a chart's card when it is sized to its graph rather than its box.
+    */
+   protected Dimension2D getGraphCardSize(ChartVSAssemblyInfo info, VGraph vgraph) {
+      Rectangle2D rect = vgraph.getBounds();
+      // the graph was laid out with the layout padding, so the exported size uses it too
+      Insets padding = info.getLayoutPadding();
+      double w = rect.getWidth() + padding.left + padding.right;
+      double h = rect.getHeight() + padding.top + padding.bottom;
+
+      if(info.isTitleVisible()) {
+         h += info.getExportTitleHeight();
+      }
+
+      ResolvedFootnote footnote = getChartFootnote();
+
+      // the card keeps the footnote's band and ends at the box, where the footnote is drawn
+      // and where a longer graph is cut
+      if(footnote != null) {
+         h = Math.min(h + footnote.getBand(), info.getPixelSize().height);
+      }
+
+      return new DimensionD(w, h);
    }
 
    @Override

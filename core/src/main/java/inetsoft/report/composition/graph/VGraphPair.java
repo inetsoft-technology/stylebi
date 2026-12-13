@@ -1938,7 +1938,7 @@ public class VGraphPair {
     */
    public synchronized void paintChart(Graphics2D g, boolean matchLayout) {
       VGraph graph = matchLayout ? vgraph : getExpandedVGraph();
-      paint(g, graph, matchLayout);
+      paint(g, graph, matchLayout, null);
    }
 
    /**
@@ -2914,7 +2914,7 @@ public class VGraphPair {
       Graphics2D g = (Graphics2D) img.getGraphics();
 
       g.scale(scale, scale);
-      paint(g, graph, matchLayout);
+      paint(g, graph, matchLayout, null);
       g.dispose();
 
       return img;
@@ -2929,6 +2929,21 @@ public class VGraphPair {
     */
    public synchronized BufferedImage getImage(
       boolean match, Point start, Dimension size, VSChart chart) {
+      return getImage(match, start, size, chart, Double.NaN);
+   }
+
+   /**
+    * Get a piece image of the chart whose graph stops at a line, as above an info footnote.
+    * The chart's box is painted whole.
+    * @param match identify if is to match the layout.
+    * @param start the start point of the piece image.
+    * @param size the size of the piece image.
+    * @param graphBottom the y in the chart the graph stops at, or NaN for none.
+    * @return the piece image.
+    */
+   public synchronized BufferedImage getImage(
+      boolean match, Point start, Dimension size, VSChart chart, double graphBottom)
+   {
       VGraph graph = match ? vgraph : getExpandedVGraph();
       Rectangle2D sbounds = new Rectangle2D.Double(start.x, start.y,
                                                    size.width, size.height);
@@ -2953,9 +2968,13 @@ public class VGraphPair {
       // translate by padding and title height
       Insets layoutPadding = info.getLayoutPadding();
       g.translate(layoutPadding.left, layoutPadding.top + titleHeight);
+      // the line in the graph's space; only what lies below it is cut
+      double far = 100000;
+      Shape cut = Double.isNaN(graphBottom) ? null : new Rectangle2D.Double(
+         -far, -far, 2 * far, far + graphBottom - layoutPadding.top - titleHeight);
 
       // draw the graph
-      paint(g, graph, match);
+      paint(g, graph, match, cut);
       g.dispose();
 
       return img;
@@ -2963,8 +2982,9 @@ public class VGraphPair {
 
    /**
     * Paint the graph.
+    * @param cut the area the graph stays in, or null for no limit.
     */
-   private void paint(Graphics2D g, VGraph graph, boolean matchLayout) {
+   private void paint(Graphics2D g, VGraph graph, boolean matchLayout, Shape cut) {
       final GraphPaintContextImpl.Builder builder = paintBuilder()
          .paintLegends(false);
 
@@ -2973,8 +2993,13 @@ public class VGraphPair {
       }
 
       g.setClip(getContentClipBounds(graph));
+
+      if(cut != null) {
+         g.clip(cut);
+      }
+
       graph.paintGraph(g, builder.build());
-      g.setClip(null);
+      g.setClip(cut);
 
       LegendGroup legends = graph.getLegendGroup();
       double height = graph.getSize().getHeight();

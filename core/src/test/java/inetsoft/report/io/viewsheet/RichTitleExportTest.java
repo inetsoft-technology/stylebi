@@ -17,8 +17,13 @@
  */
 package inetsoft.report.io.viewsheet;
 
+import inetsoft.graph.EGraph;
+import inetsoft.graph.GraphPaintContext;
 import inetsoft.graph.VGraph;
+import inetsoft.graph.coord.RelationCoord;
 import inetsoft.graph.data.DataSet;
+import inetsoft.graph.internal.DimensionD;
+import inetsoft.report.gui.viewsheet.VSChart;
 import inetsoft.report.LibManagerProvider;
 import inetsoft.report.PDFPrinter;
 import inetsoft.report.PdfAltTexts;
@@ -36,6 +41,7 @@ import inetsoft.uql.CompositeValue;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedCell;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedFootnote;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedLine;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRun;
@@ -61,6 +67,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.mockito.ArgumentCaptor;
+import org.mockito.stubbing.Answer;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
@@ -70,6 +77,8 @@ import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.List;
@@ -480,6 +489,237 @@ class RichTitleExportTest {
       assertEquals(List.of(), PdfAltTexts.altTexts(pdf));
    }
 
+   @Test
+   void thePdfDrawsTheBandAtTheChartBottom() throws Exception {
+      footnoteChart(true);
+      CapturingPdfExporter exporter = new CapturingPdfExporter();
+
+      export(exporter);
+
+      List<TitleImage> notes = footnoteImages(exporter);
+      assertEquals(1, notes.size(), "one footnote image: " + exporter.events);
+      TitleImage note = notes.get(0);
+      assertSame(note, exporter.events.get(exporter.events.size() - 1),
+                 "the band is written last");
+      ChartVSAssemblyInfo copy = note.info();
+      Dimension size = copy.getPixelSize();
+      Insets pad = orZero(copy.getPadding());
+      Insets in = copy.getFootnoteInsets();
+      int band = copy.getFootnoteBand(size.width, size.height);
+      assertTrue(band > 0, "precondition: a band");
+      assertNotNull(exporter.titleBox, "precondition: the title text box is written");
+      // the chart's corner, from the title text box at the padding
+      double x = exporter.titleBox.getX() - pad.left;
+      double y = exporter.titleBox.getY() - pad.top;
+
+      Rectangle2D drawn = exporter.drawn(note.image());
+
+      assertEquals(y + size.height - in.bottom, drawn.getMaxY(), 0.001,
+                   "the band ends at the content bottom");
+      assertEquals(band - 4, drawn.getHeight(), 0.001);
+      assertEquals(x + in.left, drawn.getX(), 0.001);
+      assertEquals(size.width - in.left - in.right, drawn.getWidth(), 0.001);
+      assertEquals(new Insets(0, 0, 0, 0), note.insets());
+      assertEquals("Revenue: " + TIP, note.alt(), "the notes as text");
+   }
+
+   @Test
+   void theExportPlotShrinksByTheBand() throws Exception {
+      ChartVSAssemblyInfo info = footnoteChart(true);
+      ChartVSAssembly chart = (ChartVSAssembly) getBox().getViewsheet().getAssembly(CHART);
+      Dimension screen = VSUtil.getContentSize(chart, null, false);
+      int width = info.getPixelSize().width;
+      int band = info.getFootnoteBand(width, info.getPixelSize().height);
+      int closedUp = info.getTitleHeight(width, false) - info.getTitleHeight(width, true);
+      assertTrue(band > 0, "precondition: a band");
+      CapturingPdfExporter exporter = new CapturingPdfExporter();
+
+      export(exporter);
+
+      assertNotNull(exporter.pair, "precondition: the export builds its plot");
+      assertEquals(screen.height + closedUp - band, exporter.pair.getContentSize().height);
+   }
+
+   @Test
+   void offWritesNoFootnote() throws Exception {
+      ChartVSAssemblyInfo info = footnoteChart(false);
+      ChartVSAssembly chart = (ChartVSAssembly) getBox().getViewsheet().getAssembly(CHART);
+      Dimension screen = VSUtil.getContentSize(chart, null, false);
+      int width = info.getPixelSize().width;
+      int closedUp = info.getTitleHeight(width, false) - info.getTitleHeight(width, true);
+      CapturingPdfExporter exporter = new CapturingPdfExporter();
+
+      export(exporter);
+
+      assertEquals(List.of(), footnoteImages(exporter));
+      assertEquals(2, exporter.events.size(), "the title text then its image: " + exporter.events);
+      assertNotNull(exporter.pair, "precondition: the export builds its plot");
+      assertEquals(screen.height + closedUp, exporter.pair.getContentSize().height,
+                   "the plot keeps its size");
+   }
+
+   @Test
+   void anOverflowingPlotStopsAtTheFootnote() throws Exception {
+      footnoteChart(true);
+      FloodingExporter exporter = new FloodingExporter();
+
+      export(exporter);
+
+      assertNotNull(exporter.image, "precondition: the chart is painted");
+      ChartVSAssemblyInfo copy = ((CapturingPdfExporter) exporter).chart;
+      Dimension size = copy.getPixelSize();
+      ResolvedFootnote fn = copy.getFootnote(size.width, size.height, false);
+      assertNotNull(fn, "precondition: a footnote");
+      int top = size.height - copy.getFootnoteInsets().bottom - fn.getHeight();
+      int x = size.width / 2;
+
+      assertEquals(FLOOD, exporter.image.getRGB(x, top - 1), "the plot reaches the footnote");
+      assertNotEquals(FLOOD, exporter.image.getRGB(x, top), "and stops there");
+      assertNotEquals(FLOOD, exporter.image.getRGB(x, size.height - 1));
+   }
+
+   @Test
+   void anOverflowingPlotWithoutAFootnotePaintsAsBefore() throws Exception {
+      footnoteChart(false);
+      FloodingExporter exporter = new FloodingExporter();
+
+      export(exporter);
+
+      assertNotNull(exporter.image, "precondition: the chart is painted");
+      Dimension size = ((CapturingPdfExporter) exporter).chart.getPixelSize();
+      assertEquals(FLOOD, exporter.image.getRGB(size.width / 2, size.height - 1),
+                   "nothing is cut");
+   }
+
+   @Test
+   void slicesCoverTheBoxAndCutTheGraphAtTheFootnote() throws Exception {
+      ChartVSAssemblyInfo info = footnoteChart(true);
+      ChartVSAssembly chart = (ChartVSAssembly) getBox().getViewsheet().getAssembly(CHART);
+      info.setPixelOffset(new Point(0, 0));
+      // three rows of slices
+      info.setPixelSize(new Dimension(300, 2300));
+      AbstractVSExporter exporter = mock(AbstractVSExporter.class, CALLS_REAL_METHODS);
+      exporter.chartFootnote = footnoteOf(60);
+      VGraphPair pair = mock(VGraphPair.class);
+      List<Rectangle> pieces = new ArrayList<>();
+      List<Double> cuts = new ArrayList<>();
+      when(pair.getImage(anyBoolean(), any(Point.class), any(Dimension.class), any(),
+                         anyDouble()))
+         .thenAnswer(inv -> {
+            pieces.add(new Rectangle(inv.<Point>getArgument(1), inv.<Dimension>getArgument(2)));
+            cuts.add(inv.<Double>getArgument(4));
+            return new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+         });
+
+      exporter.writeSliceChart(chart, null, pair, false, true);
+
+      assertEquals(3, pieces.size(), "one piece a row: " + pieces);
+      assertEquals(2300, pieces.stream().mapToInt(r -> r.y + r.height).max().orElse(0),
+                   "the pieces reach the box bottom");
+      double top = 2300 - info.getFootnoteInsets().bottom - 60;
+      assertEquals(List.of(top, top, top), cuts, "each piece cuts its graph at the footnote");
+   }
+
+   @Test
+   void aPieceCutAtTheFootnoteStillPaintsTheBoxBottom() throws Exception {
+      ChartVSAssemblyInfo info = footnoteChart(true);
+      info.setPixelSize(new Dimension(300, 300));
+      info.getFormat().getUserDefinedFormat().setBackgroundValue("#123456");
+      info.getFormat().getUserDefinedFormat().setAlphaValue(100);
+      VSChart chart = new VSChart(info.getViewsheet());
+      chart.setAssemblyInfo(info);
+      VGraphPair pair = new VGraphPair();
+      Field real = VGraphPair.class.getDeclaredField("vgraph");
+      real.setAccessible(true);
+      real.set(pair, floodingPlot());
+
+      // the box's bottom 100 pixels, the graph cut 50 above the bottom
+      BufferedImage piece = pair.getImage(true, new Point(0, 200), new Dimension(300, 100),
+                                          chart, 250);
+
+      assertEquals(FLOOD, piece.getRGB(150, 49), "the graph reaches the cut");
+      assertEquals(0x123456, piece.getRGB(150, 50) & 0xFFFFFF, "the background under it");
+      assertEquals(0x123456, piece.getRGB(150, 90) & 0xFFFFFF);
+      assertNotEquals(FLOOD, piece.getRGB(150, 99), "the box bottom is not the graph");
+      assertNotEquals(0, piece.getRGB(150, 99) >>> 24, "the box bottom is painted");
+   }
+
+   @Test
+   void anExpandedBoxKeepsTheFootnotesBand() throws Exception {
+      int without = expandedPlotHeight(false);
+      int with = expandedPlotHeight(true);
+
+      assertTrue(with >= without, "the plot keeps the expanded graph's height: " + with +
+                 " < " + without);
+   }
+
+   // grows the chart's rows for an expanded graph 600 high, and gives the plot height the
+   // export lays its real-size graph out at
+   private int expandedPlotHeight(boolean footnote) throws Exception {
+      ChartVSAssemblyInfo info = footnoteChart(footnote);
+      info.setPixelSize(new Dimension(400, 300));
+      ChartVSAssembly chart = (ChartVSAssembly) getBox().getViewsheet().getAssembly(CHART);
+      VGraph real = mock(VGraph.class);
+      when(real.getCoordinate()).thenReturn(mock(RelationCoord.class));
+      VGraph expanded = mock(VGraph.class);
+      when(expanded.getSize()).thenReturn(new DimensionD(400, 600));
+      VGraphPair pair = mock(VGraphPair.class);
+      when(pair.isCompleted()).thenReturn(true);
+      when(pair.getRealSizeVGraph()).thenReturn(real);
+      when(pair.getExpandedVGraph()).thenReturn(expanded);
+      ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      when(box.getVGraphPair(CHART)).thenReturn(pair);
+      Method expand = AbstractVSExporter.class.getDeclaredMethod(
+         "expandChart", VSAssembly.class, ViewsheetSandbox.class, boolean.class);
+      expand.setAccessible(true);
+
+      expand.invoke(new NoInsertExporter(), chart, box, true);
+
+      assertTrue(info.getPixelSize().height > 600, "precondition: the rows grew");
+      Insets pad = info.getLayoutPadding();
+      return VSUtil.getContentSize(chart, info.getPixelSize(), true).height - pad.top -
+         pad.bottom;
+   }
+
+   private static ResolvedFootnote footnoteOf(int height) {
+      return new ResolvedFootnote(List.of(new ResolvedFootnote.Line(List.of())), height, 10,
+                                  280, "note");
+   }
+
+   // a plot that floods far past any box, through either paint entry
+   private static VGraph floodingPlot() {
+      VGraph graph = mock(VGraph.class);
+      Answer<Void> flood = inv -> {
+         Graphics2D g = inv.getArgument(0);
+         g.setColor(new Color(FLOOD, true));
+         g.fillRect(-5000, -5000, 10000, 10000);
+         return null;
+      };
+      doAnswer(flood).when(graph).paintGraph(any(Graphics2D.class), anyBoolean());
+      doAnswer(flood).when(graph).paintGraph(any(Graphics2D.class), any(GraphPaintContext.class));
+      when(graph.getEGraph()).thenReturn(mock(EGraph.class));
+      when(graph.getContentBounds()).thenReturn(new Rectangle2D.Double(-5000, -5000, 10000, 10000));
+      when(graph.getSize()).thenReturn(new DimensionD(100, 100));
+      return graph;
+   }
+
+   // the fixture chart titled "Revenue" and an info symbol
+   private ChartVSAssemblyInfo footnoteChart(boolean footnote) {
+      ChartVSAssemblyInfo info = titledChart();
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      RichTitle title = oneCell(new TextRun("r1", "Revenue"), infoSymbol("r2", TIP));
+      title.setInfoFootnote(footnote);
+      info.setRichTitle(title);
+      return info;
+   }
+
+   private static List<TitleImage> footnoteImages(CapturingPdfExporter exporter) {
+      return exporter.events.stream()
+         .filter(e -> e instanceof TitleImage image && image.footnote())
+         .map(TitleImage.class::cast)
+         .toList();
+   }
+
    // one cell of the runs, the whole lane wide
    private static RichTitle oneCell(TitleRun... runs) {
       RichTitle title = new RichTitle();
@@ -833,6 +1073,46 @@ class RichTitleExportTest {
    }
 
    /**
+    * Paints the chart through the shared chart painter, with a graph that floods far past
+    * the chart's box, as an expanded graph can.
+    */
+   private static final class FloodingExporter extends CapturingPdfExporter {
+      @Override
+      protected void writeChart(ChartVSAssembly chartAsm, VGraph vgraph, DataSet data,
+                                boolean imgOnly)
+      {
+         super.writeChart(chartAsm, vgraph, data, imgOnly);
+         Dimension size = chartAsm.getPixelSize();
+         image = new BufferedImage(size.width, size.height, BufferedImage.TYPE_INT_ARGB);
+         Graphics2D g = image.createGraphics();
+
+         try {
+            writeChart(g, chartAsm, flooding(), 1);
+         }
+         finally {
+            g.dispose();
+         }
+      }
+
+      private static VGraph flooding() {
+         return floodingPlot();
+      }
+
+      private BufferedImage image;
+   }
+
+   /**
+    * Expands a chart without moving the assemblies around it.
+    */
+   private static final class NoInsertExporter extends CapturingPdfExporter {
+      @Override
+      protected void insertRowCol(VSAssembly obj, Dimension size, int insertrow,
+                                  int insertcol)
+      {
+      }
+   }
+
+   /**
     * Puts a table from an earlier plot on the chart as its export begins.
     */
    private static final class StaleTableExporter extends CapturingPdfExporter {
@@ -955,9 +1235,14 @@ class RichTitleExportTest {
    private static final String FIELD = "Region";
    private static final String PRESENT = "USA East";
    private static final Color STALE = new Color(0x123456);
+   // the colour the flooding graph paints
+   private static final int FLOOD = 0xFFFF00FF;
    private static final String LONG_TEXT =
       "Revenue by region and quarter for the current fiscal year";
    private static final Font RUN_FONT = new Font("Dialog", Font.PLAIN, 14);
+   private static final String TIP =
+      "Revenue this month from customers who were active 12 months ago, divided by their " +
+      "revenue then.";
    // ends in u with diaeresis
    private static final String SENTENCE = "($4.82M) Umsatz \\ " + (char) 0xFC;
    // the good tone's ink in each look

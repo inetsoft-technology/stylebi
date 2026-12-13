@@ -52,7 +52,9 @@ import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedFootnote;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFootnotePainter;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitlePainter;
 import inetsoft.uql.viewsheet.vslayout.*;
 import inetsoft.util.*;
@@ -1734,6 +1736,8 @@ public class VsToReportConverter {
    {
       ChartVSAssemblyInfo cinfo = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
       Rectangle cbounds = getPixelBounds(assembly);
+      // the chart's own box, the info footnote sits at its bottom
+      Rectangle obounds = (Rectangle) cbounds.clone();
       // the same padding getVGraph() sizes the graph with, so placement and size agree
       Insets padding = cinfo.getLayoutPadding();
       VSCompositeFormat format = cinfo.getFormat();
@@ -1788,6 +1792,33 @@ public class VsToReportConverter {
          cbounds = getPixelBounds(assembly);
       }
 
+      // the box a print layout gives the chart, not its pixel size
+      ResolvedFootnote footnote =
+         cinfo.getFootnote(obounds.width, obounds.height, VizContext.of(cinfo).dark);
+      Rectangle fbounds = null;
+
+      if(footnote != null) {
+         // at the bottom of the chart's box, inside its padding and borders
+         Insets finsets = cinfo.getFootnoteInsets();
+         fbounds = new Rectangle(
+            obounds.x + finsets.left,
+            obounds.y + obounds.height - finsets.bottom - footnote.getHeight(),
+            footnote.getWidth(), footnote.getHeight());
+
+         // no band that would leave the plot no room or reach the title
+         if(cbounds.height - footnote.getBand() <= 0 ||
+            fbounds.y - ResolvedFootnote.GAP < cbounds.y)
+         {
+            footnote = null;
+         }
+         // the plot makes room for the info footnote under it
+         else {
+            cinfo.setLayoutSize(
+               new Dimension(cbounds.width, cbounds.height - footnote.getBand()));
+            cbounds = getPixelBounds(assembly);
+         }
+      }
+
       final VGraph graph;
 
       // a rich title takes the colours of the plot it draws with, so it follows the graph
@@ -1814,6 +1845,13 @@ public class VsToReportConverter {
       chartelem.setLayout(cbounds.x + cbounds.width >= pwidth || cbounds.height >= pheight
                           ? ReportSheet.PAINTER_BREAKABLE : ReportSheet.PAINTER_NON_BREAK);
       addElement(assembly, chartelem, sectionName);
+
+      if(footnote != null) {
+         PainterElementDef painter = new PainterElementDef(
+            report, new RichTitleFootnotePainter(footnote, footnote.getText()));
+         painter.setZIndex(chartelem.getZIndex() + 1);
+         addElement0(fbounds, painter, sectionName);
+      }
 
       FormatInfo finfo = cinfo.getFormatInfo();
 

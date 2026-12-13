@@ -300,6 +300,114 @@ class VsToReportConverterRichTitleTest {
       assertEquals(240 - padding.top - theight, size.getValue().height - padding.top);
    }
 
+   @Test
+   void printAddsTheFootnoteAndShrinksTheChart() throws Exception {
+      ViewsheetSandbox offBox = sandbox(null);
+      SectionBand off = print(seriesChart(), offBox);
+      assertTrue(footnotePainters(off).isEmpty(), "no footnote with the option off");
+
+      ChartVSAssemblyInfo fresh = (ChartVSAssemblyInfo) seriesChart().getVSAssemblyInfo();
+      fresh.getRichTitle().setInfoFootnote(true);
+      int band = fresh.getFootnoteBand(600, 400);
+      Insets in = fresh.getFootnoteInsets();
+      assertTrue(band > 0, "precondition: a band");
+      ChartVSAssembly assembly = seriesChart();
+      ((ChartVSAssemblyInfo) assembly.getVSAssemblyInfo()).getRichTitle().setInfoFootnote(true);
+      ViewsheetSandbox onBox = sandbox(null);
+
+      SectionBand on = print(assembly, onBox);
+
+      List<PainterElementDef> notes = footnotePainters(on);
+      assertEquals(1, notes.size(), "one footnote painter");
+      // the chart's 600 x 400 box less its padding and borders, at the bottom
+      assertEquals(new Rectangle(in.left, 400 - in.bottom - (band - 4),
+                                 600 - in.left - in.right, band - 4),
+                   on.getBounds(on.getElementIndex(notes.get(0))));
+      RichTitleFootnotePainter painter = (RichTitleFootnotePainter) notes.get(0).getPainter();
+      assertEquals("Sales West: About sales", painter.getAltText());
+      ChartElementDef chartOff = elements(off, ChartElementDef.class).get(0);
+      ChartElementDef chartOn = elements(on, ChartElementDef.class).get(0);
+      assertEquals(off.getBounds(off.getElementIndex(chartOff)).height - band,
+                   on.getBounds(on.getElementIndex(chartOn)).height, "the chart shrinks");
+      assertEquals(graphSize(offBox).height - band, graphSize(onBox).height,
+                   "the plot shrinks");
+      assertTrue(notes.get(0).getZIndex() > chartOn.getZIndex(), "drawn over the chart");
+   }
+
+   @Test
+   void aSmallerPrintedBoxCapsTheBandAtAThirdOfIt() throws Exception {
+      ChartVSAssembly assembly = footnoteSeriesChart(LONG_TEXT.repeat(6));
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
+      // a print layout shrinks the box, the pixel size stays 600 x 400
+      info.setLayoutSize(new Dimension(300, 150));
+
+      SectionBand band = print(assembly, sandbox(null));
+
+      List<PainterElementDef> notes = footnotePainters(band);
+      assertEquals(1, notes.size(), "one footnote painter");
+      Rectangle note = band.getBounds(band.getElementIndex(notes.get(0)));
+      Rectangle chart = band.getBounds(band.getElementIndex(
+         elements(band, ChartElementDef.class).get(0)));
+      assertTrue(new Rectangle(0, 0, 300, 150).contains(note), "inside the box: " + note);
+      assertTrue(note.height + 4 <= 150 / 3, "at most a third of the box: " + note);
+      assertTrue(chart.height > 0, "the plot keeps room: " + chart);
+      // the chart element starts under the title
+      assertTrue(note.y - 4 >= chart.y, "below the title: " + note + " " + chart);
+   }
+
+   @Test
+   void aBandThatWouldNotFitBelowTheTitlePrintsNone() throws Exception {
+      int height = 90;
+      SectionBand off = print(smallTitledChart(false, height), sandbox(null));
+      int offHeight = chartBounds(off).height;
+      // the title padding leaves the footnote as it is
+      ChartVSAssemblyInfo plainTitle =
+         (ChartVSAssemblyInfo) footnoteSeriesChart("About sales").getVSAssemblyInfo();
+      int band = plainTitle.getFootnoteBand(600, height);
+      assertTrue(band > 0 && offHeight - band <= 0,
+                 "precondition: a band that leaves the plot no room: " + band + ", " + offHeight);
+
+      SectionBand on = print(smallTitledChart(true, height), sandbox(null));
+
+      assertTrue(footnotePainters(on).isEmpty(), "no footnote");
+      assertEquals(offHeight, chartBounds(on).height, "the chart is laid out as without one");
+   }
+
+   // the series chart with its footnote on, its info symbol saying the text
+   private static ChartVSAssembly footnoteSeriesChart(String tip) {
+      ChartVSAssembly assembly = seriesChart();
+      RichTitle title = ((ChartVSAssemblyInfo) assembly.getVSAssemblyInfo()).getRichTitle();
+      ((SymbolRun) title.getCells().get(0).getRuns().get(2)).setTooltipValue(tip);
+      title.setInfoFootnote(true);
+      return assembly;
+   }
+
+   // the series chart in a short box under a tall title lane
+   private static ChartVSAssembly smallTitledChart(boolean footnote, int height) {
+      ChartVSAssembly assembly = seriesChart();
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
+      info.setTitlePadding(new Insets(30, 0, 30, 0), CompositeValue.Type.CSS);
+      info.setLayoutSize(new Dimension(600, height));
+      info.getRichTitle().setInfoFootnote(footnote);
+      return assembly;
+   }
+
+   private static Rectangle chartBounds(SectionBand band) {
+      return band.getBounds(band.getElementIndex(elements(band, ChartElementDef.class).get(0)));
+   }
+
+   private static Dimension graphSize(ViewsheetSandbox box) throws Exception {
+      ArgumentCaptor<Dimension> size = ArgumentCaptor.forClass(Dimension.class);
+      verify(box).getVGraphPair(any(), anyBoolean(), size.capture(), anyBoolean(),
+                                anyDouble(), anyBoolean());
+      return size.getValue();
+   }
+
+   private static List<PainterElementDef> footnotePainters(SectionBand band) {
+      return elements(band, PainterElementDef.class).stream()
+         .filter(e -> e.getPainter() instanceof RichTitleFootnotePainter).toList();
+   }
+
    // a wrapping text cell beside a cell holding only an info symbol
    private static RichTitle wrapBesideInfo() {
       RichTitle title = new RichTitle();

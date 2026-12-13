@@ -41,6 +41,7 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Insets;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
@@ -504,5 +505,125 @@ class ChartRichTitleResolveTest {
       title.setAltTextValue("Revenue is up");
       info.setRichTitle(title);
       assertEquals("Revenue is up", info.getSpokenTitle());
+   }
+
+   @Test
+   void theBandIsAtMostAThirdOfTheChart() {
+      ChartVSAssemblyInfo info = footnoteChart(LONG_TEXT.repeat(8));
+      info.setPixelSize(new Dimension(300, 120));
+      info.setPadding(new Insets(4, 10, 6, 12));
+      info.getFormat().getUserDefinedFormat().setBorders(new Insets(
+         StyleConstants.THIN_LINE, StyleConstants.THIN_LINE, StyleConstants.THIN_LINE,
+         StyleConstants.THIN_LINE));
+
+      ResolvedFootnote fn = info.getFootnote(300, 120, false);
+
+      assertNotNull(fn, "precondition: a footnote");
+      assertEquals(new Insets(5, 11, 7, 13), info.getFootnoteInsets(),
+                   "the padding and the borders");
+      assertEquals(300 - 11 - 13, fn.getWidth(), "the content width");
+      int band = info.getFootnoteBand(300, 120);
+      assertEquals(fn.getHeight() + 4, band, "the notes and their gap");
+      assertTrue(band <= 120 / 3, "at most a third of the chart: " + band);
+      List<ResolvedFootnote.Run> last = fn.getLines().get(fn.getLines().size() - 1).runs();
+      assertTrue(last.get(last.size() - 1).text().endsWith("…"), "the cut is marked");
+   }
+
+   @Test
+   void noBandWhenOffNoInfoHiddenTitleOrUnmarked() {
+      ChartVSAssemblyInfo on = footnoteChart("Revenue this month.");
+      assertTrue(on.getFootnoteBand(400, 300) > 0, "precondition: a band");
+      assertEquals("Revenue: Revenue this month.", on.getFootnote(400, 300, false).getText());
+
+      ChartVSAssemblyInfo off = footnoteChart("Revenue this month.");
+      off.getRichTitle().setInfoFootnote(false);
+      assertNoBand(off);
+
+      ChartVSAssemblyInfo noInfo = footnoteChart("Revenue this month.");
+      noInfo.getRichTitle().getCells().get(0).getRuns().remove(1);
+      assertNoBand(noInfo);
+
+      ChartVSAssemblyInfo emptyTip = footnoteChart("Revenue this month.");
+      ((SymbolRun) emptyTip.getRichTitle().getCells().get(0).getRuns().get(1))
+         .setTooltipValue(null);
+      assertNoBand(emptyTip);
+
+      ChartVSAssemblyInfo hidden = footnoteChart("Revenue this month.");
+      hidden.setTitleVisibleValue(false);
+      assertNoBand(hidden);
+
+      ChartVSAssemblyInfo unmarked = footnoteChart("Revenue this month.");
+      unmarked.setVizMark(null);
+      assertNoBand(unmarked);
+   }
+
+   @Test
+   void onlyTheExportContentSizeShrinks() {
+      ChartVSAssembly chart = infoChart();
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
+      Dimension before = VSUtil.getContentSize(chart, null, false);
+      info.getRichTitle().setInfoFootnote(true);
+      int width = info.getLayoutSize().width;
+      int band = info.getFootnoteBand(width, info.getLayoutSize().height);
+      assertTrue(band > 0, "precondition: a band");
+      int closedUp = info.getTitleHeight(width, false) - info.getTitleHeight(width, true);
+
+      Dimension screen = VSUtil.getContentSize(chart, null, false);
+      Dimension export = VSUtil.getContentSize(chart, null, true);
+
+      assertEquals(before, screen, "the viewer's plot never changes");
+      assertEquals(VSUtil.getContentSize(chart, null), screen);
+      assertEquals(screen.width, export.width);
+      assertTrue(closedUp > 0, "precondition: the export title is shorter");
+      // the shorter title gives room back, the band takes it
+      assertEquals(screen.height + closedUp - band, export.height);
+   }
+
+   @Test
+   void theBandFollowsTheDrawnHeight() {
+      ChartVSAssemblyInfo info = footnoteChart(LONG_TEXT.repeat(8));
+      assertTrue(info.getFootnoteBand(400, 300) > 120 / 3,
+                 "precondition: the full height takes more lines");
+
+      int band = info.getFootnoteBand(400, 120);
+
+      assertTrue(band > 0, "a band in the smaller box");
+      assertTrue(band <= 120 / 3, "at most a third of the drawn height: " + band);
+   }
+
+   @Test
+   void noBandWhenItWouldNotFitBelowTheTitle() {
+      ChartVSAssemblyInfo info = footnoteChart("Revenue this month.");
+      ResolvedFootnote full = info.getFootnote(400, 300, false);
+      assertNotNull(full, "precondition: a band at the full height");
+      info.setTitlePadding(new Insets(30, 0, 30, 0), CompositeValue.Type.CSS);
+      Insets in = info.getFootnoteInsets();
+      int title = info.getTitleHeight(400, true);
+      // a third of the box holds the line, the plot keeps no room
+      int height = 3 * (full.getLineHeight() + 4);
+      assertTrue(height - in.top - in.bottom - title - full.getBand() <= 0,
+                 "precondition: nothing is left for the plot");
+
+      assertNull(info.getFootnote(400, height, false));
+      assertEquals(0, info.getFootnoteBand(400, height));
+   }
+
+   private static void assertNoBand(ChartVSAssemblyInfo info) {
+      assertNull(info.getFootnote(400, 300, false));
+      assertEquals(0, info.getFootnoteBand(400, 300));
+   }
+
+   // a marked chart titled "Revenue" and an info symbol, its footnote on
+   private ChartVSAssemblyInfo footnoteChart(String tip) {
+      ChartVSAssemblyInfo info = marked();
+      info.setTitleVisibleValue(true);
+      info.setPixelSize(new Dimension(400, 300));
+      RichTitle title = oneRun(null, null);
+      SymbolRun symbol = new SymbolRun("r2", SymbolShape.INFO);
+      symbol.setTooltipValue(tip);
+      title.getCells().get(0).getRuns().add(symbol);
+      title.setInfoFootnote(true);
+      info.setRichTitle(title);
+      return info;
    }
 }

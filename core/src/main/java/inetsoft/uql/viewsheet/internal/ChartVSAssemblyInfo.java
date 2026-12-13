@@ -32,9 +32,11 @@ import inetsoft.graph.internal.DimensionD;
 import inetsoft.graph.internal.GDefaults;
 import inetsoft.report.Hyperlink;
 import inetsoft.report.StyleConstants;
+import inetsoft.report.StyleFont;
 import inetsoft.report.TableDataPath;
 import inetsoft.report.composition.graph.GraphGenerator;
 import inetsoft.report.composition.graph.GraphUtil;
+import inetsoft.report.internal.Common;
 import inetsoft.report.internal.graph.ChangeChartTypeProcessor;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
@@ -49,8 +51,10 @@ import inetsoft.uql.viewsheet.graph.aesthetic.ColorFrameWrapper;
 import inetsoft.uql.viewsheet.graph.aesthetic.LinearColorFrameWrapper;
 import inetsoft.uql.viewsheet.graph.aesthetic.StaticColorFrameWrapper;
 import inetsoft.uql.viewsheet.graph.aesthetic.VisualFrameWrapper;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedFootnote;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFootnote;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleResolver;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedTitleCache;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleSpeech;
@@ -3703,6 +3707,78 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       }
 
       return getTitleHeight();
+   }
+
+   /**
+    * Get the info footnote an export or print draws at the bottom of the chart.
+    * @param objectWidth the width the chart is drawn at.
+    * @param objectHeight the height the chart is drawn at.
+    * @param dark true for the dark look's ink.
+    * @return the footnote, or null unless a visible, active rich title asks for one, has an
+    *         info symbol with text, and leaves the plot room under the export title.
+    */
+   public ResolvedFootnote getFootnote(int objectWidth, int objectHeight, boolean dark) {
+      RichTitle rt = getRichTitle();
+
+      if(rt == null || !rt.isInfoFootnote() || !isTitleVisible() || !isRichTitleActive()) {
+         return null;
+      }
+
+      VSCompositeFormat titleFormat = getFormatInfo().getFormat(TITLEPATH, false);
+      List<RichTitleFootnote.Note> notes = RichTitleFootnote.notes(rt, titleFormat);
+
+      if(notes.isEmpty()) {
+         return null;
+      }
+
+      Insets insets = getFootnoteInsets();
+      Font font = titleFormat == null ? null : titleFormat.getFont();
+      font = font == null ? new StyleFont(StyleFont.DEFAULT_FONT_FAMILY, Font.BOLD, 11) : font;
+      // the band and its gap take at most a third of the chart
+      int maxHeight = objectHeight / 3 - ResolvedFootnote.GAP;
+      ResolvedFootnote fn = RichTitleFootnote.layout(
+         notes, font, objectWidth - insets.left - insets.right, maxHeight, dark,
+         TextMeasurer.common());
+
+      // no band that would leave the plot no room or reach the title
+      if(fn != null && objectHeight - insets.top - insets.bottom -
+         getTitleHeight(objectWidth, true) - fn.getBand() <= 0)
+      {
+         return null;
+      }
+
+      return fn;
+   }
+
+   /**
+    * Get the height an export or print takes off the plot for the info footnote.
+    * @param objectWidth the width the chart is drawn at.
+    * @param objectHeight the height the chart is drawn at.
+    * @return the footnote height plus its gap above, or 0 when there is no footnote.
+    */
+   public int getFootnoteBand(int objectWidth, int objectHeight) {
+      ResolvedFootnote fn = getFootnote(objectWidth, objectHeight, false);
+      return fn == null ? 0 : fn.getBand();
+   }
+
+   /**
+    * Get the space between the chart's edges and its info footnote.
+    * @return the chart padding plus the chart border.
+    */
+   public Insets getFootnoteInsets() {
+      Insets padding = getPadding();
+      Insets insets = padding == null ? new Insets(0, 0, 0, 0) : (Insets) padding.clone();
+      VSCompositeFormat format = getFormat();
+      Insets borders = format == null ? null : format.getBorders();
+
+      if(borders != null) {
+         insets.top += (int) Math.ceil(Common.getLineWidth(borders.top));
+         insets.left += (int) Math.ceil(Common.getLineWidth(borders.left));
+         insets.bottom += (int) Math.ceil(Common.getLineWidth(borders.bottom));
+         insets.right += (int) Math.ceil(Common.getLineWidth(borders.right));
+      }
+
+      return insets;
    }
 
    /**
