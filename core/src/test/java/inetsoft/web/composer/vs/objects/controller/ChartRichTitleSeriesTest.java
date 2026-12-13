@@ -17,6 +17,10 @@
  */
 package inetsoft.web.composer.vs.objects.controller;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.graph.EGraph;
 import inetsoft.graph.aesthetic.CategoricalColorFrame;
 import inetsoft.graph.aesthetic.CompositeColorFrame;
@@ -30,24 +34,40 @@ import inetsoft.uql.viewsheet.ChartVSAssembly;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
+import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
+import inetsoft.web.composer.vs.VSObjectTreeService;
+import inetsoft.web.composer.vs.objects.event.ChangeRichTitleEvent;
+import inetsoft.web.composer.vs.richtitle.RichTitleDraft;
+import inetsoft.web.composer.vs.richtitle.RichTitleDrafts;
 import inetsoft.web.composer.vs.richtitle.RichTitleEvaluation;
+import inetsoft.web.viewsheet.command.SetChartAreasCommand;
+import inetsoft.web.viewsheet.controller.chart.VSChartAreasService;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
+import inetsoft.web.viewsheet.event.chart.VSChartEvent;
+import inetsoft.web.viewsheet.model.VSObjectModelFactoryService;
+import inetsoft.web.viewsheet.model.chart.VSChartModel;
+import inetsoft.web.viewsheet.service.CommandDispatcher;
+import inetsoft.web.viewsheet.service.CoreLifecycleService;
+import inetsoft.web.viewsheet.service.VSCompositionService;
+import inetsoft.web.viewsheet.service.VSObjectService;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.awt.Color;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 /**
  * A run bound to a chart series hides when the chart's data lacks the series, and takes the
- * colour the chart's plot gives the series.
+ * colour the chart's plot gives the series, in the chart-areas reply too.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(
@@ -207,6 +227,118 @@ class ChartRichTitleSeriesTest {
       assertTrue(fixed(key));
    }
 
+   @Test
+   void theAreasReplyCarriesTheSeriesColours() throws Exception {
+      seriesTitle(PRESENT, " East");
+
+      SetChartAreasCommand reply = areas();
+
+      assertTrue(reply.completed(), "premise: the reply sends a plotted chart");
+      assertNotNull(reply.richTitle(), "premise: the reply carries the rich title");
+      VGraphPair pair = box().getVGraphPair(CHART, true, info().getMaxSize());
+      Color expected = ChartSeriesTable.of(pair.getEGraph(), info().getVSChartInfo())
+         .colorOf(SeriesKey.value(FIELD, PRESENT));
+      assertNotNull(expected, "premise: the plot gives the series a colour");
+      assertEquals(hex(expected), boundRun(reply.richTitle()).getColor());
+   }
+
+   @Test
+   void theReplyLayoutEqualsTheModelLayout() throws Exception {
+      seriesTitle(PRESENT, " East");
+      // presence is known before the object model, as in a refresh
+      box().executeView(CHART, true);
+      VSChartModel model = new VSChartModel.VSChartModelFactory()
+         .createModel(chart(), composer.getRuntimeViewsheet());
+      assertNotNull(model.getRichTitle(), "premise: the object model draws a rich title");
+
+      SetChartAreasCommand reply = areas();
+
+      assertNotNull(reply.richTitle(), "premise: the reply carries the rich title");
+      assertNotEquals(boundRun(model.getRichTitle()).getColor(),
+                      boundRun(reply.richTitle()).getColor(),
+                      "premise: only the reply knows the series colour");
+      assertEquals(layout(model.getRichTitle()), layout(reply.richTitle()));
+   }
+
+   @Test
+   void afterApplyTheReplyCarriesColoursFromAReusedPlot() throws Exception {
+      TextRun run = seriesTitle(PRESENT, " East");
+      RichTitleDraft draft = RichTitleDrafts.fromRichTitle(info().getRichTitle());
+      // the same title, not yet bound, when the plot is built
+      run.setForeground(null);
+      VGraphPair plot = box().getVGraphPair(CHART, true, info().getMaxSize());
+      assertSame(SeriesColors.NONE, info().getSeriesColors(),
+                 "premise: an unbound title records nothing");
+
+      apply(draft);
+      SetChartAreasCommand reply = areas();
+
+      assertSame(plot, box().getVGraphPair(CHART, true, info().getMaxSize()),
+                 "premise: the plot is reused");
+      Color expected = ChartSeriesTable.of(plot.getEGraph(), info().getVSChartInfo())
+         .colorOf(SeriesKey.value(FIELD, PRESENT));
+      assertNotNull(expected, "premise: the plot gives the series a colour");
+      assertNotNull(reply.richTitle(), "premise: the reply carries the rich title");
+      assertEquals(hex(expected), boundRun(reply.richTitle()).getColor());
+   }
+
+   // the reply of a chart-areas request
+   private SetChartAreasCommand areas() throws Exception {
+      VSChartEvent event = new VSChartEvent();
+      event.setChartName(CHART);
+      CommandDispatcher dispatcher = mock(CommandDispatcher.class);
+
+      new VSChartAreasService(viewsheetService)
+         .refreshChartAreasModel(composer.getRuntimeId(), event, dispatcher, null);
+
+      ArgumentCaptor<SetChartAreasCommand> reply =
+         ArgumentCaptor.forClass(SetChartAreasCommand.class);
+      verify(dispatcher).sendCommand(eq(CHART), reply.capture());
+      return reply.getValue();
+   }
+
+   // the rich title dialog's apply
+   private void apply(RichTitleDraft draft) throws Exception {
+      ChangeRichTitleEvent event = new ChangeRichTitleEvent();
+      event.setName(CHART);
+      event.setDraft(draft);
+      ComposerObjectService service = new ComposerObjectService(
+         objectTreeService, coreLifecycleService, viewsheetService,
+         mock(VSAssemblyInfoHandler.class), objectModelService, mock(VSObjectService.class),
+         mock(VSCompositionService.class));
+
+      service.changeRichTitle(composer.getRuntimeId(), event, null, mock(CommandDispatcher.class));
+   }
+
+   // the resolved run of the bound word
+   private static ResolvedRun boundRun(ResolvedRichTitle title) {
+      return title.getCells().stream()
+         .flatMap(c -> c.getLines().stream())
+         .flatMap(l -> l.getRuns().stream())
+         .filter(r -> "East".equals(r.getText().trim()))
+         .findFirst()
+         .orElseThrow(() -> new AssertionError("no run of the bound word"));
+   }
+
+   // the title as the browser gets it, less its colours
+   private static JsonNode layout(ResolvedRichTitle title) {
+      JsonNode json = MAPPER.valueToTree(title);
+      dropColours(json);
+      return json;
+   }
+
+   private static void dropColours(JsonNode node) {
+      if(node instanceof ObjectNode) {
+         ((ObjectNode) node).remove(List.of("color", "background"));
+      }
+
+      node.forEach(ChartRichTitleSeriesTest::dropColours);
+   }
+
+   private static String hex(Color color) {
+      return String.format("#%06x", color.getRGB() & 0xFFFFFF);
+   }
+
    // the colour field's frame on the graph's first element
    private static CategoricalColorFrame drawnFrame(EGraph graph) {
       VisualFrame frame = graph.getElement(0).getColorFrame();
@@ -268,8 +400,18 @@ class ChartRichTitleSeriesTest {
       return event;
    }
 
+   @Autowired
+   private ViewsheetService viewsheetService;
+   @Autowired
+   private CoreLifecycleService coreLifecycleService;
+   @Autowired
+   private VSObjectModelFactoryService objectModelService;
+   @Autowired
+   private VSObjectTreeService objectTreeService;
+
    private static final String ASSET_ID = "1^128^__NULL__^TEST_GraphRender";
    private static final String CHART = "Chart1";
    private static final String FIELD = "Region";
    private static final String PRESENT = "USA East";
+   private static final ObjectMapper MAPPER = new ObjectMapper();
 }

@@ -72,6 +72,7 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
       this.richTitle = info.isTitleVisible() && info.isRichTitleActive() ?
          info.resolveRichTitle(info.getRichTitleLaneWidth((int) getObjectFormat().getWidth())) :
          null;
+      this.richTitleSpoken = richTitle != null ? info.getSpokenTitle() : null;
 
       this.showValues = info.getChartDescriptor().getPlotDescriptor().isValuesVisible();
       this.empty = info.getTableName() == null;
@@ -481,6 +482,14 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
       this.richTitle = richTitle;
    }
 
+   /**
+    * @return the sentence a screen reader says for the rich title, or null without one.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public String getRichTitleSpoken() {
+      return richTitleSpoken;
+   }
+
    public void setInvalid(boolean invalid) {
       this.invalid = invalid;
    }
@@ -738,6 +747,7 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
    private boolean invalid;
    private String title;
    private ResolvedRichTitle richTitle;
+   private String richTitleSpoken;
    private boolean empty;
    private boolean changedByScript;
    private boolean editedByWizard = true; //Not edited by binding
@@ -808,6 +818,7 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
             // the enlarged chart draws a wider lane
             if(model.richTitle != null) {
                model.richTitle = info.resolveRichTitle(info.getRichTitleLaneWidth(maxSize.width));
+               model.richTitleSpoken = info.getSpokenTitle();
                model.titleFormat.setPositions(
                   new Point(0, 0),
                   new Dimension((int) model.titleFormat.getWidth(),

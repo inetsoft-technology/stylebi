@@ -110,6 +110,39 @@ class VSChartModelRichTitleTest {
    }
 
    @Test
+   void theModelCarriesTheSpokenSentence() throws Exception {
+      ChartVSAssembly assembly = assembly(VizMark.MODERN_LIGHT, true, true);
+      ChartVSAssemblyInfo info = sized(assembly);
+      String sentence = info.getSpokenTitle();
+      assertNotNull(sentence, "premise: the title says something");
+      assertFalse(sentence.isEmpty(), "premise: the title says something");
+
+      VSChartModel model = model(assembly);
+
+      assertEquals(sentence, model.getRichTitleSpoken());
+      assertEquals(sentence, new ObjectMapper().valueToTree(model).get("richTitleSpoken").asText());
+
+      info.getRichTitle().setAltTextValue("Revenue is up");
+      info.setMaxSize(new Dimension(1049, 262));
+      VSChartModel max = createModel(assembly);
+
+      assertTrue(max.isMaxMode(), "premise: max mode");
+      assertEquals("Revenue is up", max.getRichTitleSpoken());
+   }
+
+   @Test
+   void aPlainChartModelWritesNoSpokenSentence() throws Exception {
+      VSChartModel plain = model(assembly(VizMark.MODERN_LIGHT, true, false));
+      VSChartModel unmarked = model(assembly(null, true, true));
+      VSChartModel hidden = model(assembly(VizMark.MODERN_LIGHT, false, true));
+
+      for(VSChartModel model : new VSChartModel[] { plain, unmarked, hidden }) {
+         assertNull(model.getRichTitleSpoken());
+         assertFalse(new ObjectMapper().valueToTree(model).has("richTitleSpoken"));
+      }
+   }
+
+   @Test
    void theTitleFormatHeightIsTheLaneHeight() throws Exception {
       ChartVSAssembly assembly = assembly(VizMark.MODERN_LIGHT, true, true);
       ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
