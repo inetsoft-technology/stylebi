@@ -89,6 +89,17 @@ class ConditionListHandlerExactBigValueTest {
       assertEquals(0.5, ConditionListHandler.toDecimalValue(field, 0.5));
    }
 
+   // a FLOAT column of 1E40 is a double; as a decimal it would be out of range on SQL Server
+   @Test
+   void doubleBeyond38DigitsKeepsTheDouble() {
+      XExpression field = new XExpression("big", XExpression.FIELD);
+
+      Object big = 1.0E40;
+      assertSame(big, ConditionListHandler.toDecimalValue(field, big));
+      assertEquals(new BigDecimal(1.0E36),
+                   ConditionListHandler.toDecimalValue(field, 1.0E36));
+   }
+
    private static XExpression field(int sqlType) {
       XExpression field = new XExpression("big", XExpression.FIELD);
       field.setSqlType(sqlType);
