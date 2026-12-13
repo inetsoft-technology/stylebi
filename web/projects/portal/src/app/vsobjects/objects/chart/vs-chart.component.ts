@@ -82,6 +82,7 @@ import { RichTextService } from "../../dialog/rich-text-dialog/rich-text.service
 import { AddAnnotationEvent } from "../../event/annotation/add-annotation-event";
 import { ChangeVSObjectTextEvent } from "../../event/change-vs-object-text-event";
 import { FilterChartEvent } from "../../event/filter-chart-event";
+import { FocusObjectEventModel } from "../../model/focus-object-event-model";
 import { AssemblyActionEvent } from "../../../common/action/assembly-action-event";
 import {
    CancelEvent,
@@ -97,6 +98,7 @@ import { VSUtil } from "../../util/vs-util";
 import { AbstractVSObject } from "../abstract-vsobject.component";
 import { AdhocFilterService } from "../data-tip/adhoc-filter.service";
 import { DataTipService } from "../data-tip/data-tip.service";
+import { NavigationKeys } from "../navigation-keys";
 import { SelectableObject } from "../selectable-object";
 import { DetailDndInfo } from "../table/detail-dnd-info";
 import { SortInfo } from "../table/sort-info";
@@ -169,6 +171,10 @@ export class VSChart extends AbstractVSObject<VSChartModel>
    @Input() container: Element;
    @Input() goToWizardVisible: boolean = false;
    @Input() variableValues: (objName: string) => string[];
+   @Input() set keyNavigation(obs: Observable<FocusObjectEventModel>) {
+      this.keyNavigationSubscription?.unsubscribe();
+      this.keyNavigationSubscription = obs?.subscribe((data) => this.focusInfoButton(data));
+   }
    @Output() onTitleResizeMove: EventEmitter<number> = new EventEmitter<number>();
    @Output() onTitleResizeEnd: EventEmitter<any> = new EventEmitter<any>();
    @Input() appSize: Dimension = new Dimension(0, 0);
@@ -207,6 +213,7 @@ export class VSChart extends AbstractVSObject<VSChartModel>
    private clickAction: AssemblyAction;
    private scale: number;
    private tabSubscription: Subscription;
+   private keyNavigationSubscription: Subscription;
    previewTableType: "Data" | "Details";
    chartLoading: boolean = false;
    chartLoadingIcon: boolean = false;
@@ -1440,6 +1447,23 @@ export class VSChart extends AbstractVSObject<VSChartModel>
          this.tabSubscription.unsubscribe();
          this.tabSubscription = null;
       }
+
+      this.keyNavigationSubscription?.unsubscribe();
+      this.keyNavigationSubscription = null;
+   }
+
+   // accessibility-mode Tab steps through the rich title's info buttons by index
+   private focusInfoButton(data: FocusObjectEventModel): void {
+      if(!data?.focused || !this.model || data.focused.absoluteName != this.model.absoluteName ||
+         data.key != NavigationKeys.TAB && data.key != NavigationKeys.SHIFT_TAB ||
+         !(data.index >= 0))
+      {
+         return;
+      }
+
+      const buttons: NodeListOf<HTMLElement> = this.chartContainer?.nativeElement
+         .querySelectorAll("button.rich-title-info");
+      buttons?.[data.index]?.focus();
    }
 
    clearSelection(): void {

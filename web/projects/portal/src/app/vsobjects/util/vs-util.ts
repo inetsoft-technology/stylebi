@@ -38,6 +38,7 @@ import { VSSelectionBaseModel } from "../model/vs-selection-base-model";
 import { VSSelectionContainerModel } from "../model/vs-selection-container-model";
 import { VSTabModel } from "../model/vs-tab-model";
 import { VSTableModel } from "../model/vs-table-model";
+import { infoButtonCount } from "../objects/title/rich-title-info";
 import { DropdownOptions } from "../../widget/fixed-dropdown/dropdown-options";
 import { ActionsContextmenuComponent } from "../../widget/fixed-dropdown/actions-contextmenu.component";
 import { AssemblyActionGroup } from "../../common/action/assembly-action-group";
@@ -543,7 +544,8 @@ export namespace VSUtil {
     * @returns {boolean}
     */
    export function isKeyNavEnabled(object: VSObjectModel): boolean {
-      return !!KEY_NAV_ENABLED[object.objectType];
+      // a chart joins the order through its rich title's info buttons
+      return !!KEY_NAV_ENABLED[object.objectType] || infoButtonCount(object) > 0;
    }
 
    /**

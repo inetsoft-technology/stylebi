@@ -73,3 +73,23 @@ describe("VSUtil.replaceObject for a chart", () => {
       expect(result.stringDictionary).toEqual(["a", "b"]);
    });
 });
+
+describe("VSUtil.isKeyNavEnabled", () => {
+   const run = (tooltip?: string): any => ({
+      text: "", x: 0, top: 0, width: 14, height: 14, ascent: 11, cssFont: "", color: "",
+      kind: "symbol", path: "M0 0", tooltip
+   });
+   const chart = (richTitle: any): any => ({ objectType: "VSChart", richTitle });
+   const titleWith = (runs: any[]): any => ({
+      offsetY: 0, rowHeights: [24],
+      cells: [{ row: 0, x: 0, y: 0, lines: [{ x: 0, top: 0, width: 60, height: 24, runs }] }]
+   });
+
+   it("a chart with info buttons is key-navigable, one without is not", () => {
+      expect(VSUtil.isKeyNavEnabled(chart(titleWith([run("About revenue")])))).toBe(true);
+      expect(VSUtil.isKeyNavEnabled(chart(titleWith([run()])))).toBe(false);
+      expect(VSUtil.isKeyNavEnabled(chart(undefined))).toBe(false);
+      expect(VSUtil.isKeyNavEnabled(<any> { objectType: "VSCheckBox" })).toBe(true);
+      expect(VSUtil.isKeyNavEnabled(<any> { objectType: "VSTable" })).toBe(false);
+   });
+});

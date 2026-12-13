@@ -62,6 +62,7 @@ import { anchoredLaneHeight, CORNER_KEBAB_INSET, isAnchoredChromeSuppressed, isA
 import { StripGlyphTone, stripGlyphTone } from "./mini-toolbar/strip-glyph-tone";
 import { NavigationKeys } from "./navigation-keys";
 import { SelectionBaseController } from "./selection/selection-base-controller";
+import { infoButtonBoxes, richLaneToolbarWidth, richTitleContentLeft } from "./title/rich-title-info";
 import { PlaceholderDragElement } from "../../widget/placeholder-drag-element/placeholder-drag-element.component";
 import { MiniToolbar } from "./mini-toolbar/mini-toolbar.component";
 import { MiniToolbarLeadingItem } from "./mini-toolbar/mini-toolbar-leading-item";
@@ -215,6 +216,7 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
    private scale: number;
    private popDimDrew: boolean;
    private renderedObjects = new Map<string, boolean>();
+   private pillWidths = new Map<string, number>();
    private _scrollViewport: ScrollViewportRect;
 
    constructor(public miniToolbarService: MiniToolbarService,
@@ -882,10 +884,28 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
     * auto absorbs to right-align. The host is pointer-events: none and .mini-toolbar-bottom is
     * transparent and pointer-events: none too, so a lane-wide box adds no hit target over the plot.
     * A shrunk table's card is narrower than its design width; realWidth carries it.
+    * On a rich lane the box ends left of an info button on row 1 that the pill would cover.
     */
    public getAnchoredToolbarWidth(object: VSObjectModel): number {
       const inset = VSObjectContainer.getLaneInset(object);
-      return (object.realWidth || object.objectFormat.width) - inset.left - inset.right;
+      const lane = (object.realWidth || object.objectFormat.width) - inset.left - inset.right;
+      const pill = this.pillWidths.get(object.absoluteName);
+
+      if(pill > 0 && this.hasRichTitleLane(object)) {
+         const chart = <VSChartModel> object;
+         return richLaneToolbarWidth(lane, pill, infoButtonBoxes(chart.richTitle),
+                                     richTitleContentLeft(chart.titleFormat));
+      }
+
+      return lane;
+   }
+
+   // the measured width of a rich lane's pill
+   setPillWidth(object: VSObjectModel, width: number): void {
+      if(this.pillWidths.get(object.absoluteName) !== width) {
+         this.pillWidths.set(object.absoluteName, width);
+         this.changeDetectorRef.detectChanges();
+      }
    }
 
    /**

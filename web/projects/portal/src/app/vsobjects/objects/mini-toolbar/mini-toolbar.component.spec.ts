@@ -58,6 +58,20 @@ class TestApp {
 class RichLaneHostComponent {
 }
 
+@Component({
+   standalone: true,
+   imports: [MiniToolbar],
+   template: `
+      <mini-toolbar [anchorInTitleLane]="true" [richTitleLane]="richTitleLane" [width]="200"
+         [actions]="actions" (pillWidthChange)="widths.push($event)"></mini-toolbar>
+   `
+})
+class PillHostComponent {
+   richTitleLane = true;
+   actions: any = { showingActions: [new AssemblyActionGroup([makeAction("chart show-data")])] };
+   widths: number[] = [];
+}
+
 describe("MiniToolbar Tests", () => {
    let fixture: ComponentFixture<TestApp>;
    let miniToolbarDebugEl: DebugElement;
@@ -417,6 +431,69 @@ describe("MiniToolbar kebab split (Step 8)", () => {
 
       it("a rich title lane on a mobile device changes nothing", () => {
          expect(richLaneHost(true).classList.contains("mini-toolbar--rich-lane")).toBe(false);
+      });
+   });
+
+   describe("rich lane pill width", () => {
+      let observed: { callback: () => void, target: Element }[];
+
+      beforeEach(() => {
+         observed = [];
+         vi.stubGlobal("ResizeObserver", class {
+            constructor(private readonly callback: () => void) {
+            }
+
+            observe(target: Element): void {
+               observed.push({ callback: this.callback, target });
+            }
+
+            unobserve(): void {
+            }
+
+            disconnect(): void {
+               observed = observed.filter(o => o.callback !== this.callback);
+            }
+         });
+      });
+
+      afterEach(() => {
+         vi.unstubAllGlobals();
+      });
+
+      function pillHost(richTitleLane: boolean): ComponentFixture<PillHostComponent> {
+         TestBed.configureTestingModule({
+            imports: [PillHostComponent],
+            providers: [
+               { provide: ContextProvider, useValue: { composer: false, vsWizard: false, binding: false } },
+               { provide: MiniToolbarService, useValue: { getActionsWidth: () => 0 } },
+               { provide: PopComponentService, useValue: { isPopComponentShow: () => false } }
+            ]
+         });
+         const fixture = TestBed.createComponent(PillHostComponent);
+         fixture.componentInstance.richTitleLane = richTitleLane;
+         fixture.detectChanges();
+         return fixture;
+      }
+
+      it("emits the measured pill width on a rich lane", () => {
+         const fixture = pillHost(true);
+         const pill = fixture.nativeElement.querySelector(".mini-toolbar-container");
+         Object.defineProperty(pill, "offsetWidth", { configurable: true, value: 72 });
+
+         expect(observed.map(o => o.target)).toEqual([pill]);
+         observed[0].callback();
+         observed[0].callback();
+         expect(fixture.componentInstance.widths).toEqual([72]);
+
+         fixture.destroy();
+         expect(observed).toEqual([]);
+      });
+
+      it("does not measure a strip outside a rich lane", () => {
+         const fixture = pillHost(false);
+
+         expect(fixture.nativeElement.querySelector(".mini-toolbar-container")).not.toBeNull();
+         expect(observed).toEqual([]);
       });
    });
 });

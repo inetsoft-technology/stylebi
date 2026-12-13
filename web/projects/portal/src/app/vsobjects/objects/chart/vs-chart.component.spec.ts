@@ -48,6 +48,7 @@ import {
    ViewerContextProviderFactory
 } from "../../context-provider.service";
 import { RichTextService } from "../../dialog/rich-text-dialog/rich-text.service";
+import { FocusObjectEventModel } from "../../model/focus-object-event-model";
 import { VSChartModel } from "../../model/vs-chart-model";
 import { ShowHyperlinkService } from "../../show-hyperlink.service";
 import { VSTabService } from "../../util/vs-tab.service";
@@ -55,6 +56,7 @@ import { AdhocFilterService } from "../data-tip/adhoc-filter.service";
 import { DataTipService } from "../data-tip/data-tip.service";
 import { PopComponentService } from "../data-tip/pop-component.service";
 import { MiniToolbar } from "../mini-toolbar/mini-toolbar.component";
+import { NavigationKeys } from "../navigation-keys";
 import { VSChartService } from "./services/vs-chart.service";
 import { VSChart } from "./vs-chart.component";
 
@@ -589,6 +591,46 @@ describe("VSChart Tests", () => {
 
       expect(newModel.annotationScrollLeft).toBe(37);
       expect(newModel.annotationScrollTop).toBe(52);
+   });
+
+   it("keyNavigation focuses the indexed info button", () => {
+      const fixture = TestBed.createComponent(VSChart);
+      const chartComponent: any = fixture.componentInstance;
+      const model: VSChartModel = TestUtils.createMockVSChartModel("Chart1");
+      model.sheetMaxMode = true;
+      chartComponent.model = model;
+
+      const container = document.createElement("div");
+      container.innerHTML = `<button class="rich-title-info"></button>` +
+         `<button class="rich-title-info"></button><button class="other"></button>`;
+      document.body.appendChild(container);
+
+      try {
+         const buttons = container.querySelectorAll("button.rich-title-info");
+         const keys = new Subject<FocusObjectEventModel>();
+         chartComponent.chartContainer = { nativeElement: container };
+         chartComponent.keyNavigation = keys;
+
+         keys.next({ focused: <any> { absoluteName: "Chart1" }, key: NavigationKeys.TAB, index: 1 });
+         expect(document.activeElement).toBe(buttons[1]);
+
+         keys.next({ focused: <any> { absoluteName: "Chart1" }, key: NavigationKeys.SHIFT_TAB,
+                     index: 0 });
+         expect(document.activeElement).toBe(buttons[0]);
+
+         // another object, another key or no button leaves focus where it is
+         keys.next({ focused: <any> { absoluteName: "Chart2" }, key: NavigationKeys.TAB, index: 1 });
+         keys.next({ focused: <any> { absoluteName: "Chart1" }, key: NavigationKeys.DOWN, index: 1 });
+         keys.next({ focused: <any> { absoluteName: "Chart1" }, key: NavigationKeys.TAB, index: 5 });
+         expect(document.activeElement).toBe(buttons[0]);
+
+         fixture.destroy();
+         keys.next({ focused: <any> { absoluteName: "Chart1" }, key: NavigationKeys.TAB, index: 1 });
+         expect(document.activeElement).toBe(buttons[0]);
+      }
+      finally {
+         document.body.removeChild(container);
+      }
    });
 
    // The axis drill actions: a slot of the drillable fields drills the field as its axis button does.

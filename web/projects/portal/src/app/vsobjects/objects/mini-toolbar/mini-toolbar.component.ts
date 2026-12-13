@@ -16,7 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import {
-   Component, DoCheck, ElementRef, EventEmitter, HostListener, Input, Output, OnChanges, OnDestroy, Optional, Self, SimpleChanges
+   Component, DoCheck, ElementRef, EventEmitter, HostListener, Input, OnChanges, OnDestroy,
+   Optional, Output, Self, SimpleChanges, ViewChild
 } from "@angular/core";
 import { AssemblyActionGroup } from "../../../common/action/assembly-action-group";
 import { GuiTool } from "../../../common/util/gui-tool";
@@ -88,6 +89,13 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
    statesOpen: boolean = false;
    // Set by the host when the title lane holds a rich title, so the kebab stays in the hover strip.
    @Input() richTitleLane: boolean = false;
+   // A rich lane's pill width, measured as laid out; it is laid out at rest, so this is its width
+   // on reveal
+   @Output() pillWidthChange = new EventEmitter<number>();
+   @ViewChild("pill") set pill(ref: ElementRef<HTMLElement>) {
+      this.pillElement = ref?.nativeElement ?? null;
+      this.observePill();
+   }
    @Input() visible: boolean = true;
    @Input() forceHide: boolean = false;
    @Input() set forceShow(value: boolean) {
@@ -130,6 +138,9 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
    private focused: boolean = false;
    private subscription: Subscription;
    private focusedElement: any;
+   private pillElement: HTMLElement = null;
+   private pillObserver: ResizeObserver = null;
+   private pillWidth: number;
 
    constructor(private contextProvider: ContextProvider,
                private element: ElementRef,
@@ -149,6 +160,10 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
       {
          this.displayActions = this.getActions();
       }
+
+      if(changes["richTitleLane"] && !changes["richTitleLane"].firstChange) {
+         this.observePill();
+      }
    }
 
    ngDoCheck(): void {
@@ -162,6 +177,29 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
    ngOnDestroy() {
       if(this.subscription) {
          this.subscription.unsubscribe();
+      }
+
+      this.pillObserver?.disconnect();
+      this.pillObserver = null;
+   }
+
+   // only a rich lane's pill is measured
+   private observePill(): void {
+      this.pillObserver?.disconnect();
+      this.pillObserver = null;
+
+      if(this.richTitleLane && this.pillElement && typeof ResizeObserver !== "undefined") {
+         this.pillObserver = new ResizeObserver(() => this.measurePill());
+         this.pillObserver.observe(this.pillElement);
+      }
+   }
+
+   private measurePill(): void {
+      const width = this.pillElement?.offsetWidth ?? 0;
+
+      if(width > 0 && width !== this.pillWidth) {
+         this.pillWidth = width;
+         this.pillWidthChange.emit(width);
       }
    }
 

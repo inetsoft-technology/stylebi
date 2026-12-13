@@ -19,8 +19,7 @@ import { NgTemplateOutlet } from "@angular/common";
 import { ChangeDetectionStrategy, Component, Input } from "@angular/core";
 import { TooltipDirective } from "../../../widget/tooltip/tooltip.directive";
 import { RichTitleLineModel, RichTitleModel, RichTitleRunModel } from "../../model/rich-title-model";
-
-const MAX_INFO_BUTTON = 24;
+import { infoButtonBox } from "./rich-title-info";
 
 @Component({
     selector: "vs-rich-title",
@@ -48,16 +47,9 @@ export class VSRichTitle {
          .replace(/\r\n|\r|\n/g, "<br>");
    }
 
-   // the run's box grown to at most 24 px, centred on the icon and kept inside the line
    infoBox(run: RichTitleRunModel, line: RichTitleLineModel):
       { left: number, top: number, width: number, height: number }
    {
-      const width = Math.max(run.width, Math.min(MAX_INFO_BUTTON, line.width));
-      const height = Math.max(run.height, Math.min(MAX_INFO_BUTTON, line.height));
-      const left = Math.min(Math.max(run.x + run.width / 2 - width / 2, 0),
-                            Math.max(line.width - width, 0));
-      const top = Math.min(Math.max(run.top + run.height / 2 - height / 2, 0),
-                           Math.max(line.height - height, 0));
-      return { left, top, width, height };
+      return infoButtonBox(run, line);
    }
 }

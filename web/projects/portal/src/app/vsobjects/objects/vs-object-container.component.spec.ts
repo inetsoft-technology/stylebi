@@ -460,6 +460,36 @@ describe("VSObjectContainer corner kebab", () => {
 
          expect(comp.getToolbarTop(obj, 0)).toBe(40 + 12 + 15);   // (56 - 26) / 2
       });
+
+      it("the anchored width on a rich lane clears an info button", () => {
+         const infoRun = {
+            text: "", x: 10, top: 5, width: 14, height: 14, ascent: 11, cssFont: "", color: "",
+            kind: "symbol", path: "M0 0", tooltip: "About revenue"
+         };
+         const richTitle = (runs: any[]) => ({
+            offsetY: 0, rowHeights: [24],
+            cells: [{ row: 0, x: 300, y: 0,
+                      lines: [{ x: 50, top: 0, width: 80, height: 24, runs }] }]
+         });
+         const titleFormat = { height: 30, padding: { top: 0, left: 6, bottom: 0, right: 0 },
+                               border: { left: "1px solid #000" } };
+         const obj = richChart({ titleFormat, richTitle: richTitle([infoRun]) });
+         const comp = viewerComponent(obj);
+         const lane = 400 - 10 - 6;
+
+         // the pill is not measured yet
+         expect(comp.getAnchoredToolbarWidth(obj)).toBe(lane);
+
+         comp.setPillWidth(obj, 60);
+
+         // the button spans 300 + 50 + 5 .. + 24 in the title, 7px in from the lane
+         expect(comp.getAnchoredToolbarWidth(obj)).toBe(7 + 355 - 4);
+
+         const plain = richChart({ titleFormat, richTitle: richTitle([]) });
+         const plainComp = viewerComponent(plain);
+         plainComp.setPillWidth(plain, 60);
+         expect(plainComp.getAnchoredToolbarWidth(plain)).toBe(lane);
+      });
    });
 
    it("leaves an untitled max-mode selection list on the floating strip", () => {
