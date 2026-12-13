@@ -2712,6 +2712,10 @@ public class WizVsService {
             // inside try so any failure triggers the same rollback as an execution failure.
             if(wsModified || !createdRuntimeId && !modificationOnly) {
                targetVs.reloadBaseWorksheet(engine, user);
+               // The runtime sandbox keeps state keyed by worksheet table name (default column
+               // selection, ...) from the previous execution; a table replaced in place under the
+               // same name would otherwise keep serving its old columns to this re-bind.
+               rvs.getViewsheetSandbox().ifPresent(ViewsheetSandbox::resetRuntime);
             }
 
             if(hook != null) {
