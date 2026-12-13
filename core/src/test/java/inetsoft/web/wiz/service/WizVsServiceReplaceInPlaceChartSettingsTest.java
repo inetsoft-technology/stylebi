@@ -233,6 +233,15 @@ class WizVsServiceReplaceInPlaceChartSettingsTest {
    }
 
    private CreateViewsheetResult rebind(VSAssembly replacement) throws Exception {
+      return service.createViewsheet(modelFor(replacement), user);
+   }
+
+   /** The /changeType path: the same replace-in-place re-bind, but without executing the chart. */
+   private CreateViewsheetResult rebindSkippingExecution(VSAssembly replacement) throws Exception {
+      return service.createViewsheetSkipExecution(modelFor(replacement), user);
+   }
+
+   private CreateVisualizationModel modelFor(VSAssembly replacement) {
       VisualizationConfig.DataSource dataSource = new VisualizationConfig.DataSource();
       dataSource.setSource(sourceWsEntry.toIdentifier());
       VisualizationConfig config = new VisualizationConfig();
@@ -243,7 +252,7 @@ class WizVsServiceReplaceInPlaceChartSettingsTest {
       model.setAssemblyName("vs_1");
       model.setConfig(config);
       model.setPrimaryAssembly(replacement);
-      return service.createViewsheet(model, user);
+      return model;
    }
 
    private ChartVSAssembly rebound(CreateViewsheetResult result) {
@@ -406,6 +415,50 @@ class WizVsServiceReplaceInPlaceChartSettingsTest {
          assertInstanceOf(StaticColorFrameWrapper.class, firstMeasure(rebound(result)).getColorFrameWrapper());
       assertNull(wrapper.getUserColor(), "a colour set on Sum(PRICE) must not paint Average(PRICE)");
       assertEquals(List.of("staticColor"), warningOptions(result));
+   }
+
+   // ── changeType path (skipExecution) ───────────────────────────────────────
+
+   @Test
+   void theChangeTypePathKeepsTheChartAndAxisTitles() throws Exception {
+      ChartVSAssembly old = existing();
+      infoOf(old).setTitleValue("Revenue by category");
+      infoOf(old).setTitleVisible(true);
+      infoOf(old).getChartDescriptor().getTitlesDescriptor().getXTitleDescriptor().setTitleValue("Category");
+      infoOf(old).getChartDescriptor().getTitlesDescriptor().getYTitleDescriptor().setTitleValue("Total price");
+
+      CreateViewsheetResult result = rebindSkippingExecution(recommended("PRICE", "Sum"));
+
+      assertEquals("Revenue by category", infoOf(rebound(result)).getTitleValue());
+      assertTrue(infoOf(rebound(result)).isTitleVisible());
+      assertEquals("Category", xTitle(rebound(result)));
+      assertEquals("Total price", yTitle(rebound(result)));
+      assertEquals(List.of(), warningOptions(result));
+   }
+
+   @Test
+   void theChangeTypePathNamesAnAxisTitleItCouldNotKeep() throws Exception {
+      ChartVSAssembly old = existing();
+      infoOf(old).getChartDescriptor().getTitlesDescriptor().getXTitleDescriptor().setTitleValue("Category");
+      infoOf(old).getChartDescriptor().getTitlesDescriptor().getYTitleDescriptor().setTitleValue("Total price");
+
+      CreateViewsheetResult result = rebindSkippingExecution(recommended("PRICE", "Average"));
+
+      assertEquals("Category", xTitle(rebound(result)));
+      assertTrue(yTitle(rebound(result)) == null || yTitle(rebound(result)).isEmpty());
+      assertEquals(List.of("yAxisTitle"), warningOptions(result));
+   }
+
+   @Test
+   void theChangeTypePathKeepsAStaticMeasureColour() throws Exception {
+      ChartVSAssembly old = existing();
+      paint(firstMeasure(old), Color.RED);
+
+      CreateViewsheetResult result = rebindSkippingExecution(recommended("PRICE", "Sum"));
+
+      StaticColorFrameWrapper wrapper =
+         assertInstanceOf(StaticColorFrameWrapper.class, firstMeasure(rebound(result)).getColorFrameWrapper());
+      assertEquals(Color.RED, wrapper.getUserColor());
    }
 
    // ── nothing to carry ──────────────────────────────────────────────────────

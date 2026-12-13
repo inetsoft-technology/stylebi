@@ -2453,9 +2453,13 @@ public class WizVsService {
                   highlightWarnings.add(new ApplyWarning(
                      "highlight", "The chart's highlight rules could not be kept by the re-bind."));
                }
+            }
 
-               // Same for the chart title, axis titles, date comparison and static colours (Bugs
-               // #83842, #83841, #83831): none of them exist on the recommender's temp chart.
+            // The chart title, axis titles, date comparison and static colours (Bugs #83842, #83841,
+            // #83831, #83899) are not on the recommender's temp chart either, and unlike the highlight
+            // nothing else restores them: changeType (skipExecution) never does, so this carry runs on
+            // that path too. It reads design-time state only, so it needs no execution.
+            if(replaceInPlace && replacedAssembly != null) {
                try {
                   highlightWarnings.addAll(
                      ChartSettingsCarry.carryOnReplace(replacedAssembly, assembly, targetVs));
