@@ -91,7 +91,10 @@
       position: relative;
       display: flex;
       width: fit-content;
-      align-self: center;
+      // The button is inline-block, not a flex container, so align-self has no effect here.
+      // Center the shrink-wrapped icon box with auto margins, matching the other toolbar
+      // buttons whose block-level icon is centered by the button's text-align.
+      margin: 0 auto;
     }
 
     // Status dot with a 2px cut-out ring in the toolbar background color
