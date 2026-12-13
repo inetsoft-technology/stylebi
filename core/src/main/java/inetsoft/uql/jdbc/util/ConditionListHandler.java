@@ -1053,7 +1053,9 @@ public class ConditionListHandler {
          return toRealValues(condValue);
       }
 
-      return toDecimalValue(field, condValue);
+      // bug #83027: DB2 converts a DOUBLE column to DECFLOAT(16) when it is compared with a decimal
+      // parameter, so the exact decimal of a double of 17 or more digits never matches
+      return toDecimalValue(field, condValue, isDb2() ? DB2_MAX_EXACT_BIG : MAX_EXACT_BIG);
    }
 
    /**
@@ -1202,6 +1204,10 @@ public class ConditionListHandler {
     * array, the condition's own value is not changed.
     */
    static Object toDecimalValue(XExpression field, Object condValue) {
+      return toDecimalValue(field, condValue, MAX_EXACT_BIG);
+   }
+
+   private static Object toDecimalValue(XExpression field, Object condValue, double maxAbs) {
       if(field == null) {
          return condValue;
       }
@@ -1211,7 +1217,7 @@ public class ConditionListHandler {
          // 2^53 or more are compared by the database as doubles with a Double parameter (SQL
          // Server, MySQL) or after the #83008 cast (Oracle, Derby, DB2), so 2^53 also selects
          // 2^53+1. Bind the exact decimal of such a Double instead.
-         condValue = toExactBigValues(condValue);
+         condValue = toExactBigValues(condValue, maxAbs);
          return field.isFloatAsDecimal() ? toDecimalValues(condValue) : condValue;
       }
 
@@ -1221,7 +1227,7 @@ public class ConditionListHandler {
          // bug #83027: a Double of 2^53 or more (a selection item or tree node written as
          // exponent text) is compared by the database as a double with a decimal column, so
          // it also selects the neighbours that round to it; bind its exact decimal instead
-         condValue = toExactBigValues(condValue);
+         condValue = toExactBigValues(condValue, maxAbs);
          break;
       case Types.DOUBLE:
       case Types.FLOAT:
@@ -1238,11 +1244,15 @@ public class ConditionListHandler {
     * is left alone. The elements of an array are converted into a new array.
     */
    static Object toExactBigValues(Object condValue) {
+      return toExactBigValues(condValue, MAX_EXACT_BIG);
+   }
+
+   private static Object toExactBigValues(Object condValue, double maxAbs) {
       if(condValue instanceof Object[] arr) {
          Object[] converted = null;
 
          for(int i = 0; i < arr.length; i++) {
-            Object val = toExactBigValue(arr[i]);
+            Object val = toExactBigValue(arr[i], maxAbs);
 
             if(val != arr[i]) {
                if(converted == null) {
@@ -1256,7 +1266,7 @@ public class ConditionListHandler {
          return converted == null ? condValue : converted;
       }
 
-      return toExactBigValue(condValue);
+      return toExactBigValue(condValue, maxAbs);
    }
 
    private static boolean isExactBigDouble(Object value) {
@@ -1264,8 +1274,15 @@ public class ConditionListHandler {
          Math.abs(d) >= 9007199254740992.0;
    }
 
-   private static Object toExactBigValue(Object value) {
-      if(isExactBigDouble(value)) {
+   /**
+    * The largest double bound as an exact decimal: SQL Server rejects a decimal above 38 digits
+    * (a FLOAT column of 1E40 is a double, not a decimal).
+    */
+   private static final double MAX_EXACT_BIG = 1E38;
+   private static final double DB2_MAX_EXACT_BIG = 1E17;
+
+   private static Object toExactBigValue(Object value, double maxAbs) {
+      if(isExactBigDouble(value) && Math.abs((Double) value) < maxAbs) {
          Double d = (Double) value;
          // a double of this size is a whole number, its decimal has scale 0
          return new BigDecimal(d);

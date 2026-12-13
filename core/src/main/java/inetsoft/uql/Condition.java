@@ -2582,10 +2582,10 @@ public class Condition extends AbstractCondition {
       // bug #82976: text with '.', 'e' or 'E' is a double rendering (e.g. an in-memory Sum of a
       // BIGINT), so keep the double instead of an exact value that no double can equal
       if(!dval.isInfinite() && !dval.isNaN() && Math.abs(dval) >= 9007199254740992.0 &&
-         isPlainInteger(str))
+         isPlainInteger(stripZeroFraction(str)))
       {
          try {
-            BigDecimal bd = new BigDecimal(str.trim());
+            BigDecimal bd = new BigDecimal(stripZeroFraction(str).trim());
 
             // a value a double holds exactly (e.g. 2^60) is kept exact too: as a Double it is
             // written to SQL by its shortest rendering (1152921504606847000) and matches no row
@@ -2599,6 +2599,27 @@ public class Condition extends AbstractCondition {
       }
 
       return dval;
+   }
+
+   /**
+    * Bug #83027: the text of a whole value of a decimal column with a scale is written with a
+    * zero fraction (9007199254740993.00); it is the whole number, not a double rendering.
+    */
+   private static String stripZeroFraction(String str) {
+      String s = str.trim();
+      int dot = s.indexOf('.');
+
+      if(dot <= 0 || dot == s.length() - 1) {
+         return str;
+      }
+
+      for(int i = dot + 1; i < s.length(); i++) {
+         if(s.charAt(i) != '0') {
+            return str;
+         }
+      }
+
+      return s.substring(0, dot);
    }
 
    private static boolean isPlainInteger(String str) {

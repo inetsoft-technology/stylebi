@@ -121,4 +121,15 @@ class ConditionBigNumberTest {
       cond.addValue(value);
       return cond;
    }
+
+   // bug #83027: the text of a whole value of a decimal column with a scale
+   @Test
+   void zeroFractionTextOfBigWholeNumberIsExact() {
+      assertEquals(new BigDecimal("9007199254740993"),
+                   Condition.parseDoubleValue("9007199254740993.00"));
+      assertEquals(new BigDecimal("-9007199254740993"),
+                   Condition.parseDoubleValue("-9007199254740993.0"));
+      assertEquals(9007199254740992.5, Condition.parseDoubleValue("9007199254740992.5"));
+      assertEquals(1.0, Condition.parseDoubleValue("1.00"));
+   }
 }
