@@ -19,6 +19,8 @@ package inetsoft.web.wiz.controller;
 
 import inetsoft.sree.security.ResourceAction;
 import inetsoft.uql.asset.AssetEntry;
+import inetsoft.uql.erm.XAttribute;
+import inetsoft.uql.erm.XLogicalModel;
 import inetsoft.web.wiz.controller.WizDataModelWire.Failure;
 import inetsoft.web.wiz.controller.WizLogicalModelWire.*;
 import inetsoft.web.wiz.controller.WizModelKindOps.Ctx;
@@ -452,5 +454,25 @@ class WizLogicalModelExtendedTest extends WizLogicalModelTestBase {
                    result.affected().stream().map(ModelRef::name).toList());
       assertEquals("base", result.affected().get(1).parent());
       assertNull(fresh().getLogicalModel("base"));
+   }
+
+   // -- a period in a new attribute name (dry run included) -------------------------------------
+
+   @Test
+   void aPeriodNameStoredInTheBaseIsAcceptedAndANewOneIsRefusedByTheDryRun() throws Exception {
+      // a base model that already holds a dotted name (stored before the rule existed)
+      XLogicalModel baseModel = fresh().getLogicalModel("base");
+      baseModel.getEntity("Sales").addAttribute(new XAttribute("a.b", "T1", "ID", "string"));
+      dataModel.addLogicalModel(baseModel);
+
+      Object inherited = controller.create(new CreateRequest(ds, child("dot1",
+         entity("Extra", exp("a.b", "T1.ID", "integer"))), true), bob);
+      assertFalse(inherited instanceof Failure, "a name the base already holds: " + inherited);
+
+      Object added = controller.create(new CreateRequest(ds, child("dot2",
+         entity("Extra", exp("c.d", "T1.ID", "integer"))), true), bob);
+      Failure failure = assertInstanceOf(Failure.class, added, String.valueOf(added));
+      assertEquals(List.of("NAME_INVALID"), codes(failure));
+      assertEquals("entities[Extra].attributes[c.d].name", failure.errors().get(0).field());
    }
 }

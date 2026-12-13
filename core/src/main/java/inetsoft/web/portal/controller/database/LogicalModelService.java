@@ -1105,7 +1105,7 @@ public class LogicalModelService {
    /**
     * Determines if any entity of a logical model has an attribute with exactly this name.
     */
-   private static boolean containsAttribute(XLogicalModel model, String name) {
+   public static boolean containsAttribute(XLogicalModel model, String name) {
       if(model == null) {
          return false;
       }
