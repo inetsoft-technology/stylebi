@@ -27,6 +27,8 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.awt.Shape;
+import java.awt.geom.Path2D;
 import java.awt.geom.Rectangle2D;
 
 import static inetsoft.uql.viewsheet.internal.richtitle.SymbolShape.*;
@@ -58,6 +60,55 @@ class SymbolShapeTest {
 
       assertNull(AUTO.outline());
       assertNull(AUTO.svgPath());
+   }
+
+   @Test
+   void infoIsAHollowRing() {
+      Shape outline = INFO.outline();
+      assertInfoPoints(outline);
+   }
+
+   @Test
+   void infoSvgPathDrawsHollowUnderNonZero() {
+      Path2D.Float path = new Path2D.Float(Path2D.WIND_NON_ZERO);
+      java.util.regex.Matcher m = java.util.regex.Pattern.compile("([MLQCZ])([^MLQCZ]*)")
+         .matcher(INFO.svgPath());
+
+      while(m.find()) {
+         String args = m.group(2).trim();
+         String[] parts = args.isEmpty() ? new String[0] : args.split("\\s+");
+         float[] v = new float[parts.length];
+
+         for(int i = 0; i < v.length; i++) {
+            v[i] = Float.parseFloat(parts[i]);
+         }
+
+         switch(m.group(1)) {
+         case "M": path.moveTo(v[0], v[1]); break;
+         case "L": path.lineTo(v[0], v[1]); break;
+         case "Q": path.quadTo(v[0], v[1], v[2], v[3]); break;
+         case "C": path.curveTo(v[0], v[1], v[2], v[3], v[4], v[5]); break;
+         default: path.closePath();
+         }
+      }
+
+      assertInfoPoints(path);
+   }
+
+   @Test
+   void infoSpeaksNoWordAndSitsLikeTheDot() {
+      assertEquals("", INFO.word());
+      assertFalse(INFO.standsOnBaseline());
+      assertEquals(INFO, SymbolShape.of("info", AUTO));
+      assertEquals(INFO, INFO.resolve(5));
+   }
+
+   private static void assertInfoPoints(Shape shape) {
+      assertTrue(shape.contains(9.2, 5));
+      assertTrue(shape.contains(5, 5.5));
+      assertTrue(shape.contains(5, 2.9));
+      assertFalse(shape.contains(2, 5));
+      assertFalse(shape.contains(8.5, 5));
    }
 
    @Test

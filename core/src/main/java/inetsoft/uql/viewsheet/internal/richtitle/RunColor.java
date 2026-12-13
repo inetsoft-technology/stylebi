@@ -33,8 +33,27 @@ public final class RunColor implements Serializable {
    }
 
    private RunColor(Color color, Tone tone) {
+      this(color, tone, null);
+   }
+
+   private RunColor(Color color, Tone tone, SeriesKey series) {
       this.color = color;
       this.tone = tone;
+      this.series = series;
+   }
+
+   /**
+    * @return a colour that follows a series of the chart, or null for a null key.
+    */
+   public static RunColor series(SeriesKey key) {
+      return key == null ? null : new RunColor(null, null, key);
+   }
+
+   /**
+    * @return the series, or null for a fixed colour or a tone.
+    */
+   public SeriesKey getSeries() {
+      return series;
    }
 
    public static RunColor fixed(Color color) {
@@ -63,6 +82,10 @@ public final class RunColor implements Serializable {
     * The colour for a role in a look; a fixed colour ignores both.
     */
    public Color resolve(Role role, boolean dark) {
+      if(series != null) {
+         return null;
+      }
+
       if(tone == null) {
          return color;
       }
@@ -74,6 +97,10 @@ public final class RunColor implements Serializable {
     * The colour as {@code #rrggbb}, lower case, or {@code tone:<name>} for a tone.
     */
    public String toAttribute() {
+      if(series != null) {
+         return SERIES_PREFIX + series.toAttribute();
+      }
+
       if(tone != null) {
          return TONE_PREFIX + tone.getName();
       }
@@ -88,6 +115,10 @@ public final class RunColor implements Serializable {
    public static RunColor parse(String text) {
       if(text == null) {
          return null;
+      }
+
+      if(text.startsWith(SERIES_PREFIX)) {
+         return series(SeriesKey.parse(text.substring(SERIES_PREFIX.length())));
       }
 
       if(text.startsWith(TONE_PREFIX)) {
@@ -109,12 +140,12 @@ public final class RunColor implements Serializable {
    @Override
    public boolean equals(Object obj) {
       return obj instanceof RunColor && Objects.equals(color, ((RunColor) obj).color) &&
-         tone == ((RunColor) obj).tone;
+         tone == ((RunColor) obj).tone && Objects.equals(series, ((RunColor) obj).series);
    }
 
    @Override
    public int hashCode() {
-      return Objects.hash(color, tone);
+      return Objects.hash(color, tone, series);
    }
 
    @Override
@@ -123,6 +154,8 @@ public final class RunColor implements Serializable {
    }
 
    private static final String TONE_PREFIX = "tone:";
+   private static final String SERIES_PREFIX = "series:";
    private final Color color;
    private final Tone tone;
+   private final SeriesKey series;
 }

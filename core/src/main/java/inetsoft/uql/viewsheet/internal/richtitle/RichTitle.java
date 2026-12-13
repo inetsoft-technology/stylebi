@@ -18,7 +18,9 @@
 package inetsoft.uql.viewsheet.internal.richtitle;
 
 import inetsoft.uql.schema.UserVariable;
+import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.DynamicValue;
+import inetsoft.uql.viewsheet.DynamicValue2;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.util.Tool;
 import inetsoft.util.XMLSerializable;
@@ -87,7 +89,77 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
          values.addAll(run.getDynamicValues());
       }
 
+      if(altText != null) {
+         values.add(altText);
+      }
+
       return values;
+   }
+
+   /**
+    * @return the spoken sentence, or null when unset.
+    */
+   public DynamicValue2 getAltText() {
+      return altText;
+   }
+
+   /**
+    * Sets the spoken sentence's design value; null or empty clears it.
+    */
+   public void setAltTextValue(String value) {
+      altText = value == null || value.isEmpty() ? null : new DynamicValue2(value, XSchema.STRING);
+   }
+
+   /**
+    * @return the spoken sentence's design value, or null when unset.
+    */
+   public String getAltTextValue() {
+      return altText == null ? null : altText.getDValue();
+   }
+
+   /**
+    * @return the spoken sentence's runtime value as text, or null.
+    */
+   public String getAltTextText() {
+      Object value = altText == null ? null : altText.getRuntimeValue(true);
+      return value == null ? null : value.toString();
+   }
+
+   /**
+    * @return true if exports add the info text as a footnote.
+    */
+   public boolean isInfoFootnote() {
+      return infoFootnote;
+   }
+
+   public void setInfoFootnote(boolean infoFootnote) {
+      this.infoFootnote = infoFootnote;
+   }
+
+   /**
+    * @return true if some symbol run has the info shape.
+    */
+   public boolean hasInfo() {
+      for(TitleRun run : getRuns()) {
+         if(run instanceof SymbolRun && ((SymbolRun) run).getShape() == SymbolShape.INFO) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   /**
+    * @return true if some run's foreground follows a series.
+    */
+   public boolean hasSeries() {
+      for(TitleRun run : getRuns()) {
+         if(run.getForeground() != null && run.getForeground().getSeries() != null) {
+            return true;
+         }
+      }
+
+      return false;
    }
 
    /**
@@ -121,6 +193,10 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
    public void resetRuntimeValues() {
       for(TitleRun run : getRuns()) {
          run.resetRuntimeValues();
+      }
+
+      if(altText != null) {
+         altText.setRValue(null);
       }
    }
 
@@ -219,7 +295,13 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
    public void writeXML(PrintWriter writer) {
       int mark = getEffectiveRunIdMark();
       writer.println("<richTitle" +
-                     (mark > highestRunId(getRuns()) ? " runIdMark=\"" + mark + "\"" : "") + ">");
+                     (mark > highestRunId(getRuns()) ? " runIdMark=\"" + mark + "\"" : "") +
+                     (infoFootnote ? " infoFootnote=\"true\"" : "") + ">");
+
+      if(altText != null) {
+         writer.println("<altText><![CDATA[" + Tool.cdataText(altText.getDValue()) +
+                        "]]></altText>");
+      }
 
       for(TitleColumn column : columns) {
          writer.println("<column width=\"" + lower(column.getWidth()) + "\" align=\"" +
@@ -329,6 +411,8 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
       }
 
       runIdMark = Math.max(0, parseInt(elem, "runIdMark", 0));
+      infoFootnote = "true".equals(Tool.getAttribute(elem, "infoFootnote"));
+      setAltTextValue(Tool.getChildValueByTagName(elem, "altText"));
       repairRunIds();
    }
 
@@ -424,6 +508,7 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
          copy.columns = new ArrayList<>();
          copy.rows = new ArrayList<>();
          copy.cells = new ArrayList<>();
+         copy.altText = altText == null ? null : (DynamicValue2) altText.clone();
 
          for(TitleColumn column : columns) {
             copy.columns.add(column.clone());
@@ -452,12 +537,15 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
 
       RichTitle title = (RichTitle) obj;
       return columns.equals(title.columns) && rows.equals(title.rows) &&
-         cells.equals(title.cells) && getEffectiveRunIdMark() == title.getEffectiveRunIdMark();
+         cells.equals(title.cells) && getEffectiveRunIdMark() == title.getEffectiveRunIdMark() &&
+         infoFootnote == title.infoFootnote &&
+         Objects.equals(getAltTextValue(), title.getAltTextValue());
    }
 
    @Override
    public int hashCode() {
-      return Objects.hash(columns, rows, cells, getEffectiveRunIdMark());
+      return Objects.hash(columns, rows, cells, getEffectiveRunIdMark(), infoFootnote,
+                          getAltTextValue());
    }
 
    private static final Pattern RUN_ID = Pattern.compile("r(\\d+)");
@@ -468,4 +556,6 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
    private List<TitleRow> rows = new ArrayList<>();
    private List<TitleCell> cells = new ArrayList<>();
    private int runIdMark;
+   private boolean infoFootnote;
+   private DynamicValue2 altText;
 }

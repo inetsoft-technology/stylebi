@@ -171,7 +171,8 @@ class RichTitleXmlTest {
 
       for(String name : new String[] { "rowSpan", "colSpan", "hideWhenNarrow", "font", "fg",
                                        "breakBefore", "nullText", "<box", "maxLines",
-                                       "valueRun" })
+                                       "valueRun", "infoFootnote", "<altText", "<tooltip",
+                                       "series:" })
       {
          assertFalse(xml.contains(name), name + " must not be written for a default: " + xml);
       }
@@ -939,6 +940,147 @@ class RichTitleXmlTest {
       assertTrue(title.hasRules());
       assertEquals(0, title.getAllVariables().length);
    }
+   @Test
+   void aSeriesColourRoundTrips() throws Exception {
+      TextRun west = new TextRun("r1", "West");
+      west.setForeground(RunColor.series(SeriesKey.value("Region", "West")));
+      String xml = write(titleOf(west));
+      assertTrue(xml.contains("fg=\"series:f=Region;v=West\""), xml);
+      assertEquals(titleOf(west), parse(xml));
+      assertEquals(SeriesKey.value("Region", "West"),
+                   ((TextRun) parse(xml).getRuns().get(0)).getForeground().getSeries());
+
+      TextRun measure = new TextRun("r1", "Sales");
+      measure.setForeground(RunColor.series(SeriesKey.measure("Sum(Sales)")));
+      xml = write(titleOf(measure));
+      assertTrue(xml.contains("fg=\"series:m=Sum%28Sales%29\""), xml);
+      assertEquals(titleOf(measure), parse(xml));
+
+      TextRun multi = new TextRun("r1", "West");
+      multi.setForeground(RunColor.series(SeriesKey.value("Sum(Sales)", "Region", "West")));
+      xml = write(titleOf(multi));
+      assertTrue(xml.contains("fg=\"series:f=Region;v=West;m=Sum%28Sales%29\""), xml);
+      assertEquals(titleOf(multi), parse(xml));
+   }
+
+   @Test
+   void aMalformedSeriesColourLoadsAsNoColour() throws Exception {
+      TextRun run = new TextRun("r1", "x");
+      run.setForeground(RunColor.series(SeriesKey.value("Region", "West")));
+      String xml = write(titleOf(run)).replace("series:f=Region;v=West", "series:f=Region");
+      assertNull(parse(xml).getRuns().get(0).getForeground());
+   }
+
+   @Test
+   void anInfoSymbolWithATooltipRoundTrips() throws Exception {
+      SymbolRun run = new SymbolRun("r1", SymbolShape.INFO);
+      run.setTooltipValue("Revenue this month");
+      String xml = unix(write(titleOf(run)));
+
+      assertTrue(xml.contains("<symbol id=\"r1\" shape=\"info\">\n<tooltip><![CDATA[Revenue " +
+                              "this month]]></tooltip></symbol>"), xml);
+      assertEquals(titleOf(run), parse(xml));
+      assertEquals("Revenue this month",
+                   ((SymbolRun) parse(xml).getRuns().get(0)).getTooltipValue());
+   }
+
+   @Test
+   void altTextAndInfoFootnoteRoundTrip() throws Exception {
+      RichTitle title = titleOf(new TextRun("r1", "x"));
+      title.setAltTextValue("Revenue up");
+      title.setInfoFootnote(true);
+      String xml = unix(write(title));
+
+      assertTrue(xml.startsWith("<richTitle infoFootnote=\"true\">\n" +
+                                "<altText><![CDATA[Revenue up]]></altText>\n"), xml);
+      RichTitle parsed = parse(xml);
+      assertEquals(title, parsed);
+      assertTrue(parsed.isInfoFootnote());
+      assertEquals("Revenue up", parsed.getAltTextValue());
+   }
+
+   @Test
+   void getDynamicValuesIncludesTooltipAndAltText() {
+      SymbolRun symbol = new SymbolRun("r1", SymbolShape.INFO);
+      symbol.setTooltipValue("tip");
+      RichTitle title = titleOf(symbol);
+      title.setAltTextValue("alt");
+
+      assertEquals(List.of(symbol.getTooltip(), title.getAltText()), title.getDynamicValues());
+      assertEquals(symbol.getTooltip(), symbol.getDynamicValues().get(0));
+   }
+
+   @Test
+   void resetClearsTooltipAndAltText() {
+      SymbolRun symbol = new SymbolRun("r1", SymbolShape.INFO);
+      symbol.setTooltipValue("tip");
+      RichTitle title = titleOf(symbol);
+      title.setAltTextValue("alt");
+      symbol.getTooltip().setRValue("a");
+      title.getAltText().setRValue("b");
+      assertEquals("a", symbol.getTooltipText());
+      assertEquals("b", title.getAltTextText());
+
+      title.resetRuntimeValues();
+      assertEquals("tip", symbol.getTooltipText());
+      assertEquals("alt", title.getAltTextText());
+   }
+
+   @Test
+   void equalsSeesTheNewFields() {
+      SymbolRun symbol = new SymbolRun("r1", SymbolShape.INFO);
+      symbol.setTooltipValue("tip");
+      RichTitle title = titleOf(symbol);
+      title.setAltTextValue("alt");
+      assertEquals(title, title.clone());
+      assertEquals(title.hashCode(), title.clone().hashCode());
+
+      RichTitle copy = title.clone();
+      ((SymbolRun) copy.getRuns().get(0)).setTooltipValue("other");
+      assertNotEquals(title, copy);
+
+      copy = title.clone();
+      copy.setAltTextValue("other");
+      assertNotEquals(title, copy);
+
+      copy = title.clone();
+      copy.setInfoFootnote(true);
+      assertNotEquals(title, copy);
+
+      TextRun a = new TextRun("r1", "x");
+      a.setForeground(RunColor.series(SeriesKey.value("Region", "West")));
+      RichTitle one = titleOf(a);
+      RichTitle two = one.clone();
+      two.getRuns().get(0).setForeground(RunColor.series(SeriesKey.value("Region", "East")));
+      assertNotEquals(one, two);
+   }
+
+   @Test
+   void cloneCopiesTooltipAndAltTextDeeply() {
+      SymbolRun symbol = new SymbolRun("r1", SymbolShape.INFO);
+      symbol.setTooltipValue("tip");
+      RichTitle title = titleOf(symbol);
+      title.setAltTextValue("alt");
+      RichTitle copy = title.clone();
+
+      assertNotSame(title.getAltText(), copy.getAltText());
+      assertNotSame(symbol.getTooltip(), ((SymbolRun) copy.getRuns().get(0)).getTooltip());
+   }
+
+   @Test
+   void hasInfoAndHasSeriesReadTheRuns() {
+      RichTitle plain = titleOf(new TextRun("r1", "x"));
+      assertFalse(plain.hasInfo());
+      assertFalse(plain.hasSeries());
+
+      assertTrue(titleOf(new SymbolRun("r1", SymbolShape.INFO)).hasInfo());
+      assertFalse(titleOf(new SymbolRun("r1", SymbolShape.DOT)).hasInfo());
+
+      TextRun run = new TextRun("r1", "x");
+      run.setForeground(RunColor.series(SeriesKey.measure("Sum(Sales)")));
+      assertTrue(titleOf(run).hasSeries());
+   }
+
    private static TitleCell findCell(RichTitle title, int row, int col) {
       return title.getCells().stream()
          .filter(c -> c.getRow() == row && c.getCol() == col).findFirst().orElseThrow();

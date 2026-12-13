@@ -29,7 +29,7 @@ import java.util.Locale;
  * The shape of a title symbol, defined on a 10 by 10 grid.
  */
 public enum SymbolShape {
-   UP, DOWN, AUTO, DOT, FLAT;
+   UP, DOWN, AUTO, DOT, FLAT, INFO;
 
    /**
     * The lower-case name written to XML.
@@ -51,6 +51,8 @@ public enum SymbolShape {
          return new RoundRectangle2D.Float(1, 4, 8, 2, 2, 2);
       case DOT:
          return new Ellipse2D.Float(1, 1, 8, 8);
+      case INFO:
+         return info();
       default:
          return null;
       }
@@ -147,6 +149,7 @@ public enum SymbolShape {
       case FLAT:
          return Catalog.getCatalog().getString("no change");
       case DOT:
+      case INFO:
          return "";
       default:
          return null;
@@ -172,6 +175,15 @@ public enum SymbolShape {
 
    // the grid row both triangles end on
    static final int TRIANGLE_BOTTOM = 9;
+
+   // a ring with an i; the area winds the hole the other way, so non-zero draws it hollow
+   private static Shape info() {
+      Area area = new Area(new Ellipse2D.Float(0.4f, 0.4f, 9.2f, 9.2f));
+      area.subtract(new Area(new Ellipse2D.Float(1.2f, 1.2f, 7.6f, 7.6f)));
+      area.add(new Area(new RoundRectangle2D.Float(4.55f, 4.25f, 0.9f, 3f, 0.9f, 0.9f)));
+      area.add(new Area(new Ellipse2D.Float(4.45f, 2.35f, 1.1f, 1.1f)));
+      return area;
+   }
 
    private static Shape triangle(float x1, float y1, float x2, float y2, float x3, float y3) {
       Path2D.Float path = new Path2D.Float();

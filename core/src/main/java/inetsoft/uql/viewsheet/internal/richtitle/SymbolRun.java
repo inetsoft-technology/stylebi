@@ -17,10 +17,15 @@
  */
 package inetsoft.uql.viewsheet.internal.richtitle;
 
+import inetsoft.uql.schema.XSchema;
+import inetsoft.uql.viewsheet.DynamicValue;
+import inetsoft.uql.viewsheet.DynamicValue2;
 import inetsoft.util.Tool;
 import org.w3c.dom.Element;
 
 import java.io.PrintWriter;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -50,9 +55,73 @@ public class SymbolRun extends TitleRun {
       return shape.resolve(hasDriver() ? getDriver().getRuntimeValue(true) : null);
    }
 
+   /**
+    * @return the tooltip, or null when unset.
+    */
+   public DynamicValue2 getTooltip() {
+      return tooltip;
+   }
+
+   /**
+    * Sets the tooltip's design value; null or empty clears it.
+    */
+   public void setTooltipValue(String value) {
+      tooltip = value == null || value.isEmpty() ? null : new DynamicValue2(value, XSchema.STRING);
+   }
+
+   /**
+    * @return the tooltip's design value, or null when unset.
+    */
+   public String getTooltipValue() {
+      return tooltip == null ? null : tooltip.getDValue();
+   }
+
+   /**
+    * @return the tooltip's runtime value as text, or null.
+    */
+   public String getTooltipText() {
+      Object value = tooltip == null ? null : tooltip.getRuntimeValue(true);
+      return value == null ? null : value.toString();
+   }
+
+   @Override
+   public List<DynamicValue> getDynamicValues() {
+      List<DynamicValue> values = new ArrayList<>(super.getDynamicValues());
+
+      if(tooltip != null) {
+         values.add(tooltip);
+      }
+
+      return values;
+   }
+
+   @Override
+   public void resetRuntimeValues() {
+      super.resetRuntimeValues();
+
+      if(tooltip != null) {
+         tooltip.setRValue(null);
+      }
+   }
+
    @Override
    protected void writeKindAttributes(PrintWriter writer) {
       writer.print(" shape=\"" + shape.getName() + "\"");
+   }
+
+   @Override
+   protected boolean hasTrailingChildren() {
+      return tooltip != null || super.hasTrailingChildren();
+   }
+
+   @Override
+   protected void writeTrailingChildren(PrintWriter writer) {
+      if(tooltip != null) {
+         writer.print("<tooltip><![CDATA[" + Tool.cdataText(tooltip.getDValue()) +
+                      "]]></tooltip>");
+      }
+
+      super.writeTrailingChildren(writer);
    }
 
    @Override
@@ -76,22 +145,27 @@ public class SymbolRun extends TitleRun {
       parseCommonAttributes(elem);
       shape = SymbolShape.of(Tool.getAttribute(elem, "shape"), SymbolShape.AUTO);
       parseDriver(elem);
+      setTooltipValue(Tool.getChildValueByTagName(elem, "tooltip"));
    }
 
    @Override
    public SymbolRun clone() {
-      return (SymbolRun) super.clone();
+      SymbolRun copy = (SymbolRun) super.clone();
+      copy.tooltip = tooltip == null ? null : (DynamicValue2) tooltip.clone();
+      return copy;
    }
 
    @Override
    public boolean equals(Object obj) {
-      return super.equals(obj) && shape == ((SymbolRun) obj).shape;
+      return super.equals(obj) && shape == ((SymbolRun) obj).shape &&
+         Objects.equals(getTooltipValue(), ((SymbolRun) obj).getTooltipValue());
    }
 
    @Override
    public int hashCode() {
-      return Objects.hash(super.hashCode(), shape);
+      return Objects.hash(super.hashCode(), shape, getTooltipValue());
    }
 
    private SymbolShape shape;
+   private DynamicValue2 tooltip;
 }
