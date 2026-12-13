@@ -2537,7 +2537,8 @@ public class WizVsService {
 
                   // Push aggregation and conditions to worksheet
                   PreAggregationMapping preAggMapping = pushAggregationToWorksheet(
-                     binding, conditionModel, tableAsm, applyWarnings);
+                     binding, conditionModel, tableAsm, applyWarnings,
+                     rvs.getViewsheetSandbox().orElse(null), VSAQuery::evaluateConditionExpression);
 
                   if(wsEntry != null) {
                      engine.setSheet(wsEntry, ws, user, true);
@@ -6480,11 +6481,13 @@ public class WizVsService {
     * and aggregate conditions (post) are pushed to the worksheet level.
     * Returns a PreAggregationMapping containing dimension column mappings and pushed measure fullNames.
     */
-   private PreAggregationMapping pushAggregationToWorksheet(
+   PreAggregationMapping pushAggregationToWorksheet(
       CreateViewsheetResult.FlatBinding binding,
       VisualizationConditionModel conditionModel,
       AbstractTableAssembly table,
-      List<ApplyWarning> warnings)
+      List<ApplyWarning> warnings,
+      ViewsheetSandbox box,
+      ConditionExpressionEvaluator evaluator)
    {
       ColumnSelection cols = table.getColumnSelection(false);
 
@@ -6496,6 +6499,10 @@ public class WizVsService {
          warnings);
       List<VisualizationConditionModel.ConditionNode> checkedAggregate =
          checkAggregateConditionFields(conditionModel.getAggregateConditions(), cols, warnings);
+      // Same EXPRESSION check as applyConditionModel. The evaluator runs the script in the
+      // sandbox's AssetQuerySandbox scope, which is the scope that executes these worksheet
+      // pre-conditions, so a refusal or warning here matches what the query would do.
+      checkConditionExpressions(checkedBase, box, evaluator, warnings);
 
       if(checkedBase != conditionModel.getBaseConditions() ||
          checkedAggregate != conditionModel.getAggregateConditions())
@@ -7076,7 +7083,7 @@ public class WizVsService {
     * @param dimColumnMapping       set of DateRangeRef column names (for date grouping) that were pushed to worksheet
     * @param pushedMeasureFullNames set of measure fullNames (e.g., "Sum(Amount)") that were pushed to worksheet
     */
-   private record PreAggregationMapping(
+   record PreAggregationMapping(
       Set<String> dimColumnMapping,
       Set<String> pushedMeasureFullNames
    )
