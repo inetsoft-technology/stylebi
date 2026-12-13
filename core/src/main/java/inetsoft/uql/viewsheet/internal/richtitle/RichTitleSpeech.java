@@ -1,0 +1,107 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.uql.viewsheet.internal.richtitle;
+
+import inetsoft.uql.viewsheet.VSCompositeFormat;
+import inetsoft.util.Catalog;
+import inetsoft.util.ExtendedDecimalFormat;
+
+import java.text.Format;
+import java.util.List;
+
+/**
+ * Turns a rich title into the one sentence a screen reader says.
+ */
+public final class RichTitleSpeech {
+   private RichTitleSpeech() {
+   }
+
+   /**
+    * @return the alt text when set, else the cells' spoken texts joined with commas, or null
+    *         when nothing is left.
+    */
+   public static String sentence(RichTitle rt, VSCompositeFormat titleFormat) {
+      String alt = rt.getAltTextText();
+
+      if(alt != null && !alt.trim().isEmpty()) {
+         return alt.trim();
+      }
+
+      List<String> texts = RichTitleText.cellTexts(rt, titleFormat, true);
+      return texts.isEmpty() ? null : String.join(", ", texts);
+   }
+
+   static String badgeText(BadgeRun badge, VSCompositeFormat titleFormat) {
+      SymbolShape leading = badge.leadingDirection();
+      String match = badge.getMatchName();
+      boolean say = match != null && !match.isEmpty() &&
+         (badge.isShowStateWord() || badge.getPolarity() != null);
+      StringBuilder spoken = new StringBuilder();
+
+      for(String part : new String[] { leading == null ? null : leading.word(),
+                                       spokenText(badge, titleFormat), say ? match : null })
+      {
+         if(part != null && !part.isEmpty()) {
+            spoken.append(spoken.length() > 0 ? " " : "").append(part);
+         }
+      }
+
+      return spoken.toString();
+   }
+
+   static String spokenText(TextRun run, VSCompositeFormat titleFormat) {
+      String text = RichTitleText.runText(run, titleFormat);
+      Format format = RichTitleText.runFormat(run, titleFormat);
+
+      if(format instanceof ExtendedDecimalFormat &&
+         ((ExtendedDecimalFormat) format).getExtendedDataSymbol() != ' ')
+      {
+         return unitWord(text);
+      }
+
+      return text;
+   }
+
+   // the first K, M or B right after a digit becomes its word
+   private static String unitWord(String text) {
+      for(int i = 1; i < text.length(); i++) {
+         String key;
+
+         switch(Character.toUpperCase(text.charAt(i))) {
+         case 'K':
+            key = "thousand";
+            break;
+         case 'M':
+            key = "million";
+            break;
+         case 'B':
+            key = "billion";
+            break;
+         default:
+            continue;
+         }
+
+         if(Character.isDigit(text.charAt(i - 1))) {
+            return text.substring(0, i) + " " + Catalog.getCatalog().getString(key) +
+               text.substring(i + 1);
+         }
+      }
+
+      return text;
+   }
+}

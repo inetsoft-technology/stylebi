@@ -1,0 +1,198 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.uql.viewsheet.internal.richtitle;
+
+import inetsoft.test.BaseTestConfiguration;
+import inetsoft.test.ConfigurationContextInitializer;
+import inetsoft.test.SreeHome;
+import inetsoft.uql.XConstants;
+import inetsoft.uql.XFormatInfo;
+import inetsoft.uql.viewsheet.VSCompositeFormat;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.junit.jupiter.SpringExtension;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@ExtendWith(SpringExtension.class)
+@ContextConfiguration(classes = { BaseTestConfiguration.class },
+                      initializers = ConfigurationContextInitializer.class)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@SreeHome
+@Tag("core")
+class RichTitleSpeechTest {
+
+   @Test
+   void theD10Sentence() {
+      RichTitle title = grid(4, 1);
+      add(title, 0, 0, new TextRun("a", "Revenue"));
+      add(title, 0, 1, valueRun(4820000));
+      BadgeRun badge = new BadgeRun("g", "12.4%");
+      badge.setLeading(SymbolShape.AUTO);
+      badge.setDriver("=driver");
+      badge.getDriver().setRValue(0.124);
+      badge.setPolarity(Polarity.HIGHER_BETTER);
+      badge.setHighlightGroup(RichTitleRuleFixtures.pair(Polarity.HIGHER_BETTER));
+      badge.setMatchName("Better");
+      add(title, 0, 2, badge, new TextRun("b", " vs Q2"));
+      add(title, 0, 3, new TextRun("t", "target "), valueRun(4500000));
+
+      assertEquals("Revenue, $4.82 million, up 12.4% Better vs Q2, target $4.50 million",
+                   RichTitleSpeech.sentence(title, new VSCompositeFormat()));
+   }
+
+   @Test
+   void aDotIsSilentAndAnInfoSymbolIsLeftOut() {
+      assertEquals("Net revenue retention 112%",
+                   one(new TextRun("a", "Net revenue retention"),
+                       new SymbolRun("d", SymbolShape.DOT), new SymbolRun("i", SymbolShape.INFO),
+                       new TextRun("b", " 112%")));
+      assertEquals("Net revenue retention 112%",
+                   one(new TextRun("a", "Net revenue retention"),
+                       new SymbolRun("i", SymbolShape.INFO), new TextRun("b", " 112%")));
+   }
+
+   @Test
+   void aShownStateWordIsSpokenOnce() {
+      String text = one(new TextRun("a", "Revenue"), stateBadge(true, "Worse"),
+                        new TextRun("b", " vs Q2"));
+      assertEquals("Revenue up 12.4% Worse vs Q2", text);
+      assertEquals(text.indexOf("Worse"), text.lastIndexOf("Worse"));
+   }
+
+   @Test
+   void noMatchSaysNothing() {
+      assertEquals("Revenue up 12.4% vs Q2",
+                   one(new TextRun("a", "Revenue"), stateBadge(false, null),
+                       new TextRun("b", " vs Q2")));
+   }
+
+   @Test
+   void aValueRunIsSpokenInFull() {
+      TextRun run = new TextRun("r", "=script");
+      run.getValue().setRValue(4823117);
+      run.setFormat(new XFormatInfo(XConstants.DECIMAL_FORMAT, "$#,##0"));
+      run.setValueRun(true);
+      assertEquals("$4,823,117", one(run));
+   }
+
+   @Test
+   void typedLettersStayAsWritten() {
+      assertEquals("4.82M", one(new TextRun("a", "4.82M")));
+   }
+
+   @Test
+   void altTextReplacesTheSentence() {
+      RichTitle title = grid(1, 1);
+      add(title, 0, 0, new TextRun("a", "Revenue"));
+      title.setAltTextValue("  Revenue is up  ");
+      assertEquals("Revenue is up", RichTitleSpeech.sentence(title, new VSCompositeFormat()));
+   }
+
+   @Test
+   void aBlankAltTextKeepsTheGeneratedSentence() {
+      RichTitle title = grid(1, 1);
+      add(title, 0, 0, new TextRun("a", "Revenue"));
+      title.setAltTextValue("   ");
+      assertEquals("Revenue", RichTitleSpeech.sentence(title, new VSCompositeFormat()));
+   }
+
+   @Test
+   void hiddenRunsAreLeftOutAndAVisibleAbsentSeriesRunIsSpoken() {
+      TextRun hidden = new TextRun("h", "gone");
+      hidden.setDriver("=driver");
+      hidden.setHideWhenEmpty(true);
+      TextRun absent = new TextRun("s", "East");
+      absent.setSeriesPresent(Boolean.FALSE);
+      assertEquals("Revenue East", one(new TextRun("a", "Revenue "), hidden, absent));
+   }
+
+   @Test
+   void nothingSpokenGivesNull() {
+      assertNull(RichTitleSpeech.sentence(new RichTitle(), new VSCompositeFormat()));
+   }
+
+   @Test
+   void theOneLineTextIsUnchanged() {
+      RichTitle title = grid(1, 1);
+      add(title, 0, 0, new TextRun("a", "$4.82M"), stateBadge(true, "Worse"),
+          new TextRun("b", "vs Q2"));
+      assertEquals("$4.82M up 12.4% Worse vs Q2",
+                   RichTitleText.flatten(title, new VSCompositeFormat()));
+   }
+
+   @Test
+   void otherUnitLettersSpeakTheirWords() {
+      TextRun thousand = new TextRun("k", "=script");
+      thousand.getValue().setRValue(4200);
+      thousand.setFormat(new XFormatInfo(XConstants.DECIMAL_FORMAT, "$#,##0.0k"));
+      assertEquals("$4.2 thousand", one(thousand));
+
+      TextRun billion = new TextRun("b", "=script");
+      billion.getValue().setRValue(2500000000L);
+      billion.setFormat(new XFormatInfo(XConstants.DECIMAL_FORMAT, "$#,##0.0B"));
+      assertEquals("$2.5 billion", one(billion));
+   }
+
+   private static TextRun valueRun(Object value) {
+      TextRun run = new TextRun("v", "=script");
+      run.getValue().setRValue(value);
+      run.setFormat(new XFormatInfo(XConstants.DECIMAL_FORMAT, "$#,##0.00M"));
+      run.setValueRun(true);
+      return run;
+   }
+
+   private static BadgeRun stateBadge(boolean showWord, String match) {
+      BadgeRun badge = new BadgeRun("g", "12.4%");
+      badge.setLeading(SymbolShape.UP);
+      badge.setHighlightGroup(RichTitleRuleFixtures.pair(Polarity.HIGHER_WORSE));
+      badge.setPolarity(Polarity.HIGHER_WORSE);
+      badge.setMatchName(match);
+      badge.setShowStateWord(showWord);
+      return badge;
+   }
+
+   private static String one(TitleRun... runs) {
+      RichTitle title = grid(1, 1);
+      add(title, 0, 0, runs);
+      return RichTitleSpeech.sentence(title, new VSCompositeFormat());
+   }
+
+   private static void add(RichTitle title, int row, int col, TitleRun... runs) {
+      TitleCell cell = new TitleCell(row, col);
+      cell.getRuns().addAll(java.util.Arrays.asList(runs));
+      title.getCells().add(cell);
+   }
+
+   private static RichTitle grid(int columns, int rows) {
+      RichTitle title = new RichTitle();
+
+      for(int c = 0; c < columns; c++) {
+         title.getColumns().add(new TitleColumn(TitleColumn.Width.AUTO, TitleColumn.Align.START));
+      }
+
+      for(int r = 0; r < rows; r++) {
+         title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      }
+
+      return title;
+   }
+}

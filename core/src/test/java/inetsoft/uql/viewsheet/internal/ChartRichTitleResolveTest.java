@@ -396,4 +396,31 @@ class ChartRichTitleResolveTest {
 
       assertEquals(info.getTitleHeight(), info.getExportTitleHeight());
    }
+
+   @Test
+   void theSpokenTitleNeedsAnActiveRichTitle() {
+      ChartVSAssemblyInfo info = marked();
+      assertNull(info.getSpokenTitle());
+
+      ChartVSAssemblyInfo plain = new ChartVSAssemblyInfo();
+      plain.initDefaultFormat();
+      plain.setRichTitle(oneRun(null, null));
+      assertNull(plain.getSpokenTitle());
+   }
+
+   @Test
+   void theSpokenTitleIsTheSentence() {
+      ChartVSAssemblyInfo info = marked();
+      info.setRichTitle(oneRun(null, null));
+      assertEquals("Revenue", info.getSpokenTitle());
+   }
+
+   @Test
+   void theSpokenTitleHonoursTheAltText() {
+      ChartVSAssemblyInfo info = marked();
+      RichTitle title = oneRun(null, null);
+      title.setAltTextValue("Revenue is up");
+      info.setRichTitle(title);
+      assertEquals("Revenue is up", info.getSpokenTitle());
+   }
 }

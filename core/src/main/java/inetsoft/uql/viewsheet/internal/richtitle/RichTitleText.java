@@ -82,7 +82,7 @@ public final class RichTitleText {
     * @return the text of a cell: its lines joined with a space, a line's runs as written.
     */
    public static String cellText(TitleCell cell, VSCompositeFormat titleFormat) {
-      return cellText(cell.getRuns(), titleFormat);
+      return cellText(cell.getRuns(), titleFormat, false);
    }
 
    /**
@@ -107,11 +107,11 @@ public final class RichTitleText {
          }
       }
 
-      String text = cellText(before, titleFormat).trim();
+      String text = cellText(before, titleFormat, false).trim();
       return text.isEmpty() ? null : text;
    }
 
-   private static String cellText(List<TitleRun> runs, VSCompositeFormat titleFormat) {
+   static String cellText(List<TitleRun> runs, VSCompositeFormat titleFormat, boolean spoken) {
       List<String> lines = new ArrayList<>();
       StringBuilder line = new StringBuilder();
       boolean setOff = false;
@@ -133,25 +133,38 @@ public final class RichTitleText {
 
          if(run instanceof BadgeRun) {
             BadgeRun badge = (BadgeRun) run;
-            SymbolShape leading = badge.leadingDirection();
-            String leadWord = leading == null ? null : leading.word();
-            String stateWord = badge.stateWord();
-            StringBuilder spoken = new StringBuilder();
 
-            for(String part : new String[] { leadWord, runText(badge, titleFormat), stateWord }) {
-               if(part != null && !part.isEmpty()) {
-                  spoken.append(spoken.length() > 0 ? " " : "").append(part);
-               }
+            if(spoken) {
+               word = RichTitleSpeech.badgeText(badge, titleFormat);
             }
+            else {
+               SymbolShape leading = badge.leadingDirection();
+               String leadWord = leading == null ? null : leading.word();
+               StringBuilder text = new StringBuilder();
 
-            word = spoken.toString();
+               for(String part : new String[] { leadWord, runText(badge, titleFormat),
+                                                badge.stateWord() })
+               {
+                  if(part != null && !part.isEmpty()) {
+                     text.append(text.length() > 0 ? " " : "").append(part);
+                  }
+               }
+
+               word = text.toString();
+            }
          }
          else if(run instanceof SymbolRun) {
+            // an info symbol is silent and sets nothing off
+            if(spoken && ((SymbolRun) run).getShape() == SymbolShape.INFO) {
+               continue;
+            }
+
             word = ((SymbolRun) run).direction().word();
             word = word == null ? "" : word;
          }
          else if(run instanceof TextRun) {
-            word = runText((TextRun) run, titleFormat);
+            word = spoken ? RichTitleSpeech.spokenText((TextRun) run, titleFormat) :
+               runText((TextRun) run, titleFormat);
             marker = false;
          }
          else {
@@ -210,6 +223,14 @@ public final class RichTitleText {
     *         or null when empty.
     */
    public static String flatten(RichTitle rt, VSCompositeFormat titleFormat) {
+      List<String> texts = cellTexts(rt, titleFormat, false);
+      return texts.isEmpty() ? null : String.join(CELL_SEPARATOR, texts);
+   }
+
+   /**
+    * @return the non-empty texts of the cells in the grid, in reading order.
+    */
+   static List<String> cellTexts(RichTitle rt, VSCompositeFormat titleFormat, boolean spoken) {
       List<TitleCell> cells = new ArrayList<>(rt.getCells());
       cells.sort(java.util.Comparator.comparingInt(TitleCell::getRow)
                     .thenComparingInt(TitleCell::getCol));
@@ -221,13 +242,13 @@ public final class RichTitleText {
             continue;
          }
 
-         String text = cellText(cell, titleFormat).trim();
+         String text = cellText(cell.getRuns(), titleFormat, spoken).trim();
 
          if(!text.isEmpty()) {
             texts.add(text);
          }
       }
 
-      return texts.isEmpty() ? null : String.join(CELL_SEPARATOR, texts);
+      return texts;
    }
 }

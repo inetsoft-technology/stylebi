@@ -53,6 +53,7 @@ import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleResolver;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedTitleCache;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleSpeech;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleText;
 import inetsoft.uql.viewsheet.internal.richtitle.RunContent;
 import inetsoft.uql.viewsheet.internal.richtitle.SeriesColors;
@@ -3536,6 +3537,18 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
 
       return titleInfo.getTitle(getFormatInfo().getFormat(TITLEPATH),
                                 getViewsheet(), getName());
+   }
+
+   /**
+    * Get the sentence a screen reader says for the rich title.
+    * @return the spoken title, or null when the rich title is not active or says nothing.
+    */
+   public String getSpokenTitle() {
+      if(!isRichTitleActive()) {
+         return null;
+      }
+
+      return RichTitleSpeech.sentence(getRichTitle(), getFormatInfo().getFormat(TITLEPATH, false));
    }
 
    /**
