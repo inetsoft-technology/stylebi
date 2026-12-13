@@ -17,9 +17,9 @@
  */
 package inetsoft.uql.viewsheet.internal.richtitle;
 
-import org.junit.jupiter.api.Tag;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.awt.Color;
@@ -970,6 +970,7 @@ class RichTitleLayoutTest {
       assertEquals(new Color(0xFBF1CC), at(layout(400, false), 0, 0).getBackgroundColor());
       assertEquals(new Color(0xFBF1CC), at(layout(400), 0, 0).getBackgroundColor());
    }
+
    @Test
    void anInfoRunCarriesItsTooltipAndLabelToTheResolvedRun() throws Exception {
       TitleCell cell = fillCell();
@@ -1003,4 +1004,5 @@ class RichTitleLayoutTest {
       }
 
       assertTrue(seen);
-   }}
+   }
+}

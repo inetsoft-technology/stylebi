@@ -224,6 +224,7 @@ class RichTitleResolverSeriesTest {
       assertTrue(screen > 0);
       assertEquals(0, export);
    }
+
    @Test
    void anInfoTakesAMatchedRuleColour() {
       SymbolRun info = symbol(SymbolShape.INFO, "tip");
@@ -263,4 +264,5 @@ class RichTitleResolverSeriesTest {
       TextRun word = text("West", WEST);
       Color gray = new Color(0x333333);
       assertEquals(gray, content(format(gray), false, null, false).get(word.getId()).getColor());
-   }}
+   }
+}

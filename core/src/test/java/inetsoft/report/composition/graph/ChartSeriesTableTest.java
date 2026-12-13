@@ -27,6 +27,8 @@ import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
+import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.SeriesKey;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -41,6 +43,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -352,6 +355,30 @@ class ChartSeriesTableTest {
 
       assertFalse(table.isLegendItemHidden(SeriesKey.value(REGION, "West")));
       assertFalse(table.isLegendItemHidden(SeriesKey.value(REGION, "East")));
+   }
+
+   @Test
+   void aWalkThatFailsLeavesTheInheritedColours() {
+      IntervalElement broken = new IntervalElement(REGION, SALES_COL) {
+         @Override
+         public ColorFrame getColorFrame() {
+            throw new IllegalStateException("a broken frame");
+         }
+      };
+      EGraph graph = new EGraph();
+      graph.addElement(broken);
+      VGraphPair pair = mock(VGraphPair.class);
+      when(pair.getEGraph()).thenReturn(graph);
+      RichTitle title = mock(RichTitle.class);
+      when(title.hasSeries()).thenReturn(true);
+      ChartVSAssemblyInfo info = mock(ChartVSAssemblyInfo.class);
+      when(info.getRichTitle()).thenReturn(title);
+      when(info.isRichTitleActive()).thenReturn(true);
+      when(info.getSeriesColors()).thenReturn(ChartSeriesTable.of(graph(regionFrame()), null));
+
+      assertDoesNotThrow(() -> ChartSeriesTable.record(pair, info));
+
+      verify(info).setSeriesColors(null);
    }
 
    private static ChartSeriesTable.Entry entry(ChartSeriesTable table, SeriesKey key) {

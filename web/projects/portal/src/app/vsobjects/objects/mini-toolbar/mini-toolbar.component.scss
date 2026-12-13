@@ -217,6 +217,17 @@
   pointer-events: all;
 }
 
+// Steps aside for the info button the pointer is over (set by MiniToolbar.watchStrip), against
+// every reveal here and in _moving-resize.scss. Keyboard focus in the pill keeps it.
+.mini-toolbar--rich-lane.mini-toolbar--info-aside:not(:has(:focus-visible)) .mini-toolbar-container {
+  opacity: 0 !important;
+  transition: opacity 0.15s linear;
+}
+
+.mini-toolbar--rich-lane.mini-toolbar--info-aside:not(:has(:focus-visible)) .mini-toolbar-button-group {
+  pointer-events: none !important;
+}
+
 // The corner pill floats over the assembly with no lane behind it, so it carries a shadow. It has
 // no tone, so it keeps the base pill's fill, border and radius.
 .mini-toolbar--corner .mini-toolbar-container {

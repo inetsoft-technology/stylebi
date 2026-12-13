@@ -707,6 +707,34 @@ describe("RichTitleDialog", () => {
       expect("hideColorLegend" in result).toBe(false);
    });
 
+   it("opens with a pending Hide legend from its host, which OK keeps and Undo clears", () => {
+      input = fixture();
+      comp = TestBed.createComponent(RichTitleDialog);
+      dialog = comp.componentInstance;
+      dialog.draft = input;
+      dialog.rich = true;
+      dialog.runtimeId = "rt/1.a";
+      dialog.objectId = "Chart1";
+      dialog.overrides = { width: 300 };
+      dialog.variableValues = [];
+      dialog.scriptTreeModel = null;
+      comp.componentRef.setInput("hideColorLegend", true);
+      comp.detectChanges();
+      settle(previewModel(1, { legendOffer: false, colorLegendShown: true }));
+
+      expect(notes()).toEqual([PENDING + " _#(js:Undo)"]);
+      let result: RichTitleDialogResult = null;
+      dialog.onCommit.subscribe(r => result = r);
+      button("_#(js:OK)").click();
+      expect(result.hideColorLegend).toBe(true);
+
+      undoLink().click();
+      comp.detectChanges();
+      result = null;
+      button("_#(js:OK)").click();
+      expect("hideColorLegend" in result).toBe(false);
+   });
+
    it("OK sends hideColorLegend and Cancel drops it", () => {
       create();
       settle(previewModel(1, { legendOffer: true }));

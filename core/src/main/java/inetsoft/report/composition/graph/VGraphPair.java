@@ -2955,8 +2955,9 @@ public class VGraphPair {
       ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) chart.getAssemblyInfo();
       int titleHeight = 0;
 
+      // the title the export draws, which leaves out info symbols
       if(info.isTitleVisible()) {
-         titleHeight = info.getTitleHeight();
+         titleHeight = info.getExportTitleHeight();
       }
 
       g.clipRect(0, 0, w + 1, h + 1);

@@ -105,6 +105,34 @@ describe("ChartGeneralPane rich title", () => {
       expect(comp.model.titlePropPaneModel.hideColorLegend).toBe(true);
    });
 
+   it("reopens with the pending Hide legend, which a later OK keeps", () => {
+      const comp = pane();
+
+      comp.editRichTitle();
+      expect(launcher.open.mock.calls[0][1].hideColorLegend).toBe(false);
+
+      launcher.open.mockImplementation((...a: any[]) => a[2](
+         result({draft: draftFromPlain("A"), flatText: "A", hideColorLegend: true})));
+      comp.editRichTitle();
+      expect(comp.model.titlePropPaneModel.hideColorLegend).toBe(true);
+
+      // the dialog opens with the flag and its OK sends it back
+      launcher.open.mockImplementation((...a: any[]) => a[2](result({
+         draft: draftFromPlain("B"), flatText: "B",
+         hideColorLegend: a[1].hideColorLegend ? true : undefined
+      })));
+      comp.editRichTitle();
+      expect(launcher.open.mock.calls[2][1].hideColorLegend).toBe(true);
+      expect(comp.model.titlePropPaneModel.hideColorLegend).toBe(true);
+
+      // Undo in the dialog drops it
+      launcher.open.mockImplementation((...a: any[]) => a[2](
+         result({draft: draftFromPlain("C"), flatText: "C"})));
+      comp.editRichTitle();
+      expect(launcher.open.mock.calls[3][1].hideColorLegend).toBe(true);
+      expect(comp.model.titlePropPaneModel.hideColorLegend).toBeUndefined();
+   });
+
    it("does not touch the title height when the chart was already rich", () => {
       const existing = draftFromPlain("old");
       const comp = pane({

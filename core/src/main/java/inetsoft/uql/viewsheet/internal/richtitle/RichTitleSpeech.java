@@ -23,6 +23,7 @@ import inetsoft.util.ExtendedDecimalFormat;
 
 import java.text.Format;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * Turns a rich title into the one sentence a screen reader says.
@@ -43,7 +44,9 @@ public final class RichTitleSpeech {
       }
 
       List<String> texts = RichTitleText.cellTexts(rt, titleFormat, true);
-      return texts.isEmpty() ? null : String.join(", ", texts);
+      // one space between words, as a reader says them; the alt text stays as written
+      return texts.isEmpty() ? null :
+         WHITESPACE.matcher(String.join(", ", texts)).replaceAll(" ").trim();
    }
 
    static String badgeText(BadgeRun badge, VSCompositeFormat titleFormat) {
@@ -104,4 +107,6 @@ public final class RichTitleSpeech {
 
       return text;
    }
+
+   private static final Pattern WHITESPACE = Pattern.compile("\\s+");
 }

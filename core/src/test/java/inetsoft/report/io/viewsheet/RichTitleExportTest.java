@@ -645,6 +645,38 @@ class RichTitleExportTest {
    }
 
    @Test
+   void aPieceOffsetsTheGraphByTheExportTitleHeight() throws Exception {
+      ChartVSAssemblyInfo info = titledChart();
+      info.setTitleVisible(true);
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.setRichTitle(wrapBesideInfo());
+      int width = info.getPixelSize().width;
+      int chrome = width - info.getRichTitleLaneWidth(width);
+      // the text fits the lane alone, not beside the info symbol
+      int lane = (int) Math.ceil(TextMeasurer.common().width(LONG_TEXT, RUN_FONT)) + 2;
+      info.setPixelSize(new Dimension(lane + chrome, 300));
+      assertTrue(info.getExportTitleHeight() < info.getTitleHeight(),
+                 "precondition: only the screen layout wraps");
+      VSChart chart = new VSChart(info.getViewsheet());
+      chart.setAssemblyInfo(info);
+      VGraph graph = floodingPlot();
+      double[] graphY = { Double.NaN };
+      doAnswer(inv -> {
+         graphY[0] = inv.<Graphics2D>getArgument(0).getTransform().getTranslateY();
+         return null;
+      }).when(graph).paintGraph(any(Graphics2D.class), any(GraphPaintContext.class));
+      VGraphPair pair = new VGraphPair();
+      Field real = VGraphPair.class.getDeclaredField("vgraph");
+      real.setAccessible(true);
+      real.set(pair, graph);
+
+      pair.getImage(true, new Point(0, 0), new Dimension(lane + chrome, 300), chart);
+
+      assertEquals(info.getLayoutPadding().top + info.getExportTitleHeight(), graphY[0], 0.001,
+                   "the graph sits under the title the export draws");
+   }
+
+   @Test
    void anExpandedBoxKeepsTheFootnotesBand() throws Exception {
       int without = expandedPlotHeight(false);
       int with = expandedPlotHeight(true);

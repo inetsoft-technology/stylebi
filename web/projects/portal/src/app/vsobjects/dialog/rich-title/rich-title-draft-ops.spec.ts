@@ -389,6 +389,25 @@ describe("rich title draft ops", () => {
       expect(full.runs.length).toBe(12);
    });
 
+   it("insertSeriesDot gives the dot the run's font", () => {
+      const draft = fixture();
+      const c = at(draft, 1, 0);
+      const r = c.runs[1];
+      r.foreground = "series:f=Region;v=East";
+      r.font = { fontFamily: "Roboto", fontSize: "14", fontStyle: "normal", fontUnderline: "",
+                 fontStrikethrough: "", fontWeight: "bold" };
+      expect(insertSeriesDot(draft, c, r)).toBe(true);
+      const dot = c.runs[1];
+      expect(dot.font).toEqual(r.font);
+      expect(dot.font).not.toBe(r.font);
+
+      const plain = at(draft, 0, 0).runs[0];
+      plain.foreground = "series:f=Region;v=West";
+      plain.font = null;
+      expect(insertSeriesDot(draft, at(draft, 0, 0), plain)).toBe(true);
+      expect(at(draft, 0, 0).runs[0].font).toBeNull();
+   });
+
    it("showsSeriesDot only under a text run with a series colour", () => {
       const r = run("a", "v");
       const c = cell(0, 0, [r]);

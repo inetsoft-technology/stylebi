@@ -26,6 +26,8 @@ import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.SeriesColors;
 import inetsoft.uql.viewsheet.internal.richtitle.SeriesKey;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.awt.Color;
 import java.io.Serializable;
@@ -97,7 +99,14 @@ public final class ChartSeriesTable implements SeriesColors {
          return;
       }
 
-      info.setSeriesColors(of(graph, info.getVSChartInfo()));
+      try {
+         info.setSeriesColors(of(graph, info.getVSChartInfo()));
+      }
+      // the title falls back to its inherited colours, the chart still draws
+      catch(RuntimeException ex) {
+         LOG.warn("Failed to read the series colours of {}", info.getAbsoluteName(), ex);
+         info.setSeriesColors(null);
+      }
    }
 
    /**
@@ -271,4 +280,5 @@ public final class ChartSeriesTable implements SeriesColors {
    // the series whose own legend item is hidden
    private final Set<SeriesKey> hidden;
    private static final long serialVersionUID = 1L;
+   private static final Logger LOG = LoggerFactory.getLogger(ChartSeriesTable.class);
 }

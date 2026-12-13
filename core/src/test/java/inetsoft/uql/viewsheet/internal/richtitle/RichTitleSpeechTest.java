@@ -71,6 +71,39 @@ class RichTitleSpeechTest {
    }
 
    @Test
+   void aVisibleInfoSymbolSetsOffTheNextWord() {
+      SymbolRun info = new SymbolRun("i", SymbolShape.INFO);
+      info.setTooltipValue("Trailing 12 months");
+      assertFalse(info.isHidden(), "premise: a tooltip shows the symbol");
+      RichTitle title = grid(1, 1);
+      add(title, 0, 0, new TextRun("a", "Net revenue retention"), info, new TextRun("b", "112%"));
+
+      assertEquals("Net revenue retention 112%",
+                   RichTitleSpeech.sentence(title, new VSCompositeFormat()));
+      assertEquals("Net revenue retention 112%",
+                   RichTitleText.flatten(title, new VSCompositeFormat()),
+                   "the one-line text is unchanged");
+   }
+
+   @Test
+   void theSentenceCollapsesRunsOfSpaces() {
+      assertEquals("3.1% South", one(new TextRun("a", "  3.1%   "), new TextRun("b", " South ")));
+
+      RichTitle title = grid(2, 1);
+      add(title, 0, 0, new TextRun("a", "Revenue  \t up"));
+      add(title, 0, 1, new TextRun("b", "Q3\n 2026"));
+      assertEquals("Revenue up, Q3 2026", RichTitleSpeech.sentence(title, new VSCompositeFormat()));
+   }
+
+   @Test
+   void theAuthorsAltTextKeepsItsSpaces() {
+      RichTitle title = grid(1, 1);
+      add(title, 0, 0, new TextRun("a", "Revenue"));
+      title.setAltTextValue("Revenue  is   up");
+      assertEquals("Revenue  is   up", RichTitleSpeech.sentence(title, new VSCompositeFormat()));
+   }
+
+   @Test
    void aShownStateWordIsSpokenOnce() {
       String text = one(new TextRun("a", "Revenue"), stateBadge(true, "Worse"),
                         new TextRun("b", " vs Q2"));

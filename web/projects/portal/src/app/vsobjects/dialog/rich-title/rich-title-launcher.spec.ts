@@ -114,6 +114,21 @@ describe("rich title launcher", () => {
       expect(instance.rich).toBe(false);
    });
 
+   it("opens the dialog with the host's pending Hide legend", () => {
+      const seed: RichTitleDialogModel = { draft: draft(), rich: true };
+      openRichTitleDialog({ modelService, dialogService },
+                          { runtimeId: "rt1", objectId: "Chart1", variableValues: [], seed,
+                            hideColorLegend: true }, vi.fn());
+      expect(instance.hideColorLegend).toBe(true);
+
+      instance = { onCommit: new EventEmitter<any>(), onCancel: new EventEmitter<void>() };
+      modal.componentInstance = instance;
+      openRichTitleDialog({ modelService, dialogService },
+                          { runtimeId: "rt1", objectId: "Chart1", variableValues: [], seed },
+                          vi.fn());
+      expect(instance.hideColorLegend).toBe(false);
+   });
+
    it("leaves the object id off a seeded window, whose host dialog owns the change", () => {
       const seed: RichTitleDialogModel = { draft: draft(), rich: true };
       openRichTitleDialog({ modelService, dialogService },

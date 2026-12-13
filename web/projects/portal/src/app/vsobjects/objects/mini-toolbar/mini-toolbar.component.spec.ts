@@ -496,6 +496,121 @@ describe("MiniToolbar kebab split (Step 8)", () => {
          expect(observed).toEqual([]);
       });
    });
+
+   describe("rich lane pill over an info button", () => {
+      let hits: Element[];
+      let saved: PropertyDescriptor | undefined;
+      let info: HTMLElement;
+
+      beforeEach(() => {
+         hits = [];
+         saved = Object.getOwnPropertyDescriptor(document, "elementsFromPoint");
+         Object.defineProperty(document, "elementsFromPoint", {
+            configurable: true, value: () => hits
+         });
+         info = document.createElement("button");
+         info.className = "rich-title-info";
+      });
+
+      afterEach(() => {
+         if(saved) {
+            Object.defineProperty(document, "elementsFromPoint", saved);
+         }
+         else {
+            delete (document as any).elementsFromPoint;
+         }
+      });
+
+      function pillHost(richTitleLane: boolean): ComponentFixture<PillHostComponent> {
+         TestBed.configureTestingModule({
+            imports: [PillHostComponent],
+            providers: [
+               { provide: ContextProvider, useValue: { composer: false, vsWizard: false, binding: false } },
+               { provide: MiniToolbarService, useValue: { getActionsWidth: () => 0 } },
+               { provide: PopComponentService, useValue: { isPopComponentShow: () => false } }
+            ]
+         });
+         const fixture = TestBed.createComponent(PillHostComponent);
+         fixture.componentInstance.richTitleLane = richTitleLane;
+         fixture.debugElement.query(By.directive(MiniToolbar))
+            .componentInstance.mobileDevice = false;
+         fixture.detectChanges();
+         return fixture;
+      }
+
+      function aside(fixture: ComponentFixture<PillHostComponent>): boolean {
+         return fixture.nativeElement.querySelector(".mini-toolbar")
+            .classList.contains("mini-toolbar--info-aside");
+      }
+
+      function moveOverPill(fixture: ComponentFixture<PillHostComponent>): void {
+         fixture.nativeElement.querySelector(".mini-toolbar-container button")
+            .dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 40, clientY: 8 }));
+      }
+
+      it("steps aside while the pointer is over an info button under it", () => {
+         const fixture = pillHost(true);
+
+         moveOverPill(fixture);
+         expect(aside(fixture)).toBe(false);
+
+         hits = [info];
+         moveOverPill(fixture);
+         expect(aside(fixture)).toBe(true);
+
+         // still over the info button
+         document.dispatchEvent(new MouseEvent("mousemove", { clientX: 41, clientY: 8 }));
+         expect(aside(fixture)).toBe(true);
+
+         // the pointer leaves it
+         hits = [];
+         document.dispatchEvent(new MouseEvent("mousemove", { clientX: 90, clientY: 8 }));
+         expect(aside(fixture)).toBe(false);
+
+         fixture.destroy();
+      });
+
+      it("returns when the strip goes", () => {
+         const fixture = pillHost(true);
+         hits = [info];
+         moveOverPill(fixture);
+         expect(aside(fixture)).toBe(true);
+         const remove = vi.spyOn(document, "removeEventListener");
+
+         try {
+            fixture.destroy();
+            expect(remove).toHaveBeenCalledWith("mousemove", expect.any(Function), true);
+         }
+         finally {
+            remove.mockRestore();
+         }
+      });
+
+      it("a lane that stops being rich steps back and stops watching", () => {
+         const fixture = pillHost(true);
+         hits = [info];
+         moveOverPill(fixture);
+         expect(aside(fixture)).toBe(true);
+
+         fixture.componentInstance.richTitleLane = false;
+         fixture.detectChanges();
+         expect(aside(fixture)).toBe(false);
+
+         moveOverPill(fixture);
+         expect(aside(fixture)).toBe(false);
+         fixture.destroy();
+      });
+
+      it("a strip outside a rich lane never steps aside", () => {
+         const fixture = pillHost(false);
+         hits = [info];
+
+         moveOverPill(fixture);
+
+         expect(aside(fixture)).toBe(false);
+         fixture.destroy();
+      });
+   });
 });
 
 // Important 3: below the 32px control floor, AbstractVSActions.showingActions leaves both

@@ -7219,8 +7219,11 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       }
 
       try {
-         // a chart's update reads no rich title presence from the data fetched here
-         boolean marked = assembly instanceof ChartVSAssembly && markFetchingData(assembly);
+         // a chart's update reads no rich title presence from the data fetched here; only a
+         // title that reads presence checks the mark
+         boolean marked = assembly instanceof ChartVSAssembly chart &&
+            RichTitlePresence.needsPresence(chart.getChartInfo().getRichTitle()) &&
+            markFetchingData(assembly);
 
          try {
             updateAssembly(assembly);

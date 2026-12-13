@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import {
-   Component, DoCheck, ElementRef, EventEmitter, HostListener, Input, OnChanges, OnDestroy,
+   Component, DoCheck, ElementRef, EventEmitter, HostListener, Input, NgZone, OnChanges, OnDestroy,
    Optional, Output, Self, SimpleChanges, ViewChild
 } from "@angular/core";
 import { AssemblyActionGroup } from "../../../common/action/assembly-action-group";
@@ -141,6 +141,10 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
    private pillElement: HTMLElement = null;
    private pillObserver: ResizeObserver = null;
    private pillWidth: number;
+   // a rich lane's pointer watch, and the one that follows the pointer while the pill steps
+   // aside for an info button
+   private stripListener: (event: MouseEvent) => void = null;
+   private asideListener: (event: MouseEvent) => void = null;
 
    constructor(private contextProvider: ContextProvider,
                private element: ElementRef,
@@ -151,7 +155,8 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
                // DataTipService) so there is a single source of truth for "is this element
                // currently the active, position-owning data tip" shared with the directive's
                // own imperative positioning -- see isActiveDataTip below.
-               @Optional() @Self() private dataTipDirective: VSDataTipDirective) {
+               @Optional() @Self() private dataTipDirective: VSDataTipDirective,
+               @Optional() private zone?: NgZone) {
    }
 
    ngOnChanges(changes: SimpleChanges): void {
@@ -163,6 +168,10 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
 
       if(changes["richTitleLane"] && !changes["richTitleLane"].firstChange) {
          this.observePill();
+      }
+
+      if(changes["richTitleLane"]) {
+         this.watchStrip();
       }
    }
 
@@ -181,6 +190,74 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
 
       this.pillObserver?.disconnect();
       this.pillObserver = null;
+      this.unwatchStrip();
+   }
+
+   /**
+    * A rich lane's pill that covers an info button steps aside while the pointer is over the
+    * button: it fades and takes no clicks, so the button gets them, and returns when the pointer
+    * leaves it. A pill clear of every button never sees one under it. The pointer is watched
+    * outside change detection, as the class is set directly.
+    */
+   private watchStrip(): void {
+      if(!this.richTitleLane) {
+         this.unwatchStrip();
+      }
+      else if(!this.stripListener) {
+         const host: HTMLElement = this.element.nativeElement;
+         this.stripListener = (event: MouseEvent) => {
+            if(!this.mobileDevice && !this.asideListener && MiniToolbar.infoButtonAt(event)) {
+               this.setInfoAside(true);
+            }
+         };
+         const listen = () => host.addEventListener("mousemove", this.stripListener);
+
+         if(this.zone) {
+            this.zone.runOutsideAngular(listen);
+         }
+         else {
+            listen();
+         }
+      }
+   }
+
+   private unwatchStrip(): void {
+      if(this.stripListener) {
+         this.element.nativeElement.removeEventListener("mousemove", this.stripListener);
+         this.stripListener = null;
+      }
+
+      this.setInfoAside(false);
+   }
+
+   // sets the class directly, so it needs no change detection
+   private setInfoAside(aside: boolean): void {
+      if(aside === !!this.asideListener) {
+         return;
+      }
+
+      if(aside) {
+         this.asideListener = (event: MouseEvent) => {
+            if(!MiniToolbar.infoButtonAt(event)) {
+               this.setInfoAside(false);
+            }
+         };
+         document.addEventListener("mousemove", this.asideListener, true);
+      }
+      else {
+         document.removeEventListener("mousemove", this.asideListener, true);
+         this.asideListener = null;
+      }
+
+      this.element.nativeElement.querySelector(".mini-toolbar")
+         ?.classList.toggle("mini-toolbar--info-aside", aside);
+   }
+
+   // the hit test passes through a pill that takes no clicks
+   private static infoButtonAt(event: MouseEvent): boolean {
+      const hits: Element[] = typeof document.elementsFromPoint === "function" ?
+         document.elementsFromPoint(event.clientX, event.clientY) : [];
+      return hits.some(e => e.classList?.contains("rich-title-info"));
    }
 
    // only a rich lane's pill is measured

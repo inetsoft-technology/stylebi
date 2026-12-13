@@ -154,11 +154,7 @@ public final class RichTitleText {
             }
          }
          else if(run instanceof SymbolRun) {
-            // an info symbol is silent and sets nothing off
-            if(spoken && ((SymbolRun) run).getShape() == SymbolShape.INFO) {
-               continue;
-            }
-
+            // a dot and an info symbol are silent but set the next word off
             word = ((SymbolRun) run).direction().word();
             word = word == null ? "" : word;
          }

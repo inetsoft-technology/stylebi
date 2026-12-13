@@ -327,11 +327,30 @@ class VsToReportConverterRichTitleTest {
       assertEquals("Sales West: About sales", painter.getAltText());
       ChartElementDef chartOff = elements(off, ChartElementDef.class).get(0);
       ChartElementDef chartOn = elements(on, ChartElementDef.class).get(0);
-      assertEquals(off.getBounds(off.getElementIndex(chartOff)).height - band,
-                   on.getBounds(on.getElementIndex(chartOn)).height, "the chart shrinks");
-      assertEquals(graphSize(offBox).height - band, graphSize(onBox).height,
+      Rectangle onBounds = on.getBounds(on.getElementIndex(chartOn));
+      int shrunk = off.getBounds(off.getElementIndex(chartOff)).height - onBounds.height;
+      assertEquals(on.getBounds(on.getElementIndex(notes.get(0))).y - 4,
+                   onBounds.y + onBounds.height, "the chart ends a gap above the band");
+      assertTrue(shrunk >= band, "the chart shrinks: " + shrunk);
+      assertEquals(graphSize(offBox).height - shrunk, graphSize(onBox).height,
                    "the plot shrinks");
       assertTrue(notes.get(0).getZIndex() > chartOn.getZIndex(), "drawn over the chart");
+   }
+
+   @Test
+   void printEndsTheChartAGapAboveTheFootnote() throws Exception {
+      ChartVSAssembly assembly = footnoteSeriesChart("About sales");
+      ((ChartVSAssemblyInfo) assembly.getVSAssemblyInfo()).setPadding(new Insets(6, 10, 8, 10));
+
+      SectionBand band = print(assembly, sandbox(null));
+
+      List<PainterElementDef> notes = footnotePainters(band);
+      assertEquals(1, notes.size(), "precondition: one footnote painter");
+      Rectangle note = band.getBounds(band.getElementIndex(notes.get(0)));
+      Rectangle chart = chartBounds(band);
+      assertTrue(chart.y + chart.height + 4 <= note.y,
+                 "the chart ends a gap above the band: " + chart + " " + note);
+      assertTrue(chart.height > 0, "the plot keeps room: " + chart);
    }
 
    @Test

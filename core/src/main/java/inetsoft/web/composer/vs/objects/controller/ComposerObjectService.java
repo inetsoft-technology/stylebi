@@ -754,6 +754,11 @@ public class ComposerObjectService {
 
          if(event.isHideColorLegend()) {
             VSChartLegendsVisibilityService.hideColorLegends(info);
+
+            // the cached plot still draws the legend
+            if(box != null) {
+               box.clearGraph(assembly.getAbsoluteName());
+            }
          }
       }
 

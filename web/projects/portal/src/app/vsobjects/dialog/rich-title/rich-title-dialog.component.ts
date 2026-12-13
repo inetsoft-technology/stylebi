@@ -76,6 +76,8 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    @Input() overrides: RichTitlePreviewOverrides | null = null;
    @Input() variableValues: string[] = [];
    @Input() scriptTreeModel: ScriptPaneTreeModel;
+   // pending from the host's earlier OK, so its note shows and OK keeps it
+   @Input() hideColorLegend: boolean = false;
    @Output() onCommit = new EventEmitter<RichTitleDialogResult>();
    @Output() onCancel = new EventEmitter<void>();
 
@@ -84,7 +86,6 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    selectedColumn: number = -1;
    preview: RichTitlePreviewModel = null;
    previewError: string = null;
-   hideColorLegend: boolean = false;
    // true sends at once, false after the delay
    private queue = new Subject<boolean>();
    private subscription: Subscription;

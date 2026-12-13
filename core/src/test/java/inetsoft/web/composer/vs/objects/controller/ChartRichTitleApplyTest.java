@@ -21,11 +21,17 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.composition.graph.VGraphPair;
+import inetsoft.report.composition.region.ChartArea;
 import inetsoft.test.*;
+import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
 import inetsoft.uql.viewsheet.graph.ChartDescriptor;
 import inetsoft.uql.viewsheet.graph.LegendDescriptor;
 import inetsoft.uql.viewsheet.graph.LegendsDescriptor;
+import inetsoft.uql.viewsheet.graph.VSAestheticRef;
+import inetsoft.uql.viewsheet.graph.VSChartInfo;
+import inetsoft.uql.viewsheet.graph.aesthetic.LinearSizeFrameWrapper;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFixtures;
@@ -34,9 +40,13 @@ import inetsoft.web.composer.vs.VSObjectTreeService;
 import inetsoft.web.composer.vs.objects.event.ChangeRichTitleEvent;
 import inetsoft.web.composer.vs.richtitle.RichTitleDraft;
 import inetsoft.web.composer.vs.richtitle.RichTitleDrafts;
+import inetsoft.web.graph.model.LegendContainer;
 import inetsoft.web.viewsheet.command.RefreshVSObjectCommand;
+import inetsoft.web.viewsheet.command.SetChartAreasCommand;
 import inetsoft.web.viewsheet.command.ViewsheetCommand;
+import inetsoft.web.viewsheet.controller.chart.VSChartAreasService;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
+import inetsoft.web.viewsheet.event.chart.VSChartEvent;
 import inetsoft.web.viewsheet.model.VSObjectModelFactoryService;
 import inetsoft.web.viewsheet.model.chart.VSChartModel;
 import inetsoft.web.viewsheet.service.*;
@@ -51,6 +61,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -160,6 +171,46 @@ class ChartRichTitleApplyTest {
    }
 
    @Test
+   void hideColorLegendRebuildsThePlotWithoutTheColourLegend() throws Exception {
+      VSChartInfo cinfo = info().getVSChartInfo();
+      VSAestheticRef size = new VSAestheticRef();
+      size.setDataRef((DataRef) cinfo.getYField(0).clone());
+      size.setVisualFrameWrapper(new LinearSizeFrameWrapper());
+      cinfo.setSizeField(size);
+      showColorLegend();
+      RichTitleDraft draft = RichTitleDrafts.fromPlain("Sales");
+      // the same title before and after, so its height keeps the plot's size
+      info().setRichTitle(RichTitleDrafts.toRichTitle(draft));
+      List<String> before = legendTypes(areas());
+      assertTrue(before.contains(ChartArea.COLOR_LEGEND), "premise: a colour legend: " + before);
+      assertTrue(before.contains(ChartArea.SIZE_LEGEND), "premise: a size legend: " + before);
+      VGraphPair plot = box().getVGraphPair(CHART, true, info().getMaxSize());
+
+      apply(draft, false, true);
+      List<String> after = legendTypes(areas());
+
+      assertNotSame(plot, box().getVGraphPair(CHART, true, info().getMaxSize()),
+                    "the plot is rebuilt");
+      assertFalse(after.contains(ChartArea.COLOR_LEGEND), "the colour legend is gone: " + after);
+      assertTrue(after.contains(ChartArea.SIZE_LEGEND), "the size legend stays: " + after);
+   }
+
+   @Test
+   void withoutTheFlagThePlotIsReused() throws Exception {
+      showColorLegend();
+      RichTitleDraft draft = RichTitleDrafts.fromPlain("Sales");
+      info().setRichTitle(RichTitleDrafts.toRichTitle(draft));
+      areas();
+      VGraphPair plot = box().getVGraphPair(CHART, true, info().getMaxSize());
+
+      apply(draft, false, false);
+      List<String> after = legendTypes(areas());
+
+      assertSame(plot, box().getVGraphPair(CHART, true, info().getMaxSize()));
+      assertTrue(after.contains(ChartArea.COLOR_LEGEND), "the colour legend stays: " + after);
+   }
+
+   @Test
    void withoutTheFlagTheLegendIsUntouched() throws Exception {
       LegendDescriptor color =
          info().getChartDescriptor().getLegendsDescriptor().getColorLegendDescriptor();
@@ -225,6 +276,35 @@ class ChartRichTitleApplyTest {
 
    private ViewsheetSandbox box() {
       return composer.getRuntimeViewsheet().getViewsheetSandbox().orElseThrow();
+   }
+
+   // the colour legend shown in the design and runtime descriptors
+   private void showColorLegend() {
+      ChartVSAssemblyInfo info = info();
+      ChartDescriptor rt = (ChartDescriptor) info.getChartDescriptor().clone();
+      info.setRTChartDescriptor(rt);
+      info.getChartDescriptor().getLegendsDescriptor().getColorLegendDescriptor().setVisible(true);
+      rt.getLegendsDescriptor().getColorLegendDescriptor().setVisible(true);
+   }
+
+   // the reply of a chart-areas request
+   private SetChartAreasCommand areas() throws Exception {
+      VSChartEvent event = new VSChartEvent();
+      event.setChartName(CHART);
+      CommandDispatcher dispatcher = mock(CommandDispatcher.class);
+
+      new VSChartAreasService(viewsheetService)
+         .refreshChartAreasModel(composer.getRuntimeId(), event, dispatcher, null);
+
+      ArgumentCaptor<SetChartAreasCommand> reply =
+         ArgumentCaptor.forClass(SetChartAreasCommand.class);
+      verify(dispatcher).sendCommand(eq(CHART), reply.capture());
+      assertTrue(reply.getValue().completed(), "premise: the reply sends a plotted chart");
+      return reply.getValue();
+   }
+
+   private static List<String> legendTypes(SetChartAreasCommand reply) {
+      return reply.legends().stream().map(LegendContainer::getAestheticType).toList();
    }
 
    // the chart model of the refresh the event sent

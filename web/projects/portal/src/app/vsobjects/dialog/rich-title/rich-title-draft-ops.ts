@@ -205,8 +205,10 @@ export function insertSeriesDot(draft: RichTitleDraft, cell: RichTitleCellDraft,
       return false;
    }
 
+   // the run's font, so the dot sizes with the word
    const dot: RichTitleRunDraft = {
-      type: "symbol", id: newRunId(draft), value: "", nullText: null, format: null, font: null,
+      type: "symbol", id: newRunId(draft), value: "", nullText: null, format: null,
+      font: run.font ? { ...run.font } : null,
       foreground: run.foreground, breakBefore: run.breakBefore, shape: "DOT", driver: null,
       background: null, hideWhenEmpty: !!run.hideWhenEmpty
    };

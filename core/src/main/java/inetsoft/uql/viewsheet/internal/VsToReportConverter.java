@@ -1805,16 +1805,17 @@ public class VsToReportConverter {
             obounds.y + obounds.height - finsets.bottom - footnote.getHeight(),
             footnote.getWidth(), footnote.getHeight());
 
+         // the chart element ends a gap above the band, both from the chart's box, as the
+         // element can reach past the content box
+         int height = Math.min(cbounds.height, fbounds.y - ResolvedFootnote.GAP - cbounds.y);
+
          // no band that would leave the plot no room or reach the title
-         if(cbounds.height - footnote.getBand() <= 0 ||
-            fbounds.y - ResolvedFootnote.GAP < cbounds.y)
-         {
+         if(height <= 0) {
             footnote = null;
          }
          // the plot makes room for the info footnote under it
          else {
-            cinfo.setLayoutSize(
-               new Dimension(cbounds.width, cbounds.height - footnote.getBand()));
+            cinfo.setLayoutSize(new Dimension(cbounds.width, height));
             cbounds = getPixelBounds(assembly);
          }
       }

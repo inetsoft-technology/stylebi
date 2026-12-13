@@ -86,7 +86,8 @@ export class ChartGeneralPane {
                padding: {top: pad.top, left: pad.left, bottom: pad.bottom, right: pad.right},
                userTitleHeight: follows == null ? undefined : !follows,
                titleHeight: size.titleHeight
-            }
+            },
+            hideColorLegend: !!tp.hideColorLegend
          },
          r => this.applyRichTitleResult(r));
    }

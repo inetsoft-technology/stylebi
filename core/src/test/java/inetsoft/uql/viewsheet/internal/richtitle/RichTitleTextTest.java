@@ -355,6 +355,7 @@ class RichTitleTextTest {
       format.getUserDefinedFormat().setFormatExtentValue(pattern);
       return format;
    }
+
    private static SymbolRun info(String tooltip) {
       SymbolRun run = new SymbolRun("i" + tooltip, SymbolShape.INFO);
       run.setTooltipValue(tooltip);
@@ -391,4 +392,5 @@ class RichTitleTextTest {
       TitleRun lone = info("tip");
       start.getRuns().add(lone);
       assertNull(RichTitleText.infoLabel(start, lone, null));
-   }}
+   }
+}

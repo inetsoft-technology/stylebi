@@ -42,6 +42,8 @@ export interface RichTitleLauncherArgs {
    variableValues: string[];
    seed?: RichTitleDialogModel;
    overrides?: RichTitlePreviewOverrides;
+   // a Hide legend the host dialog holds pending from an earlier OK
+   hideColorLegend?: boolean;
 }
 
 export function openRichTitleDialog(deps: RichTitleLauncherDeps, args: RichTitleLauncherArgs,
@@ -75,6 +77,7 @@ function open(deps: RichTitleLauncherDeps, args: RichTitleLauncherArgs,
    dialog.runtimeId = args.runtimeId;
    dialog.objectId = args.objectId;
    dialog.overrides = args.overrides ?? null;
+   dialog.hideColorLegend = !!args.hideColorLegend;
    dialog.variableValues = args.variableValues;
    dialog.scriptTreeModel = loadingScriptTreeModel;
    const params = new HttpParams()

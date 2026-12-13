@@ -1454,16 +1454,29 @@ export class VSChart extends AbstractVSObject<VSChartModel>
 
    // accessibility-mode Tab steps through the rich title's info buttons by index
    private focusInfoButton(data: FocusObjectEventModel): void {
-      if(!data?.focused || !this.model || data.focused.absoluteName != this.model.absoluteName ||
-         data.key != NavigationKeys.TAB && data.key != NavigationKeys.SHIFT_TAB ||
-         !(data.index >= 0))
+      if(!data || !this.model ||
+         data.key != NavigationKeys.TAB && data.key != NavigationKeys.SHIFT_TAB)
       {
          return;
       }
 
       const buttons: NodeListOf<HTMLElement> = this.chartContainer?.nativeElement
          .querySelectorAll("button.rich-title-info");
-      buttons?.[data.index]?.focus();
+
+      // focus left the chart: its info button lets go, which closes its tooltip
+      if(data.focused?.absoluteName != this.model.absoluteName) {
+         const active = document.activeElement;
+
+         if(buttons && Array.from(buttons).some(b => b === active)) {
+            (<HTMLElement> active).blur();
+         }
+
+         return;
+      }
+
+      if(data.index >= 0) {
+         buttons?.[data.index]?.focus();
+      }
    }
 
    clearSelection(): void {

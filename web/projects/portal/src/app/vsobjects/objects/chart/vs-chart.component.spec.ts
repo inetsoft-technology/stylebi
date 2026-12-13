@@ -618,10 +618,10 @@ describe("VSChart Tests", () => {
                      index: 0 });
          expect(document.activeElement).toBe(buttons[0]);
 
-         // another object, another key or no button leaves focus where it is
-         keys.next({ focused: <any> { absoluteName: "Chart2" }, key: NavigationKeys.TAB, index: 1 });
+         // another key or no button leaves focus where it is
          keys.next({ focused: <any> { absoluteName: "Chart1" }, key: NavigationKeys.DOWN, index: 1 });
          keys.next({ focused: <any> { absoluteName: "Chart1" }, key: NavigationKeys.TAB, index: 5 });
+         keys.next({ focused: <any> { absoluteName: "Chart2" }, key: NavigationKeys.DOWN, index: 1 });
          expect(document.activeElement).toBe(buttons[0]);
 
          fixture.destroy();
@@ -630,6 +630,52 @@ describe("VSChart Tests", () => {
       }
       finally {
          document.body.removeChild(container);
+      }
+   });
+
+   it("Tab out of the chart lets go of its focused info button", () => {
+      const fixture = TestBed.createComponent(VSChart);
+      const chartComponent: any = fixture.componentInstance;
+      const model: VSChartModel = TestUtils.createMockVSChartModel("Chart1");
+      model.sheetMaxMode = true;
+      chartComponent.model = model;
+
+      const container = document.createElement("div");
+      container.innerHTML = `<button class="rich-title-info"></button>`;
+      const other = document.createElement("button");
+      document.body.appendChild(container);
+      document.body.appendChild(other);
+
+      try {
+         const button = container.querySelector<HTMLElement>("button.rich-title-info");
+         const blurred = vi.fn();
+         button.addEventListener("blur", blurred);
+         const keys = new Subject<FocusObjectEventModel>();
+         chartComponent.chartContainer = { nativeElement: container };
+         chartComponent.keyNavigation = keys;
+
+         keys.next({ focused: <any> { absoluteName: "Chart1" }, key: NavigationKeys.TAB, index: 0 });
+         expect(document.activeElement).toBe(button);
+
+         // Shift+Tab to another object
+         keys.next({ focused: <any> { absoluteName: "List1" }, key: NavigationKeys.SHIFT_TAB,
+                     index: -1 });
+         expect(document.activeElement).not.toBe(button);
+         expect(blurred).toHaveBeenCalledTimes(1);
+
+         // Tab past the last object
+         button.focus();
+         keys.next({ focused: null, key: NavigationKeys.TAB, index: -1 });
+         expect(document.activeElement).not.toBe(button);
+
+         // focus elsewhere on the page is left alone
+         other.focus();
+         keys.next({ focused: <any> { absoluteName: "List1" }, key: NavigationKeys.TAB, index: -1 });
+         expect(document.activeElement).toBe(other);
+      }
+      finally {
+         document.body.removeChild(container);
+         document.body.removeChild(other);
       }
    });
 

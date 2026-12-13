@@ -21,6 +21,7 @@ import inetsoft.graph.data.DataSet;
 import inetsoft.graph.data.DefaultDataSet;
 import inetsoft.test.*;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
+import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
@@ -35,8 +36,15 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 
@@ -70,6 +78,42 @@ class RichTitlePresenceSandboxTest {
 
       assertTrue(RichTitlePresence.updates.get() > before,
                  "premise: an update outside the fetch updates it");
+   }
+
+   @Test
+   void onlyAChartThatReadsPresenceMarksItsFetch() throws Exception {
+      seriesChart(PRESENT);
+      List<Boolean> series = fetchMarks();
+      assertTrue(series.contains(true), "premise: the fetch of a series title is marked: " +
+         series);
+
+      info().setRichTitle(null);
+      List<Boolean> plain = fetchMarks();
+      assertFalse(plain.isEmpty(), "premise: the fetch updates the chart");
+      assertFalse(plain.contains(true), "a plain chart's fetch is not marked: " + plain);
+   }
+
+   // whether the chart's fetch was marked when it updated the chart
+   private List<Boolean> fetchMarks() throws Exception {
+      box().resetDataMap(CHART);
+      ViewsheetSandbox spy = Mockito.spy(box());
+      Field field = ViewsheetSandbox.class.getDeclaredField("fetchingData");
+      field.setAccessible(true);
+      ThreadLocal<?> fetching = (ThreadLocal<?>) field.get(null);
+      List<Boolean> marks = new ArrayList<>();
+      doAnswer(inv -> {
+         VSAssembly assembly = inv.getArgument(0);
+
+         if(CHART.equals(assembly.getName())) {
+            Object names = fetching.get();
+            marks.add(names instanceof Set<?> set && set.contains(assembly.getAbsoluteName()));
+         }
+
+         return inv.callRealMethod();
+      }).when(spy).updateAssembly(any(VSAssembly.class));
+
+      assertTrue(spy.getData(CHART) instanceof DataSet, "premise: the chart's data");
+      return marks;
    }
 
    @Test

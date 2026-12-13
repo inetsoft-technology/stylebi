@@ -940,6 +940,7 @@ class RichTitleXmlTest {
       assertTrue(title.hasRules());
       assertEquals(0, title.getAllVariables().length);
    }
+
    @Test
    void aSeriesColourRoundTrips() throws Exception {
       TextRun west = new TextRun("r1", "West");
