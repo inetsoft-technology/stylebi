@@ -22,7 +22,9 @@ import { VSObjectEvent } from "./vs-object-event";
  * Event used to apply a rich title draft, or convert a rich title back to plain.
  */
 export class ChangeRichTitleEvent extends VSObjectEvent {
-   constructor(objectName: string, public draft: RichTitleDraft | null, public toPlain: boolean) {
+   constructor(objectName: string, public draft: RichTitleDraft | null, public toPlain: boolean,
+               public hideColorLegend: boolean = false)
+   {
       super(objectName);
    }
 }

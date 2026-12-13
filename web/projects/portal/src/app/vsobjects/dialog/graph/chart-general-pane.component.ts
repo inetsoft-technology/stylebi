@@ -98,12 +98,14 @@ export class ChartGeneralPane {
          tp.richTitle = null;
          tp.title = r.plainValue;
          tp.flatTitle = null;
+         tp.hideColorLegend = undefined;
          return;
       }
 
       const wasPlain = !tp.richTitle;
       tp.richTitle = r.draft;
       tp.flatTitle = r.flatText;
+      tp.hideColorLegend = r.hideColorLegend ? true : undefined;
 
       if(wasPlain && this.model.sizePositionPaneModel.titleHeightFollowsDensity != null) {
          this.sizePositionPane?.titleHeightFollowChanged(true);

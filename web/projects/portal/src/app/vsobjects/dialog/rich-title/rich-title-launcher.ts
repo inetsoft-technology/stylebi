@@ -87,5 +87,7 @@ function open(deps: RichTitleLauncherDeps, args: RichTitleLauncherArgs,
 export function sendRichTitle(viewsheetClient: ViewsheetClientService, objectName: string,
                               r: RichTitleDialogResult): void
 {
-   viewsheetClient.sendEvent(CHANGE_URI, new ChangeRichTitleEvent(objectName, r.draft, r.toPlain));
+   viewsheetClient.sendEvent(
+      CHANGE_URI,
+      new ChangeRichTitleEvent(objectName, r.draft, r.toPlain, !!r.hideColorLegend));
 }

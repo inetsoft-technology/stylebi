@@ -41,6 +41,15 @@ public class ChangeRichTitleEvent extends VSObjectEvent implements Serializable 
       this.toPlain = toPlain;
    }
 
+   public boolean isHideColorLegend() {
+      return hideColorLegend;
+   }
+
+   public void setHideColorLegend(boolean hideColorLegend) {
+      this.hideColorLegend = hideColorLegend;
+   }
+
    private RichTitleDraft draft;
    private boolean toPlain;
+   private boolean hideColorLegend;
 }

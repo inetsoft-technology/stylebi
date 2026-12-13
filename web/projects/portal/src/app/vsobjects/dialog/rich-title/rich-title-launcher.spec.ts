@@ -180,6 +180,14 @@ describe("rich title launcher", () => {
       const [uri, event] = client.sendEvent.mock.calls[0];
       expect(uri).toBe("/events/composer/viewsheet/objects/changeRichTitle");
       expect(JSON.parse(JSON.stringify(event)))
-         .toEqual({ name: "Chart1", draft: d, toPlain: false });
+         .toEqual({ name: "Chart1", draft: d, toPlain: false, hideColorLegend: false });
+   });
+
+   it("sendRichTitle sends hideColorLegend", () => {
+      const client: any = { sendEvent: vi.fn() };
+      sendRichTitle(client, "Chart1", { draft: draft(), toPlain: false, plainValue: null,
+                                        flatText: null, hideColorLegend: true });
+
+      expect(client.sendEvent.mock.calls[0][1].hideColorLegend).toBe(true);
    });
 });

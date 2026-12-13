@@ -23,6 +23,9 @@ import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.test.*;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
+import inetsoft.uql.viewsheet.graph.ChartDescriptor;
+import inetsoft.uql.viewsheet.graph.LegendDescriptor;
+import inetsoft.uql.viewsheet.graph.LegendsDescriptor;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFixtures;
@@ -129,6 +132,60 @@ class ChartRichTitleApplyTest {
                       "the threshold is evaluated");
    }
 
+   @Test
+   void hideColorLegendHidesOnlyTheColourLegend() throws Exception {
+      ChartVSAssemblyInfo info = info();
+      ChartDescriptor rt = (ChartDescriptor) info.getChartDescriptor().clone();
+      info.setRTChartDescriptor(rt);
+      LegendsDescriptor design = info.getChartDescriptor().getLegendsDescriptor();
+      LegendsDescriptor runtime = rt.getLegendsDescriptor();
+      design.getColorLegendDescriptor().setVisible(true);
+      runtime.getColorLegendDescriptor().setVisible(true);
+      boolean shapeBefore = design.getShapeLegendDescriptor().isVisible();
+      boolean shapeUserBefore = design.getShapeLegendDescriptor().isUserVisible();
+
+      apply(RichTitleDrafts.fromRichTitle(RichTitleFixtures.pattern("A")), false, true);
+
+      ChartVSAssemblyInfo after = info();
+      LegendsDescriptor designAfter = after.getChartDescriptor().getLegendsDescriptor();
+      assertFalse(designAfter.getColorLegendDescriptor().isVisible());
+      assertTrue(designAfter.getColorLegendDescriptor().isUserVisible());
+
+      // the instance the service stamped, whatever the refresh keeps afterwards
+      assertFalse(runtime.getColorLegendDescriptor().isVisible());
+      assertTrue(runtime.getColorLegendDescriptor().isUserVisible());
+
+      assertEquals(shapeBefore, designAfter.getShapeLegendDescriptor().isVisible());
+      assertEquals(shapeUserBefore, designAfter.getShapeLegendDescriptor().isUserVisible());
+   }
+
+   @Test
+   void withoutTheFlagTheLegendIsUntouched() throws Exception {
+      LegendDescriptor color =
+         info().getChartDescriptor().getLegendsDescriptor().getColorLegendDescriptor();
+      color.setVisible(true);
+
+      apply(RichTitleDrafts.fromRichTitle(RichTitleFixtures.pattern("A")), false, false);
+
+      color = info().getChartDescriptor().getLegendsDescriptor().getColorLegendDescriptor();
+      assertTrue(color.isVisible());
+      assertFalse(color.isUserVisible());
+   }
+
+   @Test
+   void toPlainNeverHidesTheLegend() throws Exception {
+      info().setRichTitle(RichTitleDrafts.toRichTitle(RichTitleDrafts.fromPlain("Old")));
+      LegendDescriptor color =
+         info().getChartDescriptor().getLegendsDescriptor().getColorLegendDescriptor();
+      color.setVisible(true);
+
+      apply(null, true, true);
+
+      color = info().getChartDescriptor().getLegendsDescriptor().getColorLegendDescriptor();
+      assertTrue(color.isVisible());
+      assertFalse(color.isUserVisible());
+   }
+
    // a title "Sales" driven by 5, red when Driver > the threshold, as the browser sends it
    private static RichTitleDraft ruledDraft(ObjectNode threshold) throws IOException {
       ObjectNode rule;
@@ -172,10 +229,17 @@ class ChartRichTitleApplyTest {
 
    // the chart model of the refresh the event sent
    private VSChartModel apply(RichTitleDraft draft, boolean toPlain) throws Exception {
+      return apply(draft, toPlain, false);
+   }
+
+   private VSChartModel apply(RichTitleDraft draft, boolean toPlain, boolean hideColorLegend)
+      throws Exception
+   {
       ChangeRichTitleEvent event = new ChangeRichTitleEvent();
       event.setName(CHART);
       event.setDraft(draft);
       event.setToPlain(toPlain);
+      event.setHideColorLegend(hideColorLegend);
       CommandDispatcher dispatcher = mock(CommandDispatcher.class);
 
       service.changeRichTitle(composer.getRuntimeId(), event, null, dispatcher);

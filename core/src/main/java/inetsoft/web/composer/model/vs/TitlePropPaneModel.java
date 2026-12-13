@@ -68,9 +68,19 @@ public class TitlePropPaneModel implements Serializable {
       this.flatTitle = flatTitle;
    }
 
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public Boolean getHideColorLegend() {
+      return hideColorLegend;
+   }
+
+   public void setHideColorLegend(Boolean hideColorLegend) {
+      this.hideColorLegend = hideColorLegend;
+   }
+
    private boolean visible;
    private String title;
    private RichTitleDraft richTitle;
    private Boolean richTitleMarked;
    private String flatTitle;
+   private Boolean hideColorLegend;
 }

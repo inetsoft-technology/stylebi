@@ -42,6 +42,7 @@ import inetsoft.web.composer.vs.objects.command.ChangeVSSelectionTitleCommand;
 import inetsoft.web.composer.vs.objects.command.ForceEditModeCommand;
 import inetsoft.web.composer.vs.objects.event.*;
 import inetsoft.web.viewsheet.command.RefreshVSObjectCommand;
+import inetsoft.web.viewsheet.controller.chart.VSChartLegendsVisibilityService;
 import inetsoft.web.viewsheet.controller.table.BaseTableService;
 import inetsoft.web.viewsheet.model.VSObjectModelFactoryService;
 import inetsoft.web.viewsheet.service.*;
@@ -749,6 +750,10 @@ public class ComposerObjectService {
          if(stored == null) {
             info.setUserTitleHeight(false);
             info.setTitleHeightValue(info.getLegacyTitleHeight());
+         }
+
+         if(event.isHideColorLegend()) {
+            VSChartLegendsVisibilityService.hideColorLegends(info);
          }
       }
 

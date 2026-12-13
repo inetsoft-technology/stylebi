@@ -23,6 +23,7 @@ import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.LibManagerTestConfiguration;
 import inetsoft.test.SreeHome;
+import inetsoft.uql.viewsheet.graph.ChartDescriptor;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.uql.viewsheet.internal.richtitle.BadgeRun;
@@ -193,6 +194,38 @@ class ChartPropertyDialogRichTitleTest {
       badge.setPolarity(Polarity.HIGHER_BETTER);
       badge.setShowStateWord(true);
       return rt;
+   }
+
+   @Test
+   void theHandedBackFlagHidesTheLegendOnOk() throws Exception {
+      ChartVSAssemblyInfo info = chart(true);
+      info.setRTChartDescriptor((ChartDescriptor) info.getChartDescriptor().clone());
+      info.getChartDescriptor().getLegendsDescriptor().getColorLegendDescriptor().setVisible(true);
+      info.getRTChartDescriptor().getLegendsDescriptor().getColorLegendDescriptor()
+         .setVisible(true);
+      TitlePropPaneModel m = new TitlePropPaneModel();
+      m.setRichTitle(RichTitleDrafts.fromRichTitle(RichTitleFixtures.pattern("C")));
+      m.setHideColorLegend(Boolean.TRUE);
+
+      ChartPropertyDialogService.applyRichTitle(info, m);
+
+      assertFalse(info.getChartDescriptor().getLegendsDescriptor().getColorLegendDescriptor()
+                     .isVisible());
+      assertFalse(info.getRTChartDescriptor().getLegendsDescriptor().getColorLegendDescriptor()
+                     .isVisible());
+   }
+
+   @Test
+   void noFlagLeavesTheLegendOnOk() throws Exception {
+      ChartVSAssemblyInfo info = chart(true);
+      info.getChartDescriptor().getLegendsDescriptor().getColorLegendDescriptor().setVisible(true);
+      TitlePropPaneModel m = new TitlePropPaneModel();
+      m.setRichTitle(RichTitleDrafts.fromRichTitle(RichTitleFixtures.pattern("C")));
+
+      ChartPropertyDialogService.applyRichTitle(info, m);
+
+      assertTrue(info.getChartDescriptor().getLegendsDescriptor().getColorLegendDescriptor()
+                    .isVisible());
    }
 
    @Test

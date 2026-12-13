@@ -95,6 +95,16 @@ describe("ChartGeneralPane rich title", () => {
       expect(follow).toHaveBeenCalledWith(true);
    });
 
+   it("applyRichTitleResult keeps hideColorLegend on the title pane model", () => {
+      const comp = pane();
+      launcher.open.mockImplementation((...a: any[]) => a[2](
+         result({draft: draftFromPlain("A"), flatText: "A", hideColorLegend: true})));
+
+      comp.editRichTitle();
+
+      expect(comp.model.titlePropPaneModel.hideColorLegend).toBe(true);
+   });
+
    it("does not touch the title height when the chart was already rich", () => {
       const existing = draftFromPlain("old");
       const comp = pane({

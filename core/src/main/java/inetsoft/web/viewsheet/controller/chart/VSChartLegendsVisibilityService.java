@@ -284,6 +284,30 @@ public class VSChartLegendsVisibilityService extends VSChartControllerService<VS
       }
    }
 
+   // hides the colour legends only; shape and size legends stay as they are
+   public static void hideColorLegends(ChartVSAssemblyInfo info) {
+      if(info.getVSChartInfo() == null) {
+         return;
+      }
+
+      hideColorLegends(info, info.getChartDescriptor());
+      hideColorLegends(info, info.getRTChartDescriptor());
+   }
+
+   private static void hideColorLegends(ChartVSAssemblyInfo info, ChartDescriptor descriptor) {
+      if(descriptor == null || descriptor.getLegendsDescriptor() == null) {
+         return;
+      }
+
+      for(LegendDescriptor legend : GraphUtil.getLegendDescriptors(
+         info.getVSChartInfo(), descriptor.getLegendsDescriptor(), ChartArea.COLOR_LEGEND))
+      {
+         if(legend != null) {
+            stampVisibility(legend, false, false);
+         }
+      }
+   }
+
    // the write always fans out; only the author stamp waits for a real change
    static void stampVisibility(LegendDescriptor legend, boolean visible, boolean maxMode) {
       boolean changed = legend.isMaxModeVisible() != visible ||

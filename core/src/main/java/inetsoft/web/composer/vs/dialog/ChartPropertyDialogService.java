@@ -45,6 +45,7 @@ import inetsoft.web.composer.model.vs.*;
 import inetsoft.web.composer.vs.objects.controller.VSObjectPropertyService;
 import inetsoft.web.composer.vs.objects.controller.VSTrapService;
 import inetsoft.web.viewsheet.command.MessageCommand;
+import inetsoft.web.viewsheet.controller.chart.VSChartLegendsVisibilityService;
 import inetsoft.web.viewsheet.service.*;
 import org.springframework.stereotype.Service;
 import java.awt.*;
@@ -103,6 +104,10 @@ public class ChartPropertyDialogService {
 
       if(marked && draft != null) {
          info.setRichTitle(RichTitleDrafts.toRichTitle(draft));
+
+         if(Boolean.TRUE.equals(m.getHideColorLegend())) {
+            VSChartLegendsVisibilityService.hideColorLegends(info);
+         }
       }
       else if(stored && !marked && Objects.equals(m.getTitle(), m.getFlatTitle())) {
          return;

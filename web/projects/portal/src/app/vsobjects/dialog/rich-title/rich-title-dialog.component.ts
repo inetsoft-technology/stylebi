@@ -52,6 +52,7 @@ export interface RichTitleDialogResult {
    toPlain: boolean;
    plainValue: string | null;
    flatText: string | null;
+   hideColorLegend?: boolean;
 }
 
 export type RichTitleSelection =
