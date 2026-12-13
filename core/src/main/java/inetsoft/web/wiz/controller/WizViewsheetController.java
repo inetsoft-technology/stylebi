@@ -161,6 +161,19 @@ public class WizViewsheetController {
          () -> wizAutoBindingService.getChartAestheticModel(request, user));
    }
 
+   /**
+    * Read-only companion to /viewsheet/format: the chart's STORED title, axis titles, legend, y scale,
+    * time-gap flags and per-field caption / display format. For a copy=true format call, pass the
+    * assemblyName that call returned, not the original's.
+    */
+   @PostMapping(value = "/chart/formatModel", produces = MediaType.APPLICATION_JSON_VALUE)
+   public ResponseEntity<?> getChartFormatModel(@RequestBody ChartAestheticModelRequest request,
+                                               Principal user)
+   {
+      return run("read chart format model",
+         () -> wizAutoBindingService.getChartFormatModel(request, user));
+   }
+
    @PostMapping(value = "/viewsheet/geo/detect", produces = MediaType.APPLICATION_JSON_VALUE)
    public ResponseEntity<?> geoDetect(@Valid @RequestBody GeoDetectRequest request, Principal user) {
       return run("geo detect", () -> wizGeoService.detect(request, user));
