@@ -200,7 +200,7 @@ public class SelectionTreeVSAQuery extends AbstractSelectionVSAQuery {
             refType = (refType & DataRef.CUBE_TIME_DIMENSION) ==
                DataRef.CUBE_TIME_DIMENSION ? DataRef.CUBE_DIMENSION : refType;
             String label = VSCubeTableLens.getDisplayValue(obj, refType);
-            String value = obj == null ? null : Tool.getDataString(obj);
+            String value = SelectionSet.getItemValue(obj);
             SelectionValue svalue;
             String dtype = obj == null ? null : Tool.getDataType(obj.getClass());
             SelectionList slist = new SelectionList();
