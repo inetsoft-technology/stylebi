@@ -4310,6 +4310,168 @@ public class WizAutoBindingService {
    }
 
    /**
+    * Reads back the STORED format of a chart: the title, axis titles, legend, y scale, time-gap flags
+    * and per-field caption / display format that {@link #setChartFormat} writes. Pure read.
+    *
+    * Every value comes from the object setChartFormat writes it to (the assembly info's title, the
+    * TitlesDescriptor, the LegendsDescriptor, the renderer's measure AxisDescriptor, the PlotDescriptor,
+    * and each ref's caption and user-defined text format), so a caller sees what was applied rather
+    * than what it asked for. A value never set is null; defaults are not reported as set.
+    */
+   public ChartFormatModel getChartFormatModel(ChartAestheticModelRequest request, Principal user)
+      throws Exception
+   {
+      if(!securityEngine.checkPermission(user, ResourceType.VIEWSHEET, "*", ResourceAction.ACCESS)) {
+         throw new SecurityException(Catalog.getCatalog().getString(
+            "composer.authorization.permissionDenied"));
+      }
+
+      RuntimeViewsheet rvs = WizUtil.getViewsheetOrRestore(
+         viewsheetService, request.getWizRuntimeId(), request.getViewsheetIdentifier(), user);
+
+      if(rvs == null || rvs.getViewsheet() == null) {
+         throw new IllegalArgumentException("Chart runtime not found: " + request.getWizRuntimeId());
+      }
+
+      VSAssembly assembly = rvs.getViewsheet().getAssembly(request.getAssemblyName());
+
+      if(!(assembly instanceof ChartVSAssembly chart)) {
+         throw new IllegalArgumentException("Chart assembly not found: " + request.getAssemblyName());
+      }
+
+      ChartFormatModel model = new ChartFormatModel();
+      model.setRuntimeId(rvs.getID());
+      model.setAssemblyName(request.getAssemblyName());
+
+      if(chart.getVSAssemblyInfo() instanceof ChartVSAssemblyInfo cinfo) {
+         String title = cinfo.getTitleValue();
+         model.setChartTitle(Tool.isEmptyString(title) ? null : title);
+         model.setChartTitleVisible(cinfo.isTitleVisible());
+      }
+
+      var info = chart.getChartInfo();
+      ChartDescriptor desc = info == null ? null : info.getChartDescriptor();
+      VSChartInfo vsChartInfo = info == null ? null : info.getVSChartInfo();
+
+      if(desc != null) {
+         TitlesDescriptor titles = desc.getTitlesDescriptor();
+
+         if(titles != null) {
+            model.setXAxisTitle(storedTitle(titles.getXTitleDescriptor()));
+            model.setYAxisTitle(storedTitle(titles.getYTitleDescriptor()));
+         }
+
+         LegendsDescriptor legends = desc.getLegendsDescriptor();
+
+         if(legends != null) {
+            model.setLegendPosition(legendPosition(legends.getLayout()));
+         }
+
+         PlotDescriptor plot = desc.getPlotDescriptor();
+
+         if(plot != null) {
+            model.setFillTimeGap(plot.isFillTimeGap());
+            model.setFillZero(plot.isFillZero());
+            model.setFillGapWithDash(plot.isFillGapWithDash());
+         }
+      }
+
+      List<AxisDescriptor> axes = scaleAxisDescriptors(vsChartInfo);
+
+      if(!axes.isEmpty()) {
+         AxisDescriptor axis = axes.get(0);
+         model.setYAxisMin(axis.getMinimum() == null ? null : axis.getMinimum().doubleValue());
+         model.setYAxisMax(axis.getMaximum() == null ? null : axis.getMaximum().doubleValue());
+         model.setYAxisIncrement(
+            axis.getIncrement() == null ? null : axis.getIncrement().doubleValue());
+         model.setYAxisLogarithmic(axis.isLogarithmicScale() ? Boolean.TRUE : null);
+      }
+
+      model.setFields(collectFieldFormats(vsChartInfo));
+      return model;
+   }
+
+   private static String storedTitle(TitleDescriptor descriptor) {
+      String title = descriptor == null ? null : descriptor.getTitleValue();
+      return Tool.isEmptyString(title) ? null : title;
+   }
+
+   /** Inverse of {@link #legendLayout}; null for a layout constant that has no position name. */
+   static String legendPosition(int layout) {
+      return switch(layout) {
+         case LegendsDescriptor.NO_LEGEND -> "none";
+         case LegendsDescriptor.TOP -> "top";
+         case LegendsDescriptor.RIGHT -> "right";
+         case LegendsDescriptor.BOTTOM -> "bottom";
+         case LegendsDescriptor.LEFT -> "left";
+         case LegendsDescriptor.IN_PLACE -> "in_place";
+         default -> null;
+      };
+   }
+
+   /**
+    * Each formattable ref once, by full name, with the caption and user-defined format that
+    * applyTitleAndFormat / VSWizardBindingHandler.applyFieldFormats write to the ref.
+    */
+   private static List<ChartFormatModel.FieldFormat> collectFieldFormats(VSChartInfo vsChartInfo) {
+      List<ChartFormatModel.FieldFormat> fields = new ArrayList<>();
+      Set<String> seen = new HashSet<>();
+
+      for(ChartRef ref : VSWizardBindingHandler.collectFormattableRefs(vsChartInfo)) {
+         String fullName = ref.getFullName();
+
+         if(Tool.isEmptyString(fullName) || !seen.add(fullName)) {
+            continue;
+         }
+
+         String caption = null;
+
+         if(ref instanceof VSDimensionRef dim) {
+            caption = dim.getCaption();
+         }
+         else if(ref instanceof VSAggregateRef agg) {
+            caption = agg.getCaption();
+         }
+
+         fields.add(new ChartFormatModel.FieldFormat(
+            fullName, ref instanceof ChartAggregateRef ? "measure" : "dimension",
+            Tool.isEmptyString(caption) ? null : caption, storedFieldFormat(ref)));
+      }
+
+      return fields;
+   }
+
+   private static ChartFormatModel.Format storedFieldFormat(ChartRef ref) {
+      CompositeTextFormat textFormat = ref.getTextFormat();
+      var userFormat = textFormat == null || textFormat.getUserDefinedFormat() == null
+         ? null : textFormat.getUserDefinedFormat().getFormat();
+
+      if(userFormat == null || Tool.isEmptyString(userFormat.getFormat())) {
+         return null;
+      }
+
+      String type = userFormat.getFormat();
+      String spec = userFormat.getFormatSpec();
+      Boolean padZeros = null;
+
+      if(XConstants.DURATION_FORMAT.equals(type)) {
+         padZeros = Boolean.TRUE;
+      }
+      else if(XConstants.DURATION_FORMAT_PAD_NON.equals(type)) {
+         type = XConstants.DURATION_FORMAT;
+         padZeros = Boolean.FALSE;
+      }
+
+      String dateSpec = XConstants.DATE_FORMAT.equals(type) && spec != null &&
+         NAMED_DATE_STYLES.contains(spec.toUpperCase()) ? spec.toUpperCase() : null;
+
+      return new ChartFormatModel.Format(type, Tool.isEmptyString(spec) ? null : spec, dateSpec,
+                                         padZeros);
+   }
+
+   private static final Set<String> NAMED_DATE_STYLES = Set.of("FULL", "LONG", "MEDIUM", "SHORT");
+
+   /**
     * The measures that can carry a color / marker aesthetic, runtime refs preferred.
     *
     * Runtime first because that is what the renderer reads and the two can diverge (a chart-type change
