@@ -44,6 +44,7 @@ import inetsoft.web.composer.model.vs.DateComparisonDialogModel;
 import inetsoft.web.composer.model.vs.DateComparisonPaneModel;
 import inetsoft.web.wiz.model.ApplyDateComparisonModel;
 import inetsoft.web.wiz.model.ApplyHighlightModel;
+import inetsoft.web.wiz.model.ClearDateComparisonModel;
 import inetsoft.web.wiz.model.CreateViewsheetResult;
 import inetsoft.web.wiz.model.CreateVisualizationModel;
 import inetsoft.web.wiz.model.VisualizationConditionModel;
@@ -68,6 +69,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -283,6 +285,112 @@ class WizVsServiceAssemblyStateEndpointsTest {
       verify(h.vs()).removeAssembly("vs_1_copy");
       verify(h.assembly()).setPrimary(true);
       verify(h.info(), never()).setDateComparisonInfo(any());
+   }
+
+   // ---- clear date comparison ----
+
+   private record ClearHarness(WizVsService service, Viewsheet vs, ChartVSAssembly chart,
+                               CreateViewsheetResult executed)
+   {
+   }
+
+   private static ClearHarness clearHarness(boolean withComparison) throws Exception {
+      ViewsheetService viewsheetService = mock(ViewsheetService.class);
+      WizVsService service = spy(new WizVsService(viewsheetService, mock(AssetRepository.class),
+                                                  mock(SecurityEngine.class), null, null, null));
+      Viewsheet vs = new Viewsheet();
+      vs.setWizInfo(new Viewsheet.WizInfo(true, null, null));
+      ChartVSAssembly chart = new ChartVSAssembly(vs, "vs_1");
+      chart.setPrimary(true);
+      vs.addAssembly(chart);
+
+      if(withComparison) {
+         ((ChartVSAssemblyInfo) chart.getVSAssemblyInfo()).setDateComparisonInfo(new DateComparisonInfo());
+      }
+
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getViewsheet()).thenReturn(vs);
+      when(rvs.getID()).thenReturn("rt-1");
+      when(viewsheetService.getViewsheet(anyString(), any())).thenReturn(rvs);
+
+      CreateViewsheetResult executed = new CreateViewsheetResult();
+      doReturn(executed).when(service).executeAndExtract(any(), any(), anyInt());
+      doReturn(null).when(service).collectFlatBinding(any());
+      doReturn("vs-identifier").when(service).persistViewsheet(any(), any(), any());
+      return new ClearHarness(service, vs, chart, executed);
+   }
+
+   private static ClearDateComparisonModel clearRequest() {
+      ClearDateComparisonModel model = new ClearDateComparisonModel();
+      model.setRuntimeId("rt-1");
+      model.setAssemblyName("vs_1");
+      model.setViewsheetIdentifier("1^128^__NULL__^wiz/x");
+      return model;
+   }
+
+   @Test
+   void clearRemovesTheComparisonAndPersists() throws Exception {
+      ClearHarness h = clearHarness(true);
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) h.chart().getVSAssemblyInfo();
+      info.setComparisonShareFrom("other");
+
+      CreateViewsheetResult result = h.service().clearDateComparison(clearRequest(), null);
+
+      assertSame(h.executed(), result);
+      assertNull(info.getDateComparisonInfo());
+      assertNull(info.getComparisonShareFrom());
+      assertNull(result.getNote());
+      assertEquals("vs-identifier", result.getViewsheetIdentifier());
+      assertEquals("vs_1", result.getAssemblyName());
+      verify(h.service()).persistViewsheet(any(), eq("1^128^__NULL__^wiz/x"), any());
+   }
+
+   @Test
+   void clearWithoutAComparisonIsANoOpWithANote() throws Exception {
+      ClearHarness h = clearHarness(false);
+
+      CreateViewsheetResult result = h.service().clearDateComparison(clearRequest(), null);
+
+      assertSame(h.executed(), result);
+      assertTrue(result.getNote().contains("'vs_1' has no date comparison"));
+      verify(h.service(), never()).persistViewsheet(any(), any(), any());
+   }
+
+   @Test
+   void clearRefusesAnAssemblyThatCannotCompareDates() throws Exception {
+      ViewsheetService viewsheetService = mock(ViewsheetService.class);
+      WizVsService service = new WizVsService(viewsheetService, mock(AssetRepository.class),
+                                              mock(SecurityEngine.class), null, null, null);
+      Viewsheet vs = new Viewsheet();
+      vs.setWizInfo(new Viewsheet.WizInfo(true, null, null));
+      TextVSAssembly text = new TextVSAssembly(vs, "vs_1");
+      text.setPrimary(true);
+      vs.addAssembly(text);
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getViewsheet()).thenReturn(vs);
+      when(rvs.getID()).thenReturn("rt-1");
+      when(viewsheetService.getViewsheet(anyString(), any())).thenReturn(rvs);
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> service.clearDateComparison(clearRequest(), null));
+
+      assertTrue(e.getMessage().contains("'vs_1' does not support date comparison"));
+   }
+
+   @Test
+   void clearRestoresThePreviousComparisonWhenTheRunFails() throws Exception {
+      ClearHarness h = clearHarness(true);
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) h.chart().getVSAssemblyInfo();
+      DateComparisonInfo previous = info.getDateComparisonInfo();
+      info.setComparisonShareFrom("other");
+      doThrow(new IllegalStateException("run failed")).when(h.service())
+         .persistViewsheet(any(), any(), any());
+
+      assertThrows(IllegalStateException.class,
+         () -> h.service().clearDateComparison(clearRequest(), null));
+
+      assertSame(previous, info.getDateComparisonInfo());
+      assertEquals("other", info.getComparisonShareFrom());
    }
 
    // ---- highlight ----

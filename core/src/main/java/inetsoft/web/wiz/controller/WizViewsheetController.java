@@ -70,6 +70,14 @@ public class WizViewsheetController {
       return run("apply date comparison", () -> wizVsService.applyDateComparison(model, user));
    }
 
+   /** Removes the date comparison from a chat chart in place; the counterpart of the apply endpoint. */
+   @PostMapping(value = "/viewsheet/date-comparison/clear", produces = MediaType.APPLICATION_JSON_VALUE)
+   public ResponseEntity<?> clearDateComparison(@RequestBody ClearDateComparisonModel model,
+                                                Principal user)
+   {
+      return run("clear date comparison", () -> wizVsService.clearDateComparison(model, user));
+   }
+
    /**
     * Sets, replaces or (linkType "none") clears a hyperlink on a chat visualization, addressed by
     * runtime id and a bound field, and persists it to the durable asset. The viz-chat counterpart
