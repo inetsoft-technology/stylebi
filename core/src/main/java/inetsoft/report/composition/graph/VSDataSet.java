@@ -888,6 +888,8 @@ public class VSDataSet extends AbstractDataSet implements AttributeDataSet {
       }
 
       List<VSFieldValue[]> list = new ArrayList<>();
+      // the header of each entry of list that is expanded from Others, otherwise null
+      List<String> othersCols = new ArrayList<>();
       int max = 0;
       SubColumns subcols = getSubColumns(row);
 
@@ -918,6 +920,7 @@ public class VSDataSet extends AbstractDataSet implements AttributeDataSet {
          if(isOthers(headers[j], val + "") && expothers) {
             VSFieldValue[] ofvals = getOthersFieldValues(headers[j], row, hier);
             list.add(ofvals);
+            othersCols.add(headers[j]);
             max = Math.max(max, ofvals.length);
          }
          else {
@@ -927,7 +930,18 @@ public class VSDataSet extends AbstractDataSet implements AttributeDataSet {
 
             VSFieldValue pair = getFieldValue(headers[j], row);
             list.add(new VSFieldValue[] {pair});
+            othersCols.add(null);
             max = Math.max(max, 1);
+         }
+      }
+
+      // bug #83878, the Others of different dimensions are not independent, only the
+      // combinations in the base rows of the Others row are in it
+      if(!hier && othersCols.stream().filter(Objects::nonNull).count() > 1) {
+         VSFieldValue[][] correlated = getCorrelatedOthersFieldValues(row, list, othersCols);
+
+         if(correlated != null) {
+            return correlated;
          }
       }
 
@@ -955,6 +969,85 @@ public class VSDataSet extends AbstractDataSet implements AttributeDataSet {
       }
 
       return arr;
+   }
+
+   /**
+    * Get the points of a row that has the Others of more than one dimension: one point for each
+    * combination of the values in the base rows that the row aggregates.
+    *
+    * @param list the field values of each header.
+    * @param othersCols the header of the entries of list expanded from Others, or null.
+    * @return the points, or null if the base rows are not available.
+    */
+   private VSFieldValue[][] getCorrelatedOthersFieldValues(int row, List<VSFieldValue[]> list,
+                                                           List<String> othersCols)
+   {
+      List<XTable> summaryTbls = new ArrayList<>();
+      Util.listNestedTable(data, SummaryFilter.class, summaryTbls);
+
+      for(XTable sub : summaryTbls) {
+         SummaryFilter summary = (SummaryFilter) sub;
+         Object[] groupVals = new Object[summary.getGroupValueCount()];
+
+         // the group values of the row, which identify the row in the summary
+         for(int k = 0; k < groupVals.length; k++) {
+            int gidx = indexOfHeader(Tool.getDataString(summary.getObject(0, k)));
+
+            if(gidx < 0) {
+               // the row can't be identified, use the other way
+               return null;
+            }
+
+            groupVals[k] = getData(gidx, row);
+         }
+
+         BitSet included = summary.getOthersBaseRows(groupVals);
+
+         if(included == null) {
+            continue;
+         }
+
+         TableLens base = summary.getTable();
+         int[] bidx = new int[othersCols.size()];
+
+         for(int i = 0; i < bidx.length; i++) {
+            bidx[i] = othersCols.get(i) == null ? -1 : Util.findColumn(base, othersCols.get(i));
+
+            if(othersCols.get(i) != null && bidx[i] < 0) {
+               return null;
+            }
+         }
+
+         // distinct combinations, in the order of the base rows
+         Set<List<VSFieldValue>> pts = new LinkedHashSet<>();
+
+         for(int r = included.nextSetBit(0); r >= 0; r = included.nextSetBit(r + 1)) {
+            List<VSFieldValue> pt = new ArrayList<>();
+
+            for(int i = 0; i < bidx.length; i++) {
+               if(bidx[i] < 0) {
+                  pt.add(list.get(i)[0]);
+                  continue;
+               }
+
+               Object val = base.getObject(r, bidx[i]);
+               VSFieldValue pair = new VSFieldValue(othersCols.get(i), Tool.getDataString(val));
+               // bug #83745, '' is a value distinct from NULL, as in getFieldValue()
+               pair.setNullValueIsObjectNull(val == null);
+               pair.setStringData(val instanceof String);
+               // bug #83008, the text of a float cell is the exact float, not the double
+               pair.setFloatData(val instanceof Float);
+               pt.add(pair);
+            }
+
+            pts.add(pt);
+         }
+
+         return pts.isEmpty() ? null :
+            pts.stream().map(pt -> pt.toArray(new VSFieldValue[0])).toArray(VSFieldValue[][]::new);
+      }
+
+      return null;
    }
 
    /**
