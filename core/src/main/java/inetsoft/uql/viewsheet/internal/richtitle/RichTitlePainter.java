@@ -30,7 +30,15 @@ import java.awt.image.BufferedImage;
  */
 public class RichTitlePainter implements Painter {
    public RichTitlePainter(ResolvedRichTitle rt) {
+      this(rt, null);
+   }
+
+   /**
+    * @param altText the sentence a tagged output gives the title as alternative text, or null.
+    */
+   public RichTitlePainter(ResolvedRichTitle rt, String altText) {
       this.rt = rt;
+      this.altText = altText;
    }
 
    @Override
@@ -123,6 +131,13 @@ public class RichTitlePainter implements Painter {
       return rt;
    }
 
+   /**
+    * @return the title's alternative text, or null.
+    */
+   public String getAltText() {
+      return altText;
+   }
+
    protected void drawRun(Graphics g, ResolvedRun run, float x, float baseline) {
       g.setFont(run.getAwtFont());
       g.setColor(run.getAwtColor());
@@ -162,4 +177,5 @@ public class RichTitlePainter implements Painter {
    }
 
    private final ResolvedRichTitle rt;
+   private final String altText;
 }

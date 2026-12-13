@@ -579,6 +579,17 @@ public final class VSUtil {
     * Get content size.
     */
    public static Dimension getContentSize(FloatableVSAssembly chart, Dimension maxsize) {
+      return getContentSize(chart, maxsize, false);
+   }
+
+   /**
+    * Get content size.
+    * @param export true to take off the title lane an export draws, which leaves out info
+    *               symbols.
+    */
+   public static Dimension getContentSize(FloatableVSAssembly chart, Dimension maxsize,
+                                          boolean export)
+   {
       VSAssemblyInfo cinfo = chart.getVSAssemblyInfo();
       Viewsheet vs = chart.getViewsheet();
       int width, height;
@@ -612,7 +623,7 @@ public final class VSUtil {
       }
 
       if(((ChartVSAssemblyInfo) cinfo).isTitleVisible()) {
-         height -= ((ChartVSAssemblyInfo) cinfo).getTitleHeight(drawnWidth);
+         height -= ((ChartVSAssemblyInfo) cinfo).getTitleHeight(drawnWidth, export);
       }
 
       return new Dimension(width, height);

@@ -18,6 +18,8 @@
 package inetsoft.uql.viewsheet.internal;
 
 import inetsoft.report.StyleConstants;
+import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.composition.graph.VGraphPair;
 import inetsoft.sree.SreeEnv;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
@@ -25,7 +27,9 @@ import inetsoft.test.LibManagerTestConfiguration;
 import inetsoft.test.SreeHome;
 import inetsoft.uql.CompositeValue;
 import inetsoft.uql.viewsheet.BorderColors;
+import inetsoft.uql.viewsheet.ChartVSAssembly;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
+import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -39,6 +43,8 @@ import java.awt.Font;
 import java.awt.Insets;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, LibManagerTestConfiguration.class }, initializers = ConfigurationContextInitializer.class)
@@ -368,6 +374,82 @@ class ChartRichTitleResolveTest {
       int width = info.getPixelSize().width;
       assertTrue(info.getTitleHeight(width, true) < info.getTitleHeight(width, false));
       assertEquals(info.getTitleHeight(width, true), info.getExportTitleHeight());
+   }
+
+   @Test
+   void theExportContentSizeUsesTheClosedUpTitle() {
+      ChartVSAssembly chart = infoChart();
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
+      int width = info.getLayoutSize().width;
+      int screenTitle = info.getTitleHeight(width, false);
+      int exportTitle = info.getTitleHeight(width, true);
+      assertTrue(exportTitle < screenTitle, "precondition: only the screen title wraps");
+
+      Dimension screen = VSUtil.getContentSize(chart, null, false);
+      Dimension export = VSUtil.getContentSize(chart, null, true);
+
+      assertEquals(VSUtil.getContentSize(chart, null), screen);
+      assertEquals(screen.width, export.width);
+      assertEquals(screen.height + screenTitle - exportTitle, export.height);
+   }
+
+   @Test
+   void anExportPlotIsSizedWithTheClosedUpTitle() throws Exception {
+      ChartVSAssembly chart = infoChart();
+      ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      when(box.getViewsheet()).thenReturn(chart.getViewsheet());
+      VGraphPair pair = new VGraphPair();
+
+      pair.initSize(box, chart.getName(), null, true);
+      assertEquals(VSUtil.getContentSize(chart, null, true), pair.getContentSize());
+
+      pair.initSize(box, chart.getName(), null, false);
+      assertEquals(VSUtil.getContentSize(chart, null, false), pair.getContentSize());
+   }
+
+   @Test
+   void aPlainChartsContentSizeIgnoresTheExportFlag() {
+      ChartVSAssembly chart = infoChart();
+      ((ChartVSAssemblyInfo) chart.getVSAssemblyInfo()).setRichTitle(null);
+
+      assertEquals(VSUtil.getContentSize(chart, null, false),
+                   VSUtil.getContentSize(chart, null, true));
+      assertEquals(VSUtil.getContentSize(chart, null), VSUtil.getContentSize(chart, null, true));
+   }
+
+   // a marked chart in a viewsheet, its wrapping title beside a cell holding only an info symbol
+   private ChartVSAssembly infoChart() {
+      Viewsheet vs = new Viewsheet();
+      ChartVSAssembly chart = new ChartVSAssembly(vs, "Chart1");
+      vs.addAssembly(chart);
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.initDefaultFormat();
+      info.setTitleVisibleValue(true);
+      Font font = new Font("Dialog", Font.PLAIN, 14);
+      RichTitle title = new RichTitle();
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.AUTO, TitleColumn.Align.END));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      TitleCell wrap = new TitleCell(0, 0);
+      wrap.setMaxLines(2);
+      TextRun text = new TextRun("r1", LONG_TEXT);
+      text.setFont(font);
+      wrap.getRuns().add(text);
+      TitleCell side = new TitleCell(0, 1);
+      SymbolRun symbol = new SymbolRun("r2", SymbolShape.INFO);
+      symbol.setFont(font);
+      symbol.setTooltipValue("About this title");
+      side.getRuns().add(symbol);
+      title.getCells().add(wrap);
+      title.getCells().add(side);
+      info.setRichTitle(title);
+      // the text fits the lane alone, not beside the info symbol
+      int chrome = 600 - info.getRichTitleLaneWidth(600);
+      int width = (int) Math.ceil(M.width(LONG_TEXT, font)) + 2 + chrome;
+      info.setPixelSize(new Dimension(width, 300));
+      info.setLayoutSize(new Dimension(width, 300));
+      return chart;
    }
 
    @Test

@@ -1698,7 +1698,7 @@ public class VsToReportConverter {
          content = new Rectangle(tbounds.x + insets.left, tbounds.y + insets.top,
                                  tbounds.width - insets.left - insets.right,
                                  tbounds.height - insets.top - insets.bottom);
-         rich = cinfo.resolveRichTitle(content.width);
+         rich = cinfo.resolveRichTitle(content.width, VizContext.of(cinfo).dark, true);
       }
 
       String title = rich != null ? "" : cinfo.getTitle();
@@ -1719,7 +1719,8 @@ public class VsToReportConverter {
       }
 
       if(rich != null) {
-         PainterElementDef painter = new PainterElementDef(report, new RichTitlePainter(rich));
+         PainterElementDef painter = new PainterElementDef(
+            report, new RichTitlePainter(rich, cinfo.getSpokenTitle()));
          painter.setZIndex(def.getZIndex() + 1);
          addElement0(content, painter, sectionName);
       }
@@ -1762,6 +1763,7 @@ public class VsToReportConverter {
 
       cinfo.setLayoutPosition(new Point(cbounds.x, cbounds.y));
       cinfo.setLayoutSize(new Dimension(cbounds.width, cbounds.height));
+      Rectangle tbounds = null;
 
       if(cinfo.isTitleVisible()) {
          assembly = assembly.clone();
@@ -1770,25 +1772,36 @@ public class VsToReportConverter {
          int theight;
 
          if(cinfo.isRichTitleActive()) {
-            // the lane addChartTitle draws
+            // the lane addChartTitle draws, which leaves out info symbols
             Insets tinsets = cinfo.getRichTitleInsets();
             theight = cinfo.getTitleHeightAtLane(
-               cbounds.width - padding.right - tinsets.left - tinsets.right);
+               cbounds.width - padding.right - tinsets.left - tinsets.right, true);
          }
          else {
             theight = cinfo.getTitleHeight();
          }
 
-         Rectangle tbounds = new Rectangle(cbounds.x, cbounds.y, cbounds.width - padding.right,
-                                           theight);
-         addChartTitle(cinfo, tbounds, sectionName);
+         tbounds = new Rectangle(cbounds.x, cbounds.y, cbounds.width - padding.right, theight);
 
          cinfo.setLayoutPosition(new Point(cbounds.x, cbounds.y + theight));
          cinfo.setLayoutSize(new Dimension(cbounds.width, cbounds.height - theight));
          cbounds = getPixelBounds(assembly);
       }
 
-      final VGraph graph = getVGraph(assembly, data);
+      final VGraph graph;
+
+      // a rich title takes the colours of the plot it draws with, so it follows the graph
+      if(tbounds != null && cinfo.isRichTitleActive()) {
+         graph = getVGraph(assembly, data);
+         addChartTitle(cinfo, tbounds, sectionName);
+      }
+      else {
+         if(tbounds != null) {
+            addChartTitle(cinfo, tbounds, sectionName);
+         }
+
+         graph = getVGraph(assembly, data);
+      }
 
       ChartElementDef chartelem = new ChartElementDef(report, data);
       int pwidth = getPageContentSize().width;
@@ -1839,6 +1852,12 @@ public class VsToReportConverter {
       size.height += layoutPadding.top;
       VGraphPair pair = box.getVGraphPair(assembly.getAbsoluteName(), true, size, true,
          scalefont, true);
+      ChartVSAssemblyInfo cinfo = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
+
+      // the printed copy's title takes its series colours from this plot
+      if(cinfo.isTitleVisible()) {
+         ChartSeriesTable.record(pair, cinfo);
+      }
 
       if (data == null && pair != null) {
          data = pair.getData();

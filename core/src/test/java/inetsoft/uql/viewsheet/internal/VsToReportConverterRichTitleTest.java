@@ -31,13 +31,19 @@ import inetsoft.uql.viewsheet.BorderColors;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.graph.EGraph;
+import inetsoft.graph.aesthetic.CategoricalColorFrame;
 import inetsoft.graph.data.DataSet;
+import inetsoft.graph.data.DefaultDataSet;
+import inetsoft.graph.element.IntervalElement;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.composition.graph.VGraphPair;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 import org.mockito.ArgumentCaptor;
 import java.awt.Dimension;
 import java.awt.Point;
 import java.lang.reflect.Method;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -46,6 +52,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.awt.Color;
+import java.awt.Font;
 import java.awt.Insets;
 import java.awt.Rectangle;
 import java.lang.reflect.Field;
@@ -56,6 +63,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * Feature #83691: the print layout draws a marked chart's rich title as a painter over an
@@ -69,6 +77,10 @@ import static org.mockito.Mockito.verify;
 @Tag("core")
 class VsToReportConverterRichTitleTest {
    private static final String SECTION = "section1";
+   private static final String REGION = "Region";
+   private static final String LONG_TEXT =
+      "Revenue by region and quarter for the current fiscal year";
+   private static final Font RUN_FONT = new Font("Dialog", Font.PLAIN, 14);
 
    @Test
    void aMarkedRichTitleAddsAPainterOverAnEmptyTextBox() throws Exception {
@@ -197,6 +209,202 @@ class VsToReportConverterRichTitleTest {
       // the graph size adds the padding top back
       int plotHeight = size.getValue().height - padding.top;
       assertEquals(240 - padding.top - theight, plotHeight);
+   }
+
+   @Test
+   void printDrawsThePlotColoursAndNoInfo() throws Exception {
+      ChartVSAssembly assembly = seriesChart();
+      CategoricalColorFrame frame = regionFrame();
+      assertNotNull(frame.getColor("West"), "precondition: the plot colours the series");
+
+      RichTitlePainter painter = addChart(assembly, sandbox(regionPlot(frame)));
+
+      assertEquals(frame.getColor("West"), textRun(painter.getTitle(), "West").getAwtColor());
+      assertTrue(runs(painter.getTitle()).noneMatch(r -> r.getTooltip() != null),
+                 "print leaves the info symbol out");
+   }
+
+   @Test
+   void aHiddenTitleRecordsNoTableOnTheChart() throws Exception {
+      ChartVSAssembly assembly = seriesChart();
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
+      info.setTitleVisibleValue(false);
+      assertFalse(info.isTitleVisible(), "precondition: the title is hidden");
+      assertTrue(info.isRichTitleActive(), "precondition: an active rich title");
+
+      SectionBand band = print(assembly, sandbox(regionPlot(regionFrame())));
+
+      assertTrue(richPainters(band).isEmpty(), "precondition: no title is printed");
+      assertSame(SeriesColors.NONE, info.getSeriesColors());
+   }
+
+   private static CategoricalColorFrame regionFrame() {
+      CategoricalColorFrame frame = new CategoricalColorFrame(REGION);
+      frame.init(new DefaultDataSet(new Object[][] {
+         { REGION, "Sales" }, { "West", 100 }, { "East", 200 }
+      }));
+      return frame;
+   }
+
+   // a built plot whose bars take the frame's colours
+   private static VGraphPair regionPlot(CategoricalColorFrame frame) {
+      EGraph graph = new EGraph();
+      IntervalElement elem = new IntervalElement(REGION, "Sales");
+      elem.setColorFrame(frame);
+      graph.addElement(elem);
+      VGraphPair pair = mock(VGraphPair.class);
+      when(pair.getEGraph()).thenReturn(graph);
+      return pair;
+   }
+
+   @Test
+   void printPainterCarriesTheSentence() throws Exception {
+      ChartVSAssembly assembly = seriesChart();
+      String sentence = ((ChartVSAssemblyInfo) assembly.getVSAssemblyInfo()).getSpokenTitle();
+      assertNotNull(sentence, "precondition: the title says something");
+
+      RichTitlePainter painter = addChart(assembly, sandbox(null));
+
+      assertEquals(sentence, painter.getAltText());
+   }
+
+   @Test
+   void printSizesThePlotWithTheClosedUpTitle() throws Exception {
+      ChartVSAssembly assembly = new ChartVSAssembly(new Viewsheet(), "Chart1");
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
+      info.setTitleVisibleValue(true);
+      info.setTitleValue("Chart");
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.setRichTitle(wrapBesideInfo());
+      Insets padding = info.getLayoutPadding();
+      Insets tinsets = info.getRichTitleInsets();
+      // the text fits the lane alone, not beside the info symbol
+      int lane = (int) Math.ceil(TextMeasurer.common().width(LONG_TEXT, RUN_FONT)) + 2;
+      int width = lane + padding.left + padding.right + tinsets.left + tinsets.right;
+      info.setPixelSize(new Dimension(width, 400));
+      info.setLayoutPosition(new Point(0, 0));
+      info.setLayoutSize(new Dimension(width, 240));
+      assertTrue(info.getTitleHeightAtLane(lane, true) < info.getTitleHeightAtLane(lane, false),
+                 "precondition: only the screen layout wraps");
+      ViewsheetSandbox box = sandbox(null);
+
+      RichTitlePainter painter = addChart(assembly, box);
+
+      assertEquals(lane, painter.getTitle().getWidth(), "precondition: laid out at the lane");
+      int theight = painter.getTitle().getLaneHeight();
+      assertEquals(info.getTitleHeightAtLane(lane, true), theight, "the closed-up lane");
+      ArgumentCaptor<Dimension> size = ArgumentCaptor.forClass(Dimension.class);
+      verify(box).getVGraphPair(any(), anyBoolean(), size.capture(), anyBoolean(),
+                                anyDouble(), anyBoolean());
+      // the graph size adds the padding top back
+      assertEquals(240 - padding.top - theight, size.getValue().height - padding.top);
+   }
+
+   // a wrapping text cell beside a cell holding only an info symbol
+   private static RichTitle wrapBesideInfo() {
+      RichTitle title = new RichTitle();
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.AUTO, TitleColumn.Align.END));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      TitleCell wrap = new TitleCell(0, 0);
+      wrap.setMaxLines(2);
+      TextRun text = new TextRun("r1", LONG_TEXT);
+      text.setFont(RUN_FONT);
+      wrap.getRuns().add(text);
+      TitleCell side = new TitleCell(0, 1);
+      SymbolRun symbol = new SymbolRun("r2", SymbolShape.INFO);
+      symbol.setFont(RUN_FONT);
+      symbol.setTooltipValue("About this title");
+      side.getRuns().add(symbol);
+      title.getCells().add(wrap);
+      title.getCells().add(side);
+      return title;
+   }
+
+   @Test
+   void aPainterWithoutASentenceHasNoAltText() throws Exception {
+      ChartVSAssemblyInfo info = chart();
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.setRichTitle(RichTitleFixtures.oneToneRun(Tone.GOOD));
+      ResolvedRichTitle rich = info.resolveRichTitle(400);
+      assertNotNull(rich, "precondition: a resolved title");
+
+      assertNull(new RichTitlePainter(rich).getAltText());
+      assertEquals("Revenue", new RichTitlePainter(rich, "Revenue").getAltText());
+   }
+
+   // a marked chart titled "Sales West", the value bound to its series, then an info symbol
+   private static ChartVSAssembly seriesChart() {
+      ChartVSAssembly assembly = new ChartVSAssembly(new Viewsheet(), "Chart1");
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
+      info.setTitleVisibleValue(true);
+      info.setTitleValue("Chart");
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.setPixelSize(new Dimension(600, 400));
+      info.setLayoutPosition(new Point(0, 0));
+      info.setLayoutSize(new Dimension(600, 400));
+      RichTitle title = new RichTitle();
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      TitleCell cell = new TitleCell(0, 0);
+      cell.getRuns().add(new TextRun("r1", "Sales "));
+      TextRun bound = new TextRun("r2", "West");
+      bound.setForeground(RunColor.series(SeriesKey.value(REGION, "West")));
+      cell.getRuns().add(bound);
+      SymbolRun symbol = new SymbolRun("r3", SymbolShape.INFO);
+      symbol.setTooltipValue("About sales");
+      cell.getRuns().add(symbol);
+      title.getCells().add(cell);
+      info.setRichTitle(title);
+      return assembly;
+   }
+
+   // a sandbox that builds the pair
+   private static ViewsheetSandbox sandbox(VGraphPair pair) throws Exception {
+      ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      when(box.getVGraphPair(any(), anyBoolean(), any(), anyBoolean(), anyDouble(), anyBoolean()))
+         .thenReturn(pair);
+      return box;
+   }
+
+   // prints the chart and returns the title painter
+   private static RichTitlePainter addChart(ChartVSAssembly assembly, ViewsheetSandbox box)
+      throws Exception
+   {
+      List<PainterElementDef> painters = richPainters(print(assembly, box));
+      assertEquals(1, painters.size(), "precondition: one title painter");
+      return (RichTitlePainter) painters.get(0).getPainter();
+   }
+
+   // prints the chart into a fresh section and returns the section's content band
+   private static SectionBand print(ChartVSAssembly assembly, ViewsheetSandbox box)
+      throws Exception
+   {
+      VsToReportConverter converter = new VsToReportConverter(null, null, null, null, null);
+      TabularSheet report = new TabularSheet(null, null);
+      set(converter, "report", report);
+      set(converter, "box", box);
+      SectionElementDef section = new SectionElementDef(report);
+      section.setID(SECTION);
+      report.addElement(0, 0, section);
+
+      Method addChart = VsToReportConverter.class.getDeclaredMethod(
+         "addChart", ChartVSAssembly.class, DataSet.class, String.class);
+      addChart.setAccessible(true);
+      addChart.invoke(converter, assembly, null, SECTION);
+
+      return section.getSection().getSectionContent()[0];
+   }
+
+   private static Stream<ResolvedRun> runs(ResolvedRichTitle rich) {
+      return rich.getCells().stream()
+         .flatMap(c -> c.getLines().stream())
+         .flatMap(l -> l.getRuns().stream());
+   }
+
+   private static ResolvedRun textRun(ResolvedRichTitle rich, String text) {
+      return runs(rich).filter(r -> text.equals(r.getText().trim())).findFirst()
+         .orElseThrow(() -> new AssertionError("no run " + text));
    }
 
    private static RichTitle wrappingTitle() {

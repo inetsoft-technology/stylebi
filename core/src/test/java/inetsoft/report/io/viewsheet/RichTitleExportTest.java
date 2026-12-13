@@ -21,25 +21,37 @@ import inetsoft.graph.VGraph;
 import inetsoft.graph.data.DataSet;
 import inetsoft.report.LibManagerProvider;
 import inetsoft.report.PDFPrinter;
+import inetsoft.report.PdfAltTexts;
 import inetsoft.report.StyleConstants;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.composition.graph.ChartSeriesTable;
 import inetsoft.report.composition.graph.VGraphPair;
 import inetsoft.report.io.viewsheet.pdf.PDFCoordinateHelper;
 import inetsoft.report.io.viewsheet.pdf.PDFVSExporter;
+import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.cluster.Cluster;
 import inetsoft.test.*;
 import inetsoft.uql.CompositeValue;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedCell;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedLine;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRun;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFixtures;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
+import inetsoft.uql.viewsheet.internal.richtitle.RunColor;
+import inetsoft.uql.viewsheet.internal.richtitle.SeriesColors;
+import inetsoft.uql.viewsheet.internal.richtitle.SeriesKey;
+import inetsoft.uql.viewsheet.internal.richtitle.SymbolRun;
+import inetsoft.uql.viewsheet.internal.richtitle.SymbolShape;
+import inetsoft.uql.viewsheet.internal.richtitle.TextMeasurer;
 import inetsoft.uql.viewsheet.internal.richtitle.TextRun;
 import inetsoft.uql.viewsheet.internal.richtitle.TitleCell;
 import inetsoft.uql.viewsheet.internal.richtitle.TitleColumn;
 import inetsoft.uql.viewsheet.internal.richtitle.TitleRow;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleRun;
 import inetsoft.uql.viewsheet.internal.richtitle.Tone;
 import inetsoft.util.DataSpace;
 import inetsoft.util.FileSystemService;
@@ -64,6 +76,7 @@ import java.util.List;
 import java.util.function.BiPredicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.AdditionalAnswers.delegatesTo;
@@ -116,6 +129,9 @@ class RichTitleExportTest {
       assertEquals(2 * content.getWidth(), image.image().getWidth(), "the image is drawn at 2x");
       assertEquals(2 * content.getHeight(), image.image().getHeight(),
                    "the image is drawn at 2x");
+      assertNotNull(image.info().getSpokenTitle(), "precondition: the title says something");
+      assertEquals(image.info().getSpokenTitle(), image.alt(), "the image carries the sentence");
+      assertFalse(image.footnote(), "the title image is not a footnote");
    }
 
    @Test
@@ -194,7 +210,7 @@ class RichTitleExportTest {
       BufferedImage img = new BufferedImage(60, 80, BufferedImage.TYPE_INT_ARGB);
 
       new HelperPdfExporter(helper).writeTitleImage(
-         getChartInfo(), titleObj, img, new Insets(4, 8, 6, 10));
+         getChartInfo(), titleObj, img, new Insets(4, 8, 6, 10), null, false);
 
       // the title box inset by the padding in output units
       verify(helper).drawImage(img, new Rectangle2D.Double(116, 208, 264, 20));
@@ -352,11 +368,179 @@ class RichTitleExportTest {
       helper.drawImage(solidImage(), new Rectangle2D.Double(20, 100, 20, 20));
       printer.setColor(Color.BLACK);
 
-      exporter.writeTitleImage(getChartInfo(), titleObj, solidImage(), new Insets(0, 0, 0, 0));
+      exporter.writeTitleImage(getChartInfo(), titleObj, solidImage(), new Insets(0, 0, 0, 0),
+                               null, false);
       List<Float> alphas = imageAlphas(exporter.page());
 
       assertEquals(2, alphas.size(), "precondition: the earlier image and the title image");
       assertEquals(1f, alphas.get(1), "the title image is drawn opaque");
+   }
+
+   @Test
+   void anExportDrawsTheColoursOfThePlotItBuilt() throws Exception {
+      ChartVSAssemblyInfo info = titledChart();
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      SeriesKey key = SeriesKey.value(FIELD, PRESENT);
+      TextRun bound = new TextRun("r2", "East");
+      bound.setForeground(RunColor.series(key));
+      info.setRichTitle(oneCell(new TextRun("r1", "Sales "), bound));
+      // a table from an earlier plot that names the series in another colour
+      CapturingPdfExporter exporter = new StaleTableExporter(k -> key.equals(k) ? STALE : null);
+
+      export(exporter);
+
+      assertNotNull(exporter.rich, "precondition: the rich title is written");
+      assertNotNull(exporter.pair, "precondition: the export builds its plot");
+      Color built = ChartSeriesTable.of(exporter.pair.getEGraph(),
+                                        exporter.richChart.getVSChartInfo()).colorOf(key);
+      assertNotNull(built, "precondition: the plot gives the series a colour");
+      assertNotEquals(STALE, built, "precondition: the plot's colour is not the stale one");
+      assertEquals(built, textRun(exporter.rich, "East").getAwtColor());
+   }
+
+   @Test
+   void noInfoSymbolInAnyExport() throws Exception {
+      ChartVSAssemblyInfo info = titledChart();
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.setRichTitle(oneCell(new TextRun("r1", "Revenue"), infoSymbol("r2", "About revenue"),
+                                new TextRun("r3", " by region")));
+      CapturingPdfExporter exporter = new CapturingPdfExporter();
+
+      export(exporter);
+
+      assertNotNull(exporter.rich, "precondition: the rich title is written");
+      ResolvedRichTitle screen = exporter.richChart.resolveRichTitle(false, false);
+      assertTrue(runs(screen).anyMatch(r -> r.getTooltip() != null),
+                 "precondition: the screen draws the info symbol");
+      assertTrue(runs(exporter.rich).noneMatch(r -> r.getTooltip() != null),
+                 "the export leaves the info symbol out");
+      assertTrue(textX(exporter.rich, "by region") < textX(screen, "by region"),
+                 "the text after it closes up");
+   }
+
+   @Test
+   void theExportLaneHeightComesFromTheClosedUpLayout() throws Exception {
+      ChartVSAssemblyInfo info = titledChart();
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.setRichTitle(wrapBesideInfo());
+      int width = info.getPixelSize().width;
+      int chrome = width - info.getRichTitleLaneWidth(width);
+      // the text fits the lane alone, not beside the info symbol
+      int lane = (int) Math.ceil(TextMeasurer.common().width(LONG_TEXT, RUN_FONT)) + 2;
+      info.setPixelSize(new Dimension(lane + chrome, info.getPixelSize().height));
+      assertTrue(info.getExportTitleHeight() < info.getTitleHeight(),
+                 "precondition: only the screen layout wraps");
+      CapturingPdfExporter exporter = new CapturingPdfExporter();
+
+      export(exporter);
+
+      assertNotNull(exporter.titleBox, "precondition: the title text box is written");
+      assertEquals(info.getExportTitleHeight(), exporter.titleBox.getHeight(), 0);
+      assertEquals(info.getExportTitleHeight(), exporter.rich.getLaneHeight());
+   }
+
+   @Test
+   void aTaggedPdfWritesTheSentenceAsAltText() throws Exception {
+      String accessible = SreeEnv.getProperty("accessibility.enabled");
+      SreeEnv.setProperty("accessibility.enabled", "true");
+
+      try {
+         ChartVSAssemblyInfo info = titledChart();
+         info.setVizMark(VizMark.MODERN_LIGHT);
+         info.setRichTitle(oneCell(new TextRun("r1", SENTENCE)));
+         PaintingPdfExporter exporter = new PaintingPdfExporter();
+         assertTrue(exporter.printer().isAccessible(), "precondition: a tagged PDF");
+
+         export(exporter);
+         String pdf = exporter.document();
+
+         assertEquals(SENTENCE, info.getSpokenTitle(), "precondition: the sentence");
+         assertTrue(pdf.contains("/Figure"), "the title image is a figure");
+         assertTrue(PdfAltTexts.altTexts(pdf).contains(SENTENCE),
+                    "the figure's alt text is the sentence: " + PdfAltTexts.altTexts(pdf));
+      }
+      finally {
+         SreeEnv.setProperty("accessibility.enabled", accessible);
+      }
+   }
+
+   @Test
+   void anUntaggedPdfHasNoFigure() throws Exception {
+      ChartVSAssemblyInfo info = titledChart();
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.setRichTitle(oneCell(new TextRun("r1", SENTENCE)));
+      PaintingPdfExporter exporter = new PaintingPdfExporter();
+      assertFalse(exporter.printer().isAccessible(), "precondition: an untagged PDF");
+
+      export(exporter);
+      String pdf = exporter.document();
+
+      assertFalse(imageAlphas(pdf).isEmpty(), "precondition: the title image is drawn");
+      assertFalse(pdf.contains("/Figure"));
+      assertEquals(List.of(), PdfAltTexts.altTexts(pdf));
+   }
+
+   // one cell of the runs, the whole lane wide
+   private static RichTitle oneCell(TitleRun... runs) {
+      RichTitle title = new RichTitle();
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      TitleCell cell = new TitleCell(0, 0);
+      cell.getRuns().addAll(Arrays.asList(runs));
+      title.getCells().add(cell);
+      return title;
+   }
+
+   private static SymbolRun infoSymbol(String id, String tooltip) {
+      SymbolRun symbol = new SymbolRun(id, SymbolShape.INFO);
+      symbol.setTooltipValue(tooltip);
+      return symbol;
+   }
+
+   // a wrapping text cell beside a cell holding only an info symbol
+   private static RichTitle wrapBesideInfo() {
+      RichTitle title = new RichTitle();
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.AUTO, TitleColumn.Align.END));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      TitleCell wrap = new TitleCell(0, 0);
+      wrap.setMaxLines(2);
+      TextRun text = new TextRun("r1", LONG_TEXT);
+      text.setFont(RUN_FONT);
+      wrap.getRuns().add(text);
+      TitleCell side = new TitleCell(0, 1);
+      SymbolRun symbol = infoSymbol("r2", "About this title");
+      symbol.setFont(RUN_FONT);
+      side.getRuns().add(symbol);
+      title.getCells().add(wrap);
+      title.getCells().add(side);
+      return title;
+   }
+
+   private static Stream<ResolvedRun> runs(ResolvedRichTitle rich) {
+      return rich.getCells().stream()
+         .flatMap(c -> c.getLines().stream())
+         .flatMap(l -> l.getRuns().stream());
+   }
+
+   private static ResolvedRun textRun(ResolvedRichTitle rich, String text) {
+      return runs(rich).filter(r -> text.equals(r.getText().trim())).findFirst()
+         .orElseThrow(() -> new AssertionError("no run " + text));
+   }
+
+   // a text run's x in the lane
+   private static int textX(ResolvedRichTitle rich, String text) {
+      for(ResolvedCell cell : rich.getCells()) {
+         for(ResolvedLine line : cell.getLines()) {
+            for(ResolvedRun run : line.getRuns()) {
+               if(text.equals(run.getText().trim())) {
+                  return cell.getX() + line.getX() + run.getX();
+               }
+            }
+         }
+      }
+
+      throw new AssertionError("no run " + text);
    }
 
    private static BufferedImage solidImage() {
@@ -550,7 +734,9 @@ class RichTitleExportTest {
    private record TitleText(String text) {
    }
 
-   private record TitleImage(ChartVSAssemblyInfo info, BufferedImage image, Insets insets) {
+   private record TitleImage(ChartVSAssemblyInfo info, BufferedImage image, Insets insets,
+                             String alt, boolean footnote)
+   {
    }
 
    /**
@@ -576,6 +762,12 @@ class RichTitleExportTest {
       @Override
       protected boolean needExport(VSAssembly assembly) {
          return super.needExport(assembly) && isChart(assembly);
+      }
+
+      @Override
+      protected VGraph getChartGraph(String name, VGraphPair pair) {
+         this.pair = pair;
+         return super.getChartGraph(name, pair);
       }
 
       // painting the chart needs batik, which is not available in core
@@ -614,10 +806,11 @@ class RichTitleExportTest {
 
       @Override
       protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly titleObj,
-                                     BufferedImage img, Insets insets)
+                                     BufferedImage img, Insets insets, String alt,
+                                     boolean footnote)
       {
-         events.add(new TitleImage(info, img, insets));
-         super.writeTitleImage(info, titleObj, img, insets);
+         events.add(new TitleImage(info, img, insets, alt, footnote));
+         super.writeTitleImage(info, titleObj, img, insets, alt, footnote);
       }
 
       // the rectangle the image was drawn into
@@ -635,6 +828,27 @@ class RichTitleExportTest {
       private ChartVSAssemblyInfo richChart;
       private Rectangle2D titleBox;
       private CoordinateHelper forwarding;
+      // the plot the export built
+      private VGraphPair pair;
+   }
+
+   /**
+    * Puts a table from an earlier plot on the chart as its export begins.
+    */
+   private static final class StaleTableExporter extends CapturingPdfExporter {
+      StaleTableExporter(SeriesColors stale) {
+         this.stale = stale;
+      }
+
+      @Override
+      protected void writeChartBackgroundShape(ChartVSAssembly chart, ChartVSAssemblyInfo info,
+                                               Point pos, Dimension size)
+      {
+         info.setSeriesColors(stale);
+         super.writeChartBackgroundShape(chart, info, pos, size);
+      }
+
+      private final SeriesColors stale;
    }
 
    /**
@@ -677,6 +891,13 @@ class RichTitleExportTest {
       // the PDF with its page written, once the export is done
       private String page() {
          printer().dispose();
+         return out.toString(StandardCharsets.ISO_8859_1);
+      }
+
+      // the whole PDF, its structure tree included
+      private String document() {
+         printer().dispose();
+         printer().close();
          return out.toString(StandardCharsets.ISO_8859_1);
       }
 
@@ -730,6 +951,15 @@ class RichTitleExportTest {
 
    private static final String ASSET_ID = "1^128^__NULL__^TEST_GraphRender";
    private static final String CHART = "Chart1";
+   // the chart's colour field and a value its data holds
+   private static final String FIELD = "Region";
+   private static final String PRESENT = "USA East";
+   private static final Color STALE = new Color(0x123456);
+   private static final String LONG_TEXT =
+      "Revenue by region and quarter for the current fiscal year";
+   private static final Font RUN_FONT = new Font("Dialog", Font.PLAIN, 14);
+   // ends in u with diaeresis
+   private static final String SENTENCE = "($4.82M) Umsatz \\ " + (char) 0xFC;
    // the good tone's ink in each look
    private static final Color GOOD_LIGHT = new Color(0x19766D);
    private static final Color GOOD_DARK = new Color(0x3FBFB2);

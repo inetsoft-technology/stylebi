@@ -2041,8 +2041,9 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
    }
 
    @Override
-   protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly titleObj,
-                                  BufferedImage img, Insets insets)
+   protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly box,
+                                  BufferedImage img, Insets insets, String alt,
+                                  boolean footnote)
    {
       // a data-only sheet writes no title or chart picture
       if(onlyDataComponents) {
@@ -2050,15 +2051,21 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
       }
 
       try {
-         // the position and size getAnchorPosition anchors the title text box with
-         VSAssemblyInfo tinfo = titleObj.getVSAssemblyInfo();
+         // the position and size getAnchorPosition anchors the text box with
+         VSAssemblyInfo tinfo = box.getVSAssemblyInfo();
          Point pos = vs.getPixelPosition(tinfo);
          Dimension size = vs.getPixelSize(tinfo);
          Rectangle2D bounds = new Rectangle2D.Double(
             pos.x + insets.left, pos.y + insets.top,
             size.width - insets.left - insets.right,
             size.height - insets.top - insets.bottom);
-         writePicture(img, getAnchorFromPixelRect(bounds));
+         XSSFPicture pic = writePicture(img, getAnchorFromPixelRect(bounds));
+
+         if(alt != null && pic.getCTPicture() != null &&
+            pic.getCTPicture().getNvPicPr() != null)
+         {
+            pic.getCTPicture().getNvPicPr().getCNvPr().setDescr(alt);
+         }
       }
       catch(SheetMaxRowsException e) {
          throw e;

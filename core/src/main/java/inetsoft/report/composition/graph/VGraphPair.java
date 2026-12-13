@@ -318,7 +318,8 @@ public class VGraphPair {
 
       // the chart could have been remove by the time get-chart-areas is processed
       if(chart != null) {
-         this.size = export && maxsize != null ? maxsize : VSUtil.getContentSize(chart, maxsize);
+         this.size = export && maxsize != null ?
+            maxsize : VSUtil.getContentSize(chart, maxsize, export);
       }
    }
 

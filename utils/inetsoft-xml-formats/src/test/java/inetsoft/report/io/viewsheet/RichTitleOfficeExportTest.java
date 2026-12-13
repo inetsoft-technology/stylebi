@@ -26,6 +26,7 @@ import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFixtures;
+import inetsoft.uql.viewsheet.internal.richtitle.Tone;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -38,6 +39,10 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -107,6 +112,99 @@ class RichTitleOfficeExportTest {
          img.substring(0, Math.min(img.length(), 300)));
    }
 
+   @Test
+   void htmlTitleImageCarriesTheSentenceAsAlt() throws Exception {
+      ChartVSAssemblyInfo info = markedChart();
+      info.setRichTitle(RichTitleFixtures.oneToneRun(Tone.GOOD));
+      info.getRichTitle().setAltTextValue(SENTENCE);
+
+      String html = new String(export(FileFormatInfo.EXPORT_TYPE_HTML), StandardCharsets.UTF_8);
+
+      assertEquals(SENTENCE, info.getSpokenTitle(), "precondition: the sentence");
+      int start = html.indexOf("<img id='" + TITLE_ID + "'");
+      assertTrue(start >= 0, "the rich title image is written");
+      String img = html.substring(start, html.indexOf("/>", start));
+      Matcher alt = Pattern.compile(" alt='([^']*)'").matcher(img);
+      assertTrue(alt.find(), "the image has an alt: " +
+         img.substring(0, Math.min(img.length(), 300)));
+      assertEquals(SENTENCE, unescape(alt.group(1)));
+   }
+
+   @Test
+   void excelAndPptPicturesCarryTheSentenceAsDescription() throws Exception {
+      ChartVSAssemblyInfo info = markedChart();
+      info.setRichTitle(RichTitleFixtures.oneToneRun(Tone.GOOD));
+      info.getRichTitle().setAltTextValue(SENTENCE);
+
+      byte[] excel = export(FileFormatInfo.EXPORT_TYPE_EXCEL);
+      byte[] ppt = export(FileFormatInfo.EXPORT_TYPE_POWERPOINT);
+
+      assertEquals(SENTENCE, info.getSpokenTitle(), "precondition: the sentence");
+      assertTrue(descriptions(excel, "xl/drawings/").contains(SENTENCE),
+                 "the Excel picture's description: " + descriptions(excel, "xl/drawings/"));
+      assertTrue(descriptions(ppt, "ppt/slides/").contains(SENTENCE),
+                 "the PowerPoint picture's description: " + descriptions(ppt, "ppt/slides/"));
+   }
+
+   // the descr attribute values of the XML parts in a package folder
+   private static List<String> descriptions(byte[] ooxml, String folder) throws Exception {
+      List<String> found = new ArrayList<>();
+
+      try(ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(ooxml))) {
+         for(ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
+            String name = entry.getName();
+
+            if(name.startsWith(folder) && name.endsWith(".xml")) {
+               String xml = new String(zip.readAllBytes(), StandardCharsets.UTF_8);
+               Matcher descr = Pattern.compile(" descr=\"([^\"]*)\"").matcher(xml);
+
+               while(descr.find()) {
+                  found.add(unescape(descr.group(1)));
+               }
+            }
+         }
+      }
+
+      return found;
+   }
+
+   // the five predefined XML entities and numeric references
+   private static String unescape(String text) {
+      Matcher ref = Pattern.compile("&(#x[0-9a-fA-F]+|#[0-9]+|amp|lt|gt|quot|apos);").matcher(text);
+      StringBuilder out = new StringBuilder();
+
+      while(ref.find()) {
+         String name = ref.group(1);
+         String c;
+
+         switch(name) {
+         case "amp":
+            c = "&";
+            break;
+         case "lt":
+            c = "<";
+            break;
+         case "gt":
+            c = ">";
+            break;
+         case "quot":
+            c = "\"";
+            break;
+         case "apos":
+            c = "'";
+            break;
+         default:
+            c = new String(Character.toChars(name.startsWith("#x") ?
+               Integer.parseInt(name.substring(2), 16) : Integer.parseInt(name.substring(1))));
+         }
+
+         ref.appendReplacement(out, Matcher.quoteReplacement(c));
+      }
+
+      ref.appendTail(out);
+      return out.toString();
+   }
+
    // the fixture's chart hides its title
    private ChartVSAssemblyInfo markedChart() {
       Viewsheet vs = viewsheetResource.getRuntimeViewsheet().getViewsheet();
@@ -162,4 +260,6 @@ class RichTitleOfficeExportTest {
    private static final String CHART = "Chart1";
    private static final String TITLE_ID = "richTitle_" + CHART;
    private static final String LINK = "https://example.com/rich";
+   // markup, quotes and non-ASCII a writer must escape
+   private static final String SENTENCE = "Revenue <up> & 'steady' \"Q3\" " + (char) 0xFC;
 }

@@ -1622,9 +1622,8 @@ public abstract class AbstractVSExporter implements VSExporter {
                         info = (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
 
                         String title = info.getTitle();
-                        int theight = info.getTitleHeight();
+                        int theight = info.getExportTitleHeight();
                         TableDataPath tpath = new TableDataPath(-1, TableDataPath.TITLE);
-                        rich = info.resolveRichTitle(richTitleDark(info, name));
 
                         titleObj = new TextVSAssembly();
                         TextVSAssemblyInfo titleInfo = (TextVSAssemblyInfo) titleObj.getInfo();
@@ -1635,7 +1634,7 @@ public abstract class AbstractVSExporter implements VSExporter {
                         titleInfo.setPixelSize(
                            new Dimension(size.width - padding.left - padding.right, theight));
                         // a rich title keeps the lane chrome and is drawn over it as an image
-                        titleObj.setTextValue(rich != null ? "" : title);
+                        titleObj.setTextValue(info.isRichTitleActive() ? "" : title);
                         titleInfo.setFormatInfo(info.getFormatInfo());
 
                         // the chart title is drawn via writeText using its OBJECT format, so seed the
@@ -1676,6 +1675,13 @@ public abstract class AbstractVSExporter implements VSExporter {
                      }
 
                      VGraphPair pair = box.getVGraphPair(name, true, null, true, 1);
+
+                     // the title takes its series colours from the plot just built
+                     if(titleObj != null) {
+                        ChartSeriesTable.record(pair, info);
+                        rich = info.resolveRichTitle(richTitleDark(info, name), true);
+                     }
+
                      DataSet data = (DataSet) box.getData(name);
                      boolean imgOnly = exportChartAsImage(chart);
                      data = data == null && pair != null ? pair.getData() : data;
@@ -1691,7 +1697,7 @@ public abstract class AbstractVSExporter implements VSExporter {
 
                      // emit before writeChart so per-region links overlay on top
                      if(emptyPlotLink != null) {
-                        int titleHeight = info.isTitleVisible() ? info.getTitleHeight() : 0;
+                        int titleHeight = info.isTitleVisible() ? info.getExportTitleHeight() : 0;
                         // the plot area, so the same padding the graph is laid out and drawn with
                         Insets padding = info.getLayoutPadding();
                         Insets2D border = getBorderOffset(info.getFormat());
@@ -4158,7 +4164,9 @@ public abstract class AbstractVSExporter implements VSExporter {
          final TitledVSAssemblyInfo titledInfo = (TitledVSAssemblyInfo) info;
 
          if(titledInfo.isTitleVisible()) {
-            return titledInfo.getTitleHeight();
+            // a chart's lane as the export draws it
+            return titledInfo instanceof ChartVSAssemblyInfo chartInfo ?
+               chartInfo.getExportTitleHeight() : titledInfo.getTitleHeight();
          }
       }
 
@@ -4316,17 +4324,21 @@ public abstract class AbstractVSExporter implements VSExporter {
       }
 
       BufferedImage img = RichTitlePainter.toImage(rich, width, height, RICH_TITLE_IMAGE_SCALE);
-      writeTitleImage(info, titleObj, img, insets);
+      writeTitleImage(info, titleObj, img, insets, info.getSpokenTitle(), false);
    }
 
    /**
     * Write a chart's rich title image over the title text box, inset by the title border and
     * padding. Draws through the coordinate helper, if any, or for a PDF through its printer;
     * formats without one override this.
+    * @param box the text box the image is drawn over.
     * @param insets the title border and padding, in pixels.
+    * @param alt the image's alternative text, or null for none.
+    * @param footnote true for the footnote image, false for the title image.
     */
-   protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly titleObj,
-                                  BufferedImage img, Insets insets)
+   protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly box,
+                                  BufferedImage img, Insets insets, String alt,
+                                  boolean footnote)
    {
       CoordinateHelper helper = getHelper();
 
@@ -4334,10 +4346,10 @@ public abstract class AbstractVSExporter implements VSExporter {
          return;
       }
 
-      Rectangle2D bounds = getTitleImageBounds(helper, titleObj, insets);
+      Rectangle2D bounds = getTitleImageBounds(helper, box, insets);
 
       if(helper instanceof PDFCoordinateHelper) {
-         drawOpaquePdfImage(((PDFCoordinateHelper) helper).getPrinter(), img, bounds);
+         drawOpaquePdfImage(((PDFCoordinateHelper) helper).getPrinter(), img, bounds, alt);
       }
       else {
          helper.drawImage(img, bounds);
@@ -4346,12 +4358,22 @@ public abstract class AbstractVSExporter implements VSExporter {
 
    /**
     * Draws an image as the PDF helper does, but always opaque: a PDF image takes the fill alpha
-    * in force, and a translucent title fill leaves one set.
+    * in force, and a translucent title fill leaves one set. A tagged PDF makes an image with
+    * alternative text a figure, any other image an artifact.
     */
-   private static void drawOpaquePdfImage(PDFPrinter printer, Image img, Rectangle2D bounds) {
+   private static void drawOpaquePdfImage(PDFPrinter printer, Image img, Rectangle2D bounds,
+                                          String alt)
+   {
+      boolean figure = printer.isAccessible() && alt != null;
       Shape clip = printer.getClip();
       printer.setClip(bounds);
-      printer.startArtifact();
+
+      if(figure) {
+         printer.startFigure(alt);
+      }
+      else {
+         printer.startArtifact();
+      }
       // setClip restores the outer state, so the opaque state goes in a graphics of its own
       Graphics2D g = (Graphics2D) printer.create();
 
@@ -4366,7 +4388,13 @@ public abstract class AbstractVSExporter implements VSExporter {
          g.dispose();
       }
 
-      printer.endArtifact();
+      if(figure) {
+         printer.endFigure();
+      }
+      else {
+         printer.endArtifact();
+      }
+
       printer.setClip(clip);
    }
 

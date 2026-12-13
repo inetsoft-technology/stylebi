@@ -19,6 +19,7 @@ package inetsoft.report.pdf;
 
 import inetsoft.report.*;
 import inetsoft.report.internal.*;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitlePainter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -116,6 +117,15 @@ public class PDF8Generator extends PDF4Generator {
          }
          else if(pt instanceof TabPaintable) {
             printTab((TabPaintable) pt, pdf);
+         }
+         // a rich title with a sentence is a figure, not an artifact
+         else if(pt instanceof PainterPaintable painterPt &&
+            painterPt.getPainter() instanceof RichTitlePainter title &&
+            title.getAltText() != null)
+         {
+            pdf.startFigure(title.getAltText());
+            pt.paint(pdf);
+            pdf.endFigure();
          }
          else {
             if(!NON_ARTIFACT.contains(pt.getClass())) {

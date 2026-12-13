@@ -150,7 +150,7 @@ public class SVGVSExporter extends AbstractVSExporter {
          double h = rect.getHeight() + padding.top + padding.bottom;
 
          if(info.isTitleVisible()) {
-            h += info.getTitleHeight();
+            h += info.getExportTitleHeight();
          }
 
          chart.setPixelSize(new Dimension((int) w, (int) h));
