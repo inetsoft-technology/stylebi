@@ -19,7 +19,9 @@
 package inetsoft.web.wiz.service;
 
 import inetsoft.analytic.composition.ViewsheetService;
+import inetsoft.report.composition.ExpiredSheetException;
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.sree.security.SecurityEngine;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
@@ -35,6 +37,10 @@ import inetsoft.uql.viewsheet.TextVSAssembly;
 import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.ViewsheetInfo;
+import inetsoft.report.internal.binding.BaseField;
+import inetsoft.uql.viewsheet.graph.GraphTypes;
+import inetsoft.uql.viewsheet.graph.VSChartAggregateRef;
+import inetsoft.uql.viewsheet.graph.VSChartDimensionRef;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.DateComparisonInfo;
@@ -62,12 +68,15 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 import java.security.Principal;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -289,7 +298,8 @@ class WizVsServiceAssemblyStateEndpointsTest {
 
    // ---- clear date comparison ----
 
-   private record ClearHarness(WizVsService service, Viewsheet vs, ChartVSAssembly chart,
+   private record ClearHarness(WizVsService service, RuntimeViewsheet rvs, Viewsheet vs,
+                               ChartVSAssembly chart,
                                CreateViewsheetResult executed)
    {
    }
@@ -317,7 +327,7 @@ class WizVsServiceAssemblyStateEndpointsTest {
       doReturn(executed).when(service).executeAndExtract(any(), any(), anyInt());
       doReturn(null).when(service).collectFlatBinding(any());
       doReturn("vs-identifier").when(service).persistViewsheet(any(), any(), any());
-      return new ClearHarness(service, vs, chart, executed);
+      return new ClearHarness(service, rvs, vs, chart, executed);
    }
 
    private static ClearDateComparisonModel clearRequest() {
@@ -377,20 +387,163 @@ class WizVsServiceAssemblyStateEndpointsTest {
       assertTrue(e.getMessage().contains("'vs_1' does not support date comparison"));
    }
 
+   private static ChartVSAssemblyInfo chartInfoOf(ClearHarness h) {
+      return (ChartVSAssemblyInfo) h.chart().getVSAssemblyInfo();
+   }
+
+   /** Binds a dimension to x and a measure to y so the chart type can actually be resolved. */
+   private static void bindFields(VSChartInfo chartInfo) {
+      chartInfo.addXField(new VSChartDimensionRef(new BaseField("Category")));
+      VSChartAggregateRef total = new VSChartAggregateRef();
+      total.setDataRef(new BaseField("Total"));
+      chartInfo.addYField(total);
+   }
+
+   private static ChartVSAssembly sharingChart(ClearHarness h, String shareFrom) {
+      ChartVSAssembly dependent = new ChartVSAssembly(h.vs(), "vs_2");
+      ((ChartVSAssemblyInfo) dependent.getVSAssemblyInfo()).setComparisonShareFrom(shareFrom);
+      h.vs().addAssembly(dependent);
+      return dependent;
+   }
+
    @Test
-   void clearRestoresThePreviousComparisonWhenTheRunFails() throws Exception {
+   void clearHappensBeforeTheRerunAndPersistence() throws Exception {
       ClearHarness h = clearHarness(true);
-      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) h.chart().getVSAssemblyInfo();
+      ChartVSAssemblyInfo info = chartInfoOf(h);
+      DateComparisonInfo[] seenAtRun = new DateComparisonInfo[] { info.getDateComparisonInfo() };
+      doAnswer(invocation -> {
+         seenAtRun[0] = info.getDateComparisonInfo();
+         return h.executed();
+      }).when(h.service()).executeAndExtract(any(), any(), anyInt());
+
+      h.service().clearDateComparison(clearRequest(), null);
+
+      assertNull(seenAtRun[0], "the comparison must already be cleared when the chart is re-run");
+      InOrder order = inOrder(h.service());
+      order.verify(h.service()).executeAndExtract(any(), any(), anyInt());
+      order.verify(h.service()).persistViewsheet(any(), any(), any());
+   }
+
+   @Test
+   void clearRecomputesTheRuntimeTypeOfAnAutoChart() throws Exception {
+      ClearHarness h = clearHarness(true);
+      VSChartInfo chartInfo = chartInfoOf(h).getVSChartInfo();
+      bindFields(chartInfo);
+      chartInfo.setChartType(GraphTypes.CHART_AUTO);
+      chartInfo.setRTChartType(GraphTypes.CHART_PIE);
+
+      h.service().clearDateComparison(clearRequest(), null);
+
+      assertNotEquals(GraphTypes.CHART_PIE, chartInfoOf(h).getVSChartInfo().getRTChartType());
+   }
+
+   @Test
+   void clearKeepsTheRuntimeTypeOfAChartWithAnExplicitType() throws Exception {
+      ClearHarness h = clearHarness(true);
+      VSChartInfo chartInfo = chartInfoOf(h).getVSChartInfo();
+      bindFields(chartInfo);
+      chartInfo.setChartType(GraphTypes.CHART_BAR);
+      chartInfo.setRTChartType(GraphTypes.CHART_PIE);
+
+      h.service().clearDateComparison(clearRequest(), null);
+
+      assertEquals(GraphTypes.CHART_PIE, chartInfoOf(h).getVSChartInfo().getRTChartType());
+   }
+
+   @Test
+   void clearDetachesAssembliesSharingTheClearedComparison() throws Exception {
+      ClearHarness h = clearHarness(true);
+      ChartVSAssembly dependent = sharingChart(h, "vs_1");
+
+      h.service().clearDateComparison(clearRequest(), null);
+
+      assertNull(((ChartVSAssemblyInfo) dependent.getVSAssemblyInfo()).getComparisonShareFrom());
+   }
+
+   @Test
+   void clearOfAChartSharingFromAnotherDropsTheShareLink() throws Exception {
+      ClearHarness h = clearHarness(false);
+      ChartVSAssemblyInfo info = chartInfoOf(h);
+      info.setComparisonShareFrom("vs_2");
+      ChartVSAssembly source = sharingChart(h, null);
+      ((ChartVSAssemblyInfo) source.getVSAssemblyInfo()).setDateComparisonInfo(new DateComparisonInfo());
+
+      CreateViewsheetResult result = h.service().clearDateComparison(clearRequest(), null);
+
+      assertNull(info.getComparisonShareFrom());
+      assertNull(result.getNote());
+      assertNull(result.getAssemblyState() == null ? null : result.getAssemblyState().getDateComparison());
+   }
+
+   @Test
+   void clearEchoesTheRuntimeIdOfARestoredRuntime() throws Exception {
+      ViewsheetService viewsheetService = mock(ViewsheetService.class);
+      WizVsService service = spy(new WizVsService(viewsheetService, mock(AssetRepository.class),
+                                                  mock(SecurityEngine.class), null, null, null));
+      Viewsheet vs = new Viewsheet();
+      vs.setWizInfo(new Viewsheet.WizInfo(true, null, null));
+      ChartVSAssembly chart = new ChartVSAssembly(vs, "vs_1");
+      chart.setPrimary(true);
+      ((ChartVSAssemblyInfo) chart.getVSAssemblyInfo()).setDateComparisonInfo(new DateComparisonInfo());
+      vs.addAssembly(chart);
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getViewsheet()).thenReturn(vs);
+      when(rvs.getID()).thenReturn("rt-restored");
+      when(viewsheetService.getViewsheet(eq("rt-1"), any()))
+         .thenThrow(new ExpiredSheetException("rt-1", null));
+      when(viewsheetService.openViewsheet(any(AssetEntry.class), any(), anyBoolean()))
+         .thenReturn("rt-restored");
+      when(viewsheetService.getViewsheet(eq("rt-restored"), any())).thenReturn(rvs);
+      doReturn(new CreateViewsheetResult()).when(service).executeAndExtract(any(), any(), anyInt());
+      doReturn(null).when(service).collectFlatBinding(any());
+      doReturn("vs-identifier").when(service).persistViewsheet(any(), any(), any());
+
+      CreateViewsheetResult result = service.clearDateComparison(clearRequest(), null);
+
+      assertEquals("rt-restored", result.getRuntimeId());
+   }
+
+   @Test
+   void clearRollsBackTheWholeStateWhenPersistFails() throws Exception {
+      ClearHarness h = clearHarness(true);
+      ChartVSAssemblyInfo info = chartInfoOf(h);
       DateComparisonInfo previous = info.getDateComparisonInfo();
       info.setComparisonShareFrom("other");
-      doThrow(new IllegalStateException("run failed")).when(h.service())
+      bindFields(info.getVSChartInfo());
+      info.getVSChartInfo().setChartType(GraphTypes.CHART_AUTO);
+      info.getVSChartInfo().setRTChartType(GraphTypes.CHART_PIE);
+      ChartVSAssembly dependent = sharingChart(h, "vs_1");
+      ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      when(h.rvs().getViewsheetSandbox()).thenReturn(Optional.of(box));
+      doThrow(new IllegalStateException("persist failed")).when(h.service())
          .persistViewsheet(any(), any(), any());
 
       assertThrows(IllegalStateException.class,
          () -> h.service().clearDateComparison(clearRequest(), null));
 
-      assertSame(previous, info.getDateComparisonInfo());
+      assertEquals(previous, info.getDateComparisonInfo());
       assertEquals("other", info.getComparisonShareFrom());
+      assertEquals(GraphTypes.CHART_PIE, info.getVSChartInfo().getRTChartType());
+      assertEquals("vs_1", ((ChartVSAssemblyInfo) dependent.getVSAssemblyInfo()).getComparisonShareFrom());
+      verify(box).resetDataMap("vs_1");
+      verify(box).clearGraph("vs_1");
+   }
+
+   @Test
+   void clearRollsBackWhenTheRerunFails() throws Exception {
+      ClearHarness h = clearHarness(true);
+      ChartVSAssemblyInfo info = chartInfoOf(h);
+      DateComparisonInfo previous = info.getDateComparisonInfo();
+      ChartVSAssembly dependent = sharingChart(h, "vs_1");
+      doThrow(new IllegalStateException("run failed")).when(h.service())
+         .executeAndExtract(any(), any(), anyInt());
+
+      assertThrows(IllegalStateException.class,
+         () -> h.service().clearDateComparison(clearRequest(), null));
+
+      assertEquals(previous, info.getDateComparisonInfo());
+      assertEquals("vs_1", ((ChartVSAssemblyInfo) dependent.getVSAssemblyInfo()).getComparisonShareFrom());
+      verify(h.service(), never()).persistViewsheet(any(), any(), any());
    }
 
    // ---- highlight ----

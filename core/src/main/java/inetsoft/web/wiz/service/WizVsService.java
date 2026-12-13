@@ -539,11 +539,26 @@ public class WizVsService {
          return result;
       }
 
-      DateComparisonInfo previousInfo = dinfo.getDateComparisonInfo();
-      String previousShareFrom = dinfo.getComparisonShareFrom();
+      // Everything below mutates the live runtime, and nothing is durable until persistViewsheet
+      // returns. Snapshot what the clear can touch: this assembly's whole info (comparison, share-from,
+      // chart type, shape/color frames - the native service works on a clone for the same reason) and
+      // the share-from of every other assembly (cleanShareDependencies / updateNestedShareFrom).
+      VSAssemblyInfo infoSnapshot = assemblyInfo.clone();
+      Map<String, String> shareFromSnapshot = new HashMap<>();
+
+      for(Assembly other : vs.getAssemblies()) {
+         if(other instanceof VSAssembly &&
+            ((VSAssembly) other).getVSAssemblyInfo() instanceof DateCompareAbleAssemblyInfo)
+         {
+            shareFromSnapshot.put(
+               other.getName(),
+               ((DateCompareAbleAssemblyInfo) ((VSAssembly) other).getVSAssemblyInfo())
+                  .getComparisonShareFrom());
+         }
+      }
+
       VSChartInfo chartInfo = assemblyInfo instanceof ChartVSAssemblyInfo ?
          ((ChartVSAssemblyInfo) assemblyInfo).getVSChartInfo() : null;
-      int previousRTChartType = chartInfo == null ? 0 : chartInfo.getRTChartType();
 
       try {
          // color aesthetic may change (viewsheet-level cache invalidation, not restored on rollback)
@@ -565,9 +580,9 @@ public class WizVsService {
          DateComparisonUtil.updateNestedShareFrom(vs, assemblyInfo);
          DateCompareAbleAssemblyInfo.cleanShareDependencies(assemblyName, vs);
 
-         if(chartInfo != null) {
+         if(assembly instanceof ChartVSAssembly) {
             try(CategoricalColorFrameContext.Scope scope = CategoricalColorFrameContext.bind(vs)) {
-               GraphUtil.fixVisualFrames(chartInfo);
+               GraphUtil.fixVisualFrames(((ChartVSAssembly) assembly).getVSChartInfo());
             }
          }
 
@@ -585,12 +600,32 @@ public class WizVsService {
          }
       }
       catch(Exception e) {
-         dinfo.setDateComparisonInfo(previousInfo);
-         dinfo.setComparisonShareFrom(previousShareFrom);
+         assembly.setVSAssemblyInfo(infoSnapshot);
 
-         if(chartInfo != null) {
-            chartInfo.setRTChartType(previousRTChartType);
+         // copyInfo keeps the live chart info when it only differs in runtime state (runtime chart
+         // type, shape field), so put the snapshot's chart info back explicitly.
+         if(infoSnapshot instanceof ChartVSAssemblyInfo) {
+            ((ChartVSAssemblyInfo) assembly.getVSAssemblyInfo())
+               .setVSChartInfo(((ChartVSAssemblyInfo) infoSnapshot).getVSChartInfo());
          }
+
+         for(Assembly other : vs.getAssemblies()) {
+            if(other instanceof VSAssembly && shareFromSnapshot.containsKey(other.getName())) {
+               ((DateCompareAbleAssemblyInfo) ((VSAssembly) other).getVSAssemblyInfo())
+                  .setComparisonShareFrom(shareFromSnapshot.get(other.getName()));
+            }
+         }
+
+         // executeAndExtract may already have cached the cleared data/graph; drop it so the runtime
+         // does not serve a result that no longer matches the restored comparison.
+         rvs.getViewsheetSandbox().ifPresent(box -> {
+            try {
+               box.resetDataMap(assemblyName);
+               box.clearGraph(assemblyName);
+            }
+            catch(Exception ignore) {
+            }
+         });
 
          throw e;
       }

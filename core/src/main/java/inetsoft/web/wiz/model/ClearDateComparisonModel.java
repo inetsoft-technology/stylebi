@@ -35,7 +35,7 @@ public class ClearDateComparisonModel {
       this.runtimeId = runtimeId;
    }
 
-   /** Optional; resolve the sole chart assembly if absent. */
+   /** Optional; the primary chart assembly is used if absent. */
    public String getAssemblyName() {
       return assemblyName;
    }
