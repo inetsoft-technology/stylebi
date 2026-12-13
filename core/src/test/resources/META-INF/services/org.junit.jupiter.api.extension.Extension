@@ -1,2 +1,3 @@
 inetsoft.test.lockorder.LockOrderExtension
 inetsoft.test.ThreadPrincipalResetExtension
+inetsoft.test.RequestThreadStateResetExtension
