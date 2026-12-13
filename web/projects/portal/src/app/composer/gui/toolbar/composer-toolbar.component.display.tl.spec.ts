@@ -46,6 +46,9 @@
  */
 
 import "@angular/compiler";
+import { readFileSync } from "fs";
+import { dirname, join } from "path";
+import { fileURLToPath } from "url";
 import { GuideBounds } from "../../../vsobjects/model/layout/guide-bounds";
 import { PrintLayoutSection } from "../../../vsobjects/model/layout/print-layout-section";
 import { ZoomOptions } from "../../../vsobjects/model/layout/zoom-options";
@@ -55,6 +58,8 @@ import { Viewsheet } from "../../data/vs/viewsheet";
 import { Worksheet } from "../../data/ws/worksheet";
 import { ComposerTabModel } from "../composer-tab-model";
 import { makeMocks, renderComponent } from "./composer-toolbar.spec-helpers";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 // ---------------------------------------------------------------------------
 // Global setup
@@ -489,5 +494,18 @@ describe("ComposerToolbarComponent — AI connect icon (bug #82242)", () => {
       expect(label.classList.contains("connected")).toBe(false);
       expect(toggle(fixture).querySelector("i.share-link-icon")).not.toBeNull();
       expect(toggle(fixture).getAttribute("aria-label")).toBe("_#(js:Connect AI)");
+   });
+
+   // Bug #83792: the button is inline-block, not a flex container, so `align-self: center`
+   // left the shrink-wrapped icon box at the button's left edge while the label was centered.
+   // jsdom does no layout, so guard the stylesheet rule that centers it.
+   it("centers the link icon box on the button like the other toolbar buttons", () => {
+      const scss = readFileSync(join(__dirname, "composer-toolbar.component.scss"), "utf-8");
+      const rule = /\.wiz-connect-icon-wrap\s*\{([^}]*)\}/.exec(scss);
+      expect(rule).not.toBeNull();
+      const body = rule[1].replace(/\/\/.*$/gm, "");
+      expect(body).toMatch(/width:\s*fit-content/);
+      expect(body).toMatch(/margin:\s*0 auto/);
+      expect(body).not.toMatch(/align-self/);
    });
 });
