@@ -66,7 +66,20 @@ public final class RichTitleResolver {
    public static Map<String, RunContent> content(RichTitle rt, VSCompositeFormat titleFormat,
                                                  boolean dark)
    {
+      return content(rt, titleFormat, dark, SeriesColors.NONE, false);
+   }
+
+   /**
+    * Resolves every visible run's content.
+    * @param series the colours the plot gives its series.
+    * @param export true for a layout that leaves out info symbols.
+    */
+   public static Map<String, RunContent> content(RichTitle rt, VSCompositeFormat titleFormat,
+                                                 boolean dark, SeriesColors series,
+                                                 boolean export)
+   {
       Map<String, RunContent> content = new HashMap<>();
+      SeriesColors colors = series == null ? SeriesColors.NONE : series;
 
       for(TitleCell cell : rt.getCells()) {
          Color boxColor = cell.getBox() == null ? null : ink(cell.getBox().getForeground(), dark);
@@ -92,7 +105,7 @@ public final class RichTitleResolver {
                TextRun text = (TextRun) run;
                String shown = RichTitleText.runText(text, titleFormat);
                Font font = font(run, titleFormat, true);
-               Color color = ink(run, inherited, dark);
+               Color color = ink(run, inherited, dark, colors);
 
                if(text.isValueRun()) {
                   content.put(run.getId(), RunContent.value(
@@ -104,9 +117,21 @@ public final class RichTitleResolver {
                }
             }
             else if(run instanceof SymbolRun) {
-               content.put(run.getId(), RunContent.symbol(
-                  ((SymbolRun) run).direction(), font(run, titleFormat, false),
-                  ink(run, inherited, dark)));
+               SymbolRun symbol = (SymbolRun) run;
+               Font font = font(run, titleFormat, false);
+
+               if(symbol.getShape() == SymbolShape.INFO) {
+                  if(!export) {
+                     Color ink = ink(run, Tone.MUTED.ink(dark), dark, colors);
+                     content.put(run.getId(), RunContent.info(
+                        font, ink, symbol.getTooltipText(),
+                        RichTitleText.infoLabel(cell, run, titleFormat)));
+                  }
+               }
+               else {
+                  content.put(run.getId(), RunContent.symbol(
+                     symbol.direction(), font, ink(run, inherited, dark, colors)));
+               }
             }
          }
       }
@@ -191,11 +216,16 @@ public final class RichTitleResolver {
                               run.leadingDirection());
    }
 
-   private static Color ink(TitleRun run, Color inherited, boolean dark) {
+   private static Color ink(TitleRun run, Color inherited, boolean dark, SeriesColors series) {
       RunHighlight match = run.getMatch();
       RunColor fg = match != null && match.getRunForeground() != null ?
          match.getRunForeground() : run.getForeground();
       Color color = ink(fg, dark);
+
+      if(color == null && fg != null && fg.getSeries() != null) {
+         color = series.colorOf(fg.getSeries());
+      }
+
       return color == null ? inherited : color;
    }
 

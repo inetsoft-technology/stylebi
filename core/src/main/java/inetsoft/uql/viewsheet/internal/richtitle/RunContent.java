@@ -29,12 +29,15 @@ public final class RunContent {
     * Text content.
     */
    public RunContent(String text, Font font, Color color) {
-      this(RunKind.TEXT, text, font, color, null, null, null, 0, false);
+      this(RunKind.TEXT, text, font, color, null, null, null, 0, false, null, null);
    }
 
    private RunContent(RunKind kind, String text, Font font, Color color, Color fill,
-                      SymbolShape shape, String compact, float floor, boolean valueRun)
+                      SymbolShape shape, String compact, float floor, boolean valueRun,
+                      String tooltip, String label)
    {
+      this.tooltip = tooltip;
+      this.label = label;
       this.compact = compact;
       this.floor = floor;
       this.valueRun = valueRun;
@@ -51,7 +54,18 @@ public final class RunContent {
     * @param font the font whose size sizes the symbol.
     */
    public static RunContent symbol(SymbolShape shape, Font font, Color ink) {
-      return new RunContent(RunKind.SYMBOL, null, font, ink, null, shape, null, 0, false);
+      return new RunContent(RunKind.SYMBOL, null, font, ink, null, shape, null, 0, false,
+                            null, null);
+   }
+
+   /**
+    * An info symbol.
+    * @param tooltip the tooltip text.
+    * @param label the text the symbol is about, or null.
+    */
+   public static RunContent info(Font font, Color ink, String tooltip, String label) {
+      return new RunContent(RunKind.SYMBOL, null, font, ink, null, SymbolShape.INFO, null, 0,
+                            false, tooltip, label);
    }
 
    /**
@@ -60,7 +74,8 @@ public final class RunContent {
    public static RunContent badge(String text, Font font, Color ink, Color fill,
                                   SymbolShape leading)
    {
-      return new RunContent(RunKind.BADGE, text, font, ink, fill, leading, null, 0, false);
+      return new RunContent(RunKind.BADGE, text, font, ink, fill, leading, null, 0, false,
+                            null, null);
    }
 
    /**
@@ -72,7 +87,8 @@ public final class RunContent {
    public static RunContent value(String text, String compact, Font font, Color color,
                                   float floor)
    {
-      return new RunContent(RunKind.TEXT, text, font, color, null, null, compact, floor, true);
+      return new RunContent(RunKind.TEXT, text, font, color, null, null, compact, floor, true,
+                            null, null);
    }
 
    public boolean isValueRun() {
@@ -129,6 +145,20 @@ public final class RunContent {
       return shape;
    }
 
+   /**
+    * @return an info symbol's tooltip text, or null.
+    */
+   public String getTooltip() {
+      return tooltip;
+   }
+
+   /**
+    * @return the text an info symbol is about, or null.
+    */
+   public String getLabel() {
+      return label;
+   }
+
    @Override
    public boolean equals(Object obj) {
       if(this == obj) {
@@ -143,12 +173,14 @@ public final class RunContent {
       return kind == c.kind && valueRun == c.valueRun &&
          Float.compare(floor, c.floor) == 0 && Objects.equals(text, c.text) &&
          Objects.equals(compact, c.compact) && Objects.equals(font, c.font) &&
-         Objects.equals(color, c.color) && Objects.equals(fill, c.fill) && shape == c.shape;
+         Objects.equals(color, c.color) && Objects.equals(fill, c.fill) && shape == c.shape &&
+         Objects.equals(tooltip, c.tooltip) && Objects.equals(label, c.label);
    }
 
    @Override
    public int hashCode() {
-      return Objects.hash(kind, text, compact, font, color, fill, shape, floor, valueRun);
+      return Objects.hash(kind, text, compact, font, color, fill, shape, floor, valueRun, tooltip,
+                          label);
    }
 
    private final RunKind kind;
@@ -160,4 +192,6 @@ public final class RunContent {
    private final String compact;
    private final float floor;
    private final boolean valueRun;
+   private final String tooltip;
+   private final String label;
 }

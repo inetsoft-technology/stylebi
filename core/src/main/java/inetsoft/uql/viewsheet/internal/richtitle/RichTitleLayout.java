@@ -326,6 +326,8 @@ public final class RichTitleLayout {
          seg.compact = rc.getCompactText();
          seg.floor = rc.getFloor();
          seg.ownFont = seg.font;
+         seg.tooltip = rc.getTooltip();
+         seg.label = rc.getLabel();
          seg.measureText(m);
 
          if(seg.kind == RunKind.SYMBOL) {
@@ -691,6 +693,11 @@ public final class RichTitleLayout {
 
       ResolvedRun resolve(int x, int lineAscent) {
          if(kind == RunKind.SYMBOL) {
+            if(shape == SymbolShape.INFO) {
+               return ResolvedRun.info(shape, font, color, x, lineAscent - metrics.lift(shape),
+                                       metrics.size, tooltip, label);
+            }
+
             return ResolvedRun.symbol(shape, font, color, x, lineAscent - metrics.lift(shape),
                                       metrics.size);
          }
@@ -722,6 +729,9 @@ public final class RichTitleLayout {
       Metrics metrics;
       // a symbol's shape or a badge's leading symbol
       SymbolShape shape;
+      // an info symbol's tooltip text and the text it is about
+      String tooltip;
+      String label;
       Color fill;
       int textX;
       int textHeight;

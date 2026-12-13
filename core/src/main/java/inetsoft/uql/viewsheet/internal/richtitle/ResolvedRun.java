@@ -36,13 +36,16 @@ public final class ResolvedRun implements Serializable {
    public ResolvedRun(String text, Font font, Color color, int x, int top, int width,
                       int height, int ascent)
    {
-      this(RunKind.TEXT, text, font, color, x, top, width, height, ascent, null, null);
+      this(RunKind.TEXT, text, font, color, x, top, width, height, ascent, null, null, null,
+           null);
    }
 
    private ResolvedRun(RunKind kind, String text, Font font, Color color, int x, int top,
                        int width, int height, int ascent, SymbolShape shape,
-                       ResolvedBadge badge)
+                       ResolvedBadge badge, String tooltip, String label)
    {
+      this.tooltip = tooltip;
+      this.label = label;
       this.kind = kind;
       this.text = text;
       this.font = font;
@@ -62,7 +65,18 @@ public final class ResolvedRun implements Serializable {
    public static ResolvedRun symbol(SymbolShape shape, Font font, Color ink, int x, int top,
                                     int size)
    {
-      return new ResolvedRun(RunKind.SYMBOL, "", font, ink, x, top, size, size, 0, shape, null);
+      return new ResolvedRun(RunKind.SYMBOL, "", font, ink, x, top, size, size, 0, shape, null, null,
+                             null);
+   }
+
+   /**
+    * An info symbol with its tooltip and the text it is about.
+    */
+   public static ResolvedRun info(SymbolShape shape, Font font, Color ink, int x, int top,
+                                  int size, String tooltip, String label)
+   {
+      return new ResolvedRun(RunKind.SYMBOL, "", font, ink, x, top, size, size, 0, shape, null,
+                             tooltip, label);
    }
 
    /**
@@ -72,7 +86,7 @@ public final class ResolvedRun implements Serializable {
                                    int width, int height, int ascent, ResolvedBadge badge)
    {
       return new ResolvedRun(RunKind.BADGE, text, font, ink, x, top, width, height, ascent,
-                             null, badge);
+                             null, badge, null, null);
    }
 
    /**
@@ -156,6 +170,22 @@ public final class ResolvedRun implements Serializable {
       return badge;
    }
 
+   /**
+    * @return an info symbol's tooltip text, or null.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public String getTooltip() {
+      return tooltip;
+   }
+
+   /**
+    * @return the text an info symbol is about, or null.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public String getLabel() {
+      return label;
+   }
+
    private final RunKind kind;
    private final String text;
    private final Font font;
@@ -167,4 +197,6 @@ public final class ResolvedRun implements Serializable {
    private final int ascent;
    private final SymbolShape shape;
    private final ResolvedBadge badge;
+   private final String tooltip;
+   private final String label;
 }

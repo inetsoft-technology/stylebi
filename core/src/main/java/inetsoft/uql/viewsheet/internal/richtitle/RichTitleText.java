@@ -82,11 +82,41 @@ public final class RichTitleText {
     * @return the text of a cell: its lines joined with a space, a line's runs as written.
     */
    public static String cellText(TitleCell cell, VSCompositeFormat titleFormat) {
+      return cellText(cell.getRuns(), titleFormat);
+   }
+
+   /**
+    * @return the text an info symbol is about: the cell's runs before it, back to the previous
+    *         info symbol or the cell start, as one trimmed line; null when blank.
+    */
+   public static String infoLabel(TitleCell cell, TitleRun info,
+                                  VSCompositeFormat titleFormat)
+   {
+      List<TitleRun> before = new ArrayList<>();
+
+      for(TitleRun run : cell.getRuns()) {
+         if(run == info) {
+            break;
+         }
+
+         if(run instanceof SymbolRun && ((SymbolRun) run).getShape() == SymbolShape.INFO) {
+            before.clear();
+         }
+         else {
+            before.add(run);
+         }
+      }
+
+      String text = cellText(before, titleFormat).trim();
+      return text.isEmpty() ? null : text;
+   }
+
+   private static String cellText(List<TitleRun> runs, VSCompositeFormat titleFormat) {
       List<String> lines = new ArrayList<>();
       StringBuilder line = new StringBuilder();
       boolean setOff = false;
 
-      for(TitleRun run : cell.getRuns()) {
+      for(TitleRun run : runs) {
          if(run.isBreakBefore() && line.length() > 0) {
             lines.add(line.toString());
             line.setLength(0);

@@ -341,4 +341,59 @@ class ChartRichTitleResolveTest {
       assertEquals(26, rt.getLaneHeight());
       assertEquals((26 - 8 - rt.getContentHeight()) / 2, rt.getOffsetY());
    }
+
+   @Test
+   void theExportHeightComesFromTheClosedUpLayout() {
+      ChartVSAssemblyInfo info = marked();
+      Font font = new Font("Dialog", Font.PLAIN, 14);
+      RichTitle title = new RichTitle();
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.AUTO, TitleColumn.Align.END));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      TitleCell wrap = new TitleCell(0, 0);
+      wrap.setMaxLines(2);
+      TextRun text = new TextRun("r1", LONG_TEXT);
+      text.setFont(font);
+      wrap.getRuns().add(text);
+      TitleCell side = new TitleCell(0, 1);
+      SymbolRun symbol = new SymbolRun("r2", SymbolShape.INFO);
+      symbol.setFont(font);
+      symbol.setTooltipValue("About this title");
+      side.getRuns().add(symbol);
+      title.getCells().add(wrap);
+      title.getCells().add(side);
+      info.setRichTitle(title);
+      int lane = (int) Math.ceil(M.width(LONG_TEXT, font)) + 2;
+      info.setPixelSize(new Dimension(lane + 40, 300));
+      int width = info.getPixelSize().width;
+      assertTrue(info.getTitleHeight(width, true) < info.getTitleHeight(width, false));
+      assertEquals(info.getTitleHeight(width, true), info.getExportTitleHeight());
+   }
+
+   @Test
+   void aSeriesColourChangeMissesTheCache() {
+      ChartVSAssemblyInfo info = marked();
+      RichTitle title = oneRun(null, null);
+      SeriesKey west = SeriesKey.value("Region", "West");
+      title.getCells().get(0).getRuns().get(0).setForeground(RunColor.series(west));
+      info.setRichTitle(title);
+      info.setSeriesColors(key -> new Color(0x112233));
+      ResolvedRichTitle before = info.resolveRichTitle();
+      assertEquals("#112233", first(before).getColor());
+      info.setSeriesColors(key -> new Color(0x445566));
+      ResolvedRichTitle after = info.resolveRichTitle();
+      assertNotSame(before, after);
+      assertEquals("#445566", first(after).getColor());
+   }
+
+   @Test
+   void aPlainChartIgnoresTheExportFlag() {
+      ChartVSAssemblyInfo info = marked();
+
+      for(int w : new int[] { 100, 400, 2000 }) {
+         assertEquals(info.getTitleHeight(w), info.getTitleHeight(w, true));
+      }
+
+      assertEquals(info.getTitleHeight(), info.getExportTitleHeight());
+   }
 }

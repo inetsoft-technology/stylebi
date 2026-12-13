@@ -3600,11 +3600,21 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     * @return the resolved title, or null unless the rich title is active.
     */
    public ResolvedRichTitle resolveRichTitle(boolean dark) {
+      return resolveRichTitle(dark, false);
+   }
+
+   /**
+    * Resolve the rich title at the lane width of the chart's own pixel size for a given look.
+    * @param dark true to resolve tones for a dark chart.
+    * @param export true to leave out the info symbols, as an export draws it.
+    * @return the resolved title, or null unless the rich title is active.
+    */
+   public ResolvedRichTitle resolveRichTitle(boolean dark, boolean export) {
       if(!isRichTitleActive()) {
          return null;
       }
 
-      return resolveRichTitle(getRichTitleLaneWidth(getPixelSize().width), dark);
+      return resolveRichTitle(getRichTitleLaneWidth(getPixelSize().width), dark, export);
    }
 
    /**
@@ -3623,6 +3633,17 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     * @return the resolved title, or null unless the rich title is active.
     */
    public ResolvedRichTitle resolveRichTitle(int laneWidth, boolean dark) {
+      return resolveRichTitle(laneWidth, dark, false);
+   }
+
+   /**
+    * Resolve the rich title at a given lane width for a given look.
+    * @param laneWidth the width of the lane's content box.
+    * @param dark true to resolve tones for a dark chart.
+    * @param export true to leave out the info symbols, as an export draws it.
+    * @return the resolved title, or null unless the rich title is active.
+    */
+   public ResolvedRichTitle resolveRichTitle(int laneWidth, boolean dark, boolean export) {
       if(!isRichTitleActive()) {
          return null;
       }
@@ -3632,7 +3653,8 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       RichTitle rt = getRichTitle();
       Insets insets = getRichTitleInsets(titleFormat);
       int minHeight = VSDensityDefaults.titleHeight(VizContext.of(this));
-      Map<String, RunContent> content = RichTitleResolver.content(rt, titleFormat, dark);
+      Map<String, RunContent> content = RichTitleResolver.content(
+         rt, titleFormat, dark, getSeriesColors(), export);
 
       synchronized(this) {
          if(richTitleCache == null) {
@@ -3652,8 +3674,31 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     * @return the height of the rich title lane at that width, or the title height.
     */
    public int getTitleHeight(int objectWidth) {
+      return getTitleHeight(objectWidth, false);
+   }
+
+   /**
+    * Get the title height when the chart is drawn at a given width.
+    * @param objectWidth the width the chart is drawn at.
+    * @param export true for the export layout, which leaves out info symbols.
+    * @return the height of the rich title lane at that width, or the title height.
+    */
+   public int getTitleHeight(int objectWidth, boolean export) {
       if(isRichTitleActive() && !isUserTitleHeight()) {
-         return resolveRichTitle(getRichTitleLaneWidth(objectWidth)).getLaneHeight();
+         return resolveRichTitle(getRichTitleLaneWidth(objectWidth),
+                                 VizContext.of(this).dark, export).getLaneHeight();
+      }
+
+      return getTitleHeight();
+   }
+
+   /**
+    * Get the title height of an export, drawn at the chart's own width.
+    * @return the height of the rich title lane without info symbols, or the title height.
+    */
+   public int getExportTitleHeight() {
+      if(isTitleVisible() && isRichTitleActive()) {
+         return getTitleHeight(getPixelSize().width, true);
       }
 
       return getTitleHeight();
@@ -3665,8 +3710,18 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     * @return the height of the rich title lane at that width, or the title height.
     */
    public int getTitleHeightAtLane(int laneWidth) {
+      return getTitleHeightAtLane(laneWidth, false);
+   }
+
+   /**
+    * Get the title height when the rich title lane's content box has a given width.
+    * @param laneWidth the width of the lane's content box.
+    * @param export true for the export layout, which leaves out info symbols.
+    * @return the height of the rich title lane at that width, or the title height.
+    */
+   public int getTitleHeightAtLane(int laneWidth, boolean export) {
       if(isRichTitleActive() && !isUserTitleHeight()) {
-         return resolveRichTitle(laneWidth).getLaneHeight();
+         return resolveRichTitle(laneWidth, VizContext.of(this).dark, export).getLaneHeight();
       }
 
       return getTitleHeight();

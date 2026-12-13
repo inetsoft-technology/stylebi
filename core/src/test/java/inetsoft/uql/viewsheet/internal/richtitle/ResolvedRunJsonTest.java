@@ -84,4 +84,32 @@ class ResolvedRunJsonTest {
       assertEquals(5, leading.get("top").asInt());
       assertEquals(8, leading.get("width").asInt());
    }
+
+   @Test
+   void anInfoRunWritesTooltipAndLabel() {
+      JsonNode json = mapper.valueToTree(
+         ResolvedRun.info(SymbolShape.INFO, F10, Color.BLACK, 5, 2, 8, "About it", "Revenue"));
+      assertEquals("symbol", json.get("kind").asText());
+      assertEquals(SymbolShape.INFO.svgPath(), json.get("path").asText());
+      assertEquals("About it", json.get("tooltip").asText());
+      assertEquals("Revenue", json.get("label").asText());
+      JsonNode bare = mapper.valueToTree(
+         ResolvedRun.info(SymbolShape.INFO, F10, Color.BLACK, 5, 2, 8, "About it", null));
+      assertFalse(bare.has("label"));
+   }
+
+   @Test
+   void otherRunsWriteNeither() {
+      JsonNode text = mapper.valueToTree(new ResolvedRun("A", F10, Color.BLACK, 0, 0, 5, 14, 10));
+      JsonNode symbol = mapper.valueToTree(
+         ResolvedRun.symbol(SymbolShape.UP, F10, Color.BLACK, 13, 2, 8));
+      JsonNode badge = mapper.valueToTree(
+         ResolvedRun.badge("OK", F10, Color.BLACK, 18, 0, 22, 20, 10,
+                           new ResolvedBadge(PILL, 10, 6, 3, 14, null)));
+
+      for(JsonNode json : new JsonNode[] { text, symbol, badge }) {
+         assertFalse(json.has("tooltip"));
+         assertFalse(json.has("label"));
+      }
+   }
 }

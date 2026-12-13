@@ -18,6 +18,8 @@
 package inetsoft.uql.viewsheet.internal.richtitle;
 
 import org.junit.jupiter.api.Tag;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import java.awt.Color;
@@ -968,4 +970,37 @@ class RichTitleLayoutTest {
       assertEquals(new Color(0xFBF1CC), at(layout(400, false), 0, 0).getBackgroundColor());
       assertEquals(new Color(0xFBF1CC), at(layout(400), 0, 0).getBackgroundColor());
    }
-}
+   @Test
+   void anInfoRunCarriesItsTooltipAndLabelToTheResolvedRun() throws Exception {
+      TitleCell cell = fillCell();
+      run(cell, "Net revenue retention", F10, false);
+      String id = "r" + nextId++;
+      cell.getRuns().add(new SymbolRun(id, SymbolShape.INFO));
+      content.put(id, RunContent.info(F10, Color.GRAY, "Trailing twelve months",
+                                      "Net revenue retention"));
+      run(cell, " 112%", F10, false);
+      ResolvedRun found = null;
+
+      for(ResolvedRun r : firstLine(layout(400)).getRuns()) {
+         if("symbol".equals(r.getKind())) {
+            found = r;
+         }
+      }
+
+      assertNotNull(found);
+      assertEquals(SymbolShape.INFO.svgPath(), found.getPath());
+      assertEquals("Trailing twelve months", found.getTooltip());
+      assertEquals("Net revenue retention", found.getLabel());
+      JsonNode json = new ObjectMapper().valueToTree(layout(400));
+      boolean seen = false;
+
+      for(JsonNode r : json.get("cells").get(0).get("lines").get(0).get("runs")) {
+         if(r.has("kind") && "symbol".equals(r.get("kind").asText())) {
+            assertEquals("Trailing twelve months", r.get("tooltip").asText());
+            assertEquals("Net revenue retention", r.get("label").asText());
+            seen = true;
+         }
+      }
+
+      assertTrue(seen);
+   }}

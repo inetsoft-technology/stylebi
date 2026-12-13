@@ -355,4 +355,40 @@ class RichTitleTextTest {
       format.getUserDefinedFormat().setFormatExtentValue(pattern);
       return format;
    }
-}
+   private static SymbolRun info(String tooltip) {
+      SymbolRun run = new SymbolRun("i" + tooltip, SymbolShape.INFO);
+      run.setTooltipValue(tooltip);
+      return run;
+   }
+
+   @Test
+   void anInfoLabelStopsAtThePreviousInfoEvenAHiddenOne() {
+      TitleCell cell = new TitleCell(0, 0);
+      TextRun gone = new TextRun("g", "gone");
+      gone.setDriver("=driver");
+      gone.setHideWhenEmpty(true);
+      TitleRun first = info("one");
+      SymbolRun hiddenInfo = new SymbolRun("h", SymbolShape.INFO);
+      TitleRun last = info("two");
+      TextRun second = new TextRun("s", "B");
+      cell.getRuns().addAll(java.util.List.of(
+         new TextRun("a", "Revenue "), gone, new SymbolRun("u", SymbolShape.UP),
+         new TextRun("b", " Q3"), first, new TextRun("c", "A"), hiddenInfo, second, last));
+      assertEquals("Revenue up Q3", RichTitleText.infoLabel(cell, first, null));
+      assertEquals("B", RichTitleText.infoLabel(cell, last, null));
+   }
+
+   @Test
+   void anInfoLabelJoinsLinesWithASpaceAndIsNullWhenBlank() {
+      TitleCell cell = new TitleCell(0, 0);
+      TextRun x = new TextRun("x", "Net");
+      TextRun y = new TextRun("y", "retention");
+      y.setBreakBefore(true);
+      TitleRun at = info("tip");
+      cell.getRuns().addAll(java.util.List.of(x, y, at));
+      assertEquals("Net retention", RichTitleText.infoLabel(cell, at, null));
+      TitleCell start = new TitleCell(0, 0);
+      TitleRun lone = info("tip");
+      start.getRuns().add(lone);
+      assertNull(RichTitleText.infoLabel(start, lone, null));
+   }}
