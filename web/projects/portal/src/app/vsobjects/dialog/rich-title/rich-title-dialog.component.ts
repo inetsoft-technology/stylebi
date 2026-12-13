@@ -36,12 +36,13 @@ import {
 } from "./rich-title-draft";
 import {
    addColumn, addRow, addRun, canMoveRun, capMessage, coveringCell, deleteColumn, deleteRow,
-   deleteRun, moveRun, RICH_TITLE_CAPS, rowEntries, RowEntry
+   deleteRun, isInfoSymbol, moveRun, RICH_TITLE_CAPS, rowEntries, RowEntry
 } from "./rich-title-draft-ops";
 import { RichTitleCellPane } from "./rich-title-cell-pane.component";
 import { RichTitleHighlightPane } from "./rich-title-highlight-pane.component";
 import { RichTitleRowPane } from "./rich-title-row-pane.component";
 import { RichTitleRunPane } from "./rich-title-run-pane.component";
+import { RichTitleTitlePane } from "./rich-title-title-pane.component";
 
 const PREVIEW_URI = "../api/composer/vs/rich-title/preview/";
 const TONES_URI = "../api/composer/vs/rich-title/tones";
@@ -64,7 +65,7 @@ export type RichTitleSelection =
    styleUrls: ["rich-title-dialog.component.scss"],
    imports: [
       FormsModule, ModalHeaderComponent, VSRichTitle, RichTitleRunPane, RichTitleHighlightPane,
-      RichTitleCellPane, RichTitleRowPane
+      RichTitleCellPane, RichTitleRowPane, RichTitleTitlePane
    ]
 })
 export class RichTitleDialog implements OnInit, OnDestroy {
@@ -83,6 +84,7 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    selectedColumn: number = -1;
    preview: RichTitlePreviewModel = null;
    previewError: string = null;
+   hideColorLegend: boolean = false;
    // true sends at once, false after the delay
    private queue = new Subject<boolean>();
    private subscription: Subscription;
@@ -433,12 +435,29 @@ export class RichTitleDialog implements OnInit, OnDestroy {
       }
    }
 
+   isInfo(run: RichTitleRunDraft): boolean {
+      return isInfoSymbol(run);
+   }
+
+   // applied on OK; the offer leaving keeps it
+   setHideColorLegend(on: boolean): void {
+      this.hideColorLegend = on;
+   }
+
    ok(): void {
       // never blocked: a failed preview leaves the last flat text
-      const emit = () => this.onCommit.emit({
-         draft: this.draft, toPlain: false, plainValue: null,
-         flatText: this.preview?.flatText ?? null
-      });
+      const emit = () => {
+         const result: RichTitleDialogResult = {
+            draft: this.draft, toPlain: false, plainValue: null,
+            flatText: this.preview?.flatText ?? null
+         };
+
+         if(this.hideColorLegend) {
+            result.hideColorLegend = true;
+         }
+
+         this.onCommit.emit(result);
+      };
 
       if(this.answered) {
          emit();

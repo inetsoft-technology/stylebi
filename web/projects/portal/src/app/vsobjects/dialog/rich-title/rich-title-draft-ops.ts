@@ -20,6 +20,7 @@ import {
 } from "./rich-title-draft";
 
 export const RICH_TITLE_CAPS = { rows: 6, columns: 4, runsPerCell: 12 };
+export const SERIES_PREFIX = "series:";
 
 export interface RowEntry {
    row: number;
@@ -59,6 +60,8 @@ function shapeLabel(shape: RichTitleShape | null | undefined): string {
       return "_#(js:Flat)";
    case "DOT":
       return "_#(js:Dot)";
+   case "INFO":
+      return "_#(js:Info)";
    default:
       return "_#(js:Auto)";
    }
@@ -144,9 +147,15 @@ export function convertRun(run: RichTitleRunDraft, type: RichTitleRunType): void
       return;
    }
 
+   // a badge's colours are never a series
    if(type === "badge") {
       run.foreground = null;
       run.background = null;
+
+      // an info symbol never leads a badge
+      if(run.shape === "INFO") {
+         run.shape = null;
+      }
    }
    else if(run.type === "badge") {
       run.background = null;
@@ -161,6 +170,50 @@ export function convertRun(run: RichTitleRunDraft, type: RichTitleRunType): void
    }
 
    run.type = type;
+
+   // only an info symbol has a tooltip
+   if(run.tooltip != null && !isInfoSymbol(run)) {
+      run.tooltip = null;
+   }
+}
+
+export function isInfoSymbol(run: RichTitleRunDraft | null | undefined): boolean {
+   return !!run && run.type === "symbol" && run.shape === "INFO";
+}
+
+function isSeriesColor(color: string | null | undefined): boolean {
+   return !!color && color.startsWith(SERIES_PREFIX);
+}
+
+function hasDotBefore(cell: RichTitleCellDraft, run: RichTitleRunDraft): boolean {
+   const before = cell.runs[cell.runs.indexOf(run) - 1];
+   return !!before && before.type === "symbol" && before.shape === "DOT" &&
+      before.foreground === run.foreground;
+}
+
+/** True when a series-bound text run has no dot of its series directly before it. */
+export function showsSeriesDot(cell: RichTitleCellDraft, run: RichTitleRunDraft): boolean {
+   return run.type === "text" && isSeriesColor(run.foreground) && !hasDotBefore(cell, run);
+}
+
+export function insertSeriesDot(draft: RichTitleDraft, cell: RichTitleCellDraft,
+                                run: RichTitleRunDraft): boolean
+{
+   const index = cell.runs.indexOf(run);
+
+   if(index < 0 || cell.runs.length >= RICH_TITLE_CAPS.runsPerCell || hasDotBefore(cell, run)) {
+      return false;
+   }
+
+   const dot: RichTitleRunDraft = {
+      type: "symbol", id: newRunId(draft), value: "", nullText: null, format: null, font: null,
+      foreground: run.foreground, breakBefore: run.breakBefore, shape: "DOT", driver: null,
+      background: null, hideWhenEmpty: !!run.hideWhenEmpty
+   };
+   // the dot starts the run's line
+   run.breakBefore = false;
+   cell.runs.splice(index, 0, dot);
+   return true;
 }
 
 /** True when any column the cell spans is FILL. */

@@ -16,20 +16,25 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { Component, EventEmitter, Input, Output, ViewChild } from "@angular/core";
-import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
+import { NgbModal, NgbModalOptions } from "@ng-bootstrap/ng-bootstrap";
 import { FontInfo, FormatInfoModel } from "../../../common/data/format-info-model";
+import { FormulaType } from "../../../common/data/formula-type";
 import { ComponentTool } from "../../../common/util/component-tool";
 import { FormattingPane } from "../../../format/objects/formatting-pane.component";
 import { DynamicComboBox } from "../../../widget/dynamic-combo-box/dynamic-combo-box.component";
 import { ScriptPaneTreeModel } from "../../../widget/dialog/script-pane/script-pane-tree-model";
 import { FontPane } from "../../../widget/font-pane/font-pane.component";
 import {
+   FormulaEditorDialog
+} from "../../../widget/formula-editor/formula-editor-dialog.component";
+import {
    RichTitleCellDraft, RichTitleDraft, RichTitlePolarity, RichTitleRunDraft, RichTitleRunType,
-   RichTitleShape, RichTitleTone
+   RichTitleSeriesOption, RichTitleShape, RichTitleTone
 } from "./rich-title-draft";
 import { replaceWithPair, setPolarity, showsDriver, showsLeadingDriver } from "./rich-title-rule-ops";
 import {
-   capMessage, convertRun, coveringCell, moveRunToColumn, RICH_TITLE_CAPS
+   capMessage, convertRun, coveringCell, insertSeriesDot, isInfoSymbol, moveRunToColumn,
+   RICH_TITLE_CAPS, showsSeriesDot
 } from "./rich-title-draft-ops";
 import { BadgeColors, RichTitleBadgeColorField } from "./rich-title-badge-color-field.component";
 import { RichTitleColorField } from "./rich-title-color-field.component";
@@ -41,8 +46,12 @@ export const SHAPES: { value: RichTitleShape, label: string }[] = [
    { value: "UP", label: "_#(js:Up)" },
    { value: "DOWN", label: "_#(js:Down)" },
    { value: "FLAT", label: "_#(js:Flat)" },
-   { value: "DOT", label: "_#(js:Dot)" }
+   { value: "DOT", label: "_#(js:Dot)" },
+   { value: "INFO", label: "_#(js:Info)" }
 ];
+
+// an info symbol never leads a badge
+const LEADING_SHAPES = SHAPES.filter(s => s.value !== "INFO");
 
 export interface RunColumnOption {
    index: number;
@@ -65,15 +74,80 @@ export class RichTitleRunPane {
    @Input() variableValues: string[] = [];
    @Input() scriptTreeModel: ScriptPaneTreeModel = null;
    readonly shapes = SHAPES;
+   readonly leadingShapes = LEADING_SHAPES;
    @Input() tones: RichTitleTone[] = [];
    @Input() dark: boolean = false;
+   @Input() series: RichTitleSeriesOption[] = null;
    @Output() changed = new EventEmitter<void>();
    @ViewChild("valueBox") valueBox: DynamicComboBox;
    @ViewChild("driverBox") driverBox: DynamicComboBox;
    readonly showsDriver = showsDriver;
    readonly showsLeadingDriver = showsLeadingDriver;
+   // the run whose dot the cap refused
+   private dotBlocked: RichTitleRunDraft = null;
 
    constructor(private modalService: NgbModal) {
+   }
+
+   get isInfo(): boolean {
+      return isInfoSymbol(this.run);
+   }
+
+   get showsAddDot(): boolean {
+      return showsSeriesDot(this.cell, this.run);
+   }
+
+   get dotCapNote(): string | null {
+      const full = !!this.cell && this.cell.runs.length >= RICH_TITLE_CAPS.runsPerCell;
+      return full && !!this.dotBlocked && this.dotBlocked === this.run ?
+         capMessage("runs") : null;
+   }
+
+   addDot(): void {
+      if(insertSeriesDot(this.draft, this.cell, this.run)) {
+         this.dotBlocked = null;
+         this.changed.emit();
+      }
+      else {
+         this.dotBlocked = this.run;
+      }
+   }
+
+   setTooltip(text: string): void {
+      this.run.tooltip = text == null || text === "" ? null : text;
+      this.changed.emit();
+   }
+
+   editTooltip(): void {
+      const text = this.run.tooltip || "";
+      const options: NgbModalOptions = { windowClass: "formula-dialog", backdrop: "static" };
+      const dialog: FormulaEditorDialog = ComponentTool.showDialog(this.modalService,
+         FormulaEditorDialog, (result: any) => {
+            const expression: string = (result?.expression || "").trim();
+
+            // an empty result keeps literal text and clears an expression
+            if(expression === "") {
+               if(text.startsWith("=")) {
+                  this.setTooltip(null);
+               }
+
+               return;
+            }
+
+            this.setTooltip(expression.startsWith("=") ? expression : "=" + expression);
+         }, options);
+      dialog.resizeable = true;
+      dialog.vsId = this.vsId;
+      // literal text is no expression to start from
+      dialog.expression = text.startsWith("=") ? text.substring(1) : "";
+      dialog.nameVisible = false;
+      dialog.returnTypeVisible = false;
+      dialog.isCondition = true;
+      dialog.columnTreeRoot = this.scriptTreeModel?.columnTree;
+      dialog.functionTreeRoot = this.scriptTreeModel?.functionTree;
+      dialog.operatorTreeRoot = this.scriptTreeModel?.operatorTree;
+      dialog.scriptDefinitions = this.scriptTreeModel?.scriptDefinitions;
+      dialog.formulaType = FormulaType.SCRIPT;
    }
 
    async setPolarity(select: HTMLSelectElement): Promise<void> {

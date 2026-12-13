@@ -10,3 +10,17 @@
   flex: 1 1 50%;
   height: 100%;
 }
+
+.rich-title-swatch-fill {
+  flex: 1 1 100%;
+  height: 100%;
+}
+
+.rich-title-series-list {
+  max-height: 12rem;
+  overflow-y: auto;
+}
+
+.rich-title-series-group + .rich-title-series-group {
+  margin-top: 0.25rem;
+}

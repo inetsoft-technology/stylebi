@@ -30,10 +30,46 @@
   }
   <button type="button" class="btn btn-sm btn-outline-secondary rich-title-color-choice"
     [class.active]="isCustom" [attr.aria-pressed]="isCustom" (click)="chooseCustom()">_#(js:Custom colour)…</button>
+  @if (showsSeries) {
+    <button type="button" class="btn btn-sm btn-outline-secondary rich-title-color-choice"
+      [class.active]="isSeries" [disabled]="!hasSeriesList"
+      [attr.aria-expanded]="hasSeriesList ? seriesOpen : null"
+      [attr.aria-controls]="seriesOpen && hasSeriesList ? listId : null"
+      (click)="toggleSeries()">_#(js:Series)</button>
+  }
 </div>
 @if (isCustom) {
   <div class="d-flex align-items-center gap-2 mt-1">
     <color-editor [color]="color" (colorChange)="pick($event)"></color-editor>
     <small class="text-muted">_#(js:Stays the same in dark mode.)</small>
+  </div>
+}
+@if (isSeries) {
+  <div class="d-flex align-items-center gap-2 mt-1 rich-title-series-bound">
+    <span class="rich-title-swatch d-inline-flex align-middle"><span
+      class="rich-title-swatch-fill" [style.background]="boundSeries?.color"></span></span>
+    <span>{{boundLabel}}</span>
+  </div>
+  @if (boundSeries && !boundSeries.fixed) {
+    <small class="d-block text-muted">_#(js:Series colours are most reliable with a fixed colour mapping.)</small>
+  }
+}
+@if (seriesOpen && hasSeriesList) {
+  <div class="rich-title-series-list mt-1" [id]="listId">
+    @for (group of seriesGroups; track group.key) {
+      <div class="rich-title-series-group" role="group" [attr.aria-label]="group.label">
+        <div class="rich-title-series-heading small text-muted">{{group.label}}</div>
+        <div class="d-flex flex-wrap gap-1">
+          @for (option of group.options; track option.key) {
+            <button type="button" class="btn btn-sm btn-outline-secondary rich-title-series-option"
+              [class.active]="isSeriesSelected(option)" [attr.aria-pressed]="isSeriesSelected(option)"
+              (click)="chooseSeries(option)">
+              <span class="rich-title-swatch d-inline-flex align-middle me-1"><span
+                class="rich-title-swatch-fill" [style.background]="option.color"></span></span>{{option.label}}
+            </button>
+          }
+        </div>
+      </div>
+    }
   </div>
 }

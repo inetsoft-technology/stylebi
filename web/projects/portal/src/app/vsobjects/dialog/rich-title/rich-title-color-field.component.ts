@@ -17,10 +17,73 @@
  */
 import { Component, EventEmitter, HostBinding, Input, Output } from "@angular/core";
 import { ColorEditor } from "../../../widget/color-picker/color-editor.component";
-import { RichTitleTone } from "./rich-title-draft";
+import { RichTitleSeriesOption, RichTitleTone } from "./rich-title-draft";
+import { SERIES_PREFIX } from "./rich-title-draft-ops";
 
 const DEFAULT_COLOR = "#000000";
 const TONE_PREFIX = "tone:";
+let nextListId = 0;
+
+export interface RichTitleSeriesGroup {
+   key: string;
+   label: string;
+   options: RichTitleSeriesOption[];
+}
+
+// measures first, then one group per field and aggregate in list order
+function groupSeries(series: RichTitleSeriesOption[]): RichTitleSeriesGroup[] {
+   const measures: RichTitleSeriesGroup =
+      { key: "measures", label: "_#(js:Measures)", options: [] };
+   const fields: RichTitleSeriesGroup[] = [];
+
+   for(const option of series) {
+      if(option.measure) {
+         measures.options.push(option);
+         continue;
+      }
+
+      const key = JSON.stringify([option.field, option.aggregate]);
+      let group = fields.find(g => g.key === key);
+
+      if(!group) {
+         group = {
+            key, options: [],
+            label: option.aggregate ? `${option.field} · ${option.aggregate}` : option.field
+         };
+         fields.push(group);
+      }
+
+      group.options.push(option);
+   }
+
+   return measures.options.length > 0 ? [measures, ...fields] : fields;
+}
+
+function decodePart(text: string): string {
+   return decodeURIComponent(text.replace(/\+/g, " "));
+}
+
+// the value, or else the measure, a stored key names
+function storedText(key: string): string {
+   try {
+      const parts: { [name: string]: string } = {};
+
+      for(const part of key.split(";")) {
+         const eq = part.indexOf("=");
+
+         if(eq < 0) {
+            return key;
+         }
+
+         parts[part.substring(0, eq)] = decodePart(part.substring(eq + 1));
+      }
+
+      return parts["v"] ?? parts["m"] ?? key;
+   }
+   catch(e) {
+      return key;
+   }
+}
 
 const TONE_LABELS: { [name: string]: string } = {
    good: "_#(js:Good)",
@@ -41,20 +104,87 @@ export function toneLabel(name: string): string {
    imports: [ColorEditor]
 })
 export class RichTitleColorField {
-   @Input() color: string | null = null;
+   // another colour, e.g. another run's, closes the series list
+   @Input() set color(color: string | null) {
+      if(color !== this._color) {
+         this.seriesOpen = false;
+      }
+
+      this._color = color;
+   }
+
+   get color(): string | null {
+      return this._color;
+   }
+
+   private _color: string | null = null;
    @Input() nullLabel: string = "";
    @Input() label: string = null;
    @Input() role: "text" | "background" = "text";
    @HostBinding("attr.role") readonly hostRole = null;
    @Input() tones: RichTitleTone[] = [];
+   @Input() series: RichTitleSeriesOption[] = null;
    @Output() colorChange = new EventEmitter<string | null>();
+   seriesOpen = false;
+   readonly listId = "rich-title-series-list-" + (++nextListId);
+   private groupsOf: RichTitleSeriesOption[] = null;
+   private groups: RichTitleSeriesGroup[] = [];
 
    get isCustom(): boolean {
       return !!this.color && this.color.startsWith("#");
    }
 
+   get isSeries(): boolean {
+      return !!this.color && this.color.startsWith(SERIES_PREFIX);
+   }
+
    get isNull(): boolean {
-      return !this.color || (!this.isCustom && !this.isTone(this.color));
+      return !this.color || (!this.isCustom && !this.isSeries && !this.isTone(this.color));
+   }
+
+   get hasSeriesList(): boolean {
+      return !!this.series && this.series.length > 0;
+   }
+
+   // a bound colour shows even when the chart lists no series
+   get showsSeries(): boolean {
+      return this.hasSeriesList || this.isSeries;
+   }
+
+   get seriesGroups(): RichTitleSeriesGroup[] {
+      if(this.groupsOf !== this.series) {
+         this.groupsOf = this.series;
+         this.groups = groupSeries(this.series || []);
+      }
+
+      return this.groups;
+   }
+
+   private get boundKey(): string | null {
+      return this.isSeries ? this.color.substring(SERIES_PREFIX.length) : null;
+   }
+
+   get boundSeries(): RichTitleSeriesOption | null {
+      const key = this.boundKey;
+      return key == null ? null : (this.series || []).find(s => s.key === key) || null;
+   }
+
+   get boundLabel(): string {
+      const bound = this.boundSeries;
+      return bound ? bound.label : storedText(this.boundKey || "");
+   }
+
+   isSeriesSelected(option: RichTitleSeriesOption): boolean {
+      return this.boundKey === option.key;
+   }
+
+   toggleSeries(): void {
+      this.seriesOpen = this.hasSeriesList && !this.seriesOpen;
+   }
+
+   chooseSeries(option: RichTitleSeriesOption): void {
+      this.seriesOpen = false;
+      this.colorChange.emit(SERIES_PREFIX + option.key);
    }
 
    get toneNames(): string[] {
@@ -91,14 +221,18 @@ export class RichTitleColorField {
    }
 
    chooseNull(): void {
+      this.seriesOpen = false;
       this.colorChange.emit(null);
    }
 
    chooseTone(name: string): void {
+      this.seriesOpen = false;
       this.colorChange.emit(TONE_PREFIX + name);
    }
 
    chooseCustom(): void {
+      this.seriesOpen = false;
+
       if(!this.isCustom) {
          this.colorChange.emit(DEFAULT_COLOR);
       }

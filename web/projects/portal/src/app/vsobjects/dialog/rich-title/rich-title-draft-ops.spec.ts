@@ -21,8 +21,8 @@ import {
 import {
    addColumn, addRow, addRun, addText, canMoveRun, capMessage, convertRun, coveringCell,
    deleteColumn, deleteRow,
-   deleteRun, draftFromPlain, maxColSpan, maxRowSpan, moveRun, moveRunToColumn, newRunId,
-   RICH_TITLE_CAPS, rowEntries, runLabel, spansFillColumn
+   deleteRun, draftFromPlain, insertSeriesDot, maxColSpan, maxRowSpan, moveRun, moveRunToColumn,
+   newRunId, RICH_TITLE_CAPS, rowEntries, runLabel, showsSeriesDot, spansFillColumn
 } from "./rich-title-draft-ops";
 
 function run(id: string, value: string): RichTitleRunDraft {
@@ -348,6 +348,89 @@ describe("rich title draft ops", () => {
       expect(runLabel(b, 1)).toBe("_#(js:Col) 2 · _#(js:Badge) \"12.4%\"");
       s.shape = "DOWN";
       expect(runLabel(s, 0)).toBe("_#(js:Col) 1 · _#(js:Symbol) _#(js:Down)");
+      s.shape = "INFO";
+      expect(runLabel(s, 0)).toBe("_#(js:Col) 1 · _#(js:Symbol) _#(js:Info)");
+   });
+
+   it("insertSeriesDot respects the cap and never doubles", () => {
+      const draft = fixture();
+      const c = at(draft, 1, 0);
+      const r = c.runs[1];
+      r.foreground = "series:f=Region;v=East";
+      r.hideWhenEmpty = true;
+      r.breakBefore = true;
+      expect(showsSeriesDot(c, r)).toBe(true);
+      expect(insertSeriesDot(draft, c, r)).toBe(true);
+      const dot = c.runs[1];
+      expect(c.runs.map(x => x.id)).toEqual(["r3", "r7", "r4", "r5"]);
+      expect(dot.type).toBe("symbol");
+      expect(dot.shape).toBe("DOT");
+      expect(dot.foreground).toBe("series:f=Region;v=East");
+      expect(dot.hideWhenEmpty).toBe(true);
+      expect(dot.driver).toBeNull();
+      expect(dot.background).toBeNull();
+      expect(dot.value).toBe("");
+      expect(dot.breakBefore).toBe(true);
+      expect(r.breakBefore).toBe(false);
+      expect(draft.runIdMark).toBe(7);
+      expect(showsSeriesDot(c, r)).toBe(false);
+      expect(insertSeriesDot(draft, c, r)).toBe(false);
+      expect(c.runs.length).toBe(4);
+      expect(draft.runIdMark).toBe(7);
+
+      // a dot of another series does not count
+      dot.foreground = "series:f=Region;v=West";
+      expect(showsSeriesDot(c, r)).toBe(true);
+
+      const full = at(draft, 0, 0);
+      full.runs = Array.from({ length: 12 }, (_, i) => run("f" + i, "v"));
+      full.runs[3].foreground = "series:m=Sum%28Sales%29";
+      expect(insertSeriesDot(draft, full, full.runs[3])).toBe(false);
+      expect(full.runs.length).toBe(12);
+   });
+
+   it("showsSeriesDot only under a text run with a series colour", () => {
+      const r = run("a", "v");
+      const c = cell(0, 0, [r]);
+      expect(showsSeriesDot(c, r)).toBe(false);
+      r.foreground = "tone:good";
+      expect(showsSeriesDot(c, r)).toBe(false);
+      r.foreground = "#123456";
+      expect(showsSeriesDot(c, r)).toBe(false);
+      r.foreground = "series:m=Sum%28Sales%29";
+      expect(showsSeriesDot(c, r)).toBe(true);
+      r.type = "symbol";
+      r.shape = "DOT";
+      expect(showsSeriesDot(c, r)).toBe(false);
+      r.type = "badge";
+      expect(showsSeriesDot(c, r)).toBe(false);
+   });
+
+   it("convertRun drops tooltip and a badge's series", () => {
+      const r = run("a", "v");
+      r.type = "symbol";
+      r.shape = "INFO";
+      r.tooltip = "About it";
+      convertRun(r, "text");
+      expect(r.tooltip).toBeNull();
+
+      const b = run("b", "v");
+      b.type = "symbol";
+      b.shape = "INFO";
+      b.tooltip = "About it";
+      convertRun(b, "badge");
+      expect(b.tooltip).toBeNull();
+      // an info symbol never leads a badge
+      expect(b.shape).toBeNull();
+
+      const s = run("s", "v");
+      s.foreground = "series:f=Region;v=East";
+      convertRun(s, "symbol");
+      expect(s.foreground).toBe("series:f=Region;v=East");
+      convertRun(s, "text");
+      expect(s.foreground).toBe("series:f=Region;v=East");
+      convertRun(s, "badge");
+      expect(s.foreground).toBeNull();
    });
 
    it("convertingKeepsTheRules", () => {

@@ -285,9 +285,10 @@ describe("RichTitleRunPane", () => {
       ]);
       const shape = select("rich-title-shape");
       expect(Array.from(shape.options).map(o => o.value))
-         .toEqual(["AUTO", "UP", "DOWN", "FLAT", "DOT"]);
-      expect(Array.from(shape.options).map(o => o.textContent.trim()))
-         .toEqual(["_#(js:Auto)", "_#(js:Up)", "_#(js:Down)", "_#(js:Flat)", "_#(js:Dot)"]);
+         .toEqual(["AUTO", "UP", "DOWN", "FLAT", "DOT", "INFO"]);
+      expect(Array.from(shape.options).map(o => o.textContent.trim())).toEqual([
+         "_#(js:Auto)", "_#(js:Up)", "_#(js:Down)", "_#(js:Flat)", "_#(js:Dot)", "_#(js:Info)"
+      ]);
       expect(Array.from(select("rich-title-size-mode").options).map(o => o.textContent.trim()))
          .toEqual(["_#(js:Title size)", "_#(js:Pixels)"]);
       expect(comp.nativeElement.textContent).toContain("_#(js:Empty means no change.)");
@@ -636,5 +637,198 @@ describe("RichTitleRunPane", () => {
       create();
       expect(comp.nativeElement.textContent).not.toContain("r1");
       expect(comp.nativeElement.querySelector("[value='r1']")).toBeNull();
+   });
+
+   function tooltip(): HTMLTextAreaElement {
+      return comp.nativeElement.querySelector("textarea#rich-title-tooltip");
+   }
+
+   it("INFO shows Tooltip and hides Driver and Hide when empty", () => {
+      symbolRun();
+      expect(tooltip()).toBeNull();
+      pane.run.hideWhenEmpty = true;
+      pane.run.driver = "[x]";
+      choose("rich-title-shape", "INFO");
+      expect(pane.run.shape).toBe("INFO");
+      expect(labels()).toEqual([
+         "_#(js:Type)", "_#(js:Shape)", "_#(js:Tooltip)", "_#(js:Size)", "_#(js:Colour)",
+         "_#(js:Column)", "_#(js:Start a new line)"
+      ]);
+      expect(comp.nativeElement.querySelector("#rich-title-driver")).toBeNull();
+      expect(comp.nativeElement.querySelector("#rich-title-hide-empty")).toBeNull();
+      expect(tooltip()).not.toBeNull();
+      expect(tooltip().labels[0].textContent.trim()).toBe("_#(js:Tooltip)");
+      expect(tooltip().value).toBe("");
+      const before = changed;
+      tooltip().value = "Revenue this month\nfrom customers";
+      tooltip().dispatchEvent(new Event("input"));
+      expect(pane.run.tooltip).toBe("Revenue this month\nfrom customers");
+      tooltip().value = "";
+      tooltip().dispatchEvent(new Event("input"));
+      expect(pane.run.tooltip).toBeNull();
+      expect(changed).toBe(before + 2);
+      // the hidden fields keep their values
+      expect(pane.run.driver).toBe("[x]");
+      expect(pane.run.hideWhenEmpty).toBe(true);
+      choose("rich-title-shape", "AUTO");
+      expect(tooltip()).toBeNull();
+      expect(comp.nativeElement.querySelector("#rich-title-driver")).not.toBeNull();
+      expect(comp.nativeElement.querySelector("#rich-title-hide-empty")).not.toBeNull();
+   });
+
+   it("an INFO symbol shows its stored tooltip", () => {
+      create(d => {
+         const r = d.cells[0].runs[0];
+         r.type = "symbol";
+         r.shape = "INFO";
+         r.tooltip = "=[x]";
+      });
+      expect(tooltip().value).toBe("=[x]");
+   });
+
+   it("the tooltip expression button opens the formula editor", () => {
+      create(d => {
+         const r = d.cells[0].runs[0];
+         r.type = "symbol";
+         r.shape = "INFO";
+         r.tooltip = "=sum(x)";
+      });
+      const editor: any = {};
+      let commit: (value: any) => any = null;
+      const show = vi.spyOn(ComponentTool, "showDialog")
+         .mockImplementation((_m: any, _t: any, onCommit: (value: any) => any) => {
+            commit = onCommit;
+            return editor;
+         });
+      const edit: HTMLButtonElement = comp.nativeElement.querySelector("#rich-title-tooltip-expression");
+      expect(edit.getAttribute("aria-label")).toBe("_#(js:Expression)");
+      edit.click();
+      expect(show).toHaveBeenCalledTimes(1);
+      expect(editor.expression).toBe("sum(x)");
+      expect(editor.vsId).toBe("vs1");
+      const before = changed;
+      commit({ expression: "avg(y)" });
+      expect(pane.run.tooltip).toBe("=avg(y)");
+      expect(changed).toBe(before + 1);
+      commit({ expression: "  " });
+      expect(pane.run.tooltip).toBeNull();
+      pane.run.tooltip = "Plain words";
+      edit.click();
+      expect(editor.expression).toBe("");
+   });
+
+   it("an empty formula result keeps a literal tooltip", () => {
+      create(d => {
+         const r = d.cells[0].runs[0];
+         r.type = "symbol";
+         r.shape = "INFO";
+         r.tooltip = "Plain words";
+      });
+      let commit: (value: any) => any = null;
+      vi.spyOn(ComponentTool, "showDialog")
+         .mockImplementation((_m: any, _t: any, onCommit: (value: any) => any) => {
+            commit = onCommit;
+            return {} as any;
+         });
+      comp.nativeElement.querySelector("#rich-title-tooltip-expression").click();
+      commit({ expression: "" });
+      expect(pane.run.tooltip).toBe("Plain words");
+      expect(changed).toBe(0);
+      commit({ expression: "len(x)" });
+      expect(pane.run.tooltip).toBe("=len(x)");
+   });
+
+   it("a badge gets no series", () => {
+      const series = [{
+         key: "f=Region;v=East", label: "East", color: "#aa0000", fixed: true, measure: false,
+         field: "Region", aggregate: null
+      }];
+      create();
+      pane.series = series;
+      comp.detectChanges();
+      expect(comp.debugElement.query(By.directive(RichTitleColorField)).componentInstance.series)
+         .toBe(series);
+      symbolRun();
+      pane.series = series;
+      comp.detectChanges();
+      expect(comp.debugElement.query(By.directive(RichTitleColorField)).componentInstance.series)
+         .toBe(series);
+      badgeRun();
+      pane.series = series;
+      comp.detectChanges();
+      expect(comp.debugElement.query(By.directive(RichTitleColorField))).toBeNull();
+      expect(comp.debugElement.query(By.directive(RichTitleBadgeColorField))).not.toBeNull();
+      expect(comp.nativeElement.textContent).not.toContain("_#(js:Series)");
+   });
+
+   it("Add a dot inserts a bound dot before the run", () => {
+      create(d => {
+         const r = d.cells[0].runs[0];
+         r.foreground = "series:f=Region;v=East";
+         r.hideWhenEmpty = true;
+      });
+      const add = (): HTMLButtonElement => comp.nativeElement.querySelector("#rich-title-add-dot");
+      expect(add()).not.toBeNull();
+      expect(add().getAttribute("type")).toBe("button");
+      expect(add().textContent.trim()).toBe("_#(js:Add a dot before it)");
+      add().click();
+      comp.detectChanges();
+      const runs = draft.cells[0].runs;
+      expect(runs.length).toBe(2);
+      expect(runs[1]).toBe(pane.run);
+      expect(runs[0].type).toBe("symbol");
+      expect(runs[0].shape).toBe("DOT");
+      expect(runs[0].foreground).toBe("series:f=Region;v=East");
+      expect(runs[0].hideWhenEmpty).toBe(true);
+      expect(runs[0].id).toBe("r3");
+      expect(changed).toBe(1);
+      expect(add()).toBeNull();
+   });
+
+   it("Add a dot at the cap says why", () => {
+      create(d => {
+         d.cells[0].runs = Array.from({ length: 12 }, (_, i) => run("f" + i, "v"));
+         d.cells[0].runs[5].foreground = "series:f=Region;v=East";
+      });
+      pane.run = draft.cells[0].runs[5];
+      comp.detectChanges();
+      const note = () => comp.nativeElement.querySelector(".rich-title-add-dot-cap");
+      expect(note()).toBeNull();
+      comp.nativeElement.querySelector("#rich-title-add-dot").click();
+      comp.detectChanges();
+      expect(changed).toBe(0);
+      expect(draft.cells[0].runs.length).toBe(12);
+      expect(note().textContent.trim()).toBe("_#(js:A cell can have at most 12 runs.)");
+      // another run of the cell shows no note
+      draft.cells[0].runs[6].foreground = "series:f=Region;v=West";
+      pane.run = draft.cells[0].runs[6];
+      comp.detectChanges();
+      expect(note()).toBeNull();
+      // room again: the dot goes in and the note goes away
+      pane.run = draft.cells[0].runs[5];
+      draft.cells[0].runs.splice(0, 1);
+      comp.detectChanges();
+      comp.nativeElement.querySelector("#rich-title-add-dot").click();
+      comp.detectChanges();
+      expect(changed).toBe(1);
+      expect(note()).toBeNull();
+   });
+
+   it("Add a dot shows only under a series-bound text run", () => {
+      create(d => d.cells[0].runs[0].foreground = "tone:good");
+      expect(comp.nativeElement.querySelector("#rich-title-add-dot")).toBeNull();
+      create(d => {
+         const r = d.cells[0].runs[0];
+         r.type = "symbol";
+         r.shape = "DOT";
+         r.foreground = "series:f=Region;v=East";
+      });
+      expect(comp.nativeElement.querySelector("#rich-title-add-dot")).toBeNull();
+   });
+
+   it("an info symbol never leads a badge", () => {
+      badgeRun();
+      expect(Array.from(select("rich-title-leading").options).map(o => o.value))
+         .not.toContain("INFO");
    });
 });

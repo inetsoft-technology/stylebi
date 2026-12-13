@@ -30,7 +30,8 @@
           [style.width.px]="preview.laneWidth"
           [style.height.px]="preview.laneHeight"
           [style.background]="preview.background">
-          <vs-rich-title [model]="preview.title"></vs-rich-title>
+          <vs-rich-title [model]="preview.title" [spoken]="preview?.spoken"
+            [interactive]="true"></vs-rich-title>
         </div>
       }
     </div>
@@ -42,6 +43,19 @@
     }
     @if (preview?.tooTall) {
       <div class="rich-title-preview-note">{{tooTallNote}}</div>
+    }
+    @if (hideColorLegend) {
+      <div class="rich-title-preview-note">_#(js:The colour legend will be hidden when you press OK.) <button
+        type="button" class="btn btn-link btn-sm p-0 align-baseline" id="rich-title-legend-undo"
+        (click)="setHideColorLegend(false)">_#(js:Undo)</button></div>
+    }
+    @else if (preview?.legendOffer) {
+      <div class="rich-title-preview-note">_#(js:Every colour in the chart is named in the title.) <button
+        type="button" class="btn btn-link btn-sm p-0 align-baseline" id="rich-title-hide-legend"
+        (click)="setHideColorLegend(true)">_#(js:Hide legend)</button></div>
+    }
+    @if (preview?.footnoteNote) {
+      <div class="rich-title-preview-note">_#(js:Exports add the info text as a footnote.)</div>
     }
   </div>
   <div class="rich-title-panes">
@@ -147,13 +161,15 @@
         <rich-title-run-pane [draft]="draft" [cell]="sel.cell" [run]="sel.run"
           [vsId]="runtimeId" [variableValues]="variableValues"
           [scriptTreeModel]="scriptTreeModel" [tones]="tones" [dark]="dark"
-          (changed)="paneChanged()">
+          [series]="preview?.series" (changed)="paneChanged()">
         </rich-title-run-pane>
-        <rich-title-highlight-pane [draft]="draft" [cell]="sel.cell" [run]="sel.run"
-          [tones]="tones" [dark]="dark" [preview]="previewOf(sel.run)"
-          [runtimeId]="runtimeId" [objectId]="objectId" [variableValues]="variableValues"
-          (changed)="paneChanged()">
-        </rich-title-highlight-pane>
+        @if (!isInfo(sel.run)) {
+          <rich-title-highlight-pane [draft]="draft" [cell]="sel.cell" [run]="sel.run"
+            [tones]="tones" [dark]="dark" [preview]="previewOf(sel.run)"
+            [runtimeId]="runtimeId" [objectId]="objectId" [variableValues]="variableValues"
+            (changed)="paneChanged()">
+          </rich-title-highlight-pane>
+        }
         <rich-title-cell-pane [draft]="draft" [cell]="sel.cell" [tones]="tones"
           (changed)="paneChanged()">
         </rich-title-cell-pane>
@@ -163,6 +179,9 @@
           (changed)="paneChanged()" (deleteRow)="deleteRowAt($event)">
         </rich-title-row-pane>
       }
+      <rich-title-title-pane [draft]="draft" [spoken]="preview?.spoken"
+        (changed)="edited()">
+      </rich-title-title-pane>
     </div>
   </div>
 </div>

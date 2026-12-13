@@ -22,6 +22,7 @@ import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { Tool } from "../../../../../../shared/util/tool";
 import { ComponentTool } from "../../../common/util/component-tool";
 import { RichTitleModel } from "../../model/rich-title-model";
+import { VSRichTitle } from "../../objects/title/vs-rich-title.component";
 import {
    RichTitleCellDraft, RichTitleDraft, RichTitlePreviewModel, RichTitleRunDraft
 } from "./rich-title-draft";
@@ -32,6 +33,7 @@ import { RichTitleDialog, RichTitleDialogResult } from "./rich-title-dialog.comp
 import { RichTitleHighlightPane } from "./rich-title-highlight-pane.component";
 import { RichTitleRunPane } from "./rich-title-run-pane.component";
 import { TONES } from "./rich-title-test-tones";
+import { RichTitleTitlePane } from "./rich-title-title-pane.component";
 
 function run(id: string, value: string): RichTitleRunDraft {
    return {
@@ -566,8 +568,202 @@ describe("RichTitleDialog", () => {
       const tags = Array.from<Element>(
          comp.nativeElement.querySelector(".rich-title-detail").children)
          .map(e => e.tagName.toLowerCase());
-      expect(tags).toEqual(
-         ["rich-title-run-pane", "rich-title-highlight-pane", "rich-title-cell-pane"]);
+      expect(tags).toEqual([
+         "rich-title-run-pane", "rich-title-highlight-pane", "rich-title-cell-pane",
+         "rich-title-title-pane"
+      ]);
+   });
+
+   it("an info symbol has no highlight region", () => {
+      const draft = fixture();
+      const info = draft.cells[0].runs[0];
+      info.type = "symbol";
+      info.shape = "INFO";
+      create(true, draft);
+      settle();
+      comp.nativeElement.querySelectorAll(".rich-title-run-entry")[0].click();
+      comp.detectChanges();
+      expect(comp.nativeElement.querySelector("rich-title-run-pane")).not.toBeNull();
+      expect(comp.nativeElement.querySelector("rich-title-highlight-pane")).toBeNull();
+      expect(comp.nativeElement.querySelector("rich-title-cell-pane")).not.toBeNull();
+      const shape: HTMLSelectElement = comp.nativeElement.querySelector("#rich-title-shape");
+      shape.value = "AUTO";
+      shape.dispatchEvent(new Event("change"));
+      comp.detectChanges();
+      expect(comp.nativeElement.querySelector("rich-title-highlight-pane")).not.toBeNull();
+      settle();
+   });
+
+   it("the title pane shows without a selection and gets the generated sentence", () => {
+      create();
+      settle(previewModel(1, { spoken: "Sales, 2026" }));
+      const title = () => comp.debugElement.query(By.directive(RichTitleTitlePane));
+      expect(title()).not.toBeNull();
+      expect(title().componentInstance.draft).toBe(dialog.draft);
+      expect(title().componentInstance.spoken).toBe("Sales, 2026");
+      expect(comp.nativeElement.querySelector("#rich-title-alt-text").placeholder)
+         .toBe("Sales, 2026");
+      title().componentInstance.changed.emit();
+      expect(pending().length).toBe(0);
+      vi.advanceTimersByTime(400);
+      expect(pending().length).toBe(1);
+      settle();
+   });
+
+   it("the preview draws its rich title interactive", () => {
+      create();
+      settle();
+      expect(comp.debugElement.query(By.directive(VSRichTitle)).componentInstance.interactive)
+         .toBe(true);
+   });
+
+   it("the preview's rich title gets the generated sentence", () => {
+      create();
+      settle(previewModel(1, { spoken: "Sales, 2026" }));
+      expect(comp.debugElement.query(By.directive(VSRichTitle)).componentInstance.spoken)
+         .toBe("Sales, 2026");
+   });
+
+   it("the run pane gets the preview's series", () => {
+      const series = [{
+         key: "f=Region;v=East", label: "East", color: "#aa0000", fixed: true, measure: false,
+         field: "Region", aggregate: null
+      }];
+      create();
+      settle(previewModel(1, { series }));
+      dialog.selectRun(dialog.draft.cells[0], dialog.draft.cells[0].runs[0]);
+      comp.detectChanges();
+      expect(comp.debugElement.query(By.directive(RichTitleRunPane)).componentInstance.series)
+         .toBe(series);
+      const colour = comp.debugElement.query(By.directive(RichTitleRunPane))
+         .query(By.directive(RichTitleColorField));
+      expect(colour.componentInstance.series).toBe(series);
+   });
+
+   const OFFER = "_#(js:Every colour in the chart is named in the title.)";
+   const PENDING = "_#(js:The colour legend will be hidden when you press OK.)";
+
+   function hideLink(): HTMLButtonElement {
+      return comp.nativeElement.querySelector("#rich-title-hide-legend");
+   }
+
+   function undoLink(): HTMLButtonElement {
+      return comp.nativeElement.querySelector("#rich-title-legend-undo");
+   }
+
+   function notes(): string[] {
+      return Array.from<HTMLElement>(comp.nativeElement.querySelectorAll(".rich-title-preview-note"))
+         .map(n => n.textContent.replace(/\s+/g, " ").trim());
+   }
+
+   it("the Hide legend offer, its pending note and Undo", () => {
+      create();
+      settle();
+      expect(hideLink()).toBeNull();
+      expect(text()).not.toContain(OFFER);
+      dialog.edited();
+      settle(previewModel(1, { legendOffer: true, colorLegendShown: true }));
+      expect(notes()).toEqual([OFFER + " _#(js:Hide legend)"]);
+      expect(hideLink().getAttribute("type")).toBe("button");
+      expect(hideLink().textContent.trim()).toBe("_#(js:Hide legend)");
+      expect(hideLink().closest(".rich-title-preview-note")).not.toBeNull();
+      hideLink().click();
+      comp.detectChanges();
+      expect(dialog.hideColorLegend).toBe(true);
+      expect(hideLink()).toBeNull();
+      expect(notes()).toEqual([PENDING + " _#(js:Undo)"]);
+      expect(undoLink().textContent.trim()).toBe("_#(js:Undo)");
+      expect(undoLink().closest(".rich-title-preview-note")).not.toBeNull();
+      expect(pending().length).toBe(0);
+      vi.advanceTimersByTime(400);
+      expect(pending().length).toBe(0);
+      undoLink().click();
+      comp.detectChanges();
+      expect(dialog.hideColorLegend).toBe(false);
+      expect(undoLink()).toBeNull();
+      expect(notes()).toEqual([OFFER + " _#(js:Hide legend)"]);
+   });
+
+   it("the pending note and Undo stay when the offer goes away", () => {
+      create();
+      settle(previewModel(1, { legendOffer: true, colorLegendShown: true }));
+      hideLink().click();
+      comp.detectChanges();
+      dialog.edited();
+      settle(previewModel(1, { legendOffer: false, colorLegendShown: true }));
+      expect(dialog.hideColorLegend).toBe(true);
+      expect(notes()).toEqual([PENDING + " _#(js:Undo)"]);
+      expect(undoLink()).not.toBeNull();
+      expect(hideLink()).toBeNull();
+      undoLink().click();
+      comp.detectChanges();
+      expect(dialog.hideColorLegend).toBe(false);
+      expect(undoLink()).toBeNull();
+      expect(hideLink()).toBeNull();
+      expect(notes()).toEqual([]);
+      let result: RichTitleDialogResult = null;
+      dialog.onCommit.subscribe(r => result = r);
+      button("_#(js:OK)").click();
+      expect("hideColorLegend" in result).toBe(false);
+   });
+
+   it("OK sends hideColorLegend and Cancel drops it", () => {
+      create();
+      settle(previewModel(1, { legendOffer: true }));
+      let result: RichTitleDialogResult = null;
+      dialog.onCommit.subscribe(r => result = r);
+      button("_#(js:OK)").click();
+      expect(result.hideColorLegend).toBeUndefined();
+      expect("hideColorLegend" in result).toBe(false);
+
+      hideLink().click();
+      comp.detectChanges();
+      result = null;
+      button("_#(js:OK)").click();
+      expect(result.hideColorLegend).toBe(true);
+      expect(result.draft).toBe(dialog.draft);
+
+      undoLink().click();
+      comp.detectChanges();
+      result = null;
+      button("_#(js:OK)").click();
+      expect("hideColorLegend" in result).toBe(false);
+
+      hideLink().click();
+      comp.detectChanges();
+      result = null;
+      let cancelled = 0;
+      dialog.onCancel.subscribe(() => cancelled++);
+      button("_#(js:Cancel)").click();
+      expect(cancelled).toBe(1);
+      expect(result).toBeNull();
+   });
+
+   it("convert to plain never hides the legend", async () => {
+      vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("ok");
+      create();
+      settle(previewModel(1, { legendOffer: true }));
+      hideLink().click();
+      comp.detectChanges();
+      let result: RichTitleDialogResult = null;
+      dialog.onCommit.subscribe(r => result = r);
+      button("_#(js:Convert to plain title...)").click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(result.toPlain).toBe(true);
+      expect("hideColorLegend" in result).toBe(false);
+   });
+
+   it("the footnote note shows from the preview", () => {
+      const note = "_#(js:Exports add the info text as a footnote.)";
+      create();
+      settle();
+      expect(text()).not.toContain(note);
+      dialog.edited();
+      settle(previewModel(1, { footnoteNote: true }));
+      expect(notes()).toEqual([note]);
+      dialog.edited();
+      settle(previewModel(1, { footnoteNote: false }));
+      expect(text()).not.toContain(note);
    });
 
    it("theRegionGetsTheSelectedRunsPreview", () => {
