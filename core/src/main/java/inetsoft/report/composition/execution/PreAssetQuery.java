@@ -2229,62 +2229,68 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
    }
 
    /**
-    * Get the integral java.sql.Types a column is built on, or <tt>Types.NULL</tt> if it is not
-    * known to be integral. The declared type of a column is only a label, so a column
-    * relabelled Double can still be an integer in the database (Bug #83756). Besides the sql
-    * type of a physical column, an expression column is resolved from the columns it
-    * contains (all of them integral) or from a top level cast to an integer type, which is
-    * how a free sql table or sql expression column carries no sql type of its own.
+    * Get the java.sql.Types a column is built on, for the widening of a pushed aggregate. The
+    * declared type of a column is only a label, so a column relabelled Double can still be an
+    * integer in the database (Bug #83756). Besides the sql type of a physical column, an
+    * expression column is resolved from the columns it contains or from a top level cast.
+    * @return the sql type if known (an integral type, or <tt>Types.DECIMAL</tt> for any
+    * known non-integral source), <tt>AggregateRef.UNKNOWN_SQL_TYPE</tt> if the source cannot
+    * be resolved (a free sql column, a mirror, a viewsheet table), <tt>Types.NULL</tt> if
+    * there is no column.
     */
    private int getIntegralSourceSqlType(DataRef dref) {
       if(dref == null) {
          return java.sql.Types.NULL;
       }
 
-      if(dref instanceof ColumnRef && ((ColumnRef) dref).isSqlTypeSet() ||
-         dref instanceof AttributeRef && ((AttributeRef) dref).isSqlTypeSet())
-      {
-         int type = dref instanceof ColumnRef ? ((ColumnRef) dref).getSqlType() :
-            ((AttributeRef) dref).getSqlType();
+      if(dref instanceof ColumnRef && ((ColumnRef) dref).isSqlTypeSet()) {
+         return knownSqlType(((ColumnRef) dref).getSqlType());
+      }
 
-         if(AggregateRef.isIntegralSqlType(type)) {
-            return type;
-         }
+      if(dref instanceof AttributeRef && ((AttributeRef) dref).isSqlTypeSet()) {
+         return knownSqlType(((AttributeRef) dref).getSqlType());
       }
 
       DataRef base = getBaseAttribute(dref);
 
       if(base instanceof AttributeRef) {
          AttributeRef attr = (AttributeRef) base;
-         return attr.isSqlTypeSet() && AggregateRef.isIntegralSqlType(attr.getSqlType()) ?
-            attr.getSqlType() : java.sql.Types.NULL;
+         return attr.isSqlTypeSet() ? knownSqlType(attr.getSqlType()) :
+            AggregateRef.UNKNOWN_SQL_TYPE;
       }
 
       if(base == null || !base.isExpression()) {
-         return java.sql.Types.NULL;
+         return AggregateRef.UNKNOWN_SQL_TYPE;
       }
 
       if(base instanceof ExpressionRef) {
-         int cast = AggregateRef.getCastIntegralSqlType(((ExpressionRef) base).getExpression());
+         String expr = ((ExpressionRef) base).getExpression();
+         int cast = AggregateRef.getCastIntegralSqlType(expr);
 
          if(cast != java.sql.Types.NULL) {
             return cast;
+         }
+
+         if(AggregateRef.isNonIntegralCast(expr)) {
+            return java.sql.Types.DECIMAL;
          }
       }
 
       List<AttributeRef> attrs = getContainedAttributes(dref);
 
       if(attrs == null || attrs.isEmpty()) {
-         return java.sql.Types.NULL;
+         return AggregateRef.UNKNOWN_SQL_TYPE;
       }
 
       int result = java.sql.Types.NULL;
 
       for(AttributeRef attr : attrs) {
-         if(attr == null || !attr.isSqlTypeSet() ||
-            !AggregateRef.isIntegralSqlType(attr.getSqlType()))
-         {
-            return java.sql.Types.NULL;
+         if(attr == null || !attr.isSqlTypeSet()) {
+            return AggregateRef.UNKNOWN_SQL_TYPE;
+         }
+
+         if(!AggregateRef.isIntegralSqlType(attr.getSqlType())) {
+            return java.sql.Types.DECIMAL;
          }
 
          // the widest member decides, an integer member can overflow an integer sum
@@ -2294,6 +2300,16 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       }
 
       return result;
+   }
+
+   private static int knownSqlType(int type) {
+      if(AggregateRef.isIntegralSqlType(type)) {
+         return type;
+      }
+
+      // a type of NULL or OTHER carries no information
+      return type == java.sql.Types.NULL || type == java.sql.Types.OTHER ?
+         AggregateRef.UNKNOWN_SQL_TYPE : java.sql.Types.DECIMAL;
    }
 
    /**

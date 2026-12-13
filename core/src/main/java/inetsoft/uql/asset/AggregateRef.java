@@ -224,14 +224,14 @@ public class AggregateRef extends AbstractDataRef implements AssetObject,
     * type (formula.avg.keep.type) is intended to be integral. A column whose type was changed
     * to Double or Float in the worksheet can still be BIGINT in the database, because the
     * declared type is only a label (Bug #83756). Such a column is widened only when the real
-    * source type is known to be integral: a DECIMAL column, expression, mirror or join that is
-    * labelled Double must stay unchanged to keep its decimal arithmetic (Bug #82569).
+    * source type is known to be integral or cannot be resolved; a column known to be DECIMAL
+    * or floating point stays unchanged.
     */
    private static boolean needsFloatAverage(AggregateFormula formula, String dtype, int sqlType) {
       return formula == AggregateFormula.AVG &&
          (XSchema.LONG.equals(dtype) ||
           (XSchema.DOUBLE.equals(dtype) || XSchema.FLOAT.equals(dtype)) &&
-          isIntegralSqlType(sqlType)) &&
+          (isIntegralSqlType(sqlType) || sqlType == UNKNOWN_SQL_TYPE)) &&
          AggregateFormula.AVG.getDataType() != null;
    }
 
@@ -243,8 +243,18 @@ public class AggregateRef extends AbstractDataRef implements AssetObject,
       return formula == AggregateFormula.SUM &&
          (XSchema.DOUBLE.equals(dtype) || XSchema.FLOAT.equals(dtype)) &&
          (sqlType == java.sql.Types.INTEGER || sqlType == java.sql.Types.SMALLINT ||
-          sqlType == java.sql.Types.TINYINT);
+          sqlType == java.sql.Types.TINYINT || sqlType == UNKNOWN_SQL_TYPE);
    }
+
+   /**
+    * The sql type passed for a column labelled Double or Float whose real source type cannot
+    * be resolved (a free sql column, a mirror, a viewsheet table). Such a column may be an
+    * integer in the database, so it is widened too: the widening is harmless for a real
+    * decimal or floating point column, and a missing widening silently drops the fraction of
+    * an average or overflows a sum (Bug #83756). <tt>Types.NULL</tt> still means that no
+    * source type was given, which is left unchanged.
+    */
+   public static final int UNKNOWN_SQL_TYPE = java.sql.Types.OTHER;
 
    /**
     * Check if a java.sql.Types is an integral type.
@@ -281,6 +291,18 @@ public class AggregateRef extends AbstractDataRef implements AssetObject,
          return java.sql.Types.INTEGER;
       }
    }
+
+   /**
+    * Check if an expression is a single cast to a non-integral numeric type, such as
+    * <tt>CAST(col AS DECIMAL(20,4))</tt>.
+    */
+   public static boolean isNonIntegralCast(String expr) {
+      return expr != null && NON_INTEGRAL_CAST.matcher(expr).matches();
+   }
+
+   private static final Pattern NON_INTEGRAL_CAST = Pattern.compile(
+      "\\s*CAST\\s*\\((?:[^()]|\\([^()]*\\))*\\s+AS\\s+(DECIMAL|NUMERIC|DEC|FLOAT|REAL|DOUBLE)\\b.*\\)\\s*",
+      Pattern.CASE_INSENSITIVE);
 
    private static final Pattern INTEGRAL_CAST = Pattern.compile(
       "\\s*CAST\\s*\\((?:[^()]|\\([^()]*\\))*\\s+AS\\s+(BIGINT|INTEGER|INT|SMALLINT|TINYINT)\\s*\\)\\s*",
