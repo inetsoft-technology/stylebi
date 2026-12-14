@@ -509,3 +509,76 @@ describe("colour palette popover (PR18 Task 3)", () => {
       });
    }
 });
+
+describe("console level icons (PR18 Task 4)", () => {
+   const scssPath = join(src, "app", "widget", "console-dialog", "console-dialog.component.scss");
+   const MARKER = "// Dark shell (PR18):";
+   let css: string;
+   let compiled: Rule[];
+
+   // each level icon: the light colour it keeps, and the dark alert text role it takes (K1)
+   const ICONS: [string, string, string][] = [
+      [".message-error-icon", "red", "var(--inet-danger-color-dark)"],
+      [".message-warning-icon", "orange", "var(--inet-warning-color-dark)"],
+      [".annotation-icon", "#0076f6", "var(--inet-info-color-dark)"],
+   ];
+
+   beforeAll(() => {
+      css = compileScss(scssPath);
+      compiled = rulesOf(css);
+   });
+
+   const indexOf = (selector: string): number => {
+      const found = compiled.filter(r => r.selector === selector);
+      expect(found.length, `rules for ${selector}`).toBe(1);
+      return compiled.indexOf(found[0]);
+   };
+
+   it("keeps the light icons", () => {
+      for(const [icon, light] of ICONS) {
+         expect(compiled[indexOf(`.level-counter ${icon}`)].body).toBe(`color: ${light};`);
+      }
+   });
+
+   it("gives the dark icons the dark alert colours", () => {
+      for(const [icon, , dark] of ICONS) {
+         expect(compiled[indexOf(`${DARK} .level-counter ${icon}`)].body).toBe(`color: ${dark};`);
+      }
+
+      expect(compiled.filter(r => r.selector.includes("shell-dark")).length, "the rules naming shell-dark")
+         .toBe(ICONS.length);
+   });
+
+   it("outranks the light rules once encapsulated", () => {
+      const scoped = rulesOf(encapsulateStyle(css, "c"));
+      expect(scoped.length, "encapsulation keeps one rule per rule").toBe(compiled.length);
+      expect(scoped.map(r => r.body), "encapsulation keeps the bodies").toEqual(compiled.map(r => r.body));
+
+      for(const [icon] of ICONS) {
+         const light = scoped[indexOf(`.level-counter ${icon}`)].selector;
+         const lightSpec = Math.max(...selectorsOf(light).map(specificity));
+         const darkSelectors = selectorsOf(scoped[indexOf(`${DARK} .level-counter ${icon}`)].selector);
+
+         for(const s of darkSelectors) {
+            expect(s, "names .shell-dark and the host attribute").toMatch(/\.shell-dark.*\[_nghost-c\]/);
+            expect(specificity(s), `${s} beats ${light}`).toBeGreaterThan(lightSpec);
+         }
+      }
+   });
+
+   it("adds no rule outside the dark shell", () => {
+      // the light set: the same source with the appended dark block cut away at its marker
+      const light = rulesOf(compileScssSource(cutAt(read(scssPath, scssPath), MARKER), dirname(scssPath)));
+      const added = addedRules(compiled, light);
+
+      expect(addedRules(light, compiled), "the light rules all survive").toEqual([]);
+      expect(added.map(r => r.selector), "rules added")
+         .toEqual(ICONS.map(([icon]) => `${DARK} .level-counter ${icon}`));
+
+      for(const rule of added) {
+         for(const s of selectorsOf(rule.selector)) {
+            expect(s, "each added selector names .shell-dark").toContain(".shell-dark");
+         }
+      }
+   });
+});

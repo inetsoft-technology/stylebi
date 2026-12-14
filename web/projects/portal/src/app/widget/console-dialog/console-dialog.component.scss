@@ -57,3 +57,19 @@
     color: #0076f6;
   }
 }
+
+// Dark shell (PR18): the icons count the alerts below, which use these dark text roles, so each icon
+// takes its alert's colour.
+:host-context(.shell-dark) .level-counter {
+  .message-error-icon {
+    color: var(--inet-danger-color-dark);
+  }
+
+  .message-warning-icon {
+    color: var(--inet-warning-color-dark);
+  }
+
+  .annotation-icon {
+    color: var(--inet-info-color-dark);
+  }
+}
