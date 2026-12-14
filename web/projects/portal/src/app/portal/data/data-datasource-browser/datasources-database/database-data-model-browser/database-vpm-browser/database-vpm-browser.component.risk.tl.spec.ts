@@ -414,3 +414,69 @@ describe("DatabaseVPMBrowserComponent — clearSearch", () => {
       }
    });
 });
+
+// ── Group 11 — refreshList (Bug #83847) ──────────────────────────────────────
+
+describe("DatabaseVPMBrowserComponent — refreshList", () => {
+   it("should refetch the browse endpoint for the current database and show new VPMs", async () => {
+      const urls: string[] = [];
+      let items: any[] = [{ ...MOCK_VPM, name: "OldVPM" }];
+      server.use(
+         http.get("*/api/data/vpm/browse/*", ({ request }) => {
+            urls.push(new URL(request.url).pathname);
+            return MswHttpResponse.json({
+               editable: true, deletable: true, items, names: items.map(i => i.name), dateFormat: "yyyy-MM-dd",
+            });
+         }),
+      );
+      const { comp } = await renderComp({ databaseName: "SalesDB" });
+      await waitFor(() => expect(comp.models.map(m => m.name)).toEqual(["OldVPM"]));
+      const before = urls.length;
+      items = [{ ...MOCK_VPM, name: "OldVPM" }, { ...MOCK_VPM, name: "NewVPM" }];
+
+      comp.refreshList();
+
+      await waitFor(() => expect(comp.models.map(m => m.name).sort()).toEqual(["NewVPM", "OldVPM"]));
+      expect(urls.length).toBe(before + 1);
+      expect(urls[urls.length - 1]).toMatch(/\/api\/data\/vpm\/browse\/SalesDB$/);
+   });
+
+   it("should clear the selection", async () => {
+      const { comp } = await renderComp();
+      comp.selectedItems = [MOCK_VPM];
+
+      comp.refreshList();
+
+      expect(comp.selectedItems).toEqual([]);
+      await waitFor(() => expect(comp.models.length).toBeGreaterThanOrEqual(0));
+   });
+
+   it("should re-run the active search after the refetch", async () => {
+      const searchSpy = vi.fn();
+      server.use(
+         http.post("*/api/data/vpm/search", async ({ request }) => {
+            searchSpy(await request.json());
+            return MswHttpResponse.json({ editable: true, deletable: true, items: [], names: [], dateFormat: "yyyy-MM-dd" });
+         }),
+      );
+      const { comp } = await renderComp();
+      comp.searchView = true;
+      comp.currentSearchQuery = "abc";
+
+      comp.refreshList();
+
+      await waitFor(() => expect(searchSpy).toHaveBeenCalledTimes(1));
+      expect(searchSpy.mock.calls[0][0].query).toBe("abc");
+   });
+
+   it("should not search when not in the search view", async () => {
+      const searchSpy = vi.fn();
+      server.use(http.post("*/api/data/vpm/search", () => { searchSpy(); return MswHttpResponse.json({}); }));
+      const { comp } = await renderComp();
+
+      comp.refreshList();
+      await new Promise(r => setTimeout(r, 50));
+
+      expect(searchSpy).not.toHaveBeenCalled();
+   });
+});

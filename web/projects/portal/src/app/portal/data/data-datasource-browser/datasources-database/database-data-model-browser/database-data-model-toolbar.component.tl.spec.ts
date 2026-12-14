@@ -492,3 +492,40 @@ describe("DatabaseDataModelToolbarComponent — action emitters", () => {
       expect(emitted).toHaveLength(1);
    });
 });
+
+// ── Group 7 — Refresh (Bug #83847) ───────────────────────────────────────────
+
+describe("DatabaseDataModelToolbarComponent — refresh", () => {
+   it("refresh: should emit onRefresh", async () => {
+      const { comp } = await renderComp();
+      const emitted: any[] = [];
+      comp.onRefresh.subscribe(() => emitted.push(true));
+
+      comp.refresh();
+
+      expect(emitted).toHaveLength(1);
+   });
+
+   it.each([
+      ["data model, read-only", { isvpm: false, model: READ_ONLY_MODEL }],
+      ["vpm, read-only", { isvpm: true, model: READ_ONLY_MODEL }],
+   ])("should render a Refresh button that emits onRefresh (%s)", async (_name, opts) => {
+      const { comp, fixture } = await renderComp(opts);
+      const emitted: any[] = [];
+      comp.onRefresh.subscribe(() => emitted.push(true));
+
+      const button = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(".refresh-icon");
+      expect(button).not.toBeNull();
+      button.click();
+
+      expect(emitted).toHaveLength(1);
+   });
+
+   it("should keep the Refresh button visible while selection mode is on", async () => {
+      const { comp, fixture } = await renderComp();
+      comp.toggleSelectionState();
+      fixture.detectChanges();
+
+      expect((fixture.nativeElement as HTMLElement).querySelector(".refresh-icon")).not.toBeNull();
+   });
+});

@@ -71,6 +71,10 @@
         title="_#(data.datasets.deleteSelected)">
       </i>
     }
+    <i role="button" class="btn py-1 refresh-icon"
+      title="_#(Refresh)"
+      (click)="refresh()">
+    </i>
     <i role="button" class="btn py-1"
       [class.selected-icon]="selectionOn"
       [class.select-empty-icon]="!selectionOn"
