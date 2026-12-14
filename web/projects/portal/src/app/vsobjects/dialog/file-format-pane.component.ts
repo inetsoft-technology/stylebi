@@ -17,6 +17,7 @@
  */
 import { Component, Input, OnInit } from "@angular/core";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
+import { GuiTool } from "../../common/util/gui-tool";
 import { Tool } from "../../../../../shared/util/tool";
 import { ComponentTool } from "../../common/util/component-tool";
 import { FileFormatPaneModel } from "../model/file-format-pane-model";
@@ -154,6 +155,38 @@ export class FileFormatPane implements OnInit {
       }
       else {
          this.model.selectedBookmarks = [bookmark];
+      }
+   }
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   // The reason a Data Size option is unavailable, shown as a tooltip in the modern look only.
+   get expandSelectionsDisabledReason(): string | null {
+      return this.vizShell && this.model.expandEnabled && this.model.matchLayout
+         ? "_#(js:Available with Expand Components)" : null;
+   }
+
+   get onlyDataComponentsDisabledReason(): string | null {
+      return this.expandSelectionsDisabledReason;
+   }
+
+   // Checkbox in a bookmark row: toggles this row only (a row click replaces the selection).
+   toggleBookmark(bookmark: string, event: MouseEvent): void {
+      event.stopPropagation();
+
+      if(this.model.formatType == FileFormatType.EXPORT_TYPE_HTML) {
+         return;
+      }
+
+      const index = this.model.selectedBookmarks.indexOf(bookmark);
+
+      if(index == -1) {
+         this.model.selectedBookmarks.push(bookmark);
+      }
+      else {
+         this.model.selectedBookmarks.splice(index, 1);
       }
    }
 

@@ -31,7 +31,7 @@
     @if (model.formatType != FileFormatType.EXPORT_TYPE_SNAPSHOT) {
       @if (matchLayoutVisible) {
         <fieldset
-          class="float-title container-fluid shell-form-row--field pb-1 file-format-pane__fieldset">
+          class="float-title container-fluid shell-form-row--field pb-1 file-format-pane__fieldset file-format-pane__section">
           <legend>_#(Data Size)</legend>
           <div class="row shell-form-row--field">
             <div class="col">
@@ -59,7 +59,7 @@
           </div>
           <div class="row shell-form-row--field">
             <div class="col">
-              <div class="form-check">
+              <div class="form-check" [attr.title]="expandSelectionsDisabledReason">
                 <input type="checkbox" name="DataSizeRadioOptions" class="form-check-input"
                   id="expandSelections"
                   [disabled]="!model.expandEnabled || model.matchLayout || model.onlyDataComponents && model.formatType == FileFormatType.EXPORT_TYPE_EXCEL"
@@ -71,7 +71,7 @@
             </div>
             @if (model.formatType == FileFormatType.EXPORT_TYPE_EXCEL) {
               <div class="col">
-                <div class="form-check">
+                <div class="form-check" [attr.title]="onlyDataComponentsDisabledReason">
                   <input type="checkbox" name="DataSizeRadioOptions" class="form-check-input"
                     id="onlyDataComponents"
                     [disabled]="!model.expandEnabled || model.matchLayout"
@@ -97,7 +97,7 @@
           </div>
         </fieldset>
       }
-      <fieldset class="float-title container-fluid shell-form-row--field pb-1 file-format-pane__fieldset">
+      <fieldset class="float-title container-fluid shell-form-row--field pb-1 file-format-pane__fieldset file-format-pane__section">
         <legend>_#(Content)</legend>
         <div class="row">
           <div class="col">
@@ -127,7 +127,7 @@
       }
     </div>
     @if (model.formatType != FileFormatType.EXPORT_TYPE_SNAPSHOT) {
-      <fieldset class="container-fluid" [disabled]="model.formatType == FileFormatType.EXPORT_TYPE_HTML"
+      <fieldset class="container-fluid file-format-pane__section file-format-pane__section--bookmark" [disabled]="model.formatType == FileFormatType.EXPORT_TYPE_HTML"
         >
       <legend>_#(Bookmark)</legend>
       <w-large-form-field>
@@ -138,14 +138,21 @@
               [attr.aria-selected]="model.selectedBookmarks.indexOf(bookmark) != -1"
               [class.selected]="model.selectedBookmarks.indexOf(bookmark) != -1"
               (click)="selectBookmark(bookmark, i, $event)" enterClick>
+              @if (vizShell) {
+                <input type="checkbox" class="form-check-input file-format-pane__bookmark-check"
+                  tabindex="-1" aria-hidden="true"
+                  [checked]="model.selectedBookmarks.indexOf(bookmark) != -1"
+                  [disabled]="model.formatType == FileFormatType.EXPORT_TYPE_HTML"
+                  (click)="toggleBookmark(bookmark, $event)">
+              }
               {{ model.allBookmarkLabels[i] }}
             </div>
           }
         </div>
         <ng-container largeFieldButtons>
-          <button type="button" class="btn btn-sm btn-default"
+          <button type="button" class="btn btn-sm btn-default file-format-pane__text-action"
           (click)="selectAll()" [disabled]="model.formatType == FileFormatType.EXPORT_TYPE_HTML">_#(Select All)</button>
-          <button type="button" class="btn btn-sm btn-default"
+          <button type="button" class="btn btn-sm btn-default file-format-pane__text-action"
           (click)="clearAll()" [disabled]="model.formatType == FileFormatType.EXPORT_TYPE_HTML">_#(Clear)</button>
         </ng-container>
       </w-large-form-field>
@@ -153,7 +160,7 @@
   }
   @if (model.formatType == FileFormatType.EXPORT_TYPE_SNAPSHOT) {
     <fieldset
-      class="float-title container pb-1 file-format-pane__fieldset">
+      class="float-title container pb-1 file-format-pane__fieldset file-format-pane__section">
       <legend>_#(Content)</legend>
       <div class="row">
         <div class="col" [hidden]="!model.linkVisible">
