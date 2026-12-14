@@ -548,7 +548,7 @@ Expected: PASS.
 - [ ] **Step 3: Web.** Full portal `CI=true npx ng test portal` (expected: slice 6's 3552 plus this slice's new specs, 0 failed). Run the one TL spec scoped. Eslint every changed `.ts` file.
 - [ ] **Step 4: Hand check on :18380**, in parallel with the final whole-branch review. Follow the handoff §11 server procedure: check ports and `ListAgents`, build, private yaml, verify the classpath with `jcmd`, stop only your PIDs. Use the brief template `E:/Temp/rich-title-s6-2026-12-11/handcheck/handcheck-brief.md` and fixtures in a new `Rich Title S7/` folder. Each check has a plain-title chart beside it, and the plain chart must not change:
   - assembly rename; worksheet table and column rename, only on a worksheet copied into `Rich Title S7/` and dashboards bound to the copy;
-  - the `renameLocalID` crash reproduced on the base commit and gone on the branch;
+  - the `renameLocalID` crash reproduced on the base commit and gone on the branch. Follow the steps in `E:/Temp/rich-title-s7-2026-12-14/redmine-draft-renameLocalID.md` and record exactly what the composer shows on the base commit: message, the object's name afterwards, the Localization tab, the server log. The owner files that Redmine bug for `main` only after this check, with the observed reaction added to the steps;
   - a viewer in another locale with a bundle on the private home (record the before state, restore it);
   - Localization pane rows, labels and Add seeding;
   - bookmark save and restore;
