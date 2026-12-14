@@ -662,7 +662,8 @@ public class ConditionListHandler {
                continue;
             }
 
-            Object item = toBindValue(field, cond.getComparisonValue(j));
+            // lhs: the field, or its copy cast to double (Bug #83922)
+            Object item = toBindValue(lhs, cond.getComparisonValue(j));
 
             // Bug #83755: Oracle binds '' as NULL, and "not col in (..., NULL)" is never true, so
             // the negated list kept no row, while in memory it keeps the non-null rows that are
@@ -732,8 +733,8 @@ public class ConditionListHandler {
          break;
       case XCondition.BETWEEN:
          condnode = new XTrinaryCondition(lhs,
-                                          getExpression(cond, toBindValue(field, cond.getComparisonValue(0)), vars),
-                                          getExpression(cond, toBindValue(field, cond.getComparisonValue(1)), vars),
+                                          getExpression(cond, toBindValue(lhs, cond.getComparisonValue(0)), vars),
+                                          getExpression(cond, toBindValue(lhs, cond.getComparisonValue(1)), vars),
                                           "BETWEEN");
          break;
       case XCondition.STARTING_WITH:
@@ -771,12 +772,12 @@ public class ConditionListHandler {
          break;
       case XCondition.LESS_THAN:
          condnode = new XBinaryCondition(lhs,
-                                         getExpression(cond, toBindValue(field, cond.getComparisonValue(0)), vars),
+                                         getExpression(cond, toBindValue(lhs, cond.getComparisonValue(0)), vars),
                                          cond.isEqual() ? "<=" : "<");
          break;
       case XCondition.GREATER_THAN:
          condnode = new XBinaryCondition(lhs,
-                                         getExpression(cond, toBindValue(field, cond.getComparisonValue(0)), vars),
+                                         getExpression(cond, toBindValue(lhs, cond.getComparisonValue(0)), vars),
                                          cond.isEqual() ? ">=" : ">");
          break;
       default: // EQUAL_TO
@@ -793,7 +794,7 @@ public class ConditionListHandler {
             break;
          }
 
-         condValue = toBindValue(field, fixConditionValue(field, condValue));
+         condValue = toBindValue(lhs, fixConditionValue(field, condValue));
          condnode = new XBinaryCondition(lhs, getExpression(cond, condValue, vars, true), "=");
          break;
       }
@@ -1047,6 +1048,12 @@ public class ConditionListHandler {
          return widenFloats(condValue);
       }
 
+      // Bug #83922: an aggregate output cast to double (see toDoubleField) is compared with the
+      // Double itself, not with the exact decimal of a Double of 2^53 or more
+      if(field != null && field.isCastToDouble() && field.isAggregateOutput()) {
+         return condValue;
+      }
+
       // Bug #82976: PostgreSQL compares a double parameter with the widened real of a REAL
       // aggregate, so the Double of the selection list never matches; bind the Float it is the text of.
       if(field != null && field.isSqlTypeSet() && field.getSqlType() == Types.REAL && isPostgreSql()) {
@@ -1076,7 +1083,8 @@ public class ConditionListHandler {
     */
    private XExpression toDoubleField(Condition cond, XExpression field, int condOp) {
       // compareAsDouble is set only for a column that is a worksheet expression, whether the
-      // field is the expression text or a qualified field of a table derived from it
+      // field is the expression text or a qualified field of a table derived from it, and for
+      // the output of a mirrored aggregate (Bug #83922)
       if(field == null || !field.isCompareAsDouble() || !isCastToDoubleDatabase() ||
          field.isSqlTypeSet() ||
          XExpression.SUBQUERY.equals(field.getType()) || XExpression.VALUE.equals(field.getType()))
@@ -1096,13 +1104,17 @@ public class ConditionListHandler {
       }
 
       boolean hasDouble = false;
+      // Bug #83922: a Double of 2^53 or more on an aggregate output is the rounded double of a
+      // fractional decimal (a whole decimal of that size is kept exact as a BigDecimal), so it
+      // is compared in double space too, see toBindValue
+      boolean bigAsDouble = field.isAggregateOutput();
 
       for(int i = 0; i < cond.getValueCount(); i++) {
          Object val = cond.getComparisonValue(i);
 
          if(val instanceof Object[] arr) {
             for(Object item : arr) {
-               if(isExactBigDouble(item)) {
+               if(isExactBigDouble(item) && !bigAsDouble) {
                   return field;
                }
                else if(item instanceof Double) {
@@ -1113,7 +1125,7 @@ public class ConditionListHandler {
                }
             }
          }
-         else if(isExactBigDouble(val)) {
+         else if(isExactBigDouble(val) && !bigAsDouble) {
             // bug #83027: a Double of 2^53 or more is bound as its exact decimal, see
             // toDecimalValue; a cast of the expression to double would compare 2^53+1 equal to it
             return field;

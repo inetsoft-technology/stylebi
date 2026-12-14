@@ -5123,8 +5123,14 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          }
          // The output of an aggregate is not a database column either: its sqlType is the
          // VARCHAR default, so leave it unset and keep a numeric value numeric (Bug #82976).
+         // Bug #83922: the database's decimal of an aggregate (e.g. an AVG with 38 digits) is
+         // stored as a double, which is the value of the selection item, so compare it with the
+         // aggregate in double space, as in memory (Oracle, DB2, Derby and H2 compare in decimal
+         // space otherwise and never match)
          else if(isMirroredAggregate(column)) {
             // sqlType stays unset
+            field.setCompareAsDouble(true);
+            field.setAggregateOutput(true);
          }
          else if(ref instanceof AttributeRef attributeRef && attributeRef.isSqlTypeSet()) {
             field.setSqlType(((AttributeRef) ref).getSqlType());
