@@ -476,6 +476,74 @@ class FkIntegrityServiceTest {
       assertEquals(3L, response.duplicateTargetKeyCount());
    }
 
+   /** PostgreSQL folds unquoted names to lower case, so upper-case names must be quoted. */
+   @Test
+   void quoteIfNeeded_quotesUpperCaseNamesOnALowerFoldingDatabase() throws Exception {
+      Connection conn = foldingConnection(true, false, "\"");
+
+      assertEquals("\"CUSTOMERS\"", FkIntegrityService.quoteIfNeeded(conn, "CUSTOMERS"));
+      assertEquals("customers", FkIntegrityService.quoteIfNeeded(conn, "customers"));
+      assertEquals("public.\"Orders\"", FkIntegrityService.quoteIfNeeded(conn, "public.Orders"));
+   }
+
+   /** Oracle folds unquoted names to upper case, so lower-case names must be quoted. */
+   @Test
+   void quoteIfNeeded_quotesLowerCaseNamesOnAnUpperFoldingDatabase() throws Exception {
+      Connection conn = foldingConnection(false, true, "\"");
+
+      assertEquals("ORDERS", FkIntegrityService.quoteIfNeeded(conn, "ORDERS"));
+      assertEquals("\"orders\"", FkIntegrityService.quoteIfNeeded(conn, "orders"));
+   }
+
+   /** MySQL-style mixed-case storage and unknown metadata must leave names untouched. */
+   @Test
+   void quoteIfNeeded_leavesNamesAloneWhenTheDatabaseDoesNotFold() throws Exception {
+      assertEquals("CUSTOMERS",
+         FkIntegrityService.quoteIfNeeded(foldingConnection(false, false, "`"), "CUSTOMERS"));
+      assertEquals("CUSTOMERS",
+         FkIntegrityService.quoteIfNeeded(foldingConnection(true, false, " "), "CUSTOMERS"));
+      assertEquals("CUSTOMERS",
+         FkIntegrityService.quoteIfNeeded(mock(Connection.class), "CUSTOMERS"));
+   }
+
+   /** The statements sent to PostgreSQL must carry the quoted upper-case names. */
+   @Test
+   void checkIntegrity_quotesUpperCaseIdentifiersOnPostgreSql() throws Exception {
+      Harness harness = new Harness();
+      harness.request.setSourceTable("CUSTOMERS");
+      harness.request.setFkColumn("REGION_ID");
+      harness.request.setTargetTable("REGIONS");
+      harness.request.setTargetKeyColumn("REGION_ID");
+      when(harness.connection.getMetaData()).thenReturn(harness.databaseMetaData);
+      when(harness.databaseMetaData.getIdentifierQuoteString()).thenReturn("\"");
+      when(harness.databaseMetaData.storesLowerCaseIdentifiers()).thenReturn(true);
+
+      String expectedDrop = FkIntegrityService.buildDroppedRowCountSql(
+         "\"CUSTOMERS\"", "\"REGION_ID\"", "\"REGIONS\"", "\"REGION_ID\"");
+      String expectedDuplicate = FkIntegrityService.buildDuplicateTargetKeyCountSql(
+         "\"REGIONS\"", "\"REGION_ID\"");
+      doReturn(harness.dropStatement).when(harness.connection).prepareStatement(expectedDrop);
+      doReturn(harness.duplicateStatement).when(harness.connection)
+         .prepareStatement(expectedDuplicate);
+
+      harness.service.checkIntegrity(harness.request, harness.principal);
+
+      verify(harness.connection).prepareStatement(expectedDrop);
+      verify(harness.connection).prepareStatement(expectedDuplicate);
+   }
+
+   private static Connection foldingConnection(boolean lower, boolean upper, String quote)
+      throws SQLException
+   {
+      Connection conn = mock(Connection.class);
+      DatabaseMetaData meta = mock(DatabaseMetaData.class);
+      when(conn.getMetaData()).thenReturn(meta);
+      when(meta.getIdentifierQuoteString()).thenReturn(quote);
+      when(meta.storesLowerCaseIdentifiers()).thenReturn(lower);
+      when(meta.storesUpperCaseIdentifiers()).thenReturn(upper);
+      return conn;
+   }
+
    /** Both statements must run, on the one connection, which must then be closed. */
    @Test
    void checkIntegrity_runsBothMeasurementsOnASingleConnection() throws Exception {

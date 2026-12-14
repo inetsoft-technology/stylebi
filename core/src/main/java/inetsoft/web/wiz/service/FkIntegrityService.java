@@ -138,9 +138,16 @@ public class FkIntegrityService {
          // code the driver won't parse) where a number-to-text cast never can.
          CastSide castSide = resolveCastSide(conn, sourceTable, fkColumn, targetTable, targetKeyColumn);
          Dialect dialect = castSide != CastSide.NONE ? resolveDialect(conn) : Dialect.DEFAULT;
+         // Metadata lookups above use the raw names; the SQL below needs them quoted when the
+         // database would otherwise fold them to a different case (PostgreSQL "CUSTOMERS" ->
+         // customers, Oracle "Orders" -> ORDERS), the way StyleBI's own query generation does.
+         String qSource = quoteIfNeeded(conn, sourceTable);
+         String qFk = quoteIfNeeded(conn, fkColumn);
+         String qTarget = quoteIfNeeded(conn, targetTable);
+         String qTargetKey = quoteIfNeeded(conn, targetKeyColumn);
          String droppedSql = buildDroppedRowCountSql(
-            sourceTable, fkColumn, targetTable, targetKeyColumn, castSide, dialect);
-         String duplicateSql = buildDuplicateTargetKeyCountSql(targetTable, targetKeyColumn);
+            qSource, qFk, qTarget, qTargetKey, castSide, dialect);
+         String duplicateSql = buildDuplicateTargetKeyCountSql(qTarget, qTargetKey);
 
          long droppedRowCount = executeCount(conn, droppedSql);
          long duplicateTargetKeyCount = executeCount(conn, duplicateSql);
@@ -394,6 +401,42 @@ public class FkIntegrityService {
       catch(Exception e) {
          return Dialect.DEFAULT;
       }
+   }
+
+   /**
+    * Quotes each dot-separated segment of an already validated identifier when the database folds
+    * unquoted names to a case other than the one given, so the name keeps resolving to the object
+    * the metadata reported. Identifiers that fold to themselves are left bare, so lower-case names
+    * on a lower-folding database and mixed-case databases such as MySQL are unchanged.
+    */
+   static String quoteIfNeeded(Connection conn, String identifier) throws SQLException {
+      DatabaseMetaData meta = conn.getMetaData();
+
+      if(meta == null) {
+         return identifier;
+      }
+
+      String quote = meta.getIdentifierQuoteString();
+
+      if(quote == null || quote.isBlank()) {
+         return identifier;
+      }
+
+      boolean foldsLower = meta.storesLowerCaseIdentifiers();
+      boolean foldsUpper = meta.storesUpperCaseIdentifiers();
+      String[] segments = identifier.split("\\.", -1);
+
+      for(int i = 0; i < segments.length; i++) {
+         String seg = segments[i];
+
+         if((foldsLower && !seg.equals(seg.toLowerCase())) ||
+            (foldsUpper && !seg.equals(seg.toUpperCase())))
+         {
+            segments[i] = quote + seg + quote;
+         }
+      }
+
+      return String.join(".", segments);
    }
 
    /**
