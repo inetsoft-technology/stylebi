@@ -217,3 +217,203 @@ describe("AI assistant panel (PR18 Task 1)", () => {
       }
    });
 });
+
+// full CSS specificity (a, b, c) of one selector, for the unencapsulated Darcula sheet: :where(...) counts
+// 0; :not(...), :is(...) and :has(...) count their most specific argument; pseudo-elements and type
+// selectors count in c. (specificity above serves encapsulated selectors and counts only b.)
+const specificityOf = (selector: string): [number, number, number] => {
+   const total: [number, number, number] = [0, 0, 0];
+   let rest = "";
+
+   for(let i = 0; i < selector.length; i++) {
+      const fn = /^:(where|not|is|has)\(/.exec(selector.slice(i));
+
+      if(!fn) {
+         rest += selector[i];
+         continue;
+      }
+
+      let depth = 1;
+      let j = i + fn[0].length;
+
+      for(; j < selector.length && depth > 0; j++) {
+         depth += selector[j] === "(" ? 1 : selector[j] === ")" ? -1 : 0;
+      }
+
+      if(fn[1] !== "where") {
+         const args = selectorsOf(selector.slice(i + fn[0].length, j - 1)).map(specificityOf);
+         const max = args.reduce((m, s) => compareSpecificity(s, m) > 0 ? s : m, [0, 0, 0]);
+         max.forEach((n, k) => total[k] += n);
+      }
+
+      rest += " ";
+      i = j - 1;
+   }
+
+   const count = (re: RegExp): number => {
+      const n = (rest.match(re) || []).length;
+      rest = rest.replace(re, " ");
+      return n;
+   };
+
+   total[2] += count(/::[\w-]+/g);
+   total[0] += count(/#[\w-]+/g);
+   total[1] += count(/\.[\w-]+|\[[^\]]+\]|:[\w-]+/g);
+   total[2] += count(/(^|[\s>+~])[a-zA-Z][\w-]*/g);
+   return total;
+};
+
+const compareSpecificity = (x: number[], y: number[]): number =>
+   x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+
+// WCAG 2 contrast ratio of two #RRGGBB colours
+const contrast = (fg: string, bg: string): number => {
+   const lum = (hex: string): number => {
+      const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+         .map(v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+   };
+   const [hi, lo] = [lum(fg), lum(bg)].sort((a, b) => b - a);
+   return (hi + 0.05) / (lo + 0.05);
+};
+
+describe("Darcula script theme (PR18 Task 2)", () => {
+   const scssPath = join(projects, "shared", "codemirror", "codemirror-darcula.scss");
+   const W = ":where(.shell-dark)";
+   // the comment that opens the sheet's existing dark block
+   const DARK_MARKER = "// In a dark shell this sheet is the default script theme";
+   let compiled: Rule[];
+
+   // a compiled selector list: each selector of the list, under the dark block if dark
+   const list = (dark: boolean, ...selectors: string[]): string =>
+      selectors.map(s => dark ? `${W} ${s}` : s).join(", ");
+
+   const S = ".cm-s-inetsoft";
+   const LINENUMBER = list(true, `${S} .CodeMirror-linenumber`);
+   const KEYWORD = list(true, `${S} span.cm-keyword`, `${S} span.cm-atom`, `${S} span.cm-link`);
+   const STRING = list(true, `${S} span.cm-string`, `${S} span.cm-string-2`, `${S} span.cm-qualifier`);
+   const TYPE = list(true, `${S} span.cm-variable-3`);
+   const COMMENT = list(true, `${S} span.cm-comment`);
+   const BRACKET = list(true, `${S}.CodeMirror span.CodeMirror-nonmatchingbracket`);
+   const FOLD = list(true, `${S} .CodeMirror-foldmarker`);
+   const SEARCH = list(true, `${S} span.cm-searching`, `${S} span.cm-matchhighlight`);
+
+   // the base sheets that load after this one, as in node_modules/codemirror:
+   // lib/codemirror.css `.CodeMirror-linenumber { ... color: #999; }` and
+   // `div.CodeMirror span.CodeMirror-nonmatchingbracket {color: #a22;}`;
+   // addon/fold/foldgutter.css `.CodeMirror-foldmarker { color: blue; text-shadow: #b9f ... }`
+   const BASE_LINENUMBER = ".CodeMirror-linenumber";
+   const BASE_BRACKET = "div.CodeMirror span.CodeMirror-nonmatchingbracket";
+   const BASE_FOLD = ".CodeMirror-foldmarker";
+
+   beforeAll(() => {
+      compiled = rulesOf(compileScss(scssPath));
+   });
+
+   const indexOf = (selector: string): number => {
+      const found = compiled.flatMap((r, i) => r.selector === selector ? [i] : []);
+      expect(found.length, `rules for ${selector}`).toBe(1);
+      return found[0];
+   };
+
+   const only = (selector: string): string => compiled[indexOf(selector)].body;
+
+   it("verifies the specificity helper", () => {
+      expect(specificityOf(`${W} ${S} span.cm-keyword`)).toEqual([0, 2, 1]);
+      expect(specificityOf(BASE_BRACKET)).toEqual([0, 2, 2]);
+      expect(specificityOf(":not(.a) b::before")).toEqual([0, 1, 2]);
+      expect(specificityOf("#x :is(.a, .b.c)")).toEqual([1, 2, 0]);
+   });
+
+   it("keeps light Darcula", () => {
+      expect(only(list(false, `${S} span.cm-keyword`))).toContain("color: #CC7832;");
+      expect(only(list(false, `${S} span.cm-atom`))).toBe("color: #CC7832;");
+      expect(only(list(false, `${S} span.cm-link`))).toBe("color: #CC7832;");
+      expect(only(list(false, `${S} span.cm-string`))).toBe("color: #6A8759;");
+      expect(only(list(false, `${S} span.cm-comment`))).toBe("color: #61A151; font-style: italic;");
+      expect(only(list(false, `${S} .CodeMirrir-linenumber`))).toBe("color: #606366;");
+
+      // the light set: everything before the dark block compiles to exactly the rules outside it
+      const light = rulesOf(compileScssSource(cutAt(readFileSync(scssPath, "utf-8"), DARK_MARKER),
+                                              dirname(scssPath)));
+      const outside = compiled.filter(r => !selectorsOf(r.selector).every(s => s.startsWith(`${W} `)));
+      expect(outside, "the rules outside the dark block").toEqual(light);
+   });
+
+   it("lifts the dark tokens to 4.5:1", () => {
+      expect(only(LINENUMBER)).toBe("color: #A0A0A0;");
+      expect(only(KEYWORD)).toBe("color: #CF8E6D;");
+      expect(only(STRING)).toBe("color: #6AAB73;");
+      expect(only(TYPE)).toBe("color: #A689B6;");
+      expect(only(COMMENT)).toBe("color: #8F949B;");
+      expect(only(BRACKET)).toBe("color: #FF6B68;");
+      expect(only(FOLD)).toBe("color: #A9B7C6; background-color: #3B3E3F; text-shadow: none;");
+
+      const ratios: [string, string, string][] = [
+         [LINENUMBER, "#A0A0A0", "#313335"],
+         [KEYWORD, "#CF8E6D", "#2B2B2B"],
+         [STRING, "#6AAB73", "#2B2B2B"],
+         [TYPE, "#A689B6", "#2B2B2B"],
+         [COMMENT, "#8F949B", "#2B2B2B"],
+         [BRACKET, "#FF6B68", "#2B2B2B"],
+         [FOLD, "#A9B7C6", "#3B3E3F"],
+      ];
+
+      for(const [selector, fg, bg] of ratios) {
+         expect(contrast(fg, bg), `${selector}: ${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+      }
+   });
+
+   it("outranks the base sheets", () => {
+      const beats = (selector: string, base: string) => {
+         indexOf(selector);
+
+         for(const s of selectorsOf(selector)) {
+            expect(compareSpecificity(specificityOf(s), specificityOf(base)), `${s} beats ${base}`)
+               .toBeGreaterThan(0);
+         }
+      };
+
+      beats(LINENUMBER, BASE_LINENUMBER);
+      beats(BRACKET, BASE_BRACKET);
+      beats(FOLD, BASE_FOLD);
+
+      // the token rules tie with Darcula's own base rules and come after them
+      const ties: [string, string[]][] = [
+         [KEYWORD, ["span.cm-keyword", "span.cm-atom", "span.cm-link"]],
+         [STRING, ["span.cm-string", "span.cm-string-2", "span.cm-qualifier"]],
+         [TYPE, ["span.cm-variable-3"]],
+         [COMMENT, ["span.cm-comment"]],
+      ];
+
+      for(const [selector, bases] of ties) {
+         const dark = selectorsOf(selector);
+
+         bases.forEach((base, k) => {
+            const light = list(false, `${S} ${base}`);
+            expect(specificityOf(dark[k]), `${dark[k]} ties with ${light}`).toEqual(specificityOf(light));
+            expect(indexOf(selector), `${dark[k]} after ${light}`).toBeGreaterThan(indexOf(light));
+         });
+      }
+   });
+
+   it("keeps the search highlight text white over the dark tokens", () => {
+      // CodeMirror puts the search class on the token's own span, so the white must come last
+      expect(only(SEARCH)).toBe("color: #FFFFFF;");
+      const at = indexOf(SEARCH);
+      expect(at, "the last rule of the sheet (the dark block ends it)").toBe(compiled.length - 1);
+
+      for(const token of [LINENUMBER, KEYWORD, STRING, TYPE, COMMENT, BRACKET, FOLD]) {
+         expect(at, `after ${token}`).toBeGreaterThan(indexOf(token));
+      }
+
+      for(const s of [...selectorsOf(SEARCH), ...[KEYWORD, STRING, TYPE, COMMENT].flatMap(selectorsOf)]) {
+         expect(specificityOf(s), s).toEqual([0, 2, 1]);
+      }
+   });
+
+   it("keeps the matched bracket and the help link", () => {
+      expect(only(list(false, `${S} .CodeMirror-matchingbracket`))).toContain("color: #FFEF28 !important;");
+      expect(only(list(true, ".CodeMirror-Tern-tooltip a"))).toBe("color: #8DB8DE !important;");
+   });
+});
