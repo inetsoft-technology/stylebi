@@ -18,6 +18,7 @@
 package inetsoft.graph.element;
 
 import com.inetsoft.build.tern.*;
+import inetsoft.graph.AxisSpec;
 import inetsoft.graph.EGraph;
 import inetsoft.graph.GGraph;
 import inetsoft.graph.aesthetic.GLine;
@@ -38,6 +39,8 @@ import inetsoft.graph.scale.LinearScale;
 import inetsoft.graph.scale.Scale;
 
 import java.awt.Color;
+import java.time.*;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 /**
@@ -231,6 +234,18 @@ public class IntervalElement extends StackableElement {
       // rows a bar's strip stands for
       Set<List<Object>> barTasks = baselineCols && getGraphDataSelector() == null ?
          getBaselineBarTasks(data, max) : null;
+      // the Gantt critical path of the rows (of a facet cell, in a facet), once per call. empty
+      // when the view is off, and when the links have a cycle or there are none: the bars are
+      // then drawn as they are
+      GanttCriticalPath.Result critical = criticalColumns == null ? GanttCriticalPath.Result.EMPTY
+         : GanttCriticalPathRows.compute(data, criticalColumns);
+      // each task's latest End: the bar that ends its task carries the slack hatch
+      Map<String, LocalDate> taskEnds = critical.isEmpty() ? null
+         : GanttCriticalPathRows.taskEnds(data, criticalColumns);
+
+      if(!critical.isEmpty()) {
+         setCriticalLabels(data, graph, critical);
+      }
 
       if(prevBridgeX != null) {
          Arrays.fill(prevBridgeX, Double.NaN);
@@ -483,6 +498,10 @@ public class IntervalElement extends StackableElement {
                gobj.setBaseline(mapBaseline(scale, data.getData(baselineStartVar, i)),
                                 mapBaseline(scale, data.getData(baselineEndVar, i)));
                gobj.setStripOnly(stripOnly);
+            }
+
+            if(!critical.isEmpty()) {
+               setCriticalState(gobj, data, i, scale, critical, taskEnds);
             }
 
             if(stack) {
@@ -978,9 +997,217 @@ public class IntervalElement extends StackableElement {
       this.summaryColor = color;
    }
 
+   /**
+    * Set the Gantt critical path view: each bar of a task on the critical path is drawn in the
+    * critical color with a dashed halo, every other bar in the muted colors, and a bar of a task
+    * with slack gets a hatch after its End as long as the slack. The path is computed from the
+    * rows of each facet cell, see {@link GanttCriticalPathRows#compute}; a cell whose links have
+    * a cycle, or that has no links, is drawn as it is.
+    * @param cols the columns of the tasks and their links. Start and End are the columns the
+    *             bars plot (the var and the base); null turns the view off.
+    * The halo's fill alpha follows the muted color's luminance: 16% when it is dark (a dark
+    * theme), else 14%.
+    * @param critical the fill of a critical bar and the color of its halo.
+    * @param criticalEdge the edge of a critical bar.
+    * @param muted the fill of every other bar.
+    * @param mutedEdge the edge of every other bar.
+    * @param hatch the color of the slack hatch.
+    */
+   @TernMethod
+   public void setCriticalPath(GanttCriticalPathRows.Columns cols, Color critical,
+                               Color criticalEdge, Color muted, Color mutedEdge, Color hatch)
+   {
+      this.criticalColumns = cols;
+      this.criticalColor = critical == null ? DEFAULT_CRITICAL : critical;
+      this.criticalEdgeColor = criticalEdge == null ? DEFAULT_CRITICAL_EDGE : criticalEdge;
+      this.mutedColor = muted == null ? DEFAULT_MUTED : muted;
+      this.mutedEdgeColor = mutedEdge == null ? DEFAULT_MUTED_EDGE : mutedEdge;
+      this.hatchColor = hatch == null ? DEFAULT_HATCH : hatch;
+   }
+
+   /**
+    * Get the columns of the Gantt critical path view, null when the view is off.
+    */
+   @TernMethod
+   public GanttCriticalPathRows.Columns getCriticalColumns() {
+      return criticalColumns;
+   }
+
+   /**
+    * Get the color of a bar on the Gantt critical path and of its halo.
+    */
+   @TernMethod
+   public Color getCriticalColor() {
+      return criticalColor;
+   }
+
+   /**
+    * Get the edge color of a bar on the Gantt critical path.
+    */
+   @TernMethod
+   public Color getCriticalEdgeColor() {
+      return criticalEdgeColor;
+   }
+
+   /**
+    * Get the fill of a bar that is not on the Gantt critical path.
+    */
+   @TernMethod
+   public Color getMutedColor() {
+      return mutedColor;
+   }
+
+   /**
+    * Get the edge of a bar that is not on the Gantt critical path.
+    */
+   @TernMethod
+   public Color getMutedEdgeColor() {
+      return mutedEdgeColor;
+   }
+
+   /**
+    * Get the color of the Gantt slack hatch.
+    */
+   @TernMethod
+   public Color getHatchColor() {
+      return hatchColor;
+   }
+
    // a baseline date mapped through the scale, NaN for a missing value
    private static double mapBaseline(Scale scale, Object value) {
       return value == null ? Double.NaN : scale.map(value);
+   }
+
+   /**
+    * Set how the Gantt critical path draws a bar: critical, else muted (a task outside the link
+    * network too). The bar that ends a task with slack gets the hatch, from its End for the
+    * calendar days of the slack's working days, mapped through the bar's own scale as the
+    * baseline is.
+    * @param ends the latest End of each task.
+    */
+   private void setCriticalState(IntervalGeometry gobj, DataSet data, int row, Scale scale,
+                                 GanttCriticalPath.Result result, Map<String, LocalDate> ends)
+   {
+      String id = GanttLinkParser.idKey(data.getData(criticalColumns.task(), row));
+
+      if(id != null && result.criticalTasks().contains(id)) {
+         gobj.setCriticalState(IntervalGeometry.CRITICAL, Double.NaN, Double.NaN);
+         gobj.setSlackDays(0);
+         return;
+      }
+
+      Integer slack = id == null ? null : result.taskSlack().get(id);
+      double from = Double.NaN;
+      double to = Double.NaN;
+
+      if(slack != null && slack > 0) {
+         String endVar = criticalColumns.end() != null ? criticalColumns.end()
+            : criticalColumns.start();
+         Object endValue = data.getData(endVar, row);
+         LocalDate end = GanttCriticalPathRows.toDate(endValue);
+
+         // an earlier bar of a task of several bars has no hatch
+         if(end != null && end.equals(ends.get(id))) {
+            // a weekend End counts from the next working day
+            LocalDate until = GanttWorkCalendar.addWorkingDays(end, slack);
+            Object later = plusDays(endValue, ChronoUnit.DAYS.between(end, until));
+
+            if(later != null) {
+               from = scale.map(endValue);
+               to = scale.map(later);
+            }
+         }
+      }
+
+      gobj.setCriticalState(IntervalGeometry.MUTED, from, to);
+      gobj.setSlackDays(slack == null ? -1 : slack);
+   }
+
+   /**
+    * Color the names of the critical tasks on the task axis: the label colors of the scale of
+    * the task name (the innermost dimension) in the cell's coordinate, which its axis is made
+    * from after the geometry. The names of the cell's tasks are noted there, see
+    * {@link GanttCriticalLabels}.
+    */
+   private void setCriticalLabels(DataSet data, GGraph graph,
+                                  GanttCriticalPath.Result result)
+   {
+      String nameVar = getDimCount() > 0 ? getDim(getDimCount() - 1) : null;
+      Coordinate coord = graph.getCoordinate();
+
+      if(nameVar == null || coord == null || data.indexOfHeader(nameVar) < 0) {
+         return;
+      }
+
+      for(Scale scale : coord.getScales()) {
+         if(scale == null || !Arrays.asList(scale.getFields()).contains(nameVar)) {
+            continue;
+         }
+
+         AxisSpec spec = scale.getAxisSpec();
+         GanttCriticalLabels labels;
+
+         // the frame of an earlier cell that shares the axis, or of an earlier layout pass
+         if(spec.getColorFrame() instanceof GanttCriticalLabels frame) {
+            labels = frame;
+            labels.setCriticalColor(criticalColor);
+         }
+         else {
+            labels = new GanttCriticalLabels(spec.getColorFrame(), criticalColor);
+            spec.setColorFrame(labels);
+         }
+
+         for(int r = 0; r < data.getRowCount(); r++) {
+            String id = GanttLinkParser.idKey(data.getData(criticalColumns.task(), r));
+            labels.add(data.getData(nameVar, r),
+                       id != null && result.criticalTasks().contains(id));
+         }
+      }
+   }
+
+   /**
+    * Get a date value some calendar days later, of the value's own class (the time of day is
+    * kept), null for a value that is not a date.
+    */
+   private static Object plusDays(Object value, long days) {
+      if(value instanceof java.sql.Timestamp timestamp) {
+         return java.sql.Timestamp.valueOf(timestamp.toLocalDateTime().plusDays(days));
+      }
+
+      if(value instanceof java.sql.Date date) {
+         return java.sql.Date.valueOf(date.toLocalDate().plusDays(days));
+      }
+
+      if(value instanceof java.sql.Time) {
+         return null;
+      }
+
+      if(value instanceof Date date) {
+         return Date.from(date.toInstant().atZone(ZoneId.systemDefault()).plusDays(days)
+                             .toInstant());
+      }
+
+      if(value instanceof LocalDate date) {
+         return date.plusDays(days);
+      }
+
+      if(value instanceof LocalDateTime date) {
+         return date.plusDays(days);
+      }
+
+      if(value instanceof ZonedDateTime date) {
+         return date.plusDays(days);
+      }
+
+      if(value instanceof OffsetDateTime date) {
+         return date.plusDays(days);
+      }
+
+      if(value instanceof Instant instant) {
+         return instant.atZone(ZoneId.systemDefault()).plusDays(days).toInstant();
+      }
+
+      return null;
    }
 
    /**
@@ -1200,6 +1427,12 @@ public class IntervalElement extends StackableElement {
             Objects.equals(baselineColor, elem.baselineColor) &&
             baselineFollowsBar == elem.baselineFollowsBar &&
             summary == elem.summary && Objects.equals(summaryColor, elem.summaryColor) &&
+            Objects.equals(criticalColumns, elem.criticalColumns) &&
+            Objects.equals(criticalColor, elem.criticalColor) &&
+            Objects.equals(criticalEdgeColor, elem.criticalEdgeColor) &&
+            Objects.equals(mutedColor, elem.mutedColor) &&
+            Objects.equals(mutedEdgeColor, elem.mutedEdgeColor) &&
+            Objects.equals(hatchColor, elem.hatchColor) &&
             Objects.equals(stageStepBase, elem.stageStepBase) &&
             Objects.equals(stageStepCard, elem.stageStepCard) &&
             Objects.equals(bridgeLineColor, elem.bridgeLineColor) &&
@@ -1389,6 +1622,13 @@ public class IntervalElement extends StackableElement {
    private boolean baselineFollowsBar = false;
    private boolean summary = false; // the bars are summary bars (a collapsed group's roll-up)
    private Color summaryColor; // the summary bar color, null for the bar's own color
+   // the columns of the Gantt critical path view, null when it is off, and its colors
+   private GanttCriticalPathRows.Columns criticalColumns;
+   private Color criticalColor = DEFAULT_CRITICAL;
+   private Color criticalEdgeColor = DEFAULT_CRITICAL_EDGE;
+   private Color mutedColor = DEFAULT_MUTED;
+   private Color mutedEdgeColor = DEFAULT_MUTED_EDGE;
+   private Color hatchColor = DEFAULT_HATCH;
    private Color stageStepBase;
    private Color stageStepCard;
    private Boolean visualStacked;
@@ -1407,5 +1647,11 @@ public class IntervalElement extends StackableElement {
    // a funnel stage's step toward the card, and the most the last stage is mixed
    private static final double STAGE_STEP = 0.13;
    private static final double STAGE_FLOOR = 0.30;
+   // the light theme's critical path colors
+   private static final Color DEFAULT_CRITICAL = new Color(0xE5383B);
+   private static final Color DEFAULT_CRITICAL_EDGE = new Color(0xA61E22);
+   private static final Color DEFAULT_MUTED = new Color(0x9DB2CC);
+   private static final Color DEFAULT_MUTED_EDGE = new Color(0x7890AD);
+   private static final Color DEFAULT_HATCH = new Color(0x8A97AA);
    private static final long serialVersionUID = 1L;
 }

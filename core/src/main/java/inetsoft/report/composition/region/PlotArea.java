@@ -2119,6 +2119,13 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
          }
       }
 
+      // a Gantt bar of a chart that shows its critical path: on it, or its slack
+      if(evo.getGeometry() instanceof IntervalGeometry bar && !bar.isSummary()) {
+         addGanttCriticalPathLine(tooltip, bar.getCriticalState() == IntervalGeometry.CRITICAL,
+                                  bar.getCriticalState() == IntervalGeometry.NONE ? -1
+                                  : bar.getSlackDays());
+      }
+
       HRef ref = getHyperlink(evo, col, vgraph, false, null);
 
       if(ref != null) {
@@ -2868,7 +2875,29 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
       addGanttSummaryLine(tooltip, catalog.getString("Link Type"),
                           catalog.getString(getLinkTypeText(link.type())));
       addGanttSummaryLine(tooltip, catalog.getString("Lag"), formatLag(link.lag(), catalog));
+      addGanttCriticalPathLine(tooltip, gobj.isCritical(), gobj.getSlackDays());
       return tooltip;
+   }
+
+   /**
+    * The line a Gantt bar or arrow gains while the critical path is shown: "Critical path: Yes"
+    * for one on it, else its slack, "Slack: 1 working day". Nothing is added for a task or link
+    * with no slack (-1), one outside the network or of a chart that does not show the path.
+    * @param critical  true if the task or link is on the critical path.
+    * @param slackDays the slack in working days, -1 for none.
+    */
+   private void addGanttCriticalPathLine(ChartToolTip tooltip, boolean critical, int slackDays) {
+      Catalog catalog = Catalog.getCatalog();
+
+      if(critical) {
+         addGanttSummaryLine(tooltip, catalog.getString("Critical path"),
+                             catalog.getString("Yes"));
+      }
+      else if(slackDays >= 0) {
+         addGanttSummaryLine(tooltip, catalog.getString("Slack"),
+                             slackDays == 1 ? catalog.getString("{0} working day", slackDays)
+                             : catalog.getString("{0} working days", slackDays));
+      }
    }
 
    /**

@@ -33,6 +33,7 @@ import inetsoft.uql.VariableTable;
 import inetsoft.uql.XConstants;
 import inetsoft.uql.util.XSourceInfo;
 import inetsoft.uql.viewsheet.graph.*;
+import inetsoft.uql.viewsheet.graph.aesthetic.CategoricalColorFrameWrapper;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import org.junit.jupiter.api.Tag;
@@ -516,6 +517,24 @@ class GanttLinkChartTest {
          return this;
       }
 
+      // the Show Critical Path option is on
+      Chart criticalPath() {
+         criticalPath = true;
+         return this;
+      }
+
+      // the bars take a color field, so the chart has a color legend
+      Chart colored() {
+         colored = true;
+         return this;
+      }
+
+      // a classic chart: no modern mark
+      Chart classic() {
+         classic = true;
+         return this;
+      }
+
       // the link element is taken out of the graph before it is plotted
       Chart withoutLinkElement() {
          withoutLinkElement = true;
@@ -537,6 +556,12 @@ class GanttLinkChartTest {
       // the ids are numbers (T01 is 1) and the predecessors the text of a double ("1.0")
       Chart numericIds() {
          numericIds = true;
+         return this;
+      }
+
+      // a change made to the graph (its elements) after it is generated, before it is plotted
+      Chart edit(java.util.function.Consumer<EGraph> edit) {
+         edits.add(edit);
          return this;
       }
 
@@ -562,6 +587,17 @@ class GanttLinkChartTest {
          gantt.setEndField(END_REF);
          gantt.setRTStartField(START_REF);
          gantt.setRTEndField(END_REF);
+
+         if(colored) {
+            VSChartAggregateRef start = agg("start", "Min");
+            VSChartAggregateRef end = agg("end", "Max");
+            start.setColorField(statusColor());
+            end.setColorField(statusColor());
+            gantt.setStartField(start);
+            gantt.setEndField(end);
+            gantt.setRTStartField(start);
+            gantt.setRTEndField(end);
+         }
 
          if(milestone) {
             gantt.setMilestoneField(MILESTONE_REF);
@@ -642,7 +678,8 @@ class GanttLinkChartTest {
          ChartVSAssemblyInfo info = new ChartVSAssemblyInfo();
          info.setVSChartInfo(gantt);
          info.setChartDescriptor(new ChartDescriptor());
-         info.setVizMark(dark ? VizMark.MODERN_DARK : VizMark.MODERN_LIGHT);
+         info.setVizMark(classic ? null : dark ? VizMark.MODERN_DARK : VizMark.MODERN_LIGHT);
+         gantt.setShowCriticalPath(criticalPath);
 
          if(valuesAndAlpha) {
             info.getChartDescriptor().getPlotDescriptor().setValuesVisible(true);
@@ -672,6 +709,8 @@ class GanttLinkChartTest {
                }
             }
          }
+
+         edits.forEach(edit -> edit.accept(graph));
          VGraph vgraph = Plotter.getPlotter(graph)
             .plotAndLayout(gen.getData(), 0, 0, size.width, size.height);
          GraphElement[] elements = new GraphElement[graph.getElementCount()];
@@ -681,6 +720,9 @@ class GanttLinkChartTest {
          }
 
          Plot plot = new Plot(elements, vgraph);
+         plot.egraph = graph;
+         plot.data = gen.getData();
+         plot.info = gantt;
          plot.collect(vgraph);
          return plot;
       }
@@ -691,11 +733,15 @@ class GanttLinkChartTest {
       private boolean signOff;
       private boolean phases;
       private boolean dark;
+      private boolean criticalPath;
+      private boolean classic;
+      private boolean colored;
       private boolean withoutLinkElement;
       private boolean valuesAndAlpha;
       private boolean numericIds;
       private int level = -1;
       private final List<Object[]> extra = new ArrayList<>();
+      private final List<java.util.function.Consumer<EGraph>> edits = new ArrayList<>();
       private final Set<String> unbound = new HashSet<>();
       private final Set<Object> dropped = new HashSet<>();
    }
@@ -766,6 +812,10 @@ class GanttLinkChartTest {
 
       final GraphElement[] elements;
       final VGraph vgraph;
+      // what a tooltip is read from
+      EGraph egraph;
+      DataSet data;
+      VSChartInfo info;
       final List<BarVO> bars = new ArrayList<>();
       final List<PointVO> milestones = new ArrayList<>();
       final List<LinkVO> links = new ArrayList<>();
@@ -776,6 +826,16 @@ class GanttLinkChartTest {
       cal.clear();
       cal.set(year, month - 1, day);
       return cal.getTime();
+   }
+
+   private static VSAestheticRef statusColor() {
+      VSChartDimensionRef dim = dim("name");
+      VSAestheticRef ref = new VSAestheticRef();
+
+      ref.setDataRef(dim);
+      ref.setRTDataRef(dim);
+      ref.setVisualFrameWrapper(new CategoricalColorFrameWrapper());
+      return ref;
    }
 
    private static VSChartDimensionRef dim(String name) {

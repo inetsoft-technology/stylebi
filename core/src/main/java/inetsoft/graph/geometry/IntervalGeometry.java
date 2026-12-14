@@ -288,6 +288,75 @@ public class IntervalGeometry extends ElementGeometry {
       this.taskId = taskId;
    }
 
+   /**
+    * Get how the Gantt critical path draws the bar: {@link #NONE} (the view is off, or not
+    * applied to the bar's cell), {@link #CRITICAL} or {@link #MUTED}.
+    */
+   public int getCriticalState() {
+      return criticalState;
+   }
+
+   /**
+    * Set how the Gantt critical path draws the bar, and the span of its slack hatch.
+    * @param state {@link #NONE}, {@link #CRITICAL} or {@link #MUTED}.
+    * @param slackFrom the bar's End, mapped through the bar's own interval scale, NaN for no
+    *                  hatch.
+    * @param slackTo the date the task could slip to, mapped the same way, NaN for no hatch.
+    */
+   public void setCriticalState(int state, double slackFrom, double slackTo) {
+      this.criticalState = state;
+
+      if(Double.isNaN(slackFrom) || Double.isNaN(slackTo)) {
+         this.slackFrom = this.slackTo = Double.NaN;
+      }
+      else {
+         this.slackFrom = Math.min(slackFrom, slackTo);
+         this.slackTo = Math.max(slackFrom, slackTo);
+      }
+   }
+
+   /**
+    * Get the earlier end of the slack hatch, in the bar's interval scale, NaN for none.
+    */
+   public double getSlackFrom() {
+      return slackFrom;
+   }
+
+   /**
+    * Get the later end of the slack hatch, in the bar's interval scale, NaN for none.
+    */
+   public double getSlackTo() {
+      return slackTo;
+   }
+
+   /**
+    * Get the slack of the bar's task in working days (0 on the critical path), -1 when the
+    * task is not in the link network or the view is off.
+    */
+   public int getSlackDays() {
+      return slackDays;
+   }
+
+   /**
+    * Set the slack of the bar's task in working days, -1 for none.
+    */
+   public void setSlackDays(int slackDays) {
+      this.slackDays = slackDays;
+   }
+
+   /**
+    * The bar is drawn as it is (the critical path view is off).
+    */
+   public static final int NONE = 0;
+   /**
+    * The bar's task is on the critical path.
+    */
+   public static final int CRITICAL = 1;
+   /**
+    * The bar's task is not on the critical path: the bar is muted.
+    */
+   public static final int MUTED = 2;
+
    private double[] tuple;
    private double interval = 0;
    private int ridx; // row index
@@ -304,4 +373,8 @@ public class IntervalGeometry extends ElementGeometry {
    private boolean summary = false;
    private Color summaryColor;
    private String taskId;
+   private int criticalState = NONE;
+   private double slackFrom = Double.NaN;
+   private double slackTo = Double.NaN;
+   private int slackDays = -1;
 }

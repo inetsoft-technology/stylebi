@@ -652,6 +652,14 @@ public class ChartBindingModel extends BindingModel implements ChartAestheticMod
       this.baselineFollowsBar = baselineFollowsBar;
    }
 
+   public boolean isShowCriticalPath() {
+      return showCriticalPath;
+   }
+
+   public void setShowCriticalPath(boolean showCriticalPath) {
+      this.showCriticalPath = showCriticalPath;
+   }
+
    public boolean isStackMeasures() {
       return stackMeasures;
    }
@@ -784,6 +792,7 @@ public class ChartBindingModel extends BindingModel implements ChartAestheticMod
    private ChartRefModel lagField;
    private String baselineColor;
    private boolean baselineFollowsBar;
+   private boolean showCriticalPath;
    // tree chart info
    private boolean supportsPathField;
    private boolean pointLine;

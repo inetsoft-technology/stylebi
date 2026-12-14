@@ -4502,6 +4502,7 @@ public class GraalJavaScriptEngine implements AutoCloseable {
       putClassProxy(bindings, "ParaboxElement",  "inetsoft.graph.element.ParaboxElement");
       putClassProxy(bindings, "PolygonElement",  "inetsoft.graph.element.PolygonElement");
       putClassProxy(bindings, "RelationElement", "inetsoft.graph.element.RelationElement");
+      putClassProxy(bindings, "LinkElement",     "inetsoft.graph.element.LinkElement");
 
       // coords
       putClassProxy(bindings, "PolarCoord",    "inetsoft.graph.coord.PolarCoord");

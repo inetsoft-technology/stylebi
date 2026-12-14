@@ -60,3 +60,27 @@ written in a token takes priority over the Link Type and Lag columns.
   over a bar to highlight its arrows. Clicking an arrow does not select anything.
 - **Show Summary Data** lists one row per bar, with each task's links packed into the Predecessor
   cell (for example `T02,T03`).
+
+## Critical path
+
+Check **Show Critical Path** in the binding pane, below Baseline, to turn the chart into a
+critical-path view. The checkbox is enabled only when **Task ID** and **Predecessor** are bound.
+
+- Tasks with no slack are drawn in red with a dashed red halo, and the links between them are drawn
+  bold in red. In this example the critical tasks are T01, T02, T04, T06, T07, T08 and T11.
+- Every other bar is drawn in one muted blue-grey. A task with slack gets a hatched extension after
+  its bar, as long as the working days it could slip (T03, T05 and T10 one day, T09 three days).
+- The names of the critical tasks on the axis are drawn in red.
+- The tooltip of a bar or an arrow adds `Critical path: Yes` or `Slack: N working days`. The
+  tooltip of a grey arrow shows the total slack, the link's own slack plus the successor's slack.
+- Slack is counted in working days, Monday to Friday. Holidays are not taken into account.
+- The calculation reads the dates in the data. It never moves a bar.
+- While the view is on, the bar colours, including any status colours from the Color field, are
+  replaced, and the colour legend is hidden. Turn the option off to get them back.
+- Only the tasks that have links take part. Each facet cell is calculated on its own, and nothing
+  is highlighted if the links contain a cycle or when the Y levels are collapsed into summary bars.
+- A task whose Start or End is not a date value (a plain number or text) is left out of the
+  calculation.
+- The view is not applied while the chart is brushed.
+- The lag in an arrow's tooltip is shown as written, but the calculation rounds it to whole
+  working days (1.5 counts as 2).

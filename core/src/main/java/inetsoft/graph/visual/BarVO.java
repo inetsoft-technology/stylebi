@@ -137,6 +137,24 @@ public class BarVO extends ElementVO {
          baselineTo = Math.max(from, to);
       }
 
+      // a Gantt critical path bar, and the hatch of its slack after its End: along the bar in
+      // its own logic space, as the baseline strip above
+      if(geom.getCriticalState() != IntervalGeometry.NONE && !stripOnly && !isPolar() &&
+         !(this instanceof Bar3DVO))
+      {
+         criticalState = geom.getCriticalState();
+
+         if(criticalState == IntervalGeometry.MUTED && !Double.isNaN(geom.getSlackFrom())) {
+            double[] tuple = geom.getTuple();
+            double base = tuple[tuple.length - 1];
+            double from = loc.getY() + coord.getIntervalSize(geom.getSlackFrom() - base);
+            double to = loc.getY() + coord.getIntervalSize(geom.getSlackTo() - base);
+
+            slackFrom = Math.min(from, to);
+            slackTo = Math.max(from, to);
+         }
+      }
+
       // a strip-only row has no bar to label
       if(label != null && !stripOnly) {
          Object stackLabel = null;
@@ -366,9 +384,44 @@ public class BarVO extends ElementVO {
       Stroke ostroke = g.getStroke();
       Paint opaint = g.getPaint();
 
+      if(criticalState != IntervalGeometry.NONE && borderColor == null) {
+         // a bar of the Gantt critical path has its edge: a critical bar's is a little bolder
+         if(criticalState == IntervalGeometry.MUTED) {
+            borderColor = ((IntervalElement) elem).getMutedEdgeColor();
+         }
+         else {
+            borderColor = ((IntervalElement) elem).getCriticalEdgeColor();
+
+            if(line == null) {
+               line = CRITICAL_EDGE;
+            }
+         }
+      }
+
       // Only annotate SVG contexts — avoid loading Batik classes during
       // non-SVG rendering (gauges, raster images, PDF).
       SVGSupport svg = SVGSupport.isSVGContext(g) ? SVGSupport.getInstance() : null;
+
+      if(criticalState != IntervalGeometry.NONE) {
+         // the halo and the hatch under the bar, out of its svg group so the group's box (the
+         // tooltip anchor's) stays the bar's. they are in a group of the bar's value label
+         // instead, keyed by the bar's row and column, which the hover dim fades and lights
+         // with the bar (and which fades in after the bars, as the arrows do)
+         if(svg != null) {
+            svg.beginAnnotationGroup(g, SVGSupport.ANNOTATION_LABEL, Map.of(
+               SVGSupport.ATTR_ROW, String.valueOf(getRowIndex()),
+               SVGSupport.ATTR_COL, String.valueOf(getColIndex())));
+         }
+
+         try {
+            paintCriticalDecor(g, path);
+         }
+         finally {
+            if(svg != null) {
+               svg.endAnnotationGroup(g);
+            }
+         }
+      }
 
       if(svg != null) {
          // GTool.isHorizontal returns true when shearX/Y==0 (no rotation = vertical chart).
@@ -426,6 +479,14 @@ public class BarVO extends ElementVO {
       }
 
       ElementGeometry gobj = (ElementGeometry) getGeometry();
+
+      // the Gantt critical path replaces the aesthetic color
+      if(criticalState != IntervalGeometry.NONE) {
+         IntervalElement elem = (IntervalElement) gobj.getElement();
+         return criticalState == IntervalGeometry.CRITICAL ? elem.getCriticalColor()
+            : elem.getMutedColor();
+      }
+
       Color color = gobj.getColor(0);
 
       if(stage < 0) {
@@ -552,6 +613,181 @@ public class BarVO extends ElementVO {
     */
    public Rectangle2D getBaselineStripBounds() {
       return getStripBounds(getPath().getBounds2D());
+   }
+
+   /**
+    * Paint what the Gantt critical path draws under a bar: a dashed halo in the critical color
+    * a few pixels outside a critical bar, with a faint fill; the slack hatch after a muted bar.
+    * Neither changes the bar's bounds or hit area.
+    * @param path the painted bar.
+    */
+   private void paintCriticalDecor(Graphics2D g, Shape path) {
+      IntervalElement elem = (IntervalElement) ((ElementGeometry) getGeometry()).getElement();
+      Rectangle2D bar = path.getBounds2D();
+      Graphics2D g2 = (Graphics2D) g.create();
+
+      try {
+         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+
+         if(criticalState == IntervalGeometry.CRITICAL) {
+            Color color = elem.getCriticalColor();
+            Shape halo = getHaloShape(bar);
+            Rectangle2D clip = getHaloClip(g2);
+
+            if(clip != null) {
+               g2.setClip(clip);
+            }
+
+            // a little stronger on a dark theme, whose muted bars are dark
+            double share = isDark(elem.getMutedColor()) ? HALO_DARK_ALPHA : HALO_ALPHA;
+
+            g2.setColor(new Color(color.getRed(), color.getGreen(), color.getBlue(),
+                                  (int) Math.round(color.getAlpha() * share * getAlphaHint())));
+            g2.fill(halo);
+            g2.setColor(applyAlpha(color));
+            g2.setStroke(new BasicStroke(HALO_LINE_WIDTH, BasicStroke.CAP_BUTT,
+                                         BasicStroke.JOIN_ROUND, 10, HALO_DASH, 0));
+            g2.draw(halo);
+         }
+         else {
+            Rectangle2D hatch = getHatchBounds(bar);
+
+            if(hatch != null) {
+               paintHatch(g2, hatch, applyAlpha(elem.getHatchColor()));
+            }
+         }
+      }
+      finally {
+         g2.dispose();
+      }
+   }
+
+   /**
+    * Paint the slack hatch: 45 degree lines in a rounded rectangle, with a dashed edge.
+    */
+   private static void paintHatch(Graphics2D g2, Rectangle2D hatch, Color color) {
+      double arc = Math.min(HATCH_CORNER * 2, Math.min(hatch.getWidth(), hatch.getHeight()));
+      Shape shape = new RoundRectangle2D.Double(hatch.getX(), hatch.getY(), hatch.getWidth(),
+                                                hatch.getHeight(), arc, arc);
+      Shape clip = g2.getClip();
+      double height = hatch.getHeight();
+      // the lines are HATCH_SPACING apart, on a grid shared by every hatch
+      double step = HATCH_SPACING * Math.sqrt(2);
+      double x0 = Math.floor((hatch.getMinX() - height) / step) * step;
+
+      g2.setColor(color);
+      g2.clip(shape);
+      g2.setStroke(new BasicStroke(HATCH_LINE_WIDTH));
+
+      for(double x = x0; x < hatch.getMaxX(); x += step) {
+         g2.draw(new Line2D.Double(x, hatch.getMinY(), x + height, hatch.getMaxY()));
+      }
+
+      g2.setClip(clip);
+      g2.setStroke(new BasicStroke(1, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 10,
+                                   HATCH_DASH, 0));
+      g2.draw(shape);
+   }
+
+   /**
+    * The clip of a critical bar's halo: the graph clips its bars to the plot (see
+    * VGraph.paintVisualizables), which would cut the halo of a bar at the plot's edge, so the
+    * clip is widened by the halo's reach on each side where it is the plot's edge. A side the
+    * clip cuts inside the plot (a tile or a viewport) is kept. Null to keep the clip as it is.
+    */
+   private Rectangle2D getHaloClip(Graphics2D g) {
+      VGraph vgraph = lvgraph;
+      Rectangle2D plot = vgraph == null ? null : vgraph.getPlotBounds();
+      Rectangle clip = g.getClipBounds();
+
+      if(plot == null || clip == null) {
+         return null;
+      }
+
+      // the plot clip, one wider and higher so a border line is not cut
+      Rectangle2D pclip = new Rectangle2D.Double(plot.getX(), plot.getY(),
+                                                 plot.getWidth() + 1, plot.getHeight() + 1);
+      double reach = HALO_GAP + HALO_LINE_WIDTH + 1;
+      double x0 = clip.getMinX();
+      double y0 = clip.getMinY();
+      double x1 = clip.getMaxX();
+      double y1 = clip.getMaxY();
+
+      // the clip bounds are whole pixels around the plot clip's
+      x0 = Math.abs(x0 - pclip.getMinX()) < 1.5 ? pclip.getMinX() - reach : x0;
+      y0 = Math.abs(y0 - pclip.getMinY()) < 1.5 ? pclip.getMinY() - reach : y0;
+      x1 = Math.abs(x1 - pclip.getMaxX()) < 1.5 ? pclip.getMaxX() + reach : x1;
+      y1 = Math.abs(y1 - pclip.getMaxY()) < 1.5 ? pclip.getMaxY() + reach : y1;
+
+      return x1 > x0 && y1 > y0 ? new Rectangle2D.Double(x0, y0, x1 - x0, y1 - y0) : null;
+   }
+
+   /**
+    * The halo of a critical bar with these screen bounds.
+    */
+   private static Shape getHaloShape(Rectangle2D bar) {
+      return new RoundRectangle2D.Double(bar.getX() - HALO_GAP, bar.getY() - HALO_GAP,
+                                         bar.getWidth() + HALO_GAP * 2,
+                                         bar.getHeight() + HALO_GAP * 2,
+                                         HALO_CORNER * 2, HALO_CORNER * 2);
+   }
+
+   /**
+    * The screen rectangle of the slack hatch of a bar with these screen bounds: across the
+    * bar's thickness, from its End for its slack, clipped to the plot. Null when there is none.
+    */
+   private Rectangle2D getHatchBounds(Rectangle2D bar) {
+      if(Double.isNaN(slackFrom)) {
+         return null;
+      }
+
+      AffineTransform screen = getScreenTransform();
+      // with no rotation the bar runs up the screen, otherwise across it
+      boolean across = !GTool.isHorizontal(screen);
+      Rectangle2D logic = shape.getBounds2D();
+      Rectangle2D dates = transformShape(new Rectangle2D.Double(
+         logic.getX(), slackFrom, logic.getWidth(), slackTo - slackFrom), screen).getBounds2D();
+      Rectangle2D hatch = across
+         ? new Rectangle2D.Double(dates.getX(), bar.getY(), dates.getWidth(), bar.getHeight())
+         : new Rectangle2D.Double(bar.getX(), dates.getY(), bar.getWidth(), dates.getHeight());
+      VGraph vgraph = lvgraph;
+      Rectangle2D plot = vgraph == null ? null : vgraph.getPlotBounds();
+
+      // a hatch never runs past the plot
+      if(plot != null) {
+         hatch = hatch.createIntersection(plot);
+      }
+
+      return hatch.getWidth() > 0 && hatch.getHeight() > 0 ? hatch : null;
+   }
+
+   // a color darker than the middle grey
+   private static boolean isDark(Color color) {
+      return color.getRed() * 299 + color.getGreen() * 587 + color.getBlue() * 114 < 128000;
+   }
+
+   /**
+    * Get the area the bar paints: with the Gantt critical path, its halo or its slack hatch and
+    * the muted edge too. Its bounds stay the bar's.
+    */
+   @Override
+   public Rectangle2D getPaintBounds() {
+      Rectangle2D box = super.getPaintBounds();
+
+      if(criticalState == IntervalGeometry.NONE) {
+         return box;
+      }
+
+      Rectangle2D bar = getPath().getBounds2D();
+      Rectangle2D decor = criticalState == IntervalGeometry.CRITICAL
+         ? getHaloShape(bar).getBounds2D() : getHatchBounds(bar);
+      Rectangle2D paint = box.createUnion(grow(bar, 1));
+      return decor == null ? paint : paint.createUnion(grow(decor, 1));
+   }
+
+   private static Rectangle2D grow(Rectangle2D box, double by) {
+      return new Rectangle2D.Double(box.getX() - by, box.getY() - by,
+                                    box.getWidth() + by * 2, box.getHeight() + by * 2);
    }
 
    /**
@@ -763,6 +999,11 @@ public class BarVO extends ElementVO {
     */
    @Override
    public void layoutText(VGraph vgraph) {
+      // the graph the bar is laid out in, for the plot its slack hatch is clipped to
+      if(criticalState != IntervalGeometry.NONE) {
+         lvgraph = vgraph;
+      }
+
       if(vtext != null) {
          vgraph.removeVisual(vtext);
          vgraph.addVisual(vtext);
@@ -1666,6 +1907,9 @@ public class BarVO extends ElementVO {
       // the base bar's Gantt baseline strip stands for this (brushed) bar: a strip of its own
       // would follow the thinner bar, so it is thinner and higher and paints over the base's
       baselineFrom = baselineTo = Double.NaN;
+      // a brushed bar keeps its own colours: no critical path color, halo or hatch of its own
+      criticalState = IntervalGeometry.NONE;
+      slackFrom = slackTo = Double.NaN;
    }
 
    /**
@@ -2398,6 +2642,27 @@ public class BarVO extends ElementVO {
    private boolean stripOnly;
    // the color of a summary bar (a collapsed Gantt group's roll-up), null for a normal bar
    private Color summaryColor;
+   // how the Gantt critical path draws the bar, IntervalGeometry.NONE when it is off
+   private int criticalState = IntervalGeometry.NONE;
+   // the slack hatch's extent along the bar in logic space, NaN for none
+   private double slackFrom = Double.NaN;
+   private double slackTo = Double.NaN;
+   // the graph the bar is laid out in (critical path bars only): layout state
+   private transient volatile VGraph lvgraph;
+   // the critical path halo: its gap outside the bar, corner, line, dashes and fill alpha
+   private static final double HALO_GAP = 4;
+   // the edge of a critical bar
+   private static final GLine CRITICAL_EDGE = new GLine(0, 1.2);
+   private static final double HALO_CORNER = 6;
+   private static final float HALO_LINE_WIDTH = 1.3f;
+   private static final float[] HALO_DASH = { 4, 3 };
+   private static final double HALO_ALPHA = 0.14;
+   private static final double HALO_DARK_ALPHA = 0.16;
+   // the slack hatch: its line spacing and width, corner and edge dashes
+   private static final double HATCH_SPACING = 5;
+   private static final float HATCH_LINE_WIDTH = 1.4f;
+   private static final double HATCH_CORNER = 3;
+   private static final float[] HATCH_DASH = { 3, 2 };
    // the centre a clamped bar scales about, pre-screen; null for its own centre
    private Point2D clusterCenter;
    // the bars dodged into this bar's slot, which share its width floor

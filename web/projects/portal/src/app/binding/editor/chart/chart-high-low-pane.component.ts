@@ -65,4 +65,15 @@ export class ChartHighLowPane {
       this.bindingModel.baselineFollowsBar = follows;
       this.editorService.changeChartAesthetic("baselineColor");
    }
+
+   // the critical path needs the tasks and their predecessors
+   hasTaskLinks(): boolean {
+      return !!this.bindingModel.taskIdField && !!this.bindingModel.predecessorField;
+   }
+
+   // not a color or shape change, so the server only rebuilds the chart from the model
+   setShowCriticalPath(show: boolean): void {
+      this.bindingModel.showCriticalPath = show;
+      this.editorService.changeChartAesthetic("showCriticalPath");
+   }
 }
