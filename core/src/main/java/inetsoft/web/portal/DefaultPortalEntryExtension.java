@@ -17,23 +17,23 @@
  */
 package inetsoft.web.portal;
 
+import inetsoft.web.portal.model.PortalCreationPermisisons;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.stereotype.Component;
 
 import java.security.Principal;
+import java.util.Map;
 
 /**
- * The default portal entry extension: the entry button is never shown and has no address.
+ * The default portal entry extension: it adds no properties to the portal model.
  */
 @Component
 public class DefaultPortalEntryExtension implements PortalEntryExtension {
    @Override
-   public boolean isVisible(Principal principal) {
-      return false;
-   }
-
-   @Override
-   public String getUrl(HttpServletRequest request) {
-      return null;
+   public Map<String, Object> getPortalModelProperties(Principal principal,
+                                                       HttpServletRequest request,
+                                                       PortalCreationPermisisons creationPermissions)
+   {
+      return Map.of();
    }
 }

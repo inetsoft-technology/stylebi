@@ -58,29 +58,46 @@ public interface SheetExtensionSupport {
    void readViewsheetXML(Viewsheet vs, Element root);
 
    /**
-    * Gets the session id that is sent to the client with the viewsheet info.
+    * Gets the extension properties that are sent to the client with the viewsheet info, in
+    * addition to the properties of the viewsheet info command.
     *
-    * @param vs the viewsheet.
+    * @param vs the viewsheet, may be {@code null}.
     *
-    * @return the session id or {@code null}.
+    * @return the properties by name; empty if there are none. Values may be {@code null}.
     */
-   String getSheetSessionId(Viewsheet vs);
+   Map<String, Object> getViewsheetInfoProperties(Viewsheet vs);
 
    /**
-    * Creates the data for a new temporary viewsheet requested by the client.
+    * Gets the extension properties that are sent to the client with the principal of the user
+    * when the Composer or the viewer starts, in addition to the properties of the principal
+    * command.
     *
-    * @param hostSheet          {@code true} to create a host sheet; {@code false} to create a
-    *                           linked visualization.
-    * @param standalone         {@code true} if a linked visualization has no host sheet.
-    * @param hostRuntimeId      the runtime id of the host sheet of a linked visualization.
-    * @param visualizationSheet the visualization sheet of a linked visualization.
-    * @param sources            the data sources of a linked visualization.
+    * @param principal the current user.
     *
-    * @return the data to pass to {@link inetsoft.analytic.composition.ViewsheetService#openTemporaryViewsheet(String, AssetEntry, Principal, Map)},
-    *         or {@code null}.
+    * @return the properties by name; empty if there are none. Values may be {@code null}.
     */
-   Map<String, Object> newSheetData(boolean hostSheet, boolean standalone, String hostRuntimeId,
-                                    String visualizationSheet, List<AssetEntry> sources);
+   Map<String, Object> getPrincipalProperties(Principal principal);
+
+   /**
+    * Prepares a new temporary viewsheet requested by the client.
+    *
+    * @param attributes the extension attributes of the request.
+    * @param sources    the data sources of the request, may be {@code null}.
+    * @param principal  the current user.
+    *
+    * @return how to create the viewsheet, or {@code null} to create an ordinary viewsheet bound to
+    *         the first of the data sources.
+    */
+   NewSheetSetup prepareNewSheet(Map<String, Object> attributes, List<AssetEntry> sources,
+                                 Principal principal);
+
+   /**
+    * Called after a new temporary viewsheet requested by the client was opened.
+    *
+    * @param rvs        the runtime viewsheet.
+    * @param attributes the extension attributes of the request.
+    */
+   void afterNewSheet(RuntimeViewsheet rvs, Map<String, Object> attributes);
 
    /**
     * Called before a temporary viewsheet is opened, to set the properties of its entry.
@@ -114,21 +131,13 @@ public interface SheetExtensionSupport {
    void releaseTemporaryResources(Viewsheet vs, Principal user);
 
    /**
-    * Sets the host sheet runtime id of a new linked visualization.
-    *
-    * @param rvs           the runtime viewsheet of the visualization.
-    * @param hostRuntimeId the runtime id of the host sheet.
-    */
-   void setHostRuntimeId(RuntimeViewsheet rvs, String hostRuntimeId);
-
-   /**
     * Called when an opened viewsheet is refreshed for the first time.
     *
-    * @param rvs           the runtime viewsheet.
-    * @param hostRuntimeId the runtime id of the host sheet sent by the client.
-    * @param maxModeSize   the max mode size sent by the client.
+    * @param rvs         the runtime viewsheet.
+    * @param attributes  the extension attributes of the open request.
+    * @param maxModeSize the max mode size sent by the client, may be {@code null}.
     */
-   void onRefresh(RuntimeViewsheet rvs, String hostRuntimeId, Dimension maxModeSize);
+   void onRefresh(RuntimeViewsheet rvs, Map<String, Object> attributes, Dimension maxModeSize);
 
    /**
     * Applies a max mode size sent by the client before a viewsheet is refreshed.
@@ -139,32 +148,35 @@ public interface SheetExtensionSupport {
    void prepareMaxMode(Viewsheet vs, Dimension maxModeSize);
 
    /**
-    * Creates the working copy that a linked visualization is opened from.
+    * Called before a viewsheet is opened at the request of the client. The extension may create
+    * a working copy of the viewsheet to open instead of the requested one.
     *
-    * @param entry     the viewsheet entry requested by the client, may be {@code null}.
-    * @param principal the current user.
+    * @param attributes the extension attributes of the request.
+    * @param entryId    the identifier of the requested viewsheet entry, may be {@code null}.
+    * @param principal  the current user.
     *
-    * @return the entry of the copy, or {@code null} to open the requested entry.
+    * @return the entry of the copy to open, or {@code null} to open the requested entry.
     */
-   AssetEntry copyForLinkedOpen(AssetEntry entry, Principal principal) throws Exception;
-
-   /**
-    * Called after a linked visualization was opened.
-    *
-    * @param hostRuntimeId the runtime id of the host sheet.
-    * @param entryId       the identifier of the opened viewsheet entry.
-    * @param principal     the current user.
-    */
-   void afterLinkedOpen(String hostRuntimeId, String entryId, Principal principal)
+   AssetEntry beforeOpen(Map<String, Object> attributes, String entryId, Principal principal)
       throws Exception;
 
    /**
-    * Removes a working copy created by {@link #copyForLinkedOpen} after opening it failed.
+    * Called after a viewsheet was opened at the request of the client.
+    *
+    * @param attributes the extension attributes of the request.
+    * @param entryId    the identifier of the opened viewsheet entry.
+    * @param principal  the current user.
+    */
+   void afterOpen(Map<String, Object> attributes, String entryId, Principal principal)
+      throws Exception;
+
+   /**
+    * Removes a working copy returned by {@link #beforeOpen} after opening it failed.
     *
     * @param copy      the entry of the copy.
     * @param principal the current user.
     */
-   void discardLinkedCopy(AssetEntry copy, Principal principal) throws Exception;
+   void discardOpenCopy(AssetEntry copy, Principal principal) throws Exception;
 
    /**
     * Prepares the entry that a viewsheet is saved to.
@@ -203,6 +215,20 @@ public interface SheetExtensionSupport {
     */
    void afterSave(RuntimeViewsheet rvs, AssetEntry original, AssetEntry saved,
                   Principal principal) throws Exception;
+
+   /**
+    * How to create a new temporary viewsheet, as prepared by {@link #prepareNewSheet}. The
+    * viewsheet is not bound to a base data source.
+    *
+    * @param sheetData the data to pass to
+    *                  {@link inetsoft.analytic.composition.ViewsheetService#openTemporaryViewsheet(String, AssetEntry, Principal, Map)},
+    *                  may be {@code null}.
+    * @param sources   the data sources the user must be allowed to bind the new viewsheet to,
+    *                  checked only if {@code sheetData} is not {@code null}; may be
+    *                  {@code null}.
+    */
+   record NewSheetSetup(Map<String, Object> sheetData, List<AssetEntry> sources) {
+   }
 
    /**
     * A save operation.

@@ -274,6 +274,94 @@ public final class TextUtil {
    }
 
    /**
+    * Reads one record from a delimited file. A quoted value may span several physical lines,
+    * whatever the delimiter. For a comma delimiter this is {@link #readCSVLine}. For any other
+    * delimiter a quote opens a quoted value only at the start of a field (so a stray quote
+    * inside an unquoted value, such as {@code 5" tall}, does not join the following lines), and
+    * a doubled quote inside a quoted value is an escaped quote.
+    *
+    * @param reader    the reader to read from.
+    * @param delimiter the field delimiter; null or empty reads one physical line.
+    *
+    * @return the record, with joined lines separated by a line feed, or null at end of input.
+    */
+   public static String readDelimitedRecord(BufferedReader reader, String delimiter)
+      throws Exception
+   {
+      if(",".equals(delimiter)) {
+         return readCSVLine(reader);
+      }
+
+      String line = reader.readLine();
+
+      if(line == null || delimiter == null || delimiter.isEmpty()) {
+         return line;
+      }
+
+      boolean[] state = { false, true }; // { inQuote, atFieldStart }
+      scanQuotes(line, delimiter, state);
+
+      if(!state[0]) {
+         return line;
+      }
+
+      StringBuilder record = new StringBuilder(line);
+
+      while(state[0]) {
+         String next = reader.readLine();
+
+         if(next == null) {
+            break;
+         }
+
+         record.append('\n').append(next);
+         scanQuotes(next, delimiter, state);
+      }
+
+      return record.toString();
+   }
+
+   /**
+    * Advances the quote state over one physical line.
+    *
+    * @param state { inside a quoted value, at the start of a field }, updated in place.
+    */
+   private static void scanQuotes(String line, String delimiter, boolean[] state) {
+      int length = line.length();
+
+      for(int i = 0; i < length; i++) {
+         char c = line.charAt(i);
+
+         if(state[0]) {
+            if(c == '"') {
+               if(i + 1 < length && line.charAt(i + 1) == '"') {
+                  i++;
+               }
+               else {
+                  state[0] = false;
+               }
+            }
+         }
+         else if(line.startsWith(delimiter, i)) {
+            state[1] = true;
+            i += delimiter.length() - 1;
+         }
+         else if(state[1] && c == '"') {
+            state[0] = true;
+            state[1] = false;
+         }
+         else if(c != ' ') {
+            state[1] = false;
+         }
+      }
+
+      // the line end ends the record unless a quoted value is still open
+      if(!state[0]) {
+         state[1] = true;
+      }
+   }
+
+   /**
     * Removes escape characters from a string.
     *
     * @param str    the string to clean.

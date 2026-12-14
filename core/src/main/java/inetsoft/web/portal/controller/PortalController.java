@@ -119,23 +119,11 @@ public class PortalController {
       boolean aiAssistantVisible = aiSettingsService.isAiAssistantVisible() &&
          securityEngine.checkPermission(principal, ResourceType.AI_ASSISTANT, "*", ResourceAction.ACCESS);
 
-      // The portal entry button has three states. Hidden: the entry is not configured, or the
-      // user lacks its permission. Disabled: shown, but the user lacks Visual Composer >
-      // Viewsheet or Worksheet, both of which the entry needs to build its worksheet and chart.
-      // Enabled: the user holds all of them. A disabled button is not given the entry URL.
-      PortalEntryExtension portalEntry = PortalEntryExtension.get();
-      boolean wizVisible = portalEntry.isVisible(principal);
-      boolean wizEnabled = wizVisible && creationModel.newViewsheetEnabled() &&
-         creationModel.newWorksheetEnabled();
-
       return PortalModel.builder()
          .currentUser(getCurrentUser(principal))
          .helpVisible(manager.isButtonVisible(PortalThemesManager.HELP_BUTTON))
          .aiAssistantVisible(aiAssistantVisible)
          .aiAssistantVisible(aiAssistantVisible)
-         .wizVisible(wizVisible)
-         .wizEnabled(wizEnabled)
-         .wizUrl(wizEnabled ? portalEntry.getUrl(request) : null)
          .preferencesVisible(manager.isButtonVisible(PortalThemesManager.PREFERENCES_BUTTON))
          .logoutVisible(manager.isButtonVisible(PortalThemesManager.LOGOUT_BUTTON))
          .homeLink(homeLink)
@@ -155,6 +143,8 @@ public class PortalController {
          .profile(porfile)
          .profiling(profiling)
          .elasticLicenseExhausted(elasticLicenseExhausted)
+         .putAllExtensionProperties(
+            PortalEntryExtension.get().getPortalModelProperties(principal, request, creationModel))
          .build();
    }
 

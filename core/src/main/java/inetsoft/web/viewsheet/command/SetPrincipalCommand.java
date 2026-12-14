@@ -17,13 +17,13 @@
  */
 package inetsoft.web.viewsheet.command;
 
+import com.fasterxml.jackson.annotation.JsonAnyGetter;
 import inetsoft.sree.security.*;
 import inetsoft.web.AutoSaveUtils;
 import inetsoft.web.admin.presentation.AISettingsService;
 
 import java.security.Principal;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
 
 /**
  * Command used to notify the client of the viewsheet principal user.
@@ -107,6 +107,17 @@ public class SetPrincipalCommand implements ViewsheetCommand {
       return autoSaveFiles;
    }
 
+   /**
+    * Gets the extension properties of the command. They are written to the client as top-level
+    * properties of the command, in addition to its own properties.
+    *
+    * @return the extension properties by name.
+    */
+   @JsonAnyGetter
+   public Map<String, Object> getExtensionProperties() {
+      return extensionProperties;
+   }
+
    private String principalKey;
    private boolean securityEnabled;
    private boolean viewsheetPermission;
@@ -115,4 +126,5 @@ public class SetPrincipalCommand implements ViewsheetCommand {
    private boolean scriptPermission;
    private boolean aiAssistantPermission;
    private List<String> autoSaveFiles;
+   private final Map<String, Object> extensionProperties = new LinkedHashMap<>();
 }

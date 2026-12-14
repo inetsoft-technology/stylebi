@@ -327,6 +327,7 @@ public class DataSetService {
    {
       return Arrays.stream(entries)
          .filter(e -> e.getType() == filterType)
+         .filter(entry -> !ManagedFolderPolicy.get().isHiddenWorkingCopy(entry, false))
          .filter(entry -> !RecycleUtils.isInRecycleBin(entry.getPath()) &&
             !SUtil.isMyReport(entry.getPath()));
    }
@@ -372,6 +373,7 @@ public class DataSetService {
       }
 
       return Arrays.stream(children)
+         .filter(child -> !ManagedFolderPolicy.get().isHiddenWorkingCopy(child, false))
          .anyMatch(child -> !Arrays.asList(movingFolders).contains(child.getPath()));
    }
 

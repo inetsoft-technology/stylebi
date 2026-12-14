@@ -114,8 +114,11 @@ public class SalesforceReportsQuery extends EndpointJsonQuery<SalesforceReportsE
    protected void updatePagination(SalesforceReportsEndpoint endpoint) {
       if(endpoint.isPaged()) {
          paginationSpec = PaginationSpec.builder()
-            .type(PaginationType.LINK_ITERATION)
-            .linkParam(PaginationParamType.JSON_PATH, "$.nextPageUrl")
+            .type(PaginationType.TOTAL_COUNT_AND_PAGE)
+            .totalCountParam(PaginationParamType.JSON_PATH, "$.totalSize")
+            .pageNumberParamToWrite(PaginationParamType.QUERY, "page")
+            .maxResultsPerPageParam(PaginationParamType.QUERY, "pageSize")
+            .maxResultsPerPage(10)
             .build();
       }
       else {

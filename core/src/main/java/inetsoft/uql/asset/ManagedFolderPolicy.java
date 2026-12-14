@@ -69,11 +69,10 @@ public interface ManagedFolderPolicy {
     * Gets the managed folders that the asset tree adds as root nodes for a load request.
     *
     * @param shared {@code true} if the request asks for the shared folder.
-    * @param save   {@code true} if the request is for a save dialog.
     *
     * @return the folders, in the order of the nodes.
     */
-   List<Folder> getAssetTreeRootFolders(boolean shared, boolean save);
+   List<Folder> getAssetTreeRootFolders(boolean shared);
 
    /**
     * Gets the label of a folder node of the asset tree. A folder with a label also shows it as its
@@ -116,6 +115,29 @@ public interface ManagedFolderPolicy {
     * @return {@code true} if the resource is a session working copy.
     */
    boolean isSessionWorkingCopyPath(ResourceType type, String path);
+
+   /**
+    * Determines if a tree that lists the repository leaves an entry out because it is a working
+    * copy, or a folder that holds them, that is currently hidden. Opening, saving and
+    * exporting the entry by its path are not affected.
+    *
+    * @param entry  the entry to check.
+    * @param shared {@code true} if the entry is listed for a request that lists shared assets,
+    *               which keeps the folder that serves as the save root of shared assets.
+    *
+    * @return {@code true} if the entry is left out.
+    */
+   boolean isHiddenWorkingCopy(AssetEntry entry, boolean shared);
+
+   /**
+    * Determines if a repository tree leaves out a global repository path because it is a
+    * working copy, or a folder that holds them, that is currently hidden.
+    *
+    * @param path the repository path.
+    *
+    * @return {@code true} if the path is left out.
+    */
+   boolean isHiddenWorkingCopyPath(String path);
 
    /**
     * A folder node added to the asset tree.

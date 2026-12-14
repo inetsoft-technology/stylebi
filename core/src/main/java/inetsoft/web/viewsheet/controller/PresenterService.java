@@ -61,7 +61,7 @@ public class PresenterService {
 
    @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
    public BinaryTransfer getPresenterImage(@ClusterProxyKey String runtimeId, String assembly, int row, int column, int width,
-                                           int height, Principal principal)
+                                           int height, int scale, Principal principal)
       throws Exception
    {
       RuntimeViewsheet rvs = viewsheetService.getViewsheet(runtimeId, principal);
@@ -69,7 +69,7 @@ public class PresenterService {
       Viewsheet vs = rvs.getViewsheet();
 
       PresenterRef.CONVERTER.set(VSUtil.getPreConverter(vs));
-      BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+      BufferedImage image;
       VSTableLens lens = null;
 
       if(box.isPresent()) {
@@ -84,7 +84,6 @@ public class PresenterService {
       }
 
       if(lens != null) {
-         Graphics2D g = (Graphics2D) image.getGraphics();
          Object obj;
 
          // @by stephenwebster, For Bug #16195
@@ -104,61 +103,18 @@ public class PresenterService {
             obj = ((ObjectWrapper) obj).unwrap();
          }
 
-         if(obj instanceof Image) {
-            g.drawImage((Image) obj, 0, 0, null);
-            g.dispose();
+         int alpha = lens.getAlpha(row, column);
+
+         if(alpha < 0) {
+            alpha = lens.getTable().getAlpha(row, column);
          }
-         else if(obj instanceof PresenterPainter) {
-            PresenterPainter ptr = (PresenterPainter) obj;
-            Color bg = lens.getBackground(row, column) != null ?
-               lens.getBackground(row, column) : new Color(255, 255, 255, 0);
-            g.setFont(lens.getFont(row, column));
-            g.setColor(bg);
-            g.fillRect(0, 0, width, height);
-            Color fg = lens.getForeground(row, column);
-            fg = fg == null ? Color.black : fg;
-            g.setColor(fg);
 
-            Font font = lens.getFont(row, column);
-
-            if(font != null) {
-               g.setFont(font);
-               ptr.getPresenter().setFont(font);
-            }
-
-            // @by stephenwebster, For bug1426021152663.
-            // Same as ExportUtil.getPainterImage
-            // Removed artificial padding around image.  This code should not
-            // be concerned with positioning / sizing calculations.  It should
-            // simply return the image from the presenter. Calling code needs to
-            // handle the positioning based on output's needs.
-            Bounds b = new Bounds(0, 0, width, height);
-            Dimension psize = ptr.getPresenter().getPreferredSize(ptr.getObject());
-            b = !ptr.getPresenter().isFill() && psize.width > 0 ? Common.alignPresenterCell(
-               b, new Size(psize), lens.getAlignment(row, column)) : b;
-            int alpha = lens.getAlpha(row, column);
-
-            if(alpha < 0) {
-               alpha = lens.getTable().getAlpha(row, column);
-            }
-
-            if(alpha != 100) {
-               g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha / 100f));
-            }
-
-            if(ptr.getPresenter() instanceof CCWRotatePresenter) {
-               Common.paint(g, b.x, b.y, b.width, b.height, ptr,
-                            -2f, -2f, b.width, b.height, b.width, b.height,
-                            fg, bg, -b.y, height);
-            }
-            else {
-               Common.paint(g, b.x, b.y, b.width, b.height, ptr,
-                            0f, 0f, b.width, b.height, b.width, b.height,
-                            fg, bg, -b.y, height);
-            }
-
-            g.dispose();
-         }
+         image = paintTableCell(obj, lens.getBackground(row, column), lens.getFont(row, column),
+                                lens.getForeground(row, column), lens.getAlignment(row, column),
+                                alpha, width, height, scale);
+      }
+      else {
+         image = paintTableCell(null, null, null, null, 0, 100, width, height, scale);
       }
 
       String key = "/" + PresenterService.class.getName() + "_" + runtimeId + "_" + assembly + "_" + row + "_" + column;
@@ -222,16 +178,111 @@ public class PresenterService {
    }
 
    /**
+    * Paint a table cell image or presenter into an image of (width * scale) x (height * scale)
+    * pixels. The painting itself is done in logical (width x height) units, so the layout is the
+    * same at every scale and only the resolution changes. An object that is neither an image nor
+    * a presenter gives a blank image.
+    *
+    * @param scale the device pixels per CSS pixel of the client, limited to
+    *              [1, MAX_PRESENTER_SCALE].
+    */
+   static BufferedImage paintTableCell(Object obj, Color bg, Font font, Color fg, int alignment,
+                                       int alpha, int width, int height, int scale)
+   {
+      int s = limitScale(scale, width, height);
+      BufferedImage image = new BufferedImage(
+         width * s, height * s, BufferedImage.TYPE_INT_ARGB);
+
+      if(!(obj instanceof Image) && !(obj instanceof PresenterPainter)) {
+         return image;
+      }
+
+      Graphics2D g = (Graphics2D) image.getGraphics();
+
+      if(s > 1) {
+         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
+                            RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+         g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS,
+                            RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                            RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+         g.scale(s, s);
+      }
+
+      if(obj instanceof Image) {
+         g.drawImage((Image) obj, 0, 0, null);
+         g.dispose();
+         return image;
+      }
+
+      PresenterPainter ptr = (PresenterPainter) obj;
+      bg = bg != null ? bg : new Color(255, 255, 255, 0);
+      g.setFont(font);
+      g.setColor(bg);
+      g.fillRect(0, 0, width, height);
+      fg = fg == null ? Color.black : fg;
+      g.setColor(fg);
+
+      if(font != null) {
+         g.setFont(font);
+         ptr.getPresenter().setFont(font);
+      }
+
+      // @by stephenwebster, For bug1426021152663.
+      // Same as ExportUtil.getPainterImage
+      // Removed artificial padding around image.  This code should not
+      // be concerned with positioning / sizing calculations.  It should
+      // simply return the image from the presenter. Calling code needs to
+      // handle the positioning based on output's needs.
+      Bounds b = new Bounds(0, 0, width, height);
+      Dimension psize = ptr.getPresenter().getPreferredSize(ptr.getObject());
+      b = !ptr.getPresenter().isFill() && psize.width > 0 ? Common.alignPresenterCell(
+         b, new Size(psize), alignment) : b;
+
+      if(alpha != 100) {
+         g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha / 100f));
+      }
+
+      if(ptr.getPresenter() instanceof CCWRotatePresenter) {
+         Common.paint(g, b.x, b.y, b.width, b.height, ptr,
+                      -2f, -2f, b.width, b.height, b.width, b.height,
+                      fg, bg, -b.y, height);
+      }
+      else {
+         Common.paint(g, b.x, b.y, b.width, b.height, ptr,
+                      0f, 0f, b.width, b.height, b.width, b.height,
+                      fg, bg, -b.y, height);
+      }
+
+      g.dispose();
+      return image;
+   }
+
+   /**
+    * Limit the requested scale to [1, MAX_PRESENTER_SCALE], and lower it further so that the
+    * bitmap does not exceed MAX_PRESENTER_PIXELS.
+    */
+   private static int limitScale(int scale, int width, int height) {
+      int s = Math.min(MAX_PRESENTER_SCALE, Math.max(1, scale));
+
+      while(s > 1 && (long) width * s * height * s > MAX_PRESENTER_PIXELS) {
+         s--;
+      }
+
+      return s;
+   }
+
+   /**
     * Paint a text presenter into an image of (width * scale) x (height * scale) pixels. The
     * painting itself is done in logical (width x height) units, so the layout is the same at
     * every scale and only the resolution changes.
     *
-    * @param scale the device pixel ratio of the client, limited to [1, MAX_TEXT_SCALE].
+    * @param scale the device pixel ratio of the client, limited to [1, MAX_PRESENTER_SCALE].
     */
    static BufferedImage paintTextPresenter(PresenterPainter painter, VSCompositeFormat fmt,
                                            int width, int height, int scale)
    {
-      int s = Math.min(MAX_TEXT_SCALE, Math.max(1, scale));
+      int s = limitScale(scale, width, height);
       BufferedImage image = new BufferedImage(
          width * s, height * s, BufferedImage.TYPE_INT_ARGB);
       Graphics2D g = (Graphics2D) image.getGraphics();
@@ -267,7 +318,8 @@ public class PresenterService {
       return image;
    }
 
-   private static final int MAX_TEXT_SCALE = 3;
+   private static final int MAX_PRESENTER_SCALE = 3;
+   private static final long MAX_PRESENTER_PIXELS = 4L * 1024 * 1024;
    private static final Logger LOG = LoggerFactory.getLogger(PresenterController.class);
    private final ViewsheetService viewsheetService;
    private final VSLayoutService vsLayoutService;

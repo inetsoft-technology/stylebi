@@ -27,6 +27,8 @@ import inetsoft.uql.viewsheet.DefaultSheetExtensionSupport;
 import inetsoft.uql.viewsheet.SheetExtensionSupport;
 import inetsoft.uql.viewsheet.internal.DefaultMarkdownTextBoxPolicy;
 import inetsoft.uql.viewsheet.internal.MarkdownTextBoxPolicy;
+import inetsoft.web.admin.presentation.DefaultPresentationSettingsExtension;
+import inetsoft.web.admin.presentation.PresentationSettingsExtension;
 import inetsoft.web.binding.controller.DefaultLayoutChangeGuard;
 import inetsoft.web.binding.controller.LayoutChangeGuard;
 import inetsoft.web.portal.DefaultPortalEntryExtension;
@@ -89,6 +91,11 @@ class ExtensionBeanLookupTest {
    @Test
    void portalEntryExtension() {
       assertPrimary(PortalEntryExtension.class, PortalEntryExtension::get);
+   }
+
+   @Test
+   void presentationSettingsExtension() {
+      assertPrimary(PresentationSettingsExtension.class, PresentationSettingsExtension::get);
    }
 
    @Test
@@ -185,6 +192,17 @@ class ExtensionBeanLookupTest {
       @Primary
       PortalEntryExtension primaryPortalEntryExtension() {
          return mock(PortalEntryExtension.class);
+      }
+
+      @Bean
+      PresentationSettingsExtension defaultPresentationSettingsExtension() {
+         return new DefaultPresentationSettingsExtension();
+      }
+
+      @Bean
+      @Primary
+      PresentationSettingsExtension primaryPresentationSettingsExtension() {
+         return mock(PresentationSettingsExtension.class);
       }
 
       @Bean

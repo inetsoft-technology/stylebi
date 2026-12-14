@@ -17,6 +17,8 @@
  */
 package inetsoft.web.viewsheet.event;
 
+import com.fasterxml.jackson.annotation.JsonAnyGetter;
+import com.fasterxml.jackson.annotation.JsonAnySetter;
 import inetsoft.uql.asset.AssetEntry;
 
 import java.awt.*;
@@ -448,52 +450,34 @@ public class OpenViewsheetEvent implements Serializable {
       this.embed = embed;
    }
 
-   public boolean isWizSheet() {
-      return wizSheet;
-   }
-
-   public void setWizSheet(boolean wizSheet) {
-      this.wizSheet = wizSheet;
-   }
-
-   public boolean isWizVisualization() {
-      return wizVisualization;
-   }
-
-   public void setWizVisualization(boolean wizVisualization) {
-      this.wizVisualization = wizVisualization;
-   }
-
-   public String getVisualizationSheet() {
-      return visualizationSheet;
-   }
-
-   public void setVisualizationSheet(String visualizationSheet) {
-      this.visualizationSheet = visualizationSheet;
-   }
-
-   public String getWizSheetRuntimeId() {
-      return wizSheetRuntimeId;
-   }
-
-   public void setWizSheetRuntimeId(String wizSheetRuntimeId) {
-      this.wizSheetRuntimeId = wizSheetRuntimeId;
-   }
-
-   public boolean isStandaloneVisualization() {
-      return standaloneVisualization;
-   }
-
-   public void setStandaloneVisualization(boolean standaloneVisualization) {
-      this.standaloneVisualization = standaloneVisualization;
-   }
-
    public Dimension getMaxModeSize() {
       return maxModeSize;
    }
 
    public void setMaxModeSize(Dimension maxModeSize) {
       this.maxModeSize = maxModeSize;
+   }
+
+   /**
+    * Gets the extension attributes: the properties of the request that this class does not
+    * declare. They are passed to the {@link inetsoft.uql.viewsheet.SheetExtensionSupport}.
+    *
+    * @return the extension attributes by property name.
+    */
+   @JsonAnyGetter
+   public Map<String, Object> getExtensionAttributes() {
+      return extensionAttributes;
+   }
+
+   /**
+    * Sets an extension attribute: a property of the request that this class does not declare.
+    *
+    * @param name  the property name.
+    * @param value the property value.
+    */
+   @JsonAnySetter
+   public void setExtensionAttribute(String name, Object value) {
+      extensionAttributes.put(name, value);
    }
 
    @Override
@@ -549,12 +533,7 @@ public class OpenViewsheetEvent implements Serializable {
    private String embedAssemblyName;
    private Dimension embedAssemblySize;
    private boolean embed;
-   //For external-service viewsheet.
-   private boolean wizSheet;
-   //for external-service visualization
-   private boolean wizVisualization;
-   private String visualizationSheet;
-   private String wizSheetRuntimeId;
-   private boolean standaloneVisualization;
    private Dimension maxModeSize;
+   // a HashMap so that the event stays serializable
+   private final HashMap<String, Object> extensionAttributes = new HashMap<>();
 }

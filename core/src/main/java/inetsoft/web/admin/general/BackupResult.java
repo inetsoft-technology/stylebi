@@ -22,9 +22,9 @@ package inetsoft.web.admin.general;
  *
  * @param status the human-readable status message, as before.
  * @param path   the external-storage path of the backup that was written, or {@code null} when the
- *               backup failed. Callers that must reference the artifact later - the admin-chat
- *               feature records it in its audit trail - need the actual path, which was previously
- *               computed inside doBackup and discarded.
+ *               backup failed. Callers that must reference the artifact later, e.g. in an audit
+ *               trail, need the actual path, which was previously computed inside doBackup and
+ *               discarded.
  */
 public record BackupResult(String status, String path) {
 }

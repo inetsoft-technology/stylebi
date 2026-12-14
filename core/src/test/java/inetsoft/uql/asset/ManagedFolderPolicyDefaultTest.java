@@ -70,10 +70,7 @@ class ManagedFolderPolicyDefaultTest {
       assertTrue(policy.getRootFolders().isEmpty());
 
       for(boolean shared : new boolean[] { false, true }) {
-         for(boolean save : new boolean[] { false, true }) {
-            assertTrue(policy.getAssetTreeRootFolders(shared, save).isEmpty(),
-                       "shared " + shared + ", save " + save);
-         }
+         assertTrue(policy.getAssetTreeRootFolders(shared).isEmpty(), "shared " + shared);
       }
    }
 
@@ -118,5 +115,37 @@ class ManagedFolderPolicyDefaultTest {
             assertFalse(policy.isSessionWorkingCopyPath(type, path), type + " " + path);
          }
       }
+   }
+
+   @Test
+   void noEntryOrPathIsAHiddenWorkingCopy() {
+      ManagedFolderPolicy policy = ManagedFolderPolicy.get();
+
+      for(String path : PATHS) {
+         assertFalse(policy.isHiddenWorkingCopyPath(path), String.valueOf(path));
+
+         if(path == null) {
+            continue;
+         }
+
+         for(int scope : new int[] { AssetRepository.GLOBAL_SCOPE, AssetRepository.USER_SCOPE,
+                                     AssetRepository.REPOSITORY_SCOPE })
+         {
+            for(AssetEntry.Type type : new AssetEntry.Type[] {
+               AssetEntry.Type.FOLDER, AssetEntry.Type.REPOSITORY_FOLDER,
+               AssetEntry.Type.VIEWSHEET, AssetEntry.Type.WORKSHEET })
+            {
+               AssetEntry entry = new AssetEntry(scope, type, path, null);
+
+               for(boolean shared : new boolean[] { false, true }) {
+                  assertFalse(policy.isHiddenWorkingCopy(entry, shared),
+                              scope + " " + type + " " + path + " " + shared);
+               }
+            }
+         }
+      }
+
+      assertFalse(policy.isHiddenWorkingCopy(null, false));
+      assertFalse(policy.isHiddenWorkingCopy(null, true));
    }
 }

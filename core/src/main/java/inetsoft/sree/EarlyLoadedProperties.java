@@ -19,6 +19,8 @@ package inetsoft.sree;
 
 import inetsoft.util.ConfigurationContext;
 import inetsoft.util.DefaultProperties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -202,6 +204,88 @@ public class EarlyLoadedProperties {
       catch(IOException ignore) {
       }
 
+      addContributedDefaults(prop);
       return prop;
+   }
+
+   /**
+    * Adds the default properties of the {@link DefaultPropertiesContributor} services to the
+    * properties loaded from {@code defaults.properties}. A property that is already defined keeps
+    * its value.
+    *
+    * @param prop the built-in default properties.
+    */
+   static void addContributedDefaults(Properties prop) {
+      addContributedDefaults(prop, DefaultsContributors.LIST);
+   }
+
+   static void addContributedDefaults(Properties prop,
+                                      List<? extends DefaultPropertiesContributor> contributors)
+   {
+      for(DefaultPropertiesContributor contributor : contributors) {
+         List<String> names;
+
+         try {
+            names = contributor.getResourceNames();
+         }
+         catch(Exception ex) {
+            LOG.warn("Failed to get the default property resources of {}",
+                     contributor.getClass().getName(), ex);
+            continue;
+         }
+
+         for(String name : names == null ? List.<String>of() : names) {
+            Properties contributed = new Properties();
+
+            try(InputStream in = contributor.getClass().getResourceAsStream(name)) {
+               if(in == null) {
+                  LOG.warn("Default property resource not found: {}", name);
+                  continue;
+               }
+
+               contributed.load(in);
+            }
+            catch(Exception ex) {
+               LOG.warn("Failed to load the default property resource {}", name, ex);
+               continue;
+            }
+
+            for(String key : contributed.stringPropertyNames()) {
+               prop.putIfAbsent(key, contributed.getProperty(key));
+            }
+         }
+      }
+   }
+
+   private static final Logger LOG = LoggerFactory.getLogger(EarlyLoadedProperties.class);
+
+   /**
+    * The {@link DefaultPropertiesContributor} services, loaded on first use.
+    */
+   private static final class DefaultsContributors {
+      private static final List<DefaultPropertiesContributor> LIST = load();
+
+      private static List<DefaultPropertiesContributor> load() {
+         List<DefaultPropertiesContributor> list = new ArrayList<>();
+
+         try {
+            ServiceLoader.load(DefaultPropertiesContributor.class,
+                               EarlyLoadedProperties.class.getClassLoader())
+               .stream()
+               .forEach(provider -> {
+                  try {
+                     list.add(provider.get());
+                  }
+                  catch(ServiceConfigurationError ex) {
+                     LOG.warn("Failed to load a default properties contributor", ex);
+                  }
+               });
+         }
+         catch(ServiceConfigurationError ex) {
+            LOG.warn("Failed to load the default properties contributors", ex);
+         }
+
+         return List.copyOf(list);
+      }
    }
 }

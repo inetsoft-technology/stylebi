@@ -256,11 +256,13 @@ public class SaveViewsheetDialogService {
       desc += vsService.localizeAssetEntry(entry.getPath(), principal,
                                            true, entry, entry.getScope() == AssetRepository.USER_SCOPE);
       entry.setProperty("_description_", desc);
+      // named from the new viewsheet entry, not the parent: the parent's type depends on the
+      // default or tree selection the client sent, and a folder-typed root reads "Data Worksheet"
+      String objectName = desc;
 
       entry = SheetExtensionSupport.get().prepareSaveEntry(
          rvs, oentry, entry, model.getVisualizationScope(), assetRepository, principal);
 
-      String objectName = parent.getDescription() + "/" + model.getName();
       ActionRecord actionRecord = SUtil.getActionRecord(principal,
                                                         ActionRecord.ACTION_NAME_CREATE,
                                                         objectName,

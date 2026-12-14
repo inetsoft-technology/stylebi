@@ -17,12 +17,16 @@
  */
 package inetsoft.web.composer.command;
 
+import com.fasterxml.jackson.annotation.JsonAnyGetter;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import inetsoft.web.viewsheet.AllowNulls;
 import org.immutables.value.Value;
 
 import javax.annotation.Nullable;
+import java.util.Map;
 
 @Value.Immutable
+@Value.Style(jdkOnly = true)
 @JsonSerialize(as = ImmutableOpenComposerAssetCommand.class)
 public abstract class OpenComposerAssetCommand {
    @Nullable
@@ -59,28 +63,12 @@ public abstract class OpenComposerAssetCommand {
    public abstract String runtimeId();
 
    /**
-    * Whether a programmatic session is already attached to {@link #runtimeId()} at the moment this
-    * command is sent, so the newly-opened tab's connected indicator is correct from the
-    * start.
-    *
-    * <p>Deliberately carried here rather than left to a separate {@code SetAgentActiveCommand}
-    * push: that command rides the per-runtime {@code CommandDispatcher.COMMANDS_TOPIC}, which the
-    * browser only has a subscriber for once it has actually opened {@link #runtimeId()} -- exactly
-    * what THIS command is what causes to happen. A tool that mints a brand-new runtime server-side
-    * (open_base_worksheet/create_viewsheet/create_worksheet) and pushes
-    * {@code SetAgentActiveCommand} first, then this command second, sends the indicator update to a
-    * channel nobody is listening to yet; it is not merely a narrow race, since the browser cannot
-    * possibly be subscribed before it has processed this very command. Carrying the state here
-    * instead means the tab that opens already knows.
+    * The properties of an extension that sends this command, written as extra top-level
+    * properties of the command. A value may be null.
     */
-   @Value.Default
-   public boolean agentActive() {
-      return false;
-   }
-
-   /** Display label of the caller's owner, when {@link #agentActive()} is true; unused otherwise. */
-   @Nullable
-   public abstract String agentOwnerLabel();
+   @JsonAnyGetter
+   @AllowNulls
+   public abstract Map<String, Object> extensionProperties();
 
    /**
     * Whether the runtime named by {@link #runtimeId()} was created solely for the tab this command

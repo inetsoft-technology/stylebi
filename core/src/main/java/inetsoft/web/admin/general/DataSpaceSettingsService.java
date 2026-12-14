@@ -87,7 +87,26 @@ public class DataSpaceSettingsService extends BackupSupport {
          .doBackup(model).status();
    }
 
+   /**
+    * Backs up the storage. The backup is written to the default backup folder, unless the extra
+    * properties of the request choose another folder through the {@link BackupTargetResolver}.
+    */
    public BackupResult doBackup(BackupDataModel model) {
+      return backup(model != null ? model.dataspace() : null, getTarget(model));
+   }
+
+   /**
+    * Backs up the storage to the folder of the target, then deletes the oldest backups of that
+    * folder down to the count of the target. The default backup folder is not pruned.
+    *
+    * @param name   the name of the backup file, without the timestamp, or null for "data".
+    * @param target the folder to write to.
+    */
+   public BackupResult backupTo(String name, BackupTarget target) {
+      return backup(name, Objects.requireNonNull(target, "target"));
+   }
+
+   private BackupResult backup(String name, BackupTarget target) {
       String status;
       Catalog catalog = Catalog.getCatalog();
       File file = null;
@@ -101,9 +120,9 @@ public class DataSpaceSettingsService extends BackupSupport {
 
       try {
          // Pruning trims `backup/` to asset.backup.count on the assumption that this call is about
-         // to add a file back to that same folder. An AI snapshot writes to ai-snapshots/ instead,
-         // so pruning here would delete an operator's backup and replace it with nothing.
-         if(model == null || !model.aiSnapshot()) {
+         // to add a file back to that same folder. A backup to another folder does not, so pruning
+         // here would delete an operator's backup and replace it with nothing.
+         if(target == null) {
             deleteRedundantBackupFiles();
          }
 
@@ -115,32 +134,29 @@ public class DataSpaceSettingsService extends BackupSupport {
             StorageTransfer.create(this.keyValueEngine, this.blobEngine).exportContents(output);
          }
 
-         path = getBackFile(model != null ? model.dataspace() : null, stamp,
-                             model != null && model.aiSnapshot());
+         path = getBackFile(name, stamp, target != null ? target.folder() : BACKUP_FOLDER);
          this.externalStorageService.write(path, file.toPath(), null);
 
-         if(model != null && model.aiSnapshot()) {
-            // Pruning is housekeeping that runs AFTER the snapshot is already durably written, so
+         if(target != null) {
+            // Pruning is housekeeping that runs AFTER the backup is already durably written, so
             // it gets its own catch: letting it reach the outer catch would report a successful
-            // backup as failed (BackupResult with a null path, plus a FAILURE audit record), and
-            // AdminBackupService turns a null path into an IOException that aborts the whole
-            // changeset apply. A pruning failure must never discard a snapshot that exists.
-            // This mirrors the per-file handling inside deleteRedundantAiSnapshotFiles, and
-            // catches Exception rather than IOException because ExternalStorageService.listFiles
-            // declares no checked exception.
+            // backup as failed (BackupResult with a null path, plus a FAILURE audit record). A
+            // pruning failure must never discard a backup that exists. This catches Exception
+            // rather than IOException because ExternalStorageService.listFiles declares no
+            // checked exception.
             try {
-               deleteRedundantAiSnapshotFiles();
+               pruneBackups(target.folder(), target.retainCount().getAsInt());
             }
             catch(Exception e) {
-               LOG.error("Failed to prune old AI snapshots; the new snapshot at {} is unaffected",
-                         path, e);
+               LOG.error("Failed to prune old backups in {}; the new backup at {} is unaffected",
+                         target.folder(), path, e);
             }
          }
          else {
-            // Trims the file just added back down to asset.backup.count (#75898). Unlike main,
-            // this post-write call is guarded like the AI branch: AdminFileBackupService turns a
-            // null path into an IOException, so a prune failure must not discard a backup that
-            // was already written. The pre-write call stays unguarded, where failing is right.
+            // Trims the file just added back down to asset.backup.count (#75898). This post-write
+            // call is guarded like the one above: a caller that treats a null path as a failure
+            // must not lose a backup that was already written. The pre-write call stays
+            // unguarded, where failing is right.
             try {
                deleteRedundantBackupFiles();
             }
@@ -172,6 +188,27 @@ public class DataSpaceSettingsService extends BackupSupport {
    }
 
    /**
+    * Gets the folder chosen by the extra properties of a backup request, or null for the default
+    * backup folder. A request without extra properties never consults the resolver.
+    */
+   private BackupTarget getTarget(BackupDataModel model) {
+      if(model == null || model.extensionProperties().isEmpty()) {
+         return null;
+      }
+
+      BackupTargetResolver resolver =
+         targetResolver != null ? targetResolver : BackupTargetResolver.get();
+      return resolver.getTarget(model.extensionProperties());
+   }
+
+   /**
+    * Sets the resolver used instead of looking one up, for tests.
+    */
+   void setTargetResolver(BackupTargetResolver targetResolver) {
+      this.targetResolver = targetResolver;
+   }
+
+   /**
     * Deletes the oldest backup files down to the count of "asset.backup.count", if surplus
     * files exist. Called both before a new backup is written, to clear any pre-existing
     * surplus, and again after a successful write, to trim the file just added back down to
@@ -195,8 +232,7 @@ public class DataSpaceSettingsService extends BackupSupport {
       // backup and must neither be counted nor deleted
       List<String> zips = this.externalStorageService.listFiles(BACKUP_FOLDER).stream()
          .filter(f -> BACKUP_FILE_NAME.matcher(f).matches())
-         .sorted(Comparator.comparingLong(DataSpaceSettingsService::getTimestamp)
-                    .thenComparingInt(DataSpaceSettingsService::getCopyNumber))
+         .sorted(BACKUP_ORDER)
          .toList();
 
 
@@ -219,133 +255,59 @@ public class DataSpaceSettingsService extends BackupSupport {
    }
 
    /**
-    * Bounds {@link #AI_SNAPSHOT_FOLDER}, which nothing else prunes - {@link
-    * #deleteRedundantBackupFiles} only lists {@link #BACKUP_FOLDER}, and an admin-chat apply can
-    * write one snapshot per call, forever, if uncatalogued (storage-scoped by default -
-    * see AdminRiskClassifier) properties are touched repeatedly.
+    * Deletes the oldest backups of a folder written by {@link #backupTo}, keeping exactly the
+    * given count. Only the {@code .zip} files whose names contain a {@code "-"} are counted.
     *
-    * <p>Deliberately a SEPARATE method from {@link #deleteRedundantBackupFiles} rather than a
-    * shared helper: that method has a pre-existing off-by-one (its loop runs {@code i <=
-    * deleteCount}, so it deletes one file more than {@code asset.backup.count} implies) that is
-    * out of scope for this change - see the final-review deferred-findings note. This method
-    * keeps exactly the configured count.
+    * <p>Deliberately separate from {@link #deleteRedundantBackupFiles}, which reads its count from
+    * {@code asset.backup.count} and only counts the files named as {@link #getBackFile} names
+    * them.
     *
-    * <p>Retention is controlled by {@code ai.snapshot.count}, defaulting to
-    * {@link #DEFAULT_AI_SNAPSHOT_COUNT} when absent or unparsable; a value below 1 disables
-    * pruning entirely, matching {@code deleteRedundantBackupFiles}'s convention for {@code
-    * asset.backup.count}. An unparsable value is logged, because the effect -- how many
-    * snapshots survive cleanup -- is not something an operator would otherwise notice.
+    * @param folder the folder to prune.
+    * @param keep   the number of backups to keep; a value below 1 keeps every backup.
     */
-   private void deleteRedundantAiSnapshotFiles() {
-      int count = getAiSnapshotCount();
-
-      if(count < 1) {
+   public void pruneBackups(String folder, int keep) {
+      if(keep < 1) {
          return;
       }
 
-      List<String> zips = this.externalStorageService.listFiles(AI_SNAPSHOT_FOLDER).stream()
+      List<String> zips = this.externalStorageService.listFiles(folder).stream()
          .filter(f -> f.endsWith(".zip") && f.contains(BACKUP_PATH_SPLIT))
-         .sorted(AI_SNAPSHOT_ORDER)
+         .sorted(BACKUP_ORDER)
          .toList();
 
-      if(zips.size() <= count) {
+      if(zips.size() <= keep) {
          return;
       }
 
-      int deleteCount = zips.size() - count;
+      int deleteCount = zips.size() - keep;
 
       for(int i = 0; i < deleteCount; i++) {
          try {
             // external storage keys always use "/" (as getBackFile() writes them); File.separator
             // is "\\" on Windows, which S3/GCS/Azure treat as a different, missing key
-            this.externalStorageService.delete(AI_SNAPSHOT_FOLDER + "/" + zips.get(i));
+            this.externalStorageService.delete(folder + "/" + zips.get(i));
          }
          catch(IOException e) {
-            LOG.error("Failed to delete AI snapshot file {}", zips.get(i), e);
+            LOG.error("Failed to delete backup file {}", zips.get(i), e);
          }
       }
    }
 
    /**
-    * Lists every surviving ai-snapshot for the given admin-chat transaction, oldest first.
+    * Lists the backups of a folder whose file names start with the given prefix, oldest first.
+    * Only {@code .zip} files are listed.
     *
-    * <p>Snapshot filenames are deterministically {@code admin-<transactionId>-<timestamp>.zip}
-    * (see the programmatic backup service's backup/{@link #getBackFile}) - but
-    * {@code transactionId} is caller-supplied for a standalone {@code backup()} call (not only
-    * the hyphen-free system-generated ids {@code apply_*_changes} itself produces), so a plain
-    * {@code startsWith("admin-" + transactionId + "-")} would incorrectly match an unrelated
-    * transaction whose own id happens to be a hyphen-delimited extension of this one - e.g. a
-    * lookup for {@code "chg-1"} would also match a snapshot actually named for
-    * {@code "chg-1-retry"}. Since the trailing timestamp segment (and any
-    * {@link ExternalStorageService#getAvailableFile} collision disambiguator) is always purely
-    * numeric and never contains a hyphen, the last hyphen in the filename is always the
-    * transactionId/timestamp boundary regardless of how many hyphens {@code transactionId} itself
-    * contains - so the match strips the leading {@code "admin-"} and everything from the LAST
-    * hyphen onward, then requires the remainder to equal {@code transactionId} exactly, not as a
-    * prefix.
+    * @param folder the folder to list.
+    * @param prefix the start of the file names, e.g. the backup name followed by {@code "-"}.
     *
-    * @param transactionId the admin-chat transaction to look up; not validated here (see
-    *                       the programmatic backup service's own
-    *                       {@code requireSafePathSegment} check for the caller-facing validation).
-    * @return the surviving snapshots for this transaction, oldest first; empty if none survive or
-    *         none were ever taken - never an error for an unknown or never-snapshotted id.
+    * @return the backups, oldest first; empty if there are none.
     */
-   public List<AiSnapshotInfo> listAiSnapshots(String transactionId) {
-      String prefix = "admin" + BACKUP_PATH_SPLIT;
-
-      return this.externalStorageService.listFiles(AI_SNAPSHOT_FOLDER).stream()
+   public List<BackupFileInfo> listBackups(String folder, String prefix) {
+      return this.externalStorageService.listFiles(folder).stream()
          .filter(f -> f.endsWith(".zip") && f.startsWith(prefix))
-         .filter(f -> transactionId.equals(extractTransactionId(f, prefix)))
-         .sorted(AI_SNAPSHOT_ORDER)
-         .map(f -> new AiSnapshotInfo(AI_SNAPSHOT_FOLDER + "/" + f, getTimestamp(f)))
+         .sorted(BACKUP_ORDER)
+         .map(f -> new BackupFileInfo(folder + "/" + f, getTimestamp(f)))
          .toList();
-   }
-
-   /**
-    * Recovers the transactionId encoded in an ai-snapshot filename, or {@code null} if
-    * {@code fileName} does not match the {@code admin-<transactionId>-<suffix>} shape at all
-    * (e.g. it has no further hyphen after the leading {@code "admin-"}, which
-    * {@link #listAiSnapshots}'s caller then simply skips rather than throwing on).
-    */
-   private static String extractTransactionId(String fileName, String prefix) {
-      String rest = fileName.substring(prefix.length());
-      int lastDash = rest.lastIndexOf(BACKUP_PATH_SPLIT);
-
-      if(lastDash < 0) {
-         return null;
-      }
-
-      return rest.substring(0, lastDash);
-   }
-
-   /**
-    * Gets the configured {@code ai.snapshot.count}. A non-numeric value logs a warning naming
-    * the property and the offending value, then falls back to {@link #DEFAULT_AI_SNAPSHOT_COUNT}
-    * -- the same shape as {@code ScheduleTask.getTaskTimeout}.
-    *
-    * <p>An absent property is the normal unconfigured case and stays silent; only a value that
-    * was set and cannot be read warns. Blank counts as absent: clearing the field in EM rather
-    * than deleting the row stores {@code ""} -- {@code PropertiesEngine.setProperty} removes a
-    * property only when the value is null -- and warning once per backup about a field the
-    * operator emptied on purpose is the recurring noise this warning exists to avoid.
-    *
-    * @return the configured count, or the default if unset, blank, or unparsable.
-    */
-   private static int getAiSnapshotCount() {
-      String countProp = SreeEnv.getProperty("ai.snapshot.count");
-
-      if(countProp == null || countProp.isBlank()) {
-         return DEFAULT_AI_SNAPSHOT_COUNT;
-      }
-
-      try {
-         return Integer.parseInt(countProp.trim());
-      }
-      catch(NumberFormatException e) {
-         LOG.warn("Invalid ai.snapshot.count value \"{}\", using the default of {}",
-                  countProp, DEFAULT_AI_SNAPSHOT_COUNT);
-         return DEFAULT_AI_SNAPSHOT_COUNT;
-      }
    }
 
    private static long getTimestamp(String fileName) {
@@ -402,7 +364,7 @@ public class DataSpaceSettingsService extends BackupSupport {
       }
    }
 
-   private String getBackFile(String name, String timestamp, boolean aiSnapshot) {
+   private String getBackFile(String name, String timestamp, String folder) {
       name = name == null ? "data" : name;
       int idx = name.indexOf(".zip");
 
@@ -418,7 +380,7 @@ public class DataSpaceSettingsService extends BackupSupport {
          name = prefix + BACKUP_PATH_SPLIT + timestamp + ".zip";
       }
 
-      name = (aiSnapshot ? AI_SNAPSHOT_FOLDER : BACKUP_FOLDER) + "/" + name;
+      name = folder + "/" + name;
       name = this.externalStorageService.getAvailableFile(name, 1);
       return name;
    }
@@ -429,24 +391,9 @@ public class DataSpaceSettingsService extends BackupSupport {
    private final KeyValueEngine keyValueEngine;
    private final BlobEngine blobEngine;
    private final ExternalStorageService externalStorageService;
+   private BackupTargetResolver targetResolver;
 
    private static final String BACKUP_FOLDER = "backup";
-
-   /**
-    * Admin-chat snapshots live in their own folder so that {@link #deleteRedundantBackupFiles},
-    * which lists only {@link #BACKUP_FOLDER}, cannot delete a snapshot an audit record still
-    * references - that method cannot reach this folder at all, which is the reason this sibling
-    * folder exists rather than reusing {@link #BACKUP_FOLDER}. This folder is instead pruned by
-    * {@link #deleteRedundantAiSnapshotFiles}, to {@code ai.snapshot.count} (default
-    * {@link #DEFAULT_AI_SNAPSHOT_COUNT}).
-    */
-   private static final String AI_SNAPSHOT_FOLDER = "ai-snapshots";
-
-   /**
-    * Snapshots kept by {@link #deleteRedundantAiSnapshotFiles} when {@code ai.snapshot.count} is
-    * unset or unparsable. Named so this value and the javadoc quoting it cannot drift apart.
-    */
-   private static final int DEFAULT_AI_SNAPSHOT_COUNT = 10;
 
    private static final String BACKUP_PATH_SPLIT = "-";
    // name-yyyyMMddHHmmss.zip, as written by getBackFile(), with the "(n)" of getAvailableFile()
@@ -454,15 +401,14 @@ public class DataSpaceSettingsService extends BackupSupport {
       Pattern.compile("^.+-\\d{14}(?:\\((\\d+)\\))?\\.zip$");
 
    /**
-    * Oldest first, for both {@link #deleteRedundantAiSnapshotFiles} and {@link #listAiSnapshots}.
-    * The timestamp has second resolution, so two snapshots of one transaction written in the
-    * same second tie, and {@link ExternalStorageService#getAvailableFile} names the later one
+    * Oldest first. The timestamp has second resolution, so two backups of one name written in
+    * the same second tie, and {@link ExternalStorageService#getAvailableFile} names the later one
     * {@code x(1).zip}; the copy number breaks that tie (numerically, so {@code (10)} follows
     * {@code (9)}). Without it the order is the listing order, which puts {@code x(1).zip} before
     * {@code x.zip} ("(" sorts before "."). comparingLong, not a subtracted difference: these
     * 14-digit timestamps overflow int for any pair more than about a year apart.
     */
-   private static final Comparator<String> AI_SNAPSHOT_ORDER =
+   private static final Comparator<String> BACKUP_ORDER =
       Comparator.comparingLong(DataSpaceSettingsService::getTimestamp)
          .thenComparingInt(DataSpaceSettingsService::getCopyNumber);
 

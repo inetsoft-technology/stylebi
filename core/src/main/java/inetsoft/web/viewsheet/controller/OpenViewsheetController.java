@@ -168,13 +168,11 @@ public class OpenViewsheetController {
       AssetEntry copyEntry = null;
 
       try {
-         if(event.isWizVisualization()) {
-            AssetEntry entry = AssetEntry.createAssetEntry(event.getEntryId());
-            copyEntry = SheetExtensionSupport.get().copyForLinkedOpen(entry, principal);
+         copyEntry = SheetExtensionSupport.get().beforeOpen(
+            event.getExtensionAttributes(), event.getEntryId(), principal);
 
-            if(copyEntry != null) {
-               event.setEntryId(copyEntry.toIdentifier());
-            }
+         if(copyEntry != null) {
+            event.setEntryId(copyEntry.toIdentifier());
          }
 
          try {
@@ -207,14 +205,12 @@ public class OpenViewsheetController {
             commandDispatcher.sendCommand(new VSDependencyChangedCommand(true));
          }
 
-         if(event.isWizVisualization()) {
-            SheetExtensionSupport.get().afterLinkedOpen(
-               event.getWizSheetRuntimeId(), event.getEntryId(), principal);
-         }
+         SheetExtensionSupport.get().afterOpen(
+            event.getExtensionAttributes(), event.getEntryId(), principal);
       }
       catch(Exception ex) {
          if(copyEntry != null) {
-            SheetExtensionSupport.get().discardLinkedCopy(copyEntry, principal);
+            SheetExtensionSupport.get().discardOpenCopy(copyEntry, principal);
          }
          throw ex;
       }

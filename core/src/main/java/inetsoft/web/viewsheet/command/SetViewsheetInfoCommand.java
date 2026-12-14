@@ -17,6 +17,8 @@
  */
 package inetsoft.web.viewsheet.command;
 
+import com.fasterxml.jackson.annotation.JsonAnyGetter;
+import com.fasterxml.jackson.annotation.JsonAnySetter;
 import inetsoft.uql.asset.AssetEntry;
 
 import java.util.*;
@@ -119,12 +121,26 @@ public class SetViewsheetInfoCommand implements ViewsheetCommand, InitializingCo
       this.hideNotifications = hideNotifications;
    }
 
-   public String getChatSessionId() {
-      return chatSessionId;
+   /**
+    * Gets the extension properties of the command, which are sent to the client as properties
+    * of the command itself.
+    *
+    * @return the extension properties by name.
+    */
+   @JsonAnyGetter
+   public Map<String, Object> getExtensionProperties() {
+      return extensionProperties;
    }
 
-   public void setChatSessionId(String chatSessionId) {
-      this.chatSessionId = chatSessionId;
+   /**
+    * Sets an extension property of the command.
+    *
+    * @param name  the property name.
+    * @param value the property value.
+    */
+   @JsonAnySetter
+   public void setExtensionProperty(String name, Object value) {
+      extensionProperties.put(name, value);
    }
 
    private Map<String, Object> info;
@@ -138,5 +154,5 @@ public class SetViewsheetInfoCommand implements ViewsheetCommand, InitializingCo
    private String assetId;
    private boolean hasScript;
    private boolean hideNotifications;
-   private String chatSessionId;
+   private final HashMap<String, Object> extensionProperties = new HashMap<>();
 }

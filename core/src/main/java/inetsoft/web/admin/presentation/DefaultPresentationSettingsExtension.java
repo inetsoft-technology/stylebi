@@ -15,16 +15,29 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-package inetsoft.web.admin.general;
+package inetsoft.web.admin.presentation;
+
+import org.springframework.stereotype.Component;
+
+import java.util.Map;
 
 /**
- * One surviving ai-snapshot file for a given admin-chat transaction, as reported by
- * {@link DataSpaceSettingsService#listAiSnapshots}.
- *
- * @param path      the full external-storage path of the snapshot, e.g.
- *                  {@code "ai-snapshots/admin-chg-1-20260101120000.zip"}.
- * @param timestamp the 14-digit {@code yyyyMMddHHmmss} timestamp embedded in the snapshot's
- *                  filename at creation time, as a long.
+ * The default presentation settings extension: it has no settings.
  */
-public record AiSnapshotInfo(String path, long timestamp) {
+@Component
+public class DefaultPresentationSettingsExtension implements PresentationSettingsExtension {
+   @Override
+   public Map<String, Object> read() {
+      return Map.of();
+   }
+
+   @Override
+   public void apply(Map<String, Object> properties) {
+      // no settings
+   }
+
+   @Override
+   public void reset() {
+      // no settings
+   }
 }

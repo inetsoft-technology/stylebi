@@ -971,6 +971,7 @@ public class ContentRepositoryTreeService {
          .filter(entry -> (entry.isRoot() &&
                   (entry.isRepositoryFolder() || entry.isWorksheetFolder())) ||
                isManagedRootFolder(entry.getPath()))
+         .filter(entry -> !ManagedFolderPolicy.get().isHiddenWorkingCopy(entry, false))
          .sorted(Comparator.comparing(AssetEntry::getType).reversed())
          .map(parent -> getSubTree(parent, parentEntries))
          .collect(Collectors.toList());
@@ -1065,6 +1066,7 @@ public class ContentRepositoryTreeService {
       final List<ContentRepositoryTreeNode> children =
          entries.getOrDefault(entry, Collections.emptyList())
                 .stream()
+                .filter(child -> !ManagedFolderPolicy.get().isHiddenWorkingCopy(child, false))
                 .map(child -> getSubTree(child, entries))
                 .collect(Collectors.toList());
 

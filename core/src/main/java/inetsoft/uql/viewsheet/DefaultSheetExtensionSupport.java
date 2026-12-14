@@ -26,6 +26,7 @@ import org.w3c.dom.Element;
 import java.awt.Dimension;
 import java.io.PrintWriter;
 import java.security.Principal;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -46,16 +47,25 @@ public class DefaultSheetExtensionSupport implements SheetExtensionSupport {
    }
 
    @Override
-   public String getSheetSessionId(Viewsheet vs) {
+   public Map<String, Object> getViewsheetInfoProperties(Viewsheet vs) {
+      return Collections.emptyMap();
+   }
+
+   @Override
+   public Map<String, Object> getPrincipalProperties(Principal principal) {
+      return Collections.emptyMap();
+   }
+
+   @Override
+   public NewSheetSetup prepareNewSheet(Map<String, Object> attributes, List<AssetEntry> sources,
+                                        Principal principal)
+   {
       return null;
    }
 
    @Override
-   public Map<String, Object> newSheetData(boolean hostSheet, boolean standalone,
-                                           String hostRuntimeId, String visualizationSheet,
-                                           List<AssetEntry> sources)
-   {
-      return null;
+   public void afterNewSheet(RuntimeViewsheet rvs, Map<String, Object> attributes) {
+      // nothing to set
    }
 
    @Override
@@ -79,12 +89,9 @@ public class DefaultSheetExtensionSupport implements SheetExtensionSupport {
    }
 
    @Override
-   public void setHostRuntimeId(RuntimeViewsheet rvs, String hostRuntimeId) {
-      // no host sheet
-   }
-
-   @Override
-   public void onRefresh(RuntimeViewsheet rvs, String hostRuntimeId, Dimension maxModeSize) {
+   public void onRefresh(RuntimeViewsheet rvs, Map<String, Object> attributes,
+                         Dimension maxModeSize)
+   {
       // nothing to prepare
    }
 
@@ -94,17 +101,19 @@ public class DefaultSheetExtensionSupport implements SheetExtensionSupport {
    }
 
    @Override
-   public AssetEntry copyForLinkedOpen(AssetEntry entry, Principal principal) {
+   public AssetEntry beforeOpen(Map<String, Object> attributes, String entryId,
+                                Principal principal)
+   {
       return null;
    }
 
    @Override
-   public void afterLinkedOpen(String hostRuntimeId, String entryId, Principal principal) {
-      // no host sheet
+   public void afterOpen(Map<String, Object> attributes, String entryId, Principal principal) {
+      // nothing to do
    }
 
    @Override
-   public void discardLinkedCopy(AssetEntry copy, Principal principal) {
+   public void discardOpenCopy(AssetEntry copy, Principal principal) {
       // no copy is created
    }
 

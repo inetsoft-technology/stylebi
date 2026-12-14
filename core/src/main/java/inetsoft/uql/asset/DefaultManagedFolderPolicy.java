@@ -50,7 +50,7 @@ public class DefaultManagedFolderPolicy implements ManagedFolderPolicy {
    }
 
    @Override
-   public List<Folder> getAssetTreeRootFolders(boolean shared, boolean save) {
+   public List<Folder> getAssetTreeRootFolders(boolean shared) {
       return List.of();
    }
 
@@ -78,6 +78,16 @@ public class DefaultManagedFolderPolicy implements ManagedFolderPolicy {
 
    @Override
    public boolean isSessionWorkingCopyPath(ResourceType type, String path) {
+      return false;
+   }
+
+   @Override
+   public boolean isHiddenWorkingCopy(AssetEntry entry, boolean shared) {
+      return false;
+   }
+
+   @Override
+   public boolean isHiddenWorkingCopyPath(String path) {
       return false;
    }
 }

@@ -22,6 +22,7 @@ import inetsoft.sree.security.SRPrincipal;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
+import inetsoft.web.portal.model.PortalCreationPermisisons;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -32,8 +33,8 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Without an entry bean, {@link PortalEntryExtension#get()} returns the community default: the
- * portal shows no extension entry and has no URL for one.
+ * Without an entry bean, {@link PortalEntryExtension#get()} returns the community default: it adds
+ * no properties to the portal model.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = BaseTestConfiguration.class,
@@ -47,19 +48,20 @@ class PortalEntryExtensionDefaultTest {
    }
 
    @Test
-   void theEntryIsNeverVisible() throws Exception {
+   void theDefaultAddsNoProperties() throws Exception {
       PortalEntryExtension entry = PortalEntryExtension.get();
-
-      assertFalse(entry.isVisible(new SRPrincipal(new IdentityID("alice", "host-org"))));
-      assertFalse(entry.isVisible(null));
-   }
-
-   @Test
-   void theEntryHasNoUrl() {
       MockHttpServletRequest request = new MockHttpServletRequest("GET", "/app/portal");
       request.setServerName("portal.example.com");
+      PortalCreationPermisisons permissions = PortalCreationPermisisons.builder()
+         .composerEnabled(true)
+         .dashboardEnabled(true)
+         .newDatasourceEnabled(true)
+         .newWorksheetEnabled(true)
+         .newViewsheetEnabled(true)
+         .build();
 
-      assertNull(PortalEntryExtension.get().getUrl(request));
-      assertNull(PortalEntryExtension.get().getUrl(null));
+      assertTrue(entry.getPortalModelProperties(
+         new SRPrincipal(new IdentityID("alice", "host-org")), request, permissions).isEmpty());
+      assertTrue(entry.getPortalModelProperties(null, null, null).isEmpty());
    }
 }

@@ -24,6 +24,7 @@ import inetsoft.uql.DataSourceFolder;
 import inetsoft.uql.XDataSource;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
+import inetsoft.uql.asset.ManagedFolderPolicy;
 import inetsoft.uql.erm.vpm.VirtualPrivateModel;
 import inetsoft.uql.erm.XDataModel;
 import inetsoft.uql.jdbc.JDBCDataSource;
@@ -101,6 +102,7 @@ public class DatasourcesTreeService {
    {
       return entries.getOrDefault(parentEntry, Collections.emptyList())
          .stream()
+         .filter(entry -> !ManagedFolderPolicy.get().isHiddenWorkingCopy(entry, false))
          .filter(entry -> checkPermission(entry, principal) && entry.getType().isFolder())
          .sorted()
          .map(entry ->  {

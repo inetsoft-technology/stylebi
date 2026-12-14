@@ -88,10 +88,10 @@ class SheetExtensionSupportDefaultTest {
       Viewsheet actual = assertDoesNotThrow(() -> parse(withExtension));
 
       assertNull(actual.getExtensionData("extensionInfo"));
-      assertNull(SheetExtensionSupport.get().getSheetSessionId(actual));
+      assertEquals(Map.of(), SheetExtensionSupport.get().getViewsheetInfoProperties(actual));
       String rewritten = write(actual);
       assertFalse(rewritten.contains("extensionInfo"), rewritten);
-      assertFalse(rewritten.contains("chatSessionId"), rewritten);
+      assertFalse(rewritten.contains("extensionSessionId"), rewritten);
       assertEquals(write(expected), rewritten);
    }
 
@@ -99,16 +99,26 @@ class SheetExtensionSupportDefaultTest {
    void newSheetsGetNoExtensionData() {
       SheetExtensionSupport support = SheetExtensionSupport.get();
       List<AssetEntry> sources = List.of(worksheetEntry());
+      Map<String, Object> attributes = new HashMap<>();
+      attributes.put("sheet", true);
+      attributes.put("hostRuntimeId", "rt-1");
+      attributes.put("missing", null);
 
-      assertNull(support.newSheetData(true, false, null, null, null));
-      assertNull(support.newSheetData(false, true, "rt-1", "Sheet", sources));
-      assertNull(support.newSheetData(false, false, "rt-1", "Sheet", sources));
+      // an ordinary viewsheet is created, bound to the first data source
+      assertNull(support.prepareNewSheet(attributes, sources, principal()));
+      assertNull(support.prepareNewSheet(Map.of(), null, principal()));
+
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      support.afterNewSheet(rvs, attributes);
+      verifyNoInteractions(rvs);
 
       Viewsheet vs = new Viewsheet(worksheetEntry());
       support.initSheet(vs, Map.of("info", "value"));
       support.initSheet(vs, null);
       assertNull(vs.getExtensionData("info"));
-      assertNull(support.getSheetSessionId(vs));
+      assertEquals(Map.of(), support.getViewsheetInfoProperties(vs));
+      assertEquals(Map.of(), support.getViewsheetInfoProperties(null));
+      assertEquals(Map.of(), support.getPrincipalProperties(null));
    }
 
    @Test
@@ -123,13 +133,15 @@ class SheetExtensionSupportDefaultTest {
    }
 
    @Test
-   void linkedOpenCreatesNoCopy() throws Exception {
+   void openingCreatesNoCopy() throws Exception {
       SheetExtensionSupport support = SheetExtensionSupport.get();
       AssetEntry entry = viewsheetEntry();
+      Map<String, Object> attributes = Map.of("copy", true, "hostRuntimeId", "rt-1");
 
-      assertNull(support.copyForLinkedOpen(entry, principal()));
-      assertDoesNotThrow(() -> support.afterLinkedOpen("rt-1", entry.toIdentifier(), principal()));
-      assertDoesNotThrow(() -> support.discardLinkedCopy(entry, principal()));
+      assertNull(support.beforeOpen(attributes, entry.toIdentifier(), principal()));
+      assertNull(support.beforeOpen(Map.of(), null, principal()));
+      assertDoesNotThrow(() -> support.afterOpen(attributes, entry.toIdentifier(), principal()));
+      assertDoesNotThrow(() -> support.discardOpenCopy(entry, principal()));
    }
 
    @Test
@@ -163,9 +175,8 @@ class SheetExtensionSupportDefaultTest {
       Viewsheet vs = new Viewsheet(worksheetEntry());
       String before = write(vs);
 
-      support.setHostRuntimeId(rvs, "rt-1");
-      support.onRefresh(rvs, "rt-1", new Dimension(800, 600));
-      support.onRefresh(rvs, null, null);
+      support.onRefresh(rvs, Map.of("hostRuntimeId", "rt-1"), new Dimension(800, 600));
+      support.onRefresh(rvs, Map.of(), null);
       support.prepareMaxMode(vs, new Dimension(800, 600));
       support.enforceLayout(vs);
       support.releaseTemporaryResources(vs, principal());

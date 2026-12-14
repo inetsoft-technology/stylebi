@@ -28,38 +28,33 @@ package inetsoft.web.admin.general;
  *      storage.
  * [G2] A failure during the write returns a BackupResult with path() == null, so a caller can
  *      detect failure without parsing the localized status string.
- * [G3] model.aiSnapshot() == true routes the backup under the "ai-snapshots" folder instead of
+ * [G3] backupTo(name, target) writes the backup under the folder of the target instead of
  *      "backup", so deleteRedundantBackupFiles (which only lists "backup") can never prune it.
- * [G4] A model with aiSnapshot absent (default false) preserves the pre-existing "backup" folder
- *      layout exactly.
+ * [G4] A request without extra properties preserves the pre-existing "backup" folder layout
+ *      exactly.
  * [G5] deleteRedundantBackupFiles() prunes "backup/" to asset.backup.count on the assumption
- *      that the file it is about to write lands back in that same folder. An AI snapshot writes
- *      to "ai-snapshots/" instead, so pruning must be skipped for it - otherwise an AI snapshot
- *      would delete an operator's backup and replace it with nothing. A real (non-AI) backup
- *      must still prune as before.
- * [G6] Finding 6: nothing else prunes "ai-snapshots/", so a successful AI-snapshot write now
- *      prunes that folder to ai.snapshot.count (default 10; < 1 disables), keeping exactly that
- *      many files - unlike the pre-existing off-by-one in deleteRedundantBackupFiles, which is
- *      out of scope here. This never touches "backup/".
+ *      that the file it is about to write lands back in that same folder. A backup to another
+ *      folder does not, so pruning must be skipped for it - otherwise it would delete an
+ *      operator's backup and replace it with nothing. A regular backup must still prune as
+ *      before.
+ * [G6] Nothing else prunes the folder of a target, so a successful backupTo prunes that folder
+ *      to the count of the target (< 1 disables), keeping exactly that many files. This never
+ *      touches "backup/".
  * [G7] Redmine #77159: the delete key must use "/" (the same separator getBackFile() writes
  *      with and cloud stores such as S3/GCS require), never the host File.separator. On a
  *      Windows host the old code produced "backup\x.zip", a different key, so the delete
  *      was a silent no-op. (On a "/" host the old and new code are indistinguishable, so
  *      this guards regressions there and reproduces the defect on Windows.)
- * [G8] PR-review fix: that pruning runs AFTER the snapshot is durably written, so a failure in it
- *      must not turn a successful backup into a reported failure (a null path, which
- *      AdminBackupService escalates into an IOException that aborts the whole changeset apply).
- *      The guard is scoped to pruning only - a failure in the write itself still fails.
- * [G10] listAiSnapshots(transactionId) is the read-only counterpart to backup(): it lists every
- *       surviving ai-snapshot for one transaction, matching by transactionId exactly (not by
- *       startsWith), since a caller-supplied transactionId may itself contain hyphens and a naive
- *       prefix filter would incorrectly match an unrelated transaction whose id is a
- *       hyphen-delimited extension of the queried one (bug 76553's confirmed refutation finding).
+ * [G8] That pruning runs AFTER the backup is durably written, so a failure in it must not turn
+ *      a successful backup into a reported failure (a null path). The guard is scoped to
+ *      pruning only - a failure in the write itself still fails.
+ * [G10] listBackups(folder, prefix) lists the backups of a folder whose names start with the
+ *       prefix, oldest first.
+ *
+ * doBackup(model) asks the BackupTargetResolver for a folder only when the request has extra
+ * properties.
  */
 
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.security.OrganizationManager;
 import inetsoft.sree.security.SecurityEngine;
@@ -76,9 +71,6 @@ import inetsoft.util.config.KeyValueConfig;
 import inetsoft.web.admin.general.model.BackupDataModel;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.NullSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.MockedStatic;
@@ -86,8 +78,9 @@ import org.mockito.MockedStatic;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.function.IntSupplier;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -184,46 +177,18 @@ class DataSpaceSettingsServiceTest {
       assertTrue(result.status().contains("Failed"));
    }
 
-   // [G3] aiSnapshot(true) routes the backup under ai-snapshots/ instead of backup/
+   // [G4] a request without extra properties preserves the pre-existing backup/ layout
    @Test
-   void doBackup_aiSnapshotTrue_writesUnderAiSnapshotsFolder() throws Exception {
-      BackupDataModel model = BackupDataModel.builder().dataspace("data").aiSnapshot(true).build();
-
-      BackupResult result = service.doBackup(model);
-
-      assertNotNull(result.path());
-      assertTrue(result.path().startsWith("ai-snapshots/"),
-                 "expected path under ai-snapshots/ but was: " + result.path());
-   }
-
-   // [G4] aiSnapshot absent (default false) preserves the pre-existing backup/ layout
-   @Test
-   void doBackup_aiSnapshotAbsent_writesUnderBackupFolder() throws Exception {
+   void doBackup_withoutExtraProperties_writesUnderBackupFolder() throws Exception {
       BackupDataModel model = BackupDataModel.builder().dataspace("data").build();
 
-      assertFalse(model.aiSnapshot());
+      assertTrue(model.extensionProperties().isEmpty());
 
       BackupResult result = service.doBackup(model);
 
       assertNotNull(result.path());
       assertTrue(result.path().startsWith("backup/"),
                  "expected path under backup/ but was: " + result.path());
-   }
-
-   // [G5] an AI snapshot must not prune the operator's backup/ folder
-   @Test
-   void aiSnapshotDoesNotPruneTheOperatorsBackupFolder() throws Exception {
-      // Without the call-site guard this deletes a real backup and puts nothing back, because the
-      // snapshot lands in ai-snapshots/ rather than backup/. The guard means listFiles is never
-      // even reached for an AI snapshot, so this stub is lenient - its point is to prove that
-      // even though data is available to prune, nothing gets deleted.
-      sreeEnvStatic.when(() -> SreeEnv.getProperty("asset.backup.count")).thenReturn("2");
-      lenient().when(externalStorageService.listFiles("backup"))
-         .thenReturn(List.of("data-20260101.zip", "data-20260102.zip", "data-20260103.zip"));
-
-      service.doBackup(BackupDataModel.builder().dataspace("admin-chg-1").aiSnapshot(true).build());
-
-      verify(externalStorageService, never()).delete(anyString());
    }
 
    // [G5] the counterpart: the guard must not disable pruning for ordinary backups
@@ -278,42 +243,6 @@ class DataSpaceSettingsServiceTest {
       assertFalse(result.status().contains("Failed"));
       verify(spyService, times(2)).deleteRedundantBackupFiles();
       verify(externalStorageService).write(eq(result.path()), any(Path.class), isNull());
-   }
-
-   // an AI snapshot never runs the regular backup prune, before or after the write
-   @Test
-   void aiSnapshotNeverCallsTheRegularPrune() throws Exception {
-      DataSpaceSettingsService spyService = spy(service);
-
-      spyService.doBackup(BackupDataModel.builder().dataspace("admin-chg-14").aiSnapshot(true).build());
-
-      verify(spyService, never()).deleteRedundantBackupFiles();
-   }
-
-   // [G6] over the limit: prunes down to exactly ai.snapshot.count, oldest first
-   @Test
-   void aiSnapshotPruning_deletesDownToTheConfiguredCount() throws Exception {
-      sreeEnvStatic.when(() -> SreeEnv.getProperty("ai.snapshot.count")).thenReturn("2");
-      when(externalStorageService.listFiles("ai-snapshots")).thenReturn(List.of(
-         "admin-1-20260101.zip", "admin-2-20260102.zip", "admin-3-20260103.zip"));
-
-      service.doBackup(BackupDataModel.builder().dataspace("admin-chg-4").aiSnapshot(true).build());
-
-      // 3 files, keep 2 -> delete exactly 1, the oldest.
-      verify(externalStorageService, times(1)).delete(anyString());
-      verify(externalStorageService).delete("ai-snapshots/admin-1-20260101.zip");
-   }
-
-   // [G6] at or under the limit: nothing is deleted
-   @Test
-   void aiSnapshotPruning_doesNothingWhenAtOrUnderTheLimit() throws Exception {
-      sreeEnvStatic.when(() -> SreeEnv.getProperty("ai.snapshot.count")).thenReturn("5");
-      when(externalStorageService.listFiles("ai-snapshots"))
-         .thenReturn(List.of("admin-1-20260101.zip", "admin-2-20260102.zip"));
-
-      service.doBackup(BackupDataModel.builder().dataspace("admin-chg-5").aiSnapshot(true).build());
-
-      verify(externalStorageService, never()).delete(anyString());
    }
 
    // [G1] at exactly the retention limit, no file may be deleted
@@ -379,335 +308,6 @@ class DataSpaceSettingsServiceTest {
 
       verify(externalStorageService, times(1)).delete("backup/data-20260101000000.zip");
       verify(externalStorageService, never()).delete(contains("\\"));
-   }
-
-   // [G6] a value below 1 disables pruning, matching deleteRedundantBackupFiles's convention
-   @Test
-   void aiSnapshotPruning_disabledWhenCountIsBelowOne() throws Exception {
-      sreeEnvStatic.when(() -> SreeEnv.getProperty("ai.snapshot.count")).thenReturn("0");
-      lenient().when(externalStorageService.listFiles("ai-snapshots")).thenReturn(List.of(
-         "admin-1-20260101.zip", "admin-2-20260102.zip", "admin-3-20260103.zip"));
-
-      service.doBackup(BackupDataModel.builder().dataspace("admin-chg-6").aiSnapshot(true).build());
-
-      verify(externalStorageService, never()).delete(anyString());
-   }
-
-   // [G6] pruning ai-snapshots/ must never list or delete anything under backup/
-   @Test
-   void aiSnapshotPruning_neverTouchesTheBackupFolder() throws Exception {
-      sreeEnvStatic.when(() -> SreeEnv.getProperty("ai.snapshot.count")).thenReturn("1");
-      when(externalStorageService.listFiles("ai-snapshots"))
-         .thenReturn(List.of("admin-1-20260101.zip", "admin-2-20260102.zip"));
-
-      service.doBackup(BackupDataModel.builder().dataspace("admin-chg-7").aiSnapshot(true).build());
-
-      verify(externalStorageService, never()).listFiles("backup");
-      verify(externalStorageService, never()).delete(startsWith("backup"));
-   }
-
-   // [G7] Post-review fix: the comparator must use Long.compare, not (int) (z1Time - z2Time).
-   // Real ai-snapshot filenames carry 14-digit yyyyMMddHHmmss timestamps (see
-   // BackupSupport.createBackupTimestamp), and this pair - three full years apart at the same
-   // time-of-day, so the raw difference is exactly 3*10^10 = 30,000,000,000 - was verified (via a
-   // standalone check, not hand arithmetic) to land in exactly the zone where casting that long
-   // difference to int flips its sign: (int)(30_000_000_000L) == -64771072, even though the true
-   // difference is positive. Note the year-crossing pair suggested as a first guess
-   // (20261231235959 / 20270101000001, diff ~8.87 billion) does NOT actually invert - its
-   // remainder happens to fall back on the correct side of the modulus - which is exactly why this
-   // needs a real check rather than "big enough to overflow".
-   @Test
-   void aiSnapshotPruning_deletesTheOldestEvenWhenTimestampsAreYearsApart() throws Exception {
-      sreeEnvStatic.when(() -> SreeEnv.getProperty("ai.snapshot.count")).thenReturn("1");
-      when(externalStorageService.listFiles("ai-snapshots")).thenReturn(List.of(
-         "admin-old-20230101000000.zip", "admin-new-20260101000000.zip"));
-
-      service.doBackup(BackupDataModel.builder().dataspace("admin-chg-8").aiSnapshot(true).build());
-
-      // 2 files, keep 1 -> delete exactly 1: the OLDEST. With the broken (int) cast, this pair
-      // sorts backwards and the NEWEST is deleted instead.
-      verify(externalStorageService, times(1)).delete(anyString());
-      verify(externalStorageService).delete("ai-snapshots/admin-old-20230101000000.zip");
-      verify(externalStorageService, never()).delete("ai-snapshots/admin-new-20260101000000.zip");
-   }
-
-   // Bug #78676: the AI-snapshot delete key is joined with "/", as getBackFile() writes it, never
-   // the host File.separator. On Windows "ai-snapshots\x.zip" is a different, missing key in
-   // S3/GCS/Azure, and their deletes of a missing key are silent no-ops, so the folder grew
-   // without bound.
-   @Test
-   void aiSnapshotPruning_deleteKeysUseForwardSlashRegardlessOfHostSeparator() throws Exception {
-      sreeEnvStatic.when(() -> SreeEnv.getProperty("ai.snapshot.count")).thenReturn("1");
-      when(externalStorageService.listFiles("ai-snapshots")).thenReturn(List.of(
-         "admin-a-20261016100000.zip", "admin-b-20261016110000.zip"));
-
-      service.doBackup(BackupDataModel.builder().dataspace("admin-chg-15").aiSnapshot(true).build());
-
-      verify(externalStorageService, times(1)).delete("ai-snapshots/admin-a-20261016100000.zip");
-      verify(externalStorageService, times(1)).delete(anyString());
-      verify(externalStorageService, never()).delete(contains("\\"));
-   }
-
-   // Bug #78676: two snapshots of one transaction in the same second tie on the timestamp, and
-   // getAvailableFile() names the later one x(1).zip. Storage lists names lexicographically, so
-   // x(1).zip comes before x.zip ("(" < "."); without the copy-number tiebreak the prune deleted
-   // the newer copy and kept the older one.
-   @Test
-   void aiSnapshotPruning_sameSecondCopyIsNewerThanItsTwin() throws Exception {
-      sreeEnvStatic.when(() -> SreeEnv.getProperty("ai.snapshot.count")).thenReturn("1");
-      when(externalStorageService.listFiles("ai-snapshots")).thenReturn(List.of(
-         "admin-t-20261016120000(1).zip", "admin-t-20261016120000.zip"));
-
-      service.doBackup(BackupDataModel.builder().dataspace("admin-chg-16").aiSnapshot(true).build());
-
-      verify(externalStorageService, times(1)).delete("ai-snapshots/admin-t-20261016120000.zip");
-      verify(externalStorageService, times(1)).delete(anyString());
-   }
-
-   // Bug #78676: the copy number is compared numerically, so (10) is newer than (9) and (2),
-   // although a lexicographic listing puts (10) right after (1).
-   @Test
-   void aiSnapshotPruning_copyNumbersCompareNumerically() throws Exception {
-      sreeEnvStatic.when(() -> SreeEnv.getProperty("ai.snapshot.count")).thenReturn("1");
-      when(externalStorageService.listFiles("ai-snapshots")).thenReturn(List.of(
-         "admin-t-20261016120000(1).zip", "admin-t-20261016120000(10).zip",
-         "admin-t-20261016120000(2).zip", "admin-t-20261016120000(9).zip",
-         "admin-t-20261016120000.zip"));
-
-      service.doBackup(BackupDataModel.builder().dataspace("admin-chg-17").aiSnapshot(true).build());
-
-      verify(externalStorageService, times(4)).delete(anyString());
-      verify(externalStorageService).delete("ai-snapshots/admin-t-20261016120000.zip");
-      verify(externalStorageService).delete("ai-snapshots/admin-t-20261016120000(1).zip");
-      verify(externalStorageService).delete("ai-snapshots/admin-t-20261016120000(2).zip");
-      verify(externalStorageService).delete("ai-snapshots/admin-t-20261016120000(9).zip");
-   }
-
-   // [G8] a pruning failure must not discard a snapshot that was already durably written
-   @Test
-   void aiSnapshotPruningFailure_doesNotDiscardTheWrittenPath() throws Exception {
-      when(externalStorageService.listFiles("ai-snapshots"))
-         .thenThrow(new RuntimeException("transient storage error"));
-
-      BackupResult result = service.doBackup(
-         BackupDataModel.builder().dataspace("admin-chg-9").aiSnapshot(true).build());
-
-      // The write already happened, so the snapshot exists and its path must be reported.
-      // Unguarded, the prune's exception reaches doBackup's outer catch and returns
-      // BackupResult(status, null) - which AdminBackupService turns into an IOException that
-      // aborts the entire changeset apply, for a snapshot that is sitting in storage intact.
-      assertNotNull(result.path());
-      assertTrue(result.path().startsWith("ai-snapshots"));
-      assertFalse(result.status().contains("Failed"),
-                  "a prune failure must not be reported as a backup failure");
-      verify(externalStorageService).write(eq(result.path()), any(Path.class), isNull());
-   }
-
-   // [G8] the counterpart: the guard is scoped to pruning only. A failure in the write itself
-   // still fails the backup, so the guard cannot be swallowing real errors. Without this,
-   // G8 above would also pass against a doBackup that caught everything and always returned a
-   // non-null path.
-   @Test
-   void aiSnapshotWriteFailure_stillReportsFailure() throws Exception {
-      doThrow(new IOException("disk full"))
-         .when(externalStorageService).write(anyString(), any(Path.class), isNull());
-
-      BackupResult result = service.doBackup(
-         BackupDataModel.builder().dataspace("admin-chg-10").aiSnapshot(true).build());
-
-      assertNull(result.path());
-      assertTrue(result.status().contains("Failed"));
-   }
-
-   // [G9] an unparsable ai.snapshot.count falls back to the default of 10 rather than throwing
-   // or disabling pruning
-   @Test
-   void aiSnapshotPruning_unparsableCountFallsBackToTheDefault() throws Exception {
-      sreeEnvStatic.when(() -> SreeEnv.getProperty("ai.snapshot.count")).thenReturn("ten");
-      // 11 files against the default of 10 -> exactly one deletion proves the fallback value,
-      // which neither "throws" nor "disables pruning" would produce.
-      List<String> zips = new ArrayList<>();
-
-      for(int i = 1; i <= 11; i++) {
-         zips.add("admin-" + i + "-202601" + String.format("%02d", i) + ".zip");
-      }
-
-      when(externalStorageService.listFiles("ai-snapshots")).thenReturn(zips);
-
-      service.doBackup(BackupDataModel.builder().dataspace("admin-chg-11").aiSnapshot(true).build());
-
-      verify(externalStorageService, times(1)).delete(anyString());
-      verify(externalStorageService).delete("ai-snapshots/" + zips.get(0));
-   }
-
-   // [G9] the warning is half the fix: without it the fallback is silent, and how many snapshots
-   // survive cleanup is not something an operator would notice on their own
-   @Test
-   void aiSnapshotPruning_unparsableCountWarnsNamingThePropertyAndTheValue() throws Exception {
-      ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger)
-         org.slf4j.LoggerFactory.getLogger(DataSpaceSettingsService.class);
-      ListAppender<ILoggingEvent> appender = new ListAppender<>();
-      appender.start();
-      logger.addAppender(appender);
-
-      try {
-         sreeEnvStatic.when(() -> SreeEnv.getProperty("ai.snapshot.count")).thenReturn("ten");
-         when(externalStorageService.listFiles("ai-snapshots"))
-            .thenReturn(List.of("admin-1-20260101.zip"));
-
-         service.doBackup(
-            BackupDataModel.builder().dataspace("admin-chg-12").aiSnapshot(true).build());
-
-         List<ILoggingEvent> warnings = appender.list.stream()
-            .filter(e -> e.getLevel() == Level.WARN)
-            .filter(e -> e.getFormattedMessage().contains("ai.snapshot.count"))
-            .toList();
-
-         assertEquals(1, warnings.size(), "the fallback must report itself exactly once");
-         assertTrue(warnings.get(0).getFormattedMessage().contains("ten"),
-                    "the warning must quote the offending value: "
-                       + warnings.get(0).getFormattedMessage());
-      }
-      finally {
-         logger.detachAppender(appender);
-      }
-   }
-
-   // [G9] the normal unconfigured case must stay silent -- a warning on every backup would
-   // train operators to ignore it
-   @ParameterizedTest
-   @NullSource
-   @ValueSource(strings = { "", "   " })
-   void aiSnapshotPruning_absentOrBlankCountDoesNotWarn(String countProp) throws Exception {
-      // Blank has to count as absent, not as unparsable: PropertiesEngine.setProperty removes a
-      // property only when the value is null, so clearing the field in EM rather than deleting
-      // the row stores "" -- and parseInt("") throws, which would warn on every single backup.
-      ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger)
-         org.slf4j.LoggerFactory.getLogger(DataSpaceSettingsService.class);
-      ListAppender<ILoggingEvent> appender = new ListAppender<>();
-      appender.start();
-      logger.addAppender(appender);
-
-      try {
-         sreeEnvStatic.when(() -> SreeEnv.getProperty("ai.snapshot.count")).thenReturn(countProp);
-         when(externalStorageService.listFiles("ai-snapshots"))
-            .thenReturn(List.of("admin-1-20260101.zip"));
-
-         service.doBackup(
-            BackupDataModel.builder().dataspace("admin-chg-13").aiSnapshot(true).build());
-
-         assertTrue(appender.list.stream()
-                       .noneMatch(e -> e.getFormattedMessage().contains("ai.snapshot.count")),
-                    "an unconfigured or emptied ai.snapshot.count must not warn");
-      }
-      finally {
-         logger.detachAppender(appender);
-      }
-   }
-
-   // -------------------------------------------------------------------------
-   // [G10] listAiSnapshots -- the read-only counterpart to backup()
-   // -------------------------------------------------------------------------
-
-   // The refuter's specific required regression case: querying "chg-1" must return exactly its own
-   // two files, not "chg-12"'s (no separating hyphen) or "chg-1-retry"'s (a hyphen-delimited
-   // extension of "chg-1" - the case a naive startsWith("admin-chg-1-") prefix filter would wrongly
-   // match) or an unrelated non-admin file.
-   @Test
-   void listAiSnapshots_returnsOnlyTheExactTransactionsFiles() {
-      when(externalStorageService.listFiles("ai-snapshots")).thenReturn(List.of(
-         "admin-chg-1-20260101120000.zip",
-         "admin-chg-1-20260102120000.zip",
-         "admin-chg-12-20260103120000.zip",
-         "admin-chg-1-retry-20260104120000.zip",
-         "unrelated-file-20260105120000.zip"));
-
-      List<AiSnapshotInfo> actual = service.listAiSnapshots("chg-1");
-
-      assertEquals(2, actual.size());
-      assertEquals("ai-snapshots/admin-chg-1-20260101120000.zip", actual.get(0).path());
-      assertEquals(20260101120000L, actual.get(0).timestamp());
-      assertEquals("ai-snapshots/admin-chg-1-20260102120000.zip", actual.get(1).path());
-      assertEquals(20260102120000L, actual.get(1).timestamp());
-   }
-
-   // Oldest-first ordering, independent of listFiles' own return order.
-   @Test
-   void listAiSnapshots_ordersOldestFirst() {
-      when(externalStorageService.listFiles("ai-snapshots")).thenReturn(List.of(
-         "admin-chg-2-20260103120000.zip",
-         "admin-chg-2-20260101120000.zip",
-         "admin-chg-2-20260102120000.zip"));
-
-      List<AiSnapshotInfo> actual = service.listAiSnapshots("chg-2");
-
-      assertEquals(3, actual.size());
-      assertEquals(20260101120000L, actual.get(0).timestamp());
-      assertEquals(20260102120000L, actual.get(1).timestamp());
-      assertEquals(20260103120000L, actual.get(2).timestamp());
-   }
-
-   // FilesystemExternalStorageService.getAvailableFile appends a "(1)" disambiguator when a
-   // same-second write collides with an existing file - getTimestamp must still parse the real
-   // timestamp instead of falling back to -1 (bug 76645).
-   @Test
-   void listAiSnapshots_parsesCollisionSuffixedTimestamp() {
-      when(externalStorageService.listFiles("ai-snapshots")).thenReturn(List.of(
-         "admin-chg-1-20260101120000.zip",
-         "admin-chg-1-20260101120000(1).zip"));
-
-      List<AiSnapshotInfo> actual = service.listAiSnapshots("chg-1");
-
-      assertEquals(2, actual.size());
-      assertEquals(20260101120000L, actual.get(0).timestamp());
-      assertEquals(20260101120000L, actual.get(1).timestamp());
-   }
-
-   // The disambiguator counter increments per further collision and can reach two (or more)
-   // digits - the strip must not be anchored to a single digit.
-   @Test
-   void listAiSnapshots_parsesMultiDigitCollisionSuffixedTimestamp() {
-      when(externalStorageService.listFiles("ai-snapshots")).thenReturn(List.of(
-         "admin-chg-1-20260101120000.zip",
-         "admin-chg-1-20260101120000(10).zip"));
-
-      List<AiSnapshotInfo> actual = service.listAiSnapshots("chg-1");
-
-      assertEquals(2, actual.size());
-      assertEquals(20260101120000L, actual.get(0).timestamp());
-      assertEquals(20260101120000L, actual.get(1).timestamp());
-   }
-
-   // Bug #78676: same-second copies are listed oldest first - x.zip, then x(1).zip, x(2).zip,
-   // x(10).zip - although storage lists x(1).zip and x(10).zip before x.zip.
-   @Test
-   void listAiSnapshots_ordersSameSecondCopiesByCopyNumber() {
-      when(externalStorageService.listFiles("ai-snapshots")).thenReturn(List.of(
-         "admin-chg-1-20260101120000(1).zip",
-         "admin-chg-1-20260101120000(10).zip",
-         "admin-chg-1-20260101120000(2).zip",
-         "admin-chg-1-20260101120000.zip"));
-
-      List<AiSnapshotInfo> actual = service.listAiSnapshots("chg-1");
-
-      assertEquals(List.of(
-         "ai-snapshots/admin-chg-1-20260101120000.zip",
-         "ai-snapshots/admin-chg-1-20260101120000(1).zip",
-         "ai-snapshots/admin-chg-1-20260101120000(2).zip",
-         "ai-snapshots/admin-chg-1-20260101120000(10).zip"),
-         actual.stream().map(AiSnapshotInfo::path).toList());
-   }
-
-   // A transactionId with no matching files returns an empty list, not an error - the zero-row
-   // landmine this fix was chosen specifically to avoid.
-   @Test
-   void listAiSnapshots_returnsEmptyListWhenNoneMatch() {
-      when(externalStorageService.listFiles("ai-snapshots")).thenReturn(List.of(
-         "admin-chg-1-20260101120000.zip"));
-
-      List<AiSnapshotInfo> actual = service.listAiSnapshots("chg-999-never-snapshotted");
-
-      assertTrue(actual.isEmpty());
    }
 
    // Bug #77160: files in backup/ that are not named as a backup (a tenant file, a manual
@@ -782,6 +382,364 @@ class DataSpaceSettingsServiceTest {
       verify(externalStorageService, never()).delete("backup/data-20261002000000.zip");
    }
 
+   // -------------------------------------------------------------------------
+   // backupTo, pruneBackups and listBackups -- backups in a folder other than backup/
+   // -------------------------------------------------------------------------
+
+   // [G3] backupTo writes the backup under the folder of the target instead of backup/
+   @Test
+   void backupTo_writesUnderTheTargetFolder() throws Exception {
+      BackupResult result = service.backupTo("data", target(5));
+
+      assertNotNull(result.path());
+      assertTrue(result.path().startsWith("archive/data-"),
+                 "expected path under archive/ but was: " + result.path());
+      verify(externalStorageService).write(eq(result.path()), any(Path.class), isNull());
+   }
+
+   // [G5] a backup to another folder must not prune the operator's backup/ folder
+   @Test
+   void backupToDoesNotPruneTheBackupFolder() throws Exception {
+      sreeEnvStatic.when(() -> SreeEnv.getProperty("asset.backup.count")).thenReturn("2");
+      lenient().when(externalStorageService.listFiles("backup"))
+         .thenReturn(List.of("data-20260101.zip", "data-20260102.zip", "data-20260103.zip"));
+
+      service.backupTo("name-1", target(5));
+
+      verify(externalStorageService, never()).delete(anyString());
+   }
+
+   // a backup to another folder never runs the regular backup prune, before or after the write
+   @Test
+   void backupToNeverCallsTheRegularPrune() throws Exception {
+      DataSpaceSettingsService spyService = spy(service);
+
+      spyService.backupTo("name-14", target(5));
+
+      verify(spyService, never()).deleteRedundantBackupFiles();
+   }
+
+   // [G6] over the limit: prunes the target folder down to exactly the count, oldest first
+   @Test
+   void backupToPrunesTheTargetFolderDownToTheCount() throws Exception {
+      when(externalStorageService.listFiles("archive")).thenReturn(List.of(
+         "name-1-20260101.zip", "name-2-20260102.zip", "name-3-20260103.zip"));
+
+      service.backupTo("name-4", target(2));
+
+      // 3 files, keep 2 -> delete exactly 1, the oldest.
+      verify(externalStorageService, times(1)).delete(anyString());
+      verify(externalStorageService).delete("archive/name-1-20260101.zip");
+   }
+
+   // the count is read once, after the write
+   @Test
+   void backupToReadsTheCountAfterTheWrite() throws Exception {
+      IntSupplier count = mock(IntSupplier.class);
+      when(count.getAsInt()).thenReturn(5);
+      when(externalStorageService.listFiles("archive")).thenReturn(List.of());
+
+      service.backupTo("name-1", new BackupTarget("archive", count));
+
+      InOrder order = inOrder(externalStorageService, count);
+      order.verify(externalStorageService).write(anyString(), any(Path.class), isNull());
+      order.verify(count).getAsInt();
+      verify(count, times(1)).getAsInt();
+   }
+
+   // [G6] at or under the limit: nothing is deleted
+   @Test
+   void pruneBackups_doesNothingWhenAtOrUnderTheLimit() throws Exception {
+      when(externalStorageService.listFiles("archive"))
+         .thenReturn(List.of("name-1-20260101.zip", "name-2-20260102.zip"));
+
+      service.pruneBackups("archive", 2);
+
+      verify(externalStorageService, never()).delete(anyString());
+   }
+
+   // [G6] a count below 1 disables pruning
+   @Test
+   void pruneBackups_disabledWhenCountIsBelowOne() throws Exception {
+      lenient().when(externalStorageService.listFiles("archive")).thenReturn(List.of(
+         "name-1-20260101.zip", "name-2-20260102.zip", "name-3-20260103.zip"));
+
+      service.pruneBackups("archive", 0);
+      service.pruneBackups("archive", -1);
+
+      verify(externalStorageService, never()).delete(anyString());
+   }
+
+   // [G6] only .zip files whose names contain "-" are counted and deleted
+   @Test
+   void pruneBackups_countsOnlyZipFilesWithAHyphen() throws Exception {
+      when(externalStorageService.listFiles("archive")).thenReturn(List.of(
+         "name-1-20260101.zip", "notes.zip", "name-2-20260102.txt", "name-3-20260103.zip"));
+
+      service.pruneBackups("archive", 1);
+
+      verify(externalStorageService, times(1)).delete(anyString());
+      verify(externalStorageService).delete("archive/name-1-20260101.zip");
+   }
+
+   // [G6] pruning another folder must never list or delete anything under backup/
+   @Test
+   void pruneBackups_neverTouchesTheBackupFolder() throws Exception {
+      when(externalStorageService.listFiles("archive"))
+         .thenReturn(List.of("name-1-20260101.zip", "name-2-20260102.zip"));
+
+      service.backupTo("name-7", target(1));
+
+      verify(externalStorageService, never()).listFiles("backup");
+      verify(externalStorageService, never()).delete(startsWith("backup"));
+   }
+
+   // [G7] the comparator must use Long.compare, not (int) (z1Time - z2Time): three years apart at
+   // the same time of day, the difference is 3*10^10, and (int) 30_000_000_000L is negative
+   @Test
+   void pruneBackups_deletesTheOldestEvenWhenTimestampsAreYearsApart() throws Exception {
+      when(externalStorageService.listFiles("archive")).thenReturn(List.of(
+         "name-old-20230101000000.zip", "name-new-20260101000000.zip"));
+
+      service.pruneBackups("archive", 1);
+
+      verify(externalStorageService, times(1)).delete(anyString());
+      verify(externalStorageService).delete("archive/name-old-20230101000000.zip");
+      verify(externalStorageService, never()).delete("archive/name-new-20260101000000.zip");
+   }
+
+   // [G7] the delete key is joined with "/", never the host File.separator
+   @Test
+   void pruneBackups_deleteKeysUseForwardSlashRegardlessOfHostSeparator() throws Exception {
+      when(externalStorageService.listFiles("archive")).thenReturn(List.of(
+         "name-a-20261016100000.zip", "name-b-20261016110000.zip"));
+
+      service.pruneBackups("archive", 1);
+
+      verify(externalStorageService, times(1)).delete("archive/name-a-20261016100000.zip");
+      verify(externalStorageService, times(1)).delete(anyString());
+      verify(externalStorageService, never()).delete(contains("\\"));
+   }
+
+   // two backups of one name in the same second tie on the timestamp, and getAvailableFile()
+   // names the later one x(1).zip, which storage lists before x.zip ("(" < ".")
+   @Test
+   void pruneBackups_sameSecondCopyIsNewerThanItsTwin() throws Exception {
+      when(externalStorageService.listFiles("archive")).thenReturn(List.of(
+         "name-t-20261016120000(1).zip", "name-t-20261016120000.zip"));
+
+      service.pruneBackups("archive", 1);
+
+      verify(externalStorageService, times(1)).delete("archive/name-t-20261016120000.zip");
+      verify(externalStorageService, times(1)).delete(anyString());
+   }
+
+   // the copy number is compared numerically, so (10) is newer than (9) and (2)
+   @Test
+   void pruneBackups_copyNumbersCompareNumerically() throws Exception {
+      when(externalStorageService.listFiles("archive")).thenReturn(List.of(
+         "name-t-20261016120000(1).zip", "name-t-20261016120000(10).zip",
+         "name-t-20261016120000(2).zip", "name-t-20261016120000(9).zip",
+         "name-t-20261016120000.zip"));
+
+      service.pruneBackups("archive", 1);
+
+      verify(externalStorageService, times(4)).delete(anyString());
+      verify(externalStorageService).delete("archive/name-t-20261016120000.zip");
+      verify(externalStorageService).delete("archive/name-t-20261016120000(1).zip");
+      verify(externalStorageService).delete("archive/name-t-20261016120000(2).zip");
+      verify(externalStorageService).delete("archive/name-t-20261016120000(9).zip");
+   }
+
+   // a failed delete of one file is logged and the others are still deleted
+   @Test
+   void pruneBackups_continuesAfterAFailedDelete() throws Exception {
+      when(externalStorageService.listFiles("archive")).thenReturn(List.of(
+         "name-1-20260101.zip", "name-2-20260102.zip", "name-3-20260103.zip"));
+      doThrow(new IOException("locked"))
+         .when(externalStorageService).delete("archive/name-1-20260101.zip");
+
+      service.pruneBackups("archive", 1);
+
+      verify(externalStorageService).delete("archive/name-2-20260102.zip");
+      verify(externalStorageService, times(2)).delete(anyString());
+   }
+
+   // [G8] a pruning failure must not discard a backup that was already durably written
+   @Test
+   void backupToPruningFailure_doesNotDiscardTheWrittenPath() throws Exception {
+      when(externalStorageService.listFiles("archive"))
+         .thenThrow(new RuntimeException("transient storage error"));
+
+      BackupResult result = service.backupTo("name-9", target(5));
+
+      assertNotNull(result.path());
+      assertTrue(result.path().startsWith("archive"));
+      assertFalse(result.status().contains("Failed"),
+                  "a prune failure must not be reported as a backup failure");
+      verify(externalStorageService).write(eq(result.path()), any(Path.class), isNull());
+   }
+
+   // [G8] a failure to read the count is guarded the same way
+   @Test
+   void backupToCountFailure_doesNotDiscardTheWrittenPath() throws Exception {
+      BackupResult result = service.backupTo("name-9", new BackupTarget("archive", () -> {
+         throw new IllegalStateException("no count");
+      }));
+
+      assertNotNull(result.path());
+      assertFalse(result.status().contains("Failed"));
+      verify(externalStorageService, never()).listFiles(anyString());
+   }
+
+   // [G8] the counterpart: the guard is scoped to pruning only, so a failure in the write itself
+   // still fails the backup
+   @Test
+   void backupToWriteFailure_stillReportsFailure() throws Exception {
+      doThrow(new IOException("disk full"))
+         .when(externalStorageService).write(anyString(), any(Path.class), isNull());
+
+      BackupResult result = service.backupTo("name-10", target(5));
+
+      assertNull(result.path());
+      assertTrue(result.status().contains("Failed"));
+      verify(externalStorageService, never()).listFiles(anyString());
+   }
+
+   @Test
+   void backupToRequiresATarget() {
+      assertThrows(NullPointerException.class, () -> service.backupTo("data", null));
+   }
+
+   // [G10] listBackups lists the .zip files of the folder that start with the prefix
+   @Test
+   void listBackups_returnsOnlyTheZipFilesWithThePrefix() {
+      when(externalStorageService.listFiles("archive")).thenReturn(List.of(
+         "name-a-20260101120000.zip",
+         "name-b-20260102120000.zip",
+         "name-c-20260103120000.txt",
+         "other-20260105120000.zip"));
+
+      List<BackupFileInfo> actual = service.listBackups("archive", "name-");
+
+      assertEquals(List.of(
+         new BackupFileInfo("archive/name-a-20260101120000.zip", 20260101120000L),
+         new BackupFileInfo("archive/name-b-20260102120000.zip", 20260102120000L)), actual);
+   }
+
+   // oldest first, independent of the listing order
+   @Test
+   void listBackups_ordersOldestFirst() {
+      when(externalStorageService.listFiles("archive")).thenReturn(List.of(
+         "name-2-20260103120000.zip",
+         "name-2-20260101120000.zip",
+         "name-2-20260102120000.zip"));
+
+      List<BackupFileInfo> actual = service.listBackups("archive", "name-");
+
+      assertEquals(List.of(20260101120000L, 20260102120000L, 20260103120000L),
+                   actual.stream().map(BackupFileInfo::timestamp).toList());
+   }
+
+   // the "(n)" of getAvailableFile(), with one or more digits, does not hide the timestamp
+   @Test
+   void listBackups_parsesCollisionSuffixedTimestamps() {
+      when(externalStorageService.listFiles("archive")).thenReturn(List.of(
+         "name-1-20260101120000.zip",
+         "name-1-20260101120000(1).zip",
+         "name-1-20260101120000(10).zip"));
+
+      List<BackupFileInfo> actual = service.listBackups("archive", "name-");
+
+      assertEquals(3, actual.size());
+      actual.forEach(f -> assertEquals(20260101120000L, f.timestamp()));
+   }
+
+   // same-second copies are listed x.zip, x(1).zip, x(2).zip, x(10).zip
+   @Test
+   void listBackups_ordersSameSecondCopiesByCopyNumber() {
+      when(externalStorageService.listFiles("archive")).thenReturn(List.of(
+         "name-1-20260101120000(1).zip",
+         "name-1-20260101120000(10).zip",
+         "name-1-20260101120000(2).zip",
+         "name-1-20260101120000.zip"));
+
+      List<BackupFileInfo> actual = service.listBackups("archive", "name-");
+
+      assertEquals(List.of(
+         "archive/name-1-20260101120000.zip",
+         "archive/name-1-20260101120000(1).zip",
+         "archive/name-1-20260101120000(2).zip",
+         "archive/name-1-20260101120000(10).zip"),
+         actual.stream().map(BackupFileInfo::path).toList());
+   }
+
+   @Test
+   void listBackups_returnsEmptyListWhenFolderIsEmpty() {
+      when(externalStorageService.listFiles("archive")).thenReturn(List.of());
+
+      assertTrue(service.listBackups("archive", "name-").isEmpty());
+   }
+
+   // -------------------------------------------------------------------------
+   // doBackup and the BackupTargetResolver
+   // -------------------------------------------------------------------------
+
+   // a request without extra properties never consults the resolver
+   @Test
+   void doBackupWithoutExtraPropertiesDoesNotConsultTheResolver() throws Exception {
+      BackupTargetResolver resolver = mock(BackupTargetResolver.class);
+      service.setTargetResolver(resolver);
+
+      BackupResult result = service.doBackup(BackupDataModel.builder().dataspace("data").build());
+
+      assertTrue(result.path().startsWith("backup/"));
+      verifyNoInteractions(resolver);
+   }
+
+   // the folder chosen by the resolver from the extra properties is used, and pruned
+   @Test
+   void doBackupWritesToTheFolderChosenByTheResolver() throws Exception {
+      BackupTarget archive = target(1);
+      BackupTargetResolver resolver = mock(BackupTargetResolver.class);
+      when(resolver.getTarget(Map.of("extra", true))).thenReturn(archive);
+      service.setTargetResolver(resolver);
+      when(externalStorageService.listFiles("archive"))
+         .thenReturn(List.of("data-20260101000000.zip", "data-20260102000000.zip"));
+      DataSpaceSettingsService spyService = spy(service);
+
+      BackupResult result = spyService.doBackup(
+         BackupDataModel.builder().dataspace("data").putExtensionProperties("extra", true).build());
+
+      assertTrue(result.path().startsWith("archive/data-"));
+      verify(externalStorageService).delete("archive/data-20260101000000.zip");
+      verify(spyService, never()).deleteRedundantBackupFiles();
+   }
+
+   // a resolver that returns null keeps the default backup folder and its pruning
+   @Test
+   void doBackupUsesTheBackupFolderWhenTheResolverChoosesNone() throws Exception {
+      service.setTargetResolver(properties -> null);
+      DataSpaceSettingsService spyService = spy(service);
+      doNothing().when(spyService).deleteRedundantBackupFiles();
+
+      BackupResult result = spyService.doBackup(
+         BackupDataModel.builder().dataspace("data").putExtensionProperties("extra", "x").build());
+
+      assertTrue(result.path().startsWith("backup/data-"));
+      verify(spyService, times(2)).deleteRedundantBackupFiles();
+   }
+
+   // without a resolver bean, every request goes to the default backup folder
+   @Test
+   void theDefaultResolverChoosesNoFolder() {
+      assertNull(BackupTargetResolver.DEFAULT.getTarget(Map.of("extra", true)));
+   }
+
+   private static BackupTarget target(int keep) {
+      return new BackupTarget("archive", () -> keep);
+   }
+
    // the delete key of a backup, with either separator (#77159 changes it to "/")
    private static String backupKey(String name) {
       return argThat(key -> key != null && key.replace('\\', '/').equals("backup/" + name));
@@ -796,13 +754,4 @@ class DataSpaceSettingsServiceTest {
       when(externalStorageService.listFiles("backup")).thenReturn(List.of(names));
    }
 
-   // An empty folder is also a normal, empty-list answer.
-   @Test
-   void listAiSnapshots_returnsEmptyListWhenFolderIsEmpty() {
-      when(externalStorageService.listFiles("ai-snapshots")).thenReturn(List.of());
-
-      List<AiSnapshotInfo> actual = service.listAiSnapshots("chg-1");
-
-      assertTrue(actual.isEmpty());
-   }
 }

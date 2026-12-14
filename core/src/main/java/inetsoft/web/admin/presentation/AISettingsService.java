@@ -18,8 +18,6 @@
 package inetsoft.web.admin.presentation;
 
 import inetsoft.sree.SreeEnv;
-import inetsoft.util.Catalog;
-import inetsoft.util.MessageException;
 import inetsoft.util.audit.ActionRecord;
 import inetsoft.web.admin.presentation.model.PresentationAISettingsModel;
 import inetsoft.web.assistant.AIAssistantController;
@@ -28,8 +26,18 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class AISettingsService {
-   private static final String PORTAL_ENTRY_VISIBLE = "wiz.portal.visible";
-   private static final String SERVICE_URL = "wiz.service.url";
+   public AISettingsService() {
+      this(null);
+   }
+
+   /**
+    * Creates a service that uses the given extension instead of looking one up.
+    *
+    * @param extension the extension, or null to use {@link PresentationSettingsExtension#get()}.
+    */
+   public AISettingsService(PresentationSettingsExtension extension) {
+      this.extension = extension;
+   }
 
    public PresentationAISettingsModel getModel() {
       String aiAssistantVisibleProp = SreeEnv.getProperty(AIAssistantController.AI_ASSISTANT_VISIBLE, "false");
@@ -40,19 +48,14 @@ public class AISettingsService {
       String chatAppVendorName = SreeEnv.getProperty(AIAssistantController.CHAT_APP_VENDOR_NAME);
       String chatAppLogoUrl = SreeEnv.getProperty(AIAssistantController.CHAT_APP_LOGO_URL);
 
-      boolean wizPortalVisible =
-         "true".equalsIgnoreCase(SreeEnv.getProperty(PORTAL_ENTRY_VISIBLE, "false"));
-      String wizServiceUrl = SreeEnv.getProperty(SERVICE_URL);
-
       return PresentationAISettingsModel.builder()
          .aiAssistantVisible(aiAssistantVisible)
-         .wizPortalVisible(wizPortalVisible)
-         .wizServiceUrl(wizServiceUrl)
          .chatAppServerUrl(chatAppServerUrl)
          .chatAppInternalUrl(chatAppInternalUrl)
          .chatAppTitle(chatAppTitle)
          .chatAppVendorName(chatAppVendorName)
          .chatAppLogoUrl(chatAppLogoUrl)
+         .putAllExtensionProperties(getExtension().read())
          .build();
    }
 
@@ -62,23 +65,9 @@ public class AISettingsService {
       objectType = ActionRecord.OBJECT_TYPE_EMPROPERTY
    )
    public void setModel(PresentationAISettingsModel model) throws Exception {
-      // validate before anything is written, so a rejected value leaves every setting unchanged
-      String wizServiceUrl = model.wizServiceUrl() != null ? model.wizServiceUrl().trim() : "";
-
-      if(!wizServiceUrl.isEmpty() && ServiceUrlNormalizer.normalize(wizServiceUrl) == null) {
-         throw new MessageException(
-            Catalog.getCatalog().getString("em.presentation.wizService.urlInvalid"));
-      }
-
-      SreeEnv.setProperty(PORTAL_ENTRY_VISIBLE,
-                          model.wizPortalVisible() ? "true" : "false");
-
-      if(!wizServiceUrl.isEmpty()) {
-         SreeEnv.setProperty(SERVICE_URL, wizServiceUrl);
-      }
-      else {
-         SreeEnv.remove(SERVICE_URL);
-      }
+      // the extension validates its settings before it writes any, so a rejected value leaves
+      // every setting unchanged
+      getExtension().apply(model.extensionProperties());
 
       SreeEnv.setProperty(AIAssistantController.AI_ASSISTANT_VISIBLE, model.aiAssistantVisible() ? "true" : "false");
 
@@ -151,9 +140,13 @@ public class AISettingsService {
       SreeEnv.remove(AIAssistantController.CHAT_APP_TITLE);
       SreeEnv.remove(AIAssistantController.CHAT_APP_VENDOR_NAME);
       SreeEnv.remove(AIAssistantController.CHAT_APP_LOGO_URL);
-      SreeEnv.remove(PORTAL_ENTRY_VISIBLE);
-      // the service URL is deliberately kept: it is infrastructure config (the SSO callback
-      // allow-list and the portal entry address), and this page-wide reset would break its SSO
+      getExtension().reset();
       SreeEnv.save();
    }
+
+   private PresentationSettingsExtension getExtension() {
+      return extension != null ? extension : PresentationSettingsExtension.get();
+   }
+
+   private final PresentationSettingsExtension extension;
 }

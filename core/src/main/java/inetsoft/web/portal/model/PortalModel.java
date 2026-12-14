@@ -17,27 +17,22 @@
  */
 package inetsoft.web.portal.model;
 
+import com.fasterxml.jackson.annotation.JsonAnyGetter;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import inetsoft.web.viewsheet.AllowNulls;
 import org.immutables.value.Value;
 
-import javax.annotation.Nullable;
+import java.util.Map;
 
 @Value.Immutable
+@Value.Style(jdkOnly = true)
 @JsonSerialize(as = ImmutablePortalModel.class)
 @JsonDeserialize(as = ImmutablePortalModel.class)
 public abstract class PortalModel {
    public abstract CurrentUserModel currentUser();
    public abstract boolean helpVisible();
    public abstract boolean aiAssistantVisible();
-   public abstract boolean wizVisible();
-   /**
-    * Whether the visible assistant button can be used: the user also holds Visual Composer > Viewsheet
-    * and Worksheet. A button that is visible but not enabled is shown disabled.
-    */
-   public abstract boolean wizEnabled();
-   @Nullable
-   public abstract String wizUrl();
    public abstract boolean preferencesVisible();
    public abstract boolean logoutVisible();
    public abstract boolean homeVisible();
@@ -61,6 +56,14 @@ public abstract class PortalModel {
    public boolean elasticLicenseExhausted() {
       return false;
    }
+
+   /**
+    * The properties of the {@link inetsoft.web.portal.PortalEntryExtension}, written as extra
+    * top-level properties of this model. A value may be null.
+    */
+   @JsonAnyGetter
+   @AllowNulls
+   public abstract Map<String, Object> extensionProperties();
 
    public static Builder builder() {
       return new Builder();

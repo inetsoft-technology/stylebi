@@ -15,28 +15,22 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-package inetsoft.web.composer.ws.command;
+package inetsoft.web.admin.general;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.databind.annotation.JsonSerialize;
-import inetsoft.web.viewsheet.command.ViewsheetCommand;
-import org.immutables.value.Value;
+import java.util.Objects;
+import java.util.function.IntSupplier;
 
-import javax.annotation.Nullable;
-
-@Value.Immutable
-@JsonInclude(JsonInclude.Include.NON_NULL)
-@JsonSerialize(as = ImmutableSetAgentActiveCommand.class)
-public abstract class SetAgentActiveCommand implements ViewsheetCommand {
-   public abstract boolean active();
-
-   @Nullable
-   public abstract String ownerLabel();
-
-   public static Builder builder() {
-      return new Builder();
-   }
-
-   public static class Builder extends ImmutableSetAgentActiveCommand.Builder {
+/**
+ * A folder of external storage, other than the default backup folder, that a backup is written
+ * to, together with the number of backups that the folder keeps.
+ *
+ * @param folder      the top-level folder, without a trailing separator.
+ * @param retainCount supplies the number of backups to keep in the folder. It is called after each
+ *                    backup written to the folder; a value below 1 keeps every backup.
+ */
+public record BackupTarget(String folder, IntSupplier retainCount) {
+   public BackupTarget {
+      Objects.requireNonNull(folder, "folder");
+      Objects.requireNonNull(retainCount, "retainCount");
    }
 }

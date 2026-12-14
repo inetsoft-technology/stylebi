@@ -347,9 +347,10 @@ public class CoreLifecycleService {
 
          command.setLayouts(layouts);
          command.setLinkUri(linkUri);
-         command.setChatSessionId(SheetExtensionSupport.get().getSheetSessionId(vs));
       }
 
+      command.getExtensionProperties().putAll(
+         SheetExtensionSupport.get().getViewsheetInfoProperties(rvs.getViewsheet()));
       return command;
    }
 
@@ -3132,7 +3133,7 @@ public class CoreLifecycleService {
          }
       }
 
-      SheetExtensionSupport.get().onRefresh(rvs, event.getWizSheetRuntimeId(),
+      SheetExtensionSupport.get().onRefresh(rvs, event.getExtensionAttributes(),
                                             event.getMaxModeSize());
 
       try {

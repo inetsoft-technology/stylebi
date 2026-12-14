@@ -19,35 +19,30 @@ package inetsoft.web.portal;
 
 import inetsoft.sree.security.SecurityException;
 import inetsoft.util.ConfigurationContext;
+import inetsoft.web.portal.model.PortalCreationPermisisons;
 import jakarta.servlet.http.HttpServletRequest;
 
 import java.security.Principal;
+import java.util.Map;
 
 /**
- * Decides whether the portal shows the entry button that opens an external portal in a new
- * browser tab, and where that tab points.
+ * Adds properties to the portal model that the portal page reads for a user.
  */
 public interface PortalEntryExtension {
    /**
-    * Determines if the entry button is shown to a user: the entry is configured and the user
-    * holds the permission to use it.
+    * Gets the extra properties of the portal model for a user.
     *
-    * @param principal the user.
+    * @param principal           the user.
+    * @param request             the portal request.
+    * @param creationPermissions the user's permissions to create assets in the portal.
     *
-    * @return true if the button is shown.
+    * @return the properties by name, never null. A value may be null.
     *
-    * @throws SecurityException if the permission check fails.
+    * @throws SecurityException if a permission check fails.
     */
-   boolean isVisible(Principal principal) throws SecurityException;
-
-   /**
-    * Gets the address the entry button opens for a portal request.
-    *
-    * @param request the portal request.
-    *
-    * @return the address, or null when there is none.
-    */
-   String getUrl(HttpServletRequest request);
+   Map<String, Object> getPortalModelProperties(Principal principal, HttpServletRequest request,
+                                                PortalCreationPermisisons creationPermissions)
+      throws SecurityException;
 
    /**
     * The default used when no bean is available.

@@ -969,6 +969,7 @@ public class PropertiesEngine {
          LOG.error("Failed to load default properties", exc);
       }
 
+      EarlyLoadedProperties.addContributedDefaults(prop);
       defaultProperties = prop;
       return prop;
    }

@@ -92,22 +92,19 @@ public class ComposerViewsheetController {
       Map<String, Object> sheetData = null;
       List<AssetEntry> sources = null;
       AssetEntry datasource = null;
+      SheetExtensionSupport.NewSheetSetup setup = SheetExtensionSupport.get().prepareNewSheet(
+         event.getExtensionAttributes(), event.getDataSources(), principal);
 
-      if(event.isWizSheet()) {
-         sheetData = SheetExtensionSupport.get().newSheetData(true, false, null, null, null);
-      }
-      else if(event.isWizVisualization()) {
-         sources = event.getDataSources();
-         sheetData = SheetExtensionSupport.get().newSheetData(
-            false, event.isStandaloneVisualization(), event.getWizSheetRuntimeId(),
-            event.getVisualizationSheet(), sources);
+      if(setup != null) {
+         sheetData = setup.sheetData();
+         sources = setup.sources();
       }
       else if(event.getDataSources() != null && !event.getDataSources().isEmpty()) {
          datasource = event.getDataSources().get(0);
       }
 
       // the sources of the new viewsheet are newly bound, whether it is a base source or the
-      // sources of a linked visualization (Bug #77400)
+      // sources prepared by the sheet extension (Bug #77400)
       queryManagerService.checkViewsheetBaseEntryPermission(
          datasource, viewsheetService.getAssetRepository(), principal);
 
@@ -122,8 +119,8 @@ public class ComposerViewsheetController {
       runtimeViewsheetRef.setRuntimeId(runtimeId);
       RuntimeViewsheet viewsheet = viewsheetService.getViewsheet(runtimeId, principal);
 
-      if(viewsheet != null && event.isWizVisualization()) {
-         SheetExtensionSupport.get().setHostRuntimeId(viewsheet, event.getWizSheetRuntimeId());
+      if(viewsheet != null) {
+         SheetExtensionSupport.get().afterNewSheet(viewsheet, event.getExtensionAttributes());
       }
 
       composerViewsheetService.newViewsheet(runtimeId, event, principal, commandDispatcher, linkUri);

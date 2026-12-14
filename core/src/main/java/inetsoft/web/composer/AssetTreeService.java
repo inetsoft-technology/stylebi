@@ -263,7 +263,7 @@ public class AssetTreeService {
             }
 
             for(ManagedFolderPolicy.Folder folder : ManagedFolderPolicy.get()
-               .getAssetTreeRootFolders(event.shared(), event.wizSave()))
+               .getAssetTreeRootFolders(event.shared()))
             {
                addManagedRootNode(children, folder, user, principal);
             }
@@ -350,8 +350,10 @@ public class AssetTreeService {
                children = getChildren(expandedEntry, principal, assetSelector);
             }
 
+            children = removeHiddenWorkingCopies(children, event.shared());
+
             if(children != null && children.length > 0 && (event.publish() || event.shared())) {
-               children = filterByVisualizationScope(children, event.publish(), event.shared());
+               children = filterByScope(children, event.publish(), event.shared());
             }
 
             if(expandedEntry.isRoot() && expandedEntry.getScope() == AssetRepository.GLOBAL_SCOPE) {
@@ -490,8 +492,10 @@ public class AssetTreeService {
                      grandchildren = getReportRepositoryChildren(childEntry, principal);
                   }
                   else {
-                     grandchildren = assetRepository.getEntries(
-                        childEntry, principal, ResourceAction.READ, assetSelector);
+                     grandchildren = removeHiddenWorkingCopies(
+                        assetRepository.getEntries(
+                           childEntry, principal, ResourceAction.READ, assetSelector),
+                        event.shared());
                   }
 
                   for(AssetEntry grandchild : grandchildren) {
@@ -646,12 +650,28 @@ public class AssetTreeService {
    }
 
    /**
+    * Drops the working copies that the managed folder policy hides, see
+    * {@link ManagedFolderPolicy#isHiddenWorkingCopy(AssetEntry, boolean)}. Returns the same array
+    * when nothing is dropped.
+    */
+   private AssetEntry[] removeHiddenWorkingCopies(AssetEntry[] entries, boolean shared) {
+      if(entries == null) {
+         return null;
+      }
+
+      ManagedFolderPolicy policy = ManagedFolderPolicy.get();
+      AssetEntry[] kept = Arrays.stream(entries)
+         .filter(e -> !policy.isHiddenWorkingCopy(e, shared))
+         .toArray(AssetEntry[]::new);
+      return kept.length == entries.length ? entries : kept;
+   }
+
+   /**
     * Filters entries based on their scope, see
     * {@link ManagedFolderPolicy#isVisibleInScope(AssetEntry, boolean, boolean)}. All folders are
     * kept.
     */
-   private AssetEntry[] filterByVisualizationScope(AssetEntry[] entries,
-                                                   boolean publish, boolean shared)
+   private AssetEntry[] filterByScope(AssetEntry[] entries, boolean publish, boolean shared)
    {
       return Arrays.stream(entries)
          .filter(e -> {
@@ -749,7 +769,7 @@ public class AssetTreeService {
             .addAllChildren(getNodes(includeDatasources, includeColumns, includeWorksheets,
                                      includeViewsheets, includeTableStyles, includeScripts, includeLibrary,
                                      reportRepositoryEnabled, readOnly,
-                                     physical, false, childEvent, principal)
+                                     physical, childEvent, principal)
                                .treeNodeModel().children())
             .expanded(childEventOptional.isPresent())
             .build();
@@ -916,7 +936,7 @@ public class AssetTreeService {
          node.getEntry(), "".equals(label) ? emptyName : label, children, isLeaf, user);
 
       // alias has higher priority than label in the Angular nodeLabel getter, so set it too
-      // to ensure the friendly name is shown instead of the internal UUID-based path segment.
+      // to ensure the label is shown instead of the folder's own path segment.
       if(ManagedFolderPolicy.get().getAssetTreeFolderLabel(entry.getPath()) != null) {
          result = TreeNodeModel.builder()
             .from(result)

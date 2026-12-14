@@ -15,12 +15,15 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-package inetsoft.web.viewsheet.command;
+package inetsoft.web.admin.general;
 
 /**
- * Command that instructs the external-service composer components pane to reload its filter tree.
- * Sent after a visualization is successfully merged into the external-service dashboard so that
- * any newly-available filter assemblies are reflected immediately.
+ * A backup file in external storage, as listed by {@link DataSpaceSettingsService#listBackups}.
+ *
+ * @param path      the full external-storage path of the backup, e.g.
+ *                  {@code "backup/data-20260101120000.zip"}.
+ * @param timestamp the {@code yyyyMMddHHmmss} timestamp in the file name, as a long, or -1 if the
+ *                  name has none.
  */
-public class RefreshWizFiltersCommand implements ViewsheetCommand {
+public record BackupFileInfo(String path, long timestamp) {
 }

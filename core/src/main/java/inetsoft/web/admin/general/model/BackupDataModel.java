@@ -17,20 +17,29 @@
  */
 package inetsoft.web.admin.general.model;
 
+import com.fasterxml.jackson.annotation.JsonAnyGetter;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import inetsoft.web.viewsheet.AllowNulls;
 import org.immutables.value.Value;
 
+import java.util.Map;
+
 @Value.Immutable
+@Value.Style(jdkOnly = true)
 @JsonSerialize(as = ImmutableBackupDataModel.class)
 @JsonDeserialize(as = ImmutableBackupDataModel.class)
 public interface BackupDataModel {
    String dataspace();
 
-   @Value.Default
-   default boolean aiSnapshot() {
-      return false;
-   }
+   /**
+    * The extra properties of the request, written and read as extra top-level properties of this
+    * model. The {@link inetsoft.web.admin.general.BackupTargetResolver} may choose the folder of
+    * the backup from them. A value may be null.
+    */
+   @JsonAnyGetter
+   @AllowNulls
+   Map<String, Object> extensionProperties();
 
    static BackupDataModel.Builder builder() {
       return new BackupDataModel.Builder();
