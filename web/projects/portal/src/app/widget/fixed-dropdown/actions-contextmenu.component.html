@@ -24,6 +24,9 @@
       @if (!_first) {
         <div class="dropdown-divider"></div>
       }
+      @if (group.heading) {
+        <div class="dropdown-header contextmenu-group-heading">{{group.heading}}</div>
+      }
       @for (action of group.actions; track $index; let j = $index) {
         @if (itemVisible(action)) {
           <a class="dropdown-item"
@@ -38,6 +41,9 @@
             outOfZone
             (onMouseover)="oozOpenChild($event, action)">
             <span class="item-label" [innerHTML]="action.label()"></span>
+            @if (action.suffix?.()) {
+              <span class="item-suffix">&middot; {{action.suffix()}}</span>
+            }
             @if (action.childAction) {
               <span class="bare-arrow-right-icon"></span>
             }

@@ -29,6 +29,24 @@ span.item-label {
   flex-grow: 100;
 }
 
+// how far the action reaches, after the label
+span.item-suffix {
+  flex-grow: 0;
+  margin-left: 8px;
+  opacity: 0.6;
+  white-space: nowrap;
+}
+
+.contextmenu-group-heading {
+  font-size: 0.75em;
+  font-weight: 600;
+  text-transform: uppercase;
+  opacity: 0.6;
+  padding-top: 4px;
+  padding-bottom: 2px;
+  pointer-events: none;
+}
+
 .helper-text {
   font-style: italic;
 }

@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Chart menu reorganization mockups</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:24px;background:#eef0f3;font:13px/1.3 "Segoe UI",Arial,sans-serif;color:#1f2430}
+h2{margin:0 0 4px;font-size:18px} .sub{color:#5b6472;margin-bottom:14px;max-width:1180px}
+.pair{display:flex;gap:28px;padding:18px;background:#fff;border-radius:10px;width:fit-content;margin-bottom:26px}
+.col{width:560px}
+.tag{display:inline-block;font-weight:600;font-size:12px;padding:3px 9px;border-radius:10px;margin-bottom:8px}
+.cur .tag{background:#fde7e7;color:#a12828}.pro .tag{background:#e0f2e6;color:#1b6b34}
+.frame{position:relative;height:660px}
+.card{position:absolute;left:0;top:0;width:560px;height:320px;background:#fff;border:1px solid #d6dae1;border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.title{position:absolute;left:14px;top:0;height:36px;line-height:36px;font-weight:600;font-size:14px}
+svg.ch{position:absolute;left:0;top:36px}
+.strip{position:absolute;right:8px;top:5px;display:flex;gap:3px;align-items:center;background:#f6f7f9;border:1px solid #d6dae1;border-radius:14px;padding:2px 3px;height:26px}
+.btn{height:20px;padding:0 8px;border-radius:10px;font-size:11px;line-height:20px;color:#333;background:#fff;border:1px solid #e2e5ea;white-space:nowrap}
+.btn.k{width:22px;padding:0;text-align:center;font-weight:700;background:#fff}
+.btn.sel{background:#e8f0fe;border-color:#9db9f5;color:#1d4fc4}
+.menu{position:absolute;width:220px;background:#fff;border:1px solid #cfd4dc;border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.18);padding:4px 0;z-index:5;font-size:12.5px}
+.menu div{padding:4px 14px;white-space:nowrap}
+.menu .sep{padding:0;margin:4px 0;border-top:1px solid #e4e7ec;height:0}
+.menu .hd{font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:#7b8494;padding:5px 14px 2px}
+.menu .bad{background:#fff3cd}.menu .good{background:#e3f4e8}
+.menu .dim{color:#8a93a1}
+.note{position:absolute;font-size:11.5px;color:#a12828;background:#fff;border:1px dashed #e29a9a;border-radius:4px;padding:3px 7px;z-index:6;max-width:230px}
+.pro .note{color:#1b6b34;border-color:#8fcca2}
+.ring{position:absolute;border:2px solid #2f6fed;border-radius:3px;background:rgba(47,111,237,.07)}
+.bar{position:absolute;background:#2f6fed;border-radius:3px;box-shadow:0 4px 14px rgba(47,111,237,.45);z-index:3}
+.mark{position:absolute;display:flex;gap:2px;background:#1f2430;color:#fff;border-radius:8px;padding:4px;z-index:6;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+.mark span{padding:4px 9px;font-size:11.5px;border-radius:5px}.mark span:hover{background:#3a4152}
+
+.chips{position:absolute;right:8px;top:5px;display:flex;gap:4px;align-items:center}
+.chips .strip{position:static}
+.chip{height:26px;min-width:26px;padding:0 8px;border-radius:13px;background:#fff;border:1px solid #d6dae1;box-shadow:0 1px 3px rgba(0,0,0,.10);display:flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:#1f2430;white-space:nowrap}
+.chip.g{padding:0;justify-content:center;width:26px}
+.chip.warn{border-color:#d33;color:#d33}
+.chip .n{background:#2f6fed;color:#fff;border-radius:8px;min-width:15px;height:15px;line-height:15px;text-align:center;font-size:10px;padding:0 4px}
+.dark .card{background:#1f2430;border-color:#3a4152}.dark .title{color:#e8eaf0}
+.dark .chip,.dark .strip{background:#2a3040;border-color:#4a5262;color:#e8eaf0}
+.dark .strip .btn{background:#2a3040;border-color:#4a5262;color:#e8eaf0}
+.bare{position:absolute;top:3px;font-size:16px;opacity:.8;background:#fff;padding:1px}
+.ring.dash{border-style:dashed;background:rgba(47,111,237,.04)}
+.menu .ct{color:#8a93a1;font-size:10.5px}
+
+.strip{background:transparent!important;border:none!important;padding:0!important;gap:0!important;border-radius:0!important}
+.ib{position:relative;width:26px;height:26px;display:flex;align-items:center;justify-content:center;border-radius:3px;color:#5f5d57}
+.ib svg,.chip svg,.bare svg{width:16px;height:16px;fill:currentColor;display:block}
+.ib svg path,.chip svg path,.bare svg path{fill:currentColor}
+.ib.k{background:#e0dedc}
+.ib .n,.chip .n{position:absolute;top:1px;right:0;background:#2f6fed;color:#fff;border-radius:7px;min-width:13px;height:13px;line-height:13px;text-align:center;font-size:9px;padding:0 3px}
+.chip.g{position:relative}
+.bare{width:16px;height:16px;padding:0;opacity:.8}
+.dark .ib{color:#e8eaf0}.dark .ib.k{background:#3a4152}
+.chips{gap:0}
+</style></head><body>
+
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="chart" viewBox="0 0 560 284">
+ <g stroke="#e6e9ee"><line x1="56" x2="540" y1="30" y2="30"/><line x1="56" x2="540" y1="80" y2="80"/><line x1="56" x2="540" y1="130" y2="130"/><line x1="56" x2="540" y1="180" y2="180"/></g>
+ <line x1="56" x2="540" y1="230" y2="230" stroke="#9aa3b2"/>
+ <g fill="#7b8494" font-size="11" text-anchor="end"><text x="48" y="234">0</text><text x="48" y="184">20K</text><text x="48" y="134">40K</text><text x="48" y="84">60K</text><text x="48" y="34">80K</text></g>
+ <g fill="#8fb0f5"><rect x="70" y="120" width="50" height="110" rx="3"/><rect x="150" y="80" width="50" height="150" rx="3"/><rect x="230" y="100" width="50" height="130" rx="3"/><rect x="310" y="60" width="50" height="170" rx="3"/><rect x="390" y="110" width="50" height="120" rx="3"/><rect x="470" y="70" width="50" height="160" rx="3"/></g>
+ <g fill="#4a5262" font-size="11" text-anchor="middle"><text x="95" y="248">2023 Q1</text><text x="175" y="248">2023 Q2</text><text x="255" y="248">2023 Q3</text><text x="335" y="248">2023 Q4</text><text x="415" y="248">2024 Q1</text><text x="495" y="248">2024 Q2</text></g>
+ <text x="300" y="272" fill="#4a5262" font-size="11.5" text-anchor="middle" font-weight="600">Order Date</text>
+</symbol></defs></svg>
+
+<h2>Chart menus — current vs proposed</h2>
+<div class="sub">Mockups only (static HTML, not the live app). Strip and icons are drawn with the real inet icons and the real look: bare icon buttons in the title lane, names in tooltips (not shown). Red = current behaviour read from the code; green = proposal. Yellow rows = problems; green rows = new or moved.</div>
+
+<!-- ============ 1. TOOLBAR ============ -->
+<div class="pair" id="p1">
+ <div class="col cur"><span class="tag">CURRENT — a bar is selected</span>
+  <div class="frame"><div class="card"><div class="title">Sales by Quarter</div>
+   <svg class="ch" width="560" height="284"><use href="#chart"/></svg>
+   <div class="bar" style="left:310px;top:96px;width:50px;height:170px"></div>
+   <div class="strip"><span class="ib" title="Summary Data"><svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	   viewBox="0.5 0.5 24 24" enable-background="new 0.5 0.5 24 24" xml:space="preserve">
+<path d="M20.5,22h-16c-1.103,0-2-0.896-2-2V6c0-1.103,0.897-2,2-2h16c1.104,0,2,0.897,2,2v14C22.5,21.104,21.604,22,20.5,22z M4.5,6
+	v14h16V6H4.5z"/>
+<rect x="6.5" y="8.5" width="3" height="2"/>
+<rect x="6.5" y="12" width="3" height="2"/>
+<rect x="6.5" y="15.5" width="3" height="2"/>
+<path d="M10.405,7.96h8.189v3.149h-0.63l-0.63-1.89h-3.742l2.262,3.231l-2.59,3.697h4.07l0.63-1.26h0.63v3.15h-8.189l3.527-5.04
+	L10.405,7.96z"/>
+</svg></span><span class="ib" title="Enlarge"><svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	   viewBox="-0.5 -0.5 24 24" enable-background="new -0.5 -0.5 24 24" xml:space="preserve">
+<polygon points="9.5,14.913 8.087,13.5 3.499,18.089 3.499,14.507 1.501,14.507 1.501,19.502 1.5,19.502 1.5,21.5 1.501,21.5 
+	3.499,21.5 8.494,21.5 8.494,19.502 4.911,19.502 "/>
+<polygon points="13.5,8.087 14.913,9.5 19.502,4.911 19.502,8.493 21.5,8.493 21.5,3.498 21.5,3.498 21.5,1.5 21.5,1.5 19.502,1.5 
+	14.507,1.5 14.507,3.498 18.089,3.498 "/>
+</svg></span><span class="ib" title="Properties"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1"   viewBox="0 0 24 24"><path d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z" /></svg></span><span class="ib k" title="More"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.0" id="Layer_1" x="0px" y="0px" viewBox="0 0 24 24" enable-background="new 0 0 24 24" xml:space="preserve"  >
+<circle cx="12" cy="12" r="2"/>
+<circle cx="12" cy="5" r="2"/>
+<circle cx="12" cy="19" r="2"/>
+</svg></span></div>
+   <div class="note" style="left:12px;top:44px;max-width:210px">Slots are full of chart-level actions. Brush, Zoom, Exclude, Drill, Show Details are not on the strip.</div>
+  </div>
+  <div class="menu" style="left:366px;top:36px;width:194px;z-index:7"><div class="hd">⋮ opens</div>
+   <div>Drill Down Filter</div><div>Brush Chart</div><div>Zoom Chart</div><div>Exclude Data</div><div>Show Details</div><div>Binding...</div><div class="sep"></div><div>Format...</div><div>Save as Image</div><div>Filter</div><div>Annotate Point</div><div>Hide MiniToolbar</div>
+  </div>
+  <div class="note" style="left:0;top:336px;max-width:250px">The selection actions sit in the corner menu, far from the bar, mixed with chart settings.</div></div>
+ </div>
+ <div class="col pro"><span class="tag">PROPOSED — a bar is selected</span>
+  <div class="frame"><div class="card"><div class="title">Sales by Quarter</div>
+   <svg class="ch" width="560" height="284"><use href="#chart"/></svg><div class="bar" style="left:310px;top:96px;width:50px;height:170px"></div>
+   <div class="strip"><span class="ib" title="Drill Down Filter"><svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	   viewBox="0 0 24 24" enable-background="new 0 0 24 24" xml:space="preserve">
+<g>
+	<g>
+		<path d="M1.98,3.948v-1.38H9.68v1.381c0,0.938-0.76,1.699-1.699,1.699H3.68C2.742,5.649,1.98,4.887,1.98,3.948z"/>
+		<polygon points="4.322,12.531 4.322,14.071 7.401,12.531 7.401,10.992 		"/>
+		<polygon points="7.402,13.991 4.322,15.532 4.322,17.073 7.402,15.532 		"/>
+		<polygon points="7.402,17.133 4.322,18.673 4.322,19.058 5.831,21.432 7.402,19.058 		"/>
+		<polygon points="4.322,10.947 7.401,9.406 7.409,5.617 4.331,5.617 		"/>
+	</g>
+	<path d="M10.68,5.52v1.24h0.056l3.724,3.661v4.339l3.78,3.721v-8.052L21.97,6.76h0.05V5.52H10.68z M17.036,9.858h-0.058v5.626
+		l-1.258-1.238V9.858h-0.052L12.52,6.76h7.666L17.036,9.858z"/>
+</g>
+</svg></span><span class="ib" title="Brush"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1"   viewBox="0 0 24 24"><path d="M20.71,4.63L19.37,3.29C19,2.9 18.35,2.9 17.96,3.29L9,12.25L11.75,15L20.71,6.04C21.1,5.65 21.1,5 20.71,4.63M7,14A3,3 0 0,0 4,17C4,18.31 2.84,19 2,19C2.92,20.22 4.5,21 6,21A4,4 0 0,0 10,17A3,3 0 0,0 7,14Z" /></svg></span><span class="ib" title="Zoom to Selection"><svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	   viewBox="0.5 0.5 24 24" enable-background="new 0.5 0.5 24 24" xml:space="preserve">
+<path d="M19.375,16.35h-1.067l-0.378-0.363c1.324-1.539,2.119-3.538,2.12-5.711c0-4.846-3.929-8.775-8.775-8.775
+	S2.5,5.429,2.5,10.275c0,4.846,3.929,8.775,8.775,8.775c2.173-0.002,4.171-0.797,5.711-2.121l0.363,0.379v1.066l3.153,3.154
+	l2.026-2.025L19.375,16.35z M16.5,11.5h-4v4h-2v-4h-4v-2h4v-4h2v4h4V11.5z"/>
+</svg></span><span class="ib k" title="More"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.0" id="Layer_1" x="0px" y="0px" viewBox="0 0 24 24" enable-background="new 0 0 24 24" xml:space="preserve"  >
+<circle cx="12" cy="12" r="2"/>
+<circle cx="12" cy="5" r="2"/>
+<circle cx="12" cy="19" r="2"/>
+</svg></span></div>
+   <div class="note" style="left:12px;top:44px;max-width:210px">Selection set: first three that apply, classic order. Properties leaves the strip while a selection exists. Fixed three slots, so the strip never grows.</div>
+  </div>
+  <div class="menu" style="left:340px;top:36px;width:220px;z-index:7">
+    <div class="good">Exclude Data</div><div class="good">Show Details</div><div class="sep"></div>
+    <div>Filter</div><div>Annotate Point</div><div class="sep"></div>
+    <div>Format...</div><div>Chart Properties...</div>
+    <div class="hd">View</div><div>Show Enlarged</div><div>Resize Plot</div>
+    <div class="hd">Data</div><div>Show Summary Data</div><div>Date Comparison...</div>
+    <div class="hd">Export</div><div>Save as Image</div>
+    <div class="hd">Settings</div><div>Binding...</div><div class="dim">Hide Toolbar</div></div>
+  <div class="note" style="left:0;top:336px;max-width:250px">⋮ = strip overflow, then the bar's own right-click items, then chart-level groups. No selection → Summary Data · Enlarge · Properties · ⋮.</div></div>
+ </div>
+</div>
+
+<!-- ============ 2. RIGHT-CLICK DATA POINT ============ -->
+<div class="pair" id="p2">
+ <div class="col cur"><span class="tag">CURRENT — right-click a bar</span>
+  <div class="frame"><div class="card"><div class="title">Sales by Quarter</div>
+   <svg class="ch" width="560" height="284"><use href="#chart"/></svg>
+   <div class="bar" style="left:310px;top:96px;width:50px;height:170px"></div></div>
+   <div class="menu" style="left:345px;top:150px">
+    <div class="bad">Properties...</div><div>Format...</div><div>Save as Image</div><div class="sep"></div>
+    <div>Filter</div><div class="sep"></div><div>Annotate Point</div><div class="sep"></div>
+    <div>Show Summary Data</div><div>Show Enlarged</div><div>Binding...</div><div class="sep"></div><div class="dim">Hide MiniToolbar</div></div>
+   <div class="note" style="left:0;top:336px;max-width:250px">No Drill, Brush, Zoom, Exclude or Show Details. Whole-chart "Properties..." is the first item for a single bar.</div></div>
+ </div>
+ <div class="col pro"><span class="tag">PROPOSED — right-click a bar</span>
+  <div class="frame"><div class="card"><div class="title">Sales by Quarter</div>
+   <svg class="ch" width="560" height="284"><use href="#chart"/></svg><div class="bar" style="left:310px;top:96px;width:50px;height:170px"></div>
+   <div class="strip"><span class="ib" title="Drill Down Filter"><svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	   viewBox="0 0 24 24" enable-background="new 0 0 24 24" xml:space="preserve">
+<g>
+	<g>
+		<path d="M1.98,3.948v-1.38H9.68v1.381c0,0.938-0.76,1.699-1.699,1.699H3.68C2.742,5.649,1.98,4.887,1.98,3.948z"/>
+		<polygon points="4.322,12.531 4.322,14.071 7.401,12.531 7.401,10.992 		"/>
+		<polygon points="7.402,13.991 4.322,15.532 4.322,17.073 7.402,15.532 		"/>
+		<polygon points="7.402,17.133 4.322,18.673 4.322,19.058 5.831,21.432 7.402,19.058 		"/>
+		<polygon points="4.322,10.947 7.401,9.406 7.409,5.617 4.331,5.617 		"/>
+	</g>
+	<path d="M10.68,5.52v1.24h0.056l3.724,3.661v4.339l3.78,3.721v-8.052L21.97,6.76h0.05V5.52H10.68z M17.036,9.858h-0.058v5.626
+		l-1.258-1.238V9.858h-0.052L12.52,6.76h7.666L17.036,9.858z"/>
+</g>
+</svg></span><span class="ib" title="Brush"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1"   viewBox="0 0 24 24"><path d="M20.71,4.63L19.37,3.29C19,2.9 18.35,2.9 17.96,3.29L9,12.25L11.75,15L20.71,6.04C21.1,5.65 21.1,5 20.71,4.63M7,14A3,3 0 0,0 4,17C4,18.31 2.84,19 2,19C2.92,20.22 4.5,21 6,21A4,4 0 0,0 10,17A3,3 0 0,0 7,14Z" /></svg></span><span class="ib" title="Zoom to Selection"><svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	   viewBox="0.5 0.5 24 24" enable-background="new 0.5 0.5 24 24" xml:space="preserve">
+<path d="M19.375,16.35h-1.067l-0.378-0.363c1.324-1.539,2.119-3.538,2.12-5.711c0-4.846-3.929-8.775-8.775-8.775
+	S2.5,5.429,2.5,10.275c0,4.846,3.929,8.775,8.775,8.775c2.173-0.002,4.171-0.797,5.711-2.121l0.363,0.379v1.066l3.153,3.154
+	l2.026-2.025L19.375,16.35z M16.5,11.5h-4v4h-2v-4h-4v-2h4v-4h2v4h4V11.5z"/>
+</svg></span><span class="ib k" title="More"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.0" id="Layer_1" x="0px" y="0px" viewBox="0 0 24 24" enable-background="new 0 0 24 24" xml:space="preserve"  >
+<circle cx="12" cy="12" r="2"/>
+<circle cx="12" cy="5" r="2"/>
+<circle cx="12" cy="19" r="2"/>
+</svg></span></div></div>
+   <div class="menu" style="left:345px;top:150px;width:215px">
+    <div class="good">Drill Down Filter <span class="ct">· all</span></div><div class="good">Brush <span class="ct">· related charts</span></div><div class="good">Zoom to Selection <span class="ct">· this chart</span></div><div class="good">Exclude Data <span class="ct">· this chart</span></div><div class="good">Show Details</div><div class="sep"></div>
+    <div>Filter</div><div>Annotate Point</div><div class="sep"></div>
+    <div>Format...</div><div class="good">Chart Properties...</div></div>
+   <div class="note" style="left:0;top:336px;max-width:250px">Right-click selects the bar first, so the strip swaps too. Verbs first with their reach noted, Properties last. Chart-wide items live in ⋮ and in blank-area right-click.</div></div>
+ </div>
+</div>
+
+<!-- ============ 3. RIGHT-CLICK AXIS ============ -->
+<div class="pair" id="p3">
+ <div class="col cur"><span class="tag">CURRENT — right-click the x axis</span>
+  <div class="frame"><div class="card"><div class="title">Sales by Quarter</div>
+   <svg class="ch" width="560" height="284"><use href="#chart"/></svg>
+   <div class="ring" style="left:60px;top:268px;width:470px;height:20px"></div></div>
+   <div class="menu" style="left:300px;top:292px">
+    <div>Axis Properties...</div><div class="bad">Properties...</div><div>Format...</div><div>Hide Axis</div><div>Save as Image</div><div class="sep"></div>
+    <div>Filter</div><div>Group Items...</div><div>Annotate Component</div><div class="sep"></div>
+    <div>Drill Down to Month</div><div class="sep"></div>
+    <div>Show Summary Data</div><div>Show Enlarged</div><div>Binding...</div><div class="sep"></div><div class="dim">Hide MiniToolbar</div></div>
+   <div class="note" style="left:0;top:336px;max-width:250px">"Properties..." directly under "Axis Properties..." reads as part of the axis, but opens the chart dialog.</div></div>
+ </div>
+ <div class="col pro"><span class="tag">PROPOSED — right-click the x axis</span>
+  <div class="frame"><div class="card"><div class="title">Sales by Quarter</div>
+   <svg class="ch" width="560" height="284"><use href="#chart"/></svg>
+   <div class="ring dash" style="left:60px;top:268px;width:470px;height:20px"></div>
+   <div class="strip"><span class="ib" title="Drill Down Filter"><svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	   viewBox="0 0 24 24" enable-background="new 0 0 24 24" xml:space="preserve">
+<g>
+	<g>
+		<path d="M1.98,3.948v-1.38H9.68v1.381c0,0.938-0.76,1.699-1.699,1.699H3.68C2.742,5.649,1.98,4.887,1.98,3.948z"/>
+		<polygon points="4.322,12.531 4.322,14.071 7.401,12.531 7.401,10.992 		"/>
+		<polygon points="7.402,13.991 4.322,15.532 4.322,17.073 7.402,15.532 		"/>
+		<polygon points="7.402,17.133 4.322,18.673 4.322,19.058 5.831,21.432 7.402,19.058 		"/>
+		<polygon points="4.322,10.947 7.401,9.406 7.409,5.617 4.331,5.617 		"/>
+	</g>
+	<path d="M10.68,5.52v1.24h0.056l3.724,3.661v4.339l3.78,3.721v-8.052L21.97,6.76h0.05V5.52H10.68z M17.036,9.858h-0.058v5.626
+		l-1.258-1.238V9.858h-0.052L12.52,6.76h7.666L17.036,9.858z"/>
+</g>
+</svg></span><span class="ib" title="Brush"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1"   viewBox="0 0 24 24"><path d="M20.71,4.63L19.37,3.29C19,2.9 18.35,2.9 17.96,3.29L9,12.25L11.75,15L20.71,6.04C21.1,5.65 21.1,5 20.71,4.63M7,14A3,3 0 0,0 4,17C4,18.31 2.84,19 2,19C2.92,20.22 4.5,21 6,21A4,4 0 0,0 10,17A3,3 0 0,0 7,14Z" /></svg></span><span class="ib" title="Zoom to Selection"><svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	   viewBox="0.5 0.5 24 24" enable-background="new 0.5 0.5 24 24" xml:space="preserve">
+<path d="M19.375,16.35h-1.067l-0.378-0.363c1.324-1.539,2.119-3.538,2.12-5.711c0-4.846-3.929-8.775-8.775-8.775
+	S2.5,5.429,2.5,10.275c0,4.846,3.929,8.775,8.775,8.775c2.173-0.002,4.171-0.797,5.711-2.121l0.363,0.379v1.066l3.153,3.154
+	l2.026-2.025L19.375,16.35z M16.5,11.5h-4v4h-2v-4h-4v-2h4v-4h2v4h4V11.5z"/>
+</svg></span><span class="ib k" title="More"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.0" id="Layer_1" x="0px" y="0px" viewBox="0 0 24 24" enable-background="new 0 0 24 24" xml:space="preserve"  >
+<circle cx="12" cy="12" r="2"/>
+<circle cx="12" cy="5" r="2"/>
+<circle cx="12" cy="19" r="2"/>
+</svg></span></div></div>
+   <div class="menu" style="left:300px;top:292px">
+    <div class="good">Drill Down to Month</div><div class="good">Drill Up to Year</div><div class="sep"></div>
+    <div>Filter</div><div>Group Items...</div><div class="sep"></div>
+    <div>Hide Axis</div><div>Annotate Component</div><div class="sep"></div>
+    <div class="good">Format...</div><div class="good">Axis Properties...</div></div>
+   <div class="note" style="left:0;top:336px;max-width:250px">Dashed outline = chrome (kept, Bug #78999). The strip still offers the data actions for a dimension label. One Properties item: the axis one, at the bottom. Same shape for legend and title.</div></div>
+ </div>
+</div>
+
+<!-- ============ 4. KEBAB, nothing selected ============ -->
+<div class="pair" id="p4">
+ <div class="col cur"><span class="tag">CURRENT — ⋮ menu (a mark selected)</span>
+  <div class="frame"><div class="card"><div class="title">Sales by Quarter</div>
+   <svg class="ch" width="560" height="284"><use href="#chart"/></svg>
+   <div class="strip"><span class="ib" title="Summary Data"><svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	   viewBox="0.5 0.5 24 24" enable-background="new 0.5 0.5 24 24" xml:space="preserve">
+<path d="M20.5,22h-16c-1.103,0-2-0.896-2-2V6c0-1.103,0.897-2,2-2h16c1.104,0,2,0.897,2,2v14C22.5,21.104,21.604,22,20.5,22z M4.5,6
+	v14h16V6H4.5z"/>
+<rect x="6.5" y="8.5" width="3" height="2"/>
+<rect x="6.5" y="12" width="3" height="2"/>
+<rect x="6.5" y="15.5" width="3" height="2"/>
+<path d="M10.405,7.96h8.189v3.149h-0.63l-0.63-1.89h-3.742l2.262,3.231l-2.59,3.697h4.07l0.63-1.26h0.63v3.15h-8.189l3.527-5.04
+	L10.405,7.96z"/>
+</svg></span><span class="ib" title="Enlarge"><svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	   viewBox="-0.5 -0.5 24 24" enable-background="new -0.5 -0.5 24 24" xml:space="preserve">
+<polygon points="9.5,14.913 8.087,13.5 3.499,18.089 3.499,14.507 1.501,14.507 1.501,19.502 1.5,19.502 1.5,21.5 1.501,21.5 
+	3.499,21.5 8.494,21.5 8.494,19.502 4.911,19.502 "/>
+<polygon points="13.5,8.087 14.913,9.5 19.502,4.911 19.502,8.493 21.5,8.493 21.5,3.498 21.5,3.498 21.5,1.5 21.5,1.5 19.502,1.5 
+	14.507,1.5 14.507,3.498 18.089,3.498 "/>
+</svg></span><span class="ib" title="Properties"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1"   viewBox="0 0 24 24"><path d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z" /></svg></span><span class="ib k" title="More"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.0" id="Layer_1" x="0px" y="0px" viewBox="0 0 24 24" enable-background="new 0 0 24 24" xml:space="preserve"  >
+<circle cx="12" cy="12" r="2"/>
+<circle cx="12" cy="5" r="2"/>
+<circle cx="12" cy="19" r="2"/>
+</svg></span></div></div>
+   <div class="menu" style="left:340px;top:34px;width:220px;z-index:7">
+    <div>Drill Down Filter</div><div>Brush Chart</div><div>Zoom Chart</div><div>Exclude Data</div><div>Show Details</div><div>Binding...</div><div class="sep"></div>
+    <div>Properties...</div><div>Format...</div><div>Save as Image</div><div>Resize Plot</div><div class="sep"></div><div>Filter</div><div>Show All Titles</div><div>Show All Axes</div><div>Show Legend</div><div>Annotate Component</div><div class="dim">Hide MiniToolbar</div></div>
+   <div class="note" style="left:0;top:336px;max-width:250px">One long list: selection actions, object properties and chart settings all mixed, plus four "Show..." variants.</div></div>
+ </div>
+ <div class="col pro"><span class="tag">PROPOSED — ⋮ with a data point selected</span>
+  <div class="frame"><div class="card"><div class="title">Sales by Quarter</div>
+   <svg class="ch" width="560" height="284"><use href="#chart"/></svg>
+   <div class="bar" style="left:310px;top:96px;width:50px;height:170px"></div>
+   <div class="strip"><span class="ib" title="Drill Down"><svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	   viewBox="0 0 24 24" enable-background="new 0 0 24 24" xml:space="preserve">
+<g>
+	<g>
+		<path d="M1.98,3.948v-1.38H9.68v1.381c0,0.938-0.76,1.699-1.699,1.699H3.68C2.742,5.649,1.98,4.887,1.98,3.948z"/>
+		<polygon points="4.322,12.531 4.322,14.071 7.401,12.531 7.401,10.992 		"/>
+		<polygon points="7.402,13.991 4.322,15.532 4.322,17.073 7.402,15.532 		"/>
+		<polygon points="7.402,17.133 4.322,18.673 4.322,19.058 5.831,21.432 7.402,19.058 		"/>
+		<polygon points="4.322,10.947 7.401,9.406 7.409,5.617 4.331,5.617 		"/>
+	</g>
+	<path d="M10.68,5.52v1.24h0.056l3.724,3.661v4.339l3.78,3.721v-8.052L21.97,6.76h0.05V5.52H10.68z M17.036,9.858h-0.058v5.626
+		l-1.258-1.238V9.858h-0.052L12.52,6.76h7.666L17.036,9.858z"/>
+</g>
+</svg></span><span class="ib" title="Brush"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1"   viewBox="0 0 24 24"><path d="M20.71,4.63L19.37,3.29C19,2.9 18.35,2.9 17.96,3.29L9,12.25L11.75,15L20.71,6.04C21.1,5.65 21.1,5 20.71,4.63M7,14A3,3 0 0,0 4,17C4,18.31 2.84,19 2,19C2.92,20.22 4.5,21 6,21A4,4 0 0,0 10,17A3,3 0 0,0 7,14Z" /></svg></span><span class="ib" title="Zoom"><svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	   viewBox="0.5 0.5 24 24" enable-background="new 0.5 0.5 24 24" xml:space="preserve">
+<path d="M19.375,16.35h-1.067l-0.378-0.363c1.324-1.539,2.119-3.538,2.12-5.711c0-4.846-3.929-8.775-8.775-8.775
+	S2.5,5.429,2.5,10.275c0,4.846,3.929,8.775,8.775,8.775c2.173-0.002,4.171-0.797,5.711-2.121l0.363,0.379v1.066l3.153,3.154
+	l2.026-2.025L19.375,16.35z M16.5,11.5h-4v4h-2v-4h-4v-2h4v-4h2v4h4V11.5z"/>
+</svg></span><span class="ib k" title="More"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.0" id="Layer_1" x="0px" y="0px" viewBox="0 0 24 24" enable-background="new 0 0 24 24" xml:space="preserve"  >
+<circle cx="12" cy="12" r="2"/>
+<circle cx="12" cy="5" r="2"/>
+<circle cx="12" cy="19" r="2"/>
+</svg></span></div></div>
+   <div class="menu" style="left:340px;top:34px;width:220px;z-index:7">
+    <div class="good">Exclude Data</div><div class="good">Show Details</div><div class="sep"></div>
+    <div>Filter</div><div>Annotate Point</div><div class="sep"></div>
+    <div>Format...</div><div>Chart Properties...</div>
+    <div class="hd">View</div><div>Show Enlarged</div><div>Resize Plot</div>
+    <div class="hd">Data</div><div>Date Comparison...</div><div>View All Data</div>
+    <div class="hd">Export</div><div>Save as Image</div>
+    <div class="hd">Settings</div><div>Binding...</div><div class="dim">Hide Toolbar</div></div>
+   <div class="note" style="left:0;top:336px;max-width:250px">Strip overflow, then the right-click items for the selection, then chart-level groups. Strip items are not repeated.</div></div>
+ </div>
+</div>
+
+<!-- ============ 5. PHASE 2: mark action bar ============ -->
+<div class="pair" id="p5">
+ <div class="col pro"><span class="tag">OPTIONAL PHASE 2 — action bar next to the selection</span>
+  <div class="frame"><div class="card"><div class="title">Sales by Quarter</div>
+   <svg class="ch" width="560" height="284"><use href="#chart"/></svg>
+   <div class="bar" style="left:310px;top:96px;width:50px;height:170px"></div>
+   <div class="mark" style="left:230px;top:56px"><span>Drill ▾</span><span>Keep Only</span><span>Exclude</span><span>Zoom</span><span>Show Data</span><span>⋮</span></div>
+   <div class="strip"><span class="ib" title="Summary Data"><svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	   viewBox="0.5 0.5 24 24" enable-background="new 0.5 0.5 24 24" xml:space="preserve">
+<path d="M20.5,22h-16c-1.103,0-2-0.896-2-2V6c0-1.103,0.897-2,2-2h16c1.104,0,2,0.897,2,2v14C22.5,21.104,21.604,22,20.5,22z M4.5,6
+	v14h16V6H4.5z"/>
+<rect x="6.5" y="8.5" width="3" height="2"/>
+<rect x="6.5" y="12" width="3" height="2"/>
+<rect x="6.5" y="15.5" width="3" height="2"/>
+<path d="M10.405,7.96h8.189v3.149h-0.63l-0.63-1.89h-3.742l2.262,3.231l-2.59,3.697h4.07l0.63-1.26h0.63v3.15h-8.189l3.527-5.04
+	L10.405,7.96z"/>
+</svg></span><span class="ib" title="Enlarge"><svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	   viewBox="-0.5 -0.5 24 24" enable-background="new -0.5 -0.5 24 24" xml:space="preserve">
+<polygon points="9.5,14.913 8.087,13.5 3.499,18.089 3.499,14.507 1.501,14.507 1.501,19.502 1.5,19.502 1.5,21.5 1.501,21.5 
+	3.499,21.5 8.494,21.5 8.494,19.502 4.911,19.502 "/>
+<polygon points="13.5,8.087 14.913,9.5 19.502,4.911 19.502,8.493 21.5,8.493 21.5,3.498 21.5,3.498 21.5,1.5 21.5,1.5 19.502,1.5 
+	14.507,1.5 14.507,3.498 18.089,3.498 "/>
+</svg></span><span class="ib" title="Properties"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1"   viewBox="0 0 24 24"><path d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z" /></svg></span><span class="ib k" title="More"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.0" id="Layer_1" x="0px" y="0px" viewBox="0 0 24 24" enable-background="new 0 0 24 24" xml:space="preserve"  >
+<circle cx="12" cy="12" r="2"/>
+<circle cx="12" cy="5" r="2"/>
+<circle cx="12" cy="19" r="2"/>
+</svg></span></div>
+  </div>
+  <div class="note" style="left:0;top:336px;max-width:300px">Appears on click of a mark, at the mark, as in Tableau and Power BI. The top strip then keeps only chart-level actions at all times, so it never reshuffles.</div></div>
+ </div>
+</div>
+
+<!-- ============ 6. Funnel and Date Comparison chips ============ -->
+<h2>Funnel and Date Comparison icons</h2>
+<div class="sub">Today both are bare glyphs that overlap the strip on hover. Proposed: in a card with a title lane, the two icons become the same 26px icon buttons as the strip, in one row with it. Only the no-lane corner case uses pill chips.</div>
+<div class="pair" id="p6">
+ <div class="col cur"><span class="tag">CURRENT — bare icons, overlapping</span>
+  <div class="frame" style="height:150px"><div class="card" style="height:130px"><div class="title">Sales by Quarter</div>
+   <span class="bare" style="right:24px"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" x="0px" y="0px" viewBox="0 0 24 24" style="enable-background:new 0 0 24 24;" xml:space="preserve"  >
+<rect x="4" y="18" width="16" height="2"/>
+<path d="M14,5c0-1.105-0.895-2-2-2s-2,0.895-2,2c0,0.738,0.405,1.376,1,1.723V18h2V6.723C13.595,6.376,14,5.738,14,5z"/>
+<path d="M9,12L6.429,6h2.755C9.072,5.686,9,5.353,9,5s0.072-0.686,0.184-1H3v2h2.571L3,12H2c0,2.209,1.791,4,4,4s4-1.791,4-4H9z   M4.4,12L6,8l1.6,4H4.4z"/>
+<path d="M21,12l-2.571-6H21V4h-6.184C14.928,4.314,15,4.647,15,5s-0.072,0.686-0.184,1h2.755L15,12h-1c0,2.209,1.791,4,4,4  s4-1.791,4-4H21z M16.4,12L18,8l1.6,4H16.4z"/>
+</svg></span><span class="bare" style="right:3px"><svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	   viewBox="0 0 24 24" enable-background="new 0 0 24 24" xml:space="preserve">
+<polygon points="15.657,15.16 8.345,16.701 8.345,18.242 15.657,16.701 "/>
+<polygon points="15.657,18.301 8.345,19.842 8.345,20.227 11.926,22.6 15.657,20.227 "/>
+<polygon points="1.228,1.401 1.228,3.13 1.322,3.13 8.407,8.247 8.407,14.348 10.805,13.646 10.805,7.452 10.695,7.452 4.712,3.13 
+	19.277,3.13 13.295,7.452 13.195,7.452 13.195,12.943 15.593,12.24 15.593,8.235 22.665,3.13 22.773,3.13 22.773,1.401 "/>
+<polygon points="8.345,13.779 8.345,15.32 15.658,13.779 15.658,12.24 "/>
+<rect x="3.75" y="2.01" width="16.167" height="1.063"/>
+</svg></span>
+   <div class="note" style="left:14px;top:60px">No border or size match with the strip; on hover the strip covers them, so they jump down 32px. The funnel does nothing on click.</div>
+  </div></div></div>
+ <div class="col pro"><span class="tag">PROPOSED — icon row</span>
+  <div class="frame" style="height:150px"><div class="card" style="height:130px"><div class="title">Sales by Quarter</div>
+   <div class="chips"><span class="ib" title="Date Comparison"><svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	   viewBox="0.5 0.5 24 24" enable-background="new 0.5 0.5 24 24" xml:space="preserve">
+<rect x="4.277" y="8.45" fill="none" width="12.445" height="9.349"/>
+<path d="M18.445,5.5C18.478,5.629,18.5,5.761,18.5,5.899V5.5H18.445z"/>
+<path d="M20.723,7.2H20.5v4.25h0.223v9.349H8.277V20.5H6.5v0.299c0,0.94,0.796,1.701,1.777,1.701h12.445
+	c0.981,0,1.777-0.761,1.777-1.701V8.899C22.5,7.961,21.704,7.2,20.723,7.2z"/>
+<g>
+	<rect x="4.277" y="8.45" fill="none" width="12.445" height="9.349"/>
+	<path d="M16.723,4.2h-0.889V2.5h-1.779v1.7h-7.11V2.5H5.167v1.7h-0.89C3.292,4.2,2.5,4.965,2.5,5.899v11.899
+		c0,0.94,0.796,1.701,1.777,1.701h12.445c0.981,0,1.777-0.761,1.777-1.701V5.899C18.5,4.961,17.704,4.2,16.723,4.2z M16.723,17.799
+		H4.277V8.45h12.445V17.799z"/>
+</g>
+<rect x="6.5" y="10.5" width="3" height="3"/>
+</svg></span><span class="ib" title="Active filters"><svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	   viewBox="0 0 24 24" enable-background="new 0 0 24 24" xml:space="preserve">
+<polygon points="15.657,15.16 8.345,16.701 8.345,18.242 15.657,16.701 "/>
+<polygon points="15.657,18.301 8.345,19.842 8.345,20.227 11.926,22.6 15.657,20.227 "/>
+<polygon points="1.228,1.401 1.228,3.13 1.322,3.13 8.407,8.247 8.407,14.348 10.805,13.646 10.805,7.452 10.695,7.452 4.712,3.13 
+	19.277,3.13 13.295,7.452 13.195,7.452 13.195,12.943 15.593,12.24 15.593,8.235 22.665,3.13 22.773,3.13 22.773,1.401 "/>
+<polygon points="8.345,13.779 8.345,15.32 15.658,13.779 15.658,12.24 "/>
+<rect x="3.75" y="2.01" width="16.167" height="1.063"/>
+</svg><span class="n">2</span></span>
+    <div class="strip"><span class="ib" title="Summary Data"><svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	   viewBox="0.5 0.5 24 24" enable-background="new 0.5 0.5 24 24" xml:space="preserve">
+<path d="M20.5,22h-16c-1.103,0-2-0.896-2-2V6c0-1.103,0.897-2,2-2h16c1.104,0,2,0.897,2,2v14C22.5,21.104,21.604,22,20.5,22z M4.5,6
+	v14h16V6H4.5z"/>
+<rect x="6.5" y="8.5" width="3" height="2"/>
+<rect x="6.5" y="12" width="3" height="2"/>
+<rect x="6.5" y="15.5" width="3" height="2"/>
+<path d="M10.405,7.96h8.189v3.149h-0.63l-0.63-1.89h-3.742l2.262,3.231l-2.59,3.697h4.07l0.63-1.26h0.63v3.15h-8.189l3.527-5.04
+	L10.405,7.96z"/>
+</svg></span><span class="ib" title="Enlarge"><svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	   viewBox="-0.5 -0.5 24 24" enable-background="new -0.5 -0.5 24 24" xml:space="preserve">
+<polygon points="9.5,14.913 8.087,13.5 3.499,18.089 3.499,14.507 1.501,14.507 1.501,19.502 1.5,19.502 1.5,21.5 1.501,21.5 
+	3.499,21.5 8.494,21.5 8.494,19.502 4.911,19.502 "/>
+<polygon points="13.5,8.087 14.913,9.5 19.502,4.911 19.502,8.493 21.5,8.493 21.5,3.498 21.5,3.498 21.5,1.5 21.5,1.5 19.502,1.5 
+	14.507,1.5 14.507,3.498 18.089,3.498 "/>
+</svg></span><span class="ib" title="Properties"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1"   viewBox="0 0 24 24"><path d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z" /></svg></span><span class="ib k" title="More"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.0" id="Layer_1" x="0px" y="0px" viewBox="0 0 24 24" enable-background="new 0 0 24 24" xml:space="preserve"  >
+<circle cx="12" cy="12" r="2"/>
+<circle cx="12" cy="5" r="2"/>
+<circle cx="12" cy="19" r="2"/>
+</svg></span></div></div>
+   <div class="note" style="left:14px;top:60px">One row, no overlap. Funnel opens the state popover; count = active states.</div>
+  </div></div></div>
+</div>
+<div class="pair" id="p7">
+ <div class="col pro"><span class="tag">PROPOSED — dark</span>
+  <div class="frame dark" style="height:110px"><div class="card" style="height:90px"><div class="title">Sales by Quarter</div>
+   <div class="chips"><span class="ib" title="Date Comparison"><svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	   viewBox="0.5 0.5 24 24" enable-background="new 0.5 0.5 24 24" xml:space="preserve">
+<rect x="4.277" y="8.45" fill="none" width="12.445" height="9.349"/>
+<path d="M18.445,5.5C18.478,5.629,18.5,5.761,18.5,5.899V5.5H18.445z"/>
+<path d="M20.723,7.2H20.5v4.25h0.223v9.349H8.277V20.5H6.5v0.299c0,0.94,0.796,1.701,1.777,1.701h12.445
+	c0.981,0,1.777-0.761,1.777-1.701V8.899C22.5,7.961,21.704,7.2,20.723,7.2z"/>
+<g>
+	<rect x="4.277" y="8.45" fill="none" width="12.445" height="9.349"/>
+	<path d="M16.723,4.2h-0.889V2.5h-1.779v1.7h-7.11V2.5H5.167v1.7h-0.89C3.292,4.2,2.5,4.965,2.5,5.899v11.899
+		c0,0.94,0.796,1.701,1.777,1.701h12.445c0.981,0,1.777-0.761,1.777-1.701V5.899C18.5,4.961,17.704,4.2,16.723,4.2z M16.723,17.799
+		H4.277V8.45h12.445V17.799z"/>
+</g>
+<rect x="6.5" y="10.5" width="3" height="3"/>
+</svg></span><span class="ib" title="Active filters"><svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	   viewBox="0 0 24 24" enable-background="new 0 0 24 24" xml:space="preserve">
+<polygon points="15.657,15.16 8.345,16.701 8.345,18.242 15.657,16.701 "/>
+<polygon points="15.657,18.301 8.345,19.842 8.345,20.227 11.926,22.6 15.657,20.227 "/>
+<polygon points="1.228,1.401 1.228,3.13 1.322,3.13 8.407,8.247 8.407,14.348 10.805,13.646 10.805,7.452 10.695,7.452 4.712,3.13 
+	19.277,3.13 13.295,7.452 13.195,7.452 13.195,12.943 15.593,12.24 15.593,8.235 22.665,3.13 22.773,3.13 22.773,1.401 "/>
+<polygon points="8.345,13.779 8.345,15.32 15.658,13.779 15.658,12.24 "/>
+<rect x="3.75" y="2.01" width="16.167" height="1.063"/>
+</svg><span class="n">2</span></span>
+    <div class="strip"><span class="ib" title="Summary Data"><svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	   viewBox="0.5 0.5 24 24" enable-background="new 0.5 0.5 24 24" xml:space="preserve">
+<path d="M20.5,22h-16c-1.103,0-2-0.896-2-2V6c0-1.103,0.897-2,2-2h16c1.104,0,2,0.897,2,2v14C22.5,21.104,21.604,22,20.5,22z M4.5,6
+	v14h16V6H4.5z"/>
+<rect x="6.5" y="8.5" width="3" height="2"/>
+<rect x="6.5" y="12" width="3" height="2"/>
+<rect x="6.5" y="15.5" width="3" height="2"/>
+<path d="M10.405,7.96h8.189v3.149h-0.63l-0.63-1.89h-3.742l2.262,3.231l-2.59,3.697h4.07l0.63-1.26h0.63v3.15h-8.189l3.527-5.04
+	L10.405,7.96z"/>
+</svg></span><span class="ib" title="Enlarge"><svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	   viewBox="-0.5 -0.5 24 24" enable-background="new -0.5 -0.5 24 24" xml:space="preserve">
+<polygon points="9.5,14.913 8.087,13.5 3.499,18.089 3.499,14.507 1.501,14.507 1.501,19.502 1.5,19.502 1.5,21.5 1.501,21.5 
+	3.499,21.5 8.494,21.5 8.494,19.502 4.911,19.502 "/>
+<polygon points="13.5,8.087 14.913,9.5 19.502,4.911 19.502,8.493 21.5,8.493 21.5,3.498 21.5,3.498 21.5,1.5 21.5,1.5 19.502,1.5 
+	14.507,1.5 14.507,3.498 18.089,3.498 "/>
+</svg></span><span class="ib" title="Properties"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1"   viewBox="0 0 24 24"><path d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z" /></svg></span><span class="ib k" title="More"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.0" id="Layer_1" x="0px" y="0px" viewBox="0 0 24 24" enable-background="new 0 0 24 24" xml:space="preserve"  >
+<circle cx="12" cy="12" r="2"/>
+<circle cx="12" cy="5" r="2"/>
+<circle cx="12" cy="19" r="2"/>
+</svg></span></div></div>
+  </div></div></div>
+ <div class="col pro"><span class="tag">PROPOSED — comparison defined but not applied; no lane (corner)</span>
+  <div class="frame" style="height:110px"><div class="card" style="height:90px"><div class="title">Sales by Quarter</div>
+   <div class="chips"><span class="chip g warn" title="Date Comparison: defined, not applied"><svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	   viewBox="0.5 0.5 24 24" enable-background="new 0.5 0.5 24 24" xml:space="preserve">
+<rect x="4.277" y="8.45" fill="none" width="12.445" height="9.349"/>
+<path d="M18.445,5.5C18.478,5.629,18.5,5.761,18.5,5.899V5.5H18.445z"/>
+<path d="M20.723,7.2H20.5v4.25h0.223v9.349H8.277V20.5H6.5v0.299c0,0.94,0.796,1.701,1.777,1.701h12.445
+	c0.981,0,1.777-0.761,1.777-1.701V8.899C22.5,7.961,21.704,7.2,20.723,7.2z"/>
+<g>
+	<rect x="4.277" y="8.45" fill="none" width="12.445" height="9.349"/>
+	<path d="M16.723,4.2h-0.889V2.5h-1.779v1.7h-7.11V2.5H5.167v1.7h-0.89C3.292,4.2,2.5,4.965,2.5,5.899v11.899
+		c0,0.94,0.796,1.701,1.777,1.701h12.445c0.981,0,1.777-0.761,1.777-1.701V5.899C18.5,4.961,17.704,4.2,16.723,4.2z M16.723,17.799
+		H4.277V8.45h12.445V17.799z"/>
+</g>
+<rect x="6.5" y="10.5" width="3" height="3"/>
+</svg></span><span class="chip g" title="Active filters"><svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	   viewBox="0 0 24 24" enable-background="new 0 0 24 24" xml:space="preserve">
+<polygon points="15.657,15.16 8.345,16.701 8.345,18.242 15.657,16.701 "/>
+<polygon points="15.657,18.301 8.345,19.842 8.345,20.227 11.926,22.6 15.657,20.227 "/>
+<polygon points="1.228,1.401 1.228,3.13 1.322,3.13 8.407,8.247 8.407,14.348 10.805,13.646 10.805,7.452 10.695,7.452 4.712,3.13 
+	19.277,3.13 13.295,7.452 13.195,7.452 13.195,12.943 15.593,12.24 15.593,8.235 22.665,3.13 22.773,3.13 22.773,1.401 "/>
+<polygon points="8.345,13.779 8.345,15.32 15.658,13.779 15.658,12.24 "/>
+<rect x="3.75" y="2.01" width="16.167" height="1.063"/>
+</svg><span class="n">1</span></span><span class="chip g" title="More"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.0" id="Layer_1" x="0px" y="0px" viewBox="0 0 24 24" enable-background="new 0 0 24 24" xml:space="preserve"  >
+<circle cx="12" cy="12" r="2"/>
+<circle cx="12" cy="5" r="2"/>
+<circle cx="12" cy="19" r="2"/>
+</svg></span></div>
+  </div></div></div>
+</div>
+</body></html>

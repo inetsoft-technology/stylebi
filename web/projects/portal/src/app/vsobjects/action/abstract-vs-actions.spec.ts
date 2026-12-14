@@ -382,7 +382,7 @@ describe("AbstractVSActions", () => {
          // inlined after it rather than behind a "More" row.
          const more = ids(actions.getMoreActions());
 
-         expect(more[0]).toBe("chart properties");
+         expect(more).toContain("chart properties");
          expect(more).not.toContain("menu actions");
          expect(new Set(more).size).toBe(more.length);
       });
@@ -574,7 +574,7 @@ describe("AbstractVSActions", () => {
          expect(actions.allowedActionsNum()).toBe(4);
          expect(ids(actions.showingActions)).toEqual(
             ["chart show-data", "chart open-max-mode", "chart edit", "more actions"]);
-         expect(ids(actions.getMoreActions())[0]).toBe("chart properties");
+         expect(ids(actions.getMoreActions())).toContain("chart properties");
       });
 
       it("does not zero a type outside the anchored set on touch, even under the gate", () => {
@@ -623,9 +623,13 @@ describe("AbstractVSActions", () => {
          const actions = actionsFor(2000, 400, true);
          const more = ids(actions.getMoreActions());
 
-         // The toolbar actions still lead, in strip order.
-         expect(more.slice(0, 4)).toEqual(["chart show-data", "chart open-max-mode",
-                                           "chart edit", "chart multi-select"]);
+         // The kebab sorts by scope now, not by overflow order: the selection verbs lead, and the
+         // toolbar's own actions follow in their scope groups.
+         expect(more.slice(0, 6)).toEqual(["chart drill-down", "chart drill-up", "chart brush",
+                                           "chart zoom", "chart exclude-data",
+                                           "chart show-details"]);
+         expect(more).toEqual(expect.arrayContaining(
+            ["chart show-data", "chart open-max-mode", "chart edit", "chart multi-select"]));
          // The wrapper is gone. Nesting the menu behind a "More" row put a one-tap action three
          // taps away, and repeated every id the menu shares with the toolbar across two panels.
          expect(more).not.toContain("menu actions");
@@ -672,7 +676,7 @@ describe("AbstractVSActions", () => {
          document.body.classList.add("viz-density-compact");
          const more = ids(actionsFor(2000, 400, true).getMoreActions());
 
-         expect(more[0]).toBe("chart properties");
+         expect(more).toContain("chart properties");
          expect(more).not.toContain("menu actions");
       });
    });
@@ -806,7 +810,7 @@ describe("AbstractVSActions", () => {
 
          expect(ids(actions.showingActions)).toEqual(
             ["chart show-data", "chart open-max-mode", "chart edit", "more actions"]);
-         expect(ids(actions.getMoreActions())[0]).toBe("chart properties");
+         expect(ids(actions.getMoreActions())).toContain("chart properties");
          expect(ids(actions.getMoreActions())).not.toContain("menu actions");
       });
 
@@ -1242,7 +1246,7 @@ describe("AbstractVSActions", () => {
 
          const more = visibleIds(actions.getMoreActions());
 
-         expect(more[0]).toBe("chart edit");
+         expect(more).toContain("chart edit");
          expect(more).not.toContain("menu actions");
          expect(more).toContain("chart save-image-as");
          expect(more).toContain("vs-assembly hide-mini-toolbar");
@@ -1290,7 +1294,7 @@ describe("AbstractVSActions", () => {
          document.body.classList.add("viz-density-compact");
          const more = ids(actionsFor(2000, 400, true).getMoreActions());
 
-         expect(more[0]).toBe("chart properties");
+         expect(more).toContain("chart properties");
          expect(more).not.toContain("menu actions");
          // The overflowed gear and the menu's Properties share an id, so it is listed once.
          expect(more.filter(id => id === "chart properties").length).toBe(1);

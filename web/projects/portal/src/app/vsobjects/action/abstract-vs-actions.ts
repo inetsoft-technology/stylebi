@@ -233,6 +233,15 @@ export abstract class AbstractVSActions<T extends VSObjectModel> extends Assembl
       return Math.min(num, Math.min(AbstractVSActions.MAX_TOOLBAR_ACTIONS, realActions) + 1);
    }
 
+   /**
+    * Whether which actions the strip shows depends on state that changes without the actions or
+    * the width changing (for a chart, the selection), so the mini-toolbar must re-read
+    * showingActions on every check rather than only when its inputs change.
+    */
+   get selectionDriven(): boolean {
+      return false;
+   }
+
    get showingActions(): AssemblyActionGroup[] {
       if(!this.toolbarActions) {
          return this.showing;
@@ -365,8 +374,8 @@ export abstract class AbstractVSActions<T extends VSObjectModel> extends Assembl
          this.showing.reduce(
             (ids, group) => ids.concat(group.actions.map(action => action.id())), [] as string[]));
 
-      return [...this.more, ...this.menuActions]
-         .map(group => new AssemblyActionGroup(group.actions.filter(action => {
+      return this.arrangeKebab([...this.more, ...this.menuActions]
+         .map(group => AbstractVSActions.withHeading(new AssemblyActionGroup(group.actions.filter(action => {
             const id = action.id();
 
             if(id === "menu actions" || seen.has(id)) {
@@ -375,8 +384,24 @@ export abstract class AbstractVSActions<T extends VSObjectModel> extends Assembl
 
             seen.add(id);
             return true;
-         })))
-         .filter(group => group.actions.length > 0);
+         }), group.label, group.icon), group.heading))
+         .filter(group => group.actions.length > 0));
+   }
+
+   /**
+    * Lets a subclass regroup the kebab's de-duplicated contents. The default keeps the order the
+    * overflow and the menu gave it.
+    */
+   protected arrangeKebab(groups: AssemblyActionGroup[]): AssemblyActionGroup[] {
+      return groups;
+   }
+
+   private static withHeading(group: AssemblyActionGroup, heading: string): AssemblyActionGroup {
+      if(heading) {
+         group.heading = heading;
+      }
+
+      return group;
    }
 
    public resetAssemblyMenuActions(): void {
@@ -486,7 +511,9 @@ export abstract class AbstractVSActions<T extends VSObjectModel> extends Assembl
 
          const hideMiniToolbar: AssemblyAction = {
             id: () => "vs-assembly hide-mini-toolbar",
-            label: () => "_#(js:Hide MiniToolbar)",
+            // modern: the one wording "Hide Toolbar". The action-visibility name stays
+            // "Hide MiniToolbar", which scripts and settings already use.
+            label: () => this.model.vizModern ? "_#(js:Hide Toolbar)" : "_#(js:Hide MiniToolbar)",
             icon: () => "close-icon",
             enabled: () => true,
             visible: () => this.isActionVisible("Hide MiniToolbar") && !this.chromeSuppressed &&
