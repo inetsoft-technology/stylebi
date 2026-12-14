@@ -297,6 +297,7 @@ describe("Darcula script theme (PR18 Task 2)", () => {
    const BRACKET = list(true, `${S}.CodeMirror span.CodeMirror-nonmatchingbracket`);
    const FOLD = list(true, `${S} .CodeMirror-foldmarker`);
    const SEARCH = list(true, `${S} span.cm-searching`, `${S} span.cm-matchhighlight`);
+   const ERROR = list(true, `${S} span.cm-error`, `${S} .CodeMirror-gutter-elt .cm-error`);
 
    // the base sheets that load after this one, as in node_modules/codemirror:
    // lib/codemirror.css `.CodeMirror-linenumber { ... color: #999; }` and
@@ -395,6 +396,21 @@ describe("Darcula script theme (PR18 Task 2)", () => {
             expect(indexOf(selector), `${dark[k]} after ${light}`).toBeGreaterThan(indexOf(light));
          });
       }
+   });
+
+   it("keeps the error mark colour over the dark tokens", () => {
+      // CodeMirror puts the mark's class on the token's own span, so the error colour must follow the
+      // dark token colours; inside a search match the white of the last rule still wins
+      expect(only(ERROR)).toBe("color: #F2A3A3;");
+      const at = indexOf(ERROR);
+
+      for(const token of [KEYWORD, STRING, TYPE, COMMENT]) {
+         expect(at, `after ${token}`).toBeGreaterThan(indexOf(token));
+      }
+
+      expect(at, "before the search text").toBeLessThan(indexOf(SEARCH));
+      expect(specificityOf(selectorsOf(ERROR)[0])).toEqual([0, 2, 1]);
+      expect(contrast("#F2A3A3", "#3A1F1F"), "on the dark danger fill").toBeGreaterThanOrEqual(4.5);
    });
 
    it("keeps the search highlight text white over the dark tokens", () => {
