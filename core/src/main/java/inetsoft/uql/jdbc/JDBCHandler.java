@@ -1212,8 +1212,17 @@ public class JDBCHandler extends XHandler {
                               ((PreparedStatement) stmt).setString(inIdx,
                                  (String) SQLTypes.convert(val, translations));
                            }
-                           // a Double goes as a double: Tool.toString() rewrites digit runs such
-                           // as 3.699999988079071 into 3.7, which no longer equals the value
+                           // a Double goes as the shortest text that reads back as the same
+                           // double (Double.toString): Tool.toString() rewrites digit runs such
+                           // as 3.699999988079071 into 3.7, which no longer equals the value, and
+                           // setDouble makes DB2 convert the binary double to a DECFLOAT/DECIMAL
+                           // marker type inexactly, so 0.15 never matches a DECFLOAT(34) column
+                           // (Bug #83055). A non-finite double has no such text.
+                           else if(db2 && val instanceof Double &&
+                              !Double.isNaN((Double) val) && !Double.isInfinite((Double) val))
+                           {
+                              ((PreparedStatement) stmt).setString(inIdx, val.toString());
+                           }
                            else if(db2 && val instanceof Double) {
                               ((PreparedStatement) stmt).setDouble(inIdx, (Double) val);
                            }

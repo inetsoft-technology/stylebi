@@ -263,6 +263,25 @@ class PreConditionDb2DoubleExpressionTest {
       assertFalse(whereOf().contains("CAST("), whereOf());
    }
 
+   // Bug #83055: DB2 types an expression declared as float as REAL (CAST(x AS REAL)); the cast to
+   // double compares the widened REAL, which never equals the Double, so only DB2's own typing
+   // of the parameter marker finds the row. Other databases keep the cast.
+   @Test
+   void declaredFloatExpressionIsNotCastOnDb2() throws Exception {
+      assertEquals(1, run(DB2_DRIVER, "AMT_REAL", XCondition.EQUAL_TO, 2.5));
+      assertFalse(whereOf().contains("CAST("), whereOf());
+      assertEquals(2, run(DB2_DRIVER, "AMT_REAL", XCondition.ONE_OF, 2.5, 4.0));
+      assertFalse(whereOf().contains("CAST("), whereOf());
+      assertEquals(1, run(true, DB2_DRIVER, "AMT_REAL", XCondition.EQUAL_TO, 2.5));
+      assertFalse(whereOf().contains("CAST("), whereOf());
+   }
+
+   @Test
+   void declaredFloatExpressionIsStillCastOnOtherDatabases() throws Exception {
+      run(DERBY_DRIVER, "AMT_REAL", XCondition.EQUAL_TO, 2.5);
+      assertTrue(whereOf().contains("AS DOUBLE)"), whereOf());
+   }
+
    @Test
    void mixedValuesAreNotCast() throws Exception {
       run(DB2_DRIVER, "THIRD", XCondition.BETWEEN, 0.5, new BigDecimal("0.75"));
@@ -521,6 +540,13 @@ class PreConditionDb2DoubleExpressionTest {
       mulRef.setDataType(XSchema.DOUBLE);
       mulRef.setSQL(true);
       columns.addAttribute(mulRef);
+
+      ExpressionRef real = new ExpressionRef(null, "AMT_REAL");
+      real.setExpression("field['amt'] * 1");
+      ColumnRef realRef = new ColumnRef(real);
+      realRef.setDataType(XSchema.FLOAT);
+      realRef.setSQL(true);
+      columns.addAttribute(realRef);
 
       table.setColumnSelection(columns, false);
       table.setColumnSelection((ColumnSelection) columns.clone(), true);
