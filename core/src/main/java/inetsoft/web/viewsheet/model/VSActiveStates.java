@@ -22,10 +22,13 @@ import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.internal.ConditionUtil;
 import inetsoft.uql.viewsheet.*;
+import inetsoft.uql.erm.DataRef;
+import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.graph.VSFieldValue;
 import inetsoft.uql.viewsheet.graph.VSPoint;
 import inetsoft.uql.viewsheet.graph.VSSelection;
 import inetsoft.uql.viewsheet.internal.DateComparisonUtil;
+import inetsoft.uql.viewsheet.internal.DrillFilterInfo;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -65,6 +68,20 @@ public final class VSActiveStates {
                if(!drill.isEmpty()) {
                   states.add(new ActiveStateModel("drill", drill, "dashboard", null, own));
                }
+            }
+         }
+
+         // a drill that moved the component to another level (Month to Quarter, state to city)
+         // without leaving a filter is still a state the user has to be able to see and undo
+         DrillFilterInfo drillInfo = DrillFilterInfo.of(assembly);
+
+         if(drillInfo != null && drillInfo.getBaseBinding() != null) {
+            String level = levelText(drillInfo.getBaseBinding(), assembly instanceof ChartVSAssembly ?
+               ((ChartVSAssembly) assembly).getVSChartInfo() :
+               ((CrosstabVSAssembly) assembly).getVSCrosstabInfo());
+
+            if(level != null) {
+               states.add(levelState(states, level, drillInfo.isDrillTarget()));
             }
          }
 
@@ -113,6 +130,84 @@ public final class VSActiveStates {
       }
 
       return states;
+   }
+
+   /**
+    * The state for a level change. A drill filter on the same component and the level it moved to
+    * are one action to the user (drilled to a month, shown by day), so they are one state with one
+    * row and one count; a level change alone is a state of its own.
+    */
+   static ActiveStateModel levelState(List<ActiveStateModel> states, String level, boolean own) {
+      for(int i = 0; i < states.size(); i++) {
+         ActiveStateModel drill = states.get(i);
+
+         if("drill".equals(drill.getKind())) {
+            states.remove(i);
+            return new ActiveStateModel("drill", drill.getText() + " \u2192 " + level,
+                                        drill.getScope(), drill.getSource(), drill.isOwn());
+         }
+      }
+
+      return new ActiveStateModel("level", level, "dashboard", null, own);
+   }
+
+   /**
+    * The dimensions the component shows now, when they differ from those it had before it was
+    * drilled, e.g. <tt>Quarter(ORDER_DATE)</tt>; null when they are the same.
+    *
+    * @param base    the VSChartInfo or VSCrosstabInfo recorded before the first drill.
+    * @param current the component's present binding, of the same type.
+    */
+   public static String levelText(Object base, Object current) {
+      Map<String, String> before = dimensionNames(base);
+      Map<String, String> after = dimensionNames(current);
+
+      if(before == null || after == null || before.keySet().equals(after.keySet())) {
+         return null;
+      }
+
+      List<String> added = new ArrayList<>();
+
+      for(Map.Entry<String, String> entry : after.entrySet()) {
+         if(!before.containsKey(entry.getKey())) {
+            added.add(entry.getValue());
+         }
+      }
+
+      return String.join("; ", added.isEmpty() ? after.values() : added);
+   }
+
+   /**
+    * The dimensions of a binding: a key that tells two levels of one date field apart, and the
+    * name to show for it.
+    */
+   private static Map<String, String> dimensionNames(Object info) {
+      DataRef[] refs;
+
+      if(info instanceof VSChartInfo) {
+         refs = ((VSChartInfo) info).getBindingRefs(false);
+      }
+      else if(info instanceof VSCrosstabInfo) {
+         VSCrosstabInfo crosstab = (VSCrosstabInfo) info;
+         List<DataRef> all = new ArrayList<>();
+         all.addAll(Arrays.asList(crosstab.getRowHeaders()));
+         all.addAll(Arrays.asList(crosstab.getColHeaders()));
+         refs = all.toArray(new DataRef[0]);
+      }
+      else {
+         return null;
+      }
+
+      Map<String, String> names = new LinkedHashMap<>();
+
+      for(DataRef ref : refs) {
+         if(ref instanceof VSDimensionRef) {
+            VSDimensionRef dim = (VSDimensionRef) ref;
+            names.put(dim.getFullName() + "@" + dim.getDateLevel(), dim.getFullName());
+         }
+      }
+
+      return names;
    }
 
    /**

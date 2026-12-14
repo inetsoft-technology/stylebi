@@ -22,6 +22,7 @@ import inetsoft.report.composition.ChangedAssemblyList;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.internal.table.TableHighlightAttr;
 import inetsoft.uql.XCube;
+import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.internal.ConditionUtil;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.viewsheet.*;
@@ -87,6 +88,16 @@ public class VSDrillHandler {
       fields.stream().forEach((field) -> {
          drillEnabled.put(field, !BaseDrillHandler.containsSelfFilter(targetAssembly, field));
       });
+
+      // Remember what every component looks like before it is drilled, so that clearing the drill
+      // returns to exactly that (including the runtime date level), not to the authored binding.
+      recordBaseBindings(vs);
+
+      DrillFilterInfo targetInfo = DrillFilterInfo.of(targetAssembly);
+
+      if(targetInfo != null) {
+         targetInfo.setDrillTarget(true);
+      }
 
       // 1. First process filter of target assembly
       DrillHandler handler = getDrillHandle(targetAssembly);
@@ -192,6 +203,28 @@ public class VSDrillHandler {
       // refreshViewsheet is called in VSChartControllerService.complete(). no need to call explicitly.
       if(!(vsAssembly instanceof ChartVSAssembly)) {
          refreshViewsheet(rvs, dispatcher, linkUri);
+      }
+   }
+
+   /**
+    * Records, on each chart and crosstab that has no drill filter yet, a copy of its binding.
+    */
+   private void recordBaseBindings(Viewsheet vs) {
+      for(Assembly assembly : vs.getAssemblies(true)) {
+         DrillFilterInfo info = DrillFilterInfo.of(assembly);
+
+         // the first drill of a component fixes what clearing returns it to; later drills (and
+         // drill ups that only change its level) must not overwrite it
+         if(info == null || info.getBaseBinding() != null) {
+            continue;
+         }
+
+         if(assembly instanceof ChartVSAssembly) {
+            info.setBaseBinding(((ChartVSAssembly) assembly).getVSChartInfo().clone());
+         }
+         else if(assembly instanceof CrosstabVSAssembly) {
+            info.setBaseBinding(((CrosstabVSAssembly) assembly).getVSCrosstabInfo().clone());
+         }
       }
    }
 

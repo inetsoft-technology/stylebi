@@ -192,7 +192,7 @@ import { AdhocFilterService } from "./objects/data-tip/adhoc-filter.service";
 import { DataTipInLayoutCheckResult } from "./objects/data-tip/data-tip-in-layout-check-result";
 import { DataTipService } from "./objects/data-tip/data-tip.service";
 import { HistorySelectionService } from "./objects/chart/history-selection.service";
-import { ActiveStateModel, clearStates, distinctStates } from "./interaction-states";
+import { ActiveStateModel, clearStates, dashboardStates } from "./interaction-states";
 import { PopComponentService } from "./objects/data-tip/pop-component.service";
 import { MiniToolbarService } from "./objects/mini-toolbar/mini-toolbar.service";
 import { NavigationKeys } from "./objects/navigation-keys";
@@ -4238,11 +4238,12 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    }
 
    /**
-    * The interaction states (drill filter, brush, zoom, exclude) active on the modern components
-    * of the dashboard, each counted once.
+    * The interaction states that reach other components (drill filter and its level, brush) active
+    * on the modern components of the dashboard, each counted once. A chart's own zoom or exclusion
+    * is not counted: its marker clears it.
     */
    get activeStates(): ActiveStateModel[] {
-      return distinctStates((this.vsInfo?.vsObjects || []).filter(o => o.vizModern));
+      return dashboardStates((this.vsInfo?.vsObjects || []).filter(o => o.vizModern));
    }
 
    get clearAllVisible(): boolean {

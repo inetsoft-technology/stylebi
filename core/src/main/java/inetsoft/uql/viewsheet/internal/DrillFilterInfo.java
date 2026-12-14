@@ -24,6 +24,9 @@ import inetsoft.uql.asset.internal.ConditionUtil;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.XUtil;
+import inetsoft.uql.asset.Assembly;
+import inetsoft.uql.viewsheet.ChartVSAssembly;
+import inetsoft.uql.viewsheet.CrosstabVSAssembly;
 import inetsoft.uql.viewsheet.VSDimensionRef;
 import inetsoft.util.*;
 import org.thymeleaf.util.StringUtils;
@@ -288,6 +291,50 @@ public class DrillFilterInfo implements Cloneable {
       }
    }
 
+   /**
+    * Get the component's binding as it was just before the first drill of this drill session, or
+    * null when it was not recorded. A VSChartInfo for a chart, a VSCrosstabInfo for a crosstab.
+    * Runtime only: never persisted, and lost when the state is restored from XML (undo).
+    */
+   public Object getBaseBinding() {
+      return baseBinding;
+   }
+
+   /**
+    * Record the binding to return to when the drill is cleared. The caller passes a private copy.
+    */
+   public void setBaseBinding(Object baseBinding) {
+      this.baseBinding = baseBinding;
+   }
+
+   /**
+    * True on the component the user drilled on (as opposed to the ones that followed it). Runtime
+    * only. It decides which component's state marker is labelled.
+    */
+   public boolean isDrillTarget() {
+      return drillTarget;
+   }
+
+   public void setDrillTarget(boolean drillTarget) {
+      this.drillTarget = drillTarget;
+   }
+
+   /**
+    * The drill filter info of a chart or crosstab, null for any other assembly.
+    */
+   public static DrillFilterInfo of(Assembly assembly) {
+      if(assembly instanceof ChartVSAssembly) {
+         return ((ChartVSAssembly) assembly).getChartInfo().getDrillFilterInfo();
+      }
+
+      if(assembly instanceof CrosstabVSAssembly) {
+         return ((CrosstabVSAssemblyInfo) ((CrosstabVSAssembly) assembly).getInfo())
+            .getDrillFilterInfo();
+      }
+
+      return null;
+   }
+
    public DrillFilterInfo clone() {
       try {
          DrillFilterInfo obj = (DrillFilterInfo) super.clone();
@@ -346,4 +393,6 @@ public class DrillFilterInfo implements Cloneable {
 
    private List<DrillCondition> drillConds = Collections.synchronizedList(new ArrayList<>());
    private transient ConditionList allConds;
+   private transient Object baseBinding;
+   private transient boolean drillTarget;
 }

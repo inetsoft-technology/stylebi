@@ -26,7 +26,7 @@ import { VSObjectModel } from "./model/vs-object-model";
  * VSObjectModel.activeStates.
  */
 export interface ActiveStateModel {
-   /** drill, brush, zoom or exclude */
+   /** drill, level, brush, zoom or exclude */
    kind: string;
    /** the values the state holds, e.g. "Year = 2023" */
    text: string;
@@ -71,6 +71,8 @@ export function distinctStates(objects: VSObjectModel[]): ActiveStateModel[] {
 function stateKey(state: ActiveStateModel): string {
    switch(state.kind) {
    case "drill":
+   case "level":
+      // a drill and the level it moved the component to are cleared together
       return "drill";
    case "zoom":
    case "exclude":
@@ -81,13 +83,22 @@ function stateKey(state: ActiveStateModel): string {
 }
 
 /**
+ * The states the dashboard's Clear filters pill counts and clears: those that reach other
+ * components (a drill filter or its level, a brush). A chart's own zoom or exclusion stays in that
+ * chart and is cleared from its own marker, so it is not counted here.
+ */
+export function dashboardStates(objects: VSObjectModel[]): ActiveStateModel[] {
+   return distinctStates(objects).filter(state => state.scope === "dashboard");
+}
+
+/**
  * Returns what the state describes to its authored state: the shared drill filter, a brush, or a
  * chart's zoom and exclusion. Selection lists and parameters are never touched.
  */
 export function clearState(client: ViewsheetClientService, objects: VSObjectModel[],
                            state: ActiveStateModel): void
 {
-   if(state.kind === "drill") {
+   if(state.kind === "drill" || state.kind === "level") {
       client.sendEvent(CLEAR_INTERACTIONS_URI, { kind: "drill" });
       return;
    }
@@ -132,6 +143,8 @@ export function stateLabel(state: ActiveStateModel): string {
    switch(state.kind) {
    case "drill":
       return "_#(js:Drill filter)";
+   case "level":
+      return "_#(js:Drill level)";
    case "brush":
       return "_#(js:Brush)";
    case "zoom":
