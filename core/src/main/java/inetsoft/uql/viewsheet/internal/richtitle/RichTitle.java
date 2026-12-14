@@ -75,6 +75,19 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
    }
 
    /**
+    * @return the first run with the id, or null.
+    */
+   public TitleRun getRun(String id) {
+      for(TitleRun run : getRuns()) {
+         if(Objects.equals(run.getId(), id)) {
+            return run;
+         }
+      }
+
+      return null;
+   }
+
+   /**
     * @return true if the cell's row and column lie inside the grid.
     */
    public boolean isInGrid(TitleCell cell) {
