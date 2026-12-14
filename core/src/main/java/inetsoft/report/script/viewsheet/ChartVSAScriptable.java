@@ -333,6 +333,13 @@ public class ChartVSAScriptable extends VSAScriptable implements CommonChartScri
 
       addProperty("combinedTooltip", "isCombinedToolTip", "setCombinedToolTip",
                   boolean.class, VSChartInfo.class, vinfo);
+
+      // the Gantt's "Show Critical Path" option, so a dashboard control can switch it
+      if(vinfo instanceof GanttVSChartInfo) {
+         addProperty("showCriticalPath", "isShowCriticalPath", "setShowCriticalPath",
+                     boolean.class, GanttVSChartInfo.class, vinfo);
+      }
+
       addProperty("tipView", "getTipView", "setTipView", String.class,
                   getClass(), this);
       addProperty("tipAlpha", "getAlpha", "setAlpha", String.class,

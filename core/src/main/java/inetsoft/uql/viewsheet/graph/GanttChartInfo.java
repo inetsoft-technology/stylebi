@@ -199,6 +199,16 @@ public interface GanttChartInfo extends MergedChartInfo {
     */
    public void setBaselineFollowsBar(boolean follows);
 
+   /**
+    * Check if the critical path of the tasks is shown, needs the Task ID and Predecessor fields.
+    */
+   public boolean isShowCriticalPath();
+
+   /**
+    * Set whether the critical path of the tasks is shown.
+    */
+   public void setShowCriticalPath(boolean show);
+
    default List<ChartAggregateRef> getGanttFields(boolean runtime) {
       return getGanttFields(runtime, true);
    }

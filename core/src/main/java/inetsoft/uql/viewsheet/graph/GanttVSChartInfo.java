@@ -245,6 +245,22 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
    }
 
    /**
+    * Check if the critical path of the tasks is shown.
+    */
+   @Override
+   public boolean isShowCriticalPath() {
+      return showCriticalPath;
+   }
+
+   /**
+    * Set whether the critical path of the tasks is shown.
+    */
+   @Override
+   public void setShowCriticalPath(boolean show) {
+      this.showCriticalPath = show;
+   }
+
+   /**
     * Get all the binding refs.
     * @param runtime if viewsheet in run time mode.
     */
@@ -363,6 +379,7 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
       baselineEndField = null;
       baselineColor = null;
       baselineFollowsBar = false;
+      showCriticalPath = false;
       taskIdField = null;
       predecessorField = null;
       linkTypeField = null;
@@ -471,6 +488,10 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
          }
 
          writer.println("/>");
+      }
+
+      if(showCriticalPath) {
+         writer.println("<criticalPath show=\"true\"/>");
       }
 
       if(rstartField != null) {
@@ -628,6 +649,9 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
 
          baselineFollowsBar = "true".equals(styleNode.getAttribute("follow"));
       }
+
+      Element pathNode = Tool.getChildNodeByTagName(elem, "criticalPath");
+      showCriticalPath = pathNode != null && "true".equals(pathNode.getAttribute("show"));
    }
 
    /**
@@ -737,6 +761,7 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
          !Tool.equalsContent(baselineEndField, chartInfo.baselineEndField) ||
          !Objects.equals(baselineColor, chartInfo.baselineColor) ||
          baselineFollowsBar != chartInfo.baselineFollowsBar ||
+         showCriticalPath != chartInfo.showCriticalPath ||
          !Tool.equalsContent(taskIdField, chartInfo.taskIdField) ||
          !Tool.equalsContent(predecessorField, chartInfo.predecessorField) ||
          !Tool.equalsContent(linkTypeField, chartInfo.linkTypeField) ||
@@ -1337,6 +1362,7 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
    private VSChartRef rbaselineEndField;
    private Color baselineColor;
    private boolean baselineFollowsBar;
+   private boolean showCriticalPath;
    private VSChartRef progressField;
    private VSChartRef rprogressField;
    // the dependency fields: dimensions, never aggregates or aesthetic carriers

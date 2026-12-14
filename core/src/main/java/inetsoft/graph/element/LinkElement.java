@@ -17,6 +17,8 @@
  */
 package inetsoft.graph.element;
 
+import com.inetsoft.build.tern.TernClass;
+import com.inetsoft.build.tern.TernMethod;
 import inetsoft.graph.GGraph;
 import inetsoft.graph.data.DataSet;
 import inetsoft.graph.geometry.LinkGeometry;
@@ -39,6 +41,7 @@ import java.util.*;
  *
  * @author InetSoft Technology Corp
  */
+@TernClass
 public final class LinkElement extends GraphElement {
    /**
     * Create the link element of a Gantt.
@@ -101,6 +104,36 @@ public final class LinkElement extends GraphElement {
    }
 
    /**
+    * Set the Gantt critical path view: each link on the critical path is drawn bold in the
+    * critical color, above the other arrows, which are drawn as they are. The path is computed
+    * from the rows of each facet cell, see {@link GanttCriticalPathRows#compute}.
+    * @param cols the columns of the tasks and their links, with the Start and End columns the
+    *             bars plot; null turns the view off.
+    * @param critical the color of a critical link.
+    */
+   @TernMethod
+   public void setCriticalPath(GanttCriticalPathRows.Columns cols, Color critical) {
+      this.criticalColumns = cols;
+      this.criticalColor = critical == null ? DEFAULT_CRITICAL : critical;
+   }
+
+   /**
+    * Get the columns of the Gantt critical path view, null when the view is off.
+    */
+   @TernMethod
+   public GanttCriticalPathRows.Columns getCriticalColumns() {
+      return criticalColumns;
+   }
+
+   /**
+    * Get the color a link on the Gantt critical path is drawn in.
+    */
+   @TernMethod
+   public Color getCriticalColor() {
+      return criticalColor;
+   }
+
+   /**
     * Create a geometry for each link of the rows. Every row is read (the element has no row
     * selector): the rows of a task that differ only in the link are each a link.
     * @hidden
@@ -109,65 +142,41 @@ public final class LinkElement extends GraphElement {
     */
    @Override
    public void createGeometry(DataSet data, GGraph graph) {
-      if(taskVar == null || predecessorVar == null || data.indexOfHeader(taskVar) < 0 ||
-         data.indexOfHeader(predecessorVar) < 0)
-      {
-         return;
-      }
-
-      boolean typeCol = linkTypeVar != null && data.indexOfHeader(linkTypeVar) >= 0;
-      boolean lagCol = lagVar != null && data.indexOfHeader(lagVar) >= 0;
       // the task's name is its lane's label, the innermost dimension
       String nameVar = getDimCount() > 0 ? getDim(getDimCount() - 1) : null;
       boolean nameCol = nameVar != null && data.indexOfHeader(nameVar) >= 0;
-      int rows = data.getRowCount();
-      // the first row of each task, for its name. every id is known, so a token that is an id
-      // is read as the id (see GanttLinkParser)
-      Map<String, Integer> taskRows = new HashMap<>();
+      GanttCriticalPathRows.Links read = GanttCriticalPathRows.readRowLinks(
+         data, new GanttCriticalPathRows.Columns(
+            taskVar, predecessorVar, linkTypeVar, lagVar, null, null));
+      // the first row of each task, for its name
+      Map<String, Integer> taskRows = read.taskRows();
+      // the critical path of the rows (of a facet cell, in a facet), once per call. empty when
+      // the view is off, and when the links have a cycle: the arrows are then drawn as they are
+      GanttCriticalPath.Result critical = criticalColumns == null ? GanttCriticalPath.Result.EMPTY
+         : GanttCriticalPathRows.compute(data, criticalColumns);
 
-      for(int r = 0; r < rows; r++) {
-         String id = GanttLinkParser.idKey(data.getData(taskVar, r));
+      for(GanttCriticalPathRows.RowLink rowLink : read.links()) {
+         GanttLink link = rowLink.link();
+         int r = rowLink.row();
+         LinkGeometry gobj = new LinkGeometry(
+            this, graph, link,
+            getTaskName(data, nameCol ? nameVar : null, taskRows, link.predecessor()),
+            getTaskName(data, nameCol ? nameVar : null, taskRows, link.successor()));
 
-         if(id != null) {
-            taskRows.putIfAbsent(id, r);
+         gobj.setSubRowIndex(r);
+         gobj.setRowIndex(getRootRowIndex(data, r));
+         gobj.setLinkIndex(rowLink.linkIndex());
+
+         if(!critical.isEmpty()) {
+            // the link's total slack: the working days the predecessor could slip along the
+            // link, its own slack plus its successor's, 0 only on the critical path
+            Integer slack = critical.linkSlack().get(link);
+            Integer next = critical.taskSlack().get(link.successor());
+            gobj.setCritical(critical.criticalLinks().contains(link));
+            gobj.setSlackDays(slack == null || next == null ? -1 : slack + next);
          }
-      }
 
-      Set<String> ids = taskRows.keySet();
-      GanttLinkSet links = new GanttLinkSet();
-
-      for(int r = 0; r < rows; r++) {
-         Object predecessors = data.getData(predecessorVar, r);
-
-         if(predecessors == null) {
-            continue;
-         }
-
-         List<GanttLink> list = GanttLinkParser.parse(
-            data.getData(taskVar, r), predecessors,
-            typeCol ? data.getData(linkTypeVar, r) : null,
-            lagCol ? data.getData(lagVar, r) : null, ids);
-         // the position of each drawn link of the row, for its id (see LinkVO.getLinkId)
-         int linkIndex = 0;
-
-         for(GanttLink link : list) {
-            link = matchNumericId(link, ids);
-
-            // a self link or a repeat of a link is not drawn
-            if(!links.add(link)) {
-               continue;
-            }
-
-            LinkGeometry gobj = new LinkGeometry(
-               this, graph, link,
-               getTaskName(data, nameCol ? nameVar : null, taskRows, link.predecessor()),
-               getTaskName(data, nameCol ? nameVar : null, taskRows, link.successor()));
-
-            gobj.setSubRowIndex(r);
-            gobj.setRowIndex(getRootRowIndex(data, r));
-            gobj.setLinkIndex(linkIndex++);
-            graph.addGeometry(gobj);
-         }
+         graph.addGeometry(gobj);
       }
    }
 
@@ -218,11 +227,15 @@ public final class LinkElement extends GraphElement {
       return Objects.equals(taskVar, elem.taskVar) &&
          Objects.equals(predecessorVar, elem.predecessorVar) &&
          Objects.equals(linkTypeVar, elem.linkTypeVar) && Objects.equals(lagVar, elem.lagVar) &&
-         Objects.equals(linkColor, elem.linkColor);
+         Objects.equals(linkColor, elem.linkColor) &&
+         Objects.equals(criticalColumns, elem.criticalColumns) &&
+         Objects.equals(criticalColor, elem.criticalColor);
    }
 
    // the light theme's link color
    private static final Color DEFAULT_COLOR = new Color(0x5D6879);
+   // the light theme's critical link color
+   private static final Color DEFAULT_CRITICAL = new Color(0xE5383B);
    // a number written as plain decimal text, e.g. 1, 1.0, -2
    private static final java.util.regex.Pattern PLAIN_DECIMAL =
       java.util.regex.Pattern.compile("[-+]?\\d+(\\.\\d+)?");
@@ -232,5 +245,8 @@ public final class LinkElement extends GraphElement {
    private final String linkTypeVar;
    private final String lagVar;
    private Color linkColor = DEFAULT_COLOR;
+   // the columns of the critical path view, null when it is off, and its color
+   private GanttCriticalPathRows.Columns criticalColumns;
+   private Color criticalColor = DEFAULT_CRITICAL;
    private static final long serialVersionUID = 1L;
 }

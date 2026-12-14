@@ -1,0 +1,102 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Gantt critical path mockup</title>
+<style>
+ body{font:13px "Segoe UI",system-ui,sans-serif;background:#f6f7f9;color:#1b2330;margin:0;padding:24px 28px}
+ h1{font-size:18px;margin:0 0 4px} p.sub{margin:0 0 14px;color:#5d6879;max-width:1000px}
+ .panel{background:#fff;border:1px solid #d9dee6;border-radius:6px;padding:12px 16px 8px;margin-bottom:18px}
+ .panel.dark{background:#1a212c;border-color:#2d3746;color:#e4e8ee} .panel.dark .cap{color:#9aa5b5}
+ .panel h2{font-size:14px;margin:0 0 2px} .panel .cap{color:#5d6879;margin:0 0 8px;font-size:12px;max-width:1000px}
+ table{border-collapse:collapse;font-size:12px} td,th{border:1px solid #d9dee6;padding:3px 8px;text-align:left} th{background:#f0f2f6}
+ tr.crit td{background:#fdecec;font-weight:600} tr.tight td{background:#fff8e6}
+ .tip{display:inline-block;border:1px solid #c9d0db;border-radius:6px;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.12);padding:8px 12px;margin:4px 12px 8px 0;font-size:12px;vertical-align:top}
+ .tip b{display:block;font-size:13px;margin-bottom:2px} .tip em{font-style:normal;font-weight:700;color:#c92a2a}
+ .legend{display:flex;gap:24px;font-size:12px;color:#44506a;margin:2px 0 6px;flex-wrap:wrap;align-items:center}
+ .legend svg{vertical-align:middle;margin-right:6px}
+ svg text{font-family:"Segoe UI",system-ui,sans-serif}
+</style></head><body>
+<h1>Gantt critical path: concept mockup (red critical bars, muted rest, slack hatch)</h1>
+<p class="sub">Hand-drawn from the 11-task example with the Monday to Friday working week applied by hand. Not rendered by StyleBI. While the critical path is on, the chart becomes a critical-path view: <b>critical bars, arrows and task names are red</b>, with a dashed red halo; <b>every other bar is muted</b> so red is the only strong colour; <b>slack is drawn as a hatched extension</b> after a non-critical bar, as long as the working days it could slip. The critical set is every task and link on a chain of tight links that ends at the project finish (the latest end date, 2027-01-12). Two ways to mute the other bars are shown: <b>A</b> a single blue-grey, <b>B</b> each bar's own colour faded (the mixed palette here stands in for status colours).</p>
+<div id="app"></div>
+<script>
+const tasks = [
+ ['T01','Requirements','2026-12-14','2026-12-16',0],['T02','Design','2026-12-17','2026-12-23',0],
+ ['T03','Database setup','2026-12-17','2026-12-22',1],['T04','Backend dev','2026-12-24','2026-12-31',0],
+ ['T05','Frontend dev','2026-12-24','2026-12-30',1],['T06','Integration','2027-01-01','2027-01-05',0],
+ ['T07','Testing','2027-01-06','2027-01-11',0],['T08','Documentation','2026-12-28','2027-01-11',0],
+ ['T09','Release prep','2027-01-05','2027-01-06',3],['T10','Legacy support','2027-01-04','2027-01-11',-1],
+ ['T11','Release','2027-01-12','2027-01-12',0]];
+// slack in working days, converted to calendar days of hatch: T03 1, T05 1, T09 3 working days = 5 calendar days (spans a weekend); T10 (no successor) not hatched: rule to settle in the spec
+const slackDays = {T03:1,T05:1,T09:5};
+const links = [
+ ['T01','T02','FS',0,0],['T01','T03','FS',0,0],['T02','T04','FS',0,0],['T03','T04','FS',0,1],['T02','T05','FS',0,0],
+ ['T04','T06','FS',0,0],['T05','T06','FS',0,1],['T06','T07','FS',0,0],['T04','T08','SS',2,0],['T07','T08','FF',0,0],
+ ['T06','T09','FS',-1,0],['T11','T10','SF',0,0],['T07','T11','FS',0,0],['T08','T11','FS',0,0],['T09','T11','FS',0,3]];
+const critTasks = new Set(['T01','T02','T04','T06','T07','T08','T11']);
+const critLinks = new Set(['T01>T02','T02>T04','T04>T06','T06>T07','T04>T08','T07>T08','T07>T11','T08>T11']);
+const palette = ['#ff5a36','#1fcaa0','#9b30ff','#1d1946','#ffa000','#e91e63','#2e9e5b','#ff5a36','#3b6fc4','#1d1946','#1fcaa0'];
+const THEMES = {
+  light:{bg:'#ffffff',grid:'#eceff4',text:'#1b2330',muted:'#5d6879',neutral:'#7b8798',red:'#e5383b',redEdge:'#a61e22',halo:'rgba(229,56,59,.14)',blueGrey:'#9db2cc',blueGreyEdge:'#7890ad',fade:.38,hatch:'#8a97aa'},
+  dark:{bg:'#1a212c',grid:'#2d3746',text:'#e4e8ee',muted:'#9aa5b5',neutral:'#7b8aa0',red:'#ff5c5f',redEdge:'#ffb3b5',halo:'rgba(255,92,95,.16)',blueGrey:'#4d5f7d',blueGreyEdge:'#7188ab',fade:.42,hatch:'#7488a6'}};
+const day = s => Math.round((Date.parse(s + 'T00:00:00Z') - Date.parse('2026-12-14T00:00:00Z')) / 86400000);
+const W=1000, LBL=130, X0=LBL, DAYW=(W-LBL-40)/30, RH=34, BH=14, TOP=30;
+const x = d => X0 + d * DAYW;
+const info = {}; tasks.forEach((t,i) => info[t[0]] = {i, name:t[1], l:x(day(t[2])), r:x(day(t[3])+1), y:TOP + i*RH + RH/2});
+function route(a, b, type){
+  const A = info[a], B = info[b], g = 9;
+  if(type === 'FS'){
+    const ax = A.r, ay = A.y, bx = B.l, by = B.y;
+    if(bx - ax >= 2*g) return [[ax,ay],[ax+g,ay],[ax+g,by],[bx,by]];
+    const my = ay + (by > ay ? RH/2 : -RH/2);
+    return [[ax,ay],[ax+g,ay],[ax+g,my],[bx-g,my],[bx-g,by],[bx,by]];
+  }
+  if(type === 'SS'){ const xo = Math.min(A.l,B.l) - g; return [[A.l,A.y],[xo,A.y],[xo,B.y],[B.l,B.y]]; }
+  if(type === 'FF'){ const xo = Math.max(A.r,B.r) + g; return [[A.r,A.y],[xo,A.y],[xo,B.y],[B.r,B.y]]; }
+  const xo = B.r + g; return [[A.l,A.y],[A.l-g,A.y],[A.l-g,(A.y+B.y)/2],[xo,(A.y+B.y)/2],[xo,B.y],[B.r,B.y]];
+}
+// mode: 'off' | 'A' (blue-grey) | 'B' (faded own colour)
+function chart(title, cap, mode, theme, cls, id){
+  const T = THEMES[theme], on = mode !== 'off', H = TOP + tasks.length*RH + 30;
+  let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`;
+  s += `<defs><pattern id="hat${id}" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="5" stroke="${T.hatch}" stroke-width="1.4"/></pattern>
+   <marker id="hn${id}" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="${T.neutral}"/></marker>
+   <marker id="hc${id}" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="${T.red}"/></marker></defs>`;
+  for(let d=0; d<=30; d+=7){ s += `<line x1="${x(d)}" y1="${TOP-8}" x2="${x(d)}" y2="${H-24}" stroke="${T.grid}"/><text x="${x(d)+3}" y="${TOP-12}" font-size="10" fill="${T.muted}">${new Date(Date.parse('2026-12-14')+d*864e5).toISOString().slice(5,10)}</text>`; }
+  tasks.forEach((t,i) => { const y = TOP + i*RH; s += `<line x1="0" y1="${y+RH}" x2="${W}" y2="${y+RH}" stroke="${T.grid}"/><text x="4" y="${y+RH/2+4}" font-size="12" fill="${T.text}">${on&&critTasks.has(t[0])?`<tspan font-weight="700" fill="${T.red}">${t[0]} ${t[1]}</tspan>`:`${t[0]} ${t[1]}`}</text>`; });
+  const fx = x(day('2027-01-12')+1);
+  s += `<line x1="${fx}" y1="${TOP-6}" x2="${fx}" y2="${H-24}" stroke="${T.text}" stroke-dasharray="3 3" opacity=".35"/><text x="${fx-6}" y="${H-8}" font-size="10" text-anchor="end" fill="${T.muted}">project finish 2027-01-12</text>`;
+  const draw = (l, crit) => { const [a,b,t] = l; const p = route(a,b,t).map(q=>q.join(',')).join(' '); return `<polyline points="${p}" fill="none" stroke="${crit?T.red:T.neutral}" stroke-width="${crit?2.4:1.25}" marker-end="url(#${crit?'hc':'hn'}${id})"/>`; };
+  links.filter(l => !(on && critLinks.has(l[0]+'>'+l[1]))).forEach(l => s += draw(l,false));
+  if(on) links.filter(l => critLinks.has(l[0]+'>'+l[1])).forEach(l => s += draw(l,true));
+  tasks.forEach((t,i) => { const o = info[t[0]]; const w = Math.max(o.r-o.l,4); const c = on && critTasks.has(t[0]);
+    if(on && !c && slackDays[t[0]]){ const sw = slackDays[t[0]]*DAYW; s += `<rect x="${o.r}" y="${o.y-BH/2}" width="${sw}" height="${BH}" rx="3" fill="url(#hat${id})" stroke="${T.hatch}" stroke-dasharray="3 2" stroke-width="1"/><text x="${o.r+sw+6}" y="${o.y+4}" font-size="10" fill="${T.muted}">slack ${t[0]==='T09'?'3 days':'1 day'}</text>`; }
+    if(c){ s += `<rect x="${o.l-4}" y="${o.y-BH/2-4}" width="${w+8}" height="${BH+8}" rx="6" fill="${T.halo}" stroke="${T.red}" stroke-dasharray="4 3" stroke-width="1.3"/>`;
+           s += `<rect x="${o.l}" y="${o.y-BH/2}" width="${w}" height="${BH}" rx="3" fill="${T.red}" stroke="${T.redEdge}" stroke-width="1.2"/>`; }
+    else if(on && mode==='A'){ s += `<rect x="${o.l}" y="${o.y-BH/2}" width="${w}" height="${BH}" rx="3" fill="${T.blueGrey}" stroke="${T.blueGreyEdge}" stroke-width="1"/>`; }
+    else if(on && mode==='B'){ s += `<rect x="${o.l}" y="${o.y-BH/2}" width="${w}" height="${BH}" rx="3" fill="${palette[i]}" opacity="${T.fade}"/>`; }
+    else { s += `<rect x="${o.l}" y="${o.y-BH/2}" width="${w}" height="${BH}" rx="3" fill="${palette[i]}"/>`; } });
+  s += '</svg>';
+  return `<div class="panel ${cls||''}"><h2>${title}</h2><p class="cap">${cap}</p>${s}</div>`;
+}
+const R='#e5383b';
+const legend = `<div class="panel"><h2>Legend (shown with the chart while the critical path is on)</h2><div class="legend">
+ <span><svg width="40" height="22"><rect x="1" y="3" width="38" height="16" rx="6" fill="rgba(229,56,59,.14)" stroke="${R}" stroke-dasharray="4 3"/><rect x="6" y="6" width="28" height="10" rx="3" fill="${R}" stroke="#a61e22"/></svg>critical task (zero slack)</span>
+ <span><svg width="30" height="14"><line x1="0" y1="7" x2="22" y2="7" stroke="${R}" stroke-width="2.4"/><path d="M20,2 L30,7 L20,12 z" fill="${R}"/></svg>critical link</span>
+ <span><svg width="40" height="22"><rect x="4" y="6" width="32" height="10" rx="3" fill="#9db2cc" stroke="#7890ad"/></svg>other task</span>
+ <span><svg width="40" height="22"><rect x="4" y="5" width="32" height="12" rx="3" fill="#cdd6e0" stroke="#8a97aa" stroke-dasharray="3 2"/></svg>slack (working days it could slip)</span></div></div>`;
+const tips = `<div class="panel"><h2>Tooltips</h2><p class="cap">A bar's tooltip gains one line: it is on the critical path, or how much slack it has in working days. An arrow's tooltip gains the same kind of line.</p>
+ <div class="tip"><b>T04 Backend dev</b>24 Dec 2026 to 31 Dec 2026<br><em>On the critical path (0 slack)</em></div>
+ <div class="tip"><b>T03 Database setup</b>17 Dec 2026 to 22 Dec 2026<br>Slack: 1 working day</div>
+ <div class="tip"><b>T09 Release prep</b>5 Jan 2027 to 6 Jan 2027<br>Slack: 3 working days</div>
+ <div class="tip"><b>T07 -> T08</b>Link Type: finish-to-finish<br>Lag: 0<br><em>On the critical path</em></div></div>`;
+function slackTable(){
+  const rows = links.map(([a,b,t,lag,sl]) => { const crit = critLinks.has(a+'>'+b); const tight = sl===0 && !crit;
+    return `<tr class="${crit?'crit':tight?'tight':''}"><td>${a} -> ${b}</td><td>${t}${lag?(lag>0?'+':'')+lag:''}</td><td>${sl}</td><td>${crit?'critical':tight?'tight, but not on a chain to the finish':'slack'}</td></tr>`; }).join('');
+  return `<div class="panel"><h2>How each link comes out (Monday to Friday week)</h2><p class="cap">Slack is the number of working days the successor could move later without breaking the link. Tight links that do not lead to the project finish stay unhighlighted: T01 -> T03 and T02 -> T05 end in tasks whose own next link has slack, T06 -> T09 leads to T09 -> T11 which has 3 days, and T11 -> T10 ends in a task that finishes before the project does. T10 has no successor, so its slack is not drawn here: the rule for a task without successors is an open point.</p><table><tr><th>Link</th><th>Type</th><th>Slack (working days)</th><th>Result</th></tr>${rows}</table></div>`;
+}
+document.getElementById('app').innerHTML =
+  chart('Critical path off (today, with the arrows)', 'The chart as it is now. Mixed bar colours, as on a status-coloured dashboard.', 'off', 'light', '', 'p0') +
+  chart('Critical path on, variant A: other bars in one muted blue-grey', 'As in the reference picture: seven critical bars and eight critical arrows in red with a dashed halo, every other bar blue-grey, slack hatched after T03, T05 and T09. Status colours are replaced while this view is on.', 'A', 'light', '', 'pa') +
+  chart('Critical path on, variant B: other bars keep their own colour, faded', 'The same view, but each non-critical bar keeps its hue at low strength, so a status colour is still faintly readable; red stays the only strong colour.', 'B', 'light', '', 'pb') +
+  chart('Critical path on, variant A, dark theme', 'The same view on a dark background (red lightens, the muted bars darken).', 'A', 'dark', 'dark', 'pd') +
+  legend + tips + slackTable();
+</script></body></html>

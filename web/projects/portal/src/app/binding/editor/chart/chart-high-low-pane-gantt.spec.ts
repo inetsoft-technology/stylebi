@@ -159,4 +159,66 @@ describe("ChartHighLowPane gantt slots", () => {
       modeSelect().dispatchEvent(new Event("change"));
       expect(model.baselineFollowsBar).toBe(false);
    });
+
+   describe("Show Critical Path", () => {
+      const linked = { taskIdField: {}, predecessorField: {} };
+
+      function critical(): HTMLInputElement {
+         return fixture.nativeElement.querySelector("input.show-critical-path");
+      }
+
+      it("renders only for a modern Gantt", () => {
+         render(GraphTypes.CHART_GANTT, true, linked);
+         expect(critical()).not.toBeNull();
+
+         render(GraphTypes.CHART_GANTT, false, linked);
+         expect(critical()).toBeNull();
+
+         render(GraphTypes.CHART_BAR, true, linked);
+         expect(critical()).toBeNull();
+      });
+
+      it("is disabled unless Task ID and Predecessor are both bound", () => {
+         render(GraphTypes.CHART_GANTT, true, linked);
+         expect(critical().disabled).toBe(false);
+
+         for(const extra of [{}, { taskIdField: {} }, { predecessorField: {} }]) {
+            render(GraphTypes.CHART_GANTT, true, extra);
+            expect(critical().disabled).toBe(true);
+         }
+      });
+
+      it("lines up with the labelled rows: an empty label cell, then the checkbox", () => {
+         render(GraphTypes.CHART_GANTT, true, linked);
+         const check = critical().closest(".form-check") as HTMLElement;
+         const row = check.parentElement as HTMLElement;
+         const label = row.firstElementChild as HTMLElement;
+
+         expect(row.classList).toContain("field-row");
+         expect(label.classList).toContain("aesthetic-row-label");
+         expect(label.textContent.trim()).toBe("");
+         expect(label.nextElementSibling).toBe(check);
+      });
+
+      it("shows the saved value", () => {
+         render(GraphTypes.CHART_GANTT, true, { ...linked, showCriticalPath: true });
+         expect(critical().checked).toBe(true);
+
+         render(GraphTypes.CHART_GANTT, true, linked);
+         expect(critical().checked).toBe(false);
+      });
+
+      it("toggling sets the binding model and tells the server", () => {
+         render(GraphTypes.CHART_GANTT, true, linked);
+         const model: any = fixture.componentInstance.bindingModel;
+
+         critical().click();
+         expect(model.showCriticalPath).toBe(true);
+         expect(editorService.changeChartAesthetic).toHaveBeenCalledWith("showCriticalPath");
+
+         critical().click();
+         expect(model.showCriticalPath).toBe(false);
+         expect(editorService.changeChartAesthetic).toHaveBeenCalledTimes(2);
+      });
+   });
 });

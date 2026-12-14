@@ -1988,7 +1988,12 @@ public abstract class GraphGenerator {
          // a modern title row paints its own fill once
          legend.setTitleFillOnce(vizContext.modern);
          boolean donutTotal = isDonutTotal(info, color);
-         legend.setVisible(!isSparkline() && !donutTotal &&
+         // the bars of a Gantt that shows its critical path are drawn red or muted, not by their
+         // color field, so their color legend would key colors that are not drawn. the color
+         // frame stays, it still keys the tooltip and the selection. the milestones keep theirs
+         boolean criticalBars = elem instanceof IntervalElement bars &&
+            bars.getCriticalColumns() != null;
+         legend.setVisible(!isSparkline() && !donutTotal && !criticalBars &&
                            (maxMode ? colorDesc.isMaxModeVisible() : colorDesc.isVisible()));
          legend.setGap(VSChartChromeDefaults.resolveLegendGap(
             legends.getGap(), legends.hasGapValue(), vizContext, legends.getLayout()));
@@ -4718,6 +4723,23 @@ public abstract class GraphGenerator {
                   names.length > 8 ? ElementVO.getBaseName(names[8]) : null,
                   names.length > 9 ? ElementVO.getBaseName(names[9]) : null);
                ganttLinks.setLinkColor(new Color(vizContext.dark ? 0x9AA5B5 : 0x5D6879));
+
+               // the critical path of the tasks, with the Start and End the bars plot. a
+               // brushed chart is drawn as it is without the option
+               if(adata == null && ((GanttChartInfo) info).isShowCriticalPath()) {
+                  boolean dark = vizContext.dark;
+                  Color critical = new Color(dark ? 0xFF5C5F : 0xE5383B);
+                  GanttCriticalPathRows.Columns cols = new GanttCriticalPathRows.Columns(
+                     taskVar, ElementVO.getBaseName(names[7]),
+                     names.length > 8 ? ElementVO.getBaseName(names[8]) : null,
+                     names.length > 9 ? ElementVO.getBaseName(names[9]) : null,
+                     names[0], names[1]);
+                  elem.setCriticalPath(cols, critical, new Color(dark ? 0xFFB3B5 : 0xA61E22),
+                                       new Color(dark ? 0x4D5F7D : 0x9DB2CC),
+                                       new Color(dark ? 0x7188AB : 0x7890AD),
+                                       new Color(dark ? 0x7488A6 : 0x8A97AA));
+                  ganttLinks.setCriticalPath(cols, critical);
+               }
             }
          }
 

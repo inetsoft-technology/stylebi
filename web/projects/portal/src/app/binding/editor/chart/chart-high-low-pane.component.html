@@ -174,6 +174,15 @@
             (click)="setBaselineColor(null)">_#(Reset to Default)</button>
         }
       </div>
+      <div class="field-row mt-1">
+        <div class="aesthetic-row-label"></div>
+        <div class="form-check">
+          <input type="checkbox" class="form-check-input show-critical-path" id="showCriticalPath"
+            [checked]="!!bindingModel.showCriticalPath" [disabled]="!hasTaskLinks()"
+            (change)="setShowCriticalPath($any($event.target).checked)"/>
+          <label class="form-check-label" for="showCriticalPath">_#(Show Critical Path)</label>
+        </div>
+      </div>
     }
   </div>
 }

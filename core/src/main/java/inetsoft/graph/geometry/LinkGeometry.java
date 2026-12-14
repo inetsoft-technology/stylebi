@@ -110,10 +110,42 @@ public final class LinkGeometry extends ElementGeometry {
       this.linkIndex = linkIndex;
    }
 
+   /**
+    * Check if the link is on the Gantt critical path (drawn bold in the critical color).
+    */
+   public boolean isCritical() {
+      return critical;
+   }
+
+   /**
+    * Set if the link is on the Gantt critical path.
+    */
+   public void setCritical(boolean critical) {
+      this.critical = critical;
+   }
+
+   /**
+    * Get the total slack of the link in working days (its own slack plus its successor's: the
+    * days the predecessor could slip along it), -1 when the link is not in the critical path
+    * network or the view is off.
+    */
+   public int getSlackDays() {
+      return slackDays;
+   }
+
+   /**
+    * Set the slack of the link in working days, -1 for none.
+    */
+   public void setSlackDays(int slackDays) {
+      this.slackDays = slackDays;
+   }
+
    private final GanttLink link;
    private final String predecessorName;
    private final String taskName;
    private int ridx;
    private int subridx;
    private int linkIndex;
+   private boolean critical;
+   private int slackDays = -1;
 }

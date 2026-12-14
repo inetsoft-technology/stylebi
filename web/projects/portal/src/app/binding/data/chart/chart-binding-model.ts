@@ -94,6 +94,7 @@ export class ChartBindingModel extends BindingModel implements ChartAestheticMod
    // "#RRGGBB" or null for the default gray
    baselineColor?: string;
    baselineFollowsBar?: boolean;
+   showCriticalPath?: boolean;
    supportsPathField: boolean;
    pointLine: boolean;
    geoCols: DataRef[];

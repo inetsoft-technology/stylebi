@@ -57,4 +57,11 @@ describe("ChangeChartRefEvent", () => {
       expect(event.model.baselineColor).toBe("#336699");
       expect(event.model.baselineFollowsBar).toBe(true);
    });
+
+   it("change-chart-ref-event carries the critical path option", () => {
+      const event = new ChangeChartRefEvent(
+         "Chart1", null, <any> { showCriticalPath: true }, "showCriticalPath");
+
+      expect(event.model.showCriticalPath).toBe(true);
+   });
 });

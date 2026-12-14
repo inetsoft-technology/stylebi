@@ -50,8 +50,28 @@ public final class LinkVO extends ElementVO {
     */
    public LinkVO(LinkGeometry gobj) {
       super(gobj);
-      // above the plot background and the axis lines, below the bars and their labels
-      setZIndex(GDefaults.VO_Z_INDEX - 5);
+      // above the plot background and the axis lines, below the bars and their labels. a link
+      // on the Gantt critical path is above the other links
+      setZIndex(GDefaults.VO_Z_INDEX - (gobj.isCritical() ? 4 : 5));
+   }
+
+   /**
+    * Check if the link is drawn as a link on the Gantt critical path.
+    */
+   private boolean isCritical() {
+      return ((LinkGeometry) getGeometry()).isCritical();
+   }
+
+   private float getLineWidth() {
+      return isCritical() ? CRITICAL_LINE_WIDTH : LINE_WIDTH;
+   }
+
+   private double getHeadLength() {
+      return isCritical() ? CRITICAL_HEAD_LENGTH : HEAD_LENGTH;
+   }
+
+   private double getHeadHalfWidth() {
+      return isCritical() ? CRITICAL_HEAD_HALF_WIDTH : HEAD_HALF_WIDTH;
    }
 
    /**
@@ -187,7 +207,7 @@ public final class LinkVO extends ElementVO {
          box.add(point);
       }
 
-      double grow = HEAD_HALF_WIDTH + LINE_WIDTH;
+      double grow = getHeadHalfWidth() + getLineWidth();
       return new Rectangle2D.Double(box.getX() - grow, box.getY() - grow,
                                     box.getWidth() + grow * 2, box.getHeight() + grow * 2);
    }
@@ -243,7 +263,8 @@ public final class LinkVO extends ElementVO {
          attrs.put(SVGSupport.ATTR_COL, String.valueOf(getColIndex()));
          attrs.put(SVGSupport.ATTR_SOURCE, link.predecessor());
          attrs.put(SVGSupport.ATTR_TARGET, link.successor());
-         String anchor = getAnchorFraction(points, g.getTransform());
+         String anchor = getAnchorFraction(points, g.getTransform(), getHeadLength(),
+                                           getHeadHalfWidth());
 
          // the tooltip tail points at the line, not at the empty middle of an elbow's box
          if(anchor != null) {
@@ -264,19 +285,21 @@ public final class LinkVO extends ElementVO {
    }
 
    /**
-    * Paint the line and the arrowhead of a path of at least two points.
+    * Paint the line and the arrowhead of a path of at least two points: in the link color, or
+    * bold in the critical color for a link on the Gantt critical path.
     */
    private void paintArrow(Graphics2D g, List<Point2D> points) {
-      Color color = applyAlpha(((LinkElement) ((LinkGeometry) getGeometry()).getElement())
-                                  .getLinkColor());
+      LinkElement elem = (LinkElement) ((LinkGeometry) getGeometry()).getElement();
+      Color color = applyAlpha(isCritical() ? elem.getCriticalColor() : elem.getLinkColor());
       Graphics2D g2 = (Graphics2D) g.create();
+      double headLength = getHeadLength();
 
       g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
       g2.setColor(color);
-      g2.setStroke(new BasicStroke(LINE_WIDTH, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER));
+      g2.setStroke(new BasicStroke(getLineWidth(), BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER));
       // the line stops at the arrowhead's base, the head ends at the bar's edge
-      g2.draw(createPath(points, HEAD_LENGTH));
-      g2.fill(createHead(points));
+      g2.draw(createPath(points, headLength));
+      g2.fill(createHead(points, headLength, getHeadHalfWidth()));
       g2.dispose();
    }
 
@@ -284,15 +307,15 @@ public final class LinkVO extends ElementVO {
     * Make the arrowhead of a path of at least two points: a triangle whose tip is the path's
     * last point.
     */
-   private static Path2D createHead(List<Point2D> points) {
+   private static Path2D createHead(List<Point2D> points, double length, double halfWidth) {
       Point2D tip = points.get(points.size() - 1);
       Point2D dir = getDirection(points);
       Path2D head = new Path2D.Double();
-      double baseX = tip.getX() - dir.getX() * HEAD_LENGTH;
-      double baseY = tip.getY() - dir.getY() * HEAD_LENGTH;
+      double baseX = tip.getX() - dir.getX() * length;
+      double baseY = tip.getY() - dir.getY() * length;
       head.moveTo(tip.getX(), tip.getY());
-      head.lineTo(baseX - dir.getY() * HEAD_HALF_WIDTH, baseY + dir.getX() * HEAD_HALF_WIDTH);
-      head.lineTo(baseX + dir.getY() * HEAD_HALF_WIDTH, baseY - dir.getX() * HEAD_HALF_WIDTH);
+      head.lineTo(baseX - dir.getY() * halfWidth, baseY + dir.getX() * halfWidth);
+      head.lineTo(baseX + dir.getY() * halfWidth, baseY - dir.getX() * halfWidth);
       head.closePath();
       return head;
    }
@@ -306,6 +329,16 @@ public final class LinkVO extends ElementVO {
     * @param at the transform from the path's coordinates to the device.
     */
    static String getAnchorFraction(List<Point2D> points, AffineTransform at) {
+      return getAnchorFraction(points, at, HEAD_LENGTH, HEAD_HALF_WIDTH);
+   }
+
+   /**
+    * Get where the tooltip tail of an arrow with a head of this size points (see
+    * {@link #getAnchorFraction(List, AffineTransform)}).
+    */
+   private static String getAnchorFraction(List<Point2D> points, AffineTransform at,
+                                           double headLength, double headHalfWidth)
+   {
       Point2D a = null;
       Point2D b = null;
       double longest = 0;
@@ -324,8 +357,8 @@ public final class LinkVO extends ElementVO {
          return null;
       }
 
-      Path2D drawn = createPath(points, HEAD_LENGTH);
-      drawn.append(createHead(points), false);
+      Path2D drawn = createPath(points, headLength);
+      drawn.append(createHead(points, headLength, headHalfWidth), false);
       Rectangle2D box = at.createTransformedShape(drawn).getBounds2D();
 
       if(box.getWidth() <= 0 || box.getHeight() <= 0) {
@@ -591,6 +624,10 @@ public final class LinkVO extends ElementVO {
    private static final float LINE_WIDTH = 1.25f;
    private static final double HEAD_LENGTH = 5;
    private static final double HEAD_HALF_WIDTH = 3;
+   // a link on the Gantt critical path: a bolder line with a matching head
+   private static final float CRITICAL_LINE_WIDTH = 2.4f;
+   private static final double CRITICAL_HEAD_LENGTH = 8;
+   private static final double CRITICAL_HEAD_HALF_WIDTH = 4.5;
    // the width of a segment's hit region
    private static final double HIT_WIDTH = 5;
 

@@ -273,6 +273,7 @@ public abstract class ChartInfoModelBuilder {
          model.setBaselineColor(ganttInfo.getBaselineColor() == null ? null :
                                    "#" + Tool.colorToHTMLString(ganttInfo.getBaselineColor()));
          model.setBaselineFollowsBar(ganttInfo.isBaselineFollowsBar());
+         model.setShowCriticalPath(ganttInfo.isShowCriticalPath());
       }
 
       model.setSupportsPathField(cinfo.supportsPathField());
@@ -463,6 +464,7 @@ public abstract class ChartInfoModelBuilder {
          ganttInfo.setLagField(refService.pasteChartRef(ocinfo, model.getLagField()));
          ganttInfo.setBaselineColor(getBaselineColor(model.getBaselineColor()));
          ganttInfo.setBaselineFollowsBar(model.isBaselineFollowsBar());
+         ganttInfo.setShowCriticalPath(model.isShowCriticalPath());
       }
 
       ncinfo.setPathField(refService.pasteChartRef(ocinfo, model.getPathField()));
