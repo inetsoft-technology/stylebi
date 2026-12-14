@@ -157,6 +157,46 @@ public final class SeriesKey implements Serializable {
       return v == null ? measure(m) : null;
    }
 
+   /**
+    * @return the key with a renamed column in its measure and field, or this key when neither
+    * uses the column. The value is never changed.
+    */
+   public SeriesKey renameColumn(String oldName, String newName) {
+      String naggregate = renameColumn(aggregate, oldName, newName);
+      String nfield = renameColumn(field, oldName, newName);
+
+      if(Objects.equals(naggregate, aggregate) && Objects.equals(nfield, field)) {
+         return this;
+      }
+
+      return new SeriesKey(naggregate, nfield, value);
+   }
+
+   // swaps the column among the arguments of a wrapped name such as First(Sales, OrderDate),
+   // keeping any prefix and the formula name, or in a bare name
+   private static String renameColumn(String name, String oldName, String newName) {
+      if(name == null) {
+         return null;
+      }
+
+      int open = name.indexOf('(');
+      int close = name.lastIndexOf(')');
+
+      if(open <= 0 || close != name.length() - 1 || close < open) {
+         return name.equals(oldName) ? newName : name;
+      }
+
+      String[] args = name.substring(open + 1, close).split(", ", -1);
+
+      for(int i = 0; i < args.length; i++) {
+         if(args[i].equals(oldName)) {
+            args[i] = newName;
+         }
+      }
+
+      return name.substring(0, open + 1) + String.join(", ", args) + ")";
+   }
+
    private static String encode(String text) {
       return URLEncoder.encode(text, StandardCharsets.UTF_8);
    }

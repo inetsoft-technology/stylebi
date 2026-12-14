@@ -79,6 +79,37 @@ class SeriesKeyTest {
    }
 
    @Test
+   void renameColumn() {
+      assertEquals(SeriesKey.measure("Sum(Revenue)"),
+                   SeriesKey.measure("Sum(Sales)").renameColumn("Sales", "Revenue"));
+      assertEquals(SeriesKey.measure("Revenue"),
+                   SeriesKey.measure("Sales").renameColumn("Sales", "Revenue"));
+      assertEquals(SeriesKey.value("Sum(Revenue)", "Region", "East"),
+                   SeriesKey.value("Sum(Sales)", "Region", "East").renameColumn("Sales", "Revenue"));
+      assertEquals(SeriesKey.value("Year(ShipDate)", "2024"),
+                   SeriesKey.value("Year(OrderDate)", "2024").renameColumn("OrderDate", "ShipDate"));
+
+      assertEquals(SeriesKey.measure("First(Revenue, OrderDate)"),
+                   SeriesKey.measure("First(Sales, OrderDate)").renameColumn("Sales", "Revenue"));
+      assertEquals(SeriesKey.measure("First(Sales, ShipDate)"),
+                   SeriesKey.measure("First(Sales, OrderDate)")
+                      .renameColumn("OrderDate", "ShipDate"));
+      assertEquals(SeriesKey.measure("NthLargest(Revenue, 2)"),
+                   SeriesKey.measure("NthLargest(Sales, 2)").renameColumn("Sales", "Revenue"));
+      assertEquals(SeriesKey.measure("Count(Qty)"),
+                   SeriesKey.measure("Count(Count)").renameColumn("Count", "Qty"));
+      assertEquals(SeriesKey.measure("Sum(Revenue)"),
+                   SeriesKey.measure("Sum(m)").renameColumn("m", "Revenue"));
+
+      SeriesKey byValue = SeriesKey.value("Region", "Sales");
+      assertSame(byValue, byValue.renameColumn("Sales", "Revenue"));
+
+      SeriesKey other = SeriesKey.measure("Sum(Profit)");
+      assertSame(other, other.renameColumn("Sales", "Revenue"));
+      assertSame(other, other.renameColumn("Sales", "Sales"));
+   }
+
+   @Test
    void textUsesTheDataString() {
       assertNull(SeriesKey.text(null));
       assertEquals("West", SeriesKey.text("West"));
