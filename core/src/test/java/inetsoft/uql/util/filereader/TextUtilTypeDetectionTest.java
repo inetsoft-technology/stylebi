@@ -126,8 +126,8 @@ class TextUtilTypeDetectionTest {
       // ISO T separator, with and without a zone
       "2026-02-05T14:30:00+01:00|timeInstant|yyyy-MM-dd'T'HH:mm:ssXXX",
       "2026-02-05T14:30:00-05:00|timeInstant|yyyy-MM-dd'T'HH:mm:ssXXX",
-      "2026-02-05T14:30:00.123+01:00|timeInstant|yyyy-MM-dd'T'HH:mm:ss.SXXX",
-      "2026-02-05T14:30:00.5Z|timeInstant|yyyy-MM-dd'T'HH:mm:ss.SXXX",
+      "2026-02-05T14:30:00.123+01:00|timeInstant|yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
+      "2026-02-05T14:30:00.5Z|timeInstant|yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
       "2026-02-05T14:30:00Z|timeInstant|yyyy-MM-dd'T'HH:mm:ssXXX",
       "2026-02-05T14:30:00+0100|timeInstant|yyyy-MM-dd'T'HH:mm:ssXX",
       "2026-02-05T14:30:00+01|timeInstant|yyyy-MM-dd'T'HH:mm:ssX",
@@ -153,9 +153,9 @@ class TextUtilTypeDetectionTest {
       "2026-02-05 14:30 ABC|date|yyyy-MM-dd",
       // z reads UTC but not the +01:00 after it
       "2026-02-05 14:30 UTC+01:00|date|yyyy-MM-dd",
-      // SimpleDateFormat reads every fraction digit as milliseconds, so 4-9 digits are not read
-      "2026-02-05 14:30:00.123456|date|yyyy-MM-dd",
-      "2026-02-05T14:30:00.123456+01:00|date|yyyy-MM-dd",
+      // a fraction of 4-9 digits is read to milliseconds (the extra digits are truncated)
+      "2026-02-05 14:30:00.123456|timeInstant|yyyy-MM-dd HH:mm:ss.SSS",
+      "2026-02-05T14:30:00.123456+01:00|timeInstant|yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
       "2026-02-05 hello|date|yyyy-MM-dd",
       "2026-02-05Thello|date|yyyy-MM-dd",
       // a time on its own with a zone

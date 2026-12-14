@@ -26,6 +26,8 @@ import inetsoft.uql.text.TextOutput;
 import inetsoft.util.Tool;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
@@ -79,7 +81,7 @@ class IsoDateTimeTypingTest {
    @Test
    void isoDateTimeShapesKeepTheirTime() throws Exception {
       assertInstant("2026-02-05T13:30:00.123Z",
-                    readOne("2026-02-05T14:30:00.123+01:00", "yyyy-MM-dd'T'HH:mm:ss.SXXX"));
+                    readOne("2026-02-05T14:30:00.123+01:00", "yyyy-MM-dd'T'HH:mm:ss.SSSXXX"));
       assertInstant("2026-02-05T14:30:00Z",
                     readOne("2026-02-05T14:30:00Z", "yyyy-MM-dd'T'HH:mm:ssXXX"));
       assertInstant("2026-02-05T13:30:00Z",
@@ -136,7 +138,7 @@ class IsoDateTimeTypingTest {
       Column col = read(file.toString(), 1);
 
       assertEquals(XSchema.TIME_INSTANT, col.type);
-      assertEquals("yyyy-MM-dd'T'HH:mm:ssXXX", col.format);
+      assertEquals("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", col.format);
       assertEquals(16, col.values.size());
       assertInstant("2026-02-05T13:30:00Z", col.values.get(0));
 
@@ -147,6 +149,95 @@ class IsoDateTimeTypingTest {
       assertInstant("2026-02-05T13:30:00Z", col.values.get(13));
       assertInstant("2026-02-06T09:00:00Z", col.values.get(14));
       assertInstant("2026-02-07T15:15:00.250Z", col.values.get(15));
+   }
+
+   // Bug #83918: a fraction of 1-9 digits is a decimal, kept to milliseconds (extra digits are cut)
+   @ParameterizedTest(name = "{0} digits, {1}")
+   @MethodSource("fractionCases")
+   void fractionOfAnyWidthKeepsTheTime(int digits, String suffix) throws Exception {
+      String fraction = "123456789".substring(0, digits);
+      String value = "2026-02-05T14:30:00." + fraction + suffix;
+      String millis = (fraction + "000").substring(0, 3);
+      String format = "yyyy-MM-dd'T'HH:mm:ss.SSS" + (suffix.isEmpty() ? "" : "XXX");
+      Object parsed = readOne(value, format);
+
+      if(suffix.isEmpty()) {
+         assertLocal(LocalDateTime.of(2026, 2, 5, 14, 30, 0, Integer.parseInt(millis) * 1_000_000),
+                     parsed);
+      }
+      else {
+         String hour = "Z".equals(suffix) ? "14" : "13";
+         assertInstant("2026-02-05T" + hour + ":30:00." + millis + "Z", parsed);
+      }
+   }
+
+   static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> fractionCases() {
+      List<org.junit.jupiter.params.provider.Arguments> list = new ArrayList<>();
+
+      for(int digits : new int[] { 1, 2, 3, 4, 6, 9 }) {
+         for(String suffix : new String[] { "Z", "+01:00", "" }) {
+            list.add(org.junit.jupiter.params.provider.Arguments.of(digits, suffix));
+         }
+      }
+
+      return list.stream();
+   }
+
+   @Test
+   void fractionsOfDifferentWidthsInOneColumn() throws Exception {
+      Column col = read("Id;At\n1;2026-02-05T14:30:00.123Z\n2;2026-02-05T14:30:00.123456Z\n", 1);
+      assertEquals(XSchema.TIME_INSTANT, col.type);
+      assertEquals("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", col.format);
+      assertInstant("2026-02-05T14:30:00.123Z", col.values.get(0));
+      assertInstant("2026-02-05T14:30:00.123Z", col.values.get(1));
+
+      col = read("Id;At\n1;2026-02-05T14:30:00.5Z\n2;2026-02-05T14:30:00.123456789+01:00\n", 1);
+      assertInstant("2026-02-05T14:30:00.500Z", col.values.get(0));
+      assertInstant("2026-02-05T13:30:00.123Z", col.values.get(1));
+   }
+
+   // whole-second rows of a fractional column are read, whichever comes first
+   @Test
+   void rowsWithoutAFractionInAFractionalColumn() throws Exception {
+      Column col = read("Id;At\n1;2026-02-05 14:30:00\n2;2026-02-06 14:30:00.123456\n", 1);
+      assertEquals("yyyy-MM-dd HH:mm:ss.SSS", col.format);
+      assertLocal(LocalDateTime.of(2026, 2, 5, 14, 30), col.values.get(0));
+      assertLocal(LocalDateTime.of(2026, 2, 6, 14, 30, 0, 123_000_000), col.values.get(1));
+
+      col = read("Id;At\n1;2026-02-06 14:30:00.123456\n2;2026-02-05 14:30:00\n", 1);
+      assertLocal(LocalDateTime.of(2026, 2, 6, 14, 30, 0, 123_000_000), col.values.get(0));
+      assertLocal(LocalDateTime.of(2026, 2, 5, 14, 30), col.values.get(1));
+   }
+
+   // Python isoformat() leaves the fraction out when it is zero, so the first row has none
+   @Test
+   void zoneColumnWhoseFirstRowHasNoFraction() throws Exception {
+      for(String order : new String[] { "1;2026-02-05T14:30:00Z\n2;2026-02-05T14:30:00.123456Z\n",
+                                        "1;2026-02-05T14:30:00.123456Z\n2;2026-02-05T14:30:00Z\n" })
+      {
+         Column col = read("Id;At\n" + order, 1);
+         assertEquals(XSchema.TIME_INSTANT, col.type);
+         assertEquals("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", col.format);
+         assertEquals(2, col.values.size());
+
+         for(Object value : col.values) {
+            Date date = assertInstanceOf(Date.class, value);
+            long millis = date.getTime() % 1000;
+            assertTrue(millis == 0 || millis == 123);
+            assertEquals(Instant.parse("2026-02-05T14:30:00Z").getEpochSecond(),
+                         Math.floorDiv(date.getTime(), 1000));
+         }
+      }
+   }
+
+   // a fraction directly after the minutes is not read as seconds (it would be 2 minutes off)
+   @Test
+   void fractionAfterMinutesIsNotSeconds() throws Exception {
+      Column col = read("Id;At\n1;2026-02-05T14:30.123456Z\n", 1);
+      assertEquals(XSchema.DATE, col.type);
+      assertEquals("yyyy-MM-dd", col.format);
+      col = read("Id;At\n1;5:30.123456\n", 1);
+      assertEquals(XSchema.STRING, col.type);
    }
 
    private Object readOne(String value, String expectedFormat) throws Exception {
@@ -167,7 +258,8 @@ class IsoDateTimeTypingTest {
 
       TextOutput headerOutput = createOutput();
       XTypeNode header = reader.importHeader(
-         new ByteArrayInputStream(bytes), "UTF-8", headerOutput, false, true);
+         new ByteArrayInputStream(bytes), "UTF-8", headerOutput, false, true,
+         DelimitedFileReader.TYPE_ROWS);
 
       TextOutput output = createOutput();
       XSelection spec = new XSelection();
