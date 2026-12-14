@@ -249,7 +249,7 @@ public final class RichTitleResolver {
    }
 
    // a symbol ignores the rule's font
-   private static Font font(TitleRun run, VSCompositeFormat titleFormat, boolean useRule) {
+   static Font font(TitleRun run, VSCompositeFormat titleFormat, boolean useRule) {
       RunHighlight match = useRule ? run.getMatch() : null;
       Font font = match != null && match.getFont() != null ? match.getFont() : run.getFont();
 
