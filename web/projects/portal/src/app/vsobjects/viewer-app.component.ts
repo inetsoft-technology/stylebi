@@ -384,6 +384,9 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    @Input() fullScreen: boolean = false;
    @Input() inPortal = false; // currently opened as child route of portal
    @Input() inDashboard = false; // currently opened in the dashboard tab of portal
+   // opened as a drill or hyperlink page tab: its runtime belongs to that link (parameters, drill
+   // source) and is always closed with the tab, never kept for a later plain open of the asset
+   @Input() inDrillTab = false;
    @Input()
    get tabsHeight(): number {
       return this._tabsHeight;
@@ -2391,6 +2394,10 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
     * repository tree reopen the same runtime). No key means the runtime is always closed.
     */
    private get parkKey(): string | null {
+      if(this.inDrillTab) {
+         return null;
+      }
+
       if(this.inDashboard) {
          return this.dashboardName || null;
       }
@@ -3954,6 +3961,11 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    }
 
    private openComposer(vsId: string, deployed: boolean = false): void {
+      // the design is about to change; a kept runtime would show the old one
+      if(this.parkKey) {
+         this.dashboardTabState.release(this.parkKey);
+      }
+
       const composerUrl = "composer";
       // The asset ID may be partially URL encoded. Decode it and then re-encode it.
       let params: HttpParams = new HttpParams()
