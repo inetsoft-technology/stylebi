@@ -138,7 +138,11 @@ describe("AI assistant panel (PR18 Task 1)", () => {
          selector: `${DARK} .ai-assistant-panel.bottom-mode`,
          body: "border-top-color: var(--inet-default-border-color); box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.5);",
       },
-      { selector: `${DARK} .panel-header`, body: "border-bottom-color: var(--inet-default-border-color);" },
+      // AI2: the title takes the shell's text colour back from the vendor's CssBaseline body colour
+      {
+         selector: `${DARK} .panel-header`,
+         body: "border-bottom-color: var(--inet-default-border-color); color: var(--inet-text-color);",
+      },
       { selector: `${DARK} .panel-action-btn:hover`, body: "background: var(--inet-overlay-hover-bg-color);" },
       { selector: `${DARK} .resize-handle:hover::after`, body: "background: var(--inet-overlay-hover-bg-color);" },
    ];
@@ -148,7 +152,13 @@ describe("AI assistant panel (PR18 Task 1)", () => {
       selector: `${DARK} .panel-action-btn:focus-visible`,
       body: "box-shadow: 0 0 0 2px var(--inet-focus-ring-color);",
    };
-   const ALL_DARK: Rule[] = [...DARK_RULES, FOCUS_RULE];
+
+   // AI2: the vendor's error and loading screens (classless, light DOM); never the chat view #assistant-root
+   const VENDOR_RULE: Rule = {
+      selector: `${DARK} ::ng-deep ai-assistant > div:not(#assistant-root)`,
+      body: "color: var(--inet-text-color);",
+   };
+   const ALL_DARK: Rule[] = [...DARK_RULES, FOCUS_RULE, VENDOR_RULE];
 
    const sorted = (rules: Rule[]): Rule[] =>
       [...rules].sort((a, b) => a.selector.localeCompare(b.selector) || a.body.localeCompare(b.body));
@@ -191,6 +201,33 @@ describe("AI assistant panel (PR18 Task 1)", () => {
       expect(css, "never the outline token").not.toContain("--inet-focus-ring-outline");
    });
 
+   it("gives the title and the vendor's error screen the shell's text colour in the dark shell", () => {
+      expect(only(VENDOR_RULE.selector)).toBe(VENDOR_RULE.body);
+      expect(only(`${DARK} .panel-header`))
+         .toBe("border-bottom-color: var(--inet-default-border-color); color: var(--inet-text-color);");
+
+      // the light header sets no colour: the dark one has nothing to outrank but the inherited body colour
+      expect(only(".panel-header"), "the light header's colour").not.toMatch(/(^|;\s*)color:/);
+      expect(only(".panel-title"), "the light title's colour").not.toMatch(/(^|;\s*)color:/);
+
+      // encapsulated, the vendor rule still needs .shell-dark on (or above) the host and never reaches
+      // #assistant-root; ::ng-deep leaves ai-assistant and its div unscoped
+      const scoped = rulesOf(encapsulateStyle(css, "c"));
+      const vendor = scoped[compiled.findIndex(r => r.selector === VENDOR_RULE.selector)];
+      expect(vendor, "the scoped vendor rule").toBeDefined();
+      expect(vendor.body).toBe(VENDOR_RULE.body);
+      expect(selectorsOf(vendor.selector)).toEqual([
+         ".shell-dark[_nghost-c] ai-assistant > div:not(#assistant-root)",
+         ".shell-dark [_nghost-c] ai-assistant > div:not(#assistant-root)",
+      ]);
+
+      for(const s of selectorsOf(vendor.selector)) {
+         expect(s).toContain(".shell-dark");
+         expect(s).toContain(":not(#assistant-root)");
+         expect(s).not.toContain("ng-deep");
+      }
+   });
+
    it("outranks the light rules once encapsulated", () => {
       const scoped = rulesOf(encapsulateStyle(css, "c"));
       expect(scoped.length, "encapsulation keeps one rule per rule").toBe(compiled.length);
@@ -205,6 +242,16 @@ describe("AI assistant panel (PR18 Task 1)", () => {
 
       for(const rule of darkRules) {
          const i = compiled.indexOf(rule);
+
+         // the vendor rule has no light counterpart and outranks only an inherited colour
+         if(rule.selector === VENDOR_RULE.selector) {
+            for(const s of selectorsOf(scoped[i].selector)) {
+               expect(s, "names .shell-dark and the host attribute").toMatch(/\.shell-dark.*\[_nghost-c\]/);
+            }
+
+            continue;
+         }
+
          // the focus rule has no light counterpart; it must beat the button's own light rule
          const lightSelector = rule.selector === DARK ? ":host"
             : rule.selector === FOCUS_RULE.selector ? ".panel-action-btn" : rule.selector.slice(DARK.length + 1);

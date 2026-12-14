@@ -219,8 +219,17 @@
     box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.5);
   }
 
+  // While the vendor component is mounted, its MUI CssBaseline sets the page body's text near-black,
+  // and the panel title and the vendor's error and loading screens inherit it (1.2:1 on #1C1B1F).
+  // These two set the shell's text colour back. The chat view (#assistant-root) draws light surfaces
+  // that rely on that near-black, so it is left alone.
   .panel-header {
     border-bottom-color: var(--inet-default-border-color);
+    color: var(--inet-text-color);
+  }
+
+  ::ng-deep ai-assistant > div:not(#assistant-root) {
+    color: var(--inet-text-color);
   }
 
   .panel-action-btn:hover {
