@@ -1699,20 +1699,31 @@ public class XSelection implements java.io.Serializable, java.lang.Cloneable {
          return str;
       }
 
+      // the seconds are the last ":dd:dd" (an earlier one can be a colon separated date)
       Matcher m = SECONDS_FRACTION.matcher(str);
+      int start = -1;
+      int end = -1;
+      String seconds = null;
+      String fraction = null;
 
-      if(!m.find()) {
+      while(m.find()) {
+         start = m.start();
+         end = m.end();
+         seconds = m.group(1);
+         fraction = m.group(2);
+      }
+
+      if(seconds == null) {
          return str;
       }
 
-      String fraction = m.group(2) == null ? "" : m.group(2);
-      fraction = (fraction + "000").substring(0, 3);
-      return str.substring(0, m.start()) + m.group(1) + "." + fraction + str.substring(m.end());
+      fraction = ((fraction == null ? "" : fraction) + "000").substring(0, 3);
+      return str.substring(0, start) + seconds + "." + fraction + str.substring(end);
    }
 
    private static final Pattern MILLIS_FORMAT = Pattern.compile("mm:ss\\.SSS(?!S)");
-   private static final Pattern SECONDS_FRACTION =
-      Pattern.compile("(:[0-9]{2}:[0-9]{2})(?:\\.([0-9]{1,9}))?(?![0-9])");
+   private static final Pattern SECONDS_FRACTION = Pattern.compile(
+      "(:[0-9]{2}:[0-9]{2})(?:\\.([0-9]{1,9})(?![0-9])|(?![0-9]|\\.[0-9]))");
 
    private static final Logger LOG =
       LoggerFactory.getLogger(XSelection.class);

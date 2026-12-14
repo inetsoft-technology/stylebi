@@ -17,6 +17,7 @@
  */
 package inetsoft.uql.util.filereader;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -27,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Bug #83918: a fraction-less and a fractional variant of one date-time shape merge to the
  * fractional format, whichever row comes first.
  */
+@Tag("core")
 class ColumnTypeMergerFractionTest {
    @Test
    void fractionVariant() {
