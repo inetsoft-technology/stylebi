@@ -147,10 +147,11 @@ describe("AI assistant panel (PR18 Task 1)", () => {
       { selector: `${DARK} .resize-handle:hover::after`, body: "background: var(--inet-overlay-hover-bg-color);" },
    ];
 
-   // M1: the action buttons' keyboard focus, the shell's button ring (_bootstrap-override.scss:1133-1138)
+   // M1: the action buttons' keyboard focus, the shell's button ring (_bootstrap-override.scss:1133-1138),
+   // at full strength (8.47:1 on #1C1B1F): opacity 1 lifts the button's resting .7, as hover does
    const FOCUS_RULE: Rule = {
       selector: `${DARK} .panel-action-btn:focus-visible`,
-      body: "box-shadow: 0 0 0 2px var(--inet-focus-ring-color);",
+      body: "box-shadow: 0 0 0 2px var(--inet-focus-ring-color); opacity: 1;",
    };
 
    // AI2: the vendor's error and loading screens (classless, light DOM); never the chat view #assistant-root
