@@ -111,6 +111,7 @@ import inetsoft.web.wiz.service.TabularEndpointBindingSupport;
 import inetsoft.web.wiz.service.TabularQueryContractSupport;
 import inetsoft.web.wiz.script.PaneScopeService;
 import inetsoft.web.wiz.viewsheet.SheetOpenService;
+import inetsoft.web.wiz.viewsheet.RuntimeDataReset;
 import inetsoft.web.wiz.viewsheet.StaleViewsheetReloader;
 import inetsoft.web.wiz.worksheet.model.WorksheetModel;
 import inetsoft.web.wiz.worksheet.model.WorksheetPropertiesModel;
@@ -3179,7 +3180,8 @@ public class WorksheetAgentController {
          // match a renamed table/column. There is no human present in an MCP session to answer
          // that dialog, so default to "yes, update" unconditionally. This only rewrites the
          // STORED dependents: an already-open runtime keeps its in-memory binding, and
-         // resetRuntime() never re-reads storage (Bug #78662), so the loop below reloads clean
+         // resetRuntime() never re-reads the viewsheet from storage (Bug #78662), so the loop below reloads
+         // clean
          // saved runtimes from storage and reports the rest as stale.
          RenameDependencyInfo dinfo = DependencyTransformer.createRenameInfo(rws);
 
@@ -3303,7 +3305,9 @@ public class WorksheetAgentController {
     * Brings the connected viewsheet runtimes in line with their base worksheet after a save
     * (Bug #78662). Every cascade that rewrites a stored dependent while an agent holds it open
     * (table rename, column rename, Save-As overwrite) leaves the runtime's in-memory sheet
-    * behind, because {@link RuntimeViewsheet#resetRuntime()} never re-reads storage.
+    * behind, because {@link RuntimeViewsheet#resetRuntime()} never re-reads the viewsheet from
+    * storage (it re-reads the base worksheet but keeps the per-assembly data, which
+    * {@link RuntimeDataReset} drops).
     *
     * <p>When {@code reload} is set, a saved runtime with no unsaved edits is replaced from
     * storage (same runtime id, undo history restarted, paired browser refreshed). A runtime with
@@ -3327,7 +3331,7 @@ public class WorksheetAgentController {
          if(!WorksheetRenameNotice.keepsSessionAndReports(
             StaleViewsheetReloader.isDesignSession(rvs), reload, renames))
          {
-            rvs.resetRuntime();
+            RuntimeDataReset.resetRuntimeAndData(rvs);
             continue;
          }
 
@@ -3349,7 +3353,7 @@ public class WorksheetAgentController {
                if(!StaleViewsheetReloader.reload(rvs, worksheetService.getAssetRepository())) {
                   reason = "the viewsheet's layouts have edits that are not saved (a saved " +
                      "layout is compared with the stored copy, so only unsaved edits count)";
-                  rvs.resetRuntime();
+                  RuntimeDataReset.resetRuntimeAndData(rvs);
                   Map<String, Object> item = new LinkedHashMap<>();
                   item.put("runtimeId", rvs.getID());
                   item.put("name", rvs.getEntry().toView());
@@ -3378,7 +3382,7 @@ public class WorksheetAgentController {
             }
          }
 
-         rvs.resetRuntime();
+         RuntimeDataReset.resetRuntimeAndData(rvs);
          Map<String, Object> item = new LinkedHashMap<>();
          item.put("runtimeId", rvs.getID());
          item.put("name", rvs.getEntry() == null ? null : rvs.getEntry().toView());
