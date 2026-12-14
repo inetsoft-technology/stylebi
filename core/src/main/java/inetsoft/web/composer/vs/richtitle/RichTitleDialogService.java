@@ -156,7 +156,7 @@ public class RichTitleDialogService {
          copy.getTitleHeightValue());
       model.setSample(RichTitleSample.isCut(box, objectId));
       model.setPlainValue(RichTitleText.plainValue(rich, titleFormat));
-      model.setFlatText(RichTitleText.flatten(rich, titleFormat));
+      model.setFlatText(RichTitleText.flatten(rich, titleFormat, copy.getRunTranslator()));
       model.setRuns(runPreviews(rich));
 
       List<ChartSeriesTable.Entry> entries = legendEntries(table);
@@ -167,7 +167,7 @@ public class RichTitleDialogService {
       // the field's placeholder, so without the author's own sentence
       RichTitle generated = rich.clone();
       generated.setAltTextValue(null);
-      model.setSpoken(RichTitleSpeech.sentence(generated, titleFormat));
+      model.setSpoken(RichTitleSpeech.sentence(generated, titleFormat, copy.getRunTranslator()));
       model.setFootnoteNote(rich.isInfoFootnote() && hasShownInfo(rich));
       return model;
    }

@@ -55,11 +55,13 @@ import inetsoft.uql.viewsheet.internal.richtitle.ResolvedFootnote;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFootnote;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleLocalization;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleResolver;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedTitleCache;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleSpeech;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleText;
 import inetsoft.uql.viewsheet.internal.richtitle.RunContent;
+import inetsoft.uql.viewsheet.internal.richtitle.RunTranslator;
 import inetsoft.uql.viewsheet.internal.richtitle.SeriesColors;
 import inetsoft.uql.viewsheet.internal.richtitle.TextMeasurer;
 import inetsoft.util.*;
@@ -3536,11 +3538,20 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       RichTitle rich = titleInfo.getRichTitle();
 
       if(rich != null) {
-         return RichTitleText.flatten(rich, getFormatInfo().getFormat(TITLEPATH, false));
+         return RichTitleText.flatten(rich, getFormatInfo().getFormat(TITLEPATH, false),
+                                      getRunTranslator());
       }
 
       return titleInfo.getTitle(getFormatInfo().getFormat(TITLEPATH),
                                 getViewsheet(), getName());
+   }
+
+   /**
+    * Get the translator of the chart's text IDs for its rich title runs.
+    * @return the translator, which leaves every run as it is when the chart has no text IDs.
+    */
+   public RunTranslator getRunTranslator() {
+      return RichTitleLocalization.translator(getViewsheet(), getName());
    }
 
    /**
@@ -3552,7 +3563,8 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
          return null;
       }
 
-      return RichTitleSpeech.sentence(getRichTitle(), getFormatInfo().getFormat(TITLEPATH, false));
+      return RichTitleSpeech.sentence(getRichTitle(), getFormatInfo().getFormat(TITLEPATH, false),
+                                      getRunTranslator());
    }
 
    /**
@@ -3671,7 +3683,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       Insets insets = getRichTitleInsets(titleFormat);
       int minHeight = VSDensityDefaults.titleHeight(VizContext.of(this));
       Map<String, RunContent> content = RichTitleResolver.content(
-         rt, titleFormat, dark, getSeriesColors(), export);
+         rt, titleFormat, dark, getSeriesColors(), export, getRunTranslator());
 
       synchronized(this) {
          if(richTitleCache == null) {
@@ -3725,7 +3737,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       }
 
       VSCompositeFormat titleFormat = getFormatInfo().getFormat(TITLEPATH, false);
-      List<RichTitleFootnote.Note> notes = RichTitleFootnote.notes(rt, titleFormat);
+      List<RichTitleFootnote.Note> notes = RichTitleFootnote.notes(rt, titleFormat, getRunTranslator());
 
       if(notes.isEmpty()) {
          return null;

@@ -44,6 +44,7 @@ import inetsoft.uql.viewsheet.ChartVSAssembly;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.uql.viewsheet.VSDimensionRef;
 import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.ViewsheetInfo;
 import inetsoft.uql.viewsheet.graph.ChartDescriptor;
 import inetsoft.uql.viewsheet.graph.LegendDescriptor;
 import inetsoft.uql.viewsheet.graph.LegendsDescriptor;
@@ -55,6 +56,8 @@ import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizContext;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
+import inetsoft.util.Catalog;
+import inetsoft.util.ConfigurationContext;
 import inetsoft.web.viewsheet.controller.chart.VSChartLegendsVisibilityService;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
 import org.junit.jupiter.api.*;
@@ -71,6 +74,7 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -739,6 +743,43 @@ class RichTitleDialogServiceTest {
       assertFalse(preview(plain).isFootnoteNote(), "no info symbol");
    }
 
+   @Test
+   void previewTranslatesItsTitleLineAndSentence() throws Exception {
+      String key = Catalog.class.getName() + ".catalogGetter";
+      Object previous = ConfigurationContext.getContext().get(key);
+      Catalog.CatalogGetter before = Catalog.getCatalogGetter();
+      Catalog.setCatalogGetter((user, type) -> Catalog.REPORT.equals(type) ?
+         Catalog.getResCatalog(TEST_BUNDLE, Locale.ENGLISH) : before.getCatalog(user, type));
+
+      try {
+         ViewsheetInfo ids = composer.getRuntimeViewsheet().getViewsheet().getViewsheetInfo();
+         ids.setLocalID(CHART + "^_^Title", "rtTitle");
+         ids.setLocalID(CHART + "^_^Run.r2", "rtRun");
+         RichTitleDraft draft = draftWith(runNode("text", "r2", " vs Q2"));
+
+         RichTitlePreviewModel model = preview(draft);
+
+         String drawn = resolvedRuns(model).stream().map(r -> r.getText() == null ? "" : r.getText())
+            .reduce("", String::concat);
+         assertTrue(drawn.contains("Umsatz"), drawn);
+         assertTrue(drawn.contains("gg\u00fc. Q2"), drawn);
+         assertFalse(drawn.contains("Revenue") || drawn.contains("Sales"), drawn);
+         assertTrue(model.getFlatText().contains("Umsatz"), model.getFlatText());
+         assertTrue(model.getFlatText().contains("gg\u00fc. Q2"), model.getFlatText());
+         assertTrue(model.getSpoken().contains("Umsatz"), model.getSpoken());
+         assertTrue(model.getSpoken().contains("gg\u00fc. Q2"), model.getSpoken());
+         assertEquals("Sales vs Q2", model.getPlainValue());
+      }
+      finally {
+         if(previous == null) {
+            ConfigurationContext.getContext().remove(key);
+         }
+         else {
+            ConfigurationContext.getContext().put(key, previous);
+         }
+      }
+   }
+
    // an aggregate with its own colour field
    private static VSChartAggregateRef aggregate(String name) {
       VSChartAggregateRef ref = new VSChartAggregateRef();
@@ -963,6 +1004,8 @@ class RichTitleDialogServiceTest {
    private static final String FIELD = "Region";
    private static final String PRESENT = "USA East";
    private static final String TABLE = "RegionalProductSales";
+   private static final String TEST_BUNDLE =
+      "inetsoft/uql/viewsheet/internal/richtitle/RichTitleTestBundle";
    private static final int SAMPLE = 100;
    private static final ObjectMapper MAPPER = new ObjectMapper();
 }
