@@ -2351,6 +2351,45 @@ public class CoreLifecycleService {
       return names;
    }
 
+   /**
+    * Tell every chart of the viewsheet that a refresh of the whole viewsheet is about to send it
+    * again. Some events change a chart in one pass and then refresh the viewsheet in another, and
+    * that second pass sends every chart, whether the first one named it or not.
+    */
+   public void sendChartReloading(RuntimeViewsheet rvs, CommandDispatcher dispatcher) {
+      Viewsheet vs = rvs.getViewsheet();
+
+      if(vs == null || rvs.getEmbedAssemblyInfo() != null) {
+         return;
+      }
+
+      Set<String> reloading = new LinkedHashSet<>();
+
+      for(Assembly assembly : vs.getAssemblies(false)) {
+         if(assembly instanceof ChartVSAssembly chart && !AnnotationVSUtil.isAnnotation(chart)) {
+            reloading.add(chart.getAbsoluteName());
+         }
+      }
+
+      if(isChartReloadCostly(reloading.size(), getChartCount(vs))) {
+         for(String chart : reloading) {
+            dispatcher.sendCommand(chart, new ChartReloadingCommand());
+         }
+      }
+   }
+
+   private static int getChartCount(Viewsheet vs) {
+      int total = 0;
+
+      for(Assembly assembly : vs.getAssemblies(true)) {
+         if(assembly instanceof ChartVSAssembly) {
+            total++;
+         }
+      }
+
+      return total;
+   }
+
    private void sendChartReloading(Viewsheet vs, String name, ChangedAssemblyList clist,
                                    boolean included, List<String> removed,
                                    CommandDispatcher dispatcher)
@@ -2361,15 +2400,7 @@ public class CoreLifecycleService {
          return;
       }
 
-      int total = 0;
-
-      for(Assembly assembly : vs.getAssemblies(true)) {
-         if(assembly instanceof ChartVSAssembly) {
-            total++;
-         }
-      }
-
-      if(isChartReloadCostly(reloading.size(), total)) {
+      if(isChartReloadCostly(reloading.size(), getChartCount(vs))) {
          for(String chart : reloading) {
             dispatcher.sendCommand(chart, new ChartReloadingCommand());
          }

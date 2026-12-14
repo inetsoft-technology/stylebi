@@ -79,6 +79,7 @@ class CoreLifecycleServiceChartReloadTest {
       rvs = mock(RuntimeViewsheet.class);
       when(rvs.getViewsheet()).thenReturn(vs);
       when(vs.getAssemblies(true)).thenAnswer(inv -> all.toArray(new Assembly[0]));
+      when(vs.getAssemblies(false)).thenAnswer(inv -> all.toArray(new Assembly[0]));
       when(rvs.getViewsheetSandbox()).thenReturn(Optional.of(box));
       dispatcher = mock(CommandDispatcher.class);
       when(dispatcher.detach()).thenReturn(dispatcher);
@@ -267,5 +268,32 @@ class CoreLifecycleServiceChartReloadTest {
 
       assertEquals(7, reloading.size());
       assertFalse(reloading.contains("Chart2"));
+   }
+
+   /** A refresh of the whole viewsheet sends every chart, so every chart is told first. */
+   @Test
+   void aWholeViewsheetRefreshTellsEveryChart() {
+      List<String> names = charts(8);
+      assembly(SelectionListVSAssembly.class, "SelList1");
+      service.sendChartReloading(rvs, dispatcher);
+
+      assertEquals(names.stream().map(n -> "C:" + n).toList(), frames);
+   }
+
+   @Test
+   void aWholeViewsheetRefreshOfASmallPageTellsNoChart() {
+      charts(3);
+      service.sendChartReloading(rvs, dispatcher);
+
+      assertEquals(List.of(), frames);
+   }
+
+   @Test
+   void aWholeViewsheetRefreshInEmbedAssemblyModeTellsNoChart() {
+      when(rvs.getEmbedAssemblyInfo()).thenReturn(mock(EmbedAssemblyInfo.class));
+      charts(8);
+      service.sendChartReloading(rvs, dispatcher);
+
+      assertEquals(List.of(), frames);
    }
 }

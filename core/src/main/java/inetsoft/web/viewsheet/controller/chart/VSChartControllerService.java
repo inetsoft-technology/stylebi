@@ -155,6 +155,13 @@ public abstract class VSChartControllerService<T extends VSChartEvent>  {
 
       try {
          String name = event.getChartName();
+
+         if((hint & VSAssembly.INPUT_DATA_CHANGED) == VSAssembly.INPUT_DATA_CHANGED) {
+            // the refresh of the whole viewsheet below sends every chart again, which the
+            // changes found by execute() may not name
+            coreLifecycleService.sendChartReloading(rvs, dispatcher);
+         }
+
          coreLifecycleService.execute(rvs, name, linkUri, hint, dispatcher);
 
          if((hint & VSAssembly.INPUT_DATA_CHANGED) == VSAssembly.INPUT_DATA_CHANGED) {
