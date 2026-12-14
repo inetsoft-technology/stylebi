@@ -24,6 +24,22 @@ body {
   width: 100vw;
 }
 
+// While <ai-assistant> is mounted, the @inetsoft-technology/ai-assistant bundle's global CssBaseline
+// (light MUI theme, no shadow root) appends `body { color: rgba(0,0,0,.87); background-color: #fff;
+// font-family: Roboto...; letter-spacing: .00938em }` to <head>, which ties with the body rule above
+// (0,0,1) and comes later, so it would replace the host's tokens (dark text on the dark shell, #84070).
+// body:has(ai-assistant) is (0,0,2): it wins regardless of injection order, but only while the component
+// exists, so a customer's own body rule is not overridden any more than the bundle already does.
+// The component keeps its own light look through the baseline in ai-assistant-dialog.component.scss.
+body:has(ai-assistant) {
+  font-family: var(--inet-font-family);
+  font-weight: var(--bs-body-font-weight, 400);
+  line-height: var(--bs-body-line-height, 1.5);
+  letter-spacing: normal;
+  color: var(--inet-text-color);
+  background-color: var(--inet-main-panel-bg-color);
+}
+
 /********************************** Border *********************************************/
 .bt-gray {
   border-top: 1px solid var(--inet-default-border-color);
