@@ -114,7 +114,13 @@ public class RuntimeViewsheet extends RuntimeSheet {
 
       Viewsheet ovs = this.vs;
       this.vs = vs;
-      this.originalVs = vs;
+      // Bug #84063: a runtime sheet is changed in place by interactions (a drill replaces the
+      // chart's date field), so the opened state must be a snapshot taken before any of them;
+      // an alias of the live viewsheet would follow every change. Design mode never reads it.
+      // clone() returns null if it fails; keep the live viewsheet then, as before, rather than
+      // leave originalVs null for saveState and the Home bookmark.
+      Viewsheet snapshot = isRuntime() ? vs.clone() : null;
+      this.originalVs = snapshot == null ? vs : snapshot;
       resetViewsheet(this.vs, ovs);
 
       this.dateCreated = System.currentTimeMillis();
@@ -125,6 +131,11 @@ public class RuntimeViewsheet extends RuntimeSheet {
       final boolean showAnnotation =
          "true".equals(UserEnv.getProperty(user, "annotation", "true"));
       this.vs.setAnnotationsVisible(showAnnotation && mode == VIEWSHEET_RUNTIME_MODE);
+
+      // the flag is not bookmark state: the snapshot Home starts from must carry it too
+      if(originalVs != this.vs) {
+         originalVs.setAnnotationsVisible(this.vs.getAnnotationsVisible());
+      }
 
       // maintain the inital viewsheet state
       if(isRuntime()) {
@@ -1093,7 +1104,9 @@ public class RuntimeViewsheet extends RuntimeSheet {
    }
 
    /**
-    * Get a copy of the viewsheet as it was opened, before any interaction.
+    * Get a copy of the viewsheet as it was opened, before any interaction. This is the authored
+    * state, taken before the default bookmark and the initial state are applied, the same base
+    * as the initial bookmark state.
     *
     * @return the authored viewsheet, or null if it is not available.
     */
