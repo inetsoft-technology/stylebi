@@ -27,7 +27,7 @@ import java.sql.Types;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Bug #83883. On PostgreSQL a Double the database types as REAL (a worksheet expression such
+ * Bugs #83883, #83951. On PostgreSQL and SQL Server a Double the database types as REAL (a worksheet expression such
  * as CAST(0.1 AS REAL)) is bound as the Float it is the text of; a double column, a value that
  * is not a Float's text and any other database keep the Double. No Spring bean is reached: the
  * helper is static and the parameter metadata is a stub.
@@ -65,9 +65,29 @@ class JDBCHandlerDoubleRealBindTest {
    }
 
    @Test
-   void notPostgreSqlKeepsDouble() {
+   void databaseThatDoesNotWidenRealKeepsDouble() {
       Double d = 0.1d;
       assertSame(d, JDBCHandler.bindDoubleAsReal(d, meta(Types.REAL), 1, false));
+   }
+
+   /**
+    * Bug #83951. SQL Server widens a REAL operand the same way and reports REAL for the
+    * parameter of every comparison operator, so the same bind applies to it (the flag is true).
+    */
+   @Test
+   void sqlServerRealParameterBindsFloat() {
+      for(double v : new double[] { 0.1d, -0.1d, 0.15d, 2.718d }) {
+         Object result = JDBCHandler.bindDoubleAsReal(v, meta(Types.REAL), 2, true);
+         assertEquals(Float.class, result.getClass(), "" + v);
+         assertEquals(Float.valueOf(Float.toString((float) v)), result, "" + v);
+      }
+
+      // exactly representable values equal either way
+      assertEquals(0.5f, JDBCHandler.bindDoubleAsReal(0.5d, meta(Types.REAL), 1, true));
+      // a float or decimal column on SQL Server keeps the Double
+      Double d = 0.1d;
+      assertSame(d, JDBCHandler.bindDoubleAsReal(d, meta(Types.FLOAT), 1, true));
+      assertSame(d, JDBCHandler.bindDoubleAsReal(d, meta(Types.DECIMAL), 1, true));
    }
 
    @Test
