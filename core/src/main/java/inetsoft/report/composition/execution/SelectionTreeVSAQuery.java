@@ -305,11 +305,11 @@ public class SelectionTreeVSAQuery extends AbstractSelectionVSAQuery {
             final String[] ppaths = new String[pnodes.size()];
             pnodes.copyInto(ppaths);
             final String ppath = pnodes.size() == 0 ? "" :
-               Tool.arrayToString(ppaths, "/") + "/CHILD_SELECTION_EXISTS";
+               Tool.arrayToString(ppaths, "/", true) + "/CHILD_SELECTION_EXISTS";
             final String[] lppaths = new String[lnodes.size()];
             lnodes.copyInto(lppaths);
             final String legacyPpath = lnodes.size() == 0 ? "" :
-               Tool.arrayToString(lppaths, "/") + "/CHILD_SELECTION_EXISTS";
+               Tool.arrayToString(lppaths, "/", true) + "/CHILD_SELECTION_EXISTS";
             final boolean siblingSelected = allSelPathsList.stream()
                .anyMatch((selPaths) -> selPaths.contains(ppath) ||
                          !ppath.equals(legacyPpath) && selPaths.contains(legacyPpath));
