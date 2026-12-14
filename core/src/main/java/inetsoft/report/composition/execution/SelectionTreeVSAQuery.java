@@ -144,6 +144,8 @@ public class SelectionTreeVSAQuery extends AbstractSelectionVSAQuery {
       // main loop, mark association status
       for(int rowIdx = 1; data.moreRows(rowIdx); rowIdx++) {
          Object[] row = new Object[refs.length];
+         // the item text comes from the raw datum, as in the selection list (bug #83898)
+         Object[] raw = new Object[refs.length];
          Format[] fmt = new Format[refs.length];
          // optimization, avoid checking if not suppressing
          // boolean blank = !suppressBlank;
@@ -156,6 +158,7 @@ public class SelectionTreeVSAQuery extends AbstractSelectionVSAQuery {
             }
 
             // blank = blank || obj == null || obj.equals("");
+            raw[refIdx] = obj;
             row[refIdx] = SelectionSet.normalize(obj);
 
             if(data instanceof TableLens) {
@@ -200,7 +203,7 @@ public class SelectionTreeVSAQuery extends AbstractSelectionVSAQuery {
             refType = (refType & DataRef.CUBE_TIME_DIMENSION) ==
                DataRef.CUBE_TIME_DIMENSION ? DataRef.CUBE_DIMENSION : refType;
             String label = VSCubeTableLens.getDisplayValue(obj, refType);
-            String value = SelectionSet.getItemValue(obj);
+            String value = SelectionSet.getItemValue(raw[refIdx]);
             SelectionValue svalue;
             String dtype = obj == null ? null : Tool.getDataType(obj.getClass());
             SelectionList slist = new SelectionList();

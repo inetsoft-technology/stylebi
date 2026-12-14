@@ -2082,6 +2082,11 @@ public class Condition extends AbstractCondition {
             // blank, kept as text
          }
       }
+      // bug #83898: a Double item that is the text of a Float (0.1) is the value of a Float (REAL)
+      // cell (0.1f), whose exact widening 0.10000000149011612 is not 0.1; other doubles are kept
+      else if(value instanceof Double && target instanceof Float && isFloatText((Double) value)) {
+         value = ((Double) value).floatValue();
+      }
       else if(value instanceof Float && target instanceof Number && !(target instanceof Float)) {
          value = toDecimalDouble((Float) value);
       }
@@ -2094,6 +2099,19 @@ public class Condition extends AbstractCondition {
       }
 
       return value;
+   }
+
+   /**
+    * Check if a double is exactly the decimal text of a float (0.1 for 0.1f), so it can be
+    * read as that float. A double that a float cannot hold (0.30000001, 16777217) is not.
+    */
+   private static boolean isFloatText(double d) {
+      if(!Double.isFinite(d)) {
+         return false;
+      }
+
+      float f = (float) d;
+      return Double.isFinite(f) && Double.valueOf(Float.toString(f)).equals(d);
    }
 
    /**
