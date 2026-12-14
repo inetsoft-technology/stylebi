@@ -44,6 +44,7 @@ import inetsoft.uql.util.XSourceInfo;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleLocalization;
 import inetsoft.util.Catalog;
 import inetsoft.util.Tool;
 import inetsoft.web.binding.command.*;
@@ -68,6 +69,7 @@ import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Component
 public class VSAssemblyInfoHandler {
@@ -1350,6 +1352,27 @@ public class VSAssemblyInfoHandler {
    }
 
    /**
+    * Get the Localization rows of a chart's rich title, keyed by child in reading order.
+    * @return the rows of a chart with an active rich title, else empty.
+    */
+   public Map<String, RichTitleLocalization.Row> getLocalizationRows(Assembly assembly) {
+      Map<String, RichTitleLocalization.Row> rows = new LinkedHashMap<>();
+
+      if(assembly instanceof ChartVSAssembly) {
+         ChartVSAssemblyInfo info =
+            (ChartVSAssemblyInfo) ((ChartVSAssembly) assembly).getVSAssemblyInfo();
+
+         if(info.isRichTitleActive()) {
+            for(RichTitleLocalization.Row row : RichTitleLocalization.rows(info.getRichTitle())) {
+               rows.put(row.child(), row);
+            }
+         }
+      }
+
+      return rows;
+   }
+
+   /**
     * Get localization components for the given assembly
     */
    public String[] getLocalizationComponents(Assembly assembly) {
@@ -1361,6 +1384,12 @@ public class VSAssemblyInfoHandler {
                                    "Secondary X Axis Title", "Secondary Y Axis Title",
                                    "Color Legend Axis Title", "Shape Legend Axis Title",
                                    "Size Legend Axis Title"};
+         String[] rich = getLocalizationRows(assembly).keySet().toArray(new String[0]);
+
+         if(rich.length > 0) {
+            childNodes = Stream.concat(Arrays.stream(childNodes), Arrays.stream(rich))
+               .toArray(String[]::new);
+         }
       }
       else if(type == Viewsheet.CROSSTAB_ASSET) {
          CrosstabVSAssembly crossTab = (CrosstabVSAssembly) assembly;

@@ -17,8 +17,11 @@
  */
 package inetsoft.web.composer.model.vs;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.io.Serializable;
 
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public class LocalizationComponent implements Serializable {
    public String getName() {
       return name;
@@ -36,6 +39,15 @@ public class LocalizationComponent implements Serializable {
       this.textId = textId;
    }
 
+   public String getLabel() {
+      return label;
+   }
+
+   public void setLabel(String label) {
+      this.label = label;
+   }
+
    private String name;
    private String textId;
+   private String label;
 }

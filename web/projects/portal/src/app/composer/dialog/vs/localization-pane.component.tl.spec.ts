@@ -52,7 +52,7 @@
  */
 
 import { NO_ERRORS_SCHEMA } from "@angular/core";
-import { render } from "@testing-library/angular";
+import { render, screen } from "@testing-library/angular";
 import { LocalizationPane } from "./localization-pane.component";
 import { LocalizationPaneModel } from "../../data/vs/localization-pane-model";
 import { LocalizationComponent } from "../../data/vs/localization-component";
@@ -439,6 +439,41 @@ describe("LocalizationPane — find", () => {
       const { comp } = await renderComponent({ localized: [c1] });
 
       expect(comp.find({ name: "myName", textId: "someOtherTextId" })).toBe(true);
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Rich title rows: seeded text ID and readable label
+// ---------------------------------------------------------------------------
+
+describe("LocalizationPane — rich title rows", () => {
+   it("addSeedsTheTextIdAndLabel", async () => {
+      const { comp, fixture, model } = await renderComponent();
+      const rich = { label: "Title: vs Q2", dataLabel: "vs Q2", leaf: true, data: "Chart1^_^Run.a" };
+      const fixed = { label: "Title", leaf: true, data: "Chart1^_^Title" };
+
+      comp.selectComponent([rich as any, fixed as any]);
+      comp.add();
+      fixture.detectChanges();
+
+      expect(model.localized).toEqual([
+         { name: "Chart1^_^Run.a", textId: "vs Q2", label: "Chart1.Title: vs Q2" },
+         { name: "Chart1^_^Title", textId: "Title", label: undefined },
+      ]);
+      expect(await screen.findByText("Chart1.Title: vs Q2")).toBeTruthy();
+      expect(await screen.findByText("Chart1.Title")).toBeTruthy();
+   });
+
+   it("shows the stored label of a row and the display name otherwise", async () => {
+      const labelled = makeLocalized("Chart1^_^Run.a", "vs Q2");
+      labelled.label = "Chart1.Title: vs Q2";
+      const { fixture } = await renderComponent({
+         localized: [labelled, makeLocalized("Chart1^_^Title", "Title")],
+      });
+      fixture.detectChanges();
+
+      expect(await screen.findByText("Chart1.Title: vs Q2")).toBeTruthy();
+      expect(await screen.findByText("Chart1.Title")).toBeTruthy();
    });
 });
 

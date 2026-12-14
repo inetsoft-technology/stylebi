@@ -103,7 +103,9 @@ export class LocalizationPane {
       for(let node of this.selectedComponents) {
          let locale: LocalizationComponent = {
             name: node.data ? node.data : node.label,
-            textId: node.label
+            textId: node.dataLabel ?? node.label,
+            label: node.dataLabel != null ?
+               String(node.data).split("^_^")[0] + "." + node.label : undefined
          };
 
          if(!this.find(locale)) {
