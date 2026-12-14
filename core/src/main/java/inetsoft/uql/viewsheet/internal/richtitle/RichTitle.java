@@ -22,6 +22,7 @@ import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.DynamicValue;
 import inetsoft.uql.viewsheet.DynamicValue2;
 import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.internal.VSUtil;
 import inetsoft.util.Tool;
 import inetsoft.util.XMLSerializable;
 import org.w3c.dom.Element;
@@ -201,6 +202,37 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
       }
 
       return list.toArray(new UserVariable[0]);
+   }
+
+   /**
+    * Renames an assembly in every expression and rule of the title.
+    */
+   public void renameDepended(String oname, String nname, Viewsheet vs) {
+      for(TitleRun run : getRuns()) {
+         rename(oname, nname, run.getDriver(), vs);
+
+         if(run instanceof TextRun) {
+            rename(oname, nname, ((TextRun) run).getValue(), vs);
+         }
+
+         if(run instanceof BadgeRun) {
+            rename(oname, nname, ((BadgeRun) run).getLeadingDriver(), vs);
+         }
+
+         if(run instanceof SymbolRun) {
+            rename(oname, nname, ((SymbolRun) run).getTooltip(), vs);
+         }
+
+         VSUtil.renameHighlightDependeds(oname, nname, run.getHighlightGroup());
+      }
+
+      rename(oname, nname, altText, vs);
+   }
+
+   private static void rename(String oname, String nname, DynamicValue value, Viewsheet vs) {
+      if(value != null) {
+         VSUtil.renameDynamicValueDepended(oname, nname, value, vs);
+      }
    }
 
    public void resetRuntimeValues() {

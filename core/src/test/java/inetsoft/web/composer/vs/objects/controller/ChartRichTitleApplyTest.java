@@ -34,6 +34,8 @@ import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.graph.aesthetic.LinearSizeFrameWrapper;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
+import inetsoft.uql.viewsheet.TextVSAssembly;
+import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.ViewsheetInfo;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
@@ -267,6 +269,54 @@ class ChartRichTitleApplyTest {
       assertNull(vinfo.getLocalID("Chart1^_^Run.a"));
       assertNull(vinfo.getLocalID("Chart1^_^Run.b"));
       assertEquals("tt", vinfo.getLocalID("Chart1^_^Title"));
+   }
+
+   @Test
+   void renamingAnAssemblyRewritesTheRichTitleExpressions() throws Exception {
+      Viewsheet vs = composer.getRuntimeViewsheet().getViewsheet();
+      TextVSAssembly text = new TextVSAssembly(vs, "Text1");
+      text.setTextValue("42");
+      vs.addAssembly(text);
+      TextRun run = new TextRun("r1", "='v=' + Text1.value");
+      run.setDriver("=Text1.value");
+      run.setHighlightGroup(RichTitleRuleFixtures.pair(Polarity.HIGHER_BETTER));
+      TitleCell cell = new TitleCell(0, 0);
+      cell.getRuns().add(run);
+      RichTitle title = new RichTitle();
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      title.getCells().add(cell);
+      info().setRichTitle(title);
+
+      assertTrue(vs.renameAssembly("Text1", "Revenue"));
+
+      TextRun after = (TextRun) info().getRichTitle().getRuns().get(0);
+      assertEquals("='v=' + Revenue.value", after.getValue().getDValue());
+      assertEquals("=Revenue.value", after.getDriver().getDValue());
+
+      VSChartModel model =
+         apply(RichTitleDrafts.fromRichTitle(info().getRichTitle()), false);
+      assertNotNull(model.getRichTitle(), "premise: the chart draws a rich title");
+      assertEquals("v=42", model.getRichTitle().getCells().get(0).getLines().get(0)
+                      .getRuns().get(0).getText());
+   }
+
+   @Test
+   void renamingTheChartMovesItsTextKeys() throws Exception {
+      ViewsheetInfo vinfo = composer.getRuntimeViewsheet().getViewsheet().getViewsheetInfo();
+      info().setRichTitle(RichTitleDrafts.toRichTitle(literalDraft("a")));
+      vinfo.setLocalID("Chart1^_^Title", "tt");
+      vinfo.setLocalID("Chart1^_^Run.a", "ta");
+
+      assertTrue(composer.getRuntimeViewsheet().getViewsheet().renameAssembly(CHART, "Chart2"));
+
+      assertEquals("tt", vinfo.getLocalID("Chart2^_^Title"));
+      assertEquals("ta", vinfo.getLocalID("Chart2^_^Run.a"));
+      assertNull(vinfo.getLocalID("Chart1^_^Title"));
+      assertNull(vinfo.getLocalID("Chart1^_^Run.a"));
+      ChartVSAssembly chart = (ChartVSAssembly)
+         composer.getRuntimeViewsheet().getViewsheet().getAssembly("Chart2");
+      assertNotNull(((ChartVSAssemblyInfo) chart.getVSAssemblyInfo()).getRichTitle());
    }
 
    private static RichTitleDraft literalDraft(String... ids) {

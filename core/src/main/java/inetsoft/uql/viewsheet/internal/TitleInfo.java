@@ -226,6 +226,10 @@ public class TitleInfo implements AssetObject {
     */
    public void renameDepended(String oname, String nname, Viewsheet vs) {
       VSUtil.renameDynamicValueDepended(oname, nname, title, vs);
+
+      if(richTitle != null) {
+         richTitle.renameDepended(oname, nname, vs);
+      }
    }
 
    /**
