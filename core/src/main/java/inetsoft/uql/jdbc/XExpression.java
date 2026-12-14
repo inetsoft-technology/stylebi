@@ -281,6 +281,21 @@ public class XExpression implements Cloneable, Serializable, XMLSerializable {
    }
 
    /**
+    * Check if this expression is the output of an aggregate of a table it mirrors (Bug #83922).
+    * A Double condition value compared with it is the double the aggregate's decimal was stored
+    * as, also when it is 2^53 or more, so it is compared in double space and bound as is
+    * instead of as its exact decimal. Read by ConditionListHandler only with
+    * {@link #isCompareAsDouble()} and only for a database that has the cast to double.
+    */
+   public boolean isAggregateOutput() {
+      return aggregateOutput;
+   }
+
+   public void setAggregateOutput(boolean aggregateOutput) {
+      this.aggregateOutput = aggregateOutput;
+   }
+
+   /**
     * Check if this expression is written as CAST(CAST(expression AS DECFLOAT(34)) AS DOUBLE)
     * in a condition (the DECFLOAT hop makes the DB2 conversion correctly rounded). It is
     * set by ConditionListHandler on a copy of the condition field (Bug #83008), and is applied
@@ -555,6 +570,7 @@ public class XExpression implements Cloneable, Serializable, XMLSerializable {
    private boolean floatAsReal; // widen a Float value, see isFloatAsReal()
    private boolean castToDouble; // see isCastToDouble()
    private boolean compareAsDouble; // compare a Double value in double space, see isCompareAsDouble()
+   private boolean aggregateOutput; // the output of a mirrored aggregate, see isAggregateOutput()
 
    private static Vector opList = new Vector();
    private static Vector functionNameList = new Vector();
