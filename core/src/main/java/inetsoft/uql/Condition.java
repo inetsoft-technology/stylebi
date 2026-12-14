@@ -2085,17 +2085,10 @@ public class Condition extends AbstractCondition {
       // bug #83898: a Double item that is the text of a Float (0.1) is the value of a Float (REAL)
       // cell (0.1f), whose exact widening 0.10000000149011612 is not 0.1; other doubles are kept
       else if(value instanceof Double && target instanceof Float) {
-         FloatNarrow narrow = floatNarrow;
-         double d = (Double) value;
+         Float narrowed = narrowToFloat((Double) value);
 
-         // the round trip depends on the condition value only, so it is done once per value
-         if(narrow == null || Double.doubleToLongBits(narrow.value) != Double.doubleToLongBits(d)) {
-            narrow = new FloatNarrow(d);
-            floatNarrow = narrow;
-         }
-
-         if(narrow.narrowed != null) {
-            value = narrow.narrowed;
+         if(narrowed != null) {
+            value = narrowed;
          }
       }
       else if(value instanceof Float && target instanceof Number && !(target instanceof Float)) {
@@ -2113,19 +2106,39 @@ public class Condition extends AbstractCondition {
    }
 
    /**
-    * The Float a Double condition value is the text of, null if it is not one.
+    * The Float a Double condition value is the text of, null if it is not one. The result
+    * depends on the value only, so it is kept per value (not per cell, not per operator).
     */
-   private static final class FloatNarrow {
-      FloatNarrow(double value) {
-         this.value = value;
-         this.narrowed = isFloatText(value) ? (Float) (float) value : null;
+   private Float narrowToFloat(Double value) {
+      Map<Double, Object> cache = floatNarrow;
+
+      if(cache == null) {
+         synchronized(this) {
+            cache = floatNarrow;
+
+            if(cache == null) {
+               cache = new java.util.concurrent.ConcurrentHashMap<>();
+               floatNarrow = cache;
+            }
+         }
       }
 
-      final double value;
-      final Float narrowed;
+      Object narrowed = cache.get(value);
+
+      if(narrowed == null) {
+         if(cache.size() > 1000) {
+            cache.clear();
+         }
+
+         narrowed = isFloatText(value) ? (Object) Float.valueOf(value.floatValue()) : NOT_FLOAT_TEXT;
+         cache.put(value, narrowed);
+      }
+
+      return narrowed instanceof Float ? (Float) narrowed : null;
    }
 
-   private transient volatile FloatNarrow floatNarrow;
+   private static final Object NOT_FLOAT_TEXT = new Object();
+   private transient volatile Map<Double, Object> floatNarrow;
 
    /**
     * Check if a double is exactly the decimal text of a float (0.1 for 0.1f), so it can be

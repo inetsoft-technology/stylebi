@@ -110,6 +110,31 @@ class ConditionDoubleValueFloatCellTest {
    }
 
    @Test
+   void multiValueOperatorsNarrowEveryValue() {
+      Condition oneOf = cond(XCondition.ONE_OF, 0.1, 2.718, 0.30000001);
+      Object[] cells = { 0.1f, 2.718f, 0.3f, 0.5f, 0.1f, 2.718f };
+      boolean[] expected = { true, true, false, false, true, true };
+
+      for(int round = 0; round < 3; round++) {
+         for(int i = 0; i < cells.length; i++) {
+            assertEquals(expected[i], oneOf.evaluate(cells[i]), "one of " + round + "/" + i);
+         }
+      }
+
+      Condition between = cond(XCondition.BETWEEN, 0.1, 2.718);
+
+      for(int round = 0; round < 3; round++) {
+         assertTrue(between.evaluate(0.1f));
+         assertTrue(between.evaluate(2.718f));
+         assertTrue(between.evaluate(1.5f));
+         assertFalse(between.evaluate(0.05f));
+         assertFalse(between.evaluate(2.8f));
+      }
+
+      assertTrue(between.clone().evaluate(0.1f));
+   }
+
+   @Test
    void nullCellDoesNotMatch() {
       assertFalse(cond(XCondition.EQUAL_TO, 0.1).evaluate((Object) null));
       assertFalse(cond(XCondition.ONE_OF, 0.1).evaluate((Object) null));
