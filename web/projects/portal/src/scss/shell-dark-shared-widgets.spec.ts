@@ -143,6 +143,13 @@ describe("AI assistant panel (PR18 Task 1)", () => {
       { selector: `${DARK} .resize-handle:hover::after`, body: "background: var(--inet-overlay-hover-bg-color);" },
    ];
 
+   // M1: the action buttons' keyboard focus, the shell's button ring (_bootstrap-override.scss:1133-1138)
+   const FOCUS_RULE: Rule = {
+      selector: `${DARK} .panel-action-btn:focus-visible`,
+      body: "box-shadow: 0 0 0 2px var(--inet-focus-ring-color);",
+   };
+   const ALL_DARK: Rule[] = [...DARK_RULES, FOCUS_RULE];
+
    const sorted = (rules: Rule[]): Rule[] =>
       [...rules].sort((a, b) => a.selector.localeCompare(b.selector) || a.body.localeCompare(b.body));
 
@@ -167,11 +174,21 @@ describe("AI assistant panel (PR18 Task 1)", () => {
       expect(only(".panel-header")).toContain("border-bottom: 1px solid rgba(0, 0, 0, 0.12);");
       expect(only(".panel-action-btn:hover")).toBe("background: rgba(0, 0, 0, 0.08); opacity: 1;");
       expect(only(".resize-handle:hover::after")).toBe("background: rgba(0, 0, 0, 0.08);");
+
+      // the light shell's missing focus indicator is a both-shell follow-up: no light focus rule here
+      expect(compiled.filter(r => !r.selector.includes("shell-dark") && r.selector.includes("focus")),
+         "light focus rules").toEqual([]);
    });
 
    it("gives the dark shell a dark frame", () => {
       const dark = compiled.filter(r => r.selector.includes("shell-dark"));
-      expect(sorted(dark), "the rules naming shell-dark").toEqual(sorted(DARK_RULES));
+      expect(sorted(dark), "the rules naming shell-dark").toEqual(sorted(ALL_DARK));
+   });
+
+   it("gives the dark action buttons the shell's keyboard focus ring", () => {
+      expect(only(FOCUS_RULE.selector)).toBe(FOCUS_RULE.body);
+      // --inet-focus-ring-outline resolves to none (_variables.scss), so the ring must be the box-shadow
+      expect(css, "never the outline token").not.toContain("--inet-focus-ring-outline");
    });
 
    it("outranks the light rules once encapsulated", () => {
@@ -184,11 +201,13 @@ describe("AI assistant panel (PR18 Task 1)", () => {
       expect(host, "the scoped dark :host rule").toBeDefined();
       expect(selectorsOf(host.selector)).toContain(".shell-dark[_nghost-c]");
       const darkRules = compiled.filter(r => r.selector.includes("shell-dark"));
-      expect(darkRules.length, "the dark rules").toBe(DARK_RULES.length);
+      expect(darkRules.length, "the dark rules").toBe(ALL_DARK.length);
 
       for(const rule of darkRules) {
          const i = compiled.indexOf(rule);
-         const lightSelector = rule.selector === DARK ? ":host" : rule.selector.slice(DARK.length + 1);
+         // the focus rule has no light counterpart; it must beat the button's own light rule
+         const lightSelector = rule.selector === DARK ? ":host"
+            : rule.selector === FOCUS_RULE.selector ? ".panel-action-btn" : rule.selector.slice(DARK.length + 1);
          const j = compiled.findIndex(r => r.selector === lightSelector);
          expect(j, `the light rule ${lightSelector}`).toBeGreaterThanOrEqual(0);
 
@@ -208,7 +227,7 @@ describe("AI assistant panel (PR18 Task 1)", () => {
       const added = addedRules(compiled, light);
 
       expect(addedRules(light, compiled), "the light rules all survive").toEqual([]);
-      expect(added.length, "rules added").toBe(DARK_RULES.length);
+      expect(added.length, "rules added").toBe(ALL_DARK.length);
 
       for(const rule of added) {
          for(const s of selectorsOf(rule.selector)) {

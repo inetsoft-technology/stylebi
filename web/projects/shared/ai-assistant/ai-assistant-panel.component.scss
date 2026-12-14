@@ -227,6 +227,13 @@
     background: var(--inet-overlay-hover-bg-color);
   }
 
+  // The panel's action buttons had no keyboard focus indicator. This is the shell's button ring
+  // (_bootstrap-override.scss:1133-1138): the link orange #F0A75A, 8.47:1 on the header #1C1B1F, and
+  // 4.79:1 as drawn at the button's resting opacity .7 (#B07D48). The light shell's is a follow-up.
+  .panel-action-btn:focus-visible {
+    box-shadow: 0 0 0 2px var(--inet-focus-ring-color);
+  }
+
   .resize-handle:hover::after {
     background: var(--inet-overlay-hover-bg-color);
   }
