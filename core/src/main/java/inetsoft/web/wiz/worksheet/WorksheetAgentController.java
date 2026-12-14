@@ -97,6 +97,7 @@ import inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy;
 import inetsoft.web.composer.ws.event.WSLayoutGraphEvent;
 import inetsoft.web.composer.ws.service.SaveWorksheetService;
 import inetsoft.web.portal.controller.database.QueryManagerService;
+import inetsoft.web.wiz.WizPermissionDeniedException;
 import inetsoft.web.wiz.WizUtil;
 import inetsoft.web.wiz.controller.WizCubeController;
 import inetsoft.web.wiz.viewsheet.WizStrictValueParser;
@@ -1128,8 +1129,7 @@ public class WorksheetAgentController {
       // Table"), mirroring the checks in OpenWorksheetController.checkPermission() and
       // TableAssemblyModelFactory.createModelFrom().
       if(!securityEngine.checkPermission(user, ResourceType.PHYSICAL_TABLE, "*", ResourceAction.ACCESS)) {
-         throw new SecurityException(
-            Catalog.getCatalog().getString("composer.ws.boundPhysicalTableForbidden"));
+         throw WizPermissionDeniedException.physicalTableDenied();
       }
 
       // Verify READ on the datasource BEFORE any JDBC metadata probe. getJDBCDatasource/
@@ -2565,8 +2565,7 @@ public class WorksheetAgentController {
       else {
          // Mirrors addBoundTable's permission checks and JDBC metadata lookup.
          if(!securityEngine.checkPermission(user, ResourceType.PHYSICAL_TABLE, "*", ResourceAction.ACCESS)) {
-            throw new SecurityException(
-               Catalog.getCatalog().getString("composer.ws.boundPhysicalTableForbidden"));
+            throw WizPermissionDeniedException.physicalTableDenied();
          }
 
          if(!dataSourceService.checkPermission(datasourceName, ResourceAction.READ, user)) {

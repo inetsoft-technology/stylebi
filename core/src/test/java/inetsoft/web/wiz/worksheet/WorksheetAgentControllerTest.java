@@ -64,6 +64,7 @@ import inetsoft.uql.jdbc.JDBCQuery;
 import inetsoft.uql.jdbc.JDBCSelection;
 import inetsoft.uql.jdbc.UniformSQL;
 import inetsoft.uql.jdbc.util.SQLTypes;
+import inetsoft.web.wiz.WizPermissionDeniedException;
 import inetsoft.web.wiz.service.TabularProbeCause;
 import inetsoft.web.wiz.model.DatabaseTableMeta;
 import inetsoft.uql.schema.UserVariable;
@@ -9909,7 +9910,9 @@ class WorksheetAgentControllerTest {
 
       EditRequest req = addBoundTableRequest("dbo.orders", "MyDatasource");
 
-      assertThrows(SecurityException.class, () -> ctrl.edit("TOK-BT", req, agent));
+      WizPermissionDeniedException ex = assertThrows(WizPermissionDeniedException.class,
+         () -> ctrl.edit("TOK-BT", req, agent));
+      assertEquals(WizPermissionDeniedException.Code.PHYSICAL_TABLE_DENIED, ex.getCode());
 
       verify(securityEngine).checkPermission(eq(agent), eq(ResourceType.PHYSICAL_TABLE),
                                              eq("*"), eq(ResourceAction.ACCESS));
@@ -12934,6 +12937,37 @@ class WorksheetAgentControllerTest {
       assertTrue(ex.getMessage().contains("]]>"), ex.getMessage());
       verifyNoInteractions(dataSourceService);
       verifyNoInteractions(editSvc);
+   }
+
+   @Test
+   void addNamedGroupOnPhysicalTableWithoutPhysicalTableActionIsPhysicalTableDenied83932()
+      throws Exception
+   {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      SecurityEngine securityEngine = mock(SecurityEngine.class);
+      when(securityEngine.checkPermission(eq(agent), eq(ResourceType.PHYSICAL_TABLE),
+                                          eq("*"), eq(ResourceAction.ACCESS)))
+         .thenReturn(false);
+
+      Worksheet ws = new Worksheet();
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+      WorksheetEditService editSvc = mock(WorksheetEditService.class);
+      when(editSvc.applyOnRuntime(eq("TOK-NGD-PT"), eq(agent), any())).thenAnswer(inv -> {
+         WorksheetEditService.ThrowingFunction<RuntimeWorksheet, ?> fn = inv.getArgument(2);
+         return fn.apply(rws);
+      });
+
+      WorksheetAgentController ctrl = securityController(editSvc,
+         mock(DataSourceService.class), securityEngine, mock(MetadataApiService.class),
+         mock(XRepository.class), mock(QueryManagerService.class));
+
+      EditRequest req = namedGroupDatasourceRequest(
+         "G", "Examples/Orders", null, "SA", null, "CUSTOMERS", "STATE", List.of(), false);
+
+      WizPermissionDeniedException ex = assertThrows(WizPermissionDeniedException.class,
+         () -> ctrl.edit("TOK-NGD-PT", req, agent));
+      assertEquals(WizPermissionDeniedException.Code.PHYSICAL_TABLE_DENIED, ex.getCode());
    }
 
    // ---------------------------------------------------------------------------

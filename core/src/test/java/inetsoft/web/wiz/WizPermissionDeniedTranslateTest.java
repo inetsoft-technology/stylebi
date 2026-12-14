@@ -188,10 +188,28 @@ class WizPermissionDeniedTranslateTest {
       mvc.perform(get("/t").param("k", "composer"))
          .andExpect(status().isForbidden())
          .andExpect(jsonPath("$.code").value("ACTION_DENIED"));
+      mvc.perform(get("/t").param("k", "physical"))
+         .andExpect(status().isForbidden())
+         .andExpect(jsonPath("$.error").value("permission_denied"))
+         .andExpect(jsonPath("$.code").value("PHYSICAL_TABLE_DENIED"))
+         .andExpect(jsonPath("$.message").value(
+            org.hamcrest.Matchers.containsString("Physical Table")))
+         .andExpect(jsonPath("$.remediation.actor").value("stylebi_admin"))
+         .andExpect(jsonPath("$.remediation.retry").value(false))
+         .andExpect(jsonPath("$.required[0].name").value("Physical Table"));
       // a SecurityException that is neither keeps the legacy answer
       mvc.perform(get("/t").param("k", "other"))
          .andExpect(status().isForbidden())
          .andExpect(jsonPath("$.error").value("Forbidden"));
+   }
+
+   @Test
+   void physicalTableDeniedNamesThePermissionAndNeverThePrincipal() {
+      WizPermissionDeniedException d = WizPermissionDeniedException.physicalTableDenied();
+      assertEquals(WizPermissionDeniedException.Code.PHYSICAL_TABLE_DENIED, d.getCode());
+      assertSame(d, WizPermissionDeniedException.translate(d));
+      assertTrue(d.getMessage().contains("Physical Table"), d.getMessage());
+      assertFalse(d.toBody().toString().contains("Principal["));
    }
 
    @RestController
@@ -204,6 +222,8 @@ class WizPermissionDeniedTranslateTest {
          case "composer":
             throw new SecurityException(
                Catalog.getCatalog().getString("composer.authorization.permissionDenied"));
+         case "physical":
+            throw WizPermissionDeniedException.physicalTableDenied();
          default:
             throw new SecurityException("other");
          }
