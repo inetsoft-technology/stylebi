@@ -392,7 +392,7 @@ public final class PropertyAliases {
       "embedUrl", "Embed content from URL",
       // DataOutputPaneModel.num: the N of Nth*/the P of PthPercentile, captioned "N/P" in
       // data-output-pane (bug #80464). Not lexically related to "num".
-      "nthOperand", "N/P",
+      "nthOperand", "N or P (N for an Nth formula, P for PthPercentile)",
       // dataInputPaneModel.table: the write-back "Target" tree of data-input-pane, as opposed to
       // the list's own "table" query (bug #80464).
       "writeBackTable", "Target",
@@ -447,7 +447,7 @@ public final class PropertyAliases {
       labels.put("drillEnabled", "Enable Drilling");
       labels.put("dateComparisonEnabled", "Enable Date Comparison");
       labels.put("combinedTip", "Combine tooltip (line chart, default tooltip mode)");
-      labels.put("staticImage", "Static image (the selected image)");
+      labels.put("staticImage", "Select an Image (the static image)");
       labels.put("staticImageAlpha", "Static image alpha (not the popup's alpha)");
       // Bug #81537: List Values > Query > Edit dialog of the three list inputs.
       labels.put("valueColumn", "Value column (the column submitted; column is the Label column)");
@@ -477,6 +477,101 @@ public final class PropertyAliases {
       labels.put("currentValue", "Current Value (Show Labels)");
       labels.put("showMin", "Minimum (Show Labels)");
       labels.put("showMax", "Maximum (Show Labels)");
+      // Bug #83617 (feedback): General / Data / Advanced captions for every assembly type, taken
+      // from the Composer dialogs' own _#() strings. Where one alias has two captions (a table
+      // under Data Input is "Target", min/max on a slider vs a calendar) PATH_LABELS overrides.
+      labels.put("name", "Name");
+      labels.put("visible", "Visible");
+      labels.put("enabled", "Enabled");
+      labels.put("refresh", "Refresh Viewsheet after Submit");
+      labels.put("editable", "Editable");
+      labels.put("title", "Title");
+      labels.put("titleVisible", "Title Visible");
+      labels.put("titleHeight", "Title Height");
+      labels.put("top", "Top");
+      labels.put("left", "Left");
+      labels.put("width", "Width");
+      labels.put("height", "Height");
+      labels.put("cellHeight", "Cell Height");
+      labels.put("scaleVertical", "Scale vertically when scaling to screen");
+      labels.put("paddingTop", "Padding Top");
+      labels.put("paddingLeft", "Padding Left");
+      labels.put("paddingBottom", "Padding Bottom");
+      labels.put("paddingRight", "Padding Right");
+      labels.put("shadow", "Shadow");
+      labels.put("shadowApply", "Shadow Apply");
+      labels.put("shadowColor", "Shadow Color");
+      labels.put("shadowAlpha", "Shadow Opacity");
+      labels.put("shadowDirection", "Shadow Direction");
+      labels.put("shadowDistance", "Shadow Distance");
+      labels.put("shadowBlur", "Shadow Blur");
+      labels.put("tooltip", "Tooltip (Customize: the custom tooltip text)");
+      labels.put("tooltipVisible", "Tooltip");
+      labels.put("tooltipMode", "Tooltip (Customize: default or custom tooltip)");
+      labels.put("popComponent", "Pop Component");
+      labels.put("popLocation", "Pop Location");
+      labels.put("table", "Table");
+      labels.put("column", "Column");
+      labels.put("aggregate", "Aggregate");
+      labels.put("with", "With");
+      labels.put("columnValue", "Column");
+      labels.put("rowValue", "Row");
+      labels.put("writeBackColumn", "Column");
+      labels.put("writeBackRow", "Row");
+      labels.put("writeBackDirectly", "Write Back to Storage");
+      labels.put("increment", "Increment");
+      labels.put("snap", "Snap to Increment");
+      labels.put("sortType", "Sort");
+      labels.put("viewMode", "View Mode");
+      labels.put("alpha", "Alpha (element opacity, not the Data Tip View popup's alpha)");
+      labels.put("autoSize", "Auto Size");
+      labels.put("text", "Text");
+      labels.put("scaleImage", "Scale Image");
+      labels.put("maintainAspectRatio", "Maintain Aspect Ratio");
+      labels.put("tile", "Tile");
+      labels.put("cellGridTop", "Scale Cell Grid: Top");
+      labels.put("cellGridLeft", "Scale Cell Grid: Left");
+      labels.put("cellGridBottom", "Scale Cell Grid: Bottom");
+      labels.put("cellGridRight", "Scale Cell Grid: Right");
+      labels.put("dynamicImage", "Dynamic Image");
+      labels.put("showValues", "Show Values");
+      labels.put("stackValues", "Stack Value");
+      labels.put("explodedPie", "Explode Pie");
+      labels.put("pieRatio", "Pie Ratio");
+      labels.put("showReferenceLine", "Show Reference Line");
+      labels.put("keepElementInPlot", "Keep Element in Plot");
+      labels.put("polygonColor", "Always Show Color in Map");
+      labels.put("oneLine", "As One Line");
+      labels.put("includeParentLabels", "Include Parent Labels");
+      labels.put("applyAestheticsToSource", "Apply Aesthetics to Source Nodes");
+      labels.put("fillGapWithDash", "Fill Missing Data with Dash Line");
+      labels.put("wordCloudFontScale", "Font Scale");
+      labels.put("barCornerRadius", "Bar Corner Radius");
+      labels.put("barRoundAllCorners", "Round All Corners");
+      labels.put("contourLevels", "Levels (Density Contour)");
+      labels.put("contourBandwidth", "Bandwidth (Density Contour)");
+      labels.put("contourEdgeAlpha", "Edge Alpha (Density Contour)");
+      labels.put("contourCellSize", "Cell Size (Density Contour)");
+      labels.put("fillTimeGap", "Fill Time-Series Gaps With (Null or Zero)");
+      labels.put("fillZero", "Fill Time-Series Gaps With (checked: Zero, unchecked: Null)");
+      labels.put("webMap", "Use Web Map as Background");
+      labels.put("backgroundColor", "Background (plot)");
+      labels.put("mapEmptyColor", "Map Default Color");
+      labels.put("borderColor", "Border Color");
+      labels.put("paretoLineColor", "Pareto Line Color");
+      labels.put("bandingXColor", "Banding X Color");
+      labels.put("bandingXSize", "Banding X Size");
+      labels.put("bandingYColor", "Banding Y Color");
+      labels.put("bandingYSize", "Banding Y Size");
+      labels.put("glossyEffect", "Glossy Effect");
+      labels.put("sparkline", "Sparkline");
+      labels.put("enableAdhocEditing", "Enable Ad Hoc Editing");
+      labels.put("trendLineVisible", "Trend Line");
+      labels.put("trendLineType", "Trend Line (type)");
+      labels.put("trendLineStyle", "Trend Line Style");
+      labels.put("trendLineMeasures", "For Measures");
+      labels.put("projectForward", "Project Forward");
+      labels.put("trendPerColor", "One Per Color");
       return Collections.unmodifiableMap(labels);
    }
 
@@ -488,18 +583,20 @@ public final class PropertyAliases {
     * is Advanced > Show Labels > Label, not the Label tab's {@code showLabel}; {@code tipOption} on
     * a text is the tooltip-only tip pane's Tooltip checkbox, not a Data Tip View choice.
     */
-   private static final Map<String, String> PATH_LABELS = Map.of(
-      "tableAdvancedPaneModel.tipPaneModel.alpha", "Alpha (of the Data Tip View popup)",
-      "crosstabAdvancedPaneModel.tipPaneModel.alpha", "Alpha (of the Data Tip View popup)",
-      "calcTableAdvancedPaneModel.tipPaneModel.alpha", "Alpha (of the Data Tip View popup)",
-      "sliderAdvancedPaneModel.sliderLabelPaneModel.label",
-      "Label (Advanced > Show Labels > Label: label the tick marks; not the Label tab's showLabel)",
-      "inputLabelPaneModel.showLabel",
-      "Show Label (Label tab: show the label beside the input; not Advanced > Show Labels > Label)",
-      "calendarAdvancedPaneModel.min", "Min (earliest selectable date)",
-      "calendarAdvancedPaneModel.max", "Max (latest selectable date)",
-      "textGeneralPaneModel.tipPaneModel.tipOption",
-      "Tooltip (checked: show a tooltip; the text's tip pane is tooltip-only, no Data Tip View)");
+   private static final Map<String, String> PATH_LABELS = Map.ofEntries(
+      Map.entry("tableAdvancedPaneModel.tipPaneModel.alpha", "Alpha (of the Data Tip View popup)"),
+      Map.entry("crosstabAdvancedPaneModel.tipPaneModel.alpha", "Alpha (of the Data Tip View popup)"),
+      Map.entry("calcTableAdvancedPaneModel.tipPaneModel.alpha", "Alpha (of the Data Tip View popup)"),
+      Map.entry("sliderAdvancedPaneModel.sliderLabelPaneModel.label", "Label (Advanced > Show Labels > Label: label the tick marks; not the Label tab's showLabel)"),
+      Map.entry("inputLabelPaneModel.showLabel", "Show Label (Label tab: show the label beside the input; not Advanced > Show Labels > Label)"),
+      Map.entry("calendarAdvancedPaneModel.min", "Min (earliest selectable date)"),
+      Map.entry("calendarAdvancedPaneModel.max", "Max (latest selectable date)"),
+      Map.entry("textGeneralPaneModel.tipPaneModel.tipOption", "Tooltip (checked: show a tooltip; the text's tip pane is tooltip-only, no Data Tip View)"),
+      Map.entry("dataInputPaneModel.table", "Target"),
+      Map.entry("sliderGeneralPaneModel.numericRangePaneModel.minimum", "Minimum"),
+      Map.entry("sliderGeneralPaneModel.numericRangePaneModel.maximum", "Maximum"),
+      Map.entry("spinnerGeneralPaneModel.numericRangePaneModel.minimum", "Minimum"),
+      Map.entry("spinnerGeneralPaneModel.numericRangePaneModel.maximum", "Maximum"));
 
    /**
     * Where a property's caption is itself model state rather than a fixed string, keyed by the

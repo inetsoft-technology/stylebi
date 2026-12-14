@@ -63,7 +63,7 @@ class DynamicValueTargetsTest {
       assertEquals("each time 'Text1' is refreshed, once the user applies the property",
                    info.runsWhen());
       assertEquals(
-         "Expression of the visible property of Text 'Text1' (set_assembly_properties key " +
+         "Expression of the Visible property of Text 'Text1' (set_assembly_properties key " +
          "'visible'; draft-only: the value is in the user's open dialog)", info.label());
 
       ScriptTarget back = ScriptTarget.fromId(info.id());
@@ -84,9 +84,9 @@ class DynamicValueTargetsTest {
    @Test
    void aCaptionReplacesTheKeyAndAnUnknownTypeIsOmitted() {
       assertTrue(info("Gauge1", "nthOperand", "gauge").label().contains(
-         "the N/P property of Gauge 'Gauge1'"), info("Gauge1", "nthOperand", "gauge").label());
+         "the N or P (N for an Nth formula, P for PthPercentile) property of Gauge 'Gauge1'"), info("Gauge1", "nthOperand", "gauge").label());
       assertTrue(info("X", "visible", null).label().startsWith(
-         "Expression of the visible property of 'X' ("), info("X", "visible", null).label());
+         "Expression of the Visible property of 'X' ("), info("X", "visible", null).label());
       assertTrue(info("List1", "formula", "selectionlist").label().contains(
          "Selection List 'List1'"), info("List1", "formula", "selectionlist").label());
    }
@@ -174,7 +174,7 @@ class DynamicValueTargetsTest {
       assertEquals(Boolean.TRUE, read.pending());
       assertEquals("dynamicValue:Text1:visible", read.target());
       assertTrue(read.note().startsWith("Draft-only location: the expression of ONE dynamic " +
-         "value in the user's open dialog (the visible property of 'Text1' (set_assembly_" +
+         "value in the user's open dialog (the Visible property of 'Text1' (set_assembly_" +
          "properties key 'visible')"), read.note());
       assertTrue(read.note().contains("the empty text is NOT an empty expression and NOT a " +
          "failed update_script"), read.note());
@@ -206,7 +206,7 @@ class DynamicValueTargetsTest {
    void theWriteNoteSaysNothingIsAppliedAndNotToRetry() throws Exception {
       String note = DynamicValueTargets.note(target("Text1", "visible"), true);
 
-      assertTrue(note.startsWith("Pushed to the open formula dialog for the visible property of " +
+      assertTrue(note.startsWith("Pushed to the open formula dialog for the Visible property of " +
          "'Text1'"), note);
       assertTrue(note.contains("as a draft. Nothing is applied: the user must click OK in the " +
          "formula dialog and then OK/Apply in the dialog that holds the field; Cancel anywhere " +

@@ -242,8 +242,14 @@ class AssemblyPropertyServiceTest {
          .filter(p -> "visible".equals(p.get("name")))
          .findFirst()
          .orElseThrow(() -> new AssertionError("gauge should list a 'visible' entry"));
-      assertNull(visible.get("label"),
-                 "an ordinary alias with no better caption than its own name has no label");
+      assertEquals("Visible", visible.get("label"), "Bug #83617: General options carry captions");
+
+      Map<String, Object> min = properties.stream()
+         .filter(p -> "min".equals(p.get("name")))
+         .findFirst()
+         .orElseThrow(() -> new AssertionError("gauge should list a 'min' entry"));
+      assertNull(min.get("label"),
+                 "an alias with no better caption than its own name has no label");
    }
 
    /**
