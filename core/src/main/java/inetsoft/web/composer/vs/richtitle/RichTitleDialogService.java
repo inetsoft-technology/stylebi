@@ -84,14 +84,17 @@ public class RichTitleDialogService {
       }
 
       RichTitle rich = info.getRichTitle();
+      boolean scriptSetsTitle = RichTitleScriptScan.setsTitle(info);
 
       if(rich != null) {
          RichTitle copy = rich.clone();
          copy.repairRunIds();
-         return new RichTitleDialogModel(RichTitleDrafts.fromRichTitle(copy), true);
+         return new RichTitleDialogModel(RichTitleDrafts.fromRichTitle(copy), true,
+                                         scriptSetsTitle);
       }
 
-      return new RichTitleDialogModel(RichTitleDrafts.fromPlain(info.getTitleValue()), false);
+      return new RichTitleDialogModel(RichTitleDrafts.fromPlain(info.getTitleValue()), false,
+                                      scriptSetsTitle);
    }
 
    /**

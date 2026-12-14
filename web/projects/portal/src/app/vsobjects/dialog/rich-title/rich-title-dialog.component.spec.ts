@@ -794,6 +794,54 @@ describe("RichTitleDialog", () => {
       expect(text()).not.toContain(note);
    });
 
+   describe("a script that sets the title", () => {
+      const NOTE = "_#(js:This chart's script sets the title, but the title run is gone or is " +
+         "a symbol, so the script's text isn't shown.)";
+
+      function withTitleRun(type: "text" | "symbol" | "badge"): RichTitleDraft {
+         const draft = fixture();
+         draft.cells[0].runs[0] = { ...run("title", "Sales"), type };
+         return draft;
+      }
+
+      it("notes a title that has no run", () => {
+         create(true);
+         dialog.scriptSetsTitle = true;
+         settle();
+         expect(notes()).toContain(NOTE);
+      });
+
+      it("notes a title run that is a symbol", () => {
+         create(true, withTitleRun("symbol"));
+         dialog.scriptSetsTitle = true;
+         settle();
+         expect(notes()).toContain(NOTE);
+      });
+
+      it("is quiet without the flag", () => {
+         create(true);
+         settle();
+         expect(text()).not.toContain(NOTE);
+      });
+
+      it("is quiet with a text or badge title run, whose label says so", () => {
+         for(const type of ["text", "badge"] as const) {
+            comp?.nativeElement.remove();
+            create(true, withTitleRun(type));
+            dialog.scriptSetsTitle = true;
+            settle();
+            expect(text()).not.toContain(NOTE);
+            expect(text()).toContain("_#(js:set by script)");
+         }
+      });
+
+      it("does not tag labels without the flag", () => {
+         create(true, withTitleRun("text"));
+         settle();
+         expect(text()).not.toContain("_#(js:set by script)");
+      });
+   });
+
    it("theRegionGetsTheSelectedRunsPreview", () => {
       create();
       const runs = [

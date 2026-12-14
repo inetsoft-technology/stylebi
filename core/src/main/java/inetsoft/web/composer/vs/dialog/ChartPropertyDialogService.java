@@ -36,6 +36,7 @@ import inetsoft.uql.viewsheet.internal.richtitle.RichTitleLocalization;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleText;
 import inetsoft.web.composer.vs.richtitle.RichTitleDraft;
 import inetsoft.web.composer.vs.richtitle.RichTitleDrafts;
+import inetsoft.web.composer.vs.richtitle.RichTitleScriptScan;
 import inetsoft.util.*;
 import inetsoft.web.binding.command.SetVSBindingModelCommand;
 import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
@@ -80,6 +81,11 @@ public class ChartPropertyDialogService {
 
    static void fillRichTitle(ChartVSAssemblyInfo info, TitlePropPaneModel m) {
       m.setRichTitleMarked(VizContext.of(info).modern);
+
+      if(m.getRichTitleMarked() && RichTitleScriptScan.setsTitle(info)) {
+         m.setScriptSetsTitle(Boolean.TRUE);
+      }
+
       RichTitle rt = info.getRichTitle();
 
       if(rt == null) {

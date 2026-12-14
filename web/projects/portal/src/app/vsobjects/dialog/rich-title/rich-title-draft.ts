@@ -108,6 +108,7 @@ export interface RichTitleDraft {
 export interface RichTitleDialogModel {
    draft: RichTitleDraft;
    rich: boolean;
+   scriptSetsTitle?: boolean;
 }
 
 export interface RichTitlePreviewRequest {

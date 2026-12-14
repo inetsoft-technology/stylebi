@@ -24,4 +24,5 @@ export interface TitlePropPaneModel {
    richTitleMarked?: boolean;
    flatTitle?: string | null;
    hideColorLegend?: boolean;
+   scriptSetsTitle?: boolean;
 }

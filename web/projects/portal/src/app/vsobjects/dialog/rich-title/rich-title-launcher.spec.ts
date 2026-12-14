@@ -114,6 +114,29 @@ describe("rich title launcher", () => {
       expect(instance.rich).toBe(false);
    });
 
+   it("opens the dialog with the script flag from the seed or the fetched model", () => {
+      const seed: RichTitleDialogModel = { draft: draft(), rich: true, scriptSetsTitle: true };
+      openRichTitleDialog({ modelService, dialogService },
+                          { runtimeId: "rt1", objectId: "Chart1", variableValues: [], seed },
+                          vi.fn());
+      expect(instance.scriptSetsTitle).toBe(true);
+
+      instance = { onCommit: new EventEmitter<any>(), onCancel: new EventEmitter<void>() };
+      modal.componentInstance = instance;
+      openRichTitleDialog({ modelService, dialogService },
+                          { runtimeId: "rt1", objectId: "Chart1", variableValues: [] }, vi.fn());
+      expect(instance.scriptSetsTitle).toBe(false);
+
+      instance = { onCommit: new EventEmitter<any>(), onCancel: new EventEmitter<void>() };
+      modal.componentInstance = instance;
+      modelService.getModel = vi.fn((uri: string) =>
+         of(uri.indexOf("scriptTree") >= 0 ? scriptTree :
+            { draft: draft(), rich: true, scriptSetsTitle: true }));
+      openRichTitleDialog({ modelService, dialogService },
+                          { runtimeId: "rt1", objectId: "Chart1", variableValues: [] }, vi.fn());
+      expect(instance.scriptSetsTitle).toBe(true);
+   });
+
    it("opens the dialog with the host's pending Hide legend", () => {
       const seed: RichTitleDialogModel = { draft: draft(), rich: true };
       openRichTitleDialog({ modelService, dialogService },

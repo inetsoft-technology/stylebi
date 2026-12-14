@@ -80,7 +80,10 @@ export class ChartGeneralPane {
             runtimeId: this.vsId,
             objectId: this.assemblyName,
             variableValues: this.variableValues,
-            seed: {draft: tp.richTitle ?? draftFromPlain(tp.title ?? ""), rich: !!tp.richTitle},
+            seed: {
+               draft: tp.richTitle ?? draftFromPlain(tp.title ?? ""), rich: !!tp.richTitle,
+               ...(tp.scriptSetsTitle ? {scriptSetsTitle: true} : {})
+            },
             overrides: {
                width: size.width,
                padding: {top: pad.top, left: pad.left, bottom: pad.bottom, right: pad.right},

@@ -149,6 +149,17 @@ describe("ChartGeneralPane rich title", () => {
       expect(follow).not.toHaveBeenCalled();
    });
 
+   it("carries the script flag into the seed", () => {
+      const comp = pane({
+         titlePropPaneModel: {visible: true, title: "Plain", richTitleMarked: true,
+                              scriptSetsTitle: true}
+      });
+
+      comp.editRichTitle();
+
+      expect(launcher.open.mock.calls[0][1].seed.scriptSetsTitle).toBe(true);
+   });
+
    it("converting to plain stores the plain value and drops the rich fields", () => {
       const comp = pane({
          titlePropPaneModel: {visible: true, title: "t", richTitle: draftFromPlain("old"),

@@ -71,6 +71,7 @@ export type RichTitleSelection =
 export class RichTitleDialog implements OnInit, OnDestroy {
    @Input() draft: RichTitleDraft;
    @Input() rich: boolean = false;
+   @Input() scriptSetsTitle: boolean = false;
    @Input() runtimeId: string;
    @Input() objectId: string;
    @Input() overrides: RichTitlePreviewOverrides | null = null;
@@ -194,7 +195,12 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    }
 
    get entries(): RowEntry[] {
-      return rowEntries(this.draft);
+      return rowEntries(this.draft, this.scriptSetsTitle);
+   }
+
+   get scriptNote(): boolean {
+      return this.scriptSetsTitle && !this.draft.cells.some(
+         c => c.runs.some(r => r.id === "title" && r.type !== "symbol"));
    }
 
    get tooTallNote(): string {

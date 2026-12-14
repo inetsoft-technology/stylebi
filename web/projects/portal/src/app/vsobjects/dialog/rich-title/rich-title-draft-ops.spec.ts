@@ -67,6 +67,30 @@ describe("rich title draft ops", () => {
       expect(runLabel(run("a", "hi"), 1)).toBe("_#(js:Col) 2 · _#(js:Text) \"hi\"");
    });
 
+   it("tags the title run's label when the script sets the title", () => {
+      const draft = fixture();
+      draft.cells[1].runs[0].id = "title";
+      draft.cells[2].runs[0].type = "badge";
+      draft.cells[2].runs[0].id = "titlex";
+      const plain = rowEntries(draft).flatMap(e => e.runs.map(r => r.label));
+      expect(plain.some(l => l.includes("set by script"))).toBe(false);
+      expect(rowEntries(draft, false).flatMap(e => e.runs.map(r => r.label))).toEqual(plain);
+      const tagged = rowEntries(draft, true).flatMap(e => e.runs);
+      const labelOf = (id: string) => tagged.find(r => r.run.id === id).label;
+      expect(labelOf("title")).toBe(
+         "_#(js:Col) 2 · _#(js:Text) \"2026\" · _#(js:set by script)");
+      expect(labelOf("r1")).not.toContain("set by script");
+      expect(labelOf("titlex")).not.toContain("set by script");
+   });
+
+   it("tags a badge title run too", () => {
+      const draft = fixture();
+      draft.cells[0].runs[0].id = "title";
+      draft.cells[0].runs[0].type = "badge";
+      const label = rowEntries(draft, true)[0].runs[0].label;
+      expect(label.endsWith(" · _#(js:set by script)")).toBe(true);
+   });
+
    it("gives new runs ids from the mark and never reuses one", () => {
       const draft = fixture();
       const first = addText(draft, { cell: at(draft, 0, 0), run: at(draft, 0, 0).runs[0] });

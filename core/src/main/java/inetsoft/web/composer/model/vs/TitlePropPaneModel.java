@@ -77,7 +77,17 @@ public class TitlePropPaneModel implements Serializable {
       this.hideColorLegend = hideColorLegend;
    }
 
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public Boolean getScriptSetsTitle() {
+      return scriptSetsTitle;
+   }
+
+   public void setScriptSetsTitle(Boolean scriptSetsTitle) {
+      this.scriptSetsTitle = scriptSetsTitle;
+   }
+
    private boolean visible;
+   private Boolean scriptSetsTitle;
    private String title;
    private RichTitleDraft richTitle;
    private Boolean richTitleMarked;

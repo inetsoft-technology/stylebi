@@ -31,6 +31,11 @@ public class RichTitleDialogModel implements Serializable {
       this.rich = rich;
    }
 
+   public RichTitleDialogModel(RichTitleDraft draft, boolean rich, boolean scriptSetsTitle) {
+      this(draft, rich);
+      this.scriptSetsTitle = scriptSetsTitle;
+   }
+
    public RichTitleDraft getDraft() {
       return draft;
    }
@@ -51,6 +56,18 @@ public class RichTitleDialogModel implements Serializable {
       this.rich = rich;
    }
 
+   /**
+    * @return true if the chart's script sets the title.
+    */
+   public boolean isScriptSetsTitle() {
+      return scriptSetsTitle;
+   }
+
+   public void setScriptSetsTitle(boolean scriptSetsTitle) {
+      this.scriptSetsTitle = scriptSetsTitle;
+   }
+
    private RichTitleDraft draft;
    private boolean rich;
+   private boolean scriptSetsTitle;
 }

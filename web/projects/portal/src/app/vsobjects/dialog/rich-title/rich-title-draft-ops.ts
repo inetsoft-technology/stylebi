@@ -78,14 +78,16 @@ export function runLabel(run: RichTitleRunDraft, col: number): string {
    return `_#(js:Col) ${col + 1} · ${kind} "${v}"`;
 }
 
-export function rowEntries(draft: RichTitleDraft): RowEntry[] {
+export function rowEntries(draft: RichTitleDraft, scriptSetsTitle: boolean = false): RowEntry[] {
    const ordered = readingOrder(draft);
 
    return draft.rows.map((_, row) => ({
       row,
       runs: ordered.filter(c => c.row === row)
          .reduce((list, cell) => list.concat(cell.runs.map(run => ({
-            cell, run, label: runLabel(run, cell.col)
+            cell, run, label: runLabel(run, cell.col) +
+               (scriptSetsTitle && run.id === "title" && run.type !== "symbol" ?
+                  " · _#(js:set by script)" : "")
          }))), [] as RowEntry["runs"])
    }));
 }

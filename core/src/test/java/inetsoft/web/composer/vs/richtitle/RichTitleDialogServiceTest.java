@@ -163,6 +163,27 @@ class RichTitleDialogServiceTest {
    }
 
    @Test
+   void modelCarriesScriptSetsTitle() throws Exception {
+      assertFalse(service.getModel(id(), CHART, null).isScriptSetsTitle());
+
+      ChartVSAssemblyInfo chart = info();
+      String script = chart.getScript();
+      boolean enabled = chart.isScriptEnabled();
+
+      try {
+         chart.setScript("title = 'From script'");
+         chart.setScriptEnabled(true);
+         assertTrue(service.getModel(id(), CHART, null).isScriptSetsTitle());
+         chart.setScriptEnabled(false);
+         assertFalse(service.getModel(id(), CHART, null).isScriptSetsTitle());
+      }
+      finally {
+         chart.setScript(script);
+         chart.setScriptEnabled(enabled);
+      }
+   }
+
+   @Test
    void aRichChartOpensItsStoredTitle() throws Exception {
       RichTitle a = RichTitleFixtures.pattern("A");
       info().setRichTitle(a.clone());

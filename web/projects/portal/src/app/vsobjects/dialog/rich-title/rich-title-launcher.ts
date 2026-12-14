@@ -74,6 +74,7 @@ function open(deps: RichTitleLauncherDeps, args: RichTitleLauncherArgs,
         objectId: ownsObject ? args.objectId : undefined, limitResize: false });
    dialog.draft = model.draft;
    dialog.rich = model.rich;
+   dialog.scriptSetsTitle = !!model.scriptSetsTitle;
    dialog.runtimeId = args.runtimeId;
    dialog.objectId = args.objectId;
    dialog.overrides = args.overrides ?? null;

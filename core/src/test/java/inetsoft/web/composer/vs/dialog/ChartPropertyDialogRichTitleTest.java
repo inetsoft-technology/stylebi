@@ -87,6 +87,29 @@ class ChartPropertyDialogRichTitleTest {
    }
 
    @Test
+   void theScriptFlagIsSetOnlyOnAMarkedChart() throws Exception {
+      ChartVSAssemblyInfo plain = chart(false);
+      plain.setScript("title = 'x'");
+      plain.setScriptEnabled(true);
+      TitlePropPaneModel p = new TitlePropPaneModel();
+      ChartPropertyDialogService.fillRichTitle(plain, p);
+      assertNull(p.getScriptSetsTitle());
+      assertFalse(new ObjectMapper().valueToTree(p).has("scriptSetsTitle"));
+
+      ChartVSAssemblyInfo marked = chart(true);
+      marked.setScript("title = 'x'");
+      marked.setScriptEnabled(true);
+      TitlePropPaneModel m = new TitlePropPaneModel();
+      ChartPropertyDialogService.fillRichTitle(marked, m);
+      assertEquals(Boolean.TRUE, m.getScriptSetsTitle());
+
+      ChartVSAssemblyInfo quiet = chart(true);
+      TitlePropPaneModel q = new TitlePropPaneModel();
+      ChartPropertyDialogService.fillRichTitle(quiet, q);
+      assertNull(q.getScriptSetsTitle());
+   }
+
+   @Test
    void anUnmarkedRichChartSendsOnlyItsFlatTextAsTheTitle() throws Exception {
       ChartVSAssemblyInfo info = chart(false);
       info.setRichTitle(RichTitleFixtures.pattern("B"));
