@@ -23,9 +23,16 @@ import inetsoft.graph.data.DataSet;
 import inetsoft.graph.data.DefaultDataSet;
 import inetsoft.graph.element.GraphElement;
 import inetsoft.graph.element.IntervalElement;
+import inetsoft.report.composition.graph.calc.ChangeCalc;
+import inetsoft.report.internal.binding.BaseField;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
+import inetsoft.uql.asset.AggregateFormula;
+import inetsoft.uql.viewsheet.VSDataRef;
+import inetsoft.uql.viewsheet.graph.Calculator;
+import inetsoft.uql.viewsheet.graph.ChartAggregateRef;
+import inetsoft.uql.viewsheet.graph.VSChartAggregateRef;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
@@ -38,6 +45,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.awt.Color;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -200,8 +208,155 @@ class ChartSeriesTableTest {
                    table.colorOf(SeriesKey.value(PROFIT, REGION, "West")));
       assertNotEquals(table.colorOf(SeriesKey.value(SALES, REGION, "West")),
                       table.colorOf(SeriesKey.value(PROFIT, REGION, "West")));
-      assertNull(table.colorOf(SeriesKey.value(REGION, "West")));
+      // no stored aggregate: the first West in legend order, the Sum(Sales) element's red
+      assertEquals(salesFrame.getColor("West"), table.colorOf(SeriesKey.value(REGION, "West")));
+      assertNull(table.colorOf(SeriesKey.value(REGION, "North")));
       assertEquals(4, table.getEntries().size());
+   }
+
+   @Test
+   void aMultiStyleSwitchStillFindsTheValue() {
+      CategoricalColorFrame salesFrame = new CategoricalColorFrame(REGION);
+      salesFrame.init(new Object[] { "West", "East" }, new Color[] { Color.RED, Color.ORANGE });
+      CategoricalColorFrame profitFrame = new CategoricalColorFrame(REGION);
+      profitFrame.init(new Object[] { "West", "East" }, new Color[] { Color.BLUE, Color.CYAN });
+      EGraph multi = new EGraph();
+      multi.addElement(element(SALES, salesFrame));
+      multi.addElement(element(PROFIT, profitFrame));
+      VSChartInfo info = mock(VSChartInfo.class);
+      when(info.isMultiStyles()).thenReturn(true);
+
+      // the key was written before the chart went multi-style
+      ChartSeriesTable table = ChartSeriesTable.of(multi, info);
+      assertEquals(salesFrame.getColor("West"), table.colorOf(SeriesKey.value(REGION, "West")));
+      assertEquals(salesFrame.getColor("East"), table.colorOf(SeriesKey.value(REGION, "East")));
+      assertEquals(profitFrame.getColor("West"),
+                   table.colorOf(SeriesKey.value(PROFIT, REGION, "West")));
+      assertNull(table.colorOf(SeriesKey.value(REGION, "North")));
+      assertNull(table.colorOf(SeriesKey.value("Other", "West")));
+
+      // and the other way round
+      ChartSeriesTable single = ChartSeriesTable.of(graph(salesFrame), null);
+      assertEquals(salesFrame.getColor("West"),
+                   single.colorOf(SeriesKey.value(PROFIT, REGION, "West")));
+      assertNull(single.colorOf(SeriesKey.value(PROFIT, REGION, "North")));
+   }
+
+   @Test
+   void aDateComparisonMeasureFindsItsColour() {
+      VSChartAggregateRef ref = aggregate(SALES_COL, "Sum", dateComparison());
+      VSChartInfo info = mock(VSChartInfo.class);
+      when(info.getAggregateRefs()).thenReturn(new VSDataRef[] { ref });
+      String runtime = ref.getFullName();
+      assertNotEquals(SALES, runtime, "premise");
+      MultiMeasureColorFrame frame = new MultiMeasureColorFrame(
+         false, new String[] { runtime, PROFIT }, new Color[] { Color.RED, Color.BLUE });
+
+      ChartSeriesTable table = ChartSeriesTable.of(graph(frame), info);
+
+      assertEquals(Color.RED, table.colorOf(SeriesKey.measure(runtime)));
+      assertEquals(Color.RED, table.colorOf(SeriesKey.measure(SALES)));
+      assertEquals(Color.BLUE, table.colorOf(SeriesKey.measure(PROFIT)));
+      assertNull(table.colorOf(SeriesKey.measure("Sum(Cost)")));
+
+      // without the calculator the design name is not recorded
+      assertNull(ChartSeriesTable.of(graph(frame), null).colorOf(SeriesKey.measure(SALES)));
+   }
+
+   @Test
+   void aMeasureKeyNeverTakesAValueEntry() {
+      VSChartAggregateRef sales = aggregate(SALES_COL, "Sum", dateComparison());
+      VSChartInfo info = mock(VSChartInfo.class);
+      when(info.isMultiStyles()).thenReturn(true);
+      when(info.getAggregateRefs()).thenReturn(new VSDataRef[] { sales });
+      CategoricalColorFrame frame = new CategoricalColorFrame(REGION);
+      frame.init(new Object[] { "West", "East" }, new Color[] { Color.RED, Color.ORANGE });
+      EGraph graph = new EGraph();
+      graph.addElement(element(sales.getFullName(), frame));
+
+      ChartSeriesTable table = ChartSeriesTable.of(graph, info);
+
+      assertNull(table.colorOf(SeriesKey.measure(SALES)));
+      assertEquals(Color.RED, table.colorOf(SeriesKey.value(SALES, REGION, "West")));
+   }
+
+   @Test
+   void aValueKeyKeepsItsMeasureUnderDateComparison() {
+      VSChartAggregateRef sales = aggregate(SALES_COL, "Sum", dateComparison());
+      VSChartAggregateRef profit = aggregate("Profit", "Sum", dateComparison());
+      VSChartInfo info = mock(VSChartInfo.class);
+      when(info.isMultiStyles()).thenReturn(true);
+      when(info.getAggregateRefs()).thenReturn(new VSDataRef[] { sales, profit });
+      CategoricalColorFrame salesFrame = new CategoricalColorFrame(REGION);
+      salesFrame.init(new Object[] { "West" }, new Color[] { Color.RED });
+      CategoricalColorFrame profitFrame = new CategoricalColorFrame(REGION);
+      profitFrame.init(new Object[] { "West" }, new Color[] { Color.BLUE });
+      EGraph graph = new EGraph();
+      graph.addElement(element(sales.getFullName(), salesFrame));
+      graph.addElement(element(profit.getFullName(), profitFrame));
+
+      ChartSeriesTable table = ChartSeriesTable.of(graph, info);
+
+      assertEquals(Color.BLUE, table.colorOf(SeriesKey.value(PROFIT, REGION, "West")));
+      assertEquals(Color.RED, table.colorOf(SeriesKey.value(SALES, REGION, "West")));
+      // no stored measure: the first West
+      assertEquals(Color.RED, table.colorOf(SeriesKey.value(REGION, "West")));
+
+      // the measure was dropped: its word goes absent, not onto the other measure's colour
+      when(info.getAggregateRefs()).thenReturn(new VSDataRef[] { profit });
+      EGraph rest = new EGraph();
+      rest.addElement(element(profit.getFullName(), profitFrame));
+      ChartSeriesTable after = ChartSeriesTable.of(rest, info);
+
+      assertNull(after.colorOf(SeriesKey.value(SALES, REGION, "West")));
+      assertEquals(Color.BLUE, after.colorOf(SeriesKey.value(PROFIT, REGION, "West")));
+   }
+
+   @Test
+   void aDiscreteMeasureUnderDateComparisonKeepsItsPrefix() {
+      VSChartAggregateRef ref = aggregate(SALES_COL, "Sum", dateComparison());
+      ref.setDiscrete(true);
+      VSChartInfo info = mock(VSChartInfo.class);
+      when(info.getAggregateRefs()).thenReturn(new VSDataRef[] { ref });
+      String stored = ChartAggregateRef.DISCRETE_PREFIX + SALES;
+      assertTrue(ref.getFullName().startsWith(ChartAggregateRef.DISCRETE_PREFIX), "premise");
+      MultiMeasureColorFrame frame = new MultiMeasureColorFrame(
+         false, new String[] { ref.getFullName() }, new Color[] { Color.RED });
+
+      ChartSeriesTable table = ChartSeriesTable.of(graph(frame), info);
+
+      assertEquals(Color.RED, table.colorOf(SeriesKey.measure(stored)));
+   }
+
+   @Test
+   void onlyDateComparisonRenamesAMeasureForItsKey() {
+      Calculator running = mock(Calculator.class);
+      when(running.getPrefix()).thenReturn("Running Total of ");
+      VSChartAggregateRef ref = aggregate(SALES_COL, "Sum", running);
+      VSChartInfo info = mock(VSChartInfo.class);
+      when(info.getAggregateRefs()).thenReturn(new VSDataRef[] { ref });
+      MultiMeasureColorFrame frame = new MultiMeasureColorFrame(
+         false, new String[] { ref.getFullName() }, new Color[] { Color.RED });
+
+      ChartSeriesTable table = ChartSeriesTable.of(graph(frame), info);
+
+      assertEquals(Color.RED, table.colorOf(SeriesKey.measure(ref.getFullName())));
+      assertNull(table.colorOf(SeriesKey.measure(SALES)));
+   }
+
+   private static Calculator dateComparison() {
+      ChangeCalc calc = new ChangeCalc();
+      calc.setComparisonDateDims(new ArrayList<>());
+      return calc;
+   }
+
+   private static VSChartAggregateRef aggregate(String column, String formula, Calculator calc) {
+      VSChartAggregateRef ref = new VSChartAggregateRef();
+      ref.setDataRef(new BaseField(column));
+      ref.setColumnValue(column);
+      ref.setFormula(AggregateFormula.getFormula(formula));
+      ref.setCalculator(calc);
+      return ref;
    }
 
    @Test

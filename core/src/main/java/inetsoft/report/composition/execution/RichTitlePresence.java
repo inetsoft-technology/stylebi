@@ -18,6 +18,7 @@
 package inetsoft.report.composition.execution;
 
 import inetsoft.graph.data.DataSet;
+import inetsoft.report.composition.graph.SeriesNames;
 import inetsoft.uql.viewsheet.VSDataRef;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
@@ -76,7 +77,10 @@ final class RichTitlePresence {
 
    private static boolean isBound(String aggregate, VSChartInfo cinfo) {
       for(VSDataRef ref : cinfo.getAggregateRefs()) {
-         if(ref != null && aggregate.equals(ref.getFullName())) {
+         // date comparison renames a runtime measure, the key keeps its own name
+         if(ref != null && (aggregate.equals(ref.getFullName()) ||
+                            aggregate.equals(SeriesNames.designName(ref))))
+         {
             return true;
          }
       }

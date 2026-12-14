@@ -18,10 +18,12 @@
 package inetsoft.report.composition.execution;
 
 import inetsoft.graph.data.DefaultDataSet;
+import inetsoft.report.composition.graph.calc.ChangeCalc;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
 import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.viewsheet.graph.ChartRef;
 import inetsoft.uql.viewsheet.graph.DefaultVSChartInfo;
 import inetsoft.uql.viewsheet.graph.VSChartAggregateRef;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
@@ -32,6 +34,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+
+import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -99,13 +103,35 @@ class RichTitlePresenceTest {
    }
 
    @Test
+   void aMeasureIsPresentUnderDateComparison() {
+      VSChartInfo info = new DefaultVSChartInfo();
+      VSChartAggregateRef sales = new VSChartAggregateRef();
+      sales.setDataRef(new AttributeRef("Sales"));
+      sales.setFormulaValue("Sum");
+      info.addYField(sales);
+      VSChartAggregateRef runtime = (VSChartAggregateRef) sales.clone();
+      ChangeCalc calc = new ChangeCalc();
+      calc.setComparisonDateDims(new ArrayList<>());
+      runtime.setCalculator(calc);
+      info.setRTYFields(new ChartRef[] { runtime });
+      assertNotEquals("Sum(Sales)", runtime.getFullName(), "premise: the runtime name differs");
+
+      assertEquals(Boolean.TRUE,
+                   RichTitlePresence.present(SeriesKey.measure("Sum(Sales)"), info, null));
+      assertEquals(Boolean.TRUE,
+                   RichTitlePresence.present(SeriesKey.measure(runtime.getFullName()), info, null));
+      assertEquals(Boolean.FALSE,
+                   RichTitlePresence.present(SeriesKey.measure("Sum(Profit)"), info, null));
+   }
+
+   @Test
    void needsPresenceOnlyForSeriesRunsThatHide() {
       TextRun plain = new TextRun("r1", "Sales");
       plain.setHideWhenEmpty(true);
       TextRun series = new TextRun("r2", "West");
       series.setForeground(RunColor.series(SeriesKey.value("Region", "West")));
 
-      assertFalse(RichTitlePresence.needsPresence(null));
+      assertFalse(RichTitlePresence.needsPresence((RichTitle) null));
       assertFalse(RichTitlePresence.needsPresence(title(plain, series)),
                   "a run that hides has no series, the series run does not hide");
 

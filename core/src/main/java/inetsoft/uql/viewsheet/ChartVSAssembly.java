@@ -31,6 +31,8 @@ import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.graph.aesthetic.LinearColorFrameWrapper;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
+import inetsoft.uql.viewsheet.internal.richtitle.RunColor;
+import inetsoft.uql.viewsheet.internal.richtitle.SeriesKey;
 import inetsoft.uql.viewsheet.internal.richtitle.TitleRun;
 import inetsoft.util.Tool;
 import org.slf4j.Logger;
@@ -921,6 +923,24 @@ public class ChartVSAssembly extends DataVSAssembly
       }
    }
 
+   // a colour-bound word follows a renamed column
+   private void renameTitleSeries(String oname, String nname) {
+      RichTitle title = getChartInfo().getRichTitle();
+
+      if(title == null || nname == null) {
+         return;
+      }
+
+      for(TitleRun run : title.getRuns()) {
+         SeriesKey key = run.getSeries();
+         SeriesKey renamed = key == null ? null : key.renameColumn(oname, nname);
+
+         if(renamed != null && renamed != key) {
+            run.setForeground(RunColor.series(renamed));
+         }
+      }
+   }
+
    /**
     * Rename the binding ref from the element.
     */
@@ -933,6 +953,7 @@ public class ChartVSAssembly extends DataVSAssembly
       }
 
       fixChartInfo(cinfo, oname, nname);
+      renameTitleSeries(oname, nname);
       VSUtil.renameConditionListRef(getPreConditionList(), oname, nname);
 
       VSSelection bselecion = getBrushSelection();

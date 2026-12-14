@@ -102,6 +102,7 @@ public class ChangeChartDataService {
       chartHandler.fixAggregateInfo(ninfo, vs, null);
       // a title that is still the default follows the new binding
       ChartAutoTitle.sync(oinfo, ninfo);
+      RichTitleSeriesSync.sync(oinfo, ninfo);
 
       ChartVSAssemblyInfo ninfoCopy = (ChartVSAssemblyInfo) ninfo.clone();
       int hint = assembly.setVSAssemblyInfo(ninfo);

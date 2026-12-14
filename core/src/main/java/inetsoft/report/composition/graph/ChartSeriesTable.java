@@ -21,6 +21,8 @@ import inetsoft.graph.EGraph;
 import inetsoft.graph.aesthetic.*;
 import inetsoft.graph.element.GraphElement;
 import inetsoft.graph.element.RelationElement;
+import inetsoft.uql.viewsheet.VSAggregateRef;
+import inetsoft.uql.viewsheet.VSDataRef;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
@@ -54,11 +56,12 @@ public final class ChartSeriesTable implements SeriesColors {
    }
 
    private ChartSeriesTable(EGraph source, Map<SeriesKey, Entry> entries,
-                            Set<SeriesKey> hidden)
+                            Set<SeriesKey> hidden, Map<SeriesKey, String> designNames)
    {
       this.source = new WeakReference<>(source);
       this.entries = Collections.unmodifiableMap(entries);
       this.hidden = Set.copyOf(hidden);
+      this.designNames = Map.copyOf(designNames);
    }
 
    /**
@@ -79,7 +82,34 @@ public final class ChartSeriesTable implements SeriesColors {
          }
       }
 
-      return new ChartSeriesTable(graph, walk.entries, walk.hidden);
+      return new ChartSeriesTable(graph, walk.entries, walk.hidden,
+                                  designNames(walk.entries.keySet(), info));
+   }
+
+   // the name a key holds for each measure that date comparison renames at runtime
+   private static Map<SeriesKey, String> designNames(Set<SeriesKey> keys, VSChartInfo info) {
+      Map<String, String> design = new HashMap<>();
+      VSDataRef[] refs = info == null ? null : info.getAggregateRefs();
+
+      for(int i = 0; refs != null && i < refs.length; i++) {
+         String name = SeriesNames.designName(refs[i]);
+
+         if(name != null) {
+            design.putIfAbsent(((VSAggregateRef) refs[i]).getFullName(), name);
+         }
+      }
+
+      Map<SeriesKey, String> names = new HashMap<>();
+
+      for(SeriesKey key : keys) {
+         String name = design.get(key.getAggregate());
+
+         if(name != null) {
+            names.put(key, name);
+         }
+      }
+
+      return names;
    }
 
    /**
@@ -127,7 +157,43 @@ public final class ChartSeriesTable implements SeriesColors {
    @Override
    public Color colorOf(SeriesKey key) {
       Entry entry = key == null ? null : entries.get(key);
+
+      if(entry == null && key != null) {
+         entry = key.isMeasure() ? findMeasure(key) : findValue(key);
+      }
+
       return entry == null ? null : entry.color();
+   }
+
+   // the first value of the field in legend order, so a multi-style switch keeps the key; when
+   // both name a measure, it is the same one
+   private Entry findValue(SeriesKey key) {
+      for(Entry entry : entries.values()) {
+         String aggregate = entry.key().getAggregate();
+
+         if(Objects.equals(entry.key().getField(), key.getField()) &&
+            Objects.equals(entry.key().getValue(), key.getValue()) &&
+            (key.getAggregate() == null || aggregate == null ||
+             key.getAggregate().equals(designNames.get(entry.key()))))
+         {
+            return entry;
+         }
+      }
+
+      return null;
+   }
+
+   // the first measure whose name date comparison changed from the key's
+   private Entry findMeasure(SeriesKey key) {
+      for(Entry entry : entries.values()) {
+         if(entry.key().isMeasure() &&
+            Objects.equals(designNames.get(entry.key()), key.getAggregate()))
+         {
+            return entry;
+         }
+      }
+
+      return null;
    }
 
    // by identity; a collected or deserialized source matches nothing
@@ -279,6 +345,8 @@ public final class ChartSeriesTable implements SeriesColors {
    private final Map<SeriesKey, Entry> entries;
    // the series whose own legend item is hidden
    private final Set<SeriesKey> hidden;
+   // an entry's key to the design name of its calculated aggregate
+   private final Map<SeriesKey, String> designNames;
    private static final long serialVersionUID = 1L;
    private static final Logger LOG = LoggerFactory.getLogger(ChartSeriesTable.class);
 }
