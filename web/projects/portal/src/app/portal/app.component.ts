@@ -17,7 +17,7 @@
  */
 
 import { HttpClient } from "@angular/common/http";
-import { Component, Inject, OnDestroy, OnInit, DOCUMENT } from "@angular/core";
+import { Component, Inject, inject, OnDestroy, OnInit, DOCUMENT } from "@angular/core";
 import { Title } from "@angular/platform-browser";
 import { ActivatedRoute, Router, RouterLink, RouterLinkActive, RouterOutlet } from "@angular/router";
 import { NgbDatepickerConfig, NgbModal } from "@ng-bootstrap/ng-bootstrap";
@@ -30,6 +30,7 @@ import { LogoutService } from "../../../../shared/util/logout.service";
 import { AssetEntry, createAssetEntry } from "../../../../shared/data/asset-entry";
 import { LicenseInfo } from "../common/data/license-info";
 import { FirstDayOfWeekService } from "../common/services/first-day-of-week.service";
+import { DashboardTabStateService } from "../common/viewsheet-client/dashboard-tab-state.service";
 import { LicenseInfoService } from "../common/services/license-info.service";
 import { OpenComposerService } from "../common/services/open-composer.service";
 import { ComponentTool } from "../common/util/component-tool";
@@ -84,6 +85,7 @@ export class PortalAppComponent implements OnInit, OnDestroy {
    tabBodyHeight: number;
    securityEnabled = false;
    private routeSubscription: Subscription;
+   private readonly dashboardTabState = inject(DashboardTabStateService);
    private licenseInfo: LicenseInfo;
    private readonly ACCESSIBILITY_CLASS: string = "accessible";
    // Org-level shell state only. Assembly chrome keys off "viz-modern" on the
@@ -300,6 +302,7 @@ export class PortalAppComponent implements OnInit, OnDestroy {
    }
 
    logOut(): void {
+      this.dashboardTabState.releaseAll();
       this.logoutService.logout();
    }
 

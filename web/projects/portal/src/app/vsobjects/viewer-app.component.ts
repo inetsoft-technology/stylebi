@@ -83,6 +83,7 @@ import {
    ViewsheetClientService
 } from "../common/viewsheet-client";
 import { ClearScrollCommand } from "../common/viewsheet-client/clear-scroll-command";
+import { DashboardTabStateService } from "../common/viewsheet-client/dashboard-tab-state.service";
 import { MessageCommand } from "../common/viewsheet-client/message-command";
 import { ComposerRecentService } from "../composer/gui/composer-recent.service";
 import { OpenComposerCommand } from "../composer/gui/vs/command/open-composer-command";
@@ -462,6 +463,8 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    isMetadata: boolean = false;
    undoEnabled: boolean = false;
    private readonly historySelection = inject(HistorySelectionService);
+   private readonly dashboardTabState = inject(DashboardTabStateService);
+   private parkedOnDestroy = false;
    redoEnabled: boolean = false;
    maxMode: boolean = false;
    // the viewer zoom to restore when the enlarged object is restored
@@ -815,7 +818,27 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
 
          this.viewsheetClient.connect(this.embed);
          this.viewsheetClient.beforeDestroy = () => this.beforeDestroy();
-         this.openViewsheet();
+
+         // returning to a dashboard tab: reopen the runtime that was kept for it. If the server
+         // dropped it meanwhile, the expired-sheet banner offers a reload.
+         // new query parameters (a hyperlink) must apply to a fresh runtime, so a kept one is dropped
+         const hasParams = !!this.queryParameters && this.queryParameters.size > 0;
+
+         if(hasParams && this.inDashboard && this.dashboardName) {
+            this.dashboardTabState.release(this.dashboardName);
+         }
+
+         const parked = this.inDashboard && this.dashboardName && !hasParams ?
+            this.dashboardTabState.take(this.dashboardName) : null;
+
+         if(parked) {
+            this.viewsheetClient.runtimeId = parked;
+            this.openViewsheet(parked);
+            this.showBookmarks();
+         }
+         else {
+            this.openViewsheet();
+         }
       }
       else {
          console.error("The runtime or asset identifier must be provided");
@@ -832,6 +855,13 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
 
    ngOnDestroy(): void {
       this._destroyed = true;
+
+      // Park right away. The client may delay its own destroy (shared filters), and returning to
+      // the tab inside that window must still find the runtime.
+      if(this.shouldParkOnDestroy()) {
+         this.dashboardTabState.park(this.dashboardName, this.runtimeId);
+         this.parkedOnDestroy = true;
+      }
 
       // for some reason dialogService is not destroyed (angular 5)
       this.dialogService.ngOnDestroy();
@@ -2342,9 +2372,23 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    private beforeDestroy(): void {
       // fix Bug #24447, don't close the viewsheet before going to binding
       // pane, else will cause sheet expired error.
-      if(!this.gotoBindingPane && !this.drillDown) {
-         this.closeViewsheetOnServer();
+      if(this.gotoBindingPane || this.drillDown || this.parkedOnDestroy) {
+         return;
       }
+
+      this.closeViewsheetOnServer();
+   }
+
+   /**
+    * True when the viewer is destroyed only because the user switched to another dashboard tab of
+    * the portal. The runtime is then kept, so that returning to the tab restores its interaction
+    * state (Redmine #83917). Limited to the modern look; the classic viewer is unchanged.
+    */
+   private shouldParkOnDestroy(): boolean {
+      return !this.gotoBindingPane && !this.drillDown &&
+         this.inDashboard && !!this.dashboardName && !!this.runtimeId && !this.preview &&
+         !this.embed && !this.expired &&
+         (this.vsInfo?.vsObjects || []).some(o => o.vizModern);
    }
 
    /**

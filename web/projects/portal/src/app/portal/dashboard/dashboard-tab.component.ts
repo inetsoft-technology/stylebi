@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { HttpClient } from "@angular/common/http";
-import { Component, OnDestroy, OnInit } from "@angular/core";
+import { Component, inject, OnDestroy, OnInit } from "@angular/core";
 import { ActivatedRoute, NavigationExtras, Router, RouterOutlet } from "@angular/router";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { Observable, Subscription } from "rxjs";
@@ -27,6 +27,7 @@ import {
 } from "../../../../../shared/ai-assistant/ai-assistant.service";
 import { DashboardModel } from "../../common/data/dashboard-model";
 import { AssetLoadingService } from "../../common/services/asset-loading.service";
+import { DashboardTabStateService } from "../../common/viewsheet-client/dashboard-tab-state.service";
 import { GuiTool } from "../../common/util/gui-tool";
 import { Tool } from "../../../../../shared/util/tool";
 import { ModelService } from "../../widget/services/model.service";
@@ -59,6 +60,7 @@ export class DashboardTabComponent implements OnInit, OnDestroy {
    selectedDashboardName: string;
    mobile: boolean;
    private subscriptions = new Subscription();
+   private readonly dashboardTabState = inject(DashboardTabStateService);
 
    constructor(private modalService: NgbModal,
                private modelService: ModelService,
@@ -202,6 +204,8 @@ export class DashboardTabComponent implements OnInit, OnDestroy {
       }
 
       const dialog = ComponentTool.showDialog(this.modalService, EditDashboardDialog, (result: DashboardModel) => {
+            // the dashboard definition may have changed, a kept runtime would be stale
+            this.dashboardTabState.release(result.name);
             this.updateModel().subscribe((model) => {
                if(model.dashboards.length > 0) {
                   const dashboardIndex = model.dashboards.findIndex((db) =>
@@ -234,10 +238,12 @@ export class DashboardTabComponent implements OnInit, OnDestroy {
       ComponentTool.showConfirmDialog(this.modalService, "_#(js:Confirm)", msg).then(
          (result: string) => {
             if(result === "ok") {
-               this.http.delete(DELETE_DASHBOARD_URI + this.selectedDashboard.name)
+               const deletedName = this.selectedDashboard.name;
+               this.http.delete(DELETE_DASHBOARD_URI + deletedName)
                   .subscribe(
                      (success) => {
                         if(success) {
+                           this.dashboardTabState.release(deletedName);
                            this.updateModel().subscribe((model) => {
                               if(model.dashboards && model.dashboards.length > 0) {
                                  this.selectedDashboardIndex = 0;
