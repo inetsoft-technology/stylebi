@@ -375,20 +375,54 @@ public class JDBCHandler extends XHandler {
     * is kept as it is, and the sql is returned unchanged if anything about it is unclear.
     */
    static String uncastRealOperands(Connection conn, String sql) {
+      return uncastRealOperands(sql, probe -> {
+         try(PreparedStatement stmt = conn.prepareStatement(probe)) {
+            ParameterMetaData meta = stmt.getParameterMetaData();
+            int[] types = new int[meta.getParameterCount()];
+
+            for(int i = 0; i < types.length; i++) {
+               types[i] = meta.getParameterType(i + 1);
+            }
+
+            return types;
+         }
+      });
+   }
+
+   /**
+    * @param markerTypes gets the types of the parameter markers of a statement, in order.
+    */
+   static String uncastRealOperands(String sql, SqlFunction<String, int[]> markerTypes) {
       if(sql == null || !sql.contains(DB2_CAST_SUFFIX) || !sql.contains(DB2_CAST_PREFIX)) {
          return sql;
       }
 
       try {
-         List<int[]> casts = new ArrayList<>(); // outer start, inner expression start, end
+         // code[i] is false inside a quoted text or identifier or a comment
+         boolean[] code = codeMask(sql);
+
+         if(code == null) {
+            return sql;
+         }
+
+         List<int[]> casts = new ArrayList<>(); // outer start, expression start, end
          int from = 0;
          int pos;
 
          while((pos = sql.indexOf(DB2_CAST_SUFFIX, from)) >= 0) {
+            if(!code[pos]) {
+               from = pos + 1;
+               continue;
+            }
+
             int depth = 0;
             int i = pos - 1;
 
             for(; i >= 0; i--) {
+               if(!code[i]) {
+                  continue;
+               }
+
                char c = sql.charAt(i);
 
                if(c == ')') {
@@ -405,7 +439,7 @@ public class JDBCHandler extends XHandler {
 
             int outer = i - 9;
 
-            if(i < 9 || !sql.startsWith(DB2_CAST_PREFIX, outer)) {
+            if(i < 9 || !sql.startsWith(DB2_CAST_PREFIX, outer) || !code[outer]) {
                return sql;
             }
 
@@ -413,70 +447,121 @@ public class JDBCHandler extends XHandler {
             from = pos + DB2_CAST_SUFFIX.length();
          }
 
-         // a statement with the casts replaced by their expression, to read the marker types
-         StringBuilder plain = new StringBuilder();
-         int last = 0;
-
-         for(int[] cast : casts) {
-            plain.append(sql, last, cast[0]).append(sql, cast[1], cast[2] - DB2_CAST_SUFFIX.length());
-            last = cast[2];
-         }
-
-         plain.append(sql.substring(last));
-         String probe = plain.toString();
-         List<Boolean> remove = new ArrayList<>();
-
-         try(PreparedStatement stmt = conn.prepareStatement(probe)) {
-            ParameterMetaData meta = stmt.getParameterMetaData();
-
-            for(int[] cast : casts) {
-               // the first marker after the cast, outside a quoted text
-               int marker = -1;
-               boolean quoted = false;
-               int count = 0;
-
-               for(int k = 0; k < sql.length(); k++) {
-                  char c = sql.charAt(k);
-
-                  if(c == '\'') {
-                     quoted = !quoted;
-                  }
-                  else if(c == '?' && !quoted) {
-                     if(k >= cast[2]) {
-                        marker = count + 1;
-                        break;
-                     }
-
-                     count++;
-                  }
-               }
-
-               remove.add(marker > 0 && meta.getParameterType(marker) == Types.REAL);
-            }
-         }
-
-         if(!remove.contains(Boolean.TRUE)) {
+         if(casts.isEmpty()) {
             return sql;
          }
 
-         StringBuilder result = new StringBuilder();
-         last = 0;
+         // the marker (1-based) that follows each cast
+         int[] marker = new int[casts.size()];
+         int count = 0;
+         int n = 0;
 
-         for(int n = 0; n < casts.size(); n++) {
-            if(remove.get(n)) {
-               int[] cast = casts.get(n);
-               result.append(sql, last, cast[0]).append(sql, cast[1], cast[2] - DB2_CAST_SUFFIX.length());
-               last = cast[2];
+         for(int k = 0; k < sql.length() && n < casts.size(); k++) {
+            if(code[k] && sql.charAt(k) == '?') {
+               count++;
+
+               while(n < casts.size() && k >= casts.get(n)[2]) {
+                  marker[n++] = count;
+               }
             }
          }
 
-         result.append(sql.substring(last));
-         return result.toString();
+         if(n < casts.size()) {
+            return sql;
+         }
+
+         // a statement with the casts replaced by their expression, to read the marker types
+         int[] types = markerTypes.apply(replaceCasts(sql, casts, null));
+         boolean[] remove = new boolean[casts.size()];
+         boolean any = false;
+
+         for(int c = 0; c < remove.length; c++) {
+            remove[c] = marker[c] <= types.length && types[marker[c] - 1] == Types.REAL;
+            any |= remove[c];
+         }
+
+         return any ? replaceCasts(sql, casts, remove) : sql;
       }
-      catch(Throwable ex) {
+      catch(Exception ex) {
          LOG.debug("The type of the cast operands is not available", ex);
          return sql;
       }
+   }
+
+   private static String replaceCasts(String sql, List<int[]> casts, boolean[] only) {
+      StringBuilder result = new StringBuilder();
+      int last = 0;
+
+      for(int n = 0; n < casts.size(); n++) {
+         if(only == null || only[n]) {
+            int[] cast = casts.get(n);
+            result.append(sql, last, cast[0])
+               .append(sql, cast[1], cast[2] - DB2_CAST_SUFFIX.length());
+            last = cast[2];
+         }
+      }
+
+      return result.append(sql.substring(last)).toString();
+   }
+
+   /**
+    * Mark the characters of a statement that are sql code: not in a 'text' or "identifier"
+    * (a doubled quote is an escaped quote) and not in a -- or a block comment.
+    * @return the mask, null if a quote or a block comment is not closed.
+    */
+   private static boolean[] codeMask(String sql) {
+      boolean[] code = new boolean[sql.length()];
+      int i = 0;
+
+      while(i < sql.length()) {
+         char c = sql.charAt(i);
+
+         if(c == '\'' || c == '"') {
+            int k = i + 1;
+
+            while(true) {
+               if(k >= sql.length()) {
+                  return null;
+               }
+
+               if(sql.charAt(k) == c) {
+                  if(k + 1 < sql.length() && sql.charAt(k + 1) == c) {
+                     k += 2;
+                     continue;
+                  }
+
+                  break;
+               }
+
+               k++;
+            }
+
+            i = k + 1;
+         }
+         else if(c == '-' && i + 1 < sql.length() && sql.charAt(i + 1) == '-') {
+            int k = sql.indexOf('\n', i);
+            i = k < 0 ? sql.length() : k + 1;
+         }
+         else if(c == '/' && i + 1 < sql.length() && sql.charAt(i + 1) == '*') {
+            int k = sql.indexOf("*/", i + 2);
+
+            if(k < 0) {
+               return null;
+            }
+
+            i = k + 2;
+         }
+         else {
+            code[i++] = true;
+         }
+      }
+
+      return code;
+   }
+
+   @FunctionalInterface
+   interface SqlFunction<T, R> {
+      R apply(T t) throws SQLException;
    }
 
    /**

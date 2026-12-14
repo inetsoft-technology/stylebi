@@ -280,7 +280,6 @@ public class XExpression implements Cloneable, Serializable, XMLSerializable {
       this.compareAsDouble = compareAsDouble;
    }
 
-
    /**
     * Check if this expression is written as CAST(CAST(expression AS DECFLOAT(34)) AS DOUBLE)
     * in a condition (the DECFLOAT hop makes the DB2 conversion correctly rounded). It is
