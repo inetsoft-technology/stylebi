@@ -131,6 +131,9 @@ $composer-dimmed-text: #B8B3AA;
 
 // Worksheet extension retuning
 $graph-connection-color: #5E5D57;
+// The worksheet graph's endpoint discs and concatenation operator icon: main's $secondary (teal),
+// as its own role so the shell's violet secondary doesn't reach them.
+$graph-endpoint-color: #105E5A;
 $graph-connection-warning-color: #EEA555;
 $ws-connection-schema: #8E8A82;
 $ws-schema-highlight-bg: #F7F3EA;
@@ -452,6 +455,7 @@ $outside-content: ":where(:not(:is(#{$dashboard-content}, #{$content-popup}) *))
   --inet-graph-assembly-error-text-color: #{$graph-assembly-error-text-color};
   --inet-graph-connection-color: #{$graph-connection-color};
   --inet-graph-connection-warning-color: #{$graph-connection-warning-color};
+  --inet-graph-endpoint-color: #{$graph-endpoint-color};
   // worksheet schema/connection aliases: composer owns the meaning, these are
   // the worksheet-scoped names the schema editor consumes
   --inet-ws-schema-connected-bg: var(--inet-composer-context-bg);
@@ -748,6 +752,13 @@ $outside-content: ":where(:not(:is(#{$dashboard-content}, #{$content-popup}) *))
     --inet-focus-ring-color: color-mix(in srgb, var(--inet-primary-color) 80%, black);
     --inet-danger-hover-bg-color: color-mix(in srgb, var(--inet-danger-color) 85%, black);
   }
+}
+
+// A theme JAR's --inet-secondary-color still colours the worksheet graph's endpoint discs and
+// concatenation operator icon, as before. Same specificity as the theme's :root and earlier in the
+// cascade, so a theme that sets the endpoint role itself still wins.
+:root:where(.custom-theme) {
+  --inet-graph-endpoint-color: var(--inet-secondary-color);
 }
 
 // Dashboard content keeps today's values in the light shell: the shell state tokens and every

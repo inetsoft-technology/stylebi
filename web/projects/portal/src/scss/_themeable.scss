@@ -572,7 +572,7 @@ div.disable-link, a.disable-link {
 
 .concat-icon-stroke-fill {
   stroke: var(--inet-composer-main-panel-bg-color);
-  fill: var(--inet-secondary-color);
+  fill: var(--inet-graph-endpoint-color);
 }
 
 .concat-icon-stroke-empty {
@@ -665,11 +665,11 @@ div.disable-link, a.disable-link {
 }
 
 .table-endpoint-join {
-  fill: var(--inet-secondary-color);
+  fill: var(--inet-graph-endpoint-color);
 }
 
 .table-endpoint-concat--valid {
-  fill: var(--inet-secondary-color);
+  fill: var(--inet-graph-endpoint-color);
 }
 
 .table-endpoint-concat--invalid {

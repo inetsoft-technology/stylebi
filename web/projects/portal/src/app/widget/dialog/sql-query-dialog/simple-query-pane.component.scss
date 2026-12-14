@@ -337,3 +337,22 @@
   width: 100%;
   height: 100%;
 }
+
+// Dark shell (Feature #80673). This component is ViewEncapsulation.None
+// (simple-query-pane.component.ts:98), so these rules are global and beat the base rules (0,1,0)
+// at (0,2,0). The subtle text is 4.42:1 on the rail (3.38:1 at the hint's .8 opacity), and the
+// warning token is 4.24:1 on the dialog; the muted text and the dark warning text reach 4.5:1.
+// The section labels match the rail header. The dialog also opens from Portal > Data (VPM subquery).
+.shell-dark .sqp-rail-header,
+.shell-dark .sqp-rail-hint,
+.shell-dark .sqp-section-label {
+  color: var(--inet-text-muted-color);
+}
+
+.shell-dark .sqp-rail-hint {
+  opacity: 1;
+}
+
+.shell-dark .sqp-empty-text--warn {
+  color: var(--inet-warning-color-dark);
+}

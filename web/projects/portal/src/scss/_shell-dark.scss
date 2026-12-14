@@ -106,7 +106,10 @@ $dark-composer-dimmed-text: #6F6B76;
 // Worksheet
 $dark-graph-connection: #A09CA7;
 $dark-ws-connection-schema: #8E8A94;
-$dark-ws-connection-muted: #5E5A64;
+$dark-ws-connection-muted: $dark-composer-dimmed-text;
+// The endpoint discs and concatenation operator icon: 6.94 on the canvas, >= 4.9 on every node
+// title; white on it is 2.47, so the glyph turns dark (the .shell-dark block below).
+$dark-graph-endpoint: #4FB3BC;
 $dark-ws-schema-highlight-bg: #2E2A22;
 $dark-ws-row-odd-bg: $dark-surface-default;
 $dark-ws-row-even-bg: #2A292E;
@@ -192,6 +195,7 @@ $dark-ws-row-hover-bg: #302D27;
   // worksheet
   --inet-graph-assembly-error-text-color: #{$dark-danger-text};
   --inet-graph-connection-color: #{$dark-graph-connection};
+  --inet-graph-endpoint-color: #{$dark-graph-endpoint};
   --inet-ws-connection-schema: #{$dark-ws-connection-schema};
   --inet-ws-connection-muted: #{$dark-ws-connection-muted};
   --inet-ws-schema-highlight-bg: #{$dark-ws-schema-highlight-bg};
@@ -966,6 +970,68 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
   --inet-default-border-color: #{$dark-border-default};
   background-color: var(--inet-viz-surface-dark);
   scrollbar-color: color-mix(in srgb, #{$dark-text-muted} 55%, transparent) transparent;
+}
+
+// PR17: worksheet graph
+.shell-dark {
+  // The glyph on a teal endpoint disc is dark: white on #{$dark-graph-endpoint} is 2.47, the canvas
+  // colour 6.94. The light glyph is white at _directives.scss:510-528; this is (0,2,1) against
+  // (0,1,1). Invalid and indeterminate discs keep white (4.57 on the danger red). A hovered disc of
+  // any state turns orange (.table-endpoint--hover, _themeable.scss:743, after the error rules at
+  // equal specificity; pre-existing) and takes the dark glyph here, 5.51, so one orange disc never
+  // shows two glyph colours.
+  .table-endpoint-join::before,
+  .table-endpoint-concat--valid::before,
+  .table-endpoint--hover::before {
+    color: $dark-surface-canvas;
+  }
+
+  // A worksheet node unrelated to the selection is dimmed
+  // (ws-assembly-graph-pane.component.ts:455-457) but stays selectable and draggable, so it isn't
+  // "inactive" (WCAG 1.4.3). At opacity .5 its title reads 1.72 and its body 3.33. The dark shell
+  // dims with the composer's dimmed surface and border, with the subtle text, at full opacity
+  // instead: body and title text #{$dark-text-subtle} on #{$dark-composer-dimmed-bg}, 5.15. One
+  // method for nodes and connections: the connections, arrows and dots carry the same class
+  // (jsplumb-graph-main.config.ts:115-125, ws-assembly-graph-pane.component.ts:1239-1243) and draw
+  // in --inet-ws-connection-muted (#{$dark-composer-dimmed-text}, 3.30 on the canvas). Scoped to the
+  // worksheet pane: the physical and query graphs keep their transient .5 while a node is moved.
+  .ws-assembly-graph-pane .ws-assembly-graph-element--dimmed {
+    opacity: 1;
+  }
+
+  // The arrowhead is jsPlumb's Arrow overlay, a path appended inside the connection's svg with only
+  // its own cssClass (jsplumb.js:14930-14935, 14952-14954), so _themeable.scss:719's
+  // .ws-assembly-connector-arrow.ws-assembly-graph-element--dimmed never matches it; at .5 the svg's
+  // opacity hid that. The dimmed class sits on the svg, so match it as an ancestor: (0,4,0) against
+  // the arrow's #{$dark-graph-connection} (0,1,0, _themeable.scss:687) and the warning arrow's red
+  // (0,1,0, :706). A dimmed warning line is muted (:718, 0,2,0, beats :724), so its arrow is too.
+  .ws-assembly-graph-pane .ws-assembly-graph-element--dimmed {
+    .ws-assembly-connector-arrow,
+    .ws-assembly-connector-arrow--composition-warning {
+      fill: var(--inet-ws-connection-muted);
+      stroke: var(--inet-ws-connection-muted);
+    }
+  }
+
+  .ws-assembly-graph-pane .ws-graph-thumbnail.ws-assembly-graph-element--dimmed {
+    border-color: var(--inet-composer-dimmed-border);
+
+    .ws-graph-thumbnail__title,
+    .ws-assembly-thumbnail-info {
+      color: var(--inet-text-subtle-color);
+    }
+
+    .ws-assembly-thumbnail-info {
+      background-color: var(--inet-composer-dimmed-bg);
+    }
+
+    // the primary tile's orange fill becomes an orange glyph with no fill: #{$shell-primary} on
+    // #{$dark-composer-dimmed-bg} 5.25
+    &.ws-assembly-graph-element--primary .ws-assembly-thumbnail-image {
+      background-color: transparent;
+      color: var(--inet-primary-color);
+    }
+  }
 }
 
 // Forced colors (Windows High Contrast) replace the fill and the mark with system colors, so the
