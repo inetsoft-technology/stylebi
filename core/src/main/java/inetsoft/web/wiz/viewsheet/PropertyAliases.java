@@ -437,7 +437,7 @@ public final class PropertyAliases {
       labels.put("tipOption", "Data Tip View (checked: show a data tip view instead of the tooltip)");
       labels.put("tipView", "Data Tip View (the component shown as the data tip; None for no view)");
       labels.put("tipAlpha", "Alpha (of the Data Tip View popup)");
-      labels.put("flyOverViews", "Flyover (the components shown on mouse over)");
+      labels.put("flyOverViews", "Flyover (the listed components are filtered to the hovered mark of this assembly; to the clicked mark when On Click Only is set)");
       labels.put("flyOnClick", "On Click Only (Flyover)");
       labels.put("xGridLineStyle", "X Grid Line Style (the vertical grid lines, on any chart orientation)");
       labels.put("xGridLineColor", "X Grid Line Color (the vertical grid lines, on any chart orientation)");
@@ -462,7 +462,7 @@ public final class PropertyAliases {
       // (selection-general-pane, selection-measure-pane, calendar-advanced-pane,
       // range-slider-size-pane, slider-label-pane).
       labels.put("showType", "Show as (list or dropdown)");
-      labels.put("listHeight", "Height (rows shown when Show as is List)");
+      labels.put("listHeight", "Height (rows shown in the open dropdown; only when Show as is Dropdown)");
       labels.put("singleSelection", "Single Selection");
       labels.put("daySelection", "Day Selection");
       labels.put("submitOnChange", "Submit on Change");

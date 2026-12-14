@@ -776,6 +776,21 @@ class PropertyAliasesTest {
    }
 
    /**
+    * Bug #82612: listHeight is enabled by the dialog only while showType is Dropdown, and
+    * Flyover filters the listed components to the hovered mark rather than showing them.
+    */
+   @Test
+   void captionsListHeightAndFlyoverAsTheDialogBehaves() {
+      String listHeight = PropertyAliases.labelFor("listHeight");
+      assertTrue(listHeight.contains("Dropdown"), listHeight);
+      assertFalse(listHeight.contains("is List"), listHeight);
+
+      String flyover = PropertyAliases.labelFor("flyOverViews");
+      assertTrue(flyover.contains("filtered"), flyover);
+      assertFalse(flyover.contains("shown on mouse over"), flyover);
+   }
+
+   /**
     * Bug #81536: the X/Y grid line captions say which lines are drawn in screen terms, not in the
     * internal rotated-plot wording, which read as the opposite on a horizontal chart.
     */
