@@ -64,6 +64,7 @@ import inetsoft.uql.viewsheet.internal.richtitle.RunContent;
 import inetsoft.uql.viewsheet.internal.richtitle.RunTranslator;
 import inetsoft.uql.viewsheet.internal.richtitle.SeriesColors;
 import inetsoft.uql.viewsheet.internal.richtitle.TextMeasurer;
+import inetsoft.uql.viewsheet.internal.richtitle.TextRun;
 import inetsoft.util.*;
 import inetsoft.util.css.*;
 import org.slf4j.Logger;
@@ -3864,7 +3865,48 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     * @param value the specified title.
     */
    public void setTitle(String value) {
-      titleInfo.setTitle(value);
+      RichTitle rich = titleInfo.getRichTitle();
+
+      if(rich == null) {
+         titleInfo.setTitle(value);
+         return;
+      }
+
+      // a script write goes to the title run, and a symbol or no such run ignores it
+      if(rich.getRun(RichTitleLocalization.TITLE_RUN_ID) instanceof TextRun run) {
+         run.getValue().setRValue(value);
+         titleWritten = true;
+      }
+   }
+
+   /**
+    * Get the title a script reads: the text of the rich title's title run, else the one-line
+    * title.
+    * @return the title text, or null when the title run has no value.
+    */
+   public String getScriptTitle() {
+      RichTitle rich = titleInfo.getRichTitle();
+
+      if(rich != null && rich.getRun(RichTitleLocalization.TITLE_RUN_ID) instanceof TextRun run) {
+         if(run.getValue().getRuntimeValue(true) == null) {
+            return null;
+         }
+
+         return RichTitleText.runText(run, getFormatInfo().getFormat(TITLEPATH, false),
+                                      getRunTranslator());
+      }
+
+      return getTitle();
+   }
+
+   /**
+    * Take the mark of a script write to the rich title's title run.
+    * @return true if a script wrote the title run since the mark was last taken.
+    */
+   public boolean takeTitleWritten() {
+      boolean written = titleWritten;
+      titleWritten = false;
+      return written;
    }
 
    /**
@@ -4709,6 +4751,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    private transient boolean legendCountPending = false;
    private transient boolean drillCountGuard = false;
    private transient boolean drillCountPending = false;
+   private transient boolean titleWritten = false;
    // fitted titles; a clone starts empty
    private transient ResolvedTitleCache richTitleCache;
    // the last plot's series colours; not saved, a clone carries it

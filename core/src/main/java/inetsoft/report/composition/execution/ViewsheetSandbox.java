@@ -5815,6 +5815,10 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
          executeScript(assembly);
 
+         if(assembly instanceof ChartVSAssembly chart && chart.getChartInfo().takeTitleWritten()) {
+            matchRichTitle(chart, chart.getChartInfo().getRichTitle());
+         }
+
          // reposition input child in bottom-tab container after script may
          // have changed label properties (visible, position, gap, font).
          // a position explicitly set by script is kept as is (Bug #77369)

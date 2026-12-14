@@ -630,6 +630,10 @@ public class VGraphPair {
             cscriptable.setGraphCreator(this.creator = creator2);
             executeScript(scope, script, ainfo.getName(), false);
 
+            if(ainfo.takeTitleWritten()) {
+               box.matchRichTitle(chart, ainfo.getRichTitle());
+            }
+
             // descriptor change, create graph
             try {
                if(!cscript && isChanged) {

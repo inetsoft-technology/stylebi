@@ -395,7 +395,7 @@ public class ChartVSAScriptable extends VSAScriptable implements CommonChartScri
       });
 
       addProperty("chartStyle", new ChartArrayImpl("ChartType", int.class));
-      addProperty("title", "getTitle", "setTitle", String.class, cinfo.getClass(), cinfo);
+      addProperty("title", "getScriptTitle", "setTitle", String.class, cinfo.getClass(), cinfo);
       addProperty("dateComparisonEnabled", "isDateComparisonEnabled", "setDateComparisonEnabled",
          boolean.class, ChartVSAssemblyInfo.class, cinfo);
    }
