@@ -263,6 +263,32 @@ class PreConditionDb2DoubleExpressionTest {
       assertFalse(whereOf().contains("CAST("), whereOf());
    }
 
+   // Bug #83055 / #83898: DB2 types CAST(x AS REAL) as REAL whatever the worksheet declares
+   // (here double); the cast to double compares the widened REAL and finds no row, so the cast
+   // is dropped for an expression whose marker the database types REAL
+   @Test
+   void realTypedExpressionIsNotCastOnDb2() throws Exception {
+      assertEquals(1, run(DB2_DRIVER, "AMT_REAL", XCondition.EQUAL_TO, 2.5));
+      assertFalse(whereOf().contains("CAST(CAST("), whereOf());
+      assertEquals(2, run(DB2_DRIVER, "AMT_REAL", XCondition.ONE_OF, 2.5, 4.0));
+      assertFalse(whereOf().contains("DECFLOAT"), whereOf());
+      assertEquals(1, run(true, DB2_DRIVER, "AMT_REAL", XCondition.EQUAL_TO, 2.5));
+      assertFalse(whereOf().contains("DECFLOAT"), whereOf());
+   }
+
+   // a decimal expression keeps the cast even when the worksheet declares it float
+   @Test
+   void decimalExpressionDeclaredFloatIsStillCastOnDb2() throws Exception {
+      assertEquals(1, run(DB2_DRIVER, "AMT_DECF", XCondition.EQUAL_TO, 2.5));
+      assertTrue(whereOf().contains("AS DECFLOAT(34)) AS DOUBLE)"), whereOf());
+   }
+
+   @Test
+   void realTypedExpressionIsStillCastOnOtherDatabases() throws Exception {
+      run(DERBY_DRIVER, "AMT_REAL", XCondition.EQUAL_TO, 2.5);
+      assertTrue(whereOf().contains("AS DOUBLE)"), whereOf());
+   }
+
    @Test
    void mixedValuesAreNotCast() throws Exception {
       run(DB2_DRIVER, "THIRD", XCondition.BETWEEN, 0.5, new BigDecimal("0.75"));
@@ -521,6 +547,20 @@ class PreConditionDb2DoubleExpressionTest {
       mulRef.setDataType(XSchema.DOUBLE);
       mulRef.setSQL(true);
       columns.addAttribute(mulRef);
+
+      ExpressionRef real = new ExpressionRef(null, "AMT_REAL");
+      real.setExpression("CAST(field['amt'] AS REAL)");
+      ColumnRef realRef = new ColumnRef(real);
+      realRef.setDataType(XSchema.DOUBLE);
+      realRef.setSQL(true);
+      columns.addAttribute(realRef);
+
+      ExpressionRef decf = new ExpressionRef(null, "AMT_DECF");
+      decf.setExpression("field['amt'] / 3 * 3");
+      ColumnRef decfRef = new ColumnRef(decf);
+      decfRef.setDataType(XSchema.FLOAT);
+      decfRef.setSQL(true);
+      columns.addAttribute(decfRef);
 
       table.setColumnSelection(columns, false);
       table.setColumnSelection((ColumnSelection) columns.clone(), true);
