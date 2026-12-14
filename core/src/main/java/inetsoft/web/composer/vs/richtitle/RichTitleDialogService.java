@@ -164,9 +164,9 @@ public class RichTitleDialogService {
 
       List<ChartSeriesTable.Entry> entries = legendEntries(table);
       boolean legendShown = isColorLegendShown(info);
-      model.setSeries(seriesModels(entries));
+      model.setSeries(seriesModels(table, entries));
       model.setColorLegendShown(legendShown);
-      model.setLegendOffer(legendShown && isLegendOffer(info, rich, entries));
+      model.setLegendOffer(legendShown && isLegendOffer(info, rich, table, entries));
       // the field's placeholder, so without the author's own sentence
       RichTitle generated = rich.clone();
       generated.setAltTextValue(null);
@@ -231,11 +231,13 @@ public class RichTitleDialogService {
       return entries;
    }
 
-   static List<RichTitleSeriesModel> seriesModels(List<ChartSeriesTable.Entry> entries) {
+   static List<RichTitleSeriesModel> seriesModels(ChartSeriesTable table,
+                                                  List<ChartSeriesTable.Entry> entries)
+   {
       List<RichTitleSeriesModel> series = new ArrayList<>();
 
       for(ChartSeriesTable.Entry entry : entries) {
-         SeriesKey key = entry.key();
+         SeriesKey key = stored(table, entry.key());
          RichTitleSeriesModel model = new RichTitleSeriesModel();
          model.setKey(key.toAttribute());
          model.setLabel(entry.label());
@@ -250,12 +252,17 @@ public class RichTitleDialogService {
       return series;
    }
 
+   // the key a title stores for the entry; a design name, never a date-comparison name
+   private static SeriesKey stored(ChartSeriesTable table, SeriesKey key) {
+      return table == null ? key : table.storedKey(key);
+   }
+
    /**
     * @return true if some series is in a shown colour legend and a shown text run names each
     *         such series; a symbol or a badge names none.
     */
    static boolean isLegendOffer(ChartVSAssemblyInfo info, RichTitle rich,
-                                List<ChartSeriesTable.Entry> entries)
+                                ChartSeriesTable table, List<ChartSeriesTable.Entry> entries)
    {
       VSChartInfo cinfo = info.getVSChartInfo();
       LegendsDescriptor legends = getLegends(info);
@@ -284,7 +291,7 @@ public class RichTitleDialogService {
             continue;
          }
 
-         if(!named.contains(entry.key())) {
+         if(!named.contains(stored(table, entry.key()))) {
             return false;
          }
 

@@ -26,17 +26,21 @@ import inetsoft.graph.EGraph;
 import inetsoft.graph.aesthetic.CategoricalColorFrame;
 import inetsoft.graph.aesthetic.CompositeColorFrame;
 import inetsoft.graph.aesthetic.VisualFrame;
+import inetsoft.graph.element.IntervalElement;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.execution.AssetDataCache;
 import inetsoft.report.composition.execution.DataMap;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.graph.ChartSeriesTable;
+import inetsoft.report.composition.graph.SeriesNames;
+import inetsoft.report.composition.graph.calc.ChangeCalc;
 import inetsoft.report.composition.graph.VGraphPair;
 import inetsoft.report.internal.Util;
 import inetsoft.report.internal.binding.BaseField;
 import inetsoft.report.lens.xnode.XNodeTableLens;
 import inetsoft.test.*;
 import inetsoft.uql.XTable;
+import inetsoft.uql.asset.AggregateFormula;
 import inetsoft.uql.asset.EmbeddedTableAssembly;
 import inetsoft.uql.asset.MirrorTableAssembly;
 import inetsoft.uql.schema.XSchema;
@@ -604,25 +608,25 @@ class RichTitleDialogServiceTest {
          entries.add(new ChartSeriesTable.Entry(key, key.getValue(), Color.RED, true));
       }
 
-      assertTrue(RichTitleDialogService.isLegendOffer(chart, naming(totalWest, totalEast), entries),
+      assertTrue(RichTitleDialogService.isLegendOffer(chart, naming(totalWest, totalEast), null, entries),
                  "every series of the shown legend is named");
-      assertFalse(RichTitleDialogService.isLegendOffer(chart, naming(totalWest), entries),
+      assertFalse(RichTitleDialogService.isLegendOffer(chart, naming(totalWest), null, entries),
                   "a series of the shown legend is not named");
-      assertFalse(RichTitleDialogService.isLegendOffer(chart, naming(paidWest, paidEast), entries),
+      assertFalse(RichTitleDialogService.isLegendOffer(chart, naming(paidWest, paidEast), null, entries),
                   "only the hidden legend's series are named");
 
       paidLegend.setVisible(true);
 
-      assertFalse(RichTitleDialogService.isLegendOffer(chart, naming(totalWest, totalEast), entries),
+      assertFalse(RichTitleDialogService.isLegendOffer(chart, naming(totalWest, totalEast), null, entries),
                   "both legends shown");
       assertTrue(RichTitleDialogService.isLegendOffer(
-         chart, naming(totalWest, totalEast, paidWest, paidEast), entries));
+         chart, naming(totalWest, totalEast, paidWest, paidEast), null, entries));
 
       totalLegend.setVisible(false);
       paidLegend.setVisible(false);
 
       assertFalse(RichTitleDialogService.isLegendOffer(
-         chart, naming(totalWest, totalEast, paidWest, paidEast), entries), "no legend shown");
+         chart, naming(totalWest, totalEast, paidWest, paidEast), null, entries), "no legend shown");
    }
 
    @Test
@@ -643,14 +647,73 @@ class RichTitleDialogServiceTest {
       List<LegendDescriptor> chartLegends = colorLegends(chart);
       chartLegends.forEach(l -> l.setVisible(true));
 
-      assertFalse(RichTitleDialogService.isLegendOffer(chart, naming(totalWest), entries),
+      assertFalse(RichTitleDialogService.isLegendOffer(chart, naming(totalWest), null, entries),
                   "the chart's colour legend shows the unnamed series");
-      assertTrue(RichTitleDialogService.isLegendOffer(chart, naming(totalWest, gone), entries));
+      assertTrue(RichTitleDialogService.isLegendOffer(chart, naming(totalWest, gone), null, entries));
 
       chartLegends.forEach(l -> l.setVisible(false));
 
-      assertTrue(RichTitleDialogService.isLegendOffer(chart, naming(totalWest), entries),
+      assertTrue(RichTitleDialogService.isLegendOffer(chart, naming(totalWest), null, entries),
                  "the chart's colour legend is hidden");
+   }
+
+   @Test
+   void underDateComparisonThePickerStoresDesignNames() {
+      ChangeCalc calc = new ChangeCalc();
+      calc.setComparisonDateDims(new ArrayList<>());
+      ChartVSAssemblyInfo chart = new ChartVSAssemblyInfo();
+      VSChartInfo binding = new VSChartInfo();
+      binding.setMultiStyles(true);
+      VSChartAggregateRef sales = aggregate("Sales");
+      sales.setColumnValue("Sales");
+      sales.setFormula(AggregateFormula.getFormula("Sum"));
+      sales.setCalculator(calc);
+      binding.addYField(sales);
+      chart.setVSChartInfo(binding);
+      sales.getColorField().getLegendDescriptor().setVisible(true);
+      String runtime = sales.getFullName();
+      String design = SeriesNames.keyName(sales);
+      assertNotEquals(design, runtime, "premise: date comparison renames the measure");
+      String field = sales.getColorField().getFullName();
+      CategoricalColorFrame frame = new CategoricalColorFrame(field);
+      frame.init(new Object[] { "West", "East" }, new Color[] { Color.RED, Color.ORANGE });
+      IntervalElement element = new IntervalElement(field, runtime);
+      element.setColorFrame(frame);
+      EGraph graph = new EGraph();
+      graph.addElement(element);
+      ChartSeriesTable table = ChartSeriesTable.of(graph, binding);
+      List<ChartSeriesTable.Entry> entries = table.getEntries();
+
+      List<RichTitleSeriesModel> series = RichTitleDialogService.seriesModels(table, entries);
+
+      assertEquals(2, series.size());
+      assertEquals(SeriesKey.value(design, field, "West").toAttribute(), series.get(0).getKey());
+      assertEquals(design, series.get(0).getAggregate());
+      assertEquals(RunColor.fixed(Color.RED).toAttribute(), series.get(0).getColor());
+      assertEquals(SeriesKey.value(design, field, "East").toAttribute(), series.get(1).getKey());
+      assertTrue(RichTitleDialogService.isLegendOffer(
+         chart, naming(SeriesKey.value(design, field, "West"),
+                       SeriesKey.value(design, field, "East")), table, entries),
+         "words bound to the design names match the entries");
+      assertFalse(RichTitleDialogService.isLegendOffer(
+         chart, naming(SeriesKey.value(design, field, "West")), table, entries));
+   }
+
+   @Test
+   void withoutDateComparisonThePickerStoresTheEntryKeys() {
+      VSChartAggregateRef total = aggregate("Total");
+      SeriesKey value = valueOf(total, "West");
+      ChartSeriesTable.Entry entry = new ChartSeriesTable.Entry(value, "West", Color.RED, true);
+      VSChartInfo binding = new VSChartInfo();
+      binding.setMultiStyles(true);
+      binding.addYField(total);
+      ChartSeriesTable table = ChartSeriesTable.of(new EGraph(), binding);
+
+      List<RichTitleSeriesModel> series =
+         RichTitleDialogService.seriesModels(table, List.of(entry));
+
+      assertEquals(value.toAttribute(), series.get(0).getKey());
+      assertEquals(total.getFullName(), series.get(0).getAggregate());
    }
 
    @Test
@@ -658,7 +721,7 @@ class RichTitleDialogServiceTest {
       VSChartAggregateRef total = aggregate("Total");
       SeriesKey value = valueOf(total, "West");
 
-      List<RichTitleSeriesModel> series = RichTitleDialogService.seriesModels(List.of(
+      List<RichTitleSeriesModel> series = RichTitleDialogService.seriesModels(null, List.of(
          new ChartSeriesTable.Entry(value, "West", Color.RED, true),
          new ChartSeriesTable.Entry(SeriesKey.measure("Sum(Sales)"), "Sales", Color.BLUE, true),
          new ChartSeriesTable.Entry(SeriesKey.value(FIELD, PRESENT), PRESENT, null, false)));

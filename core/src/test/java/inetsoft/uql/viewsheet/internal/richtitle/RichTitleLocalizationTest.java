@@ -199,6 +199,16 @@ class RichTitleLocalizationTest {
    }
 
    @Test
+   void anInfoLabelSeparatesTheRunsBeforeIt() {
+      RichTitle title = grid(1, 1);
+      SymbolRun info = new SymbolRun("i", SymbolShape.INFO);
+      info.setTooltipValue("Total");
+      add(title, 0, 0, new TextRun("a", "Net"), new TextRun("b", "revenue"), info);
+      List<RichTitleLocalization.Row> rows = RichTitleLocalization.rows(title);
+      assertEquals("Title info: Net revenue", rows.get(rows.size() - 1).label());
+   }
+
+   @Test
    void ruleNamesWithDotsAndSeparators() {
       RichTitle title = grid(1, 1);
       BadgeRun badge = new BadgeRun("g", "=g");

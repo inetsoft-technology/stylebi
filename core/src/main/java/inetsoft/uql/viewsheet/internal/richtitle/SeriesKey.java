@@ -179,11 +179,15 @@ public final class SeriesKey implements Serializable {
          return null;
       }
 
+      if(name.equals(oldName)) {
+         return newName;
+      }
+
       int open = name.indexOf('(');
       int close = name.lastIndexOf(')');
 
       if(open <= 0 || close != name.length() - 1 || close < open) {
-         return name.equals(oldName) ? newName : name;
+         return name;
       }
 
       String[] args = name.substring(open + 1, close).split(", ", -1);

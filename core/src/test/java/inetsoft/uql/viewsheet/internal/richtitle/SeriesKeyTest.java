@@ -79,6 +79,19 @@ class SeriesKeyTest {
    }
 
    @Test
+   void renameColumnWithParentheses() {
+      assertEquals(SeriesKey.value("Sum(Sales)", "Area", "East"),
+                   SeriesKey.value("Sum(Sales)", "Region (EU)", "East")
+                      .renameColumn("Region (EU)", "Area"));
+      assertEquals(SeriesKey.measure("Revenue"),
+                   SeriesKey.measure("Sales (USD)").renameColumn("Sales (USD)", "Revenue"));
+      assertEquals(SeriesKey.measure("Revenue"),
+                   SeriesKey.measure("Sum(Sales)").renameColumn("Sum(Sales)", "Revenue"));
+      assertEquals(SeriesKey.measure("Sum(Revenue (EU))"),
+                   SeriesKey.measure("Sum(Sales (EU))").renameColumn("Sales (EU)", "Revenue (EU)"));
+   }
+
+   @Test
    void renameColumn() {
       assertEquals(SeriesKey.measure("Sum(Revenue)"),
                    SeriesKey.measure("Sum(Sales)").renameColumn("Sales", "Revenue"));

@@ -209,6 +209,31 @@ class ChartRichTitleTranslationTest {
    }
 
    @Test
+   void aPunctuatedTextIdReadsTheWholeTranslation() throws Exception {
+      apply(draft(), false);
+      String[][] cases = {
+         { "Revenue (YTD)", "Umsatz (lfd. Jahr)" },
+         { "Net revenue: Q3", "Nettoumsatz: Q3" },
+         { "vs. Q2", "ggue. Q2" }
+      };
+
+      for(String[] c : cases) {
+         setId("Run.r2", c[0]);
+
+         String drawn = texts(info().resolveRichTitle(1000, false));
+         assertTrue(drawn.contains(c[1]), "[" + c[0] + "] " + drawn);
+      }
+   }
+
+   @Test
+   void aPlainChartKeepsTheCatalogLookupForAPunctuatedId() {
+      assertNull(info().getRichTitle(), "premise: a plain chart");
+      setId("Title", "Net revenue: Q3");
+
+      assertEquals(inetsoft.util.Tool.localizeTextID("Net revenue: Q3"), info().getTitle());
+   }
+
+   @Test
    void aPlainChartTranslatesAsToday() {
       assertNull(info().getRichTitle(), "premise: a plain chart");
       setId("Title", "rtTitle");

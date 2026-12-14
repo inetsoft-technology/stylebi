@@ -138,6 +138,7 @@ class ChartVSAssemblyRichTitleStateTest {
    private static ResolvedRun firstRun(ResolvedRichTitle resolved) {
       return resolved.getCells().get(0).getLines().get(0).getRuns().get(0);
    }
+
    private static int count(String text, String fragment) {
       int count = 0;
 
@@ -234,5 +235,6 @@ class ChartVSAssemblyRichTitleStateTest {
       </VSCompositeFormat></aFormat></formatInfo><drill_filters>
       </drill_filters>
       """;
-   private static final String PLAIN_TAIL = "</assembly>";}
+   private static final String PLAIN_TAIL = "</assembly>";
+}
 

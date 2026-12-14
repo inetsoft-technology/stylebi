@@ -88,7 +88,11 @@ public final class RichTitleSeriesSync {
       Map<String, String> names = new LinkedHashMap<>();
       // as authored: the runtime refs carry what date comparison made of them
       for(VSAggregateRef ref : SeriesNames.designAggregates(info.getVSChartInfo())) {
-         String column = String.valueOf(ref.getColumnValue());
+         if(ref.getColumnValue() == null) {
+            continue;
+         }
+
+         String column = ref.getColumnValue();
          names.put(SeriesNames.keyName(ref), column);
          all.put(SeriesNames.keyName(ref), column);
       }

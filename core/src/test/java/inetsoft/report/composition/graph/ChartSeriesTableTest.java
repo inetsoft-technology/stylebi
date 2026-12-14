@@ -264,6 +264,31 @@ class ChartSeriesTableTest {
    }
 
    @Test
+   void aKeyIsStoredUnderItsDesignName() {
+      VSChartAggregateRef sales = aggregate(SALES_COL, "Sum", dateComparison());
+      VSChartInfo info = mock(VSChartInfo.class);
+      when(info.isMultiStyles()).thenReturn(true);
+      when(info.getAggregateRefs()).thenReturn(new VSDataRef[] { sales });
+      String runtime = sales.getFullName();
+      assertNotEquals(SALES, runtime, "premise");
+      CategoricalColorFrame frame = new CategoricalColorFrame(REGION);
+      frame.init(new Object[] { "West" }, new Color[] { Color.RED });
+      EGraph graph = new EGraph();
+      graph.addElement(element(runtime, frame));
+      graph.addElement(element(PROFIT, new MultiMeasureColorFrame(
+         false, new String[] { runtime, PROFIT }, new Color[] { Color.BLUE, Color.GREEN })));
+
+      ChartSeriesTable table = ChartSeriesTable.of(graph, info);
+
+      assertEquals(SeriesKey.measure(SALES), table.storedKey(SeriesKey.measure(runtime)));
+      assertEquals(SeriesKey.value(SALES, REGION, "West"),
+                   table.storedKey(SeriesKey.value(runtime, REGION, "West")));
+      assertEquals(SeriesKey.measure(PROFIT), table.storedKey(SeriesKey.measure(PROFIT)));
+      assertEquals(SeriesKey.value(REGION, "East"),
+                   table.storedKey(SeriesKey.value(REGION, "East")));
+   }
+
+   @Test
    void aMeasureKeyNeverTakesAValueEntry() {
       VSChartAggregateRef sales = aggregate(SALES_COL, "Sum", dateComparison());
       VSChartInfo info = mock(VSChartInfo.class);

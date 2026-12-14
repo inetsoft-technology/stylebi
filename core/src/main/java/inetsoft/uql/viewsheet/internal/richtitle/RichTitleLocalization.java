@@ -21,6 +21,7 @@ import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.ViewsheetInfo;
 import inetsoft.uql.viewsheet.internal.VSUtil;
 import inetsoft.util.Catalog;
+import inetsoft.util.ThreadContext;
 import inetsoft.util.Tool;
 
 import java.io.Serializable;
@@ -213,7 +214,7 @@ public final class RichTitleLocalization {
             if(run instanceof TextRun) {
                addTextRows((TextRun) run, catalog, rows);
                String design = ((TextRun) run).getValue().getDValue();
-               before.append(design == null ? "" : design);
+               before.append(' ').append(design == null ? "" : design);
             }
             else if(run instanceof SymbolRun) {
                SymbolRun symbol = (SymbolRun) run;
@@ -320,7 +321,17 @@ public final class RichTitleLocalization {
       }
 
       Map<String, String> ids = VSUtil.getLocalMap(vs, name);
-      return ids.isEmpty() ? RunTranslator.NONE : child -> Tool.localizeTextID(ids.get(child));
+      return ids.isEmpty() ? RunTranslator.NONE : child -> wholeID(ids.get(child));
+   }
+
+   // reads the whole ID, so a design text with punctuation translates
+   private static String wholeID(String id) {
+      if(id == null || id.isEmpty()) {
+         return null;
+      }
+
+      return Catalog.getCatalog(ThreadContext.getContextPrincipal(), Catalog.REPORT)
+         .getIDString(id);
    }
 
    // true when the design value is literal and the runtime value is still that text

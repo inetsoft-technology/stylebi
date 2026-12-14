@@ -95,6 +95,19 @@ class RichTitleSeriesSyncTest {
    }
 
    @Test
+   void aNullColumnNeverPairs() {
+      ChartVSAssemblyInfo oldInfo = info(null, noColumn("Sum"));
+      String name = oldInfo.getVSChartInfo().getAggregateRefs()[0].getFullName();
+      ChartVSAssemblyInfo newInfo = info(title(SeriesKey.measure(name)), noColumn("Average"));
+      assertNull(((VSChartAggregateRef) newInfo.getVSChartInfo().getYField(0)).getColumnValue(),
+                 "premise: no column");
+
+      RichTitleSeriesSync.sync(oldInfo, newInfo);
+
+      assertEquals(SeriesKey.measure(name), series(newInfo, 0));
+   }
+
+   @Test
    void aPlainOrSeriesFreeTitleIsUntouched() {
       ChartVSAssemblyInfo oldInfo = info(null, agg("Sales", "Sum", null));
       ChartVSAssemblyInfo plain = info(null, agg("Sales", "Average", null));
@@ -188,6 +201,12 @@ class RichTitleSeriesSyncTest {
       }
 
       return info;
+   }
+
+   private static VSChartAggregateRef noColumn(String formula) {
+      VSChartAggregateRef ref = new VSChartAggregateRef();
+      ref.setFormula(AggregateFormula.getFormula(formula));
+      return ref;
    }
 
    private static VSChartAggregateRef agg(String column, String formula, Calculator calc) {

@@ -154,6 +154,21 @@ public final class ChartSeriesTable implements SeriesColors {
       return key != null && hidden.contains(key);
    }
 
+   /**
+    * @return the key as a title stores it: its measure under the name date comparison does not
+    *         rename; the key itself when it has no design name.
+    */
+   public SeriesKey storedKey(SeriesKey key) {
+      String name = key == null ? null : designNames.get(key);
+
+      if(name == null) {
+         return key;
+      }
+
+      return key.isMeasure() ? SeriesKey.measure(name) :
+         SeriesKey.value(name, key.getField(), key.getValue());
+   }
+
    @Override
    public Color colorOf(SeriesKey key) {
       Entry entry = key == null ? null : entries.get(key);
