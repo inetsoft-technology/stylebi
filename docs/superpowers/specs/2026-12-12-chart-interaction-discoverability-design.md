@@ -267,6 +267,42 @@ Gaps against the intended behavior:
      kept.
    - Whether the state survives closing and reopening a tab: no, closing a tab ends its state.
 
+   **Findings (2026-12-14, Redmine #83917).** Confirmed in the portal on Sales Summary: ticking a selection
+   value, switching to another dashboard tab and back gives a fresh dashboard (filter gone, Undo greyed).
+   - *Cause.* Each portal dashboard tab is a route into the viewer. Leaving it destroys `ViewerAppComponent`;
+     `beforeDestroy()` sends the close-viewsheet event, so the server drops the runtime viewsheet that holds
+     all the state. Coming back opens by asset id, which makes a new runtime. The viewer can already open an
+     existing runtime by `runtimeId` (links and drill-through use it), and `beforeDestroy()` already skips the
+     close for the binding pane and for drill-down.
+   - *Server lifetime.* A runtime viewsheet must pass two checks. Heartbeat: dropped after 3 minutes without
+     one (`viewsheet.heartbeat.timeout`, default and minimum 3 min). Idle: dropped after `asset.max.idle`
+     without user activity (default 2 h, capped by `http.session.timeout`). The viewer's 60 s poll only
+     refreshes the heartbeat, so a displayed tab with no clicks still expires at the idle limit. A parked tab
+     follows the same rules: it needs a heartbeat so it is not dropped at 3 minutes, and it expires on the
+     same idle clock. Parking never extends a dashboard's life.
+   - *Limits.* `viewsheet.user.instance.limit` (off by default) closes a user's oldest open dashboards when a
+     new one would exceed it; `http.session.maxWebsocketPerUser` (default 20) caps connections per HTTP
+     session and each open viewer holds one. `asset.worksheet.max` (500) only evicts preview sheets. Neither
+     limit is in EM or documented; Redmine #83978 asks for documentation, not an EM page.
+
+   **Plan (option 1: keep the runtime, rebuild the view).**
+   1. A client service remembers the `runtimeId` of each portal dashboard tab.
+   2. On route destroy, skip the close event for a dashboard that stays open (the same way the binding pane
+      and drill-down cases skip it).
+   3. On return, open by `runtimeId`. If the server says the runtime expired or was closed by the quota, open
+      a fresh dashboard quietly instead of showing the red expired banner (to be verified: how the
+      open-by-runtime-id path reacts to an expired runtime).
+   4. While a tab is parked, send a light heartbeat with no `update=true` refresh (that refresh re-sends every
+      object). Open decision: one shared connection touching all parked runtimes, which needs a new server
+      event, versus keeping each tab's own socket, which counts against the 20-per-session cap.
+   5. Release a parked runtime on F5, on a tree click on that dashboard, on closing the tab, on logout and on
+      session end.
+   6. Tests: switch away and back keeps a selection, a drill and Undo history; the 3-minute heartbeat; the
+      expired and quota-closed fallback; two tabs with state at once; the chips and the Clear filters pill
+      after a reopen.
+   Left for a decision: whether to ship a default for `viewsheet.user.instance.limit`. Today it is unlimited,
+   and kept tabs raise the number of runtimes a user holds.
+
 Side notes from the run: opening a second dashboard raised an "Asset is locked" modal that blocks clicks until
 dismissed (unrelated to this work), and the test dashboard still has Enable Drilling unchecked on its crosstab.
 

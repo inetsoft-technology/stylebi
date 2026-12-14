@@ -30,7 +30,7 @@
          container is transparent until hover, and these stay visible. -->
     <div class="mini-toolbar-leading" role="group" aria-label="Component State">
       @for (item of shownLeadingItems; track item.id) {
-        @if(item.states?.length) {
+        @if(item.states?.length && hasOwnState(item.states)) {
           <span class="mini-toolbar-chip">
             <button type="button" class="btn btn-sm mini-toolbar-chip-body mini-toolbar-chip-body-solo"
               [attr.aria-expanded]="statesOpen"

@@ -28,10 +28,15 @@ public class ActiveStateModel implements Serializable {
    }
 
    public ActiveStateModel(String kind, String text, String scope, String source) {
+      this(kind, text, scope, source, true);
+   }
+
+   public ActiveStateModel(String kind, String text, String scope, String source, boolean own) {
       this.kind = kind;
       this.text = text;
       this.scope = scope;
       this.source = source;
+      this.own = own;
    }
 
    /** One of <tt>drill</tt>, <tt>brush</tt>, <tt>zoom</tt> or <tt>exclude</tt>. */
@@ -54,8 +59,18 @@ public class ActiveStateModel implements Serializable {
       return source;
    }
 
+   /**
+    * True when the state was set on this component (its own drill filter, brush, zoom or
+    * exclusion), false when it reaches the component from another one. The viewer shows a
+    * labelled chip for an own state and only the icon for one that merely reaches the component.
+    */
+   public boolean isOwn() {
+      return own;
+   }
+
    private String kind;
    private String text;
    private String scope;
    private String source;
+   private boolean own;
 }

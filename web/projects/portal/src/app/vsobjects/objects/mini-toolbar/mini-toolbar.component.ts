@@ -235,6 +235,14 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
          this.leadingItems : [];
    }
 
+   /**
+    * A labelled chip is for the component the state was set on; a component that only receives
+    * the state shows the icon, which keeps a dashboard of many filtered components quiet.
+    */
+   hasOwnState(states: ActiveStateModel[]): boolean {
+      return states.some(s => s.own !== false);
+   }
+
    /** The chip's text: the value of a single state, or a count when several are active. */
    chipText(states: ActiveStateModel[]): string {
       if(states.length === 1) {

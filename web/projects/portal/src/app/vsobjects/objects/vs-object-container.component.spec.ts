@@ -473,4 +473,28 @@ describe("VSObjectContainer exit-enlarged button", () => {
       expect(emitted[0].id).toBe("chart close-max-mode");
       expect(emitted[0].model).toBe(chart);
    });
+
+   it("uses the crosstab's and the freehand table's own close action", () => {
+      for(const [objectType, id] of [["VSCrosstab", "crosstab close-max-mode"],
+                                     ["VSCalcTable", "calc-table close-max-mode"]])
+      {
+         const { comp } = makeComponent();
+         const object = makeVSObject({ absoluteName: "T1", objectType, ...({ maxMode: true } as any) });
+         const emitted: AssemblyActionEvent<any>[] = [];
+         const onAssemblyActionEvent = new EventEmitter<AssemblyActionEvent<any>>();
+         onAssemblyActionEvent.subscribe(e => emitted.push(e));
+         comp.vsInfo = makeVsInfo([object]) as any;
+         comp.vsObjectActions = [{ onAssemblyActionEvent } as any];
+
+         expect(comp.hasMaxModeAction(object)).toBe(true);
+         comp.exitMaxMode(object, { stopPropagation: vi.fn() } as any);
+         expect(emitted[0].id).toBe(id);
+      }
+   });
+
+   it("offers the button only for components whose strip has a close action", () => {
+      const { comp } = makeComponent();
+      expect(comp.hasMaxModeAction(makeVSObject({ objectType: "VSTable" } as any))).toBe(false);
+      expect(comp.hasMaxModeAction(makeVSObject({ objectType: "VSChart" } as any))).toBe(true);
+   });
 });

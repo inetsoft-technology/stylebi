@@ -373,7 +373,7 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          },
          {
             id: () => "chart close-max-mode",
-            label: () => "_#(js:Show Actual Size)",
+            label: () => this.model.vizModern ? "_#(js:Back to dashboard)" : "_#(js:Show Actual Size)",
             icon: () => null,
             enabled: () => true,
             visible: () => this.model.maxMode && !this.vsWizardPreview &&
@@ -697,7 +697,7 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
       };
       const closeMaxMode = {
          id: () => "chart close-max-mode",
-         label: () => "_#(js:Show Actual Size)",
+         label: () => this.model.vizModern ? "_#(js:Back to dashboard)" : "_#(js:Show Actual Size)",
          icon: () => "contract-icon",
          enabled: () => true,
          visible: () => this.model.maxMode && !this.vsWizardPreview &&

@@ -34,6 +34,8 @@ export interface ActiveStateModel {
    scope: string;
    /** the chart whose gesture caused it; absent for a drill filter */
    source?: string;
+   /** true when the state was set on this component, false when it reaches it from another */
+   own?: boolean;
 }
 
 export const CLEAR_INTERACTIONS_URI = "/events/vs/clear-interactions";
