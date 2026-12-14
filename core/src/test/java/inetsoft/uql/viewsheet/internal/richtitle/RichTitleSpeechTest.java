@@ -228,4 +228,45 @@ class RichTitleSpeechTest {
 
       return title;
    }
+
+   @Test
+   void sentenceTranslates() {
+      RichTitle title = grid(1, 1);
+      add(title, 0, 0, new TextRun("a", "Revenue"));
+      title.setAltTextValue("Overview");
+      RunTranslator tr = java.util.Map.of("SpokenSentence", "Satz", "Run.a", "Umsatz")::get;
+      assertEquals("Satz", RichTitleSpeech.sentence(title, new VSCompositeFormat(), tr));
+      assertEquals("Overview",
+                   RichTitleSpeech.sentence(title, new VSCompositeFormat(), RunTranslator.NONE));
+
+      title.setAltTextValue("=s");
+      title.getAltText().setRValue("=s");
+      assertEquals("=s", RichTitleSpeech.sentence(title, new VSCompositeFormat(), tr));
+
+      RichTitle generated = grid(2, 1);
+      add(generated, 0, 0, new TextRun("a", "Revenue"));
+      BadgeRun badge = stateBadge(true, "Behind plan");
+      badge.getHighlightGroup().addHighlight("Behind plan", named("Behind plan"));
+      add(generated, 0, 1, badge);
+      RunTranslator words = java.util.Map.of("Run.a", "Umsatz",
+                                             "Rule.g.Behind plan", "Hinten")::get;
+      assertEquals("Umsatz, up 12.4% Hinten",
+                   RichTitleSpeech.sentence(generated, new VSCompositeFormat(), words));
+
+      TextRun value = new TextRun("v", "4.8M");
+      value.setFormat(new XFormatInfo(XConstants.DECIMAL_FORMAT, "$#,##0.00M"));
+      value.setValueRun(true);
+      RichTitle translated = grid(1, 1);
+      add(translated, 0, 0, value);
+      assertEquals("up 12.4% Behind plan", RichTitleSpeech.badgeText(
+         badge, new VSCompositeFormat(), null));
+      assertEquals("4,8M", RichTitleSpeech.sentence(
+         translated, new VSCompositeFormat(), java.util.Map.of("Run.v", "4,8M")::get));
+   }
+
+   private static RunHighlight named(String name) {
+      RunHighlight rule = new RunHighlight();
+      rule.setName(name);
+      return rule;
+   }
 }

@@ -44,6 +44,17 @@ public final class RichTitleFootnote {
     *         narrow included.
     */
    public static List<Note> notes(RichTitle rt, VSCompositeFormat titleFormat) {
+      return notes(rt, titleFormat, RunTranslator.NONE);
+   }
+
+   /**
+    * @param tr the translator of the title's texts, or null for none.
+    *
+    * @return a note for each info symbol that shows, its label and text read through the
+    *         translator.
+    */
+   public static List<Note> notes(RichTitle rt, VSCompositeFormat titleFormat, RunTranslator tr) {
+      RunTranslator translator = tr == null ? RunTranslator.NONE : tr;
       List<TitleCell> cells = new ArrayList<>(rt.getCells());
       cells.sort(Comparator.comparingInt(TitleCell::getRow).thenComparingInt(TitleCell::getCol));
       List<Note> notes = new ArrayList<>();
@@ -58,8 +69,8 @@ public final class RichTitleFootnote {
             if(run instanceof SymbolRun symbol && symbol.getShape() == SymbolShape.INFO &&
                !symbol.isHidden())
             {
-               notes.add(new Note(RichTitleText.infoLabel(cell, symbol, titleFormat),
-                                  symbol.getTooltipText()));
+               notes.add(new Note(RichTitleText.infoLabel(cell, symbol, titleFormat, translator),
+                                  RichTitleLocalization.tooltipText(symbol, translator)));
             }
          }
       }

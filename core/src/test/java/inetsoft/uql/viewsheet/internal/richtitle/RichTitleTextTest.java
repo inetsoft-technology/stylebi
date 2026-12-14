@@ -393,4 +393,71 @@ class RichTitleTextTest {
       start.getRuns().add(lone);
       assertNull(RichTitleText.infoLabel(start, lone, null));
    }
+
+   @Test
+   void flattenTranslatesLiteralRunsOnly() {
+      TextRun title = new TextRun("title", "Revenue");
+      TextRun script = new TextRun("r2", "=1+1");
+      script.getValue().setRValue(2);
+      TextRun tail = new TextRun("r3", " vs Q2");
+      RichTitle rt = grid(1, 1);
+      TitleCell cell = new TitleCell(0, 0);
+      cell.getRuns().addAll(java.util.List.of(title, script, tail));
+      rt.getCells().add(cell);
+      RunTranslator tr = java.util.Map.of("Title", "Umsatz", "Run.r2", "X",
+                                          "Run.r3", " ggü. Q2")::get;
+
+      assertEquals("Umsatz2 ggü. Q2", RichTitleText.flatten(rt, new VSCompositeFormat(), tr));
+      assertEquals("Revenue2 vs Q2",
+                   RichTitleText.flatten(rt, new VSCompositeFormat(), RunTranslator.NONE));
+      assertEquals("Revenue2 vs Q2", RichTitleText.flatten(rt, new VSCompositeFormat(), null));
+      assertEquals("Revenue2 vs Q2", RichTitleText.flatten(rt, new VSCompositeFormat()));
+
+      RichTitle one = grid(1, 1);
+      TitleCell only = new TitleCell(0, 0);
+      only.getRuns().add(new TextRun("title", "Revenue"));
+      one.getCells().add(only);
+      assertEquals("Revenue", RichTitleText.plainValue(one, new VSCompositeFormat()));
+   }
+
+   @Test
+   void aWrittenRunShowsTheWrite() {
+      TextRun run = new TextRun("title", "Revenue");
+      run.getValue().setRValue("Mine");
+      RunTranslator tr = java.util.Map.of("Title", "Umsatz")::get;
+
+      assertEquals("Mine", RichTitleText.runText(run, new VSCompositeFormat(), tr));
+   }
+
+   @Test
+   void nullRunsAndStateWords() {
+      TextRun none = new TextRun("n", "=x");
+      RunTranslator tr = java.util.Map.of("NullText.n", "k. A.",
+                                          "Rule.g.Behind plan", "Hinten",
+                                          "Rule.g.Better", "Besser")::get;
+      assertEquals("k. A.", RichTitleText.runText(none, new VSCompositeFormat(), tr));
+
+      BadgeRun badge = new BadgeRun("g", "12.4%");
+      badge.setLeading(SymbolShape.UP);
+      badge.setShowStateWord(true);
+      badge.setHighlightGroup(RichTitleRuleFixtures.pair(Polarity.HIGHER_BETTER));
+      badge.getHighlightGroup().addHighlight("Behind plan", named("Behind plan"));
+      badge.setMatchName("Behind plan");
+      TitleCell cell = new TitleCell(0, 0);
+      cell.getRuns().add(badge);
+      assertEquals("up 12.4% Hinten", RichTitleText.cellText(
+         cell.getRuns(), new VSCompositeFormat(), false, tr));
+
+      badge.setMatchName("Better");
+      String better = inetsoft.util.Catalog.getCatalog().getString("Better");
+      String shown = RichTitleText.cellText(cell.getRuns(), new VSCompositeFormat(), false, tr);
+      assertEquals("up 12.4% " + better, shown);
+      assertFalse(shown.contains("Besser"), shown);
+   }
+
+   private static RunHighlight named(String name) {
+      RunHighlight rule = new RunHighlight();
+      rule.setName(name);
+      return rule;
+   }
 }

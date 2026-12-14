@@ -66,7 +66,7 @@ public final class RichTitleResolver {
    public static Map<String, RunContent> content(RichTitle rt, VSCompositeFormat titleFormat,
                                                  boolean dark)
    {
-      return content(rt, titleFormat, dark, SeriesColors.NONE, false);
+      return content(rt, titleFormat, dark, SeriesColors.NONE, false, RunTranslator.NONE);
    }
 
    /**
@@ -78,6 +78,20 @@ public final class RichTitleResolver {
                                                  boolean dark, SeriesColors series,
                                                  boolean export)
    {
+      return content(rt, titleFormat, dark, series, export, RunTranslator.NONE);
+   }
+
+   /**
+    * Resolves every visible run's content, its texts read through the translator.
+    * @param series the colours the plot gives its series.
+    * @param export true for a layout that leaves out info symbols.
+    * @param tr the translator of the title's texts, or null for none.
+    */
+   public static Map<String, RunContent> content(RichTitle rt, VSCompositeFormat titleFormat,
+                                                 boolean dark, SeriesColors series,
+                                                 boolean export, RunTranslator tr)
+   {
+      RunTranslator translator = tr == null ? RunTranslator.NONE : tr;
       Map<String, RunContent> content = new HashMap<>();
       SeriesColors colors = series == null ? SeriesColors.NONE : series;
 
@@ -99,17 +113,18 @@ public final class RichTitleResolver {
             }
 
             if(run instanceof BadgeRun) {
-               content.put(run.getId(), badge((BadgeRun) run, titleFormat, inherited, dark));
+               content.put(run.getId(), badge((BadgeRun) run, titleFormat, inherited, dark, translator));
             }
             else if(run instanceof TextRun) {
                TextRun text = (TextRun) run;
-               String shown = RichTitleText.runText(text, titleFormat);
+               String shown = RichTitleText.runText(text, titleFormat, translator);
                Font font = font(run, titleFormat, true);
                Color color = ink(run, inherited, dark, colors);
 
                if(text.isValueRun()) {
                   content.put(run.getId(), RunContent.value(
-                     shown, RichTitleText.compactText(text, titleFormat), font, color,
+                     shown, RichTitleLocalization.translatedText(text, translator) != null ?
+                        null : RichTitleText.compactText(text, titleFormat), font, color,
                      floor(titleFormat)));
                }
                else {
@@ -124,8 +139,8 @@ public final class RichTitleResolver {
                   if(!export) {
                      Color ink = ink(run, Tone.MUTED.ink(dark), dark, colors);
                      content.put(run.getId(), RunContent.info(
-                        font, ink, symbol.getTooltipText(),
-                        RichTitleText.infoLabel(cell, run, titleFormat)));
+                        font, ink, RichTitleLocalization.tooltipText(symbol, translator),
+                        RichTitleText.infoLabel(cell, run, titleFormat, translator)));
                   }
                }
                else {
@@ -183,7 +198,7 @@ public final class RichTitleResolver {
    }
 
    private static RunContent badge(BadgeRun run, VSCompositeFormat titleFormat, Color inherited,
-                                   boolean dark)
+                                   boolean dark, RunTranslator tr)
    {
       RunHighlight match = run.getMatch();
       RunColor bg = match != null && match.getRunBackground() != null ?
@@ -205,8 +220,8 @@ public final class RichTitleResolver {
          }
       }
 
-      String text = RichTitleText.runText(run, titleFormat);
-      String word = run.stateWord();
+      String text = RichTitleText.runText(run, titleFormat, tr);
+      String word = RichTitleLocalization.stateWord(run, tr);
 
       if(word != null) {
          text = text == null || text.isEmpty() ? word : text + " " + word;

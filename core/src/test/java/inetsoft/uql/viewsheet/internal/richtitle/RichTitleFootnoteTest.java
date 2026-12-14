@@ -292,4 +292,19 @@ class RichTitleFootnoteTest {
 
       return title;
    }
+
+   @Test
+   void notesTranslate() {
+      RichTitle title = grid(1, 1);
+      TextRun label = new TextRun("a", "Revenue");
+      SymbolRun info = new SymbolRun("i", SymbolShape.INFO);
+      info.setTooltipValue("This month.");
+      cell(title, 0, 0, label, info);
+      RunTranslator tr = java.util.Map.of("Run.a", "Umsatz", "Info.i", "Diesen Monat.")::get;
+
+      assertEquals(List.of(new RichTitleFootnote.Note("Umsatz", "Diesen Monat.")),
+                   RichTitleFootnote.notes(title, new VSCompositeFormat(), tr));
+      assertEquals(List.of(new RichTitleFootnote.Note("Revenue", "This month.")),
+                   RichTitleFootnote.notes(title, new VSCompositeFormat(), null));
+   }
 }

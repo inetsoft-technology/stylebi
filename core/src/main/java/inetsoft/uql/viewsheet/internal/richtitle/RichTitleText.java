@@ -39,10 +39,26 @@ public final class RichTitleText {
     * @return the formatted text of a run.
     */
    public static String runText(TextRun run, VSCompositeFormat titleFormat) {
+      return runText(run, titleFormat, RunTranslator.NONE);
+   }
+
+   /**
+    * @param tr the translator of the run's texts, or null for none.
+    *
+    * @return the formatted text of a run: its translation while it is literal and unwritten.
+    */
+   public static String runText(TextRun run, VSCompositeFormat titleFormat, RunTranslator tr) {
+      RunTranslator translator = tr == null ? RunTranslator.NONE : tr;
       Object value = run.getValue().getRuntimeValue(true);
 
       if(value == null) {
-         return run.getNullText();
+         return RichTitleLocalization.nullText(run, translator);
+      }
+
+      String translated = RichTitleLocalization.translatedText(run, translator);
+
+      if(translated != null) {
+         return translated;
       }
 
       String text = XUtil.format(runFormat(run, titleFormat), value);
@@ -82,7 +98,7 @@ public final class RichTitleText {
     * @return the text of a cell: its lines joined with a space, a line's runs as written.
     */
    public static String cellText(TitleCell cell, VSCompositeFormat titleFormat) {
-      return cellText(cell.getRuns(), titleFormat, false);
+      return cellText(cell.getRuns(), titleFormat, false, RunTranslator.NONE);
    }
 
    /**
@@ -91,6 +107,17 @@ public final class RichTitleText {
     */
    public static String infoLabel(TitleCell cell, TitleRun info,
                                   VSCompositeFormat titleFormat)
+   {
+      return infoLabel(cell, info, titleFormat, RunTranslator.NONE);
+   }
+
+   /**
+    * @param tr the translator of the run's texts, or null for none.
+    *
+    * @return the text an info symbol is about, as the runs read through the translator.
+    */
+   public static String infoLabel(TitleCell cell, TitleRun info,
+                                  VSCompositeFormat titleFormat, RunTranslator tr)
    {
       List<TitleRun> before = new ArrayList<>();
 
@@ -107,11 +134,17 @@ public final class RichTitleText {
          }
       }
 
-      String text = cellText(before, titleFormat, false).trim();
+      String text = cellText(before, titleFormat, false, tr).trim();
       return text.isEmpty() ? null : text;
    }
 
-   static String cellText(List<TitleRun> runs, VSCompositeFormat titleFormat, boolean spoken) {
+   static String cellText(List<TitleRun> runs, VSCompositeFormat titleFormat, boolean spoken,
+                          RunTranslator tr)
+   {
+      if(tr == null) {
+         tr = RunTranslator.NONE;
+      }
+
       List<String> lines = new ArrayList<>();
       StringBuilder line = new StringBuilder();
       boolean setOff = false;
@@ -135,15 +168,15 @@ public final class RichTitleText {
             BadgeRun badge = (BadgeRun) run;
 
             if(spoken) {
-               word = RichTitleSpeech.badgeText(badge, titleFormat);
+               word = RichTitleSpeech.badgeText(badge, titleFormat, tr);
             }
             else {
                SymbolShape leading = badge.leadingDirection();
                String leadWord = leading == null ? null : leading.word();
                StringBuilder text = new StringBuilder();
 
-               for(String part : new String[] { leadWord, runText(badge, titleFormat),
-                                                badge.stateWord() })
+               for(String part : new String[] { leadWord, runText(badge, titleFormat, tr),
+                                                RichTitleLocalization.stateWord(badge, tr) })
                {
                   if(part != null && !part.isEmpty()) {
                      text.append(text.length() > 0 ? " " : "").append(part);
@@ -159,8 +192,8 @@ public final class RichTitleText {
             word = word == null ? "" : word;
          }
          else if(run instanceof TextRun) {
-            word = spoken ? RichTitleSpeech.spokenText((TextRun) run, titleFormat) :
-               runText((TextRun) run, titleFormat);
+            word = spoken ? RichTitleSpeech.spokenText((TextRun) run, titleFormat, tr) :
+               runText((TextRun) run, titleFormat, tr);
             marker = false;
          }
          else {
@@ -219,14 +252,25 @@ public final class RichTitleText {
     *         or null when empty.
     */
    public static String flatten(RichTitle rt, VSCompositeFormat titleFormat) {
-      List<String> texts = cellTexts(rt, titleFormat, false);
+      return flatten(rt, titleFormat, RunTranslator.NONE);
+   }
+
+   /**
+    * @param tr the translator of the run's texts, or null for none.
+    *
+    * @return the flattened text, as the runs read through the translator.
+    */
+   public static String flatten(RichTitle rt, VSCompositeFormat titleFormat, RunTranslator tr) {
+      List<String> texts = cellTexts(rt, titleFormat, false, tr);
       return texts.isEmpty() ? null : String.join(CELL_SEPARATOR, texts);
    }
 
    /**
     * @return the non-empty texts of the cells in the grid, in reading order.
     */
-   static List<String> cellTexts(RichTitle rt, VSCompositeFormat titleFormat, boolean spoken) {
+   static List<String> cellTexts(RichTitle rt, VSCompositeFormat titleFormat, boolean spoken,
+                                 RunTranslator tr)
+   {
       List<TitleCell> cells = new ArrayList<>(rt.getCells());
       cells.sort(java.util.Comparator.comparingInt(TitleCell::getRow)
                     .thenComparingInt(TitleCell::getCol));
@@ -238,7 +282,7 @@ public final class RichTitleText {
             continue;
          }
 
-         String text = cellText(cell.getRuns(), titleFormat, spoken).trim();
+         String text = cellText(cell.getRuns(), titleFormat, spoken, tr).trim();
 
          if(!text.isEmpty()) {
             texts.add(text);

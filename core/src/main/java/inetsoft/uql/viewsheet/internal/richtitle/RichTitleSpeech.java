@@ -37,19 +37,30 @@ public final class RichTitleSpeech {
     *         when nothing is left.
     */
    public static String sentence(RichTitle rt, VSCompositeFormat titleFormat) {
-      String alt = rt.getAltTextText();
+      return sentence(rt, titleFormat, RunTranslator.NONE);
+   }
+
+   /**
+    * @param tr the translator of the title's texts, or null for none.
+    *
+    * @return the sentence as the alt text and the runs read through the translator.
+    */
+   public static String sentence(RichTitle rt, VSCompositeFormat titleFormat, RunTranslator tr) {
+      RunTranslator translator = tr == null ? RunTranslator.NONE : tr;
+      String alt = RichTitleLocalization.altText(rt, translator);
 
       if(alt != null && !alt.trim().isEmpty()) {
          return alt.trim();
       }
 
-      List<String> texts = RichTitleText.cellTexts(rt, titleFormat, true);
+      List<String> texts = RichTitleText.cellTexts(rt, titleFormat, true, translator);
       // one space between words, as a reader says them; the alt text stays as written
       return texts.isEmpty() ? null :
          WHITESPACE.matcher(String.join(", ", texts)).replaceAll(" ").trim();
    }
 
-   static String badgeText(BadgeRun badge, VSCompositeFormat titleFormat) {
+   static String badgeText(BadgeRun badge, VSCompositeFormat titleFormat, RunTranslator tr) {
+      RunTranslator translator = tr == null ? RunTranslator.NONE : tr;
       SymbolShape leading = badge.leadingDirection();
       String match = badge.getMatchName();
       boolean say = match != null && !match.isEmpty() &&
@@ -57,7 +68,8 @@ public final class RichTitleSpeech {
       StringBuilder spoken = new StringBuilder();
 
       for(String part : new String[] { leading == null ? null : leading.word(),
-                                       spokenText(badge, titleFormat), say ? match : null })
+                                       spokenText(badge, titleFormat, translator),
+                                       say ? RichTitleLocalization.ruleWord(badge, match, translator) : null })
       {
          if(part != null && !part.isEmpty()) {
             spoken.append(spoken.length() > 0 ? " " : "").append(part);
@@ -67,8 +79,14 @@ public final class RichTitleSpeech {
       return spoken.toString();
    }
 
-   static String spokenText(TextRun run, VSCompositeFormat titleFormat) {
-      String text = RichTitleText.runText(run, titleFormat);
+   static String spokenText(TextRun run, VSCompositeFormat titleFormat, RunTranslator tr) {
+      String text = RichTitleText.runText(run, titleFormat, tr);
+
+      // a translation is said as it is
+      if(RichTitleLocalization.translatedText(run, tr == null ? RunTranslator.NONE : tr) != null) {
+         return text;
+      }
+
       Format format = RichTitleText.runFormat(run, titleFormat);
 
       if(format instanceof ExtendedDecimalFormat &&
