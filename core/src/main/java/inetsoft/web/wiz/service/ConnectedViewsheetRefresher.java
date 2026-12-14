@@ -106,6 +106,18 @@ public final class ConnectedViewsheetRefresher {
    public static Result refresh(WorksheetService service, SheetAgentBroadcastService broadcast,
                                 AssetEntry worksheetEntry, Principal user)
    {
+      return refresh(service, broadcast, worksheetEntry, user, Set.of());
+   }
+
+   /**
+    * Same as {@link #refresh(WorksheetService, SheetAgentBroadcastService, AssetEntry,
+    * Principal)} but leaves the runtimes in {@code excludeIds} alone, for a caller that keeps the
+    * runtime it is working on in line itself.
+    */
+   public static Result refresh(WorksheetService service, SheetAgentBroadcastService broadcast,
+                                AssetEntry worksheetEntry, Principal user,
+                                Set<String> excludeIds)
+   {
       List<String> refreshed = new ArrayList<>();
       List<String> stale = new ArrayList<>();
       List<RuntimeViewsheet> connected;
@@ -119,6 +131,10 @@ public final class ConnectedViewsheetRefresher {
       }
 
       for(RuntimeViewsheet rvs : connected) {
+         if(excludeIds.contains(rvs.getID())) {
+            continue;
+         }
+
          try {
             refreshOne(rvs);
             refreshed.add(rvs.getID());
