@@ -1873,6 +1873,22 @@ describe("ChartActions", () => {
             .filter(id => id.startsWith("chart "));
       }
 
+      it("labels the way out of an enlarged chart 'Back to dashboard' when modern, 'Show Actual Size' otherwise", () => {
+         const labelOf = (modern: boolean) => {
+            const model = createModel();
+            model.vizModern = modern;
+            const actions = new ChartActions(model, popService, composerContext);
+            const close = actions.toolbarActions.concat(actions.menuActions)
+               .reduce((all, g) => all.concat(g.actions), [] as any[])
+               .filter(a => a.id() === "chart close-max-mode");
+            expect(close.length).toBeGreaterThan(0);
+            return close.map(a => TestUtils.toString(a.label()));
+         };
+
+         expect(labelOf(true).every(l => l === "Back to dashboard")).toBe(true);
+         expect(labelOf(false).every(l => l === "Show Actual Size")).toBe(true);
+      });
+
       it("puts the stable actions first when the gate is on", () => {
          const model = createModel();
          model.vizModern = true;

@@ -49,25 +49,33 @@ public final class VSActiveStates {
 
       try {
          if(!DateComparisonUtil.appliedDateComparison(assembly.getVSAssemblyInfo())) {
+            // the component's own drill filter first; otherwise the filter of another component
+            // on the same source, which the engine applies to this one too
             String drill = assembly instanceof DrillFilterVSAssembly ?
-               ((DrillFilterVSAssembly) assembly).getDrillDescription() :
-               sharedDrillDescription(assembly, vs);
+               ((DrillFilterVSAssembly) assembly).getDrillDescription() : null;
+            boolean own = drill != null && !drill.isEmpty();
+
+            if(!own) {
+               drill = sharedDrillDescription(assembly, vs);
+            }
 
             if(drill != null && !drill.isEmpty()) {
                drill = plainDrillText(drill);
 
                if(!drill.isEmpty()) {
-                  states.add(new ActiveStateModel("drill", drill, "dashboard", null));
+                  states.add(new ActiveStateModel("drill", drill, "dashboard", null, own));
                }
             }
          }
 
          ChartVSAssembly brushing = null;
+         boolean ownBrush = false;
 
          if(assembly instanceof ChartVSAssembly &&
             ((ChartVSAssembly) assembly).containsBrushSelection())
          {
             brushing = (ChartVSAssembly) assembly;
+            ownBrush = true;
          }
          else if(rvs != null) {
             Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
@@ -80,7 +88,7 @@ public final class VSActiveStates {
          if(brushing != null) {
             states.add(new ActiveStateModel(
                "brush", describe(brushing.getBrushSelection()), "dashboard",
-               brushing.getAbsoluteName()));
+               brushing.getAbsoluteName(), ownBrush));
          }
 
          if(assembly instanceof ChartVSAssembly) {
@@ -131,8 +139,9 @@ public final class VSActiveStates {
    }
 
    /**
-    * The drill filter that reaches a component that is not itself a drill assembly (a table, a
-    * freehand table, a gauge): that of any drill assembly bound to the same source.
+    * The drill filter that reaches a component without a drill filter of its own (a table, a
+    * freehand table, a gauge, or a chart that was not drilled): that of any drill assembly bound to
+    * the same source.
     */
    private static String sharedDrillDescription(VSAssembly assembly, Viewsheet vs) {
       String source = ConditionUtil.getAssemblySource(assembly);

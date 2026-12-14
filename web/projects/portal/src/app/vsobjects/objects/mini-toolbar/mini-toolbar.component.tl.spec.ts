@@ -1046,7 +1046,7 @@ describe("MiniToolbar state marker (#83893)", () => {
       { kind: "brush", text: "Category = Tech", scope: "dashboard", source: "Chart1" }
    ];
 
-   async function renderMarker(clear = vi.fn(), clearAll = vi.fn()) {
+   async function renderMarker(clear = vi.fn(), clearAll = vi.fn(), markerStates: any[] = states) {
       const miniToolbarService = new MiniToolbarService(
          { runOutsideAngular: (fn: () => any) => fn() } as any);
 
@@ -1059,7 +1059,7 @@ describe("MiniToolbar state marker (#83893)", () => {
          componentInputs: {
             actions: { showingActions: [] } as any,
             top: 10, left: 0, width: 300, assembly: "Chart1", anchorInTitleLane: true,
-            leadingItems: [{ id: "states", icon: "chart-funnel-icon", tooltip: "x", states }]
+            leadingItems: [{ id: "states", icon: "chart-funnel-icon", tooltip: "x", states: markerStates }]
          },
          on: { stateClear: clear, stateClearAll: clearAll }
       });
@@ -1090,6 +1090,25 @@ describe("MiniToolbar state marker (#83893)", () => {
       fixture.detectChanges();
       container.querySelector<HTMLElement>(".mini-toolbar-state-clear-all").click();
       expect(clearAll).toHaveBeenCalledWith(states);
+   });
+
+   it("shows only the icon on a component that merely receives the state, still opening the popover", async () => {
+      const received = [{ kind: "drill", text: "Year = 2023", scope: "dashboard", own: false }];
+      const { container, fixture } = await renderMarker(vi.fn(), vi.fn(), received);
+      expect(container.querySelector(".mini-toolbar-chip-text")).toBeNull();
+
+      container.querySelector<HTMLElement>(".mini-toolbar-leading-item").click();
+      fixture.detectChanges();
+      expect(container.querySelectorAll(".mini-toolbar-state-row").length).toBe(1);
+   });
+
+   it("keeps the labelled chip when any state is set on the component", async () => {
+      const mixed = [
+         { kind: "drill", text: "Year = 2023", scope: "dashboard", own: false },
+         { kind: "zoom", text: "2023", scope: "chart", source: "Chart1", own: true }
+      ];
+      const { container } = await renderMarker(vi.fn(), vi.fn(), mixed);
+      expect(container.querySelector(".mini-toolbar-chip-text")).not.toBeNull();
    });
 
    it("shows the count on the chip, which has no x of its own: the popover clears", async () => {

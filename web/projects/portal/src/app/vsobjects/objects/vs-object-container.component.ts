@@ -630,10 +630,23 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
       clearStates(this.viewsheetClient, this.vsInfo.vsObjects, states);
    }
 
-   /** Returns an enlarged chart to its dashboard size, through the same action as the strip's. */
+   /** The action that ends an enlarged view, for the components whose strip has one. */
+   private static MAX_MODE_ACTIONS: { [type: string]: string } = {
+      VSChart: "chart close-max-mode",
+      VSCrosstab: "crosstab close-max-mode",
+      VSCalcTable: "calc-table close-max-mode"
+   };
+
+   public hasMaxModeAction(object: VSObjectModel): boolean {
+      return !!VSObjectContainer.MAX_MODE_ACTIONS[object.objectType];
+   }
+
+   /** Returns an enlarged component to the dashboard, through the same action as the strip's. */
    public exitMaxMode(object: VSObjectModel, event: MouseEvent): void {
       event.stopPropagation();
-      this.onLeadingItemClick(object, { id: "exit-max-mode", actionId: "chart close-max-mode" } as any);
+      this.onLeadingItemClick(object, {
+         id: "exit-max-mode", actionId: VSObjectContainer.MAX_MODE_ACTIONS[object.objectType]
+      } as any);
    }
 
    public onLeadingItemClick(object: VSObjectModel, item: MiniToolbarLeadingItem): void {

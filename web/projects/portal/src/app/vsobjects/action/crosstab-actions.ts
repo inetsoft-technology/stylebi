@@ -287,7 +287,7 @@ export class CrosstabActions extends BaseTableActions<VSCrosstabModel> {
          },
          {
             id: () => "crosstab close-max-mode",
-            label: () => "_#(js:Show Actual Size)",
+            label: () => this.model.vizModern ? "_#(js:Back to dashboard)" : "_#(js:Show Actual Size)",
             icon: () => null,
             enabled: () => true,
             visible: () => this.closeMaxModeVisible
@@ -344,7 +344,7 @@ export class CrosstabActions extends BaseTableActions<VSCrosstabModel> {
       };
       const closeMaxMode = {
          id: () => "crosstab close-max-mode",
-         label: () => "_#(js:Show Actual Size)",
+         label: () => this.model.vizModern ? "_#(js:Back to dashboard)" : "_#(js:Show Actual Size)",
          icon: () => "contract-icon",
          enabled: () => true,
          visible: () => this.closeMaxModeVisible

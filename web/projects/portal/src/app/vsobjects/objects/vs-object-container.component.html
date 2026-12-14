@@ -391,7 +391,7 @@
           [assembly]="vsObject.absoluteName"
           [keyNavigation]="keyNavigation" [forceHide]="toolbarForceHidden(vsObject)">
         </mini-toolbar>
-        @if (corner && vsObject.maxMode && vsObject.vizModern && vsObject.objectType == 'VSChart') {
+        @if (corner && vsObject.maxMode && vsObject.vizModern && hasMaxModeAction(vsObject)) {
           <!-- An enlarged card with no title lane has only the corner kebab, which hides the way
                back in its menu. This stays visible beside it. -->
           <div class="exit-max-mode-lane"
@@ -400,9 +400,9 @@
                [style.width.px]="getCornerToolbarWidth(vsObject)"
                [style.z-index]="getMiniToolbarZIndex(vsObject)">
             <button type="button" class="btn btn-sm exit-max-mode-button"
-                    title="_#(Show Actual Size)" (click)="exitMaxMode(vsObject, $event)">
+                    title="_#(Back to dashboard)" (click)="exitMaxMode(vsObject, $event)">
               <i class="contract-icon" aria-hidden="true"></i>
-              <span>_#(Exit enlarged)</span>
+              <span>_#(Back to dashboard)</span>
             </button>
           </div>
         }
