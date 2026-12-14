@@ -52,6 +52,7 @@ export class DatabaseDataModelToolbarComponent {
    @Output() onMoveSelected = new EventEmitter();
    @Output() onToggleSelection = new EventEmitter<boolean>();
    @Output() onSearch = new EventEmitter<string>();
+   @Output() onRefresh = new EventEmitter<void>();
    @ViewChild("searchInput") searchInput: ElementRef;
    selectionOn: boolean = false;
    searchFunc: (text: Observable<string>) => Observable<any> = (text: Observable<string>) =>
@@ -107,6 +108,10 @@ export class DatabaseDataModelToolbarComponent {
 
       this.onSearch.emit(this.searchQuery);
       this.searchQuery = null;
+   }
+
+   refresh(): void {
+      this.onRefresh.emit();
    }
 
    addPhysicalView() {
