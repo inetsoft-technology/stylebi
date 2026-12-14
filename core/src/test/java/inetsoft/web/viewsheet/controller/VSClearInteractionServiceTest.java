@@ -37,11 +37,15 @@ import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
+import inetsoft.uql.viewsheet.internal.CrosstabVSAssemblyInfo;
+import inetsoft.uql.erm.DataRef;
 import inetsoft.util.ThreadContext;
 import inetsoft.web.viewsheet.event.VSClearInteractionEvent;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
 import inetsoft.web.viewsheet.service.CoreLifecycleService;
+import inetsoft.sree.UserEnv;
 import org.junit.jupiter.api.*;
+import org.mockito.MockedStatic;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
@@ -49,7 +53,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.*;
 import static org.mockito.Mockito.when;
 
 /**
@@ -60,12 +64,22 @@ import static org.mockito.Mockito.when;
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class,
                                   LibManagerTestConfiguration.class, PluginsTestConfiguration.class,
-                                  DcInMemoryViewsheetFixture.Config.class },
+                                  DcInMemoryViewsheetFixture.Config.class,
+                                  VSClearInteractionServiceTest.LockConfig.class },
                       initializers = ConfigurationContextInitializer.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SreeHome
 @Tag("core")
 class VSClearInteractionServiceTest {
+   /** Going to a bookmark locks it. */
+   @org.springframework.context.annotation.Configuration
+   static class LockConfig {
+      @org.springframework.context.annotation.Bean
+      BookmarkLockManager bookmarkLockManager() {
+         return mock(BookmarkLockManager.class);
+      }
+   }
+
    private final DcInMemoryViewsheetFixture fixture = new DcInMemoryViewsheetFixture();
    private RuntimeViewsheet rvs;
 
@@ -85,6 +99,11 @@ class VSClearInteractionServiceTest {
 
    /** A runtime viewsheet that already holds a chart with the date on X at Month level. */
    private ChartVSAssembly open() throws Exception {
+      return open(false);
+   }
+
+   /** @param annotationsOff open as a user whose annotation property is off. */
+   private ChartVSAssembly open(boolean annotationsOff) throws Exception {
       Viewsheet vs = new Viewsheet();
       java.lang.reflect.Field ws = Viewsheet.class.getDeclaredField("ws");
       ws.setAccessible(true);
@@ -96,9 +115,16 @@ class VSClearInteractionServiceTest {
          AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET, "test/Bug84063", null,
          OrganizationManager.getInstance().getCurrentOrgID());
       entry.setProperty("viewer", "true");
-      rvs = new RuntimeViewsheet(entry, vs, ThreadContext.getPrincipal(),
-                                 mock(AssetRepository.class), mock(WorksheetService.class),
-                                 null, true);
+      try(MockedStatic<UserEnv> env = mockStatic(UserEnv.class, CALLS_REAL_METHODS)) {
+         if(annotationsOff) {
+            env.when(() -> UserEnv.getProperty(any(), eq("annotation"), any())).thenReturn("false");
+         }
+
+         rvs = new RuntimeViewsheet(entry, vs, ThreadContext.getPrincipal(),
+                                    repository(), mock(WorksheetService.class),
+                                    null, true);
+      }
+
       rvs.setID("bug-84063");
 
       // the live viewsheet is the one the runtime holds, not necessarily the one passed in
@@ -169,6 +195,79 @@ class VSClearInteractionServiceTest {
 
       clear();
       assertClearedToMonth();
+   }
+
+   /** Home goes back to the opened state, but the annotation flag is the user's, not a bookmark's. */
+   @Test
+   void homeAfterADrillKeepsTheOpenedLevelAndTheUsersAnnotationSetting() throws Exception {
+      ChartVSAssembly chart = open(true);
+      assertFalse(rvs.getViewsheet().getAnnotationsVisible());
+      drillFilter(chart);
+
+      IdentityID user = new IdentityID("admin", OrganizationManager.getInstance().getCurrentOrgID());
+      rvs.gotoBookmark(inetsoft.uql.viewsheet.VSBookmark.HOME_BOOKMARK, user, null);
+
+      ChartVSAssembly live = (ChartVSAssembly) rvs.getViewsheet().getAssembly("Chart1");
+      assertEquals(XConstants.MONTH_DATE_GROUP, xLevel(live));
+      assertFalse(rvs.getViewsheet().getAnnotationsVisible(),
+                  "Home must not turn annotations back on for a user who turned them off");
+   }
+
+   @Test
+   void clearFiltersReturnsADrilledCrosstabToTheOpenedDateLevel() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      java.lang.reflect.Field ws = Viewsheet.class.getDeclaredField("ws");
+      ws.setAccessible(true);
+      ws.set(vs, new inetsoft.uql.asset.Worksheet());
+      CrosstabVSAssembly x = new CrosstabVSAssembly(vs, "Crosstab1");
+      x.getVSCrosstabInfo().setDesignRowHeaders(new DataRef[] { crossDim(XConstants.MONTH_DATE_GROUP) });
+      vs.addAssembly(x);
+      AssetEntry entry = new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET, "test/Bug84063x", null,
+         OrganizationManager.getInstance().getCurrentOrgID());
+      entry.setProperty("viewer", "true");
+      rvs = new RuntimeViewsheet(entry, vs, ThreadContext.getPrincipal(),
+                                 repository(), mock(WorksheetService.class), null, true);
+      rvs.setID("bug-84063");
+      CrosstabVSAssembly live = (CrosstabVSAssembly) rvs.getViewsheet().getAssembly("Crosstab1");
+      live.getVSCrosstabInfo().setDesignRowHeaders(new DataRef[] { crossDim(XConstants.DAY_DATE_GROUP) });
+      Condition cond = new Condition(XSchema.STRING);
+      cond.setOperation(XCondition.EQUAL_TO);
+      cond.addValue("2024-10");
+      ConditionList list = new ConditionList();
+      list.append(new ConditionItem(new ColumnRef(new AttributeRef(null, "Date")), cond, 0));
+      ((CrosstabVSAssemblyInfo) live.getInfo()).getDrillFilterInfo()
+         .setDrillFilterConditionList("Date", list);
+      assertTrue(live.hasDrillFilter());
+
+      clear();
+
+      CrosstabVSAssembly after = (CrosstabVSAssembly) rvs.getViewsheet().getAssembly("Crosstab1");
+      assertFalse(after.hasDrillFilter());
+      assertEquals(XConstants.MONTH_DATE_GROUP,
+                   ((VSDimensionRef) after.getVSCrosstabInfo().getDesignRowHeaders()[0]).getDateLevel(),
+                   "Bug #84063: a drilled crosstab must return to the opened date level");
+   }
+
+   /** A repository whose users have an empty bookmark set, so Home has no stored bookmark. */
+   private static AssetRepository repository() throws Exception {
+      AssetRepository rep = mock(AssetRepository.class);
+      when(rep.getVSBookmark(any(), any())).thenAnswer(inv -> new VSBookmark());
+      when(rep.getVSBookmark(any(), any(), anyBoolean())).thenAnswer(inv -> new VSBookmark());
+
+      return rep;
+   }
+
+   private static VSDimensionRef crossDim(int level) {
+      ColumnRef date = new ColumnRef(new AttributeRef(null, "Date"));
+      date.setDataType(XSchema.DATE);
+      VSDimensionRef dim = new VSDimensionRef();
+      dim.setDataRef(date);
+      dim.setGroupColumnValue("Date");
+      dim.setDataType(XSchema.DATE);
+      dim.setDateLevelValue(level + "");
+
+      return dim;
    }
 
    private void clear() throws Exception {
