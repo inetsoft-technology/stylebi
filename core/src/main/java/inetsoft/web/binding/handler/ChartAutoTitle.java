@@ -21,6 +21,7 @@ import inetsoft.uql.viewsheet.graph.ChartRef;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizContext;
+import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.util.Catalog;
 
 import java.util.ArrayList;
@@ -62,10 +63,6 @@ public final class ChartAutoTitle {
       boolean untouched = ChartVSAssemblyInfo.DEFAULT_TITLE.equals(current) ||
          previous != null && previous.equals(current);
 
-      if(!untouched) {
-         return;
-      }
-
       String title = titleFor(newInfo.getVSChartInfo());
 
       if(title == null) {
@@ -73,8 +70,38 @@ public final class ChartAutoTitle {
          title = ChartVSAssemblyInfo.DEFAULT_TITLE;
       }
 
+      syncRuns(newInfo.getRichTitle(), previous, title);
+
+      if(!untouched) {
+         return;
+      }
+
       if(!title.equals(current)) {
          newInfo.setTitleValue(title);
+      }
+   }
+
+   /**
+    * Move the auto title into the literal runs that still read it.
+    */
+   private static void syncRuns(RichTitle rich, String previous, String title) {
+      if(rich == null) {
+         return;
+      }
+
+      for(TitleRun run : rich.getRuns()) {
+         if(!RichTitleText.isPlainText(run)) {
+            continue;
+         }
+
+         TextRun text = (TextRun) run;
+         String value = text.getValue().getDValue();
+
+         if(ChartVSAssemblyInfo.DEFAULT_TITLE.equals(value) ||
+            previous != null && previous.equals(value))
+         {
+            text.setValue(title);
+         }
       }
    }
 

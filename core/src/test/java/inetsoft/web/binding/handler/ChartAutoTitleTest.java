@@ -24,11 +24,14 @@ import inetsoft.uql.viewsheet.graph.ChartRef;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
+import inetsoft.uql.viewsheet.internal.richtitle.*;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+
+import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -169,6 +172,111 @@ class ChartAutoTitleTest {
       ChartAutoTitle.sync(oinfo, ninfo);
 
       verify(ninfo).setTitleValue("Sum(DISC) by CAT");
+   }
+
+   @Test
+   void aRunReadingChartTakesTheAutoText() {
+      TextRun run = new TextRun("r1", DEFAULT);
+      ChartVSAssemblyInfo oinfo = info(DEFAULT, binding(refs(), refs()));
+      ChartVSAssemblyInfo ninfo = info(DEFAULT, binding(refs("CAT"), refs("Sum(DISC)")));
+      when(ninfo.getRichTitle()).thenReturn(richTitle(run));
+
+      ChartAutoTitle.sync(oinfo, ninfo);
+
+      assertEquals("Sum(DISC) by CAT", run.getValue().getDValue());
+   }
+
+   @Test
+   void aRunReadingThePreviousAutoTextFollows() {
+      TextRun run = new TextRun("r1", "Sum(DISC) by CAT");
+      ChartVSAssemblyInfo oinfo = info("Sum(DISC) by CAT", binding(refs("CAT"), refs("Sum(DISC)")));
+      ChartVSAssemblyInfo ninfo = info("Sum(DISC) by CAT", binding(refs("REGION"), refs("Sum(DISC)")));
+      when(ninfo.getRichTitle()).thenReturn(richTitle(run));
+
+      ChartAutoTitle.sync(oinfo, ninfo);
+
+      assertEquals("Sum(DISC) by REGION", run.getValue().getDValue());
+   }
+
+   @Test
+   void aRunReturnsToTheDefaultWhenTheBindingIsCleared() {
+      TextRun run = new TextRun("r1", "Sum(DISC) by CAT");
+      ChartVSAssemblyInfo oinfo = info("Sum(DISC) by CAT", binding(refs("CAT"), refs("Sum(DISC)")));
+      ChartVSAssemblyInfo ninfo = info("Sum(DISC) by CAT", binding(refs(), refs()));
+      when(ninfo.getRichTitle()).thenReturn(richTitle(run));
+
+      ChartAutoTitle.sync(oinfo, ninfo);
+
+      assertEquals(DEFAULT, run.getValue().getDValue());
+   }
+
+   @Test
+   void editedExpressionVariableAndBadgeRunsStay() {
+      TextRun edited = new TextRun("r1", "Revenue");
+      TextRun expression = new TextRun("r2", "=a");
+      TextRun variable = new TextRun("r3", "$(v)");
+      BadgeRun badge = new BadgeRun("r4", DEFAULT);
+      ChartVSAssemblyInfo oinfo = info(DEFAULT, binding(refs(), refs()));
+      ChartVSAssemblyInfo ninfo = info(DEFAULT, binding(refs("CAT"), refs("Sum(DISC)")));
+      when(ninfo.getRichTitle()).thenReturn(richTitle(edited, expression, variable, badge));
+
+      ChartAutoTitle.sync(oinfo, ninfo);
+
+      assertEquals("Revenue", edited.getValue().getDValue());
+      assertEquals("=a", expression.getValue().getDValue());
+      assertEquals("$(v)", variable.getValue().getDValue());
+      assertEquals(DEFAULT, badge.getValue().getDValue());
+   }
+
+   @Test
+   void unmarkedAndWizardChartsAreSkipped() {
+      TextRun wizardRun = new TextRun("r1", DEFAULT);
+      ChartVSAssemblyInfo woinfo = info(DEFAULT, binding(refs(), refs()));
+      ChartVSAssemblyInfo wninfo = info(DEFAULT, binding(refs("CAT"), refs("Sum(DISC)")));
+      when(wninfo.isWizardTemporary()).thenReturn(true);
+      when(wninfo.getRichTitle()).thenReturn(richTitle(wizardRun));
+      ChartAutoTitle.sync(woinfo, wninfo);
+      assertEquals(DEFAULT, wizardRun.getValue().getDValue());
+
+      TextRun classicRun = new TextRun("r1", DEFAULT);
+      ChartVSAssemblyInfo coinfo = info(DEFAULT, binding(refs(), refs()));
+      ChartVSAssemblyInfo cninfo = info(DEFAULT, binding(refs("CAT"), refs("Sum(DISC)")));
+      when(cninfo.getVizMark()).thenReturn(null);
+      when(cninfo.getRichTitle()).thenReturn(richTitle(classicRun));
+      ChartAutoTitle.sync(coinfo, cninfo);
+      assertEquals(DEFAULT, classicRun.getValue().getDValue());
+   }
+
+   @Test
+   void thePlainTitleIsUnchangedByRuns() {
+      TextRun run = new TextRun("r1", DEFAULT);
+      ChartVSAssemblyInfo oinfo = info(DEFAULT, binding(refs(), refs()));
+      ChartVSAssemblyInfo ninfo = info(DEFAULT, binding(refs("CAT"), refs("Sum(DISC)")));
+      when(ninfo.getRichTitle()).thenReturn(richTitle(run));
+
+      ChartAutoTitle.sync(oinfo, ninfo);
+
+      verify(ninfo).setTitleValue("Sum(DISC) by CAT");
+      assertEquals("Sum(DISC) by CAT", run.getValue().getDValue());
+
+      // an edited plain title stays while a run still reading the default moves
+      TextRun run2 = new TextRun("r1", DEFAULT);
+      ChartVSAssemblyInfo oinfo2 = info("Revenue", binding(refs(), refs()));
+      ChartVSAssemblyInfo ninfo2 = info("Revenue", binding(refs("CAT"), refs("Sum(DISC)")));
+      when(ninfo2.getRichTitle()).thenReturn(richTitle(run2));
+
+      ChartAutoTitle.sync(oinfo2, ninfo2);
+
+      verify(ninfo2, never()).setTitleValue(anyString());
+      assertEquals("Sum(DISC) by CAT", run2.getValue().getDValue());
+   }
+
+   private static RichTitle richTitle(TitleRun... runs) {
+      RichTitle rt = new RichTitle();
+      TitleCell cell = new TitleCell(0, 0);
+      cell.getRuns().addAll(Arrays.asList(runs));
+      rt.getCells().add(cell);
+      return rt;
    }
 
    private static ChartRef[] refs(String... views) {
