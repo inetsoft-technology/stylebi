@@ -115,6 +115,19 @@ final class ColumnTypeMerger {
          b.charAt(a.length()) != a.charAt(a.length() - 1);
    }
 
+   /**
+    * Checks if the format b is the format a with a milliseconds fraction after the seconds, e.g.
+    * yyyy-MM-dd'T'HH:mm:ssXXX and yyyy-MM-dd'T'HH:mm:ss.SSSXXX. Producers such as Python's
+    * isoformat() leave the fraction out of a value whose fraction is zero, so a column holds both,
+    * and the fractional format reads the rows of both (XSelection pads a missing fraction).
+    */
+   static boolean isFractionVariant(String a, String b) {
+      int idx = a.indexOf("ss");
+
+      return idx >= 0 && !a.startsWith(".SSS", idx + 2) &&
+         b.equals(a.substring(0, idx + 2) + ".SSS" + a.substring(idx + 2));
+   }
+
    private static final class Column {
       void add(String value) {
          if(string || value == null || value.isEmpty()) {
@@ -209,7 +222,7 @@ final class ColumnTypeMerger {
             boolean maximal = true;
 
             for(String other : formats.keySet()) {
-               if(isStrictPrefix(format, other)) {
+               if(isStrictPrefix(format, other) || isFractionVariant(format, other)) {
                   maximal = false;
                   break;
                }
@@ -220,7 +233,8 @@ final class ColumnTypeMerger {
             }
 
             if(firstFormat != null &&
-               (firstFormat.equals(format) || isStrictPrefix(firstFormat, format)))
+               (firstFormat.equals(format) || isStrictPrefix(firstFormat, format) ||
+                isFractionVariant(firstFormat, format)))
             {
                kept = format;
                break;

@@ -184,11 +184,11 @@ class PreConditionDb2BindingTest {
    }
 
    // an expression built only on REAL columns: DB2 compares it as a double holding the widened
-   // REAL, so the Float variable is bound as that double (not as the text "0.1" any more)
+   // REAL, so the Float variable is bound as the text of that double (not as the text "0.1")
    @Test
    void floatVariableOnRealExpressionIsBoundAsTheWidenedDouble() throws Exception {
       run("RATE_MUL", XSchema.FLOAT, "0.1");
-      assertEquals(List.of("setDouble(1, " + (double) 0.1f + ")"), CALLS);
+      assertEquals(List.of("setString(1, " + (double) 0.1f + ")"), CALLS);
    }
 
    // a field that is not such an expression keeps the Float, which JDBCHandler sends as text
@@ -198,11 +198,19 @@ class PreConditionDb2BindingTest {
       assertEquals(List.of("setString(1, 0.1)"), CALLS);
    }
 
-   // Tool.toString() would turn 3.699999988079071 into 3.7
+   // Tool.toString() would turn 3.699999988079071 into 3.7, and setDouble would make DB2 convert
+   // the double to a DECFLOAT(34) marker inexactly (0.15 never matches), so a Double is bound as
+   // its exact shortest text (Bug #83055)
    @Test
-   void doubleVariableIsBoundAsADouble() throws Exception {
+   void doubleVariableIsBoundAsItsExactText() throws Exception {
       run("rate", XSchema.DOUBLE, "3.699999988079071");
-      assertEquals(List.of("setDouble(1, 3.699999988079071)"), CALLS);
+      assertEquals(List.of("setString(1, 3.699999988079071)"), CALLS);
+   }
+
+   @Test
+   void doubleVariableOf015IsBoundAsText() throws Exception {
+      run("rate", XSchema.DOUBLE, "0.15");
+      assertEquals(List.of("setString(1, 0.15)"), CALLS);
    }
 
    private void run(String column, String varType, String value) throws Exception {

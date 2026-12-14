@@ -143,7 +143,7 @@ public class SelectionTreeVSAQuery2 extends SelectionTreeVSAQuery {
       for(int r = 1; data.moreRows(r); r++) {
          Object obj = data.getObject(r, idIndex);
          Object vobj = pidIndex == -1 ? obj : data.getObject(r, pidIndex);
-         String value = vobj == null ? null : Tool.getDataString(vobj);
+         String value = SelectionSet.getItemValue(vobj);
          List<Integer> rows = p2r.get(value);
 
          if(rows == null) {
@@ -152,7 +152,7 @@ public class SelectionTreeVSAQuery2 extends SelectionTreeVSAQuery {
          }
 
          if(pidIndex != -1) {
-            String value0 = obj == null ? null : Tool.getDataString(obj);
+            String value0 = SelectionSet.getItemValue(obj);
 
             if(Tool.equals(value, value0)) {
                List<Integer> roots = p2r.get(null);
@@ -305,7 +305,7 @@ public class SelectionTreeVSAQuery2 extends SelectionTreeVSAQuery {
             continue;
          }
 
-         String value = obj == null ? null :Tool.getDataString(obj);
+         String value = SelectionSet.getItemValue(obj);
          Object lbValue = info.labelIndex == -1 ? value : info.data.getObject(row, info.labelIndex);
          String label = lbValue == null ? "" : Tool.getDataString(lbValue);
          List<Integer> rows = p2r.get(value);
