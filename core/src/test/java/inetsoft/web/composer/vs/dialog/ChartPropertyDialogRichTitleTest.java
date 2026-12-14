@@ -23,7 +23,13 @@ import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.LibManagerTestConfiguration;
 import inetsoft.test.SreeHome;
+import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.ViewsheetInfo;
 import inetsoft.uql.viewsheet.graph.ChartDescriptor;
+import inetsoft.uql.viewsheet.internal.richtitle.TextRun;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleCell;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleColumn;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleRow;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.uql.viewsheet.internal.richtitle.BadgeRun;
@@ -226,6 +232,63 @@ class ChartPropertyDialogRichTitleTest {
 
       assertTrue(info.getChartDescriptor().getLegendsDescriptor().getColorLegendDescriptor()
                     .isVisible());
+   }
+
+   @Test
+   void storingADraftPrunesTheGoneKeys() throws Exception {
+      ChartVSAssemblyInfo info = chartInSheet();
+      ViewsheetInfo vinfo = info.getViewsheet().getViewsheetInfo();
+      vinfo.setLocalID("Chart1^_^Run.a", "ta");
+      vinfo.setLocalID("Chart1^_^Run.b", "tb");
+      vinfo.setLocalID("Chart1^_^Title", "tt");
+      TitlePropPaneModel m = new TitlePropPaneModel();
+      m.setRichTitle(RichTitleDrafts.fromRichTitle(literal("a")));
+
+      ChartPropertyDialogService.applyRichTitle(info, m);
+
+      assertEquals("ta", vinfo.getLocalID("Chart1^_^Run.a"));
+      assertNull(vinfo.getLocalID("Chart1^_^Run.b"));
+      assertEquals("tt", vinfo.getLocalID("Chart1^_^Title"));
+   }
+
+   @Test
+   void removingTheRichTitlePrunesRunKeys() throws Exception {
+      ChartVSAssemblyInfo info = chartInSheet();
+      info.setRichTitle(literal("a", "b"));
+      ViewsheetInfo vinfo = info.getViewsheet().getViewsheetInfo();
+      vinfo.setLocalID("Chart1^_^Run.a", "ta");
+      vinfo.setLocalID("Chart1^_^Run.b", "tb");
+      vinfo.setLocalID("Chart1^_^Title", "tt");
+      TitlePropPaneModel m = new TitlePropPaneModel();
+      m.setTitle("Plain now");
+
+      ChartPropertyDialogService.applyRichTitle(info, m);
+
+      assertNull(info.getRichTitle());
+      assertNull(vinfo.getLocalID("Chart1^_^Run.a"));
+      assertNull(vinfo.getLocalID("Chart1^_^Run.b"));
+      assertEquals("tt", vinfo.getLocalID("Chart1^_^Title"));
+   }
+
+   private ChartVSAssemblyInfo chartInSheet() {
+      ChartVSAssemblyInfo info = chart(true);
+      info.setName("Chart1");
+      info.setViewsheet(new Viewsheet());
+      return info;
+   }
+
+   private static RichTitle literal(String... ids) {
+      RichTitle title = new RichTitle();
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      TitleCell cell = new TitleCell(0, 0);
+
+      for(String id : ids) {
+         cell.getRuns().add(new TextRun(id, "Text " + id));
+      }
+
+      title.getCells().add(cell);
+      return title;
    }
 
    @Test

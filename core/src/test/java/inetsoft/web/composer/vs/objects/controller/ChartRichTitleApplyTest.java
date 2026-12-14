@@ -34,7 +34,8 @@ import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.graph.aesthetic.LinearSizeFrameWrapper;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
-import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFixtures;
+import inetsoft.uql.viewsheet.ViewsheetInfo;
+import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
 import inetsoft.web.composer.vs.VSObjectTreeService;
 import inetsoft.web.composer.vs.objects.event.ChangeRichTitleEvent;
@@ -235,6 +236,51 @@ class ChartRichTitleApplyTest {
       color = info().getChartDescriptor().getLegendsDescriptor().getColorLegendDescriptor();
       assertTrue(color.isVisible());
       assertFalse(color.isUserVisible());
+   }
+
+   @Test
+   void applyPrunesExactlyTheGoneKeys() throws Exception {
+      ViewsheetInfo vinfo = composer.getRuntimeViewsheet().getViewsheet().getViewsheetInfo();
+      vinfo.setLocalID("Chart1^_^Run.a", "ta");
+      vinfo.setLocalID("Chart1^_^Run.b", "tb");
+      vinfo.setLocalID("Chart1^_^Title", "tt");
+      vinfo.setLocalID("Chart10^_^Run.b", "other");
+
+      apply(literalDraft("a"), false);
+
+      assertEquals("ta", vinfo.getLocalID("Chart1^_^Run.a"));
+      assertNull(vinfo.getLocalID("Chart1^_^Run.b"));
+      assertEquals("tt", vinfo.getLocalID("Chart1^_^Title"));
+      assertEquals("other", vinfo.getLocalID("Chart10^_^Run.b"));
+   }
+
+   @Test
+   void convertToPlainRemovesRunKeysAndKeepsTitle() throws Exception {
+      ViewsheetInfo vinfo = composer.getRuntimeViewsheet().getViewsheet().getViewsheetInfo();
+      info().setRichTitle(RichTitleDrafts.toRichTitle(literalDraft("a", "b")));
+      vinfo.setLocalID("Chart1^_^Run.a", "ta");
+      vinfo.setLocalID("Chart1^_^Run.b", "tb");
+      vinfo.setLocalID("Chart1^_^Title", "tt");
+
+      apply(null, true);
+
+      assertNull(vinfo.getLocalID("Chart1^_^Run.a"));
+      assertNull(vinfo.getLocalID("Chart1^_^Run.b"));
+      assertEquals("tt", vinfo.getLocalID("Chart1^_^Title"));
+   }
+
+   private static RichTitleDraft literalDraft(String... ids) {
+      RichTitle title = new RichTitle();
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      TitleCell cell = new TitleCell(0, 0);
+
+      for(String id : ids) {
+         cell.getRuns().add(new TextRun(id, "Text " + id));
+      }
+
+      title.getCells().add(cell);
+      return RichTitleDrafts.fromRichTitle(title);
    }
 
    // a title "Sales" driven by 5, red when Driver > the threshold, as the browser sends it

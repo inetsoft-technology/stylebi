@@ -29,6 +29,7 @@ import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleLocalization;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleText;
 import inetsoft.web.composer.vs.richtitle.RichTitleDraft;
 import inetsoft.web.composer.vs.richtitle.RichTitleDrafts;
@@ -740,12 +741,14 @@ public class ComposerObjectService {
                                            titleFormat);
          info.setTitleValue(plain);
          info.setRichTitle(null);
+         RichTitleLocalization.prune(info.getViewsheet(), info.getName(), null);
       }
       else if(draft == null) {
          return null;
       }
       else {
          info.setRichTitle(RichTitleDrafts.toRichTitle(draft));
+         RichTitleLocalization.prune(info.getViewsheet(), info.getName(), info.getRichTitle());
 
          if(stored == null) {
             info.setUserTitleHeight(false);

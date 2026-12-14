@@ -32,6 +32,7 @@ import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleLocalization;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleText;
 import inetsoft.web.composer.vs.richtitle.RichTitleDraft;
 import inetsoft.web.composer.vs.richtitle.RichTitleDrafts;
@@ -104,6 +105,7 @@ public class ChartPropertyDialogService {
 
       if(marked && draft != null) {
          info.setRichTitle(RichTitleDrafts.toRichTitle(draft));
+         RichTitleLocalization.prune(info.getViewsheet(), info.getName(), info.getRichTitle());
 
          if(Boolean.TRUE.equals(m.getHideColorLegend())) {
             VSChartLegendsVisibilityService.hideColorLegends(info);
@@ -117,6 +119,7 @@ public class ChartPropertyDialogService {
 
          if(stored) {
             info.setRichTitle(null);
+            RichTitleLocalization.prune(info.getViewsheet(), info.getName(), null);
          }
       }
    }
