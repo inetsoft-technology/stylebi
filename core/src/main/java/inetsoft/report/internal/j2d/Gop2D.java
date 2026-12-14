@@ -750,12 +750,7 @@ public class Gop2D extends Gop {
     */
    @Override
    public String[] getAllFonts() {
-      if(fonts == null) {
-         fonts = GraphicsEnvironment.getLocalGraphicsEnvironment().
-            getAvailableFontFamilyNames();
-      }
-
-      return fonts;
+      return families.get();
    }
 
    /**
@@ -1013,7 +1008,9 @@ public class Gop2D extends Gop {
     */
    private FontRenderContext fontRenderContext =
       new FontRenderContext(notransform, false, true);
-   private String[] fonts;
+   private final FontFamilies families = new FontFamilies(
+      () -> GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames(),
+      FontFamilies::isStandIn);
    private Hashtable cursormap = new Hashtable(); // res -> Cursor
    private boolean stringWidthFontMetrics = true;
 
