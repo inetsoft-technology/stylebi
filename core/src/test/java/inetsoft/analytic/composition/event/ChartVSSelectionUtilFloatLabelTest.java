@@ -134,12 +134,15 @@ class ChartVSSelectionUtilFloatLabelTest {
                      Float.parseFloat(text) != Double.parseDouble(text), text);
       }
 
-      // a double column does not take a float of the same text
+      // the item stays the double 0.1 of a double column, which a double cell matches. Bug
+      // #83898: a Float cell holding the text of that double (a REAL column typed Double, read in
+      // memory) now matches as well, but the widened float of a double cell still does not.
       Object[] doubles = { 0.1, 2.3 };
       Condition cond = labelConditions(doubles, XSchema.DOUBLE, "NUM^VALUE:0.1^INDEX:0")
          .getConditionItem(0).getCondition();
       assertTrue(cond.evaluate(0.1));
-      assertFalse(cond.evaluate(0.1f));
+      assertTrue(cond.evaluate(0.1f));
+      assertFalse(cond.evaluate((double) 0.1f));
    }
 
    @Test
