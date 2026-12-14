@@ -22,3 +22,22 @@
   height: 100%;
   min-height: 0;
 }
+
+// The component is a light MUI app. Its global CssBaseline is what sets `color` on <body>, and the host
+// restores its own body colours while the component is mounted (_themeable.scss), so text the component
+// does not colour itself (e.g. the chat header title) would inherit the host's text colour, light on the
+// component's light surface in the dark shell (#84070). Re-establish the component's own baseline on the
+// element and on the MUI roots portaled to <body> (dialogs, menus, tooltips); `color-scheme: light`
+// keeps native controls (scrollbars, textarea) light inside the light panel. font-size is left to inherit.
+::ng-deep ai-assistant,
+::ng-deep .MuiDialog-root,
+::ng-deep .MuiPopover-root,
+::ng-deep .MuiPopper-root,
+::ng-deep .MuiModal-root {
+  color: rgba(0, 0, 0, 0.87);
+  color-scheme: light;
+  font-family: Roboto, Helvetica, Arial, sans-serif;
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: 0.00938em;
+}
