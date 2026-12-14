@@ -1239,10 +1239,12 @@ class PropertyAliasesTest {
       for(String type : List.of("chart", "text", "image")) {
          String path = PropertyAliases.forType(type).aliases().get("alpha");
          assertNotNull(path, type);
-         assertNull(PropertyAliases.labelFor("alpha", path), type);
+         String label = PropertyAliases.labelFor("alpha", path);
+         assertNotNull(label, type);
+         assertTrue(label.startsWith("Alpha (element opacity"), label);
+         assertNotEquals(PropertyAliases.labelFor("alpha", "tableAdvancedPaneModel.tipPaneModel.alpha"),
+                         label, type);
       }
-
-      assertNull(PropertyAliases.labelFor("alpha"));
    }
 
    /**
@@ -1313,8 +1315,46 @@ class PropertyAliasesTest {
    /** An alias with no better caption than its own name must not fabricate one. */
    @Test
    void anOrdinaryAliasHasNoLabel() {
-      assertNull(PropertyAliases.labelFor("visible"));
-      assertNull(PropertyAliases.labelFor("name"));
+      assertNull(PropertyAliases.labelFor("dataType"));
+      assertNull(PropertyAliases.labelFor("noSuchAlias"));
+   }
+
+   /**
+    * Bug #83617 (feedback): the General / Data / Advanced options of every assembly type carry
+    * their Composer caption, the shared alias names get one each, and the paths whose caption
+    * differs (the write-back Target, the slider's Minimum/Maximum) override it.
+    */
+   @Test
+   void generalDataAndAdvancedOptionsAreCaptionedOnEveryType() {
+      Map<String, List<String>> expected = Map.of(
+         "text", List.of("name", "visible", "top", "width", "paddingTop", "alpha",
+                         "autoSize", "text"),
+         "image", List.of("name", "enabled", "alpha", "scaleImage", "maintainAspectRatio", "tile",
+                          "cellGridTop", "cellGridLeft", "cellGridBottom", "cellGridRight",
+                          "staticImage"),
+         "chart", List.of("showValues", "stackValues", "showReferenceLine", "keepElementInPlot",
+                          "bandingXColor", "bandingYSize", "explodedPie", "alpha", "glossyEffect",
+                          "sparkline", "enableAdhocEditing", "trendLineVisible"),
+         "slider", List.of("min", "max", "increment", "snap"),
+         "selectionlist", List.of("sortType"),
+         "calendar", List.of("viewMode"));
+
+      for(Map.Entry<String, List<String>> e : expected.entrySet()) {
+         Map<String, String> aliases = PropertyAliases.forType(e.getKey()).aliases();
+
+         for(String name : e.getValue()) {
+            assertNotNull(aliases.get(name), e.getKey() + "." + name + " is not aliased");
+            assertNotNull(PropertyAliases.labelFor(name, aliases.get(name)),
+                          e.getKey() + "." + name + " has no label");
+         }
+      }
+
+      assertEquals("Select an Image (the static image)", PropertyAliases.labelFor("staticImage"));
+      assertFalse(PropertyAliases.labelFor("nthOperand").equals("N/P"));
+      assertEquals("Minimum", PropertyAliases.labelFor(
+         "min", PropertyAliases.forType("slider").aliases().get("min")));
+      assertEquals("Target", PropertyAliases.labelFor("table", "dataInputPaneModel.table"));
+      assertEquals("Table", PropertyAliases.labelFor("table", "dataOutputPaneModel.table"));
    }
 
    /**
