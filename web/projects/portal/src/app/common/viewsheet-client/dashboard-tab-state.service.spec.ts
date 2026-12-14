@@ -93,6 +93,16 @@ describe("DashboardTabStateService", () => {
       expect(service.take("Sales")).toBe("rt-2");
    });
 
+   it("closes the oldest parked runtime when more than the maximum are parked", () => {
+      for(let i = 0; i < DashboardTabStateService.MAX_PARKED + 1; i++) {
+         service.park("d" + i, "rt-" + i);
+      }
+
+      expect(service.has("d0")).toBe(false);
+      expect(service.has("d1")).toBe(true);
+      expect(sent).toEqual([{runtimeId: "rt-0", dest: "/events/composer/viewsheet/close"}]);
+   });
+
    it("releases a runtime parked longer than the maximum", () => {
       service.park("Sales", "rt-1");
       vi.advanceTimersByTime(DashboardTabStateService.MAX_PARK_TIME +

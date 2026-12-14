@@ -44,6 +44,7 @@ import { CurrentUser } from "../current-user";
 import { CurrentRouteService } from "../services/current-route.service";
 import { HideNavService } from "../services/hide-nav.service";
 import { HistoryBarService } from "../services/history-bar.service";
+import { DashboardTabStateService } from "../../common/viewsheet-client/dashboard-tab-state.service";
 import { CollapseRepositoryTreeService } from "./desktop/collapse-repository-tree.service.component";
 import { ReportTabModel } from "./report-tab-model";
 import { RepositoryMobileViewComponent } from "./mobile/repository-mobile-view.component";
@@ -92,7 +93,6 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
    }
 
    private subscriptions = new Subscription();
-
    constructor(private repositoryTreeService: RepositoryTreeService,
                private sanitationService: DomSanitizer,
                private route: ActivatedRoute,
@@ -107,7 +107,8 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
                zone: NgZone, private composerService: OpenComposerService,
                private collapseTreeService: CollapseRepositoryTreeService,
                private assetLoadingService: AssetLoadingService,
-               private aiAssistantService: AiAssistantService)
+               private aiAssistantService: AiAssistantService,
+               private dashboardTabState?: DashboardTabStateService)
    {
       super(viewsheetClient, zone, true);
       this.subscriptions.add(currentRouteService.repositoryUrl.pipe(
@@ -322,6 +323,9 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
    }
 
    private reloadUrl(url: string, navigationExtras: NavigationExtras) {
+      // the entry being reloaded is the one currently shown
+      const identifier = this.selectedEntry?.entry?.identifier;
+
       const tempExtras: NavigationExtras = {
          queryParams: {
             hideWelcomePage: "true"
@@ -332,6 +336,10 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
          .then((navigated) => {
             // only navigate if passed guard
             if(navigated) {
+               // an explicit reload of the open entry must not bring back its kept runtime
+               if(identifier) {
+                  this.dashboardTabState?.release(identifier);
+               }
                this.router.navigate([url], navigationExtras);
             }
          });

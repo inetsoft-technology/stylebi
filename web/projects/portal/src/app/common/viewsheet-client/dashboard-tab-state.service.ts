@@ -46,6 +46,8 @@ interface ParkedDashboard {
 export class DashboardTabStateService {
    static readonly KEEP_ALIVE_INTERVAL = 60000;
    static readonly MAX_PARK_TIME = 60 * 60 * 1000;
+   // each parked runtime holds server memory and a websocket (the per-user limit is 20)
+   static readonly MAX_PARKED = 5;
 
    private parked = new Map<string, ParkedDashboard>();
 
@@ -73,6 +75,11 @@ export class DashboardTabStateService {
       entry.timer = setInterval(() => this.keepAlive(dashboard, entry),
          DashboardTabStateService.KEEP_ALIVE_INTERVAL);
       this.parked.set(dashboard, entry);
+
+      // keep the most recent ones: a Map iterates in insertion order, so the first is the oldest
+      while(this.parked.size > DashboardTabStateService.MAX_PARKED) {
+         this.release(this.parked.keys().next().value);
+      }
    }
 
    /**
