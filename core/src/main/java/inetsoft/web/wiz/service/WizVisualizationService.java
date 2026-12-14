@@ -287,7 +287,8 @@ public class WizVisualizationService {
       }
 
       AssetEntry newWsEntry = saveWorksheet(
-         sourceVs, assembly, targetFolderPath, alias, updateTargetWsEntry, principal);
+         sourceVs, assembly, targetFolderPath, alias, event.getDescription(),
+         updateTargetWsEntry, principal);
 
       // ── Step 5: Build new ViewSheet (target assembly + its filter controls) ──
       Viewsheet newVs = new Viewsheet();
@@ -398,6 +399,8 @@ public class WizVisualizationService {
       if(!Tool.isEmptyString(event.getDisplayName())) {
          newVsEntry.setProperty("displayName", event.getDisplayName());
       }
+
+      applyDescription(newVsEntry, event.getDescription());
 
       // ── Step 8: Persist ViewSheet ─────────────────────────────────────────────
       // If viewsheet save fails, clean up the already-persisted worksheet to avoid orphans.
@@ -862,6 +865,25 @@ public class WizVisualizationService {
    }
 
    /**
+    * Sets the asset description from the caller-supplied text (the conversation title). A
+    * description the entry already carries is kept, so an update or a hand-edited description is
+    * never overwritten; blank text is ignored and line breaks are collapsed to single spaces.
+    */
+   static void applyDescription(AssetEntry entry, String description) {
+      if(entry == null || Tool.isEmptyString(description) ||
+         !Tool.isEmptyString(entry.getProperty("description")))
+      {
+         return;
+      }
+
+      String normalized = description.replaceAll("\\s+", " ").trim();
+
+      if(!normalized.isEmpty()) {
+         entry.setProperty("description", normalized);
+      }
+   }
+
+   /**
     * Loads the source Worksheet, clones it, removes all tables not required by the
     * given assembly, and persists the trimmed clone under
     * {@link GenerateWsService#WORKSHEET_COMPONENTS_FOLDER_PATH}/{targetSubFolder}/{uuid}.
@@ -873,7 +895,7 @@ public class WizVisualizationService {
     * @return the saved Worksheet's AssetEntry, or {@code null} if no worksheet was found
     */
    private AssetEntry saveWorksheet(Viewsheet sourceVs, VSAssembly assembly,
-                                     String targetFolderPath, String alias,
+                                     String targetFolderPath, String alias, String description,
                                      AssetEntry existingWsEntry, Principal principal)
       throws Exception
    {
@@ -939,6 +961,7 @@ public class WizVisualizationService {
          newWsEntry.setAlias(alias);
       }
 
+      applyDescription(newWsEntry, description);
       viewsheetService.setWorksheet(newWs, newWsEntry, principal, true, true);
       return newWsEntry;
    }

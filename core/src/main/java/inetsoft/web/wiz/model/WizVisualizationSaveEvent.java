@@ -87,6 +87,19 @@ public class WizVisualizationSaveEvent {
       this.existingIdentifier = existingIdentifier;
    }
 
+   /**
+    * Optional asset description, normally the conversation title. Applied to the saved
+    * viewsheet and its worksheet only when the entry has no description yet.
+    */
+   public String getDescription() {
+      return description;
+   }
+
+   public void setDescription(String description) {
+      this.description = description;
+   }
+
+   private String description;
    private String sourceViewsheetIdentifier;
    private String assemblyName;
    private String conversationId;
