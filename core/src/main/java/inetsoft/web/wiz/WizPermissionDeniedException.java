@@ -51,6 +51,8 @@ public class WizPermissionDeniedException extends SecurityException {
       NOT_YOURS,
       /** The user lacks the Visual Composer action (Dashboard, Data Worksheet). */
       ACTION_DENIED,
+      /** The user lacks the Physical Table action, so cannot add a database table to a worksheet. */
+      PHYSICAL_TABLE_DENIED,
       /** The user cannot write into a folder, for example to save a chart there. */
       FOLDER_WRITE_DENIED,
       ENTRY_READ_DENIED,
@@ -113,6 +115,20 @@ public class WizPermissionDeniedException extends SecurityException {
          Actor.STYLEBI_ADMIN, "Enterprise Manager > Settings > Security > Actions",
          List.of(Map.of("kind", "stylebi_permission", "name", "Visual Composer",
                         "label", "Dashboard / Data Worksheet")),
+         null);
+   }
+
+   /** The user lacks the Physical Table action that adding a database table to a worksheet needs. */
+   public static WizPermissionDeniedException physicalTableDenied() {
+      return new WizPermissionDeniedException(
+         Code.PHYSICAL_TABLE_DENIED,
+         Catalog.getCatalog().getString("composer.ws.boundPhysicalTableForbidden") +
+            " Ask a StyleBI administrator to grant your role ACCESS on Physical Table in " +
+            "Enterprise Manager (Settings > Security > Actions > Physical Table). Retrying " +
+            "will not help.",
+         Actor.STYLEBI_ADMIN, "Enterprise Manager > Settings > Security > Actions",
+         List.of(Map.of("kind", "stylebi_permission", "name", "Physical Table",
+                        "label", "Physical Table (ACCESS)")),
          null);
    }
 
