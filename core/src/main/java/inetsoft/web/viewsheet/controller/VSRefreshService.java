@@ -36,6 +36,7 @@ import inetsoft.util.ThreadContext;
 import inetsoft.util.audit.Audit;
 import inetsoft.util.audit.ExecutionRecord;
 import inetsoft.util.log.LogUtil;
+import inetsoft.web.binding.handler.VSChartDataHandler;
 import inetsoft.web.composer.vs.VSObjectTreeNode;
 import inetsoft.web.composer.vs.VSObjectTreeService;
 import inetsoft.web.composer.vs.command.PopulateVSObjectTreeCommand;
@@ -90,6 +91,49 @@ public class VSRefreshService {
       Viewsheet vs = rvs.getViewsheet();
       VSAssembly assembly = vs.getAssembly(event.getAssemblyName());
 
+      // In embed mode the client needs the linkUri from SetViewsheetInfoCommand to
+      // construct chart image URLs (getAssemblyImage). Without it, the chart area
+      // renders but image tiles cannot be loaded.
+      if(event.getEmbed()) {
+         coreLifecycleService.setViewsheetInfo(rvs, linkUri, dispatcher);
+      }
+
+      if(event.getAssemblySize() != null) {
+         final Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
+
+         if(box.isPresent()) {
+            box.get().lockWrite();
+
+            try {
+               // Tracked per assembly name, not as a single runtime-wide slot: a runtime can
+               // have more than one assembly embedded on it at once (e.g. several chart/table
+               // cards embedded from the same session, each a different assembly on the SAME
+               // shared runtime), and each one's own WebSocket connection refreshes
+               // independently. A type switch (which replaces the old assembly with a
+               // differently-named one on the same runtime) simply gets its
+               // own new entry here - the old assembly's entry is orphaned (harmless: it no
+               // longer exists in the viewsheet, so applyEmbedChartSize() never looks it up
+               // again), with no need to "re-point" a shared name field.
+               EmbedAssemblyInfo embedAssemblyInfo = rvs.getEmbedAssemblyInfo(event.getAssemblyName());
+
+               // Only create embed assembly metadata during the explicit embed refresh path.
+               // Resize events may omit embed=true and should only update existing state.
+               if(embedAssemblyInfo == null && event.getEmbed()) {
+                  embedAssemblyInfo = new EmbedAssemblyInfo();
+                  embedAssemblyInfo.setAssemblyName(event.getAssemblyName());
+                  rvs.putEmbedAssemblyInfo(event.getAssemblyName(), embedAssemblyInfo);
+               }
+
+               if(embedAssemblyInfo != null) {
+                  embedAssemblyInfo.setAssemblySize(event.getAssemblySize());
+               }
+            }
+            finally {
+               box.get().unlockWrite();
+            }
+         }
+      }
+
       // reset the assembly and dependencies.
       if(assembly != null) {
          refreshAssemblyAndDependencies(rvs, assembly, linkUri, dispatcher);
@@ -142,9 +186,11 @@ public class VSRefreshService {
       LOG.debug("BUG76488-76485-TRACE VSRefreshService.refreshViewsheet write-lock ACQUIRED " +
          "id={} thread={} userRefresh={}", id, Thread.currentThread().getName(), userRefresh);
 
-      // reset embed assembly size on refresh
       if(event.embedAssemblySize() != null) {
-         EmbedAssemblyInfo embedAssemblyInfo = rvs.getEmbedAssemblyInfo();
+         // This event carries no assembly name (it's a whole-viewsheet refresh, not a
+         // per-assembly one) - only meaningful when exactly one assembly is embedded on this
+         // runtime, which holds for the fresh single-asset embed-open path that sends it.
+         EmbedAssemblyInfo embedAssemblyInfo = rvs.getSoleEmbedAssemblyInfo();
 
          if(embedAssemblyInfo != null) {
             embedAssemblyInfo.setAssemblySize(event.embedAssemblySize());
@@ -180,7 +226,8 @@ public class VSRefreshService {
          try {
             refreshViewsheet(rvs, bookmarkName, bookmarkUser, initing, checkShareFilter,
                              tableMetaData, confirmed, userRefresh, resizing, width, height,
-                             variables, principal, commandDispatcher, linkUri);
+                             variables, principal, commandDispatcher, linkUri,
+                             event.maxModeSize());
          }
          catch(ConfirmException e) {
             // Bug #83602: the MV is expired/missing and is being created on demand. This method
@@ -234,7 +281,7 @@ public class VSRefreshService {
                                  boolean confirmed, boolean userRefresh, boolean resizing,
                                  int width, int height, VariableTable variables,
                                  Principal principal, CommandDispatcher commandDispatcher,
-                                 String linkUri)
+                                 String linkUri, Dimension requestedMaxModeSize)
       throws Exception
    {
       vsBookmarkService.processBookmark(rvs.getID(), rvs, linkUri, principal, bookmarkName,
@@ -287,6 +334,11 @@ public class VSRefreshService {
          // being refreshed so we can prevent these errors from being
          // propogated to the end users.
          box.get().setRefreshing(true);
+
+         if(requestedMaxModeSize != null) {
+            SheetExtensionSupport.get().prepareMaxMode(box.get().getViewsheet(),
+                                                       requestedMaxModeSize);
+         }
 
          String maxModeChart = null;
          Dimension maxModeSize = null;
@@ -342,6 +394,7 @@ public class VSRefreshService {
             PopulateVSObjectTreeCommand treeCommand = new PopulateVSObjectTreeCommand(tree);
             commandDispatcher.sendCommand(treeCommand);
          }
+
       }
       finally {
          box.get().setRefreshing(false);
@@ -351,6 +404,7 @@ public class VSRefreshService {
 
    /**
     * Check if need refresh.
+    *
     * @return <tt>true</tt> if Refresh/unRefresh.
     */
    private boolean isShareFilterNeedRefresh(RuntimeViewsheet rvs) {
@@ -393,7 +447,9 @@ public class VSRefreshService {
 
    /**
     * Check if Embedded VS need refresh.
+    *
     * @param rvs runtime viewsheet
+    *
     * @return <tt>true</tt> if Refresh/unRefresh.
     */
    private boolean isEmbeddedVSNeedRefresh(RuntimeViewsheet rvs) throws Exception {
@@ -421,10 +477,12 @@ public class VSRefreshService {
 
    /**
     * Refresh the assembly and reset dependencies.
-    * @param rvs runtime viewsheet.
-    * @param assembly vs assembly.
+    *
+    * @param rvs        runtime viewsheet.
+    * @param assembly   vs assembly.
     * @param linkUri
     * @param dispatcher
+    *
     * @throws Exception
     */
    private void refreshAssemblyAndDependencies(RuntimeViewsheet rvs, VSAssembly assembly,
@@ -498,6 +556,7 @@ public class VSRefreshService {
 
    /**
     * Update the undo state.
+    *
     * @param rvs
     * @param dispatcher
     */

@@ -34,6 +34,7 @@ public class SecurityFilterChain extends DelegatingFilterChain {
          new SecurityHeaderFilter(sessionLicenseServiceProvider, authenticationService),
          new PauseClusterFilter(sessionLicenseServiceProvider, authenticationService),
          createFilterProxy("invalidateSessionFilter"),
+         new OptionalBeanFilter("serviceTokenAuthenticationFilter"),
          new AuthenticationFilterChain(),
          new CSRFFilter(sessionLicenseServiceProvider, authenticationService),
          new RequestPrincipalFilter(sessionLicenseServiceProvider, authenticationService))

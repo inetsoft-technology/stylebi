@@ -42,6 +42,7 @@ import inetsoft.uql.XPrincipal;
 import inetsoft.uql.XRepository;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetFolder;
+import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.asset.sync.DependencyStorageService;
 import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.service.XEngine;
@@ -203,6 +204,19 @@ public class IdentityService {
                   continue;
                }
                resourceType = ResourceType.SECURITY_ORGANIZATION;
+
+               // the host and self organizations are identified by id, whatever the request
+               // names them
+               String orgId = identityId == null ? null : identityId.orgID;
+
+               if(isDefaultOrganizationID(orgId)) {
+                  warnings.add(catalog.getString("em.security.delDefOrg"));
+                  continue;
+               }
+               else if(isSelfOrganizationID(orgId)) {
+                  warnings.add(catalog.getString("em.security.delSelfOrg"));
+                  continue;
+               }
             }
 
             if(identityModel.type() == Identity.Type.ROLE.code()) {
@@ -2290,7 +2304,7 @@ public class IdentityService {
     *                            list, except that the edited grant-all flag is not set.
     * @param newOrgId            the grantee scope: the org the requested grantees are written
     *                            for. When null or empty, the bucket org if one is given,
-    *                            otherwise the ambient current org.
+    *                            otherwise the org of {@code newID}, then of {@code oldID}.
     * @param bucketOrgId         the org whose permission storage holds the grant, where it is
     *                            read, written and removed, and whose existing grantees are kept.
     *                            {@code null} uses the ambient current org, for callers that run
@@ -2307,10 +2321,28 @@ public class IdentityService {
          newOrgId = bucketOrgId;
       }
 
-      String currOrgId = newOrgId;
+      // newOrgId is the explicit target org for this permission write. Callers that don't know
+      // it (or pass "") must still resolve to an explicit org: newID/oldID carry the identity's
+      // own org id in every real call site (including an ORGANIZATION rename, where newID's org
+      // id is the org being renamed *to*). Falling back to the ambient current org here is what
+      // caused bug #76866 -- a rename applied from a different org context silently tagged the
+      // migrated grant with the wrong org.
+      String orgId;
 
-      if(newOrgId == null || newOrgId.isEmpty()) {
-         currOrgId = OrganizationManager.getInstance().getCurrentOrgID();
+      if(newOrgId != null && !newOrgId.isEmpty()) {
+         orgId = newOrgId;
+      }
+      else if(newID.getOrgID() != null && !newID.getOrgID().isEmpty()) {
+         orgId = newID.getOrgID();
+      }
+      else if(oldID.getOrgID() != null && !oldID.getOrgID().isEmpty()) {
+         orgId = oldID.getOrgID();
+      }
+      else {
+         throw new IllegalArgumentException(
+            "setIdentityPermissions: no explicit organization id available for " + resourceType +
+            " (newOrgId, newID.orgID, and oldID.orgID are all null/empty); refusing to fall back " +
+            "to the ambient current org");
       }
 
       ResourceAction action;
@@ -2421,8 +2453,6 @@ public class IdentityService {
          }
       }
 
-      String orgId = newOrgId == null || Tool.isEmptyString(newOrgId) ? currOrgId : newOrgId;
-
       if(permission == null) {
          permission = new Permission();
       }
@@ -2444,12 +2474,12 @@ public class IdentityService {
          permission.updateGrantAllByOrg(orgId, true);
       }
 
-      if(bucketOrgId == null) {
-         authzProvider.setPermission(resourceType, newID, permission);
-      }
-      else {
-         authzProvider.setPermission(resourceType, newID, permission, bucketOrgId);
-      }
+      // Explicit org here too -- the storage key itself must be scoped to an explicit org: the
+      // bucket org when the caller gave one (Bug #77271), otherwise the resolved org (same
+      // reasoning as the internal grant tag above), or a later rename's migration filter (which
+      // matches on storage-key orgId) can silently skip this entry, same as bug #76866's Defect A.
+      authzProvider.setPermission(
+         resourceType, newID, permission, bucketOrgId != null ? bucketOrgId : orgId);
 
       // the grant was re-keyed, so drop the old key rather than leave a stale copy behind
       if(!Objects.equals(oldID, newID)) {
@@ -4193,7 +4223,9 @@ public class IdentityService {
          updateOrganizationMembers(newOrg, members, oldID, eprovider, principal);
       }
 
-      // only an id change migrates, a name change is a same-id save
+      // gated on the organization id, not on Organization.equals (which also compares the
+      // display name): every step below is org-id migration and is a no-op, or worse, for a
+      // rename that keeps the same id.
       if(fromOrg != null && !Tool.equals(fromOrgID, newOrg.getId())) {
          dashboardRegistryManager.migrateRegistry(null, fromOrg, newOrg);
          repletRegistryManager.getRegistry(fromOrgID).shutdown();
@@ -4215,7 +4247,10 @@ public class IdentityService {
       if(fromOrg != null && Tool.equals(fromOrg.getId(), newOrg.getId()) &&
          fromOrg instanceof FSOrganization)
       {
-         fromOrg.setName(name);
+         // fromOrg is the stored organization, so it still carries the old display name; a
+         // rename that keeps the same id is applied here instead of short-circuiting the
+         // locale/theme/member sync above.
+         ((FSOrganization) fromOrg).setName(newOrg.getName());
          ((FSOrganization) fromOrg).setActive(model.status());
          ((FSOrganization) fromOrg).setLocale(localeString);
          updateCustomThemeOrganization(fromOrg.getTheme(), theme, fromOrgID, fromOrgID);
@@ -4443,7 +4478,7 @@ public class IdentityService {
    /**
     * Check if the em user is self.
     */
-   private boolean isSelfAndEMUser(Principal principal, IdentityID identityID, int type) {
+   public static boolean isSelfAndEMUser(Principal principal, IdentityID identityID, int type) {
       if(type != Identity.USER) {
          return false;
       }
@@ -4473,6 +4508,14 @@ public class IdentityService {
 
       // only a site admin may delete an identity that grants system administrator
       return isSystemAdminTargetDenied(identityId, type, principal);
+   }
+
+   public static boolean isDefaultOrganizationID(String orgId) {
+      return orgId != null && orgId.equalsIgnoreCase(Organization.getDefaultOrganizationID());
+   }
+
+   public static boolean isSelfOrganizationID(String orgId) {
+      return orgId != null && orgId.equalsIgnoreCase(Organization.getSelfOrganizationID());
    }
 
    /**
@@ -4720,7 +4763,9 @@ public class IdentityService {
       // Bug #77771, the deleted self user's resources are removed after the permissions are
       // written back. The registry removes their grants (and those of nested resources and
       // additional connections), which the write-back of the snapshot would otherwise re-create.
-      List<Tuple2<ResourceType, String>> selfResources = new ArrayList<>();
+      // Bug #83638, the session working copies of a deleted user are removed the same
+      // way, when the user was the only one granted.
+      List<RemovedResource> selfResources = new ArrayList<>();
 
       //iterate through all providers when updating permissions, else only first is found and set permissions can be lost
       for(AuthorizationProvider aprovider : securityEngine.getAuthorizationChain().get().getProviders()) {
@@ -4809,9 +4854,12 @@ public class IdentityService {
 
                         // remove self user created resources when deleting self user.
                         if(permission.isBlank() && !empty && oldName != null &&
-                           Tool.equals(oldName.getOrgID(), Organization.getSelfOrganizationID()))
+                           (Tool.equals(oldName.getOrgID(), Organization.getSelfOrganizationID()) ||
+                            newName == null &&
+                            ManagedFolderPolicy.get().isSessionWorkingCopyPath(resourceType, path)))
                         {
-                           selfResources.add(new Tuple2<>(resourceType, path));
+                           selfResources.add(new RemovedResource(aprovider, resourceType, path,
+                                                                 resourceOrgID));
                         }
                      }
                      else if(type == Identity.GROUP) {
@@ -4875,9 +4923,14 @@ public class IdentityService {
          }
       }
 
-      for(Tuple2<ResourceType, String> selfResource : selfResources) {
-         removeSelfResource(selfResource.getFirst(), selfResource.getSecond());
+      for(RemovedResource resource : selfResources) {
+         removeSelfResource(resource);
       }
+   }
+
+   private record RemovedResource(AuthorizationProvider provider, ResourceType type, String path,
+                                  String orgId)
+   {
    }
 
    /**
@@ -4916,8 +4969,16 @@ public class IdentityService {
       }
    }
 
-   private void removeSelfResource(ResourceType resourceType, String path) {
+   private void removeSelfResource(RemovedResource resource) {
+      ResourceType resourceType = resource.type();
+      String path = resource.path();
+
       if(Tool.isEmptyString(path)) {
+         return;
+      }
+
+      if(ManagedFolderPolicy.get().isSessionWorkingCopyPath(resourceType, path)) {
+         removeWorkingCopy(resource);
          return;
       }
 
@@ -4934,6 +4995,51 @@ public class IdentityService {
       catch(MessageException e) {
          LOG.warn("Kept {} {} of the deleted user: {}", resourceType, path, e.getMessage());
       }
+   }
+
+   /**
+    * Bug #83638, removes a session working copy whose only grantee was the deleted
+    * user, and its blank permission. A failure is logged and does not fail the user delete.
+    */
+   private void removeWorkingCopy(RemovedResource resource) {
+      boolean viewsheet = resource.type() == ResourceType.REPORT;
+
+      try {
+         OrganizationManager.runInOrgScope(resource.orgId(), () -> {
+            AssetEntry entry = new AssetEntry(
+               AssetRepository.GLOBAL_SCOPE,
+               viewsheet ? AssetEntry.Type.VIEWSHEET : AssetEntry.Type.WORKSHEET,
+               resource.path(), null, resource.orgId());
+            Boolean previous = AssetRepository.IGNORE_PERM.get();
+            AssetRepository.IGNORE_PERM.set(true);
+
+            try {
+               getAssetRepository().removeSheet(entry, null, true);
+            }
+            finally {
+               AssetRepository.IGNORE_PERM.set(previous);
+            }
+
+            return null;
+         });
+      }
+      catch(Exception e) {
+         // the blank permission is kept, so the copy that is left stays locked instead of
+         // inheriting access from its session folder
+         LOG.warn("Failed to remove the working copy {} of the deleted user", resource.path(), e);
+         return;
+      }
+
+      try {
+         resource.provider().removePermission(resource.type(), resource.path(), resource.orgId());
+      }
+      catch(RuntimeException e) {
+         LOG.warn("Failed to remove the permission of the working copy {}", resource.path(), e);
+      }
+   }
+
+   AssetRepository getAssetRepository() {
+      return AssetUtil.getAssetRepository(false);
    }
 
    private void updatePermission(AuthorizationProvider provider,
@@ -5052,6 +5158,112 @@ public class IdentityService {
       }
 
       return leftovers;
+   }
+
+   /**
+    * Bug #82074, finds the resources that deleting a user, group or role leaves with an empty
+    * explicit permission set. The delete strips the identity from every grant but keeps the
+    * organization's edited flag, so a resource whose only grantee it was no longer derives its
+    * permissions from its parent and nobody is granted, which is the "nobody" state of the
+    * Enterprise Manager editor. The identity's own key is not counted, as the delete removes it.
+    * A global role is checked in every organization.
+    *
+    * @return the resources, each as {@code TYPE path (org id)}, or an empty list if there is none
+    *         or the permissions cannot be read. It never throws.
+    */
+   public List<String> findEmptiedPermissions(int type, IdentityID id) {
+      return findEmptiedPermissions(type, id, Map.of());
+   }
+
+   /**
+    * Same as {@link #findEmptiedPermissions(int, IdentityID)}, treating the identities that
+    * earlier changes of the same changeset delete as already removed, so a preview of a changeset
+    * that deletes every grantee of a resource names it as the apply does.
+    *
+    * @param alsoDeleted the grantees deleted before this one, by identity type.
+    */
+   public List<String> findEmptiedPermissions(
+      int type, IdentityID id, Map<Integer, Set<Permission.PermissionIdentity>> alsoDeleted)
+   {
+      List<String> emptied = new ArrayList<>();
+
+      if(id == null || type != Identity.USER && type != Identity.GROUP && type != Identity.ROLE) {
+         return emptied;
+      }
+
+      try {
+         Optional<AuthorizationChain> chain = securityEngine.getAuthorizationChain();
+
+         if(chain.isEmpty()) {
+            return emptied;
+         }
+
+         Permission.PermissionIdentity grantee = new Permission.PermissionIdentity(id);
+         int[] identityTypes = { Identity.USER, Identity.GROUP, Identity.ROLE,
+                                 Identity.ORGANIZATION };
+
+         for(AuthorizationProvider aprovider : chain.get().getProviders()) {
+            List<Tuple4<ResourceType, String, String, Permission>> permissionSetList;
+
+            try {
+               permissionSetList = aprovider.getPermissions();
+            }
+            catch(UnsupportedOperationException e) {
+               continue;
+            }
+
+            if(permissionSetList == null) {
+               continue;
+            }
+
+            for(Tuple4<ResourceType, String, String, Permission> permissionSet : permissionSetList) {
+               ResourceType resourceType = permissionSet.getFirst();
+               String orgID = permissionSet.getSecond();
+               String path = permissionSet.getThird();
+               Permission permission = permissionSet.getForth();
+
+               if(permission == null || orgID == null || !permission.hasOrgEditedGrantAll(orgID) ||
+                  isOwnPermissionKey(type, resourceType, path, id))
+               {
+                  continue;
+               }
+
+               boolean granted = false;
+               boolean othersRemain = false;
+
+               for(ResourceAction action : ResourceAction.values()) {
+                  for(int identityType : identityTypes) {
+                     for(Permission.PermissionIdentity g :
+                        permission.getGrants(action, identityType, orgID))
+                     {
+                        if(identityType == type && grantee.equals(g)) {
+                           granted = true;
+                        }
+                        else if(alsoDeleted.getOrDefault(identityType, Set.of()).contains(g)) {
+                           continue;
+                        }
+                        else {
+                           othersRemain = true;
+                        }
+                     }
+                  }
+               }
+
+               // Bug #83638, a session working copy the deleted user alone was granted is removed
+               if(granted && !othersRemain &&
+                  !(type == Identity.USER &&
+                    ManagedFolderPolicy.get().isSessionWorkingCopyPath(resourceType, path)))
+               {
+                  emptied.add(resourceType + " " + path + " (org " + orgID + ")");
+               }
+            }
+         }
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to check the permissions emptied by deleting {}", id, e);
+      }
+
+      return emptied;
    }
 
    /**

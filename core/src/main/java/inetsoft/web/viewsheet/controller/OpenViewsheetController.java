@@ -21,6 +21,7 @@ import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.report.internal.LicenseException;
 import inetsoft.sree.security.*;
 import inetsoft.uql.asset.*;
+import inetsoft.uql.viewsheet.SheetExtensionSupport;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.ViewsheetInfo;
 import inetsoft.util.*;
@@ -164,35 +165,58 @@ public class OpenViewsheetController {
 
       boolean existing = event.getRuntimeViewsheetId() != null;
       String id = null;
+      AssetEntry copyEntry = null;
 
       try {
-         id = vsLifecycleService.openViewsheet(
-            event, principal, commandDispatcher, runtimeViewsheetRef, runtimeViewsheetManager,
-            linkUri);
-      }
-      catch(Exception e) {
-         // embed web component failed to load
-         if(event.getEmbedAssemblyName() != null) {
-            commandDispatcher.sendCommand(
-               EmbedErrorCommand.builder().message(e.getMessage()).build());
-         }
-         else if(event.isEmbed()) {
-            commandDispatcher.sendCommand(
-               EmbedErrorCommand.builder().message(e.getMessage()).build());
-            return;
+         if(event.isWizVisualization()) {
+            AssetEntry entry = AssetEntry.createAssetEntry(event.getEntryId());
+            copyEntry = SheetExtensionSupport.get().copyForLinkedOpen(entry, principal);
+
+            if(copyEntry != null) {
+               event.setEntryId(copyEntry.toIdentifier());
+            }
          }
 
-         throw e;
-      }
+         try {
+            id = vsLifecycleService.openViewsheet(
+               event, principal, commandDispatcher, runtimeViewsheetRef, runtimeViewsheetManager,
+               linkUri);
+         }
+         catch(Exception e) {
+            // embed web component failed to load
+            if(event.getEmbedAssemblyName() != null) {
+               commandDispatcher.sendCommand(
+                  EmbedErrorCommand.builder().message(e.getMessage()).build());
+            }
+            else if(event.isEmbed()) {
+               commandDispatcher.sendCommand(
+                  EmbedErrorCommand.builder().message(e.getMessage()).build());
+               return;
+            }
 
-      if(!existing && !event.isViewer()) {
-         serviceProxy.sendPopulateObjectTreeCommand(id, event.getEntryId(), commandDispatcher, principal);
-      }
+            throw e;
+         }
 
-      // if viewsheet is create by wizard, it must have source, so if new sheet from wizard and
-      // finished, we should send command to show warning for user.
-      if(event.isNewSheet()) {
-         commandDispatcher.sendCommand(new VSDependencyChangedCommand(true));
+         if(!existing && !event.isViewer()) {
+            serviceProxy.sendPopulateObjectTreeCommand(id, event.getEntryId(), commandDispatcher, principal);
+         }
+
+         // if viewsheet is create by wizard, it must have source, so if new sheet from wizard and
+         // finished, we should send command to show warning for user.
+         if(event.isNewSheet()) {
+            commandDispatcher.sendCommand(new VSDependencyChangedCommand(true));
+         }
+
+         if(event.isWizVisualization()) {
+            SheetExtensionSupport.get().afterLinkedOpen(
+               event.getWizSheetRuntimeId(), event.getEntryId(), principal);
+         }
+      }
+      catch(Exception ex) {
+         if(copyEntry != null) {
+            SheetExtensionSupport.get().discardLinkedCopy(copyEntry, principal);
+         }
+         throw ex;
       }
    }
 

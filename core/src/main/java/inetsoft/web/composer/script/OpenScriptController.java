@@ -24,11 +24,14 @@ import inetsoft.sree.security.*;
 import inetsoft.uql.XPrincipal;
 import inetsoft.uql.asset.*;
 import inetsoft.util.Catalog;
+import inetsoft.util.MessageException;
 import inetsoft.util.Tool;
 import inetsoft.util.audit.ActionRecord;
 import inetsoft.util.audit.Audit;
+import inetsoft.util.log.LogLevel;
 import inetsoft.util.script.ScriptEnv;
 import inetsoft.util.script.ScriptEnvRepository;
+import inetsoft.util.script.ScriptLibraryValidator;
 import inetsoft.web.composer.model.script.*;
 import inetsoft.web.composer.script.service.ScriptService;
 import org.graalvm.polyglot.PolyglotException;
@@ -65,7 +68,7 @@ public class OpenScriptController {
          Catalog catalog = Catalog.getCatalog();
          String permissionDenied = "";
          AssetEntry entry = AssetEntry.createAssetEntry(scriptModel.getId());
-         this.scriptService.updateScriptDependencies(scriptModel.getText(), function, entry);
+         this.scriptService.updateScriptDependencies(function, scriptModel.getText(), entry);
 
          if(!Tool.equals(function, scriptModel.getText())) {
             change = true;
@@ -139,11 +142,13 @@ public class OpenScriptController {
          AssetEntry permissionEntry = new AssetEntry(AssetRepository.COMPONENT_SCOPE,
             AssetEntry.Type.SCRIPT, name, null);
          assetRepository.checkAssetPermission(principal, permissionEntry, ResourceAction.WRITE);
+         ScriptLibraryValidator.requireValidName("name", name);
 
          LibManager lib = libManagerProvider.getManager(principal);
          String scriptText = scriptModel.getText();
          scriptText = scriptText == null ? "" : scriptText;
          lib.setScript(saveModel.getName(), scriptText);
+         scriptService.updateScriptDependencies(null, scriptText, entry);
 
          if(!Tool.isEmptyString(scriptModel.getComment())) {
             lib.setScriptComment(saveModel.getName(), scriptModel.getComment());
@@ -156,6 +161,13 @@ public class OpenScriptController {
          if(actionRecord != null) {
             actionRecord.setActionStatus(ActionRecord.ACTION_STATUS_FAILURE);
             actionRecord.setActionError(ex.getMessage());
+         }
+
+         // IllegalArgumentException has no REST @ExceptionHandler in this controller's
+         // package, so it would otherwise reach the client as Spring's generic error body
+         // with no message. MessageException does (ComposerControllerErrorHandler).
+         if(ex instanceof IllegalArgumentException) {
+            throw new MessageException(ex.getMessage(), LogLevel.WARN, false);
          }
 
          throw ex;

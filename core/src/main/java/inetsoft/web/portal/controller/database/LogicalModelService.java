@@ -105,7 +105,8 @@ public class LogicalModelService {
       entry.setProperty("folder", modelFolder);
 
       try {
-         assetRepository.checkAssetPermission(principal, entry, action);
+         assetRepository.checkAssetPermission(
+            principal, entry, action);
          return true;
       }
       catch(Exception e) {
@@ -847,6 +848,13 @@ public class LogicalModelService {
       }
 
       XPartition aliasedPartition = partition.applyAutoAliases();
+      List<String> replacements =
+         partition.getAutoAliasReplacements(aliasedPartition, attr.getTable());
+
+      if(!replacements.isEmpty()) {
+         return catalog.getString("designer.qb.dataModel.replacedByAlias", attr.getTable(),
+                                  partitionName, String.join(", ", replacements));
+      }
 
       if(!aliasedPartition.containsTable(attr.getTable())) {
          return catalog.getString(

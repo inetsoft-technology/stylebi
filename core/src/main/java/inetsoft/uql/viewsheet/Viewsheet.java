@@ -193,6 +193,33 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
    }
 
    /**
+    * Reloads the base worksheet from the repository into the internal ws cache.
+    * Lighter than update() — skips clearCache() and embedded viewsheet processing.
+    */
+   public void reloadBaseWorksheet(AssetRepository rep, Principal user) throws Exception {
+      if(wentry == null) {
+         return;
+      }
+
+      Worksheet ws;
+
+      if(wentry.isWorksheet()) {
+         ws = (Worksheet) rep.getSheet(wentry, user, true, AssetContent.ALL);
+      }
+      else if(isDirectSource()) {
+         ws = getWorksheet(rep, wentry, user);
+      }
+      else {
+         return;
+      }
+
+      if(ws != null) {
+         ws.getWorksheetInfo().setDesignMaxRows(vinfo.getDesignMaxRows());
+         setBaseWorksheet(ws);
+      }
+   }
+
+   /**
     * Set the base worksheet to this viewsheet.
     * @param ws the specified base worksheet.
     */
@@ -1633,6 +1660,7 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
          vs.clearCache();
          vs.varmap = null;
          vs.annotationsVisible = annotationsVisible;
+         vs.extensionData = cloneExtensionData();
 
          if(imgmap != null) {
             vs.imgmap = new HashMap<>(imgmap);
@@ -3167,7 +3195,13 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
             currentVs = true;
          }
          else {
-            vs = (Viewsheet) getAssembly(vsName);
+            VSAssembly prefix = getAssembly(vsName);
+
+            if(prefix != null && !(prefix instanceof Viewsheet)) {
+               return null;
+            }
+
+            vs = (Viewsheet) prefix;
             currentVs = false;
          }
 
@@ -3179,7 +3213,13 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
             // If the next direct vs child has the same name as the current vs
             // Get the next vs by using the direct child's absolute name
             String childAbsoluteName = name.substring(0, index + index2 + 1);
-            vs = (Viewsheet) vs.getAssembly(childAbsoluteName);
+            VSAssembly next = vs.getAssembly(childAbsoluteName);
+
+            if(!(next instanceof Viewsheet)) {
+               return null;
+            }
+
+            vs = (Viewsheet) next;
             childName = name.substring(index + index2 + 2);
             currentVs = false;
          }
@@ -3193,10 +3233,10 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
          // try to get assembly in current vs, if do not find,
          // then to search in sub vs when the current viewsheet name is equals to sub vs name.
          if(currentVs) {
-            vs = (Viewsheet) getAssembly(vsName);
+            VSAssembly prefix = getAssembly(vsName);
 
-            if(vs != null) {
-               return vs.getAssembly(name.substring(index + 1));
+            if(prefix instanceof Viewsheet) {
+               return ((Viewsheet) prefix).getAssembly(name.substring(index + 1));
             }
          }
 
@@ -3820,6 +3860,14 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
     * @return a new map that contains the fixed mappings for the specified column
     */
    public Map<String, Color> getDimensionColors(String column) {
+      // A frame with no field has no column to key the fixed mappings by, so there is nothing to
+      // look up. Answered as "none" rather than left to NPE in getAttribute: every caller here
+      // reads the name off a VisualFrameModel, and one built outside the Composer's own factories
+      // may not carry it.
+      if(column == null) {
+         return new HashMap<>();
+      }
+
       // add delimiter at the end so that we don't match the wrong column
       final String columnNameKey = getAttribute(column, false) + COLUMN_DELIMITER;
 
@@ -3852,6 +3900,13 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
     * @param dimensionColors the dimension value -> color map
     */
    public void setDimensionColors(String column, Map<String, Color> dimensionColors) {
+      // No column, nothing to key the mappings by -- see getDimensionColors. Storing them under a
+      // fabricated key would be worse than dropping them: nothing would ever read them back, and
+      // they would still shadow the real column's entries on the next removeIf.
+      if(column == null) {
+         return;
+      }
+
       final String columnNameKey = getAttribute(column, false) + COLUMN_DELIMITER;
 
       final Function<Map.Entry<String, Color>, String> mapKey =
@@ -4221,6 +4276,8 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
       layoutInfo.writeXML(writer);
       writer.println("</layoutInfo>");
 
+      SheetExtensionSupport.get().writeViewsheetXML(this, writer);
+
       // the root viewsheet, save bookmarks and images
       if(getViewsheet() == null) {
          List<Map.Entry<String, byte[]>> entries
@@ -4502,6 +4559,8 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
       if(val != null) {
          setCreatedBy(val);
       }
+
+      SheetExtensionSupport.get().readViewsheetXML(this, elem);
 
       setVersion(Tool.getChildValueByTagName(elem, "Version"));
       Element vsnode = Tool.getChildNodeByTagName(elem, "viewsheetEntry");
@@ -5433,11 +5492,24 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
          return false;
       }
 
-      // break dependency cycle
+      // Already a mirror under this bare name -- the goal of this method (ensure the bare
+      // name a VS chart binds to is a mirror, not a directly-shared raw table) is already
+      // satisfied, regardless of what created it or what it wraps. The narrower check this
+      // replaced (matching only this method's own "{name}+OUTER_TABLE_SUFFIX" naming
+      // convention) misses mirrors created by OTHER code — e.g. a merged dashboard's own
+      // prevMirror (WsMergeService#ensureBaseHasPrevMirror), which uses a "{name}_base"
+      // convention for what it wraps. Without this broader check, re-running this method
+      // (createMirrorTables runs on every repopulateWorksheet, i.e. once per chart merged
+      // into a merged dashboard, and rescans EVERY VS assembly's table name every time, not
+      // just the newly-added one) renames that prevMirror out of the way and wraps it in a
+      // brand-new, empty-AggregateInfo mirror under the bare name every single time a later
+      // chart is merged — repeatedly re-wrapping deeper each time and eventually leaving the
+      // first chart's own VS binding pointing at emptied-out columns instead of the
+      // aggregation prevMirror was set up to carry. Confirmed live: a merged dashboard's first
+      // chart crashed rendering with "Aggregate not found: <name>" only once enough
+      // additional charts sharing its physical table had been merged in afterward.
       if(table instanceof MirrorTableAssembly) {
-         if(nname.equals(((MirrorTableAssembly) table).getAssemblyName())) {
-            return false;
-         }
+         return false;
       }
 
       table.setVisible(false);
@@ -5680,6 +5752,60 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
       this.snapshotExport = snapshotExport;
    }
 
+   /**
+    * Check whether this viewsheet is being written for a Snapshot (.vso) export.
+    */
+   public boolean isSnapshotExport() {
+      return snapshotExport;
+   }
+
+   /**
+    * Gets the data that an extension keeps on this viewsheet.
+    *
+    * @param key the key of the data.
+    *
+    * @return the data or {@code null}.
+    */
+   public Object getExtensionData(String key) {
+      return extensionData.get(key);
+   }
+
+   /**
+    * Sets the data that an extension keeps on this viewsheet. The data is copied when this
+    * viewsheet is cloned, with {@link Tool#clone(Object)}.
+    *
+    * @param key   the key of the data.
+    * @param value the data, or {@code null} to remove it.
+    */
+   public void setExtensionData(String key, Object value) {
+      if(value == null) {
+         extensionData.remove(key);
+      }
+      else {
+         extensionData.put(key, value);
+      }
+   }
+
+   /**
+    * Replaces the extension data of this viewsheet with the extension data of another
+    * viewsheet. The values are shared, not copied.
+    *
+    * @param source the viewsheet to copy the extension data from.
+    */
+   public void syncExtensionData(Viewsheet source) {
+      this.extensionData = new ConcurrentHashMap<>(source.extensionData);
+   }
+
+   private Map<String, Object> cloneExtensionData() {
+      Map<String, Object> data = new ConcurrentHashMap<>();
+
+      for(Map.Entry<String, Object> e : extensionData.entrySet()) {
+         data.put(e.getKey(), Tool.clone(e.getValue()));
+      }
+
+      return data;
+   }
+
    private ActionListener listener = new VSChangeListener(this);
    private ViewsheetVSAssemblyInfo info; // assembly info
    private ViewsheetInfo vinfo; // viewsheet info
@@ -5718,6 +5844,7 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
    private boolean annotationsVisible = true;
    private boolean maxMode = false;
    private final Map<String, LogbackTraceAppender.StackRecord> rmStacks = new ConcurrentHashMap<>();
+   private Map<String, Object> extensionData = new ConcurrentHashMap<>();
    private transient boolean snapshotExport = false;
 
    private static final String COLUMN_DELIMITER = "^^";

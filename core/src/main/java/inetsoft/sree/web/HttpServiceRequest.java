@@ -262,6 +262,16 @@ public class HttpServiceRequest implements ServiceRequest {
       Principal principal = SUtil.getPrincipal(this.getRequest());
 
       if(principal == null) {
+         // the session fallback must apply the same service-principal rule as
+         // SUtil.getPrincipal(req)
+         Object stored = session.getAttribute(RepletRepository.PRINCIPAL_COOKIE);
+
+         if(stored instanceof Principal &&
+            SUtil.isBlockedServiceSessionPrincipal(getRequest(), (Principal) stored))
+         {
+            return null;
+         }
+
          principal = SUtil.getPrincipal(remoteUser, getRemoteAddr(), session, fireEvent);
       }
 

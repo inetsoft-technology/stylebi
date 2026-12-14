@@ -43,6 +43,8 @@ import inetsoft.report.internal.Common;
 import inetsoft.report.internal.ParameterTool;
 import inetsoft.report.internal.Util;
 import inetsoft.report.internal.table.TableHighlightAttr.HighlightTableLens;
+import inetsoft.report.lens.ExportedColumnsTableLens;
+import inetsoft.report.lens.FailedQueryInspector;
 import inetsoft.report.io.excel.SheetMaxRowsException;
 import inetsoft.report.io.viewsheet.excel.CSVVSExporter;
 import inetsoft.report.io.viewsheet.excel.ExcelVSUtil;
@@ -58,6 +60,8 @@ import inetsoft.sree.security.IdentityID;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
+import inetsoft.uql.erm.DataRef;
+import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.util.TableLoadException;
 import inetsoft.uql.util.XSessionService;
 import inetsoft.uql.util.XUtil;
@@ -86,6 +90,7 @@ import java.sql.Timestamp;
 import java.util.List;
 import java.util.*;
 import java.util.concurrent.CancellationException;
+import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
 
 /**
@@ -298,10 +303,11 @@ public abstract class AbstractVSExporter implements VSExporter {
             }
          }
 
-         // a failing script is skipped, logged and marked on the document, see
-         // ViewsheetSandbox.skipScriptErrorsForExport() (Bug #81796)
+         // a failing script is skipped, logged and marked on the document, naming the assembly,
+         // see ViewsheetSandbox.skipScriptErrorsForExport() (Bug #81796) and
+         // executeScriptForExport() (#76765)
          try(ViewsheetSandbox.ExportScriptSkip skip = ViewsheetSandbox.skipScriptErrorsForExport()) {
-            box.executeScript(assembly);
+            box.executeScriptForExport(assembly);
          }
 
          if(assembly instanceof CalcTableVSAssembly) {
@@ -425,9 +431,15 @@ public abstract class AbstractVSExporter implements VSExporter {
     * with the document, including to the recipient of a scheduled export. (#76780)
     */
    private void addScriptErrorMessage(ViewsheetSandbox box) {
-      if(box == null ||
-         box.getExportScriptError() == null && box.getExportSkippedScript() == null)
-      {
+      if(box == null) {
+         return;
+      }
+
+      boolean onLoadFailed = box.getExportScriptError() != null;
+      List<String> failedAssemblies = box.getExportFailedAssemblies();
+      boolean scriptSkipped = box.getExportSkippedScript() != null;
+
+      if(!onLoadFailed && failedAssemblies.isEmpty() && !scriptSkipped) {
          return;
       }
 
@@ -437,12 +449,17 @@ public abstract class AbstractVSExporter implements VSExporter {
          return;
       }
 
-      if(box.getExportScriptError() != null) {
+      if(onLoadFailed) {
          addWarningMessage(warningText,
                            Catalog.getCatalog().getString("vs.export.onLoadScriptFailed"));
       }
 
-      if(box.getExportSkippedScript() != null) {
+      for(String name : failedAssemblies) {
+         addWarningMessage(warningText,
+                           Catalog.getCatalog().getString("vs.export.assemblyScriptFailed", name));
+      }
+
+      if(scriptSkipped) {
          addWarningMessage(warningText,
                            Catalog.getCatalog().getString("vs.export.componentScriptFailed"));
       }
@@ -476,7 +493,10 @@ public abstract class AbstractVSExporter implements VSExporter {
             if(assembly instanceof TableDataVSAssembly && this.needExport((VSAssembly) assembly)) {
                lens = box.getVSTableLens(name, false, 1);
                lens = getRegionTableLens(lens, (TableDataVSAssembly) assembly, box);
-               VSEventUtil.addWarningText(lens, box, name, true);
+
+               if(lens != null) {
+                  VSEventUtil.addWarningText(lens, box, name, true);
+               }
             }
             else if(this.needExport((VSAssembly) assembly)) {
                String limitMessage = box.getLimitMessage(name);
@@ -997,6 +1017,72 @@ public abstract class AbstractVSExporter implements VSExporter {
    }
 
    /**
+    * Set whether an export must fail on a table whose live query failed, instead of writing
+    * the design-time sample rows (e.g. integer 999 and the current timestamp) AssetQuery
+    * substitutes for it.
+    */
+   public void setFailOnFailedQuery(boolean failOnFailedQuery) {
+      this.failOnFailedQuery = failOnFailedQuery;
+   }
+
+   /**
+    * Fail the export when the table data assembly's lens is a failed-query fallback.
+    */
+   private void checkFailedQuery(VSAssembly assembly, VSTableLens lens) {
+      if(!failOnFailedQuery || lens == null) {
+         return;
+      }
+
+      String cause = FailedQueryInspector.findFailedQueryCause(lens);
+
+      if(cause == null) {
+         return;
+      }
+
+      StringBuilder message = new StringBuilder("Cannot export '")
+         .append(assembly.getAbsoluteName())
+         .append("': its query failed, so the rows it would show are fabricated sample data");
+
+      if(!cause.isBlank()) {
+         message.append(" (").append(cause).append(")");
+      }
+
+      message.append('.');
+
+      if(assembly instanceof DynamicBindableVSAssembly bindable &&
+         bindable.getPreConditionList() != null)
+      {
+         ConditionList conditions = bindable.getPreConditionList();
+         List<String> parts = new ArrayList<>();
+
+         for(int i = 0; i < conditions.getSize(); i += 2) {
+            DataRef attr = conditions.getAttribute(i);
+
+            if(attr != null) {
+               parts.add(attr.getName());
+            }
+         }
+
+         UserVariable[] vars = conditions.getAllVariables();
+
+         if(!parts.isEmpty() || vars.length > 0) {
+            message.append(" Check its filter condition(s) on ")
+               .append(String.join(", ", parts));
+
+            if(vars.length > 0) {
+               message.append(" and variable operand(s) ").append(
+                  Arrays.stream(vars).map(UserVariable::getName)
+                     .collect(Collectors.joining(", ")));
+            }
+
+            message.append('.');
+         }
+      }
+
+      throw new IllegalArgumentException(message.toString());
+   }
+
+   /**
     * Apply table.output.maxcol limit to a VSTableLens before wrapping in RegionTableLens.
     * Must be called before getRegionTableLens(), which captures column count at construction time.
     */
@@ -1011,6 +1097,63 @@ public abstract class AbstractVSExporter implements VSExporter {
          LOG.warn("Table '{}' column count {} exceeds table.output.maxcol limit {}, truncating export.",
             assemblyName, lens.getColCount(), maxCols);
          lens.setMaxCols(maxCols);
+      }
+   }
+
+   /**
+    * Set the observer that is shown each table lens just before the table is written (Bug
+    * #80500), so a caller can tell when max.cell.size cut a cell.
+    */
+   public void setTableObserver(BiConsumer<String, TableLens> tableObserver) {
+      this.tableObserver = tableObserver;
+   }
+
+   /**
+    * Whether the writer shows each table to the table observer itself, with its own column
+    * set. Such an exporter (CSV) must not also be observed by the shared export loop, or one
+    * table would be reported twice with different column sets.
+    */
+   protected boolean observesTablesInWriter() {
+      return false;
+   }
+
+   /**
+    * Show a table to the table observer. Must be called on the lens returned by
+    * {@code getVSTableLens()}, before {@link #getRegionTableLens}: the region lens is not a
+    * table filter, so the cap layer can no longer be found through it.
+    */
+   protected void observeTable(TableDataVSAssembly assembly, VSTableLens lens) {
+      if(tableObserver == null || lens == null || observesTablesInWriter()) {
+         return;
+      }
+
+      try {
+         TableLens observed = lens;
+
+         // a plain table's header row holds its column names; limit the report to the columns
+         // the export writes. A crosstab or calc table's columns do not map to the base table.
+         if(assembly instanceof TableVSAssembly) {
+            lens.initTableGrid(assembly.getVSAssemblyInfo());
+            int cols = Math.min(lens.getColCount(),
+                                needRegionLens() ? getRegionColCount(assembly, lens) :
+                                lens.getColCount());
+            int[] widths = lens.getColumnWidths();
+            Set<String> headers = new HashSet<>();
+
+            for(int col = 0; col < cols; col++) {
+               if(widths == null || col >= widths.length || widths[col] > 0) {
+                  headers.add(Tool.toString(lens.getObject(0, col)));
+               }
+            }
+
+            observed = new ExportedColumnsTableLens(lens, headers);
+         }
+
+         tableObserver.accept(assembly.getAbsoluteName(), observed);
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to inspect table for the cell size cap: {}",
+                  assembly.getAbsoluteName(), e);
       }
    }
 
@@ -1341,6 +1484,7 @@ public abstract class AbstractVSExporter implements VSExporter {
       cappedCharts.clear();
       Viewsheet origViewsheet = box.getViewsheet();
       Viewsheet rvsOrigViewsheet = rvs != null ? rvs.getViewsheet() : null;
+      box.beginExport();
 
       try {
          // vs may be modified (e.g. expand table) so we should make
@@ -1578,22 +1722,28 @@ public abstract class AbstractVSExporter implements VSExporter {
                   case AbstractSheet.TABLE_VIEW_ASSET:
                   case AbstractSheet.EMBEDDEDTABLE_VIEW_ASSET:
                      lens = box.getVSTableLens(name, false, 1);
+                     checkFailedQuery(assembly, lens);
                      // Bug #74374, apply table.output.maxcol limit before getRegionTableLens(),
                      // which captures column count at construction time in its own ccount field,
                      // bypassing VSTableLens.maxCols. Same fix pattern as VsToReportConverter (Bug #74000).
                      applyMaxColsLimit(lens, assembly.getName());
+                     observeTable((TableDataVSAssembly) assembly, lens);
                      lens = getRegionTableLens(lens, (TableVSAssembly) assembly, box);
                      writeTable((TableVSAssembly) assembly, lens);
                      break;
                   case AbstractSheet.CROSSTAB_ASSET:
                      lens = box.getVSTableLens(name, false, 1);
+                     checkFailedQuery(assembly, lens);
                      applyMaxColsLimit(lens, assembly.getName());
+                     observeTable((TableDataVSAssembly) assembly, lens);
                      lens = getRegionTableLens(lens, (CrosstabVSAssembly) assembly, box);
                      writeCrosstab((CrosstabVSAssembly) assembly, lens);
                      break;
                   case AbstractSheet.FORMULA_TABLE_ASSET:
                      lens = box.getVSTableLens(name, false, 1);
+                     checkFailedQuery(assembly, lens);
                      applyMaxColsLimit(lens, assembly.getName());
+                     observeTable((TableDataVSAssembly) assembly, lens);
                      lens = getRegionTableLens(lens, (CalcTableVSAssembly) assembly, box);
                      writeCalcTable((CalcTableVSAssembly) assembly, lens);
                      break;
@@ -1761,6 +1911,8 @@ public abstract class AbstractVSExporter implements VSExporter {
          box.setExportFormat(null);
       }
       finally {
+         box.endExport();
+
          if(rvs != null) {
             rvs.setViewsheet(rvsOrigViewsheet);
          }
@@ -3071,6 +3223,12 @@ public abstract class AbstractVSExporter implements VSExporter {
       String name = assembly.getAbsoluteName();
       VSTableLens olens = box.getVSTableLens(name, false, 1);
       VSTableLens lens = getRegionTableLens(olens, assembly, box);
+
+      // a table whose data failed to load (e.g. a condition expression that throws) has no lens;
+      // leave it at its original size instead of failing the whole export (bug #78260)
+      if(lens == null) {
+         return;
+      }
 
       //lens may not be initialized for expand table
       lens.initTableGrid(assembly.getVSAssemblyInfo());
@@ -4685,9 +4843,11 @@ public abstract class AbstractVSExporter implements VSExporter {
    protected ViewsheetSandbox box;
    protected RuntimeViewsheet rvs;
    private boolean match; // match layout flag
+   protected BiConsumer<String, TableLens> tableObserver;
    private boolean expandSelections; // expand selection list/tree
    protected boolean log = false; // should log execution
    private boolean logExport = false;
+   private boolean failOnFailedQuery = false;
    protected FlexTheme theme;
    // the sheet index, Current View is 0, bookmark1 is 1, etc.
    // To fix bug1205749332140 caused by poi bug

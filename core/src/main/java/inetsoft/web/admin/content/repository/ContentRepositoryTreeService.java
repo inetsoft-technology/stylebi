@@ -704,6 +704,14 @@ public class ContentRepositoryTreeService {
                  .build());
       }
 
+      if(isInManagedRootFolder(node.path())) {
+         return Optional.of(ContentRepositoryTreeNode.builder()
+            .from(node)
+            .readOnly(true)
+            .children(children)
+            .build());
+      }
+
       boolean readOnly = false;
       boolean userRecycleFile = node.owner() != null &&
          node.path().startsWith(RecycleUtils.RECYCLE_BIN_FOLDER);
@@ -957,12 +965,12 @@ public class ContentRepositoryTreeService {
       final RepletRegistry registry = repletRegistryManager.getRegistry();
       Map<AssetEntry, List<AssetEntry>> parentEntries = getParentAssetEntryMap();
 
-      // build tree from root nodes (repository/worksheet)
+      // build tree from root nodes (repository/worksheet) plus the managed root folders
       return parentEntries.keySet().stream()
-         .filter(AssetEntry::isRoot)
          .filter(entry -> entry.getScope() == AssetRepository.GLOBAL_SCOPE)
-         .filter(((Predicate<AssetEntry>)
-            AssetEntry::isRepositoryFolder).or(AssetEntry::isWorksheetFolder))
+         .filter(entry -> (entry.isRoot() &&
+                  (entry.isRepositoryFolder() || entry.isWorksheetFolder())) ||
+               isManagedRootFolder(entry.getPath()))
          .sorted(Comparator.comparing(AssetEntry::getType).reversed())
          .map(parent -> getSubTree(parent, parentEntries))
          .collect(Collectors.toList());
@@ -1014,7 +1022,7 @@ public class ContentRepositoryTreeService {
                                              folder,
                                              null))
                .forEachOrdered(childEntries::add);
-            if(parent.getUser() == null) {
+            if(parent.getUser() == null && parent.isRoot()) {
                repositoryFolderExists = true;
             }
          }
@@ -1100,6 +1108,11 @@ public class ContentRepositoryTreeService {
                name = Catalog.getCatalog().getString("Repository");
                icon = "shared-report-icon";
             }
+            else if(ManagedFolderPolicy.get().getFolderLabel(entry.getPath()) != null) {
+               name = Catalog.getCatalog().getString(
+                  ManagedFolderPolicy.get().getFolderLabel(entry.getPath()));
+               icon = "shared-report-icon";
+            }
 
             type = RepositoryEntry.REPOSITORY | FOLDER;
             break;
@@ -1111,6 +1124,8 @@ public class ContentRepositoryTreeService {
       description = description != null && !"".equals(description) ?
          description : entry.getDescription();
 
+      boolean managedEntry = isInManagedRootFolder(entry.getPath());
+
       return ContentRepositoryTreeNode.builder()
          .label(name)
          .path(entry.getPath())
@@ -1119,7 +1134,25 @@ public class ContentRepositoryTreeService {
          .description(description)
          .lastModifiedTime(lastModifiedTime)
          .children(children)
+         .readOnly(managedEntry ? true : null)
          .build();
+   }
+
+   /**
+    * Determines if a path is one of the managed root folders of the content repository tree.
+    */
+   private static boolean isManagedRootFolder(String path) {
+      return ManagedFolderPolicy.get().getRootFolders().stream()
+         .anyMatch(root -> root.equals(path));
+   }
+
+   /**
+    * Determines if a path is one of the managed root folders of the content repository tree, or
+    * inside one.
+    */
+   private static boolean isInManagedRootFolder(String path) {
+      return path != null && ManagedFolderPolicy.get().getRootFolders().stream()
+         .anyMatch(root -> path.equals(root) || path.startsWith(root + "/"));
    }
 
    private long getSheetLastModifiedTime(AssetEntry entry, Principal principal) {
