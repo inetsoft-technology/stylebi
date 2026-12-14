@@ -1117,7 +1117,7 @@ public class RealtimeTableMetaData extends TableMetaData {
          String str = strs[vidx];
 
          if(str == null) {
-            str = fold(Tool.getDataString(col.getValue(vidx)));
+            str = fold(Tool.getDataString(col.getValue(vidx), true, true));
             strs[vidx] = str;
          }
 
@@ -1291,6 +1291,8 @@ public class RealtimeTableMetaData extends TableMetaData {
        * @param folded the folded strings of the values, or null to use the exact strings.
        */
       private String getPath(ColumnMetaData[] cols, boolean encode, FoldedPaths folded) {
+         // a null item is spelled __null__ (CoreTool.FAKE_NULL), as the selection tree writes
+         // it in the selected paths, so it matches that node and never a text value "null"
          StringBuilder buf = new StringBuilder();
 
          for(int i = 0; i < cols.length; i++) {
@@ -1300,7 +1302,8 @@ public class RealtimeTableMetaData extends TableMetaData {
 
             int vidx = tuple[cols[i].getIndex()];
             String dataString = folded == null ?
-               Tool.getDataString(cols[i].getValue(vidx)) : folded.getString(cols[i], vidx);
+               Tool.getDataString(cols[i].getValue(vidx), true, true) :
+               folded.getString(cols[i], vidx);
             buf.append(encode ? Tool.byteEncode(dataString) : dataString);
          }
 
