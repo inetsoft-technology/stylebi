@@ -465,6 +465,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    private readonly historySelection = inject(HistorySelectionService);
    private readonly dashboardTabState = inject(DashboardTabStateService);
    private parkedOnDestroy = false;
+   private closedByUser = false;
    redoEnabled: boolean = false;
    maxMode: boolean = false;
    // the viewer zoom to restore when the enlarged object is restored
@@ -824,17 +825,18 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
          // new query parameters (a hyperlink) must apply to a fresh runtime, so a kept one is dropped
          const hasParams = !!this.queryParameters && this.queryParameters.size > 0;
 
-         if(hasParams && this.inDashboard && this.dashboardName) {
-            this.dashboardTabState.release(this.dashboardName);
+         if(hasParams && this.parkKey) {
+            this.dashboardTabState.release(this.parkKey);
          }
 
-         const parked = this.inDashboard && this.dashboardName && !hasParams ?
-            this.dashboardTabState.take(this.dashboardName) : null;
+         const parked = this.parkKey && !hasParams ?
+            this.dashboardTabState.take(this.parkKey) : null;
 
          if(parked) {
             this.viewsheetClient.runtimeId = parked;
+            // no showBookmarks() here: this.runtimeId is only set once the server answers with
+            // SetRuntimeIdCommand, and the open flow sends the bookmarks itself
             this.openViewsheet(parked);
-            this.showBookmarks();
          }
          else {
             this.openViewsheet();
@@ -858,10 +860,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
 
       // Park right away. The client may delay its own destroy (shared filters), and returning to
       // the tab inside that window must still find the runtime.
-      if(this.shouldParkOnDestroy()) {
-         this.dashboardTabState.park(this.dashboardName, this.runtimeId);
-         this.parkedOnDestroy = true;
-      }
+      this.parkRuntime();
 
       // for some reason dialogService is not destroyed (angular 5)
       this.dialogService.ngOnDestroy();
@@ -2372,11 +2371,38 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    private beforeDestroy(): void {
       // fix Bug #24447, don't close the viewsheet before going to binding
       // pane, else will cause sheet expired error.
-      if(this.gotoBindingPane || this.drillDown || this.parkedOnDestroy) {
+      if(this.gotoBindingPane || this.drillDown) {
          return;
       }
 
-      this.closeViewsheetOnServer();
+      // Angular destroys the component's providers (this viewsheet client, which calls this method
+      // from its own ngOnDestroy) before the component's ngOnDestroy runs, so the park decision
+      // must also be made here.
+      this.parkRuntime();
+
+      if(!this.parkedOnDestroy) {
+         this.closeViewsheetOnServer();
+      }
+   }
+
+   /**
+    * The key under which the runtime is kept while the viewer is gone: the dashboard name in a
+    * Pinboard tab, the asset in a portal repository view (so the history band entries and the
+    * repository tree reopen the same runtime). No key means the runtime is always closed.
+    */
+   private get parkKey(): string | null {
+      if(this.inDashboard) {
+         return this.dashboardName || null;
+      }
+
+      return this.inPortal && !this.linkView && !!this.assetId ? this.assetId : null;
+   }
+
+   private parkRuntime(): void {
+      if(!this.parkedOnDestroy && this.shouldParkOnDestroy()) {
+         this.dashboardTabState.park(this.parkKey, this.runtimeId);
+         this.parkedOnDestroy = true;
+      }
    }
 
    /**
@@ -2386,7 +2412,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
     */
    private shouldParkOnDestroy(): boolean {
       return !this.gotoBindingPane && !this.drillDown &&
-         this.inDashboard && !!this.dashboardName && !!this.runtimeId && !this.preview &&
+         !!this.parkKey && !this.closedByUser && !!this.runtimeId && !this.preview &&
          !this.embed && !this.expired &&
          (GuiTool.isVizShell() || (this.vsInfo?.vsObjects || []).some(o => o.vizModern));
    }
@@ -2407,6 +2433,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       const inTabs = this.tabsHeight > 0;
 
       if(inTabs) {
+         this.closedByUser = true;
          this.closeCurrentTab.emit("");
       }
       else {
@@ -2430,6 +2457,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
             )
             .subscribe((close: boolean) => {
                if(close) {
+                  this.closedByUser = true;
                   this.closeViewsheetOnServer();
                   this.onAnnotationChanged.emit(false);
                   this.closeClicked.emit(true);

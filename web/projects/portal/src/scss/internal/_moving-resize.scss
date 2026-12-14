@@ -47,6 +47,9 @@ $handle-mid: calc(50% - 4px);
     opacity: 1;
     visibility: visible;
     pointer-events: auto;
+    // back into the flow so the strip opens at the inset and pushes a state marker left (the
+    // resting strip is out of the flow, see mini-toolbar.component.scss)
+    position: static;
   }
 
   // The group and kebab declare their own pointer-events, which the container's cannot reach. The

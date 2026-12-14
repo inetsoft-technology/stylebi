@@ -396,6 +396,26 @@
   margin-left: 0;
 }
 
+// At rest the strip is transparent, but its resident kebab still took layout width, so the marker
+// floated about a kebab-width in from the card edge. Where the device can hover, the strip leaves
+// the flow at rest (the marker takes the lane's right inset) and rejoins it when revealed, which
+// opens the strip at the inset and pushes the marker left. The reveal conditions are the ones that
+// lift the strip's opacity above (strip hover, pinned, keyboard focus); the assembly-hover reveal
+// is in _moving-resize.scss. A device that cannot hover draws the kebab at rest and keeps the flow.
+@media (hover: hover) {
+  .mini-toolbar--has-leading.mini-toolbar--anchored .mini-toolbar-container {
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+
+  .mini-toolbar--has-leading.mini-toolbar--anchored:not(.hidden-mini-toolbar):hover .mini-toolbar-container,
+  .mini-toolbar--has-leading.mini-toolbar--pinned:not(.hidden-mini-toolbar) .mini-toolbar-container,
+  .mini-toolbar--has-leading.mini-toolbar--anchored:not(.hidden-mini-toolbar):has(:focus-visible) .mini-toolbar-container {
+    position: static;
+  }
+}
+
 .mini-toolbar-leading {
   display: inline-flex;
   // The lane spans the whole card, with the title underneath. Keep room for the title and the strip
