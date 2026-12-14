@@ -582,3 +582,73 @@ describe("console level icons (PR18 Task 4)", () => {
       }
    });
 });
+
+describe("colour scope toggle (PR18 Task 5)", () => {
+   const scssPath = join(src, "app", "binding", "editor", "chart", "aesthetic",
+      "categorical-color-pane.component.scss");
+   const MARKER = "// Dark shell (PR18):";
+   // the light rule that follows the dark block (where the light set resumes)
+   const RESUME = ".color-pane__scope-hint {";
+   const ON = ".color-pane__scope-option--on";
+   const DARK_ON = `${DARK} ${ON}`;
+   let css: string;
+   let compiled: Rule[];
+
+   beforeAll(() => {
+      css = compileScss(scssPath);
+      compiled = rulesOf(css);
+   });
+
+   const indexOf = (selector: string): number => {
+      const found = compiled.filter(r => r.selector === selector);
+      expect(found.length, `rules for ${selector}`).toBe(1);
+      return compiled.indexOf(found[0]);
+   };
+
+   it("keeps the light selected segment", () => {
+      expect(compiled[indexOf(ON)].body).toBe("background-color: var(--bs-primary); color: #fff;");
+   });
+
+   it("gives the dark selected segment the dark on-primary label and keeps its fill", () => {
+      const body = compiled[indexOf(DARK_ON)].body;
+      expect(body).toBe("color: var(--inet-dark-on-primary-text-color);");
+      expect(body, "no background in the dark rule").not.toContain("background");
+      expect(compiled.filter(r => r.selector.includes("shell-dark")).length, "the rules naming shell-dark")
+         .toBe(1);
+   });
+
+   it("outranks the light rules once encapsulated", () => {
+      const scoped = rulesOf(encapsulateStyle(css, "c"));
+      expect(scoped.length, "encapsulation keeps one rule per rule").toBe(compiled.length);
+      expect(scoped.map(r => r.body), "encapsulation keeps the bodies").toEqual(compiled.map(r => r.body));
+
+      // the selected segment's light label (#fff) and the base option's (inherit)
+      const lights = [ON, ".color-pane__scope-option"].map(sel => scoped[indexOf(sel)].selector);
+      const lightSpec = Math.max(...lights.flatMap(l => selectorsOf(l).map(specificity)));
+
+      for(const s of selectorsOf(scoped[indexOf(DARK_ON)].selector)) {
+         expect(s, "names .shell-dark and the host attribute").toMatch(/\.shell-dark.*\[_nghost-c\]/);
+         expect(specificity(s), `${s} beats the light labels`).toBeGreaterThan(lightSpec);
+      }
+   });
+
+   it("adds no rule outside the dark shell", () => {
+      // the light set: the source with the dark block (marker up to the next light rule) cut out
+      const source = read(scssPath, scssPath);
+      expect(source.split(RESUME).length - 1, `the anchor "${RESUME}"`).toBe(1);
+      const lightSource = cutAt(source, MARKER) + source.slice(source.indexOf(RESUME));
+      expect(source.indexOf(RESUME), "the dark block sits before the next light rule")
+         .toBeGreaterThan(source.indexOf(MARKER));
+      const light = rulesOf(compileScssSource(lightSource, dirname(scssPath)));
+      const added = addedRules(compiled, light);
+
+      expect(addedRules(light, compiled), "the light rules all survive").toEqual([]);
+      expect(added.map(r => r.selector), "rules added").toEqual([DARK_ON]);
+
+      for(const rule of added) {
+         for(const s of selectorsOf(rule.selector)) {
+            expect(s, "each added selector names .shell-dark").toContain(".shell-dark");
+         }
+      }
+   });
+});
