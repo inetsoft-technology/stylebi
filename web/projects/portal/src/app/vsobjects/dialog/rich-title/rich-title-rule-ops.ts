@@ -25,6 +25,8 @@ export const RICH_TITLE_RULE_CAP = 8;
 
 const GREATER_THAN = 4;
 const LESS_THAN = 3;
+const BETTER = "Better";
+const WORSE = "Worse";
 
 export function driverField(type: string): DataRef {
    return <any> {
@@ -47,13 +49,14 @@ function rule(name: string, operation: number, tone: string): RichTitleRuleDraft
    };
 }
 
-export function seedPair(polarity: RichTitlePolarity): RichTitleRuleDraft[] {
-   const better = "_#(js:Better)";
-   const worse = "_#(js:Worse)";
+export function ruleDisplayName(name: string): string {
+   return name === BETTER ? "_#(js:Better)" : name === WORSE ? "_#(js:Worse)" : name;
+}
 
+export function seedPair(polarity: RichTitlePolarity): RichTitleRuleDraft[] {
    return polarity === "HIGHER_WORSE" ?
-      [rule(worse, GREATER_THAN, "tone:bad"), rule(better, LESS_THAN, "tone:good")] :
-      [rule(better, GREATER_THAN, "tone:good"), rule(worse, LESS_THAN, "tone:bad")];
+      [rule(WORSE, GREATER_THAN, "tone:bad"), rule(BETTER, LESS_THAN, "tone:good")] :
+      [rule(BETTER, GREATER_THAN, "tone:good"), rule(WORSE, LESS_THAN, "tone:bad")];
 }
 
 function sameCondition(a: any, b: any): boolean {
@@ -132,6 +135,13 @@ export function addRule(run: RichTitleRunDraft, name: string): RichTitleRuleDraf
 
 export function renameRule(run: RichTitleRunDraft, index: number, name: string): boolean {
    if(!run.highlights || !run.highlights[index] || nameUsed(run, name, index)) {
+      return false;
+   }
+
+   const current = run.highlights[index].name;
+
+   // the shown text of a seeded rule is not a new name
+   if(name !== current && name === ruleDisplayName(current)) {
       return false;
    }
 

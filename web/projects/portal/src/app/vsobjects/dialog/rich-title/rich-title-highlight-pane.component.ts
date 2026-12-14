@@ -37,7 +37,7 @@ import {
 import { capMessage, RICH_TITLE_CAPS } from "./rich-title-draft-ops";
 import {
    addRule, colourAloneHint, deleteRule, driverField, insertDirectionSymbol, insertStateBadge,
-   moveRule, renameRule, RICH_TITLE_RULE_CAP
+   moveRule, renameRule, RICH_TITLE_RULE_CAP, ruleDisplayName
 } from "./rich-title-rule-ops";
 
 const TONE_PREFIX = "tone:";
@@ -108,6 +108,10 @@ export class RichTitleHighlightPane {
       this.chosen = rule;
    }
 
+   displayName(rule: RichTitleRuleDraft): string {
+      return ruleDisplayName(rule.name);
+   }
+
    isNow(rule: RichTitleRuleDraft): boolean {
       return this.preview?.match != null && this.preview.match === rule.name;
    }
@@ -151,7 +155,7 @@ export class RichTitleHighlightPane {
    }
 
    private ruleNames(run: RichTitleRunDraft): any[] {
-      return (run.highlights || []).map(r => ({ name: r.name }));
+      return (run.highlights || []).map(r => ({ name: ruleDisplayName(r.name) }));
    }
 
    add(): void {

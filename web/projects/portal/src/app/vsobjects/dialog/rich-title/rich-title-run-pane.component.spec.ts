@@ -559,7 +559,7 @@ describe("RichTitleRunPane", () => {
       await comp.whenStable();
       expect(confirm).not.toHaveBeenCalled();
       expect(pane.run.polarity).toBe("HIGHER_WORSE");
-      expect(pane.run.highlights.map(r => r.name)).toEqual(["_#(js:Worse)", "_#(js:Better)"]);
+      expect(pane.run.highlights.map(r => r.name)).toEqual(["Worse", "Better"]);
       expect(changed).toBe(1);
       choose("rich-title-polarity", "NONE");
       expect(pane.run.polarity).toBeNull();
@@ -607,7 +607,7 @@ describe("RichTitleRunPane", () => {
       choose("rich-title-polarity", "HIGHER_BETTER");
       await comp.whenStable();
       expect(pane.run.polarity).toBe("HIGHER_BETTER");
-      expect(pane.run.highlights.map(r => r.name)).toEqual(["_#(js:Better)", "_#(js:Worse)"]);
+      expect(pane.run.highlights.map(r => r.name)).toEqual(["Better", "Worse"]);
       expect(changed).toBe(1);
    });
 

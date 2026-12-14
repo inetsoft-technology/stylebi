@@ -37,7 +37,7 @@
         [class.rich-title-rule-now]="isNow(rule)" [attr.aria-pressed]="rule === selected"
         (click)="select(rule)">
         <span class="rich-title-rule-chip" [class.rich-title-rule-pill]="run.type === 'badge'"
-          [style.color]="chipInk(rule)" [style.background-color]="chipFill(rule)">{{rule.name}}</span>
+          [style.color]="chipInk(rule)" [style.background-color]="chipFill(rule)">{{displayName(rule)}}</span>
         <span class="rich-title-rule-condition">{{conditionText(rule)}}</span>
         @if (isNow(rule)) {
           <span class="rich-title-rule-now-mark">_#(js:now)</span>

@@ -20,7 +20,8 @@ import { RichTitleCellDraft, RichTitleRuleDraft, RichTitleRunDraft } from "./ric
 import { RICH_TITLE_CAPS } from "./rich-title-draft-ops";
 import {
    addRule, colourAloneHint, deleteRule, driverField, insertDirectionSymbol, insertStateBadge,
-   isUneditedPair, moveRule, renameRule, replaceWithPair, RICH_TITLE_RULE_CAP, seedPair,
+   isUneditedPair, moveRule, renameRule, replaceWithPair, RICH_TITLE_RULE_CAP, ruleDisplayName,
+   seedPair,
    setPolarity, showsDriver, showsLeadingDriver
 } from "./rich-title-rule-ops";
 
@@ -46,19 +47,39 @@ function draftOf(cell: RichTitleCellDraft): any {
 describe("rich title rule ops", () => {
    it("seedPairMatchesTheServerFixture", () => {
       const pair = seedPair("HIGHER_BETTER");
-      expect(pair[0].name).toBe("_#(js:Better)");
-      expect(pair[1].name).toBe("_#(js:Worse)");
-      pair[0].name = "Better";
-      pair[1].name = "Worse";
+      expect(pair[0].name).toBe("Better");
+      expect(pair[1].name).toBe("Worse");
       expect(pair).toEqual(SEEDED_PAIR);
+   });
+
+   it("seededRulesAreUneditedUntilRenamed", () => {
+      const r = run("badge");
+      setPolarity(r, "HIGHER_BETTER");
+      expect(isUneditedPair(r)).toBe(true);
+      expect(renameRule(r, 0, "Great")).toBe(true);
+      expect(isUneditedPair(r)).toBe(false);
+   });
+
+   it("renamingToTheDisplayedTextOfASeededRuleChangesNothing", () => {
+      const r = run("badge");
+      setPolarity(r, "HIGHER_BETTER");
+      expect(renameRule(r, 0, "_#(js:Better)")).toBe(false);
+      expect(r.highlights[0].name).toBe("Better");
+      expect(isUneditedPair(r)).toBe(true);
+   });
+
+   it("ruleDisplayNameTranslatesOnlySeededWords", () => {
+      expect(ruleDisplayName("Better")).toBe("_#(js:Better)");
+      expect(ruleDisplayName("Worse")).toBe("_#(js:Worse)");
+      expect(ruleDisplayName("Behind")).toBe("Behind");
    });
 
    it("higherIsWorseSwapsTones", () => {
       const pair = seedPair("HIGHER_WORSE");
-      expect(pair[0].name).toBe("_#(js:Worse)");
+      expect(pair[0].name).toBe("Worse");
       expect(pair[0].foreground).toBe("tone:bad");
       expect(pair[0].conditions[0].operation).toBe(4);
-      expect(pair[1].name).toBe("_#(js:Better)");
+      expect(pair[1].name).toBe("Better");
       expect(pair[1].foreground).toBe("tone:good");
       expect(pair[1].conditions[0].operation).toBe(3);
    });
@@ -67,10 +88,10 @@ describe("rich title rule ops", () => {
       const r = run("badge");
       expect(setPolarity(r, "HIGHER_BETTER")).toBe("done");
       expect(r.polarity).toBe("HIGHER_BETTER");
-      expect(r.highlights[0].name).toBe("_#(js:Better)");
+      expect(r.highlights[0].name).toBe("Better");
       expect(setPolarity(r, "HIGHER_WORSE")).toBe("done");
       expect(r.polarity).toBe("HIGHER_WORSE");
-      expect(r.highlights[0].name).toBe("_#(js:Worse)");
+      expect(r.highlights[0].name).toBe("Worse");
    });
 
    it("editedRulesAsk", () => {

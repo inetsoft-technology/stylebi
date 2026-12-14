@@ -310,6 +310,33 @@ describe("RichTitleHighlightPane", () => {
       expect(changed).toBe(0);
    });
 
+   it("aSeededRuleShowsItsTranslatedName", () => {
+      create(badgeRun([rule("Better", [cond(GREATER_THAN, 0)]), rule("Behind")]));
+      expect(names()).toEqual(["_#(js:Better)", "Behind"]);
+   });
+
+   it("renamingASeededRuleToItsShownNameKeepsTheStoredWord", async () => {
+      create(badgeRun([rule("Better", [cond(GREATER_THAN, 0)]), rule("Worse")]));
+      answers.push({ value: { name: "_#(js:Better)", renameIndex: 0 } });
+      button("_#(js:Rename)").click();
+      expect(opened[0].instance.highlights).toEqual([{ name: "_#(js:Better)" }, { name: "_#(js:Worse)" }]);
+      await settle();
+      comp.detectChanges();
+      expect(pane.run.highlights.map(r => r.name)).toEqual(["Better", "Worse"]);
+      expect(changed).toBe(0);
+   });
+
+   it("renamingASeededRuleToNewTextStoresIt", async () => {
+      create(badgeRun([rule("Better", [cond(GREATER_THAN, 0)]), rule("Worse")]));
+      answers.push({ value: { name: "Ahead", renameIndex: 0 } });
+      button("_#(js:Rename)").click();
+      await settle();
+      comp.detectChanges();
+      expect(pane.run.highlights.map(r => r.name)).toEqual(["Ahead", "Worse"]);
+      expect(names()).toEqual(["Ahead", "_#(js:Worse)"]);
+      expect(changed).toBe(1);
+   });
+
    it("addStopsAtEightRules", () => {
       create(textRun("r1", many(7)));
       const add = button("+ _#(js:Add)");
