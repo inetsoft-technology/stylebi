@@ -417,3 +417,95 @@ describe("Darcula script theme (PR18 Task 2)", () => {
       expect(only(list(true, ".CodeMirror-Tern-tooltip a"))).toBe("color: #8DB8DE !important;");
    });
 });
+
+describe("colour palette popover (PR18 Task 3)", () => {
+   const dir = join(src, "app", "widget", "color-picker");
+   const MARKER = "// Dark shell (PR18):";
+   const LIGHT_SHADOW = "box-shadow: 0 2px 2px 0 rgba(0, 0, 0, 0.5);";
+   const EDGE = `${DARK} .color-picker-palette`;
+   const IN_PANE = ":host-context(.shell-dark .dropdown-pane) .color-picker-palette";
+
+   // each file, with the light rule that follows the dark block (where the light set resumes)
+   const FILES: [string, string][] = [
+      ["cp-color-pane.component.scss", ".transparent-swatch {"],
+      ["gradient-color-pane.component.scss", ".display-color-pane {"],
+   ];
+
+   for(const [file, resume] of FILES) {
+      describe(file, () => {
+         const scssPath = join(dir, file);
+         let css: string;
+         let compiled: Rule[];
+
+         beforeAll(() => {
+            css = compileScss(scssPath);
+            compiled = rulesOf(css);
+         });
+
+         const indexOf = (selector: string): number => {
+            const found = compiled.filter(r => r.selector === selector);
+            expect(found.length, `rules for ${selector}`).toBe(1);
+            return compiled.indexOf(found[0]);
+         };
+
+         it("keeps the light palette", () => {
+            expect(compiled[indexOf(".color-picker-palette")].body)
+               .toBe(`padding: 0.5rem !important; margin: 2px; ${LIGHT_SHADOW}`);
+         });
+
+         it("gives the dark palette the shell popup edge", () => {
+            expect(compiled[indexOf(EDGE)].body)
+               .toBe("border: 1px solid var(--inet-default-border-color); box-shadow: var(--inet-shadow-medium);");
+         });
+
+         it("leaves palettes inside a dropdown pane alone", () => {
+            const edge = indexOf(EDGE);
+            const inPane = indexOf(IN_PANE);
+            expect(compiled[inPane].body).toBe(`border: 0; ${LIGHT_SHADOW}`);
+            expect(inPane, "the dropdown-pane rule comes after the edge rule").toBeGreaterThan(edge);
+
+            const scoped = rulesOf(encapsulateStyle(css, "c"));
+            expect(scoped.length, "encapsulation keeps one rule per rule").toBe(compiled.length);
+            expect(scoped.map(r => r.body), "encapsulation keeps the bodies").toEqual(compiled.map(r => r.body));
+
+            // Angular 21.2.24: .shell-dark [_nghost-c] .color-picker-palette[_ngcontent-c] (0,4,0), then
+            // .shell-dark .dropdown-pane [_nghost-c] .color-picker-palette[_ngcontent-c] (0,5,0)
+            const edgeSelectors = selectorsOf(scoped[edge].selector);
+            const paneSelectors = selectorsOf(scoped[inPane].selector);
+            expect(edgeSelectors).toContain(".shell-dark [_nghost-c] .color-picker-palette[_ngcontent-c]");
+            expect(paneSelectors)
+               .toContain(".shell-dark .dropdown-pane [_nghost-c] .color-picker-palette[_ngcontent-c]");
+
+            const max = (selectors: string[]) => selectors.map(specificityOf)
+               .reduce((m, s) => compareSpecificity(s, m) > 0 ? s : m, [0, 0, 0]);
+            const edgeMax = max(edgeSelectors);
+
+            for(const s of paneSelectors) {
+               expect(s, "names .shell-dark .dropdown-pane").toContain(".shell-dark .dropdown-pane");
+               expect(compareSpecificity(specificityOf(s), edgeMax), `${s} >= the edge rule`)
+                  .toBeGreaterThanOrEqual(0);
+            }
+         });
+
+         it("adds no rule outside the dark shell", () => {
+            // the light set: the source with the dark block (marker up to the next light rule) cut out
+            const source = read(scssPath, scssPath);
+            expect(source.split(resume).length - 1, `the anchor "${resume}"`).toBe(1);
+            const lightSource = cutAt(source, MARKER) + source.slice(source.indexOf(resume));
+            expect(source.indexOf(resume), "the dark block sits before the next light rule")
+               .toBeGreaterThan(source.indexOf(MARKER));
+            const light = rulesOf(compileScssSource(lightSource, dirname(scssPath)));
+            const added = addedRules(compiled, light);
+
+            expect(addedRules(light, compiled), "the light rules all survive").toEqual([]);
+            expect(added.map(r => r.selector), "rules added").toEqual([EDGE, IN_PANE]);
+
+            for(const rule of added) {
+               for(const s of selectorsOf(rule.selector)) {
+                  expect(s, "each added selector names .shell-dark").toContain(".shell-dark");
+               }
+            }
+         });
+      });
+   }
+});
