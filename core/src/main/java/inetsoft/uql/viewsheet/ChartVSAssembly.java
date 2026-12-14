@@ -453,7 +453,9 @@ public class ChartVSAssembly extends DataVSAssembly
 
       ChartVSAssemblyInfo chartInfo = getChartInfo();
 
-      if(chartInfo != null && chartInfo.getTitle()!=null) {
+      if(chartInfo != null &&
+         (chartInfo.getTitle() != null || chartInfo.getRichTitle() != null))
+      {
          writer.format("<titleVisible>%s</titleVisible>%n", chartInfo.getTitleVisibleValue());
       }
 
@@ -516,7 +518,9 @@ public class ChartVSAssembly extends DataVSAssembly
             writer.println("</state_format>");
          }
 
-         if(chartInfo != null && chartInfo.getTitle()!=null) {
+         if(chartInfo != null &&
+            (chartInfo.getTitle() != null || chartInfo.getRichTitle() != null))
+         {
             writer.format("<titleVisible>%s</titleVisible>%n", chartInfo.getTitleVisibleValue());
          }
       }
