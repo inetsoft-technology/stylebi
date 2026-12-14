@@ -147,13 +147,13 @@ describe("PageTabComponent — closeTab()", () => {
    });
 
    it("should close the tab without selecting it when the close icon is clicked", async () => {
-      // Template: <span class="close-icon" (click)="$event.stopPropagation(); closeTab(tab)">
+      // Template: <span class="close-thin-icon" (click)="$event.stopPropagation(); closeTab(tab)">
       // stopPropagation prevents the parent <a> (onTabSelect) from firing.
       const tab1 = makeTab();
       const tab2 = makeTab({ id: "tab-2", label: "Sheet 2", isFocused: false });
       const { fakeSvc } = await renderComponent({ tabs: [tab1, tab2] });
 
-      const closeIcons = document.querySelectorAll("span.close-icon");
+      const closeIcons = document.querySelectorAll("span.close-thin-icon");
       fireEvent.click(closeIcons[0]);
 
       expect(fakeSvc.closeTab).toHaveBeenCalledWith(tab1);

@@ -22,6 +22,7 @@ import {
    ElementRef,
    EventEmitter,
    forwardRef,
+   HostListener,
    Input,
    OnChanges,
    OnDestroy,
@@ -63,6 +64,13 @@ import { NavigationKeys } from "./navigation-keys";
 import { SelectionBaseController } from "./selection/selection-base-controller";
 import { PlaceholderDragElement } from "../../widget/placeholder-drag-element/placeholder-drag-element.component";
 import { MiniToolbar } from "./mini-toolbar/mini-toolbar.component";
+import { MiniToolbarLeadingItem } from "./mini-toolbar/mini-toolbar-leading-item";
+import { AssemblyActionEvent } from "../../common/action/assembly-action-event";
+import {
+   ActiveStateModel, clearState, clearStates, stateLabel
+} from "../interaction-states";
+
+const NO_LEADING_ITEMS: MiniToolbarLeadingItem[] = [];
 import { VSViewsheet } from "./viewsheet/vs-viewsheet.component";
 import { VSThermometer } from "./thermometer/vs-thermometer.component";
 import { VSTextInput } from "./text-input/vs-text-input.component";
@@ -255,6 +263,53 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
       }
 
       this.updateRendered();
+   }
+
+   /**
+    * Modern charts: a plain click on the chart pins its strip open (hover is a peek, click is a
+    * commitment) until a click outside the chart and its strip, or Esc. A drag that brushes or
+    * resizes ends in a click too, so a pointer that moved between press and release does not pin.
+    */
+   pinnedToolbar: string = null;
+   private pressX = 0;
+   private pressY = 0;
+   private pinClickHandled = false;
+
+   onObjectMouseDown(event: MouseEvent): void {
+      this.pressX = event.clientX;
+      this.pressY = event.clientY;
+   }
+
+   onObjectClick(object: VSObjectModel, event: MouseEvent): void {
+      this.pinClickHandled = true;
+      const moved = Math.abs(event.clientX - this.pressX) > 4 ||
+         Math.abs(event.clientY - this.pressY) > 4;
+
+      if(!moved && object.vizModern && object.objectType === "VSChart" &&
+         this.isToolbarAnchored(object))
+      {
+         this.pinnedToolbar = object.absoluteName;
+      }
+      else if(!moved) {
+         this.pinnedToolbar = null;
+      }
+   }
+
+   @HostListener("document:click", ["$event"])
+   onDocumentClickUnpin(event: MouseEvent): void {
+      const handled = this.pinClickHandled;
+      this.pinClickHandled = false;
+
+      if(this.pinnedToolbar && !handled &&
+         !(<Element> event.target)?.closest?.("mini-toolbar"))
+      {
+         this.pinnedToolbar = null;
+      }
+   }
+
+   @HostListener("document:keydown.escape")
+   onEscapeUnpin(): void {
+      this.pinnedToolbar = null;
    }
 
    ngOnDestroy() {
@@ -478,6 +533,116 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
    // once this method stops anchoring it.
    public isToolbarAnchored(object: VSObjectModel): boolean {
       return this.isKebabResident(object) && !VSObjectContainer.isMaxModeSelection(object);
+   }
+
+   /**
+    * Whether the anchored strip draws this assembly's drill filter and Date Comparison tips, in
+    * place of the bare icons the chart or crosstab otherwise draws at its top right. True only
+    * where the strip itself renders in a title lane (the conditions of the strip's own mount in the
+    * template), so the tips are never drawn twice and never lost.
+    */
+   public stripCarriesTips(object: VSObjectModel): boolean {
+      return this.stripInLane(object) && VSObjectContainer.isTipType(object);
+   }
+
+   /**
+    * Whether this assembly's strip renders in its title lane, under the same conditions as the
+    * strip's mount in the template.
+    */
+   private stripInLane(object: VSObjectModel): boolean {
+      return !!object.vizModern && !this.mobile && !this.hideMiniToolbar && !!object.enabled &&
+         this.isMiniToolbarVisible(object) && !this.isChromeSuppressed(object) &&
+         this.isToolbarAnchored(object);
+   }
+
+   private static isTipType(object: VSObjectModel): boolean {
+      return Tool.equalsIgnoreCase(object.objectType, "VSChart") ||
+         Tool.equalsIgnoreCase(object.objectType, "VSCrosstab");
+   }
+
+   /**
+    * The state icons the strip draws left of itself: Date Comparison first, then the drill filter.
+    * Mirrors the conditions of the bare icons in vs-chart and vs-crosstab.
+    */
+   /**
+    * The date comparison and drill descriptions are the HTML of their tooltips. A chip and a title
+    * attribute show plain text: block tags become line breaks (a tooltip then reads as a short list,
+    * one item per line), other tags are dropped, entities are decoded, spaces are collapsed.
+    */
+   private static plainText(html: string): string {
+      if(!html) {
+         return html;
+      }
+
+      return html.replace(/<\/?(p|br|div|li)[^>]*>/gi, "\n").replace(/<[^>]*>/g, "")
+         .replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+         .replace(/&quot;/g, "\"").replace(/&amp;/g, "&")
+         .split("\n").map(line => line.replace(/\s+/g, " ").trim()).filter(line => !!line)
+         .join("\n");
+   }
+
+   public getLeadingItems(object: VSObjectModel): MiniToolbarLeadingItem[] {
+      if(!this.stripInLane(object)) {
+         return NO_LEADING_ITEMS;
+      }
+
+      const items: MiniToolbarLeadingItem[] = [];
+      const tips = VSObjectContainer.isTipType(object);
+      const chart = Tool.equalsIgnoreCase(object.objectType, "VSChart");
+      const model = <any> object;
+      const dc: string = tips ? VSObjectContainer.plainText(model.dateComparisonDescription) : null;
+      const notApplied = !!model.dateComparisonDefined && !model.appliedDateComparison;
+
+      if(dc && !this.dataTipService.isDataTipVisible(object.absoluteName)) {
+         items.push({
+            id: "date-comparison",
+            icon: "calendar-double-icon",
+            tooltip: notApplied ?
+               "_#(js:Date comparison is defined but not in effect.)\n" +
+               "_#(js:Drill filters are unavailable while a date comparison is defined.)" : dc,
+            label: "_#(js:Date Comparison)",
+            warning: notApplied,
+            actionId: (chart ? "chart" : "crosstab") + " date-comparison"
+         });
+      }
+
+      // The state marker. It extends the drill filter funnel: one icon for everything active on
+      // the component, opening a popover that can clear each state.
+      if(object.activeStates?.length) {
+         items.push({
+            id: "states", icon: "filter-active-icon",
+            tooltip: object.activeStates.map(s => stateLabel(s) + ": " + s.text).join("\n"),
+            states: object.activeStates
+         });
+      }
+      else if(tips && object.drillTip) {
+         items.push({ id: "drill-filter", icon: "filter-active-icon", tooltip: VSObjectContainer.plainText(object.drillTip) });
+      }
+
+      return items;
+   }
+
+   public onStateClear(state: ActiveStateModel): void {
+      clearState(this.viewsheetClient, this.vsInfo.vsObjects, state);
+   }
+
+   public onStateClearAll(states: ActiveStateModel[]): void {
+      clearStates(this.viewsheetClient, this.vsInfo.vsObjects, states);
+   }
+
+   /** Returns an enlarged chart to its dashboard size, through the same action as the strip's. */
+   public exitMaxMode(object: VSObjectModel, event: MouseEvent): void {
+      event.stopPropagation();
+      this.onLeadingItemClick(object, { id: "exit-max-mode", actionId: "chart close-max-mode" } as any);
+   }
+
+   public onLeadingItemClick(object: VSObjectModel, item: MiniToolbarLeadingItem): void {
+      const index = this.vsInfo.vsObjects.indexOf(object);
+      const actions = index >= 0 ? this.vsObjectActions[index] : null;
+
+      if(actions && item.actionId) {
+         actions.onAssemblyActionEvent.emit(new AssemblyActionEvent(item.actionId, object, null));
+      }
    }
 
    /**

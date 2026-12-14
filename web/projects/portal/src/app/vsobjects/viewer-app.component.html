@@ -30,7 +30,7 @@
       <button type="button" class="viewer-toolbar-btn alert-danger"
               (click)="closeClicked.emit(false)"
               title="_#(Close)">
-        <i class="close-icon viewer-toolbar-icon-align" aria-hidden="true"></i>
+        <i class="close-thin-icon viewer-toolbar-icon-align" aria-hidden="true"></i>
         <span class="visually-hidden">_#(Close)</span>
       </button>
     </div>
@@ -206,6 +206,16 @@
           </div>
         </ng-template>
       </ng-container>
+      @if(clearAllVisible) {
+        <button type="button" class="viewer-toolbar-btn icon-hover-bg bg-white1 viewer-clear-all-button"
+                (click)="clearAllStates()"
+                title="_#(Clear all filters, highlights and zoom on this dashboard)"
+                (vsToolbarButton)="onToolbarButtonFocus($event)">
+          <i class="filter-active-icon viewer-toolbar-icon-align" aria-hidden="true"></i>
+          <span class="viewer-clear-all-label">_#(Clear filters)</span>
+          <span class="viewer-clear-all-badge">{{activeStates.length}}</span>
+        </button>
+      }
       <!-- TODO add user actions here -->
     </div>
     <input #fileSelector class="hidden-input" type="file" id="xlsInput" name="xlsInput"
@@ -393,7 +403,7 @@
               (click)="closeViewsheet()"
               title="_#(Close)"
               (vsToolbarButton)="onToolbarButtonFocus($event)">
-        <i class="close-icon viewer-toolbar-icon-align" aria-hidden="true"></i>
+        <i class="close-thin-icon viewer-toolbar-icon-align" aria-hidden="true"></i>
         <span class="visually-hidden">_#(Close)</span>
       </button>
     </div>
@@ -478,7 +488,7 @@
       <div class="close-button">
         <button type="button" class="btn btn-default profile-btn"
                 title="_#(Close)" (click)="hideProfilingBanner()">
-          <i class="close-icon profile-icon-align" aria-hidden="true"></i>
+          <i class="close-thin-icon profile-icon-align" aria-hidden="true"></i>
           <span class="visually-hidden">_#(Close)</span>
         </button>
       </div>

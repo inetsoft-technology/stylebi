@@ -1093,6 +1093,15 @@ public class RuntimeViewsheet extends RuntimeSheet {
    }
 
    /**
+    * Get a copy of the viewsheet as it was opened, before any interaction.
+    *
+    * @return the authored viewsheet, or null if it is not available.
+    */
+   public Viewsheet getOriginalViewsheet() {
+      return originalVs == null ? null : (Viewsheet) originalVs.clone();
+   }
+
+   /**
     * Get the original bookmark, the viewsheet's state is same as bookmark.
     * @param name the specified bookmark name.
     */

@@ -153,6 +153,7 @@
   }
 
   .mini-toolbar--anchored:not(.hidden-mini-toolbar):hover .mini-toolbar-container,
+  .mini-toolbar--pinned:not(.hidden-mini-toolbar) .mini-toolbar-container,
   .mini-toolbar--anchored:not(.hidden-mini-toolbar):has(:focus-visible) .mini-toolbar-container {
     opacity: 1;
   }
@@ -168,6 +169,8 @@
   // _moving-resize.scss.
   .mini-toolbar--anchored:not(.hidden-mini-toolbar):hover .mini-toolbar-kebab-group,
   .mini-toolbar--anchored:not(.hidden-mini-toolbar):hover .mini-toolbar-kebab-group .mini-toolbar-kebab,
+  .mini-toolbar--pinned:not(.hidden-mini-toolbar) .mini-toolbar-kebab-group,
+  .mini-toolbar--pinned:not(.hidden-mini-toolbar) .mini-toolbar-kebab-group .mini-toolbar-kebab,
   .mini-toolbar--anchored:not(.hidden-mini-toolbar):has(:focus-visible) .mini-toolbar-kebab-group,
   .mini-toolbar--anchored:not(.hidden-mini-toolbar):has(:focus-visible) .mini-toolbar-kebab-group .mini-toolbar-kebab {
     pointer-events: auto;
@@ -217,6 +220,7 @@
 // inline-flex is .btn-group's own display. :not(.hidden-mini-toolbar) keeps a strip dismissed via
 // Hide MiniToolbar from re-expanding under the pointer.
 .mini-toolbar--anchored:not(.hidden-mini-toolbar):hover .mini-toolbar-button-group:not(.mini-toolbar-kebab-group),
+.mini-toolbar--pinned:not(.hidden-mini-toolbar) .mini-toolbar-button-group:not(.mini-toolbar-kebab-group),
 .mini-toolbar--anchored:not(.hidden-mini-toolbar):has(:focus-visible) .mini-toolbar-button-group:not(.mini-toolbar-kebab-group) {
   display: inline-flex;
 }
@@ -375,4 +379,170 @@
   .mini-toolbar-button-group + .mini-toolbar-button-group,
 :host-context(.viz-dark) .mini-toolbar--corner .mini-toolbar-button-group + .mini-toolbar-button-group {
   border-left-color: var(--inet-viz-hairline-dark);
+}
+
+// State icons (Date Comparison, drill filter) left of an anchored strip. The host becomes a wrapping
+// flex row: leading icons, then the strip, then the bottom spacer on its own line. The strip's own
+// auto margin is dropped so both sit at the lane's right inset; the strip grows leftward on reveal
+// and pushes the icons with it rather than covering them.
+.mini-toolbar--has-leading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: flex-start;
+}
+
+.mini-toolbar--has-leading.mini-toolbar--anchored .mini-toolbar-container {
+  margin-left: 0;
+}
+
+.mini-toolbar-leading {
+  display: inline-flex;
+  // The lane spans the whole card, with the title underneath. Keep room for the title and the strip
+  // when it is revealed (about 130px of buttons plus the kebab), so the chip shrinks and ellipsizes
+  // before it can cover the title. A percentage resolves against the host's definite width.
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: max(96px, calc(100% - 230px));
+  pointer-events: all;
+  // an explicit value beats the one inherited from a dismissed strip's visibility: hidden !important,
+  // so the state icons stay when the strip is hidden
+  visibility: visible;
+
+  .mini-toolbar-leading-item {
+    min-width: 26px;
+    height: 26px;
+    padding: 0 2px;
+    border: 0;
+    background: transparent;
+    color: var(--inet-text-color);
+    opacity: 0.8;
+
+    &.mini-toolbar-leading-warning {
+      color: var(--inet-color-danger, #dc3545);
+      opacity: 1;
+    }
+
+    &.mini-toolbar-leading-static {
+      cursor: default;
+    }
+  }
+}
+
+:host-context(.viz-dark) .mini-toolbar-leading .mini-toolbar-leading-item:not(.mini-toolbar-leading-warning) {
+  color: var(--inet-viz-text-dark);
+}
+
+.mini-toolbar--has-leading .mini-toolbar-bottom {
+  flex: 0 0 100%;
+}
+
+// The state chips (drill filter, Date Comparison): an icon and a short text. The drill chip opens the
+// popover that lists and clears each state; the Date Comparison chip opens its dialog.
+.mini-toolbar-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  // Never collapse below the icon: two chips share a narrow lane, and the drill chip keeps more
+  // room than the Date Comparison chip (the -info one shrinks first).
+  min-width: 56px;
+  flex: 0 1 auto;
+  overflow: hidden;
+  max-width: 100%;
+  margin: 1px 4px 1px 0;
+  border: 1px solid var(--inet-default-border-color, #e0e0e0);
+  border-radius: var(--inet-radius-pill, 12px);
+  background: var(--inet-shell-surface-default);
+  color: var(--inet-text-color);
+
+  .mini-toolbar-chip-body {
+    display: inline-flex;
+    align-items: center;
+    height: 100%;
+    min-width: 0;
+    gap: 4px;
+    padding: 0 8px 0 8px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+  }
+
+  .mini-toolbar-chip-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+  }
+}
+
+.mini-toolbar-chip.mini-toolbar-chip-info {
+  flex-shrink: 3;
+}
+
+// Warning: only the glyph is red (Date Comparison defined but not applied); the border and the
+// text keep the chip's neutral colours.
+.mini-toolbar-chip.mini-toolbar-chip-warning i,
+:host-context(.viz-dark) .mini-toolbar-chip.mini-toolbar-chip-warning i {
+  color: var(--inet-color-danger, #dc3545);
+}
+
+:host-context(.viz-dark) .mini-toolbar-chip {
+  background: var(--inet-viz-surface-dark);
+  color: var(--inet-viz-text-dark);
+}
+
+// The state marker's popover: one row per active state with a clear control, then Clear all.
+
+.mini-toolbar-states {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 1;
+  // The popover anchors to the strip host (the lane), not to the marker, so it opens leftward from
+  // the lane's right inset and stays inside the card instead of running past its left edge.
+  min-width: min(220px, 100%);
+  max-width: min(360px, 100%);
+  width: max-content;
+  padding: 4px;
+  background: var(--inet-shell-surface-default);
+  border: 1px solid var(--inet-default-border-color, #e0e0e0);
+  border-radius: var(--inet-radius-md, 4px);
+  box-shadow: var(--inet-shadow-low);
+  pointer-events: all;
+  color: var(--inet-text-color);
+
+  .mini-toolbar-state-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 4px;
+  }
+
+  .mini-toolbar-state-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .mini-toolbar-state-clear {
+    border: 0;
+    background: transparent;
+    min-width: 24px;
+  }
+
+  .mini-toolbar-state-clear-all {
+    width: 100%;
+    margin-top: 2px;
+    border: 0;
+    border-top: 1px solid var(--inet-default-border-color, #e0e0e0);
+    border-radius: 0;
+    background: transparent;
+    text-align: left;
+  }
+}
+
+:host-context(.viz-dark) .mini-toolbar-states {
+  background: var(--inet-viz-surface-dark);
+  color: var(--inet-viz-text-dark);
 }

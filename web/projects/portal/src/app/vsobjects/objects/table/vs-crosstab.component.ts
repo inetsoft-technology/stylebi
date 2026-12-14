@@ -117,6 +117,9 @@ const SCRIPT_TREE_URL: string = "../api/vsscriptable/scriptTree";
     imports: [VSDataTipDirective, VSPopComponentDirective, OutOfZoneDirective, TooltipDirective, VSTitle, NgbTooltip, SelectionBoxDirective, VSSimpleCell, SafeFontDirective, VSTableCell, TouchScrollDirective, VSHiddenAnnotation, VSAnnotation, VSLoadingDisplay, VSPreviewTable]
 })
 export class VSCrosstab extends BaseTable<VSCrosstabModel> implements OnInit, OnChanges, OnDestroy {
+   // True when the anchored mini-toolbar draws the drill filter and Date Comparison tips itself
+   // (see VSObjectContainer.stripCarriesTips), so the bare icons are not drawn here as well.
+   @Input() tipsInStrip: boolean = false;
    @Input() set model(model: VSCrosstabModel) {
       this._model = model;
       this.updateLayout(false);

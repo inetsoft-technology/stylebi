@@ -55,7 +55,8 @@
         [class.force-show-toolbar]="forceShowMiniToolbar && isFocused(vsObject)"
         [class.viz-corner-kebab]="hasCornerReserve(vsObject)"
         [style.z-index]="getContainerZIndex(vsObject)"
-        (click)="select(i, $event)" (mouseenter)="onMouseEnter(vsObject, $event)"
+        (mousedown)="onObjectMouseDown($event)"
+        (click)="select(i, $event); onObjectClick(vsObject, $event)" (mouseenter)="onMouseEnter(vsObject, $event)"
         (mouseleave)="onMouseLeave(vsObject)">
         @if (vsObject.objectType == 'VSAnnotation') {
           <vs-annotation
@@ -100,6 +101,7 @@
             [appSize]="appSize"
             [embeddedVS]="embeddedVS"
             [embeddedVSBounds]="embeddedVSBounds"
+            [tipsInStrip]="stripCarriesTips(vsObject)"
             [selected]="isSelected(i)"
             [variableValues]="variableValues"
             [container]="containerRef"
@@ -138,6 +140,7 @@
             [selected]="isSelected(i)"
             [popupShowing]="popupShowing"
             [atBottom]="isAtBottom(i, false)"
+            [tipsInStrip]="stripCarriesTips(vsObject)"
             [container]="containerRef"
             [guideType]="guideType"
             [globalLoadingIndicator]="globalLoadingIndicator"
@@ -375,6 +378,11 @@
           [width]="anchored ? getAnchoredToolbarWidth(vsObject) : corner ? getCornerToolbarWidth(vsObject) : getToolbarWidth(vsObject)"
           [anchorInTitleLane]="anchored"
           [cornerKebab]="corner"
+          [leadingItems]="getLeadingItems(vsObject)"
+          [pinned]="pinnedToolbar === vsObject.absoluteName"
+          (leadingItemClick)="onLeadingItemClick(vsObject, $event)"
+          (stateClear)="onStateClear($event)"
+          (stateClearAll)="onStateClearAll($event)"
           [zIndex]="getMiniToolbarZIndex(vsObject)"
           [maxMode]="vsObject.maxMode"
           [style.display]="isAssemblyVisible(vsObject) ? 'block' : 'none'"
@@ -383,6 +391,21 @@
           [assembly]="vsObject.absoluteName"
           [keyNavigation]="keyNavigation" [forceHide]="toolbarForceHidden(vsObject)">
         </mini-toolbar>
+        @if (corner && vsObject.maxMode && vsObject.vizModern && vsObject.objectType == 'VSChart') {
+          <!-- An enlarged card with no title lane has only the corner kebab, which hides the way
+               back in its menu. This stays visible beside it. -->
+          <div class="exit-max-mode-lane"
+               [style.top.px]="getToolbarTop(vsObject, i)"
+               [style.left.px]="getToolbarLeft(vsObject, i)"
+               [style.width.px]="getCornerToolbarWidth(vsObject)"
+               [style.z-index]="getMiniToolbarZIndex(vsObject)">
+            <button type="button" class="btn btn-sm exit-max-mode-button"
+                    title="_#(Show Actual Size)" (click)="exitMaxMode(vsObject, $event)">
+              <i class="contract-icon" aria-hidden="true"></i>
+              <span>_#(Exit enlarged)</span>
+            </button>
+          </div>
+        }
       }
     </div>
   } @else {

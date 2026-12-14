@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { HistorySelectionService } from "./history-selection.service";
 import { HttpClient, HttpHeaders, HttpParams } from "@angular/common/http";
 import {
    ChangeDetectionStrategy,
@@ -161,6 +162,9 @@ const CHART_WIZARD_CHANGE_TITLE_URL = "/events/vswizard/preview/changeDescriptio
 export class VSChart extends AbstractVSObject<VSChartModel>
    implements OnInit, OnDestroy, SelectableObject
 {
+   // True when the anchored mini-toolbar draws the drill filter and Date Comparison tips itself
+   // (see VSObjectContainer.stripCarriesTips), so the bare icons are not drawn here as well.
+   @Input() tipsInStrip: boolean = false;
    @Input() container: Element;
    @Input() goToWizardVisible: boolean = false;
    @Input() variableValues: (objName: string) => string[];
@@ -215,6 +219,8 @@ export class VSChart extends AbstractVSObject<VSChartModel>
    // for the tooltip of a point of a large chart (see loadTooltip). optional, as it is not
    // available in every test setup.
    private readonly tooltipHttp: HttpClient = inject(HttpClient, { optional: true });
+   private readonly historySelection: HistorySelectionService =
+      inject(HistorySelectionService, { optional: true });
    // true after the chart areas have been requested because a tooltip request found the
    // graph replaced, until the new chart areas arrive
    private tipRefreshPending: boolean = false;
@@ -529,6 +535,14 @@ export class VSChart extends AbstractVSObject<VSChartModel>
       this.isBinding = contextProvider.binding;
       this.subscriptions = new Subscription();
       this.subscriptions.add(this.scaleService.getScale().subscribe((scale) => this.scale = scale));
+      // Undo and Redo return the view to the state before the gesture, selection outline included
+      if(this.historySelection) {
+         this.subscriptions.add(this.historySelection.historyStep.subscribe(() => {
+            if(this.model?.vizModern) {
+               this.clearSelection();
+            }
+         }));
+      }
       // a Refresh requeries the data, so the old tiles are emptied together with those of the
       // other charts before the new ones arrive
       this.subscriptions.add(this.chartService.refreshRequested

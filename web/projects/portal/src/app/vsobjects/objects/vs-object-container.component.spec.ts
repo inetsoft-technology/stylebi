@@ -15,6 +15,8 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { EventEmitter } from "@angular/core";
+import { AssemblyActionEvent } from "../../common/action/assembly-action-event";
 import { DateTipHelper } from "./data-tip/date-tip-helper";
 import { makeComponent, makeDataTipService, makeObjectFormat, makeVSObject, makeVsInfo }
    from "./vs-object-container.component.test-helpers";
@@ -448,5 +450,27 @@ describe("VSObjectContainer corner kebab", () => {
 
       const titled = cornerObject({ enabled: true, titleVisible: true, titleFormat: { height: 30 } });
       expect(viewerComponent(titled).hasCornerReserve(titled)).toBe(false);
+   });
+});
+
+// An enlarged chart with no title lane has only the corner kebab, so the card draws a labelled
+// button beside it. The button reuses the strip's own close action.
+describe("VSObjectContainer exit-enlarged button", () => {
+   it("sends the chart's close-max-mode action and keeps the click off the chart", () => {
+      const { comp } = makeComponent();
+      const chart = makeVSObject({ absoluteName: "Chart1", ...({ maxMode: true } as any) });
+      const emitted: AssemblyActionEvent<any>[] = [];
+      const onAssemblyActionEvent = new EventEmitter<AssemblyActionEvent<any>>();
+      onAssemblyActionEvent.subscribe(e => emitted.push(e));
+      comp.vsInfo = makeVsInfo([chart]) as any;
+      comp.vsObjectActions = [{ onAssemblyActionEvent } as any];
+      const event = { stopPropagation: vi.fn() } as any;
+
+      comp.exitMaxMode(chart, event);
+
+      expect(event.stopPropagation).toHaveBeenCalled();
+      expect(emitted.length).toBe(1);
+      expect(emitted[0].id).toBe("chart close-max-mode");
+      expect(emitted[0].model).toBe(chart);
    });
 });
