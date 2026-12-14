@@ -20,8 +20,8 @@
  * Guards the worksheet editor in the dark shell (Feature #80673, shell dark mode phase 2): the
  * worksheet graph's endpoint discs and concatenation operator icon read their own role,
  * --inet-graph-endpoint-color, teal in both shells, with a dark glyph on the dark shell's disc. Dimmed
- * nodes and connections keep full opacity with the dimmed set, and the database query dialog's rail,
- * section labels and joins warning reach 4.5:1.
+ * nodes and connections keep full opacity, nodes with the composer's dimmed surface and border and
+ * the subtle text, and the database query dialog's rail, section labels and joins warning reach 4.5:1.
  */
 import { execFileSync } from "node:child_process";
 import { execPath } from "node:process";

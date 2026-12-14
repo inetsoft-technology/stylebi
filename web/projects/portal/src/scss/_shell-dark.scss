@@ -989,12 +989,12 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
   // A worksheet node unrelated to the selection is dimmed
   // (ws-assembly-graph-pane.component.ts:455-457) but stays selectable and draggable, so it isn't
   // "inactive" (WCAG 1.4.3). At opacity .5 its title reads 1.72 and its body 3.33. The dark shell
-  // dims with the composer's dimmed set at full opacity instead: body and title text
-  // #{$dark-text-subtle} on #{$dark-composer-dimmed-bg}, 5.15. One method for nodes and connections:
-  // the connections, arrows and dots carry the same class (jsplumb-graph-main.config.ts:115-125,
-  // ws-assembly-graph-pane.component.ts:1239-1243) and draw in --inet-ws-connection-muted
-  // (#{$dark-composer-dimmed-text}, 3.30 on the canvas). Scoped to the worksheet pane: the physical
-  // and query graphs keep their transient .5 while a node is moved.
+  // dims with the composer's dimmed surface and border, with the subtle text, at full opacity
+  // instead: body and title text #{$dark-text-subtle} on #{$dark-composer-dimmed-bg}, 5.15. One
+  // method for nodes and connections: the connections, arrows and dots carry the same class
+  // (jsplumb-graph-main.config.ts:115-125, ws-assembly-graph-pane.component.ts:1239-1243) and draw
+  // in --inet-ws-connection-muted (#{$dark-composer-dimmed-text}, 3.30 on the canvas). Scoped to the
+  // worksheet pane: the physical and query graphs keep their transient .5 while a node is moved.
   .ws-assembly-graph-pane .ws-assembly-graph-element--dimmed {
     opacity: 1;
   }
