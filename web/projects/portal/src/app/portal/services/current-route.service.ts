@@ -117,7 +117,7 @@ export class CurrentRouteService implements OnDestroy {
             dashboard = decodeURIComponent(url.substring(35, qIndex));
          }
 
-         pageTitle = "_#(js:Dashboard)";
+         pageTitle = "_#(js:Pinboard)";
       }
       else if(url.startsWith("/portal/tab/dashboard/vs/view")) {
          dashboardUrl = url.substring(24);
@@ -131,7 +131,7 @@ export class CurrentRouteService implements OnDestroy {
          }
       }
       else if(url.startsWith("/portal/tab/dashboard")) {
-         pageTitle = "_#(js:Dashboard)";
+         pageTitle = "_#(js:Pinboard)";
       }
       else if(url.startsWith("/portal/tab/report/")) {
          repositoryUrl = url.substring(18);

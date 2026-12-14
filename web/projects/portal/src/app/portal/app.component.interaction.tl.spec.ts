@@ -327,10 +327,10 @@ describe("PortalAppComponent — Group 7: getTab and tooltip helpers", () => {
       expect(comp.getTab(PortalTabs.DATA)).toBeNull();
    });
 
-   it("getDashboardTabTooltip should return '_#(js:Dashboard)' when DASHBOARD tab exists", async () => {
+   it("getDashboardTabTooltip should return '_#(js:Pinboard)' when DASHBOARD tab exists", async () => {
       const { comp } = await renderComponent();
       comp.portalTabs = [DASHBOARD_TAB];
-      expect(comp.getDashboardTabTooltip()).toBe("_#(js:Dashboard)");
+      expect(comp.getDashboardTabTooltip()).toBe("_#(js:Pinboard)");
    });
 
    it("getDashboardTabTooltip should return empty string when DASHBOARD tab is absent", async () => {
