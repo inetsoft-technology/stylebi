@@ -295,6 +295,32 @@ class PreConditionExpressionColumnSqlTypeTest {
       assertEquals(Boolean.FALSE, method.invoke(query, ref[0]));
    }
 
+   /**
+    * Bug #82976: an aggregate output whose base column is an INTEGER database column (Sum of it
+    * can exceed the int range, Average is fractional) must be traced as an aggregate output
+    * whatever its formula, so that its INTEGER sql type is not applied to the condition value
+    * (the equality would be rewritten to "col <> col" and match nothing).
+    */
+   @Test
+   void aggregateOutputOfIntegerColumnIsTracedForEveryFormula() throws Exception {
+      Method method = PreAssetQuery.class.getDeclaredMethod("isMirroredAggregate", ColumnRef.class);
+      method.setAccessible(true);
+      AggregateFormula[] formulas = {
+         AggregateFormula.SUM, AggregateFormula.AVG, AggregateFormula.MIN, AggregateFormula.MAX,
+         AggregateFormula.COUNT_ALL, AggregateFormula.COUNT_DISTINCT,
+         AggregateFormula.VARIANCE, AggregateFormula.STANDARD_DEVIATION,
+         AggregateFormula.MEDIAN
+      };
+
+      for(AggregateFormula formula : formulas) {
+         ColumnRef[] ref = new ColumnRef[1];
+         PreAssetQuery query = aggregateMirrorQuery(ref, "id", formula, Types.INTEGER);
+         assertEquals(Boolean.TRUE, method.invoke(query, ref[0]), formula.getFormulaName());
+         query = aggregateMirrorQuery(ref, "code", formula, Types.INTEGER);
+         assertEquals(Boolean.FALSE, method.invoke(query, ref[0]), formula.getFormulaName());
+      }
+   }
+
    @Test
    void floatConditionOnVarcharSqlTypeBindsString() throws Exception {
       ids("id", 208.5f, false, XCondition.EQUAL_TO, XSchema.FLOAT, Types.VARCHAR);
@@ -596,15 +622,22 @@ class PreConditionExpressionColumnSqlTypeTest {
 
    /** A mirror of a table grouped by code summing id, and the query of the mirror. */
    private PreAssetQuery aggregateMirrorQuery(ColumnRef[] ref, String column) throws Exception {
+      return aggregateMirrorQuery(ref, column, AggregateFormula.SUM, Types.BIGINT);
+   }
+
+   private PreAssetQuery aggregateMirrorQuery(ColumnRef[] ref, String column,
+                                              AggregateFormula formula, int idSqlType)
+      throws Exception
+   {
       Worksheet ws = new Worksheet();
-      SQLBoundTableAssembly base = sqlTable(ws, "T1", Types.BIGINT);
+      SQLBoundTableAssembly base = sqlTable(ws, "T1", idSqlType);
       base.setSQLMergeable(true);
       ColumnSelection cols = new ColumnSelection();
       cols.addAttribute(base.getColumnSelection(false).getAttribute("id"));
       cols.addAttribute(base.getColumnSelection(false).getAttribute("code"));
       AggregateInfo ainfo = new AggregateInfo();
       ainfo.addGroup(new GroupRef(cols.getAttribute("code")));
-      ainfo.addAggregate(new AggregateRef(cols.getAttribute("id"), AggregateFormula.SUM));
+      ainfo.addAggregate(new AggregateRef(cols.getAttribute("id"), formula));
       base.setAggregateInfo(ainfo);
       base.setAggregate(true);
       base.setColumnSelection(cols, false);
