@@ -375,7 +375,7 @@ public class ViewsheetInfo implements AssetObject {
    public void renameLocalID(String oname, String nname) {
       String[] onames = Tool.split(oname, "^_^", false);
 
-      for(String key : localMap.keySet()) {
+      for(String key : new ArrayList<>(localMap.keySet())) {
          String value = localMap.get(key);
          String[] names = Tool.split(key, "^_^", false);
 
@@ -1174,6 +1174,7 @@ public class ViewsheetInfo implements AssetObject {
    public Object clone() {
       try {
          ViewsheetInfo info = (ViewsheetInfo) super.clone();
+         info.localMap = new HashMap<>(localMap);
 
          if(identities != null) {
             info.identities = new Identity[identities.length];
@@ -1227,7 +1228,7 @@ public class ViewsheetInfo implements AssetObject {
    private int templateWidth = 0;
    private int templateHeight = 0;
    private boolean scriptEnabled = true;
-   private final Map<String, String> localMap;
+   private Map<String, String> localMap;
    private final List<String> disVariables; // disable prompting variable names.
    private final List<String> orderedVariables; // Ordered list of non-disabled prompting variable names
    private boolean mvOnDemand;
