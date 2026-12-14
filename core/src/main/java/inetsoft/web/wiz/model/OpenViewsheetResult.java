@@ -63,6 +63,20 @@ public class OpenViewsheetResult {
       this.hasCondition = hasCondition;
    }
 
+   /**
+    * True when the opened viewsheet holds at least one viewer-manipulable filter control (selection
+    * list/tree, time slider, calendar); false when it holds none; null when the viewsheet could not
+    * be read, so "unknown" stays distinguishable from "none". A whole-viewsheet fact: a caller that
+    * embeds only the chart uses it to know the controls would be hidden.
+    */
+   public Boolean getHasFilterControls() {
+      return hasFilterControls;
+   }
+
+   public void setHasFilterControls(Boolean hasFilterControls) {
+      this.hasFilterControls = hasFilterControls;
+   }
+
    public String getWorksheetIdentifier() {
       return worksheetIdentifier;
    }
@@ -78,6 +92,9 @@ public class OpenViewsheetResult {
    // when no chart assembly was resolved (absent = unknown, false = known to have none) — a caller
    // must not read "no chart found" as "this chart has no filter".
    private Boolean hasCondition;
+   // Whether the opened viewsheet holds any filter control assembly. Boxed so NON_NULL omits it when
+   // the viewsheet could not be read.
+   private Boolean hasFilterControls;
    // The reopened viewsheet's base worksheet identifier, so callers can re-bind in place
    // (update_binding re-runs autoBinding against this worksheet) without rebuilding. See #75486.
    private String worksheetIdentifier;

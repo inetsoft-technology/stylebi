@@ -141,6 +141,8 @@ public class ViewsheetRuntimeController {
             if(vs.getWizInfo() == null) {
                vs.setWizInfo(new Viewsheet.WizInfo(true, null, null));
             }
+
+            result.setHasFilterControls(WizVsService.hasFilterControls(vs));
          }
       }
       catch(Exception ex) {

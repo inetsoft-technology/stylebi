@@ -881,6 +881,28 @@ public class WizVsService {
    }
 
    /**
+    * Does the viewsheet hold at least one viewer-manipulable filter control, i.e. a selection
+    * list/tree, range (time) slider or calendar -- the assembly kinds {@link #addFilters} creates
+    * and {@link #findExistingFilterControls} recognizes. A plain whole-viewsheet fact: callers use
+    * it to decide whether embedding only the chart would hide controls the viewer needs.
+    */
+   public static boolean hasFilterControls(Viewsheet vs) {
+      Assembly[] all = vs != null ? vs.getAssemblies() : null;
+
+      if(all == null) {
+         return false;
+      }
+
+      for(Assembly a : all) {
+         if(a instanceof AbstractSelectionVSAssembly) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   /**
     * The first not-yet-{@code claimed} control among {@code candidates} already bound to
     * {@code tableName} and {@code col} -- the live-viewsheet fallback for upsert-by-field when the
     * caller supplied no {@code existingAssemblyName} hint (06-review-r1.md CRITICAL finding).
