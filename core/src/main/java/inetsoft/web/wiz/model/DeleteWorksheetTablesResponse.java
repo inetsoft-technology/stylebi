@@ -57,6 +57,18 @@ public class DeleteWorksheetTablesResponse {
     */
    private String primaryTable;
 
+   /** Open viewsheet runtimes refreshed after the delete (Bug #83939). */
+   private List<String> refreshedViewsheets = new ArrayList<>();
+
+   /** Open viewsheet runtimes whose refresh failed and may still read the old worksheet. */
+   private List<String> staleViewsheets = new ArrayList<>();
+
+   public List<String> getRefreshedViewsheets() { return refreshedViewsheets; }
+   public void setRefreshedViewsheets(List<String> v) { this.refreshedViewsheets = v; }
+
+   public List<String> getStaleViewsheets() { return staleViewsheets; }
+   public void setStaleViewsheets(List<String> v) { this.staleViewsheets = v; }
+
    public String getWsId() {
       return wsId;
    }

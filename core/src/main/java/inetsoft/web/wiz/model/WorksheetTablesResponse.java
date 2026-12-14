@@ -32,6 +32,21 @@ public class WorksheetTablesResponse {
    /** One result per requested table, in request order. */
    private List<WorksheetTableResponse> tables;
 
+   /**
+    * Runtime ids of the caller's open viewsheets on this worksheet that were refreshed so they
+    * read the worksheet as just stored (Bug #83939). Null for a newly created worksheet.
+    */
+   private List<String> refreshedViewsheets;
+
+   /** Runtime ids whose refresh failed and may still read the previous worksheet. */
+   private List<String> staleViewsheets;
+
+   public List<String> getRefreshedViewsheets() { return refreshedViewsheets; }
+   public void setRefreshedViewsheets(List<String> v) { this.refreshedViewsheets = v; }
+
+   public List<String> getStaleViewsheets() { return staleViewsheets; }
+   public void setStaleViewsheets(List<String> v) { this.staleViewsheets = v; }
+
    public String getWsId() { return wsId; }
    public void setWsId(String wsId) { this.wsId = wsId; }
 

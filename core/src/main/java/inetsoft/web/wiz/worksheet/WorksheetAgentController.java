@@ -102,6 +102,7 @@ import inetsoft.web.wiz.WizUtil;
 import inetsoft.web.wiz.controller.WizCubeController;
 import inetsoft.web.wiz.viewsheet.WizStrictValueParser;
 import inetsoft.web.wiz.pairing.*;
+import inetsoft.web.wiz.service.ConnectedViewsheetRefresher;
 import inetsoft.web.wiz.service.ExportCellCapScanner;
 import inetsoft.web.wiz.service.RawDataService;
 import inetsoft.web.wiz.service.TabularProbeCause;
@@ -3275,28 +3276,7 @@ public class WorksheetAgentController {
     * {@link PairingUtil#sameLogicalUser(Principal, Principal)} instead.
     */
    private List<RuntimeViewsheet> connectedViewsheets(AssetEntry worksheetEntry, Principal user) {
-      RuntimeSheet[] sheets = worksheetService.getRuntimeSheets(null);
-      List<RuntimeViewsheet> connected = new ArrayList<>();
-
-      if(sheets == null) {
-         return connected;
-      }
-
-      for(RuntimeSheet sheet : sheets) {
-         if(!(sheet instanceof RuntimeViewsheet rvs)) {
-            continue;
-         }
-
-         Viewsheet vs = rvs.getViewsheet();
-
-         if(vs != null && worksheetEntry.equals(vs.getBaseEntry()) &&
-            PairingUtil.sameLogicalUser(rvs.getUser(), user))
-         {
-            connected.add(rvs);
-         }
-      }
-
-      return connected;
+      return ConnectedViewsheetRefresher.connectedViewsheets(worksheetService, worksheetEntry, user);
    }
 
    /**

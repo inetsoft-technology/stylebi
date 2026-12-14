@@ -64,6 +64,8 @@ import inetsoft.web.wiz.request.GetDatabaseTableMetaRequest;
 import inetsoft.web.wiz.worksheet.DateInConditionResolver;
 import inetsoft.web.wiz.worksheet.WorksheetEditService;
 import inetsoft.web.wiz.worksheet.WorksheetMutationSupport;
+import inetsoft.web.wiz.pairing.SheetAgentBroadcastService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.io.File;
@@ -217,17 +219,44 @@ public class WorksheetTableService {
       // Persist once. New worksheet is only persisted when it actually holds an assembly.
       WsServiceHelper.layoutGraph(layoutGraphService, worksheet);
 
-      if(worksheetEntry != null) {
+      boolean existing = worksheetEntry != null;
+      ConnectedViewsheetRefresher.Result refresh = null;
+
+      if(existing) {
          viewsheetService.getAssetRepository().setSheet(worksheetEntry, worksheet, user, true);
+         refresh = refreshConnectedViewsheets(worksheetEntry, user);
       }
       else if(worksheet.getAssemblies().length > 0) {
          worksheetEntry = WsServiceHelper.persistWorksheet(viewsheetService, worksheet, user);
       }
 
       WorksheetTablesResponse response = new WorksheetTablesResponse();
+
+      if(refresh != null) {
+         response.setRefreshedViewsheets(refresh.refreshed());
+         response.setStaleViewsheets(refresh.stale());
+      }
+
       response.setWsId(worksheetEntry != null ? worksheetEntry.toIdentifier() : null);
       response.setTables(results);
       return response;
+   }
+
+   /**
+    * Bring the caller's open viewsheet runtimes on this worksheet in line with the version just
+    * stored (Bug #83939). Never throws: a failed refresh is reported, not allowed to fail the
+    * worksheet write that already succeeded.
+    */
+   private ConnectedViewsheetRefresher.Result refreshConnectedViewsheets(AssetEntry worksheetEntry,
+                                                                         Principal user)
+   {
+      return ConnectedViewsheetRefresher.refresh(
+         viewsheetService, broadcast, worksheetEntry, user);
+   }
+
+   @Autowired(required = false)
+   public void setBroadcast(SheetAgentBroadcastService broadcast) {
+      this.broadcast = broadcast;
    }
 
    // ─── Probe: discover a tabular target's columns and sample rows, persisting nothing ───────
@@ -1160,6 +1189,10 @@ public class WorksheetTableService {
       if(!deleted.isEmpty()) {
          WsServiceHelper.layoutGraph(layoutGraphService, worksheet);
          viewsheetService.getAssetRepository().setSheet(worksheetEntry, worksheet, user, true);
+         ConnectedViewsheetRefresher.Result refresh =
+            refreshConnectedViewsheets(worksheetEntry, user);
+         response.setRefreshedViewsheets(refresh.refreshed());
+         response.setStaleViewsheets(refresh.stale());
       }
 
       response.setWsId(request.getWorksheetId());
@@ -3591,6 +3624,7 @@ public class WorksheetTableService {
    // ─── Dependencies ─────────────────────────────────────────────────────────
 
    private final ViewsheetService viewsheetService;
+   private SheetAgentBroadcastService broadcast;
    private final MetadataApiService metadataApiService;
    private final InnerJoinService innerJoinService;
    private final LayoutGraphService layoutGraphService;
