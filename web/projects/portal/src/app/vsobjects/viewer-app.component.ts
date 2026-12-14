@@ -464,6 +464,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    undoEnabled: boolean = false;
    private readonly historySelection = inject(HistorySelectionService);
    private readonly dashboardTabState = inject(DashboardTabStateService);
+   private parkedOnDestroy = false;
    redoEnabled: boolean = false;
    maxMode: boolean = false;
    // the viewer zoom to restore when the enlarged object is restored
@@ -820,7 +821,14 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
 
          // returning to a dashboard tab: reopen the runtime that was kept for it. If the server
          // dropped it meanwhile, the expired-sheet banner offers a reload.
-         const parked = this.inDashboard && this.dashboardName ?
+         // new query parameters (a hyperlink) must apply to a fresh runtime, so a kept one is dropped
+         const hasParams = !!this.queryParameters && this.queryParameters.size > 0;
+
+         if(hasParams && this.inDashboard && this.dashboardName) {
+            this.dashboardTabState.release(this.dashboardName);
+         }
+
+         const parked = this.inDashboard && this.dashboardName && !hasParams ?
             this.dashboardTabState.take(this.dashboardName) : null;
 
          if(parked) {
@@ -847,6 +855,13 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
 
    ngOnDestroy(): void {
       this._destroyed = true;
+
+      // Park right away. The client may delay its own destroy (shared filters), and returning to
+      // the tab inside that window must still find the runtime.
+      if(this.shouldParkOnDestroy()) {
+         this.dashboardTabState.park(this.dashboardName, this.runtimeId);
+         this.parkedOnDestroy = true;
+      }
 
       // for some reason dialogService is not destroyed (angular 5)
       this.dialogService.ngOnDestroy();
@@ -2357,12 +2372,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    private beforeDestroy(): void {
       // fix Bug #24447, don't close the viewsheet before going to binding
       // pane, else will cause sheet expired error.
-      if(this.gotoBindingPane || this.drillDown) {
-         return;
-      }
-
-      if(this.shouldParkOnDestroy()) {
-         this.dashboardTabState.park(this.dashboardName, this.runtimeId);
+      if(this.gotoBindingPane || this.drillDown || this.parkedOnDestroy) {
          return;
       }
 
@@ -2375,7 +2385,8 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
     * state (Redmine #83917). Limited to the modern look; the classic viewer is unchanged.
     */
    private shouldParkOnDestroy(): boolean {
-      return this.inDashboard && !!this.dashboardName && !!this.runtimeId && !this.preview &&
+      return !this.gotoBindingPane && !this.drillDown &&
+         this.inDashboard && !!this.dashboardName && !!this.runtimeId && !this.preview &&
          !this.embed && !this.expired &&
          (this.vsInfo?.vsObjects || []).some(o => o.vizModern);
    }

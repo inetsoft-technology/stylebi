@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { Injectable, NgZone } from "@angular/core";
+import { Injectable, Injector, NgZone } from "@angular/core";
 import { StompClientService } from "../../../../../shared/stomp/stomp-client.service";
 import { TouchAssetEvent } from "../../composer/gui/ws/socket/touch-asset-event";
 import { ViewsheetClientService } from "./viewsheet-client.service";
@@ -49,7 +49,9 @@ export class DashboardTabStateService {
 
    private parked = new Map<string, ParkedDashboard>();
 
-   constructor(private stompClient: StompClientService, private zone: NgZone) {
+   // the connection services are resolved only when a runtime is parked, so that injecting this
+   // service (logout, dashboard delete) needs no websocket infrastructure
+   constructor(private injector: Injector) {
    }
 
    /**
@@ -63,7 +65,7 @@ export class DashboardTabStateService {
       // a stale entry of the same dashboard is replaced and closed
       this.release(dashboard);
 
-      const client = new ViewsheetClientService(this.stompClient, this.zone);
+      const client = new ViewsheetClientService(this.injector.get(StompClientService), this.injector.get(NgZone));
       client.runtimeId = runtimeId;
       client.connect();
 
