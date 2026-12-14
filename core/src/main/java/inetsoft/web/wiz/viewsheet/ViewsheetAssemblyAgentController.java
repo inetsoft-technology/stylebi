@@ -2028,20 +2028,6 @@ public class ViewsheetAssemblyAgentController {
    }
 
    /**
-    * Resolves the comma-separated {@code bookmarks} request value to the spellings
-    * {@link VSExportService}'s own bookmark filter accepts, refusing any name that is not one of
-    * the caller's visible bookmarks. That filter silently drops what it does not recognize, so
-    * without this check an unknown (or mis-spelled) name produced a quietly empty or partial
-    * export. Accepted: the caller's own bookmark by plain name, "(Home)", and another owner's
-    * shared/group bookmark as {@code name(alias)} -- or, forgiving of what {@link #listBookmarks}
-    * reports (plain {@code name} plus a separate {@code owner}), as the plain name when exactly
-    * one visible bookmark of that name is another owner's; that is normalized to the
-    * {@code name(alias)} form the filter needs. A plain name shared by several other owners with
-    * no own bookmark of that name is ambiguous and refused, naming the candidates. Blank entries
-    * (e.g. a trailing comma) are ignored. An unsaved viewsheet has no bookmarks, so any name is
-    * refused rather than passed through the way the filter's own null-entry bypass would.
-    */
-   /**
     * The export claim of a viewsheet may be held by a whole-viewsheet image render this agent
     * stopped waiting for but did not cancel (Bug #83364). Say so instead of the generic
     * "retry after 2s" refusal, which would be wrong until that render finishes; the same
@@ -2062,6 +2048,20 @@ public class ViewsheetAssemblyAgentController {
       return e;
    }
 
+   /**
+    * Resolves the comma-separated {@code bookmarks} request value to the spellings
+    * {@link VSExportService}'s own bookmark filter accepts, refusing any name that is not one of
+    * the caller's visible bookmarks. That filter silently drops what it does not recognize, so
+    * without this check an unknown (or mis-spelled) name produced a quietly empty or partial
+    * export. Accepted: the caller's own bookmark by plain name, "(Home)", and another owner's
+    * shared/group bookmark as {@code name(alias)} -- or, forgiving of what {@link #listBookmarks}
+    * reports (plain {@code name} plus a separate {@code owner}), as the plain name when exactly
+    * one visible bookmark of that name is another owner's; that is normalized to the
+    * {@code name(alias)} form the filter needs. A plain name shared by several other owners with
+    * no own bookmark of that name is ambiguous and refused, naming the candidates. Blank entries
+    * (e.g. a trailing comma) are ignored. An unsaved viewsheet has no bookmarks, so any name is
+    * refused rather than passed through the way the filter's own null-entry bypass would.
+    */
    private String[] resolveExportBookmarks(RuntimeViewsheet rvs, Principal user, String bookmarks) {
       if(bookmarks == null || bookmarks.isBlank()) {
          return new String[0];
