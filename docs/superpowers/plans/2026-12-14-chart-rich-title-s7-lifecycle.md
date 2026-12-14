@@ -464,7 +464,7 @@ Expected: PASS.
 - `ChartVSAScriptable` :391: `addProperty("title", "getScriptTitle", "setTitle", String.class, cinfo.getClass(), cinfo)`.
 - Sandbox: right after `executeScript(assembly)`, a `ChartVSAssembly` whose info `takeTitleWritten()` gets `matchRichTitle(chart, info.getRichTitle())`. `VGraphPair` does the same after the chart script it runs, through its sandbox.
 
-- [ ] **Step 1: Write the failing tests** (chart script set with `setScriptValue`/`setScriptEnabled(true)`, then the chart executed as the viewer does)
+- [ ] **Step 1: Write the failing tests** (chart script set with `VSAssemblyInfo.setScript(String)` and `setScriptEnabled(true)`, then the chart executed as the viewer does)
 - `aWriteShowsInTheTitleTextRun`: `title = "Mine"`, and the model's first run reads `Mine`.
 - `aWrittenBadgeIsMatchedAgain`: a badge `title` without a driver, so its rules test its value (`TextRun.getDriverValue`), with rule `Hot` (`Driver > 0`, red, state word on). The design value is `-1` and the script writes `5`. The drawn colour is red and the state word is `Hot`.
 - `symbolOrMissingTitleRunIgnoresTheWrite`: the title is unchanged, and the plain `TitleInfo` runtime value is not written.
