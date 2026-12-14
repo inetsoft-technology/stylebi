@@ -268,24 +268,37 @@ class PreConditionExpressionColumnSqlTypeTest {
    }
 
    /**
-    * Bug #82976: a numeric (double) condition on a column whose sqlType is VARCHAR (the default
-    * of a column with no database type, e.g. an aggregate) must bind a number, PostgreSQL has no
-    * implicit cast from varchar to integer.
+    * Bug #82976 (regression): a real VARCHAR database column whose worksheet type was changed to
+    * Double keeps the string bind, PostgreSQL rejects "varchar = double precision".
     */
    @Test
-   void doubleConditionOnVarcharSqlTypeBindsNumber() throws Exception {
-      ids("id", 208.0, false, XCondition.EQUAL_TO, XSchema.DOUBLE, Types.VARCHAR);
-      assertBound(Double.class, 208.0);
-      ids("id", 208L, false, XCondition.EQUAL_TO, XSchema.DOUBLE, Types.VARCHAR);
-      assertBound(Long.class, 208L);
-      ids("id", 208.0, true, XCondition.EQUAL_TO, XSchema.DOUBLE, Types.VARCHAR);
-      assertBound(Double.class, 208.0);
+   void doubleConditionOnRealVarcharColumnBindsString() throws Exception {
+      ids("code", 3.0, false, XCondition.EQUAL_TO, XSchema.DOUBLE, Types.VARCHAR);
+      assertBound(String.class, "3");
+      ids("code", 3.0, true, XCondition.EQUAL_TO, XSchema.DOUBLE, Types.VARCHAR);
+      assertBound(String.class, "3");
+   }
+
+   /**
+    * Bug #82976: the aggregate output column of a mirror of a grouped table is not a database
+    * column; it is the one whose floating point condition value is bound as a number (the
+    * VARCHAR sql type it defaults to must not be applied to the value). The group column is not.
+    */
+   @Test
+   void mirroredAggregateOutputColumnIsTraced() throws Exception {
+      Method method = PreAssetQuery.class.getDeclaredMethod("isMirroredAggregate", ColumnRef.class);
+      method.setAccessible(true);
+      ColumnRef[] ref = new ColumnRef[1];
+      PreAssetQuery query = aggregateMirrorQuery(ref, "id");
+      assertEquals(Boolean.TRUE, method.invoke(query, ref[0]));
+      query = aggregateMirrorQuery(ref, "code");
+      assertEquals(Boolean.FALSE, method.invoke(query, ref[0]));
    }
 
    @Test
-   void floatConditionOnVarcharSqlTypeBindsNumber() throws Exception {
+   void floatConditionOnVarcharSqlTypeBindsString() throws Exception {
       ids("id", 208.5f, false, XCondition.EQUAL_TO, XSchema.FLOAT, Types.VARCHAR);
-      assertBound(Float.class, 208.5f);
+      assertBound(String.class, "208.5");
    }
 
    @Test
@@ -579,6 +592,29 @@ class PreConditionExpressionColumnSqlTypeTest {
       table.setColumnSelection(columns, false);
       table.setColumnSelection((ColumnSelection) columns.clone(), true);
       return table;
+   }
+
+   /** A mirror of a table grouped by code summing id, and the query of the mirror. */
+   private PreAssetQuery aggregateMirrorQuery(ColumnRef[] ref, String column) throws Exception {
+      Worksheet ws = new Worksheet();
+      SQLBoundTableAssembly base = sqlTable(ws, "T1", Types.BIGINT);
+      base.setSQLMergeable(true);
+      ColumnSelection cols = new ColumnSelection();
+      cols.addAttribute(base.getColumnSelection(false).getAttribute("id"));
+      cols.addAttribute(base.getColumnSelection(false).getAttribute("code"));
+      AggregateInfo ainfo = new AggregateInfo();
+      ainfo.addGroup(new GroupRef(cols.getAttribute("code")));
+      ainfo.addAggregate(new AggregateRef(cols.getAttribute("id"), AggregateFormula.SUM));
+      base.setAggregateInfo(ainfo);
+      base.setAggregate(true);
+      base.setColumnSelection(cols, false);
+      MirrorTableAssembly mirror = new MirrorTableAssembly(ws, "M", base);
+      ws.addAssembly(mirror);
+      initColumns(ws, mirror);
+      ref[0] = shapeColumn(mirror, column);
+      AssetQuerySandbox box = new AssetQuerySandbox(ws);
+      return (PreAssetQuery) AssetQuery.createAssetQuery(
+         mirror, AbstractSheet.SHEET_RUNTIME_MODE, box, false, 0L, true, false);
    }
 
    private static void assertBound(Class<?> type, Object value) {
