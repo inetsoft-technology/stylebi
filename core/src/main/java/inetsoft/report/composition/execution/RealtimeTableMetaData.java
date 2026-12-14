@@ -1092,8 +1092,8 @@ public class RealtimeTableMetaData extends TableMetaData {
        */
       boolean accept(RowTuple row, ColumnMetaData[] cols) {
          ColumnMetaData[] parentCols = Arrays.copyOf(cols, cols.length - 1);
-         // the marker key is the encoded parent path, as in the exact check
-         Integer mcnt = markers.get(row.getPath(parentCols, true, this));
+         // the marker key is the raw parent path, as stored by the tree selection
+         Integer mcnt = markers.get(row.getPath(parentCols, false, this));
 
          if(mcnt == null || paths.contains(row.getPath(cols, false, this))) {
             return true;
@@ -1250,11 +1250,8 @@ public class RealtimeTableMetaData extends TableMetaData {
                   continue;
                }
 
-               // Use encode to get the correct parent path and
-               // avoid getting the wrong parent path due to "/" in the value.
-               String epstr = getPath(subPathCols, true);
-               int lastdash = epstr.lastIndexOf('/');
-               String dstr = epstr.substring(0, lastdash + 1) + "CHILD_SELECTION_EXISTS";
+               // the marker key is the raw parent path, as stored by the tree selection
+               String dstr = getPath(Arrays.copyOf(subPathCols, i - 1), false) + "/CHILD_SELECTION_EXISTS";
 
                if(paths.contains(dstr) && !paths.contains(getPath(subPathCols, false))) {
                   return null;
