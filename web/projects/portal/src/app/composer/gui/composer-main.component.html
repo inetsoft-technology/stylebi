@@ -21,6 +21,9 @@
     <div class="header composer-header">
       <composer-toolbar #toolbar
                         [sheet]="focusedSheet" [focusedTab]="focusedTab"
+                        [composerClient]="composerClient"
+                        [composerAgentConnected]="composerAgentState.active"
+                        [composerAgentOwner]="composerAgentState.ownerLabel"
                         [snapToGrid]="snapToGrid" [snapToObjects]="snapToObjects"
                         [showPaste]="showPaste" [deployed]="deployed"
                         [viewsheetPermission]="viewsheetPermission" [worksheetPermission]="worksheetPermission"
@@ -75,6 +78,7 @@
                 (onNewTableStyle)="onNewTableStyle()"
                 (onNewScript)="openNewScriptAsset()">
               </asset-tree-pane>
+              <ng-container *ngIf="!wizComposer">
                 <composer-toolbox-pane [inactive]="selectedTab !== SidebarTab.TOOLBOX"
                                        [focusedViewsheet]="focusedViewsheet"
                                        [grayedOutFields]="grayedOutFields"
@@ -115,6 +119,11 @@
                                                  [worksheet]="focusedSheetAsWorksheet"
                                                  [compositeTable]="focusedSheetAsWorksheet.selectedCompositeTable"
                 ></ws-composite-table-sidebar-pane>
+              </ng-container>
+              <wiz-components-pane *ngIf="wizComposer"
+                                   [inactive]="selectedTab !== SidebarTab.VISUALIZATIONS"
+                                   [runtimeId]="focusedSheet?.runtimeId">
+              </wiz-components-pane>
             </div>
             <ul [hidden]="navTabHidden" class="nav nav-inline nav-tabs tabs-bottom composer-bottom-tabs tabs-bottom-split">
               <li class="nav-item hover-bg-secondary" [class.active]="selectedTab === SidebarTab.ASSET_TREE"
@@ -122,6 +131,7 @@
                   [class.bt-highlight-primary]="selectedTab === SidebarTab.ASSET_TREE">
                 <a class="nav-link" (click)="onTabClick(SidebarTab.ASSET_TREE)">_#(Assets)</a>
               </li>
+              <ng-container *ngIf="!wizComposer">
                 <li class="nav-item hover-bg-secondary" [class.active]="selectedTab === SidebarTab.TOOLBOX" [class.nav-disabled]="toolboxDisabled"
                     [class.bt-highlight-filler]="selectedTab !== SidebarTab.TOOLBOX"
                     [class.bt-highlight-primary]="selectedTab === SidebarTab.TOOLBOX">
@@ -147,6 +157,15 @@
                     [class.bt-highlight-primary]="selectedTab === SidebarTab.FORMAT">
                   <a class="nav-link" (click)="onTabClick(SidebarTab.FORMAT)">_#(Format)</a>
                 </li>
+              </ng-container>
+              <ng-container *ngIf="wizComposer">
+                <li class="nav-item hover-bg-secondary"
+                    [class.active]="selectedTab === SidebarTab.VISUALIZATIONS"
+                    [class.bt-highlight-filler]="selectedTab !== SidebarTab.VISUALIZATIONS"
+                    [class.bt-highlight-primary]="selectedTab === SidebarTab.VISUALIZATIONS">
+                  <a class="nav-link" (click)="onTabClick(SidebarTab.VISUALIZATIONS)">_#(js:Visualizations)</a>
+                </li>
+              </ng-container>
             </ul>
           </div>
           <span class="collapse-pane-button icon-size-small" aria-hidden="true" (click)="toggleSplitPane()">

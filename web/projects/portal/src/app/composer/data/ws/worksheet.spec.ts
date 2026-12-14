@@ -20,12 +20,12 @@ import { Worksheet } from "./worksheet";
 
 describe("Sheet copy constructor", () => {
    // closeOnServer defaults to true and is set to false only for a sheet whose runtime the
-   // SERVER opened. The copy constructor carries runtimeId, so a copy that
+   // SERVER opened (open_base_worksheet). The copy constructor carries runtimeId, so a copy that
    // drops closeOnServer still points at the server's runtime while claiming the right to close
    // it -- and the copies are made constantly: processUpdateUndoStateCommand builds one on every
-   // UpdateUndoStateCommand, which the server sends after every edit. The flag is
+   // UpdateUndoStateCommand, which the agent broadcasts after every edit it makes. The flag is
    // correct when the tab opens and wrong from the first edit onward, so closing the tab then
-   // destroys a runtime the tab does not own.
+   // destroys the runtime the agent is paired to.
    it("preserves closeOnServer, which decides whether closing a tab kills the runtime", () => {
       const original = new Worksheet();
       original.runtimeId = "ws-server-1";

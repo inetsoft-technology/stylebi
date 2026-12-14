@@ -19,7 +19,7 @@ import {from as observableFrom,  BehaviorSubject ,  Observable } from "rxjs";
 import { ViewsheetClientService } from "../../common/viewsheet-client";
 import { VSObjectTreeNode } from "./vs-object-tree-node";
 
-export type SheetType = "worksheet" | "viewsheet";
+export type SheetType = "worksheet" | "viewsheet" | "wiz";
 
 export abstract class Sheet {
    public id: string;
@@ -118,9 +118,9 @@ export abstract class Sheet {
          // sheet whose runtime the SERVER opened; a copy that keeps the runtime but drops the
          // flag claims the right to close a runtime it does not own. These copies are made
          // constantly -- processUpdateUndoStateCommand builds one on every UpdateUndoStateCommand,
-         // which the server sends after every edit -- so the flag would be right when
+         // which an agent broadcasts after every edit it makes -- so the flag would be right when
          // the tab opens and wrong from the first edit on, and closing the tab would then destroy
-         // a runtime this tab does not own.
+         // the runtime the agent is paired to.
          this.closeOnServer = sheet.closeOnServer;
          this.closedOnServer = sheet.closedOnServer;
       }

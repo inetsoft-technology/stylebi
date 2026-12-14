@@ -30,7 +30,7 @@
             [columnTreeRoot]="scriptTreeModel?.columnTree"
             [functionTreeRoot]="scriptTreeModel?.functionTree"
             [operatorTreeRoot]="scriptTreeModel?.operatorTree"
-            [scriptDefinitions]="scriptTreeModel?.scriptDefinitions">
+            [scriptDefinitions]="scriptTreeModel?.scriptDefinitions" [assemblyName]="assemblyName">
           </selection-general-pane>
         </ng-template>
       </ng-container>
@@ -38,14 +38,14 @@
         <a ngbNavLink>_#(Data)</a>
         <ng-template ngbNavContent>
           <selection-list-pane [model]="model.selectionListPaneModel"
-            [runtimeId]="runtimeId"  [variableValues]="variableValues"
+            [runtimeId]="runtimeId" [assemblyName]="assemblyName"  [variableValues]="variableValues"
             (onSelectColumn)="getGrayedOutFields()">
           </selection-list-pane>
         </ng-template>
       </ng-container>
       <ng-container [ngbNavItem]="scriptTab">
         <a ngbNavLink>_#(Script)</a>
-        <ng-template ngbNavContent><vsassembly-script-pane [model]="model.vsAssemblyScriptPaneModel" [scriptTreeModel]="scriptTreeModel"></vsassembly-script-pane></ng-template>
+        <ng-template ngbNavContent><vsassembly-script-pane [model]="model.vsAssemblyScriptPaneModel" [scriptTreeModel]="scriptTreeModel" [runtimeId]="runtimeId" [socketConnection]="socketConnection" [assembly]="assemblyName"></vsassembly-script-pane></ng-template>
       </ng-container>
     </ul>
     <div [ngbNavOutlet]="nav"></div>

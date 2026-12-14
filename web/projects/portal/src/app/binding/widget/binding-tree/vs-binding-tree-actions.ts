@@ -280,9 +280,13 @@ export class VSBindingTreeActions extends ContextMenuActions {
          calcDialog.isCalc = true;
          calcDialog.calcType = "detail";
          calcDialog.createCalcField = true;
+         calcDialog.isNewCalcField = true;
          calcDialog.formulaType = FormulaType.SCRIPT;
          calcDialog.expression = "";
          calcDialog.vsId = this.runtimeId;
+         calcDialog.runtimeId = this.runtimeId;
+         calcDialog.socketConnection = this.socket;
+         calcDialog.contextTable = tableName;
          calcDialog.availableFields = <DataRef[]> fieldsInfo.aggregateFields;
          calcDialog.columns = <DataRef[]> fieldsInfo.columnFields;
          calcDialog.aggregates = <DataRef[]> fieldsInfo.aggregateFields;
@@ -332,6 +336,9 @@ export class VSBindingTreeActions extends ContextMenuActions {
             this.currentEntry.properties["dtype"] : "double";
          dialog.createCalcField = true;
          dialog.vsId = this.runtimeId;
+         dialog.runtimeId = this.runtimeId;
+         dialog.socketConnection = this.socket;
+         dialog.contextTable = tableName;
          dialog.availableFields = <DataRef[]> fieldsInfo.aggregateFields;
          dialog.userAggNames = <string[]> fieldsInfo.userAggNames;
          dialog.columns = <DataRef[]> fieldsInfo.columnFields;

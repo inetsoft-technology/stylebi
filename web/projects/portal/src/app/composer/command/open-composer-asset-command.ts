@@ -26,4 +26,11 @@ export interface OpenComposerAssetCommand {
    baseDataSource?: string;
    baseDataSourceType?: number;
    parentId?: string;
+   runtimeId?: string;
+   /**
+    * True when runtimeId was created only for this tab (agent create_viewsheet/create_worksheet),
+    * so closing the tab must close the runtime on the server. Absent/false for runtimes other
+    * things depend on (open_base_worksheet).
+    */
+   closeRuntimeOnTabClose?: boolean;
 }

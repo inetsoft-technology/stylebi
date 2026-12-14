@@ -20,6 +20,7 @@ import {
    ChangeDetectorRef,
    Component,
    ElementRef,
+   inject,
    Injector,
    Input,
    NgZone,
@@ -40,6 +41,7 @@ import { AddVSObjectCommand } from "../../vsobjects/command/add-vs-object-comman
 import { RefreshVSObjectCommand } from "../../vsobjects/command/refresh-vs-object-command";
 import { SetRuntimeIdCommand } from "../../vsobjects/command/set-runtime-id-command";
 import { SetViewsheetInfoCommand } from "../../vsobjects/command/set-viewsheet-info-command";
+import { WizAvailabilityService } from "../../composer/gui/wiz/services/wiz-availability.service";
 import { ViewsheetInfo } from "../../vsobjects/data/viewsheet-info";
 import { OpenViewsheetEvent } from "../../vsobjects/event/open-viewsheet-event";
 import { VSObjectModel } from "../../vsobjects/model/vs-object-model";
@@ -103,6 +105,40 @@ declare const window: any;
 })
 export class EmbedCrosstabComponent extends CommandProcessor implements OnInit, OnDestroy, AfterViewInit {
    @Input() url: string;
+
+   // Settable by the embedding page (e.g. wiz sets el.wizMaximized = false when the user closes
+   // its own fullscreen overlay by some means other than this component's own toolbar icon, such
+   // as clicking a backdrop) so the "wiz-fullscreen" toolbar action's icon/label stay correct.
+   // Not model state: model gets replaced wholesale on every server refresh (see
+   // processAddVSObjectCommand/processRefreshVSObjectCommand), which would otherwise reset this.
+   private _wizMaximized = false;
+
+   // Whether the embedding page set wizMaximized at all. See isWizFullscreenAvailable.
+   private wizFullscreenManaged = false;
+   private readonly wizAvailability = inject(WizAvailabilityService);
+
+   @Input()
+   set wizMaximized(value: boolean) {
+      this._wizMaximized = !!value;
+      this.wizFullscreenManaged = true;
+      this.cdRef.detectChanges();
+   }
+
+   get wizMaximized(): boolean {
+      return this._wizMaximized;
+   }
+
+   /**
+    * Whether the "Show Enlarged / Actual Size" toolbar toggle is shown. It asks the embedding page
+    * to change its own fullscreen state, so it is shown on a server with the wiz service (the
+    * viewsheet info says so) or to a page that set wizMaximized. Not only the latter: wiz sets
+    * wizMaximized only when its maximized state changes, and it replaces the element when the
+    * chart or the runtime changes, so a new element would not get it. A community server never
+    * says so, so there any other embed looks as it did without the toggle (wiz migration E84).
+    */
+   private isWizFullscreenAvailable(): boolean {
+      return this.wizFullscreenManaged || this.wizAvailability.available;
+   }
 
    appSize: Dimension;
    assemblySize: Dimension;
@@ -244,12 +280,27 @@ export class EmbedCrosstabComponent extends CommandProcessor implements OnInit, 
    }
 
    /**
+    * Flips wizMaximized and dispatches a plain DOM CustomEvent (with the new value) on this
+    * component's own host element, when the "wiz-fullscreen" toolbar action (see
+    * EmbedCrosstabActions) is clicked - so a consumer embedding <inetsoft-crosstab> as a plain
+    * custom element (no Angular APIs available) can toggle showing it bigger. Deliberately does
+    * not touch model.maxMode/openMaxMode()/closeMaxMode() - see the comment on the "crosstab
+    * wiz-fullscreen" action for why that mechanism doesn't fit the embed context.
+    */
+   toggleWizFullscreen(): void {
+      this._wizMaximized = !this._wizMaximized;
+      this.elementRef.nativeElement.dispatchEvent(
+         new CustomEvent("wizfullscreen", { bubbles: true, composed: true, detail: { maximized: this._wizMaximized } })
+      );
+   }
+
+   /**
     * Dispatches a plain DOM CustomEvent on this component's own host element right after a
     * model update has been applied via detectChanges(). Unlike chart/gauge/image, a crosstab has
     * no async per-tile image loading of its own - its cells are plain DOM rendered synchronously
     * from the model by Angular change detection - so "rendered" here just means "the model this
     * command carried has been applied and change detection has run", with nothing further to
-    * wait for.
+    * wait for. See toggleWizFullscreen() above for the same host-dispatch pattern.
     */
    dispatchLoaded(): void {
       this.elementRef.nativeElement.dispatchEvent(new CustomEvent("loaded", { bubbles: true, composed: true }));
@@ -294,6 +345,9 @@ export class EmbedCrosstabComponent extends CommandProcessor implements OnInit, 
     * @param {SetViewsheetInfoCommand} command
     */
    processSetViewsheetInfoCommand(command: SetViewsheetInfoCommand): void {
+      // a server with the wiz service says so in the viewsheet info (wiz migration D34)
+      this.wizAvailability.applyServerProperties(command);
+
       if(!this.vsInfo || this.vsInfo.linkUri != command.linkUri) {
          this.updateVSInfo(command.linkUri);
       }
@@ -324,7 +378,9 @@ export class EmbedCrosstabComponent extends CommandProcessor implements OnInit, 
       this.updateVSInfo();
 
       this.vsObjectActions = new EmbedCrosstabActions(this.vsObject, this.contextProvider,
-         false, null, null, null, this.miniToolbarService);
+         false, null, null, null, this.miniToolbarService,
+         () => this.wizMaximized, () => this.toggleWizFullscreen(),
+         () => this.isWizFullscreenAvailable());
       // Force change detection: as an Angular Elements custom element, this view is not refreshed by the zone tick that wraps websocket command processing, so the embedded object would otherwise never render on open.
       this.cdRef.detectChanges();
       this.dispatchLoaded();
@@ -345,7 +401,9 @@ export class EmbedCrosstabComponent extends CommandProcessor implements OnInit, 
 
       this.vsObject.active = true;
       this.vsObjectActions = new EmbedCrosstabActions(this.vsObject, this.contextProvider,
-         false, null, null, null, this.miniToolbarService);
+         false, null, null, null, this.miniToolbarService,
+         () => this.wizMaximized, () => this.toggleWizFullscreen(),
+         () => this.isWizFullscreenAvailable());
       // Force change detection: as an Angular Elements custom element, this view is not refreshed by the zone tick that wraps websocket command processing, so the embedded object would otherwise never render on open.
       this.cdRef.detectChanges();
       this.dispatchLoaded();

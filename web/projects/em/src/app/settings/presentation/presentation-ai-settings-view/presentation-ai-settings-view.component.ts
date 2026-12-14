@@ -46,6 +46,15 @@ export class PresentationAISettingsViewComponent {
    @Input() model: PresentationAISettingsModel;
    @Output() modelChanged = new EventEmitter<PresentationSettingsChanges>();
 
+   /**
+    * Whether to show the wiz settings. Only a server with the wiz service reads and writes them,
+    * and it always sends both keys (a missing URL as null); a community server sends neither, and
+    * the page then shows only its own settings (wiz migration D33).
+    */
+   get wizSettingsVisible(): boolean {
+      return !!this.model && "wizServiceUrl" in this.model;
+   }
+
    emitModel(): void {
       this.modelChanged.emit({
          model: this.model,

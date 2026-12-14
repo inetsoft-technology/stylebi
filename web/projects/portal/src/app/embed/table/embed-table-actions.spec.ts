@@ -25,9 +25,10 @@ import { EmbedTableActions } from "./embed-table-actions";
 describe("EmbedTableActions", () => {
    const createModel: () => VSTableModel = () => TestUtils.createMockVSTableModel("Table1");
 
-   const createActions: (model: VSTableModel) => EmbedTableActions = (model) =>
-      new EmbedTableActions(model, EmbedAssemblyContextProviderFactory(), false, null, null, null,
-         null);
+   const createActions: (model: VSTableModel, wizHost?: boolean) => EmbedTableActions =
+      (model, wizHost = false) =>
+         new EmbedTableActions(model, EmbedAssemblyContextProviderFactory(), false, null, null,
+            null, null, () => false, () => {}, () => wizHost);
 
    /** {@link TestUtils.findAction}, aliased to keep the assertions below on one line. */
    const find = TestUtils.findAction;
@@ -125,10 +126,10 @@ describe("EmbedTableActions", () => {
       expect(find(actions.toolbarActions, "table show-details").visible()).toBeFalsy();
    });
 
-   // model.summary is assembly.isSummaryTable() on the server and false for generated detail
-   // tables. TableActions.showDetailsVisible requires it; the embed deliberately does not,
+   // model.summary is assembly.isSummaryTable() on the server and false for the detail tables the
+   // wiz generates. TableActions.showDetailsVisible requires it; the embed deliberately does not,
    // and this pins that difference so a future "align with the base class" edit cannot silently
-   // hide the action for every such table.
+   // hide the action for every wiz table.
    it("does not require a summary table, unlike the viewer", () => {
       const model = createModel();
       const actions = createActions(model);
@@ -138,9 +139,18 @@ describe("EmbedTableActions", () => {
       expect(find(actions.toolbarActions, "table show-details").visible()).toBeTruthy();
    });
 
-   it("keeps export on the toolbar", () => {
+   it("keeps export and the wiz fullscreen toggle on the toolbar", () => {
+      const actions = createActions(createModel(), true);
+
+      expect(find(actions.toolbarActions, "table export").visible()).toBeTruthy();
+      expect(find(actions.toolbarActions, "table wiz-fullscreen").visible()).toBeTruthy();
+   });
+
+   // wiz migration E84: a page that never sets wizMaximized does not manage a fullscreen state
+   it("shows no wiz fullscreen toggle to a page that does not manage it", () => {
       const actions = createActions(createModel());
 
       expect(find(actions.toolbarActions, "table export").visible()).toBeTruthy();
+      expect(find(actions.toolbarActions, "table wiz-fullscreen").visible()).toBeFalsy();
    });
 });

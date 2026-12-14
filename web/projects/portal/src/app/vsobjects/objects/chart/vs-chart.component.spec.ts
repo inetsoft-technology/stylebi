@@ -574,7 +574,7 @@ describe("VSChart Tests", () => {
    });
 
    // Regression coverage for the stylebi-side half of bug-75975: a consumer embedding
-   // <inetsoft-chart> as a plain custom element (e.g. a third-party host page) had no DOM event to learn when the
+   // <inetsoft-chart> as a plain custom element (e.g. wiz) had no DOM event to learn when the
    // chart actually finished rendering, only a fixed client-side timeout. onChartLoaded is the
    // new @Output that makes clearChartLoading()'s existing "tiles have settled" signal (already
    // driving this component's own chartLoading/chartLoadingIcon state) observable from outside.

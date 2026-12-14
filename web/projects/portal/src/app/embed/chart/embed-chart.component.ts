@@ -21,6 +21,7 @@ import {
    ChangeDetectorRef,
    Component,
    ElementRef,
+   inject,
    Injector,
    Input,
    NgZone,
@@ -45,6 +46,7 @@ import { AddVSObjectCommand } from "../../vsobjects/command/add-vs-object-comman
 import { RefreshVSObjectCommand } from "../../vsobjects/command/refresh-vs-object-command";
 import { SetRuntimeIdCommand } from "../../vsobjects/command/set-runtime-id-command";
 import { SetViewsheetInfoCommand } from "../../vsobjects/command/set-viewsheet-info-command";
+import { WizAvailabilityService } from "../../composer/gui/wiz/services/wiz-availability.service";
 import { ViewsheetInfo } from "../../vsobjects/data/viewsheet-info";
 import { OpenViewsheetEvent } from "../../vsobjects/event/open-viewsheet-event";
 import { VSObjectModel } from "../../vsobjects/model/vs-object-model";
@@ -112,6 +114,41 @@ declare const window: any;
 })
 export class EmbedChartComponent extends CommandProcessor implements OnInit, OnDestroy, AfterViewInit {
    @Input() url: string;
+
+   // Settable by the embedding page (e.g. wiz sets el.wizMaximized = false when the user closes
+   // its own fullscreen overlay by some means other than this component's own toolbar icon, such
+   // as clicking a backdrop) so the "wiz-fullscreen" toolbar action's icon/label stay correct.
+   // Not model state: model gets replaced wholesale on every server refresh (see
+   // processAddVSObjectCommand/processRefreshVSObjectCommand), which would otherwise reset this.
+   private _wizMaximized = false;
+
+   // Whether the embedding page set wizMaximized at all. See isWizFullscreenAvailable.
+   private wizFullscreenManaged = false;
+   private readonly wizAvailability = inject(WizAvailabilityService);
+
+   @Input()
+   set wizMaximized(value: boolean) {
+      this._wizMaximized = !!value;
+      this.wizFullscreenManaged = true;
+      this.cdRef.detectChanges();
+   }
+
+   get wizMaximized(): boolean {
+      return this._wizMaximized;
+   }
+
+   /**
+    * Whether the "Show Enlarged / Actual Size" toolbar toggle is shown. It asks the embedding page
+    * to change its own fullscreen state, so it is shown on a server with the wiz service (the
+    * viewsheet info says so) or to a page that set wizMaximized. Not only the latter: wiz sets
+    * wizMaximized only when its maximized state changes, and it replaces the element when the
+    * chart or the runtime changes, so a new element would not get it. A community server never
+    * says so, so there any other embed looks as it did without the toggle (wiz migration E84).
+    */
+   private isWizFullscreenAvailable(): boolean {
+      return this.wizFullscreenManaged || this.wizAvailability.available;
+   }
+
    appSize: Dimension;
    assemblySize: Dimension;
    vsInfo: ViewsheetInfo;
@@ -280,11 +317,26 @@ export class EmbedChartComponent extends CommandProcessor implements OnInit, OnD
    }
 
    /**
+    * Flips wizMaximized and dispatches a plain DOM CustomEvent (with the new value) on this
+    * component's own host element, when the "wiz-fullscreen" toolbar action (see
+    * EmbedChartActions) is clicked - so a consumer embedding <inetsoft-chart> as a plain custom
+    * element (no Angular APIs available) can toggle showing it bigger. Deliberately does not
+    * touch model.maxMode/openMaxMode()/closeMaxMode() - see the comment on the "chart
+    * wiz-fullscreen" action for why that mechanism doesn't fit the embed context.
+    */
+   toggleWizFullscreen(): void {
+      this._wizMaximized = !this._wizMaximized;
+      this.elementRef.nativeElement.dispatchEvent(
+         new CustomEvent("wizfullscreen", { bubbles: true, composed: true, detail: { maximized: this._wizMaximized } })
+      );
+   }
+
+   /**
     * Dispatches a plain DOM CustomEvent on this component's own host element once the wrapped
     * <vs-chart> reports it has actually finished rendering (see VSChart.onChartLoaded) - so a
     * consumer embedding <inetsoft-chart> as a plain custom element (no Angular APIs available)
     * can learn when the chart is done instead of guessing from unrelated DOM signals or a fixed
-    * timeout.
+    * timeout. See toggleWizFullscreen() above for the same host-dispatch pattern.
     */
    dispatchLoaded(): void {
       this.elementRef.nativeElement.dispatchEvent(new CustomEvent("loaded", { bubbles: true, composed: true }));
@@ -333,6 +385,9 @@ export class EmbedChartComponent extends CommandProcessor implements OnInit, OnD
     * @param {SetViewsheetInfoCommand} command
     */
    processSetViewsheetInfoCommand(command: SetViewsheetInfoCommand): void {
+      // a server with the wiz service says so in the viewsheet info (wiz migration D34)
+      this.wizAvailability.applyServerProperties(command);
+
       if(!this.vsInfo || this.vsInfo.linkUri != command.linkUri) {
          this.updateVSInfo(command.linkUri);
       }
@@ -363,7 +418,9 @@ export class EmbedChartComponent extends CommandProcessor implements OnInit, OnD
       this.updateVSInfo();
 
       this.vsObjectActions = new EmbedChartActions(this.vsObject, null,
-         this.contextProvider, false, null, null, this.miniToolbarService);
+         this.contextProvider, false, null, null, this.miniToolbarService,
+         () => this.wizMaximized, () => this.toggleWizFullscreen(),
+         () => this.isWizFullscreenAvailable());
 
       // As an Angular Elements custom element, this component's view is not refreshed by the
       // zone tick that wraps websocket command processing. Without an explicit detectChanges,
@@ -390,7 +447,9 @@ export class EmbedChartComponent extends CommandProcessor implements OnInit, OnD
 
       this.vsObject.active = true;
       this.vsObjectActions = new EmbedChartActions(this.vsObject, null,
-         this.contextProvider, false, null, null, this.miniToolbarService);
+         this.contextProvider, false, null, null, this.miniToolbarService,
+         () => this.wizMaximized, () => this.toggleWizFullscreen(),
+         () => this.isWizFullscreenAvailable());
 
       // See processAddVSObjectCommand: force change detection so the embed view updates outside
       // of a DOM event (custom-element views are not covered by the command-processing zone tick).

@@ -34,9 +34,10 @@ describe("EmbedCrosstabActions", () => {
       return model;
    };
 
-   const createActions: (model: VSCrosstabModel) => EmbedCrosstabActions = (model) =>
-      new EmbedCrosstabActions(model, EmbedAssemblyContextProviderFactory(), false, null, null,
-         null, null);
+   const createActions: (model: VSCrosstabModel, wizHost?: boolean) => EmbedCrosstabActions =
+      (model, wizHost = false) =>
+         new EmbedCrosstabActions(model, EmbedAssemblyContextProviderFactory(), false, null, null,
+            null, null, () => false, () => {}, () => wizHost);
 
    /** {@link TestUtils.findAction}, aliased to keep the assertions below on one line. */
    const find = TestUtils.findAction;
@@ -86,10 +87,19 @@ describe("EmbedCrosstabActions", () => {
       expect(find(actions.toolbarActions, "crosstab show-details").visible()).toBeFalsy();
    });
 
-   it("keeps export on the toolbar", () => {
+   it("keeps export and the wiz fullscreen toggle on the toolbar", () => {
+      const actions = createActions(createModel(), true);
+
+      expect(find(actions.toolbarActions, "crosstab export").visible()).toBeTruthy();
+      expect(find(actions.toolbarActions, "crosstab wiz-fullscreen").visible()).toBeTruthy();
+   });
+
+   // wiz migration E84: a page that never sets wizMaximized does not manage a fullscreen state
+   it("shows no wiz fullscreen toggle to a page that does not manage it", () => {
       const actions = createActions(createModel());
 
       expect(find(actions.toolbarActions, "crosstab export").visible()).toBeTruthy();
+      expect(find(actions.toolbarActions, "crosstab wiz-fullscreen").visible()).toBeFalsy();
    });
 
    // ------------------------------------------------------------------ menu-only actions (#75961)

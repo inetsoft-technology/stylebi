@@ -195,6 +195,7 @@ interface TextTestOverrides {
    richTextService?: any;
    domSanitizer?: any;
    debounceService?: any;
+   zoom?: number;
 }
 
 function createTextComponent(overrides: TextTestOverrides = {}) {
@@ -267,6 +268,7 @@ function createTextComponent(overrides: TextTestOverrides = {}) {
       renderer as any,
       richTextService as any,
       document,
+      { getCurrentScale: () => overrides.zoom ?? 1 } as any,
    );
 
    const postMessage = vi.fn();
@@ -1108,9 +1110,10 @@ describe("VSText - single-pass interaction", () => {
             Object.defineProperty(window, "devicePixelRatio", {value: originalRatio, configurable: true});
          });
 
-         function presenterUrlAt(ratio: number): string {
+         function presenterUrlAt(ratio: number, zoom?: number): string {
             Object.defineProperty(window, "devicePixelRatio", {value: ratio, configurable: true});
             const { comp } = createTextComponent({
+               zoom,
                contextProvider: {
                   viewer: false, preview: false, binding: false, composer: true,
                   vsWizard: false, vsWizardPreview: false, embedAssembly: false,
@@ -1130,6 +1133,18 @@ describe("VSText - single-pass interaction", () => {
 
          it("should limit the scale to 3", () => {
             expect(presenterUrlAt(4)).toContain("viewsheet1?7&scale=3");
+         });
+
+         it("should request the image at the viewsheet zoom", () => {
+            expect(presenterUrlAt(1, 1.4)).toContain("viewsheet1?7&scale=2");
+         });
+
+         it("should combine the device pixel ratio and the zoom, limited to 3", () => {
+            expect(presenterUrlAt(2, 1.2)).toContain("viewsheet1?7&scale=3");
+         });
+
+         it("should keep the original url at a zoom below 1", () => {
+            expect(presenterUrlAt(1, 0.6).endsWith("viewsheet1?7")).toBe(true);
          });
 
          it("should keep the original url at a device pixel ratio of 1", () => {

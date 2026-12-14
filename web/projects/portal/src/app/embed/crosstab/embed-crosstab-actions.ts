@@ -28,7 +28,10 @@ export class EmbedCrosstabActions extends CrosstabActions {
    constructor(model: VSCrosstabModel, contextProvider: ContextProvider,
                securityEnabled: boolean, stateProvider: ActionStateProvider,
                dataTipService: DataTipService, popService: PopComponentService,
-               miniToolbarService: MiniToolbarService)
+               miniToolbarService: MiniToolbarService,
+               private isWizMaximized: () => boolean,
+               private onWizFullscreenToggle: () => void,
+               private isWizFullscreenAvailable: () => boolean = () => false)
    {
       super(model, contextProvider, securityEnabled, stateProvider,
          dataTipService, popService, miniToolbarService);
@@ -142,6 +145,32 @@ export class EmbedCrosstabActions extends CrosstabActions {
             enabled: () => true,
             visible: () => this.drillActionVisible(true) && this.isActionVisibleInViewer("Drill Up Filter")
                && !this.isDataTip() && !this.isPopComponent()
+         },
+         {
+            // Deliberately independent of this.model.maxMode / openMaxMode()/closeMaxMode(): in
+            // the embed context CoreLifecycleService.applyEmbedChartSize() always sets the
+            // assembly's maxSize to whatever pixel size the embed container was given, so
+            // model.maxMode is true from the very first load - it does not mean "the user asked
+            // to enlarge this," it just means "render at the size the embed container gave you."
+            // Reusing the generic open-max-mode/close-max-mode pair (as this project briefly did)
+            // showed the wrong icon on load and did nothing useful when clicked. This action
+            // instead has its own inline `action` callback (addActionHandler() only installs its
+            // id-based default when `action` is unset - see assembly-actions.ts), so clicking it
+            // never touches model.maxMode or the server at all. isWizMaximized()/
+            // onWizFullscreenToggle() are backed by a plain component-level flag (not model state,
+            // which gets replaced wholesale on every server refresh) so the icon/label correctly
+            // toggle, and stay correct even when the embedding page closes fullscreen some other
+            // way (e.g. clicking its own backdrop) - see EmbedCrosstabComponent's wizMaximized
+            // input.
+            id: () => "crosstab wiz-fullscreen",
+            label: () => this.isWizMaximized() ? "_#(js:Show Actual Size)" : "_#(js:Show Enlarged)",
+            icon: () => this.isWizMaximized() ? "contract-icon" : "expand-icon",
+            enabled: () => true,
+            // only for a page that manages the fullscreen state (wiz sets wizMaximized), not
+            // for every embed (wiz migration E84)
+            visible: () => this.isWizFullscreenAvailable() && !this.isDataTip() &&
+               !this.isPopComponent(),
+            action: () => this.onWizFullscreenToggle()
          },
          {
             id: () => "crosstab show-details",

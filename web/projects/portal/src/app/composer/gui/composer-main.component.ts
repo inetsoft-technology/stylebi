@@ -25,6 +25,7 @@ import {
    HostListener,
    Input,
    NgZone,
+   CUSTOM_ELEMENTS_SCHEMA,
    OnDestroy,
    OnInit,
    Output,
@@ -102,6 +103,7 @@ import { ModelService } from "../../widget/services/model.service";
 import { ScaleService } from "../../widget/services/scale/scale-service";
 import { VSScaleService } from "../../widget/services/scale/vs-scale.service";
 import { SplitPane } from "../../widget/split-pane/split-pane.component";
+import { FocusSheetCommand } from "../command/focus-sheet-command";
 import { OpenComposerAssetCommand } from "../command/open-composer-asset-command";
 import { LibraryAsset } from "../data/library-asset";
 import { OpenLibraryAssetEvent } from "../data/open-libraryAsset-event";
@@ -132,7 +134,7 @@ import { ScriptPropertyDialogComponent } from "../dialog/script/script-property-
 import { WSObjectType } from "../dialog/ws/new-worksheet-dialog.component";
 import { ClipboardService } from "./clipboard.service";
 import { ComponentsPane } from "./components-pane/components-pane.component";
-import { ComposerClientService } from "./composer-client.service";
+import { ComposerAgentState, ComposerClientService } from "./composer-client.service";
 import { ComposerRecentService } from "./composer-recent.service";
 import { ComposerTabModel } from "./composer-tab-model";
 import { ResizeHandlerService } from "./resize-handler.service";
@@ -146,6 +148,20 @@ import { LineAnchorService } from "../services/line-anchor.service";
 import { CloseSheetEvent } from "./vs/event/close-sheet-event";
 import { LayoutUndoRedoEvent } from "./vs/event/layout-undo-redo-event";
 import { SaveSheetEvent } from "./ws/socket/save-sheet-event";
+import { FollowFocusService } from "./wiz/services/follow-focus.service";
+import { WizService } from "./wiz/services/wiz.service";
+import { WizComponentsPane } from "./wiz/wiz-components-pane/wiz-components-pane.component";
+import {
+   NewVisualizationDialog,
+   NewVisualizationDialogModel
+} from "./wiz/new-visualization-dialog/new-visualization-dialog.component";
+import {
+   SaveWizVisualizationDialog,
+   SaveWizVisualizationDialogModel
+} from "./wiz/save-wiz-visualization-dialog/save-wiz-visualization-dialog.component";
+import { DashboardTabModel } from "../../portal/dashboard/dashboard-tab-model";
+import { DashboardTabService } from "../../portal/services/dashboard-tab.service";
+import { WizDashboard } from "../data/vs/wizDashboard";
 import { ViewsheetPropertyDialog } from "../dialog/vs/viewsheet-property-dialog.component";
 import { EditCustomPatternsDialog } from "./tablestyle/editor/edit-custom-patterns-dialog.component";
 import { SaveScriptDialog } from "../dialog/script/save-script-dialog.component";
@@ -173,7 +189,8 @@ export enum SidebarTab {
    COMPONENTS,
    FORMAT,
    WORKSHEET_COMPOSITE_TABLE_SIDEBAR,
-   REGIONS
+   REGIONS,
+   VISUALIZATIONS
 }
 
 /** Worksheet URIs */
@@ -265,7 +282,8 @@ interface TableStyleSaveResult {
             deps: [FontService, NgbModal, HttpClient]
         }
     ],
-    imports: [NgStyle, ComposerToolbarComponent, SplitPane, AssetTreePane, ToolboxPane, NgIf, ScriptTreePane, ComponentsPane, StyleTreePane, VSFormatsPane, WSCompositeTableSidebarPane, NgFor, WSPaneComponent, VSPane, ViewerAppComponent, ScriptEditPaneComponent, StylePaneComponent, ComposerEmptyEditor, SheetTabSelectorComponent, VSBindingPane, VsWizardComponent, NotificationsComponent, SaveViewsheetDialog, SaveTableStyleDialog, SaveWorksheetDialog, SaveScriptDialog, ScriptPropertyDialogComponent, EditCustomPatternsDialog, ViewsheetPropertyDialog, AsyncPipe]
+    imports: [NgStyle, ComposerToolbarComponent, SplitPane, AssetTreePane, ToolboxPane, NgIf, ScriptTreePane, ComponentsPane, StyleTreePane, VSFormatsPane, WSCompositeTableSidebarPane, NgFor, WSPaneComponent, VSPane, ViewerAppComponent, ScriptEditPaneComponent, StylePaneComponent, ComposerEmptyEditor, SheetTabSelectorComponent, VSBindingPane, VsWizardComponent, NotificationsComponent, SaveViewsheetDialog, SaveTableStyleDialog, SaveWorksheetDialog, SaveScriptDialog, ScriptPropertyDialogComponent, EditCustomPatternsDialog, ViewsheetPropertyDialog, AsyncPipe, WizComponentsPane, NewVisualizationDialog, SaveWizVisualizationDialog],
+    schemas: [CUSTOM_ELEMENTS_SCHEMA]
 })
 export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    @Input() initialSheet: string;
@@ -292,6 +310,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    @ViewChild("saveTableStyleDialog") saveTableStyleDialog: TemplateRef<any>;
    @ViewChild("viewsheetPropertyDialog") viewsheetPropertyDialog: TemplateRef<any>;
    @ViewChild("notifications") notifications: NotificationsComponent;
+   /** Agent open commands whose tab may be created after the command handler returns. */
+   private pendingAgentCommands = new Map<string, OpenComposerAssetCommand>();
    @ViewChild("tabContent") tabContentEle: ElementRef;
    @ViewChild("vsFormatsPane") vsFormatsPane: VSFormatsPane;
    @ViewChild("saveScriptDialog") saveScriptDialog: TemplateRef<any>;
@@ -316,6 +336,12 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    previewMode: boolean = false;
    printLayout: boolean = false;
    sheets: Sheet[] = [];
+
+   /**
+    * Whether an agent is connected to this Composer tab (Bug #82242), as the server last said. The
+    * toolbar's link icon shows it, whatever sheet is focused and however many are open.
+    */
+   composerAgentState: ComposerAgentState = { active: false };
    _focusedSheet: Sheet;
    touchDevice: boolean = false;
    lastClick: Point = new Point();
@@ -355,12 +381,28 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    private subscriptions = new Subscription();
    private lastWS: string = null; // last saved ws
    wizardEditMode = false;
+   wizVisualizationMode = false;
+   currentWizVisualization: WizDashboard = null;
    wizardModel: VsWizardModel;
    importDialogOpen = false;
    tabContentEleToChild: ElementRef;
    openedTabs: ComposerTabModel[] = [];
    private _focusedTab: ComposerTabModel;
+   // Follow Focus tab switching (Bug #80379): the tab follows the agent once it settles on a
+   // sheet (no hint for the quiet period, last sheet wins), at the latest after the max wait,
+   // and an agent-driven switch is held for the dwell. The user's own tab click wins over the
+   // agent for a short while.
+   static readonly FOCUS_HINT_QUIET_MS = 750;
+   static readonly FOCUS_HINT_MAX_WAIT_MS = 3000;
+   static readonly FOCUS_HINT_DWELL_MS = 1500;
+   static readonly FOCUS_HINT_SUPPRESS_AFTER_USER_TAB_MS = 2000;
+   private pendingFocusRuntimeId: string = null;
+   private firstPendingHintTime = 0;
+   private focusHintTimer: any = null;
+   private lastUserTabSelectTime = 0;
+   private lastFollowSwitchTime = 0;
    private propertyDialogModal: NgbModalRef;
+   dashboardTabModel: DashboardTabModel | null = null;
 
    constructor(private composerObjectService: ComposerObjectService,
       private resizeHandlerService: ResizeHandlerService,
@@ -371,7 +413,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       private hyperLinkService: ShowHyperlinkService,
       private assetTreeService: AssetTreeService,
       private uiContextService: UIContextService,
-      private composerClient: ComposerClientService,
+      public composerClient: ComposerClientService,
       private composerRecentService: ComposerRecentService,
       private changeDetectorRef: ChangeDetectorRef,
       private http: HttpClient,
@@ -381,7 +423,10 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       private scriptService: ScriptService,
       private fontService: FontService,
       private aiAssistantService: AiAssistantService,
-      private aiAssistantDialogService: AiAssistantDialogService)
+      private aiAssistantDialogService: AiAssistantDialogService,
+      private dashboardTabService: DashboardTabService,
+      private wizService: WizService,
+      private followFocusService: FollowFocusService)
    {
       this.aiAssistantService.loadCurrentUser();
       GuiTool.isTouchDevice().then((value: boolean) => {
@@ -480,6 +525,10 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
             this.newViewsheet();
          }
       }
+      else if(this.wizComposer) {
+         this.openNewViewsheet(null);
+      }
+
       else if(this.scriptWizard && this.scriptPermission) {
          this.openNewScriptAsset();
       }
@@ -498,6 +547,26 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
             this.composerRecentService.updateRecentlyViewed();
          }
       });
+
+      this.subscriptions.add(this.dashboardTabService.getDashboardTabModel()
+         .subscribe({
+            next: data => { this.dashboardTabModel = data; },
+            error: err => console.error("Failed to load dashboard tab model", err)
+         }));
+
+      this.subscriptions.add(this.wizService.showVisualization.subscribe((vs: WizDashboard) => {
+         this.currentWizVisualization = vs;
+         this.wizVisualizationMode = true;
+      }));
+
+      this.subscriptions.add(this.wizService.exitVisualization.subscribe(() => {
+         this.wizVisualizationMode = false;
+         this.currentWizVisualization = null;
+      }));
+
+      this.subscriptions.add(this.wizService.saveVisualization.subscribe((vs: WizDashboard) => {
+         this.saveWizVisualization(vs);
+      }));
 
    }
 
@@ -601,6 +670,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
          this.subscriptions = null;
       }
 
+      this.discardFocusHint();
+
       if(this.composerClient) {
          this.composerClient.disconnect();
       }
@@ -614,6 +685,14 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       }
 
       return null;
+   }
+
+   get showingWiz(): boolean {
+      return this.wizService.showingWiz;
+   }
+
+   get wizComposer(): boolean {
+      return this.wizService.wizComposer;
    }
 
    get focusedSheetPreview(): boolean {
@@ -735,7 +814,10 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
             this.formatPaneDisabled = isWorksheet;
             this.toolboxDisabled = isWorksheet;
 
-            if(isWorksheet) {
+            if(this.wizComposer) {
+               this.selectedTab = SidebarTab.VISUALIZATIONS;
+            }
+            else if(isWorksheet) {
                const worksheet = sheet as Worksheet;
 
                if(worksheet.isCompositeView()) {
@@ -746,7 +828,12 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                }
             }
             else {
-               this.selectedTab = SidebarTab.TOOLBOX;
+               if(sheet.type === "wiz") {
+                  this.selectedTab = SidebarTab.VISUALIZATIONS;
+               }
+               else {
+                  this.selectedTab = SidebarTab.TOOLBOX;
+               }
             }
          }
       }
@@ -871,8 +958,13 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    }
 
    trackByFn(index: number, tab: ComposerTabModel) {
-      return tab?.asset?.type == "viewsheet" || tab?.asset?.type == "worksheet" ?
-         (<Sheet>tab.asset).localId : (<LibraryAsset>tab.asset).id;
+      const type = tab?.asset?.type;
+
+      if(type == "viewsheet" || type == "worksheet" || type == "wiz") {
+         return (<Sheet>tab.asset).localId;
+      }
+
+      return (<LibraryAsset>tab.asset).id;
    }
 
    closePreview(index: number, hasClosedOnServer: boolean = false): void {
@@ -904,6 +996,14 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    }
 
    onTabSelected(tab: ComposerTabModel): void {
+      // a user's tab click (the tab bar is the only caller): the agent's Follow Focus hints stand
+      // back for a moment so they do not pull the user away from what they just chose
+      this.lastUserTabSelectTime = Date.now();
+      this.discardFocusHint();
+      this.selectTab(tab);
+   }
+
+   private selectTab(tab: ComposerTabModel): void {
       if(this.isSheet(tab.asset)) {
          this.scriptDisabled = true;
          this.regionsDisabled = true;
@@ -976,7 +1076,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
          return;
       }
 
-      if(sheet.isModified() && !forceClose) {
+      if(sheet.isModified() && !forceClose && sheet.type !== "wiz") {
          this.showCloseSheetConfirmMessage(sheet);
       }
       else {
@@ -1685,12 +1785,13 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       }
    }
 
-   openNewViewsheet(baseEntry: AssetEntry, gettingStarted?: boolean): void {
+   openNewViewsheet(baseEntry: AssetEntry, gettingStarted?: boolean, isWiz?: boolean): void {
       if(baseEntry && baseEntry.folder && baseEntry.type === AssetType.FOLDER) {
          baseEntry = null;
       }
 
-      const vs: Viewsheet = new Viewsheet(this.fontService);
+      const vs: Viewsheet = isWiz ? new WizDashboard(this.fontService) : new Viewsheet(this.fontService);
+
       vs.localId = sheetCounter++;
       vs.newSheet = true;
       vs.label = "";
@@ -1703,14 +1804,67 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       this.navigateToExisting(index);
    }
 
-   public openWorksheet(assetId: string, gettingStarted?: boolean) {
+   public openWorksheet(assetId: string, gettingStarted?: boolean, runtimeId: string = null) {
       this.openSheet({ type: "worksheet", assetId}, false,
-         null, false, gettingStarted);
+         runtimeId, false, gettingStarted);
    }
 
    public openViewsheet(assetId: string, embedded: boolean = false,
       runtimeId: string = null, newSheet = false, gettingStarted?: boolean) {
       this.openSheet({ type: "viewsheet", assetId }, embedded, runtimeId, newSheet, gettingStarted);
+   }
+
+   /**
+    * An agent (open_base_worksheet) opened worksheet {@code event.assetId} on a server runtime
+    * that differs from the one this tab is attached to. Re-point the tab at the agent's runtime
+    * only when that cannot lose or clobber the human's work; otherwise leave the tab alone and
+    * say so.
+    */
+   private attachAgentWorksheetRuntime(event: OpenSheetEvent, sheet: Worksheet,
+                                       runtimeId: string, newSheet: boolean,
+                                       gettingStarted: boolean): void
+   {
+      const stillStale = () => this.sheets.indexOf(sheet) >= 0 && sheet.runtimeId !== runtimeId;
+      const replace = () => {
+         this.closeSheet(sheet);
+         this.openSheet(event, false, runtimeId, newSheet, gettingStarted);
+         const command = this.pendingAgentCommands.get(runtimeId);
+         this.pendingAgentCommands.delete(runtimeId);
+
+         if(command) {
+            this.applyCloseRuntimeOnTabClose(command);
+         }
+      };
+      const keep = () => this.navigateToExisting(this.sheets.indexOf(sheet));
+
+      if(sheet.closeProhibited) {
+         keep();
+         this.notifications.warning("_#(js:viewer.worksheet.agentRuntimeBusy)");
+      }
+      else if(!sheet.isModified()) {
+         replace();
+      }
+      else {
+         keep();
+         ComponentTool.showMessageDialog(this.modalService, "_#(js:Confirm)",
+            "_#(js:viewer.worksheet.agentRuntimeUnsaved)",
+            {
+               "yes": "_#(js:viewer.worksheet.agentRuntimeDiscard)",
+               "no": "_#(js:viewer.worksheet.agentRuntimeKeep)"
+            })
+            .then((button) => {
+               if(button !== "yes" || !stillStale()) {
+                  return;
+               }
+
+               if(sheet.closeProhibited) {
+                  this.notifications.warning("_#(js:viewer.worksheet.agentRuntimeBusy)");
+               }
+               else {
+                  replace();
+               }
+            }, () => { });
+      }
    }
 
    public openSheet(event: OpenSheetEvent, embedded: boolean = false,
@@ -1720,6 +1874,14 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       let index = this.sheets.findIndex((sheet) =>
          sheet.id === id && sheet.runtimeId.indexOf(AssetConstants.PREVIEW_VIEWSHEET) == -1);
       this.scriptDisabled = true;
+
+      if(type === "worksheet" && runtimeId && index >= 0 &&
+         this.sheets[index].runtimeId !== runtimeId)
+      {
+         this.attachAgentWorksheetRuntime(event, <Worksheet> this.sheets[index], runtimeId,
+                                          newSheet, gettingStarted);
+         return;
+      }
 
       if(this.focusedSheet && this.focusedSheet.id === id && index >= 0) {
          return;
@@ -1733,6 +1895,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                ws.localId = sheetCounter++;
                ws.newSheet = newSheet;
                ws.gettingStarted = gettingStarted;
+               ws.runtimeId = runtimeId;
+               ws.closeOnServer = !runtimeId;
                ws.vsId = event.vsId;
 
                index = this.sheets.push(ws) - 1;
@@ -1753,7 +1917,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                   };
                }
                break;
-            case "viewsheet":
+            case "viewsheet": {
                const vs = new Viewsheet(this.fontService);
                vs.localId = sheetCounter++;
                vs.label = "";
@@ -1770,6 +1934,13 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                this.regionsDisabled = true;
                this.openedTabs.push(new ComposerTabModel(vs.type, vs));
                break;
+            }
+            case "wiz": {
+               const vs = new WizDashboard(this.fontService);
+               index = this.sheets.push(vs) - 1;
+               this.openedTabs.push(new ComposerTabModel(vs.type, vs));
+               break;
+            }
             default:
                // should not happen
                console.error(`invalid type: ${type}`);
@@ -2111,6 +2282,44 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       sheet.onSave();
    }
 
+   saveWizVisualization(vs: WizDashboard): void {
+      if(!vs.newSheet) {
+         vs.saving = true;
+         this.saveViewsheet0(vs, false, false);
+         return;
+      }
+
+      const modelUri = SAVE_VIEWSHEET_DIALOG_REST_URI + Tool.byteEncode(vs.runtimeId);
+      const entry = createAssetEntry(vs.id);
+      this.defaultFolder = entry ? AssetEntryHelper.getParent(entry) : null;
+      vs.onSave();
+
+      this.modelService.getModel(modelUri).subscribe({
+         next: (data: any) => {
+            const visualizationScope = vs.standaloneVisualization ? "public" : "private";
+            const model: SaveWizVisualizationDialogModel = {
+               ...(<SaveViewsheetDialogModel>data),
+               visualizationScope: visualizationScope
+            };
+
+            const dialog = ComponentTool.showDialog(this.modalService, SaveWizVisualizationDialog,
+               (result: SaveWizVisualizationDialogModel) => {
+                  vs.saving = true;
+                  this.designSaved = true;
+                  result.updateDepend = false;
+                  vs.socketConnection.sendEvent(SAVE_VIEWSHEET_DIALOG_SOCKET_URI, result);
+               });
+            dialog.model = model;
+            dialog.defaultFolder = this.defaultFolder;
+            dialog.runtimeId = vs.runtimeId;
+            dialog.standaloneVisualization = vs.standaloneVisualization;
+         },
+         error: (error: any) => {
+            console.error("Failed to load save viewsheet model: ", error);
+         }
+      });
+   }
+
    saveWorksheetAs(sheet: Worksheet, close: boolean = false): void {
       let para = new HttpParams().set("rid", sheet.runtimeId);
 
@@ -2417,7 +2626,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    }
 
    private isSheet(asset: Sheet | LibraryAsset): boolean {
-      return asset?.type == "viewsheet" || asset?.type == "worksheet";
+      return asset?.type == "viewsheet" || asset?.type == "worksheet" ||  asset?.type == "wiz";
    }
 
    private navigateToExisting(index: number, initPreview: boolean = false) {
@@ -2452,7 +2661,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
          return;
       }
 
-      if(sheet.type === "viewsheet") {
+      if(sheet.type === "viewsheet" || sheet.type === "wiz") {
          sheet.socketConnection.sendEvent(CLOSE_VIEWSHEET_SOCKET_URI, new CloseSheetEvent(deleteAutosave));
       }
       else if(sheet.type === "worksheet") {
@@ -2860,8 +3069,105 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       this.resizeHandlerService.onVerticalResizeEnd();
    }
 
+   /**
+    * Bug #80379: an agent edited the sheet `command.runtimeId`; with Follow Focus ticked, switch
+    * to its tab as if the user had clicked it. Only a hint: it never opens a tab (opening stays
+    * with OpenComposerAssetCommand), and it is dropped unless {@link applyFocusHint}'s guards
+    * pass at the moment it would act.
+    */
+   private onFocusSheetHint(command: FocusSheetCommand): void {
+      if(!command?.runtimeId || !this.followFocusService.isFollowTabsEnabled()) {
+         return;
+      }
+
+      const now = Date.now();
+
+      // the user just chose a tab: a hint arriving now would act only after the quiet period,
+      // past the end of the user-click guard, so drop it here as well as when it acts
+      if(now - this.lastUserTabSelectTime <
+         ComposerMainComponent.FOCUS_HINT_SUPPRESS_AFTER_USER_TAB_MS)
+      {
+         return;
+      }
+
+      if(this.pendingFocusRuntimeId == null) {
+         this.firstPendingHintTime = now;
+      }
+
+      // wait until the agent stops sending hints (the last sheet wins), but no longer than the
+      // max wait from the first hint of the run, and not inside the dwell of the last agent
+      // switch: a hint that comes too soon is deferred, never dropped
+      this.pendingFocusRuntimeId = command.runtimeId;
+      const delay = Math.max(
+         Math.min(ComposerMainComponent.FOCUS_HINT_QUIET_MS,
+            this.firstPendingHintTime + ComposerMainComponent.FOCUS_HINT_MAX_WAIT_MS - now),
+         this.lastFollowSwitchTime + ComposerMainComponent.FOCUS_HINT_DWELL_MS - now, 0);
+
+      if(this.focusHintTimer != null) {
+         clearTimeout(this.focusHintTimer);
+      }
+
+      this.focusHintTimer = setTimeout(() => {
+         this.focusHintTimer = null;
+         this.zone.run(() => this.applyFocusHint());
+      }, delay);
+   }
+
+   private discardFocusHint(): void {
+      if(this.focusHintTimer != null) {
+         clearTimeout(this.focusHintTimer);
+         this.focusHintTimer = null;
+      }
+
+      this.pendingFocusRuntimeId = null;
+   }
+
+   private applyFocusHint(): void {
+      const runtimeId = this.pendingFocusRuntimeId;
+      this.pendingFocusRuntimeId = null;
+
+      // every condition is read now, not when the hint arrived
+      if(!runtimeId || !this.followFocusService.isFollowTabsEnabled() ||
+         Date.now() - this.lastUserTabSelectTime <
+            ComposerMainComponent.FOCUS_HINT_SUPPRESS_AFTER_USER_TAB_MS ||
+         this.isModalOpen() || this.importDialogOpen)
+      {
+         return;
+      }
+
+      // do not pull the user out of binding edit, the wizard, a preview or a layout they are in
+      if(this.previewMode || this.layoutMode || this.wizardEditMode || this.wizVisualizationMode ||
+         this.focusedViewsheet?.bindingEditMode)
+      {
+         return;
+      }
+
+      // a preview tab shares its parent's runtime id until the server gives it its own, and a
+      // link-view tab is a view of another sheet: neither is "the sheet the agent edited"
+      const tab = this.openedTabs.find(t => {
+         const asset = t.asset as Sheet;
+         const vs = asset as Viewsheet;
+
+         return this.isSheet(t.asset) && asset.runtimeId === runtimeId &&
+            !(asset.type === "viewsheet" && (vs.preview || vs.linkview)) &&
+            asset.runtimeId.indexOf(AssetConstants.PREVIEW_VIEWSHEET) == -1;
+      });
+
+      // not open in this Composer (closed, or another window): never open it from a hint
+      if(!tab || tab === this.focusedTab || tab.asset === this.focusedSheet) {
+         return;
+      }
+
+      this.lastFollowSwitchTime = Date.now();
+      this.selectTab(tab);
+   }
+
    private initComposerClient(): void {
       this.composerClient.connect();
+      this.composerClient.focusSheet.subscribe(
+         (command: FocusSheetCommand) => this.onFocusSheetHint(command));
+      this.composerClient.agentState.subscribe(
+         (state: ComposerAgentState) => this.composerAgentState = state);
       this.composerClient.editAsset.subscribe((command: OpenComposerAssetCommand) => {
          this.zone.run(() => {
             if(command.viewsheet) {
@@ -2882,7 +3188,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                }
 
                this.composerRecentService.addRecentlyViewed(createAssetEntry(command.assetId));
-               this.openViewsheet(command.assetId);
+               this.openViewsheet(command.assetId, false, command.runtimeId);
+               this.applyCloseRuntimeOnTabClose(command);
             }
             else if(command.wsWizard) {
                this.saveToFolderId = command.folderId;
@@ -2893,10 +3200,36 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
             }
             else {
                this.composerRecentService.addRecentlyViewed(createAssetEntry(command.assetId));
-               this.openWorksheet(command.assetId);
+               this.pendingAgentCommands.set(command.runtimeId, command);
+               this.openWorksheet(command.assetId, false, command.runtimeId);
+               this.applyCloseRuntimeOnTabClose(command);
+
+               // a tab that was not created in this tick (modified-tab Discard dialog) applies
+               // it from attachAgentWorksheetRuntime once the tab exists
+               if(this.sheets.some((s) => s.runtimeId === command.runtimeId)) {
+                  this.pendingAgentCommands.delete(command.runtimeId);
+               }
             }
          });
       });
+   }
+
+   /**
+    * A tab opened with a server-provided runtime id defaults to closeOnServer=false (the runtime
+    * is shared with an agent session). When the server created the runtime only for this tab
+    * (create_viewsheet/create_worksheet) it says so, and closing the tab must then close the
+    * runtime too. Independent of agentActive.
+    */
+   private applyCloseRuntimeOnTabClose(command: OpenComposerAssetCommand): void {
+      if(!command.closeRuntimeOnTabClose || !command.runtimeId) {
+         return;
+      }
+
+      const sheet = this.sheets.find((s) => s.runtimeId === command.runtimeId);
+
+      if(sheet) {
+         sheet.closeOnServer = true;
+      }
    }
 
    private listenGettingStartedEvent() {
@@ -2998,6 +3331,13 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    }
 
    newViewsheet(gettingStarted?: boolean): void {
+      if(this.wizComposer) {
+         this.scriptDisabled = true;
+         this.regionsDisabled = true;
+         this.openNewViewsheet(null);
+         return;
+      }
+
       let dialog = ComponentTool.showDialog(this.modalService, NewViewsheetDialog,
          (model: NewViewsheetDialogModel) => {
             if(!model.openWizard) {
@@ -3136,7 +3476,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
 
    fullViewVisible(): boolean {
       const vs = this.focusedViewsheet;
-      return (vs == null || !vs.bindingEditMode) && !this.wizardEditMode;
+      return (vs == null || !vs.bindingEditMode) && !this.wizardEditMode && !this.wizVisualizationMode;
    }
 
    processPreviewMessageCommand(command: MessageCommand, sheet: Viewsheet): void {
@@ -3161,6 +3501,10 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
 
    asViewsheet(tab: ComposerTabModel): Viewsheet {
       return tab.asset as Viewsheet;
+   }
+
+   asWizDashboard(tab: ComposerTabModel): Viewsheet {
+      return tab.asset as WizDashboard;
    }
 
    asWorksheet(tab: ComposerTabModel): Worksheet {
@@ -3200,5 +3544,36 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       else if(contextType === "viewsheet") {
          this.aiAssistantDialogService.setViewsheetScriptContext(this.focusedSheet as Viewsheet);
       }
+   }
+
+
+   switchWiz(): void {
+      //Todo
+      if(this._focusedSheet?.type === "wiz") {
+         this.onTabClosed(new ComposerTabModel("wiz", this._focusedSheet));
+      }
+
+      this.wizService.showingWiz = !this.showingWiz;
+   }
+
+   createNewWiz(): void {
+      this.openNewViewsheet(null, false, true);
+   }
+
+   createNewVisualization() {
+      const vs = new WizDashboard(this.fontService);
+      vs.label = "Untitled Visualization";
+
+      ComponentTool.showDialog(this.modalService, NewVisualizationDialog,
+         (model: NewVisualizationDialogModel) => {
+            vs.standaloneVisualization = true;
+            vs.baseEntries = model?.baseEntries;
+            vs.id = "";
+            vs.localId = sheetCounter++;
+            vs.newSheet = true;
+            vs.visualization = true;
+            this.currentWizVisualization = vs;
+            this.wizVisualizationMode = true;
+         }, {});
    }
 }

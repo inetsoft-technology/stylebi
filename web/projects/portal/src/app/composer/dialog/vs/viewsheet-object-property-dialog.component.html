@@ -27,14 +27,15 @@
           <general-prop-pane [form]="basicForm" [model]="model.generalPropPaneModel"
             [variableValues]="variableValues"
             [columnTreeRoot]="scriptTreeModel?.columnTree"
-            [scriptDefinitions]="scriptTreeModel?.scriptDefinitions">
+            [scriptDefinitions]="scriptTreeModel?.scriptDefinitions"
+            [assemblyName]="assemblyName" [wizScopedColumns]="true" [vsId]="runtimeId">
           </general-prop-pane>
           <size-position-pane [model]="model.sizePositionPaneModel" [isViewsheet]="true" [(form)]="basicForm.controls['sizePositionPaneForm']"></size-position-pane>
         </ng-template>
       </ng-container>
       <ng-container [ngbNavItem]="scriptTab">
         <a ngbNavLink>_#(Script)</a>
-        <ng-template ngbNavContent><vsassembly-script-pane [model]="model.vsAssemblyScriptPaneModel" [scriptTreeModel]="scriptTreeModel"></vsassembly-script-pane></ng-template>
+        <ng-template ngbNavContent><vsassembly-script-pane [model]="model.vsAssemblyScriptPaneModel" [scriptTreeModel]="scriptTreeModel" [runtimeId]="runtimeId" [socketConnection]="socketConnection" [assembly]="assemblyName"></vsassembly-script-pane></ng-template>
       </ng-container>
     </ul>
     <div [ngbNavOutlet]="nav"></div>

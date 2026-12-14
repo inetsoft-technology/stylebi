@@ -59,7 +59,8 @@ describe("EmbedTableComponent.onOpenContextMenu", () => {
    // right click opened an empty dropdown and left the mini toolbar frozen behind it.
    it("opens nothing when the assembly has no visible menu action", () => {
       component.vsObjectActions = new EmbedTableActions(table,
-         EmbedAssemblyContextProviderFactory(), false, null, null, null, null);
+         EmbedAssemblyContextProviderFactory(), false, null, null, null, null,
+         () => false, () => {});
       const event: any = {
          type: "contextmenu", clientX: 10, clientY: 20, preventDefault: vi.fn()
       };

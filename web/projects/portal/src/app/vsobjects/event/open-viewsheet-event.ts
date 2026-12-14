@@ -160,6 +160,36 @@ export class OpenViewsheetEvent implements ViewsheetEvent {
    public embed: boolean;
 
    /**
+    * wiz crated sheet.
+    */
+   public wizSheet: boolean = false;
+
+   /**
+    * wiz created visualization
+    */
+   public wizVisualization: boolean = false;
+
+   /**
+    * standalone wiz visualization mode
+    */
+   public standaloneVisualization: boolean = false;
+
+   /**
+    * wiz visualization parent sheet.
+    */
+   public visualizationSheet: string;
+
+   /**
+    * Wiz sheet runtime for wiz visualization.
+    */
+   public wizSheetRuntimeId: string;
+
+   /**
+    * The max mode size for the primary assembly in wiz visualization.
+    */
+   public maxModeSize: Dimension = null;
+
+   /**
     * Creates a new instance of <tt>OpenViewsheetEvent</tt>.
     *
     * @param entryId   the asset entry identifier of the viewsheet.
@@ -167,8 +197,17 @@ export class OpenViewsheetEvent implements ViewsheetEvent {
     * @param height    the viewport height of the browser.
     * @param mobile    the flag that indicates if the client is a mobile device.
     * @param userAgent the user agent string of the client browser.
+    * @param meta      the flag that open sheet at metadata.
+    * @param newSheet  the flag that crate new sheet.
+    * @param wizSheet  the flag that sheet is wiz sheet.
+    * @param wizVisualization the flag that sheet is wiz visualization.
+    * @param visualizationSheet the visualization wiz sheet name.
+    * @param wizSheetRuntimeId the visualization sheet runtime id.
     */
-   constructor(entryId: string, width: number, height: number, mobile: boolean, userAgent: string, meta?: boolean, newSheet?: boolean) {
+   constructor(entryId: string, width: number, height: number, mobile: boolean, userAgent: string,
+               meta?: boolean, newSheet?: boolean, wizSheet?: boolean, wizVisualization?: boolean,
+               standaloneVisualization?: boolean, visualizationSheet?: string, wizSheetRuntimeId?: string)
+   {
       this.entryId = entryId;
       this.width = width;
       this.height = height;
@@ -176,6 +215,11 @@ export class OpenViewsheetEvent implements ViewsheetEvent {
       this.userAgent = userAgent;
       this.meta = meta;
       this.newSheet = newSheet;
+      this.wizSheet = wizSheet;
+      this.wizVisualization = wizVisualization;
+      this.standaloneVisualization = standaloneVisualization;
+      this.visualizationSheet = visualizationSheet;
+      this.wizSheetRuntimeId = wizSheetRuntimeId;
    }
 
    /**

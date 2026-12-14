@@ -110,6 +110,8 @@ export class SpinnerActionHandlerDirective extends AbstractActionHandler impleme
          dialog.variableValues =
             VSUtil.getVariableList(this.vsInfo.vsObjects, this.model.absoluteName);
          dialog.runtimeId = this.vsInfo.runtimeId;
+         dialog.socketConnection = this.vsInfo.socketConnection;
+         dialog.assemblyName = this.model.absoluteName;
          dialog.openToScript = openToScript;
          dialog.scriptTreeModel = loadingScriptTreeModel;
          this.modelService.getModel(scriptUri, params).subscribe(res => dialog.scriptTreeModel = res);

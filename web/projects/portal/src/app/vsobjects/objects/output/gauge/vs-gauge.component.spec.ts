@@ -223,7 +223,7 @@ describe("VSGauge", () => {
    });
 
    // Regression coverage for the stylebi-side half of bug-75975: a consumer embedding
-   // <inetsoft-gauge> as a plain custom element (e.g. a third-party host page) had no DOM event to learn when the
+   // <inetsoft-gauge> as a plain custom element (e.g. wiz) had no DOM event to learn when the
    // gauge's underlying <img> (see getSrc()) actually finished loading, only a fixed client-side
    // timeout. AbstractImageComponent.onLoad is the new @Output that makes loaded()'s existing
    // "image settled" signal (already driving this component's own `loading` state) observable

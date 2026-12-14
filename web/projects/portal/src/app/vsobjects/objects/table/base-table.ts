@@ -1226,7 +1226,7 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
       // Build off vsInfo.linkUri (same convention as VSChart.saveImageAs()/getImageUrlPrefix())
       // rather than a "../"-relative path: a relative path resolves against the *hosting page's*
       // origin, which is wrong when this component is mounted as a standalone embed web
-      // component on a completely different origin (e.g. a third-party portal) instead of served
+      // component on a completely different origin (e.g. wiz's portal) instead of served
       // directly by the StyleBI app itself.
       //
       // Guard against vsInfo/linkUri not being populated yet (mirrors VSChart's guard): in the

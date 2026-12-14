@@ -313,6 +313,23 @@ describe("WSPaneComponent — processSetWorksheetInfoCommand", () => {
    });
 });
 
+// Group 7b: SetAgentActiveCommand is ignored [Risk 2]
+// ---------------------------------------------------------------------------
+
+describe("WSPaneComponent -- SetAgentActiveCommand (Bug #82242)", () => {
+
+   // The pairing belongs to the whole Composer tab, so a late per-sheet command must not mark
+   // the worksheet itself.
+   it("should not record per-sheet agent state", async () => {
+      const { comp } = await renderComponent();
+
+      dispatchCommand("SetAgentActiveCommand", { active: true, ownerLabel: "alice" });
+
+      expect((comp.worksheet as any).agentConnected).toBeUndefined();
+      expect((comp.worksheet as any).agentOwnerLabel).toBeUndefined();
+   });
+});
+
 // ---------------------------------------------------------------------------
 // Group 8: processForceNotCloseWorksheetCommand [Risk 2]
 // ---------------------------------------------------------------------------

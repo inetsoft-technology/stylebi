@@ -70,6 +70,7 @@ import { Observable } from "rxjs";
 import { map } from "rxjs/operators";
 import { OpenLibraryAssetEvent } from "../../data/open-libraryAsset-event";
 import { ComposerTabModel } from "../composer-tab-model";
+import { WizService } from "../wiz/services/wiz.service";
 
 const ADD_FOLDER_URI = "../api/composer/asset-tree/add-folder";
 const REMOVE_ASSET_URI = "../api/composer/asset-tree/remove-asset";
@@ -123,8 +124,13 @@ export class AssetTreePane implements OnChanges, OnInit {
                private domService: DomService,
                private http: HttpClient,
                private contextProvider: ContextProvider,
-               private composerRecentService: ComposerRecentService)
+               private composerRecentService: ComposerRecentService,
+               private wizService: WizService)
    {
+   }
+
+   get wizComposer(): boolean {
+      return this.wizService.wizComposer;
    }
 
    ngOnChanges(changes: SimpleChanges) {
