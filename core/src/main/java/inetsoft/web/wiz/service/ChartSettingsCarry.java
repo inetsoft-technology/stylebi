@@ -145,14 +145,16 @@ final class ChartSettingsCarry {
 
    /**
     * The chart title when a user set it: not blank, not the generic "Chart", and not the title the
-    * binding derives for the old chart (what applyGridTitle put there on creation). A re-bind that
+    * binding derives for the old chart (what applyGridTitle put there on creation), from either
+    * its field captions or, for a title stored before captions were used, its raw names. A re-bind that
     * changes a measure would otherwise keep a stale "Sum(x) by y" over an "Average(x)" chart.
     */
-   private static String userSetTitle(ChartVSAssembly chart, ChartVSAssemblyInfo info) {
+   static String userSetTitle(ChartVSAssembly chart, ChartVSAssemblyInfo info) {
       String title = info.getTitleValue();
 
       if(Tool.isEmptyString(title) || "Chart".equals(title) ||
-         title.equals(WizVsService.deriveChartTitle(chart)))
+         title.equals(WizVsService.deriveChartTitle(chart, true)) ||
+         title.equals(WizVsService.deriveChartTitle(chart, false)))
       {
          return null;
       }

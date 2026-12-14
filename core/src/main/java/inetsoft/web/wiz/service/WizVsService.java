@@ -5369,11 +5369,21 @@ public class WizVsService {
     * there's nothing to build from (caller then leaves the default).
     */
    private static String buildGridTitle(DataRef[] measures, DataRef[] cols, DataRef[] rows) {
+      return buildGridTitle(measures, cols, rows, true);
+   }
+
+   /**
+    * @param useCaptions true to name a field by its caption (the title the user gave it) when it
+    *                    has a non-blank one, false to always use the raw {@code toView()} name.
+    */
+   private static String buildGridTitle(DataRef[] measures, DataRef[] cols, DataRef[] rows,
+                                        boolean useCaptions)
+   {
       StringBuilder meas = new StringBuilder();
 
       if(measures != null) {
          for(DataRef m : measures) {
-            String v = m == null ? null : m.toView();
+            String v = m == null ? null : titleName(m, useCaptions);
 
             if(v != null && !v.isEmpty()) {
                if(meas.length() > 0) { meas.append(", "); }
@@ -5388,7 +5398,7 @@ public class WizVsService {
          if(group == null) { continue; }
 
          for(DataRef d : group) {
-            String v = d == null ? null : d.toView();
+            String v = d == null ? null : titleName(d, useCaptions);
 
             if(v != null && !v.isEmpty()) {
                if(dims.length() > 0) { dims.append(", "); }
@@ -5403,6 +5413,25 @@ public class WizVsService {
       return null;
    }
 
+   private static String titleName(DataRef ref, boolean useCaptions) {
+      if(useCaptions) {
+         String caption = null;
+
+         if(ref instanceof VSAggregateRef aggr) {
+            caption = aggr.getCaption();
+         }
+         else if(ref instanceof VSDimensionRef dim) {
+            caption = dim.getCaption();
+         }
+
+         if(caption != null && !caption.isBlank()) {
+            return caption;
+         }
+      }
+
+      return ref.toView();
+   }
+
    /**
     * The binding-derived title ("Sum(amount) by sales_stage") a chart gets when it has no title of its
     * own, or null when its binding offers nothing to derive one from. Gathers refs the same way
@@ -5410,6 +5439,14 @@ public class WizVsService {
     * the measure lives on the size aesthetic, not in getBindingRefs.
     */
    static String deriveChartTitle(ChartVSAssembly chart) {
+      return deriveChartTitle(chart, true);
+   }
+
+   /**
+    * @param useCaptions false to derive from the raw field names, the way a title stored before
+    *                    captions were used (or before a caption edit) was derived.
+    */
+   static String deriveChartTitle(ChartVSAssembly chart, boolean useCaptions) {
       VSChartInfo titleInfo = chart.getVSChartInfo();
 
       if(titleInfo == null) {
@@ -5450,7 +5487,8 @@ public class WizVsService {
       }
 
       return buildGridTitle(
-         chartMeasures.toArray(new DataRef[0]), null, chartDims.toArray(new DataRef[0]));
+         chartMeasures.toArray(new DataRef[0]), null, chartDims.toArray(new DataRef[0]),
+         useCaptions);
    }
 
    /** Set a derived display title on a titled assembly (crosstab/table); no-op on blank input. */
