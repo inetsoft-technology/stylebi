@@ -24,14 +24,19 @@ import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.WorksheetEngine;
 import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.viewsheet.*;
+import inetsoft.uql.asset.internal.ConditionUtil;
 import inetsoft.uql.viewsheet.internal.CrosstabVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.DataVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.DrillFilterInfo;
+import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
 import inetsoft.web.viewsheet.event.VSClearInteractionEvent;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
 import inetsoft.web.viewsheet.service.CoreLifecycleService;
 import org.springframework.stereotype.Service;
 
 import java.security.Principal;
+import java.util.HashSet;
+import java.util.Set;
 
 @Service
 @ClusterProxy
@@ -69,18 +74,38 @@ public class VSClearInteractionService {
     * Returns every chart and crosstab that carries a drill filter to its authored binding and
     * drops the filter. A drill replaces the drilled field as well as filtering, so removing the
     * conditions alone would leave a chart showing the lower level unfiltered; the binding is
-    * therefore taken back from the viewsheet as it was opened.
+    * therefore taken back from the viewsheet as it was opened. The filter is kept on the
+    * component that was drilled, but the drill also replaced the field of every other drill
+    * enabled chart and crosstab over the same source (see VSDrillHandler), and those carry no
+    * filter, so they are restored too.
     *
     * @return true if anything was cleared.
     */
    private boolean clearDrillFilters(RuntimeViewsheet rvs) {
       Viewsheet vs = rvs.getViewsheet();
       Viewsheet original = rvs.getOriginalViewsheet();
+      Set<String> sources = new HashSet<>();
+
+      for(Assembly assembly : vs.getAssemblies(true)) {
+         if(assembly instanceof DrillFilterVSAssembly &&
+            ((DrillFilterVSAssembly) assembly).hasDrillFilter())
+         {
+            sources.add(ConditionUtil.getAssemblySource(assembly));
+         }
+      }
+
       boolean cleared = false;
 
       for(Assembly assembly : vs.getAssemblies(true)) {
-         if(!(assembly instanceof DrillFilterVSAssembly) ||
-            !((DrillFilterVSAssembly) assembly).hasDrillFilter())
+         if(!(assembly instanceof DrillFilterVSAssembly)) {
+            continue;
+         }
+
+         boolean filtered = ((DrillFilterVSAssembly) assembly).hasDrillFilter();
+
+         // an assembly drilled along with a filtered one, over the same source
+         if(!filtered && (!sources.contains(ConditionUtil.getAssemblySource(assembly)) ||
+            ConditionUtil.getAssemblySource(assembly) == null || !isDrillEnabled((DrillFilterVSAssembly) assembly)))
          {
             continue;
          }
@@ -114,6 +139,13 @@ public class VSClearInteractionService {
       }
 
       return cleared;
+   }
+
+   /** Whether the component follows drills of others; same rule as VSDrillHandler. */
+   private static boolean isDrillEnabled(DrillFilterVSAssembly assembly) {
+      VSAssemblyInfo info = assembly.getVSAssemblyInfo();
+
+      return !(info instanceof DataVSAssemblyInfo) || ((DataVSAssemblyInfo) info).isDrillEnabled();
    }
 
    private final CoreLifecycleService coreLifecycleService;

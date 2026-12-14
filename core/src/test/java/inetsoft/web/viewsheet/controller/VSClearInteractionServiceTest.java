@@ -33,6 +33,7 @@ import inetsoft.uql.XCondition;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.asset.ColumnRef;
+import inetsoft.uql.asset.SourceInfo;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.*;
@@ -213,13 +214,23 @@ class VSClearInteractionServiceTest {
                   "Home must not turn annotations back on for a user who turned them off");
    }
 
+   /**
+    * The live path: a drill filter on the chart also replaces the date field of a crosstab over
+    * the same source (VSDrillHandler), and the crosstab itself carries no filter.
+    */
    @Test
-   void clearFiltersReturnsADrilledCrosstabToTheOpenedDateLevel() throws Exception {
+   void clearFiltersReturnsACrosstabDrilledAlongWithTheChartToTheOpenedDateLevel() throws Exception {
       Viewsheet vs = new Viewsheet();
       java.lang.reflect.Field ws = Viewsheet.class.getDeclaredField("ws");
       ws.setAccessible(true);
       ws.set(vs, new inetsoft.uql.asset.Worksheet());
+      SourceInfo source = new SourceInfo(inetsoft.uql.util.XSourceInfo.ASSET, null, "T1");
+      ChartVSAssembly chart0 = new ChartVSAssembly(vs, "Chart1");
+      chart0.setSourceInfo((SourceInfo) source.clone());
+      chart0.getVSChartInfo().addXField(dateDim(XConstants.MONTH_DATE_GROUP));
+      vs.addAssembly(chart0);
       CrosstabVSAssembly x = new CrosstabVSAssembly(vs, "Crosstab1");
+      x.setSourceInfo((SourceInfo) source.clone());
       x.getVSCrosstabInfo().setDesignRowHeaders(new DataRef[] { crossDim(XConstants.MONTH_DATE_GROUP) });
       vs.addAssembly(x);
       AssetEntry entry = new AssetEntry(
@@ -229,24 +240,22 @@ class VSClearInteractionServiceTest {
       rvs = new RuntimeViewsheet(entry, vs, ThreadContext.getPrincipal(),
                                  repository(), mock(WorksheetService.class), null, true);
       rvs.setID("bug-84063");
+      ChartVSAssembly chart = (ChartVSAssembly) rvs.getViewsheet().getAssembly("Chart1");
       CrosstabVSAssembly live = (CrosstabVSAssembly) rvs.getViewsheet().getAssembly("Crosstab1");
+
+      drillFilter(chart);
       live.getVSCrosstabInfo().setDesignRowHeaders(new DataRef[] { crossDim(XConstants.DAY_DATE_GROUP) });
-      Condition cond = new Condition(XSchema.STRING);
-      cond.setOperation(XCondition.EQUAL_TO);
-      cond.addValue("2024-10");
-      ConditionList list = new ConditionList();
-      list.append(new ConditionItem(new ColumnRef(new AttributeRef(null, "Date")), cond, 0));
-      ((CrosstabVSAssemblyInfo) live.getInfo()).getDrillFilterInfo()
-         .setDrillFilterConditionList("Date", list);
-      assertTrue(live.hasDrillFilter());
+      live.getVSCrosstabInfo().setRuntimeRowHeaders(new DataRef[] { crossDim(XConstants.DAY_DATE_GROUP) });
+      assertFalse(live.hasDrillFilter());
 
       clear();
 
       CrosstabVSAssembly after = (CrosstabVSAssembly) rvs.getViewsheet().getAssembly("Crosstab1");
-      assertFalse(after.hasDrillFilter());
       assertEquals(XConstants.MONTH_DATE_GROUP,
                    ((VSDimensionRef) after.getVSCrosstabInfo().getDesignRowHeaders()[0]).getDateLevel(),
-                   "Bug #84063: a drilled crosstab must return to the opened date level");
+                   "Bug #84063: a crosstab drilled along with the chart must return to Month");
+      assertEquals(XConstants.MONTH_DATE_GROUP, xLevel(
+         (ChartVSAssembly) rvs.getViewsheet().getAssembly("Chart1")));
    }
 
    /** A repository whose users have an empty bookmark set, so Home has no stored bookmark. */
