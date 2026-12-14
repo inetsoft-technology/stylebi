@@ -25,11 +25,13 @@ import inetsoft.report.composition.WorksheetEngine;
 import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.asset.internal.ConditionUtil;
+import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.internal.CrosstabVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.DataVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.DrillFilterInfo;
 import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
 import inetsoft.web.viewsheet.event.VSClearInteractionEvent;
+import inetsoft.web.viewsheet.model.VSActiveStates;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
 import inetsoft.web.viewsheet.service.CoreLifecycleService;
 import org.springframework.stereotype.Service;
@@ -103,9 +105,18 @@ public class VSClearInteractionService {
 
          boolean filtered = ((DrillFilterVSAssembly) assembly).hasDrillFilter();
 
+         // a level change without a filter (drill up from the top)
+         DrillFilterInfo info = DrillFilterInfo.of(assembly);
+         boolean levelChanged = info != null && info.getBaseBinding() != null &&
+            VSActiveStates.levelText(info.getBaseBinding(), assembly instanceof ChartVSAssembly ?
+               ((ChartVSAssembly) assembly).getVSChartInfo() :
+               ((CrosstabVSAssembly) assembly).getVSCrosstabInfo()) != null;
+
          // an assembly drilled along with a filtered one, over the same source
-         if(!filtered && (!sources.contains(ConditionUtil.getAssemblySource(assembly)) ||
-            ConditionUtil.getAssemblySource(assembly) == null || !isDrillEnabled((DrillFilterVSAssembly) assembly)))
+         if(!filtered && !levelChanged &&
+            (!sources.contains(ConditionUtil.getAssemblySource(assembly)) ||
+            ConditionUtil.getAssemblySource(assembly) == null ||
+            !isDrillEnabled((DrillFilterVSAssembly) assembly)))
          {
             continue;
          }
@@ -116,7 +127,14 @@ public class VSClearInteractionService {
          if(assembly instanceof ChartVSAssembly) {
             ChartVSAssembly chart = (ChartVSAssembly) assembly;
 
-            if(authored instanceof ChartVSAssembly) {
+            // the binding from before the drill; the authored one only when it was not recorded
+            // (the runtime date level is not part of the authored copy)
+            Object base = chart.getChartInfo().getDrillFilterInfo().getBaseBinding();
+
+            if(base instanceof VSChartInfo) {
+               chart.getChartInfo().setVSChartInfo((VSChartInfo) ((VSChartInfo) base).clone());
+            }
+            else if(authored instanceof ChartVSAssembly) {
                chart.getChartInfo().setVSChartInfo(
                   ((ChartVSAssembly) authored).getVSChartInfo().clone());
             }
@@ -128,7 +146,13 @@ public class VSClearInteractionService {
          else if(assembly instanceof CrosstabVSAssembly) {
             CrosstabVSAssembly crosstab = (CrosstabVSAssembly) assembly;
 
-            if(authored instanceof CrosstabVSAssembly) {
+            Object base =
+               ((CrosstabVSAssemblyInfo) crosstab.getInfo()).getDrillFilterInfo().getBaseBinding();
+
+            if(base instanceof VSCrosstabInfo) {
+               crosstab.setVSCrosstabInfo((VSCrosstabInfo) ((VSCrosstabInfo) base).clone());
+            }
+            else if(authored instanceof CrosstabVSAssembly) {
                crosstab.setVSCrosstabInfo(
                   (VSCrosstabInfo) ((CrosstabVSAssembly) authored).getVSCrosstabInfo().clone());
             }

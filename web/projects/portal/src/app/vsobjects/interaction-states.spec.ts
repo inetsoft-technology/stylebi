@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { clearState, clearStates, distinctStates } from "./interaction-states";
+import { clearState, clearStates, dashboardStates, distinctStates } from "./interaction-states";
 
 describe("interaction states (#83893)", () => {
    const drill = { kind: "drill", text: "Year = 2023", scope: "dashboard" };
@@ -43,6 +43,31 @@ describe("interaction states (#83893)", () => {
          "/events/vs/clear-interactions", "/events/vschart/brush", "/events/vschart/zoom"]);
       expect(client.sendEvent.mock.calls[1][1].chartName).toBe("Chart1");
       expect(client.sendEvent.mock.calls[2][1].chartName).toBe("Chart2");
+   });
+
+   it("clears a drill level together with the drill filter, as one state", () => {
+      const level = { kind: "level", text: "Quarter(ORDER_DATE)", scope: "dashboard" };
+      const withLevel: any[] = [{ absoluteName: "Chart1", activeStates: [drill, level] }];
+      expect(distinctStates(withLevel).map(s => s.kind)).toEqual(["drill"]);
+   });
+
+   it("lists a level change without a filter and clears it through the drill event", () => {
+      const level = { kind: "level", text: "Quarter(ORDER_DATE)", scope: "dashboard" };
+      const only: any[] = [{ absoluteName: "Chart1", activeStates: [level] }];
+      const states = distinctStates(only);
+      expect(states.length).toBe(1);
+
+      const client: any = { sendEvent: vi.fn() };
+      clearStates(client, only, states);
+      expect(client.sendEvent).toHaveBeenCalledTimes(1);
+      expect(client.sendEvent.mock.calls[0]).toEqual(
+         ["/events/vs/clear-interactions", { kind: "drill" }]);
+   });
+
+   it("leaves a chart's own zoom and exclusion out of the dashboard Clear filters", () => {
+      expect(dashboardStates(objects).map(s => s.kind)).toEqual(["drill", "brush"]);
+      expect(dashboardStates([{ absoluteName: "Chart2", activeStates: [zoom, exclude] } as any]))
+         .toEqual([]);
    });
 
    it("ignores a brush whose source chart is gone", () => {
