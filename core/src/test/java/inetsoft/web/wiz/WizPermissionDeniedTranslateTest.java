@@ -197,6 +197,14 @@ class WizPermissionDeniedTranslateTest {
          .andExpect(jsonPath("$.remediation.actor").value("stylebi_admin"))
          .andExpect(jsonPath("$.remediation.retry").value(false))
          .andExpect(jsonPath("$.required[0].name").value("Physical Table"));
+      mvc.perform(get("/t").param("k", "freeformsql"))
+         .andExpect(status().isForbidden())
+         .andExpect(jsonPath("$.error").value("permission_denied"))
+         .andExpect(jsonPath("$.code").value("FREE_FORM_SQL_DENIED"))
+         .andExpect(jsonPath("$.message").value(
+            org.hamcrest.Matchers.containsString("Free Form SQL")))
+         .andExpect(jsonPath("$.remediation.actor").value("stylebi_admin"))
+         .andExpect(jsonPath("$.required[0].name").value("Free Form SQL"));
       // a SecurityException that is neither keeps the legacy answer
       mvc.perform(get("/t").param("k", "other"))
          .andExpect(status().isForbidden())
@@ -212,6 +220,14 @@ class WizPermissionDeniedTranslateTest {
       assertFalse(d.toBody().toString().contains("Principal["));
    }
 
+   @Test
+   void freeFormSqlDeniedNamesThePermissionNotTheGenericComposerText() {
+      WizPermissionDeniedException d = WizPermissionDeniedException.freeFormSqlDenied();
+      assertEquals(WizPermissionDeniedException.Code.FREE_FORM_SQL_DENIED, d.getCode());
+      assertSame(d, WizPermissionDeniedException.translate(d));
+      assertTrue(d.getMessage().contains("Free Form SQL"), d.getMessage());
+   }
+
    @RestController
    static class Thrower {
       @GetMapping("/t")
@@ -224,6 +240,8 @@ class WizPermissionDeniedTranslateTest {
                Catalog.getCatalog().getString("composer.authorization.permissionDenied"));
          case "physical":
             throw WizPermissionDeniedException.physicalTableDenied();
+         case "freeformsql":
+            throw WizPermissionDeniedException.freeFormSqlDenied();
          default:
             throw new SecurityException("other");
          }

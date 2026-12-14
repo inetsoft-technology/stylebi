@@ -498,6 +498,11 @@ class WorksheetTableServicePermissionTest {
       // recorded as a failed table — the table must not be built.
       WorksheetTableResponse table = only(deps.service().createTables(request, USER));
       assertFalse(table.isSuccess());
+      // The refusal names the missing Free Form SQL permission, not the generic Visual Composer
+      // text (Bug #84017).
+      assertTrue(table.getErrorMessage().contains("Free Form SQL"), table.getErrorMessage());
+      assertFalse(table.getErrorMessage().contains("permission to use Visual Composer"),
+                  table.getErrorMessage());
 
       // Denial must short-circuit before buildSqlTable resolves/executes anything.
       verifyNoInteractions(deps.metadataApiService);

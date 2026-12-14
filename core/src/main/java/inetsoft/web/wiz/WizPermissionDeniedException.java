@@ -53,6 +53,8 @@ public class WizPermissionDeniedException extends SecurityException {
       ACTION_DENIED,
       /** The user lacks the Physical Table action, so cannot add a database table to a worksheet. */
       PHYSICAL_TABLE_DENIED,
+      /** The user lacks the Free Form SQL action, so cannot add or edit a SQL query table. */
+      FREE_FORM_SQL_DENIED,
       /** The user cannot write into a folder, for example to save a chart there. */
       FOLDER_WRITE_DENIED,
       ENTRY_READ_DENIED,
@@ -129,6 +131,20 @@ public class WizPermissionDeniedException extends SecurityException {
          Actor.STYLEBI_ADMIN, "Enterprise Manager > Settings > Security > Actions",
          List.of(Map.of("kind", "stylebi_permission", "name", "Physical Table",
                         "label", "Physical Table (ACCESS)")),
+         null);
+   }
+
+   /** The user lacks the Free Form SQL action that a SQL query table needs. */
+   public static WizPermissionDeniedException freeFormSqlDenied() {
+      return new WizPermissionDeniedException(
+         Code.FREE_FORM_SQL_DENIED,
+         "You do not have the Free Form SQL permission this action needs. Ask a StyleBI " +
+            "administrator to grant your role ACCESS on Free Form SQL in Enterprise Manager " +
+            "(Settings > Security > Actions > Visual Composer > Free Form SQL). Retrying will " +
+            "not help.",
+         Actor.STYLEBI_ADMIN, "Enterprise Manager > Settings > Security > Actions",
+         List.of(Map.of("kind", "stylebi_permission", "name", "Free Form SQL",
+                        "label", "Free Form SQL (ACCESS)")),
          null);
    }
 

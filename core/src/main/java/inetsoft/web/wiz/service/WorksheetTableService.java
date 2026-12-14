@@ -58,6 +58,7 @@ import inetsoft.web.composer.ws.LayoutGraphService;
 import inetsoft.web.composer.ws.joins.InnerJoinService;
 import inetsoft.web.portal.controller.database.DataSourceService;
 import inetsoft.web.portal.controller.database.QueryManagerService;
+import inetsoft.web.wiz.WizPermissionDeniedException;
 import inetsoft.web.wiz.model.*;
 import inetsoft.web.wiz.model.osi.*;
 import inetsoft.web.wiz.request.GetDatabaseTableMetaRequest;
@@ -1399,8 +1400,7 @@ public class WorksheetTableService {
       if("sql query table".equals(tableType) &&
          !securityEngine.checkPermission(user, ResourceType.FREE_FORM_SQL, "*", ResourceAction.ACCESS))
       {
-         throw new SecurityException(Catalog.getCatalog().getString(
-            "composer.authorization.permissionDenied"));
+         throw WizPermissionDeniedException.freeFormSqlDenied();
       }
 
       // Refused before a builder runs the SQL or requests the endpoint for a table it could not

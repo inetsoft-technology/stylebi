@@ -5373,8 +5373,7 @@ public class WorksheetAgentController {
       // mirroring the check performed for the SQL query dialog (SQLQueryDialogController /
       // SQLQueryDialogService).
       if(!securityEngine.checkPermission(user, ResourceType.FREE_FORM_SQL, "*", ResourceAction.ACCESS)) {
-         throw new SecurityException(
-            Catalog.getCatalog().getString("composer.authorization.permissionDenied"));
+         throw WizPermissionDeniedException.freeFormSqlDenied();
       }
 
       if(table == null || table.isBlank()) {
@@ -7252,8 +7251,7 @@ public class WorksheetAgentController {
       // mirroring the check performed for the SQL query dialog (SQLQueryDialogController /
       // SQLQueryDialogService).
       if(!securityEngine.checkPermission(user, ResourceType.FREE_FORM_SQL, "*", ResourceAction.ACCESS)) {
-         throw new SecurityException(
-            Catalog.getCatalog().getString("composer.authorization.permissionDenied"));
+         throw WizPermissionDeniedException.freeFormSqlDenied();
       }
 
       // Verify READ permission on the datasource before resolving/querying it,
