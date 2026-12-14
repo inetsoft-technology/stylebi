@@ -51,6 +51,12 @@ $ineticons-map: map.merge($ineticons-base-map, (
   }
 }
 
+// Modern look: the help link directive puts help-question-mark-icon on every help button, so one
+// override restyles them all with the thinner glyph. Classic keeps the original.
+.viz-shell .help-question-mark-icon::before {
+  content: unicode(map.get($ineticons-map, help-circle-icon));
+}
+
 .auto-refresh-true {
   color: #66cc99;
 }
