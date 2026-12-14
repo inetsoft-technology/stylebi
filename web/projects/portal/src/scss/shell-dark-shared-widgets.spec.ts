@@ -493,10 +493,11 @@ describe("colour palette popover (PR18 Task 3)", () => {
                .toBe("border: 1px solid var(--inet-default-border-color); box-shadow: var(--inet-shadow-medium);");
          });
 
-         it("leaves palettes inside a dropdown pane alone", () => {
+         it("leaves palettes inside a dropdown pane to the pane's edge, with no shadow", () => {
             const edge = indexOf(EDGE);
             const inPane = indexOf(IN_PANE);
-            expect(compiled[inPane].body).toBe(`border: 0; ${LIGHT_SHADOW}`);
+            // the pane draws the only edge; the restored light shadow smudged inside the dark pane (S6)
+            expect(compiled[inPane].body).toBe("border: 0; box-shadow: none;");
             expect(inPane, "the dropdown-pane rule comes after the edge rule").toBeGreaterThan(edge);
 
             const scoped = rulesOf(encapsulateStyle(css, "c"));
