@@ -78,7 +78,7 @@
 
 ## Order
 
-Task 1 (Localization map: undo copy, rename crash) → 2 (RT localization core) → 3 (translator through the RT builders) → 4 (chart and preview wiring, test bundle) → 5 (browser: seeded rule names) → 6 (Localization pane) → 7 (prune on apply, rich undo) → 8 (assembly rename) → 9 (worksheet transformer) → 10 (series keys follow the plot) → 11 (auto title in runs) → 12 (script write, read, re-match) → 13 (dialog note) → 14 (bookmarks) → 15 (verification, hand check).
+Task 1 (Localization map: undo copy, rename crash) → 2 (RT localization core) → 3 (translator through the RT builders) → 4 (chart and preview wiring, test bundle) → 5 (browser: seeded rule names) → 6 (Localization pane) → 7 (prune on apply, rich undo) → 8 (assembly rename) → 9 (worksheet transformer) → 10 (series keys follow the plot) → 11 (auto title in runs) → 12 (script write, read, re-match) → 13 (dialog note) → 14 (bookmarks) → 15 (verification, hand check) → 16 (investigation: text IDs saved by a multi-tenant org admin; its code trace may run any time, in the background).
 
 ### Task 1: The Localization map: each checkpoint owns a copy, and a rename no longer crashes (C7, C8, C16 for plain charts)
 
@@ -556,3 +556,27 @@ Expected: PASS.
   - script write and read, the dialog note and the "set by script" mark;
   - a rebinding that moves the auto text; a formula change keeping a bound word's colour.
 - [ ] **Step 5:** One fix wave if needed, a scoped re-review and a live re-check. Archive the SDD workspace to `E:/Temp/rich-title-s7-2026-12-14/sdd-archive/`.
+
+### Task 16: Investigation: does saving the dashboard property dialog as a multi-tenant org admin wipe every text ID?
+
+Owner request, 2026-12-14. Pre-existing, and not part of the slice: no product code changes in this task.
+
+**Files:** report `E:/Temp/rich-title-s7-2026-12-14/investigation-localization-wipe.md`; no worktree changes.
+
+- [ ] **Step 1: Code trace (read-only; may run any time, in the background).**
+  - In `ViewsheetPropertyDialogService`, `getViewsheetInfo` (:124) builds the Localization pane only for a site admin, with security off, or without multi-tenancy (~270). `setViewsheetInfo` (~526-536) removes every key, then re-adds the pane's list only when the pane model is present. Confirm both on this branch and on `origin/main`.
+  - In the browser dialog, find what the save request carries for `localizationPane` when the open model had none: omitted, null, or the opened model's.
+  - Find whether any other path writes the keys back, or keeps them, on that save.
+  - Answer: which users, which settings, and whether the wipe follows.
+- [ ] **Step 2: Live check (after Task 15's hand check, same :18380 server and private home).**
+  - First record the private home's multi-tenancy and security settings. Turn on only what the check needs, and restore everything afterwards.
+  - Give a dashboard copy in `Rich Title S7/` (or an org-owned copy, as multi-tenancy needs) two text IDs.
+  - As an organization admin who is not a site admin, open Viewsheet Properties, change only the description, and press OK.
+  - Reopen as a user who sees the Localization pane, and record whether the text IDs remain. Repeat the same steps as a site admin, as the control.
+- [ ] **Step 3: Report.** Confirmed or not, with:
+  - the code path and line references (branch and `origin/main`);
+  - the live evidence;
+  - the affected branches;
+  - a recommended fix, for example leaving the keys untouched when the save carries no pane.
+
+  The controller gives the report to the owner and asks whether to file a Redmine bug. Nothing is filed without the owner's go-ahead.
