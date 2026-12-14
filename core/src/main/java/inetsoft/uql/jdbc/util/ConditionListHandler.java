@@ -1078,7 +1078,7 @@ public class ConditionListHandler {
       // compareAsDouble is set only for a column that is a worksheet expression, whether the
       // field is the expression text or a qualified field of a table derived from it
       if(field == null || !field.isCompareAsDouble() || !isCastToDoubleDatabase() ||
-         field.isSqlTypeSet() || isDb2() && field.isDeclaredFloat() ||
+         field.isSqlTypeSet() ||
          XExpression.SUBQUERY.equals(field.getType()) || XExpression.VALUE.equals(field.getType()))
       {
          return field;

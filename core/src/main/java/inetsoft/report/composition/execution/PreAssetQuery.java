@@ -5111,7 +5111,6 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
             // only let a Float value be bound as a decimal per the columns it is built on
             field.setFloatAsDecimal(isFloatAsDecimal(column));
             field.setFloatAsReal(isAllRealExpression(column));
-            field.setDeclaredFloat(XSchema.FLOAT.equals(column.getDataType()));
             field.setCompareAsDouble(true);
          }
          // A mirror table (e.g. the runtime mirror a viewsheet selection is set on) refers to
@@ -5120,7 +5119,6 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          else if(getMirroredExpression(column) != null) {
             field.setFloatAsDecimal(isFloatAsDecimal(getMirroredExpression(column)));
             field.setFloatAsReal(isAllRealExpression(getMirroredExpression(column)));
-            field.setDeclaredFloat(XSchema.FLOAT.equals(column.getDataType()));
             field.setCompareAsDouble(true);
          }
          // The output of an aggregate is not a database column either: its sqlType is the

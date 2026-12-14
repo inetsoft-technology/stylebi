@@ -280,19 +280,6 @@ public class XExpression implements Cloneable, Serializable, XMLSerializable {
       this.compareAsDouble = compareAsDouble;
    }
 
-   /**
-    * Check if this expression is declared as float. DB2 types such an expression as REAL (e.g.
-    * CAST(x AS REAL)) or as a decimal, and compares a parameter marker by the expression's type,
-    * so it is not cast to double: the cast widens a REAL (0.1f to 0.10000000149011612) and then
-    * never equals the Double of the value (Bug #83055). Read by ConditionListHandler only.
-    */
-   public boolean isDeclaredFloat() {
-      return declaredFloat;
-   }
-
-   public void setDeclaredFloat(boolean declaredFloat) {
-      this.declaredFloat = declaredFloat;
-   }
 
    /**
     * Check if this expression is written as CAST(CAST(expression AS DECFLOAT(34)) AS DOUBLE)
@@ -568,7 +555,6 @@ public class XExpression implements Cloneable, Serializable, XMLSerializable {
    private boolean floatAsDecimal; // bind a Float value as a decimal, see isFloatAsDecimal()
    private boolean floatAsReal; // widen a Float value, see isFloatAsReal()
    private boolean castToDouble; // see isCastToDouble()
-   private boolean declaredFloat; // not cast to double on DB2, see isDeclaredFloat()
    private boolean compareAsDouble; // compare a Double value in double space, see isCompareAsDouble()
 
    private static Vector opList = new Vector();

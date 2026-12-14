@@ -360,6 +360,125 @@ public class JDBCHandler extends XHandler {
       }
    }
 
+   private static final String DB2_CAST_PREFIX = "CAST(CAST(";
+   private static final String DB2_CAST_SUFFIX = " AS DECFLOAT(34)) AS DOUBLE)";
+
+   /**
+    * Bug #83055: the condition on a worksheet expression is written as
+    * CAST(CAST(expr AS DECFLOAT(34)) AS DOUBLE) (bug #83008, see SQLHelper#castToDoubleSql) so a
+    * Double is compared in double space with a high-scale decimal. When DB2 types expr as REAL
+    * (CAST(x AS REAL), REAL(x), FLOAT(24), CASE ... REAL), the cast compares the widened REAL
+    * (0.1f is 0.10000000149011612) with the Double and finds no row. The expression's type is
+    * only known to the database, so the statement is prepared with the casts removed and the
+    * parameter marker that follows each cast is looked up: a marker typed REAL means expr is a
+    * REAL, and that cast is dropped (DB2 then converts the parameter to REAL). Every other cast
+    * is kept as it is, and the sql is returned unchanged if anything about it is unclear.
+    */
+   static String uncastRealOperands(Connection conn, String sql) {
+      if(sql == null || !sql.contains(DB2_CAST_SUFFIX) || !sql.contains(DB2_CAST_PREFIX)) {
+         return sql;
+      }
+
+      try {
+         List<int[]> casts = new ArrayList<>(); // outer start, inner expression start, end
+         int from = 0;
+         int pos;
+
+         while((pos = sql.indexOf(DB2_CAST_SUFFIX, from)) >= 0) {
+            int depth = 0;
+            int i = pos - 1;
+
+            for(; i >= 0; i--) {
+               char c = sql.charAt(i);
+
+               if(c == ')') {
+                  depth++;
+               }
+               else if(c == '(') {
+                  if(depth == 0) {
+                     break;
+                  }
+
+                  depth--;
+               }
+            }
+
+            int outer = i - 9;
+
+            if(i < 9 || !sql.startsWith(DB2_CAST_PREFIX, outer)) {
+               return sql;
+            }
+
+            casts.add(new int[] { outer, i + 1, pos + DB2_CAST_SUFFIX.length() });
+            from = pos + DB2_CAST_SUFFIX.length();
+         }
+
+         // a statement with the casts replaced by their expression, to read the marker types
+         StringBuilder plain = new StringBuilder();
+         int last = 0;
+
+         for(int[] cast : casts) {
+            plain.append(sql, last, cast[0]).append(sql, cast[1], cast[2] - DB2_CAST_SUFFIX.length());
+            last = cast[2];
+         }
+
+         plain.append(sql.substring(last));
+         String probe = plain.toString();
+         List<Boolean> remove = new ArrayList<>();
+
+         try(PreparedStatement stmt = conn.prepareStatement(probe)) {
+            ParameterMetaData meta = stmt.getParameterMetaData();
+
+            for(int[] cast : casts) {
+               // the first marker after the cast, outside a quoted text
+               int marker = -1;
+               boolean quoted = false;
+               int count = 0;
+
+               for(int k = 0; k < sql.length(); k++) {
+                  char c = sql.charAt(k);
+
+                  if(c == '\'') {
+                     quoted = !quoted;
+                  }
+                  else if(c == '?' && !quoted) {
+                     if(k >= cast[2]) {
+                        marker = count + 1;
+                        break;
+                     }
+
+                     count++;
+                  }
+               }
+
+               remove.add(marker > 0 && meta.getParameterType(marker) == Types.REAL);
+            }
+         }
+
+         if(!remove.contains(Boolean.TRUE)) {
+            return sql;
+         }
+
+         StringBuilder result = new StringBuilder();
+         last = 0;
+
+         for(int n = 0; n < casts.size(); n++) {
+            if(remove.get(n)) {
+               int[] cast = casts.get(n);
+               result.append(sql, last, cast[0]).append(sql, cast[1], cast[2] - DB2_CAST_SUFFIX.length());
+               last = cast[2];
+            }
+         }
+
+         result.append(sql.substring(last));
+         return result.toString();
+      }
+      catch(Throwable ex) {
+         LOG.debug("The type of the cast operands is not available", ex);
+         return sql;
+      }
+   }
+
    /**
     * Get the text a number is bound with on DB2 (the parameter is bound as a string).
     * <p>
@@ -916,6 +1035,13 @@ public class JDBCHandler extends XHandler {
                }
 
                String tsql = (String) SQLTypes.convert(sql, translations);
+
+               if(!isproc && vars.size() > 0 &&
+                  xds.getDatabaseType() == JDBCDataSource.JDBC_DB2)
+               {
+                  tsql = uncastRealOperands(conn, tsql);
+               }
+
                stmt = isproc ? conn.prepareCall(tsql) :
                   vars.size() > 0 ? conn.prepareStatement(tsql) :
                   conn.createStatement();
