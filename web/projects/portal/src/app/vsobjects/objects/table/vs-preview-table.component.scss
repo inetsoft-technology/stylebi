@@ -40,3 +40,39 @@
 .preview-table-dialog .modal-dialog {
   max-width: 90%;
 }
+
+// Modern shell only (#84066): the dialog fits its table instead of spanning 90% of the window, and
+// the default table look (no dashboard table style applied) loses the full grid: uppercase column
+// headers over a strong rule, row dividers, light banding. A table style the dashboard applied
+// (.table-style-applied) and the cell formats inline on th/td keep winning. The main look
+// (body without .viz-shell) is untouched.
+.viz-shell .preview-table-dialog {
+  .modal-dialog {
+    width: fit-content;
+    min-width: 480px;
+  }
+
+  .vs-preview-table-body .preview-table:not(.table-style-applied) {
+    table, th, td {
+      border: 0;
+    }
+
+    th {
+      background-color: transparent;
+      border-bottom: 2px solid var(--inet-shell-border-strong);
+      color: var(--inet-shell-text-muted);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: .05em;
+      text-transform: uppercase;
+    }
+
+    td {
+      border-bottom: 1px solid var(--inet-shell-border-default);
+    }
+
+    tbody tr:nth-child(even) td {
+      background-color: var(--inet-shell-surface-subtle);
+    }
+  }
+}
