@@ -67,15 +67,15 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          {
             id: () => "chart legend-properties",
             label: () => "_#(js:Legend Properties)...",
-            icon: () => "fa fa-slider",
+            icon: () => this.model.vizModern ? "setting-icon" : "fa fa-slider",
             enabled: () => true,
             visible: () => this.legendSelected && !this.isPopComponent() && !this.mobileDevice &&
                this.isActionVisibleInViewer("Legend Properties") && !this.annotationsSelected
          },
          {
             id: () => "chart properties",
-            label: () => "_#(js:Properties)...",
-            icon: () => "fa fa-slider",
+            label: () => this.model.vizModern ? "_#(js:Chart Properties)..." : "_#(js:Properties)...",
+            icon: () => this.model.vizModern ? "setting-icon" : "fa fa-slider",
             enabled: () => true,
             visible: () => this.isActionVisibleInViewer("Properties") && !this.annotationsSelected
                && !this.isPopComponent() && !this.mobileDevice
@@ -83,7 +83,7 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          {
             id: () => "chart title-properties",
             label: () => "_#(js:Title Properties)...",
-            icon: () => "fa fa-sliders",
+            icon: () => this.model.vizModern ? "setting-icon" : "fa fa-sliders",
             enabled: () => true,
             visible: () => this.titleSelected && !this.isPopComponent() && !this.mobileDevice &&
                this.isActionVisibleInViewer("Title Properties") && !this.annotationsSelected
@@ -108,7 +108,7 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          {
             id: () => "chart show-title",
             label: () => "_#(js:Show Chart Title)",
-            icon: () => "eye-off-icon",
+            icon: () => this.model.vizModern ? "eye-icon" : "eye-off-icon",
             enabled: () => true,
             visible: () => !this.model.titleVisible && !this.model.titleHidden && !this.isPopComponent() && !this.mobileDevice &&
                this.isActionVisibleInViewer("Show Title") && !this.annotationsSelected
@@ -211,7 +211,7 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          {
             id: () => "chart highlight",
             label: () => this.highlightLabel,
-            icon: () => "fa fa-filter",
+            icon: () => this.model.vizModern ? "highlight-values-icon" : "fa fa-filter",
             enabled: () => true,
             visible: () => this.chartHighlightVisible()
          },
@@ -236,7 +236,7 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          {
             id: () => "chart conditions",
             label: () => "_#(js:Conditions)...",
-            icon: () => "fa fa-filter",
+            icon: () => this.model.vizModern ? "filter-conditions-icon" : "fa fa-filter",
             enabled: () => true,
             visible: () => this.composer && !this.annotationsSelected && !this.isPopComponent() &&
                (!this.model.cubeType || this.model.worksheetCube)
@@ -244,7 +244,7 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          {
             id: () => "chart filter",
             label: () => "_#(js:Filter)",
-            icon: () => "fa fa-filter",
+            icon: () => this.model.vizModern ? "chart-funnel-icon" : "fa fa-filter",
             enabled: () => this.filterEnabled,
             visible: () => this.filterVisible && !this.isPopComponent() &&
                this.isActionVisibleInViewer("Filter") && !this.annotationsSelected
@@ -252,7 +252,7 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          {
             id: () => "chart date-comparison",
             label: () => "_#(js:Date Comparison)...",
-            icon: () => "fa fa-filter",
+            icon: () => this.model.vizModern ? "calendar-double-icon" : "fa fa-filter",
             enabled: () => true,
             visible: () => this.dateComparisonVisible() && !this.annotationsSelected &&
                !this.isPopComponent() && this.isActionVisibleInViewer("Date Comparison")
@@ -337,7 +337,7 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
             label: () => "_#(js:composer.vs.action.helperText.menuAction.chart)",
             icon: () => "edit-icon",
             enabled: () => false,
-            visible: () => this.menuActionHelperTextVisible,
+            visible: () => this.menuActionHelperTextVisible && !this.model.vizModern,
             classes: () => "helper-text"
          }
       ]));
@@ -390,7 +390,114 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          }
       ]));
 
-      return super.createMenuActions(groups);
+      return this.model.vizModern ? this.arrangeModernMenu(super.createMenuActions(groups)) :
+         super.createMenuActions(groups);
+   }
+
+   /**
+    * Modern: right-click and the kebab sort what can be done by scope. What the click landed on
+    * comes first, verbs first and that target's own Properties last; the whole chart's commands
+    * follow, split by function with dividers; the toolbar's own setting is last. The selection
+    * verbs are added with the ids of their strip twins, so whatever the strip already shows is
+    * left out of the kebab. Classic menus are untouched.
+    */
+   private arrangeModernMenu(groups: AssemblyActionGroup[]): AssemblyActionGroup[] {
+      const verbs = this.createSelectionVerbs();
+      const verbGroup = new AssemblyActionGroup([
+         verbs.drillDown, verbs.drillUp, verbs.brush, verbs.zoom, verbs.excludeData,
+         verbs.showDetails
+      ]);
+
+      return this.scopeGroups([verbGroup, ...groups]);
+   }
+
+   protected arrangeKebab(groups: AssemblyActionGroup[]): AssemblyActionGroup[] {
+      return this.model.vizModern ? this.scopeGroups(groups) : groups;
+   }
+
+   /**
+    * Regroups every action by the scope it acts on: the clicked target (selection verbs, axis
+    * drills, Format, hide and the target's own Properties), the whole chart (data, view, edit,
+    * export, each its own divided group under one "Chart" heading), then the toolbar setting.
+    * Anything not named as chart-level or toolbar-level acts on the target, so a new
+    * target action lands in the right place without being listed here.
+    */
+   private scopeGroups(groups: AssemblyActionGroup[]): AssemblyActionGroup[] {
+      const verbIds = ["chart drill-down", "chart drill-up", "chart brush", "chart zoom",
+                       "chart exclude-data", "chart show-details"];
+      const propertyIds = ["chart axis-properties", "chart legend-properties",
+                           "chart title-properties"];
+      const chartLevel: string[][] = [
+         ["chart show-data", "chart date-comparison", "chart clear-zoom", "chart clear-brush"],
+         ["chart open-max-mode", "chart close-max-mode", "chart resize-plot", "chart reset-size",
+          "chart show-title", "chart show-titles", "chart show-axes", "chart show-legends"],
+         ["chart properties", "chart edit"],
+         ["chart save-image-as"]
+      ];
+      const settingsIds = ["vs-assembly hide-mini-toolbar"];
+      const verbs: AssemblyAction[] = [];
+      const axisDrills: AssemblyAction[] = [];
+      const target: AssemblyAction[] = [];
+      const chart: AssemblyAction[][] = chartLevel.map(() => []);
+      const settings: AssemblyAction[] = [];
+
+      groups.forEach(g => g.actions.forEach(a => {
+         const id = a.id();
+         const bucket = chartLevel.findIndex(ids => ids.indexOf(id) >= 0);
+
+         if(settingsIds.indexOf(id) >= 0) {
+            settings.push(a);
+         }
+         else if(bucket >= 0) {
+            chart[bucket].push(a);
+         }
+         else if(verbIds.indexOf(id) >= 0) {
+            verbs.push(a);
+         }
+         else if(id.indexOf("chart axis-drill-") === 0) {
+            axisDrills.push(a);
+         }
+         else {
+            target.push(a);
+         }
+      }));
+
+      const within = (list: string[]) => (a: AssemblyAction, b: AssemblyAction) =>
+         list.indexOf(a.id()) - list.indexOf(b.id());
+      const isProperty = (a: AssemblyAction) => propertyIds.indexOf(a.id()) >= 0;
+
+      verbs.sort(within(verbIds));
+      // the target's other actions keep the order they came in; its own Properties go last
+      target.sort((a, b) => Number(isProperty(a)) - Number(isProperty(b)) ||
+                  (isProperty(a) ? within(propertyIds)(a, b) : 0));
+      chart.forEach((list, i) => list.sort(within(chartLevel[i])));
+
+      const result: AssemblyActionGroup[] = [];
+      // the verbs, the axis drill pair and the rest are divided, all of the target's scope
+      const targetGroup = new AssemblyActionGroup(verbs);
+
+      // named only while a selection is active; with nothing selected the target is the chart
+      Object.defineProperty(targetGroup, "heading", {
+         get: () => this.selectionVerbs && this.selectionVerbs.some(a => a.visible()) ?
+            "_#(js:Selection)" : null,
+         configurable: true, enumerable: true
+      });
+      result.push(targetGroup, new AssemblyActionGroup(axisDrills), new AssemblyActionGroup(target));
+
+      const chartGroups = chart.map(list => new AssemblyActionGroup(list))
+         .filter(g => g.actions.length > 0);
+
+      if(chartGroups.length > 0) {
+         chartGroups[0].heading = "_#(js:Chart)";
+      }
+
+      result.push(...chartGroups);
+
+      const settingsGroup = new AssemblyActionGroup(settings);
+      settingsGroup.heading = "_#(js:Settings)";
+      result.push(settingsGroup);
+
+      return result.filter(g => g.actions.length > 0);
    }
 
    /**
@@ -436,11 +543,60 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
       return !this.annotationsSelected && this.composer && ChartTool.isHighlightable(this.model);
    }
 
-   protected createToolbarActions(groups: AssemblyActionGroup[]): AssemblyActionGroup[] {
+   private stableOrder: AssemblyAction[];
+   private selectionOrder: AssemblyAction[];
+   private selectionVerbs: AssemblyAction[];
+   private toolbarGroup: AssemblyActionGroup;
+
+   /**
+    * The strip's content follows the selection, so the mini-toolbar refreshes it on every check.
+    */
+   get selectionDriven(): boolean {
+      return !!this.model.vizModern;
+   }
+
+   get showingActions(): AssemblyActionGroup[] {
+      this.orderBySelection();
+      return super.showingActions;
+   }
+
+   getMoreActions(): AssemblyActionGroup[] {
+      this.orderBySelection();
+      return super.getMoreActions();
+   }
+
+   /**
+    * Modern only. Puts the selection verbs first while any of them is visible (a data mark, axis
+    * label or legend item that can be acted on is selected), the stable chart-level actions first
+    * otherwise. Reordering in place keeps every action object and id, so de-duplication in the
+    * kebab and the strip's positional tracking are unaffected.
+    */
+   private orderBySelection(): void {
+      if(!this.model.vizModern || !this.toolbarGroup) {
+         return;
+      }
+
+      const selected = this.selectionVerbs.some(a => a.visible());
+      const order = selected ? this.selectionOrder : this.stableOrder;
+
+      if(this.toolbarGroup.actions !== order) {
+         this.toolbarGroup.actions = order;
+      }
+   }
+
+   /**
+    * The selection verbs, as fresh objects each call: the toolbar and the modern right-click menu
+    * each need their own, since the action handler is attached to the object. Ids and predicates
+    * are the same in both, so the kebab's de-duplication by id holds.
+    */
+   private createSelectionVerbs() {
       const drillDown = {
          id: () => "chart drill-down",
          label: () => "_#(js:Drill Down Filter)",
-         icon: () => "drill-down-filter-icon",
+         tooltip: () => this.model.vizModern ?
+            "_#(js:Drills down on the selected values, here and in related components)" : "",
+         icon: () => this.model.vizModern ? "drill-down-filter-modern-icon" : "drill-down-filter-icon",
+         suffix: () => this.model.vizModern ? "_#(js:related components)" : "",
          enabled: () => true,
          visible: () => this.drillDownVisible() && this.isActionVisibleInViewer("Drill Down Filter")
             && !this.isDataTip() && !this.isPopComponent()
@@ -448,7 +604,10 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
       const drillUp = {
          id: () => "chart drill-up",
          label: () => "_#(js:Drill Up Filter)",
-         icon: () => "drill-up-filter-icon",
+         tooltip: () => this.model.vizModern ?
+            "_#(js:Drills up one level on the selected values, here and in related components)" : "",
+         icon: () => this.model.vizModern ? "drill-up-filter-modern-icon" : "drill-up-filter-icon",
+         suffix: () => this.model.vizModern ? "_#(js:related components)" : "",
          enabled: () => true,
          visible: () => this.drillUpVisible() && this.isActionVisibleInViewer("Drill Up Filter")
             && !this.isDataTip() && !this.isPopComponent()
@@ -456,11 +615,50 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
       const brush = {
          id: () => "chart brush",
          label: () => "_#(js:Brush Chart)",
+         tooltip: () => this.model.vizModern ?
+            "_#(js:Highlights the selection in related charts and filters related tables)" : "",
          icon: () => "brush-icon",
+         suffix: () => this.model.vizModern ? "_#(js:related components)" : "",
          enabled: () => true,
          visible: () => this.brushable && this.isActionVisibleInViewer("Brush") &&
             !this.isDataTip() && !this.isPopComponent() && this.isNotSelectedPeriod
       };
+      const zoom = {
+         id: () => "chart zoom",
+         label: () => this.model.vizModern ? "_#(js:Zoom to Selection)" : "_#(js:Zoom Chart)",
+         tooltip: () => this.model.vizModern ?
+            "_#(js:Zooms this chart to the selected values)" : "",
+         icon: () => this.model.vizModern ? "zoom-selection-icon" : "zoom-in-icon",
+         suffix: () => this.model.vizModern ? "_#(js:this chart)" : "",
+         enabled: () => true,
+         visible: () => this.brushable && this.isActionVisibleInViewer("Zoom Chart") &&
+            !this.isDataTip() && !this.isPopComponent() && this.isNotSelectedPeriod
+      };
+      const excludeData = {
+         id: () => "chart exclude-data",
+         label: () => "_#(js:Exclude Data)",
+         tooltip: () => this.model.vizModern ?
+            "_#(js:Removes the selected values from this chart)" : "",
+         icon: () => "eye-off-icon",
+         suffix: () => this.model.vizModern ? "_#(js:this chart)" : "",
+         enabled: () => true,
+         visible: () => this.brushable && this.isActionVisibleInViewer("Exclude Data") &&
+            !this.isDataTip() && !this.isPopComponent() && this.isNotSelectedPeriod
+      };
+      const showDetails = {
+         id: () => "chart show-details",
+         label: () => "_#(js:Show Details)",
+         icon: () => "show-detail-icon",
+         enabled: () => true,
+         visible: () => this.dataAreaSelected && !this.model.changedByScript &&
+            this.isActionVisibleInViewer("Show Details") && this.isNotSelectedPeriod
+      };
+      return { drillDown, drillUp, brush, zoom, excludeData, showDetails };
+   }
+
+   protected createToolbarActions(groups: AssemblyActionGroup[]): AssemblyActionGroup[] {
+      const { drillDown, drillUp, brush, zoom, excludeData, showDetails } =
+         this.createSelectionVerbs();
       const clearBrush = {
          id: () => "chart clear-brush",
          label: () => "_#(js:Clear Brush)",
@@ -469,14 +667,6 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          visible: () => !this.model.vizModern &&
             this.model.brushed && this.isActionVisibleInViewer("Clear Brush")
             && !this.isDataTip() && !this.isPopComponent()
-      };
-      const zoom = {
-         id: () => "chart zoom",
-         label: () => "_#(js:Zoom Chart)",
-         icon: () => "zoom-in-icon",
-         enabled: () => true,
-         visible: () => this.brushable && this.isActionVisibleInViewer("Zoom Chart") &&
-            !this.isDataTip() && !this.isPopComponent() && this.isNotSelectedPeriod
       };
       const clearZoom = {
          id: () => "chart clear-zoom",
@@ -487,14 +677,6 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
             this.model.zoomed && this.isActionVisibleInViewer("Clear Zoom") &&
             !this.isDataTip() && !this.isPopComponent()
       };
-      const excludeData = {
-         id: () => "chart exclude-data",
-         label: () => "_#(js:Exclude Data)",
-         icon: () => "eye-off-icon",
-         enabled: () => true,
-         visible: () => this.brushable && this.isActionVisibleInViewer("Exclude Data") &&
-            !this.isDataTip() && !this.isPopComponent() && this.isNotSelectedPeriod
-      };
       const showData = {
          id: () => "chart show-data",
          label: () => "_#(js:Show Summary Data)",
@@ -502,14 +684,6 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          enabled: () => true,
          visible: () => this.isActionVisibleInViewer("Show Data") &&
             this.isActionVisibleInViewer("Show Summary Data")
-      };
-      const showDetails = {
-         id: () => "chart show-details",
-         label: () => "_#(js:Show Details)",
-         icon: () => "show-detail-icon",
-         enabled: () => true,
-         visible: () => this.dataAreaSelected && !this.model.changedByScript &&
-            this.isActionVisibleInViewer("Show Details") && this.isNotSelectedPeriod
       };
       const openMaxMode = {
          id: () => "chart open-max-mode",
@@ -534,7 +708,7 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
       const propertiesToolbar = {
          // Same id as the menu entry, so the flattened kebab lists Properties once.
          id: () => "chart properties",
-         label: () => "_#(js:Properties)...",
+         label: () => this.model.vizModern ? "_#(js:Chart Properties)..." : "_#(js:Properties)...",
          icon: () => "setting-icon",
          enabled: () => true,
          // Predicate copied verbatim from the menu entry (chart properties). Do not paraphrase:
@@ -611,8 +785,19 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          refresh, multiSelect, edit, propertiesToolbar
       ];
 
-      groups.push(new AssemblyActionGroup(
-         this.model.vizModern ? stableFirst : legacyOrder));
+      // Modern: with a selectable mark selected, the selection verbs lead (classic order, drill
+      // first) and the chart-level actions follow into the kebab. selectionOrder is swapped in by
+      // orderBySelection() each time the strip is asked for.
+      const selectionVerbs = [drillDown, drillUp, brush, zoom, excludeData, showDetails];
+      this.stableOrder = stableFirst;
+      this.selectionOrder = [
+         ...selectionVerbs, ...stableFirst.filter(a => selectionVerbs.indexOf(a) < 0)
+      ];
+      this.selectionVerbs = [drillDown, drillUp, brush, zoom, excludeData];
+      this.toolbarGroup = new AssemblyActionGroup(
+         this.model.vizModern ? stableFirst : legacyOrder);
+
+      groups.push(this.toolbarGroup);
 
       // its own group, so the toolbar draws the pair apart from the other buttons
       groups.push(new AssemblyActionGroup(this.axisDrillActions(true)));

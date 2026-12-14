@@ -2061,4 +2061,154 @@ describe("ChartActions", () => {
          expect(ids).toContain("chart drill-up");
       });
    });
+
+   describe("modern labels, tooltips and icons (#83894, #83895)", () => {
+      function find(actions: AssemblyActionGroup[], id: string) {
+         return findMenuAction(actions, id);
+      }
+
+      it("uses the new labels, tooltips and icons on a modern chart", () => {
+         const model = createModel();
+         model.vizModern = true;
+         const actions = new ChartActions(model, popService, composerContext);
+         const zoom = find(actions.toolbarActions, "chart zoom");
+
+         expect(zoom.label()).toBe("_#(js:Zoom to Selection)");
+         expect(zoom.tooltip()).toBe("_#(js:Zooms this chart to the selected values)");
+         expect(find(actions.toolbarActions, "chart drill-down").tooltip())
+            .toBe("_#(js:Drills down on the selected values, here and in related components)");
+         expect(find(actions.toolbarActions, "chart drill-up").tooltip())
+            .toBe("_#(js:Drills up one level on the selected values, here and in related components)");
+         expect(find(actions.menuActions, "chart properties").label())
+            .toBe("_#(js:Chart Properties)...");
+         expect(find(actions.menuActions, "chart properties").icon()).toBe("setting-icon");
+         expect(find(actions.menuActions, "chart legend-properties").icon()).toBe("setting-icon");
+         expect(find(actions.menuActions, "chart title-properties").icon()).toBe("setting-icon");
+         expect(find(actions.menuActions, "chart show-title").icon()).toBe("eye-icon");
+         expect(find(actions.menuActions, "chart filter").icon()).toBe("chart-funnel-icon");
+         expect(find(actions.menuActions, "chart date-comparison").icon())
+            .toBe("calendar-double-icon");
+      });
+
+      it("puts the selection verbs first while a mark is selected, modern only (#83913)", () => {
+         const ids = (acts: ChartActions) => {
+            acts.showingActions;
+            return acts.toolbarActions[0].actions.filter(a => a.visible()).map(a => a.id());
+         };
+         const model = createModel();
+         model.vizModern = true;
+         const actions = new ChartActions(model, popService, composerContext);
+         const brushable = vi.spyOn(actions as any, "brushable", "get");
+
+         brushable.mockReturnValue(false);
+         expect(ids(actions)[0]).toBe("chart show-data");
+
+         brushable.mockReturnValue(true);
+         const selected = ids(actions);
+         expect(selected.slice(0, 3)).toEqual(["chart brush", "chart zoom", "chart exclude-data"]);
+         expect(selected).toContain("chart show-data");
+
+         brushable.mockReturnValue(false);
+         expect(ids(actions)[0]).toBe("chart show-data");
+         expect(actions.selectionDriven).toBe(true);
+
+         const classic = createModel();
+         classic.vizModern = false;
+         const classicActions = new ChartActions(classic, popService, composerContext);
+         expect(classicActions.selectionDriven).toBe(false);
+      });
+
+      it("modern kebab with no strip puts every command in its scope, not in overflow order", () => {
+         const model = createModel();
+         model.vizModern = true;
+         const actions = new ChartActions(model, popService, composerContext);
+         vi.spyOn(actions as any, "allowedActionsNum").mockReturnValue(0);
+         const kebab = actions.getMoreActions();
+         const ids = kebab.map(g => g.actions.map(a => a.id()));
+         const chartStart = kebab.findIndex(g => g.heading === "_#(js:Chart)");
+
+         expect(chartStart).toBeGreaterThanOrEqual(0);
+         // nothing chart-level leads the list, as strip overflow used to
+         expect(ids.slice(0, chartStart).flat()).not.toContain("chart edit");
+         expect(ids.slice(0, chartStart).flat()).not.toContain("chart show-data");
+         expect(ids.slice(0, chartStart).flat()).not.toContain("chart properties");
+         // Data, then View, then Edit (Properties before Binding), then Export
+         const at = (id: string) => ids.findIndex(g => g.indexOf(id) >= 0);
+         expect(at("chart show-data")).toBeGreaterThanOrEqual(chartStart);
+         expect(at("chart open-max-mode")).toBeGreaterThan(at("chart show-data"));
+         expect(at("chart properties")).toBeGreaterThan(at("chart open-max-mode"));
+         expect(ids[at("chart properties")].indexOf("chart edit"))
+            .toBeGreaterThan(ids[at("chart properties")].indexOf("chart properties"));
+         expect(at("chart save-image-as")).toBeGreaterThan(at("chart properties"));
+         expect(ids[ids.length - 1]).toEqual(["vs-assembly hide-mini-toolbar"]);
+         // each command once
+         expect(new Set(ids.flat()).size).toBe(ids.flat().length);
+      });
+
+      it("modern menu drops the 'click on axes, titles...' hint; classic keeps it", () => {
+         const find = (modern: boolean) => {
+            const model = createModel();
+            model.vizModern = modern;
+            return new ChartActions(model, popService, composerContext).menuActions
+               .flatMap(g => g.actions)
+               .filter(a => a.id() === "chart MenuAction HelperText" && a.visible());
+         };
+
+         expect(find(true).length).toBe(0);
+         expect(find(false).length).toBe(1);
+      });
+
+      it("modern menu sorts by scope: the target first, then the chart, then Hide Toolbar", () => {
+         const model = createModel();
+         model.vizModern = true;
+         const actions = new ChartActions(model, popService, composerContext);
+         const menu = actions.menuActions;
+         const ids = menu.map(g => g.actions.map(a => a.id()));
+
+         // the target: selection verbs first, its own Properties last in its last group
+         expect(ids[0]).toEqual(["chart drill-down", "chart drill-up", "chart brush",
+                                 "chart zoom", "chart exclude-data", "chart show-details"]);
+         const chartStart = menu.findIndex(g => g.heading === "_#(js:Chart)");
+         expect(chartStart).toBeGreaterThan(0);
+         expect(ids[chartStart - 1].slice(-3)).toEqual(
+            ["chart axis-properties", "chart legend-properties", "chart title-properties"]);
+
+         // the chart's own commands follow, one divided group per function, under one heading
+         const chartGroups = menu.slice(chartStart, -1);
+         expect(chartGroups.slice(1).every(g => !g.heading)).toBe(true);
+         expect(ids.flat().filter(i => i === "chart properties").length).toBe(1);
+         expect(chartGroups.findIndex(g => g.actions.some(a => a.id() === "chart properties")))
+            .toBeGreaterThan(chartGroups.findIndex(g => g.actions.some(a => a.id() === "chart open-max-mode")));
+
+         // the toolbar's own setting is last
+         expect(ids[ids.length - 1]).toEqual(["vs-assembly hide-mini-toolbar"]);
+         expect(menu[ids.length - 1].heading).toBe("_#(js:Settings)");
+         expect(menu[ids.length - 1].actions[0].label()).toBe("_#(js:Hide Toolbar)");
+         const drillDown = menu[0].actions[0];
+         expect(drillDown.suffix()).toBe("_#(js:related components)");
+         expect(menu[0].actions[3].suffix()).toBe("_#(js:this chart)");
+
+         const classic = createModel();
+         classic.vizModern = false;
+         const classicIds = new ChartActions(classic, popService, composerContext)
+            .menuActions.map(g => g.actions.map(a => a.id()));
+         expect(classicIds[0]).toContain("chart axis-properties");
+      });
+
+      it("keeps the classic labels and icons when the chart is not modern", () => {
+         const model = createModel();
+         model.vizModern = false;
+         const actions = new ChartActions(model, popService, composerContext);
+         const zoom = find(actions.toolbarActions, "chart zoom");
+
+         expect(zoom.label()).toBe("_#(js:Zoom Chart)");
+         expect(zoom.tooltip()).toBe("");
+         expect(find(actions.menuActions, "chart properties").label())
+            .toBe("_#(js:Properties)...");
+         expect(find(actions.menuActions, "chart properties").icon()).toBe("fa fa-slider");
+         expect(find(actions.menuActions, "chart show-title").icon()).toBe("eye-off-icon");
+         expect(find(actions.menuActions, "chart filter").icon()).toBe("fa fa-filter");
+         expect(find(actions.menuActions, "chart date-comparison").icon()).toBe("fa fa-filter");
+      });
+   });
 });

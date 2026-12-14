@@ -18,6 +18,11 @@
 import { AssemblyAction } from "./assembly-action";
 
 export class AssemblyActionGroup {
+   /**
+    * Optional heading drawn above the group in a menu. Declared only, so a group without one has
+    * no such property at all.
+    */
+   declare heading?: string;
 
    /**
     * A boolean flag indicating if this group is visible.

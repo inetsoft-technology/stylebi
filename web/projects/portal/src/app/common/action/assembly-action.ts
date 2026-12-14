@@ -32,6 +32,18 @@ export interface AssemblyAction {
    label: () => string;
 
    /**
+    * Optional longer tooltip for the toolbar button, when the label alone does not say how far
+    * the action reaches. The label is used when this is absent or returns an empty string.
+    */
+   tooltip?: () => string;
+
+   /**
+    * Optional muted text shown after the label in a menu, for how far the action reaches
+    * (for example "all" or "this chart"). Menus only; the toolbar button does not draw it.
+    */
+   suffix?: () => string;
+
+   /**
     * The CSS class used for the toolbar button icon.
     */
    icon: () => string;
