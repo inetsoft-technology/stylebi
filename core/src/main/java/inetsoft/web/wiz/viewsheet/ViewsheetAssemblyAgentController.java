@@ -88,7 +88,9 @@ import inetsoft.web.viewsheet.service.ExportInProgressException;
 import inetsoft.web.viewsheet.controller.AssemblyImageService;
 import inetsoft.web.viewsheet.service.ExportResponse;
 import inetsoft.web.viewsheet.service.VSExportService;
+import inetsoft.web.wiz.script.InFlightViewsheetExport;
 import inetsoft.web.wiz.script.ScriptImageService;
+import inetsoft.web.wiz.service.WizRenderHoldsExportException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -587,7 +589,10 @@ public class ViewsheetAssemblyAgentController {
       catch(ScriptException e) {
          throw new PairingException(PairingException.Kind.INTERNAL, e.getMessage(), e);
       }
-      catch(ExportInProgressException | InvalidUserException e) {
+      catch(ExportInProgressException e) {
+         throw mapExportInProgress(e, rvs, user);
+      }
+      catch(InvalidUserException e) {
          throw e;
       }
       catch(MessageException e) {
@@ -1817,7 +1822,10 @@ public class ViewsheetAssemblyAgentController {
             catch(ScriptException e) {
                throw new PairingException(PairingException.Kind.INTERNAL, e.getMessage(), e);
             }
-            catch(ExportInProgressException | InvalidUserException e) {
+            catch(ExportInProgressException e) {
+               throw mapExportInProgress(e, rvs, user);
+            }
+            catch(InvalidUserException e) {
                throw e;
             }
             catch(MessageException e) {
@@ -1878,7 +1886,10 @@ public class ViewsheetAssemblyAgentController {
             catch(ScriptException e) {
                throw new PairingException(PairingException.Kind.INTERNAL, e.getMessage(), e);
             }
-            catch(ExportInProgressException | InvalidUserException e) {
+            catch(ExportInProgressException e) {
+               throw mapExportInProgress(e, rvs, user);
+            }
+            catch(InvalidUserException e) {
                throw e;
             }
             catch(MessageException e) {
@@ -1988,7 +1999,10 @@ public class ViewsheetAssemblyAgentController {
       catch(ScriptException e) {
          throw new PairingException(PairingException.Kind.INTERNAL, e.getMessage(), e);
       }
-      catch(ExportInProgressException | InvalidUserException e) {
+      catch(ExportInProgressException e) {
+         throw mapExportInProgress(e, rvs, user);
+      }
+      catch(InvalidUserException e) {
          throw e;
       }
       catch(MessageException e) {
@@ -2011,6 +2025,27 @@ public class ViewsheetAssemblyAgentController {
       writeAttachment(servletResponse, out.toByteArray(), VSExportService.getMime(formatType),
          "export." + VSExportService.getSuffix(formatType));
       return null;
+   }
+
+   /**
+    * The export claim of a viewsheet may be held by a whole-viewsheet image render this agent
+    * stopped waiting for but did not cancel (Bug #83364). Say so instead of the generic
+    * "retry after 2s" refusal, which would be wrong until that render finishes; the same
+    * mapping {@code WizExportController} applies on its route.
+    *
+    * @return the exception to throw for a refused export of {@code rvs}.
+    */
+   private static ExportInProgressException mapExportInProgress(ExportInProgressException e,
+                                                                RuntimeViewsheet rvs,
+                                                                Principal user)
+   {
+      if(!(e instanceof WizRenderHoldsExportException) &&
+         InFlightViewsheetExport.isRunning(rvs.getID(), user))
+      {
+         return new WizRenderHoldsExportException();
+      }
+
+      return e;
    }
 
    /**
