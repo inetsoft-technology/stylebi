@@ -283,7 +283,8 @@ public abstract class ChartVSSelectionUtil {
             }
             else {
                VSFieldValue[][] pts = lens.getFieldValues(
-                  row, headers, headers2, expothers, GraphTypes.isTreemap(cinfo.getChartType()));
+                  row, headers, headers2, expothers, GraphTypes.isTreemap(cinfo.getChartType()),
+                  treeFields);
                Set<String> linkFields = getGanttLinkFields(cinfo);
 
                for(VSFieldValue[] pt : pts) {
@@ -307,6 +308,8 @@ public abstract class ChartVSSelectionUtil {
             String[] valstrs = text.split("\\^AND\\^");
             // add back the header to the first item
             valstrs[0] = header + "^" + valstrs[0];
+
+            List<Object[]> labels = new ArrayList<>();
 
             for(String valstr : valstrs) {
                int hidx = valstr.indexOf('^');
@@ -361,6 +364,37 @@ public abstract class ChartVSSelectionUtil {
                   }
                }
 
+               labels.add(new Object[] { header, value, row });
+            }
+
+            // bug #83878, the labels with "Others" are the base rows they sum, found from the
+            // rows of the labels together, not from each label (or the INDEX row) alone
+            VSFieldValue[][] labelPts = null;
+
+            if(expothers && !labels.isEmpty()) {
+               labelPts = lens.getOthersLabelPoints(
+                  labels.stream().map(l -> (String) l[0]).collect(Collectors.toList()),
+                  labels.stream().map(l -> (String) l[1]).collect(Collectors.toList()));
+            }
+
+            if(labelPts != null) {
+               for(VSFieldValue[] labelPt : labelPts) {
+                  VSPoint point = new VSPoint();
+
+                  for(VSFieldValue pair : labelPt) {
+                     point.addValue(pair);
+                  }
+
+                  points.add(point);
+               }
+
+               labels.clear();
+            }
+
+            for(Object[] label : labels) {
+               header = (String) label[0];
+               String value = (String) label[1];
+               int row = (Integer) label[2];
                VSFieldValue[] pairs = lens.getFieldValues(
                   header, value, expothers, GraphTypes.isTreemap(cinfo.getChartType()), row);
 

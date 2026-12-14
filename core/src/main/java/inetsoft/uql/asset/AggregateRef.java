@@ -27,6 +27,8 @@ import org.w3c.dom.Element;
 
 import java.io.*;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * AggregateRef represents a data ref has aggregate.
@@ -212,7 +214,8 @@ public class AggregateRef extends AbstractDataRef implements AssetObject,
          ("sql server".equals(dbType) || "db2".equals(dbType) || "derby".equals(dbType)) &&
          (formula == AggregateFormula.SUM || formula == AggregateFormula.AVG) &&
          (XSchema.INTEGER.equals(dtype) || XSchema.SHORT.equals(dtype) ||
-          XSchema.BYTE.equals(dtype) || needsFloatAverage(formula, dtype, sqlType));
+          XSchema.BYTE.equals(dtype) || needsFloatAverage(formula, dtype, sqlType) ||
+          needsBigintSum(formula, dtype, sqlType));
    }
 
    /**
@@ -221,21 +224,89 @@ public class AggregateRef extends AbstractDataRef implements AssetObject,
     * type (formula.avg.keep.type) is intended to be integral. A column whose type was changed
     * to Double or Float in the worksheet can still be BIGINT in the database, because the
     * declared type is only a label (Bug #83756). Such a column is widened only when the real
-    * source type is known to be integral: a DECIMAL column, expression, mirror or join that is
-    * labelled Double must stay unchanged to keep its decimal arithmetic (Bug #82569).
+    * source type is known to be integral or cannot be resolved; a column known to be DECIMAL
+    * or floating point stays unchanged.
     */
    private static boolean needsFloatAverage(AggregateFormula formula, String dtype, int sqlType) {
       return formula == AggregateFormula.AVG &&
          (XSchema.LONG.equals(dtype) ||
           (XSchema.DOUBLE.equals(dtype) || XSchema.FLOAT.equals(dtype)) &&
-          isIntegralSqlType(sqlType)) &&
+          (isIntegralSqlType(sqlType) || sqlType == UNKNOWN_SQL_TYPE)) &&
          AggregateFormula.AVG.getDataType() != null;
    }
 
-   private static boolean isIntegralSqlType(int sqlType) {
+   /**
+    * A SUM of an integer column accumulates in that type and overflows, also when the column
+    * is relabelled Double or Float (Bug #83756). A BIGINT source needs no widening.
+    */
+   private static boolean needsBigintSum(AggregateFormula formula, String dtype, int sqlType) {
+      return formula == AggregateFormula.SUM &&
+         (XSchema.DOUBLE.equals(dtype) || XSchema.FLOAT.equals(dtype)) &&
+         (sqlType == java.sql.Types.INTEGER || sqlType == java.sql.Types.SMALLINT ||
+          sqlType == java.sql.Types.TINYINT || sqlType == UNKNOWN_SQL_TYPE);
+   }
+
+   /**
+    * The sql type passed for a column labelled Double or Float whose real source type cannot
+    * be resolved (a free sql column, a mirror, a viewsheet table). Such a column may be an
+    * integer in the database, so it is widened too: the widening is harmless for a real
+    * decimal or floating point column, and a missing widening silently drops the fraction of
+    * an average or overflows a sum (Bug #83756). <tt>Types.NULL</tt> still means that no
+    * source type was given, which is left unchanged.
+    */
+   public static final int UNKNOWN_SQL_TYPE = java.sql.Types.OTHER;
+
+   /**
+    * Check if a java.sql.Types is an integral type.
+    */
+   public static boolean isIntegralSqlType(int sqlType) {
       return sqlType == java.sql.Types.BIGINT || sqlType == java.sql.Types.INTEGER ||
          sqlType == java.sql.Types.SMALLINT || sqlType == java.sql.Types.TINYINT;
    }
+
+   /**
+    * Get the integral type of an expression that is a single cast to an integer type, such as
+    * <tt>CAST(col AS BIGINT)</tt>.
+    * @return the java.sql.Types, <tt>Types.NULL</tt> if the expression is not such a cast.
+    */
+   public static int getCastIntegralSqlType(String expr) {
+      if(expr == null) {
+         return java.sql.Types.NULL;
+      }
+
+      Matcher matcher = INTEGRAL_CAST.matcher(expr);
+
+      if(!matcher.matches()) {
+         return java.sql.Types.NULL;
+      }
+
+      switch(matcher.group(1).toUpperCase()) {
+      case "BIGINT":
+         return java.sql.Types.BIGINT;
+      case "SMALLINT":
+         return java.sql.Types.SMALLINT;
+      case "TINYINT":
+         return java.sql.Types.TINYINT;
+      default:
+         return java.sql.Types.INTEGER;
+      }
+   }
+
+   /**
+    * Check if an expression is a single cast to a non-integral numeric type, such as
+    * <tt>CAST(col AS DECIMAL(20,4))</tt>.
+    */
+   public static boolean isNonIntegralCast(String expr) {
+      return expr != null && NON_INTEGRAL_CAST.matcher(expr).matches();
+   }
+
+   private static final Pattern NON_INTEGRAL_CAST = Pattern.compile(
+      "\\s*CAST\\s*\\((?:[^()]|\\([^()]*\\))*\\s+AS\\s+(DECIMAL|NUMERIC|DEC|FLOAT|REAL|DOUBLE)\\b.*\\)\\s*",
+      Pattern.CASE_INSENSITIVE);
+
+   private static final Pattern INTEGRAL_CAST = Pattern.compile(
+      "\\s*CAST\\s*\\((?:[^()]|\\([^()]*\\))*\\s+AS\\s+(BIGINT|INTEGER|INT|SMALLINT|TINYINT)\\s*\\)\\s*",
+      Pattern.CASE_INSENSITIVE);
 
    /**
     * Get an unique id for the formula that can be used to identify an

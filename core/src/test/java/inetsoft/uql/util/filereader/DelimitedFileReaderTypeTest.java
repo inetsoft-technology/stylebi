@@ -182,7 +182,7 @@ class DelimitedFileReaderTypeTest {
       "9:05 PM,10:15 AM | time | h:mm a",
       "2026-02-05,2026-02-06 14:30:00 | timeInstant | yyyy-MM-dd HH:mm:ss",
       "2026-02-05 14:30:00,2026-02-06 | timeInstant | yyyy-MM-dd HH:mm:ss",
-      "2026-02-05 14:30:00,2026-02-06 14:30:00.123 | timeInstant | yyyy-MM-dd HH:mm:ss.S",
+      "2026-02-05 14:30:00,2026-02-06 14:30:00.123 | timeInstant | yyyy-MM-dd HH:mm:ss.SSS",
       "2026-02-05,02/06/2026 | date | yyyy-MM-dd",
       // the format that extends the first value's format is kept
       "2026-02-05,02/06/2026,2026-02-07 14:30:00 | timeInstant | yyyy-MM-dd HH:mm:ss",
@@ -246,7 +246,7 @@ class DelimitedFileReaderTypeTest {
       assertDateColumn(XSchema.TIME_INSTANT, "yyyy-MM-dd'T'HH:mm:ssXXX",
                        "2026-02-06T09:00:00+01:00", "2026-02-05");
       // an offset extends the same time without one
-      assertDateColumn(XSchema.TIME_INSTANT, "yyyy-MM-dd'T'HH:mm:ss.SXXX",
+      assertDateColumn(XSchema.TIME_INSTANT, "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
                        "2026-02-05T14:30:00", "2026-02-06T09:00:00.123+01:00");
    }
 

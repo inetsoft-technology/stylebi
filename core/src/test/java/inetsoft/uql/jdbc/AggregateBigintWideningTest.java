@@ -155,7 +155,9 @@ class AggregateBigintWideningTest {
             for(int sqlType : integral) {
                assertEquals("AVG((t.v) + CAST(0 AS FLOAT))",
                             avg.getExpression(helper(db), type, sqlType), db + " " + type + " " + sqlType);
-               assertEquals("SUM(t.v)", sum.getExpression(helper(db), type, sqlType));
+               // a SUM only needs widening when the source is narrower than BIGINT
+               assertEquals(sqlType == Types.BIGINT ? "SUM(t.v)" : "SUM((t.v) + CAST(0 AS BIGINT))",
+                            sum.getExpression(helper(db), type, sqlType), db + " " + type + " " + sqlType);
             }
 
             for(int sqlType : other) {
@@ -167,6 +169,55 @@ class AggregateBigintWideningTest {
 
       assertEquals("AVG(t.v)", avg.getExpression(helper("postgresql"), XSchema.DOUBLE, Types.BIGINT));
       assertEquals("AVG(t.v)", avg.getExpression(helper("oracle"), XSchema.DOUBLE, Types.BIGINT));
+   }
+
+   /**
+    * Bug #83756 (feedback), a column labelled Double or Float whose source type cannot be
+    * resolved (free sql column, mirror, viewsheet table) is widened: AVG by FLOAT, SUM by
+    * BIGINT. A known DECIMAL source and the other databases stay unchanged.
+    */
+   @Test
+   void unknownSourceTypeIsWidened() {
+      AggregateRef avg = new AggregateRef(new ColumnRef(new AttributeRef("t", "v")), AggregateFormula.AVG);
+      AggregateRef sum = new AggregateRef(new ColumnRef(new AttributeRef("t", "v")), AggregateFormula.SUM);
+
+      for(String db : new String[] { "sql server", "db2", "derby" }) {
+         for(String type : new String[] { XSchema.DOUBLE, XSchema.FLOAT }) {
+            assertEquals("AVG((t.v) + CAST(0 AS FLOAT))",
+                         avg.getExpression(helper(db), type, AggregateRef.UNKNOWN_SQL_TYPE));
+            assertEquals("SUM((t.v) + CAST(0 AS BIGINT))",
+                         sum.getExpression(helper(db), type, AggregateRef.UNKNOWN_SQL_TYPE));
+            assertEquals("AVG(t.v)", avg.getExpression(helper(db), type, Types.DECIMAL));
+         }
+      }
+
+      assertEquals("AVG(t.v)",
+                   avg.getExpression(helper("postgresql"), XSchema.DOUBLE, AggregateRef.UNKNOWN_SQL_TYPE));
+      assertEquals("SUM(t.v)",
+                   sum.getExpression(helper("mysql"), XSchema.DOUBLE, AggregateRef.UNKNOWN_SQL_TYPE));
+      assertEquals("AVG(t.v)", avg.getExpression(helper("sql server"), XSchema.STRING,
+                                                 AggregateRef.UNKNOWN_SQL_TYPE));
+      assertTrue(AggregateRef.isNonIntegralCast("CAST(a AS DECIMAL(20,4))"));
+      assertTrue(AggregateRef.isNonIntegralCast(" cast(a as float)"));
+      assertFalse(AggregateRef.isNonIntegralCast("CAST(a AS BIGINT)"));
+      assertFalse(AggregateRef.isNonIntegralCast("a * 2"));
+      assertFalse(AggregateRef.isNonIntegralCast(null));
+   }
+
+   /**
+    * Bug #83756, an expression column that is a single cast to an integer type is integral
+    * though its sql type is unknown; any other expression is not.
+    */
+   @Test
+   void castExpressionIsIntegral() {
+      assertEquals(Types.BIGINT, AggregateRef.getCastIntegralSqlType("CAST(O_ORDERKEY AS BIGINT)"));
+      assertEquals(Types.INTEGER, AggregateRef.getCastIntegralSqlType(" cast( a + (b * 2) as int ) "));
+      assertEquals(Types.INTEGER, AggregateRef.getCastIntegralSqlType("CAST(a AS INTEGER)"));
+      assertEquals(Types.SMALLINT, AggregateRef.getCastIntegralSqlType("CAST(a AS SMALLINT)"));
+      assertEquals(Types.NULL, AggregateRef.getCastIntegralSqlType("CAST(a AS DECIMAL(20,4))"));
+      assertEquals(Types.NULL, AggregateRef.getCastIntegralSqlType("CAST(a AS BIGINT) / 3.0"));
+      assertEquals(Types.NULL, AggregateRef.getCastIntegralSqlType("a * 2"));
+      assertEquals(Types.NULL, AggregateRef.getCastIntegralSqlType(null));
    }
 
    /**

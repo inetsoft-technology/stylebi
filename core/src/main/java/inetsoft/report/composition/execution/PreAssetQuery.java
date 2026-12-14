@@ -359,37 +359,103 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       ConditionList oldConds = conds.clone();
       ConditionList newConds = new ConditionList();
 
-      boolean onlyAndJunction = true;
       boolean mergeSuccess = true;
+      boolean allAnd = true;
+      int minLevel = Integer.MAX_VALUE;
 
       for(int i = 1; i < conds.getSize(); i += 2) {
+         minLevel = Math.min(minLevel, conds.getItem(i).getLevel());
+
          if(conds.getJunction(i) == JunctionOperator.OR) {
+            allAnd = false;
+         }
+      }
+
+      // The list can be separated if the junctions of its top level are all AND. An OR
+      // nested inside a group (e.g. the range of a composite slider) does not matter, the
+      // group is kept or removed as a whole. Bug #83806.
+      boolean onlyAndJunction = true;
+
+      for(int i = 1; i < conds.getSize(); i += 2) {
+         if(conds.getItem(i).getLevel() == minLevel &&
+            conds.getJunction(i) == JunctionOperator.OR)
+         {
             onlyAndJunction = false;
             break;
          }
       }
 
-      //Only separates the condition list if it has no OR junctions
+      // Only separates the condition list if it has no top level OR junctions
       if(onlyAndJunction) {
          SQLHelper sqlHelper = getSQLHelper(getUniformSQL());
+         List<int[]> groups = new ArrayList<>();
+         int groupStart = 0;
 
-         for(int i = 0; i < conds.getSize(); i += 2) {
-            ConditionItem item = conds.getConditionItem(i);
+         // a group is the items between two top level junctions; if every junction is
+         // an AND each item is its own group
+         for(int i = 1; i <= conds.getSize(); i += 2) {
+            if(i == conds.getSize() ||
+               allAnd || conds.getItem(i).getLevel() == minLevel)
+            {
+               groups.add(new int[] { groupStart, i - 1 });
+               groupStart = i + 1;
+            }
+         }
 
-            if(!isConditionItemMergeable(item, sqlHelper)) {
+         // from the last group so the indexes of the other groups stay valid
+         List<List<HierarchyItem>> removed = new ArrayList<>();
+
+         for(int g = groups.size() - 1; g >= 0; g--) {
+            int from = groups.get(g)[0];
+            int to = groups.get(g)[1];
+            boolean mergeable = true;
+
+            for(int i = from; i <= to; i += 2) {
+               if(!isConditionItemMergeable(conds.getConditionItem(i), sqlHelper)) {
+                  mergeable = false;
+                  break;
+               }
+            }
+
+            if(mergeable) {
+               continue;
+            }
+
+            List<HierarchyItem> items = new ArrayList<>();
+
+            for(int i = from; i <= to; i++) {
+               items.add(conds.getItem(i));
+            }
+
+            removed.add(0, items);
+
+            // remove the group and the top level junction next to it
+            int rmFrom = from;
+            int rmTo = to;
+
+            if(to + 1 < conds.getSize()) {
+               rmTo = to + 1;
+            }
+            else if(from > 0) {
+               rmFrom = from - 1;
+            }
+
+            for(int i = rmTo; i >= rmFrom; i--) {
                conds.remove(i);
+            }
+         }
 
-               if(i >= 0) {
-                  conds.remove(i);
-               }
+         for(List<HierarchyItem> items : removed) {
+            if(newConds.getSize() != 0) {
+               newConds.append(new JunctionOperator());
+            }
 
-               if(newConds.getSize() != 0) {
-                  newConds.append(new JunctionOperator());
-               }
+            if(items.size() == 1) {
+               ((ConditionItem) items.get(0)).setLevel(0);
+            }
 
-               item.setLevel(0);
+            for(HierarchyItem item : items) {
                newConds.append(item);
-               i -= 2;
             }
          }
 
@@ -1882,6 +1948,19 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
     * it cannot be traced (the same as a column that is not an expression).
     */
    private ColumnRef getMirroredExpression(ColumnRef column) {
+      return traceMirroredColumn(column, false);
+   }
+
+   /**
+    * Check if a column of the table of this query is the output of an aggregate of the table
+    * it mirrors (through any mirror/join/concatenation nesting). The sql type of such a column
+    * is not that of a database column (Bug #82976).
+    */
+   private boolean isMirroredAggregate(ColumnRef column) {
+      return traceMirroredColumn(column, true) != null;
+   }
+
+   private ColumnRef traceMirroredColumn(ColumnRef column, boolean aggregate) {
       TableAssembly table = getTable();
 
       for(int depth = 0; column != null && depth < 32; depth++) {
@@ -1918,7 +1997,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
             return null;
          }
 
-         ColumnSelection cols = source.getColumnSelection(false);
+         ColumnSelection cols = source.getColumnSelection(aggregate && source.isAggregate());
          DataRef found = cols.getAttribute(attr.getAttribute());
 
          if(found == null) {
@@ -1941,7 +2020,9 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
             return null;
          }
 
-         if(getBaseAttribute(scol).isExpression()) {
+         if(aggregate ? source.isAggregate() && source.getAggregateInfo().getAggregate(scol) != null :
+            getBaseAttribute(scol).isExpression())
+         {
             return scol;
          }
 
@@ -2222,11 +2303,94 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
 
       // the source type, a column relabelled Double can still be BIGINT in the database
       // (Bug #83756)
-      int sqlType = dref instanceof ColumnRef ? ((ColumnRef) dref).getSqlType() :
-         java.sql.Types.NULL;
+      int sqlType = getIntegralSourceSqlType(dref);
 
       return aggregate.getExpression(ahelper, dref == null ? null : dref.getDataType(),
                                      sqlType);
+   }
+
+   /**
+    * Get the java.sql.Types a column is built on, for the widening of a pushed aggregate. The
+    * declared type of a column is only a label, so a column relabelled Double can still be an
+    * integer in the database (Bug #83756). Besides the sql type of a physical column, an
+    * expression column is resolved from the columns it contains or from a top level cast.
+    * @return the sql type if known (an integral type, or <tt>Types.DECIMAL</tt> for any
+    * known non-integral source), <tt>AggregateRef.UNKNOWN_SQL_TYPE</tt> if the source cannot
+    * be resolved (a free sql column, a mirror, a viewsheet table), <tt>Types.NULL</tt> if
+    * there is no column.
+    */
+   private int getIntegralSourceSqlType(DataRef dref) {
+      if(dref == null) {
+         return java.sql.Types.NULL;
+      }
+
+      if(dref instanceof ColumnRef && ((ColumnRef) dref).isSqlTypeSet()) {
+         return knownSqlType(((ColumnRef) dref).getSqlType());
+      }
+
+      if(dref instanceof AttributeRef && ((AttributeRef) dref).isSqlTypeSet()) {
+         return knownSqlType(((AttributeRef) dref).getSqlType());
+      }
+
+      DataRef base = getBaseAttribute(dref);
+
+      if(base instanceof AttributeRef) {
+         AttributeRef attr = (AttributeRef) base;
+         return attr.isSqlTypeSet() ? knownSqlType(attr.getSqlType()) :
+            AggregateRef.UNKNOWN_SQL_TYPE;
+      }
+
+      if(base == null || !base.isExpression()) {
+         return AggregateRef.UNKNOWN_SQL_TYPE;
+      }
+
+      if(base instanceof ExpressionRef) {
+         String expr = ((ExpressionRef) base).getExpression();
+         int cast = AggregateRef.getCastIntegralSqlType(expr);
+
+         if(cast != java.sql.Types.NULL) {
+            return cast;
+         }
+
+         if(AggregateRef.isNonIntegralCast(expr)) {
+            return java.sql.Types.DECIMAL;
+         }
+      }
+
+      List<AttributeRef> attrs = getContainedAttributes(dref);
+
+      if(attrs == null || attrs.isEmpty()) {
+         return AggregateRef.UNKNOWN_SQL_TYPE;
+      }
+
+      int result = java.sql.Types.NULL;
+
+      for(AttributeRef attr : attrs) {
+         if(attr == null || !attr.isSqlTypeSet()) {
+            return AggregateRef.UNKNOWN_SQL_TYPE;
+         }
+
+         if(!AggregateRef.isIntegralSqlType(attr.getSqlType())) {
+            return java.sql.Types.DECIMAL;
+         }
+
+         // the widest member decides, an integer member can overflow an integer sum
+         if(result == java.sql.Types.NULL || attr.getSqlType() == java.sql.Types.BIGINT) {
+            result = attr.getSqlType();
+         }
+      }
+
+      return result;
+   }
+
+   private static int knownSqlType(int type) {
+      if(AggregateRef.isIntegralSqlType(type)) {
+         return type;
+      }
+
+      // a type of NULL or OTHER carries no information
+      return type == java.sql.Types.NULL || type == java.sql.Types.OTHER ?
+         AggregateRef.UNKNOWN_SQL_TYPE : java.sql.Types.DECIMAL;
    }
 
    /**
@@ -4956,6 +5120,17 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
             field.setFloatAsDecimal(isFloatAsDecimal(getMirroredExpression(column)));
             field.setFloatAsReal(isAllRealExpression(getMirroredExpression(column)));
             field.setCompareAsDouble(true);
+         }
+         // The output of an aggregate is not a database column either: its sqlType is the
+         // VARCHAR default, so leave it unset and keep a numeric value numeric (Bug #82976).
+         // Bug #83922: the database's decimal of an aggregate (e.g. an AVG with 38 digits) is
+         // stored as a double, which is the value of the selection item, so compare it with the
+         // aggregate in double space, as in memory (Oracle, DB2, Derby and H2 compare in decimal
+         // space otherwise and never match)
+         else if(isMirroredAggregate(column)) {
+            // sqlType stays unset
+            field.setCompareAsDouble(true);
+            field.setAggregateOutput(true);
          }
          else if(ref instanceof AttributeRef attributeRef && attributeRef.isSqlTypeSet()) {
             field.setSqlType(((AttributeRef) ref).getSqlType());

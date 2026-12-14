@@ -294,6 +294,40 @@ public class JDBCHandler extends XHandler {
    }
 
    /**
+    * Get the value a Double is bound with, given the type the database reports for the
+    * parameter. PostgreSQL widens a REAL operand to double precision for a comparison with a
+    * double parameter, and then 0.1 (the item of a selection list on a REAL expression) never
+    * equals 0.1f. If the parameter is a REAL, a Double that is exactly the decimal text of a
+    * Float is bound as that Float, so that the comparison is made in REAL space (bug #83883).
+    * Any other value, a non-REAL or unknown parameter type, or another database keeps the Double.
+    *
+    * @param val        the value to bind.
+    * @param meta       the parameter metadata, may be null.
+    * @param idx        the parameter index.
+    * @param postgreSql true if the database is PostgreSQL.
+    */
+   static Object bindDoubleAsReal(Object val, ParameterMetaData meta, int idx,
+                                  boolean postgreSql)
+   {
+      if(!postgreSql || meta == null || !(val instanceof Double d) || !Double.isFinite(d)) {
+         return val;
+      }
+
+      try {
+         if(meta.getParameterType(idx) != Types.REAL) {
+            return val;
+         }
+      }
+      catch(Throwable ex) {
+         LOG.debug("Parameter type #{} is not available", idx, ex);
+         return val;
+      }
+
+      float f = d.floatValue();
+      return Double.valueOf(Float.toString(f)).equals(d) ? (Object) f : val;
+   }
+
+   /**
     * Get the metadata of the parameters of a statement.
     *
     * @return the metadata, or null if the driver can not provide it.
@@ -324,6 +358,210 @@ public class JDBCHandler extends XHandler {
          LOG.debug("Parameter type #{} is not available", idx, ex);
          return val;
       }
+   }
+
+   private static final String DB2_CAST_PREFIX = "CAST(CAST(";
+   private static final String DB2_CAST_SUFFIX = " AS DECFLOAT(34)) AS DOUBLE)";
+
+   /**
+    * Bug #83055: the condition on a worksheet expression is written as
+    * CAST(CAST(expr AS DECFLOAT(34)) AS DOUBLE) (bug #83008, see SQLHelper#castToDoubleSql) so a
+    * Double is compared in double space with a high-scale decimal. When DB2 types expr as REAL
+    * (CAST(x AS REAL), REAL(x), FLOAT(24), CASE ... REAL), the cast compares the widened REAL
+    * (0.1f is 0.10000000149011612) with the Double and finds no row. The expression's type is
+    * only known to the database, so the statement is prepared with the casts removed and the
+    * parameter marker that follows each cast is looked up: a marker typed REAL means expr is a
+    * REAL, and that cast is dropped (DB2 then converts the parameter to REAL). Every other cast
+    * is kept as it is, and the sql is returned unchanged if anything about it is unclear.
+    */
+   static String uncastRealOperands(Connection conn, String sql) {
+      return uncastRealOperands(sql, probe -> {
+         try(PreparedStatement stmt = conn.prepareStatement(probe)) {
+            ParameterMetaData meta = stmt.getParameterMetaData();
+            int[] types = new int[meta.getParameterCount()];
+
+            for(int i = 0; i < types.length; i++) {
+               types[i] = meta.getParameterType(i + 1);
+            }
+
+            return types;
+         }
+      });
+   }
+
+   /**
+    * @param markerTypes gets the types of the parameter markers of a statement, in order.
+    */
+   static String uncastRealOperands(String sql, SqlFunction<String, int[]> markerTypes) {
+      if(sql == null || !sql.contains(DB2_CAST_SUFFIX) || !sql.contains(DB2_CAST_PREFIX)) {
+         return sql;
+      }
+
+      try {
+         // code[i] is false inside a quoted text or identifier or a comment
+         boolean[] code = codeMask(sql);
+
+         if(code == null) {
+            return sql;
+         }
+
+         List<int[]> casts = new ArrayList<>(); // outer start, expression start, end
+         int from = 0;
+         int pos;
+
+         while((pos = sql.indexOf(DB2_CAST_SUFFIX, from)) >= 0) {
+            if(!code[pos]) {
+               from = pos + 1;
+               continue;
+            }
+
+            int depth = 0;
+            int i = pos - 1;
+
+            for(; i >= 0; i--) {
+               if(!code[i]) {
+                  continue;
+               }
+
+               char c = sql.charAt(i);
+
+               if(c == ')') {
+                  depth++;
+               }
+               else if(c == '(') {
+                  if(depth == 0) {
+                     break;
+                  }
+
+                  depth--;
+               }
+            }
+
+            int outer = i - 9;
+
+            if(i < 9 || !sql.startsWith(DB2_CAST_PREFIX, outer) || !code[outer]) {
+               return sql;
+            }
+
+            casts.add(new int[] { outer, i + 1, pos + DB2_CAST_SUFFIX.length() });
+            from = pos + DB2_CAST_SUFFIX.length();
+         }
+
+         if(casts.isEmpty()) {
+            return sql;
+         }
+
+         // the marker (1-based) that follows each cast
+         int[] marker = new int[casts.size()];
+         int count = 0;
+         int n = 0;
+
+         for(int k = 0; k < sql.length() && n < casts.size(); k++) {
+            if(code[k] && sql.charAt(k) == '?') {
+               count++;
+
+               while(n < casts.size() && k >= casts.get(n)[2]) {
+                  marker[n++] = count;
+               }
+            }
+         }
+
+         if(n < casts.size()) {
+            return sql;
+         }
+
+         // a statement with the casts replaced by their expression, to read the marker types
+         int[] types = markerTypes.apply(replaceCasts(sql, casts, null));
+         boolean[] remove = new boolean[casts.size()];
+         boolean any = false;
+
+         for(int c = 0; c < remove.length; c++) {
+            remove[c] = marker[c] <= types.length && types[marker[c] - 1] == Types.REAL;
+            any |= remove[c];
+         }
+
+         return any ? replaceCasts(sql, casts, remove) : sql;
+      }
+      catch(Exception ex) {
+         LOG.debug("The type of the cast operands is not available", ex);
+         return sql;
+      }
+   }
+
+   private static String replaceCasts(String sql, List<int[]> casts, boolean[] only) {
+      StringBuilder result = new StringBuilder();
+      int last = 0;
+
+      for(int n = 0; n < casts.size(); n++) {
+         if(only == null || only[n]) {
+            int[] cast = casts.get(n);
+            result.append(sql, last, cast[0])
+               .append(sql, cast[1], cast[2] - DB2_CAST_SUFFIX.length());
+            last = cast[2];
+         }
+      }
+
+      return result.append(sql.substring(last)).toString();
+   }
+
+   /**
+    * Mark the characters of a statement that are sql code: not in a 'text' or "identifier"
+    * (a doubled quote is an escaped quote) and not in a -- or a block comment.
+    * @return the mask, null if a quote or a block comment is not closed.
+    */
+   private static boolean[] codeMask(String sql) {
+      boolean[] code = new boolean[sql.length()];
+      int i = 0;
+
+      while(i < sql.length()) {
+         char c = sql.charAt(i);
+
+         if(c == '\'' || c == '"') {
+            int k = i + 1;
+
+            while(true) {
+               if(k >= sql.length()) {
+                  return null;
+               }
+
+               if(sql.charAt(k) == c) {
+                  if(k + 1 < sql.length() && sql.charAt(k + 1) == c) {
+                     k += 2;
+                     continue;
+                  }
+
+                  break;
+               }
+
+               k++;
+            }
+
+            i = k + 1;
+         }
+         else if(c == '-' && i + 1 < sql.length() && sql.charAt(i + 1) == '-') {
+            int k = sql.indexOf('\n', i);
+            i = k < 0 ? sql.length() : k + 1;
+         }
+         else if(c == '/' && i + 1 < sql.length() && sql.charAt(i + 1) == '*') {
+            int k = sql.indexOf("*/", i + 2);
+
+            if(k < 0) {
+               return null;
+            }
+
+            i = k + 2;
+         }
+         else {
+            code[i++] = true;
+         }
+      }
+
+      return code;
+   }
+
+   @FunctionalInterface
+   interface SqlFunction<T, R> {
+      R apply(T t) throws SQLException;
    }
 
    /**
@@ -882,6 +1120,13 @@ public class JDBCHandler extends XHandler {
                }
 
                String tsql = (String) SQLTypes.convert(sql, translations);
+
+               if(!isproc && vars.size() > 0 &&
+                  xds.getDatabaseType() == JDBCDataSource.JDBC_DB2)
+               {
+                  tsql = uncastRealOperands(conn, tsql);
+               }
+
                stmt = isproc ? conn.prepareCall(tsql) :
                   vars.size() > 0 ? conn.prepareStatement(tsql) :
                   conn.createStatement();
@@ -1178,8 +1423,17 @@ public class JDBCHandler extends XHandler {
                               ((PreparedStatement) stmt).setString(inIdx,
                                  (String) SQLTypes.convert(val, translations));
                            }
-                           // a Double goes as a double: Tool.toString() rewrites digit runs such
-                           // as 3.699999988079071 into 3.7, which no longer equals the value
+                           // a Double goes as the shortest text that reads back as the same
+                           // double (Double.toString): Tool.toString() rewrites digit runs such
+                           // as 3.699999988079071 into 3.7, which no longer equals the value, and
+                           // setDouble makes DB2 convert the binary double to a DECFLOAT/DECIMAL
+                           // marker type inexactly, so 0.15 never matches a DECFLOAT(34) column
+                           // (Bug #83055). A non-finite double has no such text.
+                           else if(db2 && val instanceof Double &&
+                              !Double.isNaN((Double) val) && !Double.isInfinite((Double) val))
+                           {
+                              ((PreparedStatement) stmt).setString(inIdx, val.toString());
+                           }
                            else if(db2 && val instanceof Double) {
                               ((PreparedStatement) stmt).setDouble(inIdx, (Double) val);
                            }
@@ -1219,6 +1473,16 @@ public class JDBCHandler extends XHandler {
                                  }
 
                                  bindVal = bindFloat(val, paramMeta, inIdx);
+                              }
+                              // a Double the database types as REAL is bound as the Float it
+                              // is the text of (bug #83883)
+                              else if(!isproc && val instanceof Double && isPostgres()) {
+                                 if(!paramMetaLoaded) {
+                                    paramMeta = getParameterMetaData(stmt);
+                                    paramMetaLoaded = true;
+                                 }
+
+                                 bindVal = bindDoubleAsReal(val, paramMeta, inIdx, true);
                               }
 
                               ((PreparedStatement) stmt).setObject(inIdx,
