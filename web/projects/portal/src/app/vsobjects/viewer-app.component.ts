@@ -2388,7 +2388,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       return !this.gotoBindingPane && !this.drillDown &&
          this.inDashboard && !!this.dashboardName && !!this.runtimeId && !this.preview &&
          !this.embed && !this.expired &&
-         (this.vsInfo?.vsObjects || []).some(o => o.vizModern);
+         (GuiTool.isVizShell() || (this.vsInfo?.vsObjects || []).some(o => o.vizModern));
    }
 
    /**
