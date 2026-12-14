@@ -2084,8 +2084,19 @@ public class Condition extends AbstractCondition {
       }
       // bug #83898: a Double item that is the text of a Float (0.1) is the value of a Float (REAL)
       // cell (0.1f), whose exact widening 0.10000000149011612 is not 0.1; other doubles are kept
-      else if(value instanceof Double && target instanceof Float && isFloatText((Double) value)) {
-         value = ((Double) value).floatValue();
+      else if(value instanceof Double && target instanceof Float) {
+         FloatNarrow narrow = floatNarrow;
+         double d = (Double) value;
+
+         // the round trip depends on the condition value only, so it is done once per value
+         if(narrow == null || Double.doubleToLongBits(narrow.value) != Double.doubleToLongBits(d)) {
+            narrow = new FloatNarrow(d);
+            floatNarrow = narrow;
+         }
+
+         if(narrow.narrowed != null) {
+            value = narrow.narrowed;
+         }
       }
       else if(value instanceof Float && target instanceof Number && !(target instanceof Float)) {
          value = toDecimalDouble((Float) value);
@@ -2100,6 +2111,21 @@ public class Condition extends AbstractCondition {
 
       return value;
    }
+
+   /**
+    * The Float a Double condition value is the text of, null if it is not one.
+    */
+   private static final class FloatNarrow {
+      FloatNarrow(double value) {
+         this.value = value;
+         this.narrowed = isFloatText(value) ? (Float) (float) value : null;
+      }
+
+      final double value;
+      final Float narrowed;
+   }
+
+   private transient volatile FloatNarrow floatNarrow;
 
    /**
     * Check if a double is exactly the decimal text of a float (0.1 for 0.1f), so it can be

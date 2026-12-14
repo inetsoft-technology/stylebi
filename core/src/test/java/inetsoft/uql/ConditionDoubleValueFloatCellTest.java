@@ -98,6 +98,18 @@ class ConditionDoubleValueFloatCellTest {
    }
 
    @Test
+   void changingConditionValuesNarrowsEachOnce() {
+      Condition c = cond(XCondition.EQUAL_TO, 0.1);
+      assertTrue(c.evaluate(0.1f));
+      c.removeAllValues();
+      c.addValue(0.30000001);
+      assertFalse(c.evaluate(0.3f));
+      c.removeAllValues();
+      c.addValue(0.5);
+      assertTrue(c.evaluate(0.5f));
+   }
+
+   @Test
    void nullCellDoesNotMatch() {
       assertFalse(cond(XCondition.EQUAL_TO, 0.1).evaluate((Object) null));
       assertFalse(cond(XCondition.ONE_OF, 0.1).evaluate((Object) null));

@@ -115,6 +115,9 @@ public class SelectionTreeVSAQuery extends AbstractSelectionVSAQuery {
       Vector<String> pnodes = new Vector<>();
       // nodes from root (MemberObject)
       Vector<Object> mnodes = new Vector<>();
+      // the item texts the tree wrote before bug #83898 (of the normalized datum), so a saved
+      // path written with them still selects its node
+      Vector<String> lnodes = new Vector<>();
       // parent node state (Integer)
       Vector<Integer> pstates = new Vector<>();
       plists.add(cselection.getSelectionList());
@@ -192,6 +195,7 @@ public class SelectionTreeVSAQuery extends AbstractSelectionVSAQuery {
          pstates.setSize(level + 1);
          pnodes.setSize(level);
          mnodes.setSize(level);
+         lnodes.setSize(level);
 
          // create nodes for the levels at and below this level
          for(int refIdx = level; refIdx < row.length; refIdx++) {
@@ -266,9 +270,16 @@ public class SelectionTreeVSAQuery extends AbstractSelectionVSAQuery {
 
             // A node can be selected if it is a selected member of the first column of the tree,
             // or if the selection paths contains a path to this node.
+            final String legacyValue = SelectionSet.getItemValue(obj);
+            String[] lpath = new String[refIdx + 1];
+            lnodes.copyInto(lpath);
+            lpath[lpath.length - 1] = legacyValue;
+            final String legacySelpath = Tool.arrayToString(lpath, "/", true);
+            final boolean legacyDiffers = !Tool.equals(legacySelpath, selpath);
             final boolean nodeSelected = refIdx == 0 && sset.contains(obj) ||
                refIdx > 0 && (allSelPathsList.stream()
-                  .anyMatch((selPaths) -> selPaths.contains(selpath) || selPaths.contains(nodes0)));
+                  .anyMatch((selPaths) -> selPaths.contains(selpath) || selPaths.contains(nodes0) ||
+                            legacyDiffers && selPaths.contains(legacySelpath)));
 
             if(nodeSelected && (refIdx == 0 && (!rootSingle || !findSelectedRoot) ||
                refIdx != 0 && ancestorsSingleLevelSelected(sinfo, refIdx, pstates)))
@@ -295,8 +306,13 @@ public class SelectionTreeVSAQuery extends AbstractSelectionVSAQuery {
             pnodes.copyInto(ppaths);
             final String ppath = pnodes.size() == 0 ? "" :
                Tool.arrayToString(ppaths, "/") + "/CHILD_SELECTION_EXISTS";
+            final String[] lppaths = new String[lnodes.size()];
+            lnodes.copyInto(lppaths);
+            final String legacyPpath = lnodes.size() == 0 ? "" :
+               Tool.arrayToString(lppaths, "/") + "/CHILD_SELECTION_EXISTS";
             final boolean siblingSelected = allSelPathsList.stream()
-               .anyMatch((selPaths) -> selPaths.contains(ppath));
+               .anyMatch((selPaths) -> selPaths.contains(ppath) ||
+                         !ppath.equals(legacyPpath) && selPaths.contains(legacyPpath));
 
             // if parent is included and this item is not included, this
             // item should be shown as included (feature1301061387546)
@@ -315,6 +331,7 @@ public class SelectionTreeVSAQuery extends AbstractSelectionVSAQuery {
             if(refIdx < row.length - 1) {
                plists.add(slist);
                pnodes.add(value);
+               lnodes.add(legacyValue);
                mnodes.add(obj);
                pstates.add(state);
             }

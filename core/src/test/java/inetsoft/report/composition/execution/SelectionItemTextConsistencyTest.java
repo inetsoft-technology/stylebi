@@ -89,7 +89,8 @@ class SelectionItemTextConsistencyTest {
    void listTreeAndIdTreeShowTheSameText() throws Exception {
       Object[] values = {
          2147483648f, 1.0E10f, 123456792f, 0.1f, -0.1f, 2.718f, 9007199254740993L, 42, 7L,
-         new BigDecimal("12345678901234567890.5"), 2147483648d, 1.0E10, 0.1d,
+         3000000000L, 2147483647, new BigDecimal("19.90"), new BigDecimal("3000000000"),
+         new java.math.BigInteger("3000000000"), new BigDecimal("12345678901234567890.5"), 2147483648d, 1.0E10, 0.1d,
          new Date(1_700_000_000_000L), new java.sql.Date(1_700_000_000_000L) };
 
       for(Object v : values) {
@@ -104,6 +105,45 @@ class SelectionItemTextConsistencyTest {
       assertEquals("2147483648", treeText(2147483648f, "float"));
       assertEquals("10000000000", treeText(1.0E10f, "float"));
       assertEquals("2147483648", idTreeText(2147483648f, "float"));
+   }
+
+   @Test
+   void savedChildPathWrittenWithTheOldTextStillSelects() throws Exception {
+      // a saved child selection carries the text of the normalized datum written before #83898
+      Object[][] cases = { { 3000000000L, "3.0E9", "long" }, { new BigDecimal("19.90"), "19.9",
+         "decimal" }, { 2147483648f, "2.147483648E9", "float" }, { 7L, "7", "long" } };
+
+      for(Object[] c : cases) {
+         SelectionTreeVSAssembly tree = new SelectionTreeVSAssembly(viewsheet, "S" + (++count));
+         tree.setTableName("R");
+         tree.setDataRefs(new DataRef[] { ref("L", "string"), ref("C", (String) c[2]) });
+         viewsheet.addAssembly(tree);
+
+         SelectionList inner = new SelectionList();
+         SelectionValue child = new SelectionValue((String) c[1], (String) c[1]);
+         child.setState(SelectionValue.STATE_SELECTED);
+         inner.addSelectionValue(child);
+         CompositeSelectionValue parent = new CompositeSelectionValue("x", "x");
+         parent.setState(SelectionValue.STATE_SELECTED);
+         parent.setSelectionList(inner);
+         SelectionList top = new SelectionList();
+         top.addSelectionValue(parent);
+         CompositeSelectionValue state = new CompositeSelectionValue();
+         state.setLevel(-1);
+         state.setSelectionList(top);
+         tree.setStateCompositeSelectionValue(state);
+
+         Map<String, Map<String, Collection<Object>>> all = new HashMap<>();
+         tree.getSelection(all, false);
+         new SelectionTreeVSAQuery(box, tree.getName()).refreshSelectionValue0(
+            new DefaultTableLens(new Object[][] { { "L", "C" }, { "x", c[0] } }), all,
+            new HashMap<>(), new HashMap<>(), new SelectionMeasureAggregation(false));
+         CompositeSelectionValue root = tree.getCompositeSelectionValue();
+         CompositeSelectionValue p =
+            (CompositeSelectionValue) root.getSelectionList().getSelectionValue(0);
+         assertTrue(p.getSelectionList().getSelectionValue(0).isSelected(),
+                    "saved child " + c[1] + " must stay selected");
+      }
    }
 
    private String listText(Object v, String type) throws Exception {
