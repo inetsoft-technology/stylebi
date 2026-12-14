@@ -200,3 +200,52 @@
     font-size: var(--ai-branding-title-font-size, 13px) !important;
   }
 }
+
+// Dark shell (PR18): the panel is shell chrome. Its fill is the main panel colour, the token
+// getThemeConfig() hands the vendor web component, so the frame and the online body are meant to be
+// one colour. The 1px border is its edge against the page, and the stronger shadow keeps the depth
+// cue of a panel that floats over the page (the light .18 vanishes on dark).
+:host-context(.shell-dark) {
+  --ai-panel-background: var(--inet-main-panel-bg-color);
+
+  .ai-assistant-panel.side-mode {
+    border-left-color: var(--inet-default-border-color);
+    border-top-color: var(--inet-default-border-color);
+    box-shadow: -4px 0 16px rgba(0, 0, 0, 0.5);
+  }
+
+  .ai-assistant-panel.bottom-mode {
+    border-top-color: var(--inet-default-border-color);
+    box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.5);
+  }
+
+  // While the vendor component is mounted, its MUI CssBaseline sets the page body's text near-black,
+  // and the panel title and the vendor's error and loading screens inherit it (1.2:1 on #1C1B1F).
+  // These two set the shell's text colour back. The chat view (#assistant-root) draws light surfaces
+  // that rely on that near-black, so it is left alone.
+  .panel-header {
+    border-bottom-color: var(--inet-default-border-color);
+    color: var(--inet-text-color);
+  }
+
+  ::ng-deep ai-assistant > div:not(#assistant-root) {
+    color: var(--inet-text-color);
+  }
+
+  .panel-action-btn:hover {
+    background: var(--inet-overlay-hover-bg-color);
+  }
+
+  // The panel's action buttons had no keyboard focus indicator. This is the shell's button ring
+  // (_bootstrap-override.scss:1133-1138), the link orange #F0A75A at full strength, 8.47:1 on the
+  // header #1C1B1F: opacity 1 lifts the button's resting .7 (which drew the ring a dull #B17D48), so
+  // the icon is also at full strength while focused, as on hover. The light shell's is a follow-up.
+  .panel-action-btn:focus-visible {
+    box-shadow: 0 0 0 2px var(--inet-focus-ring-color);
+    opacity: 1;
+  }
+
+  .resize-handle:hover::after {
+    background: var(--inet-overlay-hover-bg-color);
+  }
+}

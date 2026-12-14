@@ -222,12 +222,6 @@
     }
   }
 
-  // an error mark draws on the dark danger fill, and the gutter icon on the editor
-  .cm-s-inetsoft span.cm-error,
-  .cm-s-inetsoft .CodeMirror-gutter-elt .cm-error {
-    color: #F2A3A3;
-  }
-
   // the search dialog is drawn inside the editor, so the theme class can scope it to outrank the
   // addon sheet
   .cm-s-inetsoft .CodeMirror-dialog-top {
@@ -237,5 +231,59 @@
   // the search hint is colored inline
   .CodeMirror-search-hint {
     color: #A9B7C6 !important;
+  }
+
+  // Darcula's keyword, string and type colours, and the base sheet's line-number grey (Darcula's own
+  // line-number rule above is misspelt), read under 4.5:1 on its editor and gutter. Keyword and
+  // string take JetBrains Dark's values (number, function and the other tokens stay Darcula's). The
+  // comment turns grey, as in JetBrains Dark and the original Darcula, so it no longer matches the
+  // new string green. The type and the line number are lifted in their own hue. The line number
+  // outranks the base sheet, which loads after this one; the tokens tie with the base rules above
+  // and win by order. The light Darcula stays as it is.
+  .cm-s-inetsoft .CodeMirror-linenumber {
+    color: #A0A0A0;
+  }
+
+  .cm-s-inetsoft span.cm-keyword, .cm-s-inetsoft span.cm-atom, .cm-s-inetsoft span.cm-link {
+    color: #CF8E6D;
+  }
+
+  .cm-s-inetsoft span.cm-string, .cm-s-inetsoft span.cm-string-2, .cm-s-inetsoft span.cm-qualifier {
+    color: #6AAB73;
+  }
+
+  .cm-s-inetsoft span.cm-variable-3 {
+    color: #A689B6;
+  }
+
+  // the base rule's italic still applies
+  .cm-s-inetsoft span.cm-comment {
+    color: #8F949B;
+  }
+
+  // The unmatched bracket (a saturated red) and the fold marker come from addon sheets with
+  // light-theme colours. Those sheets load after this one, so these selectors outrank theirs.
+  .cm-s-inetsoft.CodeMirror span.CodeMirror-nonmatchingbracket {
+    color: #FF6B68;
+  }
+
+  .cm-s-inetsoft .CodeMirror-foldmarker {
+    color: #A9B7C6;
+    background-color: #3B3E3F;
+    text-shadow: none;
+  }
+
+  // An error mark draws on the dark danger fill, and the gutter icon on the editor. CodeMirror puts
+  // the mark's class on the token's own span, so the error colour comes after the token colours
+  // above (the same specificity); inside a search match the white below still wins.
+  .cm-s-inetsoft span.cm-error,
+  .cm-s-inetsoft .CodeMirror-gutter-elt .cm-error {
+    color: #F2A3A3;
+  }
+
+  // CodeMirror puts the search classes on the token's own span, so the white search text is
+  // asserted again after the token colours above (the same specificity), and must stay last.
+  .cm-s-inetsoft span.cm-searching, .cm-s-inetsoft span.cm-matchhighlight {
+    color: #FFFFFF;
   }
 }

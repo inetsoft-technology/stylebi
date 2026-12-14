@@ -21,6 +21,21 @@
   box-shadow: 0 2px 2px 0 rgba(0, 0, 0, 0.5);
 }
 
+// Dark shell (PR18): the palette opens under body with no .dropdown-pane, and in the dark shell its
+// fill equals the dialog's. It takes the edge every shell dropdown pane has
+// (_bootstrap-override.scss:761-765). A palette already inside a .dropdown-pane (the shelf pickers)
+// has no border or shadow of its own: the pane draws the only edge, and the restored light shadow
+// smudged inside the dark pane.
+:host-context(.shell-dark) .color-picker-palette {
+  border: 1px solid var(--inet-default-border-color);
+  box-shadow: var(--inet-shadow-medium);
+}
+
+:host-context(.shell-dark .dropdown-pane) .color-picker-palette {
+  border: 0;
+  box-shadow: none;
+}
+
 .display-color-pane {
    width: 300px;
    height: 50px;

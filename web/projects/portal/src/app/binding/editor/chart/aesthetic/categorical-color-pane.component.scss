@@ -99,6 +99,11 @@
   color: #fff;
 }
 
+// Dark shell (PR18): the dark shell's label on a primary fill, as its primary buttons (5.51:1)
+:host-context(.shell-dark) .color-pane__scope-option--on {
+  color: var(--inet-dark-on-primary-text-color);
+}
+
 .color-pane__scope-hint {
   margin-top: 8px;
 }
