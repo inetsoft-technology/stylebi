@@ -690,7 +690,18 @@ export class VSText extends AbstractVSObject<VSTextModel>
          "/" + this.editableLayout +
          "/" + this.layoutRegion +
          "/" + Tool.encodeURIPath(this.viewsheetClient.runtimeId) +
-         "?" + this.model.genTime;
+         "?" + this.model.genTime + this.presenterScaleParam;
+   }
+
+   /**
+    * The presenter image is a bitmap rendered on the server. Request one image pixel per
+    * device pixel so it is not upscaled (and blurred) on high-DPI displays. The 1x request
+    * keeps the original url.
+    */
+   private get presenterScaleParam(): string {
+      const ratio = typeof window !== "undefined" ? window.devicePixelRatio : 1;
+      const scale = Math.min(3, Math.max(1, Math.ceil(ratio || 1)));
+      return scale > 1 ? "&scale=" + scale : "";
    }
 
    getContentSize(): {width: number, height: number} {

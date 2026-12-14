@@ -19,6 +19,7 @@ package inetsoft.uql.viewsheet;
 
 import inetsoft.sree.security.IdentityID;
 import inetsoft.uql.viewsheet.internal.AnnotationVSUtil;
+import inetsoft.uql.viewsheet.internal.TextInputVSAssemblyInfo;
 import inetsoft.util.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,6 +28,8 @@ import org.w3c.dom.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Viewsheet bookmark, stores the bookmarks of a viewsheet per user.
@@ -290,6 +293,128 @@ public class VSBookmark implements XMLSerializable {
    }
 
    /**
+    * Blank the selected value of every password text input in the state bytes of a bookmark,
+    * the same way a Snapshot export leaves it out of the viewsheet itself.
+    * <p>
+    * The state of an assembly inside an embedded viewsheet is written under the embedded
+    * viewsheet's own element and carries only its local name, so the absolute name used to
+    * look the assembly up is rebuilt from the enclosing embedded viewsheet names. Only the
+    * selected value span of a password input is rewritten; every other byte is kept.
+    * <p>
+    * Fails closed: if the assembly nesting of the state cannot be followed, the selected value
+    * of every text input in it is blanked rather than returning the original bytes.
+    */
+   static byte[] removePasswordState(byte[] bytes, Viewsheet vs) {
+      if(bytes == null) {
+         return null;
+      }
+
+      String xml = new String(bytes, StandardCharsets.UTF_8);
+      String blank = "<state_selectedObject><![CDATA[" + Tool.getDataString(null) +
+         "]]></state_selectedObject>";
+      String textInputClass = TextInputVSAssembly.class.getName();
+      String viewsheetClass = Viewsheet.class.getName();
+      Matcher matcher = ASSEMBLY_TOKEN.matcher(xml);
+      List<AssemblyFrame> stack = new ArrayList<>();
+      StringBuilder buf = new StringBuilder();
+      int copied = 0;
+      boolean changed = false;
+      boolean balanced = true;
+
+      while(matcher.find()) {
+         String token = matcher.group();
+
+         if(token.startsWith("<![CDATA[")) {
+            continue;
+         }
+
+         if(!token.startsWith("</")) {
+            AssemblyFrame frame = new AssemblyFrame();
+            Matcher cmatcher = CLASS_ATTR.matcher(token);
+            frame.cls = cmatcher.find() ? cmatcher.group(1) : null;
+            frame.bodyStart = matcher.end();
+
+            if(xml.startsWith(NAME_OPEN, frame.bodyStart)) {
+               int nend = xml.indexOf(NAME_CLOSE, frame.bodyStart + NAME_OPEN.length());
+
+               if(nend > 0) {
+                  frame.name = xml.substring(frame.bodyStart + NAME_OPEN.length(), nend);
+                  frame.bodyStart = nend + NAME_CLOSE.length();
+               }
+            }
+
+            stack.add(frame);
+            continue;
+         }
+
+         if(stack.isEmpty()) {
+            balanced = false;
+            break;
+         }
+
+         AssemblyFrame frame = stack.remove(stack.size() - 1);
+
+         if(!textInputClass.equals(frame.cls) || frame.name == null) {
+            continue;
+         }
+
+         StringBuilder absName = new StringBuilder();
+
+         for(AssemblyFrame parent : stack) {
+            if(viewsheetClass.equals(parent.cls) && parent.name != null) {
+               absName.append(parent.name).append('.');
+            }
+         }
+
+         absName.append(frame.name);
+         VSAssembly assembly = vs.getAssembly(absName.toString());
+
+         if(assembly instanceof TextInputVSAssembly &&
+            ((TextInputVSAssemblyInfo) assembly.getVSAssemblyInfo()).isPassword())
+         {
+            String body = xml.substring(frame.bodyStart, matcher.start());
+            buf.append(xml, copied, frame.bodyStart);
+            buf.append(SELECTED_OBJECT_STATE.matcher(body).replaceAll(
+               Matcher.quoteReplacement(blank)));
+            copied = matcher.start();
+            changed = true;
+         }
+      }
+
+      if(!balanced || !stack.isEmpty()) {
+         return blankAllTextInputState(xml, blank).getBytes(StandardCharsets.UTF_8);
+      }
+
+      if(!changed) {
+         return bytes;
+      }
+
+      buf.append(xml, copied, xml.length());
+      return buf.toString().getBytes(StandardCharsets.UTF_8);
+   }
+
+   private static String blankAllTextInputState(String xml, String blank) {
+      Matcher matcher = TEXT_INPUT_STATE.matcher(xml);
+      StringBuilder buf = new StringBuilder();
+
+      while(matcher.find()) {
+         String body = SELECTED_OBJECT_STATE.matcher(matcher.group(3)).replaceAll(
+            Matcher.quoteReplacement(blank));
+         matcher.appendReplacement(
+            buf, Matcher.quoteReplacement(matcher.group(1) + body + "</assembly>"));
+      }
+
+      matcher.appendTail(buf);
+      return buf.toString();
+   }
+
+   private static final class AssemblyFrame {
+      private String cls;
+      private String name;
+      private int bodyStart;
+   }
+
+   /**
     * Add the default bookmark.
     * @param vs the specified viewsheet.
     */
@@ -401,6 +526,17 @@ public class VSBookmark implements XMLSerializable {
     */
    @Override
    public void writeXML(PrintWriter writer) {
+      writeXML(writer, null);
+   }
+
+   /**
+    * Write the xml segment to print writer.
+    * @param writer the destination print writer.
+    * @param snapshotVs the viewsheet of a Snapshot export, or null for an ordinary write. A
+    *                   bookmark holds the state bytes written when it was saved, so for a
+    *                   snapshot the value of every password text input is dropped from them.
+    */
+   public void writeXML(PrintWriter writer, Viewsheet snapshotVs) {
       writer.print("<bookmarks class=\"" + getClass().getName() + "\"");
 
       if(bookmark != null) {
@@ -423,6 +559,11 @@ public class VSBookmark implements XMLSerializable {
       for(Map.Entry<String, Object> e : bmap.entrySet()) {
          String key = e.getKey();
          byte[] bytes = (byte[]) e.getValue();
+
+         if(snapshotVs != null) {
+            bytes = removePasswordState(bytes, snapshotVs);
+         }
+
          String val = Encoder.encodeAsciiHex(bytes);
 
          writer.println("<bookmark>");
@@ -617,6 +758,17 @@ public class VSBookmark implements XMLSerializable {
       private final boolean parseError;
    }
 
+   // a text input has no nested assembly, so its state ends at the first closing tag
+   private static final Pattern TEXT_INPUT_STATE = Pattern.compile(
+      "(<assembly class=\"" + Pattern.quote(TextInputVSAssembly.class.getName()) +
+      "\"><name><!\\[CDATA\\[(.*?)\\]\\]></name>)(.*?)</assembly>", Pattern.DOTALL);
+   private static final Pattern ASSEMBLY_TOKEN = Pattern.compile(
+      "<!\\[CDATA\\[.*?\\]\\]>|<assembly(?=[\\s>])[^>]*>|</assembly>", Pattern.DOTALL);
+   private static final Pattern CLASS_ATTR = Pattern.compile("\\sclass=\"([^\"]*)\"");
+   private static final String NAME_OPEN = "<name><![CDATA[";
+   private static final String NAME_CLOSE = "]]></name>";
+   private static final Pattern SELECTED_OBJECT_STATE = Pattern.compile(
+      "<state_selectedObject[^>]*>.*?</state_selectedObject>", Pattern.DOTALL);
    private Map<String, Object> bmap; // bookmark map
    private String identifier; // viewsheet identifier
    private IdentityID user; // viewsheet user

@@ -27,6 +27,7 @@ import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.viewsheet.*;
+import inetsoft.uql.viewsheet.internal.TableVSAssemblyInfo;
 import inetsoft.util.ExtendedDecimalFormat;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -208,6 +209,8 @@ class ExcelDataTabFormatTest {
       Mockito.when(assembly.getName()).thenReturn(name);
       Mockito.when(assembly.getFormatInfo()).thenReturn(new FormatInfo());
       Mockito.when(assembly.getColumnSelection()).thenReturn(new ColumnSelection());
+      // VSFormatTableLens reads the table style flag from the info (Bug #79754)
+      Mockito.when(assembly.getTableDataVSAssemblyInfo()).thenReturn(new TableVSAssemblyInfo());
       Mockito.when(vs.getAssembly(name)).thenReturn(assembly);
       ViewsheetSandbox box = Mockito.mock(ViewsheetSandbox.class);
       Mockito.when(box.getViewsheet()).thenReturn(vs);

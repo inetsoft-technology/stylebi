@@ -27,7 +27,10 @@ import inetsoft.test.*;
 import inetsoft.uql.XRepository;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
+import inetsoft.uql.asset.sync.DependenciesInfo;
+import inetsoft.uql.asset.sync.DependencyStorageService;
 import inetsoft.uql.asset.sync.RenameTransformHandler;
+import inetsoft.uql.asset.sync.RenameTransformObject;
 import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.util.IndexedStorage;
@@ -51,7 +54,14 @@ import org.mockito.MockedStatic;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
 import java.security.Principal;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -66,11 +76,41 @@ import static org.mockito.Mockito.*;
  * attached, so the dependency is recorded by the engine itself.
  */
 @ExtendWith(SpringExtension.class)
-@ContextConfiguration(classes = { BaseTestConfiguration.class, IntegrationTestConfiguration.class },
+@ContextConfiguration(classes = { BaseTestConfiguration.class, IntegrationTestConfiguration.class,
+                                  RepositoryFolderDeleteDependencyTest.DependencyStorageConfig.class },
                       initializers = ConfigurationContextInitializer.class)
 @SreeHome
 @Tag("core")
 class RepositoryFolderDeleteDependencyTest {
+   /*
+    * checkSheetRemoveable reads the canonical dependency index (Bug #76545), which is not filled
+    * by the engine in this context, so the dependency is seeded into a fake backed by a real
+    * in-memory map (DependencyStorageService is a @Service picked up by component scan in
+    * production, so it is not in this context otherwise).
+    */
+   @Configuration
+   static class DependencyStorageConfig {
+      @Bean
+      public DependencyStorageService dependencyStorageService() throws Exception {
+         DependencyStorageService service = mock(DependencyStorageService.class);
+         Map<String, RenameTransformObject> backing = new ConcurrentHashMap<>();
+
+         doAnswer(invocation -> {
+            backing.put(invocation.getArgument(0), invocation.getArgument(1));
+            return null;
+         }).when(service).put(anyString(), any());
+         when(service.get(anyString()))
+            .thenAnswer(invocation -> backing.get((String) invocation.getArgument(0)));
+         when(service.getWithOrg(anyString(), any()))
+            .thenAnswer(invocation -> backing.get((String) invocation.getArgument(0)));
+         doAnswer(invocation -> backing.remove((String) invocation.getArgument(0)) != null)
+            .when(service).remove(anyString());
+         return service;
+      }
+   }
+
+   private final List<String> seededKeys = new ArrayList<>();
+
    private AssetRepository repo;
    private String orgId;
    private Principal savedPrincipal;
@@ -83,7 +123,12 @@ class RepositoryFolderDeleteDependencyTest {
    }
 
    @AfterEach
-   void tearDown() {
+   void tearDown() throws Exception {
+      for(String key : seededKeys) {
+         DependencyStorageService.getInstance().remove(key);
+      }
+
+      seededKeys.clear();
       ThreadContext.setContextPrincipal(savedPrincipal);
    }
 
@@ -453,9 +498,24 @@ class RepositoryFolderDeleteDependencyTest {
       embedded.setEntry(inner);
       vs.addAssembly(embedded);
       repo.setSheet(outer, vs, null, true);
+      seedDependent(inner, outer);
 
       // sanity: a single dashboard delete of the inner viewsheet asks to confirm
       assertThrows(DependencyException.class, () -> repo.checkSheetRemoveable(inner, null));
+   }
+
+   /**
+    * Records the outer viewsheet as a dependent of the inner one in the canonical dependency
+    * index, which a single dashboard delete reads.
+    */
+   private void seedDependent(AssetEntry inner, AssetEntry outer) throws Exception {
+      DependenciesInfo info = new DependenciesInfo();
+      info.setDependencies(new ArrayList<>(List.of((AssetObject) outer)));
+
+      for(String key : List.of(inner.toIdentifier(), inner.toIdentifier(true))) {
+         DependencyStorageService.getInstance().put(key, info);
+         seededKeys.add(key);
+      }
    }
 
    private void addReportFolders(String... paths) throws Exception {

@@ -37,7 +37,28 @@ import java.util.concurrent.locks.ReentrantLock;
 /**
  * Runtime support for local data files.
  */
-public class ServerFileRuntime extends TabularRuntime {
+public class ServerFileRuntime extends TabularRuntime implements TabularCatalogProvider {
+   @Override
+   public TabularCatalog listDatasets(TabularDataSource<?> dataSource) throws Exception {
+      return ServerFileCatalogCache.catalog((ServerFileDataSource) dataSource);
+   }
+
+   @Override
+   public TabularDatasetSchema describeDataset(TabularDataSource<?> dataSource, String datasetId)
+      throws Exception
+   {
+      return ServerFileCatalog.describeDataset((ServerFileDataSource) dataSource, datasetId);
+   }
+
+   @Override
+   public TabularDatasetSchema describeDataset(TabularDataSource<?> dataSource, String datasetId,
+                                               java.util.Map<String, String> options)
+      throws Exception
+   {
+      return ServerFileCatalog.describeDataset((ServerFileDataSource) dataSource, datasetId,
+                                               options);
+   }
+
    public XTableNode runQuery(TabularQuery query, VariableTable params) {
       ServerFileQuery sfQuery = (ServerFileQuery) query;
       File dataFile = sfQuery.getFileFolder();
@@ -91,7 +112,7 @@ public class ServerFileRuntime extends TabularRuntime {
                   delimiter = sfQuery.getDelimiter();
                }
 
-               header = ServerFileUtil.getTextHeader(file, sfQuery.getEncoding(),
+               header = ServerFileUtil.getTextHeader(file, sfQuery.resolveEncoding(),
                   delimiter, sfQuery.isRemoveQuotation(), sfQuery.isFirstRowHeader());
             }
 

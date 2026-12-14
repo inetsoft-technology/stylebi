@@ -57,6 +57,11 @@ public class ColumnRef extends AbstractDataRef implements AssetObject, DataRefWr
            AttributeRef nattr = new AttributeRef(nname, attr.getAttribute());
            // keep caption, necessary for cube
            nattr.setCaption(attr.getCaption());
+           // keep data type -- AttributeRef's own dtype defaults to null, so without this the
+           // column silently falls back to XSchema.STRING (ColumnRef#getDataType()) the moment
+           // its qualifying table is renamed (e.g. a worksheet dedup-merge sharing a physical
+           // table across two charts), corrupting any join keyed on this column downstream.
+           nattr.setDataType(attr.getDataType());
            column.setDataRef(nattr);
            column.setView(nattr.getName());
         }
@@ -88,12 +93,22 @@ public class ColumnRef extends AbstractDataRef implements AssetObject, DataRefWr
       }
    }
 
-   private static AttributeRef renameAttributeRef(AttributeRef ref, String oname, String nname) {
+   /**
+    * Package-visible so other DataRefWrapper implementations that bottom out in an
+    * AttributeRef (e.g. GroupRef/AggregateRef, see AggregateInfo#renameEntity) can reuse
+    * the same rename-with-preserved-metadata logic instead of dropping caption/dataType.
+    */
+   static AttributeRef renameAttributeRef(AttributeRef ref, String oname, String nname) {
       if(ref != null && Tool.equals(oname, ref.getEntity())) {
          AttributeRef nref = new AttributeRef(nname, ref.getAttribute());
 
          // keep caption, necessary for cube
          nref.setCaption(ref.getCaption());
+         // keep data type -- AttributeRef's own dtype defaults to null, so without this the
+         // ref silently falls back to XSchema.STRING the moment its qualifying table is
+         // renamed, corrupting any aggregate/sort/format keyed on this ref downstream.
+         nref.setDataType(ref.getDataType());
+         nref.setRefType(ref.getRefType());
          return nref;
       }
 
@@ -345,6 +360,23 @@ public class ColumnRef extends AbstractDataRef implements AssetObject, DataRefWr
    }
 
    /**
+    * Get the position this column held in the full ordered column list when it was hidden
+    * from a table, so it can be put back there when shown again.
+    * @return the 0-based position, or -1 if unknown.
+    */
+   public int getHiddenPosition() {
+      return hiddenPosition;
+   }
+
+   /**
+    * Set the position this column held in the full ordered column list when it was hidden.
+    * @param hiddenPosition the 0-based position, or -1 if unknown.
+    */
+   public void setHiddenPosition(int hiddenPosition) {
+      this.hiddenPosition = hiddenPosition;
+   }
+
+   /**
     * Check if is visible.
     * @return true if is visible, false otherwise.
     */
@@ -449,11 +481,57 @@ public class ColumnRef extends AbstractDataRef implements AssetObject, DataRefWr
    }
 
    /**
-    * Set the data type.
+    * Set the data type. Marks the type as explicitly requested by the caller -- see
+    * {@link #getDataTypeProvenance()}. Use {@link #setInferredDataType(String)} instead
+    * when the type comes from an automatic inference heuristic rather than a caller's
+    * own explicit request.
+    *
     * @param type the specified data type defined in XSchema.
     */
    public void setDataType(String type) {
       this.dtype = XSchema.isPrimitiveType(type) ? type : XSchema.STRING;
+      this.dtypeInferred = Boolean.FALSE;
+   }
+
+   /**
+    * Like {@link #setDataType(String)}, but marks the type as the result of an
+    * automatic type-inference heuristic rather than an explicit caller request. A caller
+    * that re-evaluates its own inference on a later edit (e.g.
+    * {@code WorksheetMutationSupport.editExpression}) can use
+    * {@link #getDataTypeProvenance()} to tell such a type apart from one a user
+    * explicitly chose, and safely overwrite (or {@link #clearInferredDataType() clear})
+    * it without clobbering a deliberate choice.
+    *
+    * @param type the specified data type defined in XSchema.
+    */
+   public void setInferredDataType(String type) {
+      setDataType(type);
+      this.dtypeInferred = Boolean.TRUE;
+   }
+
+   /**
+    * Clears a data type previously set by {@link #setInferredDataType(String)}, e.g.
+    * because the expression it was inferred from no longer looks numeric -- reverting
+    * to the untyped {@link #getDataType()} fallback rather than leaving a stale value in
+    * place. Safe to call even when the current type was never set at all (a no-op).
+    */
+   public void clearInferredDataType() {
+      this.dtype = null;
+      this.dtypeInferred = null;
+   }
+
+   /**
+    * @return {@code Boolean.TRUE} if the current data type was set by an automatic
+    *         inference heuristic ({@link #setInferredDataType(String)}),
+    *         {@code Boolean.FALSE} if it was explicitly requested by a caller
+    *         ({@link #setDataType(String)}), or {@code null} if the provenance is
+    *         unknown -- either the type was never set, or it was persisted by a
+    *         version of the product before this distinction existed (a worksheet saved
+    *         before this field existed simply has no recorded provenance for whatever
+    *         {@code dtype} it already held).
+    */
+   public Boolean getDataTypeProvenance() {
+      return dtypeInferred;
    }
 
    /**
@@ -553,6 +631,12 @@ public class ColumnRef extends AbstractDataRef implements AssetObject, DataRefWr
          writer.print("\"");
       }
 
+      if(hiddenPosition >= 0) {
+         writer.print(" hiddenpos=\"");
+         writer.print(hiddenPosition);
+         writer.print("\"");
+      }
+
       if(!sql) {
          writer.print(" sql=\"");
          writer.print(sql);
@@ -562,6 +646,12 @@ public class ColumnRef extends AbstractDataRef implements AssetObject, DataRefWr
       if(dtype != null && !XSchema.STRING.equals(dtype)) {
          writer.print(" dataType=\"");
          writer.print(dtype);
+         writer.print("\"");
+      }
+
+      if(dtypeInferred != null) {
+         writer.print(" dataTypeInferred=\"");
+         writer.print(dtypeInferred);
          writer.print("\"");
       }
 
@@ -588,6 +678,7 @@ public class ColumnRef extends AbstractDataRef implements AssetObject, DataRefWr
     */
    @Override
    protected void writeAttributes2(DataOutputStream dos) {
+      // hiddenPosition is deliberately XML-only (see writeAttributes); the binary form drops it
       try {
          dos.writeInt(width);
          dos.writeBoolean(visible);
@@ -628,6 +719,18 @@ public class ColumnRef extends AbstractDataRef implements AssetObject, DataRefWr
          visible = "true".equals(val);
       }
 
+      val = Tool.getAttribute(tag, "hiddenpos");
+
+      if(val != null) {
+         try {
+            hiddenPosition = Integer.parseInt(val);
+         }
+         catch(NumberFormatException ex) {
+            // a malformed mark must not abort the whole viewsheet parse; behave as unrecorded
+            hiddenPosition = -1;
+         }
+      }
+
       val = Tool.getAttribute(tag, "valid");
 
       if(val != null) {
@@ -644,6 +747,16 @@ public class ColumnRef extends AbstractDataRef implements AssetObject, DataRefWr
 
       if(val != null) {
          dtype = val;
+      }
+
+      // Absent (e.g. a worksheet persisted by a version of the product before this
+      // attribute existed) intentionally leaves dtypeInferred at its unknown/null
+      // default rather than assuming either "explicit" or "inferred" -- see
+      // getDataTypeProvenance()'s doc comment.
+      val = Tool.getAttribute(tag, "dataTypeInferred");
+
+      if(val != null) {
+         dtypeInferred = Boolean.valueOf(val);
       }
 
       val = Tool.getAttribute(tag, "sqlType");
@@ -849,9 +962,11 @@ public class ColumnRef extends AbstractDataRef implements AssetObject, DataRefWr
       this.caption = from.caption;
       this.width = from.width;
       this.visible = from.visible;
+      this.hiddenPosition = from.hiddenPosition;
       this.valid = from.valid;
       this.sql = from.sql;
       this.dtype = from.dtype;
+      this.dtypeInferred = from.dtypeInferred;
       this.sqlType = from.sqlType;
       this.processed = from.processed;
    }
@@ -876,6 +991,7 @@ public class ColumnRef extends AbstractDataRef implements AssetObject, DataRefWr
 
          return Tool.equals(ref, cref.ref) && Tool.equals(alias, cref.alias) &&
             width == cref.width && visible == cref.visible &&
+            hiddenPosition == cref.hiddenPosition &&
             valid == cref.valid && sql == cref.sql && Tool.equals(desc, cref.desc) &&
             Tool.equals(dtype, cref.dtype);
       }
@@ -944,9 +1060,14 @@ public class ColumnRef extends AbstractDataRef implements AssetObject, DataRefWr
    private byte width = 1;
    private int pixelWidth;
    private boolean visible = true;
+   private int hiddenPosition = -1;
    private boolean valid = true;
    private boolean sql = true;
    private String dtype = null;
+   // null = provenance unknown (never set, or persisted before this field existed);
+   // TRUE = set via setInferredDataType(); FALSE = set via setDataType(). See
+   // getDataTypeProvenance().
+   private Boolean dtypeInferred = null;
    private int sqlType = -1;
    private String desc = null;
    private String oldName = null;

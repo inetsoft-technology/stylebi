@@ -80,7 +80,9 @@
                 </div>
               }
               @if (model.presenter) {
-                <img [src]="presenter"/>
+                <img [src]="presenter"
+                     [style.width.px]="model.objectFormat.width"
+                     [style.height.px]="model.objectFormat.height"/>
               }
             </div>
           }

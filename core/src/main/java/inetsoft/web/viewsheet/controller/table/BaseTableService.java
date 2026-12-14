@@ -33,6 +33,7 @@ import inetsoft.uql.VariableTable;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.erm.DataRef;
+import inetsoft.uql.util.XNamedGroupInfo;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.Calculator;
 import inetsoft.uql.viewsheet.internal.*;
@@ -41,6 +42,7 @@ import inetsoft.util.audit.ExecutionBreakDownRecord;
 import inetsoft.util.profile.ProfileUtils;
 import inetsoft.util.script.ScriptEnv;
 import inetsoft.util.script.ScriptException;
+import inetsoft.util.script.UndefinedNameException;
 import inetsoft.web.composer.model.vs.HyperlinkModel;
 import inetsoft.web.composer.vs.objects.controller.VSTableService;
 import inetsoft.web.viewsheet.command.LoadTableDataCommand;
@@ -65,6 +67,13 @@ import java.util.List;
 import java.util.function.Supplier;
 
 public abstract class BaseTableService<T extends BaseTableEvent> {
+   /**
+    * Start of the INFO message {@link #loadTableData} dispatches when a script throws while the
+    * table is being built. Shared with the external-service capturing dispatcher, which recognises the
+    * failure by this prefix; the text is not translated, so it is stable.
+    */
+   public static final String SCRIPT_FAILURE_PREFIX = "Script execution error in assembly: ";
+
 
    /**
     * Creates a new instance of <tt>BaseTableService</tt>.
@@ -354,7 +363,12 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
          dispatcher.sendCommand(scmd);
       }
       catch(Throwable ex) {
-         while(ex instanceof RuntimeException && ex.getCause() != null) {
+         // An undefined name is thrown as ScriptException(UndefinedNameException); stop on that
+         // ScriptException so it is reported like any other script failure (Bug #80820).
+         while(ex instanceof RuntimeException && ex.getCause() != null &&
+               !(ex instanceof ScriptException &&
+                 ex.getCause() instanceof UndefinedNameException))
+         {
             ex = ex.getCause();
          }
 
@@ -362,8 +376,7 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
             ViewsheetScope scope = box.get().getScope();
             ScriptEnv senv = scope.getScriptEnv();
             String suggestion = senv.getSuggestion((ScriptException)ex, null, scope);
-            String updateMessage = "Script execution error in assembly: " +
-               name + (suggestion != null ? "\nTo fix: " + suggestion : "") +
+            String updateMessage = SCRIPT_FAILURE_PREFIX + name + (suggestion != null ? "\nTo fix: " + suggestion : "") +
                "\nScript failed:\n" + ex.getMessage();
             MessageCommand cmd = new MessageCommand();
             cmd.setMessage(updateMessage);
@@ -873,6 +886,10 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
       Arrays.fill(spanRow, start);
       CrossTabFilter filter = Util.getCrosstab(lens);
       Map<BaseTableCellModel.FullHashObjWrapper, VSFormatModel> formatModelCache = new HashMap<>();
+      // Keyed by groupInfo identity -- the same dimension's groupInfo instance is shared by
+      // every cell in its column/row across this whole render, so this computes the group-name
+      // set once per dimension rather than once per cell.
+      Map<XNamedGroupInfo, Set<String>> groupNamesCache = new HashMap<>();
 
       for(int i = start; i < end; i++) {
          for(int j = 0; j < colCount; j++) {
@@ -946,12 +963,18 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
                      cell.setDrillLevel(crosstabInfo.isDrillEnabled()
                         ? VSUtil.getDrillLevel(dim, crosstabInfo.getXCube()) : DrillLevel.None);
 
-                     // setGrouped
-                     SNamedGroupInfo groupInfo = (SNamedGroupInfo) dim.getNamedGroupInfo();
+                     // setGrouped -- membership was already decided once, at query time, by
+                     // the SQL/script expression that produced this row's value (NamedRangeRef),
+                     // so this is a String membership test, not a per-cell condition evaluation.
+                     XNamedGroupInfo groupInfo = dim.getNamedGroupInfo();
                      boolean grouped = false;
 
-                     if(cell.getCellData() != null && groupInfo != null) {
-                        grouped = groupInfo.getGroupValue(cell.getCellData() + "") != null;
+                     if(cell.getCellData() != null && groupInfo != null &&
+                        !(groupInfo instanceof DCNamedGroupInfo))
+                     {
+                        Set<String> groupNames = groupNamesCache.computeIfAbsent(
+                           groupInfo, g -> new HashSet<>(Arrays.asList(g.getGroups())));
+                        grouped = groupNames.contains(cell.getCellData() + "");
                      }
 
                      cell.setGrouped(grouped);
@@ -1011,12 +1034,21 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
                      cell.setDrillLevel(crosstabInfo.isDrillEnabled()
                         ? VSUtil.getDrillLevel(dim, crosstabInfo.getXCube()) : DrillLevel.None);
                      cell.setPeriod(dim.getDates() != null && dim.getDates().length >= 2);
-                     // grouped
-                     SNamedGroupInfo groupInfo = (SNamedGroupInfo)
-                        ((VSDimensionRef) ref).getNamedGroupInfo();
+                     // grouped -- membership was already decided once, at query time, by the
+                     // SQL/script expression that produced this row's value (NamedRangeRef), so
+                     // this is a String membership test, not a per-cell condition evaluation.
+                     XNamedGroupInfo groupInfo = ((VSDimensionRef) ref).getNamedGroupInfo();
                      final String cellString = getCellString(cell.getCellData());
-                     boolean grouped = groupInfo != null && !(groupInfo instanceof DCNamedGroupInfo)
-                        && cellString != null && groupInfo.getGroupValue(cellString) != null;
+                     boolean grouped = false;
+
+                     if(groupInfo != null && !(groupInfo instanceof DCNamedGroupInfo) &&
+                        cellString != null)
+                     {
+                        Set<String> groupNames = groupNamesCache.computeIfAbsent(
+                           groupInfo, g -> new HashSet<>(Arrays.asList(g.getGroups())));
+                        grouped = groupNames.contains(cellString);
+                     }
+
                      cell.setGrouped(grouped);
                   }
                }

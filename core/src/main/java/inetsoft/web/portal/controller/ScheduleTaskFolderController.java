@@ -306,48 +306,8 @@ public class ScheduleTaskFolderController {
          new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.SCHEDULE_TASK_FOLDER,
                         target.getPath(), null);
 
-      checkMoveTaskPermission(taskModels, principal);
+      scheduleTaskFolderService.checkMoveTaskPermission(taskModels, principal, scheduleService);
       scheduleTaskFolderService.moveScheduleItems(taskModels, folders, targetEntry, principal);
-   }
-
-   /**
-    * Bug #77379, checks that the user can move each stored task that is moved, the same way the
-    * portal offers the move: the task is the user's own or shared with the user's group, can be
-    * deleted by the user and is in a folder the user can read. Tasks that can't be moved at all
-    * (e.g. data cycle and internal tasks) are skipped by the move.
-    */
-   private void checkMoveTaskPermission(ScheduleTaskModel[] taskModels, Principal principal)
-      throws Exception
-   {
-      if(taskModels == null) {
-         return;
-      }
-
-      IdentityID user = IdentityID.getIdentityIDFromKey(principal.getName());
-
-      for(ScheduleTaskModel taskModel : taskModels) {
-         ScheduleTask task = scheduleTaskFolderService.getMovableTask(taskModel);
-
-         if(task == null) {
-            continue;
-         }
-
-         boolean allowed = (Objects.equals(user, task.getOwner()) ||
-            scheduleService.isGroupShareTask(task, principal)) &&
-            scheduleService.canDeleteTask(task, principal);
-
-         if(!allowed) {
-            throw new MessageException(Catalog.getCatalog().getString(
-               "common.writeAuthority", task.getName()));
-         }
-
-         String folder = ScheduleTaskFolderService.getTaskFolderPath(task);
-
-         if(!scheduleTaskFolderService.checkFolderPermission(folder, principal, ResourceAction.READ)) {
-            throw new MessageException(Catalog.getCatalog().getString(
-               "common.readAuthority", folder));
-         }
-      }
    }
 
    @Secured({

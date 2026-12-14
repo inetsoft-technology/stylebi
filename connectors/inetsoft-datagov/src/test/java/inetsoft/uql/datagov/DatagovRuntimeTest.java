@@ -21,6 +21,8 @@ import inetsoft.test.*;
 import inetsoft.uql.VariableTable;
 import inetsoft.uql.XTableNode;
 import inetsoft.util.ConfigurationContext;
+import inetsoft.util.CoreTool;
+import inetsoft.util.UserMessage;
 import inetsoft.util.credential.*;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -137,7 +139,11 @@ class DatagovRuntimeTest {
                   if(i == 7) {
                      rowData[i] = null; // JSON null in rows.json is a real null
                   }
-                  else if(i == 0 || i == 2 || i == 3 || i == 5) {
+                  else if(i == 3 || i == 5) {
+                     // created_at/updated_at: epoch seconds, read as dates (Bug #82648)
+                     rowData[i] = new java.util.Date(Long.parseLong(row[i]) * 1000L);
+                  }
+                  else if(i == 0 || i == 2) {
                      rowData[i] = new BigDecimal(row[i]);
                   }
                   else {
@@ -165,8 +171,8 @@ class DatagovRuntimeTest {
             }
 
             assertNotNull(value);
-            Class<?> expectedType = (i == 0 || i == 2 || i == 3 || i == 5) ?
-               BigDecimal.class : String.class;
+            Class<?> expectedType = (i == 3 || i == 5) ? java.util.Date.class
+               : (i == 0 || i == 2) ? BigDecimal.class : String.class;
             assertThat(value, instanceOf(expectedType));
             row[i] = value;
          }
@@ -175,6 +181,87 @@ class DatagovRuntimeTest {
       }
 
       assertEquals(expectedData.size(), rowCount);
+   }
+
+   /**
+    * A failed request must leave the cause as a user message (Bug #81825), so the column probe can
+    * report it instead of telling an anonymous datasource's caller to check credentials.
+    */
+   @Test
+   void testMissingDatasetReportsNotFound() throws Exception {
+      String message = failureMessage("missing-dataset.json");
+      assertTrue(message.contains("not found"), message);
+      assertFalse(message.toLowerCase().contains("credential"), message);
+   }
+
+   @Test
+   void testArrayResponseReportsShape() throws Exception {
+      String message = failureMessage("array.json");
+      assertTrue(message.contains("rows.json shape"), message);
+      assertFalse(message.toLowerCase().contains("credential"), message);
+   }
+
+   @Test
+   void testCatalogObjectReportsShape() throws Exception {
+      assertShapeMessage("{\"results\": [], \"resultSetSize\": 0}");
+   }
+
+   @Test
+   void testViewsMetadataObjectReportsShape() throws Exception {
+      assertShapeMessage("{\"id\": \"abcd-1234\", \"columns\": []}");
+   }
+
+   @Test
+   void testMetaWithoutViewReportsShape() throws Exception {
+      assertShapeMessage("{\"meta\": {}, \"data\": []}");
+   }
+
+   @Test
+   void testMetaWithoutDataReportsShape() throws Exception {
+      assertShapeMessage("{\"meta\": {\"view\": {\"columns\": []}}}");
+   }
+
+   private void assertShapeMessage(String body) throws Exception {
+      String message = failureMessage("obj.json", body);
+      assertTrue(message.contains("rows.json shape"), message);
+      assertFalse(message.contains("Cannot invoke"), message);
+      assertFalse(message.contains("NullPointerException"), message);
+   }
+
+   private String failureMessage(String suffix) throws Exception {
+      return failureMessage(suffix, suffix.equals("array.json") ? "[{\"a\": 1}]" : null);
+   }
+
+   private String failureMessage(String suffix, String body) throws Exception {
+      java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("datagov");
+
+      if(body != null) {
+         java.nio.file.Files.writeString(dir.resolve(suffix), body);
+      }
+
+
+      try {
+         DatagovDataSource dataSource = new DatagovDataSource();
+         dataSource.setURL(dir.toUri().toString());
+         DatagovQuery query = new DatagovQuery();
+         query.setDataSource(dataSource);
+         query.setSuffix(suffix);
+
+         CoreTool.clearUserMessage();
+         // a failed query must fail, not come back as an empty table (Bug #83656)
+         RuntimeException thrown = assertThrows(RuntimeException.class,
+            () -> new DatagovRuntime().runQuery(query, new VariableTable()));
+         UserMessage msg = CoreTool.getUserMessage();
+         assertNotNull(msg, "the failure cause must be recorded");
+         assertEquals(msg.getMessage().replaceAll("\\s*[\\r\\n]+\\s*", " ").trim(),
+                      thrown.getMessage());
+         return msg.getMessage();
+      }
+      finally {
+         CoreTool.clearUserMessage();
+         java.nio.file.Files.deleteIfExists(dir.resolve(suffix));
+         java.nio.file.Files.deleteIfExists(dir);
+      }
    }
 
    @Test

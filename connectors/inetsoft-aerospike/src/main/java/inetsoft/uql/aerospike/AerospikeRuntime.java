@@ -32,7 +32,7 @@ import java.util.Properties;
  * Class that provides Aerospike database connection and query execution utility
  */
 @SuppressWarnings("unused")
-public class AerospikeRuntime extends TabularRuntime {
+public class AerospikeRuntime extends TabularRuntime implements TabularCatalogProvider {
    /**
     * Execute a Aerospike query.
     *
@@ -52,6 +52,19 @@ public class AerospikeRuntime extends TabularRuntime {
       try{
          conn = getConnection(ds);
          Statement stmt = conn.createStatement();
+         // Bound the read at the driver, so a capped read (a sandbox sample, bug #82630) stops
+         // the server-side scan too, not only the reader.
+         int maxRows = TabularUtil.getMaxRows(query0, params);
+
+         if(maxRows > 0) {
+            try {
+               stmt.setMaxRows(maxRows);
+            }
+            catch(SQLException | UnsupportedOperationException ex) {
+               LOG.debug("Driver does not support setMaxRows, reading unbounded", ex);
+            }
+         }
+
          res = stmt.executeQuery(sql);
          return new AerospikeTable(res);
       }
@@ -84,6 +97,7 @@ public class AerospikeRuntime extends TabularRuntime {
    @Override
    public void testDataSource(TabularDataSource ds, VariableTable params)
       throws Exception {
+      requireNamespace((AerospikeDataSource) ds);
       Connection conn = getConnection((AerospikeDataSource) ds);
 
       try {
@@ -122,7 +136,8 @@ public class AerospikeRuntime extends TabularRuntime {
     * @return JDBC url
     */
    private String constructUrl(AerospikeDataSource ds) {
-      return "jdbc:aerospike:" + ds.getHost() + ":" + ds.getPort() + "/" + ds.getNamespace();
+      return "jdbc:aerospike:" + ds.getHost() + ":" + ds.getPort() + "/" +
+         (ds.getNamespace() == null ? "" : ds.getNamespace());
    }
 
    /**
@@ -137,6 +152,43 @@ public class AerospikeRuntime extends TabularRuntime {
       catch (Exception ex){
          LOG.warn("Failed to obtain Aerospike JDBC driver", ex);
          throw ex;
+      }
+   }
+
+   @Override
+   public TabularCatalog listDatasets(TabularDataSource<?> dataSource) throws Exception {
+      AerospikeDataSource ds = (AerospikeDataSource) dataSource;
+      requireNamespace(ds);
+
+      try(Connection conn = getConnection(ds)) {
+         return AerospikeCatalog.listDatasets(conn, ds.getNamespace());
+      }
+   }
+
+   @Override
+   public TabularDatasetSchema describeDataset(TabularDataSource<?> dataSource, String datasetId)
+      throws Exception
+   {
+      AerospikeDataSource ds = (AerospikeDataSource) dataSource;
+      requireNamespace(ds);
+
+      try(Connection conn = getConnection(ds)) {
+         return AerospikeCatalog.describeDataset(conn, ds.getNamespace(), datasetId);
+      }
+   }
+
+   /**
+    * A4: a blank Namespace must throw, not silently enumerate nothing or test against a "/null" URL. Checked before
+    * {@link #getConnection} is ever called -- {@link #constructUrl} would otherwise happily build
+    * a "jdbc:aerospike:host:port/" URL from a blank namespace. AerospikeDataSource.namespace
+    * defaults to the non-null string "default", but that default does not close off every path a
+    * blank value could arrive by (an API caller, a deserialized doc, a future editor that allows
+    * clearing the field) -- same reasoning HiveRuntime.requireDbName already applies to dbName.
+    */
+   private static void requireNamespace(AerospikeDataSource ds) throws Exception {
+      if(ds.getNamespace() == null || ds.getNamespace().isBlank()) {
+         throw new Exception("Data source '" + ds.getName() +
+            "' has no namespace configured.");
       }
    }
 

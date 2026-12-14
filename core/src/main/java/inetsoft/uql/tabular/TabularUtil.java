@@ -78,8 +78,11 @@ public class TabularUtil {
             if(val != null) {
                if(val instanceof String) {
                   if(prop.getProperty().sql()) {
+                     String commentPrefix =
+                        prop.getProperty().commentSyntax().getLineCommentPrefix();
+
                      for(String line : ((String) val).split("\n")) {
-                        if(!line.trim().startsWith("--")) {
+                        if(!line.trim().startsWith(commentPrefix)) {
                            vars.addAll(XUtil.findVariables(line));
                         }
                      }
@@ -245,20 +248,60 @@ public class TabularUtil {
                         val = replaceJSDateVariables((String) val, vars);
                      }
 
+                     Property annotation = prop.getProperty();
+                     VarSQL.LiteralEscapeStyle style = annotation.literalEscapeStyle();
                      VarSQL varsql = new VarSQL();
                      varsql.setSQLType(VarSQL.SQLType.STRING);
-                     // sql=true tabular properties hold JSON query text (the
-                     // Mongo query), so spliced string values must use JSON
-                     // backslash escaping, not SQL quote doubling (Bug #76864)
-                     varsql.setLiteralEscapeStyle(VarSQL.LiteralEscapeStyle.JSON);
-                     val = varsql.replaceVariables((String) val, vars);
+                     // sql=true tabular properties hold engine query text, so
+                     // spliced string values are escaped for the literal
+                     // syntax the property declares: JSON for the Mongo query
+                     // (Bug #76864), SQL doubling or backslash escapes for
+                     // the SQL-like connectors (Bug #78594)
+                     varsql.setLiteralEscapeStyle(style);
+                     varsql.setBackslashIsEscapeChar(annotation.backslashIsEscapeChar());
+                     // comments follow the property's language, so a quote
+                     // in an R or JavaScript comment is not taken as a
+                     // literal (Bug #78757)
+                     varsql.setCommentSyntax(annotation.commentSyntax());
+
+                     if(style == VarSQL.LiteralEscapeStyle.JSON &&
+                        annotation.keepTemplateBackslashes())
+                     {
+                        // JavaScript text: backslashes are part of the code
+                        // and must not be dropped (Bug #78757)
+                        varsql.setTemplateBackslash(VarSQL.TemplateBackslash.LITERAL_ESCAPE);
+                     }
+
+                     if(style != VarSQL.LiteralEscapeStyle.JSON) {
+                        // keep the designer's text as written: a template
+                        // backslash is copied, and it escapes the next
+                        // character inside a literal only where the dialect
+                        // says so; an unquoted plain number stays a number
+                        // (Bug #78594)
+                        varsql.setTemplateBackslash(
+                           style == VarSQL.LiteralEscapeStyle.BACKSLASH ||
+                           annotation.backslashIsEscapeChar() ?
+                           VarSQL.TemplateBackslash.LITERAL_ESCAPE :
+                           VarSQL.TemplateBackslash.PLAIN);
+                        varsql.setBacktickIdentifiers(annotation.backtickIdentifiers());
+                        varsql.setRawNumericStrings(true);
+                        varsql.setRawUuidStrings(annotation.rawUuidStrings());
+                        varsql.setQuotedDateLiterals(annotation.quotedDateLiterals());
+                     }
+
+                     VariableTable vars0 = style == VarSQL.LiteralEscapeStyle.JSON ?
+                        vars : applyDateFormats((String) val, vars);
+                     val = varsql.replaceVariables((String) val, vars0);
                   }
                   else {
                      if(prop.getProperty().checkEnvVariables()) {
                         val = XUtil.replaceEnvVariable((String) val);
                      }
 
-                     val = XUtil.replaceVariable((String) val, vars, true);
+                     String custom = bean instanceof PropertyVariableReplacer replacer ?
+                        replacer.replaceVariables(prop.getName(), (String) val, vars) : null;
+                     val = custom != null ? custom :
+                        XUtil.replaceVariable((String) val, vars, true);
                   }
 
                   prop.setValue(bean, val);
@@ -297,6 +340,46 @@ public class TabularUtil {
             }
          }
       }
+   }
+
+   /**
+    * Keep the date format a variable carries (e.g. a combo box with a query
+    * date format) when its value is spliced into SQL-like query text, as
+    * XUtil.replaceVariable does for the other properties: a date value with a
+    * format is replaced by its formatted text, in a table layered over the
+    * original so the caller's table is not changed (Bug #78594).
+    */
+   private static VariableTable applyDateFormats(String text, VariableTable vars) {
+      VariableTable formatted = null;
+
+      for(UserVariable var : XUtil.findVariables(text)) {
+         String name = var.getName();
+         String format = vars.getFormat(name);
+
+         if(format == null) {
+            continue;
+         }
+
+         try {
+            Object obj = vars.get(name);
+
+            if(obj instanceof Date) {
+               String str = XUtil.replaceVariable("$(" + name + ")", vars, false);
+
+               if(formatted == null) {
+                  formatted = new VariableTable();
+                  formatted.addBaseTable(vars);
+               }
+
+               formatted.put(name, str);
+            }
+         }
+         catch(Exception ex) {
+            LOG.debug("Failed to format variable {}", name, ex);
+         }
+      }
+
+      return formatted == null ? vars : formatted;
    }
 
    private static void replaceVariables(VariableTable vars,
@@ -367,6 +450,168 @@ public class TabularUtil {
       }
 
       return props;
+   }
+
+   /**
+    * Invokes a zero-arg {@code tagsMethod} by name and normalizes its result to
+    * {@code {label, value}} pairs.
+    *
+    * <p>{@code String[]} is treated as its own labels (each entry is both the label and the
+    * value); {@code String[][]} is returned as-is (each row already is {@code {label, value}}).
+    * Any other return shape, or a reflection failure of any kind, is not fatal here -- {@code
+    * null} is returned and the caller decides what that means.
+    */
+   public static String[][] invokeTagsMethod(Object bean, String methodName) {
+      try {
+         Method method = bean.getClass().getMethod(methodName);
+         Object value = method.invoke(bean);
+
+         if(value instanceof String[] tags) {
+            String[][] pairs = new String[tags.length][2];
+
+            for(int i = 0; i < tags.length; i++) {
+               pairs[i][0] = tags[i];
+               pairs[i][1] = tags[i];
+            }
+
+            return pairs;
+         }
+         else if(value instanceof String[][] pairs) {
+            return pairs;
+         }
+      }
+      catch(Exception ex) {
+         LOG.debug("Tags method failed: {}", methodName, ex);
+      }
+
+      return null;
+   }
+
+   /**
+    * The individual elements of a composite property's live value -- a {@link RestParameters}
+    * (via its own {@code getParameters()}), a plain array, or a {@link java.util.List} -- or
+    * {@code null} for anything else (including a null skeleton).
+    *
+    * <p>Shared by the query-write path ({@code TabularQueryContractSupport}, in
+    * its own package) and the schema-generation path
+    * ({@code TabularQueryParamsSchemaBuilder}, in this package) so "what counts as this
+    * composite's elements" has exactly one implementation, reached from both packages without
+    * either depending on the other.</p>
+    */
+   public static List<Object> compositeElementsOf(Object skeleton) {
+      if(skeleton instanceof RestParameters rp) {
+         return new ArrayList<>(rp.getParameters());
+      }
+
+      if(skeleton != null && skeleton.getClass().isArray()) {
+         int len = Array.getLength(skeleton);
+         List<Object> list = new ArrayList<>(len);
+
+         for(int i = 0; i < len; i++) {
+            list.add(Array.get(skeleton, i));
+         }
+
+         return list;
+      }
+
+      if(skeleton instanceof List<?> list) {
+         return new ArrayList<>(list);
+      }
+
+      return null;
+   }
+
+   /**
+    * A composite element's own name, via its zero-arg {@code getName()} -- reached by name
+    * because the element types (RestParameter, HttpParameter, ...) carry no {@code @Property}
+    * of their own. {@code null} on any reflection failure, never fatal here.
+    */
+   public static String compositeElementName(Object element) {
+      try {
+         Object v = element.getClass().getMethod("getName").invoke(element);
+         return v == null ? null : v.toString();
+      }
+      catch(Exception ex) {
+         return null;
+      }
+   }
+
+   /**
+    * A composite element's own value, via its zero-arg {@code getValue()}. {@code null} on any
+    * reflection failure, never fatal here.
+    */
+   public static String compositeElementValue(Object element) {
+      try {
+         Object v = element.getClass().getMethod("getValue").invoke(element);
+         return v == null ? null : v.toString();
+      }
+      catch(Exception ex) {
+         return null;
+      }
+   }
+
+   /**
+    * A composite element's own placeholder, via its zero-arg {@code getPlaceholder()}
+    * ({@code RestParameter}). {@code null} when the element type has no such concept or on any
+    * reflection failure, never fatal here.
+    */
+   public static String compositeElementPlaceholder(Object element) {
+      try {
+         Object v = element.getClass().getMethod("getPlaceholder").invoke(element);
+         return v == null ? null : v.toString();
+      }
+      catch(Exception ex) {
+         return null;
+      }
+   }
+
+   /**
+    * Whether a composite element declares itself required, via its zero-arg
+    * {@code isRequired()}. {@code null} when the element type has no such concept at all (no
+    * such method) -- distinct from an explicit {@code false}, since a caller may need to say
+    * "this element type cannot express required" rather than "this element is optional".
+    */
+   public static Boolean compositeElementRequired(Object element) {
+      try {
+         Object v = element.getClass().getMethod("isRequired").invoke(element);
+         return v instanceof Boolean b ? b : null;
+      }
+      catch(NoSuchMethodException ex) {
+         // No such concept on this element type.
+         return null;
+      }
+      catch(Exception ex) {
+         // Also unknown, NOT false. A reflective failure on an element that does declare
+         // isRequired() says nothing about the answer, and answering FALSE would let the write
+         // path skip a genuinely required element without complaining -- the one outcome this
+         // Boolean's nullability exists to keep distinguishable from "optional".
+         return null;
+      }
+   }
+
+   /**
+    * Set a composite element's own value, via its {@code setValue(String)}. Unlike the other
+    * composite-element helpers above, a missing method here is NOT swallowed: by the time this
+    * is called the element has already been confirmed to carry {@code getName()} (Kind A, see
+    * the write path's own doc), so a missing {@code setValue(String)} means the connector's
+    * element type does not match the shape assumed for it -- a connector bug, not a validation
+    * failure the caller should recover from.
+    */
+   public static void compositeElementSetValue(Object element, String value) {
+      try {
+         element.getClass().getMethod("setValue", String.class).invoke(element, value);
+      }
+      catch(NoSuchMethodException ex) {
+         throw new IllegalStateException(
+            "'" + element.getClass().getName() + "' has a name but no setValue(String) -- the " +
+            "connector's own composite element type does not match the shape this contract " +
+            "assumed for it; this is a connector bug.", ex);
+      }
+      catch(Exception ex) {
+         throw new IllegalStateException(
+            "Failed to set a value on " + element.getClass().getName() + "; see the server log.",
+            ex);
+      }
    }
 
    /**
@@ -877,18 +1122,11 @@ public class TabularUtil {
                            }
                         }
 
-                        Class<?> clazz = bean.getClass();
-                        Method method = clazz.getMethod(tagsMethod);
-                        Object value = method.invoke(bean);
+                        String[][] pairs = invokeTagsMethod(bean, tagsMethod);
                         String[] tags = null;
                         String[] labels = null;
 
-                        if(value instanceof String[]) {
-                           tags = labels = (String[]) value;
-                        }
-                        else if(value instanceof String[][]) {
-                           String[][] pairs = (String[][]) value;
-
+                        if(pairs != null) {
                            tags = new String[pairs.length];
                            labels = new String[pairs.length];
 
@@ -1031,6 +1269,87 @@ public class TabularUtil {
       }
 
       return query;
+   }
+
+   /**
+    * Creates the runtime for the specified data source, the data-source-level counterpart of
+    * {@link #createQuery(String)}.
+    *
+    * Returns a NEW instance on every call — the same lifetime createQuery has. Anything a
+    * connector wants to remember between calls must therefore be held statically by the
+    * connector, not on the runtime instance.
+    *
+    * @return the runtime, or {@code null} if the source does not exist, is not tabular, or its
+    *         connector plugin is not loaded.
+    */
+   public static TabularRuntime createRuntime(String dataSource) {
+      XDataSource ds;
+
+      try {
+         ds = XRepository.getRepository().getDataSource(dataSource);
+      }
+      catch(Exception e) {
+         LOG.error("Failed to look up the data source to create a tabular runtime for: {}",
+                   dataSource, e);
+         return null;
+      }
+
+      if(ds == null) {
+         return null;
+      }
+
+      String runtimeClass;
+
+      try {
+         runtimeClass = Config.getConfig().getRuntime(ds.getType());
+      }
+      catch(Exception e) {
+         // Same "not implemented" treatment as the class-loading catch below — this call is close
+         // to a plain map lookup and unlikely to throw, but the method's contract (never throw,
+         // only ever return null) predates this round's split and must not narrow silently.
+         LOG.error("Failed to look up the tabular runtime class for data source {}", dataSource, e);
+         return null;
+      }
+
+      if(runtimeClass == null) {
+         return null;
+      }
+
+      Class<?> clazz;
+
+      try {
+         clazz = Config.getConfig().getClass(ds.getType(), runtimeClass);
+      }
+      catch(Exception e) {
+         // Plugin/class not loadable — treated as "no runtime available", same as before: this is
+         // still "not implemented" from the caller's point of view, not "broken".
+         LOG.error("Failed to load tabular runtime class {} for data source {}",
+                   runtimeClass, dataSource, e);
+         return null;
+      }
+
+      try {
+         return (TabularRuntime) clazz.getDeclaredConstructor().newInstance();
+      }
+      catch(Exception e) {
+         // The class WAS found and loaded; constructing it failed. A materially different, and
+         // much more actionable, condition than "no runtime" — must not collapse into the same
+         // null that TabularCatalogService.resolveProvider turns into
+         // UnsupportedDatasourceException. TabularCatalogService.java:51 is this method's only
+         // production caller, so this is a safe, contained behavior change.
+         LOG.error("Failed to construct tabular runtime {} for data source {}",
+                   runtimeClass, dataSource, e);
+         // The full RuntimeException (with the FQCN) is logged above for diagnosis; the message
+         // that reaches the caller — and, via DatasourceMetaApiController.handleException, the
+         // HTTP error body — names only the data source, matching the controlled style
+         // UnsupportedDatasourceException already uses in this area, not an internal class name.
+         // Deliberately NOT appending e.getMessage(): for a missing public no-arg constructor,
+         // getDeclaredConstructor() throws NoSuchMethodException whose own message IS the runtime
+         // class's FQCN, which would leak it right back in. The cause is already chained into this
+         // RuntimeException and already logged in full above, so nothing is lost for diagnosis.
+         throw new RuntimeException("Failed to construct the tabular runtime for data source '" +
+            dataSource + "'", e);
+      }
    }
 
    public static void setSessionId(String sessionId) {

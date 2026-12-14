@@ -42,6 +42,7 @@ import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.GraphTypes;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.internal.DateComparisonUtil;
+import inetsoft.uql.viewsheet.internal.NamedGroupConditionUtil;
 import inetsoft.uql.viewsheet.internal.VSUtil;
 import inetsoft.util.*;
 import inetsoft.util.log.LogLevel;
@@ -821,7 +822,7 @@ public abstract class VSAQuery {
          ConditionList gconds = null;
          boolean grouped = false;
          VSDimensionRef dim = null;
-         SNamedGroupInfo groups = null;
+         XNamedGroupInfo groups = null;
 
          for(DataRef ref : arr) {
             if(!(ref instanceof VSDimensionRef)) {
@@ -838,7 +839,7 @@ public abstract class VSAQuery {
 
             if(dim.isNameGroup()) {
                grouped = true;
-               groups = (SNamedGroupInfo) dim.getNamedGroupInfo();
+               groups = dim.getNamedGroupInfo();
                break;
             }
          }
@@ -857,7 +858,11 @@ public abstract class VSAQuery {
          if(grouped && cexpr.getOperation() == XCondition.ONE_OF) {
             // insertion order, so the emitted list is deterministic
             Set<Object> values = new LinkedHashSet<>();
-            String dtype = groups.getDataRef().getDataType();
+            // dim.getDataRef() is the actual column being grouped, already in scope from the
+            // loop above -- the more correct source for this dtype regardless of groups' own
+            // concrete type (groups' own embedded DataRef, where it exists at all, is a
+            // separate, occasionally-stale copy of the same information).
+            String dtype = dim.getDataRef().getDataType();
             boolean stringType = XSchema.STRING.equals(dtype);
             boolean hasNull = false;
             boolean hasBlank = false;
@@ -869,6 +874,12 @@ public abstract class VSAQuery {
                List<Object> members = new ArrayList<>();
 
                if(agconds != null && agconds.getSize() != 0) {
+                  if(NamedGroupConditionUtil.needsColumnResolution(groups)) {
+                     agconds = (ConditionList) agconds.clone();
+                     NamedGroupConditionUtil.resolveConditionColumn(
+                        agconds, dim.getDataRef().getAttribute());
+                  }
+
                   for(int k = 0; k < agconds.getSize(); k++) {
                      HierarchyItem gitem = agconds.getItem(k);
 
@@ -961,6 +972,11 @@ public abstract class VSAQuery {
          String nval = getGroupName(cexpr.getValue(0));
          gconds = grouped && !isNull ? groups.getGroupCondition(nval) : null;
 
+         if(gconds != null && !gconds.isEmpty() && NamedGroupConditionUtil.needsColumnResolution(groups)) {
+            gconds = (ConditionList) gconds.clone();
+            NamedGroupConditionUtil.resolveConditionColumn(gconds, dim.getDataRef().getAttribute());
+         }
+
          if(gconds != null && !gconds.isEmpty() && negated) {
             gconds = (ConditionList) gconds.clone();
             gconds.negate();
@@ -971,7 +987,9 @@ public abstract class VSAQuery {
                citem.setAttribute(cref);
 
                if(!isNull) {
-                  String dtype = groups.getDataRef().getDataType();
+                  // dim.getDataRef() is the actual column being grouped -- see the ONE_OF
+                  // branch's identical note above.
+                  String dtype = dim.getDataRef().getDataType();
 
                   if(!XSchema.STRING.equals(dtype)) {
                      cexpr.setType(dtype);
@@ -1010,7 +1028,17 @@ public abstract class VSAQuery {
 
                if(gitem instanceof ConditionItem) {
                   ConditionItem gcond = (ConditionItem) gitem;
-                  gcond.setAttribute(cref);
+
+                  // Only SNamedGroupInfo's own per-group conditions are single-value, always
+                  // against the grouped column itself -- forcing every item onto cref is safe
+                  // for it. An Expert group's conditions may genuinely reference other columns
+                  // (e.g. group by revenue tier using a different column's value), already
+                  // correctly attributed by the time they get here -- forcing them onto cref
+                  // would corrupt a compound, multi-column condition.
+                  if(groups instanceof SNamedGroupInfo) {
+                     gcond.setAttribute(cref);
+                  }
+
                   gcond.setLevel(item.getLevel());
 
                   ConditionItem gcond0 = (ConditionItem) gcond.clone();
@@ -1031,7 +1059,11 @@ public abstract class VSAQuery {
 
                if(gitem instanceof ConditionItem) {
                   ConditionItem gcond = (ConditionItem) gitem;
-                  gcond.setAttribute(cref);
+
+                  // See the drillThrough branch's identical note above.
+                  if(groups instanceof SNamedGroupInfo) {
+                     gcond.setAttribute(cref);
+                  }
                }
 
                gitem.setLevel(gitem.getLevel() + citem.getLevel() + 1);
@@ -1546,6 +1578,170 @@ public abstract class VSAQuery {
       }
 
       return PreAssetQuery.getScriptValue(val, cond);
+   }
+
+   /**
+    * Check a viewsheet condition expression before it is committed (bug #78260). A script that
+    * fails during the real refresh is swallowed by the viewsheet sandbox, leaving the table with
+    * no data and the write reported as a success, so the only chance to tell the caller is here.
+    *
+    * @return {@code null} when the expression evaluates, otherwise the script's error message
+    *         (a runtime failure that may be transient, e.g. a selection that has no value yet).
+    * @throws ScriptException if the expression has a syntax error, which is never transient.
+    */
+   public static String checkConditionExpression(String exp, ViewsheetSandbox vbox)
+      throws ScriptException
+   {
+      return evaluateConditionExpression(exp, vbox).error();
+   }
+
+   /**
+    * The outcome of evaluating a condition or highlight expression at set time: the script error
+    * (null when it evaluated) and the value it evaluated to, as {@code ConditionGroup} sees it.
+    */
+   public record ExpressionResult(String error, Object value) {
+   }
+
+   /**
+    * {@link #checkConditionExpression}, but also returns the evaluated value so the caller can
+    * tell whether it is a list, which a single-valued operator would silently cut to its first
+    * element.
+    */
+   public static ExpressionResult evaluateConditionExpression(String exp, ViewsheetSandbox vbox)
+      throws ScriptException
+   {
+      AssetQuerySandbox box = vbox.getAssetQuerySandbox();
+      ScriptEnv senv = box.getScriptEnv();
+      checkSyntax(senv, exp);
+      Object compiled;
+
+      try {
+         compiled = senv.compile(exp);
+      }
+      catch(Exception ex) {
+         throw new ScriptException("Script error: " + ex.getMessage());
+      }
+
+      try {
+         ScriptScope scope = box.isScriptPoolMode() ?
+            box.getScope().queryView(box.getVariableTable(), 0) : box.getScope();
+         return new ExpressionResult(null, senv.exec(compiled, scope, null, vbox.getViewsheet()));
+      }
+      catch(Exception ex) {
+         return new ExpressionResult(ex.getMessage() == null ? ex.toString() : ex.getMessage(),
+                                     null);
+      }
+   }
+
+   /**
+    * Check a highlight condition expression before it is committed (bug #78567). Highlights are
+    * evaluated by {@code ConditionGroup.getExpressionVal}, which swallows a script failure and
+    * leaves the rule unresolved, so the highlight silently never applies. This evaluates the
+    * expression in that same context -- the condition sandbox, a fresh asset-query scope, restricted
+    * mode, and the sql {@code $(var)} to {@code parameter.var} rewrite -- not the one
+    * {@link #checkConditionExpression} uses.
+    *
+    * @return {@code null} when the expression evaluates (or, like the renderer, is skipped
+    *         because the variable it reads has no value), otherwise the script's error message.
+    * @throws ScriptException if the expression has a syntax error, which is never transient.
+    */
+   public static String checkHighlightExpression(String exp, boolean sql, ViewsheetSandbox vbox)
+      throws ScriptException
+   {
+      return evaluateHighlightExpression(exp, sql, vbox).error();
+   }
+
+   /** {@link #checkHighlightExpression}, but also returns the evaluated value. */
+   public static ExpressionResult evaluateHighlightExpression(String exp, boolean sql,
+                                                              ViewsheetSandbox vbox)
+      throws ScriptException
+   {
+      AssetQuerySandbox box = vbox.getConditionAssetQuerySandbox(vbox.getViewsheet());
+      ScriptEnv senv = box.getScriptEnv();
+      String varName = null;
+
+      if(sql) {
+         int idx1 = exp.indexOf("$(");
+         int idx2 = exp.indexOf(")");
+
+         if(idx1 >= 0 && idx2 > idx1 + 2) {
+            varName = exp.substring(idx1 + 2, idx2);
+            exp = exp.substring(0, idx1) + "parameter." + varName + exp.substring(idx2 + 1);
+         }
+      }
+      else {
+         int idx1 = exp.indexOf("parameter.");
+
+         if(idx1 >= 0) {
+            String rest = exp.substring(idx1 + 10);
+            int j = 0;
+
+            while(j < rest.length() &&
+               (Character.isLetterOrDigit(rest.charAt(j)) || rest.charAt(j) == '_'))
+            {
+               j++;
+            }
+
+            varName = rest.substring(0, j);
+         }
+      }
+
+      checkSyntax(senv, exp);
+      Object compiled;
+
+      try {
+         compiled = senv.compile(exp);
+      }
+      catch(Exception ex) {
+         throw new ScriptException("Script error: " + ex.getMessage());
+      }
+
+      Object vval;
+
+      try {
+         vval = box.getVariableTable().get(varName);
+      }
+      catch(Exception ex) {
+         vval = null;
+      }
+
+      if(varName != null && vval == null) {
+         // the renderer does not run the script until the variable has a value
+         return new ExpressionResult(null, null);
+      }
+
+      boolean restricted = FormulaContext.isRestricted();
+
+      try {
+         FormulaContext.setRestricted(true);
+         return new ExpressionResult(
+            null, senv.exec(compiled, box.createAssetQueryScope(), null, vbox.getViewsheet()));
+      }
+      catch(Exception ex) {
+         return new ExpressionResult(ex.getMessage() == null ? ex.toString() : ex.getMessage(),
+                                     null);
+      }
+      finally {
+         FormulaContext.setRestricted(restricted);
+      }
+   }
+
+   /**
+    * Parse the script without running it. Compilation is lazy, so a syntax error otherwise only
+    * shows when the script runs, where it cannot be told from a runtime error that merely
+    * happens to be a SyntaxError (JSON.parse of a not-yet-set parameter, a bad RegExp).
+    */
+   private static void checkSyntax(ScriptEnv senv, String exp) throws ScriptException {
+      try {
+         senv.checkFunction("viewsheet condition", exp);
+         return;
+      }
+      catch(IllegalStateException ex) {
+         return; // engine not initialized: nothing to parse with, leave it to the run
+      }
+      catch(Exception ex) {
+         throw new ScriptException("Script error: " + ex.getMessage());
+      }
    }
 
    /**

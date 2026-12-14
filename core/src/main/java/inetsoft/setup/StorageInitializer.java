@@ -121,21 +121,18 @@ public class StorageInitializer implements Callable<Integer> {
          context = configureSecurity(context, extensions);
          context = importFiles(context, extensions);
          context = importAssets(context, extensions);
+
+         if(Boolean.TRUE.equals(context.attributes().get("pluginsInstalled"))) {
+            // An earlier extension may hold a local client whose cluster node is the default
+            // Ignite instance of this JVM. Close it first, otherwise the cluster created for the
+            // reload fails with "Default Ignite instance has already been started".
+            closeAttributes(context);
+         }
+
          reloadClusterPlugins(context);
       }
       finally {
-         for(Object value : context.attributes().values()) {
-            if(value instanceof AutoCloseable closeable) {
-               try {
-                  closeable.close();
-               }
-               catch(Exception e) {
-                  System.err.println("Failed to close context attribute");
-                  //noinspection CallToPrintStackTrace
-                  e.printStackTrace();
-               }
-            }
-         }
+         closeAttributes(context);
       }
 
       if(!initialized) {
@@ -144,6 +141,31 @@ public class StorageInitializer implements Callable<Integer> {
       }
 
       return 0;
+   }
+
+   /**
+    * Closes and removes the attributes that are {@link AutoCloseable}, so that each one is closed
+    * only once.
+    */
+   private static void closeAttributes(SetupExtension.Context context) {
+      Iterator<Object> iterator = context.attributes().values().iterator();
+
+      while(iterator.hasNext()) {
+         Object value = iterator.next();
+
+         if(value instanceof AutoCloseable closeable) {
+            iterator.remove();
+
+            try {
+               closeable.close();
+            }
+            catch(Exception e) {
+               System.err.println("Failed to close context attribute");
+               //noinspection CallToPrintStackTrace
+               e.printStackTrace();
+            }
+         }
+      }
    }
 
    private boolean isInitialized() throws Exception {

@@ -1039,6 +1039,16 @@ public class LocalDependencyHandler implements DependencyHandler {
       }
    }
 
+   /**
+    * Whether the viewsheet base entry is a logical model. Entries built by the Composer tree carry
+    * the "mainType" property, entries built by other callers (e.g. The external service) only carry the
+    * entry type, so both are accepted.
+    */
+   private static boolean isLogicalModelBase(AssetEntry base) {
+      return base.getType() == AssetEntry.Type.LOGIC_MODEL ||
+         ObjectInfo.LOGICAL_MODEL.equals(base.getProperty("mainType"));
+   }
+
    private void collectOuterDependencySources(Viewsheet vs, Map<String, Set<String>> models,
                                               Set<String> dataSources)
    {
@@ -1052,8 +1062,7 @@ public class LocalDependencyHandler implements DependencyHandler {
       if(base.getType() == AssetEntry.Type.PHYSICAL_TABLE) {
          dataSources.add(prefix);
       }
-      else if(ObjectInfo.LOGICAL_MODEL.equals(base.getProperty("mainType")) &&
-         base.getProperty("source") != null)
+      else if(isLogicalModelBase(base) && base.getProperty("source") != null)
       {
          models.computeIfAbsent(prefix, k -> new LinkedHashSet<>())
             .add(base.getProperty("source"));
@@ -1321,6 +1330,7 @@ public class LocalDependencyHandler implements DependencyHandler {
       AssetEntry base = vs.getBaseEntry();
       updateRunQueryDependencies(vs, entry, add, cache);
       updateScriptDependencies(vs, entry, add, cache);
+      updateViewsheetScriptDependencies(vs, entry, add, cache);
       updateDeviceDependencies(vs, entry, add, cache);
 
       if(!vs.getCalcFieldSources().isEmpty()) {
@@ -1342,6 +1352,7 @@ public class LocalDependencyHandler implements DependencyHandler {
          updateHyperlinkDependencies(assembly, entry, add, cache);
          updateCubeSourceDependencies(assembly, entry, add, cache);
          updateCalcTableNamedGroupDependencies(assembly, entry, add, cache);
+         updateCalcTableFormulaDependencies(assembly, entry, add, cache);
       }
 
       if(base == null) {
@@ -1383,7 +1394,7 @@ public class LocalDependencyHandler implements DependencyHandler {
       }
 
       // worksheet dependencies have already be done in AbstractAssetEngine.
-      if(!ObjectInfo.LOGICAL_MODEL.equals(base.getProperty("mainType"))) {
+      if(!isLogicalModelBase(base) || base.getProperty("prefix") == null) {
          return;
       }
 
@@ -1866,6 +1877,13 @@ public class LocalDependencyHandler implements DependencyHandler {
                AssetEntry scriptEntry = new AssetEntry(AssetRepository.COMPONENT_SCOPE,
                   AssetEntry.Type.SCRIPT, token.val,
                   IdentityID.getIdentityIDFromKey(principal.getName()), null);
+
+               // a function never depends on itself, but a self edge written before that rule
+               // must still be removed on the remove pass (#78583)
+               if(add && scriptEntry.equals(entry)) {
+                  return;
+               }
+
                String id = scriptEntry.toIdentifier();
 
                if(add) {
@@ -1889,6 +1907,21 @@ public class LocalDependencyHandler implements DependencyHandler {
       VSAssemblyInfo vinfo = assembly.getVSAssemblyInfo();
       String script = vinfo.getScript();
       updateScriptDependencies(script, entry, add, cache);
+   }
+
+   /**
+    * Register the functions called from the onInit and onLoad scripts of the viewsheet. An
+    * embedded viewsheet is not covered, its own onInit and onLoad scripts are not run.
+    */
+   private void updateViewsheetScriptDependencies(Viewsheet vs, AssetEntry entry,
+                                                  boolean add, boolean cache)
+   {
+      ViewsheetInfo vinfo = vs.getViewsheetInfo();
+
+      if(vinfo != null) {
+         updateScriptDependencies(vinfo.getOnInit(), entry, add, cache);
+         updateScriptDependencies(vinfo.getOnLoad(), entry, add, cache);
+      }
    }
 
    private void updateScriptDependencies(Viewsheet vs, String tname, AssetEntry entry,
@@ -2102,6 +2135,30 @@ public class LocalDependencyHandler implements DependencyHandler {
     * @param add whether add.
     * @param cache whether update cache.
     */
+   private void updateCalcTableFormulaDependencies(Assembly assembly, AssetEntry entry,
+                                                   boolean add, boolean cache)
+   {
+      if(!(assembly instanceof CalcTableVSAssembly)) {
+         return;
+      }
+
+      List<CellBindingInfo> cellInfos =
+         ((CalcTableVSAssembly) assembly).getTableLayout().getCellInfos(true);
+
+      if(cellInfos == null) {
+         return;
+      }
+
+      for(CellBindingInfo cellInfo : cellInfos) {
+         if(cellInfo instanceof TableLayout.TableCellBindingInfo tableCellInfo &&
+            tableCellInfo.getCellBinding() != null &&
+            tableCellInfo.getCellBinding().getType() == TableCellBinding.BIND_FORMULA)
+         {
+            updateScriptDependencies(tableCellInfo.getCellBinding().getValue(), entry, add, cache);
+         }
+      }
+   }
+
    private void updateCalcTableNamedGroupDependencies(Assembly assembly, AssetEntry entry,
                                                              boolean add, boolean cache)
    {

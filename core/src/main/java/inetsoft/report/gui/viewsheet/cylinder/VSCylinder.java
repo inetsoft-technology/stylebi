@@ -23,6 +23,7 @@ import inetsoft.report.gui.viewsheet.VSImageable;
 import inetsoft.report.internal.Common;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.uql.viewsheet.internal.CylinderVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.RangeOutputVSAssemblyInfo;
 import inetsoft.util.*;
 import inetsoft.util.graphics.SVGSupport;
 import inetsoft.util.graphics.SVGTransformer;
@@ -721,6 +722,11 @@ public class VSCylinder extends VSImageable implements Cloneable {
          return;
       }
 
+      // the end color keeps the NaN of a row without a value (Bug #78009), only the band
+      // geometry gets the trailing blank boundaries resolved to max (Bug #78270)
+      double[] valueRanges = ranges;
+      ranges = RangeOutputVSAssemblyInfo.resolveTrailingBlankBoundaries(ranges, info.getMax());
+
       // ranges and rangeColors may legitimately differ in length (#76909); only
       // render the segments that have both a boundary and a color.
       int n = Math.min(ranges.length, colors.length);
@@ -749,7 +755,7 @@ public class VSCylinder extends VSImageable implements Cloneable {
          }
 
          // the next row with a value, else the blend slot (#78009)
-         int end = getRangeEndColorIndex(ranges, colors, i);
+         int end = getRangeEndColorIndex(valueRanges, colors, i);
          Color c2 = end >= 0 ? colors[end] : null;
 
          if(c2 == null) {

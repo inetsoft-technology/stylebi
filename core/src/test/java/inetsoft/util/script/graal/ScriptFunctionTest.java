@@ -341,6 +341,83 @@ class ScriptFunctionTest {
       assertEquals('\0', t.ch, "omitted char argument should default to '\\0'");
    }
 
+   // Bug #76862: an opt-in strict-arity function must reject a wrong-argument-count call
+   // instead of silently padding, so a caller aiming at a 3-arg field-keyed method (e.g.
+   // bindingInfo.setTopNReverse(field, reverse, type)) who only supplies 1 argument gets a
+   // clear error rather than the argument binding to the wrong parameter.
+   @Test
+   void strictArityRejectsTooFewArguments() {
+      Target t = new Target();
+      ScriptFunction fn = new ScriptFunction(
+         t, Target.class, "setActionVisible", true, String.class, boolean.class);
+      ctx.getBindings("js").putMember("setActionVisible", fn);
+
+      Exception ex = assertThrows(RuntimeException.class,
+         () -> ctx.eval("js", "setActionVisible('Edit')"));
+      assertFalse(t.called, "strict-arity function must not invoke the method at all");
+      assertTrue(ex.getMessage().contains("setActionVisible"));
+   }
+
+   @Test
+   void strictArityAllowsExactArgumentCount() {
+      Target t = new Target();
+      ScriptFunction fn = new ScriptFunction(
+         t, Target.class, "setActionVisible", true, String.class, boolean.class);
+      ctx.getBindings("js").putMember("setActionVisible", fn);
+
+      ctx.eval("js", "setActionVisible('Edit', true)");
+
+      assertTrue(t.called);
+      assertEquals("Edit", t.name);
+      assertTrue(t.visible);
+   }
+
+   @Test
+   void nonStrictFunctionStillPadsMissingArguments() {
+      // Default (non-strict) registrations must be unaffected by the new opt-in flag.
+      Target t = new Target();
+      ScriptFunction fn = new ScriptFunction(
+         t, Target.class, "setActionVisible", false, String.class, boolean.class);
+      ctx.getBindings("js").putMember("setActionVisible", fn);
+
+      ctx.eval("js", "setActionVisible('Edit')");
+
+      assertTrue(t.called);
+      assertFalse(t.visible, "non-strict function should still pad the omitted argument");
+   }
+
+   public static final class Thrower {
+      public void fail(String name) {
+         throw new IllegalArgumentException("boom: " + name);
+      }
+
+      public void failNoMessage(String name) {
+         throw new IllegalStateException();
+      }
+   }
+
+   @Test
+   void targetExceptionMessageReachesScriptError() {
+      // Bug #78585: the guard text thrown by the bound method must not be lost behind the
+      // generic wrapper message.
+      ctx.getBindings("js").putMember(
+         "fail", new ScriptFunction(new Thrower(), Thrower.class, "fail", String.class));
+
+      Exception ex = assertThrows(Exception.class, () -> ctx.eval("js", "fail(\"x\")"));
+      assertTrue(ex.getMessage().contains("Failed to invoke script function: fail"));
+      assertTrue(ex.getMessage().contains("boom: x"), ex.getMessage());
+   }
+
+   @Test
+   void targetExceptionWithoutMessageKeepsGenericText() {
+      ScriptFunction fn = new ScriptFunction(
+         new Thrower(), Thrower.class, "failNoMessage", String.class);
+
+      RuntimeException ex = assertThrows(RuntimeException.class, () -> fn.execute());
+      assertEquals("Failed to invoke script function: failNoMessage", ex.getMessage());
+      assertInstanceOf(IllegalStateException.class, ex.getCause());
+   }
+
    @Test
    void errorMessageIncludesCauseMessage() {
       // Bug #81551: the InvocationTargetException wrapper hid the real error.
@@ -361,6 +438,15 @@ class ScriptFunctionTest {
 
       assertEquals("Failed to invoke script function: failQuietly", ex.getMessage());
       assertInstanceOf(IllegalStateException.class, ex.getCause());
+   }
+
+   @Test
+   void strictArityMessageIsUnchanged() {
+      ScriptFunction fn = new ScriptFunction(
+         new Thrower(), Thrower.class, "fail", true, String.class);
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () -> fn.execute());
+      assertEquals("fail() expects 1 argument, got 0", ex.getMessage());
    }
 
    @Test

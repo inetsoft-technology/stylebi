@@ -224,12 +224,18 @@ class PreAssetQueryAggregateMergeableTest {
 
    @ParameterizedTest(name = "{0} on {1}")
    @CsvSource({ "variance,derby", "standard deviation,postgresql", "population variance,oracle",
-                "population standard deviation,mysql", "sum of squares,sql server",
-                "covariance,derby", "correlation,postgresql" })
-   void otherDatabasesPushDownVarianceStandardDeviationCovarianceAndCorrelation(
-      String formula, String db) throws Exception
+                "population standard deviation,mysql", "sum of squares,sql server" })
+   void otherDatabasesPushDownVarianceAndStandardDeviation(String formula, String db)
+      throws Exception
    {
       assertTrue(mergeable(db, formula));
+   }
+
+   // Bug #78806: a two-column aggregate is never pushed down, on any database
+   @ParameterizedTest(name = "{0} on {1}")
+   @CsvSource({ "covariance,derby", "correlation,postgresql" })
+   void twoColumnAggregatesAreNotPushedDown(String formula, String db) throws Exception {
+      assertFalse(mergeable(db, formula));
    }
 
    // sqlhelper.xml lists "sumsq" as unsupported on Sybase, but the code asks for the name of the

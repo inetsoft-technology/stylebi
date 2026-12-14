@@ -141,13 +141,13 @@ public class OneDriveFileUtil {
          delimiter = query.getDelimiter();
       }
 
-      XTypeNode header = getTextHeader(file, query.getPath(), query.getEncoding(),
+      String encoding = query.resolveEncoding();
+      XTypeNode header = getTextHeader(file, query.getPath(), encoding,
          delimiter, query.isRemoveQuotation(), query.isFirstRowHeader());
       setupColumnTypes(query, toutput, columnDef, header);
 
       try {
          FileInputStream input = new FileInputStream(file);
-         String encoding = query.getEncoding();
          node = filereader.read(
             input, encoding, null, toutput, -1, header.getChildCount(),
             query.isFirstRowHeader(), delimiter, query.isRemoveQuotation());
@@ -189,6 +189,8 @@ public class OneDriveFileUtil {
       String delimiter = oneDriveQuery.isTab() ? "\t" : oneDriveQuery.getDelimiter();
       String encoding = oneDriveQuery.getEncoding() == null ? "UTF8" : oneDriveQuery
          .getEncoding();
+      // text files read with the explicit encoding, else the one detected from the file
+      String textEncoding = oneDriveQuery.resolveEncoding();
       ColumnDefinition[] columnDefinitions = null;
       String filePath = oneDriveQuery.getPath();
       XTypeNode node = null;
@@ -212,7 +214,7 @@ public class OneDriveFileUtil {
       // text file could end with any suffix (e.g. tbl)
       else { // if(isText(filePath)) {
          try {
-            node = getTextHeader(file, oneDriveQuery.getPath(), encoding, delimiter,
+            node = getTextHeader(file, oneDriveQuery.getPath(), textEncoding, delimiter,
                oneDriveQuery.isRemoveQuotation(), oneDriveQuery.isFirstRowHeader());
          }
          catch(Exception exc) {
@@ -343,6 +345,18 @@ public class OneDriveFileUtil {
       }
 
       return header;
+   }
+
+   /**
+    * Names a workbook that has more than one sheet and the sheets it has. Shared by every refusal
+    * of such a workbook so they all say the same thing.
+    */
+   static String describeMultiSheetWorkbook(String dataSourceName, String target,
+                                            String[] sheets)
+   {
+      return "Data source '" + dataSourceName + "' target '" + target +
+         "' is a workbook with " + sheets.length + " sheets (" +
+         String.join(", ", sheets) + ")";
    }
 
    public static boolean isText(String filePath) {

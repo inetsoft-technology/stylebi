@@ -134,9 +134,14 @@ public class OpenWorksheetController extends WorksheetController {
 
       entry.setProperty("openAutoSaved", event.openAutoSavedFile() + "");
       entry.setProperty("gettingStarted", event.gettingStartedWs() + "");
+      // event.runtimeId() is set when the server already opened this worksheet and told the
+      // browser to attach to it; opening a second runtime of the same asset would leave the
+      // caller and the user editing different copies. event.vsId() is unrelated -- the viewsheet
+      // this worksheet is being opened FROM, for sandbox linking. See
+      // WorksheetEventService.openWorksheet.
       String runtimeId = eventService.openWorksheet(
-         principal, entry, event.openAutoSavedFile(), event.createQuery(), event.vsId(),
-         commandDispatcher);
+         principal, entry, event.openAutoSavedFile(), event.createQuery(), event.runtimeId(),
+         event.vsId(), commandDispatcher);
 
       getRuntimeViewsheetRef().setRuntimeId(runtimeId);
       runtimeViewsheetManager.sheetOpened(principal, runtimeId);

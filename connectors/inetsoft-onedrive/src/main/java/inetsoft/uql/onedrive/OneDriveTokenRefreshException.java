@@ -17,12 +17,14 @@
  */
 package inetsoft.uql.onedrive;
 
+import inetsoft.uql.tabular.oauth.TokenRefreshException;
+
 /**
  * Thrown when the OneDrive access token has expired and could not be renewed with the refresh
  * token, so the data source has to be authorized again.
  */
-public class OneDriveTokenRefreshException extends RuntimeException {
-   public OneDriveTokenRefreshException(String message, Throwable cause) {
-      super(message, cause);
+public class OneDriveTokenRefreshException extends TokenRefreshException {
+   public OneDriveTokenRefreshException(String dataSourceName, Exception cause) {
+      super(dataSourceName, cause);
    }
 }

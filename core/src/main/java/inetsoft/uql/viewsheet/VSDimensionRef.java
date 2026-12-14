@@ -237,12 +237,7 @@ public class VSDimensionRef extends AbstractDataRef implements ContentObject, XD
     */
    @Override
    public void setNamedGroupInfo(XNamedGroupInfo info) {
-      if(info == null || info instanceof SNamedGroupInfo) {
-         this.groupInfo = (SNamedGroupInfo) info;
-      }
-      else {
-         throw new IllegalArgumentException("Please set SNamedGroupInfo for VSDimensionRef.");
-      }
+      this.groupInfo = info;
    }
 
    /**
@@ -319,18 +314,26 @@ public class VSDimensionRef extends AbstractDataRef implements ContentObject, XD
       ref0.setDataType(XSchema.STRING);
       ref0.setRefType(getRefType());
 
-      // backward compatibility
-      if((getRefType() & DataRef.CUBE) == DataRef.CUBE) {
-         processGroupInfo(getRefType(), groupInfo);
+      // backward compatibility -- CUBE display-value translation only applies to the literal
+      // value-list carrier; Expert/Asset conditions are already fully-typed Condition values,
+      // nothing to translate.
+      if((getRefType() & DataRef.CUBE) == DataRef.CUBE && groupInfo instanceof SNamedGroupInfo) {
+         processGroupInfo(getRefType(), (SNamedGroupInfo) groupInfo);
       }
 
       ref0.setNamedGroupInfo(groupInfo);
       ColumnRef column = new ColumnRef(ref0);
       column.setDataType(XSchema.STRING);
-      DataRef nref = groupInfo.getDataRef();
 
-      if(nref instanceof AttributeRef) {
-         ((AttributeRef) nref).setDataType(dtype);
+      // Only SNamedGroupInfo carries its own embedded DataRef needing a backfilled data type
+      // (used later by SNamedGroupInfo.getGroupCondition's own value-typing). Expert/Asset
+      // conditions carry pre-typed Condition values and have no equivalent embedded ref.
+      if(groupInfo instanceof SNamedGroupInfo) {
+         DataRef nref = ((SNamedGroupInfo) groupInfo).getDataRef();
+
+         if(nref instanceof AttributeRef) {
+            ((AttributeRef) nref).setDataType(dtype);
+         }
       }
 
       GroupRef groupRef = new GroupRef(column);
@@ -840,7 +843,17 @@ public class VSDimensionRef extends AbstractDataRef implements ContentObject, XD
       int order = getOrder();
       boolean string = XSchema.STRING.equals(getDataType());
 
-      if(data != null) {
+      // Prefer the runtime data set's actual column type over the declared one -- but only when
+      // this dimension's column is actually PRESENT in `data`. When multiple charts are composed
+      // into one dashboard viewsheet (a programmatic dashboard composer, or an ordinary
+      // Composer-built dashboard with several charts), `data` passed to createComparator() during
+      // categorical color-frame sync (VSFrameVisitor#syncColors -> sortValues) is not guaranteed
+      // to be THIS dimension's own chart's data set -- e.g. a shared/cloned CategoricalColorFrame
+      // context carried over from a sibling chart. Calling getType() unconditionally then throws
+      // ColumnNotFoundException (e.g. "Column not found: project_name in
+      // date_type,None(event_month),work_package_count") and aborts the entire export/render
+      // instead of just this one dimension falling back to its already-computed declared type.
+      if(data != null && data.indexOfHeader(getFullName(), true) >= 0) {
          string = data.getType(getFullName()) == String.class;
       }
 
@@ -1082,9 +1095,10 @@ public class VSDimensionRef extends AbstractDataRef implements ContentObject, XD
 
       if(node != null) {
          String cls = Tool.getAttribute(node, "class");
-         groupInfo = cls != null ? (SNamedGroupInfo) Tool.loadSubclass(cls, SNamedGroupInfo.class).newInstance() :
+         groupInfo = cls != null ?
+            Tool.loadSubclass(cls, XNamedGroupInfo.class).newInstance() :
             new SNamedGroupInfo();
-         groupInfo.parseXML(node);
+         ((XMLSerializable) groupInfo).parseXML(node);
       }
 
       // a manual order saved before #77605 may have a Buddhist or Japanese year; only
@@ -1281,7 +1295,7 @@ public class VSDimensionRef extends AbstractDataRef implements ContentObject, XD
       }
 
       if(groupInfo != null) {
-         groupInfo.writeXML(writer);
+         ((XMLSerializable) groupInfo).writeXML(writer);
       }
 
       if(comboType != null) {
@@ -1414,6 +1428,12 @@ public class VSDimensionRef extends AbstractDataRef implements ContentObject, XD
          }
 
          String gtext = Tool.toString(arr[i]);
+
+         // an empty selection (e.g. a combo box with a blank value) is an empty ref, same as null
+         if((isVariable() || isScript()) && gtext.isEmpty()) {
+            continue;
+         }
+
          DataRef group = columns.getAttribute(gtext);
 
          if(group == null && !gtext.equals("null") && !gtext.equals("")) {
@@ -1761,7 +1781,7 @@ public class VSDimensionRef extends AbstractDataRef implements ContentObject, XD
       }
 
       if(groupInfo != null) {
-         dim.groupInfo = (SNamedGroupInfo) groupInfo.clone();
+         dim.groupInfo = (XNamedGroupInfo) groupInfo.clone();
       }
 
       return dim;
@@ -1968,7 +1988,7 @@ public class VSDimensionRef extends AbstractDataRef implements ContentObject, XD
    private DataRef group;
    private RankingCondition ranking;
    private String[] dates;
-   private SNamedGroupInfo groupInfo;
+   private XNamedGroupInfo groupInfo;
    private int runtimeID = (byte) -1;
    private ComboMode comboType = ComboMode.VALUE;
    private Integer oldRuntimeDateLevel; // old runtime date level value

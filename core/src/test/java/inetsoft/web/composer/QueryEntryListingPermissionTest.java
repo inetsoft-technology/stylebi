@@ -86,6 +86,7 @@ class QueryEntryListingPermissionTest {
    private DataSourceService dataSourceService;
    private QueryManagerService queryManager;
    private AssetTreeController treeController;
+   private AssetTreeService treeService;
    private GroupingAssemblyDialogController groupingController;
    private WSUtilControllers wsUtilControllers;
    private VPMController vpmController;
@@ -100,9 +101,11 @@ class QueryEntryListingPermissionTest {
       queryManager = new QueryManagerService(mock(RuntimeQueryService.class), repository,
                                              dataSourceService, securityEngine,
                                              mock(ColumnCache.class));
+      treeService = new AssetTreeService(mock(ViewsheetService.class), assetRepository,
+                                         repository, securityEngine, queryManager);
       treeController = new AssetTreeController(
-         assetRepository, mock(AssetTreeServiceProxy.class), securityEngine,
-         mock(LibManagerProvider.class), repository, queryManager);
+         assetRepository, treeService, mock(AssetTreeServiceProxy.class), repository,
+         mock(LibManagerProvider.class), queryManager);
       groupingController = new GroupingAssemblyDialogController(
          assetRepository, mock(GroupingAssemblyDialogServiceProxy.class), securityEngine,
          queryManager);
@@ -190,8 +193,8 @@ class QueryEntryListingPermissionTest {
    private void expand(LoadAssetTreeNodesEvent event) throws Exception {
       try(MockedStatic<MVManager> mvManager = mockStatic(MVManager.class)) {
          mvManager.when(MVManager::getManager).thenReturn(mock(MVManager.class));
-         treeController.getNodes0(true, true, true, true, true, true, true, false, false, true,
-                                  event, principal, true, true, true);
+         treeService.getNodes0(true, true, true, true, true, true, true, true, false, false, true,
+                               event, principal, true, true, true);
       }
    }
 

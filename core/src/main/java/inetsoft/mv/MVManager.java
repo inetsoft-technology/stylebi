@@ -162,7 +162,20 @@ public final class MVManager implements MessageListener {
          mv = null;
       }
 
+      // the data of an expression column was computed by the expression at build time, don't
+      // use the mv once the expression is edited, or the table is otherwise edited (filter,
+      // join, aggregate, ...). the mv is replaced (re-analysis or on-demand creation), it's
+      // not removed here as this is on the query path.
+      if(mv != null && vs != null && mv.isStale(vs.getBaseWorksheet())) {
+         mv = null;
+      }
+
       MVDef smv = mv != null ? null : getSubMV(entry, tname, user, vbox.getParentVsIds());
+
+      // same for the sub mv, or the association mv
+      if(smv != null && vs != null && smv.isStale(vs.getBaseWorksheet())) {
+         smv = null;
+      }
 
       if(mv != null && !mv.isSuccess()) {
          mv = null;
@@ -1309,6 +1322,20 @@ public final class MVManager implements MessageListener {
       }
 
       return stream.toArray(MVDef[]::new);
+   }
+
+   /**
+    * Gets the names of the registered MVs of an organization without parsing the definitions.
+    */
+   public Set<String> getRegisteredNames(String orgID) {
+      getOrgLock(orgID).readLock().lock();
+
+      try {
+         return new HashSet<>(mvs.keySet(orgID));
+      }
+      finally {
+         getOrgLock(orgID).readLock().unlock();
+      }
    }
 
    public List<MVDef> list(String[] orgIDs) {

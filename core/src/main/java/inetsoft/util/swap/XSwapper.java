@@ -25,6 +25,7 @@ import inetsoft.sree.internal.cluster.DistributedMap;
 import inetsoft.uql.asset.SnapshotEmbeddedTableAssembly;
 import inetsoft.util.*;
 import inetsoft.util.ConfigurationContext;
+import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -602,6 +603,9 @@ public final class XSwapper {
     * Wait for swapper to swap out objects if memory is low. This should
     * be called when there is a surge of memory request to avoid running
     * out of memory before swapping could be performed.
+    * <p>
+    * An interrupt ends the wait and the interrupt status is kept set on return. A caller
+    * that is already interrupted when it enters returns after one pass of the wait loop.
     */
    public void waitForMemory() {
       waitingThreadCount.incrementAndGet();
@@ -639,6 +643,7 @@ public final class XSwapper {
          final long maxWait = getMaxCriticalWait();
          final long deadline = System.currentTimeMillis() + maxWait;
          boolean timedOut = false;
+         boolean interrupted = false;
 
          final Thread curr = Thread.currentThread();
          // waiting for memory in swapper thread, could deadlock
@@ -714,7 +719,13 @@ public final class XSwapper {
                      waitCondition.await(200, TimeUnit.MILLISECONDS);
                   }
                }
-               catch(InterruptedException ignore) {
+               catch(InterruptedException ex) {
+                  // the caller is being stopped (e.g. a script timeout or cancel, which may be
+                  // sent only once): stop waiting and restore the status after the loop, so the
+                  // caller's next interruptible step sees it. restoring it here would make the
+                  // next wait throw at once and spin.
+                  interrupted = true;
+                  break;
                }
 
                if(deadlock) {
@@ -735,6 +746,10 @@ public final class XSwapper {
 
             if(!deadlock) {
                waitLock.unlock();
+            }
+
+            if(interrupted) {
+               curr.interrupt();
             }
          }
       }
@@ -1597,30 +1612,29 @@ public final class XSwapper {
    // In case the OOM still occurs, this property can be used to raise
    // the free ratio (e.g. 0.2) to avoid OOM.
    static {
-      String str = null;
+      // Avoid calling SreeEnv.getProperty() here: doing so during class loading can trigger
+      // recursive Spring bean initialization (via ConfigurationContext.getSpringBean) while
+      // already inside a Caffeine/ConcurrentHashMap computeIfAbsent callback, causing
+      // IllegalStateException: Recursive update. The swapper.free.ratio property is applied
+      // in @PostConstruct once the Spring context is ready.
+      applyRatio(XSwapUtil.isCmsGC() ? 0.10 : 0.20);
+   }
 
-      try {
-         str = SreeEnv.getProperty("swapper.free.ratio");
-      }
-      catch(Exception ignored) {
-         // singleton manager unavailable (e.g. during test teardown); use default ratio
-      }
-
-      double ratio = 0.20;
+   @PostConstruct
+   public void init() {
+      String str = SreeEnv.getProperty("swapper.free.ratio");
 
       if(str != null) {
          try {
-            ratio = Double.parseDouble(str);
+            applyRatio(Double.parseDouble(str));
          }
          catch(Exception ex) {
-            LOG.warn(
-                        "Invalid swapper free ratio: " + str, ex);
+            LOG.warn("Invalid swapper free ratio: " + str, ex);
          }
       }
-      else if(XSwapUtil.isCmsGC()) {
-         ratio = 0.10;
-      }
+   }
 
+   private static void applyRatio(double ratio) {
       RATIOS[BAD_MEM] = ratio;
       ratio += 0.05;
       RATIOS[LOW_MEM] = ratio;

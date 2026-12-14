@@ -220,6 +220,44 @@ class AssetUtilDependencyCycleTest {
    }
 
    @Test
+   void viewsheetCycleRefusalCarriesThePathAndKeepsTheMessage() {
+      Viewsheet vs = new Viewsheet();
+      TextVSAssembly t1 = new TextVSAssembly(vs, "Text1");
+      vs.addAssembly(t1);
+      TextVSAssembly t2 = new TextVSAssembly(vs, "Text2");
+      vs.addAssembly(t2);
+      t1.setTextValue("$(Text2)");
+      t2.setTextValue("$(Text1)");
+
+      InvalidDependencyException e =
+         assertThrows(InvalidDependencyException.class, t1::checkDependency);
+
+      assertEquals(List.of("Text1", "Text2", "Text1"), e.getCycle());
+      // the native Composer shows exactly the message, so it must not carry the path
+      assertFalse(e.getMessage().contains("Text1"));
+      assertFalse(e.getMessage().contains("Text2"));
+   }
+
+   @Test
+   void cyclePathNamesEveryAssemblyOnTheCycle() {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly x = new EmbeddedTableAssembly(ws, "X");
+      ws.addAssembly(x);
+      MirrorTableAssembly y = new MirrorTableAssembly(ws, "Y", x);
+      ws.addAssembly(y);
+      MirrorTableAssembly z = new MirrorTableAssembly(ws, "Z", y);
+      ws.addAssembly(z);
+      EmbeddedTableAssembly other = new EmbeddedTableAssembly(ws, "Other");
+      ws.addAssembly(other);
+      addExpression(x, "f", "Z['c'][0]");
+
+      assertEquals(List.of("X", "Z", "Y", "X"), AssetUtil.findDependencyCycle(ws, x, true, false));
+      assertEquals(List.of("Z", "Y", "X", "Z"), AssetUtil.findDependencyCycle(ws, z, true, false));
+      // an assembly outside the cycle has no path back to itself
+      assertTrue(AssetUtil.findDependencyCycle(ws, other, true, false).isEmpty());
+   }
+
+   @Test
    void acyclicViewsheetIsAccepted() throws Exception {
       Viewsheet vs = new Viewsheet();
       TextVSAssembly t1 = new TextVSAssembly(vs, "Text1");

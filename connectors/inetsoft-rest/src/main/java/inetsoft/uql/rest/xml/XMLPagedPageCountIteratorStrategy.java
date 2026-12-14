@@ -23,6 +23,9 @@ import inetsoft.uql.rest.RestRequest;
 import inetsoft.uql.rest.json.HttpRestDataIteratorStrategy;
 import inetsoft.uql.rest.pagination.PaginationSpec;
 import inetsoft.uql.rest.pagination.PaginationType;
+import inetsoft.util.CoreTool;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.Collections;
 
@@ -74,7 +77,18 @@ class XMLPagedPageCountIteratorStrategy extends HttpRestDataIteratorStrategy<Res
    @Override
    protected Object fetchNextResult() throws Exception {
       try {
-         return fetchPage();
+         final Object result = fetchPage();
+
+         if(lastPage == null && transformer.getPageCount() < 0) {
+            LOG.warn("Page count xpath {} matched nothing on the first page; " +
+                     "returning a single page",
+                     query.getPaginationSpec().getPageCountXpath().getValue());
+            CoreTool.addUserWarning(
+               "The page count (Page Count XPath parameter) matched nothing on the first " +
+               "page, so only page 1 was read.");
+         }
+
+         return result;
       }
       finally {
          lastPage = getLastPage();
@@ -98,6 +112,7 @@ class XMLPagedPageCountIteratorStrategy extends HttpRestDataIteratorStrategy<Res
       return zeroBased ? pageCount - 1 : pageCount;
    }
 
+   private static final Logger LOG = LoggerFactory.getLogger(XMLPagedPageCountIteratorStrategy.class);
    private Integer currentPage;
    private Integer lastPage;
 }

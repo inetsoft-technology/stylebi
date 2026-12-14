@@ -24,7 +24,6 @@ import inetsoft.uql.rest.json.EndpointJsonQuery;
 import inetsoft.uql.rest.pagination.PaginationParameter;
 import inetsoft.uql.util.BaseJsonTable;
 import inetsoft.uql.util.ExpandedJsonTable;
-import inetsoft.uql.util.HeadersAndRowsJsonTable;
 import inetsoft.uql.util.JsonTable;
 import inetsoft.util.CoreTool;
 import inetsoft.util.ThreadContext;
@@ -51,17 +50,53 @@ public abstract class AbstractQueryRunner<T extends AbstractRestQuery> implement
    protected BaseJsonTable getTable() {
       final BaseJsonTable table = createTable();
       table.applyQueryColumnTypes(query);
+      table.setDmyOrder(query.getDmyOrder());
       table.setMaxRows(query.getMaxRows());
+      table.setDeclaredObjectColumns(query.declaredObjectColumns());
+      table.setDeclaredColumnTypes(query.declaredColumnTypes());
       return table;
+   }
+
+   /**
+    * Tell the query whether this run stopped at its row limit with rows left unread, when the
+    * caller asked (see {@link inetsoft.uql.tabular.TabularQuery#isRowLimitProbe}). Call it once the
+    * read loop has ended, while {@code strategy} is still open.
+    *
+    * <p>Rows dropped from a page are known to the table. A run that ended exactly on a page
+    * boundary is not: the only way to know whether another page exists is to fetch it, which costs
+    * one request, so that is done here and only when the table is full and the caller asked. A
+    * fetch that fails leaves the answer "no", so a failure never reads as "more rows".</p>
+    */
+   protected void reportRowLimit(RestDataIteratorStrategy<?> strategy, BaseJsonTable table) {
+      if(!query.isRowLimitProbe() || isCancelled()) {
+         return;
+      }
+
+      boolean reached = table.isTruncated();
+
+      if(!reached && table.getMaxRows() > 0 && table.size() >= table.getMaxRows()) {
+         try {
+            reached = strategy.hasNext();
+         }
+         catch(Exception ex) {
+            LOG.debug("Could not tell whether the {} rows read were all there are",
+                      table.getMaxRows(), ex);
+         }
+      }
+
+      query.setRowLimitReached(reached);
    }
 
    private BaseJsonTable createTable() {
       if(!isEmpty(query.getHeadersPath()) && !isEmpty(query.getRowsPath())) {
-         return new HeadersAndRowsJsonTable(query.getHeadersPath(), query.getRowsPath());
+         return query.createHeadersAndRowsTable();
       }
 
+      // The lookup expand flag only governs the last lookup query, so it applies only when the
+      // endpoint query has a lookup chain; otherwise Expand Arrays alone decides.
       if(query.isExpanded() || (query instanceof EndpointJsonQuery<?> &&
-                                ((EndpointJsonQuery<?>) query).isLookupExpanded()))
+                                ((EndpointJsonQuery<?>) query).isLookupExpanded() &&
+                                !((EndpointJsonQuery<?>) query).getLookupQueries().isEmpty()))
       {
          String path = query.isExpandTop() ? null : query.getExpandedPath();
          ExpandedJsonTable tbl = new ExpandedJsonTable(path);

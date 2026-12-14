@@ -448,6 +448,54 @@ public class OpenViewsheetEvent implements Serializable {
       this.embed = embed;
    }
 
+   public boolean isWizSheet() {
+      return wizSheet;
+   }
+
+   public void setWizSheet(boolean wizSheet) {
+      this.wizSheet = wizSheet;
+   }
+
+   public boolean isWizVisualization() {
+      return wizVisualization;
+   }
+
+   public void setWizVisualization(boolean wizVisualization) {
+      this.wizVisualization = wizVisualization;
+   }
+
+   public String getVisualizationSheet() {
+      return visualizationSheet;
+   }
+
+   public void setVisualizationSheet(String visualizationSheet) {
+      this.visualizationSheet = visualizationSheet;
+   }
+
+   public String getWizSheetRuntimeId() {
+      return wizSheetRuntimeId;
+   }
+
+   public void setWizSheetRuntimeId(String wizSheetRuntimeId) {
+      this.wizSheetRuntimeId = wizSheetRuntimeId;
+   }
+
+   public boolean isStandaloneVisualization() {
+      return standaloneVisualization;
+   }
+
+   public void setStandaloneVisualization(boolean standaloneVisualization) {
+      this.standaloneVisualization = standaloneVisualization;
+   }
+
+   public Dimension getMaxModeSize() {
+      return maxModeSize;
+   }
+
+   public void setMaxModeSize(Dimension maxModeSize) {
+      this.maxModeSize = maxModeSize;
+   }
+
    @Override
    public String toString() {
       return "OpenViewsheetEvent{" +
@@ -501,4 +549,12 @@ public class OpenViewsheetEvent implements Serializable {
    private String embedAssemblyName;
    private Dimension embedAssemblySize;
    private boolean embed;
+   //For external-service viewsheet.
+   private boolean wizSheet;
+   //for external-service visualization
+   private boolean wizVisualization;
+   private String visualizationSheet;
+   private String wizSheetRuntimeId;
+   private boolean standaloneVisualization;
+   private Dimension maxModeSize;
 }

@@ -68,7 +68,7 @@ public class ActionPermissionController {
                                                  @RequestParam("isGrant") boolean isGrant,
                                                  @PermissionUser Principal principal)
    {
-      ResourceType type = ResourceType.valueOf(typeName);
+      ResourceType type = ResourceType.fromStorageName(typeName);
       IdentityID pId = IdentityID.getIdentityIDFromKey(principal.getName());
       String currOrgID = OrganizationManager.getInstance().getCurrentOrgID();
 
@@ -115,7 +115,7 @@ public class ActionPermissionController {
       @RequestBody ResourcePermissionModel permissions, @PermissionUser Principal principal)
       throws Exception
    {
-      ResourceType type = ResourceType.valueOf(typeName);
+      ResourceType type = ResourceType.fromStorageName(typeName);
       String currOrgID = OrganizationManager.getInstance().getCurrentOrgID();
 
       if(securityEngine.getSecurityProvider().getOrganization(currOrgID) == null) {
@@ -193,7 +193,8 @@ public class ActionPermissionController {
       }
 
       throw new java.lang.SecurityException(
-         "Unauthorized access to action permission " + type + ":" + path + " by user " + principal);
+         "Unauthorized access to action permission " + type.storageName() + ":" + path +
+         " by user " + principal);
    }
 
    /**

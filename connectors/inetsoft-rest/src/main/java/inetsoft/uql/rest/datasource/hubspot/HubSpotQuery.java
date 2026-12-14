@@ -22,6 +22,8 @@ import inetsoft.uql.rest.pagination.*;
 import inetsoft.uql.tabular.*;
 import inetsoft.sree.SreeEnv;
 
+import org.w3c.dom.Element;
+
 import java.util.Map;
 
 @View(vertical = true, value = {
@@ -185,10 +187,40 @@ public class HubSpotQuery extends EndpointJsonQuery<HubSpotEndpoint> {
             .maxResultsPerPage(100)
             .build();
       }
+      else if(endpoint.getPageType() == 8) {
+         // the reply carries the cursor to send back as offset, not a record index
+         paginationSpec = PaginationSpec.builder()
+            .type(PaginationType.ITERATION)
+            .hasNextParam(PaginationParamType.JSON_PATH, "$.has-more")
+            .pageOffsetParamToRead(PaginationParamType.JSON_PATH, "$.offset")
+            .pageOffsetParamToWrite(PaginationParamType.QUERY, "offset")
+            .maxResultsPerPageParam(PaginationParamType.QUERY, "count")
+            .maxResultsPerPage(100)
+            .build();
+      }
       else {
          paginationSpec = PaginationSpec.builder()
             .type(PaginationType.NONE)
             .build();
+      }
+   }
+
+   /**
+    * A saved query keeps the paging it was built with, and it is only worked out again when the
+    * endpoint changes. Work it out on load for a catalogue endpoint so a query saved before the
+    * paging of its endpoint was right reads correctly too.
+    */
+   @Override
+   public void parseContents(Element root) throws Exception {
+      super.parseContents(root);
+      final String name = getEndpoint();
+
+      if(name != null && !isCustomEndpoint()) {
+         final HubSpotEndpoint endpoint = getEndpointMap().get(name);
+
+         if(endpoint != null) {
+            updatePagination(endpoint);
+         }
       }
    }
 

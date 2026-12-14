@@ -280,90 +280,102 @@ public abstract class GraphGenerator {
       DataSet fdata = adata == null ? data : adata;
 
       synchronized(info) {
-         // for sharing color frames and viewsheet color mappings across charts
-         if(vs != null) {
-            final CategoricalColorFrameContext context = CategoricalColorFrameContext.getContext();
+         // frames and colors are read from the context while the visitors are built and the
+         // graph is created, so bind for exactly that long and restore on exit
+         try(CategoricalColorFrameContext.Scope scope = bindColorContext()) {
+            // create color frame
+            boolean global = !info.isMultiAesthetic();
+            String vsrc = GraphUtil.getVisualSource(chart);
 
-            if(info.isMultiAesthetic()) {
-               List<Map<String, Color>> colorMaps = new ArrayList<>();
+            cstrategy = new VSColorFrameStrategy(info);
+            cvisitor = new VSFrameVisitor(info, fdata, cstrategy, global, vdata, cubeType, vsrc,
+               sourceType, dateComparison, getFrameInitializer());
 
-               for(ChartRef ref : info.getBindingRefs(true)) {
-                  if(ref instanceof ChartAggregateRef) {
-                     if(((ChartAggregateRef) ref).getColorField() != null) {
-                        final AestheticRef colorField = ((ChartAggregateRef) ref).getColorField();
-                        colorMaps.add(vs.getDimensionColors(colorField.getFullName()));
-                     }
-                  }
+            if(vars != null) {
+               try {
+                  setQuerySandbox(vars.get("querySandbox"));
+                  vars.remove("querySandbox");
                }
-
-               if(colorMaps.size() > 0) {
-                  Map<String, Color> mergedMap = colorMaps.stream().reduce(new HashMap<>(), (a, b) -> {
-                     a.putAll(b);
-                     return a;
-                  });
-
-                  context.setDimensionColors(mergedMap);
+               catch(Exception ex) {
                }
             }
-            else {
-               AbstractChartInfo.getAestheticRefs(info)
-                  .stream().filter(a -> a.getVisualFrame() instanceof CategoricalColorFrame)
-                  .findFirst()
-                  .ifPresent(colorField -> {
-                     String name = colorField.getFullName();
-                     context.setDimensionColors(vs.getDimensionColors(name));
-                  });
-            }
 
-            context.setSharedFrames(vs.getSharedFrames());
+            applyHighlight();
+            applyBrushing();
+
+            // create shape frame
+            shpstrategy = new VSShapeFrameStrategy(info);
+            // Pass hasFullData=false for filtered renders (data tip / flyover) so that a depleted
+            // CategoricalShapeFrame cmap is not written back to the shared context.
+            shpvisitor = new VSFrameVisitor(info, fdata, shpstrategy, global,
+               vdata, cubeType, vsrc, sourceType, hasFullData,
+               assembly == null ? null : assembly.getAbsoluteName(),
+               hasFullData ? null : getTipParent(assembly), getFrameInitializer());
+            // create texture frame
+            tstrategy = new VSTextureFrameStrategy(info);
+            tvisitor = new VSFrameVisitor(info, fdata, tstrategy, global, vdata,
+               cubeType, vsrc, sourceType, getFrameInitializer());
+            // create line frame
+            lnstrategy = new VSLineFrameStrategy(info);
+            lnvisitor = new VSFrameVisitor(info, fdata, lnstrategy, global, vdata,
+               cubeType, vsrc, sourceType, getFrameInitializer());
+            // create size frame
+            szstrategy = new VSSizeFrameStrategy(info);
+            szvisitor = new VSFrameVisitor(info, fdata, szstrategy, global, null,
+               cubeType, vsrc, sourceType, getFrameInitializer());
+            // create text frame
+            txtstrategy = new VSTextFrameStrategy(info);
+            txtvisitor = new VSFrameVisitor(info, fdata, txtstrategy, global, null,
+               cubeType, vsrc, sourceType, getFrameInitializer());
+            maxMode = vs != null && vs.isMaxMode();
          }
-
-         // create color frame
-         boolean global = !info.isMultiAesthetic();
-         String vsrc = GraphUtil.getVisualSource(chart);
-
-         cstrategy = new VSColorFrameStrategy(info);
-         cvisitor = new VSFrameVisitor(info, fdata, cstrategy, global, vdata, cubeType, vsrc,
-            sourceType, dateComparison, getFrameInitializer());
-
-         if(vars != null) {
-            try {
-               setQuerySandbox(vars.get("querySandbox"));
-               vars.remove("querySandbox");
-            }
-            catch(Exception ex) {
-            }
-         }
-
-         applyHighlight();
-         applyBrushing();
-
-         // create shape frame
-         shpstrategy = new VSShapeFrameStrategy(info);
-         // Pass hasFullData=false for filtered renders (data tip / flyover) so that a depleted
-         // CategoricalShapeFrame cmap is not written back to the shared context.
-         shpvisitor = new VSFrameVisitor(info, fdata, shpstrategy, global,
-            vdata, cubeType, vsrc, sourceType, hasFullData,
-            assembly == null ? null : assembly.getAbsoluteName(),
-            hasFullData ? null : getTipParent(assembly), getFrameInitializer());
-         // create texture frame
-         tstrategy = new VSTextureFrameStrategy(info);
-         tvisitor = new VSFrameVisitor(info, fdata, tstrategy, global, vdata,
-            cubeType, vsrc, sourceType, getFrameInitializer());
-         // create line frame
-         lnstrategy = new VSLineFrameStrategy(info);
-         lnvisitor = new VSFrameVisitor(info, fdata, lnstrategy, global, vdata,
-            cubeType, vsrc, sourceType, getFrameInitializer());
-         // create size frame
-         szstrategy = new VSSizeFrameStrategy(info);
-         szvisitor = new VSFrameVisitor(info, fdata, szstrategy, global, null,
-            cubeType, vsrc, sourceType, getFrameInitializer());
-         // create text frame
-         txtstrategy = new VSTextFrameStrategy(info);
-         txtvisitor = new VSFrameVisitor(info, fdata, txtstrategy, global, null,
-            cubeType, vsrc, sourceType, getFrameInitializer());
-         maxMode = vs != null && vs.isMaxMode();
       }
+   }
+
+   /**
+    * Bind the color context to this chart's viewsheet: its shared frames, and the fixed colors of
+    * the color column(s). A chart with no viewsheet leaves any enclosing binding untouched.
+    */
+   private CategoricalColorFrameContext.Scope bindColorContext() {
+      if(vs == null) {
+         return () -> { };
+      }
+
+      final CategoricalColorFrameContext.Scope scope = CategoricalColorFrameContext.bind(vs);
+      final CategoricalColorFrameContext context = CategoricalColorFrameContext.getContext();
+
+      if(info.isMultiAesthetic()) {
+         List<Map<String, Color>> colorMaps = new ArrayList<>();
+
+         for(ChartRef ref : info.getBindingRefs(true)) {
+            if(ref instanceof ChartAggregateRef) {
+               if(((ChartAggregateRef) ref).getColorField() != null) {
+                  final AestheticRef colorField = ((ChartAggregateRef) ref).getColorField();
+                  colorMaps.add(vs.getDimensionColors(colorField.getFullName()));
+               }
+            }
+         }
+
+         if(colorMaps.size() > 0) {
+            Map<String, Color> mergedMap = colorMaps.stream().reduce(new HashMap<>(), (a, b) -> {
+               a.putAll(b);
+               return a;
+            });
+
+            context.setDimensionColors(mergedMap);
+         }
+      }
+      else {
+         AbstractChartInfo.getAestheticRefs(info)
+            .stream().filter(a -> a.getVisualFrame() instanceof CategoricalColorFrame)
+            .findFirst()
+            .ifPresent(colorField -> {
+               String name = colorField.getFullName();
+               context.setDimensionColors(vs.getDimensionColors(name));
+            });
+      }
+
+      return scope;
    }
 
    /**
@@ -855,17 +867,19 @@ public abstract class GraphGenerator {
     * Create element graph.
     */
    public EGraph createEGraph() {
-      fixComparer();
-      fixDefaultFormats();
-      createEGraph0();
-      fixGraphProperties();
+      try(CategoricalColorFrameContext.Scope scope = bindColorContext()) {
+         fixComparer();
+         fixDefaultFormats();
+         createEGraph0();
+         fixGraphProperties();
 
-      if(dateComparison != null) {
-         GraphDefault.setDefaultOutlines(graph);
-         DateComparisonUtil.applyDateRange(dateComparison, graph, (VSChartInfo) info, data);
+         if(dateComparison != null) {
+            GraphDefault.setDefaultOutlines(graph);
+            DateComparisonUtil.applyDateRange(dateComparison, graph, (VSChartInfo) info, data);
+         }
+
+         return graph;
       }
-
-      return graph;
    }
 
    protected PolarCoord createPolarCoord(int type, Scale xscale) {
@@ -3281,6 +3295,23 @@ public abstract class GraphGenerator {
    }
 
    /**
+    * Maps a marker-shape name (from PlotDescriptor.getMarkerShape()) to the
+    * corresponding GShape constant.  Returns FILLED_CIRCLE for null / unknown names.
+    */
+   private static GShape mapMarkerShape(String name) {
+      switch(name == null ? "" : name.toLowerCase()) {
+      case "square":   return GShape.FILLED_SQUARE;
+      case "diamond":  return GShape.FILLED_DIAMOND;
+      case "triangle": return GShape.FILLED_TRIANGLE;
+      case "cross":    return GShape.CROSS;
+      case "x":        return GShape.XSHAPE;
+      case "star":     return GShape.STAR;
+      case "circle":
+      default:         return GShape.FILLED_CIRCLE;
+      }
+   }
+
+   /**
     * Set hint for data set ranges.
     */
    private void setRangeHint(GraphElement elem, int chartType, boolean all) {
@@ -3488,6 +3519,17 @@ public abstract class GraphGenerator {
                // make sure the point is on top and not seen through to line
                point.setHint(GraphElement.HINT_ALPHA, 1);
                point.setHint(GraphElement.HINT_SHINE, "false");
+
+               String markerShape = desc.getPlotDescriptor().getMarkerShape();
+               int markerSize = desc.getPlotDescriptor().getMarkerSize();
+
+               if(markerShape != null) {
+                  point.setShapeFrame(new StaticShapeFrame(mapMarkerShape(markerShape)));
+               }
+
+               if(markerSize > 0) {
+                  point.setSizeFrame(new StaticSizeFrame(markerSize));
+               }
             }
             // optimization, not need to sort scatter plot.
             // if point on map, more important to make the smaller point on top of larger one
@@ -3533,6 +3575,25 @@ public abstract class GraphGenerator {
          }
 
          elements.add(area);
+
+         if(desc.getPlotDescriptor().isPointLine()) {
+            PointElement point = new PointElement();
+            String markerShape = desc.getPlotDescriptor().getMarkerShape();
+            int markerSize = desc.getPlotDescriptor().getMarkerSize();
+
+            if(markerShape != null) {
+               point.setShapeFrame(new StaticShapeFrame(mapMarkerShape(markerShape)));
+            }
+
+            if(markerSize > 0) {
+               point.setSizeFrame(new StaticSizeFrame(markerSize));
+            }
+
+            point.setHint("_show_point_", "true");
+            point.setHint(GraphElement.HINT_ALPHA, 1);
+            point.setHint(GraphElement.HINT_SHINE, "false");
+            elements.add(point);
+         }
       }
       else if(GraphTypes.isLine(chartType)) {
          LineElement line = new LineElement();
@@ -3581,7 +3642,7 @@ public abstract class GraphGenerator {
             elements.add(lastp);
          }
 
-         if(desc.getPlotDescriptor().isPointLine() || dateComparison != null) {
+         if((desc.getPlotDescriptor().isPointLine() && dateComparison == null) || dateComparison != null) {
             PointElement point = new PointElement();
             showPoint = true;
 
@@ -3596,7 +3657,19 @@ public abstract class GraphGenerator {
                point.setSizeFrame(new StaticSizeFrame(1));
             }
 
-            point.setShapeFrame(new StaticShapeFrame(GShape.FILLED_CIRCLE));
+            if(desc.getPlotDescriptor().isPointLine()) {
+               String markerShape = desc.getPlotDescriptor().getMarkerShape();
+               int markerSize = desc.getPlotDescriptor().getMarkerSize();
+
+               if(markerShape != null) {
+                  point.setShapeFrame(new StaticShapeFrame(mapMarkerShape(markerShape)));
+               }
+
+               if(markerSize > 0) {
+                  point.setSizeFrame(new StaticSizeFrame(markerSize));
+               }
+            }
+
             point.setHint("_show_point_", "true");
             // make sure the point is on top and not seen through to line
             point.setHint(GraphElement.HINT_ALPHA, 1);
@@ -3668,6 +3741,17 @@ public abstract class GraphGenerator {
 
             if(desc.getPlotDescriptor().isPointLine()) {
                PointElement point = new PointElement();
+               String markerShape = desc.getPlotDescriptor().getMarkerShape();
+               int markerSize = desc.getPlotDescriptor().getMarkerSize();
+
+               if(markerShape != null) {
+                  point.setShapeFrame(new StaticShapeFrame(mapMarkerShape(markerShape)));
+               }
+
+               if(markerSize > 0) {
+                  point.setSizeFrame(new StaticSizeFrame(markerSize));
+               }
+
                point.setHint("_show_point_", "true");
                // make sure the point is on top and not seen through to line
                point.setHint(GraphElement.HINT_ALPHA, 1);
@@ -3751,6 +3835,7 @@ public abstract class GraphGenerator {
       else if(GraphTypes.isGantt(chartType)) {
          IntervalElement elem = new IntervalElement();
          elem.setLabelPlacement(GraphConstants.CENTER);
+         elem.setZeroHeight(1);
          elements.add(elem);
 
          if(((GanttChartInfo) info).getRTMilestoneField() instanceof ChartAggregateRef) {
@@ -4569,7 +4654,8 @@ public abstract class GraphGenerator {
 
       if(GraphTypeUtil.supportsFrame(info, chartType2, getShapeFrame(elem), elem,
                                      desc.getPlotDescriptor()) &&
-         (elem.getShapeFrame() == null || GraphTypes.isGantt(chartType)))
+         (elem.getShapeFrame() == null ||
+          GraphTypes.isGantt(chartType) && !(elem instanceof PointElement)))
       {
          fixShapeFrame(getShapeFrame(elem), elem);
       }
@@ -5602,8 +5688,9 @@ public abstract class GraphGenerator {
       // never force the target to be in-plot if zoomed
       gtf.setInPlot(plotdesc.isInPlot() && !isZooming());
       TextFormat defaultFmt = target.getTextFormat().getDefaultFormat();
-      defaultFmt.setFormat(new XFormatInfo(getDefaultFormat(target.getField())));
-      target.initializeForm(gtf, data);
+      Format sourceFormat = getDefaultFormat(target.getField());
+      defaultFmt.setFormat(new XFormatInfo(sourceFormat));
+      target.initializeForm(gtf, data, sourceFormat);
       gtf.setStacked(GraphTypes.isStack(chartType) || GraphTypes.isPareto(chartType));
       gtf.setXFieldTarget(xmeasures.contains(gtf.getField()) && !ymeasures.isEmpty() ||
          xdims.contains(gtf.getField()) || ydims.contains(gtf.getField()));
@@ -5864,11 +5951,6 @@ public abstract class GraphGenerator {
             ((HighlightRef) refs[i]).getHighlightGroup() != null)
          {
             list.add(0, (HighlightRef) refs[i]);
-            continue;
-         }
-
-         if(refs[i] instanceof ChartAggregateRef && refs[i].isMeasure()) {
-            list.add(0, (ChartAggregateRef) refs[i]);
          }
       }
 
@@ -7195,7 +7277,27 @@ public abstract class GraphGenerator {
    }
 
    protected VSFrameVisitor.FrameInitializer getFrameInitializer() {
-      return null;
+      return this::initLegendLabelFormat;
+   }
+
+   /**
+    * Tell a categorical colour frame the format its legend will show the values in, before its
+    * colours are synced. A colour assignment typed as the legend label (e.g. "FY2025") can only
+    * be recognised as a pin then; the legend text spec gets the user format later, in
+    * processColorLegend.
+    */
+   protected void initLegendLabelFormat(VisualFrame frame) {
+      LegendsDescriptor legends = desc == null ? null : desc.getLegendsDescriptor();
+
+      if(!(frame instanceof CategoricalColorFrame) || legends == null || frame.getField() == null) {
+         return;
+      }
+
+      LegendDescriptor colorDesc = GraphUtil.getLegendDescriptor(
+         info, legends, frame.getField(), Collections.emptyList(), ChartArea.COLOR_LEGEND);
+      TextSpec spec = colorDesc == null ? null :
+         GraphUtil.getTextSpec(colorDesc.getContentTextFormat(), getDefaultFormat(frame), null);
+      frame.setLabelFormat(spec == null ? null : spec.getFormat());
    }
 
    // mark the class so it could be removed to avoid accumulation of calc rows

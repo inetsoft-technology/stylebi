@@ -173,6 +173,38 @@ public class InputVSAQuery extends VSAQuery {
    }
 
    /**
+    * Get the value stored in the embedded table cell this input is bound to.
+    * @return the cell value, or null if the input has no (valid) cell target.
+    */
+   public Object getCellValue() throws Exception {
+      InputVSAssembly assembly = (InputVSAssembly) getAssembly();
+      AssetQuerySandbox wbox = getAssetQuerySandbox();
+      String tname = assembly.getTableName();
+      Object def = null;
+
+      if(wbox != null && tname != null) {
+         Worksheet ws = getWorksheet();
+         EmbeddedTableAssembly eassembly = (EmbeddedTableAssembly) ws.getAssembly(tname);
+
+         if(eassembly != null) {
+            DataRef column = assembly.getColumn();
+            int row = assembly.getRow();
+
+            if(column != null && row > 0) {
+               XEmbeddedTable edata = eassembly.getEmbeddedData();
+               int col = AssetUtil.findColumn(edata, column);
+
+               if(col >= 0 && row < edata.getRowCount()) {
+                  def = edata.getObject(row, col);
+               }
+            }
+         }
+      }
+
+      return def;
+   }
+
+   /**
     * Get the data of an input viewsheet assembly.
     * @return the data of the query.
     */
@@ -183,30 +215,7 @@ public class InputVSAQuery extends VSAQuery {
 
       // scalar input viewsheet assembly? fetch default value if any
       if(!(assembly instanceof ListInputVSAssembly)) {
-         String tname = assembly.getTableName();
-         Object def = null;
-
-         if(wbox != null && tname != null) {
-            Worksheet ws = getWorksheet();
-            EmbeddedTableAssembly eassembly =
-               (EmbeddedTableAssembly) ws.getAssembly(tname);
-
-            if(eassembly != null) {
-               DataRef column = assembly.getColumn();
-               int row = assembly.getRow();
-
-               if(column != null && row > 0) {
-                  XEmbeddedTable edata = eassembly.getEmbeddedData();
-                  int col = AssetUtil.findColumn(edata, column);
-
-                  if(col >= 0 && row < edata.getRowCount()) {
-                     def = edata.getObject(row, col);
-                  }
-               }
-            }
-         }
-
-         return def;
+         return getCellValue();
       }
 
       ListInputVSAssembly lassembly = (ListInputVSAssembly) assembly;
@@ -572,14 +581,15 @@ public class InputVSAQuery extends VSAQuery {
       data.setFormats(fmts);
 
       if(scriptable instanceof CompositeVSAScriptable) {
-         if(iassembly instanceof SingleInputVSAssembly) {
-            ((CompositeVSAScriptable) scriptable)
-               .setCellValue(((SingleInputVSAssembly) iassembly).getSelectedObject());
-         }
-         // checkbox should always be array so script don't need to check for different types
-         else if(iassembly instanceof CompositeInputVSAssembly) {
-            ((CompositeVSAScriptable) scriptable)
-               .setCellValue(((CompositeInputVSAssembly) iassembly).getSelectedObjects());
+         // CheckBox's and RadioButton's "value" are live getters (addProperties()), so clear the
+         // per-cell dynamic-format iteration's scratch value here instead of re-snapshotting the
+         // selection, which would otherwise go stale relative to any later direct model mutation
+         // (e.g. a subsequent selection change) that doesn't happen to re-run this method before
+         // the next script read of .value.
+         if(iassembly instanceof SingleInputVSAssembly ||
+            iassembly instanceof CompositeInputVSAssembly)
+         {
+            ((CompositeVSAScriptable) scriptable).setCellValue(CompositeVSAScriptable.NULL);
          }
       }
    }

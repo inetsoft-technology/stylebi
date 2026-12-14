@@ -1955,8 +1955,11 @@ public class SummaryFilter extends AbstractGroupedTable
    public void setTopN(int col, int scol, int topn, boolean reverse,
                        boolean kept, boolean others)
    {
-      if(col >= 0 && col < cols.length && scol >= 0 && scol < sums.length && topn >= 1) {
-         InnerTopNInfo info = new InnerTopNInfo(scol, topn, reverse, kept, others);
+      if(col >= 0 && col < cols.length && scol >= 0 && scol < sums.length) {
+         // n <= 0 (e.g. a bound variable resolving to 0) means "keep nothing";
+         // clamp to 0 so it's still registered and applied instead of being
+         // silently dropped as if no ranking had been requested at all (PC-002).
+         InnerTopNInfo info = new InnerTopNInfo(scol, Math.max(topn, 0), reverse, kept, others);
          topnmap.put(col, info);
       }
    }
@@ -3069,6 +3072,15 @@ public class SummaryFilter extends AbstractGroupedTable
 
          if(child.row >= 0 && child.row < firstRow) {
             firstRow = child.row;
+         }
+
+         // a union child's row is only its first member's, which needn't be its earliest
+         // (e.g. a top 0 merges every group, lowest ranked first), the included base rows
+         // have them all
+         int included = includedRows.nextSetBit(0);
+
+         if(included >= 0 && included < firstRow) {
+            firstRow = included;
          }
       }
 

@@ -119,13 +119,27 @@ class ScheduleCycleServiceEditRangeTest {
       verify(securityEngine, never()).setPermission(any(ResourceType.class), anyString(), any());
    }
 
+   // Bug #78775: an edit stores the new conditions in place and never removes the cycle first,
+   // so a failed store cannot lose it
    @Test
-   void editCycle_conditionInRange_replacesTheCycle() throws Exception {
+   void editCycle_conditionInRange_replacesTheConditionsInPlace() throws Exception {
       service.editCycle(model("cycle", "cycle", 5), principal);
 
       InOrder order = inOrder(dataCycleManager);
-      order.verify(dataCycleManager).removeDataCycle("cycle", ORG);
       order.verify(dataCycleManager).setConditions(eq("cycle"), eq(ORG), ArgumentMatchers.<List<inetsoft.sree.schedule.ScheduleCondition>>any());
+      order.verify(dataCycleManager).save();
+      verify(dataCycleManager, never()).removeDataCycle(anyString(), any());
+   }
+
+   // Bug #78775 with #79236: a rename stores the new cycle, and only then removes the old one
+   @Test
+   void editCycle_conditionInRange_renameRemovesTheOldCycleAfterTheNewIsStored() throws Exception {
+      service.editCycle(model("cycle", "renamed", 5), principal);
+
+      InOrder order = inOrder(dataCycleManager);
+      order.verify(dataCycleManager).setConditions(eq("renamed"), eq(ORG), ArgumentMatchers.<List<inetsoft.sree.schedule.ScheduleCondition>>any());
+      order.verify(dataCycleManager).setCycleInfo(eq("renamed"), eq(ORG), any());
+      order.verify(dataCycleManager).removeDataCycle("cycle", ORG);
       order.verify(dataCycleManager).save();
    }
 }

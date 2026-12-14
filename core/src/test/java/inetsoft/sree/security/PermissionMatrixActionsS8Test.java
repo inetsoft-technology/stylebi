@@ -291,8 +291,11 @@ class PermissionMatrixActionsS8Test {
 
    private static final String SCHEDULE_OPTION_TIME_RANGE = "timeRange";
 
-   /** Leaves left after exclusions with the 4 bundled portal tabs (39 cases: DASHBOARD has 2). */
-   private static final int EXPECTED_SWEEP_LEAVES = 38;
+   /**
+    * Leaves left after exclusions with the 4 bundled portal tabs (39 cases: DASHBOARD has 2), plus
+    * the 30 extension-permission leaves (15 admin + 15 end-user).
+    */
+   private static final int EXPECTED_SWEEP_LEAVES = 68;
 
    private static List<SweepLeaf> sweepLeaves;
 

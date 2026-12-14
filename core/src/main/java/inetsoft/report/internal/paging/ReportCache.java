@@ -140,6 +140,7 @@ public class ReportCache implements Serializable {
     */
    public static int calculateMaxThreads() {
       int scount = calculateMaxActiveThreads();
+      int hcount = scount * 2;
       String val = SreeEnv.getProperty("reportCache.thread.count",
                                        (scount * 2) + "");
       return parseMaxThreads(val, scount * 2);

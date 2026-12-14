@@ -47,11 +47,14 @@ class AssetTreeControllerPermissionScopeTest {
             openDuring.set(PermissionRequestScope.isOpen());
             throw new IllegalStateException("stop");
          });
+      // the permission checks run in AssetTreeService, which the controller calls in the scope
+      AssetTreeService treeService =
+         new AssetTreeService(null, repo, null, mock(SecurityEngine.class), null);
       AssetTreeController controller =
-         new AssetTreeController(repo, null, mock(SecurityEngine.class), null, null, null);
+         new AssetTreeController(repo, treeService, null, null, null, null);
 
       assertThrows(IllegalStateException.class, () -> controller.getNodes(
-         false, false, true, false, false, false, false, false, false, true, null,
+         false, false, true, false, false, false, false, false, false, true, false, null,
          mock(Principal.class)));
 
       assertTrue(openDuring.get());

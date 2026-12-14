@@ -34,7 +34,6 @@ import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.util.Catalog;
 import inetsoft.util.Tool;
-import inetsoft.util.css.CSSDictionary;
 import inetsoft.util.script.FormulaContext;
 import inetsoft.util.script.graal.ScriptTimeoutGuard;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
@@ -302,8 +301,7 @@ public final class VSFormatTableLens extends FormatTableLens {
 
       if(objfmt != null) {
          VSFormat fmt = new VSFormat();
-         styled = assembly.getTableStyle() != null ||
-            CSSDictionary.getDictionary().checkPresent("TableStyle");
+         styled = assembly.getTableDataVSAssemblyInfo().isStyled();
 
          VSFormat userf = objfmt.getUserDefinedFormat();
          objAlignment = userf.isAlignmentDefined() || userf.isAlignmentValueDefined();
@@ -331,7 +329,15 @@ public final class VSFormatTableLens extends FormatTableLens {
             fmt.setBorderColorsValue(objfmt.getBorderColors());
          }
 
-         if(styled) {
+         // a user-defined object-level foreground wins over the table style's
+         // foreground. A non-user (default) object foreground still yields when the
+         // table style itself defines an explicit color for this cell (e.g.
+         // Colorful1's white header text), and is left to fall through when the
+         // style leaves the color unset.
+         Color styleForeground = styled && !objForeground && getTable() != null ?
+            getTable().getForeground(row, col) : null;
+
+         if(styleForeground != null) {
             objForeground = false;
             fmt.setForeground(null);
             fmt.setForegroundValue(null);

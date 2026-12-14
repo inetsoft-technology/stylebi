@@ -18,6 +18,8 @@
 package inetsoft.web.binding.service;
 
 import inetsoft.uql.ColumnSelection;
+import inetsoft.uql.asset.ColumnRef;
+import inetsoft.uql.asset.SortInfo;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.TableVSAssemblyInfo;
@@ -78,9 +80,7 @@ public class VSTableBindingFactory extends VSBindingFactory<TableVSAssembly, Tab
          DataRef ref = field.createDataRef();
          DataRef oref = cols.getAttribute(ref.getName());
 
-         if(ref instanceof FormRef) {
-            FormRef oform = (FormRef) oref;
-            FormRef form = (FormRef) ref;
+         if(ref instanceof FormRef form && oref instanceof FormRef oform) {
             form.setOption(oform.getOption());
          }
          
@@ -88,12 +88,55 @@ public class VSTableBindingFactory extends VSBindingFactory<TableVSAssembly, Tab
       }
       
       cols.clear();
-      
+
       for(int i = 0; i < refs.size(); i++) {
          cols.addAttribute(refs.get(i));
       }
 
+      ColumnSelection hidden = info.getHiddenColumns();
+
+      for(DataRef ref : refs) {
+         // a re-bound hidden column keeps the per-column settings its hidden ref carries
+         if(ref instanceof ColumnRef column) {
+            for(DataRef href : hidden.stream().toList()) {
+               if(href.equals(ref) && href instanceof ColumnRef hcolumn) {
+                  carryColumnSettings(hcolumn, column);
+                  break;
+               }
+            }
+         }
+
+         hidden.removeAttribute(ref);
+      }
+
+      info.setAllRows(model.getAllRows());
+
+      // a column that left the binding must not keep a sort
+      SortInfo sortInfo = info.getSortInfo();
+
+      if(sortInfo != null) {
+         sortInfo.removeUnboundSorts(cols, hidden);
+      }
+
       return assembly;
+   }
+
+   private static void carryColumnSettings(ColumnRef from, ColumnRef to) {
+      if(to.getAlias() == null && from.getAlias() != null) {
+         to.setAlias(from.getAlias());
+      }
+
+      if(to.getWidth() <= 1 && from.getWidth() > 1) {
+         to.setWidth(from.getWidth());
+      }
+
+      if(to.getPixelWidth() < 1 && from.getPixelWidth() >= 1) {
+         to.setPixelWidth(from.getPixelWidth());
+      }
+
+      if(to.getDescription().isEmpty() && !from.getDescription().isEmpty()) {
+         to.setDescription(from.getDescription());
+      }
    }
 
    private final DataRefModelFactoryService refModelService;

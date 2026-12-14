@@ -55,6 +55,7 @@ import inetsoft.web.binding.model.BindingModel;
 import inetsoft.web.binding.service.VSBindingService;
 import inetsoft.web.composer.model.vs.VSObjectFormatInfoModel;
 import inetsoft.web.composer.vs.command.AddLayoutObjectCommand;
+import inetsoft.web.composer.vs.dialog.PresenterPropertySupport;
 import inetsoft.web.composer.vs.objects.command.SetCurrentFormatCommand;
 import inetsoft.web.composer.vs.objects.event.FormatVSObjectEvent;
 import inetsoft.web.composer.vs.objects.event.GetVSObjectFormatEvent;
@@ -62,6 +63,8 @@ import inetsoft.web.graph.handler.ChartRegionHandler;
 import inetsoft.web.viewsheet.model.VSObjectModelFactoryService;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
 import inetsoft.web.viewsheet.service.CoreLifecycleService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.awt.*;
@@ -77,6 +80,8 @@ import java.util.stream.Stream;
 @Service
 @ClusterProxy
 public class FormatPainterService {
+   private static final Logger LOG = LoggerFactory.getLogger(FormatPainterService.class);
+
    public FormatPainterService(CoreLifecycleService coreLifecycleService,
                                   ChartRegionHandler regionHandler,
                                   ViewsheetService viewsheetService,
@@ -305,13 +310,14 @@ public class FormatPainterService {
             try {
                presenterLabel = format.getPresenter().createPresenter().getDisplayName();
                presenter = format.getPresenter().createPresenter().getClass().getName();
+               hasDescriptors = format.getPresenter().getPropertyDescriptors() != null
+                  && format.getPresenter().getPropertyDescriptors().length > 0;
             }
             catch(Exception ex) {
+               LOG.debug("Failed to get presenter: {}", format.getPresenter().getName(), ex);
                presenter = presenterLabel = format.getPresenter().getName();
+               hasDescriptors = false;
             }
-
-            hasDescriptors = format.getPresenter().getPropertyDescriptors() != null
-               && format.getPresenter().getPropertyDescriptors().length > 0;
          }
       }
 
@@ -730,7 +736,9 @@ public class FormatPainterService {
                   GraphUtil.syncWorldCloudColor(chartInfo);
                }
             }
-            else if(ChartFormatConstants.TARGET_LABEL.equals(event.getRegions()[i])) {
+            else if(ChartFormatConstants.TARGET_LABEL.equals(event.getRegions()[i]) ||
+               TARGET_LABEL_BY_INDEX.equals(event.getRegions()[i]))
+            {
                setChartFormat(runtimeId, event.getRegions()[i], event.getIndexes()[i],
                               null, assembly,
                               event.getFormat(), event.getOrigFormat(), event.isValueText(),
@@ -923,7 +931,8 @@ public class FormatPainterService {
 
       String str = path.getPath()[0];
 
-      return "Measure Text".equals(str) || "Measure Bar".equals(str);
+      return "Measure Text".equals(str) || "Measure Bar".equals(str) ||
+         "Measure Bar(-)".equals(str);
    }
 
    private boolean isFormattedStringColumn(FormatVSObjectEvent event, VSAssembly assembly,
@@ -1349,8 +1358,15 @@ public class FormatPainterService {
          presenter = model.getPresenterLabel();
       }
 
-      if(!Tool.equals(presenter, opresenter) || reset) {
-         if(presenter == null) {
+      Map<String, Object> presenterProperties = model.getPresenterProperties();
+      boolean hasProperties = !reset && presenterProperties != null &&
+         !presenterProperties.isEmpty();
+
+      if(hasProperties) {
+         setPresenterProperties(userFormat, presenter, presenterProperties);
+      }
+      else if(!Tool.equals(presenter, opresenter) || reset) {
+         if(presenter == null || presenter.isEmpty()) {
             userFormat.setPresenterValue(null, !reset);
          }
          else {
@@ -1395,6 +1411,49 @@ public class FormatPainterService {
       }
 
       format.setUserDefinedFormat(userFormat);
+   }
+
+   /**
+    * Store presenter properties the way the Presenter Properties dialog does, on the presenter
+    * reference of the format. The stored reference is kept (so properties set earlier survive)
+    * when {@code presenter} names the same presenter class or is not given; naming a different
+    * class starts a new reference, as choosing another presenter in the Format pane does.
+    *
+    * @param presenter  the presenter class from the request, or null to keep the stored one.
+    * @param properties the properties to set, by name.
+    *
+    * @throws IllegalArgumentException if there is no presenter to set the properties on, or a
+    *                                  property is unknown or has a value of the wrong type.
+    */
+   private void setPresenterProperties(VSFormat userFormat, String presenter,
+                                       Map<String, Object> properties)
+   {
+      PresenterRef stored = userFormat.getPresenterValue();
+
+      if(presenter != null && presenter.isEmpty()) {
+         throw new IllegalArgumentException(
+            "presenterProperties cannot be set together with an empty presenter.");
+      }
+
+      if(presenter == null && stored == null) {
+         throw new IllegalArgumentException(
+            "presenterProperties needs a presenter class: none is set on this format, " +
+            "so name one with presenter.");
+      }
+
+      PresenterRef ref;
+
+      if(stored != null &&
+         (presenter == null || PresenterPropertySupport.samePresenter(stored.getName(), presenter)))
+      {
+         ref = (PresenterRef) stored.clone();
+      }
+      else {
+         ref = new PresenterRef(presenter);
+      }
+
+      PresenterPropertySupport.apply(ref, properties);
+      userFormat.setPresenterValue(ref, true);
    }
 
    /**
@@ -1602,6 +1661,24 @@ public class FormatPainterService {
 
          format.getCSSFormat().setCSSType(CSSConstants.CHART_AXIS_LABELS);
       }
+      else if(TARGET_LABEL_BY_INDEX.equals(region)) {
+         // Addressed by the target's stable index, so it does not depend on a rendered plot area.
+         if(index < 0 || index >= chartDescriptor.getTargetCount()) {
+            throw new IllegalArgumentException(
+               "Chart '" + name + "' has " + chartDescriptor.getTargetCount() +
+               " target line(s); target index " + index + " does not exist.");
+         }
+
+         GraphTarget target = chartDescriptor.getTarget(index);
+         format = target.getTextFormat();
+
+         if(format == null) {
+            format = new CompositeTextFormat();
+            target.setTextFormat(format);
+         }
+
+         format.getCSSFormat().setCSSType(CSSConstants.CHART_TARGET_LABELS);
+      }
       else if(region.equals(ChartFormatConstants.TARGET_LABEL) && area != null) {
          PlotArea plotArea = area.getPlotArea();
          DefaultArea[] areas = plotArea.getAllAreas();
@@ -1629,6 +1706,29 @@ public class FormatPainterService {
 
          if(ref == null && info != null) {
             ref = (ChartRef) info.getDCBIndingRef(columnName);
+         }
+
+         // getDCBIndingRef() only searches getRuntimeDateComparisonRefs() (date-comparison-
+         // specific), not the full runtime-field lookup getChartBindable() itself falls back to
+         // below — replicate that fallback here too, or a legitimately-bound runtime-only field
+         // on a date-comparison chart would incorrectly fail the unresolved-field check just below.
+         if(ref == null && chartInfo.isAppliedDateComparison()) {
+            ref = chartInfo.getFieldByName(columnName, true);
+         }
+
+         // On a multi-style chart the Composer Format pane addresses all measures at once with
+         // the "(all)" entry, which is never a bound field; let it through to the
+         // AllChartAggregateRef bindable below.
+         boolean allMeasures = chartInfo.isMultiAesthetic() &&
+            ("(all)".equals(columnName) ||
+             Catalog.getCatalog().getString("(all)").equals(columnName));
+
+         if(ref == null && !allMeasures && (region.equals(ChartFormatConstants.TEXT) ||
+            region.equals(ChartFormatConstants.TEXT_FIELD)))
+         {
+            throw new IllegalArgumentException(
+               "set_format: '" + columnName + "' is not bound to chart '" + name + "'s " + region +
+               " aesthetic (or any other field on this chart) — nothing to format.");
          }
 
          if(!(GraphTypes.isRadarN(chartInfo) && GraphUtil.isMeasure(ref) ||
@@ -1745,11 +1845,26 @@ public class FormatPainterService {
          format.getCSSFormat().addCSSAttribute("axis", axisIndex);
       }
       else if(box.isPresent() && region.equals(ChartFormatConstants.RIGHT_Y_AXIS)) {
+         if(columnName == null || columnName.isEmpty()) {
+            columnName = regionHandler.getAxisColumnName(chartInfo, area, region, index);
+         }
+
          format = getAxisLabelTextFormat(name, region, index, columnName, chartInfo, box.get(),
                                          area, false);
          format.getCSSFormat().addCSSAttribute("axis", "y2");
       }
       else if(box.isPresent() && region.equals(ChartFormatConstants.LEGEND_CONTENT)) {
+         // Only an out-of-range index is refused: with no rendered legends area the descriptor
+         // lookup below keeps its historical behaviour for the Composer's own format pane.
+         int legendCount = area == null || area.getLegendsArea() == null ? -1 :
+            area.getLegendsArea().getLegendAreas().length;
+
+         if(legendCount >= 0 && (index < 0 || index >= legendCount)) {
+            throw new IllegalArgumentException(
+               "Chart '" + name + "' has " + legendCount + " rendered legend(s); legend index " +
+               index + " does not exist.");
+         }
+
          LegendDescriptor descriptor = getLegendDescriptor(chartDescriptor, chartInfo, area, index);
 
          if(descriptor != null) {
@@ -1780,6 +1895,131 @@ public class FormatPainterService {
       }
 
       return new RegionInfo(format, area);
+   }
+
+   /**
+    * Region name that addresses a target-line label by the target's stable index (the position in
+    * the chart's target list) instead of an index into the rendered plot area.
+    */
+   public static final String TARGET_LABEL_BY_INDEX = "target_label_by_index";
+
+   /**
+    * Reads the effective font and colours of one chart text region, without a command dispatcher.
+    *
+    * @param ignoreTextField {@code true} to read a measure's show-value (data label) format even
+    *                        when the chart also has a text-aesthetic field bound, {@code false}
+    *                        to read the text field's format when there is one
+    * @return the region's format, or null when the region has no format yet (for example an axis
+    *         label region that is not rendered)
+    */
+   @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
+   public VSObjectFormatInfoModel getChartRegionFormatModel(@ClusterProxyKey String runtimeId,
+                                                            Principal principal,
+                                                            String name, String region, int index,
+                                                            String columnName,
+                                                            boolean ignoreTextField)
+      throws Exception
+   {
+      CompositeTextFormat format = getChartRegionFormat(
+         runtimeId, principal, name, region, index, columnName, ignoreTextField).format;
+
+      if(format == null) {
+         return null;
+      }
+
+      VSObjectFormatInfoModel model = new VSObjectFormatInfoModel();
+      Font font = format.getFont();
+
+      if(font != null) {
+         model.setFont(new FontInfo(font));
+      }
+
+      model.setColor(Tool.toString(format.getColor()));
+      model.setBackgroundColor(Tool.toString(format.getBackground()));
+      model.setColorType("Static");
+      model.setBackgroundColorType("Static");
+      model.setBackgroundAlpha(format.getAlpha());
+      model.setAlign(new AlignmentInfo(format.getAlignment()));
+      applyUserDefinedValueFormat(model, format);
+      return model;
+   }
+
+   /**
+    * Which keys of one chart text region the user stored, as opposed to the defaults the
+    * effective read ({@link #getChartRegionFormatModel}) reports for a region nobody formatted
+    * (Bug #82419: a format copy has to tell the two apart exactly).
+    *
+    * @return the user-defined keys (see {@link #definedKeys}), empty when the region has never
+    *         been formatted, null when the region has no format object at all
+    */
+   @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
+   public ArrayList<String> getChartRegionDefinedKeys(@ClusterProxyKey String runtimeId,
+                                                      Principal principal,
+                                                      String name, String region, int index,
+                                                      String columnName,
+                                                      boolean ignoreTextField)
+      throws Exception
+   {
+      CompositeTextFormat format = getChartRegionFormat(
+         runtimeId, principal, name, region, index, columnName, ignoreTextField).format;
+      return format == null ? null : new ArrayList<>(definedKeys(format));
+   }
+
+   /**
+    * The keys of {@code format}'s user-defined layer that are set, named as the format model names
+    * them. The user layer keeps one "defined" flag per key, so a value that merely equals the
+    * default but was written by the user is still reported, and a default read through the
+    * effective getters (theme, built-in default) never is.
+    */
+   static List<String> definedKeys(CompositeTextFormat format) {
+      TextFormat user = format.getUserDefinedFormat();
+      List<String> keys = new ArrayList<>();
+
+      if(user.isColorDefined()) {
+         keys.add("color");
+      }
+
+      if(user.isBackgroundDefined()) {
+         keys.add("backgroundColor");
+      }
+
+      if(user.isAlphaDefined()) {
+         keys.add("backgroundAlpha");
+      }
+
+      if(user.isFontDefined()) {
+         keys.add("font");
+      }
+
+      if(user.isAlignmentDefined()) {
+         keys.add("align");
+      }
+
+      if(user.getFormat() != null && !user.getFormat().isEmpty()) {
+         keys.add("format");
+      }
+
+      return keys;
+   }
+
+   /**
+    * Copies the value format the user stored on a chart text region into {@code model}, so a
+    * read returns what a write put there. Only the user-defined layer is read: the effective
+    * format also carries the default {@code fixAxisDefaultFormat} derives from the data, and
+    * reporting that would make a region nobody formatted read as if it had been.
+    */
+   static void applyUserDefinedValueFormat(VSObjectFormatInfoModel model,
+                                           CompositeTextFormat format)
+   {
+      XFormatInfo user = format.getUserDefinedFormat().getFormat();
+
+      if(user == null || user.isEmpty()) {
+         return;
+      }
+
+      model.setFormat(user.getFormat());
+      model.setFormatSpec(user.getFormatSpec());
+      model.fixDateSpec(user.getFormat(), user.getFormatSpec());
    }
 
    private CompositeTextFormat getAxisLabelTextFormat(String name, String region, int index,
@@ -1991,6 +2231,13 @@ public class FormatPainterService {
          CompositeTextFormat format = getChartRegionFormat(
             runtimeId,
             principal, chart.getAbsoluteName(), region, 0, null, valueText).format;
+
+         // a reset carries no format model; build the region's default model the same way the
+         // indexed branch below does, otherwise the reset is silently skipped
+         if(reset && format != null) {
+            model = createTextFormatModel(format.getDefaultFormat());
+         }
+
          changeChartRegionFormat(model, origFormat, format, region, reset, null);
       }
       else {
@@ -2209,11 +2456,18 @@ public class FormatPainterService {
                                                              model.isDurationPadZeros());
       String formatSpec = model.getFormatSpec();
       String dateSpec = model.getDateSpec();
-      boolean textFormatChanged = reset || !Tool.equals(modelFormat, origFormat.getFormat()) ||
+      boolean textFormatChanged = !Tool.equals(modelFormat, origFormat.getFormat()) ||
          !Tool.equals(formatSpec, origFormat.getFormatSpec()) ||
          !Tool.equals(dateSpec, origFormat.getDateSpec());
 
-      if(textFormatChanged) {
+      if(reset) {
+         // Clear the region's own value format rather than freezing a copy of the default
+         // into it. A non-empty user-defined format overrides the field/column format (and is
+         // re-resolved with the viewer's locale), so the region would stop following the
+         // column's own format after a reset.
+         userFormat.setFormat(new XFormatInfo());
+      }
+      else if(textFormatChanged) {
          if(modelFormat != null && modelFormat.equals(XConstants.COMMA_FORMAT)) {
             modelFormat = XConstants.DECIMAL_FORMAT;
             userFormat.getFormat().setFormatSpec("#,##0");

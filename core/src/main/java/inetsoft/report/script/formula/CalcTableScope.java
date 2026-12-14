@@ -17,6 +17,7 @@
  */
 package inetsoft.report.script.formula;
 
+import inetsoft.mv.formula.SumSQFormula;
 import inetsoft.report.TableLens;
 import inetsoft.report.filter.*;
 import inetsoft.report.internal.Util;
@@ -55,6 +56,9 @@ public class CalcTableScope extends PropertyScriptable implements DynamicScope, 
       this.table = table;
 
       field = new TableRow(table, 0);
+      // the default field is the calc table's own row, so a miss means the formula
+      // referenced a source column that is not in scope; fail loud, not undefined/0
+      field.setStrictMissing(true);
       addProperty("field", field);
 
       if(table instanceof RuntimeCalcTableLens) {
@@ -75,6 +79,7 @@ public class CalcTableScope extends PropertyScriptable implements DynamicScope, 
          addFunctionProperty(getClass(), "countOrBlank", params);
          addFunctionProperty(getClass(), "countDistinctOrBlank", params);
          addFunctionProperty(getClass(), "max", params);
+         addFunctionProperty(getClass(), "sumSQFormula", params);
          addFunctionProperty(getClass(), "min", params);
          addFunctionProperty(getClass(), "product", params);
          addFunctionProperty(getClass(), "concat", params);
@@ -341,6 +346,30 @@ public class CalcTableScope extends PropertyScriptable implements DynamicScope, 
     */
    public Double countDistinctOrBlank(Object column, String group, String cond) {
       return column == null && !isDefaultToZero() ? null : countDistinct(column, group, cond);
+   }
+
+   /**
+    * Calculate the sum of squares of a group on the summary column.
+    * @param column summary column.
+    * @param group group column.
+    * @param cond optional condition expression for conditional summary.
+    */
+   public Object sumSQFormula(Object column, String group, String cond) {
+      Formula formula = new SumSQFormula();
+
+      if(isCellRange(column)) {
+         return summarize((String) column, "sumSQFormula", formula);
+      }
+
+      TableLens lens = (TableLens) PropertyDescriptor.convert(column, TableLens.class);
+
+      if(lens == null) {
+         return summarize2(column, formula);
+      }
+      else {
+         return ReportGraalJavaScriptEngine.summarize(column, group, "sumSQFormula", formula,
+                                                      cond, null);
+      }
    }
 
    /**

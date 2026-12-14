@@ -61,7 +61,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -246,6 +248,92 @@ class VSConditionDialogServiceTest {
       return model;
    }
 
+   @Test
+   void readSideAttachesTheCurrentWriteRevision() throws Exception {
+      when(viewsheetEngine.getViewsheet(anyString(), nullable(Principal.class))).thenReturn(rvs);
+      when(rvs.getViewsheet()).thenReturn(viewsheet);
+      when(rvs.getWriteRevision()).thenReturn(7);
+      when(viewsheet.getAssembly(anyString())).thenReturn(spy(new TextVSAssembly()));
+
+      inetsoft.web.composer.model.vs.VSConditionDialogModel result =
+         service.getModel("Viewsheet1", "TextAssembly", null);
+
+      assertEquals(7, result.getRevision());
+   }
+
+   /**
+    * {@code Viewsheet.getAssembly} returns null, not an exception, when the name doesn't match —
+    * documented on the method itself. Dereferencing that null unchecked used to NPE here; callers
+    * (browse_condition_values, get_condition, set_condition) deserve a named, actionable error
+    * instead of an unhandled NPE that surfaces as a raw 500.
+    */
+   @Test
+   void getModelThrowsNamedErrorWhenAssemblyNotFound() throws Exception {
+      when(viewsheetEngine.getViewsheet(anyString(), nullable(Principal.class))).thenReturn(rvs);
+      when(rvs.getViewsheet()).thenReturn(viewsheet);
+      when(viewsheet.getAssembly(anyString())).thenReturn(null);
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.getModel("Viewsheet1", "NoSuchAssembly", null));
+      assertTrue(ex.getMessage().contains("NoSuchAssembly"));
+   }
+
+   /**
+    * Write coordination (2026-08-17-write-coordination-design.md / -implementation.md): a stale
+    * commit must be refused before the sandbox is even touched, not silently applied over
+    * whatever changed the viewsheet in between.
+    */
+   @Test
+   void refusesAStaleCommitAndNeverTouchesTheSandbox() throws Exception {
+      when(viewsheetEngine.getViewsheet(anyString(), nullable(Principal.class))).thenReturn(rvs);
+      when(rvs.getWriteRevision()).thenReturn(5);
+
+      inetsoft.web.composer.model.vs.VSConditionDialogModel model =
+         new inetsoft.web.composer.model.vs.VSConditionDialogModel();
+      model.setRevision(4);
+
+      service.setModel("Viewsheet1", "TextAssembly", model, "", null, commandDispatcher);
+
+      verify(rvs, never()).getViewsheetSandbox();
+      verify(vsAssemblyInfoHandler, never()).apply(
+         any(RuntimeViewsheet.class), any(), any(), anyBoolean(), anyBoolean(), anyBoolean(),
+         anyBoolean(), any(), any(), any(), any(), any());
+      verify(commandDispatcher).sendCommand(argThat(cmd ->
+         cmd instanceof inetsoft.web.viewsheet.command.MessageCommand mc &&
+         mc.getType() == inetsoft.web.viewsheet.command.MessageCommand.Type.ERROR &&
+         mc.getMessage().contains("TextAssembly")));
+   }
+
+   @Test
+   void proceedsPastTheCheckWhenTheRevisionMatches() throws Exception {
+      when(viewsheetEngine.getViewsheet(anyString(), nullable(Principal.class))).thenReturn(rvs);
+      when(rvs.getWriteRevision()).thenReturn(5);
+      when(rvs.getViewsheetSandbox()).thenReturn(Optional.empty());
+
+      inetsoft.web.composer.model.vs.VSConditionDialogModel model =
+         new inetsoft.web.composer.model.vs.VSConditionDialogModel();
+      model.setRevision(5);
+
+      service.setModel("Viewsheet1", "TextAssembly", model, "", null, commandDispatcher);
+
+      verify(rvs).getViewsheetSandbox();
+      verify(commandDispatcher, never()).sendCommand(any());
+   }
+
+   @Test
+   void proceedsPastTheCheckWhenNoRevisionIsSupplied() throws Exception {
+      when(viewsheetEngine.getViewsheet(anyString(), nullable(Principal.class))).thenReturn(rvs);
+      when(rvs.getViewsheetSandbox()).thenReturn(Optional.empty());
+
+      inetsoft.web.composer.model.vs.VSConditionDialogModel model =
+         new inetsoft.web.composer.model.vs.VSConditionDialogModel();
+
+      service.setModel("Viewsheet1", "TextAssembly", model, "", null, commandDispatcher);
+
+      verify(rvs).getViewsheetSandbox();
+      verify(commandDispatcher, never()).sendCommand(any());
+   }
+
    @Mock DataRefModelFactoryService dataRefModelFactoryService;
    @Mock VSAssemblyInfoHandler vsAssemblyInfoHandler;
    @Mock RuntimeViewsheetRef runtimeViewsheetRef;
@@ -254,5 +342,6 @@ class VSConditionDialogServiceTest {
    @Mock Viewsheet viewsheet;
    @Mock BindingInfo bindingInfo;
    @Mock DataSourceRegistry dataSourceRegistry;
+   @Mock inetsoft.web.viewsheet.service.CommandDispatcher commandDispatcher;
    private VSConditionDialogService service;
 }

@@ -49,6 +49,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.security.Principal;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -241,7 +242,7 @@ class ViewsheetBaseSourcePermissionTest {
 
    private static NewViewsheetEvent newEvent(AssetEntry source) {
       NewViewsheetEvent event = new NewViewsheetEvent();
-      event.setDataSource(source);
+      event.setDataSources(source == null ? null : List.of(source));
       return event;
    }
 
@@ -249,7 +250,8 @@ class ViewsheetBaseSourcePermissionTest {
    void nDeniedSourceOpensNothing() throws Exception {
       assertThrows(java.lang.SecurityException.class, () -> newController().newViewsheet(
          newEvent(modelEntry(DENIED)), principal, mock(CommandDispatcher.class), null));
-      verify(viewsheetService, never()).openTemporaryViewsheet(any(), any());
+      verify(viewsheetService, never())
+         .openTemporaryViewsheet(any(), any(), any(), any());
    }
 
    @Test
@@ -259,7 +261,8 @@ class ViewsheetBaseSourcePermissionTest {
 
       assertThrows(MessageException.class, () -> newController().newViewsheet(
          newEvent(ws), principal, mock(CommandDispatcher.class), null));
-      verify(viewsheetService, never()).openTemporaryViewsheet(any(), any());
+      verify(viewsheetService, never())
+         .openTemporaryViewsheet(any(), any(), any(), any());
    }
 
    @Test
@@ -267,7 +270,8 @@ class ViewsheetBaseSourcePermissionTest {
       AssetEntry source = modelEntry(ALLOWED);
 
       newController().newViewsheet(newEvent(source), principal, mock(CommandDispatcher.class), null);
-      verify(viewsheetService).openTemporaryViewsheet(same(source), same(principal));
+      verify(viewsheetService).openTemporaryViewsheet(
+         isNull(), same(source), same(principal), isNull());
    }
 
    // ---- W: VS wizard open for a new viewsheet ----

@@ -18,7 +18,6 @@
 package inetsoft.web.admin.properties;
 
 import inetsoft.report.internal.license.LicenseManager;
-import inetsoft.report.internal.table.TableFormat;
 import inetsoft.sree.PropertiesEngine;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.security.*;
@@ -46,8 +45,8 @@ import java.util.Set;
 @RestController
 public class PropertiesController {
    @Autowired
-   public PropertiesController(AssetRepository assetRepository) {
-      this.assetRepository = assetRepository;
+   public PropertiesController(PropertyChangeSideEffects sideEffects) {
+      this.sideEffects = sideEffects;
    }
 
    @Audited(
@@ -68,12 +67,10 @@ public class PropertiesController {
                                  String property)
       throws IOException
    {
+      sideEffects.applyPreRemoveSideEffects(property);
       SreeEnv.remove(property);
       SreeEnv.save();
-
-      if(Tool.equals(property, "security.exposedefaultorgtoall")) {
-         assetRepository.fireExposeDefaultOrgPropertyChange();
-      }
+      sideEffects.applyPostRemoveSideEffects(property);
    }
 
    @Audited(
@@ -154,17 +151,7 @@ public class PropertiesController {
       SreeEnv.setProperty(propertyName, value);
       SreeEnv.save();
 
-      if(Tool.equals(propertyName, "format.number.round") || Tool.equals(propertyName, "format.percent.round")) {
-         TableFormat.invalidateTableFormatCache();
-      }
-
-      if(Tool.equals(propertyName,"string.compare.casesensitive")) {
-         Tool.invalidateCaseSensitive();
-      }
-
-      if(Tool.equals(propertyName, "security.exposedefaultorgtoall")) {
-         assetRepository.fireExposeDefaultOrgPropertyChange();
-      }
+      sideEffects.applyEditSideEffects(propertyName);
    }
 
    @Secured(
@@ -263,5 +250,5 @@ public class PropertiesController {
       "log.level.inetsoft.web.portal.controller.ControllerErrorHandler",
       "log.level.inetsoft_audit");
 
-   private final AssetRepository assetRepository;
+   private final PropertyChangeSideEffects sideEffects;
 }

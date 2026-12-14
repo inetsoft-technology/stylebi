@@ -26,7 +26,6 @@ import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.AssemblyEntry;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
-import inetsoft.web.embed.EmbedAssemblyInfo;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.MockedStatic;
@@ -181,7 +180,7 @@ class CoreLifecycleServiceListInputRefreshTest {
    @Test
    void embedAssemblyModeKeepsRefresh() throws Exception {
       assembly(ComboBoxVSAssembly.class, "ComboBox1");
-      when(rvs.getEmbedAssemblyInfo()).thenReturn(mock(EmbedAssemblyInfo.class));
+      when(rvs.hasEmbeddedAssembly()).thenReturn(true);
       run("Other", true, List.of("ComboBox1"), List.of());
       assertEquals(List.of("R:ComboBox1", "A:ComboBox1"), frames);
    }

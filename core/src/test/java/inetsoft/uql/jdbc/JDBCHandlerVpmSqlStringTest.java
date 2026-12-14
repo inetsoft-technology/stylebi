@@ -329,7 +329,7 @@ class JDBCHandlerVpmSqlStringTest {
     * XEngine.execute, which only calls the handler for a DataCacheResult visitor.
     */
    private static Run run(UniformSQL usql) throws Exception {
-      XDataService dataService = mock(XDataService.class);
+      XRepository dataService = mock(XRepository.class);
       when(dataService.execute(any(), any(XQuery.class), any(), any(), anyBoolean(), any()))
          .thenAnswer(inv -> {
             XQuery query = inv.getArgument(1);

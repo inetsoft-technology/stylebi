@@ -352,6 +352,17 @@ public class Worksheet extends AbstractSheet implements VariableProvider {
     */
    public boolean addAssembly(WSAssembly assembly) {
       String name = assembly.getName();
+
+      // A null/blank name can never be looked back up: getAssembly() short-circuits null to
+      // null (harmless), but createCache()'s ConcurrentHashMap.put(null, ...) throws NPE
+      // partway through the rebuild loop, which permanently poisons the lazy name cache (amap
+      // never gets reassigned) for every assembly in this worksheet, not just this one -- so
+      // this must be refused before it ever reaches the assemblies list.
+      if(name == null || name.isBlank()) {
+         LOG.error("Could not add assembly " + assembly + ", name must not be empty");
+         return false;
+      }
+
       final boolean contained;
 
       synchronized(this) {
@@ -382,7 +393,11 @@ public class Worksheet extends AbstractSheet implements VariableProvider {
             ((TableAssembly) assembly).clearCache();
          }
 
-         if(primary == null && assembly.isVisible()) {
+         // a table hidden from viewsheets (visibleTable=false) must never be auto-promoted
+         // to primary; a primary is always visible (see WSPrimaryService)
+         if(primary == null && assembly.isVisible() &&
+            !(assembly instanceof TableAssembly table && !table.isVisibleTable()))
+         {
             primary = name;
          }
       }
@@ -704,6 +719,20 @@ public class Worksheet extends AbstractSheet implements VariableProvider {
 
       removeOrphanedOuterAssemblies();
       return ok;
+   }
+
+   /**
+    * Check if opening this worksheet would copy the assemblies of at least one outer mirror
+    * again from its source worksheet, i.e. if {@link #updateMirrors} has anything to do.
+    */
+   public synchronized boolean hasUpdatableOuterMirror() {
+      for(WSAssembly assembly : assemblies) {
+         if(assembly instanceof MirrorAssembly && isUpdatedOnLoad((MirrorAssembly) assembly)) {
+            return true;
+         }
+      }
+
+      return false;
    }
 
    /**

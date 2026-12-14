@@ -821,7 +821,8 @@ public class ViewsheetAction extends AbstractAction implements ViewsheetSupport 
          }).toArray(VSBookmarkInfo[]::new);
 
          if(bookmarks.length == 0) {
-            throw new Exception(catalog.getString("schedule.task.viewsheet.none.bookmark", principal.getName(), vname));
+            throw new Exception(catalog.getString("schedule.task.viewsheet.none.bookmark",
+               IdentityID.getIdentityIDFromKey(principal.getName()).getName(), vname));
          }
 
          List<String> alertTriggeredBookmarks = checkAlerts(bookmarks, principal, vsService);
@@ -2168,7 +2169,8 @@ public class ViewsheetAction extends AbstractAction implements ViewsheetSupport 
       private void checkHighlight(VSAssembly assembly, VSTableLens lens) {
          List<ScheduleAlert> alerts = alertAssemblies.get(assembly);
 
-         if(alerts != null && !alerts.isEmpty()) {
+         // a table whose data failed to load has no lens and nothing to highlight
+         if(lens != null && alerts != null && !alerts.isEmpty()) {
             if(assembly instanceof CrosstabVSAssembly) {
                AlertCrosstabHelper helper = new AlertCrosstabHelper();
                helper.setExporter(this);

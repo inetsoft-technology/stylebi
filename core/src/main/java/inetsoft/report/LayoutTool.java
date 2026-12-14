@@ -2537,7 +2537,20 @@ public class LayoutTool {
             cell.getBType() == TableCellBinding.GROUP, sortOthersLast);
       }
       else if(cell.getBType() == TableCellBinding.DETAIL) {
-         exp = createDetailExpression(groups, gnames, createDetailField(cell, table), var);
+         String detail = createDetailExpression(groups, gnames, createDetailField(cell, table), var);
+
+         // A detail cell that does not expand is wrapped in none(...) the same way the
+         // crosstab-supported branch does for the same bType (createCrosstabCalcExpression),
+         // so CellRange.getCollectionValue's raw Object[] array lookup gets reduced back to a
+         // scalar instead of leaking as "[Ljava.lang.Object;@<hash>". An expanding detail
+         // cell (vertical or horizontal) needs the array itself, one slot per element,
+         // and none(...) would collapse it to a single value.
+         if(cell.getExpansion() == TableCellBinding.EXPAND_NONE) {
+            exp = "none(" + detail + ")";
+         }
+         else {
+            exp = detail;
+         }
 
          // use noEmpty to avoid a row disappearing when there is not avoid
          // this should only be necessary when there is multi-source join and
@@ -3635,12 +3648,17 @@ public class LayoutTool {
                String mrgrp = cell.getMergeRowGroup();
                String mcgrp = cell.getMergeColGroup();
 
-               if(!isDefaultName(rgrp) && !allnames.contains(rgrp)) {
+               // CalcTableLens.ROOT_GROUP is not a cell name but is a valid explicit
+               // reference (an independent list attached to the table root, not nested
+               // under the default group); do not reset it to the default group (#79030)
+               if(!isDefaultName(rgrp) && !CalcTableLens.ROOT_GROUP.equals(rgrp) &&
+                  !allnames.contains(rgrp)) {
                   log.append("Row group \"" + rgrp + "\"");
                   rgrp = TableCellBinding.DEFAULT_GROUP;
                }
 
-               if(!isDefaultName(cgrp) && !allnames.contains(cgrp)) {
+               if(!isDefaultName(cgrp) && !CalcTableLens.ROOT_GROUP.equals(cgrp) &&
+                  !allnames.contains(cgrp)) {
                   log.append(log.length() > 0 ? ", " : "");
                   log.append("Column group \"" + cgrp + "\"");
                   cgrp = TableCellBinding.DEFAULT_GROUP;
@@ -3852,6 +3870,53 @@ public class LayoutTool {
       return col;
    }
 
+   private static int indexOfQuote(String str) {
+      int single = str.indexOf('\'');
+      int dbl = str.indexOf('"');
+      return single == -1 ? dbl : dbl == -1 ? single : Math.min(single, dbl);
+   }
+
+   /**
+    * Cut a script down to its first call, dropping anything chained after the matching closing
+    * parenthesis, e.g. toList(data['*'],'field=a').map(function(v) { return v; }) becomes
+    * toList(data['*'],'field=a'). Parentheses inside quoted strings are not counted. The value
+    * is returned unchanged if it has no balanced call.
+    */
+   private static String dropChainedCalls(String value) {
+      int left = value.indexOf('(');
+
+      if(left < 0) {
+         return value;
+      }
+
+      int depth = 0;
+      char quote = 0;
+
+      for(int i = left; i < value.length(); i++) {
+         char c = value.charAt(i);
+
+         if(quote != 0) {
+            if(c == '\\') {
+               i++;
+            }
+            else if(c == quote) {
+               quote = 0;
+            }
+         }
+         else if(c == '\'' || c == '"') {
+            quote = c;
+         }
+         else if(c == '(') {
+            depth++;
+         }
+         else if(c == ')' && --depth == 0) {
+            return value.substring(0, i + 1);
+         }
+      }
+
+      return value;
+   }
+
    /**
     * Get the column name from a script like data['name@group:$value'].
     *
@@ -3870,7 +3935,7 @@ public class LayoutTool {
       }
 
       if(value != null && !value.startsWith(prefix)) {
-         value = getOriginalColumn(value);
+         value = getOriginalColumn(dropChainedCalls(value));
       }
 
       // like data['Customer:State'],'sort=asc'
@@ -3885,18 +3950,38 @@ public class LayoutTool {
 
          // find field, date['*@ or date['col@
          if(fname.startsWith("*")) {
-            idx = value.indexOf("field=");
+            String key = "field=";
+            idx = value.indexOf(key);
 
             if(idx == -1) {
-               idx = value.indexOf("fields=");
+               key = "fields=";
+               idx = value.indexOf(key);
             }
 
             if(idx != -1) {
-               fname = value.substring(idx + 6);
-               idx = fname.indexOf(",");
+               fname = value.substring(idx + key.length());
+               int end = fname.indexOf(",");
+               int quote = indexOfQuote(fname);
 
-               if(idx != -1) {
-                  fname = fname.substring(0, idx);
+               // a value already cut at its last parenthesis keeps the text of a chained call
+               // after the closing quote of the option string
+               if(quote != -1 && (end == -1 || quote < end)) {
+                  end = quote;
+               }
+
+               if(end != -1) {
+                  fname = fname.substring(0, end);
+               }
+               else {
+                  // the option is the last one in the quoted option string, drop the closing
+                  // quote (the closing parenthesis is already removed by getOriginalColumn)
+                  int len = fname.length();
+
+                  while(len > 0 && "'\" 	".indexOf(fname.charAt(len - 1)) >= 0) {
+                     len--;
+                  }
+
+                  fname = fname.substring(0, len);
                }
             }
             else {

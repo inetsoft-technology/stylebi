@@ -19,7 +19,6 @@ package inetsoft.web.portal.controller;
 
 import inetsoft.report.internal.paging.ReportCache;
 import inetsoft.sree.AnalyticRepository;
-import inetsoft.sree.internal.DataCycleManager;
 import inetsoft.sree.schedule.*;
 import inetsoft.sree.security.*;
 import inetsoft.uql.asset.AssetEntry;
@@ -34,7 +33,6 @@ import org.springframework.web.bind.annotation.*;
 
 import java.security.Principal;
 import java.util.*;
-import java.util.stream.Collectors;
 
 /**
  * Controller that provides a REST endpoint used for actions on scheduled tasks.
@@ -91,55 +89,9 @@ public class ScheduleController {
       @RequestBody(required = false) AssetEntry parentEntry,
       Principal principal) throws Exception
    {
-      IdentityID pId = IdentityID.getIdentityIDFromKey(principal.getName());
       ScheduleTaskList taskListModel = scheduleService.getScheduleTaskList(selectStr.orElse(""),
          filter.orElse(""), parentEntry, principal);
-     final boolean isAdmin = isSystemAdministratorRole(pId) ||
-                             isOrgAdministratorRole(pId) ;
-
-      List<ScheduleTaskModel> filteredList = taskListModel.tasks().stream()
-         .filter(this::isVisibleInPortal)
-         .filter(t -> Objects.equals(pId, t.owner())
-            || !Objects.isNull(t.name()) && t.name().contains(DataCycleManager.TASK_PREFIX) && isAdmin
-            || scheduleService.isGroupShare(t, principal)
-         )
-         .collect(Collectors.toList());
-      return ScheduleTaskList.builder()
-         .from(taskListModel)
-         .tasks(filteredList)
-         .build();
-   }
-
-   private boolean isSystemAdministratorRole(IdentityID userName) {
-      AuthenticationProvider authentication = securityProvider.getAuthenticationProvider();
-
-      if(authentication.isVirtual()) {
-         User user = authentication.getUser(userName);
-
-         if(user != null && user.getRoles() != null) {
-            return Arrays.stream(user.getRoles()).anyMatch(securityProvider::isSystemAdministratorRole);
-         }
-      }
-
-      for(IdentityID str : authentication.getRoles(userName)) {
-         if(authentication.isSystemAdministratorRole(str)) {
-            return true;
-         }
-      }
-
-      return false;
-   }
-
-   private boolean isOrgAdministratorRole(IdentityID userName) {
-      AuthenticationProvider authentication = securityProvider.getAuthenticationProvider();
-
-      for(IdentityID str : authentication.getRoles(userName)) {
-         if(authentication.isOrgAdministratorRole(str)) {
-            return true;
-         }
-      }
-
-      return false;
+      return scheduleService.filterPortalVisible(taskListModel, principal);
    }
 
    /**
@@ -345,35 +297,6 @@ public class ScheduleController {
       long minutes = t % 60;
       t /= 60;
       return String.format("%d:%02d:%02d", t, minutes, seconds);
-   }
-
-   /**
-    * @param taskModel the task model to check
-    *
-    * @return true if the task should be visible in the portal, false otherwise
-    */
-   private boolean isVisibleInPortal(ScheduleTaskModel taskModel) {
-      String taskName = taskModel.name();
-
-      if(ScheduleManager.isInternalTask(taskName)) {
-         return false;
-      }
-
-      final IdentityID owner = taskModel.owner();
-
-      if(owner != null && !taskName.startsWith(owner.convertToKey() + ":")) {
-         taskName = owner.convertToKey() + ":" + taskName;
-      }
-
-      final ScheduleTask scheduleTask = scheduleManager.getScheduleTask(taskName);
-
-      if(scheduleTask != null) {
-         return scheduleTask.getActionStream()
-            .noneMatch((action) -> action instanceof IndividualAssetBackupAction ||
-               action instanceof BatchAction);
-      }
-
-      return true;
    }
 
    private static final int TASK_EDITABLE = 0x01;

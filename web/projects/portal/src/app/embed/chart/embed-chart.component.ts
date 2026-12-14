@@ -57,14 +57,14 @@ import { ScaleService } from "../../widget/services/scale/scale-service";
 import { VSChartModel } from "../../vsobjects/model/vs-chart-model";
 import { EmbedChartActions } from "./embed-chart-actions";
 import { ContextProvider } from "../../vsobjects/context-provider.service";
-import { AssemblyActionGroup } from "../../common/action/assembly-action-group";
-import { DropdownRef } from "../../widget/fixed-dropdown/fixed-dropdown-ref";
-import { DropdownOptions } from "../../widget/fixed-dropdown/dropdown-options";
-import {
-   ActionsContextmenuComponent
-} from "../../widget/fixed-dropdown/actions-contextmenu.component";
+import { EmbedContextMenu } from "../embed-context-menu";
 import { FixedDropdownService } from "../../widget/fixed-dropdown/fixed-dropdown.service";
 import { EMBED_CHART_URL_MATCHER } from "./embed-chart-url-matcher";
+import { VSChartService } from "../../vsobjects/objects/chart/services/vs-chart.service";
+import { ChartService } from "../../graph/services/chart.service";
+import { DndService } from "../../common/dnd/dnd.service";
+import { VSDndService } from "../../common/dnd/vs-dnd.service";
+import { ModelService } from "../../widget/services/model.service";
 import { DownloadService } from "../../../../../shared/download/download.service";
 import { TooltipService } from "../../widget/tooltip/tooltip.service";
 import { ShadowDomService } from "../shadow-dom.service";
@@ -73,6 +73,7 @@ import { CollectParametersCommand } from "../../vsobjects/command/collect-parame
 import { CollectParametersOverEvent } from "../../common/event/collect-parameters-over-event";
 import { first } from "rxjs/operators";
 import { VSRefreshEvent } from "../../vsobjects/event/vs-refresh-event";
+import { RefreshVsAssemblyEvent } from "../../vsobjects/event/refresh-vs-assembly-event";
 import { DebounceService } from "../../widget/services/debounce.service";
 import { InteractService } from "../../widget/interact/interact.service";
 import { EmbedErrorCommand } from "../embed-error-command";
@@ -103,7 +104,10 @@ declare const window: any;
         FixedDropdownService,
         InteractService,
         DebounceService,
-        AdhocFilterService
+        AdhocFilterService,
+        VSChartService,
+        { provide: ChartService, useExisting: VSChartService },
+        { provide: DndService, useClass: VSDndService, deps: [ModelService, NgbModal, ViewsheetClientService] }
     ]
 })
 export class EmbedChartComponent extends CommandProcessor implements OnInit, OnDestroy, AfterViewInit {
@@ -116,6 +120,7 @@ export class EmbedChartComponent extends CommandProcessor implements OnInit, OnD
    assetId: string;
    assemblyName: string;
    queryParams: Params = {};
+   private inputRuntimeId: string;
    mobileDevice: boolean = GuiTool.isMobileDevice();
    connected: boolean;
    errorTimeout: any;
@@ -160,6 +165,7 @@ export class EmbedChartComponent extends CommandProcessor implements OnInit, OnD
                private shadowDomService: ShadowDomService,
                private showHyperlinkService: ShowHyperlinkService,
                private debounceService: DebounceService,
+               private elementRef: ElementRef,
                private cdRef: ChangeDetectorRef)
    {
       super(viewsheetClient, zone, true);
@@ -199,32 +205,42 @@ export class EmbedChartComponent extends CommandProcessor implements OnInit, OnD
       // custom element url
       if(this.url) {
          const tree = this.router.parseUrl(this.url);
-         const result = EMBED_CHART_URL_MATCHER(tree.root?.children?.primary?.segments);
-         this.assetId = result?.posParams?.assetId?.path;
-         this.assemblyName = result?.posParams?.assemblyName?.path;
+         const segments = tree.root?.children?.primary?.segments ?? tree.root?.segments;
+         const result = EMBED_CHART_URL_MATCHER(segments);
+
+         if(!result) {
+            this.showError = true;
+            console.error("Invalid embed URL: " + this.url);
+            return;
+         }
+
+         this.assetId = result.posParams?.assetId?.path;
+         this.assemblyName = result.posParams?.assemblyName?.path;
+         this.inputRuntimeId = result.posParams?.runtimeId?.path;
          this.queryParams = tree.queryParams;
+         this.subscriptions.add(
+            (window.inetsoftConnected as BehaviorSubject<boolean>).subscribe((connected) => {
+               if(!this.connected && connected) {
+                  this.connected = true;
 
-         this.subscriptions.add((window.inetsoftConnected as BehaviorSubject<boolean>).subscribe((connected) => {
-            if(!this.connected && connected) {
-               this.connected = true;
+                  if(!!this.errorTimeout) {
+                     clearTimeout(this.errorTimeout);
+                  }
 
-               if(!!this.errorTimeout) {
-                  clearTimeout(this.errorTimeout);
+                  this.showError = false;
+                  this.openViewsheet();
+                  this.cdRef.detectChanges();
                }
 
-               this.showError = false;
-               this.openViewsheet();
-               this.cdRef.detectChanges();
-            }
-
-            if(!this.connected && !connected) {
-               this.errorTimeout = setTimeout(() => {
-                  this.showError = true;
-                  console.error("InetSoft client not connected. Please make sure to login first.");
-                  this.cdRef.detectChanges();
-               }, 1000);
-            }
-         }));
+               if(!this.connected && !connected) {
+                  this.errorTimeout = setTimeout(() => {
+                     this.showError = true;
+                     console.error("InetSoft client not connected. Please make sure to login first.");
+                     this.cdRef.detectChanges();
+                  }, 1000);
+               }
+            })
+         );
       }
       else {
          if(document.body.className.indexOf("app-loaded") == -1) {
@@ -239,6 +255,7 @@ export class EmbedChartComponent extends CommandProcessor implements OnInit, OnD
                   this.queryParams = queryParams;
                   this.assetId = params.assetId;
                   this.assemblyName = params.assemblyName;
+                  this.inputRuntimeId = params.runtimeId;
                   this.openViewsheet();
                }));
       }
@@ -262,6 +279,17 @@ export class EmbedChartComponent extends CommandProcessor implements OnInit, OnD
       this.dialogService.container = this.viewerRoot.nativeElement;
    }
 
+   /**
+    * Dispatches a plain DOM CustomEvent on this component's own host element once the wrapped
+    * <vs-chart> reports it has actually finished rendering (see VSChart.onChartLoaded) - so a
+    * consumer embedding <inetsoft-chart> as a plain custom element (no Angular APIs available)
+    * can learn when the chart is done instead of guessing from unrelated DOM signals or a fixed
+    * timeout.
+    */
+   dispatchLoaded(): void {
+      this.elementRef.nativeElement.dispatchEvent(new CustomEvent("loaded", { bubbles: true, composed: true }));
+   }
+
    ngOnDestroy() {
       clearTimeout(this.errorTimeout);
       this.cancelPendingOpen();
@@ -283,6 +311,15 @@ export class EmbedChartComponent extends CommandProcessor implements OnInit, OnD
    processSetRuntimeIdCommand(command: SetRuntimeIdCommand): void {
       this.viewsheetClient.runtimeId = command.runtimeId;
       this.runtimeId = command.runtimeId;
+
+      // A newly opened embedded assembly may need an explicit refresh to apply the
+      // requested assembly size after the runtime is established.
+      if(this.assemblyName && !this.inputRuntimeId) {
+         // The fresh-open path only needs the targeted refresh; a full onResize() here
+         // would be redundant because it would see the same current dimensions.
+         this.refreshEmbedAssembly();
+         return;
+      }
 
       // call onResize in case the element was resized while the server was processing
       // open viewsheet event
@@ -325,10 +362,17 @@ export class EmbedChartComponent extends CommandProcessor implements OnInit, OnD
       this.vsObject.active = true;
       this.updateVSInfo();
 
-      if(this.vsObject) {
-         this.vsObjectActions = new EmbedChartActions(this.vsObject, null,
-            this.contextProvider, false, null, null, this.miniToolbarService);
-      }
+      this.vsObjectActions = new EmbedChartActions(this.vsObject, null,
+         this.contextProvider, false, null, null, this.miniToolbarService);
+
+      // As an Angular Elements custom element, this component's view is not refreshed by the
+      // zone tick that wraps websocket command processing. Without an explicit detectChanges,
+      // the template @if (vsObject && runtimeId) is never re-evaluated on a fresh open, so
+      // <vs-chart> is never created and its model setter never requests the chart areas
+      // (/events/vschart/areas) — leaving the plot null and the chart blank until some DOM
+      // event (e.g. a window resize) happens to trigger change detection. Force CD here so the
+      // chart mounts and renders on open.
+      this.cdRef.detectChanges();
    }
 
    // noinspection JSUnusedGlobalSymbols
@@ -337,10 +381,20 @@ export class EmbedChartComponent extends CommandProcessor implements OnInit, OnD
          return;
       }
 
-      this.vsObject = <VSChartModel>VSUtil.replaceObject(Tool.clone(this.vsObject), command.info);
+      if(!this.vsObject) {
+         this.vsObject = <VSChartModel> command.info;
+      }
+      else {
+         this.vsObject = <VSChartModel>VSUtil.replaceObject(Tool.clone(this.vsObject), command.info);
+      }
+
       this.vsObject.active = true;
       this.vsObjectActions = new EmbedChartActions(this.vsObject, null,
          this.contextProvider, false, null, null, this.miniToolbarService);
+
+      // See processAddVSObjectCommand: force change detection so the embed view updates outside
+      // of a DOM event (custom-element views are not covered by the command-processing zone tick).
+      this.cdRef.detectChanges();
    }
 
    // noinspection JSUnusedGlobalSymbols
@@ -409,8 +463,20 @@ export class EmbedChartComponent extends CommandProcessor implements OnInit, OnD
       return !this.miniToolbarService?.isMiniToolbarHidden(this.vsObject?.absoluteName);
    }
 
-   private openViewsheet(runtimeId: string = null): void {
-      if(this.assetId) {
+   private openViewsheet(): void {
+      if(this.inputRuntimeId) {
+         this.viewsheetClient.runtimeId = this.inputRuntimeId;
+         this.runtimeId = this.inputRuntimeId;
+         this.subscriptions.add(this.viewsheetClient.whenConnected()
+            .subscribe(() => setTimeout(() => this.refreshEmbedAssembly(), 0)));
+         this.subscriptions.add(this.viewsheetClient.connectionError().subscribe((error) => {
+            this.timeoutError = !!error;
+         }));
+         this.viewsheetClient.connect(!!this.url);
+         // Do not close the viewsheet on destroy: it was created externally by the
+         // API caller and may be reused after this component is gone.
+      }
+      else if(this.assetId) {
          this.subscriptions.add(this.viewsheetClient.whenConnected()
             .subscribe(() => {
                this.openTimer = setTimeout(() => {
@@ -429,8 +495,29 @@ export class EmbedChartComponent extends CommandProcessor implements OnInit, OnD
          this.viewsheetClient.beforeDestroy = () => this.beforeDestroy();
       }
       else {
+         this.showError = true;
+         this.timeoutError = false;
          console.error("The runtime or asset identifier must be provided");
       }
+   }
+
+   private refreshEmbedAssembly(): void {
+      this.setAppSize();
+
+      if(this.assemblySize == null || this.assemblySize.width == 0 || this.assemblySize.height == 0) {
+         return;
+      }
+
+      // queryParams are intentionally not forwarded: the caller-owned viewsheet was
+      // already opened with its parameters applied; re-sending them on refresh would
+      // override any runtime state the caller has set since opening.
+      const refreshEvent: RefreshVsAssemblyEvent = {
+         vsRuntimeId: this.runtimeId,
+         assemblyName: this.assemblyName,
+         embed: true,
+         assemblySize: this.assemblySize
+      };
+      this.viewsheetClient.sendEvent("/events/vs/refresh/assembly", refreshEvent);
    }
 
    /**
@@ -441,6 +528,7 @@ export class EmbedChartComponent extends CommandProcessor implements OnInit, OnD
       let event: OpenViewsheetEvent = new OpenViewsheetEvent(
          this.assetId, this.appSize.width, this.appSize.height, this.mobileDevice,
          window.navigator.userAgent);
+      event.embed = true;
       event.embedAssemblyName = this.assemblyName;
       event.embedAssemblySize = this.assemblySize;
       event.disableParameterSheet = true;
@@ -479,7 +567,7 @@ export class EmbedChartComponent extends CommandProcessor implements OnInit, OnD
    }
 
    private updateVSInfo(linkUri: string = null) {
-      const vsObjects = this.vsObject != null ? [] : [this.vsObject];
+      const vsObjects = this.vsObject != null ? [this.vsObject] : [];
 
       if(!this.vsInfo) {
          this.vsInfo = new ViewsheetInfo(vsObjects, linkUri, false,
@@ -507,42 +595,8 @@ export class EmbedChartComponent extends CommandProcessor implements OnInit, OnD
    }
 
    onOpenContextMenu(event: MouseEvent) {
-      let actions: AssemblyActionGroup[];
-
-      if(event.type === "click") {
-         actions = [new AssemblyActionGroup([this.vsObjectActions.clickAction])];
-      }
-      else {
-         actions = this.vsObjectActions.menuActions;
-      }
-
-      const dropdown: DropdownRef = this.showContextMenu(actions, event);
-      this.miniToolbarService.hiddenFreeze(this.vsObject?.absoluteName);
-
-      const sub2 = dropdown.closeEvent.subscribe(() => {
-         sub2.unsubscribe();
-         this.miniToolbarService.hiddenUnfreeze(this.vsObject?.absoluteName);
-      });
-   }
-
-   /**
-    * Interface with the dropdown service
-    *
-    * @param {AssemblyActionGroup[]} actions
-    * @param {MouseEvent} event
-    */
-   private showContextMenu(actions: AssemblyActionGroup[], event: MouseEvent): DropdownRef {
-      let options: DropdownOptions = {
-         position: {x: event.clientX, y: event.clientY},
-         contextmenu: true
-      };
-
-      let dropdownRef = this.dropdownService.open(ActionsContextmenuComponent, options);
-      let contextmenu: ActionsContextmenuComponent = dropdownRef.componentInstance;
-      contextmenu.sourceEvent = event;
-      contextmenu.actions = actions;
-      event.preventDefault();
-      return dropdownRef;
+      EmbedContextMenu.open(this.vsObjectActions, event, this.dropdownService,
+         this.miniToolbarService, this.vsObject?.absoluteName);
    }
 
    /**
@@ -593,11 +647,23 @@ export class EmbedChartComponent extends CommandProcessor implements OnInit, OnD
       }
 
       this.debounceService.debounce("embed-chart-vs-resize" + this.runtimeId, () => {
-         const refreshEvent = new VSRefreshEvent();
-         refreshEvent.setWidth(this.appSize.width);
-         refreshEvent.setHeight(this.appSize.height);
-         refreshEvent.setEmbedAssemblySize(this.assemblySize);
-         this.viewsheetClient.sendEvent("/events/vs/refresh", refreshEvent);
+         if(this.inputRuntimeId) {
+            const refreshEvent: RefreshVsAssemblyEvent = {
+               vsRuntimeId: this.runtimeId,
+               assemblyName: this.assemblyName,
+               // Intentionally omit embed=true here: resize should update an existing
+               // embedded assembly session, not create embed metadata on the server.
+               assemblySize: this.assemblySize
+            };
+            this.viewsheetClient.sendEvent("/events/vs/refresh/assembly", refreshEvent);
+         }
+         else {
+            const refreshEvent = new VSRefreshEvent();
+            refreshEvent.setWidth(this.appSize.width);
+            refreshEvent.setHeight(this.appSize.height);
+            refreshEvent.setEmbedAssemblySize(this.assemblySize);
+            this.viewsheetClient.sendEvent("/events/vs/refresh", refreshEvent);
+         }
       }, 100, []);
    }
 }

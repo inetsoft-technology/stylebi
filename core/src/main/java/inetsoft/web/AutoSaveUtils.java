@@ -17,6 +17,7 @@
  */
 package inetsoft.web;
 
+import inetsoft.sree.RepositoryEntry;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.*;
@@ -26,6 +27,8 @@ import inetsoft.storage.BlobTransaction;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.util.*;
+import inetsoft.util.audit.ActionRecord;
+import inetsoft.util.audit.Audit;
 import inetsoft.util.migrate.MigrateViewsheetTask;
 import inetsoft.util.migrate.MigrateWorksheetTask;
 import inetsoft.web.admin.deploy.XAssetExportPermission;
@@ -276,6 +279,47 @@ public final class AutoSaveUtils {
       catch(Exception e) {
          LOG.debug("Failed to delete auto save file to recycle bin {}", id, e);
       }
+   }
+
+   /**
+    * Deletes an auto-save file to the recycle bin on behalf of a user who asked for it and records
+    * the delete in Modification History, the same record for every caller (EM Remove and the
+    * admin plugin). Restore cleanups and housekeeping purges keep using
+    * {@link #deleteAutoSaveFile(String, Principal)}, which records nothing.
+    *
+    * @param id        the auto-save file id.
+    * @param principal the acting user.
+    *
+    * @return true if the file is gone after the delete.
+    */
+   public static boolean deleteAutoSaveFileWithAudit(String id, Principal principal) {
+      deleteAutoSaveFile(id, principal);
+      boolean deleted;
+
+      try {
+         deleted = !exists(getAutoSavedByName(id, true), principal);
+      }
+      catch(Exception e) {
+         LOG.debug("Failed to verify the delete of auto save file {}", id, e);
+         deleted = false;
+      }
+
+      // the scope of an auto save file is not necessarily the temporary scope, so match the type
+      // field of the file name instead of the whole prefix
+      int type = id.contains("^WORKSHEET^") ? RepositoryEntry.AUTO_SAVE_WS :
+         RepositoryEntry.AUTO_SAVE_VS;
+      String objectName =
+         inetsoft.report.internal.Util.getObjectFullPath(type, id, principal, null);
+      ActionRecord actionRecord = SUtil.getActionRecord(
+         principal, ActionRecord.ACTION_NAME_DELETE, objectName, ActionRecord.OBJECT_TYPE_ASSET);
+
+      if(!deleted) {
+         actionRecord.setActionStatus(ActionRecord.ACTION_STATUS_FAILURE);
+         actionRecord.setActionError("The auto save file was not deleted");
+      }
+
+      Audit.getInstance().auditAction(actionRecord, principal);
+      return deleted;
    }
 
    /**

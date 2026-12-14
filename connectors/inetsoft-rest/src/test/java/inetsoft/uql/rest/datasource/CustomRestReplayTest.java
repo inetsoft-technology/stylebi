@@ -132,14 +132,16 @@ class CustomRestReplayTest {
    }
 
    @Test
-   void aMissingJsonFileGivesNoRowsWithoutThrowing(@TempDir Path dir) throws Exception {
+   void aMissingJsonFileIsReportedAsAFailedQuery(@TempDir Path dir) throws Exception {
+      // Bug #82010, a failed read is thrown instead of returning no rows
       ScriptedHttpHandler http = new ScriptedHttpHandler();
       RestJsonQuery query = query(dir.resolve("missing.json").toUri().toString(), "", "$");
 
-      XTableNode table = new ScriptedHttpHandler.RestJsonReplayRuntime(http)
-         .runQuery(query, new VariableTable());
+      RuntimeException error = assertThrows(RuntimeException.class,
+         () -> new ScriptedHttpHandler.RestJsonReplayRuntime(http)
+            .runQuery(query, new VariableTable()));
 
-      assertTrue(table == null || !table.next());
+      assertTrue(String.valueOf(error.getMessage()).contains("missing.json"), error.toString());
    }
 
    private static RestJsonQuery query(String url, String suffix, String jsonPath) {

@@ -24,21 +24,34 @@ package inetsoft.uql.asset;
  * the file-level comment doesn't have to be rewritten every time a new scenario is added.
  */
 
+import inetsoft.report.BaseLayout;
+import inetsoft.report.CellBinding;
+import inetsoft.report.LibManager;
+import inetsoft.report.LibManagerProvider;
+import inetsoft.report.TableCellBinding;
+import inetsoft.report.TableLayout;
+import inetsoft.report.lens.DefaultTableLens;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
 import inetsoft.uql.ColumnSelection;
+import inetsoft.uql.XPrincipal;
 import inetsoft.uql.XRepository;
 import inetsoft.uql.asset.sync.DependenciesInfo;
 import inetsoft.uql.asset.sync.DependencyStorageService;
 import inetsoft.uql.asset.sync.RenameTransformObject;
 import inetsoft.uql.erm.XEntity;
 import inetsoft.uql.erm.XLogicalModel;
+import inetsoft.uql.viewsheet.CalcTableVSAssembly;
+import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.util.ThreadContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.MockedStatic;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -59,6 +72,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
@@ -91,6 +105,11 @@ class LocalDependencyHandlerTest {
       // the context is cached across test methods, so drop the previous method's stubbing
       reset(dependencyStorageService);
       handler = new LocalDependencyHandler(mock(XRepository.class));
+   }
+
+   @AfterEach
+   void tearDown() {
+      ThreadContext.setContextPrincipal(null);
    }
 
    /*
@@ -142,6 +161,180 @@ class LocalDependencyHandlerTest {
       assertTrue(capturedDependencies(identifier(AssetEntry.Type.PARTITION, PHYSICAL_VIEW_NAME))
                     .isEmpty(),
                  "the extended model should no longer depend on the physical view");
+   }
+
+   /*
+    * Bug #76765 (SSL-002): updateScriptDependencies scans a script's text for "identifier("
+    * shapes with no awareness of whether that is a call site or the scanned function's own
+    * declaration header. Updating a library function's own body -- which necessarily still
+    * contains "function <name>(" -- made the function look like a caller of itself, so it was
+    * recorded as its own dependent and later listed as a reason it could not be deleted. The fix
+    * skips recording when the matched identifier resolves to the same AssetEntry as the entry
+    * being scanned; genuine references to other functions must keep working.
+    */
+   @Test
+   void updateScriptDependencies_doesNotRecordAFunctionAsItsOwnDependent() throws Exception {
+      ThreadContext.setContextPrincipal(mockPrincipal());
+      LibManager manager = mock(LibManager.class);
+      when(manager.findScriptName(anyString())).thenAnswer(
+         invocation -> invocation.getArgument(0));
+      AssetEntry selfEntry = scriptEntry(SCRIPT_NAME);
+
+      try(MockedStatic<LibManagerProvider> provider = mockStatic(LibManagerProvider.class)) {
+         LibManagerProvider libManagerProvider = mock(LibManagerProvider.class);
+         provider.when(LibManagerProvider::getInstance).thenReturn(libManagerProvider);
+         when(libManagerProvider.getManager()).thenReturn(manager);
+
+         handler.updateScriptDependencies(
+            "function " + SCRIPT_NAME + "(value) { return value; }", selfEntry, true, false);
+      }
+
+      verify(dependencyStorageService, never()).put(eq(selfEntry.toIdentifier()), any());
+   }
+
+   @Test
+   void updateScriptDependencies_stillRecordsAGenuineReferenceToAnotherFunction() throws Exception {
+      ThreadContext.setContextPrincipal(mockPrincipal());
+      LibManager manager = mock(LibManager.class);
+      when(manager.findScriptName(anyString())).thenAnswer(
+         invocation -> invocation.getArgument(0));
+      AssetEntry selfEntry = scriptEntry(SCRIPT_NAME);
+      AssetEntry helperEntry = scriptEntry(HELPER_SCRIPT_NAME);
+
+      try(MockedStatic<LibManagerProvider> provider = mockStatic(LibManagerProvider.class)) {
+         LibManagerProvider libManagerProvider = mock(LibManagerProvider.class);
+         provider.when(LibManagerProvider::getInstance).thenReturn(libManagerProvider);
+         when(libManagerProvider.getManager()).thenReturn(manager);
+
+         handler.updateScriptDependencies(
+            "function " + SCRIPT_NAME + "(value) { return " + HELPER_SCRIPT_NAME + "(value); }",
+            selfEntry, true, false);
+      }
+
+      assertEquals(List.of(selfEntry.toIdentifier()),
+                   capturedDependencies(helperEntry.toIdentifier()).stream()
+                      .toList());
+   }
+
+   /*
+    * Bug #78583: the SSL-002 self-skip above also ran on the remove pass (add=false, the old
+    * text's pass of an update), so a self edge written before that fix could never be removed.
+    * The skip now applies only when adding; the remove pass drops the stale self edge and keeps a
+    * real caller's edge.
+    */
+   @Test
+   void updateScriptDependencies_removePassDropsAStaleSelfEdgeButKeepsRealCallers()
+      throws Exception
+   {
+      ThreadContext.setContextPrincipal(mockPrincipal());
+      LibManager manager = mock(LibManager.class);
+      when(manager.findScriptName(anyString())).thenAnswer(
+         invocation -> invocation.getArgument(0));
+      AssetEntry selfEntry = scriptEntry(SCRIPT_NAME);
+      AssetEntry callerEntry = scriptEntry(HELPER_SCRIPT_NAME);
+      DependenciesInfo seeded = new DependenciesInfo();
+      seeded.setDependencies(new ArrayList<>(List.of(selfEntry, callerEntry)));
+      when(dependencyStorageService.get(anyString())).thenReturn(seeded);
+
+      try(MockedStatic<LibManagerProvider> provider = mockStatic(LibManagerProvider.class)) {
+         LibManagerProvider libManagerProvider = mock(LibManagerProvider.class);
+         provider.when(LibManagerProvider::getInstance).thenReturn(libManagerProvider);
+         when(libManagerProvider.getManager()).thenReturn(manager);
+
+         handler.updateScriptDependencies(
+            "function " + SCRIPT_NAME + "(value) { return value; }", selfEntry, false, false);
+      }
+
+      ArgumentCaptor<RenameTransformObject> captor =
+         ArgumentCaptor.forClass(RenameTransformObject.class);
+      verify(dependencyStorageService).put(anyString(), captor.capture());
+      assertEquals(List.of(callerEntry.toIdentifier()),
+                   ((DependenciesInfo) captor.getValue()).getDependencies().stream()
+                      .map(asset -> ((AssetEntry) asset).toIdentifier())
+                      .toList());
+   }
+
+   /*
+    * Bug #79718: a viewsheet that calls a library function only from its onInit or onLoad script
+    * was not recorded as a dependent of the function, so renaming the function never visited it.
+    */
+   @Test
+   void viewsheetOnInitAndOnLoadAreRegisteredAsDependentsOfTheFunctions() throws Exception {
+      ThreadContext.setContextPrincipal(mockPrincipal());
+      LibManager manager = mock(LibManager.class);
+      when(manager.findScriptName(anyString())).thenAnswer(
+         invocation -> invocation.getArgument(0));
+      AssetEntry sheet = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
+                                        "79718/vs", null);
+      Viewsheet vs = new Viewsheet();
+      vs.getViewsheetInfo().setOnInit(SCRIPT_NAME + "(1);");
+      vs.getViewsheetInfo().setOnLoad(HELPER_SCRIPT_NAME + "(2);");
+
+      try(MockedStatic<LibManagerProvider> provider = mockStatic(LibManagerProvider.class)) {
+         LibManagerProvider libManagerProvider = mock(LibManagerProvider.class);
+         provider.when(LibManagerProvider::getInstance).thenReturn(libManagerProvider);
+         when(libManagerProvider.getManager()).thenReturn(manager);
+
+         handler.updateSheetDependencies(vs, sheet, true, false);
+      }
+
+      assertEquals(List.of(sheet.toIdentifier()),
+                   capturedDependencies(scriptEntry(SCRIPT_NAME).toIdentifier()));
+      assertEquals(List.of(sheet.toIdentifier()),
+                   capturedDependencies(scriptEntry(HELPER_SCRIPT_NAME).toIdentifier()));
+   }
+
+   /**
+    * Bug #80071: a viewsheet that calls a library function only from a calc table formula cell
+    * was not recorded as a dependent of the function, so renaming or deleting it never saw it.
+    */
+   @Test
+   void calcTableFormulaCellIsRegisteredAsDependentOfTheFunction() throws Exception {
+      ThreadContext.setContextPrincipal(mockPrincipal());
+      LibManager manager = mock(LibManager.class);
+      when(manager.findScriptName(anyString())).thenAnswer(
+         invocation -> invocation.getArgument(0));
+      AssetEntry sheet = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
+                                        "80071/vs", null);
+      TableLayout layout = new TableLayout();
+      layout.setColCount(2);
+      BaseLayout.Region region = layout.new Region();
+      region.setRowCount(1);
+      layout.addRegion(new DefaultTableLens(new Object[][] { { "A" }, { 1 } })
+                          .getDescriptor().getRowDataPath(0), region);
+      layout.setCellBinding(0, 0, new TableCellBinding(
+         CellBinding.BIND_FORMULA, SCRIPT_NAME + "(field['x'])"));
+      // a text cell is not script
+      layout.setCellBinding(0, 1, new TableCellBinding(
+         CellBinding.BIND_TEXT, HELPER_SCRIPT_NAME + "(2)"));
+      Viewsheet vs = new Viewsheet();
+      CalcTableVSAssembly calc = new CalcTableVSAssembly(vs, "CalcTable1");
+      calc.setTableLayout(layout);
+      vs.addAssembly(calc);
+
+      try(MockedStatic<LibManagerProvider> provider = mockStatic(LibManagerProvider.class)) {
+         LibManagerProvider libManagerProvider = mock(LibManagerProvider.class);
+         provider.when(LibManagerProvider::getInstance).thenReturn(libManagerProvider);
+         when(libManagerProvider.getManager()).thenReturn(manager);
+
+         handler.updateSheetDependencies(vs, sheet, true, false);
+      }
+
+      assertEquals(List.of(sheet.toIdentifier()),
+                   capturedDependencies(scriptEntry(SCRIPT_NAME).toIdentifier()));
+      verify(dependencyStorageService, never())
+         .put(eq(scriptEntry(HELPER_SCRIPT_NAME).toIdentifier()), any());
+   }
+
+   private AssetEntry scriptEntry(String name) {
+      return new AssetEntry(AssetRepository.COMPONENT_SCOPE, AssetEntry.Type.SCRIPT, name, null);
+   }
+
+   /** AssetEntry/OrganizationManager require an {@link XPrincipal}, not a plain Principal mock. */
+   private XPrincipal mockPrincipal() {
+      XPrincipal principal = mock(XPrincipal.class);
+      when(principal.getName()).thenReturn("testUser");
+      return principal;
    }
 
    /*
@@ -494,4 +687,6 @@ class LocalDependencyHandlerTest {
    private static final String PHYSICAL_VIEW_NAME = "physicalView";
    private static final String LOGICAL_MODEL_NAME = "logicalModel";
    private static final String EXTENDED_NAME = "additionalConnection";
+   private static final String SCRIPT_NAME = "formatShortDollar";
+   private static final String HELPER_SCRIPT_NAME = "helperFunc";
 }

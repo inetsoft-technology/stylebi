@@ -126,6 +126,9 @@ class SecurityEnginePermissionTest {
       verifyNoInteractions(provider);
    }
 
+   // An external-service-tagged principal is not special to permission checks: SecurityEngine and
+   // CompositeSecurityProvider evaluate its roles and groups like any other user's.
+
    // [Scenario: login guard / exempt path] unauthenticated principal handling depends on resource type
    // Setup: provider exists, principal is not cached as a logged-in user, and only exempt resource types bypass login validation
    @ParameterizedTest

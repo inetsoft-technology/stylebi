@@ -191,9 +191,9 @@ class TableFormRowScriptableTest {
          engine.close();
       }
 
-      // the Java caller still gets the typed array
+      // the Java caller gets the rows wrapped in an array-shaped scope (Bug #80033)
       Object javaRows = scriptable.getFormRows(null);
-      assertEquals(3, ((Object[]) javaRows).length);
+      assertEquals(3L, ((inetsoft.util.script.graal.ScriptArrayScope) javaRows).getArraySize());
    }
 
    private static Object run(GraalJavaScriptEngine engine, String script) throws Exception {

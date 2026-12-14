@@ -25,6 +25,7 @@ import inetsoft.util.MessageException;
 import inetsoft.util.ThreadContext;
 import inetsoft.util.Tool;
 import inetsoft.util.audit.ActionRecord;
+import inetsoft.util.audit.Audit;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.MockedStatic;
@@ -166,5 +167,52 @@ class ScheduleRunStopLegacyNameFallbackTest {
       service.stopScheduledTask(OWN_JOB, alice);
 
       verify(scheduleClient).stopNow(OWN_JOB);
+   }
+
+   /** Bug #83607: a Run Now refused before runScheduledTask is audited like EM's refused run. */
+   private int auditRefusedRun(String taskName, ActionRecord record) {
+      sutilStatic.when(() -> SUtil.getActionRecord(
+         any(Principal.class), anyString(), anyString(), anyString())).thenReturn(record);
+      Audit audit = mock(Audit.class);
+
+      try(MockedStatic<Audit> auditStatic = mockStatic(Audit.class)) {
+         auditStatic.when(Audit::getInstance).thenReturn(audit);
+         service.auditRunRefused(taskName, alice);
+         verify(audit, atMost(1)).auditAction(record, alice);
+         return mockingDetails(audit).getInvocations().size();
+      }
+   }
+
+   @Test
+   void auditRunRefused_schedulerDown_writesFailureRecord() {
+      when(scheduleClient.isReady()).thenReturn(false);
+      ActionRecord record = mock(ActionRecord.class);
+
+      assertEquals(1, auditRefusedRun(OWN_JOB, record));
+      verify(record).setObjectUser("alice");
+      verify(record).setActionStatus(ActionRecord.ACTION_STATUS_FAILURE);
+      verify(record).setActionError(contains("Scheduler"));
+   }
+
+   @Test
+   void auditRunRefused_disabledTask_writesFailureRecord() {
+      scheduleManager.getScheduleTask(OWN_JOB, ORG_A).setEnabled(false);
+      ActionRecord record = mock(ActionRecord.class);
+
+      assertEquals(1, auditRefusedRun(OWN_JOB, record));
+      verify(record).setActionStatus(ActionRecord.ACTION_STATUS_FAILURE);
+      verify(record).setActionError(contains("disabled"));
+   }
+
+   @Test
+   void auditRunRefused_unknownTask_writesNothing() {
+      when(scheduleClient.isReady()).thenReturn(false);
+
+      assertEquals(0, auditRefusedRun(ALICE.convertToKey() + ":NoSuchTask", mock(ActionRecord.class)));
+   }
+
+   @Test
+   void auditRunRefused_runnableTask_writesNothing() {
+      assertEquals(0, auditRefusedRun(OWN_JOB, mock(ActionRecord.class)));
    }
 }

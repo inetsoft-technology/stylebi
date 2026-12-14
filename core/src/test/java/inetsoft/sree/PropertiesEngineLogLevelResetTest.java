@@ -34,6 +34,7 @@ import inetsoft.util.log.*;
 import inetsoft.util.log.logback.LogbackContextFilter;
 import inetsoft.util.stall.StallWatchdog;
 import inetsoft.web.admin.properties.PropertiesController;
+import inetsoft.web.admin.properties.PropertyChangeSideEffects;
 import inetsoft.web.admin.logviewer.LogSettingService;
 import inetsoft.web.admin.logviewer.LogSettingsModel;
 import inetsoft.web.admin.security.IdentityService;
@@ -79,7 +80,7 @@ class PropertiesEngineLogLevelResetTest {
       engine = PropertiesEngine.getInstance();
       engine.clear();
 
-      SecurityEngine securityEngine = mock(SecurityEngine.class);
+      securityEngine = mock(SecurityEngine.class);
       when(securityEngine.getSecurityProvider()).thenReturn(mock(SecurityProvider.class));
       ObjectProvider<SecurityEngine> securityEngineProvider =
          new StaticListableBeanFactory(Map.of("securityEngine", securityEngine))
@@ -431,7 +432,8 @@ class PropertiesEngineLogLevelResetTest {
       assertEquals(LogLevel.DEBUG, logManager.getLevel(dotted));
       assertEquals(LogLevel.DEBUG, logManager.getLevel(orgScoped));
 
-      PropertiesController controller = new PropertiesController(mock(AssetRepository.class));
+      PropertiesController controller = new PropertiesController(
+         new PropertyChangeSideEffects(mock(AssetRepository.class), logManager, securityEngine));
       controller.deleteProperty(null, "log.level." + logger);
       controller.deleteProperty(null, "log.level." + dotted);
       controller.deleteProperty(null, "log.level." + orgScoped);
@@ -882,6 +884,7 @@ class PropertiesEngineLogLevelResetTest {
 
    private PropertiesEngine engine;
    private LogManager logManager;
+   private SecurityEngine securityEngine;
    private ObjectProvider<LogManager> originalLogManagerProvider;
    private KeyValueStorage<String> originalStorage;
    private InMemoryKeyValueStorage<String> storage;

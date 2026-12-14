@@ -63,6 +63,15 @@
       <scope>provided</scope>
     </dependency>
 
+    <!-- Backs OneDriveCatalogCache. `provided`, same treatment as inetsoft-serverfile: core already
+         depends on Caffeine at `compile` scope (see core/pom.xml), so it resolves at runtime
+         through the parent class loader; this plugin must not bundle a second copy. -->
+    <dependency>
+      <groupId>com.github.ben-manes.caffeine</groupId>
+      <artifactId>caffeine</artifactId>
+      <scope>provided</scope>
+    </dependency>
+
     <dependency>
       <groupId>com.inetsoft.stylebi</groupId>
       <artifactId>inetsoft-xml-formats</artifactId>
@@ -152,6 +161,18 @@
       </resource>
     </resources>
     <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <version>3.3.0</version>
+        <executions>
+          <execution>
+            <goals>
+              <goal>test-jar</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-compiler-plugin</artifactId>

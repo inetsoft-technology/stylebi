@@ -603,6 +603,11 @@ public class SelectionListVSAssembly extends AbstractSelectionVSAssembly
       if(dref != null && Tool.equals(ref, dref.getName())) {
          setTableName(null);
       }
+
+      if(getMeasure() != null && Tool.equals(getMeasure(), ref)) {
+         getSelectionListInfo().setMeasure(null);
+         getSelectionListInfo().setMeasureValue(null);
+      }
    }
 
    @Override
@@ -612,6 +617,8 @@ public class SelectionListVSAssembly extends AbstractSelectionVSAssembly
       if(dref != null && Tool.equals(oname, dref.getName())) {
          VSUtil.renameDataRef(dref, nname);
       }
+
+      getSelectionListInfo().renameMeasure(oname, nname);
    }
 
    /**

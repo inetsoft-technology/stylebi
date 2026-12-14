@@ -188,6 +188,14 @@ public class CSVVSExporter extends AbstractVSExporter implements EncryptedCompre
    }
 
    /**
+    * CSV observes each table in {@link #writeTableDataAssembly}, over every column it writes.
+    */
+   @Override
+   protected boolean observesTablesInWriter() {
+      return true;
+   }
+
+   /**
     * Write a table data assembly to a csv file.
     * @param assembly table data assembly.
     * @param table table lens of table data assembly.
@@ -214,9 +222,27 @@ public class CSVVSExporter extends AbstractVSExporter implements EncryptedCompre
 
       File csvFile = fileSystemService.getFile(tmpDir.getPath(), fileName + "." + "csv");
 
+      // a table whose data failed to load has no lens; export it as an empty file rather
+      // than failing the whole export (bug #78260)
+      if(table == null) {
+         try(OutputStream out = new FileOutputStream(csvFile)) {
+            return csvFile;
+         }
+      }
+
       // Used to determine which columns are hidden
       if(((VSTableLens) table).getColumnWidths().length == 0) {
          ((VSTableLens) table).initTableGrid(assembly.getVSAssemblyInfo());
+      }
+
+      if(tableObserver != null) {
+         try {
+            tableObserver.accept(assembly.getAbsoluteName(), table);
+         }
+         catch(Exception e) {
+            LOG.warn("Failed to inspect table for the cell size cap:" +
+                     assembly.getAbsoluteName(), e);
+         }
       }
 
       try(OutputStream out = new FileOutputStream(csvFile)) {
@@ -405,6 +431,11 @@ public class CSVVSExporter extends AbstractVSExporter implements EncryptedCompre
    public List<File> getResultFiles() {
       return new ArrayList<>(resultFiles);
    }
+
+   /**
+    * Sets an observer called with each table assembly name and its lens just before that table is
+    * written to CSV, while the lens still yields uncut values (Bug #80182).
+    */
 
    public void setExcelFile(File excelFile) {
       this.excelFile = excelFile;

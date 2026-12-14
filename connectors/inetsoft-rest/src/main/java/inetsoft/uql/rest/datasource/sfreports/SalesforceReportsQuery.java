@@ -115,7 +115,7 @@ public class SalesforceReportsQuery extends EndpointJsonQuery<SalesforceReportsE
       if(endpoint.isPaged()) {
          paginationSpec = PaginationSpec.builder()
             .type(PaginationType.LINK_ITERATION)
-            .linkParam(PaginationParamType.JSON_PATH, "$.nextPageurl")
+            .linkParam(PaginationParamType.JSON_PATH, "$.nextPageUrl")
             .build();
       }
       else {

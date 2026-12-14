@@ -31,6 +31,7 @@ import inetsoft.uql.asset.SourceInfo;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
+import inetsoft.uql.viewsheet.graph.aesthetic.CategoricalColorFrameContext;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.DateComparisonUtil;
 import inetsoft.util.Catalog;
@@ -66,19 +67,19 @@ public class ChangeChartTypeService {
       VSBindingService bindingFactory,
       RuntimeViewsheetRef runtimeViewsheetRef, CoreLifecycleService coreLifecycleService,
       ChartRefModelFactoryService chartRefService,
-      ChangeSeparateStatusController changeSeparateController,
+      ChangeSeparateStatusServiceProxy changeSeparateStatusService,
       VSAssemblyInfoHandler assemblyInfoHandler, VSChartHandler chartHandler,
-      VSBindingTreeController bindingTreeController,
+      VSBindingTreeControllerServiceProxy vsBindingTreeService,
       ViewsheetService viewsheetService)
    {
       this.bindingFactory = bindingFactory;
       this.runtimeViewsheetRef = runtimeViewsheetRef;
       this.coreLifecycleService = coreLifecycleService;
       this.chartRefService = chartRefService;
-      this.changeSeparateController = changeSeparateController;
+      this.changeSeparateStatusService = changeSeparateStatusService;
       this.assemblyInfoHandler = assemblyInfoHandler;
       this.chartHandler = chartHandler;
-      this.bindingTreeController = bindingTreeController;
+      this.vsBindingTreeService = vsBindingTreeService;
       this.viewsheetService = viewsheetService;
    }
 
@@ -88,8 +89,20 @@ public class ChangeChartTypeService {
                                Principal principal, CommandDispatcher dispatcher,
                                String linkUri) throws Exception
    {
-      String name = event.getName();
       RuntimeViewsheet rvs = viewsheetService.getViewsheet(id, principal);
+
+      try(CategoricalColorFrameContext.Scope scope =
+             CategoricalColorFrameContext.bind(rvs.getViewsheet()))
+      {
+         return doChangeChartType(id, rvs, event, principal, dispatcher, linkUri);
+      }
+   }
+
+   private Void doChangeChartType(String id, RuntimeViewsheet rvs, ChangeChartTypeEvent event,
+                                  Principal principal, CommandDispatcher dispatcher,
+                                  String linkUri) throws Exception
+   {
+      String name = event.getName();
       Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
 
       if(box.isEmpty()) {
@@ -141,7 +154,7 @@ public class ChangeChartTypeService {
 
       int oldType = cinfo.getChartType();
       int newType = event.getType();
-      boolean omulti = cinfo.isMultiStyles();
+      boolean omulti = cinfo.isDesignMultiStyles();
       boolean nmulti = event.isMulti();
       boolean ostackMeasures = plotDesc.isStackMeasures();
       boolean nstackMeasures = event.isStackMeasures();
@@ -168,9 +181,18 @@ public class ChangeChartTypeService {
       if(oldType == newType) {
          new ChangeChartTypeProcessor(oldType, newType,
                                       omulti, nmulti, ref, cinfo, false, desc).processMultiChanged();
-         handleMulti(name, omulti, nmulti, separate, chart, principal, dispatcher, linkUri);
+         handleMulti(id, name, omulti, nmulti, separate, chart, principal, dispatcher, linkUri);
 
          if(ostackMeasures == nstackMeasures) {
+            // clearRuntime() above discarded the runtime aesthetic fields, and this is the only
+            // exit that does not go on to rebuild them -- every other path below reaches
+            // updateAssembly. Without this, setting a chart to the type it already has leaves its
+            // colour, shape and size bindings in the design-time info, where every read reports
+            // them, and absent from what renders: the chart draws as though nothing were bound to
+            // those channels, and stays that way until some later call happens to take the full
+            // path. Found by asserting a chart's current type, which is the cheapest no-op a
+            // caller can make and the most likely one to be made "just to be sure".
+            box.get().updateAssembly(chart.getAbsoluteName());
             return null;
          }
       }
@@ -184,8 +206,50 @@ public class ChangeChartTypeService {
          chartHandler.updateGeoColumns(box.get(), vs, chart, cinfo);
       }
 
-      cinfo = (VSChartInfo) new ChangeChartTypeProcessor(oldType, newType,
-                                                         omulti, nmulti, ref, cinfo, false, desc).process();
+      try {
+         cinfo = (VSChartInfo) new ChangeChartTypeProcessor(oldType, newType, omulti, nmulti, ref,
+                                                            cinfo, false, desc)
+            .setStrictFieldPlacement(true)
+            .process();
+      }
+      catch(ChangeChartTypeProcessor.FieldPlacementException e) {
+         // ChangeChartTypeProcessor refuses a retype that has nowhere to put a bound field (a
+         // measure on colour heading for a pie, measures with no free aesthetic channel heading
+         // for a treemap) rather than destroying it silently. Three things have to happen here and
+         // none of them can be left to the caller.
+         //
+         // Caught by its own type, not by IllegalArgumentException: process() is a long chain and
+         // an unrelated argument failure anywhere in it would otherwise be rolled back silently
+         // and reported to the user as though it were a considered refusal.
+         //
+         // First, the refusal is not atomic on its own. It lands before any field is moved, but
+         // fixChartInfo() has already run by then and stamps the new type onto the live info when
+         // the two types share a ChartInfo class (bar -> pie), so the assembly is left claiming a
+         // type whose binding it never got. Restoring the clone taken at the top of this method is
+         // the only way to make the whole call a no-op, which is what a refusal has to be.
+         //
+         // Second, clearRuntime() ran above, before we knew the retype would be refused. Unwinding
+         // without updateAssembly() would leave the chart exactly as the same-type branch above
+         // used to: aesthetics reported by every read and absent from what renders.
+         //
+         // Third, composer services report failure by dispatching a MessageCommand, not by
+         // throwing -- see the permission refusal above. Doing the same here means the browser
+         // gets a dialog naming the field instead of a 500, and the programmatic tier gets a loud error
+         // for free: CapturingCommandDispatcher turns an ERROR command into a
+         // CommandErrorException. And like that refusal, the text is catalogued rather than a raw
+         // literal: the exception carries the key and its arguments so the dialog arrives in the
+         // user's own language.
+         chart.setVSAssemblyInfo(oinfo);
+         box.get().updateAssembly(chart.getAbsoluteName());
+
+         MessageCommand command = new MessageCommand();
+         command.setMessage(
+            Catalog.getCatalog().getString(e.getCatalogKey(), e.getArguments()));
+         command.setType(MessageCommand.Type.ERROR);
+         dispatcher.sendCommand(command);
+         return null;
+      }
+
       SourceInfo sourceInfo = ninfo.getSourceInfo();
       new ChangeChartProcessor().fixParetoSorting(cinfo);
 
@@ -209,7 +273,7 @@ public class ChangeChartTypeService {
       box.get().updateAssembly(chart.getAbsoluteName());
       new ChangeChartProcessor().fixSizeFrame(ninfo.getVSChartInfo());
       ChangeChartProcessor.fixTarget(oinfo.getVSChartInfo(), cinfo, desc);
-      handleMulti(name, omulti, nmulti, separate, chart, principal, dispatcher, linkUri);
+      handleMulti(id, name, omulti, nmulti, separate, chart, principal, dispatcher, linkUri);
       plotDesc.setStackMeasures(nstackMeasures);
 
       if(GraphTypes.isGantt(cinfo.getChartType()) || GraphTypes.isTreemap(cinfo.getChartType()) ||
@@ -251,21 +315,21 @@ public class ChangeChartTypeService {
       if(GraphTypes.isMap(newType)) {
          RefreshBindingTreeEvent refreshBindingTreeEvent = new RefreshBindingTreeEvent();
          refreshBindingTreeEvent.setName(name);
-         bindingTreeController.getBinding(refreshBindingTreeEvent, principal, dispatcher);
+         vsBindingTreeService.getBinding(id, refreshBindingTreeEvent, principal, dispatcher);
       }
 
       return null;
    }
 
 
-   private void handleMulti(String name, boolean omulti, boolean nmulti, boolean separate,
-                            ChartVSAssembly chart, Principal principal,
+   private void handleMulti(String id, String name, boolean omulti, boolean nmulti,
+                            boolean separate, ChartVSAssembly chart, Principal principal,
                             CommandDispatcher dispatcher, String linkUri)
       throws Exception
    {
       if(omulti != nmulti && chart != null) {
          ChangeSeparateStatusEvent cevent = new ChangeSeparateStatusEvent(name, nmulti, separate);
-         changeSeparateController.changeSeparateStatus(cevent, principal, dispatcher, linkUri);
+         changeSeparateStatusService.changeSeparateStatus(id, cevent, principal, dispatcher, linkUri);
       }
    }
 
@@ -326,9 +390,9 @@ public class ChangeChartTypeService {
    private final RuntimeViewsheetRef runtimeViewsheetRef;
    private final CoreLifecycleService coreLifecycleService;
    private final ChartRefModelFactoryService chartRefService;
-   private final ChangeSeparateStatusController changeSeparateController;
+   private final ChangeSeparateStatusServiceProxy changeSeparateStatusService;
    private final VSAssemblyInfoHandler assemblyInfoHandler;
-   private final VSBindingTreeController bindingTreeController;
+   private final VSBindingTreeControllerServiceProxy vsBindingTreeService;
    private final VSChartHandler chartHandler;
    private final ViewsheetService viewsheetService;
    private static final Logger LOG =

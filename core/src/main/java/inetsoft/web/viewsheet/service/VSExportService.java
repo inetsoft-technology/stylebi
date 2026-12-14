@@ -20,6 +20,7 @@ package inetsoft.web.viewsheet.service;
 import inetsoft.analytic.composition.VSPortalHelper;
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.analytic.composition.event.VSEventUtil;
+import inetsoft.report.TableLens;
 import inetsoft.report.composition.ChangedAssemblyList;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.execution.AssetQuerySandbox;
@@ -58,6 +59,7 @@ import java.nio.file.NoSuchFileException;
 import java.security.Principal;
 import java.util.*;
 import java.util.regex.Matcher;
+import java.util.function.BiConsumer;
 import java.util.regex.Pattern;
 
 @Component
@@ -158,16 +160,9 @@ public class VSExportService {
       }
 
       if(entry != null) {
-         runtimeId = openViewsheet(entry, req.principal, req.parameters, req.sessionId, req.userAgent);
+         runtimeId = openForExport(entry, req.principal, req.parameters, req.sessionId,
+                                   req.userAgent);
          rvs = viewsheetService.getViewsheet(runtimeId, req.principal);
-         // disable mv on demand for exporting
-         rvs.getViewsheet().getViewsheetInfo().setMVOnDemand(false);
-
-         CommandDispatcher.withDummyDispatcher(req.principal, d -> {
-            ChangedAssemblyList clist = this.coreLifecycleService.createList(false, d, rvs, null);
-            coreLifecycleService.refreshViewsheet(rvs, rvs.getID(), null, d, false, true, true, clist);
-            return null;
-         });
       }
       else {
          runtimeId = req.path;
@@ -175,27 +170,14 @@ public class VSExportService {
          rvs = viewsheetService.getViewsheet(runtimeId, req.principal);
       }
 
-      // Tables need to be reset as they may contain old format.
-      // The tables will be reloaded after the css is updated in AbstractVSExporter.
       Viewsheet vs = rvs.getViewsheet();
 
-      if("CSV".equals(req.type) && vs != null) {
-         boolean foundTable = VSUtil.getTableDataAssemblies(vs, true)
-            .stream()
-            .anyMatch(assembly -> CSVUtil.needExport(assembly));
-
-         if(!foundTable) {
-            throw new MessageException(Catalog.getCatalog().getString(
-               "common.repletAction.exportFailed.cvs"));
-         }
+      if("CSV".equals(req.type) && vs != null && !hasCsvExportableTable(vs)) {
+         throw new MessageException(Catalog.getCatalog().getString(
+            "common.repletAction.exportFailed.cvs"));
       }
 
-      for(Assembly assembly : vs.getAssemblies()) {
-         if(assembly instanceof TableDataVSAssembly) {
-            rvs.getViewsheetSandbox().ifPresent(
-               b -> b.resetDataMap(assembly.getAbsoluteName()));
-         }
-      }
+      resetTableDataMaps(rvs);
 
       boolean embedded = "embed".equalsIgnoreCase(SreeEnv.getProperty("pdf.output.attachment")) &&
          !matchesAssetIdFormat;
@@ -215,6 +197,52 @@ public class VSExportService {
             rvs != null && "true".equals(rvs.getProperty("_CLOSE_AFTER_EXPORT_")))
          {
             viewsheetService.closeViewsheet(runtimeId, req.principal);
+         }
+      }
+   }
+
+   /**
+    * Opens the viewsheet the way an export needs it: through the Viewer open lifecycle, with MV
+    * on demand off, and refreshed so every assembly holds its data. The runtime is closed again
+    * if the refresh fails.
+    *
+    * @return the runtime id; the caller closes it.
+    */
+   public String openForExport(AssetEntry entry, Principal principal,
+                               Map<String, String[]> paramMap, String sessionId,
+                               String userAgent)
+      throws Exception
+   {
+      String runtimeId = openViewsheet(entry, principal, paramMap, sessionId, userAgent);
+
+      try {
+         RuntimeViewsheet rvs = viewsheetService.getViewsheet(runtimeId, principal);
+         // disable mv on demand for exporting
+         rvs.getViewsheet().getViewsheetInfo().setMVOnDemand(false);
+
+         CommandDispatcher.withDummyDispatcher(principal, d -> {
+            ChangedAssemblyList clist = this.coreLifecycleService.createList(false, d, rvs, null);
+            coreLifecycleService.refreshViewsheet(rvs, rvs.getID(), null, d, false, true, true, clist);
+            return null;
+         });
+      }
+      catch(Exception | Error ex) {
+         viewsheetService.closeViewsheet(runtimeId, principal);
+         throw ex;
+      }
+
+      return runtimeId;
+   }
+
+   /**
+    * Tables need to be reset as they may contain old format. The tables will be reloaded after
+    * the css is updated in AbstractVSExporter.
+    */
+   public void resetTableDataMaps(RuntimeViewsheet rvs) {
+      for(Assembly assembly : rvs.getViewsheet().getAssemblies()) {
+         if(assembly instanceof TableDataVSAssembly) {
+            rvs.getViewsheetSandbox().ifPresent(
+               b -> b.resetDataMap(assembly.getAbsoluteName()));
          }
       }
    }
@@ -242,6 +270,17 @@ public class VSExportService {
             openViewsheetEvent.getFullScreenId(), execSessionId);
          return result.getId();
       });
+   }
+
+   /**
+    * Whether a CSV export of the viewsheet would contain anything, i.e. it has at least one
+    * table-data assembly CSV export writes. CSV export writes table data only, so without one
+    * it produces an empty archive.
+    */
+   public boolean hasCsvExportableTable(Viewsheet vs) {
+      return VSUtil.getTableDataAssemblies(vs, true)
+         .stream()
+         .anyMatch(CSVUtil::needExport);
    }
 
    public void exportViewsheet(RuntimeViewsheet rvs, int format, boolean match,
@@ -324,10 +363,14 @@ public class VSExportService {
     * it is already in progress (Bug #77227). Shared with ExportControllerService so the
     * viewer and API export paths cannot overlap on one runtime viewsheet. On success the
     * caller must call {@link RuntimeViewsheet#endExport()} in a finally.
+    *
+    * @throws ExportInProgressException if another export of this runtime viewsheet holds the
+    *         claim. It is a {@code MessageException}, typed so a caller can report it as
+    *         retryable (Bug #77597).
     */
    public static void beginExport(RuntimeViewsheet rvs, Principal principal) {
       if(!rvs.beginExport()) {
-         throw new MessageException(Catalog.getCatalog(principal).getString(
+         throw new ExportInProgressException(Catalog.getCatalog(principal).getString(
             "viewer.viewsheet.exporting"), LogLevel.INFO, false);
       }
    }
@@ -368,6 +411,8 @@ public class VSExportService {
             coreLifecycleService.refreshViewsheet(rvs, rvs.getID(), null, d, false, true, true, clist);
          }
          finally {
+            // Must clear even when refreshViewsheet throws -- otherwise this ThreadLocal is left
+            // stuck true (PSM-004), which TableDataVSAScriptable/ViewsheetSandbox both read.
             ViewsheetSandbox.exportRefresh.set(false);
             box.get().setExportFormat(prevFormat);
          }
@@ -409,7 +454,9 @@ public class VSExportService {
          else {
             writeViewsheetExport(
                rvs, response.getOutputStream(), principal, format, previewPrintLayout, print, match,
-               expandSelections, current, bookmarks, csvConfig, excelToCSV);
+               expandSelections, current, bookmarks, onlyDataComponents, csvConfig, null,
+               response.getTableObserver(),
+               excelToCSV, exportAllTabbedCrosstab, response.isAuditExport());
          }
       }
       finally {
@@ -697,8 +744,8 @@ public class VSExportService {
          // export to excel.
          try(OutputStream out = new FileOutputStream(excelFile)) {
             writeViewsheetExport(rvs, out, principal, fmt, previewPrintLayout, print, match,
-               expandSelections,  current, bookmarks, onlyDataComponents, csvConfig, null, true,
-               false);
+               expandSelections,  current, bookmarks, onlyDataComponents, csvConfig, null, null, true,
+               false, true);
          }
 
          // export to csv. add the excel file to csv zip.
@@ -706,7 +753,7 @@ public class VSExportService {
             tempFile.write(out -> {
                writeViewsheetExport(rvs, out, principal, format,  previewPrintLayout, print,
                   false, expandSelections, current, bookmarks, onlyDataComponents, csvConfig,
-                     excelFile, true, false);
+                     excelFile, null, true, false, true);
             });
 
             response.setContentLength(tempFile.getLength());
@@ -721,7 +768,7 @@ public class VSExportService {
             writeViewsheetExport(
                     rvs, out, principal, format,  previewPrintLayout, print, match,
                     expandSelections, current, bookmarks, onlyDataComponents, csvConfig,
-                    null, false, exportAllTabbedCrosstab);
+                    null, null, false, exportAllTabbedCrosstab, true);
          });
 
          response.setContentLength(tempFile.getLength());
@@ -745,19 +792,26 @@ public class VSExportService {
    private void writeViewsheetExport(RuntimeViewsheet rvs, OutputStream out, Principal principal,
                                      int format, boolean previewPrintLayout, boolean print,
                                      boolean match, boolean expandSelections, boolean current,
-                                     String[] bookmarks, CSVConfig csvConfig,
-                                     boolean excelToCSV) throws Exception
+                                     String[] bookmarks, boolean onlyDataComponents,
+                                     CSVConfig csvConfig, File excelFile,
+                                     BiConsumer<String, TableLens> tableObserver,
+                                     boolean excelToCSV,
+                                     boolean exportAllTabbedTables)
+      throws Exception
    {
       writeViewsheetExport(rvs, out, principal, format, previewPrintLayout, print, match,
-         expandSelections, current, bookmarks, false, csvConfig, null, excelToCSV, false);
+         expandSelections, current, bookmarks, onlyDataComponents, csvConfig, excelFile,
+         tableObserver, excelToCSV, exportAllTabbedTables, true);
    }
 
    private void writeViewsheetExport(RuntimeViewsheet rvs, OutputStream out, Principal principal,
                                      int format, boolean previewPrintLayout, boolean print,
                                      boolean match, boolean expandSelections, boolean current,
                                      String[] bookmarks, boolean onlyDataComponents,
-                                     CSVConfig csvConfig, File excelFile, boolean excelToCSV,
-                                     boolean exportAllTabbedTables)
+                                     CSVConfig csvConfig, File excelFile,
+                                     BiConsumer<String, TableLens> tableObserver,
+                                     boolean excelToCSV,
+                                     boolean exportAllTabbedTables, boolean audit)
       throws Exception
    {
       if(format == FileFormatInfo.EXPORT_TYPE_SNAPSHOT) {
@@ -766,6 +820,14 @@ public class VSExportService {
       else {
          VSExporter exporter = AbstractVSExporter.getVSExporter(
                     format, PortalThemesManager.getColorTheme(), out, print, csvConfig);
+
+         // mirrors ExportControllerService: the guard is opt-in so the Viewer, Composer and
+         // scheduler exports are unchanged; the external-service routes ask for it through the config
+         if(csvConfig != null && csvConfig.isFailOnFailedQuery() &&
+            exporter instanceof AbstractVSExporter)
+         {
+            ((AbstractVSExporter) exporter).setFailOnFailedQuery(true);
+         }
 
          if(exporter instanceof ExcelVSExporter) {
             ((ExcelVSExporter) exporter).setExcelToCSV(excelToCSV);
@@ -776,8 +838,12 @@ public class VSExportService {
             ((CSVVSExporter) exporter).setExcelFile(excelFile);
          }
 
+         if(tableObserver != null && exporter instanceof AbstractVSExporter) {
+            ((AbstractVSExporter) exporter).setTableObserver(tableObserver);
+         }
+
          writeViewsheetExport(rvs, exporter, principal, match, expandSelections, current, bookmarks,
-            onlyDataComponents, previewPrintLayout);
+            onlyDataComponents, previewPrintLayout, audit);
       }
    }
 
@@ -791,6 +857,17 @@ public class VSExportService {
                                      boolean match, boolean expandSelections,
                                      boolean current, String[] bookmarks,
                                      boolean onlyDataComponents, boolean previewPrintLayout)
+      throws Exception
+   {
+      writeViewsheetExport(rvs, exporter, principal, match, expandSelections, current, bookmarks,
+         onlyDataComponents, previewPrintLayout, true);
+   }
+
+   private void writeViewsheetExport(RuntimeViewsheet rvs, VSExporter exporter, Principal principal,
+                                     boolean match, boolean expandSelections,
+                                     boolean current, String[] bookmarks,
+                                     boolean onlyDataComponents, boolean previewPrintLayout,
+                                     boolean audit)
       throws Exception
    {
       exporter.setExpandSelections(expandSelections);
@@ -812,8 +889,10 @@ public class VSExportService {
          throw new RuntimeException("Can not find viewsheet: " + rvs.getID());
       }
 
-      exporter.setLogExecution(true);
-      exporter.setLogExport(true);
+      // an internal render (ExportResponse.setAuditExport(false)) is not a requested export, so
+      // it leaves no execution or Export History record
+      exporter.setLogExecution(audit);
+      exporter.setLogExport(audit);
 
       // Bug #77609: dispose every sandbox created here (each bookmark box and the design-mode
       // export box), but only after write(). A print-layout PDF export renders its queued
@@ -913,7 +992,21 @@ public class VSExportService {
                }
                finally {
                   rbox.get().setViewsheet(originalViewsheet, false);
+                  // rvs.setViewsheet() (unlike the sandbox-level setViewsheet() call directly
+                  // above, which was deliberately passed resetRuntime=false) has no resetRuntime
+                  // parameter and unconditionally forces ViewsheetSandbox.resetRuntime() --
+                  // clearing parametersApplied even though the viewsheet content itself is back
+                  // to where it started. Left alone, the next input-assembly refresh
+                  // (VSInputService.refreshVS0 -> reset(clist), initing=true) would treat that as
+                  // "not yet initialized" and let applyParameterToInput() silently reapply a
+                  // stale VariableTable snapshot over a selection change that already landed
+                  // correctly -- same class of bug as #74220 (see markParametersApplied()'s own
+                  // javadoc), just triggered by this export swap instead of an undo/redo
+                  // restore. Restore the latch immediately after, exactly as
+                  // RuntimeViewsheet.restoreCheckpoint0() does for #74220.
+                  // (Redmine #76699 VFO-017 mechanism 2)
                   rvs.setViewsheet(originalViewsheet);
+                  rbox.get().markParametersApplied();
                }
             }
          }
@@ -960,8 +1053,20 @@ public class VSExportService {
       }
 
       rvs.getViewsheet().getRuntimeEntry().setProperty("keepAnnoVis", "true");
-      Viewsheet vs = rvs.getOriginalBookmark(bookmark, rvs.getEntry().getOrgID());
-      rvs.getViewsheet().getRuntimeEntry().setProperty("keepAnnoVis", null);
+      Viewsheet vs;
+
+      try {
+         vs = rvs.getOriginalBookmark(bookmark, rvs.getEntry().getOrgID());
+      }
+      finally {
+         rvs.getViewsheet().getRuntimeEntry().setProperty("keepAnnoVis", null);
+      }
+
+      if(vs == null) {
+         throw new MessageException("Cannot export bookmark '" + bookmark +
+                                    "': the bookmark state could not be found.");
+      }
+
       VSEventUtil.clearScale(vs);
       ViewsheetSandbox sandbox = new ViewsheetSandbox(vs, vmode, principal, false, rvs.getEntry());
       createdBoxes.add(sandbox);

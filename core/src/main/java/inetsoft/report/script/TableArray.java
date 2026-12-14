@@ -110,6 +110,13 @@ public class TableArray implements ArrayObject, ScriptArrayScope {
       // getMember via NamedCellRange -- Util.findColumn can never match them as
       // literal columns, so they must be reported present here too, otherwise the
       // reference resolves to undefined and indexing it (e.g. [row]) throws. (#75662)
+      //
+      // In strict mode a bare column that does not exist is reported present too, so
+      // getMember is reached and names the missing column instead of reading undefined.
+      if(strictMissing && !TableRow.isIntrinsic(id)) {
+         return true;
+      }
+
       if(id.indexOf('@') >= 0 || id.indexOf('?') >= 0 || id.indexOf(':') >= 0 ||
          id.indexOf("^_^") >= 0 || id.startsWith("*") ||
          id.startsWith("=") || id.startsWith("{"))
@@ -205,6 +212,31 @@ public class TableArray implements ArrayObject, ScriptArrayScope {
          id = Tool.replaceAll(id, "^_^", ":");
          range.setProcessCalc(calcArray);
          range.setBaseTableReference(isBaseTableReference());
+
+         if(strictMissing && range instanceof NamedCellRange) {
+            ((NamedCellRange) range).setStrictMissing(true);
+         }
+
+         // A lookup condition on a table referenced by name from a script (e.g.
+         // CAT["col? cond"], a worksheet or cube table reference) always evaluates
+         // strictly, independent of whether this table array itself is in
+         // strict-missing mode, so a condition that fails to evaluate fails the column
+         // loud instead of silently selecting every row of the looked-up table
+         // (#79226). A bare, condition-less reference is unaffected, and so is a
+         // condition on a self (non-by-name) array -- e.g. a calc-table data['col?cond']
+         // range, or FormulaFunctions.toArray() -- which keeps today's behavior (strict
+         // only when the owning table array is already a calc table, per the existing
+         // strictMissing check above); tests for that narrower scope already pin down
+         // its own, deliberately non-strict default (Bug #78685).
+         if(isBaseTableReference() && range instanceof NamedCellRange) {
+            NamedCellRange namedRange = (NamedCellRange) range;
+            String condition = namedRange.getCondition();
+
+            if(condition != null && !condition.isEmpty()) {
+               namedRange.setStrictMissing(true);
+            }
+         }
+
          boolean subtable = id.startsWith("*");
          Collection cells = range.getCells(getTable(), subtable);
 
@@ -263,6 +295,12 @@ public class TableArray implements ArrayObject, ScriptArrayScope {
          }
       }
       catch(Exception ex) {
+         // a strict lookup failure -- a missing column, or a condition that failed to
+         // evaluate -- is the error to report, not a value (#79226)
+         if(ex instanceof NamedCellRange.StrictLookupException) {
+            throw (NamedCellRange.StrictLookupException) ex;
+         }
+
          // a stalled table or one whose swap file is lost has no value to return, the failure
          // is not a script value (#77123, #77910)
          DataUnavailable.rethrow(ex);
@@ -482,6 +520,14 @@ public class TableArray implements ArrayObject, ScriptArrayScope {
    }
 
    /**
+    * Set whether a reference to a column that is not in a plain table should throw a
+    * named error instead of reading as empty. Default is off.
+    */
+   public void setStrictMissing(boolean strictMissing) {
+      this.strictMissing = strictMissing;
+   }
+
+   /**
     * Clear the cached data.
     */
    protected void clearCache() {
@@ -535,6 +581,7 @@ public class TableArray implements ArrayObject, ScriptArrayScope {
    private Class pType = Object.class; // property type
    private int min = 0;
    private boolean calcArray = false;
+   private boolean strictMissing = false;
 
    private static final Logger LOG =
       LoggerFactory.getLogger(TableArray.class);
