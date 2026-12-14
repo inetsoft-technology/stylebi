@@ -173,6 +173,10 @@ public abstract class VSObjectModel<T extends VSAssembly> {
          drillTip = ((DrillFilterVSAssembly) assembly).getDrillDescription();
       }
 
+      if(assembly instanceof VSAssembly && !(assembly instanceof Viewsheet)) {
+         activeStates = VSActiveStates.collect((VSAssembly) assembly, vs, rvs);
+      }
+
       // if it's a data tip view, the layout position may not be meaningful. it could
       // cause problem if the container is added to layout but children were not
       Point pos = assemblyInfo.getLayoutPosition() != null ? assemblyInfo.getLayoutPosition() :
@@ -543,6 +547,13 @@ public abstract class VSObjectModel<T extends VSAssembly> {
       return drillTip;
    }
 
+   /**
+    * The interaction states (drill filter, brush, zoom, exclusion) active on this component.
+    */
+   public List<ActiveStateModel> getActiveStates() {
+      return activeStates;
+   }
+
    public String toString() {
       return "{objectFormat:" + objectFormat + " " +
          "enabled:" + enabled + " " +
@@ -615,6 +626,7 @@ public abstract class VSObjectModel<T extends VSAssembly> {
    private boolean sheetMaxMode;
    private boolean hasDynamic;
    private String drillTip;
+   private List<ActiveStateModel> activeStates = new ArrayList<>();
    // The assembly's resolved modern-visualization state, not its mark. Resolving on the server keeps
    // the gate term (VizContext.of(VizMark), deleted in P6) in one place and one language; shipping
    // the raw mark would need the client to re-evaluate it and drift the moment that term goes.

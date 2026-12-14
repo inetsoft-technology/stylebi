@@ -356,3 +356,45 @@ main {
 .overflow-visible {
   overflow: visible;
 }
+
+// Clear all: the funnel with the count of active interaction states beside it
+.viewer-clear-all-button {
+  position: relative;
+  // the shared .viewer-toolbar-btn is a fixed 32px square with overflow hidden, which would clip
+  // the label and count
+  width: auto;
+  height: 26px;
+  align-self: center;
+  margin-left: 8px;
+  padding: 0 8px 0 6px;
+  white-space: nowrap;
+  // one pill, so the icon, label and count read as a single control rather than three items
+  border: 1px solid var(--inet-default-border-color, #cfcfcf);
+  border-radius: 13px;
+
+  &.icon-hover-bg:not([disabled]):hover::before {
+    inset: 1px;
+    border-radius: 12px;
+  }
+
+  .viewer-clear-all-label {
+    margin-left: 4px;
+    font-size: 12px;
+    vertical-align: middle;
+  }
+
+  .viewer-clear-all-badge {
+    display: inline-block;
+    min-width: 14px;
+    margin-left: 5px;
+    padding: 1px 4px;
+    border-radius: 7px;
+    background-color: var(--inet-primary-color, #1976d2);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 12px;
+    text-align: center;
+    vertical-align: middle;
+  }
+}

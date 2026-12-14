@@ -78,3 +78,37 @@
     --viz-corner-kebab-reserve: 54px;
   }
 }
+
+// Enlarged chart with no title lane: a labelled way back, left of the corner kebab (26px wide, 4px
+// inset). The lane spans the kebab's box so the button right-aligns to it; only the button takes
+// pointer events, so the chart under the rest stays clickable.
+.exit-max-mode-lane {
+  position: absolute;
+  display: flex;
+  justify-content: flex-end;
+  height: 26px;
+  pointer-events: none;
+
+  .exit-max-mode-button {
+    pointer-events: auto;
+    margin-right: 30px;
+    height: 26px;
+    padding: 0 10px 0 6px;
+    white-space: nowrap;
+    font-size: 12px;
+    line-height: 24px;
+    background-color: var(--inet-shell-surface-default);
+    border: 1px solid var(--inet-default-border-color);
+    border-radius: 13px;
+
+    i {
+      vertical-align: middle;
+      margin-right: 2px;
+    }
+
+    &:hover {
+      background-color: var(--inet-collapse-handle-hover-bg-color);
+    }
+  }
+}
+

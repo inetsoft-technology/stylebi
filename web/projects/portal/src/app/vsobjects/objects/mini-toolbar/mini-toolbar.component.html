@@ -18,11 +18,69 @@
 <div class="mini-toolbar"
   [class.hidden-mini-toolbar]="forceHide"
   [class.mini-toolbar--anchored]="kebabResident"
+  [class.mini-toolbar--pinned]="pinned && kebabResident"
   [class.mini-toolbar--corner]="cornerKebab"
+  [class.mini-toolbar--has-leading]="shownLeadingItems.length > 0"
   [style.top.px]="topY"
   [style.left.px]="leftPx"
   [style.z-index]="zIndex"
   [style.width.px]="anchorInTitleLane || cornerKebab ? width : null">
+  @if (shownLeadingItems.length > 0) {
+    <!-- State icons left of the strip. A sibling of the container, not inside it: the anchored
+         container is transparent until hover, and these stay visible. -->
+    <div class="mini-toolbar-leading" role="group" aria-label="Component State">
+      @for (item of shownLeadingItems; track item.id) {
+        @if(item.states?.length) {
+          <span class="mini-toolbar-chip">
+            <button type="button" class="btn btn-sm mini-toolbar-chip-body mini-toolbar-chip-body-solo"
+              [attr.aria-expanded]="statesOpen"
+              title="{{item.tooltip}}" (click)="onLeadingClick(item, $event)">
+              <i [class]="item.icon + ' icon-size-small'" aria-hidden="true"></i>
+              <span class="mini-toolbar-chip-text">{{chipText(item.states)}}</span>
+            </button>
+          </span>
+        }
+        @else if(item.label) {
+          <span class="mini-toolbar-chip mini-toolbar-chip-info" [class.mini-toolbar-chip-warning]="item.warning">
+            <button type="button" class="btn btn-sm mini-toolbar-chip-body mini-toolbar-chip-body-solo"
+              title="{{item.tooltip}}" (click)="onLeadingClick(item, $event)">
+              <i [class]="item.icon + ' icon-size-small'" aria-hidden="true"></i>
+              <span class="mini-toolbar-chip-text">{{item.label}}</span>
+            </button>
+          </span>
+        }
+        @else {
+        <button type="button" class="btn icon-hover-bg btn-sm mini-toolbar-leading-item"
+          [class.mini-toolbar-leading-warning]="item.warning"
+          [class.mini-toolbar-leading-static]="!item.actionId"
+          [attr.tabindex]="item.actionId ? null : -1"
+          [attr.aria-expanded]="item.states?.length ? statesOpen : null"
+          title="{{item.tooltip}}" (click)="onLeadingClick(item, $event)">
+          <i [class]="item.icon + ' icon-size-small'" aria-hidden="true"></i>
+          <span class="visually-hidden">{{item.tooltip}}</span>
+        </button>
+        }
+        @if(item.states?.length && statesOpen) {
+          <div class="mini-toolbar-states" role="dialog" aria-label="_#(Active filters)">
+            @for (state of item.states; track $index) {
+              <div class="mini-toolbar-state-row">
+                <span class="mini-toolbar-state-text" title="{{stateText(state)}}">{{stateText(state)}}</span>
+                <button type="button" class="btn btn-sm mini-toolbar-state-clear"
+                  title="_#(Clear)" (click)="clearState(state, $event)">
+                  <i class="close-thin-icon icon-size-small" aria-hidden="true"></i>
+                  <span class="visually-hidden">_#(Clear)</span>
+                </button>
+              </div>
+            }
+            @if(item.states.length > 1) {
+              <button type="button" class="btn btn-sm mini-toolbar-state-clear-all"
+                (click)="clearAllStates(item.states, $event)">_#(Clear all)</button>
+            }
+          </div>
+        }
+      }
+    </div>
+  }
   @if (showToolbarContainer) {
     <div
       class="mini-toolbar-container btn-toolbar" role="toolbar"
@@ -39,6 +97,7 @@
             <div class="btn-group mini-toolbar-button-group" role="group">
               @for (action of group.actions; track $index; let j = $index) {
                 @let label = action.label();
+                @let tip = action.tooltip?.() || label;
                 @let icon = action.icon();
                 @if (action.visible()) {
                   <button type="button" role="button"
@@ -46,7 +105,7 @@
                     [class.bg-white2]="!toolbarModern" [class.bd-gray]="!toolbarModern"
                     [class.bd-selected-cell]="isFocused(i, j)"
                     [disabled]="!action.enabled()" (click)="doAction(action, $event)"
-                    title="{{label}}">
+                    title="{{tip}}">
                     <i [class]="icon + ' icon-size-small'" aria-hidden="true"></i>
                     <span class="visually-hidden">{{label}}</span>
                   </button>

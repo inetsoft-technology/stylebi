@@ -44,11 +44,11 @@
     [style.width.px]="cardWidth"
     [style.height.px]="cardHeight"
     (onClick)="showPagingControl()">
-    @if (model.drillTip) {
+    @if (model.drillTip && !tipsInStrip) {
       <i [wTooltip]="model.drillTip" class="drill-filter-icon drill-tip"
       [class.move-down]="isTipOverlapToolbar()"></i>
     }
-    @if (showDCIcon) {
+    @if (showDCIcon && !tipsInStrip) {
       <i [wTooltip]="model.dateComparisonDescription"
         [style.color]="model.dateComparisonDefined && !model.appliedDateComparison ? 'red' : null"
         class="compare-icon date-comparison-tip" [style]="dateComparisonTipStyle"

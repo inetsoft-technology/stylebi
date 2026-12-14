@@ -954,3 +954,147 @@ describe("MiniToolbar rendered - classic strip keeps main's buttons, modern gets
       expect(rule).toContain("--inet-default-border-color: #e0e0e0");
    });
 });
+
+
+// State icons (Date Comparison, drill filter) drawn left of an anchored strip (#83896)
+describe("MiniToolbar leading items", () => {
+   const items = [
+      { id: "date-comparison", icon: "calendar-double-icon", tooltip: "Compared to last year",
+        warning: true, actionId: "chart date-comparison" },
+      { id: "drill-filter", icon: "chart-funnel-icon", tooltip: "Filtered by Region" }
+   ];
+
+   async function renderLeading(anchored: boolean, leadingItem = vi.fn(), extra: any = {}) {
+      const miniToolbarService = new MiniToolbarService(
+         { runOutsideAngular: (fn: () => any) => fn() } as any);
+
+      return render(MiniToolbar, {
+         providers: [
+            { provide: ContextProvider, useValue: { composer: false, vsWizard: false, binding: false } },
+            { provide: MiniToolbarService, useValue: miniToolbarService },
+            { provide: PopComponentService, useValue: { isPopComponentShow: () => false } }
+         ],
+         componentInputs: {
+            actions: { showingActions: [] } as any,
+            top: 10, left: 0, width: 300, assembly: "Chart1",
+            anchorInTitleLane: anchored,
+            leadingItems: items,
+            ...extra
+         },
+         on: { leadingItemClick: leadingItem }
+      });
+   }
+
+   it("draws the items, before the strip, only when anchored", async () => {
+      const { container } = await renderLeading(true);
+      const buttons = container.querySelectorAll(".mini-toolbar-leading .mini-toolbar-leading-item");
+      expect(buttons.length).toBe(2);
+      expect(buttons[0].getAttribute("title")).toBe("Compared to last year");
+      expect(buttons[0].classList.contains("mini-toolbar-leading-warning")).toBe(true);
+      expect(buttons[1].classList.contains("mini-toolbar-leading-static")).toBe(true);
+      expect(container.querySelector(".mini-toolbar--has-leading")).not.toBeNull();
+   });
+
+   it("has no pinned class at rest", async () => {
+      const { container } = await renderLeading(true);
+      expect(container.querySelector(".mini-toolbar--pinned")).toBeNull();
+   });
+
+   it("carries the pinned class when pinned and resident (click to pin)", async () => {
+      const { container } = await renderLeading(true, vi.fn(), { pinned: true });
+      expect(container.querySelector(".mini-toolbar--pinned")).not.toBeNull();
+   });
+
+   it("ignores pinned when the strip is not resident", async () => {
+      const { container } = await renderLeading(false, vi.fn(), { pinned: true });
+      expect(container.querySelector(".mini-toolbar--pinned")).toBeNull();
+   });
+
+   it("draws an item with a label as a chip that still emits its action", async () => {
+      const leadingItem = vi.fn();
+      const { container } = await renderLeading(true, leadingItem, {
+         leadingItems: [{ id: "date-comparison", icon: "calendar-double-icon", tooltip: "t",
+                          label: "Year over year", actionId: "chart date-comparison" }]
+      });
+      expect(container.querySelector(".mini-toolbar-chip-text").textContent).toBe("Year over year");
+
+      container.querySelector<HTMLElement>(".mini-toolbar-chip-body").click();
+      expect(leadingItem).toHaveBeenCalled();
+   });
+
+   it("draws nothing when the strip is not anchored", async () => {
+      const { container } = await renderLeading(false);
+      expect(container.querySelector(".mini-toolbar-leading")).toBeNull();
+      expect(container.querySelector(".mini-toolbar--has-leading")).toBeNull();
+   });
+
+   it("emits only for an item that carries an action", async () => {
+      const spy = vi.fn();
+      const { container } = await renderLeading(true, spy);
+      const buttons = container.querySelectorAll<HTMLElement>(".mini-toolbar-leading-item");
+      buttons[1].click();
+      expect(spy).not.toHaveBeenCalled();
+      buttons[0].click();
+      expect(spy).toHaveBeenCalledWith(items[0]);
+   });
+});
+
+
+describe("MiniToolbar state marker (#83893)", () => {
+   const states = [
+      { kind: "drill", text: "Year = 2023", scope: "dashboard" },
+      { kind: "brush", text: "Category = Tech", scope: "dashboard", source: "Chart1" }
+   ];
+
+   async function renderMarker(clear = vi.fn(), clearAll = vi.fn()) {
+      const miniToolbarService = new MiniToolbarService(
+         { runOutsideAngular: (fn: () => any) => fn() } as any);
+
+      return render(MiniToolbar, {
+         providers: [
+            { provide: ContextProvider, useValue: { composer: false, vsWizard: false, binding: false } },
+            { provide: MiniToolbarService, useValue: miniToolbarService },
+            { provide: PopComponentService, useValue: { isPopComponentShow: () => false } }
+         ],
+         componentInputs: {
+            actions: { showingActions: [] } as any,
+            top: 10, left: 0, width: 300, assembly: "Chart1", anchorInTitleLane: true,
+            leadingItems: [{ id: "states", icon: "chart-funnel-icon", tooltip: "x", states }]
+         },
+         on: { stateClear: clear, stateClearAll: clearAll }
+      });
+   }
+
+   it("opens a popover with one row per state and Clear all", async () => {
+      const { container, fixture } = await renderMarker();
+      expect(container.querySelector(".mini-toolbar-states")).toBeNull();
+
+      container.querySelector<HTMLElement>(".mini-toolbar-chip-body").click();
+      fixture.detectChanges();
+      expect(container.querySelectorAll(".mini-toolbar-state-row").length).toBe(2);
+      expect(container.querySelector(".mini-toolbar-state-clear-all")).not.toBeNull();
+   });
+
+   it("emits the state to clear, and all states for Clear all", async () => {
+      const clear = vi.fn();
+      const clearAll = vi.fn();
+      const { container, fixture } = await renderMarker(clear, clearAll);
+
+      container.querySelector<HTMLElement>(".mini-toolbar-chip-body").click();
+      fixture.detectChanges();
+      container.querySelectorAll<HTMLElement>(".mini-toolbar-state-clear")[1].click();
+      expect(clear).toHaveBeenCalledWith(states[1]);
+
+      fixture.detectChanges();
+      container.querySelector<HTMLElement>(".mini-toolbar-chip-body").click();
+      fixture.detectChanges();
+      container.querySelector<HTMLElement>(".mini-toolbar-state-clear-all").click();
+      expect(clearAll).toHaveBeenCalledWith(states);
+   });
+
+   it("shows the count on the chip, which has no x of its own: the popover clears", async () => {
+      const { container } = await renderMarker();
+      expect(container.querySelector(".mini-toolbar-chip-text").textContent).toContain("2");
+      expect(container.querySelector(".mini-toolbar-chip-clear")).toBeNull();
+   });
+});

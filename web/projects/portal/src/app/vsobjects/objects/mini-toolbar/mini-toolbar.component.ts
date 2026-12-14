@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import {
-   Component, ElementRef, HostListener, Input, OnChanges, OnDestroy, Optional, Self, SimpleChanges
+   Component, DoCheck, ElementRef, EventEmitter, HostListener, Input, Output, OnChanges, OnDestroy, Optional, Self, SimpleChanges
 } from "@angular/core";
 import { AssemblyActionGroup } from "../../../common/action/assembly-action-group";
 import { GuiTool } from "../../../common/util/gui-tool";
@@ -31,6 +31,8 @@ import { VSObjectModel } from "../../model/vs-object-model";
 import { MiniToolbarService } from "./mini-toolbar.service";
 import { FocusObjectEventModel } from "../../model/focus-object-event-model";
 import { ToolbarActionsHandler } from "../../toolbar-actions-handler";
+import { MiniToolbarLeadingItem } from "./mini-toolbar-leading-item";
+import { ActiveStateModel, stateLabel } from "../../interaction-states";
 
 
 /**
@@ -47,7 +49,7 @@ import { ToolbarActionsHandler } from "../../toolbar-actions-handler";
     styleUrls: ["mini-toolbar.component.scss"],
     imports: []
 })
-export class MiniToolbar implements OnChanges, OnDestroy {
+export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
    @Input() actions: AbstractVSActions<any>;
    @Input() miniToolbarActions: AssemblyActionGroup[];
    // Fallback for hosts that build miniToolbarActions directly rather than holding an
@@ -75,6 +77,15 @@ export class MiniToolbar implements OnChanges, OnDestroy {
    // Set by the host when the assembly has no usable lane, so the kebab sits inside its top-right
    // corner. Positioned like an anchored strip, but not in a lane.
    @Input() cornerKebab: boolean = false;
+   // State icons (Date Comparison, drill filter) drawn left of an anchored strip, always visible.
+   // Ignored unless the strip is anchored in a title lane on a device that can hover.
+   @Input() leadingItems: MiniToolbarLeadingItem[] = [];
+   /** A click on the chart pinned the strip open, as hover does until the pointer leaves. */
+   @Input() pinned: boolean = false;
+   @Output() leadingItemClick = new EventEmitter<MiniToolbarLeadingItem>();
+   @Output() stateClear = new EventEmitter<ActiveStateModel>();
+   @Output() stateClearAll = new EventEmitter<ActiveStateModel[]>();
+   statesOpen: boolean = false;
    @Input() visible: boolean = true;
    @Input() forceHide: boolean = false;
    @Input() set forceShow(value: boolean) {
@@ -134,6 +145,14 @@ export class MiniToolbar implements OnChanges, OnDestroy {
       if(changes["actions"] || changes["miniToolbarActions"] || changes["width"] ||
          changes["maxMode"])
       {
+         this.displayActions = this.getActions();
+      }
+   }
+
+   ngDoCheck(): void {
+      // The strip of a selection-driven assembly changes with state outside the inputs (a chart's
+      // selection); showingActions refills its list in place, so re-reading it is enough.
+      if(this.actions?.selectionDriven) {
          this.displayActions = this.getActions();
       }
    }
@@ -211,6 +230,57 @@ export class MiniToolbar implements OnChanges, OnDestroy {
     * (anchorInTitleLane) and not mobile. Mobile is served by the page-level mobile toolbar
     * (viewer-app's viewer-mobile-toolbar) instead, so it never gets a resident kebab here.
     */
+   get shownLeadingItems(): MiniToolbarLeadingItem[] {
+      return this.anchorInTitleLane && !this.mobileDevice && this.leadingItems ?
+         this.leadingItems : [];
+   }
+
+   /** The chip's text: the value of a single state, or a count when several are active. */
+   chipText(states: ActiveStateModel[]): string {
+      if(states.length === 1) {
+         return states[0].text;
+      }
+
+      return states.length + " _#(filters)";
+   }
+
+   stateText(state: ActiveStateModel): string {
+      return stateLabel(state) + ": " + state.text;
+   }
+
+   onLeadingClick(item: MiniToolbarLeadingItem, event: MouseEvent): void {
+      event.stopPropagation();
+
+      if(item.states?.length) {
+         this.statesOpen = !this.statesOpen;
+      }
+      else if(item.actionId) {
+         this.leadingItemClick.emit(item);
+      }
+   }
+
+   clearState(state: ActiveStateModel, event: MouseEvent): void {
+      event.stopPropagation();
+      this.stateClear.emit(state);
+      this.statesOpen = false;
+   }
+
+   clearAllStates(states: ActiveStateModel[], event: MouseEvent): void {
+      event.stopPropagation();
+      this.stateClearAll.emit(states);
+      this.statesOpen = false;
+   }
+
+   @HostListener("document:click", ["$event"])
+   onDocumentClick(event: MouseEvent): void {
+      if(this.statesOpen &&
+         !this.element.nativeElement.querySelector(".mini-toolbar-leading")
+            ?.contains(<Node> event.target))
+      {
+         this.statesOpen = false;
+      }
+   }
+
    get kebabResident(): boolean {
       return (this.anchorInTitleLane || this.cornerKebab) && !this.mobileDevice;
    }
@@ -385,6 +455,7 @@ export class MiniToolbar implements OnChanges, OnDestroy {
 
    @HostListener("window:keyup.esc", [])
    onKeyUp() {
+      this.statesOpen = false;
       const toolbar = this.element.nativeElement.querySelector(".mini-toolbar");
 
       if(window.getComputedStyle(toolbar).visibility == "hidden") {

@@ -27,6 +27,7 @@ import {
   EventEmitter,
   HostListener,
   Inject,
+  inject,
   Injector,
   Input,
   NgZone,
@@ -189,6 +190,8 @@ import { VSChartService } from "./objects/chart/services/vs-chart.service";
 import { AdhocFilterService } from "./objects/data-tip/adhoc-filter.service";
 import { DataTipInLayoutCheckResult } from "./objects/data-tip/data-tip-in-layout-check-result";
 import { DataTipService } from "./objects/data-tip/data-tip.service";
+import { HistorySelectionService } from "./objects/chart/history-selection.service";
+import { ActiveStateModel, clearStates, distinctStates } from "./interaction-states";
 import { PopComponentService } from "./objects/data-tip/pop-component.service";
 import { MiniToolbarService } from "./objects/mini-toolbar/mini-toolbar.service";
 import { NavigationKeys } from "./objects/navigation-keys";
@@ -458,6 +461,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    showAnnotations: boolean = false;
    isMetadata: boolean = false;
    undoEnabled: boolean = false;
+   private readonly historySelection = inject(HistorySelectionService);
    redoEnabled: boolean = false;
    maxMode: boolean = false;
    // the viewer zoom to restore when the enlarged object is restored
@@ -1500,11 +1504,13 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    previousPage(): void {
       if(this.undoEnabled && !this.maxMode) {
          this.viewsheetClient.sendEvent(UNDO_URI);
+         this.historySelection.stepped();
       }
    }
 
    nextPage(): void {
       this.viewsheetClient.sendEvent(REDO_URI);
+      this.historySelection.stepped();
    }
 
    editViewsheet(): void {
@@ -4147,6 +4153,26 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       return !this.redoEnabled;
    }
 
+   /**
+    * The interaction states (drill filter, brush, zoom, exclude) active on the modern components
+    * of the dashboard, each counted once.
+    */
+   get activeStates(): ActiveStateModel[] {
+      return distinctStates((this.vsInfo?.vsObjects || []).filter(o => o.vizModern));
+   }
+
+   get clearAllVisible(): boolean {
+      return !this.mobileDevice && !this.maxMode && this.activeStates.length > 0;
+   }
+
+   /**
+    * Returns every component to its authored state: clears the drill filter, brushes, zoom and
+    * exclusion. Selection lists and parameters are left as they are.
+    */
+   clearAllStates(): void {
+      clearStates(this.viewsheetClient, this.vsInfo.vsObjects, this.activeStates);
+   }
+
    isEditVisible(): boolean {
       return !this.embed && !this.isPermissionForbidden("Edit") && !this.mobileDevice &&
          !this.preview && !this.linkView && this.editable && !this.fullScreen;
@@ -4543,6 +4569,14 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
             visible: () => this.isPreviousPageVisible(),
             enabled: () => !this.isPreviousPageDisabled(),
             action: () => this.previousPage(),
+         },
+         {
+            id: () => "mobile clear all",
+            label: () => "_#(js:Clear all)",
+            icon: () => "filter-active-icon",
+            visible: () => this.activeStates.length > 0,
+            enabled: () => true,
+            action: () => this.clearAllStates(),
          },
          {
             id: () => "mobile next page",

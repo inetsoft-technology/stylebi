@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { ActiveStateModel } from "../interaction-states";
 import { TableDataPath } from "../../common/data/table-data-path";
 import { VSObjectType } from "../../common/data/vs-object-type";
 import { VSAnnotationModel } from "./annotation/vs-annotation-model";
@@ -76,6 +77,8 @@ export interface VSObjectModel {
    hasDynamic: boolean; // if this obj has Dynamic field, then can't open object-wizard-pane
    originalObjectFormat?: Partial<VSFormatModel>; // original format when editing the format model.
    drillTip?: string;
+   // interaction states (drill filter, brush, zoom, exclude) active on this component
+   activeStates?: ActiveStateModel[];
    vizModern: boolean;   // resolved server-side from the assembly's mark; not the org gate
    vizDark: boolean;     // never true unless vizModern is true
    vizDensity: string;   // resolved server-side from the assembly's dashboard; dense/compact/comfortable
