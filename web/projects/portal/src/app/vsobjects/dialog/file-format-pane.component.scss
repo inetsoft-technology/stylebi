@@ -30,3 +30,77 @@
   padding: 4px 8px;
   border-radius: var(--inet-radius-sm);
 }
+
+// Modern look (Modern visualization on): flat sections with a small uppercase heading, a white
+// bordered bookmark list and text actions. Classic keeps the rules above, unchanged.
+:host-context(.viz-shell) {
+  .file-format-pane__section {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: 0 0 4px;
+    margin-top: 12px;
+
+    > legend {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+      color: var(--inet-text-muted-color);
+      margin: 0 0 6px;
+      padding: 0;
+    }
+  }
+
+  .file-format-pane__section--bookmark {
+    margin-left: 8px;
+    margin-right: 8px;
+  }
+
+  .file-format-pane__bookmark-surface {
+    background: var(--inet-list-bg-color);
+    border: 1px solid var(--inet-list-border-color);
+    border-radius: var(--inet-radius-md);
+    padding: 4px;
+    min-height: 96px;
+
+    > [role=listitem] {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 8px;
+      border-radius: var(--inet-radius-sm);
+
+      &:not(.selected):hover {
+        background: var(--inet-list-hover-bg-color);
+      }
+    }
+  }
+
+  .file-format-pane__text-action {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+    color: inherit;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 2px;
+    font-weight: 500;
+    padding-left: 4px;
+    padding-right: 4px;
+    text-align: left;
+
+    &:hover:not(:disabled) {
+      color: var(--inet-link-hover-color);
+    }
+
+    &:disabled {
+      color: var(--inet-text-muted-color);
+      opacity: .6;
+    }
+  }
+
+  .form-check:has(:disabled) {
+    opacity: .55;
+  }
+}
