@@ -77,6 +77,7 @@ import inetsoft.web.wiz.binding.ChartBindingService;
 import inetsoft.web.wiz.BindingFieldSettings;
 import inetsoft.web.wiz.WizUtil;
 import inetsoft.web.wiz.model.*;
+import inetsoft.web.wiz.pairing.SheetAgentBroadcastService;
 import inetsoft.web.wiz.script.ScriptImageService;
 import inetsoft.web.wiz.viewsheet.AssemblyConditionService;
 import inetsoft.web.wiz.viewsheet.ConditionVocabulary;
@@ -2686,6 +2687,7 @@ public class WizVsService {
                   if(wsEntry != null) {
                      engine.setSheet(wsEntry, ws, user, true);
                      wsModified = true;
+                     refreshOtherRuntimes(wsEntry, user, rvs, applyWarnings);
                   }
 
                   // Update VS assembly to use pre-aggregated columns
@@ -2868,6 +2870,7 @@ public class WizVsService {
             if(wsModified && originWs != null && wsEntry != null) {
                try {
                   engine.setSheet(wsEntry, originWs, user, true);
+                  refreshOtherRuntimes(wsEntry, user, rvs, new ArrayList<>());
                }
                catch(Exception rollbackEx) {
                   LOG.warn("Failed to rollback worksheet during error recovery: {}",
@@ -7276,6 +7279,32 @@ public class WizVsService {
    }
 
    private final ViewsheetService viewsheetService;
+   /**
+    * After the base worksheet was rewritten in place, refresh the caller's other open runtimes on
+    * it (Bug #83967): each holds its own copy of the worksheet and cached per-assembly data, so
+    * without this a chart opened before the write keeps computing over the old worksheet. The
+    * runtime being edited is excluded; the caller reloads it itself. Runtimes that could not be
+    * refreshed are reported as warnings.
+    */
+   void refreshOtherRuntimes(AssetEntry wsEntry, Principal user, RuntimeViewsheet current,
+                             List<ApplyWarning> warnings)
+   {
+      ConnectedViewsheetRefresher.Result refresh = ConnectedViewsheetRefresher.refresh(
+         viewsheetService, broadcast, wsEntry, user, Set.of(current.getID()));
+
+      if(!refresh.stale().isEmpty()) {
+         warnings.add(new ApplyWarning("worksheetRefresh",
+            "The worksheet changed but these open viewsheets could not be refreshed and may still " +
+               "show the old data: " + String.join(", ", refresh.stale())));
+      }
+   }
+
+   @Autowired(required = false)
+   public void setBroadcast(SheetAgentBroadcastService broadcast) {
+      this.broadcast = broadcast;
+   }
+
+   private SheetAgentBroadcastService broadcast;
    private final AssetRepository engine;
    private final SecurityEngine securityEngine;
    private final SyncInfoHandler syncInfoHandler;
