@@ -68,7 +68,7 @@ export interface RunColumnOption {
 @Component({
    selector: "rich-title-run-pane",
    templateUrl: "rich-title-run-pane.component.html",
-   styleUrls: ["rich-title-run-pane.component.scss"],
+   styleUrls: ["rich-title-warning-line.scss", "rich-title-run-pane.component.scss"],
    imports: [
       DynamicComboBox, FontPane, FormattingPane, NgTemplateOutlet, RichTitleColorField,
       RichTitleBadgeColorField

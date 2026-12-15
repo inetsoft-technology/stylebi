@@ -31,9 +31,10 @@ import { VSConditionDialog } from "../vs-condition-dialog.component";
 import { BadgeColors, RichTitleBadgeColorField } from "./rich-title-badge-color-field.component";
 import { RichTitleColorField } from "./rich-title-color-field.component";
 import {
-   RichTitleCellDraft, RichTitleDraft, RichTitleRuleDraft, RichTitleRunDraft,
+   RichTitleCellDraft, RichTitleDraft, RichTitleFinding, RichTitleRuleDraft, RichTitleRunDraft,
    RichTitleRunPreview, RichTitleTone
 } from "./rich-title-draft";
+import { findingText } from "./rich-title-checks";
 import { capMessage, RICH_TITLE_CAPS } from "./rich-title-draft-ops";
 import {
    addRule, colourAloneHint, deleteRule, driverField, insertDirectionSymbol, insertStateBadge,
@@ -46,7 +47,7 @@ const DRIVER = "Driver";
 @Component({
    selector: "rich-title-highlight-pane",
    templateUrl: "rich-title-highlight-pane.component.html",
-   styleUrls: ["rich-title-highlight-pane.component.scss"],
+   styleUrls: ["rich-title-warning-line.scss", "rich-title-highlight-pane.component.scss"],
    imports: [FontPane, RichTitleColorField, RichTitleBadgeColorField, VSConditionDialog]
 })
 export class RichTitleHighlightPane {
@@ -56,6 +57,7 @@ export class RichTitleHighlightPane {
    @Input() tones: RichTitleTone[] = [];
    @Input() dark: boolean = false;
    @Input() preview: RichTitleRunPreview | null = null;
+   @Input() findings: RichTitleFinding[] = [];
    @Input() runtimeId: string;
    @Input() objectId: string;
    @Input() variableValues: string[] = [];
@@ -102,6 +104,25 @@ export class RichTitleHighlightPane {
    get driverLine(): string {
       const text = this.preview?.driverText;
       return text == null ? "_#(js:Driver is empty)" : "_#(js:Driver now:) " + text;
+   }
+
+   readonly findingText = findingText;
+   private readonly ruleKeys = new WeakMap<object, number>();
+   private ruleCount = 0;
+
+   ruleKey(rule: RichTitleRuleDraft): number {
+      let key = this.ruleKeys.get(rule);
+
+      if(key === undefined) {
+         key = ++this.ruleCount;
+         this.ruleKeys.set(rule, key);
+      }
+
+      return key;
+   }
+
+   ruleFindings(rule: RichTitleRuleDraft): RichTitleFinding[] {
+      return (this.findings || []).filter(f => f.rule != null && f.rule === rule.name);
    }
 
    select(rule: RichTitleRuleDraft): void {

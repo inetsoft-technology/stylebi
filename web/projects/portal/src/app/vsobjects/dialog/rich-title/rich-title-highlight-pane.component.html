@@ -98,9 +98,15 @@
           <label for="rich-title-rule-font-mode">_#(js:Font)</label>
         </div>
         @if (rule.font) {
-          @for (owner of [rule]; track owner) {
+          @for (owner of [rule]; track ruleKey(owner)) {
             <font-pane [fontModel]="owner.font" (onFontChange)="changed.emit()"></font-pane>
           }
+        }
+        @for (finding of ruleFindings(rule); track $index) {
+          <div class="rich-title-field-note small" role="note">
+            <span class="rich-title-warn-glyph" aria-hidden="true"></span>
+            <span>{{findingText(finding)}}</span>
+          </div>
         }
       </div>
     }

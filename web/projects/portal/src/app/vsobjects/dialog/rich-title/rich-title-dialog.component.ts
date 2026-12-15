@@ -32,8 +32,9 @@ import { VSRichTitle } from "../../objects/title/vs-rich-title.component";
 import {
    RichTitleCellDraft, RichTitleColumnDraft, RichTitleDraft, RichTitlePreviewModel,
    RichTitlePreviewOverrides, RichTitlePreviewRequest, RichTitleRunDraft, RichTitleRunPreview,
-   RichTitleRunType, RichTitleTone
+   RichTitleRunType, RichTitleTextValue, RichTitleTone
 } from "./rich-title-draft";
+import { hasClientNotes, missingFontText } from "./rich-title-checks";
 import {
    addColumn, addRow, addRun, canMoveRun, capMessage, coveringCell, deleteColumn, deleteRow,
    deleteRun, isInfoSymbol, moveRun, RICH_TITLE_CAPS, rowEntries, RowEntry
@@ -46,6 +47,7 @@ import { RichTitleTitlePane } from "./rich-title-title-pane.component";
 
 const PREVIEW_URI = "../api/composer/vs/rich-title/preview/";
 const TONES_URI = "../api/composer/vs/rich-title/tones";
+const TEXT_VALUES_URI = "../api/composer/vs/rich-title/text-values/";
 const PREVIEW_DELAY = 400;
 
 export interface RichTitleDialogResult {
@@ -83,6 +85,9 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    @Output() onCancel = new EventEmitter<void>();
 
    tones: RichTitleTone[] = [];
+   textValues: RichTitleTextValue[] = [];
+   readonly structureMarkTitle =
+      "_#(js:Font, character or expression warnings: select the run.)";
    selected: RichTitleSelection = null;
    selectedColumn: number = -1;
    preview: RichTitlePreviewModel = null;
@@ -116,7 +121,34 @@ export class RichTitleDialog implements OnInit, OnDestroy {
          headers: new HttpHeaders({ "X-Requested-With": "XMLHttpRequest" })
       }).pipe(catchError(() => of([] as RichTitleTone[])))
          .subscribe(tones => this.tones = tones || []));
+      this.subscription.add(this.http.get<RichTitleTextValue[]>(this.textValuesUri(), {
+         headers: new HttpHeaders({ "X-Requested-With": "XMLHttpRequest" })
+      }).pipe(catchError(() => of([] as RichTitleTextValue[])))
+         .subscribe(values => this.textValues = values || []));
       this.edited();
+   }
+
+   private textValuesUri(): string {
+      return TEXT_VALUES_URI + Tool.encodeURIPath(this.objectId) + "/" +
+         Tool.byteEncode(this.runtimeId);
+   }
+
+   hasWarnings(run: RichTitleRunDraft): boolean {
+      return !!this.previewOf(run)?.findings?.length || hasClientNotes(run);
+   }
+
+   selectFromPane(event: { run: RichTitleRunDraft, focus: boolean }): void {
+      const cell = this.draft.cells.find(c => c.runs.includes(event.run));
+
+      if(!cell) {
+         return;
+      }
+
+      this.selectRun(cell, event.run);
+
+      if(event.focus) {
+         afterNextRender(() => this.runPane?.focusValue(), { injector: this.injector });
+      }
    }
 
    get dark(): boolean {
@@ -201,6 +233,11 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    get scriptNote(): boolean {
       return this.scriptSetsTitle && !this.draft.cells.some(
          c => c.runs.some(r => r.id === "title" && r.type !== "symbol"));
+   }
+
+   get titleFontNote(): string | null {
+      const family = this.preview?.missingTitleFont;
+      return family ? missingFontText(family, true) : null;
    }
 
    get tooTallNote(): string {

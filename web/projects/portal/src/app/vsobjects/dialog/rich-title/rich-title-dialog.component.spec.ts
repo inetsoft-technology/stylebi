@@ -80,6 +80,7 @@ function previewModel(width: number, extra: Partial<RichTitlePreviewModel> = {})
 describe("RichTitleDialog", () => {
    const PREVIEW = "../api/composer/vs/rich-title/preview/";
    const TONES_URL = "../api/composer/vs/rich-title/tones";
+   const TEXT_VALUES = "../api/composer/vs/rich-title/text-values/";
    const URL = PREVIEW + "Chart1/" + Tool.byteEncode("rt/1.a");
    let comp: ComponentFixture<RichTitleDialog>;
    let dialog: RichTitleDialog;
@@ -1056,6 +1057,100 @@ describe("RichTitleDialog", () => {
       expect((dialog.selected as any).run.foreground).toBe("tone:good");
       expect(comp.nativeElement.querySelector(".rich-title-preview-error")).toBeNull();
       settle();
+   });
+
+   it("fetchesTextValuesOnOpen", () => {
+      create();
+      const reqs = http.match(r => r.url.includes("/rich-title/text-values/"));
+      expect(reqs.length).toBe(1);
+      expect(reqs[0].request.method).toBe("GET");
+      expect(reqs[0].request.url).toBe(TEXT_VALUES + "Chart1/" + Tool.byteEncode("rt/1.a"));
+      expect(reqs[0].request.headers.get("X-Requested-With")).toBe("XMLHttpRequest");
+      const values = [{ name: "Text3", label: "Sum(Amount)", hidden: false }];
+      reqs[0].flush(values);
+      settle();
+      expect(dialog.textValues).toEqual(values);
+      dialog.selectRun(dialog.draft.cells[0], dialog.draft.cells[0].runs[0]);
+      comp.detectChanges();
+      const pane = comp.debugElement.query(By.directive(RichTitleRunPane)).componentInstance;
+      expect(pane.textValues).toEqual(values);
+      expect(pane.objectId).toBe("Chart1");
+   });
+
+   it("a failed text value request leaves the list empty", () => {
+      create();
+      http.expectOne(r => r.url.includes("/rich-title/text-values/"))
+         .flush("boom", { status: 500, statusText: "Server Error" });
+      settle();
+      expect(dialog.textValues).toEqual([]);
+      expect(comp.nativeElement.querySelector(".rich-title-preview-error")).toBeNull();
+   });
+
+   it("marksRunsWithWarnings", () => {
+      const draft = fixture();
+      draft.cells[0].runs = [run("a", "Sales"), run("b", "▲"), run("c", "plain")];
+      create(true, draft);
+      settle(previewModel(1, {
+         runs: [
+            {
+               id: "a", match: null, driverType: null, driverText: null,
+               findings: [{ kind: "FONT", field: "FONT", family: "Roboto" }]
+            },
+            { id: "c", match: null, driverType: null, driverText: null, findings: [] }
+         ]
+      }));
+      const entries: HTMLElement[] =
+         Array.from(comp.nativeElement.querySelectorAll(".rich-title-run-entry"));
+      const marked = (label: string) => entries.find(e => e.textContent.includes(label));
+      const first = marked("Sales");
+      const second = marked("▲");
+      const third = marked("plain");
+      expect(first.querySelector(".rich-title-run-mark").textContent).toBe("!");
+      expect(first.querySelector(".rich-title-run-mark").getAttribute("aria-hidden"))
+         .toBe("true");
+      expect(first.querySelector(".visually-hidden").textContent.trim())
+         .toBe("_#(js:has warnings)");
+      expect(first.querySelector(".visually-hidden").textContent.startsWith(" ")).toBe(true);
+      expect(first.title)
+         .toBe("_#(js:Font, character or expression warnings: select the run.)");
+      expect(second.querySelector(".rich-title-run-mark")).not.toBeNull();
+      expect(second.title).not.toBe("");
+      expect(third.querySelector(".rich-title-run-mark")).toBeNull();
+      expect(third.hasAttribute("title")).toBe(false);
+   });
+
+   it("notesAMissingTitleFont", () => {
+      create();
+      settle();
+      const note = () => Array.from<HTMLElement>(
+         comp.nativeElement.querySelectorAll(".rich-title-preview-note"))
+         .find(n => n.textContent.includes("_#(js:This server doesn't have the title font)"));
+      expect(note()).toBeUndefined();
+      dialog.edited();
+      settle(previewModel(1, { missingTitleFont: "Roboto" }));
+      expect(note().textContent.trim()).toBe("_#(js:This server doesn't have the title font) " +
+         "Roboto. _#(js:Exports use a fallback font, so widths, ellipsis and height may differ from the screen.)");
+   });
+
+   it("selectRunFocuses", () => {
+      create();
+      settle();
+      const cell1 = dialog.draft.cells[2];
+      dialog.selectRun(cell1, cell1.runs[0]);
+      comp.detectChanges();
+      const runPane = comp.debugElement.query(By.directive(RichTitleRunPane)).componentInstance;
+      const focus = vi.spyOn(dialog.runPane, "focusValue");
+      runPane.selectRun.emit({ run: cell1.runs[1], focus: false });
+      comp.detectChanges();
+      expect((dialog.selected as any).run).toBe(cell1.runs[1]);
+      expect(focus).not.toHaveBeenCalled();
+      const other = dialog.draft.cells[3];
+      runPane.selectRun.emit({ run: other.runs[0], focus: true });
+      expect(focus).not.toHaveBeenCalled();
+      comp.detectChanges();
+      expect((dialog.selected as any).run).toBe(other.runs[0]);
+      expect((dialog.selected as any).cell).toBe(other);
+      expect(focus).toHaveBeenCalledTimes(1);
    });
 
    it("dark comes from the preview", () => {

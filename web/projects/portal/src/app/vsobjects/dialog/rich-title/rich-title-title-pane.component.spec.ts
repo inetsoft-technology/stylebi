@@ -74,6 +74,22 @@ describe("RichTitleTitlePane", () => {
       expect(sentence().placeholder).toBe("");
    });
 
+   it("showsTheSpokenSentenceError", () => {
+      create();
+      const error = () => comp.nativeElement.querySelector(".rich-title-field-note");
+      expect(error()).toBeNull();
+      pane.altTextError = "Unknown name x";
+      comp.detectChanges();
+      expect(error().textContent.trim())
+         .toBe("_#(js:This expression failed:) Unknown name x");
+      pane.altTextError = "";
+      comp.detectChanges();
+      expect(error().textContent.trim()).toBe("_#(js:The expression failed.)");
+      pane.altTextError = null;
+      comp.detectChanges();
+      expect(error()).toBeNull();
+   });
+
    it("clearing stores null", () => {
       create(d => d.altText = "Old");
       type("($4.82M) Umsatz \\ ok");

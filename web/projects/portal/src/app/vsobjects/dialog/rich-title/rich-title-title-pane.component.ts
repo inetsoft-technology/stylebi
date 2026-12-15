@@ -16,18 +16,26 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { Component, EventEmitter, Input, Output } from "@angular/core";
+import { findingText } from "./rich-title-checks";
 import { RichTitleDraft } from "./rich-title-draft";
 
 @Component({
    selector: "rich-title-title-pane",
    templateUrl: "rich-title-title-pane.component.html",
-   styleUrls: ["rich-title-title-pane.component.scss"]
+   styleUrls: ["rich-title-warning-line.scss", "rich-title-title-pane.component.scss"]
 })
 export class RichTitleTitlePane {
    @Input() draft: RichTitleDraft;
    // the generated sentence, shown while the field is empty
    @Input() spoken: string | null = null;
+   // "" is a failure with no message
+   @Input() altTextError: string | null = null;
    @Output() changed = new EventEmitter<void>();
+
+   get errorText(): string | null {
+      return this.altTextError == null ? null : findingText(
+         { kind: "SCRIPT", field: "VALUE", message: this.altTextError });
+   }
 
    setAltText(text: string): void {
       this.draft.altText = text == null || text.trim() === "" ? null : text;

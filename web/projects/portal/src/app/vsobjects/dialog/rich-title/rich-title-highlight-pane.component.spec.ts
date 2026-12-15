@@ -30,6 +30,7 @@ import { RichTitleColorField } from "./rich-title-color-field.component";
 import {
    RichTitleCellDraft, RichTitleDraft, RichTitleRuleDraft, RichTitleRunDraft, RichTitleRunPreview
 } from "./rich-title-draft";
+import { findingText } from "./rich-title-checks";
 import { capMessage } from "./rich-title-draft-ops";
 import { RichTitleHighlightPane } from "./rich-title-highlight-pane.component";
 import { driverField, insertDirectionSymbol, insertStateBadge } from "./rich-title-rule-ops";
@@ -489,6 +490,55 @@ describe("RichTitleHighlightPane", () => {
       expect(pane.run.highlights[0].font).toBeNull();
       expect(comp.nativeElement.querySelector("font-pane")).toBeNull();
       expect(changed).toBe(2);
+   });
+
+   it("ruleFindingsShowUnderTheRuleFont", () => {
+      const font = {
+         fontFamily: "Roboto", fontSize: "14", fontStyle: "normal", fontUnderline: "normal",
+         fontStrikethrough: "normal", fontWeight: "bold"
+      } as FontInfo;
+      const behind = { ...rule("Behind", [cond(LESS_THAN, 0)]), font };
+      const view: RichTitleRunPreview = {
+         ...preview(null),
+         findings: [
+            { kind: "FONT", field: "RULE", rule: "Behind", family: "Roboto" },
+            { kind: "FONT", field: "FONT", family: "Arial" }
+         ]
+      };
+      create(textRun("r1", [rule("Ahead"), behind]), [], view);
+      pane.findings = view.findings;
+      comp.detectChanges();
+      const notes = () => Array.from<HTMLElement>(
+         comp.nativeElement.querySelectorAll(".rich-title-field-note")).map(n => n.textContent.trim());
+      expect(notes()).toEqual([]);
+      rows()[1].click();
+      comp.detectChanges();
+      expect(notes()).toEqual([findingText(view.findings[0])]);
+      expect(notes()[0]).toContain("Roboto");
+      rows()[0].click();
+      comp.detectChanges();
+      expect(notes()).toEqual([]);
+      pane.findings = null;
+      rows()[1].click();
+      comp.detectChanges();
+      expect(notes()).toEqual([]);
+   });
+
+   it("theFontPaneIsRecreatedPerRule", () => {
+      const font = () => ({
+         fontFamily: "Roboto", fontSize: "14", fontStyle: "normal", fontUnderline: "normal",
+         fontStrikethrough: "normal", fontWeight: "bold"
+      } as FontInfo);
+      create(textRun("r1", [
+         { ...rule("A"), font: font() }, { ...rule("B"), font: font() }
+      ]));
+      const first = comp.debugElement.query(By.directive(FontPane)).componentInstance;
+      expect(first.fontModel).toBe(pane.run.highlights[0].font);
+      rows()[1].click();
+      comp.detectChanges();
+      const second = comp.debugElement.query(By.directive(FontPane)).componentInstance;
+      expect(second).not.toBe(first);
+      expect(second.fontModel).toBe(pane.run.highlights[1].font);
    });
 
    it("theButtonsEditTheSelectedRule", async () => {
