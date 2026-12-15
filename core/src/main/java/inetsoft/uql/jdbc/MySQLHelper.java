@@ -41,6 +41,35 @@ public class MySQLHelper extends SQLHelper {
    }
 
    /**
+    * Bug #83008: MySQL and MariaDB keep one more (truncated) digit of a DECIMAL division inside
+    * a WHERE than the SELECT list shows (CAST(id AS DECIMAL(12,4)) / 3 is 0.33333333 in the
+    * select list and 0.333333333 in a condition), so the double of the cell never equals it.
+    */
+   @Override
+   public boolean isCastToDoubleSupported() {
+      return true;
+   }
+
+   /**
+    * The plain comparison is kept as an OR branch, see
+    * {@link SQLHelper#isCastToDoubleAlongsidePlain()}.
+    */
+   @Override
+   public boolean isCastToDoubleAlongsidePlain() {
+      return true;
+   }
+
+   /**
+    * Write an expression as the double of its text: the text of a DECIMAL is rounded to the
+    * declared scale as in the select list, and "+ 0e0" turns it into a double on every version
+    * (CAST(x AS DOUBLE) is a syntax error before MySQL 8.0.17).
+    */
+   @Override
+   protected String castToDoubleSql(String str) {
+      return "(CAST(" + str + " AS CHAR)+0e0)";
+   }
+
+   /**
     * Check if a word is a keyword.
     * @param word the specified keyword.
     * @return <tt>true</tt> is a keyword, <tt>false</tt> otherwise.

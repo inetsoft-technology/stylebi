@@ -297,19 +297,22 @@ public class JDBCHandler extends XHandler {
     * Get the value a Double is bound with, given the type the database reports for the
     * parameter. PostgreSQL widens a REAL operand to double precision for a comparison with a
     * double parameter, and then 0.1 (the item of a selection list on a REAL expression) never
-    * equals 0.1f. If the parameter is a REAL, a Double that is exactly the decimal text of a
-    * Float is bound as that Float, so that the comparison is made in REAL space (bug #83883).
-    * Any other value, a non-REAL or unknown parameter type, or another database keeps the Double.
+    * equals 0.1f. SQL Server does the same, and reports REAL as the parameter type for every
+    * comparison operator. If the parameter is a REAL, a Double that is exactly the decimal text
+    * of a Float is bound as that Float, so that the comparison is made in REAL space (bugs
+    * #83883 PostgreSQL, #83951 SQL Server). Any other value, a non-REAL or unknown parameter
+    * type, or another database keeps the Double.
     *
-    * @param val        the value to bind.
-    * @param meta       the parameter metadata, may be null.
-    * @param idx        the parameter index.
-    * @param postgreSql true if the database is PostgreSQL.
+    * @param val             the value to bind.
+    * @param meta            the parameter metadata, may be null.
+    * @param idx             the parameter index.
+    * @param widensRealOperand true if the database (PostgreSQL, SQL Server) widens a REAL
+    *                        operand to double when it is compared with a double parameter.
     */
    static Object bindDoubleAsReal(Object val, ParameterMetaData meta, int idx,
-                                  boolean postgreSql)
+                                  boolean widensRealOperand)
    {
-      if(!postgreSql || meta == null || !(val instanceof Double d) || !Double.isFinite(d)) {
+      if(!widensRealOperand || meta == null || !(val instanceof Double d) || !Double.isFinite(d)) {
          return val;
       }
 
@@ -1475,8 +1478,10 @@ public class JDBCHandler extends XHandler {
                                  bindVal = bindFloat(val, paramMeta, inIdx);
                               }
                               // a Double the database types as REAL is bound as the Float it
-                              // is the text of (bug #83883)
-                              else if(!isproc && val instanceof Double && isPostgres()) {
+                              // is the text of (bugs #83883, #83951)
+                              else if(!isproc && val instanceof Double &&
+                                 (isPostgres() || isSqlServer()))
+                              {
                                  if(!paramMetaLoaded) {
                                     paramMeta = getParameterMetaData(stmt);
                                     paramMetaLoaded = true;
@@ -2316,6 +2321,10 @@ public class JDBCHandler extends XHandler {
 
    private boolean isPostgres() {
       return xds.getDatabaseType() == JDBCDataSource.JDBC_POSTGRESQL;
+   }
+
+   private boolean isSqlServer() {
+      return xds.getDatabaseType() == JDBCDataSource.JDBC_SQLSERVER;
    }
 
    /**

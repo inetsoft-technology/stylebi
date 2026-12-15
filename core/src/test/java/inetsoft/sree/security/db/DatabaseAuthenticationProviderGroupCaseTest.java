@@ -174,9 +174,13 @@ class DatabaseAuthenticationProviderGroupCaseTest {
          p.setDriverAvailable(d -> true);
          p.setDriverSupplier(d -> (Driver) Class.forName(DRIVER).getConstructor().newInstance());
          provider = p;
-         p.getCache(true).load();
+         // A load already running before the patch above swallows a single trigger and the
+         // scheduled retry is 60 s away, so ask again on every poll.
          Awaitility.await().atMost(Duration.ofMinutes(1)).pollInterval(Duration.ofMillis(100))
-            .until(p::isCacheInitialized);
+            .until(() -> {
+               p.getCache(true);
+               return p.isCacheInitialized();
+            });
 
          Permission adm = new Permission();
          adm.setGroupGrantsForOrg(ResourceAction.READ, Set.of("ADMINS"), org);

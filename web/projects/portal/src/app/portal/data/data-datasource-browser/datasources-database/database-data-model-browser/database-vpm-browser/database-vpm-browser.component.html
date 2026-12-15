@@ -34,7 +34,8 @@
                                    [searchQuery]="searchQuery" [searchVisible]="searchVisible"
                                    (onAddVPM)="addModel()"
                                    (onDeleteSelected)="deleteSelected()"
-                                   (onToggleSelection)="toggleSelectionState()" (onSearch)="search($event)">
+                                   (onToggleSelection)="toggleSelectionState()" (onSearch)="search($event)"
+                                   (onRefresh)="refreshList()">
       </database-data-model-toolbar>
     </div>
     @if (searchView) {

@@ -230,6 +230,20 @@ export class DatabaseVPMBrowserComponent implements OnDestroy, OnInit {
    }
 
    /**
+    * Refresh the list on user request, so that changes made elsewhere become visible. The
+    * selection is cleared because the selected items refer to the list being replaced, and an
+    * active search is re-run so the search results stay consistent.
+    */
+   refreshList(): void {
+      this.selectedItems = [];
+      this.refreshModels().then(() => {
+         if(this.searchView && !!this.currentSearchQuery) {
+            this.search(this.currentSearchQuery);
+         }
+      });
+   }
+
+   /**
     * Send request to refresh vpms.
     */
    protected refreshModels(): Promise<void> {

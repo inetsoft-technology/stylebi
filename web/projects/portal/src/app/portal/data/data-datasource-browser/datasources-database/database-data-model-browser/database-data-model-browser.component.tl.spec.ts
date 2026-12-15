@@ -57,6 +57,7 @@
 import { CommonModule } from "@angular/common";
 import { HttpClientTestingModule, HttpTestingController } from "@angular/common/http/testing";
 import { NO_ERRORS_SCHEMA } from "@angular/core";
+import { By } from "@angular/platform-browser";
 import { TestBed } from "@angular/core/testing";
 import { ActivatedRoute, convertToParamMap, Router } from "@angular/router";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
@@ -924,5 +925,75 @@ describe("DatabaseDataModelBrowserComponent - setShowDetailsItem - details panel
       comp.setShowDetailsItem(item);
 
       expect(comp.showDetailsItem).toBeNull();
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Group 17 - refreshList: user-requested refresh [Bug #83847]
+// ---------------------------------------------------------------------------
+
+describe("DatabaseDataModelBrowserComponent - refreshList - user-requested refresh [Group 17]", () => {
+
+   afterEach(() => {
+      TestBed.inject(HttpTestingController).verify();
+   });
+
+   it("should refetch the browse endpoint with the current database and folder", async () => {
+      const { fixture, httpMock } = await renderBrowser();
+      const comp = fixture.componentInstance;
+      comp.databaseName = "TestDB";
+      comp.folderName = "FolderA";
+
+      comp.refreshList();
+
+      const req = httpMock.expectOne(r => r.url.includes("dataModel/browse"));
+      expect(req.request.params.get("database")).toBe("TestDB");
+      expect(req.request.params.get("folder")).toBe("FolderA");
+      req.flush({
+         listModel: { items: [createPhysical({ name: "NewView" })], editable: true },
+         dbEditable: true,
+         dateFormat: "yyyy-MM-dd HH:mm:ss",
+      });
+
+      await waitFor(() => expect(comp.models.map(m => m.name)).toEqual(["NewView"]));
+   });
+
+   it("should clear the selection because the selected items belong to the replaced list", async () => {
+      const { fixture, httpMock } = await renderBrowser();
+      const comp = fixture.componentInstance;
+      comp.databaseName = "TestDB";
+      comp.selectedItems = [createPhysical({ name: "Old" })];
+
+      comp.refreshList();
+
+      expect(comp.selectedItems).toEqual([]);
+      httpMock.expectOne(r => r.url.includes("dataModel/browse")).flush({});
+   });
+
+   it("should also refresh the search results when the search view is active", async () => {
+      const { fixture, httpMock } = await renderBrowser();
+      const comp = fixture.componentInstance;
+      comp.databaseName = "TestDB";
+      comp.searchView = true;
+      comp.currentSearchQuery = "abc";
+
+      comp.refreshList();
+
+      httpMock.expectOne(r => r.url.includes("dataModel/browse")).flush({});
+      const search = httpMock.expectOne(r => r.url.includes("search/dataModel"));
+      expect(search.request.body.query).toBe("abc");
+      search.flush({});
+   });
+
+   it("should refresh when the toolbar emits onRefresh", async () => {
+      const { fixture, httpMock } = await renderBrowser();
+      const comp = fixture.componentInstance;
+      comp.databaseName = "TestDB";
+      const spy = vi.spyOn(comp, "refreshList").mockImplementation(() => {});
+
+      const toolbar = fixture.debugElement.query(By.css("database-data-model-toolbar"));
+      toolbar.triggerEventHandler("onRefresh", null);
+
+      expect(spy).toHaveBeenCalledTimes(1);
    });
 });

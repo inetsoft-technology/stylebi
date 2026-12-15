@@ -647,6 +647,34 @@ public class ConditionListHandler {
       // Bug #83008: the left side of the comparison, see toDoubleField
       XExpression lhs = toDoubleField(cond, field, condOp);
 
+      // Bug #83008 (MySQL, MariaDB): the plain comparison is kept as one branch, and the one on
+      // the text of the expression is added as another, with its own bind values. Negated, the
+      // set excludes a row that either branch matches.
+      if(lhs != field && isCastAlongsidePlain()) {
+         XSet either = new XSet(XSet.OR);
+         either.addChild(createCompareNode(cond, field, field, vars, condOp));
+         either.addChild(createCompareNode(cond, field, lhs, vars, condOp));
+         either.setIsNot(cond.isNegated());
+         return either;
+      }
+
+      condnode = createCompareNode(cond, field, lhs, vars, condOp);
+      condnode.setIsNot(cond.isNegated());
+      return condnode;
+   }
+
+   /**
+    * Create the node of the comparison operators of a condition.
+    * @param field the field of the condition.
+    * @param lhs the left side of the comparison: the field, or its copy cast to double.
+    */
+   private XFilterNode createCompareNode(Condition cond, XExpression field, XExpression lhs,
+                                         VariableTable vars, int condOp)
+   {
+      XFilterNode condnode;
+      SQLTypes sqlTypes = SQLTypes.getSQLTypes(sql.getDataSource());
+      List values = cond.getValues();
+
       switch(condOp) {
       case XCondition.ONE_OF:
          StringBuilder value = new StringBuilder();
@@ -799,7 +827,6 @@ public class ConditionListHandler {
          break;
       }
 
-      condnode.setIsNot(cond.isNegated());
       return condnode;
    }
 
@@ -1074,7 +1101,12 @@ public class ConditionListHandler {
     * value the expression is cast to DOUBLE, so that the comparison is made in double space,
     * as in memory, and the bound is kept exact. This is done for DB2, Derby, H2 and Oracle (the
     * cast form is the SQLHelper's, see SQLHelper#castToDoubleSql); PostgreSQL and SQL Server
-    * compare in double space already. On DB2 the cast goes through DECFLOAT(34) because
+    * compare in double space already. MySQL and MariaDB keep one more, truncated digit of a
+    * DECIMAL division in a condition than the select list shows (0.333333333 and 0.33333333), so
+    * the double of the cell equals neither the expression nor its double; there the expression
+    * is compared as the double of its text, as an OR branch next to the plain comparison (which
+    * still matches an expression typed double, e.g. a FLOAT), for =, between, one of, <= and
+    * >=. On DB2 the cast goes through DECFLOAT(34) because
     * DB2 11.x converts a DECIMAL straight to DOUBLE inexactly (the result can be one ulp off
     * the nearest double); the exact DECFLOAT intermediate makes it correctly rounded. A column with a sql type, a BigDecimal (the
     * exact decimal of a decimal cell), a Float and the other databases are not changed.
@@ -1095,9 +1127,18 @@ public class ConditionListHandler {
       switch(condOp) {
       case XCondition.ONE_OF:
       case XCondition.BETWEEN:
+      case XCondition.EQUAL_TO:
+         break;
       case XCondition.LESS_THAN:
       case XCondition.GREATER_THAN:
-      case XCondition.EQUAL_TO:
+         // MySQL and MariaDB (the cast is an OR branch there): only the boundary of "<=" and
+         // ">=" can be the cell itself and be missed. A strict "<" or ">" is the plain
+         // comparison as before, without the cost of the cast; an OR branch could not make it
+         // exclude the cell
+         if(isCastAlongsidePlain() && !cond.isEqual()) {
+            return field;
+         }
+
          break;
       default:
          return field;
@@ -1158,9 +1199,9 @@ public class ConditionListHandler {
 
    /**
     * Check if the database compares a Double with a decimal expression in decimal space and has a
-    * verified cast to double: DB2, Derby, H2 and Oracle. PostgreSQL and SQL Server compare in
-    * double space; MySQL does not gain from the cast (its comparison differs from the cell for
-    * another reason).
+    * verified cast to double: DB2, Derby, H2 and Oracle, and MySQL and MariaDB (where the cast is
+    * the text of the value, added to the plain comparison as an OR branch). PostgreSQL and SQL
+    * Server compare in double space.
     */
    private boolean isCastToDoubleDatabase() {
       if(isDb2()) {
@@ -1173,6 +1214,19 @@ public class ConditionListHandler {
 
       return SQLHelper.getSQLHelper(SQLHelper.getProductName(sql.getDataSource(), true))
          .isCastToDoubleSupported();
+   }
+
+   /**
+    * Check if the cast to double is an OR branch next to the plain comparison, see
+    * {@link SQLHelper#isCastToDoubleAlongsidePlain()}: MySQL and MariaDB.
+    */
+   private boolean isCastAlongsidePlain() {
+      if(isDb2() || sql == null || sql.getDataSource() == null) {
+         return false;
+      }
+
+      return SQLHelper.getSQLHelper(SQLHelper.getProductName(sql.getDataSource(), true))
+         .isCastToDoubleAlongsidePlain();
    }
 
    private boolean isDb2() {
