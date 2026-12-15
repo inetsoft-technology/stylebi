@@ -19,6 +19,7 @@ package inetsoft.uql.viewsheet.internal.richtitle;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import inetsoft.report.StyleFont;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -96,6 +97,28 @@ class ResolvedRunJsonTest {
       JsonNode bare = mapper.valueToTree(
          ResolvedRun.info(SymbolShape.INFO, F10, Color.BLACK, 5, 2, 8, "About it", null));
       assertFalse(bare.has("label"));
+   }
+
+   @Test
+   void decoration() {
+      Font under = new StyleFont("SansSerif", Font.PLAIN | StyleFont.UNDERLINE, 12);
+      Font strike = new StyleFont("SansSerif", Font.PLAIN | StyleFont.STRIKETHROUGH, 12);
+      Font both = new StyleFont("SansSerif",
+                                Font.PLAIN | StyleFont.UNDERLINE | StyleFont.STRIKETHROUGH, 12);
+      assertEquals("underline", decorationOf(under));
+      assertEquals("line-through", decorationOf(strike));
+      assertEquals("underline line-through", decorationOf(both));
+      JsonNode plain = mapper.valueToTree(new ResolvedRun("A", F10, Color.BLACK, 0, 0, 5, 14, 10));
+      assertFalse(plain.has("decoration"));
+      JsonNode styled = mapper.valueToTree(
+         new ResolvedRun("A", new StyleFont("SansSerif", Font.BOLD, 12), Color.BLACK, 0, 0, 5, 14,
+                         10));
+      assertFalse(styled.has("decoration"));
+   }
+
+   private String decorationOf(Font font) {
+      JsonNode json = mapper.valueToTree(new ResolvedRun("A", font, Color.BLACK, 0, 0, 5, 14, 10));
+      return json.get("decoration").asText();
    }
 
    @Test

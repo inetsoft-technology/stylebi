@@ -227,6 +227,22 @@ describe("VSRichTitle", () => {
          expect(["0", "0px"]).toContain(getComputedStyle(text).lineHeight);
       });
 
+      it("aDecoratedBadgeAndTextRunDrawTheirDecoration", () => {
+         const badge = renderRuns([{ ...badgeRun(), decoration: "underline" }])
+            .querySelector(".rich-title-badge-text") as HTMLElement;
+         expect(badge.style.textDecoration).toContain("underline");
+         const text = renderRuns([{ ...run("Plain", 0, 0, "#111827"), decoration: "underline line-through" }])
+            .querySelector(".rich-title-run") as HTMLElement;
+         expect(text.style.textDecoration).toContain("underline");
+         expect(text.style.textDecoration).toContain("line-through");
+      });
+
+      it("aRunWithoutDecorationSetsNone", () => {
+         const text = renderRuns([run("Plain", 0, 0, "#111827")])
+            .querySelector(".rich-title-run") as HTMLElement;
+         expect(text.style.textDecoration).toBe("");
+      });
+
       it("aBadgeWithoutASymbolDrawsNoSvg", () => {
          expect(renderRuns([badgeRun()]).querySelector("svg")).toBeNull();
       });

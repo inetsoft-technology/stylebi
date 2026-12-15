@@ -20,6 +20,7 @@ package inetsoft.uql.viewsheet.internal.richtitle;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import inetsoft.analytic.composition.VSCSSUtil;
+import inetsoft.report.StyleFont;
 
 import java.awt.Color;
 import java.awt.Font;
@@ -140,6 +141,25 @@ public final class ResolvedRun implements Serializable {
 
    public String getCssFont() {
       return VSCSSUtil.getFont(font);
+   }
+
+   /**
+    * @return the CSS text-decoration of the font's underline and strike-through, or null.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public String getDecoration() {
+      if(!(font instanceof StyleFont)) {
+         return null;
+      }
+
+      boolean under = (font.getStyle() & StyleFont.UNDERLINE) != 0;
+      boolean strike = (font.getStyle() & StyleFont.STRIKETHROUGH) != 0;
+
+      if(under && strike) {
+         return "underline line-through";
+      }
+
+      return under ? "underline" : strike ? "line-through" : null;
    }
 
    public String getColor() {
