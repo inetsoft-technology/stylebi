@@ -996,7 +996,7 @@ public class VSDataSet extends AbstractDataSet implements AttributeDataSet {
             }
          }
 
-         VSFieldValue[][] correlated = getBasePoints(rows, cols, fromBase, literals, false);
+         VSFieldValue[][] correlated = getBasePoints(rows, cols, fromBase, literals, false, -1);
 
          if(correlated != null) {
             return correlated;
@@ -1044,7 +1044,7 @@ public class VSDataSet extends AbstractDataSet implements AttributeDataSet {
     */
    private VSFieldValue[][] getBasePoints(List<Integer> rows, List<String> cols,
                                           List<Boolean> fromBase, List<VSFieldValue> literals,
-                                          boolean withOuter)
+                                          boolean withOuter, int scopeRow)
    {
       if(rows.isEmpty()) {
          return null;
@@ -1068,8 +1068,39 @@ public class VSDataSet extends AbstractDataSet implements AttributeDataSet {
          }
 
          BitSet included = new BitSet();
+         // the outer group columns that the label doesn't carry, the clicked label of the axis
+         // (its INDEX row) is the Others inside the outer groups of that row only
+         List<Integer> scopeCols = new ArrayList<>();
+
+         if(withOuter && scopeRow >= 0 && scopeRow < getRowCount()) {
+            int outerEnd = -1;
+
+            for(int k = 0; k < gidxs.length; k++) {
+               int pos = cols.indexOf(Tool.getDataString(summary.getObject(0, k)));
+
+               if(pos >= 0 && fromBase.get(pos)) {
+                  outerEnd = k;
+               }
+            }
+
+            for(int k = 0; k < outerEnd; k++) {
+               if(!cols.contains(Tool.getDataString(summary.getObject(0, k)))) {
+                  scopeCols.add(gidxs[k]);
+               }
+            }
+         }
 
          for(int row : rows) {
+            boolean inScope = true;
+
+            for(int cidx : scopeCols) {
+               inScope = inScope && Tool.equals(getData(cidx, row), getData(cidx, scopeRow));
+            }
+
+            if(!inScope) {
+               continue;
+            }
+
             Object[] groupVals = new Object[gidxs.length];
 
             for(int k = 0; k < gidxs.length; k++) {
@@ -1180,6 +1211,17 @@ public class VSDataSet extends AbstractDataSet implements AttributeDataSet {
     * can't match (date, cube, DC merge), or the base rows are not known.
     */
    public VSFieldValue[][] getOthersLabelPoints(List<String> cols, List<String> values) {
+      return getOthersLabelPoints(cols, values, -1);
+   }
+
+   /**
+    * @param row the INDEX row of the clicked label, or -1. A label without its outer labels is
+    * the Others inside the outer groups of that row only (bug #84131).
+    */
+   public VSFieldValue[][] getOthersLabelPoints(List<String> cols, List<String> values,
+                                                int row)
+   {
+      int scopeRow = row;
       String others = Catalog.getCatalog().getString("Others");
       boolean hasOthers = false;
       List<Integer> cidxs = new ArrayList<>();
@@ -1249,7 +1291,7 @@ public class VSDataSet extends AbstractDataSet implements AttributeDataSet {
          }
       }
 
-      return getBasePoints(rows, cols, isOthers, literals, true);
+      return getBasePoints(rows, cols, isOthers, literals, true, scopeRow);
    }
 
    /**

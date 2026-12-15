@@ -226,20 +226,17 @@ class VSDataSetOthersMarkTest {
    }
 
    @Test
-   void innerLabelWithoutParentLabelIsNotScopedByTheIndexRow() {
-      // includeParent=false: the label V=Others is the union of the Others of V in all groups,
-      // whatever the INDEX row; the top V of a group are never in it. Bug #84131: the points
-      // are the (G, V) of the base rows, V alone would select the V of the other groups too.
+   void innerLabelWithoutParentLabelIsScopedByTheIndexRow() {
+      // the drill action sends the inner label without its ancestors (bug #84131): the label
+      // V=Others is the Others of V inside the groups of its INDEX row, as with the ancestors
       VSDataSet data = createData(ROWS, true, true);
-      Set<String> expected = Set.of("'B'|'xyz'", "'B'|'uvw'", "'C'|''", "'A'|''", "'A'|<null>",
-                                    "'A'|'null'", "'D'|<null>", "'D'|'abc'", "'D'|'Others'");
 
-      for(String[] r : new String[][] { { "B", "Others" }, { "Others", "Others" },
-                                        { "C", "Others" } })
-      {
-         int row = findRow(data, r[0], r[1]);
-         assertEquals(expected, labelPoints(data, "V^VALUE:Others^INDEX:" + row), r[0]);
-      }
+      assertEquals(Set.of("'B'|'xyz'", "'B'|'uvw'"),
+                   labelPoints(data, "V^VALUE:Others^INDEX:" + findRow(data, "B", "Others")));
+      assertEquals(OTHERS_OTHERS,
+                   labelPoints(data, "V^VALUE:Others^INDEX:" + findRow(data, "Others", "Others")));
+      assertEquals(Set.of("'C'|''"),
+                   labelPoints(data, "V^VALUE:Others^INDEX:" + findRow(data, "C", "Others")));
    }
 
    @Test
