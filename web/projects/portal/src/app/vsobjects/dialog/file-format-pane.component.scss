@@ -95,6 +95,13 @@
     color: var(--inet-text-muted-color);
   }
 
+  // flex: no inline whitespace between the heading and its reason, so the gap is the 8px margin
+  legend:has(> .file-format-pane__reason) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+  }
+
   legend > .file-format-pane__reason {
     margin-left: 8px;
   }
@@ -217,10 +224,11 @@
     padding-right: 4px;
     text-align: left;
 
-    // the transparent outline is the forced-colors fallback
+    // the transparent outline is the forced-colors fallback. !important: the ai-assistant bundle
+    // injects an unscoped `button:focus, button:focus-visible { outline: none !important }`
     &:focus-visible {
       box-shadow: 0 0 0 2px var(--inet-focus-ring-color);
-      outline: 2px solid transparent;
+      outline: 2px solid transparent !important;
     }
 
     &:hover:not(:disabled) {

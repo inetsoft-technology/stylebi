@@ -94,6 +94,17 @@ describe("file-format-pane.component.scss source guard (#84150)", () => {
       expect(disabled).toMatch(/&:disabled\s*\{[^}]*text-decoration:\s*none;/);
    });
 
+   it("A1.2/A1.4: the focused text action keeps a 2px solid transparent outline that beats the global outline reset", () => {
+      const action = rule(modern, ".file-format-pane__text-action.btn.btn-default {");
+      expect(action).toMatch(/&:focus-visible\s*\{[^}]*outline:\s*2px solid transparent !important;/);
+      expect(action).toMatch(/&:focus-visible\s*\{[^}]*box-shadow:\s*0 0 0 2px var\(--inet-focus-ring-color\)/);
+   });
+
+   it("A5.4/A5.5/DR7: the legend is a flex row so no inline whitespace adds to the 8px heading-to-reason gap", () => {
+      expect(modern).toMatch(/legend:has\(> \.file-format-pane__reason\)\s*\{[^}]*display:\s*flex;/);
+      expect(modern).toMatch(/legend > \.file-format-pane__reason\s*\{[^}]*margin-left:\s*8px;/);
+   });
+
    it("D9: the text action hover no longer uses --inet-link-hover-color", () => {
       expect(scss).not.toContain("--inet-link-hover-color");
       expect(scss).toMatch(/&:hover:not\(:disabled\)\s*\{[^}]*--inet-list-hover-bg-color/);
