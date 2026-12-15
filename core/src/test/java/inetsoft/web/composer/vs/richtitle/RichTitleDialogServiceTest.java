@@ -62,6 +62,7 @@ import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.util.Catalog;
 import inetsoft.util.ConfigurationContext;
+import inetsoft.web.adhoc.model.FontInfo;
 import inetsoft.web.viewsheet.controller.chart.VSChartLegendsVisibilityService;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
 import org.junit.jupiter.api.*;
@@ -73,6 +74,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.awt.Color;
+import java.awt.Font;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -367,6 +369,88 @@ class RichTitleDialogServiceTest {
 
       assertEquals("n/a", model.getTitle().getCells().get(0).getLines().get(0).getRuns().get(0)
                       .getText());
+   }
+
+   @Test
+   void aFailingExpressionReportsItsError() throws Exception {
+      ObjectNode symbol = runNode("symbol", "r3", "");
+      symbol.put("shape", "AUTO");
+      symbol.put("driver", "=nosuch2.value");
+      RichTitleDraft draft = draftWith(List.of(runNode("text", "r2", "=nosuch.value"), symbol));
+      draft.setAltText("=nosuch3.value");
+
+      RichTitlePreviewModel model = preview(draft);
+
+      assertNull(model.getRuns().get(0).getFindings(), "a working run has none");
+      List<RichTitleFinding> value = model.getRuns().get(1).getFindings();
+      assertEquals(1, value.size());
+      assertEquals(RichTitleFinding.Kind.SCRIPT, value.get(0).getKind());
+      assertEquals(RichTitleFinding.Field.VALUE, value.get(0).getField());
+      assertTrue(value.get(0).getMessage().contains("nosuch"), value.get(0).getMessage());
+      assertFalse(value.get(0).getMessage().contains("Script execution error"),
+                  value.get(0).getMessage());
+      List<RichTitleFinding> driver = model.getRuns().get(2).getFindings();
+      assertEquals(1, driver.size());
+      assertEquals(RichTitleFinding.Kind.SCRIPT, driver.get(0).getKind());
+      assertEquals(RichTitleFinding.Field.DRIVER, driver.get(0).getField());
+      assertNotNull(model.getAltTextError());
+   }
+
+   @Test
+   void aMissingTitleFontIsNoted() throws Exception {
+      Font missing = new Font("NoSuchFontXyz", Font.PLAIN, 12);
+      info().getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH, false).getUserDefinedFormat()
+         .setFontValue(missing);
+
+      assertEquals("NoSuchFontXyz",
+                   preview(RichTitleDrafts.fromPlain("Sales")).getMissingTitleFont());
+
+      FontInfo fontInfo = new FontInfo();
+      fontInfo.setFontFamily("NoSuchFontXyz");
+      fontInfo.setFontSize("12");
+      ObjectNode run = runNode("text", "r2", " up");
+      run.set("font", MAPPER.valueToTree(fontInfo));
+
+      RichTitlePreviewModel model = preview(draftWith(run));
+
+      assertEquals(List.of(RichTitleFinding.font(RichTitleFinding.Field.FONT, null,
+                                                 "NoSuchFontXyz")),
+                   model.getRuns().get(1).getFindings());
+   }
+
+   @Test
+   void aThrowingCheckLeavesThePreview() throws Exception {
+      service.setFontProbe(new FontProbe() {
+         @Override
+         public boolean isMissing(Font font) {
+            throw new IllegalStateException("probe");
+         }
+
+         @Override
+         public int[] undrawable(Font font, String text) {
+            throw new IllegalStateException("probe");
+         }
+      });
+
+      RichTitlePreviewModel model = preview(draftWith(runNode("text", "r2", " up")));
+
+      assertEquals("Sales up", model.getFlatText());
+      assertEquals(2, model.getRuns().size());
+      assertNull(model.getRuns().get(0).getFindings());
+      assertNull(model.getRuns().get(1).getFindings());
+      assertNull(model.getMissingTitleFont());
+   }
+
+   @Test
+   void aCleanTitleHasNoFindingsInItsJson() throws Exception {
+      info().getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH, false).getUserDefinedFormat()
+         .setFontValue(new Font("SansSerif", Font.PLAIN, 12));
+
+      String json = MAPPER.writeValueAsString(preview(RichTitleDrafts.fromPlain("Sales")));
+
+      assertFalse(json.contains("\"findings\""), json);
+      assertFalse(json.contains("\"missingTitleFont\""), json);
+      assertFalse(json.contains("\"altTextError\""), json);
    }
 
    @Test

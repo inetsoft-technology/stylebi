@@ -46,8 +46,11 @@ import java.awt.Dimension;
 import java.awt.Insets;
 import java.security.Principal;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -138,7 +141,9 @@ public class RichTitleDialogService {
       ViewsheetSandbox box = rvs.getViewsheetSandbox().orElse(null);
       VSAssembly assembly = rvs.getViewsheet().getAssembly(objectId);
       // a failed expression leaves its run's value null
-      RichTitleEvaluation.evaluate(box, assembly, rich.getDynamicValues(), rich);
+      Map<DynamicValue, String> failures = new IdentityHashMap<>();
+      RichTitleEvaluation.evaluate(box, assembly, rich.getDynamicValues(), rich, failures);
+      RunTranslator tr = copy.getRunTranslator();
 
       ChartSeriesTable table = seriesTable(box, objectId, info);
       copy.setSeriesColors(table);
@@ -159,8 +164,9 @@ public class RichTitleDialogService {
          copy.getTitleHeightValue());
       model.setSample(RichTitleSample.isCut(box, objectId));
       model.setPlainValue(RichTitleText.plainValue(rich, titleFormat));
-      model.setFlatText(RichTitleText.flatten(rich, titleFormat, copy.getRunTranslator()));
+      model.setFlatText(RichTitleText.flatten(rich, titleFormat, tr));
       model.setRuns(runPreviews(rich));
+      addFindings(model, rich, titleFormat, tr, failures);
 
       List<ChartSeriesTable.Entry> entries = legendEntries(table);
       boolean legendShown = isColorLegendShown(info);
@@ -170,9 +176,73 @@ public class RichTitleDialogService {
       // the field's placeholder, so without the author's own sentence
       RichTitle generated = rich.clone();
       generated.setAltTextValue(null);
-      model.setSpoken(RichTitleSpeech.sentence(generated, titleFormat, copy.getRunTranslator()));
+      model.setSpoken(RichTitleSpeech.sentence(generated, titleFormat, tr));
       model.setFootnoteNote(rich.isInfoFootnote() && hasShownInfo(rich));
       return model;
+   }
+
+   /**
+    * Adds the font, character and script findings to the preview; a failing check leaves the
+    * preview without any.
+    */
+   private void addFindings(RichTitlePreviewModel model, RichTitle rich,
+                            VSCompositeFormat titleFormat, RunTranslator tr,
+                            Map<DynamicValue, String> failures)
+   {
+      try {
+         RichTitleChecks.Result result = RichTitleChecks.check(rich, titleFormat, tr, fontProbe);
+         Map<String, List<RichTitleFinding>> found = new HashMap<>();
+         result.runs().forEach((runId, list) -> found.put(runId, new ArrayList<>(list)));
+         String altTextError = null;
+
+         for(TitleRun run : rich.getRuns()) {
+            addFailure(found, run, run instanceof TextRun ? ((TextRun) run).getValue() : null,
+                       RichTitleFinding.Field.VALUE, failures);
+            addFailure(found, run, run.getDriver(), RichTitleFinding.Field.DRIVER,
+                       failures);
+
+            if(run instanceof BadgeRun) {
+               addFailure(found, run, ((BadgeRun) run).getLeadingDriver(),
+                          RichTitleFinding.Field.LEADING_DRIVER, failures);
+            }
+
+            if(run instanceof SymbolRun) {
+               addFailure(found, run, ((SymbolRun) run).getTooltip(),
+                          RichTitleFinding.Field.TOOLTIP, failures);
+            }
+         }
+
+         if(rich.getAltText() != null && failures.containsKey(rich.getAltText())) {
+            altTextError = failures.get(rich.getAltText());
+         }
+
+         for(RichTitleRunPreview preview : model.getRuns()) {
+            preview.setFindings(found.get(preview.getId()));
+         }
+
+         model.setMissingTitleFont(result.missingTitleFont());
+         model.setAltTextError(altTextError);
+      }
+      catch(Exception ex) {
+         LOG.debug("Failed to check the fonts and expressions of a title", ex);
+      }
+   }
+
+   private static void addFailure(Map<String, List<RichTitleFinding>> found, TitleRun run,
+                                  DynamicValue value, RichTitleFinding.Field field,
+                                  Map<DynamicValue, String> failures)
+   {
+      if(value == null || !failures.containsKey(value)) {
+         return;
+      }
+
+      String message = failures.get(value);
+      found.computeIfAbsent(run.getId(), k -> new ArrayList<>())
+         .add(RichTitleFinding.script(field, message.isEmpty() ? null : message));
+   }
+
+   void setFontProbe(FontProbe probe) {
+      this.fontProbe = probe;
    }
 
    /**
@@ -428,5 +498,6 @@ public class RichTitleDialogService {
    }
 
    private final ViewsheetService viewsheetService;
+   private FontProbe fontProbe = FontProbe.java2d();
    private static final Logger LOG = LoggerFactory.getLogger(RichTitleDialogService.class);
 }

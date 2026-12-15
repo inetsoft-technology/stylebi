@@ -120,8 +120,19 @@ export interface RichTitlePreviewRequest {
    openedPlain?: boolean;
 }
 
+export interface RichTitleFinding {
+   kind: "FONT" | "GLYPH" | "SCRIPT";
+   field: "FONT" | "VALUE" | "NULL_TEXT" | "STATE_WORD" | "TOOLTIP" | "DRIVER" |
+      "LEADING_DRIVER" | "RULE";
+   rule?: string;
+   family?: string;
+   chars?: string;
+   message?: string;
+}
+
 export interface RichTitleRunPreview {
    id: string;
+   findings?: RichTitleFinding[];
    match: string | null;
    driverType: string;
    driverText: string | null;
@@ -154,6 +165,8 @@ export interface RichTitlePreviewModel {
    legendOffer?: boolean;
    spoken?: string | null;
    footnoteNote?: boolean;
+   missingTitleFont?: string;
+   altTextError?: string;
 }
 
 export type RichTitlePreviewOverrides = Omit<RichTitlePreviewRequest, "draft" | "openedPlain">;

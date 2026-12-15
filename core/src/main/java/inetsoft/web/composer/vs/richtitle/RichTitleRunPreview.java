@@ -17,7 +17,11 @@
  */
 package inetsoft.web.composer.vs.richtitle;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFinding;
+
 import java.io.Serializable;
+import java.util.List;
 
 /**
  * What the preview found for one run: its matched rule and its driver.
@@ -74,7 +78,20 @@ public class RichTitleRunPreview implements Serializable {
       this.driverText = driverText;
    }
 
+   /**
+    * @return the font, character and script findings of the run, or null for none.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public List<RichTitleFinding> getFindings() {
+      return findings == null || findings.isEmpty() ? null : findings;
+   }
+
+   public void setFindings(List<RichTitleFinding> findings) {
+      this.findings = findings;
+   }
+
    private String id;
+   private List<RichTitleFinding> findings;
    private String match;
    private String driverType;
    private String driverText;

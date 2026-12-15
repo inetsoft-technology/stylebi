@@ -27,6 +27,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Evaluates the expressions of a chart title in the chart's scope.
@@ -45,11 +46,23 @@ public final class RichTitleEvaluation {
    public static void evaluate(ViewsheetSandbox box, VSAssembly assembly,
                                List<DynamicValue> values, RichTitle rt)
    {
+      evaluate(box, assembly, values, rt, null);
+   }
+
+   /**
+    * Runs the values as {@link #evaluate(ViewsheetSandbox, VSAssembly, List, RichTitle)}.
+    * @param failures receives the message of each failing value by identity, "" for none; null
+    *                 to not collect them.
+    */
+   public static void evaluate(ViewsheetSandbox box, VSAssembly assembly,
+                               List<DynamicValue> values, RichTitle rt,
+                               Map<DynamicValue, String> failures)
+   {
       if(box == null || assembly == null) {
          return;
       }
 
-      execute(box, assembly.getAbsoluteName(), values);
+      execute(box, assembly.getAbsoluteName(), values, failures);
 
       if(rt != null) {
          box.matchRichTitle(assembly, rt);
@@ -57,7 +70,9 @@ public final class RichTitleEvaluation {
       }
    }
 
-   private static void execute(ViewsheetSandbox box, String name, List<DynamicValue> values) {
+   private static void execute(ViewsheetSandbox box, String name, List<DynamicValue> values,
+                               Map<DynamicValue, String> failures)
+   {
       if(name == null || values == null) {
          return;
       }
@@ -72,9 +87,71 @@ public final class RichTitleEvaluation {
          }
          catch(Exception ex) {
             LOG.debug("Failed to evaluate a title expression of {}", name, ex);
+
+            if(failures != null) {
+               String message = scriptMessage(ex);
+               failures.put(value, message == null ? "" : message);
+            }
          }
       }
    }
+
+   /**
+    * @return the failure as the author should read it: the first line of the script's own
+    *         message, cut at 200 characters, then the engine's "To fix" line; null for none.
+    */
+   static String scriptMessage(Throwable ex) {
+      Throwable wrapper = ex;
+
+      for(Throwable t = ex; t != null; t = t.getCause() == t ? null : t.getCause()) {
+         if(t.getMessage() != null && t.getMessage().startsWith(WRAPPER)) {
+            wrapper = t;
+            break;
+         }
+      }
+
+      boolean wrapped = wrapper.getMessage() != null && wrapper.getMessage().startsWith(WRAPPER);
+      String text = wrapped && wrapper.getCause() != null ? wrapper.getCause().getMessage() :
+         wrapper.getMessage();
+      String first = firstLine(text);
+
+      if(first == null) {
+         return null;
+      }
+
+      if(first.length() > 200) {
+         first = first.substring(0, 200) + "…";
+      }
+
+      String fix = null;
+
+      if(wrapper.getMessage() != null) {
+         for(String line : wrapper.getMessage().split("\\R")) {
+            if(line.startsWith("To fix: ")) {
+               fix = line.trim();
+               break;
+            }
+         }
+      }
+
+      return fix == null ? first : first + " " + fix;
+   }
+
+   private static String firstLine(String text) {
+      if(text == null) {
+         return null;
+      }
+
+      for(String line : text.split("\\R")) {
+         if(!line.isBlank()) {
+            return line.trim();
+         }
+      }
+
+      return null;
+   }
+
+   private static final String WRAPPER = "Script execution error";
 
    /**
     * @return the plain title a rich title converts to: a single text run as written, else the

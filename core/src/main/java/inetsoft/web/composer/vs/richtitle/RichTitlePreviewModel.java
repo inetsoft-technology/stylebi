@@ -201,6 +201,28 @@ public class RichTitlePreviewModel implements Serializable {
       this.footnoteNote = footnoteNote;
    }
 
+   /**
+    * @return the title font when the server lacks it, else null.
+    */
+   public String getMissingTitleFont() {
+      return missingTitleFont;
+   }
+
+   public void setMissingTitleFont(String missingTitleFont) {
+      this.missingTitleFont = missingTitleFont;
+   }
+
+   /**
+    * @return why the alt text expression failed, "" for no message, or null if it did not.
+    */
+   public String getAltTextError() {
+      return altTextError;
+   }
+
+   public void setAltTextError(String altTextError) {
+      this.altTextError = altTextError;
+   }
+
    private ResolvedRichTitle title;
    private boolean dark;
    private int laneWidth;
@@ -222,4 +244,8 @@ public class RichTitlePreviewModel implements Serializable {
    private String spoken;
    @JsonInclude(JsonInclude.Include.NON_NULL)
    private boolean footnoteNote;
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   private String missingTitleFont;
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   private String altTextError;
 }
