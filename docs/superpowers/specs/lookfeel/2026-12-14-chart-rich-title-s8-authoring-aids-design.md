@@ -299,7 +299,7 @@ shows "No output is bound to one aggregate value." "Expression tips" toggles a b
 
 - **Best for a figure:** a Text bound to one aggregate, used as `=Text3.value`. The aggregate runs in the query, can
   use the materialized view, and follows its own conditions, selections and brushing. The run's Format formats it.
-- **Small tables only:** `count(Orders['Status?field["Status"] == "open"'])` reads every row (about 30 ms per 4,000
+- **Small tables only:** `count(Orders['Status?Status == "open"'])` reads every row (about 30 ms per 4,000
   rows, no materialized view).
 - **Traps:** `sum(table, 'col', 'cond')` returns 0 in dashboards; `sumif` skips text in the criteria range.
 
@@ -310,9 +310,9 @@ the chart's `this`/`data`): they speak only of Value, Driver and Driven by.
 - a call to one of `average count countDistinct first last max median min mode nthLargest nthMostFrequent nthSmallest
   product pthPercentile sum` (the "Aggregate (Global)" group, `jsFunctions.tree:185-200`) with a quoted string after
   its first argument → warning "In dashboards, this form ignores the column and condition (sum gives 0). Use
-  sum(Orders['Amount?field["Status"] == "open"']), or a Text bound to Sum(Amount)." (the example names are fixed text);
+  sum(Orders['Amount?Status == "open"']), or a Text bound to Sum(Amount)." (the example names are fixed text);
 - any `sumif(` call → information note "sumif only matches numbers in its criteria range; text criteria never match.
-  For a sum by a text field use sum(Table['col?field["Field"] == "value"'])."
+  For a sum by a text field use sum(Table['col?Field == "value"'])."
 
 False positives accepted. `sumif` and `countif` are the only `…if` functions (grep `util/script`); `countif` handles
 text.
@@ -364,7 +364,8 @@ resolves. But the JDK's family list then holds the file's own family (e.g. `Lato
 - The browser's `FontService` keeps its per-page cache (a reload picks up changes).
 - Nothing drawn changes. Every font picker in the product (it is one shared endpoint) loses the dead names; an author's
   stored font that names one still draws as before (stand-in on the server), and in a rich title the D16 font warning
-  names it.
+  names it. Exception (final review): the annotation editor (CKEditor with the font list, `supportAllValues: false`)
+  drops a stored family that is no longer listed when the annotation is opened and saved (R18, §10).
 
 ### 5.8 Items pulled in from the final sweep (Q10)
 
@@ -462,7 +463,20 @@ aggregation; slice 7's accepted costs; colour alpha on screen (run colours never
 the dialog, series, accessibility, export/print and test minors of slices 2-6 (§7.G of the handoff). Slice 7 keeps
 the renameLocalID main bug and the multi-tenant text-ID wipe. Plus slice 8's own: the print-layout PDF isn't checked;
 translations into other languages aren't checked; synthesized bold isn't detected; the cluster warning reflects the
-composer's server; a stored font naming a dead family still draws in the stand-in (only rich titles warn).
+composer's server; a stored font naming a dead family still draws in the stand-in (only rich titles warn). Added by
+the slice 8 final review and hand check (2026-12-14):
+- an annotation that used a family the list no longer offers loses it when opened and saved (R18);
+- a failing run value or spoken-sentence expression empties the whole chart in the viewer and exports, as a failing
+  plain title does, and the dialog's note doesn't say so (R21);
+- after an EM font upload on a running server the warning clears at once, but font sizes already used keep the fallback
+  in exports until a restart (R22);
+- the picker lists a name twice when an EM label equals its file's family, as it already lists Roboto twice (R23);
+- a chart opened on a server without the default family stores the resolved family (e.g. Dialog) in its title's
+  default format (`VSAssemblyInfo.updateTitleDefaultFontSize`), so on a server with the family the title-font note
+  stays silent while exports draw that stored family. This is not changed, because changing it would change stored
+  bytes;
+- the filter examples use the bare field name (`Orders['Amount?Status == "open"']`), because `field[...]` is undefined
+  in dashboards and counts every row (R20).
 
 ## 11. Verification
 
