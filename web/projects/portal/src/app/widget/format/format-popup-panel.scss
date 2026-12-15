@@ -43,6 +43,12 @@
         height: var(--inet-control-height-md);
         margin: 0;
         padding: 0 var(--inet-space-5);
+
+        // keyboard focus: the product's two-part ring
+        &:focus-visible {
+          outline: var(--inet-focus-ring-outline);
+          box-shadow: var(--inet-focus-ring);
+        }
       }
     }
   }

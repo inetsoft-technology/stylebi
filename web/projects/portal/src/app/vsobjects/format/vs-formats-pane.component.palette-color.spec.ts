@@ -33,6 +33,9 @@ function pane(viewer: boolean): VSFormatsPane {
 }
 
 describe("VSFormatsPane paletteColor [#84086 C-12]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    const normalise = (c: string) => pane(true).paletteColor(c);
    const cells = () => DefaultPalette.MODERN_PALETTE.flat();
 
@@ -72,6 +75,17 @@ describe("VSFormatsPane paletteColor [#84086 C-12]", () => {
    it("leaves a dynamic value as it is, so it never becomes black (N-13)", () => {
       expect(normalise("=field['color']")).toBe("=field['color']");
       expect(normalise("$(color)")).toBe("$(color)");
+   });
+});
+
+describe("VSFormatsPane paletteColor in the classic look [#84086 C-13a]", () => {
+   it("returns every color as it is, so a black \"0\" gets no marker", () => {
+      const p = pane(true);
+
+      expect(p.paletteColor("0")).toBe("0");
+      expect(p.paletteColor("#FFFFFF")).toBe("#FFFFFF");
+      expect(p.paletteColor("16777215")).toBe("16777215");
+      expect(p.paletteColor("")).toBe("");
    });
 });
 

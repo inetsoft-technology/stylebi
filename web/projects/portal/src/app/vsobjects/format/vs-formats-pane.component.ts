@@ -150,10 +150,12 @@ export class VSFormatsPane implements OnInit, OnChanges {
     * can mark the current cell. The model holds a decimal RGB integer string ("0" for black) or
     * a hex string; the picker compares by string equality. Empty stays empty, and a value that
     * is not a color (a script "=expr" or a "$(var)" reference) is returned as it is, so it never
-    * becomes black. Only the color popups of this panel read it: the model is not changed.
+    * becomes black. Only the color popups of this panel read it, and only with Modern
+    * visualization on (classic keeps the value as it is); the model is not changed.
     */
    paletteColor(color: string): string {
-      if(!color || !/^(#[0-9a-f]{6}|0x[0-9a-f]{1,6}|-?\d+)$/i.test(color)) {
+      // modern look only: the classic picker keeps the main look, with no marker on a "0" color
+      if(!this.vizShell || !color || !/^(#[0-9a-f]{6}|0x[0-9a-f]{1,6}|-?\d+)$/i.test(color)) {
          return color;
       }
 

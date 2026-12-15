@@ -184,8 +184,8 @@
   }
 
   .color-picker-recent {
+    // 8 px under the rule only: the rows below add their own spacing (Colour popup 237 high)
     padding-bottom: var(--inet-space-4);
-    margin-bottom: var(--inet-space-4);
   }
 
   .color-picker-swatch:not(.current-color-swatch) {
