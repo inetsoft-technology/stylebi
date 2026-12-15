@@ -49,6 +49,24 @@ class ConditionListHandlerExactBigValueTest {
                    ConditionListHandler.toDecimalValue(field, -9007199254740992.0));
    }
 
+   @ParameterizedTest
+   @ValueSource(ints = { Types.DECIMAL, Types.NUMERIC })
+   void db2DecimalColumnBindsBigDoubleAsExactDecimal(int sqlType) {
+      assertEquals(new BigDecimal("1152921504606846976"),
+                   ConditionListHandler.toDecimalValue(
+                      field(sqlType), 1.152921504606847E18,
+                      ConditionListHandler.DB2_MAX_EXACT_BIG));
+   }
+
+   @ParameterizedTest
+   @ValueSource(ints = { Types.DOUBLE, Types.FLOAT })
+   void db2DoubleColumnKeepsTheDoubleAboveTheDb2Limit(int sqlType) {
+      assertEquals(1.152921504606847E18,
+                   ConditionListHandler.toDecimalValue(
+                      field(sqlType), 1.152921504606847E18,
+                      ConditionListHandler.DB2_MAX_EXACT_BIG));
+   }
+
    @Test
    void bigDoubleInArrayIsConvertedIntoANewArray() {
       Object[] value = { 9007199254740992.0, 5.0, "x" };
