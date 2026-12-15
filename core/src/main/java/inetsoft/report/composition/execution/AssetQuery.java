@@ -2581,7 +2581,10 @@ public abstract class AssetQuery extends PreAssetQuery {
                new AssetQuerySandbox(ptable.getWorksheet(), (XPrincipal) box.getUser(), pvars);
             AssetQuery probe = createAssetQuery(ptable, mode, pbox, false, 0L, false, false);
             probe.merge(pvars);
-            pushed = probe.isSourceMergeable() && probe.getTable().getSortInfo().isEmpty();
+            // the sort info of the table is cleared when only the group columns are merged
+            // into the ORDER BY of an unmergeable aggregate, the rest stays in the query
+            pushed = probe.isSourceMergeable() && probe.getTable().getSortInfo().isEmpty() &&
+               !probe.hasInMemorySort();
          }
       }
       catch(Exception ex) {

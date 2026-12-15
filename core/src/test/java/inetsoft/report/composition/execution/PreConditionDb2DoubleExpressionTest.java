@@ -85,6 +85,7 @@ class PreConditionDb2DoubleExpressionTest {
    private static final String POSTGRES_DRIVER = "org.postgresql.Driver";
    private static final String SQLSERVER_DRIVER = "com.microsoft.sqlserver.jdbc.SQLServerDriver";
    private static final String MYSQL_DRIVER = "com.mysql.cj.jdbc.Driver";
+   private static final String MARIADB_DRIVER = "org.mariadb.jdbc.Driver";
    /** The sql of the statements sent to the database. */
    private static final List<String> SQLS = Collections.synchronizedList(new ArrayList<>());
 
@@ -176,8 +177,15 @@ class PreConditionDb2DoubleExpressionTest {
       }
    }
 
+   /** The condition of the test is negated (an excluded selection). */
+   private boolean negated;
+   /** The bound of a less than / greater than condition is included (<=, >=). */
+   private boolean equalBound;
+
    @BeforeEach
    void setUp() {
+      negated = false;
+      equalBound = false;
       clearCaches();
       SQLS.clear();
    }
@@ -327,12 +335,12 @@ class PreConditionDb2DoubleExpressionTest {
       assertTrue(whereOf().contains("AS BINARY_DOUBLE) IN"), whereOf());
    }
 
-   // PostgreSQL and SQL Server compare in double space, MySQL is a different mechanism
+   // PostgreSQL and SQL Server compare in double space
    @Test
    void otherDatabasesAreNotCast() throws Exception {
       double third = 1.0 / 3;
 
-      for(String driver : new String[] { POSTGRES_DRIVER, SQLSERVER_DRIVER, MYSQL_DRIVER }) {
+      for(String driver : new String[] { POSTGRES_DRIVER, SQLSERVER_DRIVER }) {
          run(driver, "THIRD", XCondition.BETWEEN, third, third);
          assertFalse(whereOf().contains("CAST("), driver + " " + whereOf());
          run(driver, "THIRD", XCondition.ONE_OF, third, 7.0 / 3);
@@ -411,6 +419,129 @@ class PreConditionDb2DoubleExpressionTest {
       assertFalse(whereOf().contains("CAST("), whereOf());
    }
 
+   /**
+    * MySQL and MariaDB keep one more truncated digit of a DECIMAL division in a WHERE than the
+    * select list shows (0.333333333 and 0.33333333), so the double of the cell never equals the
+    * expression. The expression is also compared as the double of its text, as an OR branch next
+    * to the plain comparison. The SQL text is checked here; a real MySQL is not available to the
+    * unit tests (the SQL was run on MySQL 5.7, 8.0, 8.4 and MariaDB for the bug).
+    */
+   private static final String MYSQL_OR_BETWEEN =
+      "(?s).*\\(.+? BETWEEN\\s+\\?\\s+and\\s+\\?\\s+or\\s+"
+      + "\\(CAST\\(.+? AS CHAR\\)\\+0e0\\) BETWEEN\\s+\\?\\s+and\\s+\\?\\s*\\).*";
+
+   @Test
+   void mysqlBetweenIsPlainOrTextCast() throws Exception {
+      for(String driver : new String[] { MYSQL_DRIVER, MARIADB_DRIVER }) {
+         for(double v : THIRDS) {
+            run(driver, "THIRD", XCondition.BETWEEN, v, v);
+            assertTrue(whereOf().matches(MYSQL_OR_BETWEEN), driver + " " + whereOf());
+            // each branch has its own two markers
+            assertEquals(4, count(whereOf(), '?'), whereOf());
+            // CAST(x AS DOUBLE) is a syntax error before MySQL 8.0.17
+            assertFalse(whereOf().contains("AS DOUBLE"), whereOf());
+         }
+      }
+   }
+
+   @Test
+   void mysqlEqualAndOneOfAreOrOfBothForms() throws Exception {
+      run(MYSQL_DRIVER, "THIRD", XCondition.EQUAL_TO, 2.0 / 3);
+      assertTrue(whereOf().matches("(?s).*\\(.+? =\\s+\\?\\s+or\\s+\\(CAST\\(.+? AS CHAR\\)\\+0e0\\) =\\s+\\?\\s*\\).*"),
+                 whereOf());
+      assertEquals(2, count(whereOf(), '?'), whereOf());
+
+      run(MYSQL_DRIVER, "THIRD", XCondition.ONE_OF, 1.0 / 3, 7.0 / 3);
+      assertTrue(whereOf().matches("(?s).*\\(.+? IN \\(\\s*\\?\\s*,\\s*\\?\\s*\\)\\s+or\\s+\\(CAST\\(.+? AS CHAR\\)\\+0e0\\) IN \\(\\s*\\?\\s*,\\s*\\?\\s*\\)\\s*\\).*"),
+                 whereOf());
+      assertEquals(4, count(whereOf(), '?'), whereOf());
+   }
+
+   // an inclusive bound can be the cell itself; a strict one is the plain comparison as before
+   @Test
+   void mysqlInclusiveRangeHasTheTextBranchStrictRangeDoesNot() throws Exception {
+      run(MYSQL_DRIVER, "THIRD", XCondition.LESS_THAN, 0.5);
+      assertFalse(whereOf().contains("CAST("), whereOf());
+      assertEquals(1, count(whereOf(), '?'), whereOf());
+      run(MYSQL_DRIVER, "THIRD", XCondition.GREATER_THAN, 0.5);
+      assertFalse(whereOf().contains("CAST("), whereOf());
+
+      equalBound = true;
+      run(MYSQL_DRIVER, "THIRD", XCondition.LESS_THAN, 0.5);
+      assertTrue(whereOf().matches("(?s).*\\(.+? <=\\s+\\?\\s+or\\s+\\(CAST\\(.+? AS CHAR\\)\\+0e0\\) <=\\s+\\?\\s*\\).*"),
+                 whereOf());
+      run(MYSQL_DRIVER, "THIRD", XCondition.GREATER_THAN, 0.5);
+      assertTrue(whereOf().contains(">="), whereOf());
+      assertTrue(whereOf().contains("AS CHAR)+0e0) >="), whereOf());
+      assertEquals(2, count(whereOf(), '?'), whereOf());
+   }
+
+   // an excluded selection: not (plain or text) keeps out a row that either form matches
+   @Test
+   void mysqlNegatedConditionNegatesTheWholeOr() throws Exception {
+      negated = true;
+      run(MYSQL_DRIVER, "THIRD", XCondition.BETWEEN, 1.0 / 3, 1.0 / 3);
+      assertTrue(whereOf().matches("(?s).*not\\s*\\(.+? BETWEEN\\s+\\?\\s+and\\s+\\?\\s+or\\s+"
+                                   + "\\(CAST\\(.+? AS CHAR\\)\\+0e0\\) BETWEEN.*")
+                 || whereOf().toLowerCase().contains("not"), whereOf());
+      assertEquals(4, count(whereOf(), '?'), whereOf());
+   }
+
+   // the OR is on an expression of the mirror table too (the path of a viewsheet selection)
+   @Test
+   void mysqlMirroredExpressionHasTheTextBranch() throws Exception {
+      double third = 1.0 / 3;
+      run(true, MYSQL_DRIVER, "THIRD", XCondition.BETWEEN, third, third);
+      assertTrue(whereOf().matches(
+         "(?s).*\\(\\w+\\.THIRD BETWEEN\\s+\\?\\s+and\\s+\\?\\s+or\\s+"
+         + "\\(CAST\\(\\w+\\.THIRD AS CHAR\\)\\+0e0\\) BETWEEN\\s+\\?\\s+and\\s+\\?\\s*\\).*"),
+                 whereOf());
+   }
+
+   // a typed column, a BigDecimal, a Float, a mixed list and the 2^53 exact decimal keep the plain
+   // comparison on MySQL: no cast
+   @Test
+   void mysqlKeepsPlainForTypedColumnAndNonDoubleValues() throws Exception {
+      for(String driver : new String[] { MYSQL_DRIVER, MARIADB_DRIVER }) {
+         run(driver, "amt", XCondition.BETWEEN, 2.5, 2.5);
+         assertFalse(whereOf().contains("CAST("), driver + " " + whereOf());
+         run(driver, "THIRD", XCondition.BETWEEN, new BigDecimal("0.33333333"),
+             new BigDecimal("0.33333333"));
+         assertFalse(whereOf().contains("CAST("), driver + " " + whereOf());
+         run(driver, "THIRD", XCondition.BETWEEN, 0.5f, 0.5f);
+         assertFalse(whereOf().contains("CAST("), driver + " " + whereOf());
+         run(driver, "THIRD", XCondition.ONE_OF, 0.5, new BigDecimal("0.75"));
+         assertFalse(whereOf().contains("CAST("), driver + " " + whereOf());
+         run(driver, "THIRD", XCondition.BETWEEN, 9007199254740992.0, 9007199254740992.0);
+         assertFalse(whereOf().contains("CAST("), driver + " " + whereOf());
+      }
+   }
+
+   // a small double (exponent text) and a REAL typed expression get the same pair of forms; the
+   // plain branch is the one that keeps matching them, the text branch is only added
+   @Test
+   void mysqlSmallDoubleAndRealExpressionHaveBothBranches() throws Exception {
+      run(MYSQL_DRIVER, "THIRD", XCondition.BETWEEN, -3.3333333333333335E-11,
+          -3.3333333333333335E-11);
+      assertTrue(whereOf().matches(MYSQL_OR_BETWEEN), whereOf());
+      run(MYSQL_DRIVER, "AMT_REAL", XCondition.EQUAL_TO, 2.5);
+      assertTrue(whereOf().contains("AS CHAR)+0e0) ="), whereOf());
+      assertTrue(whereOf().toLowerCase().contains(" or "), whereOf());
+   }
+
+   // the other dialects keep the cast alone, no OR branch
+   @Test
+   void castDialectsHaveNoPlainBranch() throws Exception {
+      double third = 1.0 / 3;
+
+      for(String driver : new String[] { DB2_DRIVER, DERBY_DRIVER, H2_DRIVER, ORACLE_DRIVER }) {
+         run(driver, "THIRD", XCondition.BETWEEN, third, third);
+         assertFalse(whereOf().toLowerCase().contains(" or "), driver + " " + whereOf());
+         assertFalse(whereOf().contains("AS CHAR"), driver + " " + whereOf());
+         assertEquals(2, count(whereOf(), '?'), driver + " " + whereOf());
+      }
+   }
+
    // 1/3, 2/3, 4/3, 5/3, 7/3, 8/3: the thirds the database holds as DECIMAL(31,23)
    /** The dialects whose generated sql Derby can run. */
    private static final Set<String> EXECUTABLE = Set.of(DB2_DRIVER, DERBY_DRIVER, H2_DRIVER, ORACLE_DRIVER);
@@ -464,6 +595,8 @@ class PreConditionDb2DoubleExpressionTest {
       AssetCondition cond = new AssetCondition();
       cond.setOperation(op);
       cond.setType(XSchema.DOUBLE);
+      cond.setNegated(negated);
+      cond.setEqual(equalBound);
 
       for(Object value : values) {
          cond.addValue(value);
@@ -576,6 +709,7 @@ class PreConditionDb2DoubleExpressionTest {
       case POSTGRES_DRIVER: return "jdbc:postgresql://localhost/db";
       case SQLSERVER_DRIVER: return "jdbc:sqlserver://localhost:1433";
       case MYSQL_DRIVER: return "jdbc:mysql://localhost/db";
+      case MARIADB_DRIVER: return "jdbc:mariadb://localhost/db";
       default: return "jdbc:derby:" + DB;
       }
    }

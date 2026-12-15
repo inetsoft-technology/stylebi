@@ -560,11 +560,15 @@ class DatabaseAuthenticationProviderTests {
    }
 
    private void waitForCache() {
-      provider.getCache(true);
+      // A load that was already running (or failed) before the driver patch in createProvider()
+      // swallows a single trigger, and the scheduled retry is 60 s away. Ask again on every poll.
       Awaitility.await()
          .atMost(Duration.ofMinutes(1L))
          .pollInterval(Duration.ofMillis(100L))
-         .until(provider::isCacheInitialized);
+         .until(() -> {
+            provider.getCache(true);
+            return provider.isCacheInitialized();
+         });
    }
 
    private void createProvider() throws Exception {
