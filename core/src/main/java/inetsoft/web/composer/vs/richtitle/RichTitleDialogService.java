@@ -520,18 +520,22 @@ public class RichTitleDialogService {
    }
 
    /**
-    * @return the colour behind the title: its own fill, else the chart's, else the card surface.
+    * @return the opaque colour behind the title: its own fill over the chart's fill over the card
+    *         surface, each translucent fill flattened over the layer below it.
     */
    private static Color getBackground(ChartVSAssemblyInfo info, VSCompositeFormat titleFormat) {
-      Color background = titleFormat == null ? null : titleFormat.getBackground();
+      Color background = VSObjectChromeDefaults.cardComposite(VizContext.of(info));
       VSCompositeFormat objectFormat = info.getFormat();
 
-      if(background == null && objectFormat != null && !objectFormat.isDefaultCardTint()) {
-         background = objectFormat.getBackground();
+      if(objectFormat != null && !objectFormat.isDefaultCardTint()) {
+         background = flattenOver(objectFormat.getBackground(), background);
       }
 
-      return background != null ? background :
-         VSObjectChromeDefaults.cardComposite(VizContext.of(info));
+      return flattenOver(titleFormat == null ? null : titleFormat.getBackground(), background);
+   }
+
+   private static Color flattenOver(Color fill, Color backdrop) {
+      return fill == null ? backdrop : VSObjectChromeDefaults.flattenOver(fill, backdrop);
    }
 
    /**

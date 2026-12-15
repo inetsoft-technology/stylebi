@@ -352,6 +352,30 @@ class RichTitleDialogServiceTest {
    }
 
    @Test
+   void aTransparentChartShowsTheCardSurface() throws Exception {
+      // a chart laid over a dark card shape, its own fill white at alpha 0
+      ChartVSAssemblyInfo info = info();
+      info.setVizMark(VizMark.MODERN_DARK);
+      info.getFormat().getUserDefinedFormat().setBackgroundValue("#ffffff");
+      info.getFormat().getUserDefinedFormat().setAlphaValue(0);
+      assertEquals(0, info.getFormat().getBackground().getAlpha(), "premise: a transparent fill");
+
+      assertEquals("#313034", previewBackground());
+   }
+
+   @Test
+   void aTranslucentTitleLaysOverTheChart() throws Exception {
+      ChartVSAssemblyInfo info = info();
+      info.getFormat().getUserDefinedFormat().setBackgroundValue("#123456");
+      VSCompositeFormat title = info.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH, false);
+      title.getUserDefinedFormat().setBackgroundValue("#336699");
+      title.getUserDefinedFormat().setAlphaValue(50);
+
+      // #336699 at 128/255 over #123456
+      assertEquals("#234d78", previewBackground());
+   }
+
+   @Test
    void theSampleCheckReadsOnlyAWarmCache() throws Exception {
       RuntimeViewsheet rvs = composer.getRuntimeViewsheet();
       ViewsheetSandbox box = box();
