@@ -132,6 +132,16 @@ describe("classic viewer toolbar band in the dark shell (PR19, D1)", () => {
       expect(specificity(withoutWhere(DARK_RULE))).toBeGreaterThan(specificity(withoutWhere(LIGHT_RULE)));
    });
 
+   it("reads a dark --inet-toolbar-bg-color on body: the classic palette block stays off the dark shell", () => {
+      // the dark band resolves var(--inet-toolbar-bg-color) on body, so the classic block that sets it
+      // to main's #fcfcfc must skip the dark shell, or the band goes back to #fcfcfc under white labels
+      const blocks = compiled.filter(r => r.selector.endsWith("body.viz-classic") &&
+         r.body.includes("--inet-toolbar-bg-color: #fcfcfc;"));
+      expect(blocks.length, "the classic palette block").toBeGreaterThan(0);
+      expect(blocks.map(r => r.selector), "the classic palette block's gate")
+         .toEqual(blocks.map(() => ":where(:root:not(.custom-theme):not(.shell-dark)) body.viz-classic"));
+   });
+
    it("is read by the viewer's toolbar buttons too", () => {
       const viewer = read(join(src, "app", "vsobjects", "viewer-app.component.scss"), "viewer-app.component.scss");
       expect(viewer).toMatch(/\.viewer-toolbar-btn\.icon-hover-bg:not\(\[disabled\]\):hover\s*\{\s*background-color:\s*var\(--inet-vs-toolbar-bg-color\);/);

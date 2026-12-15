@@ -71,9 +71,10 @@
 // declared on these buttons only, so the shell's toolbars, dialogs, the EM and modern strips keep
 // the epic's values, and the hover fill (--inet-ui-neutral-hover-bg-color) is untouched. Like the
 // other classic restores (the body.viz-classic block in _variables.scss) it skips a custom-theme page,
-// where main takes the theme's own tokens. It also skips the dark shell: there the strip's glyphs take
-// the dark shell's icon colour, so the buttons keep the dark shell's toolbar fill and border too, as
-// the classic palette block in _variables.scss does.
+// where main takes the theme's own tokens. It also skips the dark shell: there a classic strip in the
+// shell's chrome (the wizard pane) takes the dark shell's icon colour, so its buttons keep the dark
+// toolbar fill and border, as the classic palette block in _variables.scss does; a strip inside
+// dashboard content keeps main's fill and border through the rule below.
 :host-context(html:not(.custom-theme):not(.shell-dark)) .mini-toolbar .mini-toolbar-container button.bg-white2 {
   --inet-toolbar-bg-color: #fcfcfc;
   --inet-default-border-color: #e0e0e0;
