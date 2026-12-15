@@ -524,6 +524,31 @@ describe("RichTitleHighlightPane", () => {
       expect(notes()).toEqual([]);
    });
 
+   it("aRuleWithFindingsIsMarked", () => {
+      const view: RichTitleRunPreview = {
+         ...preview(null),
+         findings: [
+            { kind: "FONT", field: "RULE", rule: "Behind", family: "Lato" },
+            { kind: "FONT", field: "FONT", family: "Arial" }
+         ]
+      };
+      create(textRun("r1", [rule("Ahead"), rule("Behind")]), [], view);
+      pane.findings = view.findings;
+      comp.detectChanges();
+      const [ahead, behind] = rows();
+      expect(ahead.querySelector(".rich-title-run-mark")).toBeNull();
+      expect(ahead.querySelector(".visually-hidden")).toBeNull();
+      const mark = behind.querySelector(".rich-title-run-mark");
+      expect(mark.textContent).toBe("!");
+      expect(mark.getAttribute("aria-hidden")).toBe("true");
+      const hidden = behind.querySelector(".visually-hidden");
+      expect(hidden.textContent).toBe(" _#(js:has warnings)");
+      expect(names()).toEqual(["Ahead", "Behind"]);
+      pane.findings = [];
+      comp.detectChanges();
+      expect(rows()[1].querySelector(".rich-title-run-mark")).toBeNull();
+   });
+
    it("theFontPaneIsRecreatedPerRule", () => {
       const font = () => ({
          fontFamily: "Roboto", fontSize: "14", fontStyle: "normal", fontUnderline: "normal",

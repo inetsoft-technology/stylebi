@@ -326,10 +326,10 @@ export function pointerText(note: PointerNote): string {
 export function trapText(kind: TrapKind): string {
    return kind === "aggregate" ?
       join("_#(js:In dashboards, this form ignores the column and condition, so sum gives 0. Use)",
-           "sum(Orders['Amount?field[\"Status\"] == \"open\"'])",
+           "sum(Orders['Amount?Status == \"open\"'])",
            "_#(js:or a Text bound to one aggregate.)") :
       join("_#(js:sumif only matches numbers in its criteria range; text criteria never match. For a sum by a text field use)",
-           "sum(Table['col?field[\"Field\"] == \"value\"']).");
+           "sum(Table['col?Field == \"value\"']).");
 }
 
 function join(...pieces: string[]): string {

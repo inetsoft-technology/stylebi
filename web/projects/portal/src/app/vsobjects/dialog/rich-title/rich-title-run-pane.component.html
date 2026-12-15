@@ -24,7 +24,7 @@
 <ng-template #links let-field>
   <div class="rich-title-links small">
     <button type="button" class="btn btn-link btn-sm rich-title-text-values-link"
-      [attr.aria-expanded]="openMenu === field" (click)="toggleMenu(field)">_#(js:Use a Text value)<span aria-hidden="true"> ▾</span></button>
+      [attr.data-field]="field" [attr.aria-expanded]="openMenu === field" (click)="toggleMenu(field)">_#(js:Use a Text value)<span aria-hidden="true"> ▾</span></button>
     <span aria-hidden="true">·</span>
     <button type="button" class="btn btn-link btn-sm rich-title-tips-link"
       [attr.aria-expanded]="tipsOpen" (click)="toggleTips(field)">{{tipsOpen ?
@@ -47,7 +47,7 @@
   @if (tipsOpen && tipsHost === field) {
     <div class="rich-title-tips small">
       <p>_#(js:Best for a figure: a Text bound to one aggregate, used as) =Text3.value. _#(js:The aggregate runs in the query, can use the materialized view, and follows its own conditions, selections and brushing. The run's Format formats it.)</p>
-      <p>_#(js:Small tables only:) count(Orders['Status?field["Status"] == "open"']) _#(js:reads every row, about 30 ms per 4,000 rows, with no materialized view.)</p>
+      <p>_#(js:Small tables only:) count(Orders['Status?Status == "open"']) _#(js:reads every row, about 30 ms per 4,000 rows, with no materialized view.)</p>
       <p>_#(js:Traps:) sum(table, 'col', 'cond') _#(js:returns 0 in dashboards;) sumif _#(js:skips text in the criteria range.)</p>
     </div>
   }

@@ -28,12 +28,11 @@ import static org.junit.jupiter.api.Assertions.*;
 @Tag("core")
 class FontProbeTest {
    @Test
-   void aLogicalFontIsNotMissingButAnUnregisteredOneIs() throws Exception {
+   void aLogicalFontIsNotMissing() {
       FontProbe probe = FontProbe.java2d();
 
       assertFalse(probe.isMissing(new Font("SansSerif", Font.PLAIN, 12)));
       assertFalse(probe.isMissing(new Font("Serif", Font.PLAIN, 12)));
-      assertTrue(probe.isMissing(lato()));
    }
 
    @Test

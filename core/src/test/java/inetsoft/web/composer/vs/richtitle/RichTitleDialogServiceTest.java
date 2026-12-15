@@ -427,7 +427,38 @@ class RichTitleDialogServiceTest {
 
    @Test
    void aThrowingCheckLeavesThePreview() throws Exception {
-      service.setFontProbe(new FontProbe() {
+      service.setFontProbe(throwingProbe());
+
+      RichTitlePreviewModel model = preview(draftWith(runNode("text", "r2", " up")));
+
+      assertEquals("Sales up", model.getFlatText());
+      assertEquals(2, model.getRuns().size());
+      assertNull(model.getRuns().get(0).getFindings());
+      assertNull(model.getRuns().get(1).getFindings());
+      assertNull(model.getMissingTitleFont());
+   }
+
+   @Test
+   void aThrowingFontCheckKeepsTheScriptFindings() throws Exception {
+      service.setFontProbe(throwingProbe());
+      RichTitleDraft draft = draftWith(runNode("text", "r2", "=nosuch.value"));
+      draft.setAltText("=nosuch3.value");
+
+      RichTitlePreviewModel model = preview(draft);
+
+      assertNull(model.getMissingTitleFont());
+      assertNull(model.getRuns().get(0).getFindings());
+      List<RichTitleFinding> value = model.getRuns().get(1).getFindings();
+      assertNotNull(value, "the script finding survives the font check");
+      assertEquals(1, value.size(), value.toString());
+      assertEquals(RichTitleFinding.Kind.SCRIPT, value.get(0).getKind());
+      assertEquals(RichTitleFinding.Field.VALUE, value.get(0).getField());
+      assertTrue(value.get(0).getMessage().contains("nosuch"), value.get(0).getMessage());
+      assertNotNull(model.getAltTextError());
+   }
+
+   private static FontProbe throwingProbe() {
+      return new FontProbe() {
          @Override
          public boolean isMissing(Font font) {
             throw new IllegalStateException("probe");
@@ -437,15 +468,7 @@ class RichTitleDialogServiceTest {
          public int[] undrawable(Font font, String text) {
             throw new IllegalStateException("probe");
          }
-      });
-
-      RichTitlePreviewModel model = preview(draftWith(runNode("text", "r2", " up")));
-
-      assertEquals("Sales up", model.getFlatText());
-      assertEquals(2, model.getRuns().size());
-      assertNull(model.getRuns().get(0).getFindings());
-      assertNull(model.getRuns().get(1).getFindings());
-      assertNull(model.getMissingTitleFont());
+      };
    }
 
    @Test

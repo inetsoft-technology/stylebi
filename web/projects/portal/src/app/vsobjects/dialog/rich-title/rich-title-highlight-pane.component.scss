@@ -56,6 +56,12 @@
   border-radius: 999px;
 }
 
+// the row's gap sets it off
+.rich-title-rule .rich-title-run-mark {
+  flex: 0 0 auto;
+  margin-left: 0;
+}
+
 .rich-title-rule-condition {
   flex: 1 1 auto;
   min-width: 0;

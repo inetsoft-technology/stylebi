@@ -447,6 +447,26 @@ describe("RichTitleRunPane", () => {
       comp.nativeElement.remove();
    });
 
+   it("focusValue focuses the shape of a symbol that shows no driver", () => {
+      symbolRun();
+      pane.run.shape = "UP";
+      comp.detectChanges();
+      document.body.appendChild(comp.nativeElement);
+      expect(comp.nativeElement.querySelector("#rich-title-driver")).toBeNull();
+      pane.focusValue();
+      expect(document.activeElement).toBe(comp.nativeElement.querySelector("#rich-title-shape"));
+      comp.nativeElement.remove();
+   });
+
+   it("focusValue focuses the value of a badge", () => {
+      badgeRun("DOWN");
+      document.body.appendChild(comp.nativeElement);
+      pane.focusValue();
+      expect(document.activeElement)
+         .toBe(comp.nativeElement.querySelector("#rich-title-value input"));
+      comp.nativeElement.remove();
+   });
+
    it("focusValue focuses the value of a text run", () => {
       create();
       document.body.appendChild(comp.nativeElement);
@@ -878,7 +898,20 @@ describe("RichTitleRunPane", () => {
       expect(selected.length).toBe(1);
       expect(selected[0].run).toBe(draft.cells[0].runs[1]);
       expect(selected[0].run.type).toBe("symbol");
-      expect(selected[0].focus).toBe(false);
+      expect(selected[0].focus).toBe(true);
+   });
+
+   it("theLeadingButtonFixesAndFocuses", () => {
+      badgeRun();
+      pane.run.value = "▼ 3 pts";
+      comp.detectChanges();
+      const selected: any[] = [];
+      pane.selectRun.subscribe(e => selected.push(e));
+      buttonByText("_#(js:Use as leading symbol)").click();
+      comp.detectChanges();
+      expect(pane.run.value).toBe("3 pts");
+      expect(pane.run.shape).toBe("DOWN");
+      expect(selected).toEqual([{ run: pane.run, focus: true }]);
    });
 
    it("a full cell shows the cap text in place of the pointer button", () => {
@@ -942,6 +975,45 @@ describe("RichTitleRunPane", () => {
       expect(pane.run.leadingDriver).toBe("=Text3.value");
    });
 
+   it("aPickedTextValueReturnsFocusToItsToggle", () => {
+      create();
+      document.body.appendChild(comp.nativeElement);
+      pane.textValues = [{ name: "Text3", label: "Sum(Amount)", hidden: false }];
+      comp.detectChanges();
+      const toggle = (id: string): HTMLButtonElement => comp.nativeElement.querySelector("#" + id)
+         .closest(".shell-form-row--field").querySelector(".rich-title-text-values-link");
+      toggle("rich-title-value").click();
+      comp.detectChanges();
+      const item: HTMLButtonElement =
+         comp.nativeElement.querySelector(".rich-title-text-value-item");
+      item.focus();
+      item.click();
+      comp.detectChanges();
+      expect(pane.run.value).toBe("=Text3.value");
+      expect(comp.nativeElement.querySelector(".rich-title-text-value-item")).toBeNull();
+      expect(document.activeElement).toBe(toggle("rich-title-value"));
+      comp.nativeElement.remove();
+   });
+
+   it("aPickedDriverValueReturnsFocusToTheDriverToggle", () => {
+      symbolRun();
+      document.body.appendChild(comp.nativeElement);
+      pane.textValues = [{ name: "Text3", label: "Sum(Amount)", hidden: false }];
+      comp.detectChanges();
+      const toggle: HTMLButtonElement = comp.nativeElement.querySelector("#rich-title-driver")
+         .closest(".shell-form-row--field").querySelector(".rich-title-text-values-link");
+      toggle.click();
+      comp.detectChanges();
+      const item: HTMLButtonElement =
+         comp.nativeElement.querySelector(".rich-title-text-value-item");
+      item.focus();
+      item.click();
+      comp.detectChanges();
+      expect(pane.run.driver).toBe("=Text3.value");
+      expect(document.activeElement).toBe(toggle);
+      comp.nativeElement.remove();
+   });
+
    it("tipsToggle", () => {
       create();
       expect(comp.nativeElement.querySelector(".rich-title-tips")).toBeNull();
@@ -949,6 +1021,8 @@ describe("RichTitleRunPane", () => {
       comp.detectChanges();
       expect(comp.nativeElement.querySelector(".rich-title-tips").textContent)
          .toContain("=Text3.value.");
+      expect(comp.nativeElement.querySelector(".rich-title-tips").textContent)
+         .toContain("_#(js:Small tables only:) count(Orders['Status?Status == \"open\"']) _#(js:reads every row, about 30 ms per 4,000 rows, with no materialized view.)");
       pane.run = draft.cells[1].runs[0];
       pane.cell = draft.cells[1];
       comp.detectChanges();

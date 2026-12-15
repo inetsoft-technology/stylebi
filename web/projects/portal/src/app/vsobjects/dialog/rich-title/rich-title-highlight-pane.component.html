@@ -38,6 +38,9 @@
         (click)="select(rule)">
         <span class="rich-title-rule-chip" [class.rich-title-rule-pill]="run.type === 'badge'"
           [style.color]="chipInk(rule)" [style.background-color]="chipFill(rule)">{{displayName(rule)}}</span>
+        @if (ruleFindings(rule).length > 0) {
+          <span class="rich-title-run-mark" aria-hidden="true">!</span><span class="visually-hidden"> _#(js:has warnings)</span>
+        }
         <span class="rich-title-rule-condition">{{conditionText(rule)}}</span>
         @if (isNow(rule)) {
           <span class="rich-title-rule-now-mark">_#(js:now)</span>

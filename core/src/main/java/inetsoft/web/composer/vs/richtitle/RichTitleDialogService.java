@@ -112,12 +112,14 @@ public class RichTitleDialogService {
    {
       return VSUtil.globalShareVsRunInHostScope(runtimeId, principal, () -> {
          RuntimeViewsheet rvs = viewsheetService.getViewsheet(runtimeId, principal);
+         ChartVSAssemblyInfo info = getMarkedChart(rvs, objectId);
 
-         if(getMarkedChart(rvs, objectId) == null) {
+         if(info == null) {
             return new ArrayList<>();
          }
 
-         return textValues(rvs.getViewsheet(), rvs);
+         // the chart's own sheet, which is an embedded one for a chart inside it
+         return textValues(info.getViewsheet(), rvs);
       });
    }
 
@@ -249,17 +251,29 @@ public class RichTitleDialogService {
    }
 
    /**
-    * Adds the font, character and script findings to the preview; a failing check leaves the
-    * preview without any.
+    * Adds the font, character and script findings to the preview; a failing font check leaves
+    * out only the font and character findings, and any other failure leaves out all of them.
     */
    private void addFindings(RichTitlePreviewModel model, RichTitle rich,
                             VSCompositeFormat titleFormat, RunTranslator tr,
                             Map<DynamicValue, String> failures)
    {
+      RichTitleChecks.Result result = null;
+
       try {
-         RichTitleChecks.Result result = RichTitleChecks.check(rich, titleFormat, tr, fontProbe);
+         result = RichTitleChecks.check(rich, titleFormat, tr, fontProbe);
+      }
+      catch(Exception ex) {
+         LOG.debug("Failed to check the fonts and expressions of a title", ex);
+      }
+
+      try {
          Map<String, List<RichTitleFinding>> found = new HashMap<>();
-         result.runs().forEach((runId, list) -> found.put(runId, new ArrayList<>(list)));
+
+         if(result != null) {
+            result.runs().forEach((runId, list) -> found.put(runId, new ArrayList<>(list)));
+         }
+
          String altTextError = null;
 
          for(TitleRun run : rich.getRuns()) {
@@ -287,7 +301,7 @@ public class RichTitleDialogService {
             preview.setFindings(found.get(preview.getId()));
          }
 
-         model.setMissingTitleFont(result.missingTitleFont());
+         model.setMissingTitleFont(result == null ? null : result.missingTitleFont());
          model.setAltTextError(altTextError);
       }
       catch(Exception ex) {

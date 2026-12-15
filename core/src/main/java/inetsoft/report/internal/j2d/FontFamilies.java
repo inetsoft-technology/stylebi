@@ -19,6 +19,7 @@ package inetsoft.report.internal.j2d;
 
 import java.awt.*;
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -42,7 +43,7 @@ public final class FontFamilies {
          return true;
       }
 
-      if(LOGICAL.contains(name.toLowerCase())) {
+      if(LOGICAL.contains(name.toLowerCase(Locale.ROOT))) {
          return false;
       }
 

@@ -16,7 +16,9 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { NgTemplateOutlet } from "@angular/common";
-import { Component, EventEmitter, Input, Output, ViewChild } from "@angular/core";
+import {
+   afterNextRender, Component, ElementRef, EventEmitter, Injector, Input, Output, ViewChild
+} from "@angular/core";
 import { NgbModal, NgbModalOptions } from "@ng-bootstrap/ng-bootstrap";
 import { FontInfo, FormatInfoModel } from "../../../common/data/format-info-model";
 import { FormulaType } from "../../../common/data/formula-type";
@@ -129,7 +131,9 @@ export class RichTitleRunPane {
    // the run whose dot the cap refused
    private dotBlocked: RichTitleRunDraft = null;
 
-   constructor(private modalService: NgbModal) {
+   constructor(private modalService: NgbModal, private host: ElementRef<HTMLElement>,
+               private injector: Injector)
+   {
    }
 
    get isInfo(): boolean {
@@ -174,12 +178,12 @@ export class RichTitleRunPane {
    }
 
    fixPointer(): void {
-      const note = this.pointer;
       const next = useDirectionSymbol(this.draft, this.cell, this.run);
 
       if(next) {
          this.changed.emit();
-         this.selectRun.emit({ run: next, focus: note?.action === "auto" });
+         // the button goes with its note, so the selected run's field takes focus
+         this.selectRun.emit({ run: next, focus: true });
       }
    }
 
@@ -200,6 +204,11 @@ export class RichTitleRunPane {
       else {
          this.setLeadingDriver(expression);
       }
+
+      // the picked item goes with the menu, so focus returns to the field's toggle
+      afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>(
+         `.rich-title-text-values-link[data-field="${field}"]`)?.focus(),
+         { injector: this.injector });
    }
 
    addDot(): void {
@@ -299,7 +308,10 @@ export class RichTitleRunPane {
 
    focusValue(): void {
       const box = this.run?.type === "symbol" ? this.driverBox : this.valueBox;
-      box?.textInput?.nativeElement.focus();
+      const input: HTMLElement = box?.textInput?.nativeElement;
+
+      // a symbol with a fixed shape and no rules shows no driver
+      (input ?? this.host.nativeElement.querySelector<HTMLElement>("#rich-title-shape"))?.focus();
    }
 
    setType(type: RichTitleRunType): void {

@@ -17,7 +17,9 @@
  */
 package inetsoft.uql.viewsheet.internal.richtitle;
 
+import inetsoft.report.StyleFont;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
+import inetsoft.uql.viewsheet.VSFormat;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFinding.Field;
 
 import java.awt.*;
@@ -52,7 +54,7 @@ public final class RichTitleChecks {
                               FontProbe probe)
    {
       RunTranslator translator = tr == null ? RunTranslator.NONE : tr;
-      Font inherited = RichTitleResolver.font(new TextRun("", ""), titleFormat, false);
+      Font inherited = inheritedFont(titleFormat);
       String missingTitleFont = probe.isMissing(inherited) ? inherited.getName() : null;
       Map<String, List<RichTitleFinding>> runs = new LinkedHashMap<>();
 
@@ -60,7 +62,7 @@ public final class RichTitleChecks {
          List<RichTitleFinding> findings = new ArrayList<>();
 
          if(run instanceof TextRun) {
-            checkText((TextRun) run, titleFormat, translator, probe, findings);
+            checkText((TextRun) run, titleFormat, inherited, translator, probe, findings);
          }
          else if(run instanceof SymbolRun && rt.isInfoFootnote() &&
             ((SymbolRun) run).getShape() == SymbolShape.INFO)
@@ -78,8 +80,35 @@ public final class RichTitleChecks {
       return new Result(Collections.unmodifiableMap(frozen), missingTitleFont);
    }
 
-   private static void checkText(TextRun run, VSCompositeFormat titleFormat, RunTranslator tr,
-                                 FontProbe probe, List<RichTitleFinding> findings)
+   /**
+    * @return the font of runs without their own, named by the family the browser draws: the
+    *         product default keeps its declared family, which opening a sheet replaces with the
+    *         family Java resolved it to, Dialog when the server lacks it.
+    */
+   private static Font inheritedFont(VSCompositeFormat titleFormat) {
+      Font font = RichTitleResolver.font(new TextRun("", ""), titleFormat, false);
+
+      if(StyleFont.isDefaultFont(font) || isDefaultsFont(titleFormat)) {
+         return new StyleFont(StyleFont.DEFAULT_FONT_FAMILY, font.getStyle(), font.getSize());
+      }
+
+      return font;
+   }
+
+   // neither the author nor a CSS rule sets the font, as VSCompositeFormat.getFont reads it
+   private static boolean isDefaultsFont(VSCompositeFormat titleFormat) {
+      if(titleFormat == null) {
+         return true;
+      }
+
+      VSFormat user = titleFormat.getUserDefinedFormat();
+      return !user.isFontDefined() && !user.isFontValueDefined() &&
+         !titleFormat.getCSSFormat().isFontValueDefined();
+   }
+
+   private static void checkText(TextRun run, VSCompositeFormat titleFormat, Font inherited,
+                                 RunTranslator tr, FontProbe probe,
+                                 List<RichTitleFinding> findings)
    {
       List<RunHighlight> rules = run.getHighlightGroup() == null ? List.of() :
          run.getHighlightGroup().getRules();
@@ -124,7 +153,8 @@ public final class RichTitleChecks {
 
       List<Font> fonts = new ArrayList<>();
       List<String> ruleNames = new ArrayList<>();
-      fonts.add(RichTitleResolver.font(run, titleFormat, false));
+      fonts.add(run.getFont() == null ? inherited :
+                   RichTitleResolver.font(run, titleFormat, false));
       ruleNames.add(null);
 
       for(RunHighlight rule : rules) {

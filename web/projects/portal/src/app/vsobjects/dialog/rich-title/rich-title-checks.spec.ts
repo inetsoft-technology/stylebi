@@ -219,8 +219,8 @@ describe("rich title checks", () => {
       expect(pointerText(pointerNote(null, run("text", `='${UP}'`)))).toBe(
          "_#(js:This expression writes up/down triangles as text. An Auto symbol driven by the same value draws in every output and is read as up or down.)");
       expect(trapText("aggregate")).toBe(
-         "_#(js:In dashboards, this form ignores the column and condition, so sum gives 0. Use) sum(Orders['Amount?field[\"Status\"] == \"open\"']) _#(js:or a Text bound to one aggregate.)");
+         "_#(js:In dashboards, this form ignores the column and condition, so sum gives 0. Use) sum(Orders['Amount?Status == \"open\"']) _#(js:or a Text bound to one aggregate.)");
       expect(trapText("sumif")).toBe(
-         "_#(js:sumif only matches numbers in its criteria range; text criteria never match. For a sum by a text field use) sum(Table['col?field[\"Field\"] == \"value\"']).");
+         "_#(js:sumif only matches numbers in its criteria range; text criteria never match. For a sum by a text field use) sum(Table['col?Field == \"value\"']).");
    });
 });

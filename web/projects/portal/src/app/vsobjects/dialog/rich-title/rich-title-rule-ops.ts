@@ -337,7 +337,6 @@ export function useDirectionSymbol(draft: RichTitleDraft, cell: RichTitleCellDra
          item = JSON.parse(JSON.stringify(template));
          item.id = newRunId(draft);
          item.value = piece.text;
-         item.breakBefore = false;
       }
 
       item.breakBefore = index === 0 && breakBefore;

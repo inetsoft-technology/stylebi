@@ -64,7 +64,7 @@ export type RichTitleSelection =
 @Component({
    selector: "rich-title-dialog",
    templateUrl: "rich-title-dialog.component.html",
-   styleUrls: ["rich-title-dialog.component.scss"],
+   styleUrls: ["rich-title-warning-line.scss", "rich-title-dialog.component.scss"],
    imports: [
       FormsModule, ModalHeaderComponent, VSRichTitle, RichTitleRunPane, RichTitleHighlightPane,
       RichTitleCellPane, RichTitleRowPane, RichTitleTitlePane

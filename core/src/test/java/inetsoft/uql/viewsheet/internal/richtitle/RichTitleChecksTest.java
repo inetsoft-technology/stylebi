@@ -17,10 +17,15 @@
  */
 package inetsoft.uql.viewsheet.internal.richtitle;
 
+import inetsoft.sree.SreeEnv;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
+import inetsoft.test.LibManagerTestConfiguration;
 import inetsoft.test.SreeHome;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
+import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFinding.Field;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -36,7 +41,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 @ExtendWith(SpringExtension.class)
-@ContextConfiguration(classes = { BaseTestConfiguration.class },
+@ContextConfiguration(classes = { BaseTestConfiguration.class, LibManagerTestConfiguration.class },
                       initializers = ConfigurationContextInitializer.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SreeHome
@@ -84,6 +89,48 @@ class RichTitleChecksTest {
       assertEquals("Roboto",
                    check(title(run), roboto(), new Fake().missing("Roboto")).missingTitleFont());
       assertNull(check(title(run), roboto(), new Fake()).missingTitleFont());
+   }
+
+   @Test
+   void theDefaultTitleFontIsNamedByItsDeclaredFamily() {
+      // a family no machine has, so Java resolves it to Dialog everywhere
+      String family = "Rich Title Absent Family";
+      // load the classes first, so no static default font takes the absent family
+      openedTitleFormat();
+      SreeEnv.setProperty("default.font.family", family);
+
+      try {
+         ChartVSAssemblyInfo info = new ChartVSAssemblyInfo();
+         info.setVizMark(VizMark.MODERN_LIGHT);
+         info.initDefaultFormat();
+         VSCompositeFormat fmt = info.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH, false);
+         TextRun run = new TextRun("r1", "★");
+         Fake probe = new Fake().missing(family).cannot("Dialog", '★').cannot(family, '★');
+
+         assertEquals(family, check(title(run), fmt, probe).missingTitleFont());
+
+         // opening the sheet renames the default font to the family Java resolved
+         info.updateTitleDefaultFontSize();
+         assertEquals("Dialog", fmt.getFont().getName(), "premise: the open path renamed it");
+
+         RichTitleChecks.Result result = check(title(run), fmt, probe);
+
+         assertEquals(family, result.missingTitleFont());
+         assertTrue(result.runs().isEmpty(), result.runs().toString());
+      }
+      finally {
+         SreeEnv.setProperty("default.font.family", null);
+      }
+   }
+
+   private static VSCompositeFormat openedTitleFormat() {
+      ChartVSAssemblyInfo info = new ChartVSAssemblyInfo();
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.initDefaultFormat();
+      info.updateTitleDefaultFontSize();
+      VSCompositeFormat fmt = info.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH, false);
+      check(title(new TextRun("r1", "★")), fmt, new Fake());
+      return fmt;
    }
 
    @Test
