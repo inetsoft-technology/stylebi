@@ -61,6 +61,19 @@ public class RichTitleDialogController {
    }
 
    /**
+    * @param runtimeId the encoded runtime id of the viewsheet.
+    * @return the outputs bound to one aggregate value, empty unless the assembly is a marked chart.
+    */
+   @GetMapping("/api/composer/vs/rich-title/text-values/{objectId}/**")
+   public List<RichTitleTextValue> getTextValues(@PathVariable("objectId") String objectId,
+                                                 @RemainingPath String runtimeId,
+                                                 Principal principal)
+      throws Exception
+   {
+      return serviceProxy.getTextValues(Tool.byteDecode(runtimeId), objectId, principal);
+   }
+
+   /**
     * @return the tone colours for the dialog's swatches.
     */
    @GetMapping("/api/composer/vs/rich-title/tones")

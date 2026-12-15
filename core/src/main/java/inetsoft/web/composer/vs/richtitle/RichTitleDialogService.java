@@ -46,6 +46,7 @@ import java.awt.Dimension;
 import java.awt.Insets;
 import java.security.Principal;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -98,6 +99,72 @@ public class RichTitleDialogService {
 
       return new RichTitleDialogModel(RichTitleDrafts.fromPlain(info.getTitleValue()), false,
                                       scriptSetsTitle);
+   }
+
+   /**
+    * @return the outputs bound to one aggregate value, or an empty list unless the assembly is a
+    *         marked chart.
+    */
+   @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
+   public List<RichTitleTextValue> getTextValues(@ClusterProxyKey String runtimeId,
+                                                 String objectId, Principal principal)
+      throws Exception
+   {
+      return VSUtil.globalShareVsRunInHostScope(runtimeId, principal, () -> {
+         RuntimeViewsheet rvs = viewsheetService.getViewsheet(runtimeId, principal);
+
+         if(getMarkedChart(rvs, objectId) == null) {
+            return new ArrayList<>();
+         }
+
+         return textValues(rvs.getViewsheet(), rvs);
+      });
+   }
+
+   /**
+    * @return the outputs of the sheet (embedded sheets excluded) bound to one aggregate value,
+    *         by name.
+    */
+   static List<RichTitleTextValue> textValues(Viewsheet vs, RuntimeViewsheet rvs) {
+      List<RichTitleTextValue> values = new ArrayList<>();
+
+      for(Assembly assembly : vs.getAssemblies()) {
+         if(!(assembly instanceof OutputVSAssembly)) {
+            continue;
+         }
+
+         OutputVSAssembly output = (OutputVSAssembly) assembly;
+         ScalarBindingInfo binding = output.getScalarBindingInfo();
+
+         if(binding == null || isEmpty(binding.getTableName()) ||
+            isEmpty(binding.getColumnValue()))
+         {
+            continue;
+         }
+
+         String aggregate = binding.getAggregateValue();
+         boolean aggregated = !isEmpty(aggregate) && !"none".equalsIgnoreCase(aggregate) ||
+            VSUtil.isAggregateCalc(
+               vs.getCalcField(binding.getTableName(), binding.getColumnValue()));
+
+         if(!aggregated) {
+            continue;
+         }
+
+         OutputVSAssemblyInfo info = (OutputVSAssemblyInfo) output.getVSAssemblyInfo();
+         String visible = info.getVisibleValue();
+         boolean hidden = "false".equals(visible) || "hide".equals(visible);
+         values.add(new RichTitleTextValue(output.getName(),
+                                           VSUtil.getBindingDescription(info, rvs), hidden));
+      }
+
+      values.sort(Comparator.comparing(RichTitleTextValue::getName,
+                                       String.CASE_INSENSITIVE_ORDER));
+      return values;
+   }
+
+   private static boolean isEmpty(String value) {
+      return value == null || value.isEmpty();
    }
 
    /**

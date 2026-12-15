@@ -44,7 +44,13 @@ import inetsoft.uql.asset.AggregateFormula;
 import inetsoft.uql.asset.EmbeddedTableAssembly;
 import inetsoft.uql.asset.MirrorTableAssembly;
 import inetsoft.uql.schema.XSchema;
+import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.viewsheet.CalculateRef;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
+import inetsoft.uql.viewsheet.GaugeVSAssembly;
+import inetsoft.uql.viewsheet.OutputVSAssembly;
+import inetsoft.uql.viewsheet.ScalarBindingInfo;
+import inetsoft.uql.viewsheet.TextVSAssembly;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.uql.viewsheet.VSDimensionRef;
 import inetsoft.uql.viewsheet.Viewsheet;
@@ -56,6 +62,7 @@ import inetsoft.uql.viewsheet.graph.VSAestheticRef;
 import inetsoft.uql.viewsheet.graph.VSChartAggregateRef;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.OutputVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizContext;
 import inetsoft.uql.viewsheet.internal.VizMark;
@@ -466,6 +473,74 @@ class RichTitleDialogServiceTest {
 
       assertNull(service.getModel(id(), CHART, null));
       assertNull(service.preview(id(), CHART, request(RichTitleDrafts.fromPlain("x")), null));
+   }
+
+   @Test
+   void textValuesListOneAggregateOutputs() {
+      Viewsheet vs = new Viewsheet();
+      bound(vs, new TextVSAssembly(vs, "Text3"), "Orders", "Amount", "Sum");
+      OutputVSAssembly gauge =
+         bound(vs, new GaugeVSAssembly(vs, "Gauge1"), "Orders", "Qty", "Average");
+      ((VSAssemblyInfo) gauge.getVSAssemblyInfo()).setVisibleValue("hide");
+      bound(vs, new TextVSAssembly(vs, "Text4"), "Orders", "Amount", "none");
+      vs.addAssembly(new TextVSAssembly(vs, "Text5"));
+      bound(vs, new TextVSAssembly(vs, "Text6"), "Orders", "Amount", "$(agg)");
+      bound(vs, new TextVSAssembly(vs, "text2"), "Orders", "Amount", "Max");
+
+      List<RichTitleTextValue> values = RichTitleDialogService.textValues(vs, null);
+
+      assertEquals(List.of("Gauge1", "text2", "Text3", "Text6"),
+                   values.stream().map(RichTitleTextValue::getName).toList());
+      assertEquals("Average(Qty)", values.get(0).getLabel());
+      assertTrue(values.get(0).isHidden());
+      assertEquals("Sum(Amount)", values.get(2).getLabel());
+      assertFalse(values.get(2).isHidden());
+   }
+
+   @Test
+   void aCalcFieldOutputIsListed() {
+      Viewsheet vs = new Viewsheet();
+      CalculateRef calc = new CalculateRef(false);
+      calc.setDataRef(new AttributeRef("Margin"));
+      vs.addCalcField("Orders", calc);
+      bound(vs, new TextVSAssembly(vs, "Text7"), "Orders", "Margin", "none");
+      CalculateRef detail = new CalculateRef(true);
+      detail.setDataRef(new AttributeRef("Row"));
+      vs.addCalcField("Orders", detail);
+      bound(vs, new TextVSAssembly(vs, "Text8"), "Orders", "Row", "none");
+
+      assertEquals(List.of("Text7"), RichTitleDialogService.textValues(vs, null).stream()
+                      .map(RichTitleTextValue::getName).toList());
+   }
+
+   @Test
+   void outputsInsideAnEmbeddedViewsheetAreNot() {
+      Viewsheet vs = new Viewsheet();
+      Viewsheet inner = new Viewsheet();
+      inner.getVSAssemblyInfo().setName("Inner");
+      bound(inner, new TextVSAssembly(inner, "Text1"), "Orders", "Amount", "Sum");
+      vs.addAssembly(inner);
+
+      assertTrue(RichTitleDialogService.textValues(vs, null).isEmpty());
+   }
+
+   @Test
+   void anUnmarkedChartHasNoTextValues() throws Exception {
+      info().setVizMark(null);
+
+      assertTrue(service.getTextValues(id(), CHART, null).isEmpty());
+   }
+
+   private static OutputVSAssembly bound(Viewsheet vs, OutputVSAssembly assembly, String table,
+                                         String column, String aggregate)
+   {
+      ScalarBindingInfo binding = new ScalarBindingInfo();
+      ((OutputVSAssemblyInfo) assembly.getVSAssemblyInfo()).setScalarBindingInfo(binding);
+      binding.setTableName(table);
+      binding.setColumnValue(column);
+      binding.setAggregateValue(aggregate);
+      vs.addAssembly(assembly);
+      return assembly;
    }
 
    @Test

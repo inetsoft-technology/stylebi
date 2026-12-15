@@ -130,6 +130,12 @@ export interface RichTitleFinding {
    message?: string;
 }
 
+export interface RichTitleTextValue {
+   name: string;
+   label: string;
+   hidden: boolean;
+}
+
 export interface RichTitleRunPreview {
    id: string;
    findings?: RichTitleFinding[];
