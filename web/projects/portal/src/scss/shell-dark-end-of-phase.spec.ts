@@ -19,9 +19,10 @@
 /**
  * Guards the end-of-phase fixes for a classic organization in the dark shell (Feature #80673, shell
  * dark phase 2, PR19). The classic restores of main's light toolbar values stay in the light shell;
- * in the dark shell the classic viewer toolbar band and its bottom rule take the shell's own dark
- * toolbar tokens.
+ * in the dark shell the classic viewer toolbar band, its bottom rule and the classic wizard
+ * mini-toolbar buttons take the shell's own dark toolbar tokens.
  */
+import { encapsulateStyle } from "@angular/compiler";
 import { execFileSync } from "node:child_process";
 import { execPath } from "node:process";
 import { existsSync, readFileSync } from "fs";
@@ -133,5 +134,56 @@ describe("classic viewer toolbar band in the dark shell (PR19, D1)", () => {
    it("is read by the viewer's toolbar buttons too", () => {
       const viewer = read(join(src, "app", "vsobjects", "viewer-app.component.scss"), "viewer-app.component.scss");
       expect(viewer).toMatch(/\.viewer-toolbar-btn\.icon-hover-bg:not\(\[disabled\]\):hover\s*\{\s*background-color:\s*var\(--inet-vs-toolbar-bg-color\);/);
+   });
+});
+
+describe("classic wizard mini-toolbar buttons in the dark shell (PR19, D6)", () => {
+   const scssPath = join(src, "app", "vsobjects", "objects", "mini-toolbar", "mini-toolbar.component.scss");
+   const TAIL = ".mini-toolbar .mini-toolbar-container button.bg-white2";
+   const GATE = ":host-context(html:not(.custom-theme):not(.shell-dark))";
+   const BODY = "--inet-toolbar-bg-color: #fcfcfc; --inet-default-border-color: #e0e0e0;";
+   let css: string;
+
+   beforeAll(() => {
+      css = compileScss(scssPath);
+   }, 120000);
+
+   it("keeps main's fill and border on the classic buttons, gated off the dark shell", () => {
+      const restores = rulesOf(css).filter(r => r.selector.endsWith(TAIL));
+      expect(restores, "the classic button restore").toEqual([{ selector: `${GATE} ${TAIL}`, body: BODY }]);
+   });
+
+   it("matches a classic button in the light shell and not in the dark shell", () => {
+      const scoped = rulesOf(encapsulateStyle(css, "c1")).filter(r => r.body === BODY);
+      expect(scoped.length, "the encapsulated restore").toBe(1);
+      const selector = scoped[0].selector;
+      expect(selector.split(",").map(s => s.replace(/\s+/g, " ").trim())).toEqual([
+         "html:not(.custom-theme):not(.shell-dark)[_nghost-c1] .mini-toolbar[_ngcontent-c1] " +
+            ".mini-toolbar-container[_ngcontent-c1] button.bg-white2[_ngcontent-c1]",
+         "html:not(.custom-theme):not(.shell-dark) [_nghost-c1] .mini-toolbar[_ngcontent-c1] " +
+            ".mini-toolbar-container[_ngcontent-c1] button.bg-white2[_ngcontent-c1]",
+      ]);
+
+      const root = document.documentElement;
+      const host = document.createElement("mini-toolbar");
+      host.setAttribute("_nghost-c1", "");
+      host.innerHTML = `<div class="mini-toolbar" _ngcontent-c1><div class="mini-toolbar-container" _ngcontent-c1>` +
+         `<button class="bg-white2 bd-gray" _ngcontent-c1></button></div></div>`;
+      document.body.appendChild(host);
+      const button = host.querySelector("button");
+
+      try {
+         root.classList.remove("shell-dark", "custom-theme");
+         expect(button.matches(selector), "light shell").toBe(true);
+         root.classList.add("shell-dark");
+         expect(button.matches(selector), "dark shell").toBe(false);
+         root.classList.remove("shell-dark");
+         root.classList.add("custom-theme");
+         expect(button.matches(selector), "a themed page").toBe(false);
+      }
+      finally {
+         root.classList.remove("shell-dark", "custom-theme");
+         host.remove();
+      }
    });
 });
