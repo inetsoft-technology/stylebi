@@ -16,25 +16,24 @@
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
 <form ngNoForm (submit)="$event.preventDefault()">
-  <div class="ms-2 mt-2">
-    <div class="shell-form-row--field">
-      @if (types) {
-        <div class="form-floating">
-          <custom-select [options]="formatTypeSelectOptions"
-          [ngModel]="model.formatType"
-          (selectionChange)="changeFormatType($event)"
-          placeholder="_#(Format)"></custom-select>
-          <label>_#(Format)</label>
-        </div>
-      }
-    </div>
-    @if (model.formatType != FileFormatType.EXPORT_TYPE_SNAPSHOT) {
-      @if (matchLayoutVisible) {
-        <fieldset
-          class="float-title container-fluid shell-form-row--field pb-1 file-format-pane__fieldset file-format-pane__section">
-          <legend>_#(Data Size)</legend>
-          <div class="row shell-form-row--field">
-            <div class="col">
+  @if (vizShell) {
+    <div class="file-format-pane__body mt-2">
+      <div class="file-format-pane__format">
+        @if (types) {
+          <div class="form-floating">
+            <custom-select [options]="formatTypeSelectOptions"
+            [ngModel]="model.formatType"
+            (selectionChange)="changeFormatType($event)"
+            placeholder="_#(Format)"></custom-select>
+            <label>_#(Format)</label>
+          </div>
+        }
+      </div>
+      @if (model.formatType != FileFormatType.EXPORT_TYPE_SNAPSHOT) {
+        @if (matchLayoutVisible) {
+          <fieldset class="file-format-pane__section">
+            <legend>_#(Data Size)</legend>
+            <div class="file-format-pane__grid">
               <div class="form-check">
                 <input type="radio" name="DataSizeRadioOptions" class="form-check-input"
                   id="match"
@@ -44,47 +43,44 @@
                   _#(Match Layout)
                 </label>
               </div>
-            </div>
-            <div class="col">
               <div class="form-check">
                 <input type="radio" name="DataSizeRadioOptions" class="form-check-input"
                   id="expand"
                   [disabled]="!model.expandEnabled"
+                  [attr.aria-describedby]="!model.expandEnabled ? dataSizeReasonId : null"
                   [value]="false" [(ngModel)]="model.matchLayout">
                 <label class="form-check-label" for="expand">
                   _#(Expand Components)
                 </label>
               </div>
-            </div>
-          </div>
-          <div class="row shell-form-row--field">
-            <div class="col">
-              <div class="form-check" [attr.title]="expandSelectionsDisabledReason">
+              <div class="form-check">
                 <input type="checkbox" name="DataSizeRadioOptions" class="form-check-input"
                   id="expandSelections"
-                  [disabled]="!model.expandEnabled || model.matchLayout || model.onlyDataComponents && model.formatType == FileFormatType.EXPORT_TYPE_EXCEL"
+                  [disabled]="expandSelectionsDisabled"
+                  [attr.aria-describedby]="expandSelectionsDisabled ? dataSizeReasonId : null"
                   [(ngModel)]="model.expandSelections">
                 <label class="form-check-label" for="expandSelections">
                   _#(Expand Selection List/Tree)
                 </label>
               </div>
-            </div>
-            @if (model.formatType == FileFormatType.EXPORT_TYPE_EXCEL) {
-              <div class="col">
-                <div class="form-check" [attr.title]="onlyDataComponentsDisabledReason">
+              @if (model.formatType == FileFormatType.EXPORT_TYPE_EXCEL) {
+                <div class="form-check">
                   <input type="checkbox" name="DataSizeRadioOptions" class="form-check-input"
                     id="onlyDataComponents"
-                    [disabled]="!model.expandEnabled || model.matchLayout"
+                    [disabled]="onlyDataComponentsDisabled"
+                    [attr.aria-describedby]="onlyDataComponentsDisabled ? dataSizeReasonId : null"
                     [(ngModel)]="model.onlyDataComponents">
                   <label class="form-check-label" for="onlyDataComponents">
                     _#(Only Data Elements)
                   </label>
                 </div>
-              </div>
-            }
-            @if (model.formatType == FileFormatType.EXPORT_TYPE_EXCEL) {
-              <div class="col">
-                <div class="form-check">
+              }
+              @if (dataSizeReason) {
+                <span class="file-format-pane__reason file-format-pane__reason--data-size"
+                  [id]="dataSizeReasonId">{{ dataSizeReason }}</span>
+              }
+              @if (model.formatType == FileFormatType.EXPORT_TYPE_EXCEL) {
+                <div class="form-check file-format-pane__tabbed">
                   <input type="checkbox" name="exportAllTabbedTables" class="form-check-input"
                     id="exportAllTabbedTables"
                     [(ngModel)]="model.exportAllTabbedTables">
@@ -92,31 +88,36 @@
                     _#(Export All Tabbed Tables)
                   </label>
                 </div>
-              </div>
+              }
+            </div>
+          </fieldset>
+        }
+        <fieldset class="file-format-pane__section">
+          <legend>
+            <span>_#(Content)</span>
+            @if (htmlFormat) {
+              <span class="file-format-pane__reason" [id]="uid + '-content-reason'">_#(Always included in HTML export)</span>
             }
-          </div>
-        </fieldset>
-      }
-      <fieldset class="float-title container-fluid shell-form-row--field pb-1 file-format-pane__fieldset file-format-pane__section">
-        <legend>_#(Content)</legend>
-        <div class="row">
-          <div class="col">
+          </legend>
+          <div class="file-format-pane__grid">
             <div class="form-check">
               <input type="checkbox" class="form-check-input" [value]="true" id="current"
                 [(ngModel)]="model.includeCurrent"
-                [disabled]="model.formatType==FileFormatType.EXPORT_TYPE_HTML">
+                [attr.aria-describedby]="htmlFormat ? uid + '-content-reason' : null"
+                [disabled]="htmlFormat">
               <label class="form-check-label" for="current">
                 _#(Current View)
               </label>
             </div>
-          </div>
-          <div class="col">
             @if (model.linkVisible) {
-              <label class="form-check-label">
-                <input type="checkbox" class="form-check-input" [value]="true"
-                [(ngModel)]="model.sendLink">_#(Include Link)</label>
-              }
-            </div>
+              <div class="form-check">
+                <input type="checkbox" class="form-check-input" [value]="true" id="includeLink"
+                  [(ngModel)]="model.sendLink">
+                <label class="form-check-label" for="includeLink">
+                  _#(Include Link)
+                </label>
+              </div>
+            }
           </div>
         </fieldset>
       }
@@ -125,57 +126,219 @@
           [selectAssemblyEnable]="supportCSVTableSelect"
         [tableDataAssemblies]="model.tableDataAssemblies"></csv-config-pane>
       }
-    </div>
-    @if (model.formatType != FileFormatType.EXPORT_TYPE_SNAPSHOT) {
-      <fieldset class="container-fluid file-format-pane__section file-format-pane__section--bookmark" [disabled]="model.formatType == FileFormatType.EXPORT_TYPE_HTML"
-        >
-      <legend>_#(Bookmark)</legend>
-      <w-large-form-field>
-        <div class="bordered-box file-format-pane__bookmark-surface" largeFieldElement>
-          @for (bookmark of model.allBookmarks; track bookmark; let i = $index) {
-            <div [class.cursor-pointer]="model.formatType!=FileFormatType.EXPORT_TYPE_HTML"
-              role="listitem" tabindex="-1"
-              [attr.aria-selected]="model.selectedBookmarks.indexOf(bookmark) != -1"
-              [class.selected]="model.selectedBookmarks.indexOf(bookmark) != -1"
-              (click)="selectBookmark(bookmark, i, $event)" enterClick>
-              @if (vizShell) {
-                <input type="checkbox" class="form-check-input file-format-pane__bookmark-check"
-                  tabindex="-1" aria-hidden="true"
-                  [checked]="model.selectedBookmarks.indexOf(bookmark) != -1"
-                  [disabled]="model.formatType == FileFormatType.EXPORT_TYPE_HTML"
-                  (click)="toggleBookmark(bookmark, $event)">
+      @if (model.formatType != FileFormatType.EXPORT_TYPE_SNAPSHOT) {
+        <fieldset class="file-format-pane__section file-format-pane__section--bookmark"
+          [disabled]="htmlFormat">
+          <legend>
+            <span [id]="uid + '-bookmark-heading'">_#(Bookmark)</span>
+            @if (htmlFormat) {
+              <span class="file-format-pane__reason" [id]="uid + '-bookmark-reason'">_#(Not available for HTML export)</span>
+            }
+          </legend>
+          <w-large-form-field>
+            <div class="bordered-box file-format-pane__bookmark-surface" largeFieldElement
+              role="listbox" aria-multiselectable="true" tabindex="-1"
+              [attr.aria-labelledby]="uid + '-bookmark-heading'"
+              [attr.aria-describedby]="htmlFormat ? uid + '-bookmark-reason' : null"
+              [attr.aria-disabled]="htmlFormat ? 'true' : null"
+              (keydown)="onListKeydown($event)">
+              @for (bookmark of model.allBookmarks; track bookmark; let i = $index) {
+                <div class="file-format-pane__bookmark-row" role="option"
+                  [attr.data-index]="i"
+                  [attr.tabindex]="rowTabindex(i)"
+                  [attr.aria-selected]="isBookmarkSelected(bookmark)"
+                  [class.selected]="isBookmarkSelected(bookmark)"
+                  (focus)="onRowFocus(i)"
+                  (click)="onRowClick(i, $event)">
+                  <span class="file-format-pane__bookmark-check" aria-hidden="true">
+                    <svg viewBox="0 0 16 16" focusable="false"><path d="M3.5 8.5l3 3 6-7"/></svg>
+                  </span>
+                  <span class="file-format-pane__bookmark-label">{{ model.allBookmarkLabels[i] }}</span>
+                </div>
               }
-              {{ model.allBookmarkLabels[i] }}
             </div>
-          }
-        </div>
-        <ng-container largeFieldButtons>
-          <button type="button" class="btn btn-sm btn-default file-format-pane__text-action"
-          (click)="selectAll()" [disabled]="model.formatType == FileFormatType.EXPORT_TYPE_HTML">_#(Select All)</button>
-          <button type="button" class="btn btn-sm btn-default file-format-pane__text-action"
-          (click)="clearAll()" [disabled]="model.formatType == FileFormatType.EXPORT_TYPE_HTML">_#(Clear)</button>
-        </ng-container>
-      </w-large-form-field>
-    </fieldset>
-  }
-  @if (model.formatType == FileFormatType.EXPORT_TYPE_SNAPSHOT) {
-    <fieldset
-      class="float-title container pb-1 file-format-pane__fieldset file-format-pane__section">
-      <legend>_#(Content)</legend>
-      <div class="row">
-        <div class="col" [hidden]="!model.linkVisible">
-          <div class="form-check">
-            <input type="checkbox" class="form-check-input" [value]="true" id="includeLink"
-              [(ngModel)]="model.sendLink">
-            <label class="form-check-label" for="includeLink">
-              _#(Include Link)
-            </label>
+            <div class="file-format-pane__actions" largeFieldButtons>
+              <button type="button" class="btn btn-sm btn-default file-format-pane__text-action"
+              (click)="selectAll()" [disabled]="htmlFormat">_#(Select All)</button>
+              <button type="button" class="btn btn-sm btn-default file-format-pane__text-action"
+              (click)="clearAll()" [disabled]="htmlFormat">_#(Deselect All)</button>
+            </div>
+          </w-large-form-field>
+        </fieldset>
+      }
+      @if (model.formatType == FileFormatType.EXPORT_TYPE_SNAPSHOT) {
+        <fieldset class="file-format-pane__section">
+          <legend>_#(Content)</legend>
+          <div class="file-format-pane__grid">
+            <div class="form-check" [hidden]="!model.linkVisible">
+              <input type="checkbox" class="form-check-input" [value]="true" id="includeLink"
+                [(ngModel)]="model.sendLink">
+              <label class="form-check-label" for="includeLink">
+                _#(Include Link)
+              </label>
+            </div>
+          </div>
+          <div>
+            _#(em.repository.partialDeploymentHyper)
+          </div>
+        </fieldset>
+      }
+    </div>
+  } @else {
+    <div class="ms-2 mt-2">
+      <div class="shell-form-row--field">
+        @if (types) {
+          <div class="form-floating">
+            <custom-select [options]="formatTypeSelectOptions"
+            [ngModel]="model.formatType"
+            (selectionChange)="changeFormatType($event)"
+            placeholder="_#(Format)"></custom-select>
+            <label>_#(Format)</label>
+          </div>
+        }
+      </div>
+      @if (model.formatType != FileFormatType.EXPORT_TYPE_SNAPSHOT) {
+        @if (matchLayoutVisible) {
+          <fieldset
+            class="float-title container-fluid shell-form-row--field pb-1 file-format-pane__fieldset file-format-pane__section">
+            <legend>_#(Data Size)</legend>
+            <div class="row shell-form-row--field">
+              <div class="col">
+                <div class="form-check">
+                  <input type="radio" name="DataSizeRadioOptions" class="form-check-input"
+                    id="match"
+                    [value]="true" [(ngModel)]="model.matchLayout"
+                    (ngModelChange)="updateOnlyDataComponents($event)">
+                  <label class="form-check-label" for="match">
+                    _#(Match Layout)
+                  </label>
+                </div>
+              </div>
+              <div class="col">
+                <div class="form-check">
+                  <input type="radio" name="DataSizeRadioOptions" class="form-check-input"
+                    id="expand"
+                    [disabled]="!model.expandEnabled"
+                    [value]="false" [(ngModel)]="model.matchLayout">
+                  <label class="form-check-label" for="expand">
+                    _#(Expand Components)
+                  </label>
+                </div>
+              </div>
+            </div>
+            <div class="row shell-form-row--field">
+              <div class="col">
+                <div class="form-check" [attr.title]="expandSelectionsDisabledReason">
+                  <input type="checkbox" name="DataSizeRadioOptions" class="form-check-input"
+                    id="expandSelections"
+                    [disabled]="!model.expandEnabled || model.matchLayout || model.onlyDataComponents && model.formatType == FileFormatType.EXPORT_TYPE_EXCEL"
+                    [(ngModel)]="model.expandSelections">
+                  <label class="form-check-label" for="expandSelections">
+                    _#(Expand Selection List/Tree)
+                  </label>
+                </div>
+              </div>
+              @if (model.formatType == FileFormatType.EXPORT_TYPE_EXCEL) {
+                <div class="col">
+                  <div class="form-check" [attr.title]="onlyDataComponentsDisabledReason">
+                    <input type="checkbox" name="DataSizeRadioOptions" class="form-check-input"
+                      id="onlyDataComponents"
+                      [disabled]="!model.expandEnabled || model.matchLayout"
+                      [(ngModel)]="model.onlyDataComponents">
+                    <label class="form-check-label" for="onlyDataComponents">
+                      _#(Only Data Elements)
+                    </label>
+                  </div>
+                </div>
+              }
+              @if (model.formatType == FileFormatType.EXPORT_TYPE_EXCEL) {
+                <div class="col">
+                  <div class="form-check">
+                    <input type="checkbox" name="exportAllTabbedTables" class="form-check-input"
+                      id="exportAllTabbedTables"
+                      [(ngModel)]="model.exportAllTabbedTables">
+                    <label class="form-check-label" for="exportAllTabbedTables">
+                      _#(Export All Tabbed Tables)
+                    </label>
+                  </div>
+                </div>
+              }
+            </div>
+          </fieldset>
+        }
+        <fieldset class="float-title container-fluid shell-form-row--field pb-1 file-format-pane__fieldset file-format-pane__section">
+          <legend>_#(Content)</legend>
+          <div class="row">
+            <div class="col">
+              <div class="form-check">
+                <input type="checkbox" class="form-check-input" [value]="true" id="current"
+                  [(ngModel)]="model.includeCurrent"
+                  [disabled]="model.formatType==FileFormatType.EXPORT_TYPE_HTML">
+                <label class="form-check-label" for="current">
+                  _#(Current View)
+                </label>
+              </div>
+            </div>
+            <div class="col">
+              @if (model.linkVisible) {
+                <label class="form-check-label">
+                  <input type="checkbox" class="form-check-input" [value]="true"
+                  [(ngModel)]="model.sendLink">_#(Include Link)</label>
+                }
+              </div>
+            </div>
+          </fieldset>
+        }
+        @if (model.formatType == FileFormatType.EXPORT_TYPE_CSV) {
+          <csv-config-pane [model]="model.csvConfig" [parentForm]="parentForm"
+            [selectAssemblyEnable]="supportCSVTableSelect"
+          [tableDataAssemblies]="model.tableDataAssemblies"></csv-config-pane>
+        }
+      </div>
+      @if (model.formatType != FileFormatType.EXPORT_TYPE_SNAPSHOT) {
+        <fieldset class="container-fluid file-format-pane__section file-format-pane__section--bookmark" [disabled]="model.formatType == FileFormatType.EXPORT_TYPE_HTML"
+          >
+        <legend>_#(Bookmark)</legend>
+        <w-large-form-field>
+          <div class="bordered-box file-format-pane__bookmark-surface" largeFieldElement>
+            @for (bookmark of model.allBookmarks; track bookmark; let i = $index) {
+              <div [class.cursor-pointer]="model.formatType!=FileFormatType.EXPORT_TYPE_HTML"
+                role="listitem" tabindex="-1"
+                [attr.aria-selected]="model.selectedBookmarks.indexOf(bookmark) != -1"
+                [class.selected]="model.selectedBookmarks.indexOf(bookmark) != -1"
+                (click)="selectBookmark(bookmark, i, $event)" enterClick>
+                {{ model.allBookmarkLabels[i] }}
+              </div>
+            }
+          </div>
+          <ng-container largeFieldButtons>
+            <button type="button" class="btn btn-sm btn-default file-format-pane__text-action"
+            (click)="selectAll()" [disabled]="model.formatType == FileFormatType.EXPORT_TYPE_HTML">_#(Select All)</button>
+            <button type="button" class="btn btn-sm btn-default file-format-pane__text-action"
+            (click)="clearAll()" [disabled]="model.formatType == FileFormatType.EXPORT_TYPE_HTML">_#(Clear)</button>
+          </ng-container>
+        </w-large-form-field>
+      </fieldset>
+    }
+    @if (model.formatType == FileFormatType.EXPORT_TYPE_SNAPSHOT) {
+      <fieldset
+        class="float-title container pb-1 file-format-pane__fieldset file-format-pane__section">
+        <legend>_#(Content)</legend>
+        <div class="row">
+          <div class="col" [hidden]="!model.linkVisible">
+            <div class="form-check">
+              <input type="checkbox" class="form-check-input" [value]="true" id="includeLink"
+                [(ngModel)]="model.sendLink">
+              <label class="form-check-label" for="includeLink">
+                _#(Include Link)
+              </label>
+            </div>
           </div>
         </div>
-      </div>
-      <div>
-        _#(em.repository.partialDeploymentHyper)
-      </div>
-    </fieldset>
+        <div>
+          _#(em.repository.partialDeploymentHyper)
+        </div>
+      </fieldset>
+    }
   }
 </form>

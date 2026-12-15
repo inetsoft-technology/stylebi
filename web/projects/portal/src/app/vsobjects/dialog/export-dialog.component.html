@@ -28,7 +28,16 @@
   </div>
 }
 <div class="modal-footer">
-  <button type="button" class="btn btn-primary" (click)="ok()"
-  [disabled]="form.invalid || isEmptyTable()">_#(OK)</button>
+  @if (vizShell) {
+    @if (okReason) {
+      <span class="dialog-footer-reason" id="export-ok-reason">{{ okReason }}</span>
+    }
+    <button type="button" class="btn btn-primary" (click)="ok()"
+    [attr.aria-describedby]="okReason ? 'export-ok-reason' : null"
+    [disabled]="form.invalid || isEmptyTable() || nothingToExport()">_#(OK)</button>
+  } @else {
+    <button type="button" class="btn btn-primary" (click)="ok()"
+    [disabled]="form.invalid || isEmptyTable()">_#(OK)</button>
+  }
   <button type="button" class="btn btn-default" data-dismiss="modal" (click)="close()">_#(Cancel)</button>
 </div>

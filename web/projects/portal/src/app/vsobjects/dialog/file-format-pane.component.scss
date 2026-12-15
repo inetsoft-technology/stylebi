@@ -35,11 +35,12 @@
 // bordered bookmark list and text actions. Classic keeps the rules above, unchanged.
 :host-context(.viz-shell) {
   .file-format-pane__section {
+    min-width: 0;
     border: 0;
     border-radius: 0;
     background: transparent;
-    padding: 0 0 4px;
-    margin-top: 12px;
+    padding: 0;
+    margin: 16px 0 0;
 
     > legend {
       font-size: 11px;
@@ -52,9 +53,50 @@
     }
   }
 
-  .file-format-pane__section--bookmark {
+  // Data Size and Content rows: two columns, 16px between them, 8px between rows.
+  .file-format-pane__grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 16px;
+    row-gap: 8px;
+
+    > .form-check {
+      margin: 0;
+      min-width: 0;
+    }
+
+    // the one reason line of the section, 4px under the row above it (row-gap 8px - 4px)
+    > .file-format-pane__reason {
+      grid-column: 1 / -1;
+      margin-top: -4px;
+    }
+
+    > .file-format-pane__tabbed {
+      grid-column: 1 / -1;
+      padding-top: 8px;
+      border-top: 1px solid var(--inet-list-border-color);
+    }
+  }
+
+  // one dim layer: a disabled option's label uses the muted token at full opacity; the input keeps
+  // Bootstrap's .5
+  .form-check-input:disabled ~ .form-check-label {
+    opacity: 1;
+    color: var(--inet-text-muted-color);
+  }
+
+  // why an option or the whole list is unavailable (and, via the legend, next to its heading)
+  .file-format-pane__reason {
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.4;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--inet-text-muted-color);
+  }
+
+  legend > .file-format-pane__reason {
     margin-left: 8px;
-    margin-right: 8px;
   }
 
   .file-format-pane__bookmark-surface {
@@ -64,23 +106,108 @@
     padding: 4px;
     min-height: 96px;
 
-    > [role=listitem] {
+    // the list is never a tab stop itself, so the browser's scroller ring does not show
+    &:focus {
+      outline: 0;
+    }
+
+    > [role=option] {
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       gap: 8px;
       padding: 4px 8px;
       border-radius: var(--inet-radius-sm);
+      overflow-wrap: anywhere;
+      cursor: pointer;
 
       &:not(.selected):hover {
         background: var(--inet-list-hover-bg-color);
       }
+
+      &.selected {
+        background: var(--inet-list-selected-bg-color);
+      }
+
+      &:focus-visible {
+        box-shadow: inset 0 0 0 2px var(--inet-focus-ring-color);
+        outline: 2px solid transparent;
+        outline-offset: -2px;
+      }
+    }
+
+    // HTML: the whole list reads as switched off
+    &[aria-disabled=true] {
+      background: var(--inet-shell-surface-subtle);
+
+      > [role=option] {
+        color: var(--inet-text-muted-color);
+        cursor: default;
+
+        &:hover {
+          background: transparent;
+        }
+      }
+
+      .file-format-pane__bookmark-check {
+        opacity: .5;
+      }
     }
   }
 
-  .file-format-pane__text-action {
+  .file-format-pane__bookmark-label {
+    min-width: 0;
+  }
+
+  // decorative checkbox graphic of a row (the row is the option, there is no input inside it)
+  .file-format-pane__bookmark-check {
+    flex: none;
+    box-sizing: border-box;
+    width: 1em;
+    height: 1em;
+    margin-top: 3px;
+    border: 1px solid var(--inet-input-text-color);
+    border-radius: .25em;
+    background: var(--inet-shell-surface-default);
+
+    svg {
+      display: none;
+      width: 100%;
+      height: 100%;
+      fill: none;
+      stroke: var(--inet-check-mark-color, #FFFFFF);
+      stroke-width: 2.4;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+
+      @media (forced-colors: active) {
+        stroke: CanvasText;
+      }
+    }
+  }
+
+  .selected > .file-format-pane__bookmark-check {
+    background: var(--inet-primary-color);
+    border-color: var(--inet-primary-color);
+
+    svg {
+      display: block;
+    }
+  }
+
+  // Select All / Deselect All: stacked, left aligned text actions
+  .file-format-pane__actions {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .file-format-pane__text-action.btn.btn-default {
+    justify-content: flex-start;
+    width: auto;
+    min-width: 0;
     border-color: transparent;
+    border-radius: var(--inet-radius-sm);
     background: transparent;
-    box-shadow: none;
     color: inherit;
     text-decoration: underline;
     text-decoration-thickness: 1px;
@@ -90,17 +217,23 @@
     padding-right: 4px;
     text-align: left;
 
+    // the transparent outline is the forced-colors fallback
+    &:focus-visible {
+      box-shadow: 0 0 0 2px var(--inet-focus-ring-color);
+      outline: 2px solid transparent;
+    }
+
     &:hover:not(:disabled) {
-      color: var(--inet-link-hover-color);
+      color: inherit;
+      background: var(--inet-list-hover-bg-color);
+      text-decoration-thickness: 2px;
     }
 
     &:disabled {
       color: var(--inet-text-muted-color);
-      opacity: .6;
+      opacity: 1;
+      text-decoration: none;
+      cursor: default;
     }
-  }
-
-  .form-check:has(:disabled) {
-    opacity: .55;
   }
 }

@@ -26,6 +26,7 @@ import { ModelService } from "../../../widget/services/model.service";
 import { HttpParams } from "@angular/common/http";
 import { Tool } from "../../../../../../shared/util/tool";
 import { FileFormatPane } from "../file-format-pane.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 import { EmailPane } from "../../../widget/email-dialog/email-pane.component";
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
 
@@ -83,6 +84,33 @@ export class EmailDialog implements OnInit {
 
    validate(): boolean {
       return false;
+   }
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   // Modern look: Current View off and no bookmark ticked (not Snapshot, not HTML).
+   nothingToExport(): boolean {
+      return FileFormatPane.nothingToExport(this.model?.fileFormatPaneModel);
+   }
+
+   // Modern look: why OK is disabled, first matching cause only. An invalid CC, BCC or From
+   // address also disables OK but has no reason line.
+   get okReason(): string | null {
+      if(this.form?.get("emailForm.toAddress")?.invalid) {
+         return "_#(js:Enter a valid To address on the Email tab.)";
+      }
+
+      if(this.form?.get("csvConfig")?.invalid) {
+         return "_#(js:Fix the highlighted CSV options.)";
+      }
+
+      if(this.nothingToExport()) {
+         return "_#(js:Select Current View or at least one bookmark.)";
+      }
+
+      return null;
    }
 
    ok(): void {

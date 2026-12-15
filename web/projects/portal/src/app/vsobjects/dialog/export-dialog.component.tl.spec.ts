@@ -53,6 +53,8 @@ import { ExportDialog } from "./export-dialog.component";
 import { ExportDialogModel } from "../model/export-dialog-model";
 import { FileFormatPaneModel } from "../model/file-format-pane-model";
 import { FileFormatType } from "../model/file-format-type";
+import { LocalStorage } from "../../common/util/local-storage.util";
+import { UntypedFormControl } from "@angular/forms";
 
 // Allows partial overrides of the nested fileFormatPaneModel (deep merge in makeModel)
 interface ModelOverrides {
@@ -283,5 +285,153 @@ describe("ExportDialog — close, ngOnInit, isEmptyTable", () => {
       comp.model.fileFormatPaneModel.formatType = FileFormatType.EXPORT_TYPE_CSV;
 
       expect(comp.isEmptyTable()).toBe(true);
+   });
+});
+
+// ---------------------------------------------------------------------------
+// #84150: Modern visualization on (body.viz-shell) and the classic criteria C7, C8
+// ---------------------------------------------------------------------------
+
+describe("ExportDialog - #84150 modern OK reasons", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   const okButton = (fixture: { nativeElement: HTMLElement }) =>
+      fixture.nativeElement.querySelector(".modal-footer .btn-primary") as HTMLButtonElement;
+   const reasonOf = (fixture: { nativeElement: HTMLElement }) =>
+      fixture.nativeElement.querySelector(".modal-footer .dialog-footer-reason") as HTMLElement;
+
+   it("DR30: vizShell follows the body class", async () => {
+      const { comp } = await renderComponent();
+      expect(comp.vizShell).toBe(true);
+      document.body.classList.remove("viz-shell");
+      expect(comp.vizShell).toBe(false);
+   });
+
+   it("A10: Current View off and nothing ticked disables OK with the reason, left of OK", async () => {
+      const { comp, fixture } = await renderComponent({
+         modelOverrides: { fileFormatPaneModel: { includeCurrent: false } },
+      });
+      fixture.detectChanges();
+
+      expect(okButton(fixture).disabled).toBe(true);
+      expect(reasonOf(fixture).textContent.trim())
+         .toBe("_#(js:Select Current View or at least one bookmark.)");
+      expect(reasonOf(fixture).compareDocumentPosition(okButton(fixture)) &
+         Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(okButton(fixture).getAttribute("aria-describedby")).toBe(reasonOf(fixture).id);
+      expect(comp.okReason).toBe("_#(js:Select Current View or at least one bookmark.)");
+   });
+
+   it("A10: shown immediately when Export restores Current View off from local storage", async () => {
+      LocalStorage.setItem("filePaneModel", JSON.stringify(
+         { ...makeModel().fileFormatPaneModel, includeCurrent: false, selectedBookmarks: ["x"] }));
+      const { fixture } = await renderComponent();
+      fixture.detectChanges();
+
+      expect(okButton(fixture).disabled).toBe(true);
+      expect(reasonOf(fixture).textContent.trim())
+         .toBe("_#(js:Select Current View or at least one bookmark.)");
+   });
+
+   it("A10: ticking a bookmark or Current View clears the reason and enables OK", async () => {
+      const { comp, fixture } = await renderComponent({
+         modelOverrides: { fileFormatPaneModel: { includeCurrent: false, allBookmarks: ["b1"],
+            allBookmarkLabels: ["b1"] } },
+      });
+      comp.model.fileFormatPaneModel.selectedBookmarks = ["b1"];
+      fixture.detectChanges();
+
+      expect(okButton(fixture).disabled).toBe(false);
+      expect(reasonOf(fixture)).toBeNull();
+   });
+
+   it.each([
+      ["Snapshot", FileFormatType.EXPORT_TYPE_SNAPSHOT],
+      ["HTML", FileFormatType.EXPORT_TYPE_HTML],
+   ])("A10: the nothing-selected cause is never shown in %s", async (_name, type) => {
+      const { comp, fixture } = await renderComponent({
+         modelOverrides: { fileFormatPaneModel: { includeCurrent: false, formatType: type } },
+      });
+      comp.model.fileFormatPaneModel.formatType = type;
+      fixture.detectChanges();
+
+      expect(comp.nothingToExport()).toBe(false);
+      expect(comp.okReason).toBeNull();
+      expect(reasonOf(fixture)).toBeNull();
+      expect(okButton(fixture).disabled).toBe(false);
+   });
+
+   it("A10: reason order is CSV-no-tables, then invalid CSV options, then nothing selected", async () => {
+      const { comp } = await renderComponent({
+         modelOverrides: { fileFormatPaneModel: { includeCurrent: false, tableDataAssemblies: [] } },
+      });
+      const m = comp.model.fileFormatPaneModel;
+      m.formatType = FileFormatType.EXPORT_TYPE_CSV;
+      comp.form.addControl("csvConfig", new UntypedFormControl("x", () => ({ bad: true })));
+
+      expect(comp.okReason).toBe("_#(js:This dashboard has no tables to export as CSV.)");
+
+      m.tableDataAssemblies = ["T"];
+      expect(comp.okReason).toBe("_#(js:Fix the highlighted CSV options.)");
+
+      comp.form.removeControl("csvConfig");
+      expect(comp.okReason).toBe("_#(js:Select Current View or at least one bookmark.)");
+
+      m.includeCurrent = true;
+      expect(comp.okReason).toBeNull();
+   });
+
+   it("DR29: expandEnabled false shows Match Layout selected even when a stored model says false", async () => {
+      LocalStorage.setItem("filePaneModel", JSON.stringify(
+         { ...makeModel().fileFormatPaneModel, matchLayout: false }));
+      const { comp } = await renderComponent({
+         modelOverrides: { fileFormatPaneModel: { expandEnabled: false } },
+      });
+
+      expect(comp.model.fileFormatPaneModel.matchLayout).toBe(true);
+   });
+});
+
+describe("ExportDialog - #84150 classic (Modern off)", () => {
+   const okButton = (fixture: { nativeElement: HTMLElement }) =>
+      fixture.nativeElement.querySelector(".modal-footer .btn-primary") as HTMLButtonElement;
+
+   it("C7: expandEnabled false keeps a stored matchLayout false (forced only when null)", async () => {
+      LocalStorage.setItem("filePaneModel", JSON.stringify(
+         { ...makeModel().fileFormatPaneModel, matchLayout: false }));
+      const { comp } = await renderComponent({
+         modelOverrides: { fileFormatPaneModel: { expandEnabled: false } },
+      });
+
+      expect(comp.vizShell).toBe(false);
+      expect(comp.model.fileFormatPaneModel.matchLayout).toBe(false);
+   });
+
+   it("C7: expandEnabled false forces matchLayout true when the stored value is null", async () => {
+      LocalStorage.setItem("filePaneModel", JSON.stringify(
+         { ...makeModel().fileFormatPaneModel, matchLayout: null }));
+      const { comp } = await renderComponent({
+         modelOverrides: { fileFormatPaneModel: { expandEnabled: false } },
+      });
+
+      expect(comp.model.fileFormatPaneModel.matchLayout).toBe(true);
+   });
+
+   it("C8: OK is disabled only by form.invalid or an empty CSV; no reason line", async () => {
+      const { comp, fixture } = await renderComponent({
+         modelOverrides: { fileFormatPaneModel: { includeCurrent: false } },
+      });
+      fixture.detectChanges();
+
+      // nothing selected does not disable OK in classic (the guard dialog in ok() handles it)
+      expect(okButton(fixture).disabled).toBe(false);
+      expect(fixture.nativeElement.querySelector(".dialog-footer-reason")).toBeNull();
+      expect(okButton(fixture).hasAttribute("aria-describedby")).toBe(false);
+
+      comp.form.addControl("csvConfig", new UntypedFormControl("x", () => ({ bad: true })));
+      fixture.detectChanges();
+      expect(okButton(fixture).disabled).toBe(true);
+      expect(fixture.nativeElement.querySelector(".dialog-footer-reason")).toBeNull();
    });
 });
