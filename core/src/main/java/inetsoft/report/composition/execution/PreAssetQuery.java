@@ -557,7 +557,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       Condition cond0 = (Condition) xcond;
 
       // Bug #82975, compared in memory with the order of the slider ticks, not by the db
-      if(cond0.isMemoryOnly()) {
+      if(cond0.isMemoryOnly() && !ignoreMemoryOnly) {
          return false;
       }
 
@@ -3532,6 +3532,168 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
    }
 
    /**
+    * Check if the query would be fully mergeable if its memory only conditions (e.g. the
+    * range of a string range slider, bug #82975) were not there. The result is not cached.
+    * Bug #84130.
+    * @param sub true if is a sub query.
+    */
+   boolean isQueryMergeableExceptMemoryOnly(boolean sub) throws Exception {
+      ignoreMemoryOnly = true;
+
+      try {
+         return isQueryMergeable0(sub);
+      }
+      finally {
+         ignoreMemoryOnly = false;
+      }
+   }
+
+   /**
+    * Check if conditions of a mirror above this query can be added to the pre conditions of
+    * this query (see {@link #absorbConditions}), or of a query below it, so that they are
+    * applied by the database while the memory only conditions stay in memory. Only the
+    * queries that merge their where clause by group (see {@link #mergeWhere}) can.
+    * Bug #84130.
+    * @param conds the conditions on the columns of this query.
+    */
+   boolean canAbsorbConditions(ConditionList conds) throws Exception {
+      return false;
+   }
+
+   /**
+    * Check if this query, which can be merged into SQL only if its memory only conditions
+    * are not counted, can add conditions to its where clause. It must not change the rows
+    * the conditions are applied to, and the database must be able to apply every condition.
+    * Bug #84130.
+    * @param conds the conditions on the columns of this query.
+    */
+   final boolean canAbsorbConditionsInWhere(ConditionList conds) throws Exception {
+      return !isQueryMergeable(true) && isQueryMergeableExceptMemoryOnly(true) &&
+         isWhereFoldable() && isConditionListFoldable(conds);
+   }
+
+   /**
+    * Check if a where condition added to this query is applied to the same rows as a
+    * condition applied on the result of the query, i.e. the query has no aggregate, post
+    * condition, ranking, distinct or max rows. Bug #84130.
+    */
+   boolean isWhereFoldable() throws Exception {
+      TableAssembly table = getTable();
+      ConditionListWrapper post = getPostConditionList();
+      ConditionList postList = post == null ? null : post.getConditionList();
+
+      return !table.isAggregate() && table.getAggregateInfo().isEmpty() &&
+         (getPostAggregateInfo() == null || getPostAggregateInfo().isEmpty()) &&
+         (postList == null || postList.isEmpty()) && getRankingConditionList().isEmpty() &&
+         !table.isDistinct() && table.getMaxRows() <= 0 && table.getMaxDisplayRows() <= 0;
+   }
+
+   /**
+    * Check if every condition of a list can be merged into the where clause of the query
+    * on its own, the way {@link #mergeWhere} decides for each group. Bug #84130.
+    * @param conds the conditions on the columns of this query.
+    */
+   boolean isConditionListFoldable(ConditionList conds) throws Exception {
+      if(conds.isEmpty()) {
+         return true;
+      }
+
+      SQLHelper sqlHelper = getSQLHelper(getUniformSQL());
+
+      for(int i = 0; i < conds.getSize(); i += 2) {
+         if(!isConditionItemMergeable(conds.getConditionItem(i), sqlHelper)) {
+            return false;
+         }
+      }
+
+      return true;
+   }
+
+   /**
+    * Add conditions of a mirror of this query to the pre conditions of this query, as one
+    * group joined with AND, so that mergeWhere pushes the mergeable groups to the database
+    * even when other groups of the list can only be applied in memory. Bug #84130.
+    * @param conds the conditions on the columns of this query, not changed.
+    */
+   void absorbConditions(ConditionList conds) throws Exception {
+      foldPreConditions(conds);
+   }
+
+   /**
+    * Remember conditions that were added to this query (not to its table assembly), so the data
+    * cache key of the query differs from the key of the query without them: the data of the
+    * same table assembly, cached unfiltered, must not be served for it. Bug #84130.
+    */
+   final void addAbsorbedKey(ConditionList conds) {
+      String key = getConditionKey(conds);
+      absorbedKey = absorbedKey == null ? key : absorbedKey + " && " + key;
+   }
+
+   final String getAbsorbedKey() {
+      return absorbedKey;
+   }
+
+   /**
+    * A key of the full content of a condition list: the attribute, operation, negation and every
+    * value of each condition, the junctions and the levels. Not the display string, which cuts
+    * long value lists and depends on the locale.
+    */
+   static String getConditionKey(ConditionList conds) {
+      StringBuilder sb = new StringBuilder();
+
+      for(int i = 0; i < conds.getSize(); i++) {
+         HierarchyItem item = conds.getItem(i);
+         sb.append('{').append(item.getLevel()).append(':');
+
+         if(item instanceof JunctionOperator) {
+            sb.append('J').append(((JunctionOperator) item).getJunction());
+         }
+         else if(item instanceof ConditionItem) {
+            ConditionItem citem = (ConditionItem) item;
+            DataRef ref = citem.getAttribute();
+            appendKey(sb, ref == null ? null : ref.getName());
+            XCondition xcond = citem.getXCondition();
+
+            if(xcond instanceof Condition) {
+               Condition cond = (Condition) xcond;
+               appendKey(sb, cond.getType());
+               sb.append(cond.getOperation()).append(cond.isNegated() ? '!' : '=')
+                  .append(cond.isEqual() ? 'e' : 'n')
+                  .append(cond.isStrictMatchNull() ? 's' : 'l')
+                  .append(cond.isCaseSensitive() ? 'c' : 'i')
+                  .append(cond.isMemoryOnly() ? 'm' : 'd').append('[');
+
+               for(Object value : cond.getValues()) {
+                  appendKey(sb, value instanceof Date ? "D" + ((Date) value).getTime() :
+                            value == null ? null : value.getClass().getName() + "=" + value);
+               }
+
+               sb.append(']');
+            }
+            else if(xcond != null) {
+               appendKey(sb, xcond.getClass().getName() + xcond);
+            }
+         }
+
+         sb.append('}');
+      }
+
+      return sb.toString();
+   }
+
+   private static void appendKey(StringBuilder sb, String str) {
+      sb.append(str == null ? -1 : str.length()).append(':').append(str);
+   }
+
+   private void foldPreConditions(ConditionList conds) {
+      addAbsorbedKey(conds);
+      List<ConditionList> list = new ArrayList<>();
+      list.add(getPreConditionList().clone());
+      list.add(conds.clone());
+      preconds = ConditionUtil.mergeConditionList(list, JunctionOperator.AND);
+   }
+
+   /**
     * Validate the query.
     */
    protected void validate() {
@@ -3663,7 +3825,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          Condition cond0 = (Condition) xcond;
 
          // Bug #82975, kept in step with isConditionItemMergeable
-         if(cond0.isMemoryOnly()) {
+         if(cond0.isMemoryOnly() && !ignoreMemoryOnly) {
             return false;
          }
 
@@ -5707,6 +5869,9 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
 
    private boolean mergeable; // query mergeable flag
    private boolean merged; // query merged flag
+   // true while checking the query as if its memory only conditions were not there (84130)
+   private boolean ignoreMemoryOnly;
+   private String absorbedKey; // conditions absorbed from the mirrors above (84130)
    private transient IdentityHashMap<UniformSQL, SQLHelper> sqlHelperCache;
    private transient Boolean sqlite;
    private Map<DataRef, ColumnRef> colmap = new HashMap<>(); // optimization
