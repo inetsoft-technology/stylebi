@@ -1,0 +1,39 @@
+.rich-title-field-note {
+  display: flex;
+  align-items: baseline;
+  gap: 0.375rem;
+  margin-top: 0.25rem;
+}
+
+.rich-title-warn-glyph::before {
+  content: "\26A0";
+  color: var(--inet-warning-color-dark);
+}
+
+.rich-title-links,
+.rich-title-text-values,
+.rich-title-tips {
+  margin-top: 0.25rem;
+}
+
+.rich-title-links .btn-link,
+.rich-title-field-note .btn-link,
+.rich-title-text-value-item {
+  padding: 0 0.25rem;
+  vertical-align: baseline;
+}
+
+.rich-title-text-values {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.rich-title-text-values-header,
+.rich-title-text-values-empty {
+  color: var(--bs-secondary-color);
+}
+
+.rich-title-tips p {
+  margin: 0 0 0.25rem;
+}

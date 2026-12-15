@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { NgTemplateOutlet } from "@angular/common";
 import { Component, EventEmitter, Input, Output, ViewChild } from "@angular/core";
 import { NgbModal, NgbModalOptions } from "@ng-bootstrap/ng-bootstrap";
 import { FontInfo, FormatInfoModel } from "../../../common/data/format-info-model";
@@ -28,10 +29,15 @@ import {
    FormulaEditorDialog
 } from "../../../widget/formula-editor/formula-editor-dialog.component";
 import {
-   RichTitleCellDraft, RichTitleDraft, RichTitlePolarity, RichTitleRunDraft, RichTitleRunType,
-   RichTitleSeriesOption, RichTitleShape, RichTitleTone
+   RichTitleCellDraft, RichTitleDraft, RichTitleFinding, RichTitlePolarity, RichTitleRunDraft,
+   RichTitleRunType, RichTitleSeriesOption, RichTitleShape, RichTitleTextValue, RichTitleTone
 } from "./rich-title-draft";
-import { replaceWithPair, setPolarity, showsDriver, showsLeadingDriver } from "./rich-title-rule-ops";
+import {
+   findingText, PointerNote, pointerNote, pointerText, TrapKind, trapNotes, trapText
+} from "./rich-title-checks";
+import {
+   replaceWithPair, setPolarity, showsDriver, showsLeadingDriver, useDirectionSymbol
+} from "./rich-title-rule-ops";
 import {
    capMessage, convertRun, coveringCell, insertSeriesDot, isInfoSymbol, moveRunToColumn,
    RICH_TITLE_CAPS, showsSeriesDot
@@ -62,8 +68,10 @@ export interface RunColumnOption {
 @Component({
    selector: "rich-title-run-pane",
    templateUrl: "rich-title-run-pane.component.html",
+   styleUrls: ["rich-title-run-pane.component.scss"],
    imports: [
-      DynamicComboBox, FontPane, FormattingPane, RichTitleColorField, RichTitleBadgeColorField
+      DynamicComboBox, FontPane, FormattingPane, NgTemplateOutlet, RichTitleColorField,
+      RichTitleBadgeColorField
    ]
 })
 export class RichTitleRunPane {
@@ -78,7 +86,42 @@ export class RichTitleRunPane {
    @Input() tones: RichTitleTone[] = [];
    @Input() dark: boolean = false;
    @Input() series: RichTitleSeriesOption[] = null;
+   @Input() findings: RichTitleFinding[] = [];
+   @Input() textValues: RichTitleTextValue[] = [];
+   @Input() objectId: string;
    @Output() changed = new EventEmitter<void>();
+   @Output() selectRun = new EventEmitter<{ run: RichTitleRunDraft, focus: boolean }>();
+   readonly findingText = findingText;
+   readonly pointerText = pointerText;
+   readonly trapText = trapText;
+   // the expression field whose Text value list is open
+   openMenu: string = null;
+   tipsOpen = false;
+   // the field whose link row was last used to open or close the tips
+   private tipsField: string = null;
+
+   get tipsHost(): string | null {
+      const shown: string[] = [];
+
+      if(this.run.type !== "symbol") {
+         shown.push("value");
+      }
+
+      if(this.run.type === "badge" && showsLeadingDriver(this.run)) {
+         shown.push("leadingDriver");
+      }
+
+      if(!this.isInfo && showsDriver(this.run)) {
+         shown.push("driver");
+      }
+
+      return shown.includes(this.tipsField) ? this.tipsField : shown[0] || null;
+   }
+
+   toggleTips(field: string): void {
+      this.tipsField = field;
+      this.tipsOpen = !this.tipsOpen;
+   }
    @ViewChild("valueBox") valueBox: DynamicComboBox;
    @ViewChild("driverBox") driverBox: DynamicComboBox;
    readonly showsDriver = showsDriver;
@@ -101,6 +144,62 @@ export class RichTitleRunPane {
       const full = !!this.cell && this.cell.runs.length >= RICH_TITLE_CAPS.runsPerCell;
       return full && !!this.dotBlocked && this.dotBlocked === this.run ?
          capMessage("runs") : null;
+   }
+
+   get pointer(): PointerNote | null {
+      return pointerNote(this.cell, this.run);
+   }
+
+   get capText(): string {
+      return capMessage("runs");
+   }
+
+   pointerButton(note: PointerNote): string {
+      switch(note.action) {
+      case "leading":
+         return "_#(js:Use as leading symbol)";
+      case "auto":
+         return "+ _#(js:Auto symbol before it)";
+      default:
+         return note.up ? "_#(js:Use the Up symbol)" : "_#(js:Use the Down symbol)";
+      }
+   }
+
+   trapKinds(expression: string | null): TrapKind[] {
+      return trapNotes(expression);
+   }
+
+   fieldFindings(field: string): RichTitleFinding[] {
+      return (this.findings || []).filter(f => f.field === field && !f.rule);
+   }
+
+   fixPointer(): void {
+      const note = this.pointer;
+      const next = useDirectionSymbol(this.draft, this.cell, this.run);
+
+      if(next) {
+         this.changed.emit();
+         this.selectRun.emit({ run: next, focus: note?.action === "auto" });
+      }
+   }
+
+   toggleMenu(field: string): void {
+      this.openMenu = this.openMenu === field ? null : field;
+   }
+
+   useTextValue(field: "value" | "driver" | "leadingDriver", name: string): void {
+      const expression = "=" + name + ".value";
+      this.openMenu = null;
+
+      if(field === "value") {
+         this.setValue(expression);
+      }
+      else if(field === "driver") {
+         this.setDriver(expression);
+      }
+      else {
+         this.setLeadingDriver(expression);
+      }
    }
 
    addDot(): void {
@@ -138,6 +237,7 @@ export class RichTitleRunPane {
          }, options);
       dialog.resizeable = true;
       dialog.vsId = this.vsId;
+      dialog.assemblyName = this.objectId;
       // literal text is no expression to start from
       dialog.expression = text.startsWith("=") ? text.substring(1) : "";
       dialog.nameVisible = false;

@@ -15,6 +15,53 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
+<ng-template #line let-text>
+  <div class="rich-title-field-note small" role="note">
+    <span class="rich-title-warn-glyph" aria-hidden="true"></span>
+    <span>{{text}}</span>
+  </div>
+</ng-template>
+<ng-template #links let-field>
+  <div class="rich-title-links small">
+    <button type="button" class="btn btn-link btn-sm rich-title-text-values-link"
+      [attr.aria-expanded]="openMenu === field" (click)="toggleMenu(field)">_#(js:Use a Text value)<span aria-hidden="true"> ▾</span></button>
+    <span aria-hidden="true">·</span>
+    <button type="button" class="btn btn-link btn-sm rich-title-tips-link"
+      [attr.aria-expanded]="tipsOpen" (click)="toggleTips(field)">{{tipsOpen ?
+      '_#(js:Hide tips)' : '_#(js:Expression tips)'}}</button>
+  </div>
+  @if (openMenu === field) {
+    <div class="rich-title-text-values small">
+      @if (textValues.length > 0) {
+        <div class="rich-title-text-values-header">_#(js:Outputs bound to one aggregate)</div>
+        @for (item of textValues; track item.name) {
+          <button type="button" class="btn btn-link btn-sm rich-title-text-value-item"
+            (click)="useTextValue(field, item.name)">{{item.name}} · {{item.label}}@if (item.hidden) { (_#(js:hidden))}</button>
+        }
+      }
+      @else {
+        <div class="rich-title-text-values-empty">_#(js:No output is bound to one aggregate value.)</div>
+      }
+    </div>
+  }
+  @if (tipsOpen && tipsHost === field) {
+    <div class="rich-title-tips small">
+      <p>_#(js:Best for a figure: a Text bound to one aggregate, used as) =Text3.value. _#(js:The aggregate runs in the query, can use the materialized view, and follows its own conditions, selections and brushing. The run's Format formats it.)</p>
+      <p>_#(js:Small tables only:) count(Orders['Status?field["Status"] == "open"']) _#(js:reads every row, about 30 ms per 4,000 rows, with no materialized view.)</p>
+      <p>_#(js:Traps:) sum(table, 'col', 'cond') _#(js:returns 0 in dashboards;) sumif _#(js:skips text in the criteria range.)</p>
+    </div>
+  }
+</ng-template>
+<ng-template #traps let-expression>
+  @for (kind of trapKinds(expression); track kind) {
+    <ng-container [ngTemplateOutlet]="line" [ngTemplateOutletContext]="{$implicit: trapText(kind)}"></ng-container>
+  }
+</ng-template>
+<ng-template #found let-field>
+  @for (finding of fieldFindings(field); track $index) {
+    <ng-container [ngTemplateOutlet]="line" [ngTemplateOutletContext]="{$implicit: findingText(finding)}"></ng-container>
+  }
+</ng-template>
 <div class="rich-title-run-pane">
   <div class="rich-title-section-label">_#(js:Run)</div>
   <div class="shell-form-row--field">
@@ -52,6 +99,8 @@
             <i class="formula-edit-icon icon-size-medium" aria-hidden="true"></i>
           </button>
         </div>
+        <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'TOOLTIP'}"></ng-container>
+        <ng-container [ngTemplateOutlet]="traps" [ngTemplateOutletContext]="{$implicit: run.tooltip}"></ng-container>
       </div>
     }
   }
@@ -60,7 +109,7 @@
       <div class="form-floating">
         <dynamic-combo-box #valueBox id="rich-title-value" [editable]="true"
           [variables]="variableValues"
-          [vsId]="vsId" [isCondition]="true"
+          [vsId]="vsId" [assemblyName]="objectId" [isCondition]="true"
           [columnTreeRoot]="scriptTreeModel?.columnTree"
           [functionTreeRoot]="scriptTreeModel?.functionTree"
           [operatorTreeRoot]="scriptTreeModel?.operatorTree"
@@ -69,6 +118,31 @@
         </dynamic-combo-box>
         <label>_#(js:Value)</label>
       </div>
+      <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'VALUE'}"></ng-container>
+      @let note = pointer;
+      @if (note) {
+        <div class="rich-title-field-note rich-title-pointer-note small" role="note">
+          <span class="rich-title-warn-glyph" aria-hidden="true"></span>
+          <span>
+            <span class="rich-title-pointer-text">{{pointerText(note)}}</span>
+            @if (note.kind === 'pointer') {
+              <span class="rich-title-pointer-auto d-block">_#(js:For a direction that follows the data, use an Auto symbol.)</span>
+            }
+            @if (note.badgeNote) {
+              <span class="rich-title-pointer-badge d-block">_#(js:A badge's leading symbol always comes first.)</span>
+            }
+            @if (note.capped) {
+              <span class="rich-title-pointer-cap d-block">{{capText}}</span>
+            }
+            @else if (note.action) {
+              <button type="button" class="btn btn-link btn-sm rich-title-pointer-fix"
+                (click)="fixPointer()">{{pointerButton(note)}}</button>
+            }
+          </span>
+        </div>
+      }
+      <ng-container [ngTemplateOutlet]="traps" [ngTemplateOutletContext]="{$implicit: run.value}"></ng-container>
+      <ng-container [ngTemplateOutlet]="links" [ngTemplateOutletContext]="{$implicit: 'value'}"></ng-container>
     </div>
     <div class="shell-form-row--field">
       <div class="form-floating">
@@ -77,6 +151,7 @@
           (input)="setNullText($any($event.target).value)">
         <label for="rich-title-null-text">_#(js:When empty)</label>
       </div>
+      <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'NULL_TEXT'}"></ng-container>
     </div>
     <div class="shell-form-row--field">
       <div class="form-floating">
@@ -104,10 +179,11 @@
         <label for="rich-title-font-mode">_#(js:Font)</label>
       </div>
       @if (run.font) {
-        @for (owner of [run]; track owner) {
+        @for (owner of [run]; track owner.id) {
           <font-pane [fontModel]="owner.font" (onFontChange)="changed.emit()"></font-pane>
         }
       }
+      <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'FONT'}"></ng-container>
     </div>
   }
   @if (run.type === 'badge') {
@@ -128,7 +204,7 @@
         <div class="form-floating">
           <dynamic-combo-box id="rich-title-leading-driver" [editable]="true"
             [variables]="variableValues"
-            [vsId]="vsId" [isCondition]="true"
+            [vsId]="vsId" [assemblyName]="objectId" [isCondition]="true"
             [columnTreeRoot]="scriptTreeModel?.columnTree"
             [functionTreeRoot]="scriptTreeModel?.functionTree"
             [operatorTreeRoot]="scriptTreeModel?.operatorTree"
@@ -139,6 +215,9 @@
           <label>_#(js:Driven by)</label>
         </div>
         <small class="form-text text-muted">_#(js:Empty means the badge's driver.)</small>
+        <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'LEADING_DRIVER'}"></ng-container>
+        <ng-container [ngTemplateOutlet]="traps" [ngTemplateOutletContext]="{$implicit: run.leadingDriver}"></ng-container>
+        <ng-container [ngTemplateOutlet]="links" [ngTemplateOutletContext]="{$implicit: 'leadingDriver'}"></ng-container>
       </div>
     }
   }
@@ -147,7 +226,7 @@
       <div class="form-floating">
         <dynamic-combo-box #driverBox id="rich-title-driver" [editable]="true"
           [variables]="variableValues"
-          [vsId]="vsId" [isCondition]="true"
+          [vsId]="vsId" [assemblyName]="objectId" [isCondition]="true"
           [columnTreeRoot]="scriptTreeModel?.columnTree"
           [functionTreeRoot]="scriptTreeModel?.functionTree"
           [operatorTreeRoot]="scriptTreeModel?.operatorTree"
@@ -158,6 +237,9 @@
       </div>
       <small class="form-text text-muted">{{run.type === 'symbol' ?
         '_#(js:Empty means no change.)' : '_#(js:Empty means the value.)'}}</small>
+      <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'DRIVER'}"></ng-container>
+      <ng-container [ngTemplateOutlet]="traps" [ngTemplateOutletContext]="{$implicit: run.driver}"></ng-container>
+      <ng-container [ngTemplateOutlet]="links" [ngTemplateOutletContext]="{$implicit: 'driver'}"></ng-container>
     </div>
   }
   @if (run.type === 'badge') {
@@ -230,6 +312,7 @@
         [checked]="run.showStateWord" (change)="setStateWord($any($event.target).checked)">
       <label class="form-check-label" for="rich-title-state-word">_#(js:Show state word)</label>
     </div>
+    <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'STATE_WORD'}"></ng-container>
   }
   @if (run.type === 'text') {
     <div class="form-check">

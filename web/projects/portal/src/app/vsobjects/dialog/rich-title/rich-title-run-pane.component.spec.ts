@@ -29,6 +29,7 @@ import { FontPane } from "../../../widget/font-pane/font-pane.component";
 import { RichTitleColorField } from "./rich-title-color-field.component";
 import { RichTitleBadgeColorField } from "./rich-title-badge-color-field.component";
 import { RichTitleRunPane } from "./rich-title-run-pane.component";
+import { findingText, trapText } from "./rich-title-checks";
 import { seedPair } from "./rich-title-rule-ops";
 import { TONES } from "./rich-title-test-tones";
 
@@ -830,5 +831,175 @@ describe("RichTitleRunPane", () => {
       badgeRun();
       expect(Array.from(select("rich-title-leading").options).map(o => o.value))
          .not.toContain("INFO");
+   });
+
+   function notesUnder(id: string): string[] {
+      const field = comp.nativeElement.querySelector("#" + id).closest(".shell-form-row--field");
+      return Array.from<HTMLElement>(field.querySelectorAll(".rich-title-field-note"))
+         .map(n => n.textContent.replace(/\s+/g, " ").trim());
+   }
+
+   function buttonByText(text: string): HTMLButtonElement {
+      return Array.from<HTMLButtonElement>(comp.nativeElement.querySelectorAll("button"))
+         .find(b => b.textContent.trim() === text);
+   }
+
+   it("findingsShowUnderTheirFields", () => {
+      create();
+      pane.findings = [
+         { kind: "GLYPH", field: "VALUE", chars: "▲", family: "Arial" },
+         { kind: "FONT", field: "FONT", family: "Zed" },
+         { kind: "GLYPH", field: "NULL_TEXT", chars: "▼", family: "Arial" },
+         { kind: "SCRIPT", field: "DRIVER", message: "boom" },
+         { kind: "GLYPH", field: "VALUE", rule: "r1", chars: "★", family: "Arial" }
+      ];
+      pane.run.font = { fontFamily: "Zed", fontSize: "12", fontStyle: "normal",
+         fontUnderline: "normal", fontStrikethrough: "normal", fontWeight: "normal" } as FontInfo;
+      comp.detectChanges();
+      expect(notesUnder("rich-title-value")).toEqual([findingText(pane.findings[0])]);
+      expect(notesUnder("rich-title-null-text")).toEqual([findingText(pane.findings[2])]);
+      expect(notesUnder("rich-title-font-mode")).toEqual([findingText(pane.findings[1])]);
+      const driver = pane.findings[3];
+      symbolRun();
+      pane.findings = [driver];
+      comp.detectChanges();
+      expect(notesUnder("rich-title-driver")).toEqual([findingText(driver)]);
+   });
+
+   it("thePointerButtonFixesAndSelects", () => {
+      create(d => d.cells[0].runs[0].value = "Revenue ▲ 12%");
+      const selected: any[] = [];
+      pane.selectRun.subscribe(e => selected.push(e));
+      expect(notesUnder("rich-title-value")[0]).toContain("_#(js:For a direction that follows the data, use an Auto symbol.)");
+      buttonByText("_#(js:Use the Up symbol)").click();
+      comp.detectChanges();
+      expect(draft.cells[0].runs.length).toBe(3);
+      expect(changed).toBe(1);
+      expect(selected.length).toBe(1);
+      expect(selected[0].run).toBe(draft.cells[0].runs[1]);
+      expect(selected[0].run.type).toBe("symbol");
+      expect(selected[0].focus).toBe(false);
+   });
+
+   it("a full cell shows the cap text in place of the pointer button", () => {
+      create(d => {
+         d.cells[0].runs = Array.from({ length: 12 }, (_, i) => run("f" + i, "v"));
+         d.cells[0].runs[0].value = "Revenue ▲ 12%";
+      });
+      expect(buttonByText("_#(js:Use the Up symbol)")).toBeUndefined();
+      expect(comp.nativeElement.querySelector(".rich-title-pointer-cap").textContent.trim())
+         .toBe("_#(js:A cell can have at most 12 runs.)");
+   });
+
+   it("theExpressionButtonInsertsAnAutoSymbol", () => {
+      create(d => d.cells[0].runs[0].value = "='▲'");
+      const selected: any[] = [];
+      pane.selectRun.subscribe(e => selected.push(e));
+      buttonByText("+ _#(js:Auto symbol before it)").click();
+      comp.detectChanges();
+      const runs = draft.cells[0].runs;
+      expect(runs.length).toBe(2);
+      expect(runs[0].type).toBe("symbol");
+      expect(runs[0].shape).toBe("AUTO");
+      expect(changed).toBe(1);
+      expect(selected[0].run).toBe(runs[0]);
+      expect(selected[0].focus).toBe(true);
+   });
+
+   it("textValueMenu", () => {
+      create();
+      pane.textValues = [
+         { name: "Text3", label: "Sum(Amount)", hidden: false },
+         { name: "Gauge1", label: "Average(Qty)", hidden: true }
+      ];
+      comp.detectChanges();
+      expect(comp.nativeElement.querySelector(".rich-title-text-values")).toBeNull();
+      buttonByText("_#(js:Use a Text value) ▾").click();
+      comp.detectChanges();
+      const items = Array.from<HTMLElement>(
+         comp.nativeElement.querySelectorAll(".rich-title-text-value-item"))
+         .map(b => b.textContent.trim());
+      expect(items).toEqual(["Text3 · Sum(Amount)",
+         "Gauge1 · Average(Qty) (_#(js:hidden))"]);
+      comp.nativeElement.querySelector(".rich-title-text-value-item").click();
+      comp.detectChanges();
+      expect(pane.run.value).toBe("=Text3.value");
+      expect(changed).toBe(1);
+      expect(comp.nativeElement.querySelector(".rich-title-text-values")).toBeNull();
+      pane.textValues = [];
+      buttonByText("_#(js:Use a Text value) ▾").click();
+      comp.detectChanges();
+      expect(comp.nativeElement.querySelector(".rich-title-text-values-empty").textContent.trim())
+         .toBe("_#(js:No output is bound to one aggregate value.)");
+   });
+
+   it("a Text value fills the driver", () => {
+      symbolRun();
+      pane.textValues = [{ name: "Text3", label: "Sum(Amount)", hidden: false }];
+      pane.useTextValue("driver", "Text3");
+      expect(pane.run.driver).toBe("=Text3.value");
+      pane.useTextValue("leadingDriver", "Text3");
+      expect(pane.run.leadingDriver).toBe("=Text3.value");
+   });
+
+   it("tipsToggle", () => {
+      create();
+      expect(comp.nativeElement.querySelector(".rich-title-tips")).toBeNull();
+      buttonByText("_#(js:Expression tips)").click();
+      comp.detectChanges();
+      expect(comp.nativeElement.querySelector(".rich-title-tips").textContent)
+         .toContain("=Text3.value.");
+      pane.run = draft.cells[1].runs[0];
+      pane.cell = draft.cells[1];
+      comp.detectChanges();
+      expect(comp.nativeElement.querySelector(".rich-title-tips")).not.toBeNull();
+      buttonByText("_#(js:Hide tips)").click();
+      comp.detectChanges();
+      expect(comp.nativeElement.querySelector(".rich-title-tips")).toBeNull();
+   });
+
+   it("tipsRenderOnceUnderTheClickedLink", () => {
+      badgeRun("AUTO");
+      const tips = () => Array.from<HTMLElement>(
+         comp.nativeElement.querySelectorAll(".rich-title-tips"));
+      const driverLink: HTMLButtonElement = comp.nativeElement.querySelector("#rich-title-driver")
+         .closest(".shell-form-row--field").querySelector(".rich-title-tips-link");
+      driverLink.click();
+      comp.detectChanges();
+      expect(tips().length).toBe(1);
+      expect(comp.nativeElement.querySelector("#rich-title-driver")
+         .closest(".shell-form-row--field").contains(tips()[0])).toBe(true);
+      pane.run = draft.cells[1].runs[0];
+      pane.cell = draft.cells[1];
+      comp.detectChanges();
+      expect(tips().length).toBe(1);
+      expect(comp.nativeElement.querySelector("#rich-title-value")
+         .closest(".shell-form-row--field").contains(tips()[0])).toBe(true);
+   });
+
+   it("trapNotes", () => {
+      symbolRun();
+      pane.run.driver = "=sum(Orders, 'Amount', 'x')";
+      comp.detectChanges();
+      expect(notesUnder("rich-title-driver")).toEqual([trapText("aggregate")]);
+      pane.run.driver = null;
+      comp.detectChanges();
+      expect(notesUnder("rich-title-driver")).toEqual([]);
+   });
+
+   it("formulaEditorGetsTheChart", () => {
+      create();
+      pane.objectId = "Chart1";
+      comp.detectChanges();
+      const combo = comp.debugElement.query(By.css("#rich-title-value")).componentInstance;
+      expect(combo.assemblyName).toBe("Chart1");
+      symbolRun();
+      pane.objectId = "Chart1";
+      pane.run.shape = "INFO";
+      comp.detectChanges();
+      const editor: any = {};
+      vi.spyOn(ComponentTool, "showDialog").mockReturnValue(editor);
+      comp.nativeElement.querySelector("#rich-title-tooltip-expression").click();
+      expect(editor.assemblyName).toBe("Chart1");
    });
 });
