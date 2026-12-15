@@ -2471,6 +2471,16 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
 
       // Bug #56350, for non-period calendars with no range set, refresh the range from the data
       VSUtil.refreshCalendarRanges(command.model, this.runtimeId, this.viewsheetClient);
+
+      // Bug #84110, the assembly component (vs-table, vs-chart, ...) is created by the next
+      // change detection, but the assembly's own commands (LoadTableDataCommand,
+      // SetChartAreasCommand, ...) reach it only through the subscription it makes when it is
+      // created, and the server sends them right after this one. The embed viewer is bootstrapped
+      // without zone based change detection (unlike the portal), so nothing would create the
+      // component before they arrive and the data would be lost.
+      if(this.embedViewer) {
+         this.changeDetectorRef.detectChanges();
+      }
    }
 
    // noinspection JSUnusedGlobalSymbols

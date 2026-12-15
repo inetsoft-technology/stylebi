@@ -380,6 +380,8 @@ export interface RenderOptions {
    inputs?: Record<string, any>;
    /** Extra providers, e.g. a different ContextProvider for an embed viewer. */
    contextProvider?: any;
+   /** Replaces the default VSObjectContainerStub, e.g. with one that creates assembly components. */
+   container?: any;
    /** Extra import overrides (stubs for child components), added to the defaults. */
    importOverrides?: any[];
 }
@@ -424,7 +426,7 @@ export async function renderComponent(opts: RenderOptions = {}): Promise<RenderR
          { provide: WizService, useValue: WIZ_SERVICE_MOCK },
       ],
       importOverrides: [
-         { replace: VSObjectContainer, with: VSObjectContainerStub },
+         { replace: VSObjectContainer, with: opts.container ?? VSObjectContainerStub },
          { replace: InteractContainerDirective, with: InteractContainerStub },
          ...importOverrides,
       ],
