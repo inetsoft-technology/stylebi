@@ -1,0 +1,15 @@
+// four steppers side by side are wider than the dialog's half pane
+.rich-title-padding-grid {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  gap: 0.25rem 0.5rem;
+}
+
+.rich-title-padding-side {
+  display: flex;
+  flex-direction: column;
+}
+
+.rich-title-padding-caption {
+  color: var(--bs-secondary-color);
+}

@@ -40,15 +40,27 @@
     </div>
     <div class="shell-form-row--field">
       <label class="form-label">_#(js:Padding)</label>
-      <div class="d-flex gap-2">
-        <number-stepper [min]="0" ariaLabel="_#(js:Top)" [ngModel]="cell.box.padding.top"
-          (valueChange)="setPadding('top', $event)"></number-stepper>
-        <number-stepper [min]="0" ariaLabel="_#(js:Right)" [ngModel]="cell.box.padding.right"
-          (valueChange)="setPadding('right', $event)"></number-stepper>
-        <number-stepper [min]="0" ariaLabel="_#(js:Bottom)" [ngModel]="cell.box.padding.bottom"
-          (valueChange)="setPadding('bottom', $event)"></number-stepper>
-        <number-stepper [min]="0" ariaLabel="_#(js:Left)" [ngModel]="cell.box.padding.left"
-          (valueChange)="setPadding('left', $event)"></number-stepper>
+      <div class="rich-title-padding-grid">
+        <div class="rich-title-padding-side">
+          <number-stepper [min]="0" ariaLabel="_#(js:Top)" [ngModel]="cell.box.padding.top"
+            (valueChange)="setPadding('top', $event)"></number-stepper>
+          <span class="rich-title-padding-caption" aria-hidden="true">_#(js:Top)</span>
+        </div>
+        <div class="rich-title-padding-side">
+          <number-stepper [min]="0" ariaLabel="_#(js:Right)" [ngModel]="cell.box.padding.right"
+            (valueChange)="setPadding('right', $event)"></number-stepper>
+          <span class="rich-title-padding-caption" aria-hidden="true">_#(js:Right)</span>
+        </div>
+        <div class="rich-title-padding-side">
+          <number-stepper [min]="0" ariaLabel="_#(js:Bottom)" [ngModel]="cell.box.padding.bottom"
+            (valueChange)="setPadding('bottom', $event)"></number-stepper>
+          <span class="rich-title-padding-caption" aria-hidden="true">_#(js:Bottom)</span>
+        </div>
+        <div class="rich-title-padding-side">
+          <number-stepper [min]="0" ariaLabel="_#(js:Left)" [ngModel]="cell.box.padding.left"
+            (valueChange)="setPadding('left', $event)"></number-stepper>
+          <span class="rich-title-padding-caption" aria-hidden="true">_#(js:Left)</span>
+        </div>
       </div>
     </div>
     <div class="form-check">

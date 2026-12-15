@@ -124,6 +124,17 @@ describe("RichTitleCellPane", () => {
       expect(pane.cell.box.padding).toEqual({ top: 1, left: 4, bottom: 3, right: 2 });
    });
 
+   it("names each padding side under its stepper", () => {
+      create();
+      check("rich-title-box", true);
+      const sides: HTMLElement[] = Array.from(
+         comp.nativeElement.querySelectorAll(".rich-title-padding-grid .rich-title-padding-side"));
+      expect(sides.map(s => s.querySelector(".rich-title-padding-caption").textContent.trim()))
+         .toEqual(["_#(js:Top)", "_#(js:Right)", "_#(js:Bottom)", "_#(js:Left)"]);
+      expect(sides.map(s => s.querySelector("number-stepper input").getAttribute("aria-label")))
+         .toEqual(["_#(js:Top)", "_#(js:Right)", "_#(js:Bottom)", "_#(js:Left)"]);
+   });
+
    it("box colours offer tones by role", () => {
       create();
       pane.tones = TONES;

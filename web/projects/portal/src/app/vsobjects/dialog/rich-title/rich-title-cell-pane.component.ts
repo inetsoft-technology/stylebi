@@ -27,6 +27,7 @@ import { RichTitleColorField } from "./rich-title-color-field.component";
 @Component({
    selector: "rich-title-cell-pane",
    templateUrl: "rich-title-cell-pane.component.html",
+   styleUrls: ["rich-title-cell-pane.component.scss"],
    imports: [FormsModule, NumberStepperComponent, RichTitleColorField]
 })
 export class RichTitleCellPane {
