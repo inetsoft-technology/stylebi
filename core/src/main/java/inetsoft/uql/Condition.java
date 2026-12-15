@@ -330,7 +330,7 @@ public class Condition extends AbstractCondition {
       }
 
       return (val instanceof String) && ctype && op != DATE_IN ?
-         getConditionObject(getType(), (String) val) : val;
+         getObject(getType(), (String) val) : val;
    }
 
    /**
@@ -2392,7 +2392,7 @@ public class Condition extends AbstractCondition {
          return exact;
       }
 
-      return getConditionObject(getType(), (val == null ? "" : val));
+      return getObject(getType(), (val == null ? "" : val));
    }
 
    private boolean isExactNumberOp() {
