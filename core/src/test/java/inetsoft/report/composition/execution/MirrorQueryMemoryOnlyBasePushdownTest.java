@@ -30,6 +30,7 @@ import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.SQLBoundTableAssemblyInfo;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.erm.DataRef;
+import inetsoft.uql.erm.ExpressionRef;
 import inetsoft.uql.jdbc.*;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.service.DataSourceRegistry;
@@ -241,6 +242,44 @@ class MirrorQueryMemoryOnlyBasePushdownTest {
       assertTrue(fx.mirrorMergeable0());
    }
 
+   /** The column of the list is an alias of the base column. */
+   @Test
+   void aliasedColumnIsPushed() throws Exception {
+      variant = ALIAS;
+      Fixture fx = fixture(new String[] { "vs", "pid" }, LIST_ON_MIRROR);
+      assertEquals(List.of(2), fx.selectAndGetPids(RANGES[1]));
+      fx = fixture(new String[] { "vs", "pid" }, LIST_ON_MIRROR);
+      fx.select(RANGES[1][0], RANGES[1][1]);
+      fx.refresh();
+      assertTrue(fx.mirrorMergeable0());
+   }
+
+   /** An expression column of the mirror does not exist in the base, stays in memory. */
+   @Test
+   void mirrorExpressionColumnStaysInMemory() throws Exception {
+      variant = EXPR;
+      Fixture fx = fixture(new String[] { "vs", "pid" }, LIST_ON_MIRROR);
+      fx.select(RANGES[1][0], RANGES[1][1]);
+      fx.refresh();
+      assertFalse(fx.mirrorMergeable0());
+      // applied in memory as before, where abc = ABC
+      assertEquals(List.of(2, 3), fx.pids());
+   }
+
+   /** The list is on a mirror of the mirror, the condition passes the mirror in between. */
+   @Test
+   void mirrorOfMirrorPassesConditions() throws Exception {
+      variant = STACKED;
+      Fixture fx = fixture(new String[] { "vs", "pid" }, LIST_ON_MIRROR);
+      assertEquals(List.of(1, 2), fx.pids());
+      assertEquals(List.of(1, 2), fx.selectAndGetPids(RANGES[0]));
+      assertEquals(List.of(2), fx.selectAndGetPids(RANGES[1]));
+      fx = fixture(new String[] { "vs", "pid" }, LIST_ON_MIRROR);
+      fx.select(RANGES[1][0], RANGES[1][1]);
+      fx.refresh();
+      assertTrue(fx.mirrorMergeable0());
+   }
+
    /** The numeric slider has no memory only range, nothing changes. */
    @Test
    void numericSliderStaysMergeable() throws Exception {
@@ -334,6 +373,11 @@ class MirrorQueryMemoryOnlyBasePushdownTest {
       throw new IllegalArgumentException("no tick " + Arrays.toString(tuple));
    }
 
+   private static final String ALIAS = "alias";
+   private static final String EXPR = "expr";
+   private static final String STACKED = "stacked";
+   private String variant = "";
+
    private static final int LIST_ON_MIRROR = 1;
    private static final int TABLE_CONDITION = 2;
 
@@ -347,6 +391,38 @@ class MirrorQueryMemoryOnlyBasePushdownTest {
       SQLBoundTableAssembly t1 = sqlTable(ws);
       MirrorTableAssembly mirror = new MirrorTableAssembly(ws, "M", t1);
       ws.addAssembly(mirror);
+      MirrorTableAssembly top = mirror;
+      String topName = "M";
+      ColumnRef listRef = new ColumnRef(new AttributeRef("T1", "vs"));
+
+      if(variant.equals(ALIAS)) {
+         for(int i = 0; i < mirror.getColumnSelection(true).getAttributeCount(); i++) {
+            ColumnRef c = (ColumnRef) mirror.getColumnSelection(true).getAttribute(i);
+
+            if("vs".equals(c.getAttribute())) {
+               c.setAlias("vsa");
+            }
+         }
+
+         listRef = new ColumnRef(new AttributeRef("T1", "vs"));
+         listRef.setAlias("vsa");
+      }
+      else if(variant.equals(EXPR)) {
+         ExpressionRef exp = new ExpressionRef(null, null, "ex");
+         exp.setExpression("field['vs']");
+         exp.setDataType(XSchema.STRING);
+         ColumnRef ecol = new ColumnRef(exp);
+         ecol.setDataType(XSchema.STRING);
+         mirror.getColumnSelection(true).addAttribute(ecol);
+         mirror.getColumnSelection(false).addAttribute((ColumnRef) ecol.clone());
+         listRef = ecol;
+      }
+      else if(variant.equals(STACKED)) {
+         top = new MirrorTableAssembly(ws, "M2", mirror);
+         ws.addAssembly(top);
+         topName = "M2";
+         listRef = new ColumnRef(new AttributeRef("M", "vs"));
+      }
 
       Viewsheet vs = new Viewsheet();
       Field wsField = Viewsheet.class.getDeclaredField("ws");
@@ -355,8 +431,8 @@ class MirrorQueryMemoryOnlyBasePushdownTest {
       TableVSAssembly tv = new TableVSAssembly(vs, "TableV");
 
       if(kind == LIST_ON_MIRROR) {
-         tv.setSourceInfo(new SourceInfo(XSourceInfo.ASSET, null, "M"));
-         tv.setColumnSelection((ColumnSelection) mirror.getColumnSelection(true).clone());
+         tv.setSourceInfo(new SourceInfo(XSourceInfo.ASSET, null, topName));
+         tv.setColumnSelection((ColumnSelection) top.getColumnSelection(true).clone());
       }
       else {
          tv.setSourceInfo(new SourceInfo(XSourceInfo.ASSET, null, "T1"));
@@ -401,8 +477,8 @@ class MirrorQueryMemoryOnlyBasePushdownTest {
 
       if(kind == LIST_ON_MIRROR) {
          SelectionListVSAssembly list = new SelectionListVSAssembly(vs, "List1");
-         list.setTableName("M");
-         ColumnRef lref = new ColumnRef(new AttributeRef("T1", "vs"));
+         list.setTableName(topName);
+         ColumnRef lref = listRef;
          lref.setDataType(XSchema.STRING);
          list.setDataRef(lref);
          SelectionList all = new SelectionList();
@@ -430,7 +506,8 @@ class MirrorQueryMemoryOnlyBasePushdownTest {
                                                    false, entry);
       Worksheet vws = vbox.getWorksheet();
       fx.t1 = (AbstractTableAssembly) vws.getAssembly("T1");
-      fx.m = (AbstractTableAssembly) vws.getAssembly("M");
+      fx.m = (AbstractTableAssembly) vws.getAssembly(topName);
+      fx.topName = topName;
       AssetQuerySandbox wbox = new AssetQuerySandbox(vws);
       Field wf = ViewsheetSandbox.class.getDeclaredField("wbox");
       wf.setAccessible(true);
@@ -534,7 +611,7 @@ class MirrorQueryMemoryOnlyBasePushdownTest {
          vbox.refreshRuntimeConditionList("T1", false, new HashSet<>());
 
          if(kind == LIST_ON_MIRROR) {
-            vbox.refreshRuntimeConditionList("M", false, new HashSet<>());
+            vbox.refreshRuntimeConditionList(topName, false, new HashSet<>());
          }
       }
 
@@ -582,6 +659,7 @@ class MirrorQueryMemoryOnlyBasePushdownTest {
 
       AbstractTableAssembly t1;
       AbstractTableAssembly m;
+      String topName;
       ViewsheetSandbox vbox;
       AssetQuerySandbox wbox;
       TimeSliderVSAssembly slider;

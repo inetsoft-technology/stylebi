@@ -344,6 +344,14 @@ public class MirrorQuery extends AssetQuery {
     *
     * The conditions are moved only if the base query can take them, see
     * {@link #canAbsorbConditions}. Otherwise the conditions stay in this mirror as they were.
+    * Side effect: the conditions are added to the base query (absorbConditions), and the result
+    * is memoized (pushChecked), so this runs once per query object. A mirror in between takes
+    * the conditions of the mirror above it into its absorbed list, which it pushes when it is
+    * checked itself, so the upper mirror must be checked first. That is the order of the merge
+    * and the execution (a mirror merges and executes its base after itself); a mirror checked
+    * before the conditions were absorbed would keep them, they are then still applied in memory
+    * by the upper mirror, so the rows are right, only the case consistency is lost.
+    *
     * @return <tt>true</tt> if the conditions of this mirror are pushed to the base.
     */
    private boolean isMirrorConditionPushed() throws Exception {
@@ -359,14 +367,12 @@ public class MirrorQuery extends AssetQuery {
 
       ConditionList conds = toBaseConditions(getConditionsToPush());
 
-      if(conds == null || !query.canAbsorbConditions(conds)) {
+      // nothing to push, the answer stays that of the source
+      if(conds == null || conds.isEmpty() || !query.canAbsorbConditions(conds)) {
          return false;
       }
 
-      if(!conds.isEmpty()) {
-         query.absorbConditions(conds);
-      }
-
+      query.absorbConditions(conds);
       pushed = true;
       return true;
    }
