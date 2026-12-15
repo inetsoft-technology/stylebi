@@ -25,13 +25,14 @@ import {
    ContextProvider, EmbedToken, ViewerContextProviderFactory, VSWizardContextProviderFactory,
    VSWizardPreviewContextProviderFactory
 } from "../../context-provider.service";
+import { DomService } from "../../../widget/dom-service/dom.service";
 import { InteractService } from "../../../widget/interact/interact.service";
 import { VSRichTitle } from "./vs-rich-title.component";
 import { VSTitle } from "./vs-title.component";
 
 @Component({
    selector: "test-app",
-   template: "<vs-title [titleFormat]='titleFormat' [titleVisible]='titleVisible' " +
+   template: "<vs-title [titleFormat]='titleFormat' [titleVisible]='titleVisible' [titleContent]='titleContent' " +
       "[cornerRadius]='cornerRadius' [richTitle]='richTitle' [richTitleSpoken]='spoken' (editRichTitle)='edits = edits + 1'>" +
       "</vs-title>",
    standalone: true,
@@ -40,6 +41,7 @@ import { VSTitle } from "./vs-title.component";
 class TestApp {
    public titleFormat = TestUtils.createMockVSFormatModel();
    public titleVisible: boolean = true;
+   public titleContent: string = null;
    public cornerRadius: string = null;
    public richTitle: any = null;
    public spoken: string = null;
@@ -104,6 +106,67 @@ describe("VSTitle", () => {
       contentHeight: 14, laneHeight: 20, offsetY: 0,
       cells: [{ row: 0, col: 0, rowSpan: 1, colSpan: 1, x: 0, y: 0, width: 100, height: 14,
                 background: null, radius: 0, lines: [] }]
+   });
+
+   describe("hover text", () => {
+      let overflow: boolean;
+      const saved = Object.getOwnPropertyDescriptor(Element.prototype, "scrollWidth");
+
+      beforeEach(() => {
+         overflow = true;
+         Object.defineProperty(Element.prototype, "scrollWidth", {
+            configurable: true, get: () => overflow ? 1000 : 0
+         });
+         // the overflow check runs at once instead of on the next frame
+         TestBed.overrideProvider(DomService, { useValue: {
+            requestRead: (cb: () => void) => cb(), requestWrite: (cb: () => void) => cb(),
+            cancelAnimationFrame: () => {}
+         }});
+      });
+
+      afterEach(() => Object.defineProperty(Element.prototype, "scrollWidth", saved));
+
+      const titles = (fixture: any) => ["vs-title > div", ".title-content", "vs-rich-title"]
+         .map(s => fixture.nativeElement.querySelector(s)?.getAttribute("title") ?? null);
+
+      const render = (rich: any, text = "Revenue · $4.82M") => {
+         const fixture = TestBed.createComponent(TestApp);
+         fixture.componentInstance.titleContent = text;
+         fixture.componentInstance.richTitle = rich;
+         fixture.componentInstance.spoken = "Revenue, 4.82 million";
+         fixture.detectChanges();
+         fixture.detectChanges();
+         return fixture;
+      };
+
+      it("a shortened rich title shows its one-line text, never the screen reader text", () => {
+         const fixture = render({ ...richTitle(), shortened: true });
+         expect(titles(fixture)).toEqual([null, null, "Revenue · $4.82M"]);
+      });
+
+      it("a rich title that shows all of itself has none, overflowing or not", () => {
+         expect(titles(render(richTitle()))).toEqual([null, null, null]);
+         overflow = false;
+         expect(titles(render(richTitle()))).toEqual([null, null, null]);
+      });
+
+      it("a plain title shows its text only when it overflows", () => {
+         expect(titles(render(null, "Revenue"))).toEqual(["Revenue", "Revenue", null]);
+         overflow = false;
+         expect(titles(render(null, "Revenue"))).toEqual([null, null, null]);
+      });
+
+      it("a title that turns plain again is checked again", () => {
+         overflow = false;
+         const fixture = render(null, "Revenue");
+         fixture.componentInstance.richTitle = richTitle();
+         fixture.detectChanges();
+         fixture.detectChanges();
+         fixture.componentInstance.richTitle = null;
+         fixture.detectChanges();
+         fixture.detectChanges();
+         expect(titles(fixture)).toEqual([null, null, null]);
+      });
    });
 
    it("passes the sentence and interactive to the rich title", () => {

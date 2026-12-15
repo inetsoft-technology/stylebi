@@ -73,6 +73,7 @@ public final class RichTitleLayout {
 
       int[] auto = new int[nc];
       boolean[] visible = new boolean[nc];
+      boolean shortened = false;
 
       while(true) {
          int[] fillNeed = new int[nc];
@@ -160,6 +161,7 @@ public final class RichTitleLayout {
          }
 
          items.remove(drop);
+         shortened = true;
       }
 
       int visibleCount = 0;
@@ -233,7 +235,7 @@ public final class RichTitleLayout {
          boolean blank = false;
 
          for(Line line : item.lines) {
-            RichTitleFit.fit(line, avail, m);
+            shortened |= RichTitleFit.fit(line, avail, m);
             blank |= unwrapped != null && line.runs.isEmpty() && !unwrapped.contains(line);
          }
 
@@ -241,7 +243,7 @@ public final class RichTitleLayout {
          if(blank) {
             for(Line line : unwrapped) {
                if(!item.lines.contains(line)) {
-                  RichTitleFit.fit(line, avail, m);
+                  shortened |= RichTitleFit.fit(line, avail, m);
                }
             }
 
@@ -280,7 +282,9 @@ public final class RichTitleLayout {
          cells.add(resolve(item, align, dark));
       }
 
-      return new ResolvedRichTitle(width, colW, rowH, cells);
+      ResolvedRichTitle resolved = new ResolvedRichTitle(width, colW, rowH, cells);
+      resolved.setShortened(shortened);
+      return resolved;
    }
 
    private static Item measure(TitleCell cell, Map<String, RunContent> content, int nr,

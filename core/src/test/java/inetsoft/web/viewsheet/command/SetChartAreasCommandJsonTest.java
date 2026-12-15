@@ -50,6 +50,10 @@ class SetChartAreasCommandJsonTest {
 
       assertEquals(240, json.get("richTitle").get("width").asInt());
       assertEquals(28, json.get("richTitle").get("laneHeight").asInt());
+      assertFalse(json.get("richTitle").get("shortened").asBoolean());
+      title.setShortened(true);
+      assertTrue(MAPPER.valueToTree(minimal().richTitle(title).build()).get("richTitle")
+                    .get("shortened").asBoolean());
       Set<String> expected = new TreeSet<>(PLAIN_KEYS);
       expected.add("richTitle");
       assertEquals(expected, keys(json));

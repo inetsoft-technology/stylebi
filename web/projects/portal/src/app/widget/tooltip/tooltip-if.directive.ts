@@ -34,7 +34,10 @@ export class TooltipIfDirective implements AfterViewChecked, OnDestroy {
 
    ngAfterViewChecked() {
       this.domService.requestRead(() => {
+         // forget the last check, so the next one after enabling starts fresh
          if(this.disableTooltipIf) {
+            this.oneeded = null;
+            this.ocontent = null;
             return;
          }
 

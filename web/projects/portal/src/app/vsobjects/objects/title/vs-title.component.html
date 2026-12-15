@@ -17,8 +17,8 @@
 -->
 @if (!editingTitle) {
   <div
-    class="vs-title" tooltipIf
-    [attr.title]="titleContent"
+    class="vs-title" tooltipIf [disableTooltipIf]="!!richTitle"
+    [attr.title]="richTitle ? null : titleContent"
     [class.inactive]="!viewer && !titleVisible"
     [class.bd-selected-cell]="titleSelected"
     [class.inset-header]="insetHeader"
@@ -49,8 +49,8 @@
     (onResizableMove)="titleResizeMoving($event)"
     (onResizableEnd)="titleResizeEnded()">
     @let htmlText = getHTMLText();
-    <div tooltipIf class="title-content non-editable-text"
-      [attr.title]="titleContent"
+    <div tooltipIf class="title-content non-editable-text" [disableTooltipIf]="!!richTitle"
+      [attr.title]="richTitle ? null : titleContent"
       [style.white-space]="titleFormat.wrapping.whiteSpace"
       [style.wordWrap]="titleFormat.wrapping.wordWrap"
       [style.justify-content]="titleFormat.justifyContent"
@@ -63,7 +63,7 @@
       [class.cursor-pointer]="cursorPointer"
       (dblclick)="(!viewer || binding) && !preview && startEditing()">
       @if (richTitle) {
-        <vs-rich-title [model]="richTitle" [spoken]="richTitleSpoken"
+        <vs-rich-title [model]="richTitle" [spoken]="richTitleSpoken" [attr.title]="richTitleTip"
           [interactive]="(viewer || preview) && !binding"></vs-rich-title>
       }
       @else {
@@ -72,7 +72,7 @@
     </div>
     @if (!editingTitle && !viewer && !preview && (selected || formatPainterMode)) {
       <div
-        class="title-move-zone" [class.vs-wizard]="vsWizardPreview"
+        class="title-move-zone" [class.vs-wizard]="vsWizardPreview" [attr.title]="richTitleTip"
         (click)="vsWizardPreview ? startEditing() : selectTitle.emit($event)"
       (dblclick)="startEditing()"></div>
     }

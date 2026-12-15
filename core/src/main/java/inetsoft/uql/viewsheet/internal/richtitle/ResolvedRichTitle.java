@@ -91,6 +91,18 @@ public final class ResolvedRichTitle implements Serializable {
       this.offsetY = offsetY;
    }
 
+   /**
+    * @return true when the title draws less than its whole text: a dropped cell or run, a cut
+    *         label, a compact value, or a line its cell or lane clips.
+    */
+   public boolean isShortened() {
+      return shortened;
+   }
+
+   public void setShortened(boolean shortened) {
+      this.shortened = shortened;
+   }
+
    private final int width;
    private final int[] columnWidths;
    private final int[] rowHeights;
@@ -98,4 +110,5 @@ public final class ResolvedRichTitle implements Serializable {
    private final int contentHeight;
    private int laneHeight;
    private int offsetY;
+   private boolean shortened;
 }

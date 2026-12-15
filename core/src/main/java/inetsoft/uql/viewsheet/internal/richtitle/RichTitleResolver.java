@@ -179,7 +179,40 @@ public final class RichTitleResolver {
          resolved.setOffsetY((lane - top - bottom - ch) / 2);
       }
 
+      int right = insets == null ? 0 : insets.right;
+      int below = resolved.getLaneHeight() - top - resolved.getOffsetY();
+
+      if(clips(resolved, laneWidth + right, below)) {
+         resolved.setShortened(true);
+      }
+
       return resolved;
+   }
+
+   /**
+    * @param right how far right of the content box's left edge the lane still shows.
+    * @param bottom how far below the content's top the lane still shows.
+    * @return true if a line reaches past the lane's right edge, or a cell or the lane cuts
+    *         its baseline.
+    */
+   private static boolean clips(ResolvedRichTitle resolved, int right, int bottom) {
+      for(ResolvedCell cell : resolved.getCells()) {
+         for(ResolvedLine line : cell.getLines()) {
+            if(line.getRuns().isEmpty()) {
+               continue;
+            }
+
+            int baseline = line.getTop() + line.getAscent();
+
+            if(cell.getX() + line.getX() + line.getWidth() > right || baseline < 0 ||
+               baseline > cell.getHeight() || cell.getY() + baseline > bottom)
+            {
+               return true;
+            }
+         }
+      }
+
+      return false;
    }
 
    /**

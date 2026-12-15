@@ -84,6 +84,11 @@ export class VSTitle implements OnChanges {
       this.editingTitle = true;
    }
 
+   // a rich title's one-line text, on hover only when the drawn title leaves some of it out
+   get richTitleTip(): string | null {
+      return this.richTitle?.shortened ? this.titleContent : null;
+   }
+
    public get viewer() {
       return this.contextProvider.viewer;
    }

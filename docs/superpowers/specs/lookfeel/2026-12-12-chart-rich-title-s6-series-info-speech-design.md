@@ -303,7 +303,8 @@ exports and print carry an "export" flag, part of the cache key.
 it as the title's text and nothing else of the drawn runs: the drawn runs are `aria-hidden`; the sentence is exposed
 either as an `aria-label` on an element whose role allows naming or as visually hidden text (the builder picks what
 the accessibility tree confirms); info buttons stay in the tree with their names and their tooltip as description.
-The lane's native `title` tooltip stays the one-line text (N17).
+The lane's native `title` tooltip stays the one-line text (N17), shown only while the drawn title leaves
+some of it out (`ResolvedRichTitle.shortened`: a dropped cell or run, a cut label, a compact value, a clipped line).
 
 **C15. The sentence beyond the browser (P4).**
 - HTML: the title image gets `alt` (the HTML helper's image write gains an alt).

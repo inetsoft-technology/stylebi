@@ -78,5 +78,7 @@ export interface RichTitleModel {
    contentHeight: number;
    laneHeight: number;
    offsetY: number;
+   // true when the title draws less than its whole text
+   shortened?: boolean;
    cells: RichTitleCellModel[];
 }

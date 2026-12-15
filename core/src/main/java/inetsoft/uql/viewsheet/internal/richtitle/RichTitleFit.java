@@ -280,12 +280,25 @@ final class RichTitleFit {
     * Fits a line wider than the room, working from its last value run back to its start;
     * a line still too wide clips at the cell edge.
     * @param avail the cell's inner width.
+    * @return true if the line no longer shows all of its text.
     */
-   static void fit(Line line, int avail, TextMeasurer m) {
+   static boolean fit(Line line, int avail, TextMeasurer m) {
       if(line.width <= avail) {
-         return;
+         return false;
       }
 
+      int count = line.runs.size();
+      fitRuns(line, avail, m);
+      boolean cut = line.runs.size() < count || line.width > avail;
+
+      for(Seg seg : line.runs) {
+         cut |= !seg.text.equals(seg.fullText);
+      }
+
+      return cut;
+   }
+
+   private static void fitRuns(Line line, int avail, TextMeasurer m) {
       // a shrunk or removed run never moves the baseline or the row height
       line.minHeight = line.height;
       line.minAscent = line.ascent;
