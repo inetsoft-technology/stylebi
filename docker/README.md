@@ -22,10 +22,14 @@ The Dockerfile upgrades all installed OS packages, so rebuild and push the image
 when the JDK version has not changed, to pick up OS security fixes. The tag in `docker/pom.xml`
 stays the same. Update the dated `ubuntu` tag in the `FROM` line from time to time as well.
 
+Always build with `--no-cache --pull`. A cached `apt-get upgrade` layer would republish stale OS
+packages, so rebuild and push the image whenever the scan reports an OS package finding.
+
 To build and push the image, run the following command:
 
 ```shell
 docker buildx build \
+  --no-cache --pull \
   -t ghcr.io/inetsoft-technology/java:21.0.13.1_2 \
   --platform linux/amd64,linux/arm64 \
   --push \
