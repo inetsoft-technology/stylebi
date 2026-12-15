@@ -71,8 +71,23 @@
 // declared on these buttons only, so the shell's toolbars, dialogs, the EM and modern strips keep
 // the epic's values, and the hover fill (--inet-ui-neutral-hover-bg-color) is untouched. Like the
 // other classic restores (the body.viz-classic block in _variables.scss) it skips a custom-theme page,
-// where main takes the theme's own tokens.
-:host-context(html:not(.custom-theme)) .mini-toolbar .mini-toolbar-container button.bg-white2 {
+// where main takes the theme's own tokens. It also skips the dark shell: there a classic strip in the
+// shell's chrome (the wizard pane) takes the dark shell's icon colour, so its buttons keep the dark
+// toolbar fill and border, as the classic palette block in _variables.scss does; a strip inside
+// dashboard content keeps main's fill and border through the rule below.
+:host-context(html:not(.custom-theme):not(.shell-dark)) .mini-toolbar .mini-toolbar-container button.bg-white2 {
+  --inet-toolbar-bg-color: #fcfcfc;
+  --inet-default-border-color: #e0e0e0;
+}
+
+// The wizard pane is chrome, so the rule above leaves its classic strip dark in the dark shell. A
+// classic strip inside dashboard content (the composer canvas, the viewer, an embedded chart, the
+// chart editor's object view) is part of the dashboard, and a dashboard looks the same in both
+// shells, so it keeps main's fill and border there too. The containers are $dashboard-content
+// (_variables.scss), spelled out because this file does not load it. The wizard pane is in none of
+// them, and the object wizard's strip sits outside its preview's assembly area. A themed page is
+// skipped, as above.
+:host-context(html.shell-dark:not(.custom-theme) :is(.vs-pane, .viewer-root, .wizard-preview-container .assembly-container, .object-view .vs-object-container)) .mini-toolbar .mini-toolbar-container button.bg-white2 {
   --inet-toolbar-bg-color: #fcfcfc;
   --inet-default-border-color: #e0e0e0;
 }

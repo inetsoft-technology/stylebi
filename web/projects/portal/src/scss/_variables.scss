@@ -1009,6 +1009,18 @@ body.viz-classic .viz-modern {
   border-bottom-color: #e0e0e0;
 }
 
+// In the dark shell the classic band and its bottom rule take the dark toolbar tokens, as a modern
+// organization's band does: the two restores above are light values and are not gated off the dark
+// shell (the main-palette block below is). Both tokens resolve on :root, where the dark shell points
+// them at its dark surface and border.
+:where(:root:not(.custom-theme)).shell-dark body.viz-classic {
+  --inet-vs-toolbar-bg-color: var(--inet-toolbar-bg-color);
+}
+
+:where(:root:not(.custom-theme)).shell-dark body.viz-classic .viewer-toolbar {
+  border-bottom-color: var(--inet-default-border-color);
+}
+
 // The rest of main's runtime palette for a classic organization (Bug #82528): the base colours the
 // shell re-pointed on :root (text, input, dialog and panel surfaces, border, hover/selected, the
 // secondary/third/fourth/success/danger/warning/info families and their light/dark shades, the
