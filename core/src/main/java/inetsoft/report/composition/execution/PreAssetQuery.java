@@ -3625,11 +3625,64 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
     * same table assembly, cached unfiltered, must not be served for it. Bug #84130.
     */
    final void addAbsorbedKey(ConditionList conds) {
-      absorbedKey = absorbedKey == null ? conds.toString() : absorbedKey + " && " + conds;
+      String key = getConditionKey(conds);
+      absorbedKey = absorbedKey == null ? key : absorbedKey + " && " + key;
    }
 
    final String getAbsorbedKey() {
       return absorbedKey;
+   }
+
+   /**
+    * A key of the full content of a condition list: the attribute, operation, negation and every
+    * value of each condition, the junctions and the levels. Not the display string, which cuts
+    * long value lists and depends on the locale.
+    */
+   static String getConditionKey(ConditionList conds) {
+      StringBuilder sb = new StringBuilder();
+
+      for(int i = 0; i < conds.getSize(); i++) {
+         HierarchyItem item = conds.getItem(i);
+         sb.append('{').append(item.getLevel()).append(':');
+
+         if(item instanceof JunctionOperator) {
+            sb.append('J').append(((JunctionOperator) item).getJunction());
+         }
+         else if(item instanceof ConditionItem) {
+            ConditionItem citem = (ConditionItem) item;
+            DataRef ref = citem.getAttribute();
+            appendKey(sb, ref == null ? null : ref.getName());
+            XCondition xcond = citem.getXCondition();
+
+            if(xcond instanceof Condition) {
+               Condition cond = (Condition) xcond;
+               appendKey(sb, cond.getType());
+               sb.append(cond.getOperation()).append(cond.isNegated() ? '!' : '=')
+                  .append(cond.isEqual() ? 'e' : 'n')
+                  .append(cond.isStrictMatchNull() ? 's' : 'l')
+                  .append(cond.isCaseSensitive() ? 'c' : 'i')
+                  .append(cond.isMemoryOnly() ? 'm' : 'd').append('[');
+
+               for(Object value : cond.getValues()) {
+                  appendKey(sb, value instanceof Date ? "D" + ((Date) value).getTime() :
+                            value == null ? null : value.getClass().getName() + "=" + value);
+               }
+
+               sb.append(']');
+            }
+            else if(xcond != null) {
+               appendKey(sb, xcond.getClass().getName() + xcond);
+            }
+         }
+
+         sb.append('}');
+      }
+
+      return sb.toString();
+   }
+
+   private static void appendKey(StringBuilder sb, String str) {
+      sb.append(str == null ? -1 : str.length()).append(':').append(str);
    }
 
    private void foldPreConditions(ConditionList conds) {

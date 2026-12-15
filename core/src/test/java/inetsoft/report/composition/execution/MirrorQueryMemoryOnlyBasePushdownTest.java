@@ -673,12 +673,16 @@ class MirrorQueryMemoryOnlyBasePushdownTest {
       }
 
       /** Select abc in the list, as a click does. */
-      void clickList() throws Exception {
+      void clickList(String... values) throws Exception {
          SelectionList state = new SelectionList();
-         SelectionValue sel = new SelectionValue("abc", "abc");
-         sel.setLevel(0);
-         sel.setState(SelectionValue.STATE_SELECTED);
-         state.addSelectionValue(sel);
+
+         for(String value : values.length == 0 ? new String[] { "abc" } : values) {
+            SelectionValue sel = new SelectionValue(value, value);
+            sel.setLevel(0);
+            sel.setState(SelectionValue.STATE_SELECTED);
+            state.addSelectionValue(sel);
+         }
+
          list.setStateSelectionList(state);
          refresh();
          vbox.lockWrite();
