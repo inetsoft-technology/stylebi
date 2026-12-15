@@ -2127,15 +2127,22 @@ public class FormulaTableLens extends AbstractTableLens
       BigDecimal big;
 
       if(val instanceof Long) {
-         big = BigDecimal.valueOf((Long) val);
+         long lval = (Long) val;
+         return lval >= (1L << 53) || lval <= -(1L << 53);
       }
       else if(val instanceof java.math.BigInteger) {
-         big = new BigDecimal((java.math.BigInteger) val);
+         // |v| >= 2^53
+         return ((java.math.BigInteger) val).abs().bitLength() >= 54;
       }
       else if(val instanceof BigDecimal) {
          big = (BigDecimal) val;
       }
       else {
+         return false;
+      }
+
+      // fewer than 16 integer digits is below 2^53 (16 digits), no allocation for small values
+      if(big.precision() - big.scale() < 16) {
          return false;
       }
 
