@@ -898,6 +898,16 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
    }
 
    /**
+    * Check if part of the user sort is left to the in-memory sort after the merge, because the
+    * aggregate info cannot be merged into the SQL (Bug #83671). The table's own sort info
+    * is cleared when only the group columns are merged into the ORDER BY, so it does not show
+    * this part.
+    */
+   boolean hasInMemorySort() {
+      return sinfo != null && !sinfo.isEmpty();
+   }
+
+   /**
     * Merge order by clause.
     * @return <tt>true</tt> if fully merged, <tt>false</tt> otherwise.
     */
