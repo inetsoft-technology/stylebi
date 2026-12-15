@@ -19,6 +19,7 @@ import { Component, ElementRef, EventEmitter, Input, Output } from "@angular/cor
 import { VSObjectFormatInfoModel } from "../../common/data/vs-object-format-info-model";
 import { VSObjectModel } from "../model/vs-object-model";
 import { VSFormatsPane } from "../format/vs-formats-pane.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 @Component({
     selector: "viewer-format-pane",
@@ -33,6 +34,11 @@ export class ViewerFormatPane {
    @Input() variableValues: string[] = [];
    @Output() onFormatPaneClosed = new EventEmitter();
    @Output() onUpdateData = new EventEmitter<string>();
+
+   // the modern shell moves the close button into the panel's own header (vs-formats-pane)
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
 
    closeFormatPane() {
       this.onFormatPaneClosed.emit();

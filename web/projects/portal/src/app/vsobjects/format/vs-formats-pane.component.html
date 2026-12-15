@@ -15,58 +15,60 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<div class="format-pane m-3">
-  @if (!!vsObjectFormat) {
-    <fieldset [disabled]="formatDisabled">
-      <div class="row g-0 shell-form-row--field">
-        <div class="col" >
-          <div class="form-floating" [class.disabled]="fontDisabled">
-            <dropdown-view #fontDropdown [label]="getFont()" [disabled]="fontDisabled">
-              <font-pane [fontModel]="_format?.font"
-                [fonts]="fonts"
-                (onFontChange)="updateFormat()"
-                (onApply)="fontDropdown.close()">
-              </font-pane>
-            </dropdown-view>
-            <label>_#(Font)</label>
-          </div>
-        </div>
-      </div>
-      <div class="row g-0 shell-form-row--field">
-        <div class="col pe-0">
-          <div class="form-floating"
-            [class.disabled]="formatDisabled || colorDisabled || dynamicColorDisabled">
-            <dynamic-combo-box [(type)]="colorType" [(value)]="color"
-              [disable]="formatDisabled || colorDisabled || dynamicColorDisabled"
-              [vsId]="vsId" [variables]="variableValues">
-            </dynamic-combo-box>
-            <label>_#(Color)</label>
-          </div>
-        </div>
-        <div class="col-auto ps-1">
-          <color-dropdown [color]="_format?.color" [chart]="false" data-test="foreground-color-dropdown"
-            [enabled]="!!_format && vsObjectFormat.colorType == ColorDropdown.STATIC && !colorDisabled"
-            (colorChange)="changeColor($event, 'color')">
-        </color-dropdown>
+<ng-template #fontRow>
+  <div class="row g-0 shell-form-row--field">
+    <div class="col" >
+      <div class="form-floating" [class.disabled]="fontDisabled">
+        <dropdown-view #fontDropdown [label]="getFont()" [disabled]="fontDisabled">
+          <font-pane [fontModel]="_format?.font"
+            [fonts]="fonts"
+            (onFontChange)="updateFormat()"
+            (onApply)="fontDropdown.close()">
+          </font-pane>
+        </dropdown-view>
+        <label>_#(Font)</label>
       </div>
     </div>
-    <div class="row g-0 shell-form-row--field">
-      <div class="col pe-0">
-        <div class="form-floating"
-          [class.disabled]="(formatDisabled || dynamicColorDisabled || backgroundDisabled) && !vsSelected">
-          <dynamic-combo-box [(type)]="backgroundColorType"
-            [(value)]="backgroundColor"
-            [disable]="(formatDisabled || dynamicColorDisabled || backgroundDisabled) && !vsSelected"
-            [vsId]="vsId" [variables]="variableValues">
-          </dynamic-combo-box>
-          <label>_#(Background)</label>
-        </div>
+  </div>
+</ng-template>
+<ng-template #colorRow>
+  <div class="row g-0 shell-form-row--field">
+    <div class="col pe-0">
+      <div class="form-floating"
+        [class.disabled]="formatDisabled || colorDisabled || dynamicColorDisabled">
+        <dynamic-combo-box [(type)]="colorType" [(value)]="color"
+          [disable]="formatDisabled || colorDisabled || dynamicColorDisabled"
+          [vsId]="vsId" [variables]="variableValues">
+        </dynamic-combo-box>
+        <label>_#(Color)</label>
       </div>
-      <div class="col-auto ps-1">
-        <color-dropdown [color]="_format?.backgroundColor" [chart]="false" data-test="background-color-dropdown"
-          [isBg]="true" [transEnabled]="true"
-          [enabled]="!!_format && vsObjectFormat.backgroundColorType == ColorDropdown.STATIC && !backgroundDisabled"
-          (colorChange)="changeColor($event, 'backgroundColor')">
+    </div>
+    <div class="col-auto ps-1">
+      <color-dropdown [color]="_format?.color" [chart]="false" data-test="foreground-color-dropdown"
+        [enabled]="!!_format && vsObjectFormat.colorType == ColorDropdown.STATIC && !colorDisabled"
+        (colorChange)="changeColor($event, 'color')">
+      </color-dropdown>
+    </div>
+  </div>
+</ng-template>
+<ng-template #backgroundRow>
+  <div class="row g-0 shell-form-row--field">
+    <div class="col pe-0">
+      <div class="form-floating"
+        [class.disabled]="(formatDisabled || dynamicColorDisabled || backgroundDisabled) && !vsSelected">
+        <dynamic-combo-box [(type)]="backgroundColorType"
+          [(value)]="backgroundColor"
+          [disable]="(formatDisabled || dynamicColorDisabled || backgroundDisabled) && !vsSelected"
+          [vsId]="vsId" [variables]="variableValues">
+        </dynamic-combo-box>
+        <label>_#(Background)</label>
+      </div>
+    </div>
+    <div class="col-auto ps-1">
+      <color-dropdown [color]="_format?.backgroundColor" [chart]="false" data-test="background-color-dropdown"
+        [isBg]="true" [transEnabled]="true"
+        [enabled]="!!_format && vsObjectFormat.backgroundColorType == ColorDropdown.STATIC && !backgroundDisabled"
+        (colorChange)="changeColor($event, 'backgroundColor')">
       </color-dropdown>
     </div>
   </div>
@@ -88,162 +90,235 @@
           [transEnabled]="true"
           [enabled]="!!_format && !Tool.isDynamic(vsObjectFormat.valueFillColor)"
           (colorChange)="changeColor($event, 'valueFillColor')">
-      </color-dropdown>
-    </div>
-  </div>
-}
-<div class="row g-0 shell-form-row--field">
-  <div class="col">
-    <div class="form-floating">
-      <alpha-dropdown [(alpha)]="vsObjectFormat.backgroundAlpha"
-        [disabled]="formatDisabled || vsSelected"
-        (alphaChange)="updateFormat()"
-        (alphaInvalid)="changeAlphaWarning($event)">
-      </alpha-dropdown>
-      <label>_#(Alpha)</label>
-    </div>
-  </div>
-</div>
-<div class="row g-0 shell-form-row--field mt-4">
-  <div class="col">
-    <div class="form-floating" [class.disabled]="alignDisabled">
-      <dropdown-view #alignmentDropdown [label]="getAlignment()" [disabled]="alignDisabled" data-test="alignment-dropdown">
-        <binding-alignment-pane [alignmentInfo]="_format?.align"
-          [enableHAlign]="isHAlignmentEnabled()"
-          [enableVAlign]="isVAlignmentEnabled()"
-          (onAlignmentChange)="updateFormat()"
-          (onApply)="alignmentDropdown.close()">
-        </binding-alignment-pane>
-      </dropdown-view>
-      <label>_#(Alignment)</label>
-    </div>
-  </div>
-</div>
-<div class="row g-0 shell-form-row--field">
-  <div class="col">
-    <div class="form-floating" [class.disabled]="borderDisabled">
-      @if (borderTooltip) {
-        <i class="help-question-mark-icon field-help-icon icon-btn-ghost icon-btn-ghost--glyph"
-        [ngbTooltip]="borderTooltip" triggers="click" [openDelay]="0" placement="left"></i>
-      }
-      <dropdown-view #borderDropdown [label]="getBorderLabel()" [disabled]="borderDisabled"
-        (closed)="updateFormat()" data-test="border-dropdown">
-        <binding-border-pane [formatModel]="_format" [composerPane]="true"
-          (onApply)="updateFormat(); borderDropdown.close()">
-        </binding-border-pane>
-      </dropdown-view>
-      <label>_#(Border)</label>
-    </div>
-  </div>
-</div>
-<div class="row g-0 shell-form-row--field">
-  <div class="col">
-    <div class="form-floating">
-      <radius-dropdown [radius]="vsObjectFormat.roundCorner" [max]="roundCornerMax"
-        [disabled]="roundCornerDisabled"
-        (radiusChange)="vsObjectFormat.roundCorner = $event; updateFormat()">
-      </radius-dropdown>
-      <label>_#(Round Corner)</label>
-    </div>
-  </div>
-</div>
-@if (roundTopCornersOnlyVisible) {
-  <div class="row g-0 shell-form-row--field">
-    <div class="col">
-      <div class="form-check">
-        <input type="checkbox" class="form-check-input" id="roundTopCornersOnly"
-          [(ngModel)]="vsObjectFormat.roundTopCornersOnly"
-          (ngModelChange)="vsObjectFormat.roundBottomCornersOnly = false; updateFormat()"
-          [disabled]="vsObjectFormat.roundBottomCornersOnly">
-        <label class="form-check-label" for="roundTopCornersOnly">
-          _#(Round Top Corners Only)
-        </label>
+        </color-dropdown>
       </div>
     </div>
-  </div>
-}
-@if (roundTopCornersOnlyVisible) {
-  <div class="row g-0 shell-form-row--field">
-    <div class="col">
-      <div class="form-check">
-        <input type="checkbox" class="form-check-input" id="roundBottomCornersOnly"
-          [(ngModel)]="vsObjectFormat.roundBottomCornersOnly"
-          (ngModelChange)="vsObjectFormat.roundTopCornersOnly = false; updateFormat()"
-          [disabled]="vsObjectFormat.roundTopCornersOnly">
-        <label class="form-check-label" for="roundBottomCornersOnly">
-          _#(Round Bottom Corners Only)
-        </label>
-      </div>
-    </div>
-  </div>
-}
-<div class="shell-form-row shell-form-row--checkbox g-0">
-  <div class="col">
-    <div class="form-check">
-      <input type="checkbox" class="form-check-input" id="wrap"
-        [(ngModel)]="vsObjectFormat.wrapText"
-        [disabled]="wrapTextDisabled" (ngModelChange)="updateFormat()">
-      <label class="form-check-label" for="wrap">
-        _#(Wrap Text)
-      </label>
-    </div>
-  </div>
-</div>
-<div class="row g-0 shell-form-row--field mt-4">
-  <div class="col">
-    <div class="form-floating" [class.disabled]="formattingDisabled">
-      <dropdown-view #formatDropdown [label]="getFormat()" [isOk]="false"
-        [disabled]="formattingDisabled" [zIndex]="1039"
-        (closed)="updateFormat()" data-test="format-dropdown">
-        <formatting-pane [formatModel]="_format" [dynamic]="!dynamicColorDisabled"
-          [vsId]="vsId" [variableValues]="variableValues"
-        (onApply)="updateFormat(); formatDropdown.close()"></formatting-pane>
-      </dropdown-view>
-      <label>_#(Format)</label>
-    </div>
-  </div>
-</div>
-<div class="row g-0 shell-form-row--field">
-  <div class="col">
-    <div class="form-floating" [class.disabled]="cssDisabled">
-      <dropdown-view #cssDropdown [label]="getCSSLabel()" [disabled]="cssDisabled"
-        (closed)="updateFormat()" data-test="css-dropdown">
-        <format-css-pane [cssID]="vsObjectFormat.cssID"
-          [cssClass]="vsObjectFormat.cssClass"
-          [cssType]="vsObjectFormat.cssType" [cssIDs]="vsObjectFormat.cssIDs"
-          [cssClasses]="vsObjectFormat.cssClasses"
-          (cssIDChange)="updateCSS($event, true)"
-          (cssClassChange)="updateCSS($event, false)"
-          (onApply)="updateFormat(); cssDropdown.close()">
-        </format-css-pane>
-      </dropdown-view>
-      <label>_#(CSS)</label>
-    </div>
-  </div>
-</div>
-@if (showPresenter()) {
+  }
+</ng-template>
+<ng-template #alphaRow>
   <div class="row g-0 shell-form-row--field">
     <div class="col">
       <div class="form-floating">
-        <format-presenter-pane [presenterLabel]="vsObjectFormat.presenterLabel"
-          [presenterPath]="vsObjectFormat.presenter"
-          [hasDescriptors]="vsObjectFormat.presenterHasDescriptors"
-          [runtimeId]="vsId" [layout]="layout"
-          [tableSelected]="tableSelected" [textSelected]="textSelected"
-          (onOpenPresenterPropertyDialog)="openPresenterPropertyDialog()"
-          (onPresenterChange)="updatePresenter($event)">
-        </format-presenter-pane>
-        <label>_#(Presenter)</label>
+        <alpha-dropdown [(alpha)]="vsObjectFormat.backgroundAlpha"
+          [disabled]="formatDisabled || vsSelected"
+          (alphaChange)="updateFormat()"
+          (alphaInvalid)="changeAlphaWarning($event)">
+        </alpha-dropdown>
+        <label>_#(Alpha)</label>
       </div>
     </div>
   </div>
-}
-</fieldset>
-}
-<button class="btn btn-default" [disabled]="formatDisabled" (click)="reset()">
-  _#(Reset)
-</button>
-<i class="help-icon icon-btn-ghost icon-btn-ghost--glyph" [helpLink]="'FormatDialogBox'"></i>
+</ng-template>
+<ng-template #alignmentRow>
+  <div class="row g-0 shell-form-row--field" [class.mt-4]="!grouped">
+    <div class="col">
+      <div class="form-floating" [class.disabled]="alignDisabled">
+        <dropdown-view #alignmentDropdown [label]="getAlignment()" [disabled]="alignDisabled" data-test="alignment-dropdown">
+          <binding-alignment-pane [alignmentInfo]="_format?.align"
+            [enableHAlign]="isHAlignmentEnabled()"
+            [enableVAlign]="isVAlignmentEnabled()"
+            (onAlignmentChange)="updateFormat()"
+            (onApply)="alignmentDropdown.close()">
+          </binding-alignment-pane>
+        </dropdown-view>
+        <label>_#(Alignment)</label>
+      </div>
+    </div>
+  </div>
+</ng-template>
+<ng-template #borderRow>
+  <div class="row g-0 shell-form-row--field">
+    <div class="col">
+      <div class="form-floating" [class.disabled]="borderDisabled">
+        @if (borderTooltip) {
+          <i class="help-question-mark-icon field-help-icon icon-btn-ghost icon-btn-ghost--glyph"
+          [ngbTooltip]="borderTooltip" triggers="click" [openDelay]="0" placement="left"></i>
+        }
+        <dropdown-view #borderDropdown [label]="getBorderLabel()" [disabled]="borderDisabled"
+          (closed)="updateFormat()" data-test="border-dropdown">
+          <binding-border-pane [formatModel]="_format" [composerPane]="true"
+            (onApply)="updateFormat(); borderDropdown.close()">
+          </binding-border-pane>
+        </dropdown-view>
+        <label>_#(Border)</label>
+      </div>
+    </div>
+  </div>
+</ng-template>
+<ng-template #roundCornerRow>
+  <div class="row g-0 shell-form-row--field">
+    <div class="col">
+      <div class="form-floating">
+        <radius-dropdown [radius]="vsObjectFormat.roundCorner" [max]="roundCornerMax"
+          [disabled]="roundCornerDisabled"
+          (radiusChange)="vsObjectFormat.roundCorner = $event; updateFormat()">
+        </radius-dropdown>
+        <label>_#(Round Corner)</label>
+      </div>
+    </div>
+  </div>
+  @if (roundTopCornersOnlyVisible) {
+    <div class="row g-0 shell-form-row--field">
+      <div class="col">
+        <div class="form-check">
+          <input type="checkbox" class="form-check-input" id="roundTopCornersOnly"
+            [(ngModel)]="vsObjectFormat.roundTopCornersOnly"
+            (ngModelChange)="vsObjectFormat.roundBottomCornersOnly = false; updateFormat()"
+            [disabled]="vsObjectFormat.roundBottomCornersOnly">
+          <label class="form-check-label" for="roundTopCornersOnly">
+            _#(Round Top Corners Only)
+          </label>
+        </div>
+      </div>
+    </div>
+  }
+  @if (roundTopCornersOnlyVisible) {
+    <div class="row g-0 shell-form-row--field">
+      <div class="col">
+        <div class="form-check">
+          <input type="checkbox" class="form-check-input" id="roundBottomCornersOnly"
+            [(ngModel)]="vsObjectFormat.roundBottomCornersOnly"
+            (ngModelChange)="vsObjectFormat.roundTopCornersOnly = false; updateFormat()"
+            [disabled]="vsObjectFormat.roundTopCornersOnly">
+          <label class="form-check-label" for="roundBottomCornersOnly">
+            _#(Round Bottom Corners Only)
+          </label>
+        </div>
+      </div>
+    </div>
+  }
+</ng-template>
+<ng-template #wrapRow>
+  <div class="shell-form-row shell-form-row--checkbox g-0">
+    <div class="col">
+      <div class="form-check">
+        <input type="checkbox" class="form-check-input" id="wrap"
+          [(ngModel)]="vsObjectFormat.wrapText"
+          [disabled]="wrapTextDisabled" (ngModelChange)="updateFormat()">
+        <label class="form-check-label" for="wrap">
+          _#(Wrap Text)
+        </label>
+      </div>
+    </div>
+  </div>
+</ng-template>
+<ng-template #formatRow>
+  <div class="row g-0 shell-form-row--field" [class.mt-4]="!grouped">
+    <div class="col">
+      <div class="form-floating" [class.disabled]="formattingDisabled">
+        <dropdown-view #formatDropdown [label]="getFormat()" [isOk]="false"
+          [disabled]="formattingDisabled" [zIndex]="1039"
+          (closed)="updateFormat()" data-test="format-dropdown">
+          <formatting-pane [formatModel]="_format" [dynamic]="!dynamicColorDisabled"
+            [vsId]="vsId" [variableValues]="variableValues"
+          (onApply)="updateFormat(); formatDropdown.close()"></formatting-pane>
+        </dropdown-view>
+        <label>_#(Format)</label>
+      </div>
+    </div>
+  </div>
+</ng-template>
+<ng-template #cssRow>
+  <div class="row g-0 shell-form-row--field">
+    <div class="col">
+      <div class="form-floating" [class.disabled]="cssDisabled">
+        <dropdown-view #cssDropdown [label]="getCSSLabel()" [disabled]="cssDisabled"
+          (closed)="updateFormat()" data-test="css-dropdown">
+          <format-css-pane [cssID]="vsObjectFormat.cssID"
+            [cssClass]="vsObjectFormat.cssClass"
+            [cssType]="vsObjectFormat.cssType" [cssIDs]="vsObjectFormat.cssIDs"
+            [cssClasses]="vsObjectFormat.cssClasses"
+            (cssIDChange)="updateCSS($event, true)"
+            (cssClassChange)="updateCSS($event, false)"
+            (onApply)="updateFormat(); cssDropdown.close()">
+          </format-css-pane>
+        </dropdown-view>
+        <label>_#(CSS)</label>
+      </div>
+    </div>
+  </div>
+</ng-template>
+<ng-template #presenterRow>
+  @if (showPresenter()) {
+    <div class="row g-0 shell-form-row--field">
+      <div class="col">
+        <div class="form-floating">
+          <format-presenter-pane [presenterLabel]="vsObjectFormat.presenterLabel"
+            [presenterPath]="vsObjectFormat.presenter"
+            [hasDescriptors]="vsObjectFormat.presenterHasDescriptors"
+            [runtimeId]="vsId" [layout]="layout"
+            [tableSelected]="tableSelected" [textSelected]="textSelected"
+            (onOpenPresenterPropertyDialog)="openPresenterPropertyDialog()"
+            (onPresenterChange)="updatePresenter($event)">
+          </format-presenter-pane>
+          <label>_#(Presenter)</label>
+        </div>
+      </div>
+    </div>
+  }
+</ng-template>
+<ng-template #resetButtons>
+  <button class="btn btn-default" [disabled]="formatDisabled" (click)="reset()">
+    _#(Reset)
+  </button>
+  <i class="help-icon icon-btn-ghost icon-btn-ghost--glyph" [helpLink]="'FormatDialogBox'"></i>
+</ng-template>
+<div class="format-pane m-3" [class.format-pane--grouped]="grouped">
+  @if (grouped) {
+    <div class="format-pane__header">
+      <span class="format-pane__title">_#(Format)</span>
+      <span class="format-pane__actions">
+        <ng-container *ngTemplateOutlet="resetButtons"></ng-container>
+        <button type="button" class="format-pane__close" (click)="onClosePane.emit()">
+          <i class="close-thin-icon" aria-hidden="true"></i>
+          <span class="visually-hidden">_#(Close)</span>
+        </button>
+      </span>
+    </div>
+  }
+  @if (!!vsObjectFormat) {
+    <fieldset [disabled]="formatDisabled">
+      @if (grouped) {
+        <div class="format-pane__group" role="group" aria-labelledby="format-group-text">
+          <div class="format-pane__group-title" id="format-group-text">_#(Text)</div>
+          <ng-container *ngTemplateOutlet="fontRow"></ng-container>
+          <ng-container *ngTemplateOutlet="colorRow"></ng-container>
+          <div class="format-pane__pair">
+            <ng-container *ngTemplateOutlet="alignmentRow"></ng-container>
+            <ng-container *ngTemplateOutlet="formatRow"></ng-container>
+          </div>
+          <ng-container *ngTemplateOutlet="wrapRow"></ng-container>
+        </div>
+        <div class="format-pane__group" role="group" aria-labelledby="format-group-surface">
+          <div class="format-pane__group-title" id="format-group-surface">_#(Surface)</div>
+          <ng-container *ngTemplateOutlet="backgroundRow"></ng-container>
+          <ng-container *ngTemplateOutlet="alphaRow"></ng-container>
+          <ng-container *ngTemplateOutlet="roundCornerRow"></ng-container>
+          <ng-container *ngTemplateOutlet="borderRow"></ng-container>
+        </div>
+        <div class="format-pane__group" role="group" aria-labelledby="format-group-advanced">
+          <div class="format-pane__group-title" id="format-group-advanced">_#(Advanced)</div>
+          <ng-container *ngTemplateOutlet="cssRow"></ng-container>
+          <ng-container *ngTemplateOutlet="presenterRow"></ng-container>
+        </div>
+      } @else {
+        <ng-container *ngTemplateOutlet="fontRow"></ng-container>
+        <ng-container *ngTemplateOutlet="colorRow"></ng-container>
+        <ng-container *ngTemplateOutlet="backgroundRow"></ng-container>
+        <ng-container *ngTemplateOutlet="alphaRow"></ng-container>
+        <ng-container *ngTemplateOutlet="alignmentRow"></ng-container>
+        <ng-container *ngTemplateOutlet="borderRow"></ng-container>
+        <ng-container *ngTemplateOutlet="roundCornerRow"></ng-container>
+        <ng-container *ngTemplateOutlet="wrapRow"></ng-container>
+        <ng-container *ngTemplateOutlet="formatRow"></ng-container>
+        <ng-container *ngTemplateOutlet="cssRow"></ng-container>
+        <ng-container *ngTemplateOutlet="presenterRow"></ng-container>
+      }
+    </fieldset>
+  }
+  @if (!grouped) {
+    <ng-container *ngTemplateOutlet="resetButtons"></ng-container>
+  }
 </div>
 <ng-template #presenterPropertyDialog let-close="close" let-dismiss="dismiss">
   <presenter-property-dialog (onCommit)="close($event)" (onCancel)="dismiss($event)"

@@ -182,6 +182,11 @@ main {
   z-index: 5;
 }
 
+// the grouped Format panel (vs-formats-pane) is a fixed 280px in the modern shell
+:host-context(.viz-shell) .viewer-format-pane {
+  width: 280px;
+}
+
 .format-style {
   position: absolute;
   display: inline-block;

@@ -15,11 +15,14 @@
   ~ You should have received a copy of the GNU Affero General Public License
   ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   -->
-<div class="title-bar">
-  <i class="close-thin-icon" aria-hidden="true" (click)="closeFormatPane()"></i>
-  <span class="visually-hidden">_#(Close)</span>
-</div>
+@if (!vizShell) {
+  <div class="title-bar">
+    <i class="close-thin-icon" aria-hidden="true" (click)="closeFormatPane()"></i>
+    <span class="visually-hidden">_#(Close)</span>
+  </div>
+}
 <vs-formats-pane [vsId]="vsId" [format]="currentFormat" [viewer]="true"
+                 (onClosePane)="closeFormatPane()"
                  [focusedAssemblies]="focusedAssemblies"
                  [variableValues]="variableValues"
                  (onChangeFormat)="updateFormat($event)">
