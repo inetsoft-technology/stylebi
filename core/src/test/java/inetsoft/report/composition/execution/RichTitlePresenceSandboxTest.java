@@ -64,20 +64,22 @@ class RichTitlePresenceSandboxTest {
    @Test
    @Timeout(60)
    void aDataFetchDoesNotReenter() throws Exception {
-      seriesChart(PRESENT);
+      TextRun run = seriesChart(PRESENT);
       box().resetDataMap(CHART);
-      int before = RichTitlePresence.updates.get();
+      assertNull(run.getSeriesPresent(), "premise: presence is not yet known");
+      ViewsheetSandbox spy = Mockito.spy(box());
 
-      Object data = box().getData(CHART);
+      Object data = spy.getData(CHART);
 
       assertTrue(data instanceof DataSet, "the chart's data");
-      assertEquals(before, RichTitlePresence.updates.get(),
-                   "the fetch does not update the title's presence");
+      assertNull(run.getSeriesPresent(), "the fetch does not update the title's presence");
+      Mockito.verify(spy, Mockito.never()).getData(CHART, false, DataMap.NORMAL);
 
-      box().updateAssembly(CHART);
+      spy.updateAssembly(CHART);
 
-      assertTrue(RichTitlePresence.updates.get() > before,
-                 "premise: an update outside the fetch updates it");
+      assertEquals(Boolean.TRUE, run.getSeriesPresent(),
+                   "premise: an update outside the fetch updates it");
+      Mockito.verify(spy).getData(CHART, false, DataMap.NORMAL);
    }
 
    @Test

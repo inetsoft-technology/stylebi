@@ -7393,7 +7393,6 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          return;
       }
 
-      RichTitlePresence.updates.incrementAndGet();
       Set<String> updating = presenceTitles.get();
       String key = assembly.getAbsoluteName();
 

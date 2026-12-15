@@ -23,8 +23,6 @@ import inetsoft.uql.viewsheet.VSDataRef;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 
-import java.util.concurrent.atomic.AtomicInteger;
-
 /**
  * Whether the series that the runs of a rich title follow are in a chart.
  */
@@ -105,7 +103,4 @@ final class RichTitlePresence {
 
       return false;
    }
-
-   // presence updates the sandbox began, read by tests
-   static final AtomicInteger updates = new AtomicInteger();
 }
