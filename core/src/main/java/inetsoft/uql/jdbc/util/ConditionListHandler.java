@@ -1273,7 +1273,7 @@ public class ConditionListHandler {
       return toDecimalValue(field, condValue, MAX_EXACT_BIG);
    }
 
-   private static Object toDecimalValue(XExpression field, Object condValue, double maxAbs) {
+   static Object toDecimalValue(XExpression field, Object condValue, double maxAbs) {
       if(field == null) {
          return condValue;
       }
@@ -1292,8 +1292,11 @@ public class ConditionListHandler {
       case Types.NUMERIC:
          // bug #83027: a Double of 2^53 or more (a selection item or tree node written as
          // exponent text) is compared by the database as a double with a decimal column, so
-         // it also selects the neighbours that round to it; bind its exact decimal instead
-         condValue = toExactBigValues(condValue, maxAbs);
+         // it also selects the neighbours that round to it; bind its exact decimal instead. A
+         // column declared DECIMAL/NUMERIC is never converted to DECFLOAT(16) by DB2, so the
+         // DB2 limit of a DOUBLE column does not apply (an exact 2^60 of DECIMAL(31,0) selected
+         // no row)
+         condValue = toExactBigValues(condValue, MAX_EXACT_BIG);
          break;
       case Types.DOUBLE:
       case Types.FLOAT:
@@ -1345,7 +1348,7 @@ public class ConditionListHandler {
     * (a FLOAT column of 1E40 is a double, not a decimal).
     */
    private static final double MAX_EXACT_BIG = 1E38;
-   private static final double DB2_MAX_EXACT_BIG = 1E17;
+   static final double DB2_MAX_EXACT_BIG = 1E17;
 
    private static Object toExactBigValue(Object value, double maxAbs) {
       if(isExactBigDouble(value) && Math.abs((Double) value) < maxAbs) {
