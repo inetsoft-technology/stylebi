@@ -1171,7 +1171,13 @@ public class VSAggregateRef extends AbstractDataRef implements ContentObject, XA
 
             if(col.getDataRef() instanceof AttributeRef) {
                AttributeRef attr = (AttributeRef) col.getDataRef();
-               setCaption(attr.getCaption());
+               String ccaption = attr.getCaption();
+
+               // follow the column's caption, but a column without one must not erase
+               // a caption set on this ref (e.g. the field title of a chart binding)
+               if(ccaption != null && !ccaption.isEmpty()) {
+                  setCaption(ccaption);
+               }
             }
          }
 

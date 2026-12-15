@@ -1467,7 +1467,13 @@ public class VSDimensionRef extends AbstractDataRef implements ContentObject, XD
 
             if(col.getDataRef() instanceof AttributeRef) {
                AttributeRef aref = (AttributeRef) col.getDataRef();
-               setCaption(aref.getCaption());
+               String ccaption = aref.getCaption();
+
+               // follow the column's caption, but a column without one must not erase
+               // a caption set on this ref (e.g. the field title of a chart binding)
+               if(ccaption != null && !ccaption.isEmpty()) {
+                  setCaption(ccaption);
+               }
             }
          }
 
