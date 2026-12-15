@@ -237,8 +237,9 @@ The composer (phase 2) is converted, PR8-PR18, by module:
 - shared widgets (PR18), dark only: the AI assistant panel, the Darcula script theme, the colour
   palette edge, the console icons and the colour scope toggle.
 
-Phase 2: end-of-phase check run on `8e7cb7df81`; 22 failures open (15 in PR19a, 7 owner-pending
-with the AI vendor), 522 rows at 1x and 2x. PR19a takes the drag ghost over a dark-marked
+Phase 2: end-of-phase check run on `8e7cb7df81` (swept on `d03d73207e`, re-captured over
+`8e7cb7df81`); 22 failures open (15 in PR19a, 7 owner-pending with the AI vendor), 522 rows at
+1x and 2x. PR19a takes the drag ghost over a dark-marked
 dashboard, the calendar month title, and the state chip funnel and popover close glyph; the vendor
 takes the AI Assistant chat body (the app's own panel frame and title strip are dark). PR19a changes
 this line when they close. PR19 fixed the classic viewer toolbar and the classic wizard mini-toolbar
@@ -247,16 +248,17 @@ surfaces were re-captured on `bd24c87031` and `0664fd0c12`. The error page card 
 and not counted. The feature is still behind `portal.shellDark` and isn't released until PR20-PR22.
 
 - Parity: the viewer renders the same in both shells.
-- Pass exceptions: decision 4 (#81984's grey text on a selected row, 3.91; disabled controls;
-  placeholder text is not exempt), and values a merged PR accepted, listed in its body. A value
+- Pass exceptions: decision 4 (#81984's grey text on a selected row, 3.91, accepted: decision 4;
+  disabled controls; placeholder text is not exempt), and values a merged PR accepted, listed in its body. A value
   under the line is written "accepted: <reason>".
 - Unmeasured (not a pass): the AI message styles; light Eclipse live (its static proof holds); 26 of
   the re-capture's targets still unreached, named in PR19's body; transient frames the sweep doesn't
   keep. No check yet measures ordinary control edges and fills against 1.4.11; their accepted
   values are carried on the PR bodies' evidence.
 - Owner-pending: Shell-wide b, the input and default-button borders (1.65 / 1.50), the inline
-  Calculation input borders (2.09), the shelf-tile swatch ring (1.65) and the selected fill where it
-  is the only cue (1.70), for PR19b; the server's default calendar title colour (a Draft 1 row).
+  Calculation input borders (2.09), the shelf-tile swatch ring (1.65) and the selected fill in
+  the three Zoom menus, where it is the only cue (1.70), for PR19b; the server's default calendar
+  title colour (a Draft 1 row).
 - Follow-ups: each PR's Known limits in its body, and the light-only rows of Draft 1 (unfiled).
 - Still owed: PR19b, the control-border token (`#888379` light, `#7E7984` dark) and the 1.4.11
   edge-and-fill check; then PR20, the light error, signup and restricted pages and the stale cookie;
