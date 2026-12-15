@@ -948,6 +948,10 @@ public abstract class AssetQuery extends PreAssetQuery {
                extraVars.put(PUSH_DOWN_QUERY, pushdownQuery.getSQLAsString());
             }
 
+            if(getAbsorbedKey() != null) {
+               extraVars.put("absorbed.conditions", getAbsorbedKey());
+            }
+
             key = AssetDataCache.getCacheKey(getTable(), box, null, mode, true,
                extraVars, vars);
          }

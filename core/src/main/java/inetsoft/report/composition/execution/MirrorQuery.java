@@ -436,6 +436,7 @@ public class MirrorQuery extends AssetQuery {
       lists.add(absorbed);
       lists.add(conds.clone());
       absorbed = ConditionUtil.mergeConditionList(lists, JunctionOperator.AND);
+      addAbsorbedKey(conds);
    }
 
    private static boolean hasMemoryOnlyCondition(ConditionList conds) {
@@ -463,7 +464,10 @@ public class MirrorQuery extends AssetQuery {
          XCondition xcond = item.getXCondition();
 
          // only a plain condition on a column and values
-         if(!(xcond instanceof Condition) || xcond instanceof AssetCondition) {
+         // a plain value condition; the designer conditions of a table are AssetConditions
+         if(!(xcond instanceof Condition) ||
+            xcond instanceof AssetCondition && ((AssetCondition) xcond).getSubQueryValue() != null)
+         {
             return null;
          }
 

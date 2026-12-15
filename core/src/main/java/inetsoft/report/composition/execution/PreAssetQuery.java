@@ -3619,7 +3619,21 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       foldPreConditions(conds);
    }
 
+   /**
+    * Remember conditions that were added to this query (not to its table assembly), so the data
+    * cache key of the query differs from the key of the query without them: the data of the
+    * same table assembly, cached unfiltered, must not be served for it. Bug #84130.
+    */
+   final void addAbsorbedKey(ConditionList conds) {
+      absorbedKey = absorbedKey == null ? conds.toString() : absorbedKey + " && " + conds;
+   }
+
+   final String getAbsorbedKey() {
+      return absorbedKey;
+   }
+
    private void foldPreConditions(ConditionList conds) {
+      addAbsorbedKey(conds);
       List<ConditionList> list = new ArrayList<>();
       list.add(getPreConditionList().clone());
       list.add(conds.clone());
@@ -5804,6 +5818,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
    private boolean merged; // query merged flag
    // true while checking the query as if its memory only conditions were not there (84130)
    private boolean ignoreMemoryOnly;
+   private String absorbedKey; // conditions absorbed from the mirrors above (84130)
    private transient IdentityHashMap<UniformSQL, SQLHelper> sqlHelperCache;
    private transient Boolean sqlite;
    private Map<DataRef, ColumnRef> colmap = new HashMap<>(); // optimization

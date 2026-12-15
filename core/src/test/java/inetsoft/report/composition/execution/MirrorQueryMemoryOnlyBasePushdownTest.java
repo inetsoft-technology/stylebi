@@ -19,6 +19,7 @@ package inetsoft.report.composition.execution;
 
 import inetsoft.report.TableLens;
 import inetsoft.report.XSessionManager;
+import inetsoft.report.composition.ChangedAssemblyList;
 import inetsoft.report.lens.DefaultTableLens;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.cluster.Cluster;
@@ -133,8 +134,15 @@ class MirrorQueryMemoryOnlyBasePushdownTest {
       }
 
       @Bean
-      public XRepository xRepository() {
-         return mock(XRepository.class);
+      public XRepository xRepository() throws Exception {
+         XRepository repo = mock(XRepository.class);
+         JDBCDataSource ds = new JDBCDataSource();
+         ds.setName("bug84130");
+         ds.setDriver("org.apache.derby.jdbc.EmbeddedDriver");
+         ds.setURL("jdbc:derby:" + DB);
+         ds.setRequireLogin(false);
+         when(repo.getDataSource(any())).thenReturn(ds);
+         return repo;
       }
 
       @Bean
@@ -198,12 +206,22 @@ class MirrorQueryMemoryOnlyBasePushdownTest {
    void setUp() {
       oldSensitive = SreeEnv.getProperty("string.compare.casesensitive");
       caseSensitive("false");
+      // the product default of defaults.properties, the sandbox has no such property otherwise
+      oldPreview = SreeEnv.getProperty("query.preview.maxrow");
+      SreeEnv.setProperty("query.preview.maxrow", "5000");
       AssetDataCache.getCache().clearCache();
    }
 
    @AfterEach
    void tearDown() {
       caseSensitive(oldSensitive);
+      if(oldPreview == null) {
+         SreeEnv.remove("query.preview.maxrow");
+      }
+      else {
+         SreeEnv.setProperty("query.preview.maxrow", oldPreview);
+      }
+
       AssetDataCache.getCache().clearCache();
    }
 
@@ -242,6 +260,14 @@ class MirrorQueryMemoryOnlyBasePushdownTest {
       assertTrue(fx.mirrorMergeable0());
    }
 
+   @Test
+   void physicalBaseTable() throws Exception {
+      variant = PHYSICAL;
+      Fixture fx = fixture(new String[] { "vs", "pid" }, LIST_ON_MIRROR);
+      assertEquals(List.of(1, 2), fx.pids());
+      assertEquals(List.of(2), fx.selectAndGetPids(RANGES[1]));
+   }
+
    /** The column of the list is an alias of the base column. */
    @Test
    void aliasedColumnIsPushed() throws Exception {
@@ -278,6 +304,22 @@ class MirrorQueryMemoryOnlyBasePushdownTest {
       fx.select(RANGES[1][0], RANGES[1][1]);
       fx.refresh();
       assertTrue(fx.mirrorMergeable0());
+   }
+
+   /**
+    * The list is clicked after the slider range was applied and the table was loaded with the
+    * range only: the data of the base table, cached by the key of its assembly, must not be
+    * served for the base query that has the list added.
+    */
+   @Test
+   void listClickedAfterRangeIsNotServedFromCache() throws Exception {
+      listSelected = false;
+      Fixture fx = fixture(new String[] { "vs", "pid" }, LIST_ON_MIRROR);
+      fx.select(RANGES[1][0], RANGES[1][1]);
+      fx.refresh();
+      assertEquals(List.of(2, 3, 4, 5), fx.pids(), "range only");
+      fx.clickList();
+      assertEquals(List.of(2), fx.pids());
    }
 
    /** The numeric slider has no memory only range, nothing changes. */
@@ -375,8 +417,10 @@ class MirrorQueryMemoryOnlyBasePushdownTest {
 
    private static final String ALIAS = "alias";
    private static final String EXPR = "expr";
+   private static final String PHYSICAL = "physical";
    private static final String STACKED = "stacked";
    private String variant = "";
+   private boolean listSelected = true;
 
    private static final int LIST_ON_MIRROR = 1;
    private static final int TABLE_CONDITION = 2;
@@ -388,7 +432,7 @@ class MirrorQueryMemoryOnlyBasePushdownTest {
    private Fixture fixture(String[] refs, int kind) throws Exception {
       Fixture fx = new Fixture();
       Worksheet ws = new Worksheet();
-      SQLBoundTableAssembly t1 = sqlTable(ws);
+      TableAssembly t1 = variant.equals(PHYSICAL) ? physicalTable(ws) : sqlTable(ws);
       MirrorTableAssembly mirror = new MirrorTableAssembly(ws, "M", t1);
       ws.addAssembly(mirror);
       MirrorTableAssembly top = mirror;
@@ -446,10 +490,10 @@ class MirrorQueryMemoryOnlyBasePushdownTest {
          ColumnRef vcol = new ColumnRef(new AttributeRef(null, "vs"));
          vcol.setDataType(XSchema.STRING);
          ConditionList list = new ConditionList();
-         Condition c1 = new Condition(XSchema.STRING);
+         Condition c1 = new AssetCondition(XSchema.STRING);
          c1.setOperation(XCondition.EQUAL_TO);
          c1.addValue("abc");
-         Condition c2 = new Condition(XSchema.STRING);
+         Condition c2 = new AssetCondition(XSchema.STRING);
          c2.setOperation(XCondition.EQUAL_TO);
          c2.addValue("b");
          list.append(new ConditionItem(vcol, c1, 0));
@@ -493,10 +537,14 @@ class MirrorQueryMemoryOnlyBasePushdownTest {
          SelectionValue sel = new SelectionValue("abc", "abc");
          sel.setLevel(0);
          sel.setState(SelectionValue.STATE_SELECTED);
-         state.addSelectionValue(sel);
+         if(listSelected) {
+            state.addSelectionValue(sel);
+         }
+
          list.setSelectionList(all);
          list.setStateSelectionList(state);
          vs.addAssembly(list);
+         fx.list = list;
       }
 
       AssetEntry entry = new AssetEntry(
@@ -519,6 +567,23 @@ class MirrorQueryMemoryOnlyBasePushdownTest {
       fx.kind = kind;
       fx.refresh();
       return fx;
+   }
+
+   private static PhysicalBoundTableAssembly physicalTable(Worksheet ws) {
+      PhysicalBoundTableAssembly table = new PhysicalBoundTableAssembly(ws, "T1");
+      table.setSourceInfo(new SourceInfo(SourceInfo.PHYSICAL_TABLE, "bug84130", "t84130"));
+      ColumnSelection columns = new ColumnSelection();
+
+      for(String column : new String[] { "pid", "vs" }) {
+         ColumnRef ref = new ColumnRef(new AttributeRef(null, column));
+         ref.setDataType("vs".equals(column) ? XSchema.STRING : XSchema.INTEGER);
+         columns.addAttribute(ref);
+      }
+
+      table.setColumnSelection(columns, false);
+      table.setColumnSelection((ColumnSelection) columns.clone(), true);
+      ws.addAssembly(table);
+      return table;
    }
 
    private static SQLBoundTableAssembly sqlTable(Worksheet ws) throws Exception {
@@ -607,6 +672,25 @@ class MirrorQueryMemoryOnlyBasePushdownTest {
          slider.setStateSelectionList(state);
       }
 
+      /** Select abc in the list, as a click does. */
+      void clickList() throws Exception {
+         SelectionList state = new SelectionList();
+         SelectionValue sel = new SelectionValue("abc", "abc");
+         sel.setLevel(0);
+         sel.setState(SelectionValue.STATE_SELECTED);
+         state.addSelectionValue(sel);
+         list.setStateSelectionList(state);
+         refresh();
+         vbox.lockWrite();
+
+         try {
+            vbox.reset(null, vbox.getViewsheet().getAssemblies(), new ChangedAssemblyList(), true, true, null);
+         }
+         finally {
+            vbox.unlockWrite();
+         }
+      }
+
       void refresh() throws Exception {
          vbox.refreshRuntimeConditionList("T1", false, new HashSet<>());
 
@@ -663,6 +747,7 @@ class MirrorQueryMemoryOnlyBasePushdownTest {
       ViewsheetSandbox vbox;
       AssetQuerySandbox wbox;
       TimeSliderVSAssembly slider;
+      SelectionListVSAssembly list;
       String[] refs;
       int kind;
    }
@@ -675,4 +760,5 @@ class MirrorQueryMemoryOnlyBasePushdownTest {
    }
 
    private String oldSensitive;
+   private String oldPreview;
 }
