@@ -15,13 +15,16 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<div class="popup-editor__container" [enterSubmit]="true" (onEnter)="onApply.emit(true)">
-  <div class="popup-editor__button-group">
-    <button class="popup-editor__button btn" title="_#(Apply)"
-      (click)="onApply.emit(true)">
-      <i class="submit-icon icon-size-small" aria-hidden="true"></i>
-    </button>
-  </div>
+<div class="popup-editor__container" [class.popup-editor__container--panel]="panel"
+     [enterSubmit]="true" (onEnter)="onApply.emit(true)">
+  @if (!panel) {
+    <div class="popup-editor__button-group">
+      <button class="popup-editor__button btn" title="_#(Apply)"
+        (click)="onApply.emit(true)">
+        <i class="submit-icon icon-size-small" aria-hidden="true"></i>
+      </button>
+    </div>
+  }
   <fieldset>
     <legend>{{cssType}}</legend>
 
@@ -95,4 +98,10 @@
       </div>
     </div>
   </fieldset>
+  @if (panel) {
+    <div class="fp-footer">
+      <button type="button" class="btn btn-primary" title="_#(Apply)"
+        (click)="onApply.emit(true)">_#(Apply)</button>
+    </div>
+  }
 </div>

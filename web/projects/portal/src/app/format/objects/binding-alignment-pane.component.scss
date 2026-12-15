@@ -51,3 +51,53 @@
 .container {
   width: 200px;
 }
+
+// Bug #84086, the Format panel's Alignment popup, modern look only (see format-popup-panel.scss):
+// 12 px between the two groups, 8 px under a legend, 32 px toggles 4 px apart on the legend's left
+// edge, and the binding editor's selected cue (fill plus a 2 px inset ring, nothing shifts).
+:host-context(.viz-shell) .popup-editor__container--panel {
+  > div.ms-2 {
+    margin: var(--inet-space-5) 0 0 !important;
+
+    &:first-child {
+      margin-top: 0 !important;
+    }
+  }
+
+  fieldset {
+    margin: 0;
+  }
+
+  legend {
+    margin-bottom: var(--inet-space-4);
+  }
+
+  .shell-form-row {
+    display: flex;
+    gap: var(--inet-space-2);
+    margin: 0;
+
+    > .col-4 {
+      flex: 0 0 auto;
+      width: auto;
+      padding: 0;
+    }
+  }
+
+  .toggleButton {
+    width: 32px;
+    height: 32px;
+
+    &:focus-visible {
+      outline: var(--inet-focus-ring-outline);
+    }
+
+    &.bg-selected {
+      box-shadow: inset 0 0 0 2px var(--inet-text-muted-color);
+
+      &:focus-visible {
+        box-shadow: inset 0 0 0 2px var(--inet-text-muted-color), var(--inet-focus-ring);
+      }
+    }
+  }
+}

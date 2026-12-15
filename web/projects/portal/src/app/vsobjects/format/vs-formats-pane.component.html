@@ -18,9 +18,10 @@
 <ng-template #fontRow>
   <div class="row g-0 shell-form-row--field">
     <div class="col" >
-      <div class="form-floating" [class.disabled]="fontDisabled">
-        <dropdown-view #fontDropdown [label]="getFont()" [disabled]="fontDisabled">
-          <font-pane [fontModel]="_format?.font"
+      <div class="form-floating" #fontField [class.disabled]="fontDisabled">
+        <dropdown-view #fontDropdown [label]="getFont()" [disabled]="fontDisabled"
+          [placement]="vizShell ? 'bottom' : 'mouse'" [anchorElement]="fontField">
+          <font-pane [fontModel]="_format?.font" [footer]="true"
             [fonts]="fonts"
             (onFontChange)="updateFormat()"
             (onApply)="fontDropdown.close()">
@@ -32,7 +33,7 @@
   </div>
 </ng-template>
 <ng-template #colorRow>
-  <div class="row g-0 shell-form-row--field">
+  <div class="row g-0 shell-form-row--field" #foregroundRow>
     <div class="col pe-0">
       <div class="form-floating"
         [class.disabled]="formatDisabled || colorDisabled || dynamicColorDisabled">
@@ -44,7 +45,8 @@
       </div>
     </div>
     <div class="col-auto ps-1">
-      <color-dropdown [color]="_format?.color" [chart]="false" data-test="foreground-color-dropdown"
+      <color-dropdown [color]="paletteColor(_format?.color)" [chart]="false" data-test="foreground-color-dropdown"
+        [popupAnchor]="vizShell ? foregroundRow : null" [framed]="vizShell"
         [enabled]="!!_format && vsObjectFormat.colorType == ColorDropdown.STATIC && !colorDisabled"
         (colorChange)="changeColor($event, 'color')">
       </color-dropdown>
@@ -52,7 +54,7 @@
   </div>
 </ng-template>
 <ng-template #backgroundRow>
-  <div class="row g-0 shell-form-row--field">
+  <div class="row g-0 shell-form-row--field" #backgroundField>
     <div class="col pe-0">
       <div class="form-floating"
         [class.disabled]="(formatDisabled || dynamicColorDisabled || backgroundDisabled) && !vsSelected">
@@ -65,7 +67,8 @@
       </div>
     </div>
     <div class="col-auto ps-1">
-      <color-dropdown [color]="_format?.backgroundColor" [chart]="false" data-test="background-color-dropdown"
+      <color-dropdown [color]="paletteColor(_format?.backgroundColor)" [chart]="false" data-test="background-color-dropdown"
+        [popupAnchor]="vizShell ? backgroundField : null" [framed]="vizShell"
         [isBg]="true" [transEnabled]="true"
         [enabled]="!!_format && vsObjectFormat.backgroundColorType == ColorDropdown.STATIC && !backgroundDisabled"
         (colorChange)="changeColor($event, 'backgroundColor')">
@@ -73,7 +76,7 @@
     </div>
   </div>
   @if (isValueFillVisible()) {
-    <div class="row g-0 shell-form-row--field">
+    <div class="row g-0 shell-form-row--field" #valueFillField>
       <div class="col pe-0">
         <div class="form-floating"
           [class.disabled]="formatDisabled || colorDisabled || dynamicColorDisabled">
@@ -86,7 +89,8 @@
         </div>
       </div>
       <div class="col-auto ps-1">
-        <color-dropdown [color]="vsObjectFormat?.valueFillColor"
+        <color-dropdown [color]="paletteColor(vsObjectFormat?.valueFillColor)"
+          [popupAnchor]="vizShell ? valueFillField : null" [framed]="vizShell"
           [transEnabled]="true"
           [enabled]="!!_format && !Tool.isDynamic(vsObjectFormat.valueFillColor)"
           (colorChange)="changeColor($event, 'valueFillColor')">
@@ -112,9 +116,10 @@
 <ng-template #alignmentRow>
   <div class="row g-0 shell-form-row--field" [class.mt-4]="!grouped">
     <div class="col">
-      <div class="form-floating" [class.disabled]="alignDisabled">
-        <dropdown-view #alignmentDropdown [label]="getAlignment()" [disabled]="alignDisabled" data-test="alignment-dropdown">
-          <binding-alignment-pane [alignmentInfo]="_format?.align"
+      <div class="form-floating" #alignmentField [class.disabled]="alignDisabled">
+        <dropdown-view #alignmentDropdown [label]="getAlignment()" [disabled]="alignDisabled" data-test="alignment-dropdown"
+          [placement]="vizShell ? 'bottom' : 'mouse'" [anchorElement]="alignmentField">
+          <binding-alignment-pane [alignmentInfo]="_format?.align" [footer]="true"
             [enableHAlign]="isHAlignmentEnabled()"
             [enableVAlign]="isVAlignmentEnabled()"
             (onAlignmentChange)="updateFormat()"
@@ -129,14 +134,15 @@
 <ng-template #borderRow>
   <div class="row g-0 shell-form-row--field">
     <div class="col">
-      <div class="form-floating" [class.disabled]="borderDisabled">
+      <div class="form-floating" #borderField [class.disabled]="borderDisabled">
         @if (borderTooltip) {
           <i class="help-question-mark-icon field-help-icon icon-btn-ghost icon-btn-ghost--glyph"
           [ngbTooltip]="borderTooltip" triggers="click" [openDelay]="0" placement="left"></i>
         }
         <dropdown-view #borderDropdown [label]="getBorderLabel()" [disabled]="borderDisabled"
-          (closed)="updateFormat()" data-test="border-dropdown">
-          <binding-border-pane [formatModel]="_format" [composerPane]="true"
+          (closed)="updateFormat()" data-test="border-dropdown"
+          [placement]="vizShell ? 'bottom' : 'mouse'" [anchorElement]="borderField">
+          <binding-border-pane [formatModel]="_format" [composerPane]="true" [footer]="true"
             (onApply)="updateFormat(); borderDropdown.close()">
           </binding-border-pane>
         </dropdown-view>
@@ -205,11 +211,12 @@
 <ng-template #formatRow>
   <div class="row g-0 shell-form-row--field" [class.mt-4]="!grouped">
     <div class="col">
-      <div class="form-floating" [class.disabled]="formattingDisabled">
+      <div class="form-floating" #formatField [class.disabled]="formattingDisabled">
         <dropdown-view #formatDropdown [label]="getFormat()" [isOk]="false"
           [disabled]="formattingDisabled" [zIndex]="1039"
-          (closed)="updateFormat()" data-test="format-dropdown">
-          <formatting-pane [formatModel]="_format" [dynamic]="!dynamicColorDisabled"
+          (closed)="updateFormat()" data-test="format-dropdown"
+          [placement]="vizShell ? 'bottom' : 'mouse'" [anchorElement]="formatField">
+          <formatting-pane [formatModel]="_format" [dynamic]="!dynamicColorDisabled" [footer]="true"
             [vsId]="vsId" [variableValues]="variableValues"
           (onApply)="updateFormat(); formatDropdown.close()"></formatting-pane>
         </dropdown-view>
@@ -221,10 +228,11 @@
 <ng-template #cssRow>
   <div class="row g-0 shell-form-row--field">
     <div class="col">
-      <div class="form-floating" [class.disabled]="cssDisabled">
+      <div class="form-floating" #cssField [class.disabled]="cssDisabled">
         <dropdown-view #cssDropdown [label]="getCSSLabel()" [disabled]="cssDisabled"
-          (closed)="updateFormat()" data-test="css-dropdown">
-          <format-css-pane [cssID]="vsObjectFormat.cssID"
+          (closed)="updateFormat()" data-test="css-dropdown"
+          [placement]="vizShell ? 'bottom' : 'mouse'" [anchorElement]="cssField">
+          <format-css-pane [footer]="true" [cssID]="vsObjectFormat.cssID"
             [cssClass]="vsObjectFormat.cssClass"
             [cssType]="vsObjectFormat.cssType" [cssIDs]="vsObjectFormat.cssIDs"
             [cssClasses]="vsObjectFormat.cssClasses"

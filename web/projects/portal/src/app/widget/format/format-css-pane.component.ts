@@ -27,14 +27,28 @@ import {
 import { FormsModule } from "@angular/forms";
 import { NgbDropdown, NgbDropdownToggle, NgbDropdownMenu } from "@ng-bootstrap/ng-bootstrap";
 import { EnterSubmitDirective } from "../directive/enter-submit.directive";
+import { GuiTool } from "../../common/util/gui-tool";
 
 @Component({
     selector: "format-css-pane",
     templateUrl: "format-css-pane.component.html",
-    styleUrls: ["format-css-pane.component.scss"],
+    styleUrls: ["format-css-pane.component.scss", "format-popup-panel.scss"],
     imports: [EnterSubmitDirective, NgbDropdown, FormsModule, NgbDropdownToggle, NgbDropdownMenu]
 })
 export class FormatCSSPane implements OnChanges {
+   // the Format panel's popup (Bug #84086): with footer on and Modern visualization on, the pane
+   // renders the panel variant (card rhythm, a footer with a text Apply button in place of the
+   // corner icon); every other host renders the main markup unchanged
+   @Input() footer: boolean = false;
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   get panel(): boolean {
+      return this.footer && this.vizShell;
+   }
+
    @Input() cssID: string;
    @Input() cssClass: string;
    @Input() cssIDs: string[] = [];

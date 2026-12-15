@@ -148,6 +148,12 @@ export class FixedDropdownService {
       if(options.fitViewport) {
          dropdown.fitViewport = true;
       }
+
+      if(options.flip) {
+         dropdown.flip = true;
+         dropdown.flipAnchorTop = options.flipAnchorTop;
+         dropdown.flipGap = options.flipGap || 0;
+      }
    }
 
    get container(): Element {

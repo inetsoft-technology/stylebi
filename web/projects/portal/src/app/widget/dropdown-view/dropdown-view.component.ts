@@ -17,6 +17,7 @@
  */
 import { Component, ElementRef, EventEmitter, HostBinding, Input, Output, ViewChild } from "@angular/core";
 import { FixedDropdownDirective } from "../fixed-dropdown/fixed-dropdown.directive";
+import { GuiTool } from "../../common/util/gui-tool";
 import { BlockMouseDirective } from "../mouse-event/block-mouse.directive";
 
 @Component({
@@ -30,6 +31,12 @@ export class DropdownView {
    @Input() isOk: boolean = false;
    @Input() disabled: boolean = false;
    @Input() zIndex: number;
+   // "bottom" (Modern visualization only, Bug #84086): the popup opens under anchorElement, 4 px
+   // below it, flips above when it does not fit and closes when an ancestor scrolls. The default
+   // keeps the popup at the mouse position.
+   @Input() placement: "mouse" | "bottom" = "mouse";
+   // the element whose box the "bottom" popup is placed against; default: the trigger button
+   @Input() anchorElement: Element = null;
    @Output() onToggle = new EventEmitter<string>();
    @Output() closed = new EventEmitter<boolean>();
    @ViewChild(FixedDropdownDirective) dropdown: FixedDropdownDirective;
@@ -37,6 +44,10 @@ export class DropdownView {
    @HostBinding("class.custom-select") readonly customSelectClass = true;
    @HostBinding("class.is-open") open: boolean = false;
    private restoreFocusOnClose: boolean = false;
+
+   get bottomPlacement(): boolean {
+      return this.placement === "bottom" && GuiTool.isVizShell();
+   }
 
    public close(): void {
       this.restoreFocusOnClose = true;

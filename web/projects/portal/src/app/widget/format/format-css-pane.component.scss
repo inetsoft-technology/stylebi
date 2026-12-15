@@ -77,3 +77,19 @@ a.dropdown-item:empty:before {
     transform: none;
   }
 }
+
+// Bug #84086, the Format panel's CSS popup, modern look only (see format-popup-panel.scss): 8 px
+// under the legend and 12 px between the two fields.
+:host-context(.viz-shell) .popup-editor__container--panel {
+  legend {
+    margin-bottom: var(--inet-space-4);
+  }
+
+  .mt-2 {
+    margin-top: var(--inet-space-5) !important;
+  }
+
+  fieldset > .mt-2:first-of-type {
+    margin-top: 0 !important;
+  }
+}

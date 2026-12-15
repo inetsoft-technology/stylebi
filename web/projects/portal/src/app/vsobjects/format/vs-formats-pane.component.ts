@@ -65,6 +65,7 @@ import { BindingAlignmentPane } from "../../format/objects/binding-alignment-pan
 import { AlphaDropdown } from "../../widget/format/alpha-dropdown.component";
 import { DynamicComboBox } from "../../widget/dynamic-combo-box/dynamic-combo-box.component";
 import { FontPane } from "../../widget/font-pane/font-pane.component";
+import { getColorHex } from "../../widget/color-picker/color-utils";
 import { DropdownView } from "../../widget/dropdown-view/dropdown-view.component";
 
 
@@ -134,6 +135,35 @@ export class VSFormatsPane implements OnInit, OnChanges {
    // the single stack of the main look.
    get grouped(): boolean {
       return !!this.viewer && GuiTool.isVizShell();
+   }
+
+   // Modern visualization (plain GuiTool.isVizShell, NOT grouped: that one is viewer-only and only
+   // controls the grouped layout). With it on, the popups of this panel open under their field with
+   // the new look in every host of the panel: the viewer, the Composer Format tab and the ad hoc
+   // binding editor's Format tab (Bug #84086).
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   /**
+    * A color of the model in the form of the palette cells ("#rrggbb", lower case) so the picker
+    * can mark the current cell. The model holds a decimal RGB integer string ("0" for black) or
+    * a hex string; the picker compares by string equality. Empty stays empty, and a value that
+    * is not a color (a script "=expr" or a "$(var)" reference) is returned as it is, so it never
+    * becomes black. Only the color popups of this panel read it: the model is not changed.
+    */
+   paletteColor(color: string): string {
+      if(!color || !/^(#[0-9a-f]{6}|0x[0-9a-f]{1,6}|-?\d+)$/i.test(color)) {
+         return color;
+      }
+
+      let hex = getColorHex(color).toLowerCase();
+
+      while(hex.length < 6) {
+         hex = "0" + hex;
+      }
+
+      return "#" + hex;
    }
 
    get color(): string {

@@ -15,7 +15,9 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { TestBed } from "@angular/core/testing";
 import { ColorPane } from "./cp-color-pane.component";
+import { DefaultPalette } from "./default-palette";
 
 describe("Color Picker Unit Test", () => {
    let modalService: any;
@@ -55,4 +57,59 @@ describe("Color Picker Unit Test", () => {
       });
       colorPane.setColorValue("111111");
    }));
+});
+
+// #84086 (T-5, C-4, C-11, C-12, G-8): the framed card is opt-in and Modern only; the marker class
+// is the product's own binding (color == swatch), which this issue does not change.
+describe("ColorPane framed and selected marker [#84086]", () => {
+   function render(color: string, framed: boolean, modern: boolean) {
+      document.body.classList.toggle("viz-shell", modern);
+      const fixture = TestBed.createComponent(ColorPane);
+      fixture.componentInstance.palette = DefaultPalette.MODERN_PALETTE;
+      fixture.componentInstance.color = color;
+      fixture.componentInstance.framed = framed;
+      fixture.detectChanges();
+      return fixture.nativeElement as HTMLElement;
+   }
+
+   function marked(el: HTMLElement): HTMLElement[] {
+      return Array.from(el.querySelectorAll<HTMLElement>(
+         ".color-picker-palette-row:not(.color-picker-recent) .color-picker-selected"));
+   }
+
+   beforeEach(() => TestBed.configureTestingModule({ imports: [ColorPane] }));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   it("adds the frame class only when framed is set and Modern is on (CF-1)", () => {
+      expect(render("#000000", true, true).querySelector(".color-picker-palette--framed"))
+         .not.toBeNull();
+   });
+
+   it("adds no frame class when framed is not set (C-15c)", () => {
+      expect(render("#000000", false, true).querySelector(".color-picker-palette--framed"))
+         .toBeNull();
+   });
+
+   it("adds no frame class in the classic look (C-13)", () => {
+      expect(render("#000000", true, false).querySelector(".color-picker-palette--framed"))
+         .toBeNull();
+   });
+
+   it("marks exactly the black palette swatch for \"#000000\" (C-12)", () => {
+      const swatches = marked(render("#000000", true, true));
+
+      expect(swatches).toHaveLength(1);
+      expect(swatches[0].style.backgroundColor).toBe("rgb(0, 0, 0)");
+   });
+
+   it("marks exactly the white palette swatch for \"#ffffff\" (C-11)", () => {
+      const swatches = marked(render("#ffffff", true, true));
+
+      expect(swatches).toHaveLength(1);
+      expect(swatches[0].style.backgroundColor).toBe("rgb(255, 255, 255)");
+   });
+
+   it("marks no swatch for a color that is not in the palette (C-12)", () => {
+      expect(marked(render("#123456", true, true))).toHaveLength(0);
+   });
 });

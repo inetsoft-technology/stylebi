@@ -15,14 +15,18 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<div class="popup-editor__container">
-  <div class="popup-editor__button-group">
-    <button class="popup-editor__button btn" title="_#(Apply)"
-      (click)="onApply.emit(true)">
-      <i class="submit-icon icon-size-small" aria-hidden="true"></i>
-    </button>
-  </div>
-  <button class="btn btn-default w-100 auto_id" (click)="setAuto()">_#(Auto)</button>
+<div class="popup-editor__container" [class.popup-editor__container--panel]="panel">
+  @if (!panel) {
+    <div class="popup-editor__button-group">
+      <button class="popup-editor__button btn" title="_#(Apply)"
+        (click)="onApply.emit(true)">
+        <i class="submit-icon icon-size-small" aria-hidden="true"></i>
+      </button>
+    </div>
+  }
+  @if (!panel) {
+    <button class="btn btn-default w-100 auto_id" (click)="setAuto()">_#(Auto)</button>
+  }
   @if (enableHAlign) {
     <div class="ms-2 me-2">
       <fieldset>
@@ -87,6 +91,13 @@
           </div>
         </div>
       </fieldset>
+    </div>
+  }
+  @if (panel) {
+    <div class="fp-footer">
+      <button type="button" class="btn btn-default auto_id" (click)="setAuto()">_#(Auto)</button>
+      <button type="button" class="btn btn-primary" title="_#(Apply)"
+        (click)="onApply.emit(true)">_#(Apply)</button>
     </div>
   }
 </div>
