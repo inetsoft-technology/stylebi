@@ -176,15 +176,24 @@ describe("AI assistant panel (PR18 Task 1)", () => {
    };
 
    it("keeps the light panel", () => {
-      expect(only(":host")).toContain("--ai-panel-background: white;");
-      expect(only(".ai-assistant-panel.side-mode")).toContain("border-left: 1px solid rgba(0, 0, 0, 0.12);");
-      expect(only(".ai-assistant-panel.side-mode")).toContain("border-top: 1px solid rgba(0, 0, 0, 0.08);");
+      // main moved the light colours into var(--ai-panel-*, <light default>) so an app can override them
+      // from a global rule; :host no longer declares them. The light look is the fallback value, unchanged.
+      expect(only(":host")).not.toContain("--ai-panel-background");
+      expect(only(".ai-assistant-panel")).toContain("background: var(--ai-panel-background, white);");
+      expect(only(".ai-assistant-panel.side-mode"))
+         .toContain("border-left: 1px solid var(--ai-panel-border-color, rgba(0, 0, 0, 0.12));");
+      expect(only(".ai-assistant-panel.side-mode"))
+         .toContain("border-top: 1px solid var(--ai-panel-border-color-subtle, rgba(0, 0, 0, 0.08));");
       expect(only(".ai-assistant-panel.side-mode")).toContain("box-shadow: -4px 0 16px rgba(0, 0, 0, 0.18);");
       expect(only(".ai-assistant-panel.bottom-mode")).toContain("box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.18);");
-      expect(only(".ai-assistant-panel.bottom-mode")).toContain("border-top: 1px solid rgba(0, 0, 0, 0.12);");
-      expect(only(".panel-header")).toContain("border-bottom: 1px solid rgba(0, 0, 0, 0.12);");
-      expect(only(".panel-action-btn:hover")).toBe("background: rgba(0, 0, 0, 0.08); opacity: 1;");
-      expect(only(".resize-handle:hover::after")).toBe("background: rgba(0, 0, 0, 0.08);");
+      expect(only(".ai-assistant-panel.bottom-mode"))
+         .toContain("border-top: 1px solid var(--ai-panel-border-color, rgba(0, 0, 0, 0.12));");
+      expect(only(".panel-header"))
+         .toContain("border-bottom: 1px solid var(--ai-panel-border-color, rgba(0, 0, 0, 0.12));");
+      expect(only(".panel-action-btn:hover"))
+         .toBe("background: var(--ai-panel-hover-background, rgba(0, 0, 0, 0.08)); opacity: 1;");
+      expect(only(".resize-handle:hover::after"))
+         .toBe("background: var(--ai-panel-hover-background, rgba(0, 0, 0, 0.08));");
 
       // the light shell's missing focus indicator is a both-shell follow-up: no light focus rule here
       expect(compiled.filter(r => !r.selector.includes("shell-dark") && r.selector.includes("focus")),
