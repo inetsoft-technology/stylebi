@@ -7,12 +7,40 @@ To add an icon to the font, just add the SVG file for the icon into
 the icon_svg directory.
 
 After adding the new icon file, run the following command in the
-top-level project directory:
+`web` directory (`community/web`):
 
 ```bash
-$ gradlew :web:generateFont
+$ npm run build:font
 ```
 
 For example, if you want to add an icon called "new-thing", you'd add
 a file named "new-thing" to the icon_svg directory. After building,
 the new icon will be mapped to the "new-thing-icon" CSS class.
+
+# Icon style
+
+The icon set is based on [Tabler Icons](https://tabler.io/icons) (MIT
+license, outline style). Icons that Tabler does not have are drawn in
+the same style. The font stays the delivery format; the SVG files in
+icon_svg are the source.
+
+Rules for a drawn icon:
+
+- 24 x 24 grid, with about 2px of padding inside the box.
+- 2px stroke, round caps and round joins.
+- Outline only. Use a filled shape only where a filled glyph is meant
+  (for example a selected state).
+- The font build needs filled outlines, not strokes. Tabler icons are
+  stroke based, so convert strokes to outlines before adding them to
+  icon_svg.
+- Keep the file name of an icon you replace, so its CSS class and every
+  place that uses it stay valid.
+- Keep the stroke at 2px. A thinner stroke (1.5px) showed stronger
+  ClearType color fringing when rendered as a font on Windows at 100%
+  and 125% display scale.
+- Give every SVG a 24 x 24 viewBox. The font is built with
+  `normalize: true` (see `gulp/fonts.js`), which only rescales glyphs
+  whose viewBox heights differ; with equal heights each glyph keeps its
+  size.
+- Circles must be `<circle>` elements (or closed paths), not an open
+  arc path, or the stroke-to-outline step leaves a gap at the seam.
