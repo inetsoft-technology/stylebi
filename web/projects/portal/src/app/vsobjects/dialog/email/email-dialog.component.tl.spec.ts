@@ -39,9 +39,9 @@
  */
 
 import { NO_ERRORS_SCHEMA } from "@angular/core";
-import { ReactiveFormsModule } from "@angular/forms";
+import { ReactiveFormsModule, UntypedFormControl } from "@angular/forms";
 import { provideHttpClient } from "@angular/common/http";
-import { render, waitFor } from "@testing-library/angular";
+import { fireEvent, render, waitFor } from "@testing-library/angular";
 import { http, HttpResponse as MswHttpResponse } from "msw";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { EMPTY, Subject } from "rxjs";
@@ -323,5 +323,118 @@ describe("EmailDialog — cancel, ngOnInit, emailExportTypes", () => {
 
       expect(comp.emailExportTypes).toHaveLength(1);
       expect(comp.emailExportTypes[0].value).toBe("Excel");
+   });
+});
+
+// ---------------------------------------------------------------------------
+// #84150: Modern visualization on (body.viz-shell) and the classic criterion C8
+// ---------------------------------------------------------------------------
+
+describe("EmailDialog - #84150 modern OK reasons", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   const okButton = (fixture: { nativeElement: HTMLElement }) =>
+      fixture.nativeElement.querySelector(".modal-footer .btn-primary") as HTMLButtonElement;
+   const reasonOf = (fixture: { nativeElement: HTMLElement }) =>
+      fixture.nativeElement.querySelector(".modal-footer .dialog-footer-reason") as HTMLElement;
+   const noContent: ModelOverrides = { fileFormatPaneModel: { includeCurrent: false } };
+
+   it("DR30: vizShell follows the body class", async () => {
+      const { comp } = await renderComponent();
+      expect(comp.vizShell).toBe(true);
+      document.body.classList.remove("viz-shell");
+      expect(comp.vizShell).toBe(false);
+   });
+
+   it("A10/A14: a missing To address disables OK with the To reason, on both tabs", async () => {
+      const { comp, fixture } = await renderComponent({
+         modelOverrides: { emailPaneModel: { ...makeModel().emailPaneModel, toAddress: "" } },
+      });
+      fixture.detectChanges();
+
+      expect(okButton(fixture).disabled).toBe(true);
+      expect(reasonOf(fixture).textContent.trim())
+         .toBe("_#(js:Enter a valid To address on the Email tab.)");
+      expect(comp.okReason).toBe("_#(js:Enter a valid To address on the Email tab.)");
+
+      // Content tab: the footer is outside the tabs
+      (fixture.nativeElement.querySelectorAll("a[ngbNavLink]")[1] as HTMLElement).click();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector("file-format-pane")).not.toBeNull();
+      expect(reasonOf(fixture).textContent.trim())
+         .toBe("_#(js:Enter a valid To address on the Email tab.)");
+   });
+
+   it("A10: Current View off and nothing ticked disables OK with the nothing-selected reason", async () => {
+      const { fixture } = await renderComponent({ modelOverrides: noContent });
+      fixture.detectChanges();
+
+      expect(okButton(fixture).disabled).toBe(true);
+      expect(reasonOf(fixture).textContent.trim())
+         .toBe("_#(js:Select Current View or at least one bookmark.)");
+      expect(okButton(fixture).getAttribute("aria-describedby")).toBe(reasonOf(fixture).id);
+   });
+
+   it("A10: only the first matching cause shows: To, then CSV options, then nothing selected", async () => {
+      const { comp } = await renderComponent({
+         modelOverrides: { ...noContent,
+            emailPaneModel: { ...makeModel().emailPaneModel, toAddress: "" } },
+      });
+      comp.form.addControl("csvConfig", new UntypedFormControl("x", () => ({ bad: true })));
+      expect(comp.okReason).toBe("_#(js:Enter a valid To address on the Email tab.)");
+
+      comp.form.get("emailForm.toAddress").setValue("a@b.com");
+      expect(comp.okReason).toBe("_#(js:Fix the highlighted CSV options.)");
+
+      comp.form.removeControl("csvConfig");
+      expect(comp.okReason).toBe("_#(js:Select Current View or at least one bookmark.)");
+
+      comp.model.fileFormatPaneModel.includeCurrent = true;
+      expect(comp.okReason).toBeNull();
+   });
+
+   it("A10: the nothing-selected cause is not shown for HTML", async () => {
+      const { comp, fixture } = await renderComponent({
+         modelOverrides: { fileFormatPaneModel: { includeCurrent: false } },
+      });
+      comp.model.fileFormatPaneModel.formatType = 5; // FileFormatType.EXPORT_TYPE_HTML
+      fixture.detectChanges();
+
+      expect(comp.okReason).toBeNull();
+      expect(okButton(fixture).disabled).toBe(false);
+   });
+
+   it("A7/A14: Enter on a bookmark row toggles it and does not send the email", async () => {
+      const { fixture, sendFunction } = await renderComponent({
+         modelOverrides: { fileFormatPaneModel: { allBookmarks: ["b1", "b2"],
+            allBookmarkLabels: ["b1", "b2"] } },
+      });
+      (fixture.nativeElement.querySelectorAll("a[ngbNavLink]")[1] as HTMLElement).click();
+      fixture.detectChanges();
+      const row = fixture.nativeElement.querySelectorAll("[role=option]")[1] as HTMLElement;
+      row.focus();
+
+      const notCancelled = fireEvent.keyDown(row, { key: "Enter", keyCode: 13 });
+
+      expect(notCancelled).toBe(false);
+      expect(row.getAttribute("aria-selected")).toBe("true");
+      expect(sendFunction).not.toHaveBeenCalled();
+      expect(fixture.nativeElement.querySelector("file-format-pane")).not.toBeNull();
+   });
+});
+
+describe("EmailDialog - #84150 classic (Modern off)", () => {
+   it("C8: OK is disabled only by !formValid(); no footer reason", async () => {
+      const { comp, fixture } = await renderComponent({
+         modelOverrides: { fileFormatPaneModel: { includeCurrent: false } },
+      });
+      fixture.detectChanges();
+      const ok = fixture.nativeElement.querySelector(".modal-footer .btn-primary") as HTMLButtonElement;
+
+      expect(comp.vizShell).toBe(false);
+      expect(ok.disabled).toBe(false);
+      expect(fixture.nativeElement.querySelector(".dialog-footer-reason")).toBeNull();
+      expect(ok.hasAttribute("aria-describedby")).toBe(false);
    });
 });

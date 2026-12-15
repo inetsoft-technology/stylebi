@@ -45,8 +45,17 @@
   </div>
 }
 <div class="modal-footer">
-  <button type="button" class="btn btn-primary" [disabled]="!formValid()"
-  (click)="ok()">_#(OK)</button>
+  @if (vizShell) {
+    @if (okReason) {
+      <span class="dialog-footer-reason" id="email-ok-reason">{{ okReason }}</span>
+    }
+    <button type="button" class="btn btn-primary" [disabled]="!formValid() || nothingToExport()"
+    [attr.aria-describedby]="okReason ? 'email-ok-reason' : null"
+    (click)="ok()">_#(OK)</button>
+  } @else {
+    <button type="button" class="btn btn-primary" [disabled]="!formValid()"
+    (click)="ok()">_#(OK)</button>
+  }
   <button type="button" class="btn btn-default" data-dismiss="modal"
   (click)="cancel()">_#(Cancel)</button>
 </div>

@@ -27,6 +27,7 @@ import { FileFormatPaneModel } from "../model/file-format-pane-model";
 import { ComponentTool } from "../../common/util/component-tool";
 import { FileFormatType } from "../model/file-format-type";
 import { FileFormatPane } from "./file-format-pane.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.component";
 
@@ -66,6 +67,32 @@ export class ExportDialog implements OnInit {
       return this.model && this.model.fileFormatPaneModel &&
          this.model.fileFormatPaneModel.formatType == FileFormatType.EXPORT_TYPE_CSV &&
          Tool.isEmpty(this.model.fileFormatPaneModel.tableDataAssemblies);
+   }
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   // Modern look: Current View off and no bookmark ticked (not Snapshot, not HTML).
+   nothingToExport(): boolean {
+      return FileFormatPane.nothingToExport(this.model?.fileFormatPaneModel);
+   }
+
+   // Modern look: why OK is disabled, first matching cause only.
+   get okReason(): string | null {
+      if(this.isEmptyTable()) {
+         return "_#(js:This dashboard has no tables to export as CSV.)";
+      }
+
+      if(this.form?.invalid) {
+         return "_#(js:Fix the highlighted CSV options.)";
+      }
+
+      if(this.nothingToExport()) {
+         return "_#(js:Select Current View or at least one bookmark.)";
+      }
+
+      return null;
    }
 
    close(): void {
@@ -132,7 +159,8 @@ export class ExportDialog implements OnInit {
             true == this.model.fileFormatPaneModel.exportAllTabbedTables;
 
          if(!expandEnabled) {
-            if (this.model.fileFormatPaneModel.matchLayout == null) {
+            // modern look shows Match Layout selected (display only, the export forces it anyway)
+            if (this.vizShell || this.model.fileFormatPaneModel.matchLayout == null) {
                 this.model.fileFormatPaneModel.matchLayout = true;
             }
          }

@@ -682,6 +682,17 @@ a:not([href]) {
   padding: var(--inet-modal-footer-padding);
 }
 
+// Export and Email dialogs, modern look: why OK is disabled, at the left of the footer.
+.viz-shell .modal-footer > .dialog-footer-reason {
+  flex: 1 1 12em;
+  margin-right: auto;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+  text-align: left;
+  color: var(--inet-text-muted-color);
+}
+
 .form-control, .form-control[readonly], .form-control.input-group-btn-addon,
 .input-group > .input-group-btn-addon
 {

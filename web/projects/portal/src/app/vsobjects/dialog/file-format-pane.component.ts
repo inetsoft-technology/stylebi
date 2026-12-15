@@ -43,11 +43,30 @@ export class FileFormatPane implements OnInit {
    FileFormatType = FileFormatType;
    types: any[];
    get formatTypeSelectOptions(): CustomSelectOption<number>[] {
-      return this.types?.map((type) => ({
-         label: type.label,
-         value: type.value
-      })) ?? [];
+      return this.types?.map((type) => {
+         // Modern look: CSV stays in the list but is greyed out when the dashboard has no tables.
+         if(type.value == FileFormatType.EXPORT_TYPE_CSV && this.csvUnavailable) {
+            return {
+               label: "_#(js:CSV (no tables in this dashboard))",
+               value: type.value,
+               disabled: true
+            };
+         }
+
+         return {
+            label: type.label,
+            value: type.value
+         };
+      }) ?? [];
    }
+
+   private static nextId = 0;
+   // Unique prefix for the ids that aria-labelledby/aria-describedby point to (modern look).
+   readonly uid: string = "file-format-pane-" + FileFormatPane.nextId++;
+   // Roving tab stop of the bookmark listbox, and the row Shift+Click/Shift+Arrow extend from.
+   // -1 = none. Modern look only.
+   focusIndex: number = -1;
+   anchorIndex: number = -1;
 
    constructor(private modalService: NgbModal) {
    }
@@ -55,22 +74,28 @@ export class FileFormatPane implements OnInit {
    ngOnInit() {
       this.types = [];
       let found = false;
+      const csvUnavailable = this.csvUnavailable;
 
       for(let i = 0; i < this.exportTypes.length; i++) {
          const etype = this.exportTypes[i].value;
          const label = this.exportTypes[i].label;
          this.types.push({ label: this.email && etype == "PNG" ? "_#(js:Embedded PNG)" : label,
             value: this.getExport(etype) });
-         found = found || this.model.formatType == this.getExport(etype);
+         found = found || this.model.formatType == this.getExport(etype) &&
+            !(csvUnavailable && this.getExport(etype) == FileFormatType.EXPORT_TYPE_CSV);
       }
 
       if(!found && this.types != null && this.types.length > 0) {
-         this.model.formatType = this.types[0].value;
+         // a CSV entry that is greyed out (modern look, no tables) is not a first choice
+         const first = csvUnavailable ?
+            this.types.find(t => t.value != FileFormatType.EXPORT_TYPE_CSV) : null;
+         this.model.formatType = (first || this.types[0]).value;
       }
    }
 
    changeFormatType(type: number) {
       this.model.formatType = type;
+      this.anchorIndex = -1;
 
       if(type == FileFormatType.EXPORT_TYPE_HTML) {
          this.model.includeCurrent = true;
@@ -162,39 +187,203 @@ export class FileFormatPane implements OnInit {
       return GuiTool.isVizShell();
    }
 
-   // The reason a Data Size option is unavailable, shown as a tooltip in the modern look only.
+   // Classic keeps no tooltip (the reason lines of the modern look replace it); always null here.
    get expandSelectionsDisabledReason(): string | null {
-      return this.vizShell && this.model.expandEnabled && this.model.matchLayout
-         ? "_#(js:Available with Expand Components)" : null;
+      return null;
    }
 
    get onlyDataComponentsDisabledReason(): string | null {
-      return this.expandSelectionsDisabledReason;
+      return null;
    }
 
-   // Checkbox in a bookmark row: toggles this row only (a row click replaces the selection).
-   toggleBookmark(bookmark: string, event: MouseEvent): void {
-      event.stopPropagation();
+   // Modern look: CSV cannot be exported when the dashboard has no tables.
+   get csvUnavailable(): boolean {
+      return this.vizShell && !!this.model && Tool.isEmpty(this.model.tableDataAssemblies);
+   }
 
-      if(this.model.formatType == FileFormatType.EXPORT_TYPE_HTML) {
+   get htmlFormat(): boolean {
+      return this.model.formatType == FileFormatType.EXPORT_TYPE_HTML;
+   }
+
+   get expandSelectionsDisabled(): boolean {
+      return !this.model.expandEnabled || !!this.model.matchLayout ||
+         !!this.model.onlyDataComponents &&
+         this.model.formatType == FileFormatType.EXPORT_TYPE_EXCEL;
+   }
+
+   get onlyDataComponentsDisabled(): boolean {
+      return !this.model.expandEnabled || !!this.model.matchLayout;
+   }
+
+   get dataSizeReasonId(): string {
+      return this.uid + "-data-size-reason";
+   }
+
+   // The single reason line of the Data Size section (modern look); at most one shows.
+   get dataSizeReason(): string | null {
+      if(!this.model.expandEnabled) {
+         return "_#(js:Expand Components isn't available for your account.)";
+      }
+
+      if(this.model.matchLayout) {
+         return "_#(js:Available with Expand Components.)";
+      }
+
+      if(this.model.onlyDataComponents &&
+         this.model.formatType == FileFormatType.EXPORT_TYPE_EXCEL)
+      {
+         return "_#(js:Not used with Only Data Elements.)";
+      }
+
+      return null;
+   }
+
+   // True when the export would contain nothing: Current View off and no bookmark ticked. Not for
+   // Snapshot (no such controls) or HTML (forces Current View on).
+   static nothingToExport(model: FileFormatPaneModel): boolean {
+      return !!model && model.formatType != FileFormatType.EXPORT_TYPE_SNAPSHOT &&
+         model.formatType != FileFormatType.EXPORT_TYPE_HTML && !model.includeCurrent &&
+         (model.selectedBookmarks?.length ?? 0) == 0;
+   }
+
+   isBookmarkSelected(bookmark: string): boolean {
+      return this.model.selectedBookmarks.indexOf(bookmark) != -1;
+   }
+
+   // Index of the row that holds the single tab stop of the list.
+   get rovingIndex(): number {
+      const count = this.model.allBookmarks.length;
+
+      if(this.focusIndex >= 0 && this.focusIndex < count) {
+         return this.focusIndex;
+      }
+
+      const first = this.model.allBookmarks.findIndex(b => this.isBookmarkSelected(b));
+      return first >= 0 ? first : 0;
+   }
+
+   rowTabindex(index: number): number | null {
+      return this.htmlFormat ? null : index == this.rovingIndex ? 0 : -1;
+   }
+
+   onRowFocus(index: number): void {
+      this.focusIndex = index;
+   }
+
+   // Modern look: a click toggles that row only (Ctrl/Cmd the same); Shift ticks the range from
+   // the anchor row.
+   onRowClick(index: number, event: MouseEvent): void {
+      if(this.htmlFormat) {
          return;
       }
 
-      const index = this.model.selectedBookmarks.indexOf(bookmark);
+      this.focusIndex = index;
 
-      if(index == -1) {
+      if(event.shiftKey && this.anchorIndex >= 0) {
+         this.tickRange(this.anchorIndex, index);
+      }
+      else {
+         this.toggleRow(index);
+         this.anchorIndex = index;
+      }
+   }
+
+   onListKeydown(event: KeyboardEvent): void {
+      const row = (event.target as HTMLElement)?.closest?.("[role=option]") as HTMLElement;
+
+      if(this.htmlFormat || !row) {
+         return;
+      }
+
+      const index = Number(row.getAttribute("data-index"));
+      const last = this.model.allBookmarks.length - 1;
+      let next: number;
+
+      switch(event.key) {
+      case "ArrowDown":
+         next = Math.min(index + 1, last);
+         break;
+      case "ArrowUp":
+         next = Math.max(index - 1, 0);
+         break;
+      case "Home":
+         next = 0;
+         break;
+      case "End":
+         next = last;
+         break;
+      case " ":
+      case "Spacebar":
+      case "Enter":
+         event.preventDefault();
+         event.stopPropagation();
+         this.toggleRow(index);
+         this.anchorIndex = index;
+         return;
+      case "a":
+      case "A":
+         if(event.ctrlKey || event.metaKey) {
+            event.preventDefault();
+            event.stopPropagation();
+            this.model.selectedBookmarks = this.model.allBookmarks.concat([]);
+         }
+
+         return;
+      default:
+         return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+
+      if(event.shiftKey) {
+         if(this.anchorIndex < 0) {
+            this.anchorIndex = index;
+         }
+
+         this.tickRange(this.anchorIndex, next);
+      }
+      else {
+         this.anchorIndex = next;
+      }
+
+      this.focusIndex = next;
+      const target = (event.currentTarget as HTMLElement)
+         ?.querySelectorAll<HTMLElement>("[role=option]")[next];
+      target?.focus();
+      target?.scrollIntoView?.({ block: "nearest" });
+   }
+
+   private toggleRow(index: number): void {
+      const bookmark = this.model.allBookmarks[index];
+      const at = this.model.selectedBookmarks.indexOf(bookmark);
+
+      if(at == -1) {
          this.model.selectedBookmarks.push(bookmark);
       }
       else {
-         this.model.selectedBookmarks.splice(index, 1);
+         this.model.selectedBookmarks.splice(at, 1);
+      }
+   }
+
+   // Ticks every row from one index to the other, both included; other rows are unchanged.
+   private tickRange(from: number, to: number): void {
+      for(let i = Math.min(from, to); i <= Math.max(from, to); i++) {
+         const bookmark = this.model.allBookmarks[i];
+
+         if(bookmark != null && !this.isBookmarkSelected(bookmark)) {
+            this.model.selectedBookmarks.push(bookmark);
+         }
       }
    }
 
    selectAll(): void {
+      this.anchorIndex = -1;
       this.model.selectedBookmarks = this.model.allBookmarks.concat([]);
    }
 
    clearAll(): void {
+      this.anchorIndex = -1;
       this.model.selectedBookmarks = [];
    }
 
