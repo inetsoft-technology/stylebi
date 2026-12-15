@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 
 import java.io.StringReader;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -46,6 +47,15 @@ class ExecuteHandlerUnfitMemberWarningTest {
    }
 
    private static long run(int requestedLevel, String tuples) throws Exception {
+      return run(requestedLevel, tuples, null);
+   }
+
+   /**
+    * @param levels the Discover levels of every hierarchy, or null if the cube is unknown.
+    */
+   private static long run(int requestedLevel, String tuples, List<DimMember> levels)
+      throws Exception
+   {
       Logger logger = (Logger) LoggerFactory.getLogger(ExecuteHandler.class);
       ListAppender<ILoggingEvent> appender = new ListAppender<>();
       appender.start();
@@ -70,6 +80,11 @@ class ExecuteHandlerUnfitMemberWarningTest {
             @Override
             protected MemberObject findAncestor(MemberObject mobj, int offset) {
                return mobj;
+            }
+
+            @Override
+            protected List<DimMember> getHierarchyLevels(String hierarchy) {
+               return levels;
             }
          };
          handler.query = query;
@@ -115,5 +130,25 @@ class ExecuteHandlerUnfitMemberWarningTest {
    @Test
    void aMemberOfAnUnrequestedHierarchyDoesNotWarn() throws Exception {
       assertEquals(0, run(2, "<Tuple>" + member("[Other]", "[a]", 1) + "</Tuple>"));
+   }
+
+   /**
+    * A parent-child member placed by its unique name path (bug #83032) fills the column of its
+    * ancestor, so it fits a requested level and is not warned about.
+    */
+   @Test
+   void aMemberPlacedByItsParentChildPathDoesNotWarn() throws Exception {
+      List<DimMember> levels = List.of(level("[Employees].[Level 01]", 1),
+                                       level("[Employees].[Level 02]", 2));
+      String t = "<Tuple>" + member("[Employees]", "[Employees].[a].[b]", 1) + "</Tuple>";
+
+      assertEquals(0, run(1, t, levels));
+   }
+
+   private static DimMember level(String uniqueName, int number) {
+      DimMember level = new DimMember();
+      level.setUniqueName(uniqueName);
+      level.setNumber(number);
+      return level;
    }
 }

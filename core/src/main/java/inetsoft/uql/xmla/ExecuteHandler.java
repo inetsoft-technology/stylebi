@@ -192,6 +192,7 @@ class ExecuteHandler extends SAXHandler {
                   MemberObject anc = pc.ancestors.get(lvl0);
 
                   if(anc != null) {
+                     filled = true;
                      fillMemberObj(refs[i], anc);
                   }
                }
