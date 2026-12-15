@@ -42,6 +42,9 @@ export class ColorEditor {
    @Input() palette: ColorPalette = DefaultPalette.picker;
    @Input() label: string = null;
    @Input() isTableStyle: boolean = false;
+   // opt-in, forwarded to the color picker (see ColorDropdown)
+   @Input() popupAnchor: Element = null;
+   @Input() framed: boolean = false;
    @Output() colorChange: EventEmitter<string> = new EventEmitter<string>();
    private firstChange: boolean = true;
 

@@ -22,6 +22,7 @@ import { DropdownView } from "./dropdown-view.component";
 import { FixedDropdownComponent } from "../fixed-dropdown/fixed-dropdown.component";
 import { FixedDropdownService } from "../fixed-dropdown/fixed-dropdown.service";
 import { DropdownStackService } from "../fixed-dropdown/dropdown-stack.service";
+import { FixedDropdownDirective } from "../fixed-dropdown/fixed-dropdown.directive";
 
 @Component({
    imports: [DropdownView],
@@ -66,4 +67,83 @@ describe("DropdownView", () => {
 
       expect(focusSpy).toHaveBeenCalled();
    }));
+});
+
+// #84086 (G-5, G-6, C-16): the new placement input is the only opt-in; the directive's own inputs
+// keep today's values unless placement is "bottom" and Modern visualization is on.
+@Component({
+   imports: [DropdownView],
+   template: `
+      <div #anchor class="anchor-box"></div>
+      <dropdown-view #dropdown label="Border" [placement]="placement" [anchorElement]="anchor">
+         <button type="button">Apply</button>
+      </dropdown-view>
+   `
+})
+class PlacementHostComponent {
+   placement: "mouse" | "bottom" = "mouse";
+}
+
+describe("DropdownView placement [#84086 G-6]", () => {
+   let fixture: ComponentFixture<PlacementHostComponent>;
+
+   function directive(): FixedDropdownDirective {
+      return fixture.debugElement.query(By.directive(FixedDropdownDirective))
+         .injector.get(FixedDropdownDirective);
+   }
+
+   function create(placement: "mouse" | "bottom" | undefined, modern: boolean) {
+      document.body.classList.toggle("viz-shell", modern);
+      fixture = TestBed.createComponent(PlacementHostComponent);
+
+      if(placement) {
+         fixture.componentInstance.placement = placement;
+      }
+
+      fixture.detectChanges();
+   }
+
+   beforeEach(async () => {
+      await TestBed.configureTestingModule({
+         imports: [PlacementHostComponent],
+         providers: [FixedDropdownService, DropdownStackService],
+         schemas: [NO_ERRORS_SCHEMA]
+      }).compileComponents();
+   });
+
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   it("keeps the mouse placement, no offset, no flip and no scroll-close when the input is unset",
+      () => {
+         create(undefined, true);
+         const dir = directive();
+
+         expect(dir.dropdownPlacement).toBe("mouse");
+         expect(dir.dropdownOffset).toBe(0);
+         expect(dir.flip).toBe(false);
+         expect(dir.closeOnAncestorScroll).toBe(false);
+         expect(dir.anchorElement).toBeNull();
+      });
+
+   it("keeps the mouse placement in the classic look even when placement is bottom", () => {
+      create("bottom", false);
+      const dir = directive();
+
+      expect(dir.dropdownPlacement).toBe("mouse");
+      expect(dir.dropdownOffset).toBe(0);
+      expect(dir.flip).toBe(false);
+      expect(dir.closeOnAncestorScroll).toBe(false);
+   });
+
+   it("forwards bottom, offset 4, flip, scroll-close and the anchor element only with bottom and " +
+      "Modern", () => {
+         create("bottom", true);
+         const dir = directive();
+
+         expect(dir.dropdownPlacement).toBe("bottom");
+         expect(dir.dropdownOffset).toBe(4);
+         expect(dir.flip).toBe(true);
+         expect(dir.closeOnAncestorScroll).toBe(true);
+         expect(dir.anchorElement).toBe(fixture.nativeElement.querySelector(".anchor-box"));
+      });
 });

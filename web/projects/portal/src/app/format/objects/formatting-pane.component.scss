@@ -29,3 +29,37 @@
     padding-top: 6px;
   }
 }
+
+// Bug #84086, the Format panel's Format popup, modern look only (see format-popup-panel.scss):
+// 30 px decimal chips with a 12 px gap below them, and 12 px between the stacked fields.
+:host-context(.viz-shell) .popup-editor__container--panel {
+  .popup-editor__button-group {
+    gap: var(--inet-space-4);
+    margin-bottom: var(--inet-space-5);
+  }
+
+  .popup-editor__button {
+    width: var(--inet-control-height-md);
+    height: var(--inet-control-height-md);
+    margin: 0;
+    border-radius: var(--inet-radius-md);
+
+    &:hover:not(:disabled) {
+      background-color: var(--inet-ui-neutral-hover-bg-color);
+    }
+
+    &:focus-visible {
+      outline: var(--inet-focus-ring-outline);
+      box-shadow: var(--inet-focus-ring);
+    }
+
+    &:disabled {
+      opacity: 0.5;
+    }
+  }
+
+  .mt-1,
+  .mt-2 {
+    margin-top: var(--inet-space-5) !important;
+  }
+}

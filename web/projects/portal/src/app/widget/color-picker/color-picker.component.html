@@ -26,7 +26,10 @@
         [class.color-picker__trigger--open]="open"
         data-toggle="dropdown" aria-haspopup="true" aria-expanded="false"
         [disabled]="!enabled" [class.disabled]="!enabled" [fixedDropdown]="dropdownMenu"
-        [autoClose]="false" [closeOnOutsideClick]="true" (openChange)="handleOpenChange($event)">
+        [autoClose]="false" [closeOnOutsideClick]="true" (openChange)="handleOpenChange($event)"
+        [dropdownPlacement]="anchored ? 'bottom' : 'mouse'" [dropdownOffset]="anchored ? 4 : 0"
+        [flip]="anchored" [closeOnAncestorScroll]="anchored"
+        [anchorElement]="anchored ? popupAnchor : null">
         <span class="color-picker-swatch" [class.color-picker__swatch]="vizShell" [class.bd-gray]="!vizShell" [class.transparent-swatch]="!colorString"
           [style.background-color]="colorString">
           <span class="visually-hidden">{{color}}</span>
@@ -36,7 +39,7 @@
   </span>
 </div>
 <ng-template #dropdownMenu>
-  <cp-color-pane [color]="color" [palette]="palette" [recent]="recent"
+  <cp-color-pane [color]="color" [palette]="palette" [recent]="recent" [framed]="framed"
     (dialogOpened)="dialogOpened($event)"
   (colorChanged)="selectColor($event)"></cp-color-pane>
 </ng-template>

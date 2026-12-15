@@ -64,6 +64,11 @@ export class FixedDropdownComponent implements OnInit, AfterViewInit, OnDestroy 
    @Input() anchor: Element;
    // opt-in (default false): cap the height to the viewport, shift the pane up on a user expand
    @Input() fitViewport: boolean = false;
+   // opt-in (default false, Bug #84086): open above the anchor when the pane does not fit below
+   @Input() flip: boolean = false;
+   // top of the anchor and the gap kept between it and the pane, set with flip
+   flipAnchorTop: number = 0;
+   flipGap: number = 0;
    @Output() onOpen = new EventEmitter<void>(true);
    @Output() onClose = new EventEmitter<void>();
    @HostBinding("class.fixed-dropdown") fixedDropdownCSS: boolean = true;
@@ -215,7 +220,16 @@ export class FixedDropdownComponent implements OnInit, AfterViewInit, OnDestroy 
       }
 
       if(dropdownBottom > restrictBottom) {
-         this.dropdownPosition.y = Math.max(0, restrictBottom - dropdownBounds.height);
+         const flipTop = this.flipAnchorTop - this.flipGap - dropdownBounds.height;
+
+         // decided with the height known at open: above the anchor when it fits there, else the
+         // clamp below
+         if(this.flip && dropdownBounds.height > 0 && flipTop >= VIEWPORT_MARGIN) {
+            this.dropdownPosition.y = flipTop;
+         }
+         else {
+            this.dropdownPosition.y = Math.max(0, restrictBottom - dropdownBounds.height);
+         }
       }
    }
 

@@ -45,3 +45,95 @@ input.font-size {
 .input-group-btn {
   display: flex;
 }
+
+// Bug #84086, the Format panel's Font popup, modern look only (see format-popup-panel.scss)
+:host-context(.viz-shell) .popup-editor__container--panel {
+  // the card is the only box: the list has no border, radius or background of its own. The edge
+  // shadows (only while more rows are hidden) and a thin scrollbar show that the list scrolls:
+  // two covers that scroll with the content hide the shadows at its ends.
+  .fontList {
+    margin: 0 0 var(--inet-space-5);
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background-color: transparent;
+    background-image:
+      linear-gradient(var(--inet-dropdown-bg-color), var(--inet-dropdown-bg-color)),
+      linear-gradient(var(--inet-dropdown-bg-color), var(--inet-dropdown-bg-color)),
+      linear-gradient(color-mix(in srgb, var(--inet-text-muted-color) 35%, transparent), transparent),
+      linear-gradient(transparent, color-mix(in srgb, var(--inet-text-muted-color) 35%, transparent));
+    background-repeat: no-repeat;
+    background-position: 0 0, 0 100%, 0 0, 0 100%;
+    background-size: 100% 14px, 100% 14px, 100% 14px, 100% 14px;
+    background-attachment: local, local, scroll, scroll;
+    scrollbar-width: thin;
+    scrollbar-color: var(--inet-text-muted-color) transparent;
+  }
+
+  .font-option {
+    height: 32px;
+    padding: 0 var(--inet-space-5);
+    line-height: 32px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    &.selected {
+      background-color: var(--inet-shell-selected-bg-color);
+    }
+
+    &:not(.selected):hover {
+      background-color: var(--inet-ui-neutral-hover-bg-color);
+    }
+  }
+
+  // the size stepper keeps its own width on the left; the four style buttons share the rest of the
+  // 288 px row equally, 8 px apart, the last one on the content edge
+  .row {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    width: 100%;
+    margin: 0;
+    gap: var(--inet-space-4);
+
+    > .col {
+      padding: 0;
+    }
+
+    > .col:first-child {
+      flex: 0 0 auto;
+      width: auto;
+      max-width: none;
+    }
+
+    > .col:last-child {
+      flex: 1 1 0;
+      min-width: 0;
+      max-width: none;
+
+      .input-group {
+        display: flex;
+        flex-wrap: nowrap;
+        width: 100%;
+        gap: var(--inet-space-4);
+      }
+
+      .input-group-btn,
+      .input-group-btn:not(:first-child) {
+        flex: 1 1 0;
+        margin: 0;
+      }
+
+      .input-group-btn .btn {
+        flex: 1 1 auto;
+        width: auto;
+        height: var(--inet-control-height-md);
+        margin: 0;
+        padding: 0;
+        border-radius: var(--inet-radius-md);
+      }
+    }
+  }
+}

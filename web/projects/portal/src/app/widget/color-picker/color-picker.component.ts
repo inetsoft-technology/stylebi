@@ -41,6 +41,11 @@ export class ColorPicker {
    @Input() enabled: boolean = true;
    @Input() label: string = null;
    @Input() isTableStyle: boolean = false;
+   // opt-in (Bug #84086, Format panel popups, Modern visualization only): the popup opens under
+   // this element (4 px below it, flips above when it does not fit, closes when an ancestor
+   // scrolls) instead of at the mouse position; framed gives it the card look
+   @Input() popupAnchor: Element = null;
+   @Input() framed: boolean = false;
    @Output() colorChanged: EventEmitter<string> = new EventEmitter<string>();
    @ViewChild(FixedDropdownDirective) dropdown: FixedDropdownDirective;
    @ViewChild("trigger", { read: ElementRef }) triggerRef: ElementRef<HTMLButtonElement>;
@@ -50,6 +55,10 @@ export class ColorPicker {
    // org-level modern switch: with it off the picker keeps the main branch look
    get vizShell(): boolean {
       return GuiTool.isVizShell();
+   }
+
+   get anchored(): boolean {
+      return !!this.popupAnchor && this.vizShell;
    }
 
    selectColor(value: string): void {

@@ -32,4 +32,9 @@ export interface DropdownOptions {
    // the element the dropdown belongs to (the trigger); focus returns to it on a scroll close
    anchor?: Element;
    zIndex?: number;
+   // opt-in (Bug #84086): when the pane does not fit below its position but fits above the anchor,
+   // open it above, flipAnchorTop - flipGap - height from the top; else today's viewport clamp
+   flip?: boolean;
+   flipAnchorTop?: number;
+   flipGap?: number;
 }

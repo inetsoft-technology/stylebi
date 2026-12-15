@@ -147,3 +147,74 @@
     height: 24px;
   }
 }
+
+// Bug #84086, the Format panel's color popups, modern look only (set with framed by the panel's
+// color dropdowns): the card of the other Format popups, 316 px outer (298 px of content, 8 px of
+// padding and a 1 px border on each side), 8 columns of 32 x 24 cells with a 4 px gap, 12 px
+// between the hex row and the recent row, a hairline on the cells and a ring on the current color.
+// The global .color-picker-palette rule and the swatch rules above are not changed.
+:host-context(.viz-shell) .color-picker-palette--framed {
+  box-sizing: content-box;
+  width: 298px;
+  max-width: calc(100vw - 48px);
+  margin: 0;
+  padding: var(--inet-space-4) !important;
+  border: 1px solid var(--inet-default-border-color);
+  border-radius: var(--inet-radius-lg);
+  box-shadow: var(--inet-shadow-medium);
+  background-color: var(--inet-dropdown-bg-color);
+
+  .color-picker-toolbar {
+    margin-bottom: var(--inet-space-5);
+
+    > * {
+      margin-left: var(--inet-space-2);
+      margin-right: var(--inet-space-2);
+    }
+
+    .current-color-swatch {
+      width: 24px;
+      height: 24px;
+    }
+  }
+
+  .color-picker-palette-row > table {
+    // the cells' 2 px padding is the gap; the outer 2 px lie outside the content box
+    margin: 0 -2px;
+  }
+
+  .color-picker-recent {
+    // 8 px under the rule only: the rows below add their own spacing (Colour popup 237 high)
+    padding-bottom: var(--inet-space-4);
+  }
+
+  .color-picker-swatch:not(.current-color-swatch) {
+    display: block;
+    width: 32px;
+    height: 24px;
+    border-radius: var(--inet-radius-md);
+  }
+
+  // an edge for white and empty cells; the current color gets the ring instead
+  // (the recent row's cells carry a 1 px border of their own today; the hairline replaces it)
+  .color-picker-palette__swatch:not(.color-picker-selected) {
+    border: 0;
+    box-shadow: inset 0 0 0 1px var(--inet-shell-border-strong);
+  }
+
+  // the product's marker class (color-picker-selected bd-selected), drawn inset so nothing shifts
+  .color-picker-palette__swatch.color-picker-selected {
+    border-color: transparent;
+    box-shadow: inset 0 0 0 2px var(--inet-text-muted-color);
+  }
+
+  .color-picker-swatch:focus-visible,
+  .color-picker-palette__swatch:not(.color-picker-selected):focus-visible {
+    outline: var(--inet-focus-ring-outline);
+    box-shadow: var(--inet-focus-ring);
+  }
+
+  .color-picker-palette__swatch.color-picker-selected:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--inet-text-muted-color), var(--inet-focus-ring);
+  }
+}

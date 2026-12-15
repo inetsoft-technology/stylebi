@@ -27,15 +27,29 @@ import { FormsModule } from "@angular/forms";
 
 
 import { NumberStepperComponent } from "../number-stepper/number-stepper.component";
+import { GuiTool } from "../../common/util/gui-tool";
 let scrollPos: any;
 
 @Component({
     selector: "font-pane",
     templateUrl: "font-pane.component.html",
-    styleUrls: ["font-pane.component.scss"],
+    styleUrls: ["font-pane.component.scss", "../format/format-popup-panel.scss"],
     imports: [FormsModule, NumberStepperComponent]
 })
 export class FontPane implements OnInit, OnChanges, OnDestroy {
+   // the Format panel's popup (Bug #84086): with footer on and Modern visualization on, the pane
+   // renders the panel variant (card rhythm, a footer with a text Apply button in place of the
+   // corner icon); every other host renders the main markup unchanged
+   @Input() footer: boolean = false;
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   get panel(): boolean {
+      return this.footer && this.vizShell;
+   }
+
    @Input() fontModel: FontInfo;
    @Input() isOpen: boolean;
    @Input() fonts: string[] = [];

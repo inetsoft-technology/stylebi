@@ -50,6 +50,13 @@ export class FixedDropdownDirective implements OnDestroy {
    // opt-in (default false): see DropdownOptions
    @Input() closeOnAncestorScroll: boolean = false;
    @Input() fitViewport: boolean = false;
+   // opt-ins of the Format panel popups (Bug #84086), all off by default: a gap in px between the
+   // anchor and a "bottom" popup, the element whose box positions the popup (default: this
+   // element; focus and scroll-close still use this element), and opening above the anchor when
+   // the popup does not fit below
+   @Input() dropdownOffset: number = 0;
+   @Input() anchorElement: Element = null;
+   @Input() flip: boolean = false;
    private _zIndex: number = null;
    private dropdown: DropdownRef = null;
    private isDropdownOpenOnMousedown: boolean;
@@ -182,6 +189,12 @@ export class FixedDropdownDirective implements OnDestroy {
             options.fitViewport = true;
          }
 
+         if(this.flip && this.dropdownPlacement === "bottom") {
+            options.flip = true;
+            options.flipAnchorTop = this.getPositionAnchor().getBoundingClientRect().top;
+            options.flipGap = this.dropdownOffset || 0;
+         }
+
          this.openChange.emit(true);
          this.dropdown = this.dropdownService.open(this.fixedDropdown, options);
          const dropdownRef = this.dropdown;
@@ -220,6 +233,11 @@ export class FixedDropdownDirective implements OnDestroy {
       }
    }
 
+   // the element whose box positions a "bottom" popup
+   private getPositionAnchor(): Element {
+      return this.anchorElement || this.elementRef.nativeElement;
+   }
+
    private getDropdownPosition(event: MouseEvent): Point {
       const box = this.elementRef.nativeElement.getBoundingClientRect();
       let position: Point;
@@ -239,8 +257,10 @@ export class FixedDropdownDirective implements OnDestroy {
          }
 
          break;
-      case "bottom":
-         position = {x: box.left, y: box.bottom};
+      case "bottom": {
+         const anchorBox = this.getPositionAnchor().getBoundingClientRect();
+         position = {x: anchorBox.left, y: anchorBox.bottom + (this.dropdownOffset || 0)};
+      }
          break;
       case "right":
          position = {x: box.right, y: box.top};

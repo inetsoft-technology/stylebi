@@ -17,15 +17,29 @@
  */
 import { Component, Input, Output, EventEmitter } from "@angular/core";
 import { AlignmentInfo } from "../../common/data/format-info-model";
+import { GuiTool } from "../../common/util/gui-tool";
 
 
 @Component({
     selector: "binding-alignment-pane",
-    styleUrls: ["binding-alignment-pane.component.scss"],
+    styleUrls: ["binding-alignment-pane.component.scss", "../../widget/format/format-popup-panel.scss"],
     templateUrl: "binding-alignment-pane.component.html",
     imports: []
 })
 export class BindingAlignmentPane {
+   // the Format panel's popup (Bug #84086): with footer on and Modern visualization on, the pane
+   // renders the panel variant (card rhythm, a footer with a text Apply button in place of the
+   // corner icon); every other host renders the main markup unchanged
+   @Input() footer: boolean = false;
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   get panel(): boolean {
+      return this.footer && this.vizShell;
+   }
+
    @Input() enableHAlign: boolean;
    @Input() enableVAlign: boolean;
    @Input() alignmentInfo: AlignmentInfo;

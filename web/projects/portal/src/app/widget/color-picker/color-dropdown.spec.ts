@@ -15,7 +15,10 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { TestBed } from "@angular/core/testing";
+import { By } from "@angular/platform-browser";
 import { ColorDropdown } from "./color-dropdown.component";
+import { ColorPicker } from "./color-picker.component";
 import { DefaultPalette } from "./default-palette";
 
 // The chart branch of getPalette() is only reachable when !isBg && !transEnabled and chart is
@@ -68,5 +71,35 @@ describe("ColorDropdown palette resolution", () => {
       expect(dropdown(true, true, false).getPalette()).toBe(DefaultPalette.bgWithTransparent);
       expect(dropdown(true, false, true).getPalette()).toBe(DefaultPalette.bgWithNoTransparent);
       expect(dropdown(true, false, false).getPalette()).toBe(DefaultPalette.bgWithNoTransparent);
+   });
+});
+
+// #84086 (T-5, G-5): popupAnchor and framed are optional and reach the picker through the editor
+describe("ColorDropdown popupAnchor and framed [#84086]", () => {
+   beforeEach(() => TestBed.configureTestingModule({ imports: [ColorDropdown] }));
+
+   function picker(setup: (cd: ColorDropdown) => void): ColorPicker {
+      const fixture = TestBed.createComponent(ColorDropdown);
+      setup(fixture.componentInstance);
+      fixture.detectChanges();
+      return fixture.debugElement.query(By.directive(ColorPicker)).componentInstance;
+   }
+
+   it("forwards popupAnchor and framed down to the color picker", () => {
+      const anchor = document.createElement("div");
+      const cp = picker((cd) => {
+         cd.popupAnchor = anchor;
+         cd.framed = true;
+      });
+
+      expect(cp.popupAnchor).toBe(anchor);
+      expect(cp.framed).toBe(true);
+   });
+
+   it("passes nothing by default, so every other host keeps today's popup (C-15c, C-16)", () => {
+      const cp = picker(() => {});
+
+      expect(cp.popupAnchor).toBeNull();
+      expect(cp.framed).toBe(false);
    });
 });

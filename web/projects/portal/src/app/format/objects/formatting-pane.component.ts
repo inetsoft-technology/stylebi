@@ -23,14 +23,28 @@ import { ComboBox } from "./combo-box.component";
 import { DynamicComboBox } from "../../widget/dynamic-combo-box/dynamic-combo-box.component";
 import { FormsModule } from "@angular/forms";
 import { CustomSelectOption, CustomSelectComponent } from "../../widget/custom-select/custom-select.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 @Component({
     selector: "formatting-pane",
     templateUrl: "formatting-pane.component.html",
-    styleUrls: ["formatting-pane.component.scss"],
+    styleUrls: ["formatting-pane.component.scss", "../../widget/format/format-popup-panel.scss"],
     imports: [FormsModule, DynamicComboBox, ComboBox, CustomSelectComponent]
 })
 export class FormattingPane {
+   // the Format panel's popup (Bug #84086): with footer on and Modern visualization on, the pane
+   // renders the panel variant (card rhythm, a footer with a text Apply button in place of the
+   // corner icon); every other host renders the main markup unchanged
+   @Input() footer: boolean = false;
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   get panel(): boolean {
+      return this.footer && this.vizShell;
+   }
+
    @Input() formatModel: FormatInfoModel;
    @Input() dynamic: boolean = false;
    @Input() vsId: string = null;

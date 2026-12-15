@@ -18,7 +18,11 @@
 <div class="input-group w-100" blockMouse>
   <button #trigger id="split-button" class="dropdown-button custom-select-trigger no-caret form-control" type="button"
           [disabled]="disabled" [class.disabled]="disabled" [fixedDropdown]="dropdownMenu"
-          [autoClose]="isOk" [zIndex]="zIndex" (openChange)="toggled($event)">
+          [autoClose]="isOk" [zIndex]="zIndex" (openChange)="toggled($event)"
+          [dropdownPlacement]="bottomPlacement ? 'bottom' : 'mouse'"
+          [dropdownOffset]="bottomPlacement ? 4 : 0" [flip]="bottomPlacement"
+          [closeOnAncestorScroll]="bottomPlacement"
+          [anchorElement]="bottomPlacement ? anchorElement : null">
     <span class="custom-select-trigger__text">{{label ? label : "&nbsp;"}}</span>
     <i class="custom-select-trigger__icon dropdown-caret icon-color-default"
        [class.chevron-up-icon]="open"

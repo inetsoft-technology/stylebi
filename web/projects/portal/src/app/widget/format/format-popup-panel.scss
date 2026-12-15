@@ -1,0 +1,55 @@
+/*!
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+// Bug #84086, the popups of the Format panel (Font, Alignment, Border, Format, CSS) in the modern
+// look. Shared by the five pane components; every rule applies only to a pane that rendered the
+// panel variant (class popup-editor__container--panel, set when footer is on and Modern
+// visualization is on), so the same panes in every other host keep their look. 316 px outer =
+// 1 px border + 5 px .dropdown-pane padding + 8 px container padding + 288 px of content.
+:host-context(.viz-shell) {
+  .popup-editor__container.popup-editor__container--panel {
+    box-sizing: border-box;
+    width: 304px;
+    min-width: 0;
+    padding: var(--inet-space-4);
+    font-size: var(--inet-font-size-base);
+
+    // the footer: 12 px gap, a 1 px rule, 12 px, then the buttons (30 px high, 8 px apart)
+    > .fp-footer {
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      gap: var(--inet-space-4);
+      margin: var(--inet-space-5) 0 0;
+      padding: var(--inet-space-5) 0 0;
+      border-top: 1px solid var(--inet-default-border-color);
+
+      .btn {
+        width: auto;
+        height: var(--inet-control-height-md);
+        margin: 0;
+        padding: 0 var(--inet-space-5);
+
+        // keyboard focus: the product's two-part ring
+        &:focus-visible {
+          outline: var(--inet-focus-ring-outline);
+          box-shadow: var(--inet-focus-ring);
+        }
+      }
+    }
+  }
+}

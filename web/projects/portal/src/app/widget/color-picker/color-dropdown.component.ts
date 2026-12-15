@@ -36,6 +36,10 @@ export class ColorDropdown {
    @Input() label: string = null;
    @Input() chart: boolean = !GuiTool.isVizShell();
    @Input() isTableStyle: boolean = false;
+   // opt-in (Bug #84086, Format panel popups): the element the popup opens under (the whole field
+   // row) and the framed card look; hosts that pass nothing keep today's popup
+   @Input() popupAnchor: Element = null;
+   @Input() framed: boolean = false;
    @Output() colorChange = new EventEmitter<string>();
    static STATIC: string = "Static";
 

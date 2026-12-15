@@ -15,7 +15,7 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<div class="popup-editor__container">
+<div class="popup-editor__container" [class.popup-editor__container--panel]="panel">
   <div class="popup-editor__button-group">
     <button (click)="increaseDecimal()" class="popup-editor__button btn"
       title="_#(increase.decimal.tooltip)"
@@ -27,11 +27,13 @@
       [disabled]="decreaseDecimalDisabled()" data-test="decrease-decimal-button">
       <i class="decimal-decrease-icon icon-size-small" aria-hidden="true"></i>
     </button>
-    <button class="popup-editor__button btn"
-      title="_#(Apply)"
-      (click)="onApply.emit(true)">
-      <i class="submit-icon icon-size-small" aria-hidden="true"></i>
-    </button>
+    @if (!panel) {
+      <button class="popup-editor__button btn"
+        title="_#(Apply)"
+        (click)="onApply.emit(true)">
+        <i class="submit-icon icon-size-small" aria-hidden="true"></i>
+      </button>
+    }
   </div>
   <div class="form-floating">
     <custom-select [options]="formatOptions"
@@ -103,6 +105,12 @@
           </label>
         </div>
       }
+    </div>
+  }
+  @if (panel) {
+    <div class="fp-footer">
+      <button type="button" class="btn btn-primary" title="_#(Apply)"
+        (click)="onApply.emit(true)">_#(Apply)</button>
     </div>
   }
 </div>

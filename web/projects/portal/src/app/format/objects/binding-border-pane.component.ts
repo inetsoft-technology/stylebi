@@ -25,6 +25,7 @@ import { BaseHrefService } from "../../common/services/base-href.service";
 import { ColorDropdown } from "../../widget/color-picker/color-dropdown.component";
 
 import { BorderStylePane } from "./border-style-pane.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 const borderSelectState = {
    borderTop: false, borderLeft: false,
@@ -33,11 +34,24 @@ const borderSelectState = {
 
 @Component({
     selector: "binding-border-pane",
-    styleUrls: ["binding-border-pane.component.scss"],
+    styleUrls: ["binding-border-pane.component.scss", "../../widget/format/format-popup-panel.scss"],
     templateUrl: "binding-border-pane.component.html",
     imports: [BorderStylePane, ColorDropdown]
 })
 export class BindingBorderPane implements AfterViewInit, OnChanges {
+   // the Format panel's popup (Bug #84086): with footer on and Modern visualization on, the pane
+   // renders the panel variant (card rhythm, a footer with a text Apply button in place of the
+   // corner icon); every other host renders the main markup unchanged
+   @Input() footer: boolean = false;
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   get panel(): boolean {
+      return this.footer && this.vizShell;
+   }
+
    @Input() formatModel: FormatInfoModel;
    @Input() composerPane: boolean = false;
    @Output() onApply: EventEmitter<boolean> = new EventEmitter<boolean>();
@@ -49,6 +63,13 @@ export class BindingBorderPane implements AfterViewInit, OnChanges {
 
    constructor(private baseHrefService: BaseHrefService) {
       this.selectedBorder = borderSelectState;
+   }
+
+   // the color for the nested color popup: the Format panel's popup (Bug #84086) compares it with the
+   // lower case palette cells to mark the current one; the model holds an upper case hex
+   get paletteColor(): string {
+      const color = this.currentColor.colorString;
+      return this.panel && color ? color.toLowerCase() : color;
    }
 
    ngOnChanges(changes: SimpleChanges): void {

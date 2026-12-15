@@ -15,14 +15,18 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<div class="popup-editor__container">
-  <div class="popup-editor__button-group">
-    <button class="popup-editor__button btn" title="_#(Apply)"
-      (click)="onApply.emit(true)">
-      <i class="submit-icon icon-size-small" aria-hidden="true"></i>
-    </button>
-  </div>
-  <button class="btn btn-default w-100" (click)="setDefault()">_#(Default)</button>
+<div class="popup-editor__container" [class.popup-editor__container--panel]="panel">
+  @if (!panel) {
+    <div class="popup-editor__button-group">
+      <button class="popup-editor__button btn" title="_#(Apply)"
+        (click)="onApply.emit(true)">
+        <i class="submit-icon icon-size-small" aria-hidden="true"></i>
+      </button>
+    </div>
+  }
+  @if (!panel) {
+    <button class="btn btn-default w-100" (click)="setDefault()">_#(Default)</button>
+  }
   <div class="text-center">
     <table class="binding-border-table">
       <tr class="table-row-grid">
@@ -60,7 +64,7 @@
       </tr>
     </table>
   </div>
-  <div class="shell-form-row m-0 mt-3 pb-2">
+  <div class="shell-form-row m-0 mt-3 pb-2" #styleRow>
     <div class="col" [class.composer-pane]="composerPane">
       <border-style-pane class="w-100" [formatModel]="formatModel"
         [selectedBorder]="selectedBorder"
@@ -69,7 +73,8 @@
     </div>
     <div class="col-auto">
       @if (composerPane) {
-        <color-dropdown [color]="currentColor.colorString"
+        <color-dropdown [color]="paletteColor"
+          [popupAnchor]="panel ? styleRow : null" [framed]="panel"
           [enabled]="!isNullSelectedBorder()"
           [transEnabled]="false" (colorChange)="repaintBorder($event)"
           data-test="border-color-dropdown">
@@ -77,4 +82,11 @@
     }
   </div>
 </div>
+  @if (panel) {
+    <div class="fp-footer">
+      <button type="button" class="btn btn-default" (click)="setDefault()">_#(Default)</button>
+      <button type="button" class="btn btn-primary" title="_#(Apply)"
+        (click)="onApply.emit(true)">_#(Apply)</button>
+    </div>
+  }
 </div>
