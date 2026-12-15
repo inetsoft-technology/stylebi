@@ -22,7 +22,7 @@ import {
    addRule, colourAloneHint, deleteRule, driverField, insertDirectionSymbol, insertStateBadge,
    isUneditedPair, moveRule, renameRule, replaceWithPair, RICH_TITLE_RULE_CAP, ruleDisplayName,
    seedPair,
-   setPolarity, showsDriver, showsLeadingDriver
+   setPolarity, showsDriver, showsLeadingDriver, useDirectionSymbol
 } from "./rich-title-rule-ops";
 
 const SEEDED_PAIR = [{"name":"Better","conditions":[{"jsonType":"condition","field":{"classType":"ColumnRef","name":"Driver","view":"Driver","dataType":"double","dataRefModel":{"classType":"AttributeRef","name":"Driver","attribute":"Driver","view":"Driver","dataType":"double"}},"operation":4,"values":[{"value":0,"type":"VALUE"}],"level":0,"equal":false,"negated":false}],"foreground":"tone:good","background":"tone:good","font":null},
@@ -312,5 +312,168 @@ describe("rich title rule ops", () => {
       expect(field.dataType).toBe("date");
       expect((<any> field).dataRefModel.dataType).toBe("date");
    });
-});
 
+   describe("useDirectionSymbol", () => {
+      const UP = "\u25B2";
+      const DOWN = "\u25BC";
+      const rule1 = (): RichTitleRuleDraft => ({
+         name: "Better", conditions: [], foreground: "tone:good", background: "tone:good",
+         font: { family: "x" } as any
+      });
+
+      function textRun(value: string, id = "r1"): RichTitleRunDraft {
+         const r = run("text");
+         r.id = id;
+         r.value = value;
+         return r;
+      }
+
+      function fill(cell: RichTitleCellDraft, n: number) {
+         for(let i = 0; i < n; i++) {
+            cell.runs.push(textRun("x", "f" + i));
+         }
+      }
+
+      it("onlyATriangleConverts", () => {
+         const r = textRun(UP);
+         r.font = { family: "Arial" } as any;
+         r.foreground = "tone:good";
+         r.highlights = [rule1()];
+         r.driver = "=d";
+         r.hideWhenEmpty = true;
+         const cell = cellOf(r);
+         expect(useDirectionSymbol(draftOf(cell), cell, r)).toBe(r);
+         expect(cell.runs).toEqual([r]);
+         expect(r.id).toBe("r1");
+         expect(r.type).toBe("symbol");
+         expect(r.shape).toBe("UP");
+         expect(r.value).toBe("");
+         expect(r.font).toEqual({ family: "Arial" } as any);
+         expect(r.foreground).toBe("tone:good");
+         expect(r.highlights.length).toBe(1);
+         expect(r.highlights[0].background).toBe("tone:good");
+         expect(r.driver).toBe("=d");
+         expect(r.hideWhenEmpty).toBe(true);
+      });
+
+      it("aConvertedRunWithoutADriverDropsHideWhenEmpty", () => {
+         const r = textRun(DOWN);
+         r.hideWhenEmpty = true;
+         const cell = cellOf(r);
+         useDirectionSymbol(draftOf(cell), cell, r);
+         expect(r.shape).toBe("DOWN");
+         expect(r.hideWhenEmpty).toBe(false);
+      });
+
+      it("splitKeepsTheHeadAndCopiesTheTail", () => {
+         const r = textRun("Revenue " + UP + " 12%");
+         r.breakBefore = true;
+         r.valueRun = true;
+         r.format = { format: "Decimal", formatSpec: "#" } as any;
+         r.font = { family: "Arial" } as any;
+         r.highlights = [rule1()];
+         const cell = cellOf(r);
+         const symbol = useDirectionSymbol(draftOf(cell), cell, r);
+         expect(cell.runs.length).toBe(3);
+         expect(cell.runs[0]).toBe(r);
+         expect(r.value).toBe("Revenue");
+         expect(r.breakBefore).toBe(true);
+         expect(symbol).toBe(cell.runs[1]);
+         expect(symbol.type).toBe("symbol");
+         expect(symbol.shape).toBe("UP");
+         expect(symbol.id).not.toBe("r1");
+         expect(symbol.breakBefore).toBe(false);
+         expect(symbol.font).toEqual({ family: "Arial" } as any);
+         expect(symbol.font).not.toBe(r.font);
+         expect(symbol.highlights[0].background).toBeNull();
+         expect(symbol.highlights[0].font).toBeNull();
+         const tail = cell.runs[2];
+         expect(tail.type).toBe("text");
+         expect(tail.value).toBe("12%");
+         expect(tail.id).not.toBe("r1");
+         expect(tail.id).not.toBe(symbol.id);
+         expect(tail.format).toEqual(r.format);
+         expect(tail.valueRun).toBe(true);
+         expect(tail.breakBefore).toBe(false);
+      });
+
+      it("aTextRunStartingWithATriangle", () => {
+         const r = textRun(UP + " 12%");
+         r.breakBefore = true;
+         const cell = cellOf(r);
+         const symbol = useDirectionSymbol(draftOf(cell), cell, r);
+         expect(cell.runs.length).toBe(2);
+         expect(cell.runs[0]).toBe(symbol);
+         expect(symbol.shape).toBe("UP");
+         expect(symbol.breakBefore).toBe(true);
+         expect(cell.runs[1]).toBe(r);
+         expect(r.value).toBe("12%");
+         expect(r.id).toBe("r1");
+         expect(r.breakBefore).toBe(false);
+         expect(r.type).toBe("text");
+      });
+
+      it("mixedDirectionsSplitInOrder", () => {
+         const r = textRun("Rev" + UP + "12%" + DOWN + "3");
+         const cell = cellOf(r);
+         useDirectionSymbol(draftOf(cell), cell, r);
+         expect(cell.runs.map(x => x.type === "symbol" ? x.shape : x.value))
+            .toEqual(["Rev", "UP", "12%", "DOWN", "3"]);
+         expect(new Set(cell.runs.map(x => x.id)).size).toBe(5);
+
+         const r2 = textRun("Rev" + UP + "12%" + DOWN + "3");
+         const full = cellOf(r2);
+         fill(full, 9);
+         expect(useDirectionSymbol(draftOf(full), full, r2)).toBeNull();
+         expect(full.runs.length).toBe(10);
+         expect(r2.value).toBe("Rev" + UP + "12%" + DOWN + "3");
+      });
+
+      it("aLeadingTriangleBecomesTheLeadingSymbol", () => {
+         const r = run("badge");
+         r.value = DOWN + " 3 pts";
+         r.shape = null;
+         const cell = cellOf(r);
+         expect(useDirectionSymbol(draftOf(cell), cell, r)).toBe(r);
+         expect(r.value).toBe("3 pts");
+         expect(r.shape).toBe("DOWN");
+         expect(r.type).toBe("badge");
+      });
+
+      it("emojiFixReplacesBothCodePoints", () => {
+         const r = textRun("\u{1F53A}\uFE0F 5%");
+         const cell = cellOf(r);
+         useDirectionSymbol(draftOf(cell), cell, r);
+         expect(cell.runs.length).toBe(2);
+         expect(cell.runs[0].shape).toBe("UP");
+         expect(cell.runs[1].value).toBe("5%");
+         expect(cell.runs.some(x => x.value.includes("\uFE0F"))).toBe(false);
+      });
+
+      it("anExpressionGetsAnAutoSymbolBefore", () => {
+         const r = textRun("='" + UP + "'");
+         const cell = cellOf(r);
+         const symbol = useDirectionSymbol(draftOf(cell), cell, r);
+         expect(cell.runs[0]).toBe(symbol);
+         expect(symbol.shape).toBe("AUTO");
+         expect(cell.runs[1]).toBe(r);
+         expect(r.value).toBe("='" + UP + "'");
+      });
+
+      it("doesNothingWithoutATriangle", () => {
+         const r = textRun("plain");
+         const cell = cellOf(r);
+         expect(useDirectionSymbol(draftOf(cell), cell, r)).toBeNull();
+         expect(cell.runs).toEqual([r]);
+      });
+
+      it("doesNothingForARunOutsideTheCell", () => {
+         const r = textRun("a " + UP + " b");
+         const other = textRun("z", "z1");
+         const cell = cellOf(other);
+         expect(useDirectionSymbol(draftOf(cell), cell, r)).toBeNull();
+         expect(r.value).toBe("a " + UP + " b");
+         expect(cell.runs).toEqual([other]);
+      });
+   });
+});

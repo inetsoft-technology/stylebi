@@ -19,7 +19,8 @@ import { DataRef } from "../../../common/data/data-ref";
 import {
    RichTitleCellDraft, RichTitleDraft, RichTitlePolarity, RichTitleRuleDraft, RichTitleRunDraft
 } from "./rich-title-draft";
-import { newRunId, RICH_TITLE_CAPS } from "./rich-title-draft-ops";
+import { pointerNote, splitAtTriangles, TrianglePiece } from "./rich-title-checks";
+import { convertRun, newRunId, RICH_TITLE_CAPS } from "./rich-title-draft-ops";
 
 export const RICH_TITLE_RULE_CAP = 8;
 
@@ -220,6 +221,16 @@ function newRun(draft: RichTitleDraft, run: RichTitleRunDraft,
    };
 }
 
+// A direction symbol takes the run's rules, without background or font.
+function directionRules(run: RichTitleRunDraft): RichTitleRuleDraft[] {
+   return (run.highlights || []).map(r => {
+      const copy = copyRule(r);
+      copy.background = null;
+      copy.font = null;
+      return copy;
+   });
+}
+
 export function insertDirectionSymbol(draft: RichTitleDraft, cell: RichTitleCellDraft,
                                       run: RichTitleRunDraft): RichTitleRunDraft | null
 {
@@ -230,12 +241,7 @@ export function insertDirectionSymbol(draft: RichTitleDraft, cell: RichTitleCell
    const symbol = newRun(draft, run, "symbol");
    symbol.breakBefore = run.breakBefore;
    run.breakBefore = false;
-   symbol.highlights = (run.highlights || []).map(r => {
-      const copy = copyRule(r);
-      copy.background = null;
-      copy.font = null;
-      return copy;
-   });
+   symbol.highlights = directionRules(run);
    cell.runs.splice(cell.runs.indexOf(run), 0, symbol);
    return symbol;
 }
@@ -263,4 +269,82 @@ export function insertStateBadge(draft: RichTitleDraft, cell: RichTitleCellDraft
    });
    cell.runs.splice(cell.runs.indexOf(run) + 1, 0, badge);
    return badge;
+}
+
+function symbolShape(up: boolean): "UP" | "DOWN" {
+   return up ? "UP" : "DOWN";
+}
+
+// Turns a typed triangle into an up/down symbol; returns the run to select, or null if unchanged.
+export function useDirectionSymbol(draft: RichTitleDraft, cell: RichTitleCellDraft,
+                                   run: RichTitleRunDraft): RichTitleRunDraft | null
+{
+   const note = pointerNote(cell, run);
+
+   if(!note || !note.action || note.capped || cell.runs.indexOf(run) < 0) {
+      return null;
+   }
+
+   if(note.action === "auto") {
+      return insertDirectionSymbol(draft, cell, run);
+   }
+
+   const value = run.value || "";
+
+   if(note.action === "leading") {
+      const trimmed = value.trimStart();
+      const first = <{ up: boolean, chars: string }> splitAtTriangles(trimmed)[0];
+      run.value = trimmed.substring(first.chars.length).replace(/^\s+/, "");
+      run.shape = symbolShape(first.up);
+      return run;
+   }
+
+   const pieces = splitAtTriangles(value);
+   const hideWhenEmpty = !!run.hideWhenEmpty && !!run.driver && run.driver.trim() !== "";
+   const template: RichTitleRunDraft = JSON.parse(JSON.stringify(run));
+   const out: RichTitleRunDraft[] = [];
+   const keep = Math.max(0, pieces.findIndex(p => "text" in p));
+   const breakBefore = run.breakBefore;
+   let first: RichTitleRunDraft = null;
+
+   pieces.forEach((piece: TrianglePiece, index: number) => {
+      let item: RichTitleRunDraft;
+
+      if("up" in piece) {
+         if(index === keep) {
+            item = run;
+            convertRun(run, "symbol");
+            run.value = "";
+            run.nullText = null;
+            run.format = null;
+         }
+         else {
+            item = newRun(draft, run, "symbol");
+            item.font = run.font ? { ...run.font } : null;
+            item.foreground = run.foreground;
+            item.highlights = directionRules(run);
+         }
+
+         item.shape = symbolShape(piece.up);
+         item.hideWhenEmpty = hideWhenEmpty;
+         first = first || item;
+      }
+      else if(index === keep) {
+         item = run;
+         run.value = piece.text;
+      }
+      else {
+         item = JSON.parse(JSON.stringify(template));
+         item.id = newRunId(draft);
+         item.value = piece.text;
+         item.breakBefore = false;
+      }
+
+      item.breakBefore = index === 0 && breakBefore;
+
+      out.push(item);
+   });
+
+   cell.runs.splice(cell.runs.indexOf(run), 1, ...out);
+   return first;
 }
