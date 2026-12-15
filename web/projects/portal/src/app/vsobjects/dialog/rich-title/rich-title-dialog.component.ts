@@ -288,9 +288,10 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    }
 
    chipLabel(col: RichTitleColumnDraft, index: number): string {
-      return (index + 1) + " · " + (col.width === "FILL" ? "_#(js:Fill)" : "_#(js:Auto)") +
-         " · " + (col.align === "START" ? "_#(js:Start)" :
-            col.align === "CENTER" ? "_#(js:Center)" : "_#(js:End)");
+      return (index + 1) + " · " +
+         (col.width === "FILL" ? "_#(js:richTitle.width.fill)" : "_#(js:Auto)") + " · " +
+         (col.align === "START" ? "_#(js:richTitle.align.start)" :
+            col.align === "CENTER" ? "_#(js:Center)" : "_#(js:richTitle.align.end)");
    }
 
    isRunSelected(run: RichTitleRunDraft): boolean {

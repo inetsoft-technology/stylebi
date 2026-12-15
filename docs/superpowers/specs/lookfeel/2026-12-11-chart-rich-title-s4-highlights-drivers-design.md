@@ -164,6 +164,8 @@ Where the driver fields show:
 | "driven by" | only while the leading symbol is Auto |
 
 A driver is stored only while its field shows (slice 3 R14, extended). Text-run drivers are no longer stripped on OK.
+The note under a symbol's Driver says what an empty one does: "Empty hides the symbol." while "hide when empty" is on
+and no series is bound (Q4: a symbol has no value to fall back on), otherwise "Empty means no change."
 
 **The anti-goal ruling** (2026-12-11): see §2. It also frees slice 3's R15 split (§3.2 C9).
 

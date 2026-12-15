@@ -371,7 +371,7 @@ describe("rich title draft ops", () => {
       expect(runLabel(s, 0)).toBe("_#(js:Col) 1 · _#(js:Symbol) _#(js:Auto)");
       expect(runLabel(b, 1)).toBe("_#(js:Col) 2 · _#(js:Badge) \"12.4%\"");
       s.shape = "DOWN";
-      expect(runLabel(s, 0)).toBe("_#(js:Col) 1 · _#(js:Symbol) _#(js:Down)");
+      expect(runLabel(s, 0)).toBe("_#(js:Col) 1 · _#(js:Symbol) _#(js:richTitle.shape.down)");
       s.shape = "INFO";
       expect(runLabel(s, 0)).toBe("_#(js:Col) 1 · _#(js:Symbol) _#(js:Info)");
    });

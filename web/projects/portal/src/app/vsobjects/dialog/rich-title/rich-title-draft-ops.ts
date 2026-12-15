@@ -53,9 +53,9 @@ function readingOrder(draft: RichTitleDraft): RichTitleCellDraft[] {
 function shapeLabel(shape: RichTitleShape | null | undefined): string {
    switch(shape) {
    case "UP":
-      return "_#(js:Up)";
+      return "_#(js:richTitle.shape.up)";
    case "DOWN":
-      return "_#(js:Down)";
+      return "_#(js:richTitle.shape.down)";
    case "FLAT":
       return "_#(js:Flat)";
    case "DOT":
@@ -183,7 +183,7 @@ export function isInfoSymbol(run: RichTitleRunDraft | null | undefined): boolean
    return !!run && run.type === "symbol" && run.shape === "INFO";
 }
 
-function isSeriesColor(color: string | null | undefined): boolean {
+export function isSeriesColor(color: string | null | undefined): boolean {
    return !!color && color.startsWith(SERIES_PREFIX);
 }
 

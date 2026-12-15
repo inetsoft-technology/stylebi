@@ -88,7 +88,7 @@
                 [ngModel]="draft.columns[selectedColumn].width"
                 (ngModelChange)="setColumnWidth(selectedColumn, $event)">
                 <option value="AUTO">_#(js:Auto)</option>
-                <option value="FILL">_#(js:Fill)</option>
+                <option value="FILL">_#(js:richTitle.width.fill)</option>
               </select>
               <label for="rich-title-column-width"
                 title="_#(js:Auto: as wide as its widest cell. Fill: takes the room left over, where long text can be cut, shrunk or wrapped.)">_#(js:Width)</label>
@@ -99,9 +99,9 @@
               <select class="form-control" id="rich-title-column-align"
                 [ngModel]="draft.columns[selectedColumn].align"
                 (ngModelChange)="setColumnAlign(selectedColumn, $event)">
-                <option value="START">_#(js:Start)</option>
+                <option value="START">_#(js:richTitle.align.start)</option>
                 <option value="CENTER">_#(js:Center)</option>
-                <option value="END">_#(js:End)</option>
+                <option value="END">_#(js:richTitle.align.end)</option>
               </select>
               <label for="rich-title-column-align">_#(js:Alignment)</label>
             </div>

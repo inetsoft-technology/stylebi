@@ -487,7 +487,8 @@ describe("RichTitleDialog", () => {
       const chips = Array.from<HTMLElement>(comp.nativeElement.querySelectorAll(".rich-title-chip"))
          .map(c => c.textContent.trim());
       expect(chips).toEqual([
-         "1 · _#(js:Fill) · _#(js:Start)", "2 · _#(js:Auto) · _#(js:End)"
+         "1 · _#(js:richTitle.width.fill) · _#(js:richTitle.align.start)",
+         "2 · _#(js:Auto) · _#(js:richTitle.align.end)"
       ]);
       expect(text()).toContain("_#(js:Row) 1");
       expect(text()).toContain("_#(js:Row) 3 (_#(js:empty))");

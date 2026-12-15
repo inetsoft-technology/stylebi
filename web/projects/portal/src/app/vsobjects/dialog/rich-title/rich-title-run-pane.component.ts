@@ -41,8 +41,8 @@ import {
    replaceWithPair, setPolarity, showsDriver, showsLeadingDriver, useDirectionSymbol
 } from "./rich-title-rule-ops";
 import {
-   capMessage, convertRun, coveringCell, insertSeriesDot, isInfoSymbol, moveRunToColumn,
-   RICH_TITLE_CAPS, showsSeriesDot
+   capMessage, convertRun, coveringCell, insertSeriesDot, isInfoSymbol, isSeriesColor,
+   moveRunToColumn, RICH_TITLE_CAPS, showsSeriesDot
 } from "./rich-title-draft-ops";
 import { BadgeColors, RichTitleBadgeColorField } from "./rich-title-badge-color-field.component";
 import { RichTitleColorField } from "./rich-title-color-field.component";
@@ -51,8 +51,8 @@ const FORMAT_TYPE = "inetsoft.web.adhoc.model.FormatInfoModel";
 
 export const SHAPES: { value: RichTitleShape, label: string }[] = [
    { value: "AUTO", label: "_#(js:Auto)" },
-   { value: "UP", label: "_#(js:Up)" },
-   { value: "DOWN", label: "_#(js:Down)" },
+   { value: "UP", label: "_#(js:richTitle.shape.up)" },
+   { value: "DOWN", label: "_#(js:richTitle.shape.down)" },
    { value: "FLAT", label: "_#(js:Flat)" },
    { value: "DOT", label: "_#(js:Dot)" },
    { value: "INFO", label: "_#(js:Info)" }
@@ -138,6 +138,16 @@ export class RichTitleRunPane {
 
    get isInfo(): boolean {
       return isInfoSymbol(this.run);
+   }
+
+   // what an empty Driver does; a symbol has no value to fall back on, only a bound series
+   get driverNote(): string {
+      if(this.run.type !== "symbol") {
+         return "_#(js:Empty means the value.)";
+      }
+
+      return this.run.hideWhenEmpty && !isSeriesColor(this.run.foreground) ?
+         "_#(js:Empty hides the symbol.)" : "_#(js:Empty means no change.)";
    }
 
    get showsAddDot(): boolean {

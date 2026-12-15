@@ -281,14 +281,14 @@ describe("RichTitleRunPane", () => {
    it("a symbol shows its fields in order", () => {
       symbolRun();
       expect(labels()).toEqual([
-         "_#(js:Type)", "_#(js:Shape)", "_#(js:Driver)", "_#(js:Size)", "_#(js:Colour)",
+         "_#(js:Type)", "_#(js:Shape)", "_#(js:richTitle.driver)", "_#(js:Size)", "_#(js:Colour)",
          "_#(js:Column)", "_#(js:Hide when empty)", "_#(js:Start a new line)"
       ]);
       const shape = select("rich-title-shape");
       expect(Array.from(shape.options).map(o => o.value))
          .toEqual(["AUTO", "UP", "DOWN", "FLAT", "DOT", "INFO"]);
       expect(Array.from(shape.options).map(o => o.textContent.trim())).toEqual([
-         "_#(js:Auto)", "_#(js:Up)", "_#(js:Down)", "_#(js:Flat)", "_#(js:Dot)", "_#(js:Info)"
+         "_#(js:Auto)", "_#(js:richTitle.shape.up)", "_#(js:richTitle.shape.down)", "_#(js:Flat)", "_#(js:Dot)", "_#(js:Info)"
       ]);
       expect(Array.from(select("rich-title-size-mode").options).map(o => o.textContent.trim()))
          .toEqual(["_#(js:Title size)", "_#(js:Pixels)"]);
@@ -303,7 +303,7 @@ describe("RichTitleRunPane", () => {
       pane.run.driver = "[x]";
       choose("rich-title-shape", "UP");
       expect(comp.nativeElement.querySelector("#rich-title-driver")).toBeNull();
-      expect(labels()).not.toContain("_#(js:Driver)");
+      expect(labels()).not.toContain("_#(js:richTitle.driver)");
       expect(pane.run.driver).toBe("[x]");
       choose("rich-title-shape", "AUTO");
       expect(comp.nativeElement.querySelector("#rich-title-driver")).not.toBeNull();
@@ -321,7 +321,7 @@ describe("RichTitleRunPane", () => {
       expect(Array.from(leading.options).map(o => o.value))
          .toEqual(["NONE", "AUTO", "UP", "DOWN", "FLAT", "DOT"]);
       expect(Array.from(leading.options).map(o => o.textContent.trim())).toEqual([
-         "_#(js:None)", "_#(js:Auto)", "_#(js:Up)", "_#(js:Down)", "_#(js:Flat)", "_#(js:Dot)"
+         "_#(js:None)", "_#(js:Auto)", "_#(js:richTitle.shape.up)", "_#(js:richTitle.shape.down)", "_#(js:Flat)", "_#(js:Dot)"
       ]);
       expect(leading.value).toBe("NONE");
       expect(comp.debugElement.query(By.directive(RichTitleBadgeColorField))).not.toBeNull();
@@ -339,7 +339,7 @@ describe("RichTitleRunPane", () => {
       expect(comp.nativeElement.querySelector("#rich-title-driver")).not.toBeNull();
       expect(labels()).toEqual([
          "_#(js:Type)", "_#(js:Value)", "_#(js:When empty)", "_#(js:Format)", "_#(js:Font)",
-         "_#(js:Leading symbol)", "_#(js:Driven by)", "_#(js:Driver)", "_#(js:Polarity)",
+         "_#(js:Leading symbol)", "_#(js:Driven by)", "_#(js:richTitle.driver)", "_#(js:Polarity)",
          "_#(js:Colour)", "_#(js:Column)", "_#(js:Show state word)", "_#(js:Hide when empty)",
          "_#(js:Start a new line)"
       ]);
@@ -514,6 +514,8 @@ describe("RichTitleRunPane", () => {
       const twice = (text: string) => [text, text];
 
       create(d => d.cells[0].runs[0].hideWhenEmpty = true);
+      expect(comp.nativeElement.querySelector(".rich-title-section-label").textContent.trim())
+         .toBe("_#(js:richTitle.run)");
       expect(comboHover("rich-title-driver")).toEqual(twice("_#(js:The number that highlight rules, Hide when empty and Auto symbols check, so the run can react to a value it doesn't show.)"));
       expect(hover("rich-title-null-text")).toEqual(twice("_#(js:Shown in place of a missing value. Leave blank to show a dash.)"));
       expect(hover("rich-title-value-run")).toEqual(twice("_#(js:For a key number. In a narrow Fill column, text after this run is cut first. Then the run shrinks, but not below the title font size, and a number of 1,000 or more takes a short form such as 4.82M.)"));
@@ -580,6 +582,22 @@ describe("RichTitleRunPane", () => {
       expect(comp.nativeElement.querySelector("#rich-title-driver")).toBeNull();
       check("rich-title-hide-empty", true);
       expect(comp.nativeElement.querySelector("#rich-title-driver")).not.toBeNull();
+      expect(comp.nativeElement.textContent).toContain("_#(js:Empty hides the symbol.)");
+      expect(comp.nativeElement.textContent).not.toContain("_#(js:Empty means no change.)");
+   });
+
+   it("an empty Driver hides a symbol unless its series decides", () => {
+      symbolRun();
+      check("rich-title-hide-empty", true);
+      expect(comp.nativeElement.textContent).toContain("_#(js:Empty hides the symbol.)");
+      pane.run.foreground = "series:f=Region;v=East";
+      comp.detectChanges();
+      expect(comp.nativeElement.textContent).toContain("_#(js:Empty means no change.)");
+      expect(comp.nativeElement.textContent).not.toContain("_#(js:Empty hides the symbol.)");
+      check("rich-title-hide-empty", false);
+      pane.run.foreground = null;
+      comp.detectChanges();
+      expect(comp.nativeElement.textContent).toContain("_#(js:Empty means no change.)");
    });
 
    it("onlyABadgeHasPolarityAndStateWord", () => {

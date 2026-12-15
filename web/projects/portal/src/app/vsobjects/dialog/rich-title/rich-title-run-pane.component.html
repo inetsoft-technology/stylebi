@@ -63,7 +63,7 @@
   }
 </ng-template>
 <div class="rich-title-run-pane">
-  <div class="rich-title-section-label">_#(js:Run)</div>
+  <div class="rich-title-section-label">_#(js:richTitle.run)</div>
   <div class="shell-form-row--field">
     <div class="form-floating">
       <select class="form-control" id="rich-title-type"
@@ -240,10 +240,9 @@
           tooltip="_#(js:The number that highlight rules, Hide when empty and Auto symbols check, so the run can react to a value it doesn't show.)"
           (valueChange)="setDriver($event)">
         </dynamic-combo-box>
-        <label title="_#(js:The number that highlight rules, Hide when empty and Auto symbols check, so the run can react to a value it doesn't show.)">_#(js:Driver)</label>
+        <label title="_#(js:The number that highlight rules, Hide when empty and Auto symbols check, so the run can react to a value it doesn't show.)">_#(js:richTitle.driver)</label>
       </div>
-      <small class="form-text text-muted">{{run.type === 'symbol' ?
-        '_#(js:Empty means no change.)' : '_#(js:Empty means the value.)'}}</small>
+      <small class="form-text text-muted">{{driverNote}}</small>
       <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'DRIVER'}"></ng-container>
       <ng-container [ngTemplateOutlet]="traps" [ngTemplateOutletContext]="{$implicit: run.driver}"></ng-container>
       <ng-container [ngTemplateOutlet]="links" [ngTemplateOutletContext]="{$implicit: 'driver'}"></ng-container>
