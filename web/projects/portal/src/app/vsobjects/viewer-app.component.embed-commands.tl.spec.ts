@@ -31,10 +31,11 @@
  * vs-object-container, creates the assembly components lazily from vsInfo.vsObjects.
  */
 import { Component, inject, Input, NgZone } from "@angular/core";
+import { Subject } from "rxjs";
 import { CommandProcessor } from "../common/viewsheet-client/command-processor";
 import { ViewsheetClientService } from "../common/viewsheet-client/viewsheet-client.service";
 import {
-   commandsSubject, renderComponent, resetMocks
+   renderComponent, resetMocks, VS_CLIENT_MOCK
 } from "./viewer-app.test-fixtures";
 
 const received: string[] = [];
@@ -126,16 +127,28 @@ async function render(embedViewer: boolean) {
 
 /** The AddVSObjectCommand and the assembly's follow-up, with no change detection in between. */
 function deliver(name: string, objectType: string, followUp: string) {
-   commandsSubject.next({
+   commands.next({
       type: "AddVSObjectCommand", assembly: null,
       command: { name, model: model(name, objectType) }
    });
-   commandsSubject.next({ type: followUp, assembly: name, command: {} });
+   commands.next({ type: followUp, assembly: name, command: {} });
 }
 
+// The fixtures' command subject is module state. CI runs with isolate off, so viewer-apps that
+// other spec files leave subscribed to it would also process the AddVSObjectCommands sent here
+// (and fail on their stubbed selectedActions). This spec talks to its own subject instead.
+const sharedCommands = VS_CLIENT_MOCK.commands;
+let commands: Subject<any>;
+
 beforeEach(() => {
+   commands = new Subject<any>();
+   VS_CLIENT_MOCK.commands = commands;
    resetMocks();
    received.length = 0;
+});
+
+afterEach(() => {
+   VS_CLIENT_MOCK.commands = sharedCommands;
 });
 
 describe("ViewerAppComponent - assembly commands right after AddVSObjectCommand (Bug #84110)", () => {
