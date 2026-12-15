@@ -298,6 +298,191 @@ class MVAssetQueryGroupNullOrderTest {
                    run(true, false, 0, XConstants.SORT_DESC));
    }
 
+   @Test
+   void scriptAggregateSortIsNotPushedAndKeepsNullLowest() throws Exception {
+      // Bug #83671: the group column is merged into the ORDER BY but the sort of the script
+      // aggregate stays in memory without the MV, where NULL is lowest, so the MV must match
+      Object[][] data = { { 1, 0, 0.15 }, { 2, 0, 0.05 }, { 3, 0, null }, { 4, 0, 0.0 },
+                          { 5, 0, 0.1 }, { 6, 0, 0.01 } };
+
+      for(String dialect : new String[] { "db2", "derby", "oracle", "postgresql" }) {
+         DialectTable.helper = SQLHelper.getSQLHelper(dialect);
+         List<String> asc = List.of("3|null", "4|0.0", "6|0.01", "2|0.05", "5|0.1", "1|0.15");
+         List<String> desc = List.of("1|0.15", "5|0.1", "2|0.05", "6|0.01", "4|0.0", "3|null");
+
+         assertEquals(asc, runAggregate(true, false, new int[] { 2 }, XConstants.SORT_ASC, data),
+                      dialect);
+         assertEquals(desc, runAggregate(true, false, new int[] { 2 }, XConstants.SORT_DESC, data),
+                      dialect);
+      }
+
+      // the same order as a dialect that sorts NULL low, which is the order without the MV
+      DialectTable.helper = SQLHelper.getSQLHelper("mysql");
+      assertEquals(List.of("3|null", "4|0.0", "6|0.01", "2|0.05", "5|0.1", "1|0.15"),
+                   runAggregate(true, false, new int[] { 2 }, XConstants.SORT_ASC, data));
+   }
+
+   @Test
+   void sqlExpressionAggregateSortStaysPushedAndNullHigh() throws Exception {
+      // control: the aggregate can be merged, the database sorts it all, NULL high
+      Object[][] data = { { 1, 0, 0.15 }, { 2, 0, 0.05 }, { 3, 0, null }, { 4, 0, 0.0 },
+                          { 5, 0, 0.1 }, { 6, 0, 0.01 } };
+
+      for(String dialect : new String[] { "db2", "derby" }) {
+         DialectTable.helper = SQLHelper.getSQLHelper(dialect);
+
+         assertEquals(List.of("4|0.0", "6|0.01", "2|0.05", "5|0.1", "1|0.15", "3|null"),
+                      runAggregate(false, false, new int[] { 2 }, XConstants.SORT_ASC, data),
+                      dialect);
+         assertEquals(List.of("3|null", "1|0.15", "5|0.1", "2|0.05", "6|0.01", "4|0.0"),
+                      runAggregate(false, false, new int[] { 2 }, XConstants.SORT_DESC, data),
+                      dialect);
+      }
+   }
+
+   @Test
+   void scriptAggregateWithTwoGroupColumnsKeepsNullLowest() throws Exception {
+      Object[][] data = { { 1, 0, 0.15 }, { 2, 1, 0.05 }, { 3, 0, null }, { 4, 1, 0.0 },
+                          { 5, 0, 0.1 }, { 6, 1, null } };
+
+      for(String dialect : new String[] { "db2", "derby" }) {
+         DialectTable.helper = SQLHelper.getSQLHelper(dialect);
+
+         assertEquals(List.of("3|0|null", "6|1|null", "4|1|0.0", "2|1|0.05", "5|0|0.1",
+                              "1|0|0.15"),
+                      runAggregate(true, true, new int[] { 2 }, XConstants.SORT_ASC, data), dialect);
+         assertEquals(List.of("1|0|0.15", "5|0|0.1", "2|1|0.05", "4|1|0.0", "3|0|null",
+                              "6|1|null"),
+                      runAggregate(true, true, new int[] { 2 }, XConstants.SORT_DESC, data),
+                      dialect);
+      }
+   }
+
+   @Test
+   void mixedGroupAndScriptAggregateSortKeepsNullLowest() throws Exception {
+      // the sort by the group column and then by the script aggregate is all in memory
+      // without the MV: NULL is lowest for both columns
+      Object[][] data = { { 1, 0, 5.0 }, { 1, 1, null }, { 2, 0, 3.0 }, { 2, 1, null },
+                          { null, 0, 7.0 }, { null, 1, 2.0 } };
+
+      for(String dialect : new String[] { "db2", "derby" }) {
+         DialectTable.helper = SQLHelper.getSQLHelper(dialect);
+
+         assertEquals(List.of("null|1|2.0", "null|0|7.0", "1|1|null", "1|0|5.0", "2|1|null",
+                              "2|0|3.0"),
+                      runAggregate(true, true, new int[] { 0, 2 }, XConstants.SORT_ASC, data),
+                      dialect);
+         assertEquals(List.of("2|0|3.0", "2|1|null", "1|0|5.0", "1|1|null", "null|0|7.0",
+                              "null|1|2.0"),
+                      runAggregate(true, true, new int[] { 0, 2 }, XConstants.SORT_DESC, data),
+                      dialect);
+      }
+   }
+
+   @Test
+   void groupOnlySortWithScriptAggregateKeepsNullLowest() throws Exception {
+      // the aggregate is not mergeable, so the group sort is re-done in memory as well
+      Object[][] data = { { 2, 0, 1.0 }, { null, 0, 2.0 }, { 1, 0, 3.0 } };
+
+      DialectTable.helper = SQLHelper.getSQLHelper("db2");
+
+      assertEquals(List.of("null|2.0", "1|3.0", "2|1.0"),
+                   runAggregate(true, false, new int[] { 0 }, XConstants.SORT_ASC, data));
+   }
+
+   /**
+    * Group by ORDER_ID (and DISCOUNT), aggregate Sum of a column dx that is a script expression
+    * or a SQL expression, sorted by the given columns (0 ORDER_ID, 1 DISCOUNT, 2 Sum(dx)); runs
+    * the MV post sorts on the given rows and returns the rows as "id|[discount|]sum".
+    */
+   private List<String> runAggregate(boolean script, boolean group2, int[] sortCols, int order,
+                                     Object[][] data) throws Exception
+   {
+      Worksheet ws = new Worksheet();
+      DialectTable table = new DialectTable(ws, "T1");
+      table.setSourceInfo(new SourceInfo(SourceInfo.PHYSICAL_TABLE, "ds1", "T"));
+      ColumnSelection sel = new ColumnSelection();
+      ColumnRef discount = new ColumnRef(new AttributeRef(null, "DISCOUNT"));
+      ColumnRef id = new ColumnRef(new AttributeRef(null, "ORDER_ID"));
+      ExpressionRef exp = new ExpressionRef();
+      exp.setName("dx");
+      exp.setExpression("0");
+      ColumnRef dx = new ColumnRef(exp);
+      dx.setSQL(!script);
+      sel.addAttribute(discount);
+      sel.addAttribute(id);
+      sel.addAttribute(dx);
+      table.setColumnSelection(sel);
+
+      AggregateInfo ainfo = new AggregateInfo();
+      ainfo.addGroup(new GroupRef(id));
+
+      if(group2) {
+         ainfo.addGroup(new GroupRef(discount));
+      }
+
+      ainfo.addAggregate(new AggregateRef(dx, AggregateFormula.SUM));
+      table.setAggregateInfo(ainfo);
+
+      SortInfo sinfo = new SortInfo();
+      ColumnRef[] refs = { id, discount, dx };
+
+      for(int col : sortCols) {
+         SortRef sort = new SortRef(refs[col]);
+         sort.setOrder(order);
+         sinfo.addSort(sort);
+      }
+
+      table.setSortInfo(sinfo);
+      table.setMaxRows(0);
+      ws.addAssembly(table);
+
+      AssetEntry wsEntry = new AssetEntry(AssetRepository.GLOBAL_SCOPE,
+                                          AssetEntry.Type.WORKSHEET, "ws1", null);
+      table.setRuntimeMV(new RuntimeMV(wsEntry, null, null, "T1", "MV1", false, 0L, null));
+      AssetQuery query = MVAssetQuery.createQuery(table, user, new VariableTable(), false,
+                                                  AssetQuerySandbox.RUNTIME_MODE);
+      int cols = group2 ? 3 : 2;
+      DefaultTableLens base = new DefaultTableLens(data.length + 1, cols);
+      base.setObject(0, 0, "ORDER_ID");
+
+      if(group2) {
+         base.setObject(0, 1, "DISCOUNT");
+      }
+
+      base.setObject(0, cols - 1, "Sum(dx)");
+
+      for(int i = 0; i < data.length; i++) {
+         base.setObject(i + 1, 0, data[i][0]);
+
+         if(group2) {
+            base.setObject(i + 1, 1, data[i][1]);
+         }
+
+         base.setObject(i + 1, cols - 1, data[i][2]);
+      }
+
+      VariableTable vars = new VariableTable();
+      query.merge(vars);
+      TableLens result = (TableLens) invoke(query, "getSortTableLens", base, vars);
+      result = (TableLens) invoke(query, "getSortSummaryTableLens", result, vars);
+      List<String> rows = new ArrayList<>();
+
+      result.moreRows(Integer.MAX_VALUE);
+
+      for(int r = 1; r < result.getRowCount(); r++) {
+         StringBuilder row = new StringBuilder();
+
+         for(int c = 0; c < cols; c++) {
+            row.append(c > 0 ? "|" : "").append(result.getObject(r, c));
+         }
+
+         rows.add(row.toString());
+      }
+
+      return rows;
+   }
+
    /**
     * Applies the MV post sorts and the max rows filter, in the order of
     * {@code MVAssetQuery.getTableLens()}, to a table of six groups (one of them NULL) in
