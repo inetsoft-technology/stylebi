@@ -20,7 +20,8 @@
  * Guards the end-of-phase fixes for a classic organization in the dark shell (Feature #80673, shell
  * dark phase 2, PR19). The classic restores of main's light toolbar values stay in the light shell;
  * in the dark shell the classic viewer toolbar band, its bottom rule and the classic wizard
- * mini-toolbar buttons take the shell's own dark toolbar tokens.
+ * mini-toolbar buttons take the shell's own dark toolbar tokens. Classic mini-toolbars inside
+ * dashboard content keep main's light values in both shells.
  */
 import { encapsulateStyle } from "@angular/compiler";
 import { execFileSync } from "node:child_process";
@@ -149,12 +150,14 @@ describe("classic wizard mini-toolbar buttons in the dark shell (PR19, D6)", () 
    }, 120000);
 
    it("keeps main's fill and border on the classic buttons, gated off the dark shell", () => {
-      const restores = rulesOf(css).filter(r => r.selector.endsWith(TAIL));
+      // the light restore, not the dark shell's content restore (the I-1 block below)
+      const restores = rulesOf(css).filter(r => r.selector.endsWith(TAIL) && !r.selector.includes("html.shell-dark"));
       expect(restores, "the classic button restore").toEqual([{ selector: `${GATE} ${TAIL}`, body: BODY }]);
    });
 
    it("matches a classic button in the light shell and not in the dark shell", () => {
-      const scoped = rulesOf(encapsulateStyle(css, "c1")).filter(r => r.body === BODY);
+      const scoped = rulesOf(encapsulateStyle(css, "c1"))
+         .filter(r => r.body === BODY && r.selector.includes(":not(.shell-dark)"));
       expect(scoped.length, "the encapsulated restore").toBe(1);
       const selector = scoped[0].selector;
       expect(selector.split(",").map(s => s.replace(/\s+/g, " ").trim())).toEqual([
@@ -184,6 +187,98 @@ describe("classic wizard mini-toolbar buttons in the dark shell (PR19, D6)", () 
       finally {
          root.classList.remove("shell-dark", "custom-theme");
          host.remove();
+      }
+   });
+});
+
+describe("classic mini-toolbars in dashboard content in the dark shell (PR19, I-1)", () => {
+   const scssPath = join(src, "app", "vsobjects", "objects", "mini-toolbar", "mini-toolbar.component.scss");
+   const TAIL = ".mini-toolbar .mini-toolbar-container button.bg-white2";
+   const BODY = "--inet-toolbar-bg-color: #fcfcfc; --inet-default-border-color: #e0e0e0;";
+   // $dashboard-content in _variables.scss, which the component stylesheet does not load
+   const CONTENT = ".vs-pane, .viewer-root, .wizard-preview-container .assembly-container, " +
+      ".object-view .vs-object-container";
+   const DARK_GATE = `:host-context(html.shell-dark:not(.custom-theme) :is(${CONTENT}))`;
+   const STRIP = `<mini-toolbar _nghost-c1><div class="mini-toolbar" _ngcontent-c1>` +
+      `<div class="mini-toolbar-container" _ngcontent-c1><button class="bg-white2 bd-gray" _ngcontent-c1>` +
+      `</button></div></div></mini-toolbar>`;
+   // where a classic strip is composed: the composer canvas, the portal viewer, an embedded chart, the
+   // chart editor's object view, the wizard grid and the object wizard's preview (its strip is a sibling
+   // of the preview container, outside its assembly area)
+   const HOSTS: { name: string, content: boolean, html: string }[] = [
+      { name: "composer canvas", content: true,
+        html: `<div class="vs-pane"><editable-object-container>${STRIP}</editable-object-container></div>` },
+      { name: "viewer", content: true,
+        html: `<div class="viewer-root"><vs-object-container>${STRIP}</vs-object-container></div>` },
+      { name: "embedded chart", content: true,
+        html: `<embed-chart><div class="viewer-root vs-object-container">${STRIP}</div></embed-chart>` },
+      { name: "chart editor object view", content: true,
+        html: `<div class="object-view"><vs-object-view><div class="vs-object-container">${STRIP}</div>` +
+           `</vs-object-view></div>` },
+      { name: "wizard grid", content: false,
+        html: `<vs-wizard><div class="vs-wizard-pane"><div class="vs-wizard-pane-container">` +
+           `<vs-wizard-object>${STRIP}</vs-wizard-object></div></div></vs-wizard>` },
+      { name: "object wizard preview", content: false,
+        html: `<wizard-preview-container><div class="wizard-preview-container object-editor">` +
+           `<div class="assembly-container"></div></div>${STRIP}</wizard-preview-container>` },
+   ];
+   let css: string;
+
+   beforeAll(() => {
+      css = compileScss(scssPath);
+   }, 120000);
+
+   it("restores main's fill and border on classic buttons inside dashboard content in the dark shell", () => {
+      const restores = rulesOf(css).filter(r => r.selector.endsWith(TAIL) && r.selector.includes("html.shell-dark"));
+      expect(restores, "the dark content restore").toEqual([{ selector: `${DARK_GATE} ${TAIL}`, body: BODY }]);
+   });
+
+   it("names the same content containers as $dashboard-content", () => {
+      const variables = read(join(src, "scss", "_variables.scss"), "_variables.scss");
+      expect(variables).toContain(`$dashboard-content: "${CONTENT}";`);
+   });
+
+   it("matches in dashboard content in the dark shell only, never in the wizard pane", () => {
+      const scoped = rulesOf(encapsulateStyle(css, "c1")).filter(r => r.body === BODY);
+      const light = scoped.filter(r => r.selector.includes(":not(.shell-dark)"));
+      const dark = scoped.filter(r => r.selector.includes("html.shell-dark"));
+      expect(light.length, "the light restore").toBe(1);
+      expect(dark.length, "the dark content restore").toBe(1);
+      expect(scoped.length).toBe(2);
+
+      const root = document.documentElement;
+      const shells: { name: string, classes: string[] }[] = [
+         { name: "light", classes: [] },
+         { name: "dark", classes: ["shell-dark"] },
+         { name: "themed light", classes: ["custom-theme"] },
+         { name: "themed dark", classes: ["shell-dark", "custom-theme"] },
+      ];
+
+      try {
+         for(const host of HOSTS) {
+            const wrapper = document.createElement("div");
+            wrapper.innerHTML = host.html;
+            document.body.appendChild(wrapper);
+            const button = wrapper.querySelector("button");
+
+            try {
+               for(const shell of shells) {
+                  root.classList.remove("shell-dark", "custom-theme");
+                  root.classList.add(...shell.classes);
+                  const what = `${host.name}, ${shell.name} shell`;
+                  // the light restore is unchanged: every classic strip in the light shell
+                  expect(button.matches(light[0].selector), `${what}: light restore`).toBe(shell.name === "light");
+                  expect(button.matches(dark[0].selector), `${what}: dark content restore`)
+                     .toBe(shell.name === "dark" && host.content);
+               }
+            }
+            finally {
+               wrapper.remove();
+            }
+         }
+      }
+      finally {
+         root.classList.remove("shell-dark", "custom-theme");
       }
    });
 });

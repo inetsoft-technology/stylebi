@@ -79,6 +79,18 @@
   --inet-default-border-color: #e0e0e0;
 }
 
+// The wizard pane is chrome, so the rule above leaves its classic strip dark in the dark shell. A
+// classic strip inside dashboard content (the composer canvas, the viewer, an embedded chart, the
+// chart editor's object view) is part of the dashboard, and a dashboard looks the same in both
+// shells, so it keeps main's fill and border there too. The containers are $dashboard-content
+// (_variables.scss), spelled out because this file does not load it. The wizard pane is in none of
+// them, and the object wizard's strip sits outside its preview's assembly area. A themed page is
+// skipped, as above.
+:host-context(html.shell-dark:not(.custom-theme) :is(.vs-pane, .viewer-root, .wizard-preview-container .assembly-container, .object-view .vs-object-container)) .mini-toolbar .mini-toolbar-container button.bg-white2 {
+  --inet-toolbar-bg-color: #fcfcfc;
+  --inet-default-border-color: #e0e0e0;
+}
+
 :host-context(.viz-modern) .mini-toolbar .mini-toolbar-container {
   width: fit-content !important;
   min-width: unset !important;
