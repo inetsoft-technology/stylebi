@@ -1463,12 +1463,20 @@ export class VSChart extends AbstractVSObject<VSChartModel>
       const buttons: NodeListOf<HTMLElement> = this.chartContainer?.nativeElement
          .querySelectorAll("button.rich-title-info");
 
-      // focus left the chart: its info button lets go, which closes its tooltip
+      // focus left the chart: its info button hands focus to the viewer root so the next
+      // Tab stays in the viewer's handler; without a viewer root it just blurs
       if(data.focused?.absoluteName != this.model.absoluteName) {
          const active = document.activeElement;
 
          if(buttons && Array.from(buttons).some(b => b === active)) {
-            (<HTMLElement> active).blur();
+            const root = this.chartContainer.nativeElement.closest(".viewer-root");
+
+            if(root) {
+               (<HTMLElement> root).focus({ preventScroll: true });
+            }
+            else {
+               (<HTMLElement> active).blur();
+            }
          }
 
          return;

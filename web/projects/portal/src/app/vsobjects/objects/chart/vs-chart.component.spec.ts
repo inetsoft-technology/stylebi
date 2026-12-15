@@ -679,6 +679,48 @@ describe("VSChart Tests", () => {
       }
    });
 
+   it("leavingTheChartHandsFocusToTheViewer", () => {
+      const fixture = TestBed.createComponent(VSChart);
+      const chartComponent: any = fixture.componentInstance;
+      const model: VSChartModel = TestUtils.createMockVSChartModel("Chart1");
+      model.sheetMaxMode = true;
+      chartComponent.model = model;
+
+      const root = document.createElement("div");
+      root.className = "viewer-root";
+      root.tabIndex = 0;
+      const container = document.createElement("div");
+      container.innerHTML = `<button class="rich-title-info"></button>` +
+         `<button class="rich-title-info"></button>`;
+      root.appendChild(container);
+      const other = document.createElement("button");
+      document.body.appendChild(root);
+      document.body.appendChild(other);
+
+      try {
+         const button = container.querySelector<HTMLElement>("button.rich-title-info");
+         const keys = new Subject<FocusObjectEventModel>();
+         chartComponent.chartContainer = { nativeElement: container };
+         chartComponent.keyNavigation = keys;
+
+         keys.next({ focused: <any> { absoluteName: "Chart1" }, key: NavigationKeys.TAB, index: 0 });
+         expect(document.activeElement).toBe(button);
+
+         keys.next({ focused: <any> { absoluteName: "List1" }, key: NavigationKeys.SHIFT_TAB,
+                     index: -1 });
+         expect(document.activeElement).toBe(root);
+
+         // focus elsewhere on the page is left alone
+         other.focus();
+         keys.next({ focused: <any> { absoluteName: "List1" }, key: NavigationKeys.TAB, index: -1 });
+         expect(document.activeElement).toBe(other);
+      }
+      finally {
+         document.body.removeChild(root);
+         document.body.removeChild(other);
+      }
+   });
+
    // The axis drill actions: a slot of the drillable fields drills the field as its axis button does.
    describe("axis drill actions", () => {
       const withAxes = (chartComponent: VSChart): void => {
