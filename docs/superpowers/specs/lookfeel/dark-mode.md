@@ -238,13 +238,13 @@ The composer (phase 2) is converted, PR8-PR18, by module:
   palette edge, the console icons and the colour scope toggle.
 
 Phase 2: end-of-phase check run on `8e7cb7df81` (swept on `d03d73207e`, re-captured over
-`8e7cb7df81`); 22 failures open (15 in PR19a, 7 owner-pending with the AI vendor), 522 rows at
-1x and 2x. PR19a takes the drag ghost over a dark-marked
-dashboard, the calendar month title, and the state chip funnel and popover close glyph; the vendor
+`8e7cb7df81`); 23 failures open (16 in PR19a, 7 owner-pending with the AI vendor), 524 rows at
+1x and 2x. PR19a takes the drag ghost over a dark-marked dashboard, the calendar month title,
+the state chip funnel and popover close glyph, and the classic wizard chart title; the vendor
 takes the AI Assistant chat body (the app's own panel frame and title strip are dark). PR19a changes
 this line when they close. PR19 fixed the classic viewer toolbar and the classic wizard mini-toolbar
 in the dark shell; classic mini-toolbars in dashboard content keep their light look. The fixed
-surfaces were re-captured on `bd24c87031` and `0664fd0c12`. The error page card is PR20's, listed
+surfaces were re-captured at PR19's head. The error page card is PR20's, listed
 and not counted. The feature is still behind `portal.shellDark` and isn't released until PR20-PR22.
 
 - Parity: the viewer renders the same in both shells.
@@ -264,6 +264,7 @@ and not counted. The feature is still behind `portal.shellDark` and isn't releas
   edge-and-fill check; then PR20, the light error, signup and restricted pages and the stale cookie;
   PR21, the Preferences Appearance; PR22, the EM control, the lock, the release note and the
   before-release check.
+- Build order: PR19b, then PR19a. The letters are names, not sequence.
 
 **PR7 palette** (Feature #80673; decisions and reasoning in
 [2026-11-20-shell-palette-pr7-decisions.md](2026-11-20-shell-palette-pr7-decisions.md)):
