@@ -291,10 +291,8 @@
           <div class="format-pane__group-title" id="format-group-text">_#(Text)</div>
           <ng-container *ngTemplateOutlet="fontRow"></ng-container>
           <ng-container *ngTemplateOutlet="colorRow"></ng-container>
-          <div class="format-pane__pair">
-            <ng-container *ngTemplateOutlet="alignmentRow"></ng-container>
-            <ng-container *ngTemplateOutlet="formatRow"></ng-container>
-          </div>
+          <ng-container *ngTemplateOutlet="alignmentRow"></ng-container>
+          <ng-container *ngTemplateOutlet="formatRow"></ng-container>
           <ng-container *ngTemplateOutlet="wrapRow"></ng-container>
         </div>
         <div class="format-pane__group" role="group" aria-labelledby="format-group-surface">
