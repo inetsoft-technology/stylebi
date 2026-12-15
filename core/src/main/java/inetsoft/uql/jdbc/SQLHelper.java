@@ -4830,6 +4830,18 @@ public class SQLHelper implements KeywordProvider {
    }
 
    /**
+    * Check if the cast to double (see {@link #castToDoubleSql(String)}) is added to the plain
+    * comparison instead of replacing it: the condition is "(expr op ?) OR (cast(expr) op ?)".
+    * Used by a database where neither form finds every row alone (MySQL and MariaDB, bug
+    * #83008: the cast reads the text of the value as the SELECT list shows it, while the plain
+    * form still matches an expression typed double, e.g. a FLOAT or a very small double, whose
+    * text is not the exact double).
+    */
+   public boolean isCastToDoubleAlongsidePlain() {
+      return false;
+   }
+
+   /**
     * Write an expression as a double (see {@link XExpression#isCastToDouble()}). It is set for
     * DB2 and for the databases whose {@link #isCastToDoubleSupported()} is true, which override
     * this method with their own form. This default is the DB2 form: DB2 11.x converts a DECIMAL

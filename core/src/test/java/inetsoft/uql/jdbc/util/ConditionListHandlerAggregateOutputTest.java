@@ -201,7 +201,7 @@ class ConditionListHandlerAggregateOutputTest {
    // decimal, a small Double as is
    @Test
    void databasesWithoutTheCastAreUnchanged() throws Exception {
-      for(JDBCDataSource ds : new JDBCDataSource[] { postgreSql(), sqlServer(), mySql() }) {
+      for(JDBCDataSource ds : new JDBCDataSource[] { postgreSql(), sqlServer() }) {
          Result result = build(ds, XCondition.EQUAL_TO, 23.11111111111111);
          assertEquals(List.of(23.11111111111111), result.binds, ds.getName());
          assertFalse(result.isCast(), result.text);
@@ -210,5 +210,25 @@ class ConditionListHandlerAggregateOutputTest {
          assertEquals(List.of(new BigDecimal("9007199254740992")), result.binds, ds.getName());
          assertFalse(result.isCast(), result.text);
       }
+   }
+
+   // MySQL and MariaDB: the plain comparison stays, the text of the value is added as an OR
+   // branch with its own binds (the 2^53 Double stays the exact decimal in the plain branch)
+   @Test
+   void mySqlHasThePlainAndTheTextBranch() throws Exception {
+      Result result = build(mySql(), XCondition.EQUAL_TO, 23.11111111111111);
+      assertEquals(List.of(23.11111111111111, 23.11111111111111), result.binds, result.text);
+      assertTrue(result.text.contains("AS CHAR)+0e0)"), result.text);
+      assertTrue(result.text.toLowerCase().contains(" or "), result.text);
+      assertFalse(result.text.contains("AS DOUBLE"), result.text);
+
+      result = build(mySql(), XCondition.EQUAL_TO, 9007199254740992.0);
+      assertEquals(List.of(new BigDecimal("9007199254740992"), 9007199254740992.0), result.binds,
+                   result.text);
+
+      // a strict range is the plain comparison as before
+      result = build(mySql(), XCondition.LESS_THAN, 23.11111111111111);
+      assertEquals(List.of(23.11111111111111), result.binds, result.text);
+      assertFalse(result.isCast(), result.text);
    }
 }
