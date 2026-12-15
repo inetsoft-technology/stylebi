@@ -195,37 +195,42 @@ public final class RichTitleChecks {
          cp >= 0xFE00 && cp <= 0xFE0F || cp >= 0xE0100 && cp <= 0xE01EF;
    }
 
-   // string literals of a script; a backslash escapes the next character
+   // string literals of a script, outside // and /* */ comments; a backslash escapes the next
+   // character, and an unclosed string or comment runs to the end
    private static List<String> quotedStrings(String script) {
       List<String> strings = new ArrayList<>();
-      StringBuilder current = null;
-      char quote = 0;
+      int i = 0;
 
-      for(int i = 0; i < script.length(); i++) {
+      while(i < script.length()) {
          char c = script.charAt(i);
 
-         if(current == null) {
-            if(c == '\'' || c == '"') {
-               quote = c;
-               current = new StringBuilder();
+         if(c == '\'' || c == '"') {
+            StringBuilder content = new StringBuilder();
+            i++;
+
+            while(i < script.length() && script.charAt(i) != c) {
+               if(script.charAt(i) == '\\' && i + 1 < script.length()) {
+                  i++;
+               }
+
+               content.append(script.charAt(i++));
+            }
+
+            i++;
+            strings.add(content.toString());
+         }
+         else if(c == '/' && i + 1 < script.length() && script.charAt(i + 1) == '/') {
+            while(i < script.length() && script.charAt(i) != '\n') {
+               i++;
             }
          }
-         else if(c == '\\') {
-            if(i + 1 < script.length()) {
-               current.append(script.charAt(++i));
-            }
-         }
-         else if(c == quote) {
-            strings.add(current.toString());
-            current = null;
+         else if(c == '/' && i + 1 < script.length() && script.charAt(i + 1) == '*') {
+            int end = script.indexOf("*/", i + 2);
+            i = end < 0 ? script.length() : end + 2;
          }
          else {
-            current.append(c);
+            i++;
          }
-      }
-
-      if(current != null) {
-         strings.add(current.toString());
       }
 
       return strings;

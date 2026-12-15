@@ -238,6 +238,30 @@ class RichTitleChecksTest {
       assertThrows(UnsupportedOperationException.class, () -> result.runs().get("r1").clear());
    }
 
+   @Test
+   void commentsAreNotStrings() {
+      Fake probe = new Fake().cannot("Roboto", '▲', '★');
+
+      TextRun block = new TextRun("a", "=/* don't */ '▲'");
+      block.getValue().setRValue("▲");
+      assertNull(check(title(block), roboto(), probe).runs().get("a"));
+
+      TextRun line = new TextRun("b", "=x // it's\n? '▲' : '★'");
+      line.getValue().setRValue("★");
+      assertNull(check(title(line), roboto(), new Fake().cannot("Roboto", '▲')).runs().get("b"));
+      assertEquals(List.of(RichTitleFinding.glyph(Field.VALUE, null, "Roboto", "★")),
+                   check(title(line), roboto(), probe).runs().get("b").subList(0, 1));
+
+      TextRun inString = new TextRun("c", "='a//b ★' + 1");
+      inString.getValue().setRValue("1");
+      assertEquals(List.of(RichTitleFinding.glyph(Field.VALUE, null, "Roboto", "★")),
+                   check(title(inString), roboto(), probe).runs().get("c"));
+
+      TextRun open = new TextRun("d", "='a' /* '★'");
+      open.getValue().setRValue("1");
+      assertNull(check(title(open), roboto(), probe).runs().get("d"));
+   }
+
    private static RichTitleChecks.Result check(RichTitle rt, VSCompositeFormat fmt, FontProbe p) {
       return RichTitleChecks.check(rt, fmt, RunTranslator.NONE, p);
    }
