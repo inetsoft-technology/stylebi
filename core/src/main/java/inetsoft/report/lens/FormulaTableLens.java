@@ -1645,7 +1645,8 @@ public class FormulaTableLens extends AbstractTableLens
 
          // convert to declared type. ignore array (47059).
          if(types[col] != null && !(result instanceof Object[]) && result != null &&
-            !types[col].equals(result.getClass()))
+            !types[col].equals(result.getClass()) &&
+            !(!forceType && Double.class.equals(types[col]) && isLargeWhole(result)))
          {
             Object nresult = Tool.getData(types[col], result);
 
@@ -2114,6 +2115,34 @@ public class FormulaTableLens extends AbstractTableLens
          return true;
       }
    }
+
+   /**
+    * Check if the value is a Long, BigInteger or BigDecimal whole number of 2^53 or more. A
+    * double column keeps such a value exact, as the base table does for a DECIMAL or BIGINT
+    * column read as double: a double can't hold every whole number from 2^53 on, so
+    * converting it would merge neighbouring values (e.g. 2^53 + 1 into 2^53) before an
+    * aggregate such as the range slider's min/max sees them (bug #82941).
+    */
+   static boolean isLargeWhole(Object val) {
+      BigDecimal big;
+
+      if(val instanceof Long) {
+         big = BigDecimal.valueOf((Long) val);
+      }
+      else if(val instanceof java.math.BigInteger) {
+         big = new BigDecimal((java.math.BigInteger) val);
+      }
+      else if(val instanceof BigDecimal) {
+         big = (BigDecimal) val;
+      }
+      else {
+         return false;
+      }
+
+      return big.abs().compareTo(MIN_LARGE_WHOLE) >= 0 && big.stripTrailingZeros().scale() <= 0;
+   }
+
+   private static final BigDecimal MIN_LARGE_WHOLE = BigDecimal.valueOf(1L << 53);
 
    /**
     * Check if converting a number to an integer type loses the value. The conversion cuts the
