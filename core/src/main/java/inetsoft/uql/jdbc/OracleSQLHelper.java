@@ -64,6 +64,21 @@ class OracleSQLHelper extends SQLHelper {
    }
 
    /**
+    * Bug #84132: the cast widens a BINARY_FLOAT expression (0.1f to 0.10000000149011612), which
+    * then never equals the double 0.1, so the plain comparison is kept as an OR branch, bound as
+    * a NUMBER (which a BINARY_FLOAT, BINARY_DOUBLE and NUMBER column all match).
+    */
+   @Override
+   public boolean isCastToDoubleAlongsidePlain() {
+      return true;
+   }
+
+   @Override
+   public boolean isCastToDoublePlainBoundAsDecimal() {
+      return true;
+   }
+
+   /**
     * Write an expression as a double, so that it is compared in double space.
     */
    @Override

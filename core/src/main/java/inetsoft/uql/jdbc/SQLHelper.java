@@ -4842,6 +4842,16 @@ public class SQLHelper implements KeywordProvider {
    }
 
    /**
+    * Check if the plain branch of the OR of {@link #isCastToDoubleAlongsidePlain()} binds a
+    * Double as the decimal of its text (bug #84132). Oracle: a BINARY_FLOAT expression widened by
+    * the cast never equals the double, but it equals the NUMBER. Only the non-strict operators
+    * get the OR, a strict "&lt;" or "&gt;" keeps the cast alone.
+    */
+   public boolean isCastToDoublePlainBoundAsDecimal() {
+      return false;
+   }
+
+   /**
     * Write an expression as a double (see {@link XExpression#isCastToDouble()}). It is set for
     * DB2 and for the databases whose {@link #isCastToDoubleSupported()} is true, which override
     * this method with their own form. This default is the DB2 form: DB2 11.x converts a DECIMAL

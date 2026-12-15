@@ -160,7 +160,9 @@ class ConditionListHandlerExactBigExpressionTest {
    void smallDoubleKeepsTheCastAndTheDouble() throws Exception {
       Result result = build(oracle(), XCondition.EQUAL_TO, 0.3333333333333333);
 
-      assertEquals(List.of(0.3333333333333333), result.binds);
+      // bug #84132: the plain comparison bound as a decimal is the other branch (BINARY_FLOAT)
+      assertEquals(List.of(new BigDecimal("0.3333333333333333"), 0.3333333333333333),
+                   result.binds);
       assertTrue(result.text.toUpperCase().contains("BINARY_DOUBLE"), result.text);
    }
 }
