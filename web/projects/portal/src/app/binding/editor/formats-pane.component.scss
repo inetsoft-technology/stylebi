@@ -26,3 +26,69 @@
   opacity: 1;
   z-index: 9;
 }
+
+// The viewer's Format panel, grouped (modern shell only: `grouped` in vs-formats-pane).
+// The group heading repeats the export dialog's section heading (file-format-pane).
+:host-context(.viz-shell) .format-pane--grouped {
+  .format-pane__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 4px;
+  }
+
+  .format-pane__title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--inet-text-color);
+  }
+
+  .format-pane__actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .format-pane__close {
+    border: 0;
+    background: transparent;
+    padding: 4px;
+    line-height: 1;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  // floating labels take about 8px of the row gap, so rows are 20px apart here (16px elsewhere)
+  .shell-form-row--field {
+    margin-bottom: 1.25rem;
+  }
+
+  .format-pane__group {
+    margin-top: 12px;
+  }
+
+  .format-pane__group-title {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--inet-text-muted-color);
+    margin: 0 0 8px;
+  }
+
+  // the row above already leaves the 1rem gap
+  .shell-form-row--checkbox {
+    margin-top: 0;
+  }
+
+  // Alignment and Format share one row
+  .format-pane__pair {
+    display: flex;
+    gap: 8px;
+
+    > .row {
+      flex: 1 1 0;
+      min-width: 0;
+    }
+  }
+}

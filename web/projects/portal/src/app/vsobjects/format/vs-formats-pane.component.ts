@@ -27,11 +27,13 @@ import {
    TemplateRef,
    ViewChild
 } from "@angular/core";
+import { NgTemplateOutlet } from "@angular/common";
 import { NgbModal, NgbModalOptions, NgbTooltip } from "@ng-bootstrap/ng-bootstrap";
 import { FontInfo, FormatInfoModel } from "../../common/data/format-info-model";
 import { VSObjectFormatInfoModel } from "../../common/data/vs-object-format-info-model";
 import { FormatTool } from "../../common/util/format-tool";
 import { Tool } from "../../../../../shared/util/tool";
+import { GuiTool } from "../../common/util/gui-tool";
 import { ChartSelection } from "../../graph/model/chart-selection";
 import { ChartTool } from "../../graph/model/chart-tool";
 import { DebounceService } from "../../widget/services/debounce.service";
@@ -75,7 +77,7 @@ const COLOR_LABLE_MAP: Map<string, string> = new Map([
     selector: "vs-formats-pane",
     templateUrl: "vs-formats-pane.component.html",
     styleUrls: ["../../binding/editor/formats-pane.component.scss"],
-    imports: [DropdownView, FontPane, DynamicComboBox, ColorDropdown, AlphaDropdown, BindingAlignmentPane, NgbTooltip, BindingBorderPane, RadiusDropdown, FormsModule, FormattingPane, FormatCSSPane, FormatPresenterPane, HelpLinkDirective, PresenterPropertyDialog]
+    imports: [DropdownView, FontPane, DynamicComboBox, ColorDropdown, AlphaDropdown, BindingAlignmentPane, NgbTooltip, BindingBorderPane, RadiusDropdown, FormsModule, NgTemplateOutlet, FormattingPane, FormatCSSPane, FormatPresenterPane, HelpLinkDirective, PresenterPropertyDialog]
 })
 export class VSFormatsPane implements OnInit, OnChanges {
    @Input() inactive: boolean;
@@ -98,6 +100,8 @@ export class VSFormatsPane implements OnInit, OnChanges {
    @Output() onPresenterPropertiesChange = new EventEmitter<[string, PresenterPropertyDialogModel]>();
    @Output() onChangeFormat = new EventEmitter<FormatInfoModel>();
    @Output() onCloseFormat = new EventEmitter<string>();
+   // the close button of the grouped (modern viewer) header
+   @Output() onClosePane = new EventEmitter<void>();
    @ViewChild("presenterPropertyDialog") presenterPropertyDialog: TemplateRef<any>;
    presenterPropertyDialogModel: PresenterPropertyDialogModel;
    fonts: string[];
@@ -124,6 +128,13 @@ export class VSFormatsPane implements OnInit, OnChanges {
    vsSelected: boolean = false;
    public ColorDropdown = ColorDropdown;
    public Tool = Tool;
+
+   // The viewer's Format panel is grouped (Text, Surface, Advanced) with Reset in a titled
+   // header only in the modern shell; a classic organization and the Composer's Format tab keep
+   // the single stack of the main look.
+   get grouped(): boolean {
+      return !!this.viewer && GuiTool.isVizShell();
+   }
 
    get color(): string {
       return !!COLOR_LABLE_MAP.get(this._color) ?
