@@ -331,10 +331,16 @@ class BasicAuthFilterHttpTest {
 
    // Once the session carries the stored id "OrgA", a client that keeps sending the header in
    // another case must reuse that session rather than being logged out and re-authenticated.
+   // The session is one this filter logged in with the same password (Bug #84134: only then is
+   // it reused), so it carries the fingerprint of that password.
    @Test
    void existingSessionWithStoredOrgId_mixedCaseHeader_isReused() throws Exception {
       SRPrincipal principal = mock(SRPrincipal.class, withSettings().lenient());
       when(principal.getName()).thenReturn(new IdentityID("alice", "OrgA").convertToKey());
+      org.springframework.mock.web.MockHttpSession session =
+         new org.springframework.mock.web.MockHttpSession();
+      session.setAttribute(SessionCredentialFingerprint.ATTRIBUTE,
+                           SessionCredentialFingerprint.create(principal.getName(), "secret"));
 
       try(MockedStatic<SUtil> sutil =
              mockStatic(SUtil.class, withSettings().defaultAnswer(CALLS_REAL_METHODS)))
@@ -343,7 +349,7 @@ class BasicAuthFilterHttpTest {
          sutil.when(() -> SUtil.getPrincipal(any())).thenReturn(principal);
 
          mvc.perform(post("/api/internal/data")
-               .session(new org.springframework.mock.web.MockHttpSession())
+               .session(session)
                .header("Authorization", basicAuth("alice", "secret"))
                .header("X-Inetsoft-Organization-ID", "orga"))
             .andExpect(status().isOk());
