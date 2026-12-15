@@ -596,6 +596,19 @@ public abstract class WorksheetEngine extends SheetLibraryEngine implements Work
           PrincipalClassifier.get().isDelegatedSession(p));
    }
 
+   /**
+    * Whether a principal may act on a runtime sheet owned by a different session, given the
+    * owner as well: the cases of {@link #mayActForOwner(Principal)}, plus the case that
+    * {@link PrincipalClassifier#mayShareRuntimeWithOwner} recognizes, where the owner and the
+    * requester are two credentials of the same logical user (a runtime opened with one
+    * credential and referred to by a request authenticated with another). The classifier
+    * decides, and the community default never allows it.
+    */
+   private static boolean mayActForOwner(Principal user, Principal owner) {
+      return mayActForOwner(user) ||
+         PrincipalClassifier.get().mayShareRuntimeWithOwner(owner, user);
+   }
+
    public final RuntimeSheet getSheet(String id, Principal user, boolean touch) {
       if(!isLocal(id)) {
          LOG.error("Getting sheet from non-owner: {}", id, new Exception("Stack trace"));
@@ -610,7 +623,7 @@ public abstract class WorksheetEngine extends SheetLibraryEngine implements Work
       }
 
       if(rs.getUser() != null && user != null && !rs.matches(user)) {
-         if(!mayActForOwner(user)) {
+         if(!mayActForOwner(user, rs.getUser())) {
             throw new InvalidUserException(
                catalog.getString("common.invalidUser", user, rs.getUser()),
                LogLevel.INFO, false, rs.getUser());
@@ -894,7 +907,7 @@ public abstract class WorksheetEngine extends SheetLibraryEngine implements Work
          boolean isSchedulerSheet = rsheet.getEntry() != null &&
             "true".equals(rsheet.getEntry().getProperty("_scheduler_"));
 
-         if(!isSchedulerSheet && !mayActForOwner(user)) {
+         if(!isSchedulerSheet && !mayActForOwner(user, rsheet.getUser())) {
             throw new InvalidUserException(Catalog.getCatalog().
                getString("common.invalidUser", user, rsheet.getUser()),
                                            rsheet.getUser());

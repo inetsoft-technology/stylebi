@@ -48,6 +48,24 @@ public interface PrincipalClassifier {
    boolean isDelegatedSession(Principal principal);
 
    /**
+    * Determines if {@code requester} may act on a runtime sheet owned by {@code owner} although
+    * the two principals are not equal, because they are two credentials (two authenticated
+    * sessions) of the same logical user.
+    *
+    * <p>An implementation must allow this only for a user of one identity: the full
+    * {@link IdentityID} (name and organization) of both principals must be non-null and equal.
+    * It must never widen access to another user or to another organization, and it must not
+    * treat any two sessions of one user as interchangeable: it applies only to the credential
+    * pairs the implementation itself recognizes.
+    *
+    * @param owner     the principal that opened the runtime sheet.
+    * @param requester the principal of the request that refers to the runtime sheet.
+    *
+    * @return {@code true} if {@code requester} may act on the sheet owned by {@code owner}.
+    */
+   boolean mayShareRuntimeWithOwner(Principal owner, Principal requester);
+
+   /**
     * The default used when no bean is available.
     */
    PrincipalClassifier DEFAULT = new DefaultPrincipalClassifier();
