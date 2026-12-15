@@ -64,7 +64,7 @@ describe("RichTitleTitlePane", () => {
       create();
       expect(sentence().placeholder).toBe("Revenue, $4.82 million");
       expect(sentence().value).toBe("");
-      expect(sentence().labels[0].textContent.trim()).toBe("_#(js:Spoken sentence)");
+      expect(sentence().labels[0].textContent.trim()).toBe("_#(js:Screen reader text)");
       pane.spoken = "Profit, up 3%";
       comp.detectChanges();
       expect(sentence().placeholder).toBe("Profit, up 3%");
@@ -72,6 +72,13 @@ describe("RichTitleTitlePane", () => {
       expect(sentence().value).toBe("Revenue is on track");
       create(() => {}, null);
       expect(sentence().placeholder).toBe("");
+   });
+
+   it("the label and the field explain the screen reader text", () => {
+      create();
+      const hint = "_#(js:What screen readers say for this title. Exports also use it as alt text. Leave empty to generate it from the title.)";
+      expect(sentence().title).toBe(hint);
+      expect(sentence().labels[0].title).toBe(hint);
    });
 
    it("showsTheSpokenSentenceError", () => {

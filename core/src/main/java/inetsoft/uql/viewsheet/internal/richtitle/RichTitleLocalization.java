@@ -237,7 +237,7 @@ public final class RichTitleLocalization {
       String sentence = rt.getAltTextValue();
 
       if(isLiteral(sentence) && !oneLine(sentence).isEmpty()) {
-         rows.add(new Row(SPOKEN_SENTENCE, catalog.getString("Title spoken sentence"),
+         rows.add(new Row(SPOKEN_SENTENCE, catalog.getString("Title screen reader text"),
                           oneLine(sentence)));
       }
 

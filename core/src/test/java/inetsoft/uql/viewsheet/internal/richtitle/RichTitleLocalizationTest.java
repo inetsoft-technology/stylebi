@@ -177,7 +177,7 @@ class RichTitleLocalizationTest {
                                        "Total, all regions"),
          new RichTitleLocalization.Row("NullText.b", "Title no-data text: n/a", "n/a"),
          new RichTitleLocalization.Row("NullText.title", "Title no-data text: none", "none"),
-         new RichTitleLocalization.Row("SpokenSentence", "Title spoken sentence",
+         new RichTitleLocalization.Row("SpokenSentence", "Title screen reader text",
                                        "Sales overview")),
                    RichTitleLocalization.rows(title));
       assertEquals(new LinkedHashSet<>(List.of("Run.a", "Rule.g.Behind plan", "Run.o", "Run.n", "Info.i",

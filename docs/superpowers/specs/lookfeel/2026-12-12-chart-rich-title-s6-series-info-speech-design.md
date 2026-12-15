@@ -153,7 +153,7 @@ resize, and PDF alternative text matches the browser.
 - P2 Binding a text run to a series offers "Add a dot before it": it inserts a dot symbol bound to the same series,
   with the same "hide when empty". When the bound value's colour is not a fixed mapping, the dialog shows the D18 note
   ("Series colours are most reliable with a fixed colour mapping").
-- P3 `altText`: a "Spoken sentence" field in a new title-level section of the dialog; literal, `=expr` or `$(var)`,
+- P3 `altText`: a "Screen reader text" field in a new title-level section of the dialog; literal, `=expr` or `$(var)`,
   worked out with the title's other values; empty = the generated sentence, which the field shows as its placeholder.
   Translation is slice 7.
 - P4 Beyond the browser: HTML export writes the sentence as the title image's `alt`; PDF writes it as alternative
@@ -331,7 +331,7 @@ legend's own Hide does, so "Show legend" brings it back.
   series directly before it; it obeys the 12-runs cap.
 - Info symbol: Shape "Info" in the shape list; a multi-line "Tooltip" field (expression-capable like Value); no Driver,
   no Hide when empty (C7).
-- Title-level section (below the cell pane): "Spoken sentence" (placeholder = the generated sentence from the
+- Title-level section (below the cell pane): "Screen reader text" with a tooltip (placeholder = the generated sentence from the
   preview), "Export info text as footnote" (checkbox).
 - Notes area: "Hide legend" offer / "The colour legend will be hidden when you press OK. Undo" (Q2), the footnote note
   (P5).

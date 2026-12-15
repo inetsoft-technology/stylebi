@@ -18,8 +18,10 @@
 <div class="rich-title-title-pane">
   <div class="rich-title-section-label">_#(js:Title)</div>
   <div class="shell-form-row--field">
-    <label class="form-label" for="rich-title-alt-text">_#(js:Spoken sentence)</label>
+    <label class="form-label" for="rich-title-alt-text"
+      title="_#(js:What screen readers say for this title. Exports also use it as alt text. Leave empty to generate it from the title.)">_#(js:Screen reader text)</label>
     <input type="text" class="form-control" id="rich-title-alt-text"
+      title="_#(js:What screen readers say for this title. Exports also use it as alt text. Leave empty to generate it from the title.)"
       [placeholder]="spoken ?? ''"
       [value]="draft.altText == null ? '' : draft.altText"
       (input)="setAltText($any($event.target).value)">

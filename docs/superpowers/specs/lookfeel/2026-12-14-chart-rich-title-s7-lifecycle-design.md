@@ -154,7 +154,7 @@ Chart1
                                a seeded product word
   Title info: Net revenue      INFO symbol with a literal non-blank tooltip, named by its info label, else "Info"
   Title no-data text: n/a      a text or badge run (literal or not) whose null text isn't "—"
-  Title spoken sentence        literal non-blank `altText`
+  Title screen reader text     literal non-blank `altText`
 ```
 
 "Literal" = design value neither `=…` nor a whole `$(…)` (`VSUtil.isScriptValue`, `isVariableValue`) and with no
