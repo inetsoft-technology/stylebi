@@ -4167,8 +4167,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          formula == AggregateFormula.NTH_LARGEST ||
          formula == AggregateFormula.NTH_SMALLEST ||
          formula == AggregateFormula.NTH_MOST_FREQUENT ||
-         formula == AggregateFormula.PTH_PERCENTILE ||
-         formula.isTwoColumns())
+         formula == AggregateFormula.PTH_PERCENTILE)
       {
          return false;
       }
@@ -4908,7 +4907,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       if(val instanceof java.util.Date) {
          val = Condition.getDateObject(type, val);
       }
-      else if(val != null && !AbstractCondition.isFractionalIntegralValue(type, val)) {
+      else if(val != null) {
          val = Condition.getObject(type, val.toString());
       }
 
@@ -4994,7 +4993,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          }
 
          if(!isPlan()) {
-            return super.getExpression(cond, val, vars, forCondition);
+            return super.getExpression(val, vars, forCondition);
          }
 
          if(val instanceof DataRef) {

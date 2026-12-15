@@ -30,6 +30,8 @@ import inetsoft.uql.erm.AttributeRef;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
@@ -50,11 +52,24 @@ import static org.mockito.Mockito.when;
  * SubMVQuery and MVQuery, as a sub MV does.
  */
 @ExtendWith(SpringExtension.class)
-@ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class },
+@ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class,
+                                  MVAggregatedIntegralTypeTest.Cfg.class },
                       initializers = ConfigurationContextInitializer.class)
 @SreeHome
 @Tag("core")
 class MVAggregatedIntegralTypeTest {
+   /**
+    * MVDef.getWorksheet() asks the MV manager whether a def without a worksheet is registered,
+    * to reload it. The def built here is not registered, so the mock answers false.
+    */
+   @Configuration
+   static class Cfg {
+      @Bean
+      MVManager mvManager() {
+         return mock(MVManager.class);
+      }
+   }
+
    @Test
    void integerSumOfAggregatedMVStaysInteger() throws Exception {
       Map<String, Object> result = maxByGroup(true, 12101, 12024, 20000001);
