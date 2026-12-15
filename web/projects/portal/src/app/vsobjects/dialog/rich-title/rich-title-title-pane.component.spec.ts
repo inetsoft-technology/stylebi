@@ -81,6 +81,13 @@ describe("RichTitleTitlePane", () => {
       expect(sentence().labels[0].title).toBe(hint);
    });
 
+   it("the footnote box explains itself on hover", () => {
+      create();
+      const hint = "_#(js:Exports and prints can't show an info symbol's tooltip, so its text is added as a note under the chart.)";
+      expect(footnote().title).toBe(hint);
+      expect(footnote().labels[0].title).toBe(hint);
+   });
+
    it("showsTheSpokenSentenceError", () => {
       create();
       const error = () => comp.nativeElement.querySelector(".rich-title-field-note");

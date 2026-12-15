@@ -43,7 +43,7 @@
         }
         <span class="rich-title-rule-condition">{{conditionText(rule)}}</span>
         @if (isNow(rule)) {
-          <span class="rich-title-rule-now-mark">_#(js:now)</span>
+          <span class="rich-title-rule-now-mark" title="_#(js:This rule matches the current data.)">_#(js:now)</span>
         }
       </button>
     }
@@ -52,8 +52,10 @@
     <button type="button" class="btn btn-default btn-sm" [disabled]="!selected"
       (click)="rename()">_#(js:Rename)</button>
     <button type="button" class="btn btn-default btn-sm" [disabled]="!canMove(-1)"
+      title="_#(js:Rules are tried in order, and the first one that matches is used.)"
       (click)="move(-1)">_#(js:Up)</button>
     <button type="button" class="btn btn-default btn-sm" [disabled]="!canMove(1)"
+      title="_#(js:Rules are tried in order, and the first one that matches is used.)"
       (click)="move(1)">_#(js:Down)</button>
     <button type="button" class="btn btn-default btn-sm" [disabled]="!selected"
       (click)="deleteSelected()">_#(js:Delete)</button>

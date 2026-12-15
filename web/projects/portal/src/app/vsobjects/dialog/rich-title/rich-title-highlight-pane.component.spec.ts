@@ -237,6 +237,13 @@ describe("RichTitleHighlightPane", () => {
          `${pipe.transform(low)} [and] ${pipe.transform(high)}`]);
    });
 
+   it("up and down say that the first matching rule is used", () => {
+      create();
+      const order = "_#(js:Rules are tried in order, and the first one that matches is used.)";
+      expect(button("_#(js:Up)").title).toBe(order);
+      expect(button("_#(js:Down)").title).toBe(order);
+   });
+
    it("aRuleWithoutAConditionSaysSo", () => {
       create(textRun("r1", [rule("Empty")]));
       expect(conditionTexts()).toEqual(["(_#(js:no condition))"]);
@@ -247,6 +254,8 @@ describe("RichTitleHighlightPane", () => {
       expect(comp.nativeElement.querySelectorAll(".rich-title-rule-now").length).toBe(1);
       expect(rows()[1].classList).toContain("rich-title-rule-now");
       expect(rows()[1].textContent).toContain("_#(js:now)");
+      expect(rows()[1].querySelector<HTMLElement>(".rich-title-rule-now-mark").title)
+         .toBe("_#(js:This rule matches the current data.)");
       expect(rows()[0].textContent).not.toContain("_#(js:now)");
       pane.preview = preview(null);
       comp.detectChanges();

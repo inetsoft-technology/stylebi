@@ -147,6 +147,19 @@ describe("RichTitleCellPane", () => {
       expect(text.tones).toBe(TONES);
    });
 
+   it("hide when narrow and fill the cell explain themselves on hover", () => {
+      create();
+      check("rich-title-box", true);
+      const hover = (id: string): string[] => {
+         const el: HTMLInputElement = comp.nativeElement.querySelector("#" + id);
+         return [el.title, el.labels[0].title];
+      };
+      const narrow = "_#(js:Drops this cell when the title is too narrow for all its columns. The last such cell goes first.)";
+      const fill = "_#(js:On: the box fills the whole cell. Off: it fits around the text.)";
+      expect(hover("rich-title-hide-narrow")).toEqual([narrow, narrow]);
+      expect(hover("rich-title-fill")).toEqual([fill, fill]);
+   });
+
    it("fill the cell sets the flag", () => {
       create();
       check("rich-title-box", true);
@@ -195,7 +208,8 @@ describe("RichTitleCellPane", () => {
       expect(box.disabled).toBe(false);
       expect(box.checked).toBe(false);
       expect(box.labels[0].textContent.trim()).toBe("_#(js:Wrap, up to 2 lines)");
-      expect(box.closest("span").hasAttribute("title")).toBe(false);
+      expect(box.closest("span").getAttribute("title")).toBe("_#(js:A too-long line breaks onto a second line, and the row grows to fit it. A fixed-height row too short for two lines keeps one.)");
+      expect(box.title).toBe("_#(js:A too-long line breaks onto a second line, and the row grows to fit it. A fixed-height row too short for two lines keeps one.)");
    });
 
    it("Wrap is disabled with the tooltip outside a fill column and keeps a stored true", () => {

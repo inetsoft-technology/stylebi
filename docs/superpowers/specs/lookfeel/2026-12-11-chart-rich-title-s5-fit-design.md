@@ -238,8 +238,9 @@ full formatted value, never the compact form, and a wrapped run's whole text. Ru
 (fitting is about width, like hide-when-narrow cells, which N17 includes).
 
 **C13. Dialog controls.**
-- Run pane, text runs only: checkbox "Value run: shrink to fit, never cut off" (the editor board's wording). Shown for
-  any text run wherever it sits; it has an effect only in a fill column.
+- Run pane, text runs only: checkbox "Shrink when narrow, never cut off" (first "Value run: shrink to fit, never cut
+  off", the editor board's wording), with a tooltip on the fit order. Shown for any text run wherever it sits; it
+  has an effect only in a fill column.
 - Cell pane, next to "Hide when narrow": checkbox "Wrap, up to 2 lines". Enabled only when the cell is in, or spans, a
   fill column; otherwise disabled with the tooltip "Only cells in a fill column wrap" (wrapped in a span, slice 2 R20),
   keeping any stored value.
@@ -303,7 +304,7 @@ the same break and row height as the painter, and clipping when the browser's fo
 | Layout | new wrap + fit class (C1, C3-C9) called where `ellipsize` is today; `RunContent` fields |
 | Height | `ChartVSAssemblyInfo` height at a width + cache (C10, C11); callers in `VSChartModel`, `VSUtil`, `VGraphPair`, `AbstractVSExporter`, `PDFVSExporter`, `SVGVSExporter`, `AnnotationVSUtil`, `VsToReportConverter` |
 | Draft | `RichTitleDraft(s)` + TS draft: `maxLines`, `valueRun`; ops clear `valueRun` on type change |
-| Dialog | run pane "Value run" (text runs); cell pane "Wrap, up to 2 lines" with fill-column enabling (C13) |
+| Dialog | run pane "Shrink when narrow, never cut off" (text runs); cell pane "Wrap, up to 2 lines" with fill-column enabling (C13) |
 
 ## 8. Verification
 

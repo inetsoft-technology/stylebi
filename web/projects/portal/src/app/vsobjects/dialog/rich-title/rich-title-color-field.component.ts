@@ -119,6 +119,8 @@ export class RichTitleColorField {
 
    private _color: string | null = null;
    @Input() nullLabel: string = "";
+   // what the null choice falls back to, on hover
+   @Input() nullTitle: string = null;
    @Input() label: string = null;
    @Input() role: "text" | "background" = "text";
    @HostBinding("attr.role") readonly hostRole = null;

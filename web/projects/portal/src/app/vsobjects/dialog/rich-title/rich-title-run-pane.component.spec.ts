@@ -495,11 +495,42 @@ describe("RichTitleRunPane", () => {
       expect(box).not.toBeNull();
       expect(box.checked).toBe(false);
       expect(box.labels[0].textContent.trim())
-         .toBe("_#(js:Value run: shrink to fit, never cut off)");
+         .toBe("_#(js:Shrink when narrow, never cut off)");
       symbolRun();
       expect(comp.nativeElement.querySelector("#rich-title-value-run")).toBeNull();
       badgeRun();
       expect(comp.nativeElement.querySelector("#rich-title-value-run")).toBeNull();
+   });
+
+   it("each option explains itself on hover, on its field and its label", () => {
+      const hover = (id: string): string[] => {
+         const el: HTMLInputElement = comp.nativeElement.querySelector("#" + id);
+         return [el.title, el.labels[0].title];
+      };
+      const comboHover = (id: string): string[] => {
+         const box: HTMLElement = comp.nativeElement.querySelector("#" + id);
+         return [box.querySelector("input").title, box.parentElement.querySelector("label").title];
+      };
+      const twice = (text: string) => [text, text];
+
+      create(d => d.cells[0].runs[0].hideWhenEmpty = true);
+      expect(comboHover("rich-title-driver")).toEqual(twice("_#(js:The number that highlight rules, Hide when empty and Auto symbols check, so the run can react to a value it doesn't show.)"));
+      expect(hover("rich-title-null-text")).toEqual(twice("_#(js:Shown in place of a missing value. Leave blank to show a dash.)"));
+      expect(hover("rich-title-value-run")).toEqual(twice("_#(js:For a key number. In a narrow Fill column, text after this run is cut first. Then the run shrinks, but not below the title font size, and a number of 1,000 or more takes a short form such as 4.82M.)"));
+      expect(hover("rich-title-hide-empty")).toEqual(twice("_#(js:Hides the run when its Driver, or its value if there is no Driver, is missing, NaN or infinite. A line or cell left empty takes no space.)"));
+      expect(hover("rich-title-break")).toEqual(twice("_#(js:Puts this run and the runs after it on the next line of the same cell.)"));
+      const inherit: HTMLButtonElement =
+         comp.nativeElement.querySelector("rich-title-color-field .rich-title-color-choice");
+      expect(inherit.textContent.trim()).toBe("_#(js:Inherit)");
+      expect(inherit.title).toBe("_#(js:Uses the cell box's text colour if it has one, otherwise the title's text colour.)");
+
+      symbolRun();
+      expect(hover("rich-title-shape")).toEqual(twice("_#(js:Auto follows the Driver: up above zero, down below zero, flat at zero or with no number.)"));
+
+      badgeRun("AUTO");
+      expect(comboHover("rich-title-leading-driver")).toEqual(twice("_#(js:The number the leading Auto symbol follows: up above zero, down below zero, flat at zero or with no number.)"));
+      expect(hover("rich-title-polarity")).toEqual(twice("_#(js:Whether a rise is good or bad. Choosing one sets up Better and Worse highlight rules that colour the badge.)"));
+      expect(hover("rich-title-state-word")).toEqual(twice("_#(js:Adds the matching rule's name after the badge's text, such as Better or Worse, so the state doesn't rely on colour alone.)"));
    });
 
    it("checking Value run sets it and emits changed", () => {

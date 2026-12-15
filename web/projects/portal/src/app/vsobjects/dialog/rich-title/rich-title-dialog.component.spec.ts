@@ -499,6 +499,8 @@ describe("RichTitleDialog", () => {
       settle();
       dialog.selectColumn(1);
       comp.detectChanges();
+      const width: HTMLSelectElement = comp.nativeElement.querySelector("#rich-title-column-width");
+      expect([width.title, width.labels[0].title]).toEqual(["_#(js:Auto: as wide as its widest cell. Fill: takes the room left over, where long text can be cut, shrunk or wrapped.)", "_#(js:Auto: as wide as its widest cell. Fill: takes the room left over, where long text can be cut, shrunk or wrapped.)"]);
       dialog.setColumnWidth(1, "FILL");
       dialog.setColumnAlign(1, "CENTER");
       expect(dialog.draft.columns[1]).toEqual({ width: "FILL", align: "CENTER" });
@@ -913,11 +915,13 @@ describe("RichTitleDialog", () => {
       comp.detectChanges();
       const auto: HTMLInputElement = comp.nativeElement.querySelector("#rich-title-row-auto");
       expect(auto.checked).toBe(true);
+      expect([auto.title, auto.labels[0].title]).toEqual(["_#(js:On: the row is as tall as its tallest cell. Off: it keeps the height you set, which can cut off text.)", "_#(js:On: the row is as tall as its tallest cell. Off: it keeps the height you set, which can cut off text.)"]);
       auto.checked = false;
       auto.dispatchEvent(new Event("change"));
       comp.detectChanges();
       expect(dialog.draft.rows[0].height).toBeGreaterThanOrEqual(1);
       const align: HTMLSelectElement = comp.nativeElement.querySelector("#rich-title-row-valign");
+      expect([align.title, align.labels[0].title]).toEqual(["_#(js:Baseline lines up the first line of text across the row's cells, even when their font sizes differ.)", "_#(js:Baseline lines up the first line of text across the row's cells, even when their font sizes differ.)"]);
       expect(Array.from(align.options).map(o => o.value))
          .toEqual(["BASELINE", "START", "CENTER", "END"]);
       expect(Array.from(align.options).map(o => o.textContent.trim())).toEqual([

@@ -19,8 +19,10 @@
   <div class="rich-title-section-label">_#(js:Row) {{row + 1}}</div>
   <div class="form-check">
     <input class="form-check-input" type="checkbox" id="rich-title-row-auto"
+      title="_#(js:On: the row is as tall as its tallest cell. Off: it keeps the height you set, which can cut off text.)"
       [checked]="rowDraft.height === 0" (change)="setAuto($any($event.target).checked)">
-    <label class="form-check-label" for="rich-title-row-auto">_#(js:Auto height)</label>
+    <label class="form-check-label" for="rich-title-row-auto"
+      title="_#(js:On: the row is as tall as its tallest cell. Off: it keeps the height you set, which can cut off text.)">_#(js:Auto height)</label>
   </div>
   @if (rowDraft.height !== 0) {
     <div class="shell-form-row--field">
@@ -32,13 +34,15 @@
   <div class="shell-form-row--field">
     <div class="form-floating">
       <select class="form-control" id="rich-title-row-valign"
+        title="_#(js:Baseline lines up the first line of text across the row's cells, even when their font sizes differ.)"
         (change)="setVAlign($any($event.target).value)">
         <option value="BASELINE" [selected]="rowDraft.vAlign === 'BASELINE'">_#(js:Baseline)</option>
         <option value="START" [selected]="rowDraft.vAlign === 'START'">_#(js:Top)</option>
         <option value="CENTER" [selected]="rowDraft.vAlign === 'CENTER'">_#(js:Center)</option>
         <option value="END" [selected]="rowDraft.vAlign === 'END'">_#(js:Bottom)</option>
       </select>
-      <label for="rich-title-row-valign">_#(js:Vertical alignment)</label>
+      <label for="rich-title-row-valign"
+        title="_#(js:Baseline lines up the first line of text across the row's cells, even when their font sizes differ.)">_#(js:Vertical alignment)</label>
     </div>
   </div>
   <button type="button" class="btn btn-default btn-sm" [disabled]="!canDelete"

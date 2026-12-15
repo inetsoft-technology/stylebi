@@ -194,6 +194,9 @@ describe("RichTitleColorField", () => {
          "_#(js:Inherit)", "_#(js:Good)", "_#(js:Bad)", "_#(js:Warning)", "_#(js:Neutral)",
          "_#(js:Muted)", "_#(js:Custom colour)…", "_#(js:Series)"]);
       const series = button("_#(js:Series)");
+      expect(series.title)
+         .toBe("_#(js:Colours the run like one of the chart's series, so the word matches the legend.)");
+      expect(button("_#(js:Inherit)").hasAttribute("title")).toBe(false);
       expect(series.hasAttribute("aria-pressed")).toBe(false);
       expect(series.getAttribute("aria-expanded")).toBe("false");
       expect(series.hasAttribute("aria-controls")).toBe(false);

@@ -17,7 +17,8 @@
 -->
 <div class="d-flex flex-wrap align-items-center gap-2" role="group" [attr.aria-label]="label">
   <button type="button" class="btn btn-sm btn-outline-secondary rich-title-color-choice"
-    [class.active]="isNull" [attr.aria-pressed]="isNull" (click)="chooseNull()">{{nullLabel}}</button>
+    [class.active]="isNull" [attr.aria-pressed]="isNull" [attr.title]="nullTitle"
+    (click)="chooseNull()">{{nullLabel}}</button>
   @for (name of toneNames; track name) {
     <button type="button" class="btn btn-sm btn-outline-secondary rich-title-color-choice"
       [class.active]="isToneSelected(name)" [attr.aria-pressed]="isToneSelected(name)"
@@ -35,6 +36,7 @@
       [class.active]="isSeries" [disabled]="!hasSeriesList"
       [attr.aria-expanded]="hasSeriesList ? seriesOpen : null"
       [attr.aria-controls]="seriesOpen && hasSeriesList ? listId : null"
+      title="_#(js:Colours the run like one of the chart's series, so the word matches the legend.)"
       (click)="toggleSeries()">_#(js:Series)</button>
   }
 </div>
