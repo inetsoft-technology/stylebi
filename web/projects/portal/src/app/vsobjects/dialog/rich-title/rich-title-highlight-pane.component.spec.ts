@@ -38,8 +38,7 @@ import { TONES } from "./rich-title-test-tones";
 
 const LESS_THAN = 3;
 const GREATER_THAN = 4;
-const C11 = "_#(js:Thresholds can read parameters and other objects. " +
-   "To compare with this chart's data, put it in the Driver.)";
+const C11 = "_#(js:Thresholds can read parameters and other objects. To compare with this chart's data, put it in the Driver.)";
 const RULE_CAP = "_#(js:A run can have at most 8 rules.)";
 
 @Component({ selector: "vs-condition-dialog", template: "" })

@@ -273,8 +273,7 @@ describe("RichTitleDialog", () => {
    });
 
    it("shows the sample note only when the server says so", () => {
-      const note = "_#(js:This chart's data is a sample in the composer; totals here, and in " +
-         "expressions reading other tables, can differ in the viewer.)";
+      const note = "_#(js:This chart's data is a sample in the composer; totals here, and in expressions reading other tables, can differ in the viewer.)";
       create();
       settle();
       expect(text()).not.toContain(note);
@@ -796,8 +795,7 @@ describe("RichTitleDialog", () => {
    });
 
    describe("a script that sets the title", () => {
-      const NOTE = "_#(js:This chart's script sets the title, but the title run is gone or is " +
-         "a symbol, so the script's text isn't shown.)";
+      const NOTE = "_#(js:This chart's script sets the title, but the title run is gone or is a symbol, so the script's text isn't shown.)";
 
       function withTitleRun(type: "text" | "symbol" | "badge"): RichTitleDraft {
          const draft = fixture();
