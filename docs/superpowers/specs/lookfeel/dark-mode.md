@@ -18,7 +18,7 @@ This is the single place dark-mode decisions are recorded. See "Relationship to 
 
 ## Two surfaces
 
-| | Shell (portal converted; composer-only surfaces are phase 2, not started) | Designed dashboards |
+| | Shell (portal converted; composer converted, phase 2 failures open: see Status) | Designed dashboards |
 |---|---|---|
 | What it is | Navigation, panels, dialogs, lists, forms | Charts, tables, KPIs, selection, calendar, titles |
 | Selected by | A `shell-dark` class on `<html>`, written by the server | The assembly's `VizMark` |
@@ -104,15 +104,15 @@ The viewer's Print button is a server PDF export
 like any export. The portal styles contain no `@media print` rules: browser printing of a dark shell
 drops the backgrounds and darkens light text by default (Chrome), which stays readable.
 
-## Shell dark (portal converted, composer-only surfaces phase 2; hidden behind `portal.shellDark`)
+## Shell dark (portal and composer converted, phase 2 failures open; hidden behind `portal.shellDark`)
 
 **Implementation phases, not release phases:** phase 1 is the portal, phase 2 is the composer. Shell
 dark is not released until **both** are complete. Until then only engineers and testers see it, behind
 the hidden setting described under Rollout, and they should expect a half-finished product.
 
 `viz-shell-dark` on `<body>` switches viz tokens only (org Dark Mode for dashboards). Shell dark is
-separate: it darkens the shell chrome, the portal's now and the composer's when phase 2 is done, and
-leaves dashboards to their own mark.
+separate: it darkens the shell chrome, the portal's and the composer's, and leaves dashboards to
+their own mark.
 
 How it works (Feature #80673):
 
@@ -121,7 +121,7 @@ How it works (Feature #80673):
   `:root.shell-dark` or `:where(.shell-dark)`, and component styles read dark-only roles (below). The
   login page (which loads `global.css` but no component styles) and the workspace chooser (which
   loads neither) are server pages, so `login.css` and `layout.css` carry their own dark rules, scoped
-  the same way. The dark rules apply only under the class. Seven both-shell changes shipped with this
+  the same way. The dark rules apply only under the class. Eight both-shell changes shipped with this
   work and are not gated by it: the New Data Source cards (#8277), the hover consistency pass (one
   hover language, see shell-design-spec.md), the composer's selection indicators (PR8: handles,
   the selection and layout outlines and the authoring marquee use one content-independent two-tone
@@ -156,7 +156,12 @@ How it works (Feature #80673):
   guides (PR12: the lines drawn while an object is dragged in the dashboard, print and device
   panes take one palette colour, readable on light and dark dashboards; the colour is a single
   token, `--inet-composer-snap-guide`, so it can be changed; the same in both shells, 2px, with no
-  ring; custom-theme pages keep the old colour); everything else in a light shell is unchanged.
+  ring; custom-theme pages keep the old colour), and the worksheet editor's endpoint discs (PR17,
+  approved by the owner on 2026-12-14: the join and concatenation discs and the union, intersect and
+  minus icons return to teal on their own role, `--inet-graph-endpoint-color`, `#105E5A` in light, as
+  main and the classic look draw them, and `#4FB3BC` in dark, where the glyph on a teal or hovered
+  disc is dark; the portal's Data pages draw the same discs; hover stays orange, invalid and indeterminate
+  discs stay red); everything else in a light shell is unchanged.
 - **Resolved on the server** by `ShellDarkMode.isDark()`, called from `HomePageController`: a custom
   theme is never dark; then the user's `UserEnv` `shellAppearance` (`light` / `dark`; honored, but no
   UI writes it yet); then `portal.shellDark`, org scoped with the site value as fallback, default
@@ -217,8 +222,46 @@ widgets and the named symptoms (table header hover/sort, calendar day-of-week ro
 placeholder), plus one hover language across the shell. Verified with an axe contrast and
 light-bleed sweep over the portal, content parity, and a pixel diff of the light shell against a
 build without the feature; the results are summarized in the descriptions of #8420 and the hover
-consistency PR. The composer's own surfaces (phase 2) have not started: the composer already gets
-the class, and the dialogs and widgets it shares with the portal are converted.
+consistency PR.
+
+The composer (phase 2) is converted, PR8-PR18, by module:
+
+- canvas feedback, both shells: selection (PR8), drop (PR9), resize and move (PR10), authoring
+  overlays that follow the dashboard (PR11), snap guides and the in-place text editor (PR12);
+- binding and format colours (PR13), dark shell only;
+- chart-type icons and gauge-face thumbnails (PR14, and #9565's selected chart-type card), dark only;
+- the VS wizard's icons, "Click to Add" and object frame (PR15), dark only;
+- the Table Style editor's preview, as content on a card (PR16), dark only;
+- the worksheet editor (PR17): endpoint discs teal in both shells; dimmed nodes and the database
+  query dialog in dark;
+- shared widgets (PR18), dark only: the AI assistant panel, the Darcula script theme, the colour
+  palette edge, the console icons and the colour scope toggle.
+
+Phase 2: end-of-phase check run on `8e7cb7df81`; 22 failures open (15 in PR19a, 7 owner-pending
+with the AI vendor), 522 rows at 1x and 2x. PR19a takes the drag ghost over a dark-marked
+dashboard, the calendar month title, and the state chip funnel and popover close glyph; the vendor
+takes the AI Assistant chat body (the app's own panel frame and title strip are dark). PR19a changes
+this line when they close. PR19 fixed the classic viewer toolbar and the classic wizard mini-toolbar
+in the dark shell; classic mini-toolbars in dashboard content keep their light look. The fixed
+surfaces were re-captured on `bd24c87031` and `0664fd0c12`. The error page card is PR20's, listed
+and not counted. The feature is still behind `portal.shellDark` and isn't released until PR20-PR22.
+
+- Parity: the viewer renders the same in both shells.
+- Pass exceptions: decision 4 (#81984's grey text on a selected row, 3.91; disabled controls;
+  placeholder text is not exempt), and values a merged PR accepted, listed in its body. A value
+  under the line is written "accepted: <reason>".
+- Unmeasured (not a pass): the AI message styles; light Eclipse live (its static proof holds); 26 of
+  the re-capture's targets still unreached, named in PR19's body; transient frames the sweep doesn't
+  keep. No check yet measures ordinary control edges and fills against 1.4.11; their accepted
+  values are carried on the PR bodies' evidence.
+- Owner-pending: Shell-wide b, the input and default-button borders (1.65 / 1.50), the inline
+  Calculation input borders (2.09), the shelf-tile swatch ring (1.65) and the selected fill where it
+  is the only cue (1.70), for PR19b; the server's default calendar title colour (a Draft 1 row).
+- Follow-ups: each PR's Known limits in its body, and the light-only rows of Draft 1 (unfiled).
+- Still owed: PR19b, the control-border token (`#888379` light, `#7E7984` dark) and the 1.4.11
+  edge-and-fill check; then PR20, the light error, signup and restricted pages and the stale cookie;
+  PR21, the Preferences Appearance; PR22, the EM control, the lock, the release note and the
+  before-release check.
 
 **PR7 palette** (Feature #80673; decisions and reasoning in
 [2026-11-20-shell-palette-pr7-decisions.md](2026-11-20-shell-palette-pr7-decisions.md)):
@@ -249,8 +292,9 @@ Build order:
    binding, format panels, the VS wizard, and the worksheet editor. Many dialogs and widgets are
    shared with the portal, so phase 1 converts part of the composer too.
 
-While the phases are in progress, the composer may look wrong or light next to a dark portal. That
-is expected for testers and is not a release state.
+Until phase 2's open failures close (PR19a, the AI vendor) and PR19b lands, a few composer surfaces
+may still look wrong or light next to a dark portal (see Status). That is expected for testers and
+is not a release state.
 
 ## Deferred
 
