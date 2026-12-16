@@ -1197,6 +1197,23 @@ describe("MiniToolbar rendered - rich title lane strip", () => {
       expect(window.getComputedStyle(pill).opacity).toBe("0");
    });
 
+   it("gives the marker the strip's backdrop, light and dark, and a gap before the revealed pill", async () => {
+      await renderRichLane(false, { leadingItems: [ownState] });
+      const styleText = Array.from(document.querySelectorAll("style"))
+         .map(s => s.textContent)
+         .join("\n");
+      const marker = "\\.mini-toolbar--rich-lane[^{},]*\\.mini-toolbar-leading[^{},.]*\\{[^}]*";
+
+      expect(styleText).toMatch(new RegExp(marker + "background-color:\\s*var\\(--inet-shell-surface-default\\)"));
+      expect(styleText).toMatch(new RegExp(marker + "border:\\s*1px solid var\\(--inet-default-border-color\\)"));
+      expect(styleText).toMatch(new RegExp(marker + "border-radius:\\s*var\\(--inet-radius-xl\\)"));
+      expect(styleText).toMatch(new RegExp(marker + "height:\\s*26px"));
+      expect(styleText).toMatch(new RegExp("\\.viz-dark[^{},]*" + marker +
+         "background-color:\\s*var\\(--inet-viz-surface-dark\\)[^}]*border-color:\\s*var\\(--inet-viz-hairline-dark\\)"));
+      expect(styleText).toMatch(new RegExp("\\.mini-toolbar--has-leading\\.mini-toolbar--rich-lane" +
+         "[^{},]*\\.mini-toolbar-container[^{},]*\\{[^}]*margin-left:\\s*var\\(--inet-space-2\\)"));
+   });
+
    it("with a marker, the pill leaves the flow at rest and rejoins it on every reveal", async () => {
       await renderRichLane(false, { leadingItems: [ownState] });
       const styleText = Array.from(document.querySelectorAll("style"))

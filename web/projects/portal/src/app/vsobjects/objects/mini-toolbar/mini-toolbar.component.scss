@@ -446,9 +446,13 @@
   align-items: flex-start;
 }
 
-.mini-toolbar--has-leading.mini-toolbar--anchored .mini-toolbar-container,
-.mini-toolbar--has-leading.mini-toolbar--rich-lane .mini-toolbar-container {
+.mini-toolbar--has-leading.mini-toolbar--anchored .mini-toolbar-container {
   margin-left: 0;
+}
+
+// a rich lane's revealed pill keeps clear of the marker's backdrop; MiniToolbar.measurePill counts it
+.mini-toolbar--has-leading.mini-toolbar--rich-lane .mini-toolbar-container {
+  margin-left: var(--inet-space-2);
 }
 
 // At rest the strip is transparent, but its resident kebab still took layout width, so the marker
@@ -519,6 +523,31 @@
 
 :host-context(.viz-dark) .mini-toolbar-leading .mini-toolbar-leading-item:not(.mini-toolbar-leading-warning) {
   color: var(--inet-viz-text-dark);
+}
+
+// On a rich lane the marker sits over row 1, so it takes the strip's backdrop and button height.
+// Not clipped: the states popover and the focus ring draw outside it.
+.mini-toolbar--rich-lane .mini-toolbar-leading {
+  height: 26px; // the strip's height
+  background-color: var(--inet-shell-surface-default);
+  border: 1px solid var(--inet-default-border-color);
+  border-radius: var(--inet-radius-xl);
+
+  .mini-toolbar-leading-item {
+    height: 100%;
+    border-radius: calc(var(--inet-radius-xl) - 1px);
+
+    // the strip's glyph offset
+    i {
+      position: relative;
+      top: 1px;
+    }
+  }
+}
+
+:host-context(.viz-dark) .mini-toolbar--rich-lane .mini-toolbar-leading {
+  background-color: var(--inet-viz-surface-dark);
+  border-color: var(--inet-viz-hairline-dark);
 }
 
 .mini-toolbar--has-leading .mini-toolbar-bottom {

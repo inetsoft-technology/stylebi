@@ -491,7 +491,7 @@ describe("MiniToolbar kebab split (Step 8)", () => {
          expect(observed).toEqual([]);
       });
 
-      it("adds the state marker's width to the pill's, as both show on reveal", () => {
+      it("adds the state marker's width and the gap before the pill, as both show on reveal", () => {
          const fixture = pillHost(true);
          fixture.componentInstance.leadingItems = [
             { id: "states", icon: "filter-active-icon", tooltip: "Brush: Region = North",
@@ -501,18 +501,19 @@ describe("MiniToolbar kebab split (Step 8)", () => {
          const pill = fixture.nativeElement.querySelector(".mini-toolbar-container");
          const lead = fixture.nativeElement.querySelector(".mini-toolbar-leading");
          Object.defineProperty(pill, "offsetWidth", { configurable: true, value: 72 });
-         Object.defineProperty(lead, "offsetWidth", { configurable: true, value: 26 });
+         Object.defineProperty(lead, "offsetWidth", { configurable: true, value: 28 });
+         pill.style.marginLeft = "4px";
 
          expect(observed.map(o => o.target)).toEqual([pill, lead]);
          observed[0].callback();
-         expect(fixture.componentInstance.widths).toEqual([98]);
+         expect(fixture.componentInstance.widths).toEqual([104]);
 
-         // the marker goes when its states are cleared
+         // the marker goes when its states are cleared, and the gap with it
          fixture.componentInstance.leadingItems = [];
          fixture.detectChanges();
          expect(observed.map(o => o.target)).toEqual([pill]);
          observed[0].callback();
-         expect(fixture.componentInstance.widths).toEqual([98, 72]);
+         expect(fixture.componentInstance.widths).toEqual([104, 72]);
          fixture.destroy();
       });
 

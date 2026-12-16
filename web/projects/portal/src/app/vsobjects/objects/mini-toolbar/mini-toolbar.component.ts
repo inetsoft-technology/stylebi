@@ -89,8 +89,8 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
    statesOpen: boolean = false;
    // Set by the host when the title lane holds a rich title, so the kebab stays in the hover strip.
    @Input() richTitleLane: boolean = false;
-   // A rich lane's revealed strip width, the state marker's plus the pill's, measured as laid out;
-   // both are laid out at rest, so this is their width on reveal
+   // A rich lane's revealed strip width: the state marker, the gap and the pill, measured as laid
+   // out; all are laid out at rest, so this is their width on reveal
    @Output() pillWidthChange = new EventEmitter<number>();
    @ViewChild("pill") set pill(ref: ElementRef<HTMLElement>) {
       this.pillElement = ref?.nativeElement ?? null;
@@ -281,7 +281,11 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
    }
 
    private measurePill(): void {
-      const width = (this.pillElement?.offsetWidth ?? 0) + (this.leadElement?.offsetWidth ?? 0);
+      const lead = this.leadElement?.offsetWidth ?? 0;
+      // with a marker, the pill's left margin is the gap between them
+      const gap = lead > 0 && this.pillElement ?
+         parseFloat(getComputedStyle(this.pillElement).marginLeft) || 0 : 0;
+      const width = (this.pillElement?.offsetWidth ?? 0) + lead + gap;
 
       if(width > 0 && width !== this.pillWidth) {
          this.pillWidth = width;
