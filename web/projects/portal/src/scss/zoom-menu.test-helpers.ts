@@ -21,6 +21,17 @@
  * display declaration of global.scss (Bootstrap's included), so a rendered menu is checked against the
  * shipped cascade: a later, stronger display on the items fails the layout tests. The tests run from web/ (ng run
  * portal:test-tl or vitest), so paths start at the working directory, not at the bundled spec.
+ *
+ * Only display is checked. A rule that keeps the items flex but moves the label (justify-content, gap,
+ * flex-direction, or hiding the gutter) passes here; the live capture measures the label's start.
+ *
+ * Two limits of the cascade here, each of which can pass a menu a browser breaks:
+ * - jsdom 29 ranks a rule by the strongest selector in its list, not by the one that matched, so a flex rule
+ *   grouped with a stronger selector can outrank a display rule the browser would apply instead;
+ * - @media and @supports blocks are flattened (their rules always apply), so a display set at some widths
+ *   only counts at every width.
+ * Neither occurs in global.scss today: the zoom flex rule is a lone selector, and no conditional block sets
+ * display on .dropdown-item.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -101,9 +112,9 @@ export function mountInFixedDropdown(menu: HTMLElement): () => void {
 }
 
 /**
- * The layout every zoom item must have (R1, owner memo r2): a flex row whose only children are the
- * gutter (::before) and the label text, so the label starts at the gutter's end with no whitespace
- * width in between. Returns the failures, one line each.
+ * Checks what R1 (owner memo r2) needs of every zoom item and jsdom can see: its computed display is
+ * flex, and it holds no child element, only the label text (the gutter is its ::before). It does not
+ * check where the label starts. Returns the failures, one line each.
  */
 export function zoomItemLayoutFailures(items: HTMLElement[]): string[] {
    return items.flatMap(el => {

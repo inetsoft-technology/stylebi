@@ -48,14 +48,14 @@ import {
    makeJoinGraphModel,
 } from "./physical-graph-pane.component.test-helpers";
 
+// removes the stamped menu after each test, also when an assertion failed
+let cleanup: () => void = null;
+
 afterEach(() => {
    cleanup?.();
    cleanup = null;
    vi.restoreAllMocks();
 });
-
-// removes the stamped menu after each test, also when an assertion failed
-let cleanup: () => void = null;
 
 async function renderPane(scale: number) {
    const result = await render(PhysicalGraphPane, {
@@ -80,6 +80,8 @@ async function renderPane(scale: number) {
    expect(zoomButton, "the zoom toolbar button").toBeTruthy();
 
    const view = zoomButton.injector.get(FixedDropdownDirective).fixedDropdown.createEmbeddedView({});
+   // destroyed after the test even if the menu check below fails
+   cleanup = () => view.destroy();
    view.detectChanges();
    const menu = (view.rootNodes as Node[]).find((n): n is HTMLElement =>
       n instanceof HTMLElement && n.classList.contains("zoom-menu"));
