@@ -680,9 +680,13 @@ public class IdentityService {
             User user = eprovider.getUser(identityId);
             String userOrgId = user != null ? user.getOrganizationID() :
                identityId.orgID != null ? identityId.orgID : Organization.getDefaultOrganizationID();
+            // Bug #83638, read before the user is removed: removing the user makes the
+            // authorization provider strip its grants, which hides that it was the only grantee
+            List<RemovedResource> userOnlyResources = findUserOnlyResources(identityId);
             removeIdentity(eprovider, identity, userOrgId, () -> eprovider.removeUser(identityId));
             //delete user identityId inside of permissions
             updateIdentityPermissions(type, identityId, null, identityId.orgID, identityId.orgID,true);
+            removeUserOnlyResources(userOnlyResources);
             removeUserScopedAssets(identity);
             UserEnv.removeUser(identityId);
             AutoSaveUtils.deleteUserAutoSaveFiles(identityId);
@@ -1247,6 +1251,8 @@ public class IdentityService {
          // tasks. Remove it again and, if that succeeds, run the cleanup that was skipped
          String memberOrgId = null;
          boolean removed = false;
+         List<RemovedResource> userOnlyResources = type == Identity.USER ?
+            findUserOnlyResources(id) : List.of();
 
          try {
             if(type == Identity.USER) {
@@ -1289,7 +1295,7 @@ public class IdentityService {
          try {
             OrganizationManager.runInOrgScope(orgID, () -> {
                if(removedHere) {
-                  cleanUpDroppedMember(id, type, cleanupOrgId);
+                  cleanUpDroppedMember(id, type, cleanupOrgId, userOnlyResources);
                }
                // Bug #77964, the member was already gone, so the delete failed after the removal
                // or the removal completed after it failed. Its permissions are cleaned up only if
@@ -1337,7 +1343,9 @@ public class IdentityService {
     * with the same name was administered by the old grantee. Each step is guarded, so one failure
     * does not skip the rest.
     */
-   private void cleanUpDroppedMember(IdentityID id, int type, String orgId) {
+   private void cleanUpDroppedMember(IdentityID id, int type, String orgId,
+                                     List<RemovedResource> userOnlyResources)
+   {
       Identity identity = new DefaultIdentity(id, type);
       cleanUpRemovedIdentity(identity, orgId);
       // like the delete, a user's permissions are updated under the organization of its id
@@ -1345,6 +1353,7 @@ public class IdentityService {
       runCleanupStep("permissions", id,
                      () -> updateIdentityPermissions(type, id, null, permissionOrgId,
                                                      permissionOrgId, true));
+      runCleanupStep("user-only resources", id, () -> removeUserOnlyResources(userOnlyResources));
 
       if(type == Identity.USER) {
          runCleanupStep("user-scoped assets", id, () -> removeUserScopedAssets(identity));
@@ -4926,6 +4935,118 @@ public class IdentityService {
       for(RemovedResource resource : selfResources) {
          removeSelfResource(resource);
       }
+   }
+
+   /**
+    * Bug #83638, removes the resources found by {@link #findUserOnlyResources}, after the user
+    * was removed and {@link #updateIdentityPermissions} ran. A resource whose permission is
+    * already gone was removed by it, for an authorization provider that does not strip the
+    * grants of a removed user itself.
+    */
+   private void removeUserOnlyResources(List<RemovedResource> resources) {
+      for(RemovedResource resource : resources) {
+         try {
+            if(resource.provider().getPermission(resource.type(), resource.path(),
+                                                 resource.orgId()) == null)
+            {
+               continue;
+            }
+         }
+         catch(RuntimeException e) {
+            LOG.warn("Failed to read the permission of {} {}", resource.type(), resource.path(), e);
+         }
+
+         // the user is already removed, so one failing resource must not stop the rest
+         try {
+            removeSelfResource(resource);
+         }
+         catch(RuntimeException e) {
+            LOG.warn("Failed to remove the resource {} of the deleted user", resource.path(), e);
+         }
+      }
+   }
+
+   /**
+    * Bug #83638, finds the resources that a user to delete alone was granted, and that are
+    * removed with the user: the resources of a self organization user, and the session working
+    * copies. It must run before the user is removed from the authentication provider, because
+    * the authorization provider then strips the user from every permission, and the blank
+    * permission that is left no longer shows who it belonged to.
+    */
+   private List<RemovedResource> findUserOnlyResources(IdentityID user) {
+      List<RemovedResource> resources = new ArrayList<>();
+
+      try {
+         boolean selfOrg = Tool.equals(user.getOrgID(), Organization.getSelfOrganizationID());
+
+         for(AuthorizationProvider aprovider :
+            securityEngine.getAuthorizationChain().get().getProviders())
+         {
+            List<Tuple4<ResourceType, String, String, Permission>> permissions;
+
+            try {
+               permissions = aprovider.getPermissions();
+            }
+            catch(UnsupportedOperationException e) {
+               continue;
+            }
+
+            for(Tuple4<ResourceType, String, String, Permission> entry : permissions) {
+               String resourceOrgID = entry.getSecond();
+               String path = entry.getThird();
+               Permission permission = entry.getForth();
+
+               if(permission == null || resourceOrgID == null || Tool.isEmptyString(path) ||
+                  !Tool.equals(resourceOrgID, user.getOrgID()) ||
+                  !selfOrg &&
+                     !ManagedFolderPolicy.get().isSessionWorkingCopyPath(entry.getFirst(), path))
+               {
+                  continue;
+               }
+
+               if(isOnlyGrantee(permission, user)) {
+                  resources.add(new RemovedResource(aprovider, entry.getFirst(), path,
+                                                    resourceOrgID));
+               }
+            }
+         }
+      }
+      catch(RuntimeException e) {
+         LOG.warn("Failed to find the resources that only the deleted user {} was granted, " +
+                  "they may be kept", user, e);
+      }
+
+      return resources;
+   }
+
+   /**
+    * Determines if removing the user from a permission leaves it blank, and the permission is
+    * not blank now.
+    */
+   private boolean isOnlyGrantee(Permission permission, IdentityID user) {
+      boolean granted = false;
+
+      for(ResourceAction action : ResourceAction.values()) {
+         for(Permission.PermissionIdentity grant : permission.getAllUserGrants(action)) {
+            if(Tool.equals(grant.getName(), user.name) &&
+               Tool.equals(grant.getOrganizationID(), user.orgID))
+            {
+               granted = true;
+            }
+            else {
+               return false;
+            }
+         }
+
+         if(!permission.getGrants(action, Identity.ROLE, null).isEmpty() ||
+            !permission.getGrants(action, Identity.GROUP, null).isEmpty() ||
+            !permission.getGrants(action, Identity.ORGANIZATION, null).isEmpty())
+         {
+            return false;
+         }
+      }
+
+      return granted;
    }
 
    private record RemovedResource(AuthorizationProvider provider, ResourceType type, String path,
