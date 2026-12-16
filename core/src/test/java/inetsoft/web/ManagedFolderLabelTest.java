@@ -33,7 +33,9 @@ import inetsoft.uql.asset.*;
 import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.util.IndexedStorage;
 import inetsoft.web.admin.content.repository.*;
-import inetsoft.web.admin.schedule.ScheduleTaskFolderService;
+import inetsoft.web.admin.schedule.*;
+import inetsoft.web.admin.schedule.model.LabeledAssetEntryModel;
+import inetsoft.analytic.composition.ViewsheetService;
 import org.mockito.MockedStatic;
 import inetsoft.web.portal.controller.RepositoryTreeSearchController;
 import inetsoft.web.composer.model.TreeNodeModel;
@@ -266,6 +268,79 @@ class ManagedFolderLabelTest {
 
       policy.labelling = false;
       assertEquals(MANAGED, portalDataTreeLabels().get(MANAGED));
+   }
+
+   private Map<String, String> schedulePickerLabels() throws Exception {
+      SecurityEngine security = mock(SecurityEngine.class);
+      when(security.checkPermission(any(), any(ResourceType.class), anyString(),
+                                    any(ResourceAction.class)))
+         .thenReturn(true);
+      EMScheduleBatchActionController controller = new EMScheduleBatchActionController(
+         mock(AssetRepository.class), mock(ScheduleService.class), mock(ScheduleManager.class),
+         mock(ContentRepositoryTreeService.class), security, mock(ViewsheetService.class),
+         mock(ScheduleTaskActionServiceProxy.class), mock(EMScheduleTaskActionServiceProxy.class));
+      Map<AssetEntry, List<AssetEntry>> map = new HashMap<>();
+      map.put(wsFolder("/"), new ArrayList<>(Arrays.asList(
+         wsFolder(MANAGED), wsFolder(MANAGED + "x"))));
+      map.put(wsFolder(MANAGED), new ArrayList<>(List.of(wsFolder(MANAGED + "/chat"))));
+      @SuppressWarnings("unchecked")
+      List<LabeledAssetEntryModel> models = (List<LabeledAssetEntryModel>)
+         ReflectionTestUtils.invokeMethod(controller, "getWorksheetChildren", wsFolder("/"), map,
+                                          principal, null);
+      Map<String, String> labels = new HashMap<>();
+      collectPicker(models, labels);
+      return labels;
+   }
+
+   private static void collectPicker(List<LabeledAssetEntryModel> models, Map<String, String> out) {
+      for(LabeledAssetEntryModel model : models) {
+         out.put(model.entry().getPath(), model.label());
+         collectPicker(model.children(), out);
+      }
+   }
+
+   @Test
+   void scheduleWorksheetPickerLabelsTheManagedFolderOnly() throws Exception {
+      Map<String, String> labels = schedulePickerLabels();
+      assertEquals(LABEL, labels.get(MANAGED));
+      assertEquals("chat", labels.get(MANAGED + "/chat"));
+      assertEquals(MANAGED + "x", labels.get(MANAGED + "x"));
+
+      policy.labelling = false;
+      assertEquals(MANAGED, schedulePickerLabels().get(MANAGED));
+   }
+
+   private String emFolderNodeLabel(String path, AssetEntry stored) throws Exception {
+      ContentRepositoryTreeService service = new ContentRepositoryTreeService(
+         mock(SecurityProvider.class), mock(XRepository.class),
+         mock(ResourcePermissionService.class), mock(RepletRegistryService.class),
+         mock(ScheduleTaskFolderService.class), mock(MVManager.class),
+         mock(SecurityEngine.class), mock(ScheduleManager.class),
+         mock(DataSourceRegistry.class), mock(DashboardManager.class),
+         mock(IndexedStorage.class), mock(DashboardRegistryManager.class),
+         mock(LibManagerProvider.class), mock(RecycleBin.class),
+         mock(RepletRegistryManager.class));
+      IndexedStorage storage = mock(IndexedStorage.class);
+      when(storage.getKeys(any())).thenReturn(Set.of(stored.toIdentifier()));
+
+      try(MockedStatic<IndexedStorage> statics = mockStatic(IndexedStorage.class)) {
+         statics.when(IndexedStorage::getIndexedStorage).thenReturn(storage);
+         ContentRepositoryTreeNode node = ReflectionTestUtils.invokeMethod(
+            service, "getFolderNode", path, RepositoryEntry.WORKSHEET_FOLDER, (IdentityID) null);
+         assertEquals(path, node.path());
+         return node.label();
+      }
+   }
+
+   @Test
+   void emSingleFolderLookupLabelsTheManagedFolderOnly() throws Exception {
+      assertEquals(LABEL, emFolderNodeLabel(MANAGED, wsFolder(MANAGED)));
+      assertEquals(LABEL, emFolderNodeLabel(MANAGED, repoFolder(MANAGED)));
+      assertEquals("chat", emFolderNodeLabel(MANAGED + "/chat", wsFolder(MANAGED + "/chat")));
+      assertEquals(MANAGED + "x", emFolderNodeLabel(MANAGED + "x", wsFolder(MANAGED + "x")));
+
+      policy.labelling = false;
+      assertEquals(MANAGED, emFolderNodeLabel(MANAGED, wsFolder(MANAGED)));
    }
 
    @Test
