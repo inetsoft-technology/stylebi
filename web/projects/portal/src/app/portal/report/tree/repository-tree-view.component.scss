@@ -107,6 +107,16 @@
   }
 }
 
+// Modern visualization: 8px above the search field, the same as its 8px side gap. The field is 30px
+// tall, centred in a 32px row, so it already sits 1px inside the row's 4px margin; 3px more on top
+// makes the visible gap 8px. The toolbar grows by the same 3px, so the field and the toolbar buttons
+// stay centred on each other. The main look is unchanged when the switch is off.
+// !important: the global .repository-tree-toolbar rule sets the height with !important.
+:host-context(.viz-shell) .repository-tree-toolbar {
+  height: calc(var(--inet-toolbar-height-md) + 3px) !important;
+  padding-top: 3px;
+}
+
 input[type=text]::-ms-clear{
   display: none;
 }

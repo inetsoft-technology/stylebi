@@ -345,6 +345,25 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
          });
    }
 
+   /**
+    * True for the history band item that is the open dashboard or report.
+    */
+   isOpenEntry(entry: RepositoryEntry): boolean {
+      const open = this.selectedEntry;
+
+      if(!open || !entry) {
+         return false;
+      }
+
+      if(open.type === RepositoryEntryType.VIEWSHEET &&
+         entry.type === RepositoryEntryType.VIEWSHEET)
+      {
+         return !!open.entry && open.entry.identifier === entry.entry?.identifier;
+      }
+
+      return open.type === entry.type && open.path === entry.path;
+   }
+
    addRecentlyViewed(entry: RepositoryEntry): void {
       for(let i = 0; i < this.recentlyViewed.length; i++) {
          if(entry.path === this.recentlyViewed[i].path) {
