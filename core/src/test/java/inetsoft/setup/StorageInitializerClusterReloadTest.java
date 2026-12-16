@@ -18,6 +18,8 @@
 
 package inetsoft.setup;
 
+import ch.qos.logback.classic.LoggerContext;
+import ch.qos.logback.classic.util.ContextInitializer;
 import inetsoft.storage.*;
 import inetsoft.test.*;
 import inetsoft.util.ConfigurationContext;
@@ -30,6 +32,7 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.slf4j.LoggerFactory;
 import picocli.CommandLine;
 
 import java.io.File;
@@ -58,6 +61,18 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 @SreeHome
 @Tag("slow")
 class StorageInitializerClusterReloadTest {
+   /**
+    * {@link StorageInitializer#call()} resets the JVM-wide logback context and leaves the root
+    * logger at ERROR. Restore the test configuration so that the WARN events that later tests in
+    * the same fork capture from their loggers are not dropped (Bug #84342).
+    */
+   @AfterAll
+   static void restoreLogback() throws Exception {
+      LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
+      context.reset();
+      new ContextInitializer(context).autoConfig();
+   }
+
    @BeforeEach
    void setUp() {
       savedHome = ConfigurationContext.getContext().getHome();
