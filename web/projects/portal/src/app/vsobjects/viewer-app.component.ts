@@ -362,6 +362,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    @ViewChild("variableInputDialog") variableInputDialog: VariableInputDialog;
    @ViewChild("notifications") notifications: NotificationsComponent;
    @ViewChild("viewerToolbar") viewerToolbar: ElementRef;
+   @ViewChild(VSObjectContainer) vsObjectContainer: VSObjectContainer;
    @ViewChild("fileSelector") importExcelFileSelector: ElementRef<HTMLInputElement>;
    @ViewChild("scaleContainer") scaleContainer: ElementRef<HTMLInputElement>;
    @ViewChild("bookmarkDropdownBtn", { read: FixedDropdownDirective }) bookmarkDropdownBtn: FixedDropdownDirective;
@@ -1149,6 +1150,40 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       if(this.dataFreshness != null) {
          this.dataFreshnessSettled = true;
       }
+   }
+
+   /** Whether an enlarged component is showing that the toolbar can return to the dashboard. */
+   isMaxModeExitVisible(): boolean {
+      return this.maxMode && !!this.vsObjectContainer?.getExitableMaxModeObject();
+   }
+
+   /** Returns the enlarged component to the dashboard without closing the dashboard itself. */
+   exitMaxMode(): void {
+      this.vsObjectContainer?.exitActiveMaxMode();
+   }
+
+   /**
+    * Escape returns an enlarged component to the dashboard. It never closes the dashboard, and
+    * yields to anything that Escape should dismiss first: a dialog, a dropdown, a text field.
+    */
+   @HostListener("document:keydown.escape", ["$event"])
+   onEscapeExitMaxMode(event: KeyboardEvent): void {
+      if(event.defaultPrevented || !this.isMaxModeExitVisible()) {
+         return;
+      }
+
+      const target = event.target as HTMLElement;
+
+      if(target?.tagName == "INPUT" || target?.tagName == "TEXTAREA" ||
+         target?.tagName == "SELECT" || target?.isContentEditable ||
+         document.querySelector("ngb-modal-window, .modal.show, .dropdown-menu.show, " +
+                                ".cdk-overlay-pane, .fixed-dropdown"))
+      {
+         return;
+      }
+
+      event.preventDefault();
+      this.exitMaxMode();
    }
 
    @HostListener("keyup", ["$event"])
