@@ -17,19 +17,24 @@
  */
 
 /**
- * For the rendered Zoom menu specs (PR19b): the Zoom menu rules as global.scss compiles them, so a
- * rendered menu can be checked against the shipped layout rules. The tests run from web/ (ng run
+ * For the rendered Zoom menu specs (PR19b): the Zoom menu rules as global.scss compiles them, and every
+ * display declaration of global.scss (Bootstrap's included), so a rendered menu is checked against the
+ * shipped cascade: a later, stronger display on the items fails the layout tests. The tests run from web/ (ng run
  * portal:test-tl or vitest), so paths start at the working directory, not at the bundled spec.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { cwd, execPath } from "node:process";
 import { join } from "node:path";
-import postcss from "postcss";
+import postcss, { AtRule } from "postcss";
 
 let cached: string;
 
-/** The compiled global rules whose selector names a zoom menu class, as one style sheet. */
+/**
+ * The compiled global rules a zoom item's layout depends on, in their order, as one style sheet: the rules
+ * naming a zoom menu class whole, and the display declarations of every other rule. Conditional blocks are
+ * flattened, so a display set at some widths only counts too; print rules are left out.
+ */
 export function zoomMenuCss(): string {
    if(cached == null) {
       const web = cwd();
@@ -50,8 +55,21 @@ export function zoomMenuCss(): string {
 
       const rules: string[] = [];
       postcss.parse(css).walkRules(rule => {
+         const outer = rule.parent.type === "atrule" ? rule.parent as AtRule : null;
+
+         if(outer && (/keyframes$/.test(outer.name) || outer.name === "media" && /\bprint\b/.test(outer.params))) {
+            return;
+         }
+
          if(/zoom-(menu|option)/.test(rule.selector)) {
             rules.push(rule.toString());
+            return;
+         }
+
+         const display = rule.nodes.filter(n => n.type === "decl" && n.prop === "display");
+
+         if(display.length) {
+            rules.push(`${rule.selector} { ${display.map(d => d.toString()).join("; ")} }`);
          }
       });
 
@@ -61,13 +79,25 @@ export function zoomMenuCss(): string {
    return cached;
 }
 
-/** Adds the zoom menu rules to the test document; returns a function that removes them. */
+/** Adds the rules of zoomMenuCss() to the test document; returns a function that removes them. */
 export function installZoomMenuCss(): () => void {
    const style = document.createElement("style");
    style.setAttribute("data-zoom-menu-css", "");
    style.textContent = zoomMenuCss();
    document.head.appendChild(style);
    return () => style.remove();
+}
+
+/**
+ * Puts a menu stamped from its dropdown template in the document, inside the host element of the
+ * fixed dropdown that opens it, so rules scoped to that match; returns a function that removes it.
+ */
+export function mountInFixedDropdown(menu: HTMLElement): () => void {
+   const host = document.createElement("fixed-dropdown");
+   host.className = "fixed-dropdown";
+   host.appendChild(menu);
+   document.body.appendChild(host);
+   return () => host.remove();
 }
 
 /**

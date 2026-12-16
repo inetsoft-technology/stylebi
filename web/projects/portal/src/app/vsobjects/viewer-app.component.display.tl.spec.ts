@@ -36,7 +36,7 @@
  */
 
 import { By } from "@angular/platform-browser";
-import { installZoomMenuCss, zoomItemLayoutFailures } from "../../scss/zoom-menu.test-helpers";
+import { installZoomMenuCss, mountInFixedDropdown, zoomItemLayoutFailures } from "../../scss/zoom-menu.test-helpers";
 import { FixedDropdownDirective } from "../widget/fixed-dropdown/fixed-dropdown.directive";
 import { resetMocks, renderComponent } from "./viewer-app.test-fixtures";
 
@@ -720,7 +720,7 @@ describe("ViewerAppComponent — Zoom menu selected cue", () => {
    // R1 (owner memo r2): every item is a flex row of the gutter and its label, and the Custom row pads its
    // start by the item padding plus the same gutter, so Custom and the level labels share one start edge
    it("lays every item out as a flex row; the Custom row starts at the same edge", async () => {
-      const removeCss = installZoomMenuCss();
+      const cleanups = [installZoomMenuCss()];
 
       try {
          const { comp, fixture } = await renderComponent();
@@ -731,11 +731,12 @@ describe("ViewerAppComponent — Zoom menu selected cue", () => {
          const zoomButton = fixture.debugElement.queryAll(By.directive(FixedDropdownDirective))
             .find((de: any) => de.nativeElement.querySelector(".zoom-in-icon"));
          const view = zoomButton.injector.get(FixedDropdownDirective).fixedDropdown.createEmbeddedView({});
+         cleanups.push(() => view.destroy());
          view.detectChanges();
          const menu = (view.rootNodes as Node[]).find((n): n is HTMLElement =>
             n instanceof HTMLElement && n.classList.contains("zoom-menu"));
          // the template is stamped detached; computed styles need it in the document
-         document.body.appendChild(menu);
+         cleanups.push(mountInFixedDropdown(menu));
 
          const items = Array.from(menu.querySelectorAll(".dropdown-item")) as HTMLElement[];
          expect(items.length).toBe(9);
@@ -745,11 +746,9 @@ describe("ViewerAppComponent — Zoom menu selected cue", () => {
          const custom = menu.querySelector(".custom-zoom") as HTMLElement;
          expect(window.getComputedStyle(custom).getPropertyValue("padding-inline-start").replace(/\s+/g, " "))
             .toBe("calc(var(--bs-dropdown-item-padding-x) + 1.25rem)");
-         menu.remove();
-         view.destroy();
       }
       finally {
-         removeCss();
+         cleanups.reverse().forEach(fn => fn());
       }
    });
 });

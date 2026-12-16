@@ -763,6 +763,7 @@ const HAIR_FOCUS_D = "0 0 0 1px #F0A75A";
 const themedAs = (light: [string, string, string], dark: [string, string, string]): Cells =>
    ({ T1L: light[0], T2L: light[1], T3L: light[2], T1D: dark[0], T2D: dark[1], T3D: dark[2] });
 const DIVIDER_THEMED = themedAs([DIV_L, "blue", DIV_L], [DIV_D, "blue", DIV_D]);
+const CLEAR_THEMED = themedAs(["transparent", "transparent", "transparent"], ["transparent", "transparent", "transparent"]);
 const INPUT_THEMED = themedAs(["red", "blue", DIV_L], ["red", "blue", DIV_D]);
 const NONE_THEMED: Cells = { T1L: NONE, T2L: NONE, T3L: NONE, T1D: NONE, T2D: NONE, T3D: NONE };
 
@@ -1141,10 +1142,14 @@ describe("the control-border token in both shells (PR19b)", () => {
             ...check(`A-def ${s}`, border(`A-def-${s}`), { LC: "#105E5A" }),
             ...check(`content A-sec ${s}`, border(`c-A-sec-${s}`), { L: DIV_L, D: DIV_L, LC: "#0A3D3B", DC: DIV_L }),
             ...check(`content A-def ${s}`, border(`c-A-def-${s}`), { L: "transparent", D: "transparent", LC: "#105E5A", DC: "transparent" }),
+            // themed pages have no control edge either: the states' own tokens, in every theme
+            ...["A-sec", "B-sec", "N-sec"].flatMap(id => check(`${id} ${s}`, border(`${id}-${s}`), DIVIDER_THEMED)),
+            ...["A-def", "C-def", "D-def", "N-def", "lone-default"].flatMap(id =>
+               check(`${id} ${s}`, border(`${id}-${s}`), CLEAR_THEMED)),
             // R3: a detached button (no field in its group, or on its own) keeps the button's own states
-            ...check(`N-sec ${s}`, border(`N-sec-${s}`), { L: DIV_L, D: DIV_D, LC: "#0A3D3B" }),
+            ...check(`N-sec ${s}`, border(`N-sec-${s}`), { L: DIV_L, D: DIV_D, LC: "#0A3D3B", DC: DIV_D }),
             ...["N-def", "lone-default"].flatMap(id =>
-               check(`${id} ${s}`, border(`${id}-${s}`), { L: "transparent", D: "transparent", LC: "#105E5A" })),
+               check(`${id} ${s}`, border(`${id}-${s}`), { L: "transparent", D: "transparent", LC: "#105E5A", DC: "transparent" })),
          ]),
          // plain .btn, .btn-outline-secondary and .btn-light in the same group don't move
          ...check("A-plain", border("A-plain"), { L: "transparent", D: "transparent" }),
@@ -1336,6 +1341,18 @@ describe("the control-border token in both shells (PR19b)", () => {
          want(p, where, prefix + "switch", bord, DIV_L);
          want(p, where, prefix + "A-sec", bord, DIV_L);
          want(p, where, prefix + "A-def", bord, DIV_L);
+
+         // the states too: attached and detached buttons draw their own state tokens
+         for(const s of ["hover", "active", "focus"]) {
+            for(const id of ["A-sec", "B-sec", "N-sec"]) {
+               want(p, where, `${prefix}${id}-${s}`, bord, DIV_L);
+            }
+
+            for(const id of ["A-def", "C-def", "D-def", "N-def", "lone-default"]) {
+               want(p, where, `${prefix}${id}-${s}`, bord, "transparent");
+            }
+         }
+
          want(p, where, prefix + "my", bord, MY);
          want(p, where, prefix + "btnfc-hover", bord, DIV_L);
          want(p, where, prefix + "sw", bord, DIV_L);

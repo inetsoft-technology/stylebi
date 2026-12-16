@@ -271,7 +271,8 @@ describe("ComposerToolbarComponent — zoom: boundary conditions and selection s
 
    // R1 (owner memo r2): every item, selected or not, is a flex row of the gutter and its label, so the
    // labels start at the gutter's end with no collapsed space before them. The toolbar's own
-   // .dropdown-menu button.dropdown-item rule makes this menu flex too, so this guards either rule's loss
+   // .dropdown-menu button.dropdown-item rule makes this menu flex too: either rule alone keeps the items
+   // flex, so this fails only when both are gone or a stronger rule overrides them
    it("lays every zoom item out as a flex row of the gutter and the label", async () => {
       const removeCss = installZoomMenuCss();
 

@@ -34,7 +34,7 @@ import { NO_ERRORS_SCHEMA } from "@angular/core";
 import { HttpClient } from "@angular/common/http";
 import { By } from "@angular/platform-browser";
 import { render } from "@testing-library/angular";
-import { installZoomMenuCss, zoomItemLayoutFailures } from "../../../../../../../scss/zoom-menu.test-helpers";
+import { installZoomMenuCss, mountInFixedDropdown, zoomItemLayoutFailures } from "../../../../../../../scss/zoom-menu.test-helpers";
 import { ZoomOptions } from "../../../../../../vsobjects/model/layout/zoom-options";
 import { FixedDropdownDirective } from "../../../../../../widget/fixed-dropdown/fixed-dropdown.directive";
 import { FixedDropdownService } from "../../../../../../widget/fixed-dropdown/fixed-dropdown.service";
@@ -48,7 +48,14 @@ import {
    makeJoinGraphModel,
 } from "./physical-graph-pane.component.test-helpers";
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+   cleanup?.();
+   cleanup = null;
+   vi.restoreAllMocks();
+});
+
+// removes the stamped menu after each test, also when an assertion failed
+let cleanup: () => void = null;
 
 async function renderPane(scale: number) {
    const result = await render(PhysicalGraphPane, {
@@ -78,22 +85,22 @@ async function renderPane(scale: number) {
       n instanceof HTMLElement && n.classList.contains("zoom-menu"));
    expect(menu, "the zoom menu").toBeTruthy();
    // the template is stamped detached; computed styles need it in the document
-   document.body.appendChild(menu);
+   const unmount = mountInFixedDropdown(menu);
 
    const items = Array.from(menu.querySelectorAll(".dropdown-item")) as HTMLElement[];
-   const cleanup = () => {
-      menu.remove();
+   cleanup = () => {
+      unmount();
       view.destroy();
    };
 
-   return { comp, items, cleanup };
+   return { comp, items };
 }
 
 const label = (el: HTMLElement) => el.textContent.trim();
 
 describe("PhysicalGraphPane — display: the Zoom menu's selected cue (PR19b)", () => {
    it("marks only the current level, with aria-current and the cue classes", async () => {
-      const { items, cleanup } = await renderPane(ZoomOptions.ZOOM_100);
+      const { items } = await renderPane(ZoomOptions.ZOOM_100);
 
       expect(items.map(label)).toEqual(["_#(Zoom In)", "_#(Zoom Out)", "40%", "60%", "100%", "140%", "160%"]);
 
@@ -114,24 +121,21 @@ describe("PhysicalGraphPane — display: the Zoom menu's selected cue (PR19b)", 
       }
 
       expect(items.filter(el => el.hasAttribute("role"))).toEqual([]);
-      cleanup();
    });
 
    it("moves the mark with the scale", async () => {
-      const { items, cleanup } = await renderPane(ZoomOptions.ZOOM_40);
+      const { items } = await renderPane(ZoomOptions.ZOOM_40);
 
       expect(items.filter(el => el.hasAttribute("aria-current")).map(label)).toEqual(["40%"]);
       expect(items.filter(el => el.matches(".zoom-option.selected")).map(label)).toEqual(["40%"]);
-      cleanup();
    });
 
    it("marks no level when the scale matches none", async () => {
-      const { items, cleanup } = await renderPane(1.2);
+      const { items } = await renderPane(1.2);
 
       expect(items.length).toBe(7);
       expect(items.filter(el => el.hasAttribute("aria-current"))).toEqual([]);
       expect(items.filter(el => el.classList.contains("selected"))).toEqual([]);
-      cleanup();
    });
 
    // R1 (owner memo r2): every item, selected or not, is a flex row of the gutter and its label
@@ -139,11 +143,10 @@ describe("PhysicalGraphPane — display: the Zoom menu's selected cue (PR19b)", 
       const removeCss = installZoomMenuCss();
 
       try {
-         const { items, cleanup } = await renderPane(ZoomOptions.ZOOM_100);
+         const { items } = await renderPane(ZoomOptions.ZOOM_100);
          expect(items.length).toBe(7);
          const fails = zoomItemLayoutFailures(items);
          expect(fails, fails.join("\n")).toEqual([]);
-         cleanup();
       }
       finally {
          removeCss();
