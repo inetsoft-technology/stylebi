@@ -2367,7 +2367,14 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       this.fullScreenChange.emit(this.fullScreen);
 
       if(!!this.viewerRoot) {
-         this.onViewerRootResize(true);
+         if(this.scaleToScreen) {
+            this.onViewerRootResize(true);
+         }
+         else {
+            // the layout does not depend on the viewer size, so there is nothing to regenerate
+            // on the server; refreshing would only reload every chart tile
+            this.setAppSize();
+         }
       }
    }
 
