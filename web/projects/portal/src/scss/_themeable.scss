@@ -2130,6 +2130,83 @@ p-data-sources-tree-view .tree-container {
   --inet-float-label-bg-color: var(--inet-portal-side-panel-bg-color);
 }
 
+// Portal side-panel trees (the Repository tab and the Data tab's Data Sources / Worksheets tree), modern
+// look only. Scoped to the two panel hosts, not to .tree-node.repository-tree: the same rows also appear in
+// dialogs (edit / select dashboard, hyperlink, auto drill, schedule), which keep the main look.
+.viz-shell :is(p-repository-tree-view, p-data-sources-tree-view) {
+  // a hairline between the side panel and the content
+  box-shadow: inset -1px 0 0 var(--inet-default-border-color);
+
+  // rows: inset from the panel edge, rounded, tighter; the hover / selected fills stay the existing tokens
+  .tree-node.tree-node-hover {
+    position: relative;
+    margin: 1px var(--inet-space-2);
+    padding-block: var(--inet-space-2);
+    border-radius: var(--inet-radius-xl);
+  }
+
+  // the selected row is marked by its fill and an accent bar instead of bold: the fill alone is only about
+  // 1.2:1 against the panel (1.5:1 dark), the bar is 2.7:1 (4.5:1 dark). !important: the bold rule lives in
+  // tree-node.component.scss (emulated encapsulation, higher specificity) and is shared with the dialogs.
+  .tree-node-label.has-font-weight {
+    font-weight: 400 !important;
+  }
+
+  .tree-node.tree-node-hover.bg-portal-node-selected::before {
+    content: '';
+    position: absolute;
+    left: 1px;
+    top: var(--inet-space-4);
+    bottom: var(--inet-space-4);
+    width: 3px;
+    border-radius: 2px;
+    background: var(--inet-primary-color);
+    pointer-events: none;
+  }
+
+  // toolbar: the Search button (first list) moves inside the field as its leading icon and stays a button,
+  // because the search runs only on Enter or on that click; the Favorites star matches the field height
+  .repository-tree-toolbar {
+    padding-inline: var(--inet-space-2);
+
+    .search-container .form-control {
+      padding-inline-start: 32px;
+      border-radius: var(--inet-radius-xl);
+    }
+
+    // not position:absolute: the Repository toolbar is not a positioned box, and making it one would
+    // re-anchor its ::after gutter cover. A negative end margin pulls the (reordered) button over the field.
+    > ul.nav:first-of-type {
+      order: -1;
+      position: relative;
+      z-index: 1;
+      margin: 0 !important;
+      margin-inline-start: calc(var(--inet-space-4) - 2px) !important;
+      // minus (its start margin + its 24px width), so the field keeps its place
+      margin-inline-end: calc(-1 * (var(--inet-space-4) - 2px + 24px)) !important;
+
+      .nav-link {
+        padding: 2px !important;
+        border-radius: var(--inet-radius-lg);
+      }
+    }
+  }
+}
+
+.viz-shell p-repository-tree-view .repository-tree-toolbar > ul.nav:nth-of-type(2) {
+  margin: 0 !important;
+
+  .nav-link {
+    padding: 5px !important;
+    border-radius: var(--inet-radius-xl);
+  }
+}
+
+// the Data tab has no star: the field runs to the same right edge as the row fills
+.viz-shell p-data-sources-tree-view .repository-tree-toolbar {
+  padding-right: 0;
+}
+
 .tab-body {
   .data-tree-pane, .conditionspane {
     background-color: var(--inet-portal-side-panel-bg-color);
