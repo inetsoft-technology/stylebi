@@ -64,6 +64,7 @@ const decls = (rule: Rule): Declaration[] => rule.nodes.filter((n): n is Declara
 const CHECK = "✓";
 const GLYPH = ".dropdown-item.zoom-option.selected::before";
 const GUTTER = ".zoom-menu .dropdown-item::before";
+const CUSTOM_ROW = ".zoom-menu .custom-zoom";
 
 describe("shell selected cue: the Zoom menus (PR19b)", () => {
    let root: postcss.Root;
@@ -109,6 +110,20 @@ describe("shell selected cue: the Zoom menus (PR19b)", () => {
       // the glyph rule outranks the gutter rule on a level item (both draw ::before): 0,3,1 over 0,2,1
       const classes = (s: string) => (s.match(/\.[\w-]+/g) || []).length;
       expect(classes(GLYPH)).toBeGreaterThan(classes(GUTTER));
+
+      // the viewer's Custom row is not an item: the item padding plus the same gutter lines its label up
+      const custom = rulesFor(CUSTOM_ROW);
+      expect(custom.length, `one rule names ${CUSTOM_ROW}`).toBe(1);
+      expect(Object.fromEntries(decls(custom[0]).map(d => [d.prop, d.value]))).toEqual({
+         "padding-inline-start": `calc(var(--bs-dropdown-item-padding-x) + ${list.width})`,
+      });
+
+      // and no utility class pads its start side (px-3 or ps-* is !important and would win)
+      const viewer = new JSDOM(readFileSync(join(app, "vsobjects", "viewer-app.component.html"), "utf-8"))
+         .window.document as Document;
+      const rows: Element[] = Array.from(viewer.querySelectorAll(".zoom-menu .custom-zoom"));
+      expect(rows.length, "one Custom row in the viewer's zoom menu").toBe(1);
+      expect(Array.from(rows[0].classList).filter(c => /^p[xs]-/.test(c)), "no start padding utility").toEqual([]);
    });
 
    it("draws the cue on themed and classic pages too", () => {
@@ -119,7 +134,7 @@ describe("shell selected cue: the Zoom menus (PR19b)", () => {
          }
       });
 
-      expect(found.length, "the glyph and the gutter rules").toBe(2);
+      expect(found.length, "the glyph, the gutter and the Custom row rules").toBe(3);
 
       for(const rule of found) {
          // top level: no @media, @supports or @layer around it
@@ -195,7 +210,7 @@ describe("shell selected cue: the Zoom menus (PR19b)", () => {
          // no role anywhere in the menu: no role change against BASE, which has none
          const all: Element[] = [zoomMenus[0], ...Array.from(zoomMenus[0].querySelectorAll("*"))];
          const roles = all
-            .flatMap(el => el.getAttributeNames().filter(a => /(^|\.)role\]?$/.test(a)));
+            .flatMap(el => el.getAttributeNames().filter(a => /^\[?(attr\.)?role\]?$/.test(a)));
          expect(roles, `${menu.name}: no role attribute`).toEqual([]);
       }
    });

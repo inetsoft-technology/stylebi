@@ -35,6 +35,8 @@
  *   Group 11 — viewer-root CSS class: overflow-hide / mobile-viewer-root
  */
 
+import { By } from "@angular/platform-browser";
+import { FixedDropdownDirective } from "../widget/fixed-dropdown/fixed-dropdown.directive";
 import { resetMocks, renderComponent } from "./viewer-app.test-fixtures";
 
 beforeEach(() => {
@@ -680,5 +682,37 @@ describe("ViewerAppComponent — viewer-root CSS classes", () => {
 
       const root = (fixture.nativeElement as HTMLElement).querySelector(".viewer-root");
       expect(root?.classList.contains("overflow-hide")).toBe(false);
+   });
+});
+
+// ---------------------------------------------------------------------------
+// PR19b — the Zoom menu's selected cue: only the current level is announced
+// ---------------------------------------------------------------------------
+
+describe("ViewerAppComponent — Zoom menu selected cue", () => {
+   it("marks only Fit to Width as current while fitting the width", async () => {
+      const { comp, fixture } = await renderComponent();
+      comp.fitMode = "width";
+      comp.scale = 1;
+      fixture.detectChanges();
+
+      // the menu is the zoom button's fixedDropdown template; the service that opens it is mocked, so the
+      // template is stamped here, as the dropdown would
+      const zoomButton = fixture.debugElement.queryAll(By.directive(FixedDropdownDirective))
+         .find((de: any) => de.nativeElement.querySelector(".zoom-in-icon"));
+      expect(zoomButton, "the zoom toolbar button").toBeTruthy();
+      const view = zoomButton.injector.get(FixedDropdownDirective).fixedDropdown.createEmbeddedView({});
+      view.detectChanges();
+
+      const menu = (view.rootNodes as Node[]).find((n): n is HTMLElement =>
+         n instanceof HTMLElement && n.classList.contains("zoom-menu"));
+      const items = Array.from(menu.querySelectorAll(".dropdown-item")) as HTMLElement[];
+      const label = (el: HTMLElement) => el.textContent.trim();
+
+      expect(items.map(label)).toEqual(["_#(Zoom In)", "_#(Zoom Out)", "_#(Fit to Width)", "_#(Fit to Screen)",
+         "40%", "60%", "100%", "140%", "160%"]);
+      expect(items.filter(el => el.hasAttribute("aria-current")).map(label)).toEqual(["_#(Fit to Width)"]);
+      expect(items.filter(el => el.classList.contains("selected")).map(label)).toEqual(["_#(Fit to Width)"]);
+      view.destroy();
    });
 });

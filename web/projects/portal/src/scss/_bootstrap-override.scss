@@ -1223,11 +1223,18 @@ a:not([href]) {
 // never carry .zoom-option. An accessibility cue: no theme or classic guard, so it also applies on themed
 // pages and in the classic look. The glyph is a text character (U+2713), declared plain first and then with
 // empty alt text, so a screen reader announces aria-current rather than the glyph, and an engine without
-// the alt syntax keeps the plain declaration.
+// the alt syntax keeps the plain declaration. The viewer's Custom row is not an item: it is padded by the
+// item padding plus the same gutter, so its label lines up with the level labels.
+$zoom-cue-gutter: 1.25rem;
+
 .zoom-menu .dropdown-item::before {
   content: "";
   display: inline-block;
-  width: 1.25rem;
+  width: $zoom-cue-gutter;
+}
+
+.zoom-menu .custom-zoom {
+  padding-inline-start: calc(var(--bs-dropdown-item-padding-x) + #{$zoom-cue-gutter});
 }
 
 .dropdown-item.zoom-option.selected::before {

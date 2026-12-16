@@ -267,6 +267,21 @@ describe("ComposerToolbarComponent — zoom: boundary conditions and selection s
          .toEqual(["20%", "60%", "100%", "140%", "180%"]);
       expect(items.filter(el => el.hasAttribute("role"))).toEqual([]);
    });
+
+   // a scale no level matches (125%): nothing is current, filled or checked
+   it("marks no level when the scale matches none", async () => {
+      const vs = new Viewsheet();
+      vs.localId = 1;
+      vs.scale = 1.25;
+      const { fixture } = await renderComponent({ sheet: vs }, undefined,
+         [NgbDropdown, NgbDropdownToggle, NgbDropdownMenu, NgbTooltip]);
+      fixture.detectChanges();
+
+      const items = Array.from(fixture.nativeElement.querySelectorAll(".zoom-menu .dropdown-item")) as HTMLElement[];
+      expect(items.length).toBe(7);
+      expect(items.filter(el => el.hasAttribute("aria-current"))).toEqual([]);
+      expect(items.filter(el => el.classList.contains("selected"))).toEqual([]);
+   });
 });
 
 // ---------------------------------------------------------------------------
