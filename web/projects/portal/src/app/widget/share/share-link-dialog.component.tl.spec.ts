@@ -183,7 +183,7 @@ describe("ShareLinkDialog — classic", () => {
    });
 });
 
-describe("ShareLinkDialog � keyboard (#84301)", () => {
+describe("ShareLinkDialog — keyboard (#84301)", () => {
    const key = (el: HTMLElement, keyCode: number, key: string) => {
       const ev = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
       Object.defineProperty(ev, "keyCode", { value: keyCode });
