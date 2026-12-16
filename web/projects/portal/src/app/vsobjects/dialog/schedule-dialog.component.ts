@@ -33,6 +33,7 @@ import { FormValidators } from "../../../../../shared/util/form-validators";
 import { ScheduleDialogModel } from "../model/schedule/schedule-dialog-model";
 import { SimpleScheduleDialogModel } from "../model/schedule/simple-schedule-dialog-model";
 import { ComponentTool } from "../../common/util/component-tool";
+import { GuiTool } from "../../common/util/gui-tool";
 import { SimpleScheduleDialog } from "../../widget/schedule/simple-schedule-dialog.component";
 
 import { EnterSubmitDirective } from "../../widget/directive/enter-submit.directive";
@@ -72,8 +73,40 @@ export class ScheduleDialog implements OnInit {
       }
    }
 
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   // Modern look: the "Create New Bookmark" option is unavailable.
+   get newBookmarkDisabled(): boolean {
+      return !this.model.bookmarkEnabled || !this.securityEnabled && this.principal != "admin";
+   }
+
+   // Modern look: why the option is unavailable. Security off is checked first.
+   get newBookmarkReason(): string | null {
+      if(!this.model || !this.newBookmarkDisabled) {
+         return null;
+      }
+
+      return !this.securityEnabled ? "_#(js:Requires security to be enabled.)"
+         : "_#(js:Not available for this dashboard.)";
+   }
+
+   // Modern look: why Next is disabled.
+   get okReason(): string | null {
+      if(this.model && !this.model.currentBookmark && !this.model.bookmark) {
+         return "_#(js:Enter a name for the new bookmark.)";
+      }
+
+      return null;
+   }
+
    ok(): void {
-      if(this.model.bookmarkEnabled && (!this.model.bookmark || this.model.bookmark.length == 0)) {
+      const emptyName = !this.model.bookmark || this.model.bookmark.length == 0;
+      const needName = this.vizShell ? !this.model.currentBookmark && emptyName
+         : this.model.bookmarkEnabled && emptyName;
+
+      if(needName) {
          ComponentTool.showMessageDialog(this.modalService, "_#(js:Error)", "_#(js:viewer.viewsheet.bookmark.emptyName)");
          return;
       }

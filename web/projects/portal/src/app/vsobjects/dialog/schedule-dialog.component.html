@@ -21,42 +21,95 @@
 </modal-header>
 <div class="modal-body" enterSubmit (onEnter)="ok()">
   @if (!!model) {
-    <form ngNoForm (submit)="$event.preventDefault()" class="container-fluid">
-      <fieldset>
-        <legend>_#(Choose Bookmark)</legend>
-        <div class="shell-form-row--field row">
-          <div class="col-6">
-            <div class="form-check">
-              <input type="radio" name="bookmarkOption" class="form-check-input" id="new"
-                [value]="false" [(ngModel)]="model.currentBookmark"
-                [disabled]="!model.bookmarkEnabled || !securityEnabled && principal != 'admin'">
-              <label class="form-check-label" for="new">
-                _#(Create New Bookmark)
-              </label>
+    @if (vizShell) {
+      <form ngNoForm (submit)="$event.preventDefault()" class="container-fluid dlg-flush">
+        <fieldset class="dlg-section">
+          <legend>_#(Choose Bookmark)</legend>
+          <div class="dlg-row-block">
+            <div class="row dlg-line">
+              <div class="col-6">
+                <div class="form-check">
+                  <input type="radio" name="bookmarkOption" class="form-check-input" id="new"
+                    [value]="false" [(ngModel)]="model.currentBookmark"
+                    [attr.aria-describedby]="newBookmarkReason ? 'schedule-new-reason' : null"
+                    [disabled]="newBookmarkDisabled">
+                  <label class="form-check-label" for="new">
+                    _#(Create New Bookmark)
+                  </label>
+                </div>
+              </div>
+              <div class="col">
+                <input type="text" class="form-control" [(ngModel)]="model.bookmark"
+                  [attr.aria-describedby]="newBookmarkReason ? 'schedule-new-reason' : null"
+                  [disabled]="model.currentBookmark" title="_#(Bookmark Name)">
+              </div>
+            </div>
+            @if (newBookmarkReason) {
+              <div class="dlg-reason" id="schedule-new-reason">{{ newBookmarkReason }}</div>
+            }
+          </div>
+          <div class="dlg-row-block">
+            <div class="row dlg-line">
+              <div class="col">
+                <div class="form-check">
+                  <input type="radio" name="bookmarkOption" class="form-check-input" id="current"
+                    [value]="true" [(ngModel)]="model.currentBookmark">
+                  <label class="form-check-label" for="current">
+                    _#(Use Current Bookmark)
+                  </label>
+                </div>
+              </div>
             </div>
           </div>
-          <div class="col">
-            <input type="text" class="form-control" [(ngModel)]="model.bookmark"
-              [disabled]="model.currentBookmark" title="_#(Bookmark Name)">
-          </div>
-        </div>
-        <div class="shell-form-row--field row">
-          <div class="col">
-            <div class="form-check">
-              <input type="radio" name="bookmarkOption" class="form-check-input" id="current"
-                [value]="true" [(ngModel)]="model.currentBookmark">
-              <label class="form-check-label" for="current">
-                _#(Use Current Bookmark)
-              </label>
+        </fieldset>
+      </form>
+    } @else {
+      <form ngNoForm (submit)="$event.preventDefault()" class="container-fluid">
+        <fieldset>
+          <legend>_#(Choose Bookmark)</legend>
+          <div class="shell-form-row--field row">
+            <div class="col-6">
+              <div class="form-check">
+                <input type="radio" name="bookmarkOption" class="form-check-input" id="new"
+                  [value]="false" [(ngModel)]="model.currentBookmark"
+                  [disabled]="!model.bookmarkEnabled || !securityEnabled && principal != 'admin'">
+                <label class="form-check-label" for="new">
+                  _#(Create New Bookmark)
+                </label>
+              </div>
+            </div>
+            <div class="col">
+              <input type="text" class="form-control" [(ngModel)]="model.bookmark"
+                [disabled]="model.currentBookmark" title="_#(Bookmark Name)">
             </div>
           </div>
-        </div>
-      </fieldset>
-    </form>
+          <div class="shell-form-row--field row">
+            <div class="col">
+              <div class="form-check">
+                <input type="radio" name="bookmarkOption" class="form-check-input" id="current"
+                  [value]="true" [(ngModel)]="model.currentBookmark">
+                <label class="form-check-label" for="current">
+                  _#(Use Current Bookmark)
+                </label>
+              </div>
+            </div>
+          </div>
+        </fieldset>
+      </form>
+    }
   }
 </div>
 <div class="modal-footer">
-  <button type="button" class="btn btn-primary" (click)="ok()" #okButton>_#(Next)</button>
+  @if (vizShell) {
+    @if (okReason) {
+      <span class="dialog-footer-reason" id="schedule-ok-reason">{{ okReason }}</span>
+    }
+    <button type="button" class="btn btn-primary" (click)="ok()" #okButton
+      [attr.aria-describedby]="okReason ? 'schedule-ok-reason' : null"
+      [disabled]="!!okReason">_#(Next)</button>
+  } @else {
+    <button type="button" class="btn btn-primary" (click)="ok()" #okButton>_#(Next)</button>
+  }
   <button type="button" class="btn btn-default" (click)="cancel()">_#(Cancel)</button>
 </div>
 

@@ -20,41 +20,88 @@
   [cshid]="'SocialSharing'">
 </modal-header>
 <div class="modal-body" [enterSubmit]="enter()">
-  <div class="row description-row">
-    <p class="col-auto">_#(Link):</p>
-  </div>
-  <div class="row">
-    <div class="input-group col-auto">
-      <input type="text" class="form-control" placeholder="_#(Link)" aria-label="_#(Link)"
-        readonly [ngModel]="link"/>
-      <button class="btn btn-default" type="button" title="_#(Copy)" ngxClipboard
-        (click)="showNotification()"
-        [cbContent]="link" (cbOnSuccess)="copied = true">
-        <i class="share-link-copy-icon align-middle"></i>
-        <span class="visually-hidden">_#(Copy)</span>
-      </button>
+  @if (vizShell) {
+    <div class="share-link-section">
+      <label class="dlg-caption" for="share-link-input">_#(Link)</label>
+      <div class="input-group">
+        <input type="text" id="share-link-input" class="form-control" placeholder="_#(Link)"
+          aria-label="_#(Link)" readonly [ngModel]="link"/>
+        <button class="btn btn-default share-link-copy-btn" type="button" ngxClipboard
+          [class.copied]="copiedKey === 'link'"
+          (click)="showNotification()"
+          [cbContent]="link" (cbOnSuccess)="markCopied('link')">
+          @if (copiedKey === 'link') {
+            <svg class="share-link-check-icon" width="14" height="14" viewBox="0 0 14 14"
+              fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+              stroke-linejoin="round" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7"/></svg>
+            <span>_#(Copied)</span>
+          } @else {
+            <i class="share-link-copy-icon" aria-hidden="true"></i>
+            <span>_#(Copy)</span>
+          }
+        </button>
+      </div>
     </div>
-  </div>
-  <div class="row description-row">
-    <p class="col-auto">_#(em.settings.share.linkIframe)</p>
-  </div>
-  <div class="row">
-    <div class="input-group col-auto">
-      <input type="text" class="form-control" placeholder="_#(Link)"
-        aria-label="_#(Link)" readonly [ngModel]="iframe"/>
-      <button class="btn btn-default" type="button" title="_#(Copy)"
-        (click)="showNotification()"
-        ngxClipboard [cbContent]="iframe" (cbOnSuccess)="copied = true">
-        <i class="share-link-copy-icon align-middle"></i>
-        <span class="visually-hidden">_#(Copy)</span>
-      </button>
+    <div class="share-link-section share-link-section--next">
+      <label class="dlg-caption" for="share-embed-input">_#(Embed)</label>
+      <div class="input-group">
+        <input type="text" id="share-embed-input" class="form-control" placeholder="_#(Link)"
+          aria-label="_#(Embed)" aria-describedby="share-embed-hint" readonly [ngModel]="iframe"/>
+        <button class="btn btn-default share-link-copy-btn" type="button"
+          [class.copied]="copiedKey === 'embed'"
+          (click)="showNotification()"
+          ngxClipboard [cbContent]="iframe" (cbOnSuccess)="markCopied('embed')">
+          @if (copiedKey === 'embed') {
+            <svg class="share-link-check-icon" width="14" height="14" viewBox="0 0 14 14"
+              fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+              stroke-linejoin="round" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7"/></svg>
+            <span>_#(Copied)</span>
+          } @else {
+            <i class="share-link-copy-icon" aria-hidden="true"></i>
+            <span>_#(Copy)</span>
+          }
+        </button>
+      </div>
+      <div class="dlg-reason" id="share-embed-hint">_#(em.settings.share.linkIframeHint)</div>
     </div>
-  </div>
-  <div class="row description-row">
-    @if (copied) {
-      <p class="col-auto">_#(em.settings.share.copied)</p>
-    }
-  </div>
+    <span class="visually-hidden" role="status">{{ copiedKey ? copiedText : "" }}</span>
+  } @else {
+    <div class="row description-row">
+      <p class="col-auto">_#(Link):</p>
+    </div>
+    <div class="row">
+      <div class="input-group col-auto">
+        <input type="text" class="form-control" placeholder="_#(Link)" aria-label="_#(Link)"
+          readonly [ngModel]="link"/>
+        <button class="btn btn-default" type="button" title="_#(Copy)" ngxClipboard
+          (click)="showNotification()"
+          [cbContent]="link" (cbOnSuccess)="copied = true">
+          <i class="share-link-copy-icon align-middle"></i>
+          <span class="visually-hidden">_#(Copy)</span>
+        </button>
+      </div>
+    </div>
+    <div class="row description-row">
+      <p class="col-auto">_#(em.settings.share.linkIframe)</p>
+    </div>
+    <div class="row">
+      <div class="input-group col-auto">
+        <input type="text" class="form-control" placeholder="_#(Link)"
+          aria-label="_#(Link)" readonly [ngModel]="iframe"/>
+        <button class="btn btn-default" type="button" title="_#(Copy)"
+          (click)="showNotification()"
+          ngxClipboard [cbContent]="iframe" (cbOnSuccess)="copied = true">
+          <i class="share-link-copy-icon align-middle"></i>
+          <span class="visually-hidden">_#(Copy)</span>
+        </button>
+      </div>
+    </div>
+    <div class="row description-row">
+      @if (copied) {
+        <p class="col-auto">_#(em.settings.share.copied)</p>
+      }
+    </div>
+  }
 </div>
 <div class="modal-footer">
   <button #okButton type="button" class="btn btn-primary" (click)="ok()">_#(OK)</button>

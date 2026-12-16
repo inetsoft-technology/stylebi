@@ -693,6 +693,93 @@ a:not([href]) {
   color: var(--inet-text-muted-color);
 }
 
+// Schedule and Share dialogs, modern look (#84265). Opt-in helper classes; each is inert in
+// Classic and on any element that does not carry it.
+//  .dlg-section   fieldset with a flat caption: legend 11px/600 uppercase .06em, muted, no border
+//  .dlg-caption   the same caption for a plain label above a field
+//  .dlg-flush     form container whose first column starts on the dialog title edge
+//  .dlg-row-block one option row: a 30px control line (.dlg-line) plus an optional reason, 8px apart
+//  .dlg-reason    inline reason or hint: muted 12px, 4px under the control it explains
+.viz-shell {
+  .dlg-section {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+
+    > legend {
+      float: none;
+      width: auto;
+      padding: 0;
+      margin: 0 0 6px;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1.4;
+      text-transform: uppercase;
+      letter-spacing: .06em;
+      color: var(--inet-text-muted-color);
+    }
+  }
+
+  .dlg-caption {
+    display: block;
+    margin: 0 0 6px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.4;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: var(--inet-text-muted-color);
+  }
+
+  .dlg-flush {
+    padding-left: 0;
+    padding-right: 0;
+
+    fieldset > .dlg-row-block > .row {
+      margin-left: 0;
+      margin-right: 0;
+
+      > :first-child {
+        padding-left: 0;
+      }
+
+      > :last-child {
+        padding-right: 0;
+      }
+    }
+  }
+
+  .dlg-row-block {
+    margin-bottom: 8px;
+
+    > .dlg-line {
+      align-items: center;
+      min-height: var(--inet-control-height-md, 30px);
+
+      .form-check {
+        display: flex;
+        align-items: center;
+        min-height: var(--inet-control-height-md, 30px);
+        margin: 0;
+        padding: 0;
+      }
+    }
+
+    &:last-child {
+      margin-bottom: 0;
+    }
+  }
+
+  .dlg-reason {
+    margin-top: 4px;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 17px;
+    color: var(--inet-text-muted-color);
+  }
+}
+
 .form-control, .form-control[readonly], .form-control.input-group-btn-addon,
 .input-group > .input-group-btn-addon
 {

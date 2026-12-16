@@ -33,3 +33,44 @@
     }
   }
 }
+
+
+// Modern look: flat captions, labelled Copy buttons, hint under the embed field.
+// The caption and hint reuse the global .dlg-caption / .dlg-reason rules.
+:host-context(.viz-shell) {
+  .modal-body {
+    .share-link-section--next {
+      margin-top: 16px;
+    }
+
+    .share-link-copy-btn.btn {
+      flex: 0 0 92px;
+      width: 92px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      padding-left: 0;
+      padding-right: 0;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--inet-text-muted-color);
+
+      &.copied {
+        color: var(--inet-text-color);
+      }
+
+      .share-link-copy-icon {
+        font-size: 14px;
+        width: 14px;
+        height: 14px;
+        line-height: 14px;
+        color: inherit;
+      }
+
+      .share-link-check-icon {
+        flex: 0 0 14px;
+      }
+    }
+  }
+}

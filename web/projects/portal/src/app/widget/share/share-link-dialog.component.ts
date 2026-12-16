@@ -15,7 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { Component, EventEmitter, Input, OnInit, Output, ViewChild } from "@angular/core";
+import { Component, EventEmitter, Input, OnDestroy, OnInit, Output, ViewChild } from "@angular/core";
 import { ShareService } from "./share.service";
 import { NotificationsComponent } from "../notifications/notifications.component";
 
@@ -23,6 +23,7 @@ import { ClipboardModule } from "ngx-clipboard";
 import { FormsModule } from "@angular/forms";
 import { EnterSubmitDirective } from "../directive/enter-submit.directive";
 import { ModalHeaderComponent } from "../modal-header/modal-header.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 @Component({
     selector: "share-link-dialog",
@@ -30,7 +31,7 @@ import { ModalHeaderComponent } from "../modal-header/modal-header.component";
     styleUrls: ["share-link-dialog.component.scss"],
     imports: [ModalHeaderComponent, EnterSubmitDirective, FormsModule, ClipboardModule, NotificationsComponent]
 })
-export class ShareLinkDialog implements OnInit {
+export class ShareLinkDialog implements OnInit, OnDestroy {
    @Input() viewsheetId: string;
    @Input() archive: boolean = false;
    @Input() archiveParameters: string;
@@ -40,6 +41,10 @@ export class ShareLinkDialog implements OnInit {
    link: string;
    iframe: string;
    copied: boolean = false;
+   // Modern look: which Copy button is in the "Copied" state, and the text announced for it.
+   copiedKey: "link" | "embed" | null = null;
+   copiedText: string = "_#(js:Copied)";
+   private copiedTimer: any = null;
 
    constructor(private shareService: ShareService) {
    }
@@ -54,6 +59,24 @@ export class ShareLinkDialog implements OnInit {
       else {
          this.iframe = `<iframe src="${this.link}"></iframe>`;
       }
+   }
+
+   ngOnDestroy(): void {
+      clearTimeout(this.copiedTimer);
+   }
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   // The newest click wins: only the clicked button shows Copied and the 2 s timer restarts.
+   markCopied(key: "link" | "embed"): void {
+      clearTimeout(this.copiedTimer);
+      this.copiedKey = key;
+      this.copiedTimer = setTimeout(() => {
+         this.copiedKey = null;
+         this.copiedTimer = null;
+      }, 2000);
    }
 
    enter() {
