@@ -4956,7 +4956,13 @@ public class IdentityService {
             LOG.warn("Failed to read the permission of {} {}", resource.type(), resource.path(), e);
          }
 
-         removeSelfResource(resource);
+         // the user is already removed, so one failing resource must not stop the rest
+         try {
+            removeSelfResource(resource);
+         }
+         catch(RuntimeException e) {
+            LOG.warn("Failed to remove the resource {} of the deleted user", resource.path(), e);
+         }
       }
    }
 

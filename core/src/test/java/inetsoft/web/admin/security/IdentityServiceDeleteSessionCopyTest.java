@@ -252,6 +252,23 @@ class IdentityServiceDeleteSessionCopyTest {
       verify(dataSourceRegistry).removeDataSource("ds83638");
    }
 
+   // a resource whose removal throws must not stop the other resources or the rest of the delete
+   @Test
+   void deleteSelfUser_failedResourceRemovalDoesNotStopTheDelete() throws Exception {
+      IdentityID alice = new IdentityID("alice", SELF);
+      grant(ResourceType.DATA_SOURCE, "ds83638a", SELF, "alice");
+      grant(ResourceType.DATA_SOURCE, "ds83638b", SELF, "alice");
+      ThreadContext.setPrincipal(builder.principalOf("dave", SELF));
+      doThrow(new IllegalStateException("boom")).when(dataSourceRegistry)
+         .removeDataSource("ds83638a");
+
+      List<String> warnings = delete(alice);
+
+      assertEquals(List.of(), warnings, "the delete must complete without a failure");
+      verify(dataSourceRegistry).removeDataSource("ds83638a");
+      verify(dataSourceRegistry).removeDataSource("ds83638b");
+   }
+
    private void grant(ResourceType type, String path, String org, String... users) {
       Permission permission = new Permission();
       permission.setUserGrantsForOrg(ResourceAction.ADMIN, new HashSet<>(Arrays.asList(users)), org);
@@ -260,9 +277,9 @@ class IdentityServiceDeleteSessionCopyTest {
       keys.add(new String[] { type.name(), path, org });
    }
 
-   private void delete(IdentityID id) {
+   private List<String> delete(IdentityID id) {
       IdentityModel model = IdentityModel.builder().identityID(id).type(Identity.USER).build();
-      service.deleteIdentities(new IdentityModel[] { model }, PROVIDER,
+      return service.deleteIdentities(new IdentityModel[] { model }, PROVIDER,
                                builder.principalOf("dave", id.orgID));
    }
 
