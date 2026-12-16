@@ -258,7 +258,8 @@ describe("RichTitleCellPane", () => {
       expect(box.disabled).toBe(true);
       expect(box.checked).toBe(true);
       expect(box.closest("span").getAttribute("title"))
-         .toBe("_#(js:Only cells in a fill column wrap)");
+         .toBe("_#(js:Only cells in a Fill column wrap.)");
+      expect(box.title).toBe("_#(js:Only cells in a Fill column wrap.)");
       expect(pane.cell.wrap).toBe(true);
    });
 
@@ -276,12 +277,18 @@ describe("RichTitleCellPane", () => {
    it("names why Wrap is disabled under its check", () => {
       create();
       expect(comp.nativeElement.querySelector("#rich-title-wrap-why")).toBeNull();
+      expect(wrapBox().hasAttribute("aria-describedby")).toBe(false);
       pane.cell = draft.cells[1];
       comp.detectChanges();
       const why = comp.nativeElement.querySelector("#rich-title-wrap-why");
-      expect(why.textContent.trim()).toBe("_#(js:Only cells in a fill column wrap)");
+      expect(why.textContent.trim()).toBe("_#(js:Only cells in a Fill column wrap.)");
       expect(why.parentElement).toBe(wrapBox().closest(".form-check"));
       expect(wrapBox().disabled).toBe(true);
+      // the disabled box names its reason
+      expect(wrapBox().getAttribute("aria-describedby")).toBe("rich-title-wrap-why");
+      pane.cell = draft.cells[0];
+      comp.detectChanges();
+      expect(wrapBox().hasAttribute("aria-describedby")).toBe(false);
    });
 
    it("checking Wrap sets it and emits changed", () => {

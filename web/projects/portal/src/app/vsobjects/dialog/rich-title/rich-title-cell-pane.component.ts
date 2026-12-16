@@ -52,7 +52,7 @@ export class RichTitleCellPane {
       return maxColSpan(this.draft, this.cell);
    }
 
-   readonly wrapTitle = "_#(js:Only cells in a fill column wrap)";
+   readonly wrapTitle = "_#(js:Only cells in a Fill column wrap.)";
    readonly wrapHint = "_#(js:A too-long line breaks onto a second line, and the row grows to fit it. A fixed-height row too short for two lines keeps one.)";
 
    get canWrap(): boolean {

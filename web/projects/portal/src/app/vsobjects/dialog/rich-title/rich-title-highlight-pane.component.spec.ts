@@ -754,11 +754,23 @@ describe("RichTitleHighlightPane", () => {
       expect(text(".rich-title-hint")).not.toContain(capMessage("runs"));
    });
 
-   it("aBadgeHintTurnsOnTheStateWord", () => {
+   it("aTextHintKeepsItsTwoButtons", () => {
+      create();
+      const hint: HTMLElement = comp.nativeElement.querySelector(".rich-title-hint");
+      expect(Array.from(hint.querySelectorAll("button")).map(b => b.textContent.trim()))
+         .toEqual(["+ _#(js:Up/down symbol)", "+ _#(js:State badge)"]);
+   });
+
+   // the Show state word check box sits right below, so the hint has no button of its own
+   it("aBadgeHintLeavesTheStateWordToItsCheckBox", () => {
       create(badgeRun([rule("Worse", [cond(GREATER_THAN, 0)], "tone:bad", "tone:bad")]));
-      expect(text(".rich-title-hint")).toContain("_#(js:Only colour shows the state.)");
-      expect(button("+ _#(js:Up/down symbol)")).toBeUndefined();
-      button("_#(js:Show state word)").click();
+      const hint: HTMLElement = comp.nativeElement.querySelector(".rich-title-hint");
+      expect(hint.textContent.trim()).toBe("_#(js:Only colour shows the state.)");
+      expect(hint.querySelectorAll("button").length).toBe(0);
+      expect(button("_#(js:Show state word)")).toBeUndefined();
+      const box: HTMLInputElement = comp.nativeElement.querySelector("#rich-title-state-word");
+      box.checked = true;
+      box.dispatchEvent(new Event("change"));
       expect(pane.run.showStateWord).toBe(true);
       expect(changed).toBe(1);
       comp.detectChanges();
@@ -781,7 +793,9 @@ describe("RichTitleHighlightPane", () => {
       expect(box.title).toBe(hint);
       expect(box.labels[0].title).toBe(hint);
       expect(box.labels[0].textContent.trim()).toBe("_#(js:Show state word)");
-      expect(comp.nativeElement.querySelector(".rich-title-state-word-note")).toBeNull();
+      // right under the colour-alone hint
+      expect(comp.nativeElement.querySelector(".rich-title-hint").nextElementSibling)
+         .toBe(box.closest(".form-check"));
       box.checked = true;
       box.dispatchEvent(new Event("change"));
       expect(pane.run.showStateWord).toBe(true);

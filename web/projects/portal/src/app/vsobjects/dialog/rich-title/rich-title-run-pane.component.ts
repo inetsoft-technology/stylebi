@@ -150,7 +150,13 @@ export class RichTitleRunPane {
    get driverUsersText(): string {
       const users = driverUsers(this.run);
 
-      return users.length > 0 ? "_#(js:Used by:) " + users.join(", ") :
+      if(users.length > 0) {
+         return "_#(js:Used by:) " + users.join(", ");
+      }
+
+      // a text run has no Auto symbol to read it
+      return this.run.type === "text" ?
+         "_#(js:Highlight rules and Hide when missing read this number.)" :
          "_#(js:Highlight rules, Hide when missing and Auto symbols read this number.)";
    }
 

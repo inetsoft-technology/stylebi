@@ -297,11 +297,11 @@
               [scriptDefinitions]="scriptTreeModel?.scriptDefinitions"
               [value]="run.driver == null ? '' : run.driver"
               [promptString]="run.type === 'symbol' ? '' : '_#(js:Empty: the value)'"
-              tooltip="_#(js:The number that highlight rules, Hide when empty and Auto symbols check, so the run can react to a value it doesn't show.)"
+              tooltip="_#(js:The number that highlight rules, Hide and Auto symbols check, so the run can react to a value it doesn't show.)"
               ariaLabelledby="rich-title-driver-label"
               (valueChange)="setDriver($event)">
             </dynamic-combo-box>
-            <label id="rich-title-driver-label" title="_#(js:The number that highlight rules, Hide when empty and Auto symbols check, so the run can react to a value it doesn't show.)">_#(js:richTitle.driver)</label>
+            <label id="rich-title-driver-label" title="_#(js:The number that highlight rules, Hide and Auto symbols check, so the run can react to a value it doesn't show.)">_#(js:richTitle.driver)</label>
           </div>
           @if (driverNote) {
             <small class="form-text text-muted">{{driverNote}}</small>
@@ -321,10 +321,10 @@
       <div class="rich-title-why small" id="rich-title-driver-users">{{driverUsersText}}</div>
       <div class="form-check">
         <input class="form-check-input" type="checkbox" id="rich-title-hide-empty"
-          title="_#(js:Hides the run when its Driver, or its value if there is no Driver, is missing, NaN or infinite. A line or cell left empty takes no space.)"
+          title="_#(js:Missing means empty, NaN or infinite; a series is missing when it isn't in the chart. A line or cell left empty takes no space.)"
           [checked]="run.hideWhenEmpty" (change)="setHideWhenEmpty($any($event.target).checked)">
         <label class="form-check-label" for="rich-title-hide-empty"
-          title="_#(js:Hides the run when its Driver, or its value if there is no Driver, is missing, NaN or infinite. A line or cell left empty takes no space.)">{{hideText}}</label>
+          title="_#(js:Missing means empty, NaN or infinite; a series is missing when it isn't in the chart. A line or cell left empty takes no space.)">{{hideText}}</label>
       </div>
       @if (run.type === 'badge') {
         <div class="shell-form-row--field">
@@ -399,6 +399,7 @@
         <input class="form-check-input" type="checkbox" id="rich-title-value-run"
           title="_#(js:For a key number. In a narrow Fill column, text after this run is cut first. Then the run shrinks, but not below the title font size, and a number of 1,000 or more takes a short form such as 4.82M.)"
           [checked]="!!run.valueRun" [disabled]="!valueRunApplies"
+          [attr.aria-describedby]="valueRunApplies ? null : 'rich-title-value-run-why'"
           (change)="setValueRun($any($event.target).checked)">
         <label class="form-check-label" for="rich-title-value-run"
           title="_#(js:For a key number. In a narrow Fill column, text after this run is cut first. Then the run shrinks, but not below the title font size, and a number of 1,000 or more takes a short form such as 4.82M.)">_#(js:Shrink when narrow, never cut off)</label>

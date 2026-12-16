@@ -109,6 +109,25 @@ describe("RichTitleRunPane — accessible names", () => {
       const group = screen.getByRole("group", { name: "_#(js:Colour)" });
       expect(within(group).getByRole("button", { name: /_#\(js:Neutral\)/ })).toBeInTheDocument();
    });
+
+   it("names a text run's settings groups after their headings", async () => {
+      await renderPane(textRun("Sales"));
+      const content = screen.getByRole("group", { name: "_#(js:Content)" });
+      expect(within(content).getByRole("textbox", { name: VALUE })).toBeInTheDocument();
+      const checks = screen.getByRole("group", { name: "_#(js:Data checks)" });
+      expect(within(checks).getByRole("button", { name: "_#(js:Use a different number)" }))
+         .toBeInTheDocument();
+      const place = screen.getByRole("group", { name: "_#(js:Place in title)" });
+      expect(within(place).getByRole("checkbox", { name: "_#(js:Start a new line)" }))
+         .toBeInTheDocument();
+      expect(screen.queryByRole("group", { name: "_#(js:Leading symbol)" })).toBeNull();
+   });
+
+   it("names a badge's Leading symbol group after its heading", async () => {
+      await renderPane(badgeRun());
+      const leading = screen.getByRole("group", { name: "_#(js:Leading symbol)" });
+      expect(within(leading).getByRole("textbox", { name: "_#(js:Follows)" })).toBeInTheDocument();
+   });
 });
 
 describe("RichTitleHighlightPane — accessible names", () => {

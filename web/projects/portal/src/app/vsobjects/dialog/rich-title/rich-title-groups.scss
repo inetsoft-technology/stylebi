@@ -29,20 +29,31 @@
   padding-top: var(--inet-space-2);
 }
 
-// as the context menu's group heading
+// as the context menu's group heading, muted by colour for contrast
 .rich-title-group-heading {
   font-size: 0.75em;
   font-weight: 600;
   text-transform: uppercase;
-  opacity: 0.6;
-  margin-bottom: var(--inet-space-2);
+  color: var(--inet-text-muted-color);
+  // clears the first field's floating label
+  margin-bottom: var(--inet-space-5);
 }
 
 // the settings a choice reveals, on a rail under it
 .rich-title-kids {
-  margin: calc(-1 * var(--inet-space-1)) 0 var(--inet-space-3) var(--inet-space-2);
-  padding: var(--inet-space-2) 0 0 var(--inet-space-3);
+  margin-top: calc(-1 * var(--inet-space-1));
+  // a field row's own gap
+  margin-bottom: 1rem;
+  // with the rail, the children start under the trigger's label text
+  margin-left: var(--inet-space-4);
+  padding-top: var(--inet-space-2);
+  padding-left: var(--inet-space-5);
   border-left: 2px solid var(--inet-default-border-color);
+}
+
+// clears the floating label from the check box row above
+.form-check + .shell-form-row--field {
+  margin-top: var(--inet-space-4);
 }
 
 .rich-title-why {
@@ -54,9 +65,12 @@
   flex-wrap: wrap;
 }
 
+.form-check > .rich-title-why {
+  flex-basis: 100%;
+}
+
 // lined up with the label: the box is 1em of the row's text, and .small is 0.875em
 .form-check > .rich-title-why,
 .form-check + .rich-title-why {
-  flex-basis: 100%;
   padding-left: calc(1em / 0.875 + var(--inet-form-check-gap));
 }

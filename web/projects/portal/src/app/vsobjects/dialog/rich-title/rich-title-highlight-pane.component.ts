@@ -348,9 +348,4 @@ export class RichTitleHighlightPane {
       this.run.showStateWord = on;
       this.changed.emit();
    }
-
-   showStateWord(): void {
-      this.run.showStateWord = true;
-      this.changed.emit();
-   }
 }
