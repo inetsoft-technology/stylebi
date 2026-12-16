@@ -966,6 +966,10 @@ public abstract class AssetQuery extends PreAssetQuery {
                extraVars.put(PUSH_DOWN_QUERY, pushdownQuery.getSQLAsString());
             }
 
+            if(getAbsorbedKey() != null) {
+               extraVars.put("absorbed.conditions", getAbsorbedKey());
+            }
+
             key = AssetDataCache.getCacheKey(getTable(), box, null, mode, true,
                extraVars, vars);
          }
@@ -2549,7 +2553,7 @@ public abstract class AssetQuery extends PreAssetQuery {
 
       SQLHelper helper = getSourceHelper(getNullOrderSourceTable());
 
-      if(helper == null || !helper.isNullsSortHigh()) {
+      if(helper == null || !(helper.isNullsSortHigh() || helper.isNullsSortAlwaysLast())) {
          return comp;
       }
 
@@ -2559,7 +2563,40 @@ public abstract class AssetQuery extends PreAssetQuery {
          return comp;
       }
 
-      return new NullsHighComparer(comp != null ? comp : SortFilter.getDefaultComparer(base, col));
+      return createNullOrderComparer(helper, comp, base, col);
+   }
+
+   /**
+    * Wrap the comparer so that NULL is placed like the data source does, for a dialect that
+    * sorts NULL high or always last.
+    */
+   private Comparer createNullOrderComparer(SQLHelper helper, Comparer comp, TableLens base,
+                                            int col)
+   {
+      return new NullsHighComparer(comp != null ? comp : SortFilter.getDefaultComparer(base, col),
+                                   !helper.isNullsSortHigh());
+   }
+
+   /**
+    * Order NULL in the sort of an aggregate column of an MV-backed table like the data source
+    * does (Bug #83671). Same gates as the detail sort: MV-backed, a single known source dialect
+    * with a non-default NULL order, and the database would have performed the whole sort.
+    * @return the comparer, or null for the default comparer.
+    */
+   private Comparer applyAggregateNullOrder(TableLens base, int col, VariableTable vars) {
+      if(!isNullOrderMVBacked()) {
+         return null;
+      }
+
+      SQLHelper helper = getSourceHelper(getNullOrderSourceTable());
+
+      if(helper == null || !(helper.isNullsSortHigh() || helper.isNullsSortAlwaysLast()) ||
+         !isSortPushedWithoutMV(vars))
+      {
+         return null;
+      }
+
+      return createNullOrderComparer(helper, null, base, col);
    }
 
    /**
@@ -2586,11 +2623,13 @@ public abstract class AssetQuery extends PreAssetQuery {
 
       SQLHelper helper = getSourceHelper(getNullOrderSourceTable());
 
-      if(helper == null || !helper.isNullsSortHigh() || !isSortPushedWithoutMV(vars)) {
+      if(helper == null || !(helper.isNullsSortHigh() || helper.isNullsSortAlwaysLast()) ||
+         !isSortPushedWithoutMV(vars))
+      {
          return comp;
       }
 
-      return new NullsHighComparer(comp != null ? comp : SortFilter.getDefaultComparer(base, col));
+      return createNullOrderComparer(helper, comp, base, col);
    }
 
    /**
@@ -2638,7 +2677,10 @@ public abstract class AssetQuery extends PreAssetQuery {
                new AssetQuerySandbox(ptable.getWorksheet(), (XPrincipal) box.getUser(), pvars);
             AssetQuery probe = createAssetQuery(ptable, mode, pbox, false, 0L, false, false);
             probe.merge(pvars);
-            pushed = probe.isSourceMergeable() && probe.getTable().getSortInfo().isEmpty();
+            // the sort info of the table is cleared when only the group columns are merged
+            // into the ORDER BY of an unmergeable aggregate, the rest stays in the query
+            pushed = probe.isSourceMergeable() && probe.getTable().getSortInfo().isEmpty() &&
+               !probe.hasInMemorySort();
          }
       }
       catch(Exception ex) {
@@ -3471,7 +3513,7 @@ public abstract class AssetQuery extends PreAssetQuery {
          }
          else if(aggregate != null) {
             cols.add(col);
-            comps.add(null);
+            comps.add(applyAggregateNullOrder(base, col, vars));
             orders.add(order == XConstants.SORT_ASC);
             saggregated = true;
          }

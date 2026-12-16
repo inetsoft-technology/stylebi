@@ -549,6 +549,25 @@ public class XDimDictionary extends XSwappable implements Cloneable {
          cond.setOp("IN");
          val = getOrderedVals(convert(val), op);
       }
+      else if(!likeCaseSensitive && !overflow && (cls == String.class || cls == Character.class) &&
+              ("=".equals(op) || "IN".equals(op)))
+      {
+         // Bug #83416: LIKE already follows the effective case sensitivity but a binary search
+         // finds only the exact string. When strings are compared case insensitively, an
+         // equals/in selection must select every dictionary value that compares equal, so list
+         // their indexes (the dictionary is sorted case sensitively, equal values are not adjacent).
+         Object[] vals = "=".equals(op) ? new Object[] {val} :
+            val instanceof Object[] ? (Object[]) val : new Object[] {val};
+         Object[] idxs = getEqualsVals(vals);
+
+         if("=".equals(op) && idxs.length == 1) {
+            val = idxs[0];
+         }
+         else {
+            cond.setOp("IN");
+            val = idxs;
+         }
+      }
       else if("=".equals(op)) {
          val = "" + indexOf(convert(val), -1);
       }
@@ -1115,6 +1134,51 @@ public class XDimDictionary extends XSwappable implements Cloneable {
       }
 
       return rvals;
+   }
+
+   /**
+    * Get the indexes (ascending, as strings) of the dictionary values that equal one of the
+    * specified values, compared case insensitively (Tool.compare, as the in-memory condition
+    * evaluation does). Trailing blanks are significant. A null or empty value maps to the null
+    * index through indexOf. If nothing matches, the single index "-1" is returned.
+    */
+   private Object[] getEqualsVals(Object[] values) {
+      // built once for the whole list; the comparator is consistent so lookups are O(log n)
+      TreeSet<String> keys = new TreeSet<>((a, b) -> Tool.compare(a, b, false, false));
+      int nullIdx = -1;
+
+      for(Object value : values) {
+         Object cval = convert(value);
+
+         if(cval == null || "".equals(cval)) {
+            nullIdx = indexOf(null, -1);
+         }
+         else {
+            keys.add(cval.toString());
+         }
+      }
+
+      List<Object> vals = new ArrayList<>();
+
+      if(nullIdx >= 0) {
+         vals.add("" + nullIdx);
+      }
+
+      if(!keys.isEmpty()) {
+         for(int i = 0; i < size(); i++) {
+            Object value = getValue(i);
+
+            if(value != null && keys.contains(value.toString())) {
+               vals.add("" + i);
+            }
+         }
+      }
+
+      if(vals.isEmpty()) {
+         vals.add("-1");
+      }
+
+      return vals.toArray();
    }
 
    /**

@@ -423,6 +423,107 @@ class DataSourceFolderDeleteTest {
       assertTrue(selected.getBody().contains("lmN" + f), selected.getBody());
    }
 
+   // Bug #83802: the data source check reports the users of every logical model, in one answer
+   // that asks once
+   @Test
+   void sourceCheckReportsEveryModelsUsers() throws Exception {
+      String d = "b83802a";
+      addSource(d);
+      outerDependOn(d, "lmA" + d);
+      outerDependOn(d, "lmB" + d);
+
+      StringWrapper result = controller.checkOuterDependencies(sourceEvent(d), principal);
+
+      assertNotNull(result);
+      assertTrue(result.getBody().contains("wslmA" + d), result.getBody());
+      assertTrue(result.getBody().contains("wslmB" + d), result.getBody());
+      assertEquals(1, countOf(result.getBody(), "Proceed"), result.getBody());
+   }
+
+   // Bug #83802: a sheet only on the data source itself (the dependency storage) is reported
+   @Test
+   void sourceCheckReportsSheetOnDataSourceStorage() throws Exception {
+      String d = "b83802b";
+      addSource(d);
+      AssetEntry sheet = storedSheet("wsPhys" + d);
+      storeDependencies(d, sheet);
+
+      StringWrapper result = controller.checkOuterDependencies(sourceEvent(d), principal);
+
+      assertNotNull(result);
+      assertTrue(result.getBody().contains("wsPhys" + d), result.getBody());
+      assertEquals(1, countOf(result.getBody(), "Proceed"), result.getBody());
+   }
+
+   // Bug #83802: a sheet only in the outer dependencies kept on the data source is reported, and
+   // together with the users of a model, in one answer
+   @Test
+   void sourceCheckReportsSheetOnDataSourceXmlAndModel() throws Exception {
+      String d = "b83802c";
+      addSource(d);
+      outerDependOn(d, "lmA" + d);
+      AssetEntry sheet = storedSheet("wsXml" + d);
+      inetsoft.uql.XDataSource source = registry.getDataSource(d);
+      source.addOuterDependency(sheet);
+      registry.setDataSource(source, false);
+      registry.clearCache();
+
+      StringWrapper result = controller.checkOuterDependencies(sourceEvent(d), principal);
+
+      assertNotNull(result);
+      assertTrue(result.getBody().contains("wsXml" + d), result.getBody());
+      assertTrue(result.getBody().contains("wslmA" + d), result.getBody());
+      assertEquals(1, countOf(result.getBody(), "Proceed"), result.getBody());
+   }
+
+   // Bug #83802: the saved physical models of a data source are its own children, not users
+   @Test
+   void sourceCheckIgnoresOwnChildren() throws Exception {
+      String d = "b83802d";
+      addSource(d);
+      storeDependencies(d, new AssetEntry(
+         AssetRepository.QUERY_SCOPE, AssetEntry.Type.PARTITION, d + "/part", null));
+
+      assertNull(controller.checkOuterDependencies(sourceEvent(d), principal));
+   }
+
+   // Bug #83802: a sheet that was deleted is not reported (Bug #78430)
+   @Test
+   void sourceCheckIgnoresDeletedSheet() throws Exception {
+      String d = "b83802e";
+      addSource(d);
+      storeDependencies(d, new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.WORKSHEET, "gone" + d, null));
+
+      assertNull(controller.checkOuterDependencies(sourceEvent(d), principal));
+   }
+
+   private AssetEntry storedSheet(String name) throws Exception {
+      AssetEntry worksheet = new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.WORKSHEET, name, null);
+      AssetRepository assets = AssetUtil.getAssetRepository(false);
+      assets.setSheet(worksheet, new Worksheet(), principal, true);
+      assertTrue(assets.containsEntry(worksheet), "not seeded");
+      return worksheet;
+   }
+
+   private void storeDependencies(String path, AssetEntry... entries) throws Exception {
+      DependenciesInfo info = new DependenciesInfo();
+      info.setDependencies(new ArrayList<>(Arrays.asList(entries)));
+      DependencyStorageService.getInstance().put(sourceId(path), info);
+      assertFalse(DependencyTool.getDependencies(sourceId(path)).isEmpty(), "not seeded");
+   }
+
+   private static int countOf(String text, String part) {
+      return text.split(java.util.regex.Pattern.quote(part), -1).length - 1;
+   }
+
+   private static CheckDependenciesEvent sourceEvent(String path) {
+      CheckDependenciesEvent event = new CheckDependenciesEvent();
+      event.setDatabaseName(path);
+      return event;
+   }
+
    // the multi-selection delete checks the DELETE permission on every data source and
    // subfolder of a selected folder before it deletes anything, and so does its check
    @ParameterizedTest

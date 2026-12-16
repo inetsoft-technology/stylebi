@@ -41,7 +41,7 @@
     <slf4j.version>2.0.17</slf4j.version>
     <spring-boot.version>3.5.16</spring-boot.version>
     <spring.version>6.2.19</spring.version>
-    <testcontainers.version>1.21.3</testcontainers.version>
+    <testcontainers.version>1.21.4</testcontainers.version>
     <thymeleaf.version>3.1.5.RELEASE</thymeleaf.version>
     <tomcat.version>10.1.60</tomcat.version>
   </properties>

@@ -32,7 +32,25 @@ public class NullsHighComparer implements Comparer {
     * @param base the comparer for non-null values.
     */
    public NullsHighComparer(Comparer base) {
+      this(base, false);
+   }
+
+   /**
+    * Create a comparer.
+    * @param base the comparer for non-null values.
+    * @param alwaysLast true if NULL is last in both directions (ClickHouse). SortFilter then
+    * does not reverse the NULL placement for a descending column.
+    */
+   public NullsHighComparer(Comparer base, boolean alwaysLast) {
       this.base = base;
+      this.alwaysLast = alwaysLast;
+   }
+
+   /**
+    * Check if NULL is placed last whatever the sort direction.
+    */
+   public boolean isAlwaysLast() {
+      return alwaysLast;
    }
 
    /**
@@ -97,4 +115,5 @@ public class NullsHighComparer implements Comparer {
    }
 
    private final Comparer base;
+   private final boolean alwaysLast;
 }

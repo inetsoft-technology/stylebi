@@ -22,7 +22,7 @@
 # up a JDK release as soon as Adoptium publishes its binaries, and keeps the OS independent of the
 # JDK vendor. Its entrypoint script (USE_SYSTEM_CA_CERTS) is left out because Jib sets the
 # StyleBI image's entrypoint.
-FROM ubuntu:noble-20261110.1
+FROM ubuntu:noble-20261120.1
 
 ENV JAVA_HOME=/opt/java/openjdk
 ENV PATH=$JAVA_HOME/bin:$PATH

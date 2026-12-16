@@ -264,6 +264,16 @@ public class PolarAxis extends Axis {
          double labelh = PolarUtil.getPieLabelHeight((int) plotSize.getHeight(),
                                                      width / 2, ticks[i],
                                                      vlabels[i]);
+         boolean blank = isBlankLabel(vlabels[i]);
+
+         // an empty or null label has no text lines (0x0) but still needs a slot so its
+         // tick can be selected
+         if(blank) {
+            int slot = GTool.getFontMetrics(vlabels[i].getFont()).getHeight();
+            labelw = Math.max(labelw, slot);
+            labelh = Math.max(labelh, slot);
+         }
+
          vlabels[i].setSize(new Dimension((int) labelw, (int) labelh));
 
          if(!isTickDown()) {
@@ -323,7 +333,8 @@ public class PolarAxis extends Axis {
          inside = getScreenTransform().transform(inside, null);
          moveInside(vlabels[i], new VLabel[0], bounds, lpos, inside);
 
-         if(offset.getX() != 0 || offset.getY() != 0) {
+         // the transformed bounds of a blank label are empty, don't overwrite its slot
+         if(!blank && (offset.getX() != 0 || offset.getY() != 0)) {
             Rectangle2D nb = vlabels[i].getTransformedBounds().getBounds2D();
             offset = new Point2D.Double(
                offset.getX() - nb.getX() + position.getX(),

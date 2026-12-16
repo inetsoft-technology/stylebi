@@ -31,6 +31,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+import inetsoft.report.composition.WorksheetService;
+import inetsoft.util.MessageException;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -69,7 +75,8 @@ class VSRefreshServiceMissingMVTest {
       when(lifecycle.createList(anyBoolean(), any(CommandDispatcher.class), any(), any()))
          .thenReturn(mock(ChangedAssemblyList.class));
 
-      service = new VSRefreshService(lifecycle, viewsheetService, null,
+      service = new VSRefreshService(lifecycle, viewsheetService,
+                                     mock(inetsoft.web.composer.vs.VSObjectTreeService.class),
                                      mock(VSBookmarkService.class), mock(ParameterService.class),
                                      mock(XSessionService.class));
    }
@@ -101,8 +108,92 @@ class VSRefreshServiceMissingMVTest {
       verify(box).unlockWrite();
    }
 
+   /** Simulates ViewsheetSandbox.reset() swallowing the exceptions into the thread-local. */
+   private void swallowDuringRefresh(Exception... swallowed) throws Exception {
+      doAnswer(inv -> {
+         assertNotNull(WorksheetService.ASSET_EXCEPTIONS.get(),
+                       "a list must be installed while the sheet is refreshed");
+         // reset() may replace the list, as ViewsheetSandbox does for a ConfirmException
+         List<Exception> replaced = new ArrayList<>(Arrays.asList(swallowed));
+         WorksheetService.ASSET_EXCEPTIONS.set(replaced);
+         return null;
+      }).when(lifecycle).refreshViewsheet(
+         any(), any(), any(), anyInt(), anyInt(), anyBoolean(), any(), any(), anyBoolean(),
+         anyBoolean(), anyBoolean(), any());
+   }
+
    @Test
-   void otherConfirmExceptionIsStillRethrown() throws Exception {
+   void swallowedMissingMvIsHandedToWaitForMvAndThreadLocalRestored() throws Exception {
+      List<Exception> previous = new ArrayList<>();
+      WorksheetService.ASSET_EXCEPTIONS.set(previous);
+
+      try {
+         ConfirmException e = missingMv();
+         swallowDuringRefresh(e);
+         when(lifecycle.waitForMV(any(), any(), any())).thenReturn(true);
+
+         assertDoesNotThrow(() -> service.refreshViewsheet(
+            "vs1", mock(VSRefreshEvent.class), null, dispatcher, "link"));
+
+         verify(lifecycle, times(1)).waitForMV(same(e), isNull(), same(dispatcher));
+         assertSame(previous, WorksheetService.ASSET_EXCEPTIONS.get());
+         verify(box).unlockWrite();
+      }
+      finally {
+         WorksheetService.ASSET_EXCEPTIONS.remove();
+      }
+   }
+
+   @Test
+   void threadLocalIsRemovedWhenNoneWasSetBefore() throws Exception {
+      WorksheetService.ASSET_EXCEPTIONS.remove();
+      swallowDuringRefresh(missingMv());
+      when(lifecycle.waitForMV(any(), any(), any())).thenReturn(true);
+
+      service.refreshViewsheet("vs1", mock(VSRefreshEvent.class), null, dispatcher, "link");
+
+      assertNull(WorksheetService.ASSET_EXCEPTIONS.get());
+   }
+
+   @Test
+   void threadLocalIsRestoredWhenRefreshFails() throws Exception {
+      WorksheetService.ASSET_EXCEPTIONS.remove();
+      failRefreshWith(new IllegalStateException("boom"));
+
+      assertThrows(IllegalStateException.class, () -> service.refreshViewsheet(
+         "vs1", mock(VSRefreshEvent.class), null, dispatcher, "link"));
+
+      assertNull(WorksheetService.ASSET_EXCEPTIONS.get());
+   }
+
+   @Test
+   void nothingSwallowedChangesNothing() throws Exception {
+      swallowDuringRefresh();
+
+      service.refreshViewsheet("vs1", mock(VSRefreshEvent.class), null, dispatcher, "link");
+
+      verify(lifecycle, never()).waitForMV(any(), any(), any());
+      verify(dispatcher, never()).sendCommand(any(inetsoft.web.viewsheet.command.MessageCommand.class));
+      assertNull(WorksheetService.ASSET_EXCEPTIONS.get());
+   }
+
+   @Test
+   void swallowedNonMvExceptionsAreNotTurnedIntoPopups() throws Exception {
+      ConfirmException confirm = new ConfirmException("confirm me", ConfirmException.CONFIRM);
+      swallowDuringRefresh(new MessageException("info"), new RuntimeException("script"), confirm);
+      when(lifecycle.waitForMV(any(), any(), any())).thenReturn(false);
+
+      assertDoesNotThrow(() -> service.refreshViewsheet(
+         "vs1", mock(VSRefreshEvent.class), null, dispatcher, "link"));
+
+      // no popup is sent: only the MV wait is delivered
+      verify(dispatcher, never()).sendCommand(any(inetsoft.web.viewsheet.command.MessageCommand.class));
+      verify(lifecycle, never()).waitForMV(
+         argThat(e -> e.getLevel() == ConfirmException.PROGRESS), any(), any());
+   }
+
+   @Test
+   void otherConfirmExceptionIsStillRethrown()throws Exception {
       ConfirmException e = new ConfirmException("confirm me", ConfirmException.CONFIRM);
       failRefreshWith(e);
       when(lifecycle.waitForMV(any(), any(), any())).thenReturn(false);

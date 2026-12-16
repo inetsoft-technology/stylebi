@@ -238,6 +238,8 @@ public class MirrorQuery extends AssetQuery {
          return null;
       }
 
+      // before the base is executed, bug #84130
+      isMirrorConditionPushed();
       query.setSubQuery(false);
       query.setTimeLimited(isTimeLimited());
       query.setQueryManager(getQueryManager());
@@ -318,6 +320,183 @@ public class MirrorQuery extends AssetQuery {
       }
 
       return aInfo;
+   }
+
+   /**
+    * Check if the conditions on this mirror are applied by the database, even if the source
+    * of this mirror cannot be merged into one SQL.
+    */
+   @Override
+   public boolean isSourceMergeable0() throws Exception {
+      return super.isSourceMergeable0() || isMirrorConditionPushed();
+   }
+
+   /**
+    * Check if the pre conditions of this mirror are pushed to the where clause of the base
+    * query, while the base has memory only conditions (e.g. the range of a string range
+    * slider, bug #82975) that keep the base from being merged into the SQL of this mirror.
+    * Without it the conditions of the mirror are applied in memory, where strings that differ
+    * only by case are equal, and the rows differ from those of the same mirror without the
+    * slider range (bug #84130). The memory only conditions of the base stay in memory, so
+    * this is not the same as the source being mergeable (a parent query merging this mirror
+    * into its SQL would drop them), it only moves the conditions of this mirror into the
+    * base.
+    *
+    * The conditions are moved only if the base query can take them, see
+    * {@link #canAbsorbConditions}. Otherwise the conditions stay in this mirror as they were.
+    * Side effect: the conditions are added to the base query (absorbConditions), and the result
+    * is memoized (pushChecked), so this runs once per query object. A mirror in between takes
+    * the conditions of the mirror above it into its absorbed list, which it pushes when it is
+    * checked itself, so the upper mirror must be checked first. That is the order of the merge
+    * and the execution (a mirror merges and executes its base after itself); a mirror checked
+    * before the conditions were absorbed would keep them, they are then still applied in memory
+    * by the upper mirror, so the rows are right, only the case consistency is lost.
+    *
+    * @return <tt>true</tt> if the conditions of this mirror are pushed to the base.
+    */
+   private boolean isMirrorConditionPushed() throws Exception {
+      if(pushChecked) {
+         return pushed;
+      }
+
+      pushChecked = true;
+
+      if(isCube() || !super.isSourceMergeable() || query.isQueryMergeable(true)) {
+         return false;
+      }
+
+      ConditionList conds = toBaseConditions(getConditionsToPush());
+
+      // nothing to push, the answer stays that of the source
+      if(conds == null || conds.isEmpty() || !query.canAbsorbConditions(conds)) {
+         return false;
+      }
+
+      query.absorbConditions(conds);
+      pushed = true;
+      return true;
+   }
+
+   /**
+    * Get the conditions that this mirror pushes to its base, on the columns of this mirror: the
+    * conditions taken from the mirrors above, and its own conditions unless they hold memory
+    * only conditions (the mirror of a worksheet table gets a copy of the runtime conditions of
+    * its base, which is applied by the base).
+    */
+   private ConditionList getConditionsToPush() {
+      ConditionList own = getPreConditionList();
+      List<ConditionList> lists = new ArrayList<>();
+      lists.add(own == null || own.isEmpty() || hasMemoryOnlyCondition(own) ? null : own.clone());
+      lists.add(absorbed == null ? null : absorbed.clone());
+      ConditionList conds = ConditionUtil.mergeConditionList(lists, JunctionOperator.AND);
+
+      return conds == null ? new ConditionList() : conds;
+   }
+
+   /**
+    * The base of this mirror cannot be merged, because of the memory only conditions of this
+    * mirror or of a query below. Conditions of a mirror above take the way through the mirrors
+    * that do not hold the memory only conditions, to the query that holds them.
+    */
+   @Override
+   boolean canAbsorbConditions(ConditionList conds) throws Exception {
+      if(isCube() || !super.isSourceMergeable()) {
+         return false;
+      }
+
+      // this mirror holds the memory only conditions, its base is mergeable
+      if(query.isQueryMergeable(true)) {
+         return hasMemoryOnlyCondition(getPreConditionList()) &&
+            canAbsorbConditionsInWhere(conds);
+      }
+
+      // this mirror must not change the rows its conditions are applied to
+      if(!isWhereFoldable()) {
+         return false;
+      }
+
+      List<ConditionList> lists = new ArrayList<>();
+      lists.add(getConditionsToPush());
+      lists.add(conds.clone());
+      ConditionList all = ConditionUtil.mergeConditionList(lists, JunctionOperator.AND);
+      all = all == null ? new ConditionList() : toBaseConditions(all);
+
+      return all != null && query.canAbsorbConditions(all);
+   }
+
+   @Override
+   void absorbConditions(ConditionList conds) throws Exception {
+      if(query.isQueryMergeable(true)) {
+         super.absorbConditions(conds);
+         return;
+      }
+
+      // pushed to the base when this mirror is merged
+      List<ConditionList> lists = new ArrayList<>();
+      lists.add(absorbed);
+      lists.add(conds.clone());
+      absorbed = ConditionUtil.mergeConditionList(lists, JunctionOperator.AND);
+      addAbsorbedKey(conds);
+   }
+
+   private static boolean hasMemoryOnlyCondition(ConditionList conds) {
+      for(int i = 0; conds != null && i < conds.getSize(); i += 2) {
+         XCondition xcond = conds.getConditionItem(i).getXCondition();
+
+         if(xcond instanceof Condition && ((Condition) xcond).isMemoryOnly()) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   /**
+    * Copy a condition list of this mirror to a list on the columns of the base.
+    * @return the copy, <tt>null</tt> if a condition cannot be moved to the base.
+    */
+   private ConditionList toBaseConditions(ConditionList conds) {
+      ConditionList result = conds.clone();
+      ColumnSelection bcols = query.getTable().getColumnSelection();
+
+      for(int i = 0; i < result.getSize(); i += 2) {
+         ConditionItem item = result.getConditionItem(i);
+         XCondition xcond = item.getXCondition();
+
+         // only a plain condition on a column and values
+         // a plain value condition; the designer conditions of a table are AssetConditions
+         if(!(xcond instanceof Condition) ||
+            xcond instanceof AssetCondition && ((AssetCondition) xcond).getSubQueryValue() != null)
+         {
+            return null;
+         }
+
+         for(DataRef ref : ((Condition) xcond).getDataRefValues()) {
+            if(ref != null) {
+               return null;
+            }
+         }
+
+         // a column of this mirror that is not a column of the base (e.g. an expression
+         // column of the mirror) cannot be applied by the base
+         ColumnRef mcolumn = findColumn(item.getAttribute());
+
+         if(mcolumn == null || mcolumn.isExpression() ||
+            !(AssetUtil.getBaseAttribute(mcolumn) instanceof AttributeRef))
+         {
+            return null;
+         }
+
+         ColumnRef bcolumn = AssetUtil.getColumnRefFromAttribute(bcols, mcolumn.getDataRef());
+
+         if(bcolumn == null) {
+            return null;
+         }
+
+         item.setAttribute(bcolumn);
+      }
+
+      return result;
    }
 
    /**
@@ -564,6 +743,9 @@ public class MirrorQuery extends AssetQuery {
     */
    @Override
    public void merge(VariableTable vars) throws Exception {
+      // before the base is merged, bug #84130
+      isMirrorConditionPushed();
+
       if(!isSourceMergeable() || !isMergePreferred()) {
          ColumnSelection columns = getTable().getColumnSelection();
 
@@ -1118,6 +1300,9 @@ public class MirrorQuery extends AssetQuery {
    private AssetQuery query; // base query
    private JDBCQuery nquery; // new query
    private JDBCQuery parsedQuery;
+   private boolean pushChecked; // mirror conditions pushed to base checked
+   private boolean pushed; // mirror conditions pushed to base
+   private ConditionList absorbed; // conditions of the mirrors above, pushed to base
    private Set<String> colset; // columns
    private final Map<String, String> subAliases = new HashMap<>();
 

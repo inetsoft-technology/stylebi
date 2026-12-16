@@ -194,7 +194,7 @@ public class SelectionListVSAQuery extends AbstractSelectionVSAQuery {
             break;
          }
 
-         String value = obj == null ? null : Tool.getDataString(obj);
+         String value = SelectionSet.getItemValue(obj);
          String label = VSCubeTableLens.getDisplayValue(
             obj == null ? "" : obj instanceof MemberObject ? obj : value, rtype);
 
