@@ -411,3 +411,11 @@ input[type=range]:focus-visible::-moz-range-thumb {
     background: var(--inet-viz-surface-dark);
   }
 }
+
+// A chart that is only changing size (maximize or restore) shows its new picture at once instead of
+// playing the entrance animation again. The animations still run, to their end state with their
+// fill-mode, so the final look and the animationend based logic are unchanged.
+.no-entrance-animation ::ng-deep svg * {
+  animation-duration: 0s !important;
+  animation-delay: 0s !important;
+}

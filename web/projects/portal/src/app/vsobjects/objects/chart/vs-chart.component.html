@@ -25,6 +25,7 @@
     #chartContainer
     (click)="click($event)"
     [class.vs-chart--max-mode]="model.maxMode"
+    [class.no-entrance-animation]="suppressEntrance"
     [style.position]="viewer || model.inEmbeddedViewsheet ? 'absolute' : 'relative'"
      [style.top.px]="model.maxMode ? (model.maxBox ? model.objectFormat.top : 0) : (!isBinding && (viewer || model.inEmbeddedViewsheet) ?
      model.objectFormat.top : 0)"
@@ -213,7 +214,7 @@
         </vs-annotation>
       }
     }
-    @if (model && model?.sourceType != -1 && chartLoading && chartLoadingIcon && !globalLoadingIndicator && !viewsheetLoading) {
+    @if (model && model?.sourceType != -1 && chartLoading && chartLoadingIcon && !maxModeSwitching && !globalLoadingIndicator && !viewsheetLoading) {
       <vs-loading-display
         [allowInteraction]="true"
       [assemblyLoading]="true"></vs-loading-display>
