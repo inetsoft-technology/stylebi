@@ -2061,10 +2061,63 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
     * is not that of a database column (Bug #82976).
     */
    private boolean isMirroredAggregate(ColumnRef column) {
-      return traceMirroredColumn(column, true) != null;
+      return getMirroredAggregate(column) != null;
+   }
+
+   /**
+    * Get the aggregate whose output a column of the table of this query is (see
+    * isMirroredAggregate), or null if it is not the output of an aggregate.
+    */
+   private AggregateRef getMirroredAggregate(ColumnRef column) {
+      AggregateRef[] aggregate = new AggregateRef[1];
+      traceMirroredColumn(column, true, aggregate);
+      return aggregate[0];
+   }
+
+   /**
+    * Bug #82976: the sql type of the output of an aggregate that keeps the type of its column
+    * (MAX, MIN) of a character column. The database returns text there (PostgreSQL has no
+    * operator between text and double precision), so a number compared with it is bound as
+    * the text it is, as for the column itself. VARCHAR for any character type, the type the
+    * condition values are converted for. -1 for any other aggregate, which yields a number.
+    */
+   private int getCharacterAggregateSqlType(AggregateRef aggregate) {
+      AggregateFormula formula = aggregate == null ? null : aggregate.getFormula();
+
+      if(!AggregateFormula.MAX.equals(formula) && !AggregateFormula.MIN.equals(formula)) {
+         return -1;
+      }
+
+      DataRef base = getBaseAttribute(aggregate.getDataRef());
+
+      if(!(base instanceof AttributeRef attr) || !attr.isSqlTypeSet()) {
+         return -1;
+      }
+
+      return switch(attr.getSqlType()) {
+         case java.sql.Types.CHAR, java.sql.Types.VARCHAR, java.sql.Types.LONGVARCHAR,
+            java.sql.Types.NCHAR, java.sql.Types.NVARCHAR, java.sql.Types.LONGNVARCHAR ->
+            java.sql.Types.VARCHAR;
+         default -> -1;
+      };
+   }
+
+   /**
+    * Check if a condition compares for equality (= and one of, or their negation), the only
+    * operations whose number is bound as text on a text column (see ConditionListHandler).
+    */
+   private static boolean isTextComparable(Condition cond) {
+      return cond != null && (cond.getOperation() == XCondition.EQUAL_TO ||
+         cond.getOperation() == XCondition.ONE_OF);
    }
 
    private ColumnRef traceMirroredColumn(ColumnRef column, boolean aggregate) {
+      return traceMirroredColumn(column, aggregate, null);
+   }
+
+   private ColumnRef traceMirroredColumn(ColumnRef column, boolean aggregate,
+                                         AggregateRef[] aggregateOut)
+   {
       TableAssembly table = getTable();
 
       for(int depth = 0; column != null && depth < 32; depth++) {
@@ -2124,9 +2177,14 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
             return null;
          }
 
-         if(aggregate ? source.isAggregate() && source.getAggregateInfo().getAggregate(scol) != null :
-            getBaseAttribute(scol).isExpression())
-         {
+         AggregateRef sagg = aggregate && source.isAggregate() ?
+            source.getAggregateInfo().getAggregate(scol) : null;
+
+         if(aggregate ? sagg != null : getBaseAttribute(scol).isExpression()) {
+            if(aggregateOut != null) {
+               aggregateOut[0] = sagg;
+            }
+
             return scol;
          }
 
@@ -5574,9 +5632,19 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          // aggregate in double space, as in memory (Oracle, DB2, Derby and H2 compare in decimal
          // space otherwise and never match)
          else if(isMirroredAggregate(column)) {
-            // sqlType stays unset
-            field.setCompareAsDouble(true);
-            field.setAggregateOutput(true);
+            int aggSqlType = isTextComparable(cond) ?
+               getCharacterAggregateSqlType(getMirroredAggregate(column)) : -1;
+
+            // MAX/MIN of a character column is text, bind a number as its text for = and one of
+            // (Bug #82976); a range keeps comparing in double space, text order is wrong there
+            if(aggSqlType != -1) {
+               field.setSqlType(aggSqlType);
+            }
+            else {
+               // sqlType stays unset
+               field.setCompareAsDouble(true);
+               field.setAggregateOutput(true);
+            }
          }
          else if(ref instanceof AttributeRef attributeRef && attributeRef.isSqlTypeSet()) {
             field.setSqlType(((AttributeRef) ref).getSqlType());
@@ -5957,6 +6025,10 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          // AVG is not marked, PostgreSQL returns it as double precision.
          if(isRealAggregate(aggregate)) {
             field.setSqlType(java.sql.Types.REAL);
+         }
+         // MAX/MIN of a character column is text, bind a number as its text (Bug #82976)
+         else if(isTextComparable(cond) && getCharacterAggregateSqlType(aggregate) != -1) {
+            field.setSqlType(getCharacterAggregateSqlType(aggregate));
          }
 
          XFilterNode node = createItemNode(item, cond, field, vars);
