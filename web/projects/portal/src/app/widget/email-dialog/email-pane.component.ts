@@ -79,6 +79,28 @@ export class EmailPane implements OnInit, OnDestroy {
    constructor(private modalService: NgbModal) {
    }
 
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   /**
+    * Modern look: the required-To error waits until the field is touched or edited, so a fresh
+    * dialog does not open in an error state (the footer reason already says why OK is off).
+    * Classic shows it at once, as before.
+    */
+   get showToRequired(): boolean {
+      const control = this.form?.controls["toAddress"];
+      return !!control?.errors?.["required"]
+         && (!this.vizShell || control.touched || control.dirty);
+   }
+
+   /** The To field's red border: any error, except a not-yet-shown required error. */
+   get showToInvalid(): boolean {
+      const control = this.form?.controls["toAddress"];
+      return !!control && !control.valid
+         && (!control.errors?.["required"] || this.showToRequired);
+   }
+
    ngOnInit(): void {
       this.initForm();
    }
