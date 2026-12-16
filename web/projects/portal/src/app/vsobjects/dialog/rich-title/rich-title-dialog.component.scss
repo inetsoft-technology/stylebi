@@ -55,6 +55,11 @@
   overflow: auto;
 }
 
+// no gutter: the row's negative margins would scroll the pane sideways
+:host ::ng-deep .rich-title-detail font-pane .row {
+  --bs-gutter-x: 0;
+}
+
 .rich-title-section-label {
   font-weight: 600;
   margin-bottom: 0.25rem;
