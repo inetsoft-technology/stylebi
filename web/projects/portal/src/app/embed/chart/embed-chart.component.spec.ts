@@ -228,6 +228,43 @@ describe("EmbedChartComponent close before the viewsheet is open", () => {
       expect(connection.disconnects).toBe(1);
    });
 
+   // Bug #84288: the host page hides the chart's own title bar through the hide-chart-title
+   // attribute. It travels in a dedicated open-event field, never in the open parameters: any
+   // parameter makes the server open the sheet in viewer mode.
+   describe("hide-chart-title", () => {
+      const openBodyFor = async (hide?: string) => {
+         fixture.destroy();
+         const next = TestBed.createComponent(EmbedChartComponent);
+         next.componentRef.setInput("url", "global/folder/chart/Chart1");
+
+         if(hide !== undefined) {
+            next.componentRef.setInput("hideChartTitle", hide);
+         }
+
+         next.detectChanges();
+         await macrotask();
+         const open = sentTo(OPEN);
+         expect(open.length).toBe(1);
+         next.destroy();
+         return JSON.parse(open[0].body);
+      };
+
+      it("asks the server to hide the title when the attribute is \"true\"", async () => {
+         const body = await openBodyFor("true");
+         expect(body.embedHideChartTitle).toBe(true);
+         expect(body.embed).toBe(true);
+         expect(Object.keys(body.parameters ?? {}).length).toBe(0);
+      });
+
+      it("keeps the title by default and for any other attribute value", async () => {
+         expect((await openBodyFor()).embedHideChartTitle).toBe(false);
+      });
+
+      it("keeps the title for an attribute that is not \"true\"", async () => {
+         expect((await openBodyFor("false")).embedHideChartTitle).toBe(false);
+      });
+   });
+
    it("closes right away when the runtime id is known before the element is removed", async () => {
       await macrotask();
       [...connection.listeners]

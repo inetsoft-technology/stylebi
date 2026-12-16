@@ -1735,13 +1735,22 @@ public class CoreLifecycleService {
       // multiple chart/table cards sharing one runtime) can never clobber each other's
       // tracked size - see RuntimeViewsheet#getEmbedAssemblyInfo(String).
       EmbedAssemblyInfo embedAssemblyInfo = rvs.getEmbedAssemblyInfo(name);
+      AssemblyInfo info = assembly.getInfo();
+
+      // The design value, as the viewer's "Hide Title" action sets it, because the runtime value
+      // is reset by resetRuntimeValues(). Applied here, before the model is built, so the plot is
+      // laid out without the title strip. Never saved: this is the runtime copy.
+      if(embedAssemblyInfo != null && embedAssemblyInfo.isHideChartTitle() &&
+         info instanceof ChartVSAssemblyInfo)
+      {
+         ((ChartVSAssemblyInfo) info).setTitleVisibleValue(false);
+      }
+
       Dimension assemblySize = embedAssemblyInfo == null ? null : embedAssemblyInfo.getAssemblySize();
 
       if(assemblySize == null) {
          return;
       }
-
-      AssemblyInfo info = assembly.getInfo();
 
       if(info instanceof ChartVSAssemblyInfo) {
          // Apply the embed container size before building the runtime chart model.
@@ -3069,6 +3078,7 @@ public class CoreLifecycleService {
          EmbedAssemblyInfo embedAssemblyInfo = new EmbedAssemblyInfo();
          embedAssemblyInfo.setAssemblyName(event.getEmbedAssemblyName());
          embedAssemblyInfo.setAssemblySize(event.getEmbedAssemblySize());
+         embedAssemblyInfo.setHideChartTitle(event.isEmbedHideChartTitle());
          rvs.putEmbedAssemblyInfo(event.getEmbedAssemblyName(), embedAssemblyInfo);
       }
 
