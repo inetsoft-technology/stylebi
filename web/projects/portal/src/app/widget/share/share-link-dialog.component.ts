@@ -79,10 +79,6 @@ export class ShareLinkDialog implements OnInit, OnDestroy {
       }, 2000);
    }
 
-   enter() {
-      return () => this.ok();
-   }
-
    showNotification() {
       this.notifications.success("_#(js:em.settings.share.linkCopied)");
    }

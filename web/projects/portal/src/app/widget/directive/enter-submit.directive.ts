@@ -72,9 +72,11 @@ export class EnterSubmitDirective implements AfterContentInit, OnDestroy {
          return;
       }
 
-      if((this.enterSubmitEnable || !!this.enterSubmit &&
-         this.enterSubmit === true || this.enterSubmit instanceof Function && this.enterSubmit())
-         && (event.keyCode === 13 || event.which === 13))
+      // check the key first so a function predicate is never evaluated (or run as a side effect)
+      // for keys other than Enter, such as Tab or Shift
+      if((event.keyCode === 13 || event.which === 13)
+         && (this.enterSubmitEnable || !!this.enterSubmit &&
+         this.enterSubmit === true || this.enterSubmit instanceof Function && this.enterSubmit()))
       {
          // If the target is a link or button, it is unlikely the user is intending to close the dialog
          if(event.target instanceof HTMLButtonElement ||

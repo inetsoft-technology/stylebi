@@ -19,7 +19,7 @@
   (onCancel)="cancel()"
   [cshid]="'SocialSharing'">
 </modal-header>
-<div class="modal-body" [enterSubmit]="enter()">
+<div class="modal-body" [enterSubmit]="true" (onEnter)="ok()">
   @if (vizShell) {
     <div class="share-link-section">
       <label class="dlg-caption" for="share-link-input">_#(Link)</label>
