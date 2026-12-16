@@ -34,8 +34,13 @@ import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.util.IndexedStorage;
 import inetsoft.web.admin.content.repository.*;
 import inetsoft.web.admin.schedule.ScheduleTaskFolderService;
+import org.mockito.MockedStatic;
 import inetsoft.web.portal.controller.RepositoryTreeSearchController;
+import inetsoft.web.composer.model.TreeNodeModel;
 import inetsoft.web.portal.controller.RepositoryTreeService;
+import inetsoft.web.portal.data.DatasourcesTreeService;
+import inetsoft.web.portal.model.RepositoryEntryModel;
+import inetsoft.web.portal.model.RepositoryEntryModelFactoryService;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -49,6 +54,8 @@ import java.security.Principal;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 /**
@@ -185,6 +192,80 @@ class ManagedFolderLabelTest {
       assertEquals(MANAGED + "x", portalService().getEntryLabel(other, principal));
       assertEquals(MANAGED + "x", searchLabel(other));
       assertEquals(MANAGED, managed.getPath());
+   }
+
+   /** Builds the folder node of the search result through the real node builder. */
+   private String searchFolderNodeLabel(String folderPath) throws Exception {
+      RepositoryEntryModelFactoryService factory = mock(RepositoryEntryModelFactoryService.class);
+      when(factory.createModel(any())).thenReturn(mock(RepositoryEntryModel.class));
+      RepletRegistryManager registryManager = mock(RepletRegistryManager.class);
+      when(registryManager.getRegistry()).thenReturn(mock(RepletRegistry.class));
+      RepositoryTreeSearchController controller = new RepositoryTreeSearchController(
+         null, mock(RepositoryTreeService.class), factory, mock(PortalThemesManager.class),
+         registryManager);
+      Class<?> folderClass = Class.forName(
+         RepositoryTreeSearchController.class.getName() + "$SearchResultFolder");
+      java.lang.reflect.Constructor<?> constructor = folderClass.getDeclaredConstructor(String.class);
+      constructor.setAccessible(true);
+      Object folder = constructor.newInstance(folderPath);
+      SRPrincipal user = new SRPrincipal(new IdentityID("admin", "host-org"), new IdentityID[0],
+                                         new String[0], "host-org", 1L);
+      TreeNodeModel node = ReflectionTestUtils.invokeMethod(
+         controller, "convertToTreeNode", folder, user, "components", null);
+      return node.label();
+   }
+
+   @Test
+   void portalSearchFolderNodeIsLabelledThroughTheNodeBuilder() throws Exception {
+      assertEquals(LABEL, searchFolderNodeLabel(MANAGED));
+      assertEquals("chat", searchFolderNodeLabel(MANAGED + "/chat"));
+      assertEquals(MANAGED + "x", searchFolderNodeLabel(MANAGED + "x"));
+
+      policy.labelling = false;
+      assertEquals(MANAGED, searchFolderNodeLabel(MANAGED));
+   }
+
+   private Map<String, String> portalDataTreeLabels() throws Exception {
+      SecurityEngine security = mock(SecurityEngine.class);
+      when(security.checkPermission(any(), any(ResourceType.class), anyString(),
+                                    any(ResourceAction.class)))
+         .thenReturn(true);
+      DatasourcesTreeService service = new DatasourcesTreeService(
+         security, mock(ContentRepositoryTreeService.class), mock(AssetRepository.class),
+         mock(DataSourceRegistry.class));
+      Map<AssetEntry, List<AssetEntry>> map = new HashMap<>();
+      map.put(wsFolder("/"), new ArrayList<>(Arrays.asList(
+         wsFolder(MANAGED), wsFolder(MANAGED + "x"))));
+      map.put(wsFolder(MANAGED), new ArrayList<>(List.of(wsFolder(MANAGED + "/chat"))));
+      Map<String, String> labels = new HashMap<>();
+
+      try(MockedStatic<MVManager> manager = mockStatic(MVManager.class)) {
+         manager.when(MVManager::getManager).thenReturn(mock(MVManager.class));
+         @SuppressWarnings("unchecked")
+         List<TreeNodeModel> nodes = (List<TreeNodeModel>) ReflectionTestUtils.invokeMethod(
+            service, "getGlobalDataSetChildren", wsFolder("/"), map, principal);
+         collectNodeLabels(nodes, labels);
+      }
+
+      return labels;
+   }
+
+   private static void collectNodeLabels(List<TreeNodeModel> nodes, Map<String, String> out) {
+      for(TreeNodeModel node : nodes) {
+         out.put(((AssetEntry) node.data()).getPath(), node.label());
+         collectNodeLabels(node.children(), out);
+      }
+   }
+
+   @Test
+   void portalDataWorksheetTreeLabelsTheManagedFolderOnly() throws Exception {
+      Map<String, String> labels = portalDataTreeLabels();
+      assertEquals(LABEL, labels.get(MANAGED));
+      assertEquals("chat", labels.get(MANAGED + "/chat"));
+      assertEquals(MANAGED + "x", labels.get(MANAGED + "x"));
+
+      policy.labelling = false;
+      assertEquals(MANAGED, portalDataTreeLabels().get(MANAGED));
    }
 
    @Test
