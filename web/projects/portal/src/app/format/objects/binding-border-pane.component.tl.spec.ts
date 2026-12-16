@@ -26,6 +26,7 @@
  *   Group 4 [Risk 2] — isSameBorderColor(): null model returns true; mixed colors return false
  *   Group 5 [Risk 2] — repaintBorder(): updates model border colors for selected borders
  *   Group 6 [Risk 1] — isDefaultBorder, isToggleAll, isNullSelectedBorder
+ *   Group 8 [Risk 3] — the main look is unchanged (Bug #84170, criterion 34): same markup, canvas,\n *                      toggles, corner Apply, selection kept on resetSelection; the modern look is\n *                      in binding-border-pane.panel.tl.spec.ts
  *
  * Old spec ported (Risk 3):
  *   Bug #10699 + #17594: setDefault() must null all border styles and reset all colors to defaultColor.
@@ -45,6 +46,7 @@
  */
 
 import { NO_ERRORS_SCHEMA } from "@angular/core";
+import { TestBed } from "@angular/core/testing";
 import { render } from "@testing-library/angular";
 import { BindingBorderPane } from "./binding-border-pane.component";
 import { FormatInfoModel } from "../../common/data/format-info-model";
@@ -398,5 +400,75 @@ describe("BindingBorderPane — fallback stroke", () => {
       }));
       comp.drawTopBorder();
       expect(comp.context.strokeStyle).toBe("#000000");
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Group 8: the main look is unchanged (Bug #84170, criterion 34) [Risk 3]
+// ---------------------------------------------------------------------------
+
+describe("BindingBorderPane — main look unchanged", () => {
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   async function renderClassic(footer: boolean, modern: boolean) {
+      document.body.classList.toggle("viz-shell", modern);
+      const { fixture } = await render(BindingBorderPane, {
+         providers: [{ provide: BaseHrefService, useValue: BASE_HREF_MOCK }],
+         componentInputs: { formatModel: makeFormatModel(), composerPane: true, footer },
+      });
+      return fixture;
+   }
+
+   it.each([[false, false], [true, false], [false, true]])(
+      "should render the 3 x 3 grid, canvas, corner Apply and top Default (footer %s, modern %s)",
+      async (footer, modern) => {
+         const el: HTMLElement = (await renderClassic(footer, modern)).nativeElement;
+
+         expect(el.querySelectorAll("table.binding-border-table .toggle-btn")).toHaveLength(4);
+         expect(el.querySelector("canvas[data-test=select-all-canvas]")).not.toBeNull();
+         expect(el.querySelector(".popup-editor__button .submit-icon")).not.toBeNull();
+         expect(el.querySelector(".popup-editor__container > button.w-100")!.textContent!.trim())
+            .toBe("_#(Default)");
+         expect(el.querySelector("[role=radiogroup], [role=radio], [data-test=border-caption]"))
+            .toBeNull();
+         expect(el.querySelector(".fp-footer")).toBeNull();
+         expect(el.querySelector(".popup-editor__container")!.classList)
+            .not.toContain("popup-editor__container--panel");
+      });
+
+   it("should name the four toggles by their old test hooks", async () => {
+      const el: HTMLElement = (await renderClassic(false, false)).nativeElement;
+
+      for(const side of ["top", "left", "right", "bottom"]) {
+         expect(el.querySelector(`button.toggle-btn[data-test=border-${side}-button]`)).not.toBeNull();
+      }
+   });
+
+   it("should keep the selection when resetSelection is called (the main look keeps it)", async () => {
+      const comp = (await renderClassic(false, false)).componentInstance as BindingBorderPane;
+      comp.updateBorder("top");
+      comp.resetSelection();
+
+      expect(comp.selectedBorder.borderTop).toBe(true);
+   });
+
+   it("should keep All sides cleared by a second click on the canvas, as before", async () => {
+      const fixture = await renderClassic(false, false);
+      const comp = fixture.componentInstance as BindingBorderPane;
+      const canvas = fixture.nativeElement.querySelector("canvas") as HTMLElement;
+
+      canvas.click();
+      expect(comp.isToggleAll()).toBe(true);
+      canvas.click();
+      expect(comp.isNullSelectedBorder()).toBe(true);
+   });
+
+   it("should not share the selection between two panes (per-instance state)", async () => {
+      const a = (await renderClassic(false, false)).componentInstance as BindingBorderPane;
+      const b = TestBed.createComponent(BindingBorderPane).componentInstance;
+      a.updateBorder("left");
+
+      expect(a.selectedBorder).not.toBe(b.selectedBorder);
+      expect(b.isNullSelectedBorder()).toBe(true);
    });
 });

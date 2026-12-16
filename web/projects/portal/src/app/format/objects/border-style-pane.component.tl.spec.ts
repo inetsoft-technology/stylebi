@@ -24,6 +24,7 @@
  *   Group 2 [Risk 2] — getCurrentBorderStyle: MIXED when toggle-all with differing styles
  *   Group 3 [Risk 2] — getStyleCssClass / getStyleLabel: style lookup
  *   Group 4 [Risk 1] — isNullSelectedBorder / isToggleAll / isSameBorderStyle predicates
+ *   Group 5 [Risk 3] — the Format panel's popup in the modern look (Bug #84170): named trigger,\n *                      aria-disabled without native disabled, Mixed also for equal styles with\n *                      different colours (the main look keeps the common style)
  *
  * Out of scope: dropdown.close() DOM interaction (FixedDropdownDirective stubbed via NO_ERRORS_SCHEMA)
  */
@@ -58,6 +59,8 @@ async function renderPane(props: {
    formatModel?: FormatInfoModel;
    selectedBorder?: ReturnType<typeof createSelectedBorder>;
    composerPane?: boolean;
+   panel?: boolean;
+   describedBy?: string;
 } = {}) {
    const result = await render(BorderStylePane, {
       schemas: [NO_ERRORS_SCHEMA],
@@ -65,10 +68,33 @@ async function renderPane(props: {
          formatModel: props.formatModel ?? createFormatModel(),
          selectedBorder: props.selectedBorder ?? createSelectedBorder(),
          composerPane: props.composerPane ?? false,
+         panel: props.panel ?? false,
+         describedBy: props.describedBy ?? null,
       },
    });
    return result.fixture.componentInstance;
 }
+
+async function renderPaneEl(props: Parameters<typeof renderPane>[0] = {}) {
+   const result = await render(BorderStylePane, {
+      schemas: [NO_ERRORS_SCHEMA],
+      componentProperties: {
+         formatModel: props.formatModel ?? createFormatModel(),
+         selectedBorder: props.selectedBorder ?? createSelectedBorder(),
+         composerPane: props.composerPane ?? true,
+         panel: props.panel ?? false,
+         describedBy: props.describedBy ?? null,
+      },
+   });
+   return result.fixture.nativeElement.querySelector("[data-test=border-style-dropdown]") as HTMLElement;
+}
+
+const NONE_SELECTED = {
+   borderTop: false, borderLeft: false, borderBottom: false, borderRight: false,
+};
+const ALL_SELECTED = {
+   borderTop: true, borderLeft: true, borderBottom: true, borderRight: true,
+};
 
 describe("BorderStylePane — setBorderStyle — guards and side updates [Group 1, Risk 3]", () => {
 
@@ -316,5 +342,78 @@ describe("BorderStylePane — ngOnInit composerPane styles list [Group 4, Risk 1
       const comp = await renderPane({ composerPane: true });
 
       expect(comp.styles.some(s => s.cssClass === "line-style-RAISED_3D")).toBe(false);
+   });
+});
+
+describe("BorderStylePane — the Format panel's popup, modern look [Group 5, Risk 3]", () => {
+
+   it("[12] names the trigger Line style, ties it to the caption, marks it aria-disabled without " +
+      "a native disabled attribute while no side is chosen", async () => {
+         const button = await renderPaneEl({ panel: true, describedBy: "cap1",
+                                             selectedBorder: NONE_SELECTED });
+
+         expect(button.getAttribute("aria-label")).toBe("_#(js:Line style)");
+         expect(button.getAttribute("aria-describedby")).toBe("cap1");
+         expect(button.getAttribute("aria-disabled")).toBe("true");
+         expect(button.hasAttribute("disabled")).toBe(false);
+      });
+
+   it("[12] is enabled once a side is chosen", async () => {
+      const button = await renderPaneEl({ panel: true, selectedBorder: createSelectedBorder() });
+
+      expect(button.hasAttribute("aria-disabled")).toBe(false);
+   });
+
+   it("[34] the main look adds no ARIA attribute to the trigger", async () => {
+      const button = await renderPaneEl({ panel: false, selectedBorder: NONE_SELECTED });
+
+      expect(button.hasAttribute("aria-label")).toBe(false);
+      expect(button.hasAttribute("aria-describedby")).toBe(false);
+      expect(button.hasAttribute("aria-disabled")).toBe(false);
+   });
+
+   it("[18] reads Mixed for All sides when the styles are equal and the colours differ", async () => {
+      const comp = await renderPane({
+         panel: true, selectedBorder: ALL_SELECTED,
+         formatModel: createFormatModel({
+            borderTopColor: "#FF0000", borderLeftColor: "#00FF00",
+            borderBottomColor: "#0000FF", borderRightColor: "#FFFF00",
+         }),
+      });
+
+      expect(comp.getCurrentBorderStyle()).toBe(String(StyleConstants.MIXED_BORDER));
+   });
+
+   it("[18] colours that differ only by case are not Mixed", async () => {
+      const comp = await renderPane({
+         panel: true, selectedBorder: ALL_SELECTED,
+         formatModel: createFormatModel({
+            borderTopColor: "#DADADA", borderLeftColor: "#dadada",
+            borderBottomColor: "#DADADA", borderRightColor: "#dadada",
+         }),
+      });
+
+      expect(comp.getCurrentBorderStyle()).toBe(String(StyleConstants.THIN_LINE));
+   });
+
+   it("[34] the main look still shows the common style when only the colours differ", async () => {
+      const comp = await renderPane({
+         panel: false, selectedBorder: ALL_SELECTED,
+         formatModel: createFormatModel({
+            borderTopColor: "#FF0000", borderLeftColor: "#00FF00",
+            borderBottomColor: "#0000FF", borderRightColor: "#FFFF00",
+         }),
+      });
+
+      expect(comp.getCurrentBorderStyle()).toBe(String(StyleConstants.THIN_LINE));
+   });
+
+   it("[21] an unknown style still reads the None row in the opened dropdown", async () => {
+      const comp = await renderPane({
+         panel: true, composerPane: true,
+         formatModel: createFormatModel({ borderTopStyle: String(StyleConstants.THIN_THIN_LINE) }),
+      });
+
+      expect(comp.getStyleLabel()).toBe("_#(js:None)");
    });
 });

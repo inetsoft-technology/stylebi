@@ -49,6 +49,8 @@
  *   Group 24 [baseline] — VSTextInput format flags (Bug #18582)
  *   Group 25 [baseline] — viewer-side chart format flags (Bugs #18855, #19820)
  *   Group 26 [baseline] — circle packing color flags; vsObjectFormat flag propagation
+ *   Group 27 [Risk 3]  — the Border popup host wiring (#84170): the object key and the open hook
+ *                         that clear the popup's selection
  *
  * Confirmed bugs (it.fails): none
  *
@@ -61,11 +63,13 @@
  *   ngOnChanges() — only calls updateProperties() + CD attach/detach; covered transitively in other groups
  */
 
+import { By } from "@angular/platform-browser";
 import { waitFor } from "@testing-library/angular";
 import { of } from "rxjs";
 
 import { ComboMode } from "../../widget/dynamic-combo-box/dynamic-combo-box-model";
 import { ColorDropdown } from "../../widget/color-picker/color-dropdown.component";
+import { BindingBorderPane } from "../../format/objects/binding-border-pane.component";
 import { GraphTypes } from "../../common/graph-types";
 import { VSObjectFormatInfoModel } from "../../common/data/vs-object-format-info-model";
 import { FormatInfoModel } from "../../common/data/format-info-model";
@@ -1324,5 +1328,45 @@ describe("VSFormatsPane — vsObjectFormat flag propagation", () => {
       expect(comp.dynamicColorDisabled).toBe(true);
       expect(comp.borderDisabled).toBe(true);
       expect(comp.alignDisabled).toBe(false);
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Group 27 — the Border popup host wiring (#84170) [Risk 3]
+// ---------------------------------------------------------------------------
+
+describe("VSFormatsPane — Border popup: object key and open hook", () => {
+   it("[13] the object key follows the focused assemblies, not the format model", async () => {
+      const { comp } = await renderComponent({ vsId: "vs1" });
+      comp.focusedAssemblies = [TestUtils.createMockVSObjectModel("VSText", "text1")];
+      const first = comp.borderObjectKey;
+
+      comp.format = { ...TestUtils.createMockVSObjectFormatInfoModel() };
+      expect(comp.borderObjectKey, "a refreshed model of the same object").toBe(first);
+
+      comp.focusedAssemblies = [TestUtils.createMockVSObjectModel("VSText", "text2")];
+      expect(comp.borderObjectKey, "another object").not.toBe(first);
+   });
+
+   it("[13] opening the Border dropdown clears the popup's selection, closing does not", async () => {
+      // the popup pane is created with the host but not attached while closed: spy on the class
+      const reset = vi.spyOn(BindingBorderPane.prototype, "resetSelection");
+
+      try {
+         const { fixture } = await renderComponent();
+         fixture.componentInstance.focusedAssemblies =
+            [TestUtils.createMockVSObjectModel("VSText", "text1")];
+         fixture.detectChanges();
+         const view = fixture.debugElement.query(By.css("[data-test=border-dropdown]"));
+         expect(view, "the border row is rendered").not.toBeNull();
+
+         view.triggerEventHandler("onToggle", "false");
+         expect(reset).not.toHaveBeenCalled();
+         view.triggerEventHandler("onToggle", "true");
+         expect(reset).toHaveBeenCalledTimes(1);
+      }
+      finally {
+         reset.mockRestore();
+      }
    });
 });

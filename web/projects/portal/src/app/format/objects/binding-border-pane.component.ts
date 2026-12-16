@@ -16,9 +16,10 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import {
-   AfterViewInit, Component, ElementRef, Input, Output, EventEmitter,
-   ViewChild, OnChanges, SimpleChanges
+   AfterViewChecked, AfterViewInit, Component, ElementRef, Input, Output, EventEmitter,
+   ViewChild, ViewChildren, QueryList, OnChanges, SimpleChanges
 } from "@angular/core";
+import { Tool } from "../../../../../shared/util/tool";
 import { FormatInfoModel } from "../../common/data/format-info-model";
 import { StyleConstants } from "../../common/util/style-constants";
 import { BaseHrefService } from "../../common/services/base-href.service";
@@ -27,10 +28,18 @@ import { ColorDropdown } from "../../widget/color-picker/color-dropdown.componen
 import { BorderStylePane } from "./border-style-pane.component";
 import { GuiTool } from "../../common/util/gui-tool";
 
-const borderSelectState = {
-   borderTop: false, borderLeft: false,
-   borderBottom: false, borderRight: false
-};
+// the sides of the Format panel's Border popup, in reading order (Bug #84170)
+export type BorderSide = "top" | "left" | "all" | "right" | "bottom";
+
+const BORDER_SIDES: BorderSide[] = ["top", "left", "all", "right", "bottom"];
+let captionCounter = 0;
+
+function emptySelection() {
+   return {
+      borderTop: false, borderLeft: false,
+      borderBottom: false, borderRight: false
+   };
+}
 
 @Component({
     selector: "binding-border-pane",
@@ -38,7 +47,7 @@ const borderSelectState = {
     templateUrl: "binding-border-pane.component.html",
     imports: [BorderStylePane, ColorDropdown]
 })
-export class BindingBorderPane implements AfterViewInit, OnChanges {
+export class BindingBorderPane implements AfterViewInit, AfterViewChecked, OnChanges {
    // the Format panel's popup (Bug #84086): with footer on and Modern visualization on, the pane
    // renders the panel variant (card rhythm, a footer with a text Apply button in place of the
    // corner icon); every other host renders the main markup unchanged
@@ -54,25 +63,53 @@ export class BindingBorderPane implements AfterViewInit, OnChanges {
 
    @Input() formatModel: FormatInfoModel;
    @Input() composerPane: boolean = false;
+   // the object the popup formats (the host's focused assemblies); a different value clears the
+   // selection in the panel variant (Bug #84170). The format model is not compared: the server
+   // sends a new one for the same object after every change.
+   @Input() objectKey: string = null;
    @Output() onApply: EventEmitter<boolean> = new EventEmitter<boolean>();
-   @ViewChild("myCanvas", {static: true}) myCanvas: ElementRef;
+   @ViewChild("myCanvas") myCanvas: ElementRef;
+   @ViewChildren("sideRadio") sideRadios: QueryList<ElementRef<HTMLElement>>;
+   @ViewChild("colorHost") colorHost: ElementRef<HTMLElement>;
    context: CanvasRenderingContext2D;
-   selectedBorder: any;
+   // one object per pane (Bug #84170); the main look keeps its selection between opens
+   selectedBorder: any = emptySelection();
    currentColor: { colorString: string } = { colorString: ""};
    defaultColor = "#DADADA";
+   readonly sides = BORDER_SIDES;
+   readonly edges: BorderSide[] = ["top", "right", "bottom", "left"];
+   readonly captionId = "border-caption-" + (captionCounter++);
+   readonly groupLabel = "_#(js:Border sides)";
+   readonly lineStyleLabel = "_#(js:Line style)";
+   readonly colourLabel = "_#(js:Colour)";
 
-   constructor(private baseHrefService: BaseHrefService) {
-      this.selectedBorder = borderSelectState;
+   constructor(private baseHrefService: BaseHrefService, private host: ElementRef) {
    }
 
    // the color for the nested color popup: the Format panel's popup (Bug #84086) compares it with the
-   // lower case palette cells to mark the current one; the model holds an upper case hex
+   // lower case palette cells to mark the current one; the model holds an upper case hex. With All
+   // sides chosen and the sides differing the swatch shows the neutral default (Bug #84170); the
+   // value written by a later choice is currentColor, unchanged.
    get paletteColor(): string {
+      if(this.panel && this.isMixedAll()) {
+         return this.defaultColor.toLowerCase();
+      }
+
       const color = this.currentColor.colorString;
       return this.panel && color ? color.toLowerCase() : color;
    }
 
+   // the whole card the colour popup opens under (Bug #84170): the outer 316 px .dropdown-pane that
+   // holds this pane, not the 304 px container; null while the pane is not in a popup
+   get cardAnchor(): Element {
+      return this.panel ? this.host.nativeElement.closest(".dropdown-pane") : null;
+   }
+
    ngOnChanges(changes: SimpleChanges): void {
+      if(this.panel && changes["objectKey"] && !changes["objectKey"].firstChange) {
+         this.resetSelection();
+      }
+
       // set the initial color from existing border setting
       // this should only be done on initialization of a new border setting.
       if(!changes["formatModel"]) {
@@ -105,7 +142,148 @@ export class BindingBorderPane implements AfterViewInit, OnChanges {
       this.populateCanvas();
    }
 
+   // The colour swatch is the shared colour picker's button; the panel variant names it, ties it to
+   // the caption and marks it aria-disabled while no side is chosen (Bug #84170). The picker refuses
+   // to open then (its trigger directive is disabled, the button is not natively disabled).
+   ngAfterViewChecked(): void {
+      const host = this.colorHost ? this.colorHost.nativeElement : null;
+      const button = host ? host.querySelector("button") : null;
+
+      if(!button) {
+         return;
+      }
+
+      button.setAttribute("aria-label", this.colourLabel);
+      button.setAttribute("aria-describedby", this.captionId);
+
+      if(this.isNullSelectedBorder()) {
+         button.setAttribute("aria-disabled", "true");
+      }
+      else {
+         button.removeAttribute("aria-disabled");
+      }
+   }
+
+   // The panel variant starts empty on every open and for every object (Bug #84170): the host calls
+   // this on open and the objectKey input calls it when the object changes. The main look keeps its
+   // selection.
+   resetSelection(): void {
+      if(!this.panel) {
+         return;
+      }
+
+      this.selectedBorder = emptySelection();
+      this.currentColor.colorString = this.defaultColor;
+   }
+
+   selectedSide(): BorderSide {
+      if(this.isToggleAll()) {
+         return "all";
+      }
+
+      const sel = this.selectedBorder;
+      const flags: [boolean, BorderSide][] = [[sel.borderTop, "top"], [sel.borderLeft, "left"],
+         [sel.borderRight, "right"], [sel.borderBottom, "bottom"]];
+      const on = flags.filter(f => f[0]);
+      return on.length == 1 ? on[0][1] : null;
+   }
+
+   isChecked(side: BorderSide): boolean {
+      return this.selectedSide() === side;
+   }
+
+   // roving focus: the checked radio is the tab stop, Top when none is checked
+   tabIndexFor(side: BorderSide): number {
+      const selected = this.selectedSide();
+      return (selected ? selected === side : side === "top") ? 0 : -1;
+   }
+
+   // choosing the chosen side does nothing: a radio group has no un-choosing
+   choose(side: BorderSide): void {
+      if(side === this.selectedSide()) {
+         return;
+      }
+
+      if(side === "all") {
+         this.setAllSelectedBorder();
+      }
+      else {
+         this.updateBorder(side);
+      }
+   }
+
+   // arrows move to the next or previous radio (wrapping) and choose it
+   onRadioKeydown(event: KeyboardEvent, side: BorderSide): void {
+      const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 :
+         event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+
+      if(!step) {
+         return;
+      }
+
+      event.preventDefault();
+      const index = (BORDER_SIDES.indexOf(side) + step + BORDER_SIDES.length) % BORDER_SIDES.length;
+      this.choose(BORDER_SIDES[index]);
+      const radio = this.sideRadios ? this.sideRadios.get(index) : null;
+
+      if(radio) {
+         radio.nativeElement.focus();
+      }
+   }
+
+   sideLabel(side: BorderSide): string {
+      switch(side) {
+      case "top": return "_#(js:Top)";
+      case "left": return "_#(js:Left)";
+      case "right": return "_#(js:Right)";
+      case "bottom": return "_#(js:Bottom)";
+      default: return "_#(js:All sides)";
+      }
+   }
+
+   // a side has a line when its style is neither empty nor "0"; an unknown style counts as a line
+   hasLine(side: BorderSide): boolean {
+      const model = this.formatModel;
+      const style = !model ? null : side === "top" ? model.borderTopStyle :
+         side === "left" ? model.borderLeftStyle : side === "right" ? model.borderRightStyle :
+         model.borderBottomStyle;
+      return style != null && String(style) !== "" && String(style) !== String(StyleConstants.NO_BORDER);
+   }
+
+   // All sides chosen and the four sides differ in style or colour (colours compared without case:
+   // the palette writes lower case, the default writes upper case)
+   isMixedAll(): boolean {
+      if(!this.formatModel || !this.isToggleAll()) {
+         return false;
+      }
+
+      const m = this.formatModel;
+      const colors = [m.borderTopColor, m.borderLeftColor, m.borderBottomColor, m.borderRightColor]
+         .map(c => (c || "").toLowerCase());
+      return !this.isSameBorderStyle() || colors.some(c => c !== colors[0]);
+   }
+
+   // what the line style and colour will go to, said once for the caption (aria-live)
+   get caption(): string {
+      const side = this.selectedSide();
+
+      if(!side) {
+         return "_#(js:Pick a side or All sides to set its line.)";
+      }
+
+      if(side === "all" && this.isMixedAll()) {
+         return "_#(js:Sides differ; a choice sets all four.)";
+      }
+
+      return Tool.formatCatalogString("_#(js:Line style and colour apply to: {0}.)",
+                                      [this.sideLabel(side)]);
+   }
+
    populateCanvas(): void {
+      if(!this.myCanvas) {
+         return;
+      }
+
       let canvas = this.myCanvas.nativeElement;
       this.context = canvas.getContext("2d");
       canvas.width = 150;
@@ -138,6 +316,11 @@ export class BindingBorderPane implements AfterViewInit, OnChanges {
    }
 
    drawBorders(): void {
+      // the panel variant has no canvas
+      if(!this.context) {
+         return;
+      }
+
       this.context.clearRect(0, 0, 150, 115);
       this.drawTopBorder();
       this.drawLeftBorder();
@@ -322,6 +505,12 @@ export class BindingBorderPane implements AfterViewInit, OnChanges {
       }
 
       this.drawBorders();
+
+      if(this.panel) {
+         // a new object tells the line style dropdown to read the model again (Mixed comes and
+         // goes with the colours)
+         this.selectedBorder = {...this.selectedBorder};
+      }
    }
 
    setDefault(): void {

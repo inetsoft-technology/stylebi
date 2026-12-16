@@ -128,6 +128,14 @@ li.line-style {
   .shell-form-row {
     margin-top: var(--inet-space-5) !important;
     padding-bottom: 0 !important;
+    --bs-gutter-x: 0;
+    column-gap: var(--inet-space-4);
+
+    > .col,
+    > .col-auto {
+      padding-left: 0;
+      padding-right: 0;
+    }
   }
 
   .toggle-btn {
@@ -151,5 +159,129 @@ li.line-style {
         box-shadow: inset 0 0 0 2px var(--inet-text-muted-color), var(--inet-focus-ring);
       }
     }
+  }
+}
+
+// Bug #84170, the Border popup's labelled sides, modern look only (the same panel scope as above):
+// a radiogroup of five radios (Top, Left, All sides, Right, Bottom), the centre one a 112 x 72 box
+// that previews which sides have a line (2 px, the text colour, never the user's colour), then a
+// one-line caption. Every colour is an epic token; the unselected frames and the selected fill are
+// below 3:1 on the card by design, the label and the outline carry the control and the state.
+:host-context(.viz-shell) .popup-editor__container--panel {
+  .border-popup__sides {
+    // 30 + 8 + 72 + 8 + 30 = 148; the Left and Right buttons sit on the 288 px content edges, the
+    // centre box is 112 wide and centred, the gaps are what remains (never below 8 px)
+    display: grid;
+    grid-template-columns: minmax(max-content, 1fr) 112px minmax(max-content, 1fr);
+    grid-template-rows: var(--inet-control-height-md) 72px var(--inet-control-height-md);
+    column-gap: var(--inet-space-4);
+    row-gap: var(--inet-space-4);
+    align-items: center;
+    justify-items: center;
+  }
+
+  .border-popup__side {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--inet-space-2);
+    box-sizing: border-box;
+    min-width: 56px;
+    height: var(--inet-control-height-md);
+    margin: 0;
+    padding: 0 var(--inet-space-4);
+    border: 1px solid var(--inet-default-border-color);
+    border-radius: var(--inet-radius-lg);
+    background: transparent;
+    color: var(--inet-text-color);
+    font: inherit;
+    white-space: nowrap;
+
+    &[data-side="top"] { grid-column: 1 / -1; grid-row: 1; }
+    &[data-side="left"] { grid-column: 1; grid-row: 2; justify-self: start; }
+    &[data-side="right"] { grid-column: 3; grid-row: 2; justify-self: end; }
+    &[data-side="bottom"] { grid-column: 1 / -1; grid-row: 3; }
+
+    &[data-side="all"] {
+      grid-column: 2;
+      grid-row: 2;
+      width: 112px;
+      height: 72px;
+      padding: 0;
+    }
+
+    &:not([aria-checked="true"]):hover {
+      background-color: var(--inet-ui-neutral-hover-bg-color);
+    }
+
+    &:focus-visible {
+      outline: var(--inet-focus-ring-outline);
+      box-shadow: var(--inet-focus-ring);
+    }
+
+    // the selected cue: the epic selected fill and a 2 px outline in the muted text token (inset
+    // on the side buttons, outside the frame on the All sides box so the preview lines never touch it)
+    &[aria-checked="true"] {
+      background-color: var(--inet-selected-item-bg-color);
+      box-shadow: inset 0 0 0 2px var(--inet-text-muted-color);
+
+      &[data-side="all"] {
+        box-shadow: 0 0 0 2px var(--inet-text-muted-color);
+      }
+
+      &:focus-visible {
+        box-shadow: inset 0 0 0 2px var(--inet-text-muted-color), var(--inet-focus-ring);
+
+        &[data-side="all"] {
+          box-shadow: 0 0 0 2px var(--inet-text-muted-color), var(--inet-focus-ring);
+        }
+      }
+    }
+  }
+
+  .border-popup__glyph {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    font-size: 14px;
+    line-height: 14px;
+  }
+
+  .border-popup__label {
+    white-space: nowrap;
+  }
+
+  // the preview: inside the frame, one 2 px line per side that has a line
+  .border-popup__preview {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .border-popup__line {
+    position: absolute;
+    background-color: var(--inet-text-color);
+
+    &[data-edge="top"] { top: 0; left: 0; right: 0; height: 2px; }
+    &[data-edge="bottom"] { bottom: 0; left: 0; right: 0; height: 2px; }
+    &[data-edge="left"] { left: 0; top: 0; bottom: 0; width: 2px; }
+    &[data-edge="right"] { right: 0; top: 0; bottom: 0; width: 2px; }
+  }
+
+  .border-popup__caption {
+    height: 16px;
+    margin-top: var(--inet-space-4);
+    overflow: hidden;
+    color: var(--inet-text-muted-color);
+    font-size: 12px;
+    line-height: 16px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  // Line style and Colour while no side is chosen (they are aria-disabled, not natively disabled)
+  .border-popup__disabled {
+    opacity: 0.5;
   }
 }

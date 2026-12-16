@@ -323,6 +323,8 @@ describe("dark shell: secondary text on a selected row (Bug #81984)", () => {
          "the chart type popup's selected card (#9548): it holds only its icon and a --inet-text-color label, never muted",
       "app/composer/gui/ws/editor/ws-details-pane.component.scss: .bg-button-toggled":
          "a toggled toolbar button, not a row; its label is outside this fix's scope",
+      "app/format/objects/binding-border-pane.component.scss: :host-context(.viz-shell) .popup-editor__container--panel .border-popup__side[aria-checked=\"true\"]":
+         "the Border popup's selected side (#84170): a radio holding only its glyph and a --inet-text-color label; its caption sits outside it",
    };
 
    it("covers every component rule that fills a row from a selected-background token", () => {

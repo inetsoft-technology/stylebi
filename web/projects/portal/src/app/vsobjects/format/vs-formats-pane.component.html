@@ -140,9 +140,11 @@
           [ngbTooltip]="borderTooltip" triggers="click" [openDelay]="0" placement="left"></i>
         }
         <dropdown-view #borderDropdown [label]="getBorderLabel()" [disabled]="borderDisabled"
-          (closed)="updateFormat()" data-test="border-dropdown"
+          (closed)="updateFormat(); borderPane.resetSelection()" data-test="border-dropdown"
+          (onToggle)="$event === 'true' && borderPane.resetSelection()"
           [placement]="vizShell ? 'bottom' : 'mouse'" [anchorElement]="borderField">
-          <binding-border-pane [formatModel]="_format" [composerPane]="true" [footer]="true"
+          <binding-border-pane #borderPane [formatModel]="_format" [composerPane]="true"
+            [footer]="true" [objectKey]="borderObjectKey"
             (onApply)="updateFormat(); borderDropdown.close()">
           </binding-border-pane>
         </dropdown-view>

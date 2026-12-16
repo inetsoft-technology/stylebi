@@ -23,7 +23,7 @@
  *   Group 1  [Risk 3]  — isFormattingDisabled(): formatEnabled=false; VSTab/VSLine; viewer=true no asm;
  *                         chart editable; viewer=false no asm
  *   Group 2  [Risk 2]  — isFormatDisabled(): VSViewsheet/Thermometer; viewer=true; plain VSText
- *   Group 3  [Risk 2]  — getBorderLabel(): all-null styles → Default; any non-null → Custom
+ *   Group 3  [Risk 2]  — getBorderLabel(): main look all-null styles → Default; any non-null → Custom\n *   Group 3b [Risk 3]  — getBorderLabel(): the modern summary (#84170), table of the issue
  *   Group 4  [Risk 1]  — updateFormat(): debounce+emit contract
  *   Group 5  [Risk 1]  — getColorLabel(): dynamic passthrough vs static label
  *   Group 6  [baseline] — closeFormat(): onCloseFormat emits ""
@@ -135,7 +135,10 @@ describe("VSFormatsPane — isFormatDisabled()", () => {
 // Group 3 — getBorderLabel() [Risk 2]
 // ---------------------------------------------------------------------------
 
-describe("VSFormatsPane — getBorderLabel()", () => {
+describe("VSFormatsPane — getBorderLabel(), main look", () => {
+   // Modern visualization off: Default or Custom only, as on the main look (#84170 criterion 25)
+   beforeEach(() => document.body.classList.remove("viz-shell"));
+
    it("should return Default when all four border styles are null", async () => {
       const format = {
          ...TestUtils.createMockVSObjectFormatInfoModel(),
@@ -168,6 +171,95 @@ describe("VSFormatsPane — getBorderLabel()", () => {
       const { comp } = await renderComponent();
 
       expect(comp.getBorderLabel()).toBe("_#(js:Custom)");
+   });
+
+   it("should keep Custom for styles the modern summary would name", async () => {
+      const format = {
+         ...TestUtils.createMockVSObjectFormatInfoModel(),
+         borderTopStyle: "4097", borderLeftStyle: "4097",
+         borderBottomStyle: "4097", borderRightStyle: "4097",
+      };
+      const { comp } = await renderComponent({ format });
+
+      expect(comp.getBorderLabel()).toBe("_#(js:Custom)");
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Group 3b — getBorderLabel(), the modern summary (#84170 criteria 23-25)
+// ---------------------------------------------------------------------------
+
+describe("VSFormatsPane — getBorderLabel(), modern summary", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   // the message text the catalog would give (unit tests do not localize); "Border Double" is the
+   // key of the word Double (the existing key Double reads "Double - Decimal(HiRes)")
+   const CATALOG: Record<string, string> = { "Border Double": "Double" };
+   const plain = (text: string): string => {
+      let out = text;
+      let prev: string;
+
+      do {
+         prev = out;
+         out = out.replace(/_#\((?:js:)?([^()]*)\)/g, (_m, id) => CATALOG[id] ?? id);
+      }
+      while(out !== prev);
+
+      return out;
+   };
+
+   const SAME = ["#DADADA", "#DADADA", "#DADADA", "#DADADA"];
+   // styles and colours in the order top, right, bottom, left
+   const labelOf = async (styles: (string | null)[], colors: string[] = SAME) => {
+      const format = {
+         ...TestUtils.createMockVSObjectFormatInfoModel(),
+         borderTopStyle: styles[0], borderRightStyle: styles[1],
+         borderBottomStyle: styles[2], borderLeftStyle: styles[3],
+         borderTopColor: colors[0], borderRightColor: colors[1],
+         borderBottomColor: colors[2], borderLeftColor: colors[3],
+      };
+      const { comp } = await renderComponent({ format });
+      return plain(comp.getBorderLabel());
+   };
+
+   it.each([
+      ["all four empty", [null, null, null, null], SAME, "Default"],
+      ["all four empty strings", ["", "", "", ""], SAME, "Default"],
+      ["all four \"0\"", ["0", "0", "0", "0"], SAME, "None"],
+      ["four Thin, equal colours", ["4097", "4097", "4097", "4097"], SAME, "All sides · Thin"],
+      ["four distinct styles", ["4097", "4098", "4099", "4145"], SAME, "All sides · Mixed styles"],
+      ["four Thin, different colours", ["4097", "4097", "4097", "4097"],
+         ["#FF0000", "#00FF00", "#0000FF", "#FFFF00"], "All sides · Mixed colours"],
+      ["Top and Bottom Thin", ["4097", null, "4097", null], SAME, "Top, Bottom · Thin"],
+      ["Top Thin and Left Thick", ["4097", null, null, "4099"], SAME, "Top, Left · Mixed"],
+      ["Top with an unknown style", ["528384", null, null, null], SAME, "Top · Custom line"],
+      ["order is Top, Right, Bottom, Left", ["4097", "4097", "4097", null], SAME,
+         "Top, Right, Bottom · Thin"],
+      ["Left alone, Dashed", [null, null, null, "4145"], SAME, "Left · Dashed"],
+      ["a Right line next to a \"0\" side", ["0", "8195", null, null], SAME, "Right · Double"],
+   ])("[23] %s reads %s", async (_name, styles, colors, expected) => {
+      expect(await labelOf(styles as (string | null)[], colors as string[])).toBe(expected);
+   });
+
+   it.each([
+      ["4097", "Thin"], ["4098", "Medium"], ["4099", "Thick"], ["8195", "Double"],
+      ["4113", "Dotted"], ["4145", "Dashed"], ["4193", "Medium dash"], ["4241", "Large dash"],
+   ])("[23] style %s is named %s", async (style, word) => {
+      expect(await labelOf([style, null, null, null])).toBe(`Top · ${word}`);
+   });
+
+   it("[23] reads only: the summary never rewrites the saved values", async () => {
+      const format = {
+         ...TestUtils.createMockVSObjectFormatInfoModel(),
+         borderTopStyle: "528384", borderLeftStyle: null, borderBottomStyle: null,
+         borderRightStyle: null,
+      };
+      const before = JSON.stringify(format);
+      const { comp } = await renderComponent({ format });
+      comp.getBorderLabel();
+
+      expect(JSON.stringify(format)).toBe(before);
    });
 });
 
