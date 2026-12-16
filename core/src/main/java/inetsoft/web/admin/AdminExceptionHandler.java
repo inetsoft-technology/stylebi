@@ -201,7 +201,7 @@ public class AdminExceptionHandler {
       LOG.debug("Access denied for resource", cause);
       String msg = Catalog.getCatalog().getString("http.error.unauthorized");
       return ResponseEntity.status(HttpStatus.FORBIDDEN)
-         .body(new GenericError(cause.getClass().getSimpleName(), msg));
+         .body(new GenericError(inetsoft.web.security.auth.ApiError.typeOf(cause), msg));
    }
 
    /**
