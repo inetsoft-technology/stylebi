@@ -57,7 +57,9 @@ public interface ManagedFolderPolicy {
    List<String> getRootFolders();
 
    /**
-    * Gets the label of a root folder of the content repository tree.
+    * Gets the label of a managed folder in the repository trees (the content repository tree
+    * of the Enterprise Manager and the repository tree of the portal). The label replaces the
+    * display name of the folder node only; its path and identifier are unchanged.
     *
     * @param path the path of the folder.
     *

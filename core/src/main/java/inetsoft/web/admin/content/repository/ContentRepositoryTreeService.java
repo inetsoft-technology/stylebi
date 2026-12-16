@@ -1102,6 +1102,10 @@ public class ContentRepositoryTreeService {
                name = Catalog.getCatalog().getString("Worksheets");
                icon = "shared-worksheet-icon";
             }
+            else if(ManagedFolderPolicy.get().getFolderLabel(entry.getPath()) != null) {
+               name = Catalog.getCatalog().getString(
+                  ManagedFolderPolicy.get().getFolderLabel(entry.getPath()));
+            }
 
             type = RepositoryEntry.WORKSHEET_FOLDER;
             break;

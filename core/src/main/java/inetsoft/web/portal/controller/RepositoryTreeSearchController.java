@@ -406,6 +406,14 @@ public class RepositoryTreeSearchController {
          label = entry.toString();
       }
 
+      if(entry.isFolder() && !entry.isMyReport()) {
+         String managedLabel = ManagedFolderPolicy.get().getFolderLabel(entry.getPath());
+
+         if(managedLabel != null) {
+            label = managedLabel;
+         }
+      }
+
       return label;
    }
 
