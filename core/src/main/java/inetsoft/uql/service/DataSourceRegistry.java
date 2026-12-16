@@ -1900,6 +1900,12 @@ public class DataSourceRegistry implements MessageListener {
             }
          }
 
+         if(moved) {
+            // the data source is at its new path, only a permission wasn't moved
+            DataSourceChangeListeners.fireRenamed(
+               OrganizationManager.getInstance().getCurrentOrgID(), ds, oname, nname);
+         }
+
          throw new DataSourceRenameException(
             oname, nname, failed, moved ? Map.of(oname, nname) : Map.of(), e);
       }

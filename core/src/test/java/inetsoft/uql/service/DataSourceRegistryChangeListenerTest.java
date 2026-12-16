@@ -43,6 +43,7 @@ import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
@@ -186,6 +187,35 @@ class DataSourceRegistryChangeListenerTest {
       registry.renameDatasource("old84120", "new84120");
 
       assertEquals(List.of("renamed:" + ORG + ":old84120>new84120:new84120"), recorder.calls);
+   }
+
+   @Test
+   void aRenameThatMovedButFailedOnAPermissionStillFiresOnce() throws Exception {
+      registry.setDataSource(jdbc("perm84120", "host1"), false);
+      recorder.calls.clear();
+      doThrow(new DataSourceRegistry.MoveEntriesException(
+         null, true, new java.io.IOException("permission store down")))
+         .when(registry).moveEntries(anyList(), any());
+
+      assertThrows(DataSourceRenameException.class,
+                   () -> registry.renameDatasource("perm84120", "perm84120b"));
+
+      assertEquals(List.of("renamed:" + ORG + ":perm84120>perm84120b:perm84120b"),
+                   recorder.calls, "the data source moved, so the move is reported");
+   }
+
+   @Test
+   void aRenameThatMovedNothingFiresNothing() throws Exception {
+      registry.setDataSource(jdbc("nomove84120", "host1"), false);
+      recorder.calls.clear();
+      doThrow(new DataSourceRegistry.MoveEntriesException(
+         "nomove84120", false, new java.io.IOException("write failed")))
+         .when(registry).moveEntries(anyList(), any());
+
+      assertThrows(DataSourceRenameException.class,
+                   () -> registry.renameDatasource("nomove84120", "nomove84120b"));
+
+      assertEquals(List.of(), recorder.calls);
    }
 
    @Test
