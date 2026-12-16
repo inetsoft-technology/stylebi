@@ -2140,9 +2140,6 @@ p-data-sources-tree-view .tree-container {
   --tree-search-btn-pad: 2px;
   --tree-search-btn-start: calc(var(--inet-space-4) - 2px);
 
-  // a hairline between the side panel and the content
-  box-shadow: inset -1px 0 0 var(--inet-default-border-color);
-
   // rows: inset from the panel edge, rounded, tighter; the hover / selected fills stay the existing tokens
   .tree-node.tree-node-hover {
     position: relative;
