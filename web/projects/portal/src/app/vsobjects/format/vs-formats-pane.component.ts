@@ -374,6 +374,38 @@ export class VSFormatsPane implements OnInit, OnChanges {
       }, 50);
    }
 
+   // The Format dropdown commits on close, but closing it without a change must not resend the
+   // format: the server answers with a refresh that redraws the focused objects.
+   private formatSnapshot: string = null;
+
+   formatDropdownToggled(open: string): void {
+      if(open === "true") {
+         this.formatSnapshot = this.snapshotFormat();
+      }
+   }
+
+   applyFormat(): void {
+      this.updateFormat();
+      this.formatSnapshot = this.snapshotFormat();
+   }
+
+   updateFormatIfChanged(): void {
+      if(this.formatSnapshot === null || this.formatSnapshot !== this.snapshotFormat()) {
+         this.updateFormat();
+      }
+
+      this.formatSnapshot = null;
+   }
+
+   private snapshotFormat(): string {
+      try {
+         return JSON.stringify(this._format);
+      }
+      catch(e) {
+         return null;
+      }
+   }
+
    // the object the Border popup formats: the popup clears its selection when this changes
    get borderObjectKey(): string {
       return (this.vsId || "") + "|" + (this._focusedAssemblies || [])

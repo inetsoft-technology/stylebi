@@ -216,11 +216,12 @@
       <div class="form-floating" #formatField [class.disabled]="formattingDisabled">
         <dropdown-view #formatDropdown [label]="getFormat()" [isOk]="false"
           [disabled]="formattingDisabled" [zIndex]="1039"
-          (closed)="updateFormat()" data-test="format-dropdown"
+          (onToggle)="formatDropdownToggled($event)" (closed)="updateFormatIfChanged()"
+          data-test="format-dropdown"
           [placement]="vizShell ? 'bottom' : 'mouse'" [anchorElement]="formatField">
           <formatting-pane [formatModel]="_format" [dynamic]="!dynamicColorDisabled" [footer]="true"
             [vsId]="vsId" [variableValues]="variableValues"
-          (onApply)="updateFormat(); formatDropdown.close()"></formatting-pane>
+          (onApply)="applyFormat(); formatDropdown.close()"></formatting-pane>
         </dropdown-view>
         <label>_#(Format)</label>
       </div>
