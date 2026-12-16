@@ -129,6 +129,13 @@ public class SuffixTemplate {
             if(variable != null) {
                if(part.isSplit()) {
                   for(String value : variable.split(",")) {
+                     value = value.trim();
+
+                     // "a, b" and "a,,b" must not send a name with a space or an empty one
+                     if(value.isEmpty()) {
+                        continue;
+                     }
+
                      if(first) {
                         suffix.append('?');
                         first = false;
