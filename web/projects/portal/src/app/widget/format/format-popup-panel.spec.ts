@@ -169,20 +169,45 @@ describe("Format panel popups: footer only with footer and Modern [#84086]", () 
             .toBeNull();
       });
 
-   it("Border: the nested color popup is anchored to the style and color row and framed (B-2)", () => {
-      const fixture = create(BindingBorderPane, true, true, (p) => {
-         p.formatModel = <any> { borderTopColor: "#ABCDEF" };
-         p.currentColor = { colorString: "#ABCDEF" };
-         p.composerPane = true;
-      }, [ColorDropdown]);
-      const row = fixture.nativeElement.querySelector(".shell-form-row");
-      const dropdown: ColorDropdown = fixture.debugElement.query(By.directive(ColorDropdown))
-         .componentInstance;
+   it("Border: the nested color popup is anchored to the whole card (the .dropdown-pane that holds " +
+      "the pane, not the style and color row) and framed (B-2, #84170 criterion 26)", () => {
+         const fixture = create(BindingBorderPane, true, true, (p) => {
+            p.formatModel = <any> { borderTopColor: "#ABCDEF" };
+            p.currentColor = { colorString: "#ABCDEF" };
+            p.composerPane = true;
+            // the dropdown host's card around the projected pane
+            p.host.nativeElement.parentElement.classList.add("dropdown-pane");
+         }, [ColorDropdown]);
+         const card = fixture.nativeElement.parentElement;
+         const dropdown: ColorDropdown = fixture.debugElement.query(By.directive(ColorDropdown))
+            .componentInstance;
 
-      expect(dropdown.popupAnchor).toBe(row);
-      expect(dropdown.framed).toBe(true);
-      // the model holds an upper case hex, the palette cells are lower case
-      expect(dropdown.color).toBe("#abcdef");
+         expect(card.classList).toContain("dropdown-pane");
+         expect(dropdown.popupAnchor).toBe(card);
+         expect(dropdown.popupAnchor).not.toBe(fixture.nativeElement.querySelector(".shell-form-row"));
+         expect(dropdown.framed).toBe(true);
+         // the model holds an upper case hex, the palette cells are lower case
+         expect(dropdown.color).toBe("#abcdef");
+      });
+
+   it("Border: the Format panel's other four popups keep their shared chrome (#84170 criterion 31)",
+      () => {
+         for(const pane of [PANES[0], PANES[1], PANES[3], PANES[4]]) {
+            TestBed.resetTestingModule();
+            const el: HTMLElement = create(pane.type, true, true, pane.setup).nativeElement;
+
+            expect(el.querySelector(".popup-editor__container")!.classList).toContain(PANEL);
+            expect(el.querySelector(".popup-editor__container > .fp-footer")).not.toBeNull();
+            // nothing of the Border popup's labelled sides leaks into them
+            expect(el.querySelector("[role=radiogroup], .border-popup__sides")).toBeNull();
+         }
+      });
+
+   it("Border: renders the labelled sides, not the 3 x 3 grid, with footer and Modern (#84170)", () => {
+      const el: HTMLElement = create(BindingBorderPane, true, true, PANES[2].setup).nativeElement;
+
+      expect(el.querySelector(".border-popup__sides[role=radiogroup]")).not.toBeNull();
+      expect(el.querySelector("table.binding-border-table, canvas")).toBeNull();
    });
 
    it("Border: the nested color popup of any other host keeps today's color popup (C-15)", () => {

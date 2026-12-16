@@ -22,6 +22,9 @@
           [disabled]="isNullSelectedBorder()"
           [fixedDropdown]="dropdownMenu"
           [style.white-space]="'nowrap'"
+          [attr.aria-label]="panel ? lineStyleLabel : null"
+          [attr.aria-describedby]="panel ? describedBy : null"
+          [attr.aria-disabled]="panel && isNullSelectedBorder() ? 'true' : null"
           (openChange)="handleOpenChange($event)"
           data-test="border-style-dropdown">
     @if (!cssClass) {

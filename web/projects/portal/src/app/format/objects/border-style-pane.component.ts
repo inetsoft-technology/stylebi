@@ -32,8 +32,14 @@ export class BorderStylePane implements OnInit, OnChanges {
    @Input() formatModel: FormatInfoModel;
    @Input() selectedBorder: any;
    @Input() composerPane: boolean = false;
+   // the Format panel's popup in the modern look (Bug #84170): the trigger is named, tied to the
+   // caption and marked aria-disabled while no side is chosen; All sides reads Mixed also when the
+   // styles are equal but the colours differ
+   @Input() panel: boolean = false;
+   @Input() describedBy: string = null;
    @Output() onClick: EventEmitter<any> = new EventEmitter<any>();
    @ViewChild(FixedDropdownDirective) dropdown: FixedDropdownDirective;
+   readonly lineStyleLabel = "_#(js:Line style)";
    styles: Array<{label: string, value: string, cssClass: string}> = [];
    label: string;
    cssClass: string;
@@ -99,7 +105,7 @@ export class BorderStylePane implements OnInit, OnChanges {
    getCurrentBorderStyle(): string {
       let style = String(StyleConstants.NO_BORDER);
 
-      if(this.isToggleAll() && !this.isSameBorderStyle()) {
+      if(this.isToggleAll() && (!this.isSameBorderStyle() || this.panel && !this.isSameBorderColor())) {
          style = String(StyleConstants.MIXED_BORDER);
       }
       else if(this.selectedBorder.borderTop) {
@@ -187,6 +193,14 @@ export class BorderStylePane implements OnInit, OnChanges {
       return this.formatModel.borderTopStyle == this.formatModel.borderLeftStyle &&
          this.formatModel.borderTopStyle == this.formatModel.borderBottomStyle &&
          this.formatModel.borderTopStyle == this.formatModel.borderRightStyle;
+   }
+
+   // without case: the palette writes lower case, the default writes upper case
+   isSameBorderColor(): boolean {
+      const colors = [this.formatModel.borderTopColor, this.formatModel.borderLeftColor,
+         this.formatModel.borderBottomColor, this.formatModel.borderRightColor]
+         .map(c => (c || "").toLowerCase());
+      return colors.every(c => c === colors[0]);
    }
 
    handleOpenChange(open: boolean): void {

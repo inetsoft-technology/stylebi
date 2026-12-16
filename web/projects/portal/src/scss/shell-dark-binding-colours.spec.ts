@@ -725,7 +725,8 @@ describe("shell dark binding colours: custom theme and dark values (O3, V1-V13)"
          .toBeLessThanOrEqual(1e-9));
       pin("V10 Custom swatch caps (accepted)", swatch, surface, 1.38);
 
-      // V11 border preview fallback stroke
+      // V11 border preview fallback stroke: the main look's canvas only (the Format panel's popup in the
+      // modern look draws its preview as DOM lines in the text token, Bug #84170), so this site stays
       const stroke = resolve(tokenIn(read(app, "format", "objects", "binding-border-pane.component.ts"),
                                      /getPropertyValue\("(--inet-dark-[\w-]+)"\)/, "the stroke"), dark);
       pin("V11 fallback stroke on the dialog", stroke, surface, 11.90, NON_TEXT);

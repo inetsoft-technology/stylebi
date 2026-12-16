@@ -374,13 +374,85 @@ export class VSFormatsPane implements OnInit, OnChanges {
       }, 50);
    }
 
+   // the object the Border popup formats: the popup clears its selection when this changes
+   get borderObjectKey(): string {
+      return (this.vsId || "") + "|" + (this._focusedAssemblies || [])
+         .map(a => a.absoluteName).join(",");
+   }
+
+   // The closed Border field. Modern look (Bug #84170): the sides that have a line, with the style
+   // word. Main look: Default or Custom.
    getBorderLabel(): string {
+      if(this.vizShell) {
+         return this.getBorderSummary();
+      }
+
       let isDefaultBorderStyle = this._format && this._format.borderTopStyle == null
          && this._format.borderLeftStyle == null
          && this._format.borderBottomStyle == null
          && this._format.borderRightStyle == null;
 
       return isDefaultBorderStyle ? "_#(js:Default)" : "_#(js:Custom)";
+   }
+   // Order Top, Right, Bottom, Left. A side has a line when its style is neither empty nor "0";
+   // an unknown style reads "Custom line". Colours are summarized only for all four sides.
+   private getBorderSummary(): string {
+      const f = this._format;
+
+      if(!f) {
+         return "_#(js:Default)";
+      }
+
+      const sides = [
+         {label: "_#(js:Top)", style: f.borderTopStyle, color: f.borderTopColor},
+         {label: "_#(js:Right)", style: f.borderRightStyle, color: f.borderRightColor},
+         {label: "_#(js:Bottom)", style: f.borderBottomStyle, color: f.borderBottomColor},
+         {label: "_#(js:Left)", style: f.borderLeftStyle, color: f.borderLeftColor}
+      ];
+      const empty = (style: any) => style == null || String(style) === "";
+
+      if(sides.every(s => empty(s.style))) {
+         return "_#(js:Default)";
+      }
+
+      const on = sides.filter(s => !empty(s.style) && String(s.style) !== "0");
+
+      if(on.length == 0) {
+         return "_#(js:None)";
+      }
+
+      const all = on.length == sides.length;
+      const names = all ? "_#(js:All sides)" : on.map(s => s.label).join(", ");
+      const sameStyle = on.every(s => String(s.style) === String(on[0].style));
+      let detail: string;
+
+      if(!sameStyle) {
+         detail = all ? "_#(js:Mixed styles)" : "_#(js:Mixed)";
+      }
+      else if(all && on.some(s => (s.color || "").toLowerCase() !==
+                                  (on[0].color || "").toLowerCase()))
+      {
+         detail = "_#(js:Mixed colours)";
+      }
+      else {
+         detail = this.getBorderStyleWord(String(on[0].style));
+      }
+
+      return names + " \u00b7 " + detail;
+   }
+
+   private getBorderStyleWord(style: string): string {
+      switch(style) {
+      case "4097": return "_#(js:Thin)";
+      case "4098": return "_#(js:Medium)";
+      case "4099": return "_#(js:Thick)";
+      case "8195": return "_#(js:Border Double)";
+      case "4113": return "_#(js:Dotted)";
+      case "4145": return "_#(js:Dashed)";
+      case "4193": return "_#(js:Medium dash)";
+      case "4241": return "_#(js:Large dash)";
+      default: return "_#(js:Custom line)";
+      }
    }
 
    isFontDisabled(): boolean {
