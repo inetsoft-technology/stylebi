@@ -1785,6 +1785,12 @@ public class LayoutTool {
          opt += (opt.length() > 0 ? "," : "") + FormulaFunctions.MERGE_BLANK + "=true";
       }
 
+      // strings are sorted as they are, as on a crosstab: a leading or trailing blank keeps its
+      // place in the order (Bug #83528). A date group has no strings to sort
+      if(!isDate(fields[idx])) {
+         opt += (opt.length() > 0 ? "," : "") + FormulaFunctions.UNTRIMMED_SORT + "=true";
+      }
+
       if(opt.length() > 0) {
          exp += ",'" + opt + "'";
       }

@@ -4071,6 +4071,143 @@ class CalcTableVSAQueryPathAgreementTest {
       assertEquals(List.of(1.0, 2.0, 4.0), sortedSums(run(sc, true)), "script path");
    }
 
+   // ---- Bug #83528: string groups that differ only by a leading or trailing blank are listed in
+   // the same order on both paths (the crosstab compares strings as they are, the group cells the
+   // script path generates used to trim them and kept the data order for the ties).
+
+   /** Region/Total = abc 1, "abc " 2, " abc" 4, abd 8. */
+   private static Object[][] paddedSales() {
+      return sales(row("abc", 1, 1.0), row("abc ", 1, 2.0), row(" abc", 1, 4.0),
+                   row("abd", 1, 8.0));
+   }
+
+   private static Scenario paddedScenario(String name, Object[][] data) {
+      return new Scenario(name, data, 2, false, l -> {
+         l.setCellBinding(1, 0, group("Region"));
+         l.setCellBinding(1, 1, summary("Total", "Sum"));
+      });
+   }
+
+   private static List<Object> labelsOf(List<List<Object>> rows) {
+      return rows.stream().skip(1).map(r -> r.get(0)).collect(Collectors.toList());
+   }
+
+   @Test
+   void blankPaddedStringGroupsHaveTheSameOrderOnBothPaths() throws Exception {
+      Scenario sc = paddedScenario("blank padded groups", paddedSales());
+      List<List<Object>> expected = List.of(List.of(" abc", 4.0), List.of("abc", 1.0),
+                                            List.of("abc ", 2.0), List.of("abd", 8.0));
+
+      for(boolean script : new boolean[] { false, true }) {
+         List<List<Object>> rows = run(sc, script);
+         assertEquals(expected, rows.subList(1, rows.size()), script ? "script path" : "quick path");
+      }
+
+      quickPathAndScriptPathGiveTheSameCells(sc);
+   }
+
+   @Test
+   void lookAlikeStringGroupValuesHaveTheSameOrderOnBothPaths() throws Exception {
+      Object[][] data = new Object[LOOK_ALIKE.length + 1][];
+      data[0] = header();
+
+      for(int i = 0; i < LOOK_ALIKE.length; i++) {
+         data[i + 1] = row(LOOK_ALIKE[i], 1, (double) (1L << i));
+      }
+
+      Scenario sc = paddedScenario("look-alike strings order", data);
+      List<Object> quick = labelsOf(run(sc, false));
+      List<Object> script = labelsOf(run(sc, true));
+      assertEquals(quick, script, "the order of the look-alike strings");
+      assertEquals(List.of(" ", " a"), quick.subList(0, 2), "the leading blanks come first");
+   }
+
+   @Test
+   void blankPaddedNestedStringGroupsHaveTheSameOrderOnBothPaths() throws Exception {
+      Scenario sc = new Scenario("blank padded nested groups", nestedTypes(), nested(
+         nrow("E", "x", 1, 1.0), nrow("E", "x ", 2, 2.0), nrow("E", " x", 3, 4.0),
+         nrow("W", "y", 4, 8.0), nrow(" W", "y", 5, 16.0)), 4, false, nestedLayout());
+      List<List<Object>> script = run(sc, true);
+      assertEquals(List.of(" W", "E", "E", "E", "W"),
+                   script.stream().skip(1).map(r -> r.get(0)).collect(Collectors.toList()),
+                   "script path outer groups");
+      assertEquals(List.of(" x", "x", "x "),
+                   script.stream().skip(2).limit(3).map(r -> r.get(1))
+                      .collect(Collectors.toList()), "script path inner groups of E");
+      quickPathAndScriptPathGiveTheSameCells(sc);
+   }
+
+   @Test
+   void blankPaddedColumnGroupsHaveTheSameOrderOnBothPaths() throws Exception {
+      Scenario sc = new Scenario("blank padded column group", paddedSales(), 5, false, l -> {
+         TableCellBinding g = group("Region");
+         g.setExpansion(TableCellBinding.EXPAND_H);
+         l.setCellBinding(0, 1, g);
+         l.setCellBinding(1, 1, summaryOfColumns("Total", "Sum"));
+      });
+      List<List<Object>> script = run(sc, true);
+      assertEquals(Arrays.asList(null, " abc", "abc", "abc ", "abd"),
+                   script.get(0).subList(0, 5), "script path header");
+      quickPathAndScriptPathGiveTheSameCells(sc);
+   }
+
+   @Test
+   void aTopNWithOthersOverBlankPaddedStringsHasTheSameRowsOnBothPaths() throws Exception {
+      Scenario sc = new Scenario("top 2 others over padded", sales(
+         row(" a", 1, 5.0), row("a", 1, 4.0), row("a ", 1, 3.0), row("b", 1, 1.0)), 2, false, l -> {
+         TableCellBinding g = group("Region");
+         g.setTopN(topN(2, true));
+         l.setCellBinding(1, 0, g);
+         l.setCellBinding(1, 1, summary("Total", "Sum"));
+      });
+      for(boolean script : new boolean[] { false, true }) {
+         List<Object> labels = new ArrayList<>(labelsOf(run(sc, script)));
+         // the label of Others has a trailing blank on the script path
+         labels.set(2, String.valueOf(labels.get(2)).trim());
+         assertEquals(List.of(" a", "a", "Others"), labels, script ? "script path" : "quick path");
+      }
+
+      // the sums agree too (only the Others label differs by its trailing blank, accepted)
+      List<List<Object>> quick = run(sc, false);
+      List<List<Object>> script = run(sc, true);
+      assertEquals(quick.stream().skip(1).map(r -> r.get(1)).collect(Collectors.toList()),
+                   script.stream().skip(1).map(r -> r.get(1)).collect(Collectors.toList()),
+                   "the sums");
+   }
+
+   @Test
+   void aNamedGroupOverBlankPaddedStringsHasTheSameOrderOnBothPaths() throws Exception {
+      Scenario sc = new Scenario("named group over padded", sales(
+         row("abc", 1, 1.0), row("abc ", 1, 2.0), row(" abc", 1, 4.0), row("East", 1, 8.0)), 2,
+         false, l -> {
+         l.setCellBinding(1, 0, namedGroup("Region", LEAVE_OTHERS, XConstants.SORT_ASC, "Coast",
+                                           List.of("East"), Map.of()));
+         l.setCellBinding(1, 1, summary("Total", "Sum"));
+      }).fallsBack();
+      List<Object> labels = labelsOf(run(sc, true));
+      assertEquals(List.of(" abc", "abc", "abc "),
+                   labels.stream().filter(l -> String.valueOf(l).contains("abc"))
+                      .collect(Collectors.toList()), "script path: " + labels);
+      quickPathAndScriptPathGiveTheSameCells(sc);
+   }
+
+   // a user's own toList() has no option: it keeps ignoring the blanks, so the ties keep the data
+   // order (the generated cells are the only ones that carry untrimmedsort)
+   @Test
+   void aUserFormulaWithoutTheOptionKeepsTheTrimmedOrder() throws Exception {
+      Scenario sc = new Scenario("user toList over padded", paddedSales(), 2, false, l -> {
+         TableCellBinding u1 = new TableCellBinding(CellBinding.BIND_FORMULA,
+                                                    "toList(data['Region'],'sort=asc')");
+         u1.setExpansion(TableCellBinding.EXPAND_V);
+         u1.setCellName("u1");
+         l.setCellBinding(1, 0, u1);
+         l.setCellBinding(1, 1, new TableCellBinding(CellBinding.BIND_FORMULA,
+                                                     "sum(data['Total@Region:$u1'])"));
+      });
+      assertEquals(List.of("abc", "abc ", " abc", "abd"), labelsOf(run(sc, true)),
+                   "script path");
+   }
+
    private static List<Double> sortedSums(List<List<Object>> rows) {
       List<Double> sums = new ArrayList<>();
 

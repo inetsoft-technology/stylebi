@@ -576,6 +576,28 @@ class CalcTableVSAQueryDatabasePathTest {
                    "script");
    }
 
+   /**
+    * Bug #83528: a leading blank is the first in the order on both paths (no trailing blank here,
+    * Derby merges those, see above). The rows are compared in the order they are listed.
+    */
+   @Test
+   void aLeadingBlankIsFirstOnBothPathsOnADatabase() throws Exception {
+      table("t_lead", "gs varchar(10), vi integer", new Object[][] {
+         { "a", 1 }, { " a", 2 }, { "b", 4 } });
+      List<List<Object>> expected = List.of(List.of(" a", 2.0), List.of("a", 1.0),
+                                            List.of("b", 4.0));
+
+      for(boolean script : new boolean[] { false, true }) {
+         List<List<Object>> rows = new ArrayList<>();
+
+         for(List<Object> row : run("t_lead", GS_VI, STR_INT, SUM_OF_GS, script)) {
+            rows.add(List.of(String.valueOf(row.get(0)), number(row.get(1))));
+         }
+
+         assertEquals(expected, rows, script ? "script" : "quick");
+      }
+   }
+
    /** A date column grouped by year: the sums are the same on both paths. */
    @Test
    void aDateColumnGroupedByYearGivesTheSameSumsOnBothPaths() throws Exception {
