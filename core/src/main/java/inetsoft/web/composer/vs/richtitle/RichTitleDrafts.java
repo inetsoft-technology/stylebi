@@ -170,15 +170,14 @@ public final class RichTitleDrafts {
    }
 
    /**
-    * Fills what every run kind shares. The driver is kept only while the dialog shows its
-    * field: when the run follows a driver anyway, has a rule, or hides when empty.
-    * @param auto true for an auto symbol, or a badge led by one.
+    * Fills what every run kind shares. The driver is kept whenever set; info symbols clear it
+    * afterwards.
     */
-   private static void applyCommon(RichTitleDraft.Run r, TitleRun run, boolean auto) {
+   private static void applyCommon(RichTitleDraft.Run r, TitleRun run) {
       RunHighlightGroup group = toRules(r.getHighlights());
       run.setHighlightGroup(group);
       run.setHideWhenEmpty(r.isHideWhenEmpty());
-      run.setDriver(auto || group != null || r.isHideWhenEmpty() ? r.getDriver() : null);
+      run.setDriver(r.getDriver());
       run.setBreakBefore(r.isBreakBefore());
       run.setForeground(run instanceof BadgeRun ?
                            plainColor(r.getForeground()) : RunColor.parse(r.getForeground()));
@@ -384,12 +383,12 @@ public final class RichTitleDrafts {
                badge.setPolarity(parseEnum(Polarity.class, r.getPolarity(), null));
                badge.setShowStateWord(r.isShowStateWord());
                badge.setLeadingDriver(auto ? r.getLeadingDriver() : null);
-               cell.getRuns().add(fillText(badge, r, auto));
+               cell.getRuns().add(fillText(badge, r));
             }
             else if("symbol".equals(r.getType())) {
                SymbolRun symbol = new SymbolRun(r.getId(), SymbolShape.of(r.getShape(),
                                                                           SymbolShape.AUTO));
-               applyCommon(r, symbol, symbol.getShape() == SymbolShape.AUTO);
+               applyCommon(r, symbol);
 
                // only an info symbol has a tooltip; it has no driver, so no rule either
                if(symbol.getShape() == SymbolShape.INFO) {
@@ -403,7 +402,7 @@ public final class RichTitleDrafts {
             }
             else if("text".equals(r.getType())) {
                cell.getRuns().add(fillText(
-                  new TextRun(r.getId(), r.getValue() == null ? "" : r.getValue()), r, false));
+                  new TextRun(r.getId(), r.getValue() == null ? "" : r.getValue()), r));
             }
          }
       }
@@ -411,8 +410,8 @@ public final class RichTitleDrafts {
       return cell;
    }
 
-   private static TextRun fillText(TextRun run, RichTitleDraft.Run r, boolean auto) {
-      applyCommon(r, run, auto);
+   private static TextRun fillText(TextRun run, RichTitleDraft.Run r) {
+      applyCommon(r, run);
       run.setNullText(r.getNullText());
       run.setValueRun(r.isValueRun());
       FormatInfoModel m = r.getFormat();

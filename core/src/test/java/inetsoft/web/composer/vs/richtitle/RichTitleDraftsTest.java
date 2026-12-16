@@ -299,7 +299,7 @@ class RichTitleDraftsTest {
       TitleRun none = convert(text);
 
       assertNull(none.getHighlightGroup());
-      assertNull(none.getDriver(), "no rule is left, so the text run keeps no driver");
+      assertEquals("=a", none.getDriver().getDValue());
 
       ((ArrayNode) text.get("highlights")).add(pair.get(1));
       TitleRun one = convert(text);
@@ -324,24 +324,27 @@ class RichTitleDraftsTest {
    }
 
    @Test
-   void driversFollowTheStorageRule() throws Exception {
+   void driversAreKeptWheneverSet() throws Exception {
       // text run: a rule, hide when empty, neither
       assertDriver(true, "text", null, true, false);
       assertDriver(true, "text", null, false, true);
-      assertDriver(false, "text", null, false, false);
+      assertDriver(true, "text", null, false, false);
 
       // symbol: auto, a rule, hide when empty, neither
       assertDriver(true, "symbol", "AUTO", false, false);
       assertDriver(true, "symbol", "DOT", true, false);
       assertDriver(true, "symbol", "UP", false, true);
-      assertDriver(false, "symbol", "DOT", false, false);
+      assertDriver(true, "symbol", "DOT", false, false);
 
       // badge: auto leading symbol, a rule, hide when empty, neither
       assertDriver(true, "badge", "AUTO", false, false);
       assertDriver(true, "badge", null, true, false);
       assertDriver(true, "badge", "UP", false, true);
-      assertDriver(false, "badge", "UP", false, false);
-      assertDriver(false, "badge", null, false, false);
+      assertDriver(true, "badge", "UP", false, false);
+      assertDriver(true, "badge", null, false, false);
+
+      // an info symbol has no driver
+      assertDriver(false, "symbol", "INFO", true, true);
    }
 
    @Test
@@ -434,19 +437,18 @@ class RichTitleDraftsTest {
    }
 
    @Test
-   void aTextRunStoresNoDriver() {
+   void aTextRunKeepsItsDriver() {
       RichTitleDraft draft = RichTitleDrafts.fromPlain("x");
       draft.getCells().get(0).getRuns().get(0).setDriver("=a");
       RichTitle title = RichTitleDrafts.toRichTitle(draft);
 
-      assertNull(title.getRuns().get(0).getDriver());
-      assertFalse(xml(title.getRuns().get(0)).contains("<driver"));
-      assertNull(RichTitleDrafts.fromRichTitle(title)
+      assertEquals("=a", title.getRuns().get(0).getDriver().getDValue());
+      assertEquals("=a", RichTitleDrafts.fromRichTitle(title)
                     .getCells().get(0).getRuns().get(0).getDriver());
    }
 
    @Test
-   void aNonAutoSymbolStoresNoDriver() {
+   void aNonAutoSymbolKeepsItsDriver() {
       for(String shape : new String[] { "UP", "DOWN", "FLAT", "DOT" }) {
          RichTitleDraft draft = RichTitleDrafts.fromPlain("x");
          RichTitleDraft.Run symbol = run("r2", "v");
@@ -461,8 +463,7 @@ class RichTitleDraftsTest {
          String xml = xml(out);
 
          assertEquals(SymbolShape.of(shape, null), out.getShape(), shape);
-         assertNull(out.getDriver(), shape);
-         assertFalse(xml.contains("<driver"), xml);
+         assertEquals("=a", out.getDriver().getDValue(), shape);
          assertFalse(xml.contains("<value"), xml);
          assertFalse(xml.contains("nullText"), xml);
          assertFalse(xml.contains("XFormatInfo"), xml);
@@ -480,7 +481,7 @@ class RichTitleDraftsTest {
    }
 
    @Test
-   void aBadgeWithoutAnAutoLeadingSymbolStoresNoDriver() {
+   void aBadgeWithoutAnAutoLeadingSymbolKeepsItsDriver() {
       for(String shape : new String[] { null, "UP", "DOWN", "FLAT", "DOT" }) {
          RichTitleDraft draft = RichTitleDrafts.fromPlain("x");
          RichTitleDraft.Run badge = run("r2", "ok");
@@ -492,8 +493,7 @@ class RichTitleDraftsTest {
          BadgeRun out = (BadgeRun) RichTitleDrafts.toRichTitle(draft).getRuns().get(1);
 
          assertEquals(SymbolShape.of(shape, null), out.getLeading(), shape);
-         assertNull(out.getDriver(), shape);
-         assertFalse(xml(out).contains("<driver"), shape);
+         assertEquals("=a", out.getDriver().getDValue(), shape);
       }
 
       RichTitleDraft draft = RichTitleDrafts.fromPlain("x");
@@ -522,8 +522,7 @@ class RichTitleDraftsTest {
       String xml = xml(out);
 
       assertEquals(TextRun.class, out.getClass());
-      assertNull(out.getDriver());
-      assertFalse(xml.contains("<driver"), xml);
+      assertEquals("x", out.getDriver().getDValue());
       assertFalse(xml.contains("shape="), xml);
       assertFalse(xml.contains("leading="), xml);
       assertFalse(xml.contains(" bg="), xml);
@@ -1148,8 +1147,11 @@ class RichTitleDraftsTest {
 
       assertEquals(kept ? "=d" : null, out.getDriver() == null ? null : out.getDriver().getDValue(),
                    label);
-      assertEquals(hide, out.isHideWhenEmpty(), label);
-      assertEquals(rule, out.getHighlightGroup() != null, label);
+
+      if(!"INFO".equals(shape)) {
+         assertEquals(hide, out.isHideWhenEmpty(), label);
+         assertEquals(rule, out.getHighlightGroup() != null, label);
+      }
    }
 
    // a draft of a plain title plus the run, converted; returns the run
