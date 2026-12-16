@@ -241,8 +241,7 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    }
 
    get tooTallNote(): string {
-      return "_#(js:The title is taller than its set height)" + " (" + this.preview.setHeight +
-         " px). " + "_#(js:Rows below it are cut off.)";
+      return Tool.formatCatalogString("_#(js:richTitle.tooTall)", [this.preview.setHeight]);
    }
 
    get rowsCapMessage(): string {

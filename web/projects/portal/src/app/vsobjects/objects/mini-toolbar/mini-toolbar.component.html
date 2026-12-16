@@ -41,7 +41,7 @@
             </button>
           </span>
         }
-        @else if(!richLane && item.label) {
+        @else if(labelled(item)) {
           <span class="mini-toolbar-chip mini-toolbar-chip-info" [class.mini-toolbar-chip-warning]="item.warning">
             <button type="button" class="btn btn-sm mini-toolbar-chip-body mini-toolbar-chip-body-solo"
               title="{{item.tooltip}}" (click)="onLeadingClick(item, $event)">

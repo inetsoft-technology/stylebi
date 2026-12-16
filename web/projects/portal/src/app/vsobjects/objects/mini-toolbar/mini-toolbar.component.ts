@@ -373,6 +373,14 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
       return states.some(s => s.own !== false);
    }
 
+   /**
+    * Whether an item with a label draws as a labelled chip. A rich lane draws its items as icons,
+    * except the way back from max mode, which keeps its label.
+    */
+   labelled(item: MiniToolbarLeadingItem): boolean {
+      return !!item.label && (!this.richLane || item.id === "exit-max-mode");
+   }
+
    /** The chip's text: the value of a single state, or a count when several are active. */
    chipText(states: ActiveStateModel[]): string {
       if(states.length === 1) {

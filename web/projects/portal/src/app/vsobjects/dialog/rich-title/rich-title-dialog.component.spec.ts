@@ -283,14 +283,33 @@ describe("RichTitleDialog", () => {
    });
 
    it("shows the too-tall note only when the server says so", () => {
-      const note = "_#(js:The title is taller than its set height) (60 px). " +
-         "_#(js:Rows below it are cut off.)";
+      // one catalog string, with the set height as its {0}
+      const format = vi.spyOn(Tool, "formatCatalogString")
+         .mockImplementation((key: string, args: any[]) => key + "[" + args.join("|") + "]");
+      const note = "_#(js:richTitle.tooTall)[60]";
       create();
       settle();
       expect(text()).not.toContain(note);
       dialog.edited();
       settle(previewModel(1, { tooTall: true }));
       expect(text()).toContain(note);
+      expect(format).toHaveBeenCalledWith("_#(js:richTitle.tooTall)", [60]);
+   });
+
+   it("puts the set height into the catalog's too-tall sentence", () => {
+      create();
+      settle();
+      dialog.edited();
+      settle(previewModel(1, { tooTall: true }));
+      // the real formatter, given the key as the server sends it, with {0} turned into %s$0
+      const real = Tool.formatCatalogString;
+      vi.spyOn(Tool, "formatCatalogString").mockImplementation((key: string, args: any[]) =>
+         real(key === "_#(js:richTitle.tooTall)" ?
+            "The title is taller than its set height (%s$0 px). Rows below it are cut off." : key,
+            args));
+
+      expect(dialog.tooTallNote)
+         .toBe("The title is taller than its set height (60 px). Rows below it are cut off.");
    });
 
    it("does not mutate the input draft", () => {

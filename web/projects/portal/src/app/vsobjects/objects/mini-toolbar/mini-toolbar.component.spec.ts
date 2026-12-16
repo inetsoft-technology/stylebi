@@ -517,6 +517,30 @@ describe("MiniToolbar kebab split (Step 8)", () => {
          fixture.destroy();
       });
 
+      it("counts the labelled way back from max mode in the marker's width", () => {
+         const fixture = pillHost(true);
+         fixture.componentInstance.leadingItems = [
+            { id: "states", icon: "filter-active-icon", tooltip: "Brush: Region = North",
+              states: [{ kind: "brush", text: "Region = North", scope: "dashboard", own: true }] },
+            { id: "exit-max-mode", icon: "contract-icon", tooltip: "Back to dashboard (Esc)",
+              label: "Back to dashboard", actionId: "chart close-max-mode" }
+         ];
+         fixture.detectChanges();
+         const pill = fixture.nativeElement.querySelector(".mini-toolbar-container");
+         const lead: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar-leading");
+
+         // the chip is in the measured marker, so its label widens the strip
+         expect(lead.querySelector(".mini-toolbar-chip-text").textContent).toBe("Back to dashboard");
+         expect(observed.map(o => o.target)).toEqual([pill, lead]);
+
+         Object.defineProperty(pill, "offsetWidth", { configurable: true, value: 72 });
+         Object.defineProperty(lead, "offsetWidth", { configurable: true, value: 160 });
+         pill.style.marginLeft = "4px";
+         observed[1].callback();
+         expect(fixture.componentInstance.widths).toEqual([236]);
+         fixture.destroy();
+      });
+
       it("does not measure a strip outside a rich lane", () => {
          const fixture = pillHost(false);
 
@@ -717,6 +741,42 @@ describe("MiniToolbar.showToolbarContainer", () => {
       ]);
 
       expect(comp.showToolbarContainer).toBe(true);
+   });
+});
+
+describe("MiniToolbar.labelled", () => {
+   const dateComparison = { id: "date-comparison", icon: "calendar-double-icon", tooltip: "t",
+      label: "Date Comparison", actionId: "chart date-comparison" };
+   const exitMaxMode = { id: "exit-max-mode", icon: "contract-icon", tooltip: "Back to dashboard (Esc)",
+      label: "Back to dashboard", actionId: "chart close-max-mode" };
+
+   function toolbar(richTitleLane: boolean): MiniToolbar {
+      const comp = makeToolbar();
+      comp.anchorInTitleLane = true;
+      comp.richTitleLane = richTitleLane;
+      comp.mobileDevice = false;
+      return comp;
+   }
+
+   it("labels every item with a label on a plain lane", () => {
+      const comp = toolbar(false);
+
+      expect(comp.labelled(dateComparison)).toBe(true);
+      expect(comp.labelled(exitMaxMode)).toBe(true);
+   });
+
+   it("keeps only the way back from max mode labelled on a rich lane", () => {
+      const comp = toolbar(true);
+
+      expect(comp.labelled(dateComparison)).toBe(false);
+      expect(comp.labelled(exitMaxMode)).toBe(true);
+   });
+
+   it("never labels an item without a label", () => {
+      const item = { id: "exit-max-mode", icon: "contract-icon", tooltip: "t" };
+
+      expect(toolbar(false).labelled(item)).toBe(false);
+      expect(toolbar(true).labelled(item)).toBe(false);
    });
 });
 

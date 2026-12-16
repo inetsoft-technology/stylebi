@@ -543,6 +543,15 @@
       top: 1px;
     }
   }
+
+  // the labelled way back from max mode: the backdrop is its outline
+  .mini-toolbar-chip {
+    height: 100%;
+    margin: 0;
+    border: 0;
+    border-radius: calc(var(--inet-radius-xl) - 1px);
+    background: transparent;
+  }
 }
 
 :host-context(.viz-dark) .mini-toolbar--rich-lane .mini-toolbar-leading {

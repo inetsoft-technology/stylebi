@@ -1178,6 +1178,40 @@ describe("MiniToolbar rendered - rich title lane strip", () => {
       expect(root.querySelectorAll(".mini-toolbar-state-row").length).toBe(1);
    });
 
+   it("keeps the way back from max mode a labelled chip; the other items stay icons", async () => {
+      const exitMaxMode = { id: "exit-max-mode", icon: "contract-icon", tooltip: "Back to dashboard (Esc)",
+         label: "Back to dashboard", actionId: "chart close-max-mode" };
+      const leadingItem = vi.fn();
+      const { fixture } = await renderRichLane(false,
+         { leadingItems: [dateComparison, ownState, exitMaxMode] }, { leadingItemClick: leadingItem });
+      const root: HTMLElement = fixture.nativeElement;
+      const lead = root.querySelector<HTMLElement>(".mini-toolbar-leading");
+      const chips = lead.querySelectorAll<HTMLElement>(".mini-toolbar-chip");
+
+      expect(chips.length).toBe(1);
+      expect(chips[0].querySelector(".mini-toolbar-chip-text").textContent).toBe("Back to dashboard");
+      expect(chips[0].querySelector("button").title).toBe("Back to dashboard (Esc)");
+      expect(lead.querySelectorAll(".mini-toolbar-leading-item").length).toBe(2);
+      // nearest the strip, as the container orders it
+      expect(lead.lastElementChild).toBe(chips[0]);
+
+      chips[0].querySelector("button").click();
+      expect(leadingItem).toHaveBeenCalledWith(exitMaxMode);
+   });
+
+   it("draws the chip on the marker's backdrop, which is its outline", async () => {
+      await renderRichLane(false, { leadingItems: [ownState] });
+      const styleText = Array.from(document.querySelectorAll("style"))
+         .map(s => s.textContent)
+         .join("\n");
+      const chip = "\\.mini-toolbar--rich-lane[^{},]*\\.mini-toolbar-leading[^{},]*\\.mini-toolbar-chip[^{},.]*\\{[^}]*";
+
+      expect(styleText).toMatch(new RegExp(chip + "height:\\s*100%"));
+      expect(styleText).toMatch(new RegExp(chip + "margin:\\s*0"));
+      expect(styleText).toMatch(new RegExp(chip + "border:\\s*0"));
+      expect(styleText).toMatch(new RegExp(chip + "background:\\s*transparent"));
+   });
+
    it("pinned: reveals the pill and takes its clicks", async () => {
       const { fixture } = await renderRichLane(false, { pinned: true });
       const host: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar");
