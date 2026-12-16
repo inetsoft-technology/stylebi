@@ -500,7 +500,19 @@ public class RepositoryObjectService {
                break;
             case RepositoryEntry.FOLDER:
             case RepositoryEntry.REPOSITORY | RepositoryEntry.FOLDER:
-               if(RecycleUtils.isInRecycleBin(node.path())) {
+               if(isManagedFolder(node)) {
+                  // Bug #84225, a managed folder is created in the asset repository only and is
+                  // not registered in the replet registry, whose rename and remove find nothing
+                  // to change for it, so it is removed from the asset repository directly, as
+                  // the Composer does, and the policy removes what belongs to it
+                  AssetRepository assetRepository = AssetUtil.getAssetRepository(false);
+                  AssetEntry managedFolder = new AssetEntry(AssetRepository.GLOBAL_SCOPE,
+                     AssetEntry.Type.REPOSITORY_FOLDER, node.path(), null);
+                  assetRepository.removeFolder(managedFolder, principal, true);
+                  ManagedFolderPolicy.get().afterFolderRemoved(
+                     assetRepository, node.path(), principal);
+               }
+               else if(RecycleUtils.isInRecycleBin(node.path())) {
                   removeFolder(node, registry);
                }
                else if(permanent) {
@@ -1755,6 +1767,12 @@ public class RepositoryObjectService {
                "em.common.security.no.permission", src));
          }
       }
+   }
+
+   private static boolean isManagedFolder(TreeNodeInfo node) {
+      return node.owner() == null && node.path() != null &&
+         !RecycleUtils.isInRecycleBin(node.path()) &&
+         ManagedFolderPolicy.get().isManagedFolder(node.path());
    }
 
    private String getActionRecordType(int repositoryType) {
