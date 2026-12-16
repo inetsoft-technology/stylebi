@@ -215,6 +215,32 @@ describe("ReportTabComponent - interaction", () => {
          expect(privateApi.isEntryOpened(entry)).toBe(true);
          expect(privateApi.isEntryOpened(makeReportEntry({ path: "Other" }))).toBe(false);
       });
+
+      it("isOpenEntry should mark only the history item that is the open viewsheet or entry", () => {
+         const { comp } = createReportTabComponent();
+         const sales = makeReportEntry();
+         const other = makeReportEntry({ path: "Examples/Other", entry: { identifier: "vs-other" } as any });
+         const report = makeReportEntry({
+            type: RepositoryEntryType.REPLET, path: "Reports/Monthly", entry: undefined
+         });
+
+         // nothing open: no item is marked
+         comp.selectedEntry = null;
+         expect(comp.isOpenEntry(sales)).toBe(false);
+
+         // a viewsheet is matched by its asset identifier, so a copy of the same entry still matches
+         comp.selectedEntry = makeReportEntry({ path: "Examples/Sales (reopened)" });
+         expect(comp.isOpenEntry(sales)).toBe(true);
+         expect(comp.isOpenEntry(other)).toBe(false);
+
+         // any other kind of entry is matched by type and path
+         comp.selectedEntry = makeReportEntry({
+            type: RepositoryEntryType.REPLET, path: "Reports/Monthly", entry: undefined
+         });
+         expect(comp.isOpenEntry(report)).toBe(true);
+         expect(comp.isOpenEntry(sales)).toBe(false);
+         expect(comp.isOpenEntry(null)).toBe(false);
+      });
    });
 
    describe("Group 4 - showEntry and history", () => {

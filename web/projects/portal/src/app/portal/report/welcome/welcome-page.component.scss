@@ -41,7 +41,7 @@
   font-weight: 600;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--inet-primary-color);
+  color: var(--inet-text-muted-color);
 }
 
 .landing-title {
@@ -105,12 +105,12 @@
 }
 
 .landing-card__icon-wrap {
-  color: var(--inet-primary-color);
+  color: var(--inet-icon-color);
   margin-bottom: 4px;
 }
 
 .landing-card__title {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--inet-text-color);
 }
@@ -136,7 +136,7 @@
 .landing-card__hint {
   font-size: 12px;
   line-height: 1.55;
-  color: var(--inet-primary-color);
+  color: var(--inet-text-muted-color);
   font-weight: 500;
 }
 
@@ -156,7 +156,7 @@
   font-weight: 600;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--inet-primary-color);
+  color: var(--inet-text-muted-color);
   text-align: center;
 }
 

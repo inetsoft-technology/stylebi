@@ -29,6 +29,21 @@
   flex-wrap: nowrap;
 }
 
+// Modern visualization: the open dashboard in the history band is marked with a faint rounded
+// fill (the hover fill, so hover and current look related) and medium-weight text in the normal
+// text colour. The band keeps the main look when the switch is off.
+:host-context(.viz-shell) .portal-sub-navbar .nav-item.history-open {
+  align-self: center;
+  height: 28px;
+  border-radius: var(--inet-radius-xl);
+  background: var(--inet-hover-secondary-bg-color);
+
+  .nav-link {
+    color: var(--inet-text-color);
+    font-weight: 500;
+  }
+}
+
 .full-height {
   height: 100%
 }
