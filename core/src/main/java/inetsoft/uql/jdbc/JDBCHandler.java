@@ -562,6 +562,96 @@ public class JDBCHandler extends XHandler {
       return code;
    }
 
+   /**
+    * Get the value a number is bound with on DB2, given the type DB2 reports for the parameter
+    * (a java.sql.Types code, Types.NULL if unknown). The class of the result picks the setter:
+    * a Float is bound with setFloat, a Double with setDouble and a String with setString.
+    * <p>
+    * DB2 10.5 (deferred prepare, the JCC default) gives a parameter marker the type of the value
+    * bound to it, so a number bound as text to a REAL or DOUBLE marker is compared as a DECFLOAT,
+    * and a binary REAL or DOUBLE never equals 0.15 that way; DB2 12.1 converts the value to the
+    * marker's type itself. So a Float, a finite Double or a BigDecimal is converted to the type of
+    * a REAL, DOUBLE or FLOAT marker here, which gives the same result on both versions:
+    * <ul>
+    * <li>REAL: the float of the value (a value that is no normal float, such as 1.4E-45 that DB2
+    * rejects with SQLCODE -302, or a value beyond the REAL range, keeps the text);</li>
+    * <li>DOUBLE or FLOAT: the double of the value, and for a Float the double of its decimal text
+    * (0.15f is bound as 0.15, the rule of bug #82410).</li>
+    * </ul>
+    * Any other marker (DECFLOAT, DECIMAL, character, unknown) keeps the text: a finite Double as its
+    * shortest text and any other number as {@link #db2NumberString(Object)}; setDouble on a
+    * DECFLOAT marker converts 0.15 inexactly. A non-finite Double is bound with setDouble.
+    * (Bug #83055)
+    */
+   static Object db2BindValue(Object val, int markerType) {
+      if(val instanceof Double d && !Double.isFinite(d)) {
+         return val;
+      }
+
+      if(val instanceof Float || val instanceof Double || val instanceof java.math.BigDecimal) {
+         Number num = (Number) val;
+
+         if(markerType == Types.REAL) {
+            float f = num.floatValue();
+            boolean zero = num instanceof java.math.BigDecimal big ? big.signum() == 0 :
+               num.doubleValue() == 0;
+
+            if(Float.isFinite(f) && (zero || Math.abs(f) >= Float.MIN_NORMAL)) {
+               return f;
+            }
+         }
+         else if(markerType == Types.DOUBLE || markerType == Types.FLOAT) {
+            double d = val instanceof Float ? Double.parseDouble(val.toString()) : num.doubleValue();
+
+            if(Double.isFinite(d)) {
+               return d;
+            }
+         }
+      }
+
+      return val instanceof Double ? val.toString() : db2NumberString(val);
+   }
+
+   /**
+    * Check if the type of the parameter a number is bound to is needed to bind it on DB2.
+    */
+   static boolean isDb2TypedNumber(Object val) {
+      return val instanceof Float || val instanceof java.math.BigDecimal ||
+         val instanceof Double d && Double.isFinite(d);
+   }
+
+   /**
+    * Bind a value returned by {@link #db2BindValue(Object, int)} with the setter its class names.
+    */
+   static void setDb2Number(PreparedStatement stmt, int idx, Object bindVal) throws SQLException {
+      if(bindVal instanceof Float f) {
+         stmt.setFloat(idx, f);
+      }
+      else if(bindVal instanceof Double d) {
+         stmt.setDouble(idx, d);
+      }
+      else {
+         stmt.setString(idx, bindVal.toString());
+      }
+   }
+
+   /**
+    * Get the type of a parameter, or Types.NULL if it is not available.
+    */
+   private static int getParameterType(ParameterMetaData meta, int idx) {
+      if(meta == null) {
+         return Types.NULL;
+      }
+
+      try {
+         return meta.getParameterType(idx);
+      }
+      catch(Exception ex) {
+         LOG.debug("Parameter type #{} is not available", idx, ex);
+         return Types.NULL;
+      }
+   }
+
    @FunctionalInterface
    interface SqlFunction<T, R> {
       R apply(T t) throws SQLException;
@@ -1426,23 +1516,24 @@ public class JDBCHandler extends XHandler {
                               ((PreparedStatement) stmt).setString(inIdx,
                                  (String) SQLTypes.convert(val, translations));
                            }
-                           // a Double goes as the shortest text that reads back as the same
-                           // double (Double.toString): Tool.toString() rewrites digit runs such
-                           // as 3.699999988079071 into 3.7, which no longer equals the value, and
-                           // setDouble makes DB2 convert the binary double to a DECFLOAT/DECIMAL
-                           // marker type inexactly, so 0.15 never matches a DECFLOAT(34) column
-                           // (Bug #83055). A non-finite double has no such text.
-                           else if(db2 && val instanceof Double &&
-                              !Double.isNaN((Double) val) && !Double.isInfinite((Double) val))
-                           {
-                              ((PreparedStatement) stmt).setString(inIdx, val.toString());
-                           }
-                           else if(db2 && val instanceof Double) {
-                              ((PreparedStatement) stmt).setDouble(inIdx, (Double) val);
-                           }
+                           // a number is bound with the setter of the type DB2 gives its marker
+                           // (REAL, DOUBLE), else as text: DB2 10.5 compares a number bound as
+                           // text to a REAL/DOUBLE marker as a DECFLOAT, and setDouble on a
+                           // DECFLOAT marker converts 0.15 inexactly (Bug #83055)
                            else if(db2 && val instanceof Number) {
-                              ((PreparedStatement) stmt).
-                                 setString(inIdx, db2NumberString(val));
+                              int markerType = Types.NULL;
+
+                              if(!isproc && isDb2TypedNumber(val)) {
+                                 if(!paramMetaLoaded) {
+                                    paramMeta = getParameterMetaData(stmt);
+                                    paramMetaLoaded = true;
+                                 }
+
+                                 markerType = getParameterType(paramMeta, inIdx);
+                              }
+
+                              setDb2Number((PreparedStatement) stmt, inIdx,
+                                           db2BindValue(val, markerType));
                            }
                            else if(clickhouse && val instanceof java.sql.Date) {
                               ((PreparedStatement) stmt).setDate(inIdx, (java.sql.Date) val);
