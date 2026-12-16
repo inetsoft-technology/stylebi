@@ -2134,8 +2134,11 @@ p-data-sources-tree-view .tree-container {
 // look only. Scoped to the two panel hosts, not to .tree-node.repository-tree: the same rows also appear in
 // dialogs (edit / select dashboard, hyperlink, auto drill, schedule), which keep the main look.
 .viz-shell :is(p-repository-tree-view, p-data-sources-tree-view) {
-  // a hairline between the side panel and the content
-  box-shadow: inset -1px 0 0 var(--inet-default-border-color);
+  // geometry of the Search button that sits inside the field: its size, the padding around its icon and
+  // its distance from the field's start edge. The end margin below is derived from them, so they cannot drift.
+  --tree-search-btn-size: 24px;
+  --tree-search-btn-pad: 2px;
+  --tree-search-btn-start: calc(var(--inet-space-4) - 2px);
 
   // rows: inset from the panel edge, rounded, tighter; the hover / selected fills stay the existing tokens
   .tree-node.tree-node-hover {
@@ -2169,24 +2172,30 @@ p-data-sources-tree-view .tree-container {
   .repository-tree-toolbar {
     padding-inline: var(--inet-space-2);
 
+    // end padding keeps a typed query clear of the clear-search x (an absolute icon about 20px wide at
+    // right: 6px, drawn in the component's own style)
     .search-container .form-control {
       padding-inline-start: 32px;
+      padding-inline-end: 28px;
       border-radius: var(--inet-radius-xl);
     }
 
     // not position:absolute: the Repository toolbar is not a positioned box, and making it one would
     // re-anchor its ::after gutter cover. A negative end margin pulls the (reordered) button over the field.
+    // !important on the margins: the list carries the Bootstrap utilities ms-auto and the toolbar's own
+    // margin, both !important.
     > ul.nav:first-of-type {
       order: -1;
       position: relative;
       z-index: 1;
       margin: 0 !important;
-      margin-inline-start: calc(var(--inet-space-4) - 2px) !important;
-      // minus (its start margin + its 24px width), so the field keeps its place
-      margin-inline-end: calc(-1 * (var(--inet-space-4) - 2px + 24px)) !important;
+      margin-inline-start: var(--tree-search-btn-start) !important;
+      // minus (its start margin + its width), so the field keeps its place
+      margin-inline-end: calc(-1 * (var(--tree-search-btn-start) + var(--tree-search-btn-size))) !important;
 
+      // !important: the link carries the Bootstrap utility p-2 (8px, !important)
       .nav-link {
-        padding: 2px !important;
+        padding: var(--tree-search-btn-pad) !important;
         border-radius: var(--inet-radius-lg);
       }
     }
@@ -2194,11 +2203,34 @@ p-data-sources-tree-view .tree-container {
 }
 
 .viz-shell p-repository-tree-view .repository-tree-toolbar > ul.nav:nth-of-type(2) {
+  // !important: ms-auto on the list and p-2 on the link are !important utilities
   margin: 0 !important;
 
   .nav-link {
     padding: 5px !important;
     border-radius: var(--inet-radius-xl);
+  }
+}
+
+// Phone layout of the Repository tab (chosen by user agent, see GuiTool.isMobileDevice): keep the touch
+// targets the tab had before the modern rows, 36px for a row, the Search button and the star, instead of
+// the 32 / 24 / 30px of the desktop panel. The field and the rows keep their look and edges.
+.viz-shell p-repository-mobile-view p-repository-tree-view {
+  --tree-search-btn-size: 36px;
+  --tree-search-btn-pad: var(--inet-space-4);
+  --tree-search-btn-start: var(--inet-space-2);
+
+  .tree-node.tree-node-hover {
+    padding-block: var(--inet-space-3);
+  }
+
+  .repository-tree-toolbar > ul.nav:nth-of-type(2) .nav-link {
+    padding: var(--inet-space-4) !important;
+  }
+
+  // the 36px Search button covers the field's first 36px, so the text starts after it
+  .repository-tree-toolbar .search-container .form-control {
+    padding-inline-start: 40px;
   }
 }
 
