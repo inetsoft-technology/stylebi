@@ -937,6 +937,49 @@ describe("RichTitleDialog", () => {
       settle();
    });
 
+   it("pane ids are unique and each label names the field it sits by", () => {
+      create();
+      settle();
+      document.body.appendChild(comp.nativeElement);
+      const root: HTMLElement = comp.nativeElement;
+
+      const checkIds = () => {
+         const ids = Array.from(root.querySelectorAll("[id]")).map(e => e.id);
+         expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+
+         for(const label of Array.from<HTMLLabelElement>(root.querySelectorAll("label[for]"))) {
+            const target = root.querySelector(`[id="${label.htmlFor}"]`);
+            expect(target, label.htmlFor).not.toBeNull();
+            expect(label.control, label.htmlFor).toBe(target);
+         }
+      };
+
+      const stepperInput = (id: string) => {
+         const input = root.querySelector<HTMLInputElement>(`number-stepper input[id="${id}"]`);
+         expect(input, id).not.toBeNull();
+         expect(root.querySelector<HTMLLabelElement>(`label[for="${id}"]`).control).toBe(input);
+      };
+
+      dialog.selectRow(0);
+      comp.detectChanges();
+      const auto: HTMLInputElement = root.querySelector("#rich-title-row-auto");
+      auto.checked = false;
+      auto.dispatchEvent(new Event("change"));
+      comp.detectChanges();
+      stepperInput("rich-title-row-height");
+      checkIds();
+
+      dialog.selectRun(dialog.draft.cells[0], dialog.draft.cells[0].runs[0]);
+      comp.detectChanges();
+      const box: HTMLInputElement = root.querySelector("#rich-title-box");
+      box.checked = true;
+      box.dispatchEvent(new Event("change"));
+      comp.detectChanges();
+      ["rich-title-radius", "rich-title-row-span", "rich-title-col-span"].forEach(stepperInput);
+      checkIds();
+      settle();
+   });
+
    it("+ Text focuses the new run's value field", () => {
       create();
       settle();

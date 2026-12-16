@@ -27,7 +27,7 @@
   @if (rowDraft.height !== 0) {
     <div class="shell-form-row--field">
       <label class="form-label" for="rich-title-row-height">_#(js:Height)</label>
-      <number-stepper id="rich-title-row-height" [min]="1" unit="px"
+      <number-stepper [id]="'rich-title-row-height'" [min]="1" unit="px"
         [ngModel]="rowDraft.height" (valueChange)="setHeight($event)"></number-stepper>
     </div>
   }

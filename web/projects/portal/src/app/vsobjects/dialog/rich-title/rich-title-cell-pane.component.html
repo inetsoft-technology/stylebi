@@ -35,7 +35,7 @@
     </div>
     <div class="shell-form-row--field">
       <label class="form-label" for="rich-title-radius">_#(js:Radius)</label>
-      <number-stepper id="rich-title-radius" [min]="0" [ngModel]="cell.box.radius"
+      <number-stepper [id]="'rich-title-radius'" [min]="0" [ngModel]="cell.box.radius"
         (valueChange)="setRadius($event)"></number-stepper>
     </div>
     <div class="shell-form-row--field">
@@ -73,12 +73,12 @@
   }
   <div class="shell-form-row--field">
     <label class="form-label" for="rich-title-row-span">_#(js:Row span)</label>
-    <number-stepper id="rich-title-row-span" [min]="1" [max]="rowSpanMax"
+    <number-stepper [id]="'rich-title-row-span'" [min]="1" [max]="rowSpanMax"
       [ngModel]="cell.rowSpan" (valueChange)="setRowSpan($event)"></number-stepper>
   </div>
   <div class="shell-form-row--field">
     <label class="form-label" for="rich-title-col-span">_#(js:Column span)</label>
-    <number-stepper id="rich-title-col-span" [min]="1" [max]="colSpanMax"
+    <number-stepper [id]="'rich-title-col-span'" [min]="1" [max]="colSpanMax"
       [ngModel]="cell.colSpan" (valueChange)="setColSpan($event)"></number-stepper>
   </div>
   <div class="form-check">
