@@ -2201,6 +2201,8 @@ public class XEngine implements XRepository, XQueryRepository {
       removeMetaDataFiles(dxName);
       processClusterNodes(dxName);
       loadMetaData(dxName);
+      DataSourceChangeListeners.fireMetadataRefreshed(
+         OrganizationManager.getInstance().getCurrentOrgID(), dxName);
    }
 
    /**
@@ -2210,6 +2212,8 @@ public class XEngine implements XRepository, XQueryRepository {
    public void refreshMetaData() {
       clearLocalMetaDataCache();
       processClusterNodes(null);
+      DataSourceChangeListeners.fireMetadataRefreshed(
+         OrganizationManager.getInstance().getCurrentOrgID(), null);
    }
 
    /**
