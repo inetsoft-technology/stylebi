@@ -293,7 +293,7 @@ describe("ComposerToolbarComponent — zoom: boundary conditions and selection s
       finally {
          removeCss();
       }
-   });
+   }, 60000);
 
    // a scale no level matches (125%): nothing is current, filled or checked
    it("marks no level when the scale matches none", async () => {

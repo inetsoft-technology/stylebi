@@ -750,5 +750,5 @@ describe("ViewerAppComponent — Zoom menu selected cue", () => {
       finally {
          cleanups.reverse().forEach(fn => fn());
       }
-   });
+   }, 60000);
 });

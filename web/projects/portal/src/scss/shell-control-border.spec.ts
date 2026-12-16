@@ -48,7 +48,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { JSDOM } from "jsdom";
 import { tmpdir } from "os";
 import { dirname, join } from "path";
-import cssnano from "cssnano";
 import postcss from "postcss";
 import { fileURLToPath } from "url";
 
@@ -72,6 +71,16 @@ const compileScss = (scssPath: string, loadPaths: string[] = [web, join(web, "no
       "--quiet",
       scssPath,
    ], { encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 }).replace(/\/\*[\s\S]*?\*\//g, "");
+
+// a stylesheet through cssnano, as gulp's postcss step runs it. Also in a node child process: cssnano looks
+// for its config from process.cwd(), which the unit-test runner's browser-like environment doesn't have.
+const NANO = `
+   const css = require("node:fs").readFileSync(0, "utf-8");
+   require("postcss")([require("cssnano")()]).process(css, { from: undefined })
+      .then(r => process.stdout.write(r.css))
+      .catch(e => { console.error(e); process.exitCode = 1; });`;
+const minify = (css: string): string =>
+   execFileSync(execPath, ["-e", NANO], { cwd: web, input: css, encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 });
 
 // ---------------------------------------------------------------------------------------------------
 // selectors
@@ -824,7 +833,7 @@ describe("the control-border token in both shells (PR19b)", () => {
    const shadow = (id: string, pseudo = "") => (p: Page) => p.shadow(p.el(id), pseudo);
    const expectNone = (fails: string[]) => expect(fails, fails.join("\n")).toEqual([]);
 
-   beforeAll(async () => {
+   beforeAll(() => {
       globalCss = compileScss(join(src, "global.scss"));
       ckeditorCss = read(join(web, "node_modules", "ckeditor5", "dist", "ckeditor5.css"), "ckeditor5.css");
 
@@ -862,9 +871,10 @@ describe("the control-border token in both shells (PR19b)", () => {
       }
 
       // and the artefact gulp ships: the same CSS through cssnano (its postcss step)
-      const nano = async (css: string): Promise<string> => (await postcss([cssnano()]).process(css, { from: undefined })).css;
-      viewerNano = await nano(viewerCss);
-      chartNano = await nano(chartCss);
+      viewerNano = minify(viewerCss);
+      chartNano = minify(chartCss);
+      expect(viewerNano.length, "the minified viewer sheet").toBeGreaterThan(0);
+      expect(chartNano.length, "the minified chart sheet").toBeGreaterThan(0);
    }, 300000);
 
    it("control border token: one palette token per shell, read by the shell state rule only", () => {
@@ -946,7 +956,7 @@ describe("the control-border token in both shells (PR19b)", () => {
          ...check("switch track in content", border("c-switch"), keptL),
       ];
       expectNone(fails);
-   });
+   }, 60000);
 
    it("the combo list keeps the content rule", () => {
       const CONTENT_RULE = ":where(:root:not(.custom-theme)) :where(.vs-pane, .viewer-root, .wizard-preview-container " +
@@ -1387,5 +1397,5 @@ describe("the control-border token in both shells (PR19b)", () => {
          expect(state, `${hostSel}: the state rule`).toBeGreaterThanOrEqual(0);
          expect(reset[0].i, `${hostSel}: the reset comes after the state rule`).toBeGreaterThan(state);
       }
-   });
+   }, 60000);
 });

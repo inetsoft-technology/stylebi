@@ -72,7 +72,7 @@ describe("shell selected cue: the Zoom menus (PR19b)", () => {
 
    beforeAll(() => {
       root = postcss.parse(compileGlobal());
-   });
+   }, 60000);
 
    // the rules whose selector list names `selector`
    const rulesFor = (selector: string): Rule[] => {

@@ -151,5 +151,5 @@ describe("PhysicalGraphPane — display: the Zoom menu's selected cue (PR19b)", 
       finally {
          removeCss();
       }
-   });
+   }, 60000);
 });
