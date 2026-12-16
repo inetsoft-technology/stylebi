@@ -19,6 +19,7 @@ package inetsoft.report.painter;
 
 import inetsoft.report.ReportElement;
 import inetsoft.report.internal.ExpandablePresenter;
+import inetsoft.report.internal.j2d.GlyphFallback;
 
 import java.awt.*;
 import java.awt.font.FontRenderContext;
@@ -305,7 +306,9 @@ public class MarkdownPresenter implements ExpandablePresenter {
    /**
     * Draw one styled segment at the baseline and return its advance width. Uses drawGlyphVector so
     * the rendered glyph positions match the advances used for layout ({@link #advance}); falls back
-    * to drawString on a non-Graphics2D device.
+    * to drawString on a non-Graphics2D device. The characters the font has no glyph for are drawn
+    * from the fallback font, one run at a time, with the same run split {@link #advance} measures
+    * (Bug #84195).
     */
    private float drawSegment(Graphics g, Graphics2D g2, Font font, Color color, String text,
                              float x, float baseline)
@@ -313,9 +316,15 @@ public class MarkdownPresenter implements ExpandablePresenter {
       g.setColor(color);
 
       if(g2 != null) {
-         GlyphVector gv = font.createGlyphVector(FRC, text);
-         g2.drawGlyphVector(gv, x, baseline);
-         return (float) gv.getGlyphPosition(gv.getNumGlyphs()).getX();
+         float cx = x;
+
+         for(GlyphFallback.Run run : GlyphFallback.runs(text, font)) {
+            GlyphVector gv = run.font().createGlyphVector(FRC, run.text());
+            g2.drawGlyphVector(gv, cx, baseline);
+            cx += (float) gv.getGlyphPosition(gv.getNumGlyphs()).getX();
+         }
+
+         return cx - x;
       }
 
       g.setFont(font);
@@ -323,10 +332,12 @@ public class MarkdownPresenter implements ExpandablePresenter {
       return advance(font, text);
    }
 
-   /** Horizontal advance of a string from the font's own glyph metrics (device-independent). */
+   /**
+    * Horizontal advance of a string from the font's own glyph metrics (device-independent), with
+    * the characters the font lacks measured in the fallback font they are drawn in.
+    */
    private float advance(Font font, String text) {
-      GlyphVector gv = font.createGlyphVector(FRC, text);
-      return (float) gv.getGlyphPosition(gv.getNumGlyphs()).getX();
+      return GlyphFallback.advance(GlyphFallback.runs(text, font), FRC);
    }
 
    private static List<String> splitWords(String text) {

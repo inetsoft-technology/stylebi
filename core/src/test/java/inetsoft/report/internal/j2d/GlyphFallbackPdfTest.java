@@ -22,6 +22,7 @@ import inetsoft.report.io.ArabicTextUtil;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
+import inetsoft.test.SwapperTestConfiguration;
 import inetsoft.util.CoreTool;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,11 +52,14 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  * operators.
  */
 @ExtendWith(SpringExtension.class)
-@ContextConfiguration(classes = BaseTestConfiguration.class,
+@ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class },
                       initializers = ConfigurationContextInitializer.class)
 @SreeHome
 @Tag("core")
 class GlyphFallbackPdfTest {
+   // the fill operator that ends a glyph outline path
+   private static final String FILL = "(?m)^ ?f\\*?$";
+
    private Object savedArabic;
 
    @BeforeEach
@@ -109,7 +113,7 @@ class GlyphFallbackPdfTest {
       String pdf = draw(fontWithoutW(), "aWb");
 
       assertEquals(2, count(pdf, "(?m) Tj$|\\] TJ$"), "covered runs 'a' and 'b' stay text\n" + pdf);
-      assertTrue(count(pdf, "(?m)^f\\*?$") >= 1, "uncovered run 'W' is a filled outline\n" + pdf);
+      assertTrue(count(pdf, FILL) >= 1, "uncovered run 'W' is a filled outline\n" + pdf);
    }
 
    @Test
@@ -117,7 +121,27 @@ class GlyphFallbackPdfTest {
       String pdf = draw(fontWithoutW(), "abc");
 
       assertEquals(1, count(pdf, "(?m) Tj$|\\] TJ$"), pdf);
-      assertEquals(0, count(pdf, "(?m)^f\\*?$"), pdf);
+      assertEquals(0, count(pdf, FILL), pdf);
+   }
+
+   @Test
+   void controlCharactersAreNoReasonToLeaveTheFont() {
+      // a font without a glyph for the tab: nothing is drawn for a tab, so no outline either
+      Font font = new Font("SansSerif", Font.PLAIN, 12) {
+         @Override
+         public int canDisplayUpTo(String str) {
+            return str.indexOf('\t');
+         }
+
+         @Override
+         public boolean canDisplay(int cp) {
+            return cp != '\t';
+         }
+      };
+      String pdf = draw(font, "a\tb");
+
+      assertEquals(1, count(pdf, "(?m) Tj$|\\] TJ$"), pdf);
+      assertEquals(0, count(pdf, FILL), pdf);
    }
 
    @Test
@@ -152,7 +176,7 @@ class GlyphFallbackPdfTest {
       printer.dispose();
       String pdf = out.toString(StandardCharsets.ISO_8859_1);
 
-      assertTrue(count(pdf, "(?m)^f\\*?$") >= 1, "drawGlyph on a PDF device fills the outline\n" + pdf);
+      assertTrue(count(pdf, FILL) >= 1, "drawGlyph on a PDF device fills the outline\n" + pdf);
    }
 
    /** Real fonts: an installed font without Han, while the logical Dialog font has it. */
@@ -163,7 +187,7 @@ class GlyphFallbackPdfTest {
 
       String pdf = draw(font, "MV 看板 Board");
 
-      assertTrue(count(pdf, "(?m)^f\\*?$") >= 1, "Han is drawn as filled outlines\n" + pdf);
+      assertTrue(count(pdf, FILL) >= 1, "Han is drawn as filled outlines " + font + "\n" + pdf);
       assertEquals(2, count(pdf, "(?m) Tj$|\\] TJ$"), "the Latin runs stay text\n" + pdf);
    }
 

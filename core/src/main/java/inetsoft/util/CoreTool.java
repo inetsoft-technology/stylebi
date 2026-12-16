@@ -3139,7 +3139,9 @@ public class CoreTool {
     */
    public static void drawGlyph(Graphics2D g, String str, double x, double y) {
       if(g instanceof PDFDevice) {
-         g.drawString(str, (float) x, (float) -y);
+         // a PDF printer cannot draw the fallback outline of a shape, so the text the font lacks
+         // is drawn as fallback outlines run by run (Bug #84195)
+         GlyphFallback.drawString(g, str, (float) x, (float) -y);
          g.dispose();
          return;
       }

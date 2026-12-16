@@ -128,7 +128,12 @@ public class Gop2D extends Gop {
          fn = fm.getFont();
       }
 
-      if(stringWidthFontMetrics) {
+      if(GlyphFallback.needsFallback(str, fn)) {
+         // measure the text the way it is drawn: characters the font lacks come from the fallback
+         // font, which is wider than the font's missing-glyph box (Bug #84195)
+         w = GlyphFallback.advance(GlyphFallback.runs(str, fn), fontRenderContext);
+      }
+      else if(stringWidthFontMetrics) {
          w = fm.stringWidth(str);
       }
       else {

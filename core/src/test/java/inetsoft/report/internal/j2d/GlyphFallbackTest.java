@@ -69,6 +69,74 @@ class GlyphFallbackTest {
       assertArrayEquals(new int[] { 4, 5 }, runs.get(1));
    }
 
+   /** Bug #84195: the text split into the runs drawn in the font and in the fallback font. */
+   @Test
+   void runsKeepTheTextInOrderAndMarkTheFallbackRuns() {
+      Font font = new Font("Serif", Font.PLAIN, 12);
+      Font fallback = font.deriveFont(24f);
+      List<GlyphFallback.Run> runs =
+         GlyphFallback.runs("UP ▲▼ DOWN", font, fallback, GlyphFallbackTest::noShapes);
+
+      assertEquals(3, runs.size());
+      assertEquals("UP ", runs.get(0).text());
+      assertFalse(runs.get(0).fallback());
+      assertSame(font, runs.get(0).font());
+      assertEquals("▲▼", runs.get(1).text());
+      assertTrue(runs.get(1).fallback());
+      assertSame(fallback, runs.get(1).font());
+      assertEquals(" DOWN", runs.get(2).text());
+      assertFalse(runs.get(2).fallback());
+   }
+
+   @Test
+   void aRunStartingOrEndingTheTextHasNoEmptyNeighbour() {
+      Font font = new Font("Serif", Font.PLAIN, 12);
+      List<GlyphFallback.Run> runs =
+         GlyphFallback.runs("▲a▼", font, font, GlyphFallbackTest::noShapes);
+
+      assertEquals(List.of("▲", "a", "▼"),
+                   runs.stream().map(GlyphFallback.Run::text).toList());
+   }
+
+   @Test
+   void runWidthIsTheSumOfTheRunsInTheirOwnFonts() {
+      FontRenderContext frc = new FontRenderContext(null, false, true);
+      Font font = new Font("Serif", Font.PLAIN, 12);
+      Font big = font.deriveFont(36f);
+      List<GlyphFallback.Run> runs = GlyphFallback.runs("aWb", font, big, cp -> cp != 'W');
+
+      float expected = advanceOf("a", font, frc) + advanceOf("W", big, frc) + advanceOf("b", font, frc);
+
+      assertEquals(expected, GlyphFallback.advance(runs, frc), 0.001);
+      // measured with the font alone, the fallback run would be narrower
+      assertTrue(GlyphFallback.advance(runs, frc) > advanceOf("aWb", font, frc) + 5);
+   }
+
+   @Test
+   void needsFallbackOnlyForTextTheFontCannotDisplay() {
+      Font font = new Font("Serif", Font.PLAIN, 12) {
+         @Override
+         public int canDisplayUpTo(String str) {
+            return str.indexOf('W');
+         }
+
+         @Override
+         public boolean canDisplay(int cp) {
+            return cp != 'W';
+         }
+      };
+
+      assertTrue(GlyphFallback.needsFallback("aWb", font));
+      assertFalse(GlyphFallback.needsFallback("abc", font));
+      assertFalse(GlyphFallback.needsFallback("", font));
+      assertFalse(GlyphFallback.needsFallback(null, font));
+   }
+
+   private static float advanceOf(String text, Font font, FontRenderContext frc) {
+      java.awt.font.GlyphVector gv = font.createGlyphVector(frc, text);
+      return (float) gv.getGlyphPosition(gv.getNumGlyphs()).getX();
+   }
+
    @Test
    void fullyDisplayableTextHasNoRuns() {
       assertTrue(GlyphFallback.missingRuns("Quantity 1,234", GlyphFallbackTest::noShapes).isEmpty());
