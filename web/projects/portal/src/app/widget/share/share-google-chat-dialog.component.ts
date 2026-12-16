@@ -25,6 +25,7 @@ import { ComponentTool } from "../../common/util/component-tool";
 import { ShareService } from "./share.service";
 import { EnterSubmitDirective } from "../directive/enter-submit.directive";
 import { ModalHeaderComponent } from "../modal-header/modal-header.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 @Component({
     selector: "share-google-chat-dialog",
@@ -49,6 +50,15 @@ export class ShareGoogleChatDialog implements OnInit {
       this.form = fb.group({
          message: ["", Validators.required]
       });
+   }
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   // Modern look: why OK is disabled (an empty message).
+   get okReason(): string | null {
+      return this.form?.get("message")?.invalid ? "_#(js:Enter a message to send.)" : null;
    }
 
    ngOnInit(): void {

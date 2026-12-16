@@ -39,7 +39,7 @@
  */
 
 import { Component, Input, NO_ERRORS_SCHEMA } from "@angular/core";
-import { ReactiveFormsModule, UntypedFormGroup } from "@angular/forms";
+import { ReactiveFormsModule, UntypedFormControl, UntypedFormGroup, Validators } from "@angular/forms";
 import { HttpErrorResponse } from "@angular/common/http";
 import { render } from "@testing-library/angular";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
@@ -268,4 +268,79 @@ describe("ShareEmailDialogComponent — cancel()", () => {
       expect(onCancelSpy).toHaveBeenCalledTimes(1);
    });
 
+});
+
+// ---------------------------------------------------------------------------
+// Modern look (#84265, E1.1-E1.3/A4.1/A4.2/A5.1): footer reason when the To control fails
+// ---------------------------------------------------------------------------
+
+describe("ShareEmailDialogComponent — modern footer reason", () => {
+   afterEach(() => document.body.classList.remove("viz-shell", "viz-classic"));
+
+   async function renderWithControls() {
+      const r = await renderComponent();
+      const emailForm = r.comp.form.get("emailForm") as UntypedFormGroup;
+      emailForm.addControl("toAddress", new UntypedFormControl("a@b.com", Validators.required));
+      emailForm.addControl("ccAddress", new UntypedFormControl(""));
+      r.fixture.detectChanges();
+      return { ...r, emailForm };
+   }
+
+   it("E1.1 modern: valid form keeps OK enabled and shows no reason", async () => {
+      document.body.classList.add("viz-shell");
+      const { fixture } = await renderWithControls();
+      const el: HTMLElement = fixture.nativeElement;
+
+      expect(el.querySelector(".dialog-footer-reason")).toBeNull();
+      expect((el.querySelector(".btn-primary") as HTMLButtonElement).disabled).toBe(false);
+   });
+
+   it("E1.2/A4.2 modern: failing To disables OK, shows the reason and links it", async () => {
+      document.body.classList.add("viz-shell");
+      const { emailForm, fixture } = await renderWithControls();
+      const el: HTMLElement = fixture.nativeElement;
+      emailForm.get("toAddress")!.setValue("");
+      fixture.detectChanges();
+
+      const reason = el.querySelector(".dialog-footer-reason") as HTMLElement;
+      const ok = el.querySelector(".btn-primary") as HTMLButtonElement;
+      expect(reason.textContent!.trim()).toBe("_#(js:Enter a valid To address.)");
+      expect(ok.hasAttribute("disabled")).toBe(true);
+      expect(ok.getAttribute("aria-describedby")).toBe(reason.id);
+   });
+
+   it("E1.3 modern: an invalid Cc disables OK with no reason", async () => {
+      document.body.classList.add("viz-shell");
+      const { emailForm, fixture } = await renderWithControls();
+      const el: HTMLElement = fixture.nativeElement;
+      emailForm.get("ccAddress")!.setErrors({ emailList: true });
+      fixture.detectChanges();
+
+      expect((el.querySelector(".btn-primary") as HTMLButtonElement).disabled).toBe(true);
+      expect(el.querySelector(".dialog-footer-reason")).toBeNull();
+      expect(el.querySelector(".btn-primary")!.getAttribute("aria-describedby")).toBeNull();
+   });
+
+   it("E1.3 modern: an invalid From disables OK with no reason", async () => {
+      document.body.classList.add("viz-shell");
+      const { emailForm, fixture } = await renderWithControls();
+      const el: HTMLElement = fixture.nativeElement;
+      emailForm.addControl("fromAddress", new UntypedFormControl(""));
+      emailForm.get("fromAddress")!.setErrors({ emailList: true });
+      fixture.detectChanges();
+
+      expect((el.querySelector(".btn-primary") as HTMLButtonElement).disabled).toBe(true);
+      expect(el.querySelector(".dialog-footer-reason")).toBeNull();
+   });
+
+   it("A5.1 classic: failing To shows no reason element", async () => {
+      document.body.classList.add("viz-classic");
+      const { emailForm, fixture } = await renderWithControls();
+      const el: HTMLElement = fixture.nativeElement;
+      emailForm.get("toAddress")!.setValue("");
+      fixture.detectChanges();
+
+      expect(el.querySelector(".dialog-footer-reason")).toBeNull();
+      expect((el.querySelector(".btn-primary") as HTMLButtonElement).disabled).toBe(true);
+   });
 });

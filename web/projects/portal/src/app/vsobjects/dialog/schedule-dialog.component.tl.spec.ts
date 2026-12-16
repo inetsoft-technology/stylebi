@@ -372,3 +372,117 @@ describe("ScheduleDialog — ngOnInit: securityEnabled flag", () => {
       expect(comp.model.currentBookmark).toBe(false);
    });
 });
+
+// ---------------------------------------------------------------------------
+// Modern look (#84265, S3-S8, A4, A5): inline reason, footer reason, ok() guard
+// ---------------------------------------------------------------------------
+
+describe("ScheduleDialog — modern look", () => {
+   afterEach(() => document.body.classList.remove("viz-shell", "viz-classic"));
+
+   const nextButton = (fixture: any) =>
+      Array.from(fixture.nativeElement.querySelectorAll(".modal-footer .btn-primary"))[0] as HTMLButtonElement;
+
+   it("S3.1-S3.4 modern, security off: inline reason, aria-describedby, Next enabled", async () => {
+      document.body.classList.add("viz-shell");
+      const { fixture } = await renderComponent({
+         securityEnabled: false,
+         model: makeModel({ bookmarkEnabled: false, currentBookmark: true, bookmark: "" }),
+      });
+      const el: HTMLElement = fixture.nativeElement;
+      const reason = el.querySelector(".dlg-reason") as HTMLElement;
+
+      expect(reason.textContent!.trim()).toBe("_#(js:Requires security to be enabled.)");
+      expect(el.querySelector("#new")!.getAttribute("aria-describedby")).toBe(reason.id);
+      expect(el.querySelector("input[type=text]")!.getAttribute("aria-describedby")).toBe(reason.id);
+      expect((el.querySelector("#new") as HTMLInputElement).disabled).toBe(true);
+      expect((el.querySelector("#current") as HTMLInputElement).checked).toBe(true);
+      expect(nextButton(fixture).disabled).toBe(false);
+      expect(el.querySelector(".dialog-footer-reason")).toBeNull();
+      expect(el.querySelector("legend")!.textContent!.trim()).toBe("_#(Choose Bookmark)");
+   });
+
+   it("S4 modern, security on and Bookmark denied: the dashboard reason", async () => {
+      document.body.classList.add("viz-shell");
+      const { fixture } = await renderComponent({
+         securityEnabled: true,
+         model: makeModel({ bookmarkEnabled: false, currentBookmark: true }),
+      });
+
+      expect(fixture.nativeElement.querySelector(".dlg-reason").textContent.trim())
+         .toBe("_#(js:Not available for this dashboard.)");
+   });
+
+   it("S5.1/S5.2/A4.2 modern: empty name with Create New disables Next with its reason", async () => {
+      document.body.classList.add("viz-shell");
+      const { comp, fixture } = await renderComponent({
+         securityEnabled: true,
+         model: makeModel({ bookmarkEnabled: true, currentBookmark: false, bookmark: "" }),
+      });
+      const el: HTMLElement = fixture.nativeElement;
+      const reason = el.querySelector(".dialog-footer-reason") as HTMLElement;
+
+      expect(el.querySelector(".dlg-reason")).toBeNull();
+      expect(reason.textContent!.trim()).toBe("_#(js:Enter a name for the new bookmark.)");
+      expect(nextButton(fixture).hasAttribute("disabled")).toBe(true);
+      expect(nextButton(fixture).getAttribute("aria-describedby")).toBe(reason.id);
+      expect(el.querySelector("input[type=text]")!.classList.contains("is-invalid")).toBe(false);
+
+      comp.model.bookmark = "name1";
+      fixture.detectChanges();
+
+      expect(el.querySelector(".dialog-footer-reason")).toBeNull();
+      expect(nextButton(fixture).disabled).toBe(false);
+   });
+
+   it("S6 modern: Use Current Bookmark with an empty name keeps Next enabled and ok() raises no error", async () => {
+      document.body.classList.add("viz-shell");
+      server.use(http.get("*/api/vs/check-schedule-dialog/*",
+         () => MswHttpResponse.json({ type: "OK", message: "" })));
+      server.use(http.get("*/api/vs/simple-schedule-dialog-model/*",
+         () => MswHttpResponse.json({})));
+      const { comp, fixture } = await renderComponent({
+         securityEnabled: true,
+         model: makeModel({ bookmarkEnabled: true, currentBookmark: true, bookmark: "" }),
+      });
+
+      expect(nextButton(fixture).disabled).toBe(false);
+      expect(fixture.nativeElement.querySelector(".dialog-footer-reason")).toBeNull();
+
+      comp.ok();
+
+      await new Promise(r => setTimeout(r, 0));
+      expect(MessageDialog.lastMessage).toBeNull();
+   });
+
+   it("S7 modern: a name with special characters still opens the message dialog", async () => {
+      document.body.classList.add("viz-shell");
+      const { comp } = await renderComponent({
+         securityEnabled: true,
+         model: makeModel({ bookmarkEnabled: true, currentBookmark: false, bookmark: "a/b*" }),
+      });
+
+      comp.ok();
+
+      await waitFor(() => expect(MODAL_MOCK.open).toHaveBeenCalledTimes(1));
+      expect(MessageDialog.lastMessage).toBe("_#(js:viewer.viewsheet.bookmark.nameFormat)");
+   });
+
+   it("A5.2 classic: Next stays enabled with an empty name and ok() raises the empty-name dialog", async () => {
+      document.body.classList.add("viz-classic");
+      const { comp, fixture } = await renderComponent({
+         securityEnabled: true,
+         model: makeModel({ bookmarkEnabled: true, currentBookmark: false, bookmark: "" }),
+      });
+      const el: HTMLElement = fixture.nativeElement;
+
+      expect(nextButton(fixture).disabled).toBe(false);
+      expect(el.querySelector(".dialog-footer-reason")).toBeNull();
+      expect(el.querySelector(".dlg-reason")).toBeNull();
+
+      comp.ok();
+
+      await waitFor(() => expect(MODAL_MOCK.open).toHaveBeenCalledTimes(1));
+      expect(MessageDialog.lastMessage).toBe("_#(js:viewer.viewsheet.bookmark.emptyName)");
+   });
+});

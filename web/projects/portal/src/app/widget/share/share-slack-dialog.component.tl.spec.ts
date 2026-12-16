@@ -193,3 +193,59 @@ describe("ShareSlackDialog — cancel()", () => {
    });
 
 });
+
+// ---------------------------------------------------------------------------
+// Modern look (#84265, SG2.1/SG2.2/A4.1/A4.2/A5.1): footer reason for an empty message
+// ---------------------------------------------------------------------------
+
+describe("ShareSlackDialog — modern footer reason", () => {
+   afterEach(() => document.body.classList.remove("viz-shell", "viz-classic"));
+
+   it("SG2.1 modern: prefilled message keeps OK enabled and shows no reason", async () => {
+      document.body.classList.add("viz-shell");
+      const { fixture } = await renderComponent();
+      const el: HTMLElement = fixture.nativeElement;
+
+      expect(el.querySelector(".dialog-footer-reason")).toBeNull();
+      expect((el.querySelector(".btn-primary") as HTMLButtonElement).disabled).toBe(false);
+      expect(el.querySelector(".btn-primary")!.getAttribute("aria-describedby")).toBeNull();
+   });
+
+   it("SG2.2/A4.1/A4.2 modern: cleared message disables OK, shows the reason and links it", async () => {
+      document.body.classList.add("viz-shell");
+      const { comp, fixture } = await renderComponent();
+      const el: HTMLElement = fixture.nativeElement;
+      comp.form.get("message")!.setValue("");
+      fixture.detectChanges();
+
+      const reason = el.querySelector(".dialog-footer-reason") as HTMLElement;
+      const ok = el.querySelector(".btn-primary") as HTMLButtonElement;
+      expect(reason.textContent!.trim()).toBe("_#(js:Enter a message to send.)");
+      expect(ok.hasAttribute("disabled")).toBe(true);
+      expect(ok.getAttribute("aria-describedby")).toBe(reason.id);
+      expect(el.querySelector("textarea.share-message")!.getAttribute("placeholder")).toBe("_#(Message)");
+   });
+
+   it("SG2.3 modern: no dashboard id gives an empty message, OK disabled with the reason", async () => {
+      document.body.classList.add("viz-shell");
+      const { fixture } = await renderComponent({ viewsheetId: "" });
+      const el: HTMLElement = fixture.nativeElement;
+
+      expect(el.querySelector(".dialog-footer-reason")!.textContent!.trim())
+         .toBe("_#(js:Enter a message to send.)");
+      expect((el.querySelector(".btn-primary") as HTMLButtonElement).disabled).toBe(true);
+   });
+
+   it("A5.1 classic: no reason element and the old floating-label markup", async () => {
+      document.body.classList.add("viz-classic");
+      const { comp, fixture } = await renderComponent();
+      const el: HTMLElement = fixture.nativeElement;
+      comp.form.get("message")!.setValue("");
+      fixture.detectChanges();
+
+      expect(el.querySelector(".dialog-footer-reason")).toBeNull();
+      expect(el.querySelector(".btn-primary")!.getAttribute("aria-describedby")).toBeNull();
+      expect(el.querySelector(".form-floating label")).not.toBeNull();
+      expect(el.querySelector("textarea.share-message")).toBeNull();
+   });
+});

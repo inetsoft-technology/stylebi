@@ -17,16 +17,27 @@
   -->
 <modal-header [title]="'_#(em.settings.share.slack)'" (onCancel)="cancel()"></modal-header>
 <div class="modal-body" [enterSubmit]="formValid" (onEnter)="okButton.click()">
-  <form [formGroup]="form" class="container-fluid">
-    <div class="row shell-form-row--field">
-      <div class="col form-floating">
-          <textarea class="form-control" formControlName="message" placeholder="_#(Message)"></textarea>
-          <label>_#(Message)</label>
+  @if (vizShell) {
+    <form [formGroup]="form">
+      <textarea class="form-control share-message" formControlName="message"
+        placeholder="_#(Message)" aria-label="_#(Message)"></textarea>
+    </form>
+  } @else {
+    <form [formGroup]="form" class="container-fluid">
+      <div class="row shell-form-row--field">
+        <div class="col form-floating">
+            <textarea class="form-control" formControlName="message" placeholder="_#(Message)"></textarea>
+            <label>_#(Message)</label>
+        </div>
       </div>
-    </div>
-  </form>
+    </form>
+  }
 </div>
 <div class="modal-footer">
-  <button #okButton type="button" class="btn btn-primary" [disabled]="!formValid() || loading" (click)="ok()">_#(OK)</button>
+  @if (vizShell && okReason) {
+    <span class="dialog-footer-reason" id="share-slack-reason">{{ okReason }}</span>
+  }
+  <button #okButton type="button" class="btn btn-primary" [disabled]="!formValid() || loading"
+    [attr.aria-describedby]="vizShell && okReason ? 'share-slack-reason' : null" (click)="ok()">_#(OK)</button>
   <button type="button" class="btn btn-default" data-dismiss="modal" [disabled]="loading" (click)="cancel()">_#(Cancel)</button>
 </div>

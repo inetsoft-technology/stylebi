@@ -63,6 +63,17 @@ export class ShareEmailDialogComponent implements OnInit {
       });
    }
 
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   // Modern look: why OK is disabled when the To control is the failing one (empty, malformed or
+   // duplicated). An invalid From, Cc or Bcc also disables OK but has no reason line.
+   get okReason(): string | null {
+      return this.form?.get("emailForm.toAddress")?.invalid ?
+         "_#(js:Enter a valid To address.)" : null;
+   }
+
    ngOnInit() {
       this.shareService.getEmailModel().subscribe(model => {
          this.model = model;

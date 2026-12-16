@@ -21,3 +21,12 @@
     height: 200px;
   }
 }
+
+
+// Modern look: the message area fills the dialog width, 160px high, resizes vertically only.
+:host-context(.viz-shell) .modal-body textarea.share-message {
+  display: block;
+  width: 100%;
+  height: 160px;
+  resize: vertical;
+}
