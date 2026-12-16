@@ -20,7 +20,9 @@ import {
    RichTitleCellDraft, RichTitleDraft, RichTitlePolarity, RichTitleRuleDraft, RichTitleRunDraft
 } from "./rich-title-draft";
 import { pointerNote, splitAtTriangles, TrianglePiece } from "./rich-title-checks";
-import { convertRun, newRunId, RICH_TITLE_CAPS } from "./rich-title-draft-ops";
+import {
+   convertRun, isInfoSymbol, isSeriesColor, newRunId, RICH_TITLE_CAPS
+} from "./rich-title-draft-ops";
 
 export const RICH_TITLE_RULE_CAP = 8;
 
@@ -182,6 +184,57 @@ export function showsDriver(run: RichTitleRunDraft): boolean {
    }
 
    return run.shape === "AUTO" || forced;
+}
+
+export function driverFieldShown(run: RichTitleRunDraft, opened: boolean): boolean {
+   if(isInfoSymbol(run)) {
+      return false;
+   }
+
+   return run.type !== "text" || !!run.driver || opened;
+}
+
+function driverSet(run: RichTitleRunDraft): boolean {
+   return !!run.driver && run.driver.trim() !== "";
+}
+
+export function driverUsers(run: RichTitleRunDraft): string[] {
+   const users: string[] = [];
+
+   if(run.type === "symbol" && run.shape === "AUTO") {
+      users.push("_#(js:Auto shape)");
+   }
+
+   if(showsLeadingDriver(run) && !run.leadingDriver) {
+      users.push("_#(js:Leading symbol)");
+   }
+
+   const rules = (run.highlights || []).filter(r => r.conditions?.length > 0).length;
+
+   if(rules > 0) {
+      users.push("_#(js:Highlight rules) (" + rules + ")");
+   }
+
+   // a series colour is checked on its own, the Driver only when one is set
+   if(run.hideWhenEmpty && (!isSeriesColor(run.foreground) || driverSet(run))) {
+      users.push("_#(js:Hide when missing)");
+   }
+
+   return users;
+}
+
+export function hideLabel(run: RichTitleRunDraft): string {
+   const series = isSeriesColor(run.foreground);
+   const driver = driverSet(run);
+
+   if(series) {
+      return driver ?
+         "_#(js:Hide when its series isn't in the chart or the Driver is missing)" :
+         "_#(js:Hide when its series isn't in the chart)";
+   }
+
+   return driver || run.type === "symbol" ? "_#(js:Hide when the Driver is missing)" :
+      "_#(js:Hide when the value is missing)";
 }
 
 export function showsLeadingDriver(run: RichTitleRunDraft): boolean {

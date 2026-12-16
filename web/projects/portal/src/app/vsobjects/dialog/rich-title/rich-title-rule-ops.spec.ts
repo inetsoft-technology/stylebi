@@ -19,7 +19,8 @@
 import { RichTitleCellDraft, RichTitleRuleDraft, RichTitleRunDraft } from "./rich-title-draft";
 import { RICH_TITLE_CAPS } from "./rich-title-draft-ops";
 import {
-   addRule, colourAloneHint, deleteRule, driverField, insertDirectionSymbol, insertStateBadge,
+   addRule, colourAloneHint, deleteRule, driverFieldShown, driverField, driverUsers, hideLabel,
+   insertDirectionSymbol, insertStateBadge,
    isUneditedPair, moveRule, renameRule, replaceWithPair, RICH_TITLE_RULE_CAP, ruleDisplayName,
    seedPair,
    setPolarity, showsDriver, showsLeadingDriver, useDirectionSymbol
@@ -475,5 +476,97 @@ describe("rich title rule ops", () => {
          expect(r.value).toBe("a " + UP + " b");
          expect(cell.runs).toEqual([other]);
       });
+   });
+});
+
+describe("driver helpers", () => {
+   const SERIES = "series:f=Region;v=East";
+
+   function symbolRun(shape: string): RichTitleRunDraft {
+      const r = run("symbol");
+      r.shape = <any> shape;
+      return r;
+   }
+
+   function badgeRun(shape: string | null): RichTitleRunDraft {
+      const r = run("badge");
+      r.shape = <any> shape;
+      return r;
+   }
+
+   it("driverFieldShownHidesForInfoSymbols", () => {
+      expect(driverFieldShown(symbolRun("INFO"), true)).toBe(false);
+   });
+
+   it("driverFieldShownAlwaysForSymbolsAndBadges", () => {
+      expect(driverFieldShown(symbolRun("UP"), false)).toBe(true);
+      expect(driverFieldShown(badgeRun(null), false)).toBe(true);
+   });
+
+   it("driverFieldShownForTextOnlyWhenSetOrOpened", () => {
+      const r = run("text");
+      expect(driverFieldShown(r, false)).toBe(false);
+      expect(driverFieldShown(r, true)).toBe(true);
+      r.driver = "=x";
+      expect(driverFieldShown(r, false)).toBe(true);
+   });
+
+   it("driverUsersListsAutoShape", () => {
+      expect(driverUsers(symbolRun("AUTO"))).toEqual(["_#(js:Auto shape)"]);
+   });
+
+   it("driverUsersListsLeadingSymbolUntilItHasItsOwnDriver", () => {
+      const r = badgeRun("AUTO");
+      r.leadingDriver = null;
+      expect(driverUsers(r)).toEqual(["_#(js:Leading symbol)"]);
+      r.leadingDriver = "=q";
+      expect(driverUsers(r)).toEqual([]);
+   });
+
+   it("driverUsersCountsOnlyRulesWithConditions", () => {
+      const r = run("text");
+      r.highlights = seedPair("HIGHER_BETTER");
+      expect(driverUsers(r)).toEqual(["_#(js:Highlight rules) (2)"]);
+      r.highlights = [...r.highlights, { ...r.highlights[0], name: "Empty", conditions: [] }];
+      expect(driverUsers(r)).toEqual(["_#(js:Highlight rules) (2)"]);
+   });
+
+   it("driverUsersListsHideWhenMissingUnlessSeriesHandlesIt", () => {
+      const r = run("text");
+      r.hideWhenEmpty = true;
+      expect(driverUsers(r)).toEqual(["_#(js:Hide when missing)"]);
+      r.foreground = SERIES;
+      expect(driverUsers(r)).toEqual([]);
+      r.driver = "=x";
+      expect(driverUsers(r)).toEqual(["_#(js:Hide when missing)"]);
+   });
+
+   it("driverUsersKeepsOrder", () => {
+      const r = symbolRun("AUTO");
+      r.highlights = seedPair("HIGHER_BETTER");
+      r.hideWhenEmpty = true;
+      expect(driverUsers(r)).toEqual(
+         ["_#(js:Auto shape)", "_#(js:Highlight rules) (2)", "_#(js:Hide when missing)"]);
+   });
+
+   it("hideLabelFollowsTypeDriverAndSeries", () => {
+      const value = "_#(js:Hide when the value is missing)";
+      const driver = "_#(js:Hide when the Driver is missing)";
+      const text = run("text");
+      expect(hideLabel(text)).toBe(value);
+      text.driver = "=x";
+      expect(hideLabel(text)).toBe(driver);
+      expect(hideLabel(badgeRun("UP"))).toBe(value);
+      expect(hideLabel(symbolRun("UP"))).toBe(driver);
+
+      const series = run("text");
+      series.foreground = SERIES;
+      expect(hideLabel(series)).toBe("_#(js:Hide when its series isn't in the chart)");
+
+      const both = symbolRun("UP");
+      both.foreground = SERIES;
+      both.driver = "=x";
+      expect(hideLabel(both)).toBe(
+         "_#(js:Hide when its series isn't in the chart or the Driver is missing)");
    });
 });
