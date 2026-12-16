@@ -1,15 +1,1 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Generator: Adobe Illustrator 15.1.0, SVG Export Plug-In . SVG Version: 6.00 Build 0)  -->
-<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
-<svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
-	 width="24px" height="24px" viewBox="0 0 24 24" enable-background="new 0 0 24 24" xml:space="preserve">
-<rect x="2" y="3" width="2" height="18"/>
-<rect x="2" y="19" width="20" height="2"/>
-<rect x="9.5" y="4.5" width="7" height="11"/>
-<polygon points="17.833,16.209 18.583,16.209 18.583,16.209 "/>
-<rect x="5.5" y="13.5" width="4" height="6"/>
-<rect x="5.5" y="7.5" width="4" height="5"/>
-<rect x="9.5" y="16.5" width="7" height="3"/>
-<rect x="16.5" y="14.667" width="4" height="4.833"/>
-<rect x="16.5" y="9.5" width="4" height="4"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill-rule="nonzero" d="M4,3c0.55228,0 1,0.44772 1,1v15h1v-9c0,-0.55228 0.44772,-1 1,-1h2v-2c0,-0.55228 0.44772,-1 1,-1h4c0.55228,0 1,0.44772 1,1v2h5c0.55228,0 1,0.44772 1,1v10c0,0.55228 -0.44772,1 -1,1h-16c-0.55228,0 -1,-0.44772 -1,-1v-16c0,-0.55228 0.44772,-1 1,-1zM8,19l11,0l0,-2h-5c-0.55228,0 -1,-0.44772 -1,-1v-2h-2v2c0,0.55228 -0.44772,1 -1,1h-2zM19,15l0,-4h-5c-0.55228,0 -1,-0.44772 -1,-1v-2h-2v2c0,0.55228 -0.44772,1 -1,1h-2v4h1v-2c0,-0.55228 0.44772,-1 1,-1h4c0.55228,0 1,0.44772 1,1v2z"/></svg>
