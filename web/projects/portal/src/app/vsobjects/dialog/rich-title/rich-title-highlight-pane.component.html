@@ -83,12 +83,14 @@
       @if (run.type === 'badge') {
         <rich-title-badge-color-field [background]="rule.background" [foreground]="rule.foreground"
           noneLabel="_#(js:Unchanged)" [tones]="tones" [dark]="dark"
+          [inherited]="boxInk" [baseBackground]="run.background" [baseForeground]="run.foreground"
           (colorsChange)="setBadgeColors($event)">
         </rich-title-badge-color-field>
       }
       @else {
         <rich-title-color-field [color]="rule.foreground" nullLabel="_#(js:Unchanged)"
-          label="_#(js:Colour)" [role]="'text'" [tones]="tones" (colorChange)="setColor($event)">
+          label="_#(js:Colour)" [role]="'text'" [tones]="tones" [darkLook]="dark"
+          [inherited]="runInk" (colorChange)="setColor($event)">
         </rich-title-color-field>
       }
     </div>

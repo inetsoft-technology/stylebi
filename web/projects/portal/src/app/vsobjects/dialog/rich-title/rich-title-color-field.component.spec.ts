@@ -125,9 +125,50 @@ describe("RichTitleColorField", () => {
       expect(emitted).toEqual(["#aa0000"]);
    });
 
-   it("customSeedsBlackWhenNotAHex", () => {
+   it("customSeedsTheToneInTheChartsLook", () => {
       create("tone:good");
       expect(comp.debugElement.query(By.directive(ColorEditor))).toBeNull();
+      button("_#(js:Custom colour)…").click();
+      expect(emitted).toEqual(["#19766d"]);
+      create("tone:good");
+      comp.componentInstance.darkLook = true;
+      button("_#(js:Custom colour)…").click();
+      expect(emitted).toEqual(["#3fbfb2"]);
+      create("tone:good", TONES, "background");
+      comp.componentInstance.darkLook = true;
+      button("_#(js:Custom colour)…").click();
+      expect(emitted).toEqual(["#2a4344"]);
+   });
+
+   it("customSeedsWhatTheNullChoiceDraws", () => {
+      create(null);
+      comp.componentInstance.darkLook = true;
+      comp.componentInstance.inherited = "#cac4d0";
+      button("_#(js:Custom colour)…").click();
+      expect(emitted).toEqual(["#cac4d0"]);
+      create(null);
+      comp.componentInstance.inherited = "#1d1b20";
+      button("_#(js:Custom colour)…").click();
+      expect(emitted).toEqual(["#1d1b20"]);
+   });
+
+   it("customSeedsTheBoundSeriesColour", () => {
+      create("series:f=Region;v=West", TONES, "text", SERIES);
+      comp.componentInstance.inherited = "#cac4d0";
+      button("_#(js:Custom colour)…").click();
+      expect(emitted).toEqual(["#00aa00"]);
+   });
+
+   it("customSeedsWhatAnUnknownColourDrawsElseBlack", () => {
+      create("tone:good", []);
+      comp.componentInstance.inherited = "#cac4d0";
+      button("_#(js:Custom colour)…").click();
+      expect(emitted).toEqual(["#cac4d0"]);
+      create("series:f=Region;v=Gone", TONES, "text", SERIES);
+      comp.componentInstance.inherited = "#cac4d0";
+      button("_#(js:Custom colour)…").click();
+      expect(emitted).toEqual(["#cac4d0"]);
+      create(null);
       button("_#(js:Custom colour)…").click();
       expect(emitted).toEqual(["#000000"]);
    });

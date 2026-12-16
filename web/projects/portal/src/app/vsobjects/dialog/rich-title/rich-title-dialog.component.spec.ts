@@ -1213,6 +1213,27 @@ describe("RichTitleDialog", () => {
       expect(badge.componentInstance.dark).toBe(true);
    });
 
+   it("the panes get the colours custom starts from out of the preview", () => {
+      create();
+      const series = [{
+         key: "f=Region;v=East", label: "East", color: "#aa0000", fixed: true, measure: false,
+         field: "Region", aggregate: null
+      }];
+      settle(previewModel(1, { dark: true, titleInk: "#e6e1e5", background: "#313034", series }));
+      dialog.selectRun(dialog.draft.cells[0], dialog.draft.cells[0].runs[0]);
+      comp.detectChanges();
+      const run = comp.debugElement.query(By.directive(RichTitleRunPane)).componentInstance;
+      expect(run.titleInk).toBe("#e6e1e5");
+      const highlight = comp.debugElement.query(By.directive(RichTitleHighlightPane))
+         .componentInstance;
+      expect(highlight.titleInk).toBe("#e6e1e5");
+      expect(highlight.series).toBe(series);
+      const cell = comp.debugElement.query(By.directive(RichTitleCellPane)).componentInstance;
+      expect(cell.dark).toBe(true);
+      expect(cell.titleInk).toBe("#e6e1e5");
+      expect(cell.laneBackground).toBe("#313034");
+   });
+
    it("asks before deleting a column that holds runs", async () => {
       const confirm = vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("ok");
       create();

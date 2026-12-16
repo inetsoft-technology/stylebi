@@ -17,9 +17,10 @@
  */
 import { Component, EventEmitter, Input, Output } from "@angular/core";
 import { RichTitleTone } from "./rich-title-draft";
-import { RichTitleColorField, toneLabel } from "./rich-title-color-field.component";
+import { RichTitleColorField, shownColor, toneLabel } from "./rich-title-color-field.component";
 
 const TONE_PREFIX = "tone:";
+const NEUTRAL = TONE_PREFIX + "neutral";
 const BADGE_TONES = ["good", "bad", "warning", "muted"];
 
 export interface BadgeColors {
@@ -39,6 +40,11 @@ export class RichTitleBadgeColorField {
    @Input() tones: RichTitleTone[] = [];
    @Input() dark: boolean = false;
    @Input() noneLabel: string | null = null;
+   // the run's inherited text colour, drawn by automatic text on a fixed fill
+   @Input() inherited: string | null = null;
+   // the run's own colours, which a rule's null keeps
+   @Input() baseBackground: string | null = null;
+   @Input() baseForeground: string | null = null;
    @Output() colorsChange = new EventEmitter<BadgeColors>();
    readonly toneNames = BADGE_TONES;
    readonly toneLabel = toneLabel;
@@ -87,19 +93,47 @@ export class RichTitleBadgeColorField {
       this.colorsChange.emit({ background: tone, foreground: tone });
    }
 
+   // starts from the fill and ink the pill draws now
    chooseCustom(): void {
       if(this.isCustom) {
          return;
       }
 
-      const name = this.isNeutral ? "neutral" : this.background.substring(TONE_PREFIX.length);
-      const tone = this.tones.find(t => t.name === name);
-      const fill = tone ? (this.dark ? tone.darkFill : tone.lightFill) : null;
-      const ink = tone ? (this.dark ? tone.darkInk : tone.lightInk) : null;
       this.colorsChange.emit({
-         background: fill || (this.isHex(this.background) ? this.background : "#ffffff"),
-         foreground: ink || (this.isHex(this.foreground) ? this.foreground : "#000000")
+         background: this.fillOf(this.background) || "#ffffff",
+         foreground: this.inkOf(this.background, this.foreground) || "#000000"
       });
+   }
+
+   // what each custom field's null choice draws
+   get nullFill(): string | null {
+      return this.fillOf(null);
+   }
+
+   get nullInk(): string | null {
+      return this.inkOf(this.background, null);
+   }
+
+   private fillOf(background: string | null): string | null {
+      return shownColor(background ?? this.baseBackground, this.tones, this.dark, "background") ??
+         shownColor(NEUTRAL, this.tones, this.dark, "background");
+   }
+
+   // text without a colour follows the fill: its tone, neutral, or the run's on a fixed fill
+   private inkOf(background: string | null, foreground: string | null): string | null {
+      const bg = background ?? this.baseBackground;
+      const ink = shownColor(foreground ?? this.baseForeground, this.tones, this.dark, "text");
+
+      if(ink) {
+         return ink;
+      }
+
+      if(this.isHex(bg)) {
+         return this.inherited;
+      }
+
+      return shownColor(bg, this.tones, this.dark, "text") ??
+         shownColor(NEUTRAL, this.tones, this.dark, "text");
    }
 
    private isHex(color: string | null): boolean {

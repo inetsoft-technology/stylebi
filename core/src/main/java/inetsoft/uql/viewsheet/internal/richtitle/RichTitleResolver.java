@@ -97,15 +97,7 @@ public final class RichTitleResolver {
 
       for(TitleCell cell : rt.getCells()) {
          Color boxColor = cell.getBox() == null ? null : ink(cell.getBox().getForeground(), dark);
-         Color inherited = boxColor;
-
-         if(inherited == null && titleFormat != null) {
-            inherited = titleFormat.getForeground();
-         }
-
-         if(inherited == null) {
-            inherited = Color.BLACK;
-         }
+         Color inherited = boxColor != null ? boxColor : titleInk(titleFormat);
 
          for(TitleRun run : cell.getRuns()) {
             if(run.getId() == null || run.isHidden()) {
@@ -228,6 +220,14 @@ public final class RichTitleResolver {
 
       // the browser draws whole pixels
       return (float) Math.ceil(Math.max(font.getSize2D(), 10 * titleFormat.getRScaleFont()));
+   }
+
+   /**
+    * @return the colour a run draws when neither it nor its cell box sets one.
+    */
+   public static Color titleInk(VSCompositeFormat titleFormat) {
+      Color color = titleFormat == null ? null : titleFormat.getForeground();
+      return color == null ? Color.BLACK : color;
    }
 
    private static RunContent badge(BadgeRun run, VSCompositeFormat titleFormat, Color inherited,

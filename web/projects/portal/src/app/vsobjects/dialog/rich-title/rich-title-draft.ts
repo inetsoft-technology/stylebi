@@ -160,6 +160,7 @@ export interface RichTitlePreviewModel {
    laneWidth: number;
    laneHeight: number;
    background: string | null;
+   titleInk?: string | null;
    tooTall: boolean;
    setHeight: number;
    sample: boolean;

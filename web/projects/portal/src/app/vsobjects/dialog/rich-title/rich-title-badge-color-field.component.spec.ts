@@ -138,6 +138,51 @@ describe("RichTitleBadgeColorField", () => {
       expect(emitted).toEqual([{ background: "#fbeee2", foreground: "#9d5817" }]);
    });
 
+   it("aRuleCustomSeedsFromTheRunsOwnColours", () => {
+      create(null, null, true, TONES, "_#(js:Unchanged)");
+      comp.componentInstance.baseBackground = "tone:good";
+      comp.componentInstance.baseForeground = "tone:good";
+      button("_#(js:Custom colour)…").click();
+      expect(emitted).toEqual([{ background: "#2a4344", foreground: "#3fbfb2" }]);
+   });
+
+   it("theCustomFieldsSeedWhatTheirNullChoiceDraws", () => {
+      const customOf = (index: number) => Array.from<HTMLButtonElement>(
+         comp.nativeElement.querySelectorAll("rich-title-color-field")[index]
+            .querySelectorAll("button"))
+         .find(b => b.textContent.trim() === "_#(js:Custom colour)…");
+
+      create("#123456", null, true);
+      comp.componentInstance.inherited = "#e6e1e5";
+      comp.detectChanges();
+      let [bg, fg] = fields();
+      expect(bg.darkLook).toBe(true);
+      expect(bg.inherited).toBe("#47454c");
+      expect(fg.darkLook).toBe(true);
+      expect(fg.inherited).toBe("#e6e1e5");
+      customOf(1).click();
+      expect(emitted).toEqual([{ background: "#123456", foreground: "#e6e1e5" }]);
+
+      create("tone:good", "#123456", true);
+      [bg, fg] = fields();
+      expect(fg.inherited).toBe("#3fbfb2");
+
+      create(null, "#123456", false);
+      [bg, fg] = fields();
+      expect(bg.darkLook).toBe(false);
+      expect(bg.inherited).toBe("#dedcd8");
+      expect(fg.inherited).toBe("#555555");
+      customOf(0).click();
+      expect(emitted).toEqual([{ background: "#dedcd8", foreground: "#123456" }]);
+
+      create(null, "#123456", true, TONES, "_#(js:Unchanged)");
+      comp.componentInstance.baseBackground = "tone:bad";
+      comp.detectChanges();
+      [bg, fg] = fields();
+      expect(bg.inherited).toBe("#463a31");
+      expect(fg.inherited).toBe("#e8954a");
+   });
+
    it("eachToneSwatchShowsTheLightThenTheDarkFill", () => {
       create(null, null);
       const labels = ["_#(js:Good)", "_#(js:Bad)", "_#(js:Warning)", "_#(js:Muted)"];

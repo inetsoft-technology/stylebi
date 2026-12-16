@@ -286,14 +286,15 @@
     <label class="form-label">_#(js:Colour)</label>
     @if (run.type === 'badge') {
       <rich-title-badge-color-field [background]="run.background" [foreground]="run.foreground"
-        [tones]="tones" [dark]="dark" (colorsChange)="setBadgeColors($event)">
+        [tones]="tones" [dark]="dark" [inherited]="inheritedInk"
+        (colorsChange)="setBadgeColors($event)">
       </rich-title-badge-color-field>
     }
     @else {
       <rich-title-color-field [color]="run.foreground" nullLabel="_#(js:Inherit)"
         nullTitle="_#(js:Uses the cell box's text colour if it has one, otherwise the title's text colour.)"
         label="_#(js:Colour)" [role]="'text'" [tones]="tones" [series]="series"
-        (colorChange)="setColor($event)">
+        [darkLook]="dark" [inherited]="inheritedInk" (colorChange)="setColor($event)">
       </rich-title-color-field>
       @if (showsAddDot) {
         <button type="button" class="btn btn-link btn-sm p-0 mt-1" id="rich-title-add-dot"

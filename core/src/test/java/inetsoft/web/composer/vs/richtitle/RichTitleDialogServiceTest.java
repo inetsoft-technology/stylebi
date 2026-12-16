@@ -601,6 +601,21 @@ class RichTitleDialogServiceTest {
    }
 
    @Test
+   void theTitleInkIsWhatAnInheritingRunDraws() throws Exception {
+      RichTitleDraft draft = RichTitleDrafts.fromPlain("Sales");
+      RichTitlePreviewModel light = preview(draft);
+      assertEquals(resolvedRuns(light).get(0).getColor(), light.getTitleInk());
+
+      info().setVizMark(VizMark.MODERN_DARK);
+      info().getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH, false).getDefaultFormat()
+         .setForegroundValue("0xcac4d0");
+      RichTitlePreviewModel dark = preview(draft);
+
+      assertEquals("#cac4d0", dark.getTitleInk());
+      assertEquals(resolvedRuns(dark).get(0).getColor(), dark.getTitleInk());
+   }
+
+   @Test
    void thePlainValueFollowsD7() throws Exception {
       RichTitlePreviewModel model = service.preview(
          id(), CHART, request(RichTitleDrafts.fromPlain("=revenue")), null);

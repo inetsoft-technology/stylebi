@@ -479,6 +479,58 @@ describe("RichTitleHighlightPane", () => {
       expect(changed).toBe(1);
    });
 
+   it("aRuleCustomColourSeedsWhatUnchangedShows", () => {
+      const colour = () => comp.debugElement.query(By.directive(RichTitleColorField))
+         .componentInstance as RichTitleColorField;
+      const badgeField = () => comp.debugElement.query(By.directive(RichTitleBadgeColorField))
+         .componentInstance as RichTitleBadgeColorField;
+      const clickCustom = () => {
+         Array.from<HTMLButtonElement>(comp.nativeElement.querySelectorAll("button"))
+            .find(b => b.textContent.trim() === "_#(js:Custom colour)…").click();
+         comp.detectChanges();
+      };
+      const darkLook = () => {
+         pane.dark = true;
+         pane.titleInk = "#e6e1e5";
+         comp.detectChanges();
+      };
+
+      const toned = textRun("r1", [rule("Low", [cond(LESS_THAN, 0)])]);
+      toned.foreground = "tone:good";
+      create(toned);
+      darkLook();
+      expect(colour().darkLook).toBe(true);
+      expect(colour().inherited).toBe("#3fbfb2");
+      clickCustom();
+      expect(pane.run.highlights[0].foreground).toBe("#3fbfb2");
+
+      create(textRun("r1", [rule("Low", [cond(LESS_THAN, 0)])]));
+      darkLook();
+      expect(colour().inherited).toBe("#e6e1e5");
+
+      const bound = textRun("r1", [rule("Low", [cond(LESS_THAN, 0)])]);
+      bound.foreground = "series:f=Region;v=East";
+      create(bound);
+      pane.series = [{
+         key: "f=Region;v=East", label: "East", color: "#aa0000", fixed: true, measure: false,
+         field: "Region", aggregate: null
+      }];
+      darkLook();
+      expect(colour().inherited).toBe("#aa0000");
+
+      const badge = badgeRun([rule("Worse", [cond(GREATER_THAN, 0)])]);
+      badge.background = "tone:good";
+      badge.foreground = "tone:good";
+      create(badge);
+      darkLook();
+      expect(badgeField().baseBackground).toBe("tone:good");
+      expect(badgeField().baseForeground).toBe("tone:good");
+      expect(badgeField().inherited).toBe("#e6e1e5");
+      clickCustom();
+      expect(pane.run.highlights[0].background).toBe("#2a4344");
+      expect(pane.run.highlights[0].foreground).toBe("#3fbfb2");
+   });
+
    it("aRuleFontIsUnchangedOrCustom", () => {
       const runFont = {
          fontFamily: "Roboto", fontSize: "14", fontStyle: "normal", fontUnderline: "normal",

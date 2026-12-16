@@ -29,10 +29,12 @@ import { FontPane } from "../../../widget/font-pane/font-pane.component";
 import { AddHighlightDialog } from "../../../widget/highlight/add-highlight-dialog.component";
 import { VSConditionDialog } from "../vs-condition-dialog.component";
 import { BadgeColors, RichTitleBadgeColorField } from "./rich-title-badge-color-field.component";
-import { RichTitleColorField } from "./rich-title-color-field.component";
+import {
+   cellInk, RichTitleColorField, shownColor
+} from "./rich-title-color-field.component";
 import {
    RichTitleCellDraft, RichTitleDraft, RichTitleFinding, RichTitleRuleDraft, RichTitleRunDraft,
-   RichTitleRunPreview, RichTitleTone
+   RichTitleRunPreview, RichTitleSeriesOption, RichTitleTone
 } from "./rich-title-draft";
 import { findingText } from "./rich-title-checks";
 import { capMessage, RICH_TITLE_CAPS } from "./rich-title-draft-ops";
@@ -56,6 +58,9 @@ export class RichTitleHighlightPane {
    @Input() run: RichTitleRunDraft;
    @Input() tones: RichTitleTone[] = [];
    @Input() dark: boolean = false;
+   // what a run without a box text colour draws, as #rrggbb
+   @Input() titleInk: string | null = null;
+   @Input() series: RichTitleSeriesOption[] = null;
    @Input() preview: RichTitleRunPreview | null = null;
    @Input() findings: RichTitleFinding[] = [];
    @Input() runtimeId: string;
@@ -82,6 +87,16 @@ export class RichTitleHighlightPane {
    get selected(): RichTitleRuleDraft | null {
       const rules = this.rules;
       return rules.includes(this.chosen) ? this.chosen : rules[0] || null;
+   }
+
+   // what the run draws when no rule colours it
+   get boxInk(): string | null {
+      return cellInk(this.cell, this.tones, this.dark, this.titleInk);
+   }
+
+   get runInk(): string | null {
+      return shownColor(this.run?.foreground ?? null, this.tones, this.dark, "text", this.series) ??
+         this.boxInk;
    }
 
    get selectedIndex(): number {

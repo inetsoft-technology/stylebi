@@ -393,6 +393,74 @@ describe("RichTitleRunPane", () => {
       expect(field.componentInstance.role).toBe("text");
    });
 
+   function look(dark: boolean, titleInk: string): void {
+      pane.tones = TONES;
+      pane.dark = dark;
+      pane.titleInk = titleInk;
+      comp.detectChanges();
+   }
+
+   function clickCustom(): void {
+      Array.from<HTMLButtonElement>(comp.nativeElement.querySelectorAll("button"))
+         .find(b => b.textContent.trim() === "_#(js:Custom colour)…").click();
+      comp.detectChanges();
+   }
+
+   it("custom colour seeds the colour an inheriting run shows, dark or light", () => {
+      create();
+      look(true, "#cac4d0");
+      clickCustom();
+      expect(pane.run.foreground).toBe("#cac4d0");
+      create();
+      look(false, "#1d1b20");
+      clickCustom();
+      expect(pane.run.foreground).toBe("#1d1b20");
+   });
+
+   it("custom colour seeds the cell box's text colour over the title's", () => {
+      create(d => d.cells[0].box = {
+         background: null, foreground: "tone:good", radius: 0,
+         padding: { top: 3, left: 8, bottom: 3, right: 8 }, fill: false
+      });
+      look(true, "#cac4d0");
+      clickCustom();
+      expect(pane.run.foreground).toBe("#3fbfb2");
+   });
+
+   it("custom colour seeds the run's tone or series colour in the chart's look", () => {
+      create(d => d.cells[0].runs[0].foreground = "tone:bad");
+      look(true, "#cac4d0");
+      clickCustom();
+      expect(pane.run.foreground).toBe("#e8954a");
+      create(d => d.cells[0].runs[0].foreground = "series:f=Region;v=East");
+      pane.series = [{
+         key: "f=Region;v=East", label: "East", color: "#aa0000", fixed: true, measure: false,
+         field: "Region", aggregate: null
+      }];
+      look(true, "#cac4d0");
+      clickCustom();
+      expect(pane.run.foreground).toBe("#aa0000");
+   });
+
+   it("an info symbol's custom colour seeds its muted ink", () => {
+      symbolRun();
+      pane.run.shape = "INFO";
+      look(true, "#cac4d0");
+      clickCustom();
+      expect(pane.run.foreground).toBe("#a8a5ad");
+   });
+
+   it("a badge's automatic text seeds the run's inherited colour", () => {
+      badgeRun();
+      pane.run.background = "#123456";
+      look(true, "#e6e1e5");
+      const badge = comp.debugElement.query(By.directive(RichTitleBadgeColorField));
+      expect(badge.componentInstance.inherited).toBe("#e6e1e5");
+      const fields = comp.debugElement.queryAll(By.directive(RichTitleColorField))
+         .map(d => d.componentInstance as RichTitleColorField);
+      expect(fields[1].inherited).toBe("#e6e1e5");
+   });
+
    it("pixels write the run font size", () => {
       symbolRun();
       expect(select("rich-title-size-mode").value).toBe("title");

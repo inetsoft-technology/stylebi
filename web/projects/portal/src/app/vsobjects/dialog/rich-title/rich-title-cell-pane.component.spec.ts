@@ -147,6 +147,29 @@ describe("RichTitleCellPane", () => {
       expect(text.tones).toBe(TONES);
    });
 
+   it("box colours seed custom with what the cell shows", () => {
+      const customOf = (index: number) => Array.from<HTMLButtonElement>(
+         comp.nativeElement.querySelectorAll("rich-title-color-field")[index]
+            .querySelectorAll("button"))
+         .find(b => b.textContent.trim() === "_#(js:Custom colour)…");
+      create();
+      pane.tones = TONES;
+      pane.dark = true;
+      pane.titleInk = "#e6e1e5";
+      pane.laneBackground = "#313034";
+      check("rich-title-box", true);
+      const [background, text] = comp.debugElement.queryAll(By.directive(RichTitleColorField))
+         .map(d => d.componentInstance as RichTitleColorField);
+      expect(background.darkLook).toBe(true);
+      expect(background.inherited).toBe("#313034");
+      expect(text.darkLook).toBe(true);
+      expect(text.inherited).toBe("#e6e1e5");
+      customOf(0).click();
+      customOf(1).click();
+      expect(pane.cell.box.background).toBe("#313034");
+      expect(pane.cell.box.foreground).toBe("#e6e1e5");
+   });
+
    it("hide when narrow and fill the cell explain themselves on hover", () => {
       create();
       check("rich-title-box", true);

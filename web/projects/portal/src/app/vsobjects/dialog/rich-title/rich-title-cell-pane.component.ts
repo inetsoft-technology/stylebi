@@ -34,6 +34,10 @@ export class RichTitleCellPane {
    @Input() draft: RichTitleDraft;
    @Input() cell: RichTitleCellDraft;
    @Input() tones: RichTitleTone[] = [];
+   @Input() dark: boolean = false;
+   // what the box's Inherit and None show, as #rrggbb
+   @Input() titleInk: string | null = null;
+   @Input() laneBackground: string | null = null;
    @Output() changed = new EventEmitter<void>();
 
    get header(): string {

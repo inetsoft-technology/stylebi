@@ -45,7 +45,9 @@ import {
    moveRunToColumn, RICH_TITLE_CAPS, showsSeriesDot
 } from "./rich-title-draft-ops";
 import { BadgeColors, RichTitleBadgeColorField } from "./rich-title-badge-color-field.component";
-import { RichTitleColorField } from "./rich-title-color-field.component";
+import {
+   cellInk, RichTitleColorField, shownColor
+} from "./rich-title-color-field.component";
 
 const FORMAT_TYPE = "inetsoft.web.adhoc.model.FormatInfoModel";
 
@@ -88,6 +90,8 @@ export class RichTitleRunPane {
    @Input() tones: RichTitleTone[] = [];
    @Input() dark: boolean = false;
    @Input() series: RichTitleSeriesOption[] = null;
+   // what a run without a box text colour draws, as #rrggbb
+   @Input() titleInk: string | null = null;
    @Input() findings: RichTitleFinding[] = [];
    @Input() textValues: RichTitleTextValue[] = [];
    @Input() objectId: string;
@@ -138,6 +142,12 @@ export class RichTitleRunPane {
 
    get isInfo(): boolean {
       return isInfoSymbol(this.run);
+   }
+
+   // what Inherit draws: muted for an info symbol, else the box's text colour or the title's
+   get inheritedInk(): string | null {
+      return this.isInfo ? shownColor("tone:muted", this.tones, this.dark, "text") :
+         cellInk(this.cell, this.tones, this.dark, this.titleInk);
    }
 
    // what an empty Driver does; a symbol has no value to fall back on, only a bound series

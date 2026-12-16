@@ -17,7 +17,7 @@
  */
 import { Component, EventEmitter, HostBinding, Input, Output } from "@angular/core";
 import { ColorEditor } from "../../../widget/color-picker/color-editor.component";
-import { RichTitleSeriesOption, RichTitleTone } from "./rich-title-draft";
+import { RichTitleCellDraft, RichTitleSeriesOption, RichTitleTone } from "./rich-title-draft";
 import { SERIES_PREFIX } from "./rich-title-draft-ops";
 
 const DEFAULT_COLOR = "#000000";
@@ -97,6 +97,45 @@ export function toneLabel(name: string): string {
    return TONE_LABELS[name] || name;
 }
 
+// a stored colour as #rrggbb in the chart's look, or null for none or an unknown one
+export function shownColor(color: string | null, tones: RichTitleTone[], dark: boolean,
+                           role: "text" | "background",
+                           series: RichTitleSeriesOption[] | null = null): string | null
+{
+   if(!color) {
+      return null;
+   }
+
+   if(color.startsWith("#")) {
+      return color;
+   }
+
+   if(color.startsWith(TONE_PREFIX)) {
+      const tone = (tones || []).find(t => t.name === color.substring(TONE_PREFIX.length));
+
+      if(!tone) {
+         return null;
+      }
+
+      return role === "background" ? (dark ? tone.darkFill : tone.lightFill) :
+         (dark ? tone.darkInk : tone.lightInk);
+   }
+
+   if(color.startsWith(SERIES_PREFIX)) {
+      const key = color.substring(SERIES_PREFIX.length);
+      return (series || []).find(s => s.key === key)?.color || null;
+   }
+
+   return null;
+}
+
+// what a run in the cell inherits: the box's text colour, else the title's
+export function cellInk(cell: RichTitleCellDraft | null, tones: RichTitleTone[],
+                        dark: boolean, titleInk: string | null): string | null
+{
+   return shownColor(cell?.box?.foreground ?? null, tones, dark, "text") ?? titleInk;
+}
+
 @Component({
    selector: "rich-title-color-field",
    templateUrl: "rich-title-color-field.component.html",
@@ -126,6 +165,10 @@ export class RichTitleColorField {
    @HostBinding("attr.role") readonly hostRole = null;
    @Input() tones: RichTitleTone[] = [];
    @Input() series: RichTitleSeriesOption[] = null;
+   // the chart's look, for the colour custom starts from
+   @Input() darkLook: boolean = false;
+   // what the null choice draws, as #rrggbb
+   @Input() inherited: string | null = null;
    @Output() colorChange = new EventEmitter<string | null>();
    seriesOpen = false;
    readonly listId = "rich-title-series-list-" + (++nextListId);
@@ -232,11 +275,14 @@ export class RichTitleColorField {
       this.colorChange.emit(TONE_PREFIX + name);
    }
 
+   // starts from the colour the field draws now
    chooseCustom(): void {
       this.seriesOpen = false;
 
       if(!this.isCustom) {
-         this.colorChange.emit(DEFAULT_COLOR);
+         const seed = shownColor(this.color, this.tones, this.darkLook, this.role, this.series) ??
+            this.inherited;
+         this.colorChange.emit(seed?.startsWith("#") ? seed : DEFAULT_COLOR);
       }
    }
 

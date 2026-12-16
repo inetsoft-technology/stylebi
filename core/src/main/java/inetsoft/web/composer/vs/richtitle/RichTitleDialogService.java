@@ -228,6 +228,7 @@ public class RichTitleDialogService {
       model.setLaneWidth(copy.getRichTitleLaneWidth(copy.getPixelSize().width));
       model.setLaneHeight(resolved.getLaneHeight());
       model.setBackground(RunColor.fixed(getBackground(copy, titleFormat)).toAttribute());
+      model.setTitleInk(RunColor.fixed(RichTitleResolver.titleInk(titleFormat)).toAttribute());
       model.setSetHeight(userHeight ? copy.getTitleHeightValue() : 0);
       model.setTooTall(userHeight && resolved.getContentHeight() + insets.top + insets.bottom >
          copy.getTitleHeightValue());

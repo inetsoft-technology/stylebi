@@ -67,6 +67,18 @@ public class RichTitlePreviewModel implements Serializable {
    }
 
    /**
+    * @return the colour a run draws when neither it nor its cell box sets one, as
+    *         {@code #rrggbb}.
+    */
+   public String getTitleInk() {
+      return titleInk;
+   }
+
+   public void setTitleInk(String titleInk) {
+      this.titleInk = titleInk;
+   }
+
+   /**
     * @return true if the content and insets are taller than the author's title height.
     */
    public boolean isTooTall() {
@@ -228,6 +240,7 @@ public class RichTitlePreviewModel implements Serializable {
    private int laneWidth;
    private int laneHeight;
    private String background;
+   private String titleInk;
    private boolean tooTall;
    private int setHeight;
    private boolean sample;

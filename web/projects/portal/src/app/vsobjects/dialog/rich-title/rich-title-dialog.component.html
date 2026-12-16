@@ -171,17 +171,19 @@
           [vsId]="runtimeId" [variableValues]="variableValues"
           [scriptTreeModel]="scriptTreeModel" [tones]="tones" [dark]="dark"
           [series]="preview?.series" [findings]="previewOf(sel.run)?.findings || []"
-          [textValues]="textValues" [objectId]="objectId"
+          [textValues]="textValues" [objectId]="objectId" [titleInk]="preview?.titleInk"
           (selectRun)="selectFromPane($event)" (changed)="paneChanged()">
         </rich-title-run-pane>
         @if (!isInfo(sel.run)) {
           <rich-title-highlight-pane [draft]="draft" [cell]="sel.cell" [run]="sel.run"
             [tones]="tones" [dark]="dark" [preview]="previewOf(sel.run)"
+            [titleInk]="preview?.titleInk" [series]="preview?.series"
             [findings]="previewOf(sel.run)?.findings || []" [runtimeId]="runtimeId" [objectId]="objectId" [variableValues]="variableValues"
             (changed)="paneChanged()">
           </rich-title-highlight-pane>
         }
-        <rich-title-cell-pane [draft]="draft" [cell]="sel.cell" [tones]="tones"
+        <rich-title-cell-pane [draft]="draft" [cell]="sel.cell" [tones]="tones" [dark]="dark"
+          [titleInk]="preview?.titleInk" [laneBackground]="preview?.background"
           (changed)="paneChanged()">
         </rich-title-cell-pane>
       }

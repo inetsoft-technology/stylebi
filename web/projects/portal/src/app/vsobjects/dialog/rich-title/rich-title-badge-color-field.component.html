@@ -53,10 +53,12 @@
     <label class="form-label mb-0">_#(js:Background)</label>
     <rich-title-color-field [color]="background" [role]="'background'" [tones]="tones"
       [nullLabel]="noneLabel ?? '_#(js:Neutral)'" label="_#(js:Background)"
+      [darkLook]="dark" [inherited]="nullFill"
       (colorChange)="setBackground($event)"></rich-title-color-field>
     <label class="form-label mb-0 mt-1">_#(js:Text)</label>
     <rich-title-color-field [color]="foreground" [role]="'text'" [tones]="tones"
       [nullLabel]="noneLabel ?? '_#(js:Automatic)'" label="_#(js:Text)"
+      [darkLook]="dark" [inherited]="nullInk"
       (colorChange)="setForeground($event)"></rich-title-color-field>
   </div>
 }
