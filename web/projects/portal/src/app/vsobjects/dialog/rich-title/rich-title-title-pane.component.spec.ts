@@ -70,6 +70,13 @@ describe("RichTitleTitlePane", () => {
       expect(sentence().placeholder).toBe("");
    });
 
+   it("shows the whole title band", () => {
+      create();
+      expect(comp.nativeElement.querySelector(".rich-title-scope-title").textContent.trim())
+         .toBe("_#(js:Whole title)");
+      expect(comp.nativeElement.querySelector(".rich-title-scope-note")).toBeNull();
+   });
+
    it("the label and the field explain the screen reader text", () => {
       create();
       const hint = "_#(js:What screen readers say for this title. Exports also use it as alt text. Leave empty to generate it from the title.)";

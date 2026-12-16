@@ -25,6 +25,7 @@ const DEFAULT_HEIGHT = 24;
 @Component({
    selector: "rich-title-row-pane",
    templateUrl: "rich-title-row-pane.component.html",
+   styleUrls: ["rich-title-groups.scss"],
    imports: [FormsModule, NumberStepperComponent]
 })
 export class RichTitleRowPane {

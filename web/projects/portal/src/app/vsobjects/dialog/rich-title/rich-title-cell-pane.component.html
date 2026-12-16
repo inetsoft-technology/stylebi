@@ -16,61 +16,66 @@
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
 <div class="rich-title-cell-pane">
-  <div class="rich-title-section-label">{{header}}</div>
+  <div class="rich-title-scope">
+    <span class="rich-title-scope-title">_#(js:Cell)</span>
+    <span class="rich-title-scope-note">{{scopeNote}}</span>
+  </div>
   <div class="form-check">
     <input class="form-check-input" type="checkbox" id="rich-title-box"
       [checked]="!!cell.box" (change)="setBox($any($event.target).checked)">
     <label class="form-check-label" for="rich-title-box">_#(js:Box)</label>
   </div>
   @if (cell.box) {
-    <div class="shell-form-row--field">
-      <label class="form-label">_#(js:Background)</label>
-      <rich-title-color-field [color]="cell.box.background" nullLabel="_#(js:None)"
-        label="_#(js:Background)" [role]="'background'" [tones]="tones" [darkLook]="dark"
-        [inherited]="laneBackground" (colorChange)="setBackground($event)"></rich-title-color-field>
-    </div>
-    <div class="shell-form-row--field">
-      <label class="form-label">_#(js:Text colour)</label>
-      <rich-title-color-field [color]="cell.box.foreground" nullLabel="_#(js:Inherit)"
-        label="_#(js:Text colour)" [role]="'text'" [tones]="tones" [darkLook]="dark"
-        [inherited]="titleInk" (colorChange)="setForeground($event)"></rich-title-color-field>
-    </div>
-    <div class="shell-form-row--field">
-      <label class="form-label" for="rich-title-radius">_#(js:Radius)</label>
-      <number-stepper [id]="'rich-title-radius'" [min]="0" [ngModel]="cell.box.radius"
-        (valueChange)="setRadius($event)"></number-stepper>
-    </div>
-    <div class="shell-form-row--field">
-      <label class="form-label">_#(js:Padding)</label>
-      <div class="rich-title-padding-grid">
-        <div class="rich-title-padding-side">
-          <number-stepper [min]="0" ariaLabel="_#(js:Top)" [ngModel]="cell.box.padding.top"
-            (valueChange)="setPadding('top', $event)"></number-stepper>
-          <span class="rich-title-padding-caption" aria-hidden="true">_#(js:Top)</span>
-        </div>
-        <div class="rich-title-padding-side">
-          <number-stepper [min]="0" ariaLabel="_#(js:Right)" [ngModel]="cell.box.padding.right"
-            (valueChange)="setPadding('right', $event)"></number-stepper>
-          <span class="rich-title-padding-caption" aria-hidden="true">_#(js:Right)</span>
-        </div>
-        <div class="rich-title-padding-side">
-          <number-stepper [min]="0" ariaLabel="_#(js:Bottom)" [ngModel]="cell.box.padding.bottom"
-            (valueChange)="setPadding('bottom', $event)"></number-stepper>
-          <span class="rich-title-padding-caption" aria-hidden="true">_#(js:Bottom)</span>
-        </div>
-        <div class="rich-title-padding-side">
-          <number-stepper [min]="0" ariaLabel="_#(js:Left)" [ngModel]="cell.box.padding.left"
-            (valueChange)="setPadding('left', $event)"></number-stepper>
-          <span class="rich-title-padding-caption" aria-hidden="true">_#(js:Left)</span>
+    <div class="rich-title-kids">
+      <div class="shell-form-row--field">
+        <label class="form-label">_#(js:Background)</label>
+        <rich-title-color-field [color]="cell.box.background" nullLabel="_#(js:None)"
+          label="_#(js:Background)" [role]="'background'" [tones]="tones" [darkLook]="dark"
+          [inherited]="laneBackground" (colorChange)="setBackground($event)"></rich-title-color-field>
+      </div>
+      <div class="shell-form-row--field">
+        <label class="form-label">_#(js:Text colour)</label>
+        <rich-title-color-field [color]="cell.box.foreground" nullLabel="_#(js:Inherit)"
+          label="_#(js:Text colour)" [role]="'text'" [tones]="tones" [darkLook]="dark"
+          [inherited]="titleInk" (colorChange)="setForeground($event)"></rich-title-color-field>
+      </div>
+      <div class="shell-form-row--field">
+        <label class="form-label" for="rich-title-radius">_#(js:Radius)</label>
+        <number-stepper [id]="'rich-title-radius'" [min]="0" [ngModel]="cell.box.radius"
+          (valueChange)="setRadius($event)"></number-stepper>
+      </div>
+      <div class="shell-form-row--field">
+        <label class="form-label">_#(js:Padding)</label>
+        <div class="rich-title-padding-grid">
+          <div class="rich-title-padding-side">
+            <number-stepper [min]="0" ariaLabel="_#(js:Top)" [ngModel]="cell.box.padding.top"
+              (valueChange)="setPadding('top', $event)"></number-stepper>
+            <span class="rich-title-padding-caption" aria-hidden="true">_#(js:Top)</span>
+          </div>
+          <div class="rich-title-padding-side">
+            <number-stepper [min]="0" ariaLabel="_#(js:Right)" [ngModel]="cell.box.padding.right"
+              (valueChange)="setPadding('right', $event)"></number-stepper>
+            <span class="rich-title-padding-caption" aria-hidden="true">_#(js:Right)</span>
+          </div>
+          <div class="rich-title-padding-side">
+            <number-stepper [min]="0" ariaLabel="_#(js:Bottom)" [ngModel]="cell.box.padding.bottom"
+              (valueChange)="setPadding('bottom', $event)"></number-stepper>
+            <span class="rich-title-padding-caption" aria-hidden="true">_#(js:Bottom)</span>
+          </div>
+          <div class="rich-title-padding-side">
+            <number-stepper [min]="0" ariaLabel="_#(js:Left)" [ngModel]="cell.box.padding.left"
+              (valueChange)="setPadding('left', $event)"></number-stepper>
+            <span class="rich-title-padding-caption" aria-hidden="true">_#(js:Left)</span>
+          </div>
         </div>
       </div>
-    </div>
-    <div class="form-check">
-      <input class="form-check-input" type="checkbox" id="rich-title-fill"
-        title="_#(js:On: the box fills the whole cell. Off: it fits around the text.)"
-        [checked]="cell.box.fill" (change)="setFill($any($event.target).checked)">
-      <label class="form-check-label" for="rich-title-fill"
-        title="_#(js:On: the box fills the whole cell. Off: it fits around the text.)">_#(js:Fill the cell)</label>
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" id="rich-title-fill"
+          title="_#(js:On: the box fills the whole cell. Off: it fits around the text.)"
+          [checked]="cell.box.fill" (change)="setFill($any($event.target).checked)">
+        <label class="form-check-label" for="rich-title-fill"
+          title="_#(js:On: the box fills the whole cell. Off: it fits around the text.)">_#(js:Fill the cell)</label>
+      </div>
     </div>
   }
   <div class="shell-form-row--field">
@@ -98,5 +103,8 @@
         (change)="setWrap($any($event.target).checked)">
       <label class="form-check-label" for="rich-title-wrap">_#(js:Wrap, up to 2 lines)</label>
     </span>
+    @if (!canWrap) {
+      <div class="rich-title-why small" id="rich-title-wrap-why">{{wrapTitle}}</div>
+    }
   </div>
 </div>

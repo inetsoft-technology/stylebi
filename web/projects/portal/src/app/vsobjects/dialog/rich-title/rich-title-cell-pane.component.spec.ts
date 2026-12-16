@@ -79,10 +79,24 @@ describe("RichTitleCellPane", () => {
          .map(d => d.componentInstance);
    }
 
-   it("shows the cell header", () => {
+   it("shows the cell band", () => {
       create();
-      expect(comp.nativeElement.textContent)
-         .toContain("_#(js:Cell) (_#(js:row) 1, _#(js:column) 1)");
+      const band = comp.nativeElement.querySelector(".rich-title-scope");
+      expect(band.querySelector(".rich-title-scope-title").textContent.trim())
+         .toBe("_#(js:Cell)");
+      expect(band.querySelector(".rich-title-scope-note").textContent.trim())
+         .toBe("_#(js:row) 1, _#(js:column) 1 · _#(js:every run in this cell)");
+   });
+
+   it("nests the box settings under the Box check", () => {
+      create();
+      expect(comp.nativeElement.querySelector(".rich-title-kids")).toBeNull();
+      check("rich-title-box", true);
+      const kids = comp.nativeElement.querySelector("#rich-title-box")
+         .closest(".form-check").nextElementSibling;
+      expect(kids.classList.contains("rich-title-kids")).toBe(true);
+      expect(kids.querySelector("#rich-title-radius")).not.toBeNull();
+      expect(kids.querySelector("#rich-title-fill")).not.toBeNull();
    });
 
    it("turning the box on uses the defaults", () => {
@@ -257,6 +271,17 @@ describe("RichTitleCellPane", () => {
       draft.cells[2].colSpan = 2;
       comp.detectChanges();
       expect(wrapBox().disabled).toBe(false);
+   });
+
+   it("names why Wrap is disabled under its check", () => {
+      create();
+      expect(comp.nativeElement.querySelector("#rich-title-wrap-why")).toBeNull();
+      pane.cell = draft.cells[1];
+      comp.detectChanges();
+      const why = comp.nativeElement.querySelector("#rich-title-wrap-why");
+      expect(why.textContent.trim()).toBe("_#(js:Only cells in a fill column wrap)");
+      expect(why.parentElement).toBe(wrapBox().closest(".form-check"));
+      expect(wrapBox().disabled).toBe(true);
    });
 
    it("checking Wrap sets it and emits changed", () => {

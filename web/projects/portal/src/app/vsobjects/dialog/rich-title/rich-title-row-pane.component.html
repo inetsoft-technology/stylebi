@@ -16,7 +16,10 @@
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
 <div class="rich-title-row-pane">
-  <div class="rich-title-section-label">_#(js:Row) {{row + 1}}</div>
+  <div class="rich-title-scope">
+    <span class="rich-title-scope-title">_#(js:Row) {{row + 1}}</span>
+    <span class="rich-title-scope-note">_#(js:every cell in this row)</span>
+  </div>
   <div class="form-check">
     <input class="form-check-input" type="checkbox" id="rich-title-row-auto"
       title="_#(js:On: the row is as tall as its tallest cell. Off: it keeps the height you set, which can cut off text.)"
@@ -25,10 +28,12 @@
       title="_#(js:On: the row is as tall as its tallest cell. Off: it keeps the height you set, which can cut off text.)">_#(js:Auto height)</label>
   </div>
   @if (rowDraft.height !== 0) {
-    <div class="shell-form-row--field">
-      <label class="form-label" for="rich-title-row-height">_#(js:Height)</label>
-      <number-stepper [id]="'rich-title-row-height'" [min]="1" unit="px"
-        [ngModel]="rowDraft.height" (valueChange)="setHeight($event)"></number-stepper>
+    <div class="rich-title-kids">
+      <div class="shell-form-row--field">
+        <label class="form-label" for="rich-title-row-height">_#(js:Height)</label>
+        <number-stepper [id]="'rich-title-row-height'" [min]="1" unit="px"
+          [ngModel]="rowDraft.height" (valueChange)="setHeight($event)"></number-stepper>
+      </div>
     </div>
   }
   <div class="shell-form-row--field">

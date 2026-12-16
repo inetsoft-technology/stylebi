@@ -27,7 +27,7 @@ import { RichTitleColorField } from "./rich-title-color-field.component";
 @Component({
    selector: "rich-title-cell-pane",
    templateUrl: "rich-title-cell-pane.component.html",
-   styleUrls: ["rich-title-cell-pane.component.scss"],
+   styleUrls: ["rich-title-groups.scss", "rich-title-cell-pane.component.scss"],
    imports: [FormsModule, NumberStepperComponent, RichTitleColorField]
 })
 export class RichTitleCellPane {
@@ -40,8 +40,8 @@ export class RichTitleCellPane {
    @Input() laneBackground: string | null = null;
    @Output() changed = new EventEmitter<void>();
 
-   get header(): string {
-      return `_#(js:Cell) (_#(js:row) ${this.cell.row + 1}, _#(js:column) ${this.cell.col + 1})`;
+   get scopeNote(): string {
+      return `_#(js:row) ${this.cell.row + 1}, _#(js:column) ${this.cell.col + 1} · _#(js:every run in this cell)`;
    }
 
    get rowSpanMax(): number {

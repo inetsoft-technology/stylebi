@@ -22,7 +22,7 @@ import { RichTitleDraft } from "./rich-title-draft";
 @Component({
    selector: "rich-title-title-pane",
    templateUrl: "rich-title-title-pane.component.html",
-   styleUrls: ["rich-title-warning-line.scss", "rich-title-title-pane.component.scss"]
+   styleUrls: ["rich-title-groups.scss", "rich-title-warning-line.scss", "rich-title-title-pane.component.scss"]
 })
 export class RichTitleTitlePane {
    @Input() draft: RichTitleDraft;
