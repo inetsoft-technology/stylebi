@@ -49,7 +49,7 @@
     [class.active]="isCustom" [attr.aria-pressed]="isCustom" (click)="chooseCustom()">_#(js:Custom colour)…</button>
 </div>
 @if (isCustom) {
-  <div class="mt-1">
+  <div class="rich-title-kids">
     <label class="form-label mb-0">_#(js:Background)</label>
     <rich-title-color-field [color]="background" [role]="'background'" [tones]="tones"
       [nullLabel]="noneLabel ?? '_#(js:Neutral)'" label="_#(js:Background)"

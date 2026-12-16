@@ -343,4 +343,32 @@ describe("RichTitleColorField", () => {
       expect(button("_#(js:Series)")).toBeUndefined();
       expect(bound()).toBeNull();
    });
+
+   function kidsAfterChips(): HTMLElement {
+      const chips = comp.nativeElement.querySelector("[role=group]");
+      return chips.nextElementSibling;
+   }
+
+   it("customNestsItsEditorUnderTheChips", () => {
+      create("#123456");
+      const kids = kidsAfterChips();
+      expect(kids.classList.contains("rich-title-kids")).toBe(true);
+      expect(kids.querySelector("color-editor")).not.toBeNull();
+   });
+
+   it("theBoundSeriesNestsUnderTheChips", () => {
+      create("series:f=Region;v=West", TONES, "text", SERIES);
+      const kids = kidsAfterChips();
+      expect(kids.classList.contains("rich-title-kids")).toBe(true);
+      expect(kids.querySelector(".rich-title-series-bound")).not.toBeNull();
+      button("_#(js:Series)").click();
+      comp.detectChanges();
+      expect(comp.nativeElement.querySelectorAll(".rich-title-kids").length).toBe(1);
+      expect(kidsAfterChips().querySelector(".rich-title-series-list")).not.toBeNull();
+   });
+
+   it("noNestedBlockWhenNothingIsRevealed", () => {
+      create("tone:good");
+      expect(comp.nativeElement.querySelector(".rich-title-kids")).toBeNull();
+   });
 });

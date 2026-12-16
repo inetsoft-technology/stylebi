@@ -270,4 +270,11 @@ describe("RichTitleBadgeColorField", () => {
       create("tone:good", "#123456");
       expect(fields().map(f => f.nullLabel)).toEqual(["_#(js:Neutral)", "_#(js:Automatic)"]);
    });
+
+   it("customNestsBothFieldsUnderTheChips", () => {
+      create("tone:good", "#123456");
+      const kids = comp.nativeElement.querySelector("[role=group]").nextElementSibling;
+      expect(kids.classList.contains("rich-title-kids")).toBe(true);
+      expect(kids.querySelectorAll("rich-title-color-field").length).toBe(2);
+   });
 });

@@ -31,7 +31,7 @@ export interface BadgeColors {
 @Component({
    selector: "rich-title-badge-color-field",
    templateUrl: "rich-title-badge-color-field.component.html",
-   styleUrls: ["rich-title-color-field.component.scss"],
+   styleUrls: ["rich-title-groups.scss", "rich-title-color-field.component.scss"],
    imports: [RichTitleColorField]
 })
 export class RichTitleBadgeColorField {

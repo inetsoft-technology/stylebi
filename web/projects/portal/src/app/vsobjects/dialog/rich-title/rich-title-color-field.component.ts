@@ -139,7 +139,7 @@ export function cellInk(cell: RichTitleCellDraft | null, tones: RichTitleTone[],
 @Component({
    selector: "rich-title-color-field",
    templateUrl: "rich-title-color-field.component.html",
-   styleUrls: ["rich-title-color-field.component.scss"],
+   styleUrls: ["rich-title-groups.scss", "rich-title-color-field.component.scss"],
    imports: [ColorEditor]
 })
 export class RichTitleColorField {
