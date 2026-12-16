@@ -184,7 +184,8 @@
       </div>
       @if (run.font) {
         @for (owner of [run]; track owner.id) {
-          <font-pane [fontModel]="owner.font" (onFontChange)="changed.emit()"></font-pane>
+          <font-pane [fontModel]="owner.font" (onFontChange)="changed.emit()"
+            (onApply)="changed.emit()"></font-pane>
         }
       }
       <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'FONT'}"></ng-container>

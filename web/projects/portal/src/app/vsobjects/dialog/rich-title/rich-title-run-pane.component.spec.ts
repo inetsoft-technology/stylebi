@@ -131,6 +131,17 @@ describe("RichTitleRunPane", () => {
       expect(comp.nativeElement.querySelector("font-pane")).not.toBeNull();
    });
 
+   it("the font pane's Apply sends the run", () => {
+      create(d => d.cells[0].runs[0].font = {
+         fontFamily: "Default", fontSize: "14", fontStyle: "normal", fontUnderline: "normal",
+         fontStrikethrough: "normal", fontWeight: "normal"
+      } as FontInfo);
+      const apply: HTMLButtonElement =
+         comp.nativeElement.querySelector("font-pane .popup-editor__button");
+      apply.click();
+      expect(changed).toBe(1);
+   });
+
    it("shows the next run's font at once after a font edit", () => {
       const font = (size: string) => ({
          fontFamily: "Default", fontSize: size, fontStyle: "normal", fontUnderline: "normal",

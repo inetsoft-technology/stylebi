@@ -557,6 +557,17 @@ describe("RichTitleHighlightPane", () => {
       expect(rows()[1].querySelector(".rich-title-run-mark")).toBeNull();
    });
 
+   it("theRuleFontPaneApplySendsTheRule", () => {
+      create(textRun("r1", [{ ...rule("A"), font: {
+         fontFamily: "Roboto", fontSize: "14", fontStyle: "normal", fontUnderline: "normal",
+         fontStrikethrough: "normal", fontWeight: "bold"
+      } as FontInfo }]));
+      const apply: HTMLButtonElement =
+         comp.nativeElement.querySelector("font-pane .popup-editor__button");
+      apply.click();
+      expect(changed).toBe(1);
+   });
+
    it("theFontPaneIsRecreatedPerRule", () => {
       const font = () => ({
          fontFamily: "Roboto", fontSize: "14", fontStyle: "normal", fontUnderline: "normal",

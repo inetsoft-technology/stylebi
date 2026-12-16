@@ -104,7 +104,8 @@
         </div>
         @if (rule.font) {
           @for (owner of [rule]; track ruleKey(owner)) {
-            <font-pane [fontModel]="owner.font" (onFontChange)="changed.emit()"></font-pane>
+            <font-pane [fontModel]="owner.font" (onFontChange)="changed.emit()"
+              (onApply)="changed.emit()"></font-pane>
           }
         }
         @for (finding of ruleFindings(rule); track $index) {
