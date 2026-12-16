@@ -449,9 +449,21 @@ describe("ScheduleDialog — modern look", () => {
       expect(nextButton(fixture).disabled).toBe(false);
       expect(fixture.nativeElement.querySelector(".dialog-footer-reason")).toBeNull();
 
+      // ok() goes on to getSimpleScheduleDialog(), which calls modal.open().result.then(); the
+      // default MODAL_MOCK result (EMPTY) has no then(), so give this call a Promise result.
+      MODAL_MOCK.open.mockImplementationOnce(() => ({
+         result: new Promise(() => {}),
+         componentInstance: { onCommit: new Subject<string>() },
+         close: vi.fn(),
+         dismiss: vi.fn(),
+      }));
+
       comp.ok();
 
-      await new Promise(r => setTimeout(r, 0));
+      // Wait for the schedule modal itself, so the once-stub is consumed inside this test.
+      await waitFor(() => expect(MODAL_MOCK.open).toHaveBeenCalledTimes(1));
+      expect(MODAL_MOCK.open).toHaveBeenCalledWith(
+         expect.anything(), expect.objectContaining({ backdrop: "static" }));
       expect(MessageDialog.lastMessage).toBeNull();
    });
 
