@@ -1,10 +1,1 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Generator: Adobe Illustrator 15.1.0, SVG Export Plug-In . SVG Version: 6.00 Build 0)  -->
-<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
-<svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
-	 width="24px" height="24px" viewBox="0 0 24 24" enable-background="new 0 0 24 24" xml:space="preserve">
-<polyline points="2,2 11,2 11,11 2,11 2,2 "/>
-<path d="M17.5,2C20,2,22,4,22,6.5S20,11,17.5,11S13,9,13,6.5S15,2,17.5,2"/>
-<polyline points="6.5,14 11,22 2,22 6.5,14 "/>
-<polyline points="17.5,13 15.939,16.438 12.5,18.001 15.939,19.563 17.5,23 19.063,19.563 22.5,18.001 19.063,16.438 "/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill-rule="nonzero" d="M4,3h6c0.55228,0 1,0.44772 1,1v6c0,0.55228 -0.44772,1 -1,1h-6c-0.55228,0 -1,-0.44772 -1,-1v-6c0,-0.55228 0.44772,-1 1,-1zM9,5h-4v4h4zM14,3h6c0.55228,0 1,0.44772 1,1v6c0,0.55228 -0.44772,1 -1,1h-6c-0.55228,0 -1,-0.44772 -1,-1v-6c0,-0.55228 0.44772,-1 1,-1zM19,5h-4v4h4zM4,13h6c0.55228,0 1,0.44772 1,1v6c0,0.55228 -0.44772,1 -1,1h-6c-0.55228,0 -1,-0.44772 -1,-1v-6c0,-0.55228 0.44772,-1 1,-1zM9,15h-4v4h4zM17,13c0.55228,0 1,0.44772 1,1v2h2c0.55228,0 1,0.44772 1,1c0,0.55228 -0.44772,1 -1,1h-2v2c0,0.55228 -0.44772,1 -1,1c-0.55228,0 -1,-0.44772 -1,-1v-2h-2c-0.55228,0 -1,-0.44772 -1,-1c0,-0.55228 0.44772,-1 1,-1h2v-2c0,-0.55228 0.44772,-1 1,-1z"/></svg>
