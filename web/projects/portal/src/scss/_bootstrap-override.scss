@@ -1216,6 +1216,26 @@ a:not([href]) {
   }
 }
 
+// PR19b: the Zoom menus (composer toolbar, physical view, viewer toolbar) marked the current level by the
+// selected fill alone. A check glyph in the item's text colour now marks it too (#E6E0E9 on #4A4750 is
+// 7.02:1 in the dark shell, #35342F on #DFD9CC 8.87:1 in the light shell), in a 1.25rem start gutter
+// reserved on every item of those menus so the labels stay aligned. Zoom In and Zoom Out are commands and
+// never carry .zoom-option. An accessibility cue: no theme or classic guard, so it also applies on themed
+// pages and in the classic look. The glyph is a text character (U+2713), declared plain first and then with
+// empty alt text, so a screen reader announces aria-current rather than the glyph, and an engine without
+// the alt syntax keeps the plain declaration.
+.zoom-menu .dropdown-item::before {
+  content: "";
+  display: inline-block;
+  width: 1.25rem;
+}
+
+.dropdown-item.zoom-option.selected::before {
+  content: "\2713";
+  content: "\2713" / "";
+  color: currentColor;
+}
+
 .card {
   background-color: var(--inet-card-bg-color);
   --inet-float-label-bg-color: var(--inet-card-bg-color);

@@ -46,6 +46,7 @@
  */
 
 import "@angular/compiler";
+import { NgbDropdown, NgbDropdownMenu, NgbDropdownToggle, NgbTooltip } from "@ng-bootstrap/ng-bootstrap";
 import { GuideBounds } from "../../../vsobjects/model/layout/guide-bounds";
 import { PrintLayoutSection } from "../../../vsobjects/model/layout/print-layout-section";
 import { ZoomOptions } from "../../../vsobjects/model/layout/zoom-options";
@@ -244,6 +245,27 @@ describe("ComposerToolbarComponent — zoom: boundary conditions and selection s
       comp.sheet = vs;
 
       expect(comp.isZoomItemSelected(ZoomOptions.ZOOM_150)).toBe(false);
+   });
+
+   // PR19b: the selected level is announced, not shown by its fill alone; Zoom In and Zoom Out are commands
+   it("marks the selected level with aria-current", async () => {
+      const vs = new Viewsheet();
+      vs.localId = 1;
+      vs.scale = ZoomOptions.ZOOM_100;
+      // the viewsheet toolbar's template reads its dropdowns' state, so they are real here
+      const { fixture } = await renderComponent({ sheet: vs }, undefined,
+         [NgbDropdown, NgbDropdownToggle, NgbDropdownMenu, NgbTooltip]);
+      fixture.detectChanges();
+
+      const items = Array.from(fixture.nativeElement.querySelectorAll(".zoom-menu .dropdown-item")) as HTMLElement[];
+      const label = (el: HTMLElement) => el.textContent.trim();
+      expect(items.map(label)).toEqual(["_#(Zoom In)", "_#(Zoom Out)", "20%", "60%", "100%", "140%", "180%"]);
+
+      expect(items.filter(el => el.hasAttribute("aria-current")).map(label)).toEqual(["100%"]);
+      expect(items.find(el => label(el) === "100%").getAttribute("aria-current")).toBe("true");
+      expect(items.filter(el => el.classList.contains("zoom-option")).map(label))
+         .toEqual(["20%", "60%", "100%", "140%", "180%"]);
+      expect(items.filter(el => el.hasAttribute("role"))).toEqual([]);
    });
 });
 
