@@ -74,8 +74,8 @@ class PrincipalClassifierDefaultTest {
       SRPrincipal requester = new SRPrincipal(
          new ClientInfo(new IdentityID("alice", "host-org"), "127.0.0.1", "s2"),
          new IdentityID[0], 0L);
-      owner.setProperty("wiz", "true");
-      requester.setProperty("pairedAgent", "true");
+      owner.setProperty("service", "true");
+      requester.setProperty("delegated", "true");
 
       assertFalse(classifier.mayShareRuntimeWithOwner(owner, requester));
       assertFalse(classifier.mayShareRuntimeWithOwner(requester, owner));
