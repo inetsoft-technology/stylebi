@@ -1040,6 +1040,18 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    onViewerRootResizeEvent() {
       this.updateScrollViewport();
 
+      this.refreshIfViewerRootResized();
+
+      if(this.viewerRoot) {
+         this.zone.run(() => {
+            this.viewerResizeService.fireResized(
+               this.viewerRoot.nativeElement.offsetWidth,
+               this.viewerRoot.nativeElement.offsetHeight);
+         });
+      }
+   }
+
+   private refreshIfViewerRootResized(): void {
       // need to check if viewer root has changed size, binding to window resize is not
       // enough as the viewer root can be resized by other methods
       if(this._active && this.scaleToScreen && this.viewerRoot && this.appSize &&
@@ -1048,14 +1060,6 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
          (!!this.vsObjects && this.vsObjects.length > 0))
       {
          this.onViewerRootResize();
-      }
-
-      if(this.viewerRoot) {
-         this.zone.run(() => {
-            this.viewerResizeService.fireResized(
-               this.viewerRoot.nativeElement.offsetWidth,
-               this.viewerRoot.nativeElement.offsetHeight);
-         });
       }
    }
 
@@ -2809,6 +2813,11 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
             this.loadingStateChanged(false);
             this.changeDetectorRef.detectChanges();
          }
+
+         // a root size change while the open was in flight is dropped by the resize sensor
+         // (scaleToScreen and the objects are not known yet) and the sensor only fires on
+         // change, so re-check now that the open has finished
+         this.refreshIfViewerRootResized();
       }
    }
 
