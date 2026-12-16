@@ -106,7 +106,7 @@ public class VSTableMaxModeService {
       // other refreshes of a scaled viewsheet do.
       if(appliedScale instanceof Dimension && vsinfo != null && vsinfo.isScaleToScreen() &&
          (rvs.isViewer() || rvs.isPreview()) && ((Dimension) appliedScale).width > 0 &&
-         ((Dimension) appliedScale).height > 0)
+         (((Dimension) appliedScale).height > 0 || vsinfo.isFitToWidth()))
       {
          width = ((Dimension) appliedScale).width;
          height = ((Dimension) appliedScale).height;

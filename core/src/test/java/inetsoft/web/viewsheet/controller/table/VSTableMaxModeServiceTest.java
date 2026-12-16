@@ -93,6 +93,17 @@ class VSTableMaxModeServiceTest {
       verifyRefreshSize(0, 0);
    }
 
+   // fit to width scales with a zero height, and the applied scale is stored with it
+   @Test
+   void fitToWidthKeepsAppliedScale() throws Exception {
+      vsinfo.setScaleToScreen(true);
+      vsinfo.setFitToWidth(true);
+      when(rvs.isViewer()).thenReturn(true);
+      when(rvs.getProperty("viewsheet.appliedScale")).thenReturn(new Dimension(1600, 0));
+      toggle(new Dimension(1581, 848), 0, 0);
+      verifyRefreshSize(1600, 0);
+   }
+
    private void scaledViewer() {
       vsinfo.setScaleToScreen(true);
       lenient().when(rvs.isViewer()).thenReturn(true);
