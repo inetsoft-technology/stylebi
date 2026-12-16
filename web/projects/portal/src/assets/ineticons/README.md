@@ -16,3 +16,30 @@ $ npm run build:font
 For example, if you want to add an icon called "new-thing", you'd add
 a file named "new-thing" to the icon_svg directory. After building,
 the new icon will be mapped to the "new-thing-icon" CSS class.
+
+# Icon style
+
+The set is based on [Tabler Icons](https://tabler.io/icons) (outline,
+MIT license). Icons that Tabler does not have are drawn in the same
+style. Follow these rules for a new or changed icon:
+
+- 24 x 24 grid, `viewBox="0 0 24 24"`, about 2px of padding.
+- 2px stroke with round caps and round joins. Outline only; use a filled
+  shape only where the meaning needs one (for example a selected state).
+- One colour. The font cannot hold opacity, dashes, gradients or clip
+  paths, so a "disabled" or "off" look must be a different shape (for
+  example a slash), not a faded one.
+- Draw circles as `<circle>` or closed paths, not open arcs.
+- Check the icon at the size it is used. UI icons render at 15px
+  (`icon-size1`); an icon that reads at 24px can turn to mush there.
+- An icon that the CSS spins (for example `loading`) must look different
+  at different angles, so it needs an open or uneven shape.
+- Keep the class name, file name and code point of an existing icon.
+
+The font needs filled outlines, not strokes. Convert a stroke SVG to
+outlines (for example with paper.js and paperjs-offset) before adding
+it to `icon_svg`, then run `npm run build:font`.
+
+Kept as they are on purpose: the `shape-*` icons, the company logos
+(`inetsoft`, `inetsoft-full`, `enterprise-manager`) and the 3D chart
+icons (3D charts are hidden).
