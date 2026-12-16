@@ -116,9 +116,10 @@
           [functionTreeRoot]="scriptTreeModel?.functionTree"
           [operatorTreeRoot]="scriptTreeModel?.operatorTree"
           [scriptDefinitions]="scriptTreeModel?.scriptDefinitions"
+          ariaLabelledby="rich-title-value-label"
           [value]="run.value" (valueChange)="setValue($event)">
         </dynamic-combo-box>
-        <label>_#(js:Value)</label>
+        <label id="rich-title-value-label">_#(js:Value)</label>
       </div>
       <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'VALUE'}"></ng-container>
       @let note = pointer;
@@ -216,9 +217,10 @@
             [scriptDefinitions]="scriptTreeModel?.scriptDefinitions"
             [value]="run.leadingDriver == null ? '' : run.leadingDriver"
             tooltip="_#(js:The number the leading Auto symbol follows: up above zero, down below zero, flat at zero or with no number.)"
+            ariaLabelledby="rich-title-leading-driver-label"
             (valueChange)="setLeadingDriver($event)">
           </dynamic-combo-box>
-          <label title="_#(js:The number the leading Auto symbol follows: up above zero, down below zero, flat at zero or with no number.)">_#(js:Driven by)</label>
+          <label id="rich-title-leading-driver-label" title="_#(js:The number the leading Auto symbol follows: up above zero, down below zero, flat at zero or with no number.)">_#(js:Driven by)</label>
         </div>
         <small class="form-text text-muted">_#(js:Empty means the badge's driver.)</small>
         <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'LEADING_DRIVER'}"></ng-container>
@@ -239,9 +241,10 @@
           [scriptDefinitions]="scriptTreeModel?.scriptDefinitions"
           [value]="run.driver == null ? '' : run.driver"
           tooltip="_#(js:The number that highlight rules, Hide when empty and Auto symbols check, so the run can react to a value it doesn't show.)"
+          ariaLabelledby="rich-title-driver-label"
           (valueChange)="setDriver($event)">
         </dynamic-combo-box>
-        <label title="_#(js:The number that highlight rules, Hide when empty and Auto symbols check, so the run can react to a value it doesn't show.)">_#(js:richTitle.driver)</label>
+        <label id="rich-title-driver-label" title="_#(js:The number that highlight rules, Hide when empty and Auto symbols check, so the run can react to a value it doesn't show.)">_#(js:richTitle.driver)</label>
       </div>
       <small class="form-text text-muted">{{driverNote}}</small>
       <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'DRIVER'}"></ng-container>
@@ -286,7 +289,7 @@
     <label class="form-label">_#(js:Colour)</label>
     @if (run.type === 'badge') {
       <rich-title-badge-color-field [background]="run.background" [foreground]="run.foreground"
-        [tones]="tones" [dark]="dark" [inherited]="inheritedInk"
+        label="_#(js:Colour)" [tones]="tones" [dark]="dark" [inherited]="inheritedInk"
         (colorsChange)="setBadgeColors($event)">
       </rich-title-badge-color-field>
     }

@@ -56,7 +56,8 @@
           (ngModelChange)="onValueTyping.emit($event)"
           [class.custom-select]="!editable && values && values.length > 0"
           [class.disabled]="disable"
-          [readonly]="!editable" [disabled]="disable" [attr.title]="tooltip">
+          [readonly]="!editable" [disabled]="disable" [attr.title]="tooltip"
+          [attr.aria-labelledby]="ariaLabelledby">
       }
       @if (mode == ValueMode.NUMBER) {
         <input class="form-control"
@@ -66,7 +67,8 @@
           [fixedDropdown]="valueDropdownMenu"
           dropdownPlacement="bottom"
           (ngModelChange)="onValueTyping.emit($event)"
-          [readonly]="!editable" [disabled]="disable" [attr.title]="value">
+          [readonly]="!editable" [disabled]="disable" [attr.title]="value"
+          [attr.aria-labelledby]="ariaLabelledby">
       }
       <ng-template #valueDropdownMenu>
         @if (values && values.length) {
@@ -115,13 +117,14 @@
                    [ngModel]="value"
                    [disabled]="disable"
                    [ariaLabel]="label || '_#(Variable)'"
+                   [ariaLabelledby]="ariaLabelledby"
                    (selectionChange)="valueChange.emit($event)"
                    data-test="variable-value-dropdown">
     </custom-select>
   }
   @if (type == ComboMode.EXPRESSION) {
     <input type="text" class="form-control" [class.disabled]="disable" [ngModel]="value" [attr.title]="value"
-      (change)="onChanged($event)" [disabled]="disable">
+      (change)="onChanged($event)" [disabled]="disable" [attr.aria-labelledby]="ariaLabelledby">
     <button aria-hidden="true" class="btn input-group-btn-addon"
       [class.disable-actions]="disable" [class.disabled]="disable"
       (click)="showFormulaEditor()">

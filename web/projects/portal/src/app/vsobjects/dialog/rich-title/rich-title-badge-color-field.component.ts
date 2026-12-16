@@ -40,6 +40,8 @@ export class RichTitleBadgeColorField {
    @Input() tones: RichTitleTone[] = [];
    @Input() dark: boolean = false;
    @Input() noneLabel: string | null = null;
+   // names the choice group for screen readers
+   @Input() label: string = null;
    // the run's inherited text colour, drawn by automatic text on a fixed fill
    @Input() inherited: string | null = null;
    // the run's own colours, which a rule's null keeps

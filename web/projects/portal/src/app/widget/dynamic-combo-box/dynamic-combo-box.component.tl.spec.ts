@@ -28,6 +28,7 @@
  *   Group 6 [Risk 2] — getCurrentValue() branching: editable / label / values lookup
  *   Group 7 [Risk 1] — isValueEnabled, isExampleEnable, isValuesDefinedAndNotEmpty
  *   Group 8 [Risk 1] — the value type toggle: the plain f glyph, and no toggle for a value-only box
+ *   Group 9 [Risk 1] — ariaLabelledby reaches the shown value control, and is absent when unset
  *
  * Old spec ported (Risk 3):
  *   Bug #17341: isVariableEnabled() = false when variables = []
@@ -54,7 +55,7 @@ import { NO_ERRORS_SCHEMA } from "@angular/core";
 import { render } from "@testing-library/angular";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { DynamicComboBox } from "./dynamic-combo-box.component";
-import { ComboMode } from "./dynamic-combo-box-model";
+import { ComboMode, ValueMode } from "./dynamic-combo-box-model";
 import { ComponentTool } from "../../common/util/component-tool";
 
 const MODAL_MOCK = { open: vi.fn() };
@@ -388,4 +389,50 @@ describe("DynamicComboBox — value type toggle", () => {
          expect(glyph.classList.contains("formula-icon")).toBe(false);
       });
    });
+});
+
+// ---------------------------------------------------------------------------
+// Group 9: ariaLabelledby [Risk 1]
+// ---------------------------------------------------------------------------
+
+describe("DynamicComboBox — ariaLabelledby", () => {
+   async function renderBox(props: Partial<Record<string, any>>): Promise<HTMLElement> {
+      const { container } = await render(DynamicComboBox, {
+         schemas: [NO_ERRORS_SCHEMA],
+         providers: [{ provide: NgbModal, useValue: MODAL_MOCK }],
+         componentProperties: { variables: ["$(v)"], values: [], grayedOutValues: [], ...props },
+      });
+      return container as HTMLElement;
+   }
+
+   const labelled = (container: HTMLElement) =>
+      Array.from(container.querySelectorAll("[aria-labelledby]"))
+         .map(e => `${e.tagName.toLowerCase()}:${e.getAttribute("aria-labelledby")}`);
+
+   it("should name an editable text field", async () => {
+      const container = await renderBox({ editable: true, value: "Sales", ariaLabelledby: "lbl" });
+      expect(labelled(container)).toEqual(["input:lbl"]);
+   });
+
+   it("should name the expression field", async () => {
+      const container = await renderBox({ editable: true, value: "=Text1.value", ariaLabelledby: "lbl" });
+      expect(labelled(container)).toEqual(["input:lbl"]);
+   });
+
+   it("should name the number field", async () => {
+      const container = await renderBox({ mode: ValueMode.NUMBER, value: 3, ariaLabelledby: "lbl" });
+      expect(labelled(container)).toEqual(["input:lbl"]);
+   });
+
+   it("should name the variable select", async () => {
+      const container = await renderBox({ editable: true, value: "$(v)", ariaLabelledby: "lbl" });
+      expect(labelled(container).length).toBe(1);
+      expect(container.querySelector("[aria-haspopup='listbox']").getAttribute("aria-labelledby"))
+         .toBe("lbl");
+   });
+
+   it.each(["Sales", "=Text1.value", "$(v)"])(
+      "should add no aria-labelledby when unset, for %s", async (value) => {
+         expect(labelled(await renderBox({ editable: true, value }))).toEqual([]);
+      });
 });
