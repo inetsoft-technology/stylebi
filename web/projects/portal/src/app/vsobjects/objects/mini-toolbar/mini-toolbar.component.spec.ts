@@ -63,11 +63,13 @@ class RichLaneHostComponent {
    imports: [MiniToolbar],
    template: `
       <mini-toolbar [anchorInTitleLane]="true" [richTitleLane]="richTitleLane" [width]="200"
-         [actions]="actions" (pillWidthChange)="widths.push($event)"></mini-toolbar>
+         [actions]="actions" [leadingItems]="leadingItems"
+         (pillWidthChange)="widths.push($event)"></mini-toolbar>
    `
 })
 class PillHostComponent {
    richTitleLane = true;
+   leadingItems: any[] = [];
    actions: any = { showingActions: [new AssemblyActionGroup([makeAction("chart show-data")])] };
    widths: number[] = [];
 }
@@ -487,6 +489,31 @@ describe("MiniToolbar kebab split (Step 8)", () => {
 
          fixture.destroy();
          expect(observed).toEqual([]);
+      });
+
+      it("adds the state marker's width to the pill's, as both show on reveal", () => {
+         const fixture = pillHost(true);
+         fixture.componentInstance.leadingItems = [
+            { id: "states", icon: "filter-active-icon", tooltip: "Brush: Region = North",
+              states: [{ kind: "brush", text: "Region = North", scope: "dashboard", own: true }] }
+         ];
+         fixture.detectChanges();
+         const pill = fixture.nativeElement.querySelector(".mini-toolbar-container");
+         const lead = fixture.nativeElement.querySelector(".mini-toolbar-leading");
+         Object.defineProperty(pill, "offsetWidth", { configurable: true, value: 72 });
+         Object.defineProperty(lead, "offsetWidth", { configurable: true, value: 26 });
+
+         expect(observed.map(o => o.target)).toEqual([pill, lead]);
+         observed[0].callback();
+         expect(fixture.componentInstance.widths).toEqual([98]);
+
+         // the marker goes when its states are cleared
+         fixture.componentInstance.leadingItems = [];
+         fixture.detectChanges();
+         expect(observed.map(o => o.target)).toEqual([pill]);
+         observed[0].callback();
+         expect(fixture.componentInstance.widths).toEqual([98, 72]);
+         fixture.destroy();
       });
 
       it("does not measure a strip outside a rich lane", () => {

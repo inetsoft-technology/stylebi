@@ -38,6 +38,8 @@ $handle-mid: calc(50% - 4px);
 mini-toolbar:has(:focus-visible) > .mini-toolbar--rich-lane:not(.hidden-mini-toolbar) {
   .mini-toolbar-container {
     opacity: 1;
+    // back into the flow, so the strip pushes a state marker left
+    position: static;
   }
 
   .mini-toolbar-container .mini-toolbar-button-group {

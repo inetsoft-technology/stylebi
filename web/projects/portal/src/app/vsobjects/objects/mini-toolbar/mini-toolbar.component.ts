@@ -89,11 +89,15 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
    statesOpen: boolean = false;
    // Set by the host when the title lane holds a rich title, so the kebab stays in the hover strip.
    @Input() richTitleLane: boolean = false;
-   // A rich lane's pill width, measured as laid out; it is laid out at rest, so this is its width
-   // on reveal
+   // A rich lane's revealed strip width, the state marker's plus the pill's, measured as laid out;
+   // both are laid out at rest, so this is their width on reveal
    @Output() pillWidthChange = new EventEmitter<number>();
    @ViewChild("pill") set pill(ref: ElementRef<HTMLElement>) {
       this.pillElement = ref?.nativeElement ?? null;
+      this.observePill();
+   }
+   @ViewChild("lead") set lead(ref: ElementRef<HTMLElement>) {
+      this.leadElement = ref?.nativeElement ?? null;
       this.observePill();
    }
    @Input() visible: boolean = true;
@@ -139,6 +143,7 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
    private subscription: Subscription;
    private focusedElement: any;
    private pillElement: HTMLElement = null;
+   private leadElement: HTMLElement = null;
    private pillObserver: ResizeObserver = null;
    private pillWidth: number;
    // a rich lane's pointer watch, and the one that follows the pointer while the pill steps
@@ -260,7 +265,7 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
       return hits.some(e => e.classList?.contains("rich-title-info"));
    }
 
-   // only a rich lane's pill is measured
+   // only a rich lane's pill and state marker are measured
    private observePill(): void {
       this.pillObserver?.disconnect();
       this.pillObserver = null;
@@ -268,11 +273,15 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
       if(this.richTitleLane && this.pillElement && typeof ResizeObserver !== "undefined") {
          this.pillObserver = new ResizeObserver(() => this.measurePill());
          this.pillObserver.observe(this.pillElement);
+
+         if(this.leadElement) {
+            this.pillObserver.observe(this.leadElement);
+         }
       }
    }
 
    private measurePill(): void {
-      const width = this.pillElement?.offsetWidth ?? 0;
+      const width = (this.pillElement?.offsetWidth ?? 0) + (this.leadElement?.offsetWidth ?? 0);
 
       if(width > 0 && width !== this.pillWidth) {
          this.pillWidth = width;
@@ -404,6 +413,11 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
       {
          this.statesOpen = false;
       }
+   }
+
+   // a rich lane: the strip is hover-only and its state marker is icons only
+   get richLane(): boolean {
+      return this.richTitleLane && !this.mobileDevice;
    }
 
    get kebabResident(): boolean {

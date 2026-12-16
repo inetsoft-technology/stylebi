@@ -207,12 +207,15 @@
   pointer-events: none;
 }
 
+// a click on the chart pins the strip open, as hover does
 .mini-toolbar--rich-lane:not(.hidden-mini-toolbar):hover .mini-toolbar-container,
+.mini-toolbar--rich-lane.mini-toolbar--pinned:not(.hidden-mini-toolbar) .mini-toolbar-container,
 .mini-toolbar--rich-lane:not(.hidden-mini-toolbar):has(:focus-visible) .mini-toolbar-container {
   opacity: 1;
 }
 
 .mini-toolbar--rich-lane:not(.hidden-mini-toolbar):hover .mini-toolbar-button-group,
+.mini-toolbar--rich-lane.mini-toolbar--pinned:not(.hidden-mini-toolbar) .mini-toolbar-button-group,
 .mini-toolbar--rich-lane:not(.hidden-mini-toolbar):has(:focus-visible) .mini-toolbar-button-group {
   pointer-events: all;
 }
@@ -443,7 +446,8 @@
   align-items: flex-start;
 }
 
-.mini-toolbar--has-leading.mini-toolbar--anchored .mini-toolbar-container {
+.mini-toolbar--has-leading.mini-toolbar--anchored .mini-toolbar-container,
+.mini-toolbar--has-leading.mini-toolbar--rich-lane .mini-toolbar-container {
   margin-left: 0;
 }
 
@@ -463,6 +467,19 @@
   .mini-toolbar--has-leading.mini-toolbar--anchored:not(.hidden-mini-toolbar):hover .mini-toolbar-container,
   .mini-toolbar--has-leading.mini-toolbar--pinned:not(.hidden-mini-toolbar) .mini-toolbar-container,
   .mini-toolbar--has-leading.mini-toolbar--anchored:not(.hidden-mini-toolbar):has(:focus-visible) .mini-toolbar-container {
+    position: static;
+  }
+
+  // a rich lane's marker takes the same right inset, its pill the same reveals
+  .mini-toolbar--has-leading.mini-toolbar--rich-lane .mini-toolbar-container {
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+
+  .mini-toolbar--has-leading.mini-toolbar--rich-lane:not(.hidden-mini-toolbar):hover .mini-toolbar-container,
+  .mini-toolbar--has-leading.mini-toolbar--rich-lane.mini-toolbar--pinned:not(.hidden-mini-toolbar) .mini-toolbar-container,
+  .mini-toolbar--has-leading.mini-toolbar--rich-lane:not(.hidden-mini-toolbar):has(:focus-visible) .mini-toolbar-container {
     position: static;
   }
 }

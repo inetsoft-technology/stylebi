@@ -1122,7 +1122,7 @@ describe("MiniToolbar state marker (#83893)", () => {
 // right-aligned in the lane. Its buttons stay tab stops at rest, so the strip is transparent and
 // takes no clicks there instead of being visibility: hidden.
 describe("MiniToolbar rendered - rich title lane strip", () => {
-   async function renderRichLane(forceHide: boolean = false) {
+   async function renderRichLane(forceHide: boolean = false, extra: any = {}, on: any = {}) {
       const miniToolbarService = new MiniToolbarService(
          { runOutsideAngular: (fn: () => any) => fn() } as any);
 
@@ -1145,10 +1145,72 @@ describe("MiniToolbar rendered - rich title lane strip", () => {
             assembly: "Chart1",
             anchorInTitleLane: true,
             richTitleLane: true,
-            forceHide
-         }
+            forceHide,
+            ...extra
+         },
+         on
       });
    }
+
+   // the epic's state marker on a rich lane: icons only, at the lane's right inset
+   const ownState = { id: "states", icon: "filter-active-icon", tooltip: "Brush: Region = North",
+      states: [{ kind: "brush", text: "Region = North", scope: "dashboard", own: true }] };
+   const dateComparison = { id: "date-comparison", icon: "calendar-double-icon", tooltip: "t",
+      label: "Date Comparison", actionId: "chart date-comparison" };
+
+   it("draws the state marker and Date Comparison as icons, never labelled chips", async () => {
+      const leadingItem = vi.fn();
+      const { fixture } = await renderRichLane(false, { leadingItems: [dateComparison, ownState] },
+                                               { leadingItemClick: leadingItem });
+      const root: HTMLElement = fixture.nativeElement;
+      const icons = root.querySelectorAll<HTMLElement>(".mini-toolbar-leading .mini-toolbar-leading-item");
+
+      expect(root.querySelector(".mini-toolbar-chip")).toBeNull();
+      expect(root.querySelector(".mini-toolbar-chip-text")).toBeNull();
+      expect(icons.length).toBe(2);
+      expect(root.querySelector(".mini-toolbar--has-leading")).not.toBeNull();
+
+      icons[0].click();
+      expect(leadingItem).toHaveBeenCalledWith(dateComparison);
+
+      icons[1].click();
+      fixture.detectChanges();
+      expect(root.querySelectorAll(".mini-toolbar-state-row").length).toBe(1);
+   });
+
+   it("pinned: reveals the pill and takes its clicks", async () => {
+      const { fixture } = await renderRichLane(false, { pinned: true });
+      const host: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar");
+      const pill: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar-container");
+      const groups = Array.from<HTMLElement>(
+         fixture.nativeElement.querySelectorAll(".mini-toolbar-button-group"));
+
+      expect(host.classList.contains("mini-toolbar--pinned")).toBe(true);
+      expect(window.getComputedStyle(pill).opacity).toBe("1");
+      groups.forEach(g => expect(window.getComputedStyle(g).pointerEvents).toBe("all"));
+   });
+
+   it("pinned: a dismissed strip stays hidden", async () => {
+      const { fixture } = await renderRichLane(true, { pinned: true });
+      const pill: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar-container");
+
+      expect(window.getComputedStyle(pill).opacity).toBe("0");
+   });
+
+   it("with a marker, the pill leaves the flow at rest and rejoins it on every reveal", async () => {
+      await renderRichLane(false, { leadingItems: [ownState] });
+      const styleText = Array.from(document.querySelectorAll("style"))
+         .map(s => s.textContent)
+         .join("\n");
+      const lane = "\\.mini-toolbar--has-leading\\.mini-toolbar--rich-lane";
+
+      expect(styleText).toMatch(new RegExp(lane + "[^{},]*\\.mini-toolbar-container[^{},]*\\{[^}]*position:\\s*absolute"));
+
+      for(const state of [":hover", "\\.mini-toolbar--pinned", ":has\\([^)]*:focus-visible\\)"]) {
+         expect(styleText).toMatch(new RegExp(lane + "[^{},]*" + state +
+            "[^{},]*\\.mini-toolbar-container[^{},]*[,{][^}]*position:\\s*static"));
+      }
+   });
 
    it("right-aligns the pill in the lane", async () => {
       const { fixture } = await renderRichLane();
