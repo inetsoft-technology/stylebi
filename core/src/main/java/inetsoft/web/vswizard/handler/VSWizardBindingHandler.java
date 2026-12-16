@@ -1785,8 +1785,9 @@ public class VSWizardBindingHandler {
     * every place a field renders — axis label and column label, the period field, group fields' plot
     * descriptor, the color/shape/size legends, the text field, each aggregate's aesthetic fields under
     * multi-aesthetic, and the Gantt refs — and writes the field's VSFormat into the ref's
-    * CompositeTextFormat user-defined format. Callers outside vs-wizard must reuse it rather than walk
-    * the refs themselves; a hand-rolled loop silently misses most of those places.
+    * CompositeTextFormat user-defined format. Each X/Y measure's own text format is written as well:
+    * its value labels (Show Values) are drawn with it. Callers outside vs-wizard must reuse this
+    * rather than walk the refs themselves; a hand-rolled loop silently misses most of those places.
     *
     * <p>The VSTemporaryInfo here is a throwaway holding nothing but these formats — it is never
     * attached to the runtime. In the updateAssembly=true direction changeFormat only READS it
@@ -1828,12 +1829,40 @@ public class VSWizardBindingHandler {
 
       if(unmatched.size() < formatsByFullName.size()) {
          updateChartFormat(tempInfo, chart, rvs, true);
+         updateValueLabelFormats(tempInfo, chart.getVSChartInfo());
          // The cached runtime chart info is rebuilt from the (now reformatted) design-time refs on the
          // next execute; mirrors what updateFormats does after its own updateChartFormat call.
          chart.getVSChartInfo().clearRuntime();
       }
 
       return unmatched;
+   }
+
+   /**
+    * Writes the named measures' user formats to the X/Y aggregates' own text format, which the value
+    * labels (Show Values) are drawn with. Without multi-aesthetic, updateChartFormat reaches only
+    * their axis, so the labels would keep the raw number under a formatted axis. Only the user format
+    * is written: the labels' default must stay as it was for when the user format is cleared.
+    */
+   private void updateValueLabelFormats(VSTemporaryInfo tempInfo, VSChartInfo chartInfo) {
+      for(ChartRef[] refs : new ChartRef[][] { chartInfo.getXFields(), chartInfo.getYFields() }) {
+         for(ChartRef ref : refs) {
+            if(ref instanceof VSChartAggregateRef) {
+               setUserFormat(ref.getTextFormat(), tempInfo.getUserFormat(getNameForFormat(ref)));
+            }
+         }
+      }
+   }
+
+   /**
+    * Copies a defined value format to the user-defined format of a text format.
+    */
+   private static void setUserFormat(CompositeTextFormat target, VSFormat format) {
+      if(format != null && (format.isFormatDefined() || format.isFormatValueDefined())) {
+         XFormatInfo userFormat = target.getUserDefinedFormat().getFormat();
+         userFormat.setFormat(format.getFormatValue());
+         userFormat.setFormatSpec(format.getFormatExtentValue());
+      }
    }
 
    /**
@@ -2422,14 +2451,10 @@ public class VSWizardBindingHandler {
          defaultFormat.setFormatSpec(numberFormatSpec);
       }
 
-      if(updateAssembly && format2 != null &&
-         (format2.isFormatDefined() || format2.isFormatValueDefined()))
-      {
-         XFormatInfo userFormat = format.getUserDefinedFormat().getFormat();
-         userFormat.setFormat(format2.getFormatValue());
-         userFormat.setFormatSpec(format2.getFormatExtentValue());
+      if(updateAssembly) {
+         setUserFormat(format, format2);
       }
-      else if(!updateAssembly) {
+      else {
          XFormatInfo fmtInfo = format.getUserDefinedFormat().getFormat();
 
          if(fmtInfo.getFormat() != null && !VSWizardConstants.NONE.equals(fmtInfo.getFormat())) {
