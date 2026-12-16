@@ -53,8 +53,13 @@ class DataSourceSheetDependencyCheckTest {
          // ConfirmException that asks "Proceed?" once
          ConfirmException ex = assertThrows(ConfirmException.class,
                                             () -> service().checkDataSourceOuterDependencies(SOURCE));
-         assertTrue(ex.getMessage().contains("ws82091"), ex.getMessage());
+         assertEquals(1, countOf(ex.getMessage(), "ws82091"), ex.getMessage());
+         assertEquals(1, countOf(ex.getMessage(), "Proceed"), ex.getMessage());
       }
+   }
+
+   private static int countOf(String text, String part) {
+      return text.split(java.util.regex.Pattern.quote(part), -1).length - 1;
    }
 
    @Test
