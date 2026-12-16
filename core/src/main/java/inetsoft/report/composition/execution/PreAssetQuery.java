@@ -2008,6 +2008,15 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       };
    }
 
+   /**
+    * Check if a condition compares for equality (= and one of, or their negation), the only
+    * operations whose number is bound as text on a text column (see ConditionListHandler).
+    */
+   private static boolean isTextComparable(Condition cond) {
+      return cond != null && (cond.getOperation() == XCondition.EQUAL_TO ||
+         cond.getOperation() == XCondition.ONE_OF);
+   }
+
    private ColumnRef traceMirroredColumn(ColumnRef column, boolean aggregate) {
       return traceMirroredColumn(column, aggregate, null);
    }
@@ -5349,9 +5358,11 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          // aggregate in double space, as in memory (Oracle, DB2, Derby and H2 compare in decimal
          // space otherwise and never match)
          else if(isMirroredAggregate(column)) {
-            int aggSqlType = getCharacterAggregateSqlType(getMirroredAggregate(column));
+            int aggSqlType = isTextComparable(cond) ?
+               getCharacterAggregateSqlType(getMirroredAggregate(column)) : -1;
 
-            // MAX/MIN of a character column is text, bind a number as its text (Bug #82976)
+            // MAX/MIN of a character column is text, bind a number as its text for = and one of
+            // (Bug #82976); a range keeps comparing in double space, text order is wrong there
             if(aggSqlType != -1) {
                field.setSqlType(aggSqlType);
             }
@@ -5737,7 +5748,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
             field.setSqlType(java.sql.Types.REAL);
          }
          // MAX/MIN of a character column is text, bind a number as its text (Bug #82976)
-         else if(getCharacterAggregateSqlType(aggregate) != -1) {
+         else if(isTextComparable(cond) && getCharacterAggregateSqlType(aggregate) != -1) {
             field.setSqlType(getCharacterAggregateSqlType(aggregate));
          }
 

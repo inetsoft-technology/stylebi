@@ -277,6 +277,62 @@ class PreConditionCharacterAggregateTest {
       assertEquals(List.of("NJ"), select(AggregateFormula.MIN, "zipc", "10001"));
    }
 
+   /**
+    * A range is not bound as text: text order is wrong for a number ('9999' > '50000'). On a
+    * mirror the aggregate output keeps comparing in double space with the Double, as before the
+    * fix (Derby then refuses the cast of a VARCHAR, as it did).
+    */
+   @Test
+   void rangeOnMirrorOfMaxOfVarcharKeepsDoubleCompare() throws Exception {
+      Worksheet ws = new Worksheet();
+      TableAssembly target = rangeCondition(ws, Where.MIRROR);
+      new AssetQuerySandbox(ws).getTableLens(target.getName(), AbstractSheet.SHEET_RUNTIME_MODE)
+         .moreRows(Integer.MAX_VALUE);
+      assertEquals(List.of(50000.0), new ArrayList<>(BOUND), "sql " + SENT);
+      assertTrue(lastSql().contains("CAST(MX.zip AS DOUBLE) >"), lastSql());
+   }
+
+   /** In a HAVING a range is compared as before the fix, the Double uncast. */
+   @Test
+   void rangeInHavingOfMaxOfVarcharStaysAsBefore() throws Exception {
+      Worksheet ws = new Worksheet();
+      TableAssembly target = rangeCondition(ws, Where.HAVING);
+      new AssetQuerySandbox(ws).getTableLens(target.getName(), AbstractSheet.SHEET_RUNTIME_MODE)
+         .moreRows(Integer.MAX_VALUE);
+      assertEquals(List.of(50000.0), new ArrayList<>(BOUND), "sql " + SENT);
+      assertTrue(lastSql().contains("having MAX(T1.zip) >"), lastSql());
+      assertFalse(lastSql().contains("CAST("), lastSql());
+   }
+
+   private static String lastSql() {
+      return SENT.isEmpty() ? "-" : SENT.get(SENT.size() - 1).replaceAll("\\s+", " ");
+   }
+
+   private TableAssembly rangeCondition(Worksheet ws, Where where) throws Exception {
+      MirrorTableAssembly mx = grouped(ws, AggregateFormula.MAX, "zip");
+      AssetCondition cond = new AssetCondition();
+      cond.setOperation(XCondition.GREATER_THAN);
+      cond.setType(XSchema.DOUBLE);
+      cond.addValue(50000.0);
+      ConditionList list = new ConditionList();
+      TableAssembly target = mx;
+
+      if(where == Where.HAVING) {
+         list.append(new ConditionItem(mx.getAggregateInfo().getAggregates()[0], cond, 0));
+         mx.setPostConditionList(list);
+      }
+      else {
+         target = mirror(ws, "MX2", mx);
+         list.append(new ConditionItem(find(target.getColumnSelection(false), "zip"), cond, 0));
+         target.setPreConditionList(list);
+      }
+
+      AssetDataCache.getCache().clearCache();
+      SENT.clear();
+      BOUND.clear();
+      return target;
+   }
+
    private enum Where { HAVING, MIRROR, MIRROR_OF_MIRROR }
 
    private static void assertBound(String value) {
