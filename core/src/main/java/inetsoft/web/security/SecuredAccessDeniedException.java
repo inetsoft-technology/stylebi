@@ -76,5 +76,5 @@ public class SecuredAccessDeniedException extends java.lang.SecurityException {
 
    private final transient ResourceType resourceType;
    private final transient ResourceAction action;
-   private final String permissionPath;
+   private final transient String permissionPath;
 }
