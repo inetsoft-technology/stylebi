@@ -672,7 +672,7 @@ describe("RichTitleRunPane", () => {
          "_#(js:Type)", "_#(js:Value)", "_#(js:If the value is missing, show)", "_#(js:Format)",
          "_#(js:Font)", "_#(js:Shape)", "_#(js:richTitle.driver)",
          "_#(js:Hide when the value is missing)", "_#(js:Polarity)", "_#(js:Column)",
-         "_#(js:Start a new line)", "_#(js:Show state word)"
+         "_#(js:Start a new line)"
       ]);
       const leading = select("rich-title-leading");
       expect(Array.from(leading.options).map(o => o.value))
@@ -928,7 +928,6 @@ describe("RichTitleRunPane", () => {
       badgeRun("AUTO");
       expect(comboHover("rich-title-leading-driver")).toEqual(twice("_#(js:The number the leading Auto symbol follows: up above zero, down below zero, flat at zero or with no number.)"));
       expect(hover("rich-title-polarity")).toEqual(twice("_#(js:Whether a rise is good or bad. Choosing one sets up Better and Worse highlight rules that colour the badge.)"));
-      expect(hover("rich-title-state-word")).toEqual(twice("_#(js:Adds the matching rule's name after the badge's text, such as Better or Worse, so the state doesn't rely on colour alone.)"));
    });
 
    it("checking Value run sets it and emits changed", () => {
@@ -962,7 +961,7 @@ describe("RichTitleRunPane", () => {
       }
    });
 
-   it("onlyABadgeHasPolarityAndStateWord", () => {
+   it("onlyABadgeHasPolarity", () => {
       create();
       expect(select("rich-title-polarity")).toBeNull();
       expect(comp.nativeElement.querySelector("#rich-title-state-word")).toBeNull();
@@ -970,18 +969,13 @@ describe("RichTitleRunPane", () => {
       expect(select("rich-title-polarity")).toBeNull();
       expect(comp.nativeElement.querySelector("#rich-title-state-word")).toBeNull();
       badgeRun();
+      expect(comp.nativeElement.querySelector("#rich-title-state-word")).toBeNull();
       const polarity = select("rich-title-polarity");
       expect(Array.from(polarity.options).map(o => o.value))
          .toEqual(["NONE", "HIGHER_BETTER", "HIGHER_WORSE"]);
       expect(Array.from(polarity.options).map(o => o.textContent.trim()))
          .toEqual(["_#(js:None)", "_#(js:Higher is better)", "_#(js:Higher is worse)"]);
       expect(polarity.value).toBe("NONE");
-      const before = changed;
-      check("rich-title-state-word", true);
-      expect(pane.run.showStateWord).toBe(true);
-      check("rich-title-state-word", false);
-      expect(pane.run.showStateWord).toBe(false);
-      expect(changed).toBe(before + 2);
    });
 
    it("pickingADirectionSeedsThePair", async () => {

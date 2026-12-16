@@ -28,7 +28,7 @@ import { VSConditionDialog } from "../vs-condition-dialog.component";
 import { RichTitleBadgeColorField } from "./rich-title-badge-color-field.component";
 import { RichTitleColorField } from "./rich-title-color-field.component";
 import {
-   RichTitleCellDraft, RichTitleDraft, RichTitleRuleDraft, RichTitleRunDraft, RichTitleRunPreview
+   RichTitleCellDraft, RichTitleDraft, RichTitleFinding, RichTitleRuleDraft, RichTitleRunDraft, RichTitleRunPreview
 } from "./rich-title-draft";
 import { findingText } from "./rich-title-checks";
 import { capMessage } from "./rich-title-draft-ops";
@@ -220,7 +220,8 @@ describe("RichTitleHighlightPane", () => {
    it("listsRulesWithTheirConditionText", () => {
       create();
       const pipe = new ConditionPipe();
-      expect(text(".rich-title-section-label")).toBe("_#(js:Highlight)");
+      expect(text(".rich-title-scope-title")).toBe("_#(js:Highlight)");
+      expect(text(".rich-title-scope-note")).toBe("_#(js:this run)");
       expect(rows().length).toBe(2);
       expect(names()).toEqual(["Low", "High"]);
       expect(conditionTexts()).toEqual([
@@ -762,6 +763,39 @@ describe("RichTitleHighlightPane", () => {
       expect(changed).toBe(1);
       comp.detectChanges();
       expect(comp.nativeElement.querySelector(".rich-title-hint")).toBeNull();
+   });
+
+   it("nestsTheSelectedRule", () => {
+      create();
+      const buttons: HTMLElement = comp.nativeElement.querySelector(".rich-title-rule-buttons");
+      const kids = buttons.nextElementSibling as HTMLElement;
+      expect(kids.classList.contains("rich-title-kids")).toBe(true);
+      expect(kids.querySelector("rich-title-color-field")).not.toBeNull();
+      expect(kids.querySelector("#rich-title-rule-font-mode")).not.toBeNull();
+   });
+
+   it("aBadgeShowsStateWordHere", () => {
+      const hint = "_#(js:Adds the matching rule's name after the badge's text, such as Better or Worse, so the state doesn't rely on colour alone.)";
+      create(badgeRun([rule("Worse", [cond(GREATER_THAN, 0)], "tone:bad", "tone:bad")]));
+      const box: HTMLInputElement = comp.nativeElement.querySelector("#rich-title-state-word");
+      expect(box.title).toBe(hint);
+      expect(box.labels[0].title).toBe(hint);
+      expect(box.labels[0].textContent.trim()).toBe("_#(js:Show state word)");
+      expect(comp.nativeElement.querySelector(".rich-title-state-word-note")).toBeNull();
+      box.checked = true;
+      box.dispatchEvent(new Event("change"));
+      expect(pane.run.showStateWord).toBe(true);
+      expect(changed).toBe(1);
+      const finding: RichTitleFinding = { kind: "FONT", field: "STATE_WORD", family: "Roboto" };
+      pane.findings = [finding, { ...finding, rule: "Other" }];
+      comp.detectChanges();
+      const notes = Array.from<HTMLElement>(
+         comp.nativeElement.querySelectorAll(".rich-title-field-note"))
+         .map(n => n.textContent.trim());
+      expect(notes).toContain(findingText(finding));
+      expect(notes.length).toBe(1);
+      create(textRun("r1", [rule("Ahead")]));
+      expect(comp.nativeElement.querySelector("#rich-title-state-word")).toBeNull();
    });
 
    it("aSymbolGetsNoHint", () => {

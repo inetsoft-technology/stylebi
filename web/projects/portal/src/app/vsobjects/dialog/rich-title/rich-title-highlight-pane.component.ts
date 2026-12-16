@@ -49,7 +49,7 @@ const DRIVER = "Driver";
 @Component({
    selector: "rich-title-highlight-pane",
    templateUrl: "rich-title-highlight-pane.component.html",
-   styleUrls: ["rich-title-warning-line.scss", "rich-title-highlight-pane.component.scss"],
+   styleUrls: ["rich-title-groups.scss", "rich-title-warning-line.scss", "rich-title-highlight-pane.component.scss"],
    imports: [FontPane, RichTitleColorField, RichTitleBadgeColorField, VSConditionDialog]
 })
 export class RichTitleHighlightPane {
@@ -338,6 +338,15 @@ export class RichTitleHighlightPane {
       else {
          this.blocked = this.run;
       }
+   }
+
+   get stateWordFindings(): RichTitleFinding[] {
+      return (this.findings || []).filter(f => f.field === "STATE_WORD" && !f.rule);
+   }
+
+   setStateWord(on: boolean): void {
+      this.run.showStateWord = on;
+      this.changed.emit();
    }
 
    showStateWord(): void {

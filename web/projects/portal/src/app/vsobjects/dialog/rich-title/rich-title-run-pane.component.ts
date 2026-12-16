@@ -355,11 +355,6 @@ export class RichTitleRunPane {
       this.changed.emit();
    }
 
-   setStateWord(on: boolean): void {
-      this.run.showStateWord = on;
-      this.changed.emit();
-   }
-
    // one setting for every info symbol in the title
    setInfoFootnote(on: boolean): void {
       this.draft.infoFootnote = on;

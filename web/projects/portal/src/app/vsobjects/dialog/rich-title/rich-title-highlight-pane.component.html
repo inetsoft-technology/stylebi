@@ -16,8 +16,8 @@
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
 <div class="rich-title-highlight-pane">
+  <div class="rich-title-scope"><span class="rich-title-scope-title">_#(js:Highlight)</span><span class="rich-title-scope-note">_#(js:this run)</span></div>
   <div class="rich-title-highlight-header">
-    <div class="rich-title-section-label">_#(js:Highlight)</div>
     <div class="rich-title-highlight-actions">
       <span class="rich-title-cap" [attr.title]="atCap ? capTitle : null">
         <button type="button" class="btn btn-default btn-sm" [disabled]="atCap"
@@ -60,6 +60,52 @@
     <button type="button" class="btn btn-default btn-sm" [disabled]="!selected"
       (click)="deleteSelected()">_#(js:Delete)</button>
   </div>
+  @if (selected; as rule) {
+    <div class="rich-title-kids">
+      <div class="shell-form-row--field">
+        <label class="form-label">_#(js:Colour)</label>
+        @if (run.type === 'badge') {
+          <rich-title-badge-color-field [background]="rule.background" [foreground]="rule.foreground"
+            noneLabel="_#(js:Unchanged)" label="_#(js:Colour)" [tones]="tones" [dark]="dark"
+            [inherited]="boxInk" [baseBackground]="run.background" [baseForeground]="run.foreground"
+            (colorsChange)="setBadgeColors($event)">
+          </rich-title-badge-color-field>
+        }
+        @else {
+          <rich-title-color-field [color]="rule.foreground" nullLabel="_#(js:Unchanged)"
+            label="_#(js:Colour)" [role]="'text'" [tones]="tones" [darkLook]="dark"
+            [inherited]="runInk" (colorChange)="setColor($event)">
+          </rich-title-color-field>
+        }
+      </div>
+      @if (run.type !== 'symbol') {
+        <div class="shell-form-row--field">
+          <div class="form-floating">
+            <select class="form-control" id="rich-title-rule-font-mode"
+              (change)="setFontMode($any($event.target).value)">
+              <option value="inherit" [selected]="!rule.font">_#(js:Unchanged)</option>
+              <option value="custom" [selected]="!!rule.font">_#(js:Custom font)</option>
+            </select>
+            <label for="rich-title-rule-font-mode">_#(js:Font)</label>
+          </div>
+        </div>
+        @if (rule.font) {
+          <div class="rich-title-kids">
+            @for (owner of [rule]; track ruleKey(owner)) {
+              <font-pane [fontModel]="owner.font" (onFontChange)="changed.emit()"
+                (onApply)="changed.emit()"></font-pane>
+            }
+          </div>
+        }
+        @for (finding of ruleFindings(rule); track $index) {
+          <div class="rich-title-field-note small" role="note">
+            <span class="rich-title-warn-glyph" aria-hidden="true"></span>
+            <span>{{findingText(finding)}}</span>
+          </div>
+        }
+      }
+    </div>
+  }
   <div class="rich-title-driver-now text-muted">{{driverLine}}</div>
   @if (hint === 'text') {
     <div class="rich-title-hint">
@@ -77,45 +123,18 @@
       <button type="button" class="btn btn-link btn-sm" (click)="showStateWord()">_#(js:Show state word)</button>
     </div>
   }
-  @if (selected; as rule) {
-    <div class="shell-form-row--field">
-      <label class="form-label">_#(js:Colour)</label>
-      @if (run.type === 'badge') {
-        <rich-title-badge-color-field [background]="rule.background" [foreground]="rule.foreground"
-          noneLabel="_#(js:Unchanged)" label="_#(js:Colour)" [tones]="tones" [dark]="dark"
-          [inherited]="boxInk" [baseBackground]="run.background" [baseForeground]="run.foreground"
-          (colorsChange)="setBadgeColors($event)">
-        </rich-title-badge-color-field>
-      }
-      @else {
-        <rich-title-color-field [color]="rule.foreground" nullLabel="_#(js:Unchanged)"
-          label="_#(js:Colour)" [role]="'text'" [tones]="tones" [darkLook]="dark"
-          [inherited]="runInk" (colorChange)="setColor($event)">
-        </rich-title-color-field>
-      }
+  @if (run.type === 'badge') {
+    <div class="form-check rich-title-state-word">
+      <input class="form-check-input" type="checkbox" id="rich-title-state-word"
+        title="_#(js:Adds the matching rule's name after the badge's text, such as Better or Worse, so the state doesn't rely on colour alone.)"
+        [checked]="run.showStateWord" (change)="setStateWord($any($event.target).checked)">
+      <label class="form-check-label" for="rich-title-state-word"
+        title="_#(js:Adds the matching rule's name after the badge's text, such as Better or Worse, so the state doesn't rely on colour alone.)">_#(js:Show state word)</label>
     </div>
-    @if (run.type !== 'symbol') {
-      <div class="shell-form-row--field">
-        <div class="form-floating">
-          <select class="form-control" id="rich-title-rule-font-mode"
-            (change)="setFontMode($any($event.target).value)">
-            <option value="inherit" [selected]="!rule.font">_#(js:Unchanged)</option>
-            <option value="custom" [selected]="!!rule.font">_#(js:Custom font)</option>
-          </select>
-          <label for="rich-title-rule-font-mode">_#(js:Font)</label>
-        </div>
-        @if (rule.font) {
-          @for (owner of [rule]; track ruleKey(owner)) {
-            <font-pane [fontModel]="owner.font" (onFontChange)="changed.emit()"
-              (onApply)="changed.emit()"></font-pane>
-          }
-        }
-        @for (finding of ruleFindings(rule); track $index) {
-          <div class="rich-title-field-note small" role="note">
-            <span class="rich-title-warn-glyph" aria-hidden="true"></span>
-            <span>{{findingText(finding)}}</span>
-          </div>
-        }
+    @for (finding of stateWordFindings; track $index) {
+      <div class="rich-title-field-note small" role="note">
+        <span class="rich-title-warn-glyph" aria-hidden="true"></span>
+        <span>{{findingText(finding)}}</span>
       </div>
     }
   }

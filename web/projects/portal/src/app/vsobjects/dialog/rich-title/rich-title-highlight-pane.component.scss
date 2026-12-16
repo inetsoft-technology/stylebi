@@ -4,13 +4,9 @@
 
 .rich-title-highlight-header {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   align-items: center;
   gap: 0.25rem;
-}
-
-.rich-title-section-label {
-  font-weight: 600;
 }
 
 .rich-title-highlight-actions,

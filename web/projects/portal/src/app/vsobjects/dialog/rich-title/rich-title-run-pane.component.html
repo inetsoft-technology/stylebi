@@ -408,14 +408,4 @@
       </div>
     }
   </div>
-  @if (run.type === 'badge') {
-    <div class="form-check">
-      <input class="form-check-input" type="checkbox" id="rich-title-state-word"
-        title="_#(js:Adds the matching rule's name after the badge's text, such as Better or Worse, so the state doesn't rely on colour alone.)"
-        [checked]="run.showStateWord" (change)="setStateWord($any($event.target).checked)">
-      <label class="form-check-label" for="rich-title-state-word"
-        title="_#(js:Adds the matching rule's name after the badge's text, such as Better or Worse, so the state doesn't rely on colour alone.)">_#(js:Show state word)</label>
-    </div>
-    <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'STATE_WORD'}"></ng-container>
-  }
 </div>
