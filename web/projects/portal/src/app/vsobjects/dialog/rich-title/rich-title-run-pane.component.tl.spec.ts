@@ -88,7 +88,7 @@ describe("RichTitleRunPane — accessible names", () => {
       expect(screen.getByRole("textbox", { name: VALUE })).toBe(fieldOf(container, "rich-title-value"));
       expect(screen.getByRole("textbox", { name: "_#(js:richTitle.driver)" }))
          .toBe(fieldOf(container, "rich-title-driver"));
-      expect(screen.getByRole("textbox", { name: "_#(js:Driven by)" }))
+      expect(screen.getByRole("textbox", { name: "_#(js:Follows)" }))
          .toBe(fieldOf(container, "rich-title-leading-driver"));
    });
 

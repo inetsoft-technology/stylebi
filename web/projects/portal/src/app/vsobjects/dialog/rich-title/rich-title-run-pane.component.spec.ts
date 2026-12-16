@@ -289,11 +289,167 @@ describe("RichTitleRunPane", () => {
       expect(changed).toBe(2);
    });
 
+   function headings(): string[] {
+      return Array.from<HTMLElement>(comp.nativeElement.querySelectorAll(".rich-title-group-heading"))
+         .map(h => h.textContent.trim());
+   }
+
+   // the nested block right after the trigger's own row
+   function kidsOf(id: string): HTMLElement {
+      const row = comp.nativeElement.querySelector("#" + id).closest(".shell-form-row--field, .form-check");
+      const next = row.nextElementSibling as HTMLElement;
+      expect(next?.classList.contains("rich-title-kids")).toBe(true);
+      return next;
+   }
+
+   function nextOf(id: string): Element | null {
+      return comp.nativeElement.querySelector("#" + id)
+         .closest(".shell-form-row--field, .form-check").nextElementSibling;
+   }
+
+   it("groupsATextRun", () => {
+      create();
+      expect(headings()).toEqual([
+         "_#(js:Content)", "_#(js:Data checks)", "_#(js:Colour)", "_#(js:Place in title)"
+      ]);
+      expect(comp.nativeElement.querySelector(".rich-title-scope-title").textContent.trim())
+         .toBe("_#(js:This run)");
+      expect(comp.nativeElement.querySelector(".rich-title-scope-note")).toBeNull();
+      expect(comp.nativeElement.querySelector(".rich-title-section-label")).toBeNull();
+   });
+
+   it("groupsASymbol", () => {
+      symbolRun();
+      expect(headings()).toEqual([
+         "_#(js:Symbol)", "_#(js:Data checks)", "_#(js:Colour)", "_#(js:Place in title)"
+      ]);
+      choose("rich-title-shape", "INFO");
+      expect(headings()).toEqual(["_#(js:Symbol)", "_#(js:Colour)", "_#(js:Place in title)"]);
+   });
+
+   it("groupsABadge", () => {
+      badgeRun();
+      expect(headings()).toEqual([
+         "_#(js:Content)", "_#(js:Leading symbol)", "_#(js:Data checks)", "_#(js:Colour)",
+         "_#(js:Place in title)"
+      ]);
+   });
+
+   it("namesEachGroupByItsHeading", () => {
+      for(const make of [() => create(), symbolRun, () => badgeRun()]) {
+         make();
+         const named = Array.from<HTMLElement>(
+            comp.nativeElement.querySelectorAll(".rich-title-group[role=group]"));
+         expect(named.length).toBe(headings().length - 1);
+
+         for(const group of named) {
+            const heading = group.firstElementChild as HTMLElement;
+            expect(heading.classList.contains("rich-title-group-heading")).toBe(true);
+            expect(heading.id).toMatch(/^rich-title-group-/);
+            expect(group.getAttribute("aria-labelledby")).toBe(heading.id);
+         }
+
+         const colour = Array.from<HTMLElement>(comp.nativeElement.querySelectorAll(".rich-title-group"))
+            .find(g => g.firstElementChild.textContent.trim() === "_#(js:Colour)");
+         expect(colour.hasAttribute("role")).toBe(false);
+         expect(colour.hasAttribute("aria-labelledby")).toBe(false);
+         expect(colour.firstElementChild.getAttribute("aria-hidden")).toBe("true");
+      }
+   });
+
+   it("nestsRevealsUnderTheirTrigger", () => {
+      create();
+      expect(kidsOf("rich-title-value").querySelector("#rich-title-null-text")).not.toBeNull();
+      expect(nextOf("rich-title-format-mode")?.classList.contains("rich-title-kids")).toBeFalsy();
+      choose("rich-title-format-mode", "format");
+      expect(kidsOf("rich-title-format-mode").querySelector("formatting-pane")).not.toBeNull();
+      expect(nextOf("rich-title-font-mode")?.classList.contains("rich-title-kids")).toBeFalsy();
+      choose("rich-title-font-mode", "custom");
+      expect(kidsOf("rich-title-font-mode").querySelector("font-pane")).not.toBeNull();
+      badgeRun();
+      expect(nextOf("rich-title-leading")?.classList.contains("rich-title-kids")).toBeFalsy();
+      badgeRun("AUTO");
+      expect(kidsOf("rich-title-leading").querySelector("#rich-title-leading-driver"))
+         .not.toBeNull();
+      symbolRun();
+      expect(kidsOf("rich-title-shape").textContent.trim())
+         .toBe("_#(js:Auto follows the Driver: up above zero, down below zero, flat at zero or with no number.)");
+      choose("rich-title-shape", "UP");
+      expect(nextOf("rich-title-shape")?.classList.contains("rich-title-kids")).toBeFalsy();
+      choose("rich-title-shape", "INFO");
+      const info = kidsOf("rich-title-shape");
+      expect(info.querySelector("#rich-title-tooltip")).not.toBeNull();
+      expect(info.querySelector("#rich-title-footnote")).not.toBeNull();
+      expect(nextOf("rich-title-size-mode")?.classList.contains("rich-title-kids")).toBeFalsy();
+      choose("rich-title-size-mode", "pixels");
+      expect(kidsOf("rich-title-size-mode").querySelector("#rich-title-size")).not.toBeNull();
+   });
+
+   it("relabelsNestedFields", () => {
+      create();
+      const nullText: HTMLInputElement = comp.nativeElement.querySelector("#rich-title-null-text");
+      expect(nullText.labels[0].textContent.trim()).toBe("_#(js:If the value is missing, show)");
+      // a placeholder would drop the floating label into the empty field
+      expect(nullText.hasAttribute("placeholder")).toBe(false);
+      badgeRun("AUTO");
+      expect(select("rich-title-leading").labels[0].textContent.trim()).toBe("_#(js:Shape)");
+      expect(labels()).toContain("_#(js:Follows)");
+      expect(labels()).not.toContain("_#(js:Driven by)");
+      expect(comp.nativeElement.textContent).not.toContain("_#(js:Empty means the badge's driver.)");
+   });
+
+   function footnote(): HTMLInputElement {
+      return comp.nativeElement.querySelector("#rich-title-footnote");
+   }
+
+   it("theFootnoteSitsUnderAnInfoShape", () => {
+      symbolRun();
+      expect(footnote()).toBeNull();
+      choose("rich-title-shape", "INFO");
+      const hint = "_#(js:Exports and prints can't show an info symbol's tooltip, so its text is added as a note under the chart.)";
+      expect(footnote().type).toBe("checkbox");
+      expect(footnote().title).toBe(hint);
+      expect(footnote().labels[0].title).toBe(hint);
+      expect(footnote().labels[0].textContent.trim()).toBe("_#(js:Export info text as footnote)");
+      expect(footnote().checked).toBe(false);
+      expect(comp.nativeElement.querySelector("#rich-title-footnote-note").textContent.trim())
+         .toBe("_#(js:Applies to every info symbol in this title.)");
+      const before = changed;
+      check("rich-title-footnote", true);
+      expect(draft.infoFootnote).toBe(true);
+      expect(changed).toBe(before + 1);
+      choose("rich-title-shape", "AUTO");
+      expect(footnote()).toBeNull();
+      expect(draft.infoFootnote).toBe(true);
+      choose("rich-title-shape", "INFO");
+      expect(footnote().checked).toBe(true);
+      check("rich-title-footnote", false);
+      expect(draft.infoFootnote).toBe(false);
+      expect(changed).toBe(before + 4);
+   });
+
+   it("shrinkWhenNarrowNeedsAFillColumn", () => {
+      const box = (): HTMLInputElement => comp.nativeElement.querySelector("#rich-title-value-run");
+      const why = (): HTMLElement => comp.nativeElement.querySelector("#rich-title-value-run-why");
+      create();
+      expect(box().disabled).toBe(false);
+      expect(why()).toBeNull();
+      create(d => { d.cells[1].runs[0].valueRun = true; });
+      pane.cell = draft.cells[1];
+      pane.run = draft.cells[1].runs[0];
+      comp.detectChanges();
+      expect(box().disabled).toBe(true);
+      expect(box().checked).toBe(true);
+      expect(pane.run.valueRun).toBe(true);
+      expect(why().textContent.trim()).toBe("_#(js:Only works in a Fill column.)");
+      expect(why().closest(".form-check")).toBe(box().closest(".form-check"));
+   });
+
    it("a symbol shows its fields in order", () => {
       symbolRun();
       expect(labels()).toEqual([
-         "_#(js:Type)", "_#(js:Shape)", "_#(js:richTitle.driver)", "_#(js:Size)", "_#(js:Colour)",
-         "_#(js:Column)", "_#(js:Hide when empty)", "_#(js:Start a new line)"
+         "_#(js:Type)", "_#(js:Shape)", "_#(js:Size)", "_#(js:richTitle.driver)",
+         "_#(js:Hide when empty)", "_#(js:Column)", "_#(js:Start a new line)"
       ]);
       const shape = select("rich-title-shape");
       expect(Array.from(shape.options).map(o => o.value))
@@ -324,9 +480,9 @@ describe("RichTitleRunPane", () => {
    it("a badge shows its fields in order", () => {
       badgeRun();
       expect(labels()).toEqual([
-         "_#(js:Type)", "_#(js:Value)", "_#(js:When empty)", "_#(js:Format)", "_#(js:Font)",
-         "_#(js:Leading symbol)", "_#(js:Polarity)", "_#(js:Colour)", "_#(js:Column)",
-         "_#(js:Show state word)", "_#(js:Hide when empty)", "_#(js:Start a new line)"
+         "_#(js:Type)", "_#(js:Value)", "_#(js:If the value is missing, show)", "_#(js:Format)",
+         "_#(js:Font)", "_#(js:Shape)", "_#(js:Hide when empty)", "_#(js:Polarity)",
+         "_#(js:Column)", "_#(js:Start a new line)", "_#(js:Show state word)"
       ]);
       const leading = select("rich-title-leading");
       expect(Array.from(leading.options).map(o => o.value))
@@ -349,10 +505,10 @@ describe("RichTitleRunPane", () => {
       choose("rich-title-leading", "AUTO");
       expect(comp.nativeElement.querySelector("#rich-title-driver")).not.toBeNull();
       expect(labels()).toEqual([
-         "_#(js:Type)", "_#(js:Value)", "_#(js:When empty)", "_#(js:Format)", "_#(js:Font)",
-         "_#(js:Leading symbol)", "_#(js:Driven by)", "_#(js:richTitle.driver)", "_#(js:Polarity)",
-         "_#(js:Colour)", "_#(js:Column)", "_#(js:Show state word)", "_#(js:Hide when empty)",
-         "_#(js:Start a new line)"
+         "_#(js:Type)", "_#(js:Value)", "_#(js:If the value is missing, show)", "_#(js:Format)",
+         "_#(js:Font)", "_#(js:Shape)", "_#(js:Follows)", "_#(js:richTitle.driver)",
+         "_#(js:Hide when empty)", "_#(js:Polarity)", "_#(js:Column)", "_#(js:Start a new line)",
+         "_#(js:Show state word)"
       ]);
       expect(comp.nativeElement.textContent).toContain("_#(js:Empty means the value.)");
       choose("rich-title-leading", "DOT");
@@ -593,8 +749,6 @@ describe("RichTitleRunPane", () => {
       const twice = (text: string) => [text, text];
 
       create(d => d.cells[0].runs[0].hideWhenEmpty = true);
-      expect(comp.nativeElement.querySelector(".rich-title-section-label").textContent.trim())
-         .toBe("_#(js:richTitle.run)");
       expect(comboHover("rich-title-driver")).toEqual(twice("_#(js:The number that highlight rules, Hide when empty and Auto symbols check, so the run can react to a value it doesn't show.)"));
       expect(hover("rich-title-null-text")).toEqual(twice("_#(js:Shown in place of a missing value. Leave blank to show a dash.)"));
       expect(hover("rich-title-value-run")).toEqual(twice("_#(js:For a key number. In a narrow Fill column, text after this run is cut first. Then the run shrinks, but not below the title font size, and a number of 1,000 or more takes a short form such as 4.82M.)"));
@@ -760,13 +914,11 @@ describe("RichTitleRunPane", () => {
       expect(changed).toBe(1);
    });
 
-   it("drivenByShowsOnlyForAnAutoLeadingSymbol", () => {
+   it("followsShowsOnlyForAnAutoLeadingSymbol", () => {
       badgeRun();
       expect(comp.nativeElement.querySelector("#rich-title-leading-driver")).toBeNull();
       choose("rich-title-leading", "AUTO");
       expect(comp.nativeElement.querySelector("#rich-title-leading-driver")).not.toBeNull();
-      expect(comp.nativeElement.textContent)
-         .toContain("_#(js:Empty means the badge's driver.)");
       const box = comp.debugElement.query(By.css("#rich-title-leading-driver")).componentInstance;
       const before = changed;
       box.valueChange.emit(" [v] ");
@@ -800,8 +952,8 @@ describe("RichTitleRunPane", () => {
       choose("rich-title-shape", "INFO");
       expect(pane.run.shape).toBe("INFO");
       expect(labels()).toEqual([
-         "_#(js:Type)", "_#(js:Shape)", "_#(js:Tooltip)", "_#(js:Size)", "_#(js:Colour)",
-         "_#(js:Column)", "_#(js:Start a new line)"
+         "_#(js:Type)", "_#(js:Shape)", "_#(js:Tooltip)", "_#(js:Export info text as footnote)",
+         "_#(js:Size)", "_#(js:Column)", "_#(js:Start a new line)"
       ]);
       expect(comp.nativeElement.querySelector("#rich-title-driver")).toBeNull();
       expect(comp.nativeElement.querySelector("#rich-title-hide-empty")).toBeNull();
@@ -1006,6 +1158,16 @@ describe("RichTitleRunPane", () => {
       comp.detectChanges();
       expect(notesUnder("rich-title-value")).toEqual([findingText(pane.findings[0])]);
       expect(notesUnder("rich-title-null-text")).toEqual([findingText(pane.findings[2])]);
+      // an open font pane comes before the font findings
+      expect(notesUnder("rich-title-font-mode")).toEqual([]);
+      const fontKids = kidsOf("rich-title-font-mode");
+      const fontNote = fontKids.lastElementChild;
+      expect(fontNote.classList.contains("rich-title-field-note")).toBe(true);
+      expect(fontNote.textContent.replace(/\s+/g, " ").trim()).toBe(findingText(pane.findings[1]));
+      expect(fontKids.querySelector("font-pane").compareDocumentPosition(fontNote)
+         & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      pane.run.font = null;
+      comp.detectChanges();
       expect(notesUnder("rich-title-font-mode")).toEqual([findingText(pane.findings[1])]);
       const driver = pane.findings[3];
       symbolRun();

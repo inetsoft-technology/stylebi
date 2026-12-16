@@ -63,7 +63,7 @@
   }
 </ng-template>
 <div class="rich-title-run-pane">
-  <div class="rich-title-section-label">_#(js:richTitle.run)</div>
+  <div class="rich-title-scope"><span class="rich-title-scope-title">_#(js:This run)</span></div>
   <div class="shell-form-row--field">
     <div class="form-floating">
       <select class="form-control" id="rich-title-type"
@@ -76,249 +76,320 @@
     </div>
   </div>
   @if (run.type === 'symbol') {
-    <div class="shell-form-row--field">
-      <div class="form-floating">
-        <select class="form-control" id="rich-title-shape"
-          title="_#(js:Auto follows the Driver: up above zero, down below zero, flat at zero or with no number.)"
-          (change)="setShape($any($event.target).value)">
-          @for (shape of shapes; track shape.value) {
-            <option [value]="shape.value" [selected]="run.shape === shape.value">{{shape.label}}</option>
-          }
-        </select>
-        <label for="rich-title-shape"
-          title="_#(js:Auto follows the Driver: up above zero, down below zero, flat at zero or with no number.)">_#(js:Shape)</label>
-      </div>
-    </div>
-    @if (isInfo) {
-      <div class="shell-form-row--field">
-        <label class="form-label" for="rich-title-tooltip">_#(js:Tooltip)</label>
-        <div class="d-flex gap-1 align-items-start">
-          <textarea class="form-control" id="rich-title-tooltip" rows="3"
-            [value]="run.tooltip == null ? '' : run.tooltip"
-            (input)="setTooltip($any($event.target).value)"></textarea>
-          <button type="button" class="btn btn-default btn-sm" id="rich-title-tooltip-expression"
-            title="_#(js:Expression)" aria-label="_#(js:Expression)" (click)="editTooltip()">
-            <i class="formula-edit-icon icon-size-medium" aria-hidden="true"></i>
-          </button>
-        </div>
-        <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'TOOLTIP'}"></ng-container>
-        <ng-container [ngTemplateOutlet]="traps" [ngTemplateOutletContext]="{$implicit: run.tooltip}"></ng-container>
-      </div>
-    }
-  }
-  @else {
-    <div class="shell-form-row--field">
-      <div class="form-floating">
-        <dynamic-combo-box #valueBox id="rich-title-value" [editable]="true"
-          [variables]="variableValues"
-          [vsId]="vsId" [assemblyName]="objectId" [isCondition]="true"
-          [columnTreeRoot]="scriptTreeModel?.columnTree"
-          [functionTreeRoot]="scriptTreeModel?.functionTree"
-          [operatorTreeRoot]="scriptTreeModel?.operatorTree"
-          [scriptDefinitions]="scriptTreeModel?.scriptDefinitions"
-          ariaLabelledby="rich-title-value-label"
-          [value]="run.value" (valueChange)="setValue($event)">
-        </dynamic-combo-box>
-        <label id="rich-title-value-label">_#(js:Value)</label>
-      </div>
-      <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'VALUE'}"></ng-container>
-      @let note = pointer;
-      @if (note) {
-        <div class="rich-title-field-note rich-title-pointer-note small" role="note">
-          <span class="rich-title-warn-glyph" aria-hidden="true"></span>
-          <span>
-            <span class="rich-title-pointer-text">{{pointerText(note)}}</span>
-            @if (note.kind === 'pointer') {
-              <span class="rich-title-pointer-auto d-block">_#(js:For a direction that follows the data, use an Auto symbol.)</span>
-            }
-            @if (note.badgeNote) {
-              <span class="rich-title-pointer-badge d-block">_#(js:A badge's leading symbol always comes first.)</span>
-            }
-            @if (note.capped) {
-              <span class="rich-title-pointer-cap d-block">{{capText}}</span>
-            }
-            @else if (note.action) {
-              <button type="button" class="btn btn-link btn-sm rich-title-pointer-fix"
-                (click)="fixPointer()">{{pointerButton(note)}}</button>
-            }
-          </span>
-        </div>
-      }
-      <ng-container [ngTemplateOutlet]="traps" [ngTemplateOutletContext]="{$implicit: run.value}"></ng-container>
-      <ng-container [ngTemplateOutlet]="links" [ngTemplateOutletContext]="{$implicit: 'value'}"></ng-container>
-    </div>
-    <div class="shell-form-row--field">
-      <div class="form-floating">
-        <input type="text" class="form-control" id="rich-title-null-text"
-          title="_#(js:Shown in place of a missing value. Leave blank to show a dash.)"
-          [value]="run.nullText == null ? '' : run.nullText"
-          (input)="setNullText($any($event.target).value)">
-        <label for="rich-title-null-text"
-          title="_#(js:Shown in place of a missing value. Leave blank to show a dash.)">_#(js:When empty)</label>
-      </div>
-      <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'NULL_TEXT'}"></ng-container>
-    </div>
-    <div class="shell-form-row--field">
-      <div class="form-floating">
-        <select class="form-control" id="rich-title-format-mode"
-          (change)="setFormatMode($any($event.target).value)">
-          <option value="none" [selected]="!run.format">_#(js:None)</option>
-          <option value="format" [selected]="!!run.format">_#(js:Format)</option>
-        </select>
-        <label for="rich-title-format-mode">_#(js:Format)</label>
-      </div>
-      @if (run.format) {
-        <formatting-pane [formatModel]="run.format" [vsId]="vsId"
-          [variableValues]="variableValues" (onApply)="changed.emit()"
-          (click)="changed.emit()" (change)="changed.emit()">
-        </formatting-pane>
-      }
-    </div>
-    <div class="shell-form-row--field">
-      <div class="form-floating">
-        <select class="form-control" id="rich-title-font-mode"
-          (change)="setFontMode($any($event.target).value)">
-          <option value="inherit" [selected]="!run.font">_#(js:Title font)</option>
-          <option value="custom" [selected]="!!run.font">_#(js:Custom font)</option>
-        </select>
-        <label for="rich-title-font-mode">_#(js:Font)</label>
-      </div>
-      @if (run.font) {
-        @for (owner of [run]; track owner.id) {
-          <font-pane [fontModel]="owner.font" (onFontChange)="changed.emit()"
-            (onApply)="changed.emit()"></font-pane>
-        }
-      }
-      <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'FONT'}"></ng-container>
-    </div>
-  }
-  @if (run.type === 'badge') {
-    <div class="shell-form-row--field">
-      <div class="form-floating">
-        <select class="form-control" id="rich-title-leading"
-          (change)="setShape($any($event.target).value)">
-          <option value="NONE" [selected]="!run.shape">_#(js:None)</option>
-          @for (shape of leadingShapes; track shape.value) {
-            <option [value]="shape.value" [selected]="run.shape === shape.value">{{shape.label}}</option>
-          }
-        </select>
-        <label for="rich-title-leading">_#(js:Leading symbol)</label>
-      </div>
-    </div>
-    @if (showsLeadingDriver(run)) {
+    <div class="rich-title-group" role="group" aria-labelledby="rich-title-group-symbol">
+      <div class="rich-title-group-heading" id="rich-title-group-symbol">_#(js:Symbol)</div>
       <div class="shell-form-row--field">
         <div class="form-floating">
-          <dynamic-combo-box id="rich-title-leading-driver" [editable]="true"
+          <select class="form-control" id="rich-title-shape"
+            title="_#(js:Auto follows the Driver: up above zero, down below zero, flat at zero or with no number.)"
+            (change)="setShape($any($event.target).value)">
+            @for (shape of shapes; track shape.value) {
+              <option [value]="shape.value" [selected]="run.shape === shape.value">{{shape.label}}</option>
+            }
+          </select>
+          <label for="rich-title-shape"
+            title="_#(js:Auto follows the Driver: up above zero, down below zero, flat at zero or with no number.)">_#(js:Shape)</label>
+        </div>
+      </div>
+      @if (run.shape === 'AUTO') {
+        <div class="rich-title-kids">
+          <div class="rich-title-why small" id="rich-title-auto-note">_#(js:Auto follows the Driver: up above zero, down below zero, flat at zero or with no number.)</div>
+        </div>
+      }
+      @else if (isInfo) {
+        <div class="rich-title-kids">
+          <div class="shell-form-row--field">
+            <label class="form-label" for="rich-title-tooltip">_#(js:Tooltip)</label>
+            <div class="d-flex gap-1 align-items-start">
+              <textarea class="form-control" id="rich-title-tooltip" rows="3"
+                [value]="run.tooltip == null ? '' : run.tooltip"
+                (input)="setTooltip($any($event.target).value)"></textarea>
+              <button type="button" class="btn btn-default btn-sm" id="rich-title-tooltip-expression"
+                title="_#(js:Expression)" aria-label="_#(js:Expression)" (click)="editTooltip()">
+                <i class="formula-edit-icon icon-size-medium" aria-hidden="true"></i>
+              </button>
+            </div>
+            <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'TOOLTIP'}"></ng-container>
+            <ng-container [ngTemplateOutlet]="traps" [ngTemplateOutletContext]="{$implicit: run.tooltip}"></ng-container>
+          </div>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="rich-title-footnote"
+              title="_#(js:Exports and prints can't show an info symbol's tooltip, so its text is added as a note under the chart.)"
+              [checked]="!!draft.infoFootnote" (change)="setInfoFootnote($any($event.target).checked)">
+            <label class="form-check-label" for="rich-title-footnote"
+              title="_#(js:Exports and prints can't show an info symbol's tooltip, so its text is added as a note under the chart.)">_#(js:Export info text as footnote)</label>
+          </div>
+          <div class="rich-title-why small" id="rich-title-footnote-note">_#(js:Applies to every info symbol in this title.)</div>
+        </div>
+      }
+      <div class="shell-form-row--field">
+        <div class="form-floating">
+          <select class="form-control" id="rich-title-size-mode"
+            (change)="setSizeMode($any($event.target).value)">
+            <option value="title" [selected]="!run.font">_#(js:Title size)</option>
+            <option value="pixels" [selected]="!!run.font">_#(js:Pixels)</option>
+          </select>
+          <label for="rich-title-size-mode">_#(js:Size)</label>
+        </div>
+      </div>
+      @if (run.font) {
+        <div class="rich-title-kids">
+          <input type="number" class="form-control" id="rich-title-size" min="1" max="999" step="1"
+            aria-label="_#(js:Size in pixels)" [value]="run.font.fontSize"
+            (input)="setSize($any($event.target))" (change)="commitSize($any($event.target))"
+            (blur)="commitSize($any($event.target))">
+        </div>
+      }
+    </div>
+  }
+  @else {
+    <div class="rich-title-group" role="group" aria-labelledby="rich-title-group-content">
+      <div class="rich-title-group-heading" id="rich-title-group-content">_#(js:Content)</div>
+      <div class="shell-form-row--field">
+        <div class="form-floating">
+          <dynamic-combo-box #valueBox id="rich-title-value" [editable]="true"
             [variables]="variableValues"
             [vsId]="vsId" [assemblyName]="objectId" [isCondition]="true"
             [columnTreeRoot]="scriptTreeModel?.columnTree"
             [functionTreeRoot]="scriptTreeModel?.functionTree"
             [operatorTreeRoot]="scriptTreeModel?.operatorTree"
             [scriptDefinitions]="scriptTreeModel?.scriptDefinitions"
-            [value]="run.leadingDriver == null ? '' : run.leadingDriver"
-            tooltip="_#(js:The number the leading Auto symbol follows: up above zero, down below zero, flat at zero or with no number.)"
-            ariaLabelledby="rich-title-leading-driver-label"
-            (valueChange)="setLeadingDriver($event)">
+            ariaLabelledby="rich-title-value-label"
+            [value]="run.value" (valueChange)="setValue($event)">
           </dynamic-combo-box>
-          <label id="rich-title-leading-driver-label" title="_#(js:The number the leading Auto symbol follows: up above zero, down below zero, flat at zero or with no number.)">_#(js:Driven by)</label>
+          <label id="rich-title-value-label">_#(js:Value)</label>
         </div>
-        <small class="form-text text-muted">_#(js:Empty means the badge's driver.)</small>
-        <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'LEADING_DRIVER'}"></ng-container>
-        <ng-container [ngTemplateOutlet]="traps" [ngTemplateOutletContext]="{$implicit: run.leadingDriver}"></ng-container>
-        <ng-container [ngTemplateOutlet]="links" [ngTemplateOutletContext]="{$implicit: 'leadingDriver'}"></ng-container>
+        <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'VALUE'}"></ng-container>
+        @let note = pointer;
+        @if (note) {
+          <div class="rich-title-field-note rich-title-pointer-note small" role="note">
+            <span class="rich-title-warn-glyph" aria-hidden="true"></span>
+            <span>
+              <span class="rich-title-pointer-text">{{pointerText(note)}}</span>
+              @if (note.kind === 'pointer') {
+                <span class="rich-title-pointer-auto d-block">_#(js:For a direction that follows the data, use an Auto symbol.)</span>
+              }
+              @if (note.badgeNote) {
+                <span class="rich-title-pointer-badge d-block">_#(js:A badge's leading symbol always comes first.)</span>
+              }
+              @if (note.capped) {
+                <span class="rich-title-pointer-cap d-block">{{capText}}</span>
+              }
+              @else if (note.action) {
+                <button type="button" class="btn btn-link btn-sm rich-title-pointer-fix"
+                  (click)="fixPointer()">{{pointerButton(note)}}</button>
+              }
+            </span>
+          </div>
+        }
+        <ng-container [ngTemplateOutlet]="traps" [ngTemplateOutletContext]="{$implicit: run.value}"></ng-container>
+        <ng-container [ngTemplateOutlet]="links" [ngTemplateOutletContext]="{$implicit: 'value'}"></ng-container>
       </div>
-    }
-  }
-  @if (!isInfo && showsDriver(run)) {
-    <div class="shell-form-row--field">
-      <div class="form-floating">
-        <dynamic-combo-box #driverBox id="rich-title-driver" [editable]="true"
-          [variables]="variableValues"
-          [vsId]="vsId" [assemblyName]="objectId" [isCondition]="true"
-          [columnTreeRoot]="scriptTreeModel?.columnTree"
-          [functionTreeRoot]="scriptTreeModel?.functionTree"
-          [operatorTreeRoot]="scriptTreeModel?.operatorTree"
-          [scriptDefinitions]="scriptTreeModel?.scriptDefinitions"
-          [value]="run.driver == null ? '' : run.driver"
-          tooltip="_#(js:The number that highlight rules, Hide when empty and Auto symbols check, so the run can react to a value it doesn't show.)"
-          ariaLabelledby="rich-title-driver-label"
-          (valueChange)="setDriver($event)">
-        </dynamic-combo-box>
-        <label id="rich-title-driver-label" title="_#(js:The number that highlight rules, Hide when empty and Auto symbols check, so the run can react to a value it doesn't show.)">_#(js:richTitle.driver)</label>
+      <div class="rich-title-kids">
+        <div class="shell-form-row--field">
+          <div class="form-floating">
+            <input type="text" class="form-control" id="rich-title-null-text"
+              title="_#(js:Shown in place of a missing value. Leave blank to show a dash.)"
+              [value]="run.nullText == null ? '' : run.nullText"
+              (input)="setNullText($any($event.target).value)">
+            <label for="rich-title-null-text"
+              title="_#(js:Shown in place of a missing value. Leave blank to show a dash.)">_#(js:If the value is missing, show)</label>
+          </div>
+          <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'NULL_TEXT'}"></ng-container>
+        </div>
       </div>
-      <small class="form-text text-muted">{{driverNote}}</small>
-      <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'DRIVER'}"></ng-container>
-      <ng-container [ngTemplateOutlet]="traps" [ngTemplateOutletContext]="{$implicit: run.driver}"></ng-container>
-      <ng-container [ngTemplateOutlet]="links" [ngTemplateOutletContext]="{$implicit: 'driver'}"></ng-container>
+      <div class="shell-form-row--field">
+        <div class="form-floating">
+          <select class="form-control" id="rich-title-format-mode"
+            (change)="setFormatMode($any($event.target).value)">
+            <option value="none" [selected]="!run.format">_#(js:None)</option>
+            <option value="format" [selected]="!!run.format">_#(js:Format)</option>
+          </select>
+          <label for="rich-title-format-mode">_#(js:Format)</label>
+        </div>
+      </div>
+      @if (run.format) {
+        <div class="rich-title-kids">
+          <formatting-pane [formatModel]="run.format" [vsId]="vsId"
+            [variableValues]="variableValues" (onApply)="changed.emit()"
+            (click)="changed.emit()" (change)="changed.emit()">
+          </formatting-pane>
+        </div>
+      }
+      <div class="shell-form-row--field">
+        <div class="form-floating">
+          <select class="form-control" id="rich-title-font-mode"
+            (change)="setFontMode($any($event.target).value)">
+            <option value="inherit" [selected]="!run.font">_#(js:Title font)</option>
+            <option value="custom" [selected]="!!run.font">_#(js:Custom font)</option>
+          </select>
+          <label for="rich-title-font-mode">_#(js:Font)</label>
+        </div>
+        @if (!run.font) {
+          <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'FONT'}"></ng-container>
+        }
+      </div>
+      @if (run.font) {
+        <div class="rich-title-kids">
+          @for (owner of [run]; track owner.id) {
+            <font-pane [fontModel]="owner.font" (onFontChange)="changed.emit()"
+              (onApply)="changed.emit()"></font-pane>
+          }
+          <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'FONT'}"></ng-container>
+        </div>
+      }
     </div>
   }
   @if (run.type === 'badge') {
-    <div class="shell-form-row--field">
-      <div class="form-floating">
-        <select class="form-control" id="rich-title-polarity"
-          title="_#(js:Whether a rise is good or bad. Choosing one sets up Better and Worse highlight rules that colour the badge.)"
-          (change)="setPolarity($any($event.target))">
-          <option value="NONE" [selected]="!run.polarity">_#(js:None)</option>
-          <option value="HIGHER_BETTER" [selected]="run.polarity === 'HIGHER_BETTER'">_#(js:Higher is better)</option>
-          <option value="HIGHER_WORSE" [selected]="run.polarity === 'HIGHER_WORSE'">_#(js:Higher is worse)</option>
-        </select>
-        <label for="rich-title-polarity"
-          title="_#(js:Whether a rise is good or bad. Choosing one sets up Better and Worse highlight rules that colour the badge.)">_#(js:Polarity)</label>
+    <div class="rich-title-group" role="group" aria-labelledby="rich-title-group-leading">
+      <div class="rich-title-group-heading" id="rich-title-group-leading">_#(js:Leading symbol)</div>
+      <div class="shell-form-row--field">
+        <div class="form-floating">
+          <select class="form-control" id="rich-title-leading"
+            (change)="setShape($any($event.target).value)">
+            <option value="NONE" [selected]="!run.shape">_#(js:None)</option>
+            @for (shape of leadingShapes; track shape.value) {
+              <option [value]="shape.value" [selected]="run.shape === shape.value">{{shape.label}}</option>
+            }
+          </select>
+          <label for="rich-title-leading">_#(js:Shape)</label>
+        </div>
       </div>
-    </div>
-  }
-  @if (run.type === 'symbol') {
-    <div class="shell-form-row--field">
-      <div class="form-floating">
-        <select class="form-control" id="rich-title-size-mode"
-          (change)="setSizeMode($any($event.target).value)">
-          <option value="title" [selected]="!run.font">_#(js:Title size)</option>
-          <option value="pixels" [selected]="!!run.font">_#(js:Pixels)</option>
-        </select>
-        <label for="rich-title-size-mode">_#(js:Size)</label>
-      </div>
-      @if (run.font) {
-        <input type="number" class="form-control mt-1" id="rich-title-size" min="1" max="999" step="1"
-          aria-label="_#(js:Size in pixels)" [value]="run.font.fontSize"
-          (input)="setSize($any($event.target))" (change)="commitSize($any($event.target))"
-          (blur)="commitSize($any($event.target))">
+      @if (showsLeadingDriver(run)) {
+        <div class="rich-title-kids">
+          <div class="shell-form-row--field">
+            <div class="form-floating">
+              <dynamic-combo-box id="rich-title-leading-driver" [editable]="true"
+                [variables]="variableValues"
+                [vsId]="vsId" [assemblyName]="objectId" [isCondition]="true"
+                [columnTreeRoot]="scriptTreeModel?.columnTree"
+                [functionTreeRoot]="scriptTreeModel?.functionTree"
+                [operatorTreeRoot]="scriptTreeModel?.operatorTree"
+                [scriptDefinitions]="scriptTreeModel?.scriptDefinitions"
+                [value]="run.leadingDriver == null ? '' : run.leadingDriver"
+                tooltip="_#(js:The number the leading Auto symbol follows: up above zero, down below zero, flat at zero or with no number.)"
+                ariaLabelledby="rich-title-leading-driver-label"
+                (valueChange)="setLeadingDriver($event)">
+              </dynamic-combo-box>
+              <label id="rich-title-leading-driver-label" title="_#(js:The number the leading Auto symbol follows: up above zero, down below zero, flat at zero or with no number.)">_#(js:Follows)</label>
+            </div>
+            <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'LEADING_DRIVER'}"></ng-container>
+            <ng-container [ngTemplateOutlet]="traps" [ngTemplateOutletContext]="{$implicit: run.leadingDriver}"></ng-container>
+            <ng-container [ngTemplateOutlet]="links" [ngTemplateOutletContext]="{$implicit: 'leadingDriver'}"></ng-container>
+          </div>
+        </div>
       }
     </div>
   }
-  <div class="shell-form-row--field">
-    <label class="form-label">_#(js:Colour)</label>
-    @if (run.type === 'badge') {
-      <rich-title-badge-color-field [background]="run.background" [foreground]="run.foreground"
-        label="_#(js:Colour)" [tones]="tones" [dark]="dark" [inherited]="inheritedInk"
-        (colorsChange)="setBadgeColors($event)">
-      </rich-title-badge-color-field>
-    }
-    @else {
-      <rich-title-color-field [color]="run.foreground" nullLabel="_#(js:Inherit)"
-        nullTitle="_#(js:Uses the cell box's text colour if it has one, otherwise the title's text colour.)"
-        label="_#(js:Colour)" [role]="'text'" [tones]="tones" [series]="series"
-        [darkLook]="dark" [inherited]="inheritedInk" (colorChange)="setColor($event)">
-      </rich-title-color-field>
-      @if (showsAddDot) {
-        <button type="button" class="btn btn-link btn-sm p-0 mt-1" id="rich-title-add-dot"
-          (click)="addDot()">_#(js:Add a dot before it)</button>
-        @if (dotCapNote) {
-          <div class="rich-title-add-dot-cap small text-danger">{{dotCapNote}}</div>
+  @if (!isInfo) {
+    <div class="rich-title-group" role="group" aria-labelledby="rich-title-group-checks">
+      <div class="rich-title-group-heading" id="rich-title-group-checks">_#(js:Data checks)</div>
+      @if (showsDriver(run)) {
+        <div class="shell-form-row--field">
+          <div class="form-floating">
+            <dynamic-combo-box #driverBox id="rich-title-driver" [editable]="true"
+              [variables]="variableValues"
+              [vsId]="vsId" [assemblyName]="objectId" [isCondition]="true"
+              [columnTreeRoot]="scriptTreeModel?.columnTree"
+              [functionTreeRoot]="scriptTreeModel?.functionTree"
+              [operatorTreeRoot]="scriptTreeModel?.operatorTree"
+              [scriptDefinitions]="scriptTreeModel?.scriptDefinitions"
+              [value]="run.driver == null ? '' : run.driver"
+              tooltip="_#(js:The number that highlight rules, Hide when empty and Auto symbols check, so the run can react to a value it doesn't show.)"
+              ariaLabelledby="rich-title-driver-label"
+              (valueChange)="setDriver($event)">
+            </dynamic-combo-box>
+            <label id="rich-title-driver-label" title="_#(js:The number that highlight rules, Hide when empty and Auto symbols check, so the run can react to a value it doesn't show.)">_#(js:richTitle.driver)</label>
+          </div>
+          <small class="form-text text-muted">{{driverNote}}</small>
+          <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'DRIVER'}"></ng-container>
+          <ng-container [ngTemplateOutlet]="traps" [ngTemplateOutletContext]="{$implicit: run.driver}"></ng-container>
+          <ng-container [ngTemplateOutlet]="links" [ngTemplateOutletContext]="{$implicit: 'driver'}"></ng-container>
+        </div>
+      }
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" id="rich-title-hide-empty"
+          title="_#(js:Hides the run when its Driver, or its value if there is no Driver, is missing, NaN or infinite. A line or cell left empty takes no space.)"
+          [checked]="run.hideWhenEmpty" (change)="setHideWhenEmpty($any($event.target).checked)">
+        <label class="form-check-label" for="rich-title-hide-empty"
+          title="_#(js:Hides the run when its Driver, or its value if there is no Driver, is missing, NaN or infinite. A line or cell left empty takes no space.)">_#(js:Hide when empty)</label>
+      </div>
+      @if (run.type === 'badge') {
+        <div class="shell-form-row--field">
+          <div class="form-floating">
+            <select class="form-control" id="rich-title-polarity"
+              title="_#(js:Whether a rise is good or bad. Choosing one sets up Better and Worse highlight rules that colour the badge.)"
+              (change)="setPolarity($any($event.target))">
+              <option value="NONE" [selected]="!run.polarity">_#(js:None)</option>
+              <option value="HIGHER_BETTER" [selected]="run.polarity === 'HIGHER_BETTER'">_#(js:Higher is better)</option>
+              <option value="HIGHER_WORSE" [selected]="run.polarity === 'HIGHER_WORSE'">_#(js:Higher is worse)</option>
+            </select>
+            <label for="rich-title-polarity"
+              title="_#(js:Whether a rise is good or bad. Choosing one sets up Better and Worse highlight rules that colour the badge.)">_#(js:Polarity)</label>
+          </div>
+        </div>
+      }
+    </div>
+  }
+  <div class="rich-title-group">
+    <div class="rich-title-group-heading" id="rich-title-group-colour" aria-hidden="true">_#(js:Colour)</div>
+    <div class="shell-form-row--field">
+      @if (run.type === 'badge') {
+        <rich-title-badge-color-field [background]="run.background" [foreground]="run.foreground"
+          label="_#(js:Colour)" [tones]="tones" [dark]="dark" [inherited]="inheritedInk"
+          (colorsChange)="setBadgeColors($event)">
+        </rich-title-badge-color-field>
+      }
+      @else {
+        <rich-title-color-field [color]="run.foreground" nullLabel="_#(js:Inherit)"
+          nullTitle="_#(js:Uses the cell box's text colour if it has one, otherwise the title's text colour.)"
+          label="_#(js:Colour)" [role]="'text'" [tones]="tones" [series]="series"
+          [darkLook]="dark" [inherited]="inheritedInk" (colorChange)="setColor($event)">
+        </rich-title-color-field>
+        @if (showsAddDot) {
+          <button type="button" class="btn btn-link btn-sm p-0 mt-1" id="rich-title-add-dot"
+            (click)="addDot()">_#(js:Add a dot before it)</button>
+          @if (dotCapNote) {
+            <div class="rich-title-add-dot-cap small text-danger">{{dotCapNote}}</div>
+          }
         }
       }
-    }
+    </div>
   </div>
-  <div class="shell-form-row--field">
-    <div class="form-floating">
-      <select class="form-control" id="rich-title-column"
-        (change)="setColumn($any($event.target))">
-        @for (option of columns; track option.index) {
-          <option [value]="option.index" [disabled]="option.disabled"
-            [selected]="option.index === cell.col">{{option.label}}</option>
-        }
-      </select>
-      <label for="rich-title-column">_#(js:Column)</label>
+  <div class="rich-title-group" role="group" aria-labelledby="rich-title-group-place">
+    <div class="rich-title-group-heading" id="rich-title-group-place">_#(js:Place in title)</div>
+    <div class="shell-form-row--field">
+      <div class="form-floating">
+        <select class="form-control" id="rich-title-column"
+          (change)="setColumn($any($event.target))">
+          @for (option of columns; track option.index) {
+            <option [value]="option.index" [disabled]="option.disabled"
+              [selected]="option.index === cell.col">{{option.label}}</option>
+          }
+        </select>
+        <label for="rich-title-column">_#(js:Column)</label>
+      </div>
     </div>
+    <div class="form-check">
+      <input class="form-check-input" type="checkbox" id="rich-title-break"
+        title="_#(js:Puts this run and the runs after it on the next line of the same cell.)"
+        [checked]="run.breakBefore" (change)="setBreakBefore($any($event.target).checked)">
+      <label class="form-check-label" for="rich-title-break"
+        title="_#(js:Puts this run and the runs after it on the next line of the same cell.)">_#(js:Start a new line)</label>
+    </div>
+    @if (run.type === 'text') {
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" id="rich-title-value-run"
+          title="_#(js:For a key number. In a narrow Fill column, text after this run is cut first. Then the run shrinks, but not below the title font size, and a number of 1,000 or more takes a short form such as 4.82M.)"
+          [checked]="!!run.valueRun" [disabled]="!valueRunApplies"
+          (change)="setValueRun($any($event.target).checked)">
+        <label class="form-check-label" for="rich-title-value-run"
+          title="_#(js:For a key number. In a narrow Fill column, text after this run is cut first. Then the run shrinks, but not below the title font size, and a number of 1,000 or more takes a short form such as 4.82M.)">_#(js:Shrink when narrow, never cut off)</label>
+        @if (!valueRunApplies) {
+          <div class="rich-title-why small" id="rich-title-value-run-why">_#(js:Only works in a Fill column.)</div>
+        }
+      </div>
+    }
   </div>
   @if (run.type === 'badge') {
     <div class="form-check">
@@ -330,29 +401,4 @@
     </div>
     <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'STATE_WORD'}"></ng-container>
   }
-  @if (run.type === 'text') {
-    <div class="form-check">
-      <input class="form-check-input" type="checkbox" id="rich-title-value-run"
-        title="_#(js:For a key number. In a narrow Fill column, text after this run is cut first. Then the run shrinks, but not below the title font size, and a number of 1,000 or more takes a short form such as 4.82M.)"
-        [checked]="!!run.valueRun" (change)="setValueRun($any($event.target).checked)">
-      <label class="form-check-label" for="rich-title-value-run"
-        title="_#(js:For a key number. In a narrow Fill column, text after this run is cut first. Then the run shrinks, but not below the title font size, and a number of 1,000 or more takes a short form such as 4.82M.)">_#(js:Shrink when narrow, never cut off)</label>
-    </div>
-  }
-  @if (!isInfo) {
-    <div class="form-check">
-      <input class="form-check-input" type="checkbox" id="rich-title-hide-empty"
-        title="_#(js:Hides the run when its Driver, or its value if there is no Driver, is missing, NaN or infinite. A line or cell left empty takes no space.)"
-        [checked]="run.hideWhenEmpty" (change)="setHideWhenEmpty($any($event.target).checked)">
-      <label class="form-check-label" for="rich-title-hide-empty"
-        title="_#(js:Hides the run when its Driver, or its value if there is no Driver, is missing, NaN or infinite. A line or cell left empty takes no space.)">_#(js:Hide when empty)</label>
-    </div>
-  }
-  <div class="form-check">
-    <input class="form-check-input" type="checkbox" id="rich-title-break"
-      title="_#(js:Puts this run and the runs after it on the next line of the same cell.)"
-      [checked]="run.breakBefore" (change)="setBreakBefore($any($event.target).checked)">
-    <label class="form-check-label" for="rich-title-break"
-      title="_#(js:Puts this run and the runs after it on the next line of the same cell.)">_#(js:Start a new line)</label>
-  </div>
 </div>

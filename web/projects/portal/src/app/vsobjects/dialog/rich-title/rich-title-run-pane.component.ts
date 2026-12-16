@@ -42,7 +42,7 @@ import {
 } from "./rich-title-rule-ops";
 import {
    capMessage, convertRun, coveringCell, insertSeriesDot, isInfoSymbol, isSeriesColor,
-   moveRunToColumn, RICH_TITLE_CAPS, showsSeriesDot
+   moveRunToColumn, RICH_TITLE_CAPS, showsSeriesDot, spansFillColumn
 } from "./rich-title-draft-ops";
 import { BadgeColors, RichTitleBadgeColorField } from "./rich-title-badge-color-field.component";
 import {
@@ -72,7 +72,9 @@ export interface RunColumnOption {
 @Component({
    selector: "rich-title-run-pane",
    templateUrl: "rich-title-run-pane.component.html",
-   styleUrls: ["rich-title-warning-line.scss", "rich-title-run-pane.component.scss"],
+   styleUrls: [
+      "rich-title-warning-line.scss", "rich-title-groups.scss", "rich-title-run-pane.component.scss"
+   ],
    imports: [
       DynamicComboBox, FontPane, FormattingPane, NgTemplateOutlet, RichTitleColorField,
       RichTitleBadgeColorField
@@ -158,6 +160,11 @@ export class RichTitleRunPane {
 
       return this.run.hideWhenEmpty && !isSeriesColor(this.run.foreground) ?
          "_#(js:Empty hides the symbol.)" : "_#(js:Empty means no change.)";
+   }
+
+   // a value run shrinks only where a Fill column gives way
+   get valueRunApplies(): boolean {
+      return spansFillColumn(this.draft, this.cell);
    }
 
    get showsAddDot(): boolean {
@@ -308,6 +315,12 @@ export class RichTitleRunPane {
 
    setStateWord(on: boolean): void {
       this.run.showStateWord = on;
+      this.changed.emit();
+   }
+
+   // one setting for every info symbol in the title
+   setInfoFootnote(on: boolean): void {
+      this.draft.infoFootnote = on;
       this.changed.emit();
    }
 

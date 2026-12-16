@@ -1,0 +1,62 @@
+// a band naming the scope of the settings under it
+.rich-title-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--inet-space-2);
+  padding: var(--inet-space-1) var(--inet-space-2);
+  margin: var(--inet-space-4) 0 var(--inet-space-2);
+  background: var(--inet-table-heading-bg-color);
+  border-block: 1px solid var(--inet-default-border-color);
+
+  &:first-child {
+    margin-top: 0;
+  }
+}
+
+.rich-title-scope-title {
+  font-weight: 600;
+}
+
+.rich-title-scope-note {
+  color: var(--inet-text-muted-color);
+  font-size: 0.875em;
+}
+
+.rich-title-group {
+  border-top: 1px solid var(--inet-default-border-color);
+  margin-top: var(--inet-space-3);
+  padding-top: var(--inet-space-2);
+}
+
+// as the context menu's group heading
+.rich-title-group-heading {
+  font-size: 0.75em;
+  font-weight: 600;
+  text-transform: uppercase;
+  opacity: 0.6;
+  margin-bottom: var(--inet-space-2);
+}
+
+// the settings a choice reveals, on a rail under it
+.rich-title-kids {
+  margin: calc(-1 * var(--inet-space-1)) 0 var(--inet-space-3) var(--inet-space-2);
+  padding: var(--inet-space-2) 0 0 var(--inet-space-3);
+  border-left: 2px solid var(--inet-default-border-color);
+}
+
+.rich-title-why {
+  color: var(--inet-text-muted-color);
+}
+
+// a reason in a check box's row takes its own line
+.form-check:has(> .rich-title-why) {
+  flex-wrap: wrap;
+}
+
+// lined up with the label: the box is 1em of the row's text, and .small is 0.875em
+.form-check > .rich-title-why,
+.form-check + .rich-title-why {
+  flex-basis: 100%;
+  padding-left: calc(1em / 0.875 + var(--inet-form-check-gap));
+}

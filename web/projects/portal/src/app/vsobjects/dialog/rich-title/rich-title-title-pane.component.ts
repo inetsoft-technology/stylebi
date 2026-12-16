@@ -41,9 +41,4 @@ export class RichTitleTitlePane {
       this.draft.altText = text == null || text.trim() === "" ? null : text;
       this.changed.emit();
    }
-
-   setInfoFootnote(on: boolean): void {
-      this.draft.infoFootnote = on;
-      this.changed.emit();
-   }
 }

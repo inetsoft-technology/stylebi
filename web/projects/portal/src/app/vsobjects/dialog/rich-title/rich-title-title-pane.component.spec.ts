@@ -44,10 +44,6 @@ describe("RichTitleTitlePane", () => {
       return comp.nativeElement.querySelector("#rich-title-alt-text");
    }
 
-   function footnote(): HTMLInputElement {
-      return comp.nativeElement.querySelector("#rich-title-footnote");
-   }
-
    function type(value: string): void {
       sentence().value = value;
       sentence().dispatchEvent(new Event("input"));
@@ -81,11 +77,9 @@ describe("RichTitleTitlePane", () => {
       expect(sentence().labels[0].title).toBe(hint);
    });
 
-   it("the footnote box explains itself on hover", () => {
-      create();
-      const hint = "_#(js:Exports and prints can't show an info symbol's tooltip, so its text is added as a note under the chart.)";
-      expect(footnote().title).toBe(hint);
-      expect(footnote().labels[0].title).toBe(hint);
+   it("hasNoFootnoteBox", () => {
+      create(d => d.infoFootnote = true);
+      expect(comp.nativeElement.querySelector("#rich-title-footnote")).toBeNull();
    });
 
    it("showsTheSpokenSentenceError", () => {
@@ -113,22 +107,5 @@ describe("RichTitleTitlePane", () => {
       type("   ");
       expect(draft.altText).toBeNull();
       expect(changed).toBe(3);
-   });
-
-   it("the footnote box sets infoFootnote", () => {
-      create();
-      expect(footnote().type).toBe("checkbox");
-      expect(footnote().checked).toBe(false);
-      expect(footnote().labels[0].textContent.trim())
-         .toBe("_#(js:Export info text as footnote)");
-      footnote().checked = true;
-      footnote().dispatchEvent(new Event("change"));
-      expect(draft.infoFootnote).toBe(true);
-      footnote().checked = false;
-      footnote().dispatchEvent(new Event("change"));
-      expect(draft.infoFootnote).toBe(false);
-      expect(changed).toBe(2);
-      create(d => d.infoFootnote = true);
-      expect(footnote().checked).toBe(true);
    });
 });
