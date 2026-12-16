@@ -619,6 +619,17 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
          items.push({ id: "drill-filter", icon: "filter-active-icon", tooltip: VSObjectContainer.plainText(object.drillTip) });
       }
 
+      // An enlarged component always shows the way back, nearest the strip. It is a leading item,
+      // so the revealed strip grows leftward and pushes it along instead of covering it.
+      if(model.maxMode && this.hasMaxModeAction(object)) {
+         items.push({
+            id: "exit-max-mode", icon: "contract-icon",
+            tooltip: "_#(js:Back to dashboard) (Esc)",
+            label: "_#(js:Back to dashboard)",
+            actionId: VSObjectContainer.MAX_MODE_ACTIONS[object.objectType]
+         });
+      }
+
       return items;
    }
 
@@ -647,6 +658,30 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
       this.onLeadingItemClick(object, {
          id: "exit-max-mode", actionId: VSObjectContainer.MAX_MODE_ACTIONS[object.objectType]
       } as any);
+   }
+
+   /** The enlarged component that can be returned to the dashboard, or null when none. */
+   public getExitableMaxModeObject(): VSObjectModel | null {
+      const object = this.vsInfo?.vsObjects.find(v => (<any> v).maxMode &&
+         this.hasMaxModeAction(v));
+      return object || null;
+   }
+
+   /**
+    * Returns the enlarged component to the dashboard, for the viewer toolbar's back button and
+    * the Escape key. Returns whether there was a component to return.
+    */
+   public exitActiveMaxMode(): boolean {
+      const object = this.getExitableMaxModeObject();
+
+      if(!object) {
+         return false;
+      }
+
+      this.onLeadingItemClick(object, {
+         id: "exit-max-mode", actionId: VSObjectContainer.MAX_MODE_ACTIONS[object.objectType]
+      } as any);
+      return true;
    }
 
    public onLeadingItemClick(object: VSObjectModel, item: MiniToolbarLeadingItem): void {
