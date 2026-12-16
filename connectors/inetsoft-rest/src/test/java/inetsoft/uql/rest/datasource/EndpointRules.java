@@ -117,7 +117,12 @@ final class EndpointRules {
       Map<String, Boolean> requiredByName = new LinkedHashMap<>();
 
       for(TemplateComponent variable : variables(new SuffixTemplate(suffix))) {
-         requiredByName.merge(variable.getValue(), variable.isRequired(), Boolean::logicalOr);
+         // getQuery() keeps only the last component of a repeated query parameter, while
+         // build() emits every occurrence (Bug #81804), so a required earlier one is read
+         // from the template text
+         boolean required = variable.isRequired() ||
+            suffix.contains("{" + variable.getValue() + "}");
+         requiredByName.merge(variable.getValue(), required, Boolean::logicalOr);
       }
 
       for(Map.Entry<String, Boolean> variable : requiredByName.entrySet()) {

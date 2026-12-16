@@ -171,12 +171,18 @@ public abstract class AbstractChartBindingScriptable extends PropertyScriptable 
          addFunctionProperty(getClass(), "isDiscrete", siparams);
 
          // group
-         addFunctionProperty(getClass(), "setTopN", siiparams);
-         addFunctionProperty(getClass(), "getTopN", siparams);
-         addFunctionProperty(getClass(), "setTopNSummaryCol", ssiparams);
-         addFunctionProperty(getClass(), "getTopNSummaryCol", siparams);
-         addFunctionProperty(getClass(), "setTopNReverse", sbiparams);
-         addFunctionProperty(getClass(), "isTopNReverse", siparams);
+         // strict arity: a wrong-count call (e.g. the 1-arg setTopNReverse(true) that
+         // Rhino-parity padding would otherwise silently turn into
+         // setTopNReverse("true", false, 0), a no-op on a bogus "true"-named field) must
+         // be rejected with a clear error naming the expected signature, not padded.
+         // The trailing type is optional, as documented (setTopNReverse(col, bool),
+         // setTopN(col, n), getTopN(col)): an omitted type is 0, any shelf (Bug #76862).
+         addFunctionProperty(getClass(), "setTopN", 2, siiparams);
+         addFunctionProperty(getClass(), "getTopN", 1, siparams);
+         addFunctionProperty(getClass(), "setTopNSummaryCol", 2, ssiparams);
+         addFunctionProperty(getClass(), "getTopNSummaryCol", 1, siparams);
+         addFunctionProperty(getClass(), "setTopNReverse", 2, sbiparams);
+         addFunctionProperty(getClass(), "isTopNReverse", 1, siparams);
          addFunctionProperty(getClass(), "setColumnOrder", siooparams);
          addFunctionProperty(getClass(), "getColumnOrder", siparams);
          addFunctionProperty(getClass(), "setGroupOrder", siiparams);
@@ -1275,6 +1281,7 @@ public abstract class AbstractChartBindingScriptable extends PropertyScriptable 
     * @param type the field column type
     */
    public void setTopN(String field, int n, int type) {
+      requireTopNField("setTopN", field);
       DataRef ref = createDataRef(field);
 
       if(type == ChartConstants.AESTHETIC_COLOR ||
@@ -1287,7 +1294,7 @@ public abstract class AbstractChartBindingScriptable extends PropertyScriptable 
          }
       }
       else if(type == ChartConstants.BINDING_FIELD) {
-         XDimensionRef[] flds = getInfo().getAllDimensions(ref, false);
+         XDimensionRef[] flds = getBindingDimensions("setTopN", field, ref);
          setBindingTopN(field, flds, n);
       }
       else {
@@ -1331,6 +1338,7 @@ public abstract class AbstractChartBindingScriptable extends PropertyScriptable 
     * @return the top n if exists, <code>0</code> otherwise
     */
    public int getTopN(String field, int type) {
+      requireTopNField("getTopN", field);
       DataRef ref = createDataRef(field);
 
       if(type == ChartConstants.AESTHETIC_COLOR ||
@@ -1385,6 +1393,7 @@ public abstract class AbstractChartBindingScriptable extends PropertyScriptable 
     * @param type the field column type
     */
    public void setTopNSummaryCol(String field, String sumfield, int type) {
+      requireTopNField("setTopNSummaryCol", field);
       DataRef ref = createDataRef(field);
 
       if(type == ChartConstants.AESTHETIC_COLOR ||
@@ -1397,7 +1406,7 @@ public abstract class AbstractChartBindingScriptable extends PropertyScriptable 
          }
       }
       else if(type == ChartConstants.BINDING_FIELD) {
-         XDimensionRef[] flds = getInfo().getAllDimensions(ref, false);
+         XDimensionRef[] flds = getBindingDimensions("setTopNSummaryCol", field, ref);
          setBindingTopNSummaryCol(field, flds, sumfield);
       }
       else {
@@ -1444,6 +1453,7 @@ public abstract class AbstractChartBindingScriptable extends PropertyScriptable 
     * @return the summary column if exists, <code>null</code> otherwise
     */
    public String getTopNSummaryCol(String field, int type) {
+      requireTopNField("getTopNSummaryCol", field);
       DataRef ref = createDataRef(field);
 
       if(type == ChartConstants.AESTHETIC_COLOR ||
@@ -1498,6 +1508,7 @@ public abstract class AbstractChartBindingScriptable extends PropertyScriptable 
     * @param type the field column type
     */
    public void setTopNReverse(String field, boolean reserve, int type) {
+      requireTopNField("setTopNReverse", field);
       DataRef ref = createDataRef(field);
 
       if(type == ChartConstants.AESTHETIC_COLOR ||
@@ -1510,7 +1521,7 @@ public abstract class AbstractChartBindingScriptable extends PropertyScriptable 
          }
       }
       else if(type == ChartConstants.BINDING_FIELD) {
-         XDimensionRef[] flds = getInfo().getAllDimensions(ref, false);
+         XDimensionRef[] flds = getBindingDimensions("setTopNReverse", field, ref);
          setBindingTopNReverse(field, flds, reserve);
       }
       else {
@@ -1558,6 +1569,7 @@ public abstract class AbstractChartBindingScriptable extends PropertyScriptable 
     * or not reverse
     */
    public boolean isTopNReverse(String field, int type) {
+      requireTopNField("isTopNReverse", field);
       DataRef ref = createDataRef(field);
 
       if(type == ChartConstants.AESTHETIC_COLOR ||
@@ -2115,6 +2127,45 @@ public abstract class AbstractChartBindingScriptable extends PropertyScriptable 
       }
       else {
          LOG.warn("Geographic column not found: {}", field);
+      }
+   }
+
+   /**
+    * Get the x/y dimensions of a field for a Chart.BINDING_FIELD write. BINDING_FIELD searches
+    * the x and y shelves only, so a write to a field bound only on another shelf (group, path
+    * or aesthetic) would be silently skipped: fail loud instead and name the call that reaches
+    * it (Bug #76862). A field bound nowhere is still left to the caller's warning, and the
+    * getters keep returning their documented not-found value.
+    */
+   private XDimensionRef[] getBindingDimensions(String function, String field, DataRef ref) {
+      XDimensionRef[] flds = getInfo().getAllDimensions(ref, false);
+
+      if(flds == null || flds.length == 0) {
+         XDimensionRef[] others = getInfo().getAllDimensions(ref, true);
+
+         if(others != null && others.length > 0) {
+            throw new BindingFieldShelfException(
+               "bindingInfo." + function + "(): " + field + " is not on the x or y shelf, " +
+               "which is all Chart.BINDING_FIELD searches; omit the type (or pass 0) to " +
+               "reach it on the shelf it is bound to");
+         }
+      }
+
+      return flds;
+   }
+
+   /**
+    * Guard the six bindingInfo TopN/isTopNReverse script functions against a missing
+    * field name, which otherwise reaches createDataRef(null) and NPEs (surfaced to script
+    * authors as an opaque "Failed to invoke script function" error). A blank/omitted field
+    * most commonly means the caller passed too few arguments and GraalJS's Rhino-parity
+    * argument padding silently defaulted the leading String field parameter to null -- see
+    * ScriptFunction#coerce.
+    */
+   private void requireTopNField(String function, String field) {
+      if(field == null || field.isEmpty()) {
+         throw new IllegalArgumentException(
+            "bindingInfo." + function + "(): a field name is required as the first argument");
       }
    }
 

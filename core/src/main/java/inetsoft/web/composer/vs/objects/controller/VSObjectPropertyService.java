@@ -42,10 +42,12 @@ import inetsoft.uql.util.XTableTableNode;
 import inetsoft.uql.util.XUtil;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
+import inetsoft.uql.viewsheet.internal.AssemblyNameRules;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.util.*;
 import inetsoft.util.script.ScriptEnv;
 import inetsoft.util.script.ScriptException;
+import inetsoft.web.binding.controller.LayoutChangeGuard;
 import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
 import inetsoft.web.binding.handler.VSColumnHandler;
 import inetsoft.web.composer.model.vs.*;
@@ -71,6 +73,8 @@ import java.awt.*;
 import java.security.Principal;
 import java.util.*;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -117,12 +121,49 @@ public class VSObjectPropertyService {
                                   CommandDispatcher commandDispatcher, boolean propertyChanged)
       throws Exception
    {
+      editObjectProperty(rvs, info, oldName, newName, linkUri, user, commandDispatcher,
+                         propertyChanged, null);
+   }
+
+   /**
+    * @param expectedRevision the write revision the caller's dialog model was read at, or
+    *                         {@code null} if the caller does not participate in write
+    *                         coordination (every caller but a dialog commit today). When
+    *                         non-null and stale -- something else committed to this viewsheet
+    *                         since the dialog opened -- the edit is refused rather than silently
+    *                         applied over whatever changed. See
+    *                         {@code 2026-08-17-write-coordination-design.md}.
+    */
+   public boolean editObjectProperty(RuntimeViewsheet rvs, VSAssemblyInfo info, String oldName,
+                                     String newName, String linkUri, Principal user,
+                                     CommandDispatcher commandDispatcher, boolean propertyChanged,
+                                     Integer expectedRevision)
+      throws Exception
+   {
       if(rvs == null || rvs.isDisposed()) {
-         return;
+         return false;
+      }
+
+      if(expectedRevision != null && expectedRevision != rvs.getWriteRevision()) {
+         this.coreLifecycleService.sendMessage(
+            Catalog.getCatalog().getString("common.writeConflict", oldName),
+            MessageCommand.Type.ERROR, commandDispatcher);
+         return false;
       }
 
       Viewsheet vs = rvs.getViewsheet();
       Worksheet ws = vs.getBaseWorksheet();
+
+      if(!Tool.equals(oldName, newName) && vs.containsAssembly(newName)) {
+         // Checked before any mutation: the filterID swap and renameAllBindSourceAssemblies below
+         // are not undone when the rename itself is refused. ERROR, not OK, so programmatic
+         // callers that only fail on ERROR do not report the refused rename as a success.
+         this.coreLifecycleService.sendMessage(
+            Catalog.getCatalog().getString("common.renameViewsheetFailed", oldName) +
+            " An assembly named '" + newName + "' already exists.",
+            MessageCommand.Type.ERROR, commandDispatcher);
+         return false;
+      }
 
       if(!Tool.equals(oldName, newName)) {
          // the new name replaces the source of the assemblies bound to this one, and a cube
@@ -130,6 +171,20 @@ public class VSObjectPropertyService {
          // before anything is changed, so a refused rename leaves the viewsheet as it was
          // (Bug #77462)
          queryManagerService.checkCubeTableReadPermission(newName, user);
+         String nameViolation = AssemblyNameRules.violation(newName);
+
+         if(nameViolation != null) {
+            // Same rule as the Composer name field. After the permission check so a denied cube
+            // name is still refused as a SecurityException; before any mutation. ERROR so
+            // programmatic callers do not report the refused rename as a success.
+            this.coreLifecycleService.sendMessage(
+               Catalog.getCatalog().getString("common.renameViewsheetFailed", oldName) +
+               " \"" + newName + "\" is not a valid assembly name (" + nameViolation + "). " +
+               AssemblyNameRules.RULE_TEXT,
+               MessageCommand.Type.ERROR, commandDispatcher);
+            return false;
+         }
+
       }
 
       //TODO pass confirmed/checktrap in
@@ -148,7 +203,7 @@ public class VSObjectPropertyService {
             }
          }
 
-         return;
+         return false;
       }
 
       if(checkTipDependency(vs, info, new HashMap<>()) ||
@@ -157,13 +212,13 @@ public class VSObjectPropertyService {
          this.coreLifecycleService.sendMessage(
             Catalog.getCatalog().getString("common.dependencyCycle"),
             MessageCommand.Type.ERROR, commandDispatcher);
-         return;
+         return false;
       }
 
       if(info instanceof ListInputVSAssemblyInfo &&
          !checkInputList((ListInputVSAssemblyInfo) info, commandDispatcher))
       {
-         return;
+         return false;
       }
 
       String name = newName == null ? oldName : newName;
@@ -173,7 +228,7 @@ public class VSObjectPropertyService {
          this.coreLifecycleService.sendMessage(
             Catalog.getCatalog().getString("viewer.viewsheet.editPropertyFailed"),
             MessageCommand.Type.ERROR, commandDispatcher);
-         return;
+         return false;
       }
 
       VSAssemblyInfo oldInfo = vsAssembly.getVSAssemblyInfo();
@@ -204,7 +259,7 @@ public class VSObjectPropertyService {
             this.coreLifecycleService.sendMessage(
                Catalog.getCatalog().getString("viewer.viewsheet.scriptFailed",
                ex.getMessage()), MessageCommand.Type.CONFIRM, commandDispatcher);
-            return;
+            return false;
          }
       }
 
@@ -219,7 +274,7 @@ public class VSObjectPropertyService {
             this.coreLifecycleService.sendMessage(
                Catalog.getCatalog().getString("common.renameViewsheetFailed"),
                MessageCommand.Type.OK, commandDispatcher);
-            return;
+            return false;
          }
 
          if(vsAssembly.getContainer() instanceof TabVSAssembly) {
@@ -248,9 +303,10 @@ public class VSObjectPropertyService {
       //embedded viewsheet
       if(!(vsAssembly instanceof AbstractVSAssembly)) {
          vsAssembly.setVSAssemblyInfo(info);
+         rvs.bumpWriteRevision();
          this.coreLifecycleService.refreshVSAssembly(rvs, vsAssembly.getAbsoluteName(),
                                                      commandDispatcher, true);
-         return;
+         return true;
       }
 
       AbstractVSAssembly assembly = (AbstractVSAssembly) vsAssembly;
@@ -259,12 +315,24 @@ public class VSObjectPropertyService {
       AbstractModelTrapContext.TrapInfo tinfo = context.isCheckTrap() ?
          context.checkTrap(oinfo, info) : null;
 
+      // Bug #80476: the browser confirms through its own dialogs and its dispatcher leaves
+      // reportsModelTrap() false; a programmatic dispatcher gets a warning and the write proceeds.
+      // The check only sees what the info's data refs change, so no per-type filter is needed.
+      if(tinfo != null && tinfo.showWarning() && commandDispatcher != null &&
+         commandDispatcher.reportsModelTrap())
+      {
+         MessageCommand trapWarning = new MessageCommand();
+         trapWarning.setMessage(LayoutChangeGuard.get().formatWarning(context.getTrapCondition()));
+         trapWarning.setType(MessageCommand.Type.WARNING);
+         commandDispatcher.sendCommand(trapWarning);
+      }
+
       checkFlyoverChanges(rvs, oinfo, info, linkUri, commandDispatcher);
 
       if(!confirmed && checkTrap) {
          if(tinfo != null && tinfo.showWarning()) {
             //TODO show trap warning message
-            return;
+            return false;
          }
       }
 
@@ -342,6 +410,7 @@ public class VSObjectPropertyService {
       int hint = 0;
 
       hint = assembly.setVSAssemblyInfo(info);
+      rvs.bumpWriteRevision();
       // if script contains binding change, re-process data
       hint = assembly instanceof SelectionVSAssembly ? (hint | hintScript) : hint;
 
@@ -399,7 +468,7 @@ public class VSObjectPropertyService {
       Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
 
       if(box.isEmpty()) {
-         return;
+         return true;
       }
 
       //first process selection by script
@@ -686,6 +755,7 @@ public class VSObjectPropertyService {
       //processRefresh(rvs, assembly, commandDispatcher);
 
       annotationEdited(rvs, assembly);
+      return true;
    }
 
    private void refreshTipAndPopAssembly(RuntimeViewsheet rvs, VSAssembly target, CommandDispatcher dispatcher)
@@ -1633,13 +1703,150 @@ public class VSObjectPropertyService {
       return true;
    }
 
+   /**
+    * Converts a stored static color to a "#rrggbb" string for a property dialog. A stored value
+    * that is not an int (e.g. a color name such as "red") is resolved through
+    * {@link CoreTool#getColorData(Object)}; a value that cannot be resolved yields an empty
+    * string (no color) rather than an exception, so the property dialog stays readable.
+    */
    public static String getColorHexString(String color) {
-      if(color != null && !color.isEmpty()) {
-         color = String.format("#%06x", Integer.decode(color));
+      if(color == null || color.isEmpty()) {
+         return color;
       }
 
-      return color;
+      try {
+         return String.format("#%06x", Integer.decode(color) & 0xFFFFFF);
+      }
+      catch(NumberFormatException ex) {
+         java.awt.Color resolved = CoreTool.getColorData(color);
+         return resolved == null ? "" : String.format("#%06x", resolved.getRGB() & 0xFFFFFF);
+      }
    }
+
+   /**
+    * Converts the static color value of a property dialog model to the string stored in the
+    * format. An empty value means no color.
+    * @param field the dialog model field name, used in the error message.
+    * @throws IllegalArgumentException if the value is not empty and is not a valid color.
+    */
+   public static String decodeStaticColor(String value, String field) {
+      if(value == null || value.isEmpty()) {
+         return "";
+      }
+
+      try {
+         return Integer.decode(value) + "";
+      }
+      catch(NumberFormatException ex) {
+         throw new IllegalArgumentException(
+            "'" + field + "' must be a color such as #RRGGBB, but was '" + value + "'.", ex);
+      }
+   }
+
+   /**
+    * Converts the shadow color of a shape property dialog model to the string stored in
+    * {@link ShapeShadow}. The shadow color has no dynamic form, and only "#rrggbb" draws the
+    * same in every renderer (the browser rectangle box-shadow, the browser oval flood-color and
+    * export), so the stored form is always "#rrggbb". An empty value resets it to the default.
+    * @param field the dialog model field name, used in the error message.
+    * @return "#rrggbb" for #RRGGBB, #RGB, 0xRRGGBB or a decimal 0-16777215; "" for null or "".
+    * @throws IllegalArgumentException for any other value (a color name, rgb()/rgba(), an alpha
+    *                                  form, a dynamic value or garbage).
+    */
+   public static String normalizeShadowColor(String value, String field) {
+      if(value == null || value.isEmpty()) {
+         return "";
+      }
+
+      String hex = parseStrictShadowColor(value.trim());
+
+      if(hex == null) {
+         throw new IllegalArgumentException(
+            "'" + field + "' must be a color such as #RRGGBB, but was '" + value + "'.");
+      }
+
+      return hex;
+   }
+
+   /**
+    * Reads the stored shadow color as "#rrggbb" for a shape property dialog model. Any stored
+    * value reads back, including one written by script or by an older version: a value that
+    * {@link #normalizeShadowColor} accepts gives its strict form, rgb()/rgba() give their RGB,
+    * and anything else gives the RGB that export draws for it ({@link ShapeShadow#getShadowColor},
+    * e.g. a color name resolves, #RRGGBBAA drops its alpha, garbage is black). The result is
+    * always accepted by {@link #normalizeShadowColor}, so an unchanged dialog model writes back.
+    */
+   public static String getShadowColorHexString(ShapeShadow shadow) {
+      String stored = shadow.getColor();
+      String trimmed = stored == null ? "" : stored.trim();
+      String hex = parseStrictShadowColor(trimmed);
+
+      if(hex != null) {
+         return hex;
+      }
+
+      Matcher rgb = SHADOW_RGB_PATTERN.matcher(trimmed);
+
+      if(rgb.matches()) {
+         int r = Integer.parseInt(rgb.group(1));
+         int g = Integer.parseInt(rgb.group(2));
+         int b = Integer.parseInt(rgb.group(3));
+
+         if(r <= 255 && g <= 255 && b <= 255) {
+            return String.format("#%02x%02x%02x", r, g, b);
+         }
+      }
+
+      return String.format("#%06x", shadow.getShadowColor().getRGB() & 0xFFFFFF);
+   }
+
+   /**
+    * @return "#rrggbb" for #RRGGBB, #RGB, 0xRRGGBB or a decimal 0-16777215, otherwise null.
+    */
+   private static String parseStrictShadowColor(String text) {
+      Matcher m = SHADOW_HEX_PATTERN.matcher(text);
+
+      if(m.matches()) {
+         return "#" + m.group(1).toLowerCase();
+      }
+
+      m = SHADOW_SHORT_HEX_PATTERN.matcher(text);
+
+      if(m.matches()) {
+         String r = m.group(1), g = m.group(2), b = m.group(3);
+         return ("#" + r + r + g + g + b + b).toLowerCase();
+      }
+
+      m = SHADOW_0X_PATTERN.matcher(text);
+
+      if(m.matches()) {
+         return "#" + m.group(1).toLowerCase();
+      }
+
+      if(SHADOW_DECIMAL_PATTERN.matcher(text).matches()) {
+         int n = Integer.parseInt(text);
+
+         if(n <= 0xFFFFFF) {
+            return String.format("#%06x", n);
+         }
+      }
+
+      return null;
+   }
+
+   private static final Pattern SHADOW_HEX_PATTERN =
+      Pattern.compile("#([0-9a-fA-F]{6})");
+   private static final Pattern SHADOW_SHORT_HEX_PATTERN =
+      Pattern.compile("#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])");
+   private static final Pattern SHADOW_0X_PATTERN =
+      Pattern.compile("0[xX]([0-9a-fA-F]{6})");
+   // at most 8 digits, so Integer.parseInt cannot overflow; the range is checked after parsing
+   private static final Pattern SHADOW_DECIMAL_PATTERN =
+      Pattern.compile("\\d{1,8}");
+   private static final Pattern SHADOW_RGB_PATTERN =
+      Pattern.compile(
+         "(?i)rgba?\\s*\\(\\s*(\\d{1,3})\\s*,\\s*(\\d{1,3})\\s*,\\s*(\\d{1,3})\\s*" +
+         "(?:,\\s*[0-9.]+%?\\s*)?\\)");
 
    public boolean isEmbeddedEnabled(RuntimeViewsheet rvs, TableVSAssemblyInfo tinfo) {
       SourceInfo sinfo = tinfo.getSourceInfo();
@@ -1764,6 +1971,12 @@ public class VSObjectPropertyService {
          cRef.setDataType(refModel.getDataType());
          cRef.setDescription(refModel.getDescription());
          member.setDataRef(cRef);
+         // Redmine #76861 VCX-002: without an explicit name, getName() falls back to
+         // dataRef.getName(), which is entity-qualified (e.g. "Customer.Region"). The runtime
+         // drill-down lookup (VSUtil.getCubeNextLevelRef/findDimension/getScope) matches this
+         // member against a row-shelf ref's bare attribute (e.g. "Region"), so an entity-qualified
+         // fallback name never matches and the hierarchy is silently never found.
+         member.setName(refModel.getAttribute());
          result.addLevel(member);
       }
 
@@ -1797,9 +2010,7 @@ public class VSObjectPropertyService {
       boolean toEmbedded = false;
 
       // convert embedded table to simple table
-      if(oinfo instanceof EmbeddedTableVSAssemblyInfo &&
-         !oinfo.isEmbeddedTable())
-      {
+      if(isEmbeddedToSimpleRequest(assembly.getInfo(), oinfo)) {
          newAssembly = VSEventUtil.createVSAssembly(rvs, Viewsheet.TABLE_VIEW_ASSET);
 
          if(newAssembly == null) {
@@ -1882,6 +2093,21 @@ public class VSObjectPropertyService {
       this.coreLifecycleService.layoutViewsheet(rvs, rvs.getID(), linkUri, dispatcher);
 
       return true;
+   }
+
+   /**
+    * Check whether the requested table info asks to convert an embedded table to a simple table.
+    * The embedded flag of a freshly created embedded table assembly is false, so an embedded
+    * table info with the flag cleared is only a conversion request when the live assembly's own
+    * flag is set, i.e. when the flag is actually being changed (Bug #79076).
+    *
+    * @param liveInfo the info of the assembly currently in the viewsheet.
+    * @param oinfo    the requested table info.
+    */
+   static boolean isEmbeddedToSimpleRequest(AssemblyInfo liveInfo, TableVSAssemblyInfo oinfo) {
+      return oinfo instanceof EmbeddedTableVSAssemblyInfo && !oinfo.isEmbeddedTable() &&
+         liveInfo instanceof TableVSAssemblyInfo &&
+         ((TableVSAssemblyInfo) liveInfo).isEmbeddedTable();
    }
 
    /**
@@ -2215,7 +2441,8 @@ public class VSObjectPropertyService {
             tab.setAssemblies(tabchildren);
          }
 
-         vsCompositionService.updateZIndex(vs, gassembly);
+         // the remaining child keeps its absolute z-index, see ComposerGroupService.ungroup
+         // (Bug #81981)
          coreLifecycleService.removeVSAssembly(rvs, uri, gassembly, dispatcher, false, true);
       }
       else {

@@ -34,6 +34,7 @@ import inetsoft.graph.scale.Scale;
 import inetsoft.graph.visual.PointVO;
 import inetsoft.graph.visual.PolygonVO;
 import inetsoft.report.*;
+import inetsoft.report.composition.WorksheetService;
 import inetsoft.report.composition.execution.DataMap;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.region.*;
@@ -50,6 +51,7 @@ import inetsoft.uql.util.XSourceInfo;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.graph.aesthetic.BrushingColor;
+import inetsoft.uql.viewsheet.graph.aesthetic.CategoricalColorFrameContext;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.util.*;
 import inetsoft.util.audit.ExecutionBreakDownRecord;
@@ -57,6 +59,8 @@ import inetsoft.util.css.CSSParameter;
 import inetsoft.util.graphics.SVGSupport;
 import inetsoft.util.log.LogLevel;
 import inetsoft.util.profile.ProfileUtils;
+import inetsoft.util.script.BindingFieldShelfException;
+import inetsoft.util.script.ScriptException;
 import inetsoft.util.swap.DataUnavailable;
 import org.apache.commons.lang3.ArrayUtils;
 import org.slf4j.Logger;
@@ -449,8 +453,11 @@ public class VGraphPair {
          vdata = getVisualDataSet(box, ainfo);
 
          if(info.isNeedResetShape()) {
-            GraphUtil.fixVisualFrame(info.getShapeField(),
-               ChartConstants.AESTHETIC_SHAPE, info.getRTChartType(), info);
+            try(CategoricalColorFrameContext.Scope scope =
+                   CategoricalColorFrameContext.bind(box.getViewsheet())) {
+               GraphUtil.fixVisualFrame(info.getShapeField(),
+                  ChartConstants.AESTHETIC_SHAPE, info.getRTChartType(), info);
+            }
             info.setNeedResetShape(false);
          }
 
@@ -504,8 +511,20 @@ public class VGraphPair {
                ainfo.setRTChartDescriptor((ChartDescriptor) ainfo.getChartDescriptor().clone());
             }
 
-            executeScript(scope, script, cname, true);
+            Throwable scriptError = executeScript(scope, script, cname, true);
             creator.setScriptExecuted(true);
+
+            // an export builds the graph once, and this run ignores the failure; without this the
+            // failure of the chart's own script is lost, and the external-service Console cannot show it
+            // (Bug #82316). It is recorded only when this thread has a list: the external-service console
+            // scope installs one, and so do a few sandbox sites on any thread.
+            if(export && scriptError instanceof ScriptException) {
+               List<Exception> exceptions = WorksheetService.ASSET_EXCEPTIONS.get();
+
+               if(exceptions != null) {
+                  exceptions.add((Exception) scriptError);
+               }
+            }
 
             EGraph oegraph = null;
             DataSet nset = null;
@@ -554,9 +573,12 @@ public class VGraphPair {
                   VSChartInfo tinfo = ainfo.getVSChartInfo();
 
                   if(tinfo.isNeedResetShape()) {
-                     GraphUtil.fixVisualFrame(tinfo.getShapeField(),
-                                              ChartConstants.AESTHETIC_SHAPE,
-                                              tinfo.getRTChartType(), tinfo);
+                     try(CategoricalColorFrameContext.Scope scope2 =
+                            CategoricalColorFrameContext.bind(vbox.getViewsheet())) {
+                        GraphUtil.fixVisualFrame(tinfo.getShapeField(),
+                                                 ChartConstants.AESTHETIC_SHAPE,
+                                                 tinfo.getRTChartType(), tinfo);
+                     }
                      tinfo.setNeedResetShape(false);
                   }
 
@@ -578,6 +600,12 @@ public class VGraphPair {
             if(!"".equals(script)) {
                // clear one of chart's alert message
                Tool.getUserMessage();
+            }
+            // the script is not run again to report its error, so report a bindingInfo write
+            // that failed loud in the first run, which ignored it (Bug #76862). Other errors
+            // of that run keep going unreported here, as before
+            else if(BindingFieldShelfException.find(scriptError) != null) {
+               reportScriptError(scriptError);
             }
 
             if(cscript && isChanged && vbox.getMode() == Viewsheet.SHEET_DESIGN_MODE) {
@@ -640,8 +668,12 @@ public class VGraphPair {
                }
             }
 
-            sortFrameValues(egraph, this.data);
-            sortFrameValues(egraph2, this.data);
+            try(CategoricalColorFrameContext.Scope scope3 =
+                   CategoricalColorFrameContext.bind(box.getViewsheet()))
+            {
+               sortFrameValues(egraph, this.data);
+               sortFrameValues(egraph2, this.data);
+            }
 
             // repopulate the properties changed by script
             info = chart.getVSChartInfo();
@@ -816,18 +848,10 @@ public class VGraphPair {
          }
       }
 
-      applyResizePercent(info, vgraph.getEGraph(), initialWidthRatio, initialHeightRatio);
-
-      double widthRatio = info.getUnitWidthRatio();
-      double heightRatio = info.getUnitHeightRatio();
-      boolean scrollable = GraphUtil.isScrollable(vgraph, info);
-      boolean vScrollable = GraphUtil.isVScrollable(vgraph, info);
-      boolean hScrollable = GraphUtil.isHScrollable(vgraph, info);
-      final boolean singlePoint = isSinglePoint(egraph);
-      final boolean invertedGraph = info.isInvertedGraph();
-
       // tree/network scaling is applied by setting width/height ratio (in GraphGenerator).
       // we get that ratio directly instead of computing it from the current sizes.
+      // for tree/network the ratio is an absolute node scale, so the base must be 1 before
+      // the percent is converted to the unit ratio below, not plot/min (80095).
       if(vgraph.getEGraph().getElementCount() > 0 &&
          vgraph.getEGraph().getElement(0) instanceof RelationElement)
       {
@@ -837,6 +861,16 @@ public class VGraphPair {
          initialWidthRatio = 1;
          initialHeightRatio = 1;
       }
+
+      applyResizePercent(info, vgraph.getEGraph(), initialWidthRatio, initialHeightRatio);
+
+      double widthRatio = info.getUnitWidthRatio();
+      double heightRatio = info.getUnitHeightRatio();
+      boolean scrollable = GraphUtil.isScrollable(vgraph, info);
+      boolean vScrollable = GraphUtil.isVScrollable(vgraph, info);
+      boolean hScrollable = GraphUtil.isHScrollable(vgraph, info);
+      final boolean singlePoint = isSinglePoint(egraph);
+      final boolean invertedGraph = info.isInvertedGraph();
 
       info.setInitialHeightRatio(initialHeightRatio);
       info.setInitialWidthRatio(initialWidthRatio);
@@ -1025,12 +1059,13 @@ public class VGraphPair {
       }
    }
 
-   // Execute script and report error.
-   private void executeScript(ViewsheetScope scope, String script, String cname,
-                              boolean ignoreError)
+   // Execute script and report error. Returns the error, reported or not.
+   private Throwable executeScript(ViewsheetScope scope, String script, String cname,
+                                   boolean ignoreError)
    {
       try {
          scope.execute(script, cname);
+         return null;
       }
       catch(Throwable ex) {
          // a lock stall or a lost swap file is not a script failure to swallow and render
@@ -1043,13 +1078,19 @@ public class VGraphPair {
          TableLoadException.rethrow(ex);
 
          if(!ignoreError) {
-            LOG.debug("Script failed", ex);
-
-            String linemsg = Catalog.getCatalog().getString("Script failed") + ex.getMessage();
-            Tool.addUserMessage(linemsg);
+            reportScriptError(ex);
             // allow chart to be rendered when script fails
          }
+
+         return ex;
       }
+   }
+
+   private static void reportScriptError(Throwable ex) {
+      LOG.debug("Script failed", ex);
+
+      String linemsg = Catalog.getCatalog().getString("Script failed") + ex.getMessage();
+      Tool.addUserMessage(linemsg);
    }
 
    /**
@@ -1341,6 +1382,11 @@ public class VGraphPair {
                CompositeTextFormat colFmt = axisDesc.getColumnLabelTextFormat(col);
 
                if(colFmt != null) {
+                  // reset to the axis default each pass, so a cleared object font/color
+                  // does not leave a stale default behind (Bug #77597)
+                  colFmt.getDefaultFormat().setFont(axisDesc.getAxisLabelTextFormat()
+                                                       .getDefaultFormat().getFont());
+                  initDefaultFormat(colFmt);
                   copyDefaultFormat(colFmt.getDefaultFormat(), objFmt);
                   colFmt.getCSSFormat().setParentCSSParams(parentParams);
                }
@@ -1369,11 +1415,10 @@ public class VGraphPair {
                      CompositeTextFormat colFmt = axisDesc.getColumnLabelTextFormat(col);
 
                      if(colFmt != null) {
-                        if(StyleFont.isDefaultFont(colFmt.getDefaultFormat().getFont())) {
-                           colFmt.getDefaultFormat().setFont(axisDesc.getAxisLabelTextFormat()
-                                                                .getDefaultFormat().getFont());
-                        }
-
+                        // reset to the axis default each pass, so a cleared object font/color
+                        // does not leave a stale default behind (Bug #77597)
+                        colFmt.getDefaultFormat().setFont(axisDesc.getAxisLabelTextFormat()
+                                                             .getDefaultFormat().getFont());
                         initDefaultFormat(colFmt);
                         copyDefaultFormat(colFmt.getDefaultFormat(), objFmt);
                         colFmt.getCSSFormat().setParentCSSParams(parentParams);
@@ -2806,7 +2851,7 @@ public class VGraphPair {
                VSChartInfo cinfo = ainfo.getVSChartInfo();
 
                if(cinfo != null) {
-                  if(cinfo.canProjectForward(DateComparisonUtil.isDateComparisonDefined(ainfo))) {
+                  if(cinfo.canProjectForward(DateComparisonUtil.isDateComparisonApplicable(ainfo))) {
                      ChartDescriptor desc = ainfo.getRTChartDescriptor() == null ?
                         ainfo.getChartDescriptor() : ainfo.getRTChartDescriptor();
 

@@ -18,8 +18,9 @@
   -->
 
 <xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
-                xmlns:is="xalan://inetsoft.uql.rest.xml.xslt.TransformFunctions">
-  <!-- add additional namespace mappings from source document -->
+                xmlns:is="xalan://inetsoft.uql.rest.xml.xslt.TransformFunctions"
+                $namespaces>
+  <!-- $namespaces above is replaced with the response document's own xmlns:prefix bindings -->
 
   <xsl:output method="text"/>
   <xsl:strip-space elements="*" />
@@ -30,5 +31,11 @@
   <!-- xpath variable is set externally to the selection xpath from the query -->
   <xsl:template match ="$xpath">
     <xsl:value-of select="is:addNode(., $parser)"/>
+  </xsl:template>
+  <!-- Attributes are not children, so the built-in element rule never visits them. Visit them
+       explicitly so an xpath ending in @attr can match. Priority -1 keeps a bare * or node()
+       xpath bound to the user template. -->
+  <xsl:template match="*" priority="-1">
+    <xsl:apply-templates select="@*|node()"/>
   </xsl:template>
 </xsl:stylesheet>

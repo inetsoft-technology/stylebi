@@ -152,7 +152,7 @@ class CompositeSliderStringRangeCollationTest {
 
       @Bean
       public XSessionManager xSessionManager(XSessionService sessionService) throws Exception {
-         XDataService dataService = mock(XDataService.class);
+         XRepository dataService = mock(XRepository.class);
          when(dataService.execute(any(), any(XQuery.class), any(), any(), anyBoolean(), any()))
             .thenAnswer(inv -> {
                XQuery query = inv.getArgument(1);

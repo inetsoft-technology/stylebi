@@ -134,6 +134,7 @@ public class ViewsheetEngine extends WorksheetEngine implements ViewsheetService
 
                vsLayout = layoutInfo.matchDPI(dpi, vsLayout);
                viewsheet = vsLayout.apply(viewsheet);
+               SheetExtensionSupport.get().enforceLayout(viewsheet);
             }
          }
 
@@ -187,10 +188,12 @@ public class ViewsheetEngine extends WorksheetEngine implements ViewsheetService
     * @return the viewsheet id.
     */
    @Override
-   public String openTemporaryViewsheet(String originalId, AssetEntry wentry, Principal user) {
+   public String openTemporaryViewsheet(String originalId, AssetEntry wentry, Principal user, Map<String, Object> sheetData) {
       AssetEntry entry = getTemporaryAssetEntry(user, AssetEntry.Type.VIEWSHEET);
+      SheetExtensionSupport.get().beforeOpenTemporary(entry, sheetData);
+
       String nextId = originalId == null ? getNextID(entry, user) : getNextTemporaryID(originalId);
-      return OpenTemporaryViewsheetTask.openTemporaryViewsheet(this, wentry, entry, user, nextId);
+      return OpenTemporaryViewsheetTask.openTemporaryViewsheet(this, wentry, entry, user, nextId, sheetData);
    }
 
    /**
@@ -351,6 +354,17 @@ public class ViewsheetEngine extends WorksheetEngine implements ViewsheetService
    }
 
    /**
+    * Direct runtime access for a delegated caller. Bypasses the per-session matches()
+    * check. The caller must have already authorized the delegated access.
+    * Returns null if the runtimeId is not in this node's cache.
+    * Overrides the WorksheetEngine method to make it accessible at the ViewsheetEngine type.
+    */
+   @Override
+   public RuntimeSheet getSheetDirect(String runtimeId) {
+      return super.getSheetDirect(runtimeId);
+   }
+
+   /**
     * Save the viewsheet.
     * @param vs the specified viewsheet.
     * @param entry the specified asset entry.
@@ -429,6 +443,7 @@ public class ViewsheetEngine extends WorksheetEngine implements ViewsheetService
       }
 
       closeSheet = amap.get(id);
+      AbstractSheet sheet = closeSheet != null ? closeSheet.getSheet() : null;
 
       if(closeSheet != null && "true".equals(closeSheet.getProperty("__EXPORTING__"))) {
          closeSheet.setProperty("_CLOSE_AFTER_EXPORT_", "true");
@@ -436,6 +451,17 @@ public class ViewsheetEngine extends WorksheetEngine implements ViewsheetService
       else {
          closeSheet(id, user);
          lifecycleMessageService.viewsheetClosed(id);
+      }
+
+      if(sheet instanceof Viewsheet viewsheet) {
+         SheetExtensionSupport.get().releaseTemporaryResources(viewsheet, user);
+      }
+   }
+
+   @Override
+   protected void onSheetExpired(String id, RuntimeSheet rs) {
+      if(rs instanceof RuntimeViewsheet rvs) {
+         SheetExtensionSupport.get().releaseTemporaryResources(rvs.getViewsheet(), rvs.getUser());
       }
    }
 
@@ -935,11 +961,12 @@ public class ViewsheetEngine extends WorksheetEngine implements ViewsheetService
    }
 
    private static final class OpenTemporaryViewsheetTask implements AffinityCallable<String> {
-      public OpenTemporaryViewsheetTask(AssetEntry wentry, AssetEntry entry, Principal user, String id) {
+      public OpenTemporaryViewsheetTask(AssetEntry wentry, AssetEntry entry, Principal user, String id, Map<String, Object> sheetData) {
          this.wentry = wentry;
          this.entry = entry;
          this.user = user;
          this.id = id;
+         this.sheetData = sheetData;
       }
 
       @Override
@@ -953,7 +980,7 @@ public class ViewsheetEngine extends WorksheetEngine implements ViewsheetService
             OrganizationContextHolder.setCurrentOrgId(entryOrgId);
 
             try {
-               return doOpenTemporaryViewsheet(engine, wentry, entry, user, id);
+               return doOpenTemporaryViewsheet(engine, wentry, entry, user, id, sheetData);
             }
             finally {
                OrganizationContextHolder.setCurrentOrgId(originalOrg);
@@ -965,21 +992,24 @@ public class ViewsheetEngine extends WorksheetEngine implements ViewsheetService
       }
 
       public static String openTemporaryViewsheet(ViewsheetEngine engine, AssetEntry wentry,
-                                                  AssetEntry entry, Principal user, String id)
+                                                  AssetEntry entry, Principal user, String id, Map<String, Object> sheetData)
       {
          if(engine.amap.isLocal(id)) {
-            return doOpenTemporaryViewsheet(engine, wentry, entry, user, id);
+            return doOpenTemporaryViewsheet(engine, wentry, entry, user, id, sheetData);
          }
          else {
-            OpenTemporaryViewsheetTask task = new OpenTemporaryViewsheetTask(wentry, entry, user, id);
+            OpenTemporaryViewsheetTask task = new OpenTemporaryViewsheetTask(wentry, entry, user, id, sheetData);
             return engine.affinityCall(id, task);
          }
       }
 
       private static String doOpenTemporaryViewsheet(ViewsheetEngine engine, AssetEntry wentry,
-                                                     AssetEntry entry, Principal user, String id)
+                                                     AssetEntry entry, Principal user, String id,
+                                                     Map<String, Object> sheetData)
       {
          Viewsheet vs = new Viewsheet(wentry);
+         SheetExtensionSupport.get().initSheet(vs, sheetData);
+
          vs.update(engine.engine, entry, user);
          RuntimeViewsheet rvs = new RuntimeViewsheet(entry, vs, user, engine.engine, engine,
                                                      null, false);
@@ -992,6 +1022,7 @@ public class ViewsheetEngine extends WorksheetEngine implements ViewsheetService
       private final AssetEntry entry;
       private final Principal user;
       private final String id;
+      private final Map<String, Object> sheetData;
       private final ServiceProxyContext proxyContext = new ServiceProxyContext(false);
    }
 

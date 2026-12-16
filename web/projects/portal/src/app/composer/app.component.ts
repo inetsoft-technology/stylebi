@@ -29,6 +29,8 @@ import { DragService } from "../widget/services/drag.service";
 import { ComposerMainComponent } from "./gui/composer-main.component";
 import { ResizeHandlerService } from "./gui/resize-handler.service";
 import { ComposerRecentService } from "./gui/composer-recent.service";
+import { WizService } from "./gui/wiz/services/wiz.service";
+import { WizAvailabilityService } from "./gui/wiz/services/wiz-availability.service";
 
 @Component({
     imports: [AiAssistantPanelComponent, ComposerMainComponent, DownloadTargetComponent],
@@ -58,7 +60,9 @@ export class ComposerAppComponent implements OnInit, OnDestroy {
                private titleService: Title,
                private modalService: NgbModal,
                private firstDayOfWeekService: FirstDayOfWeekService,
-               private composerRecentService: ComposerRecentService)
+               private composerRecentService: ComposerRecentService,
+               private wizService: WizService,
+               private wizAvailability: WizAvailabilityService)
    {
       titleService.setTitle("_#(js:Visual Composer)");
       // Need to set a default min and max date otherwise the range is only 20 years.
@@ -108,6 +112,32 @@ export class ComposerAppComponent implements OnInit, OnDestroy {
          searchParams.has("runtimeId") ? searchParams.get("runtimeId")[0] : null;
       this.deployed =
          searchParams.has("deployed") && searchParams.get("deployed")[0] === "true";
+      const wizComposer =
+         searchParams.has("wizComposer") && searchParams.get("wizComposer")[0] === "true";
+
+      // only a server with the wiz service serves the wiz Composer (wiz migration D34); the
+      // principal resolved before this component said whether it has one
+      if(wizComposer && this.wizAvailability.available) {
+         this.wizService.wizComposer = wizComposer;
+         const wizVizIdsKey = searchParams.has("wizVizIdsKey") ? searchParams.get("wizVizIdsKey")[0] : null;
+
+         if(wizVizIdsKey) {
+            const raw = localStorage.getItem(wizVizIdsKey);
+            localStorage.removeItem(wizVizIdsKey);
+
+            if(raw) {
+               try {
+                  this.wizService.wizVizIds = JSON.parse(raw);
+               }
+               catch(e) {
+                  this.wizService.wizVizIds = [];
+               }
+            }
+            else {
+               this.wizService.wizVizIds = [];
+            }
+         }
+      }
 
       this.firstDayOfWeekService.getFirstDay().subscribe((model) => {
          this.ngbDatepickerConfig.firstDayOfWeek = model.isoFirstDay;

@@ -32,6 +32,7 @@ import inetsoft.util.audit.Audit;
 import inetsoft.web.RecycleBin;
 import inetsoft.web.RecycleUtils;
 import inetsoft.web.composer.AssetTreeController;
+import inetsoft.web.composer.AssetTreeService;
 import inetsoft.web.portal.controller.SearchComparator;
 import inetsoft.web.viewsheet.*;
 import org.apache.commons.io.FileExistsException;
@@ -326,6 +327,7 @@ public class DataSetService {
    {
       return Arrays.stream(entries)
          .filter(e -> e.getType() == filterType)
+         .filter(entry -> !ManagedFolderPolicy.get().isHiddenWorkingCopy(entry, false))
          .filter(entry -> !RecycleUtils.isInRecycleBin(entry.getPath()) &&
             !SUtil.isMyReport(entry.getPath()));
    }
@@ -371,6 +373,7 @@ public class DataSetService {
       }
 
       return Arrays.stream(children)
+         .filter(child -> !ManagedFolderPolicy.get().isHiddenWorkingCopy(child, false))
          .anyMatch(child -> !Arrays.asList(movingFolders).contains(child.getPath()));
    }
 
@@ -524,7 +527,7 @@ public class DataSetService {
          .editable(editable)
          .canWorksheet(canWorksheet)
          .deletable(deletable)
-         .materialized(AssetTreeController.getMaterialized(entry, principal))
+         .materialized(AssetTreeService.getMaterialized(entry, principal))
          .canMaterialize(canMaterialize)
          .canWorksheet(canWorksheet)
          .parentPath(parentPath)

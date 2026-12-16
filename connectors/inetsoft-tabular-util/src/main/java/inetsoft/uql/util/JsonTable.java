@@ -53,6 +53,13 @@ public class JsonTable extends BaseJsonTable {
    @Override
    public void loadStreamed(Object json) {
       Object jsonObject = prepareData(json);
+
+      // A null selection (e.g. a REST API that answers {"data": null} for an empty list)
+      // carries no records; it must not become a row with a synthetic "Column" field.
+      if(jsonObject == null) {
+         return;
+      }
+
       List<Object> dataList;
 
       if(jsonObject instanceof List) {
@@ -67,6 +74,7 @@ public class JsonTable extends BaseJsonTable {
 
       if(getMaxRows() > 0 && total + dataList.size() > getMaxRows()) {
          limit = getMaxRows() - total;
+         setTruncated();
       }
       else {
          limit = dataList.size();
@@ -120,6 +128,8 @@ public class JsonTable extends BaseJsonTable {
    public void finishStreamedLoading() {
       data.complete();
 
+      applyDeclaredObjects();
+
       if(metadata != null) {
          transformTableWithMetadata();
       }
@@ -127,7 +137,8 @@ public class JsonTable extends BaseJsonTable {
       // Default to string when all column's values are null.
       for(int i = 0; i < types.size(); i++) {
          if(types.get(i) == null) {
-            types.set(i, String.class);
+            final Class<?> declared = declaredNullColumnType(names.get(i));
+            types.set(i, declared != null ? declared : String.class);
          }
       }
 
@@ -139,6 +150,60 @@ public class JsonTable extends BaseJsonTable {
             setColumnType(name, Tool.getDataType(types.get(i)));
          }
       }
+   }
+
+   private void applyDeclaredObjects() {
+      final int rcnt = Math.min(data.size(), HEADER_SCAN_ROWS);
+
+      List<String> updated = applyDeclaredObjectColumns(names, name -> {
+         final Integer idx = nameIdx.get(name);
+
+         for(int r = 0; idx != null && r < rcnt; r++) {
+            Object[] row = data.get(r);
+
+            if(row != null && idx < row.length && row[idx] != null) {
+               return false;
+            }
+         }
+
+         return true;
+      });
+
+      if(updated == names) {
+         return;
+      }
+
+      final XSwappableObjectList<Object[]> newData = new XSwappableObjectList<>(null);
+      final Map<String, Integer> newNameIdx = new HashMap<>();
+      final List<Class<?>> newTypes = new ArrayList<>();
+
+      for(int i = 0; i < updated.size(); i++) {
+         final Integer old = nameIdx.get(updated.get(i));
+         newNameIdx.put(updated.get(i), i);
+         newTypes.add(old == null ? null : types.get(old));
+      }
+
+      for(int r = 0; r < data.size(); r++) {
+         final Object[] row = data.get(r);
+         final Object[] newRow = new Object[updated.size()];
+
+         for(int i = 0; row != null && i < newRow.length; i++) {
+            final Integer old = nameIdx.get(updated.get(i));
+
+            if(old != null && old < row.length) {
+               newRow[i] = row[old];
+            }
+         }
+
+         newData.add(newRow);
+      }
+
+      newData.complete();
+      data.dispose();
+      data = newData;
+      names = updated;
+      nameIdx = newNameIdx;
+      types = newTypes;
    }
 
    /**
@@ -260,12 +325,7 @@ public class JsonTable extends BaseJsonTable {
          }
 
          // handle mixed type
-         if(type != null && type != cls) {
-            types.set(idx, String.class);
-         }
-         else {
-            types.set(idx, cls);
-         }
+         types.set(idx, widenTypes(type, cls));
       }
    }
 
@@ -429,7 +489,7 @@ public class JsonTable extends BaseJsonTable {
    public synchronized Object getObject(int col) {
       Object[] row = data.get(curr);
       return row != null && col < row.length ?
-         getCellValue(row[col], types.get(col)) : null;
+         coerceToColumnType(getCellValue(row[col], types.get(col)), types.get(col)) : null;
    }
 
    @Override

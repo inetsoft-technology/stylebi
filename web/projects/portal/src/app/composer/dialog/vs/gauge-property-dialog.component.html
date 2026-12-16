@@ -30,19 +30,19 @@
             [columnTreeRoot]="scriptTreeModel?.columnTree"
             [functionTreeRoot]="scriptTreeModel?.functionTree"
             [operatorTreeRoot]="scriptTreeModel?.operatorTree"
-            [scriptDefinitions]="scriptTreeModel?.scriptDefinitions">
+            [scriptDefinitions]="scriptTreeModel?.scriptDefinitions" [assemblyName]="assemblyName">
           </gauge-general-pane>
         </ng-template>
       </ng-container>
       <ng-container ngbNavItem="dataTab">
         <a ngbNavLink>_#(Data)</a>
-        <ng-template ngbNavContent><data-output-pane [model]="model.dataOutputPaneModel" [runtimeId]="runtimeId" [variableValues]="variableValues"></data-output-pane></ng-template>
+        <ng-template ngbNavContent><data-output-pane [model]="model.dataOutputPaneModel" [runtimeId]="runtimeId" [assemblyName]="assemblyName" [variableValues]="variableValues"></data-output-pane></ng-template>
       </ng-container>
       <ng-container ngbNavItem="advancedTab">
         <a ngbNavLink>_#(Advanced)</a>
         <ng-template ngbNavContent>
           <gauge-advanced-pane [model]="model.gaugeAdvancedPaneModel"
-            [variableValues]="variableValues" [vsId]="runtimeId"
+            [variableValues]="variableValues" [vsId]="runtimeId" [assemblyName]="assemblyName"
             [targetSupported]="isBulletGraphGauge()"
             [gradientSupported]="!isBulletGraphGauge()"
             [numRangesToDisplay]="getNumRangesToDisplay()">
@@ -50,7 +50,7 @@
         </ng-container>
         <ng-container [ngbNavItem]="scriptTab">
           <a ngbNavLink>_#(Script)</a>
-          <ng-template ngbNavContent><vsassembly-script-pane [model]="model.vsAssemblyScriptPaneModel" [scriptTreeModel]="scriptTreeModel"></vsassembly-script-pane></ng-template>
+          <ng-template ngbNavContent><vsassembly-script-pane [model]="model.vsAssemblyScriptPaneModel" [scriptTreeModel]="scriptTreeModel" [runtimeId]="runtimeId" [socketConnection]="socketConnection" [assembly]="assemblyName"></vsassembly-script-pane></ng-template>
         </ng-container>
       </ul>
       <div [ngbNavOutlet]="nav"></div>

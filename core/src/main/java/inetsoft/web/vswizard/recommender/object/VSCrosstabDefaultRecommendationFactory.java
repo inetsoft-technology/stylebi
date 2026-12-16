@@ -178,17 +178,49 @@ public class VSCrosstabDefaultRecommendationFactory implements VSCrosstabRecomme
       }
    }
 
-   private void addNoHierarchyCol(List<VSDimensionRef> rows, List<VSDimensionRef> cols,
-                                  List<ChartRef> groups, List<List<AssetEntry>> hierarchy,
-                                  VSTemporaryInfo temporaryInfo, boolean autoOrder,
-                                  List<AssetEntry> dimensions)
+   // package-private for tests
+   static void addNoHierarchyCol(List<VSDimensionRef> rows, List<VSDimensionRef> cols,
+                                 List<ChartRef> groups, List<List<AssetEntry>> hierarchy,
+                                 VSTemporaryInfo temporaryInfo, boolean autoOrder,
+                                 List<AssetEntry> dimensions)
    {
       List<ChartRef> dates = autoOrder ? WizardRecommenderUtil.getDateDimensions(groups) : null;
       List<ChartRef> others = autoOrder ? getOtherDimensions(groups, hierarchy, dimensions) :groups;
       boolean hasDate = dates != null && dates.size() > 0;
       boolean hasRowHierarchy = hierarchy.size() == 1;
+      AssetEntry[] entries = dimensions.toArray(new AssetEntry[0]);
+      List<ChartRef> ranked = autoOrder ? others.stream()
+         .filter(ref -> ChartRecommenderUtil.isRanked(ref, entries))
+         .collect(Collectors.toList()) : Collections.emptyList();
+      // Two ranked dimensions also count: the inner one ranks within each value of the outer
+      // one, as on a chart (ChartRefComparator keeps ranked dimensions in cardinality order).
+      boolean rankedWithGroup = !ranked.isEmpty() &&
+         (hasDate || hasRowHierarchy || others.size() > 1);
 
-      if(hasRowHierarchy) {
+      // A crosstab top-N on a row header ranks within the outer row headers only; a column
+      // header does not split it. So a ranked dimension that coexists with other dimensions goes
+      // on the rows, innermost, to rank per group instead of across the whole crosstab.
+      if(rankedWithGroup && hasRowHierarchy) {
+         dates.stream().forEach(
+            date -> cols.add(CrosstabRecommenderUtil.createVSDimension(date,
+               temporaryInfo.isBrandNewColumn(date.getFullName()))));
+         others.stream().filter(ref -> !ranked.contains(ref)).forEach(
+            noDate -> cols.add(CrosstabRecommenderUtil.createVSDimension(noDate,
+               temporaryInfo.isBrandNewColumn(noDate.getFullName()))));
+         ranked.forEach(
+            ref -> rows.add(CrosstabRecommenderUtil.createVSDimension(ref,
+               temporaryInfo.isBrandNewColumn(ref.getFullName()))));
+      }
+      else if(rankedWithGroup) {
+         dates.stream().forEach(
+            date -> rows.add(CrosstabRecommenderUtil.createVSDimension(date,
+               temporaryInfo.isBrandNewColumn(date.getFullName()))));
+         // others is already ordered unranked first (see getOtherDimensions)
+         others.forEach(
+            ref -> rows.add(CrosstabRecommenderUtil.createVSDimension(ref,
+               temporaryInfo.isBrandNewColumn(ref.getFullName()))));
+      }
+      else if(hasRowHierarchy) {
          dates.stream().forEach(
             date -> cols.add(CrosstabRecommenderUtil.createVSDimension(date,
                temporaryInfo.isBrandNewColumn(date.getFullName()))));
@@ -224,7 +256,7 @@ public class VSCrosstabDefaultRecommendationFactory implements VSCrosstabRecomme
       }
    }
 
-   private Map<ChartRef, List<ChartRef>> mergeSameDimension(List<ChartRef> refs) {
+   private static Map<ChartRef, List<ChartRef>> mergeSameDimension(List<ChartRef> refs) {
       Map<ChartRef, List<ChartRef>> map = new LinkedHashMap<>();
 
       refs.forEach(ref -> {
@@ -281,8 +313,17 @@ public class VSCrosstabDefaultRecommendationFactory implements VSCrosstabRecomme
          .filter(dim -> !XSchema.isDateType(dim.getDataType()) && !findInHierarchy(dim, hierarchy))
          .collect(Collectors.toList());
       // sort dimensions by cardinality so higher cardinality dimension sre added to
-      // rows on crosstab.
+      // rows on crosstab. A ranked (top-/bottom-N) dimension goes after the unranked ones so it
+      // is placed inside them and ranks per group; its cardinality is capped to N and would
+      // otherwise sort it first.
       Collections.sort(refs, (a, b) -> {
+         boolean rankeda = ChartRecommenderUtil.isRanked(a, entries);
+         boolean rankedb = ChartRecommenderUtil.isRanked(b, entries);
+
+         if(rankeda != rankedb) {
+            return rankeda ? 1 : -1;
+         }
+
          return ChartRecommenderUtil.getCardinality(a, entries) -
             ChartRecommenderUtil.getCardinality(b, entries);
       });

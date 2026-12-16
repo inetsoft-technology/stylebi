@@ -37,7 +37,19 @@ export interface HyperlinkDialogModel {
    colName?: string;
    table: boolean;
    isAxis?: boolean;
+   // The chart region the link sits on. The server serializes these under exactly these names
+   // (HyperlinkDialogModel.isTitleLink/isEmptyPlotLink/isText/isAxis); `isAxis` above is not
+   // that key and nothing reads it. Optional because only a chart fills them.
+   titleLink?: boolean;
+   emptyPlotLink?: boolean;
+   text?: boolean;
+   axis?: boolean;
    applyToRow?: boolean;
    showRow?: boolean;
    grayedOutFields: DataRef[];
+   // The write-coordination revision this model was read at. Sent back only on a final commit
+   // (OK), never on Apply -- the dialog's own held copy is never refreshed after a commit, so
+   // echoing it back on Apply would make the dialog conflict with its own prior Apply. See
+   // 2026-08-17-write-coordination-design.md.
+   revision?: number;
 }

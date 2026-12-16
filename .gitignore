@@ -226,3 +226,7 @@ terraform.rc
 
 # Ignore local Claude Code settings
 .claude/settings.local.json
+
+# Local git worktrees created for isolated feature branches (using-git-worktrees convention) --
+# lives at the repo root, sibling to the checkouts it holds; never meant to be tracked.
+.worktrees/

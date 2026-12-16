@@ -445,6 +445,24 @@ describe("VSPane — processSaveSheetCommand", () => {
    });
 });
 
+// Group 5b: SetAgentActiveCommand is ignored [Risk 2]
+// ---------------------------------------------------------------------------
+
+describe("VSPane -- SetAgentActiveCommand (Bug #82242)", () => {
+
+   // The pairing belongs to the whole Composer tab, so a late per-sheet command must not mark
+   // the sheet itself.
+   it("should not record per-sheet agent state", async () => {
+      const mocks = makeMocks();
+      const { comp } = await renderComponent(mocks);
+
+      mocks.dispatchCommand("SetAgentActiveCommand", { active: true, ownerLabel: "alice" });
+
+      expect((comp.vs as any).agentConnected).toBeUndefined();
+      expect((comp.vs as any).agentOwnerLabel).toBeUndefined();
+   });
+});
+
 // ---------------------------------------------------------------------------
 // Group 6: processUpdateUndoStateCommand [Risk 3]
 // ---------------------------------------------------------------------------

@@ -18,9 +18,11 @@
 package inetsoft.graph.internal;
 
 import inetsoft.report.internal.Common;
+import inetsoft.report.internal.j2d.GlyphFallback;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 
 import java.awt.*;
+import java.awt.font.FontRenderContext;
 import java.util.Map;
 import java.util.Properties;
 
@@ -60,8 +62,23 @@ public class DefaultImpl implements GImpl {
     */
    @Override
    public double stringWidth(String str, Font fn) {
-      return getFontMetrics(fn).stringWidth(str);
+      FontMetrics fm = getFontMetrics(fn);
+
+      if(str != null && !str.isEmpty() && fn.canDisplayUpTo(str) != -1) {
+         // measure the text the way it is drawn: characters the font lacks come from the
+         // fallback font, whose glyphs are wider than the font's missing-glyph box (Bug #83575)
+         try {
+            return GlyphFallback.advance(str, fn, FRC);
+         }
+         catch(RuntimeException ex) {
+            // keep the font metrics width
+         }
+      }
+
+      return fm.stringWidth(str);
    }
+
+   private static final FontRenderContext FRC = new FontRenderContext(null, false, true);
 
    /**
     * Break the text into lines.

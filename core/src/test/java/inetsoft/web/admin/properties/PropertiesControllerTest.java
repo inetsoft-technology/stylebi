@@ -29,8 +29,14 @@ package inetsoft.web.admin.properties;
  *                      enterprise-specific keys removed before returning
  *
  * --- deleteProperty ---
- *     [normal property]             SreeEnv.remove() and SreeEnv.save() called
- *     [security.exposedefaultorgtoall] additionally fires assetRepository event
+ *     [normal property]             SreeEnv.remove() and SreeEnv.save() called;
+ *                                   PropertyChangeSideEffects.applyPreRemoveSideEffects is
+ *                                   delegated to BEFORE SreeEnv.remove(), and
+ *                                   applyPostRemoveSideEffects AFTER SreeEnv.save() -- this
+ *                                   ordering is pinned down with an InOrder assertion since it
+ *                                   must match the pre-refactor PropertiesController exactly
+ *                                   (side-effect behavior itself is covered by
+ *                                   PropertyChangeSideEffectsTest)
  *
  * --- editProperty ---
  *     [non-empty value]             SreeEnv.setProperty(name, trimmedValue) and save() called
@@ -47,6 +53,9 @@ package inetsoft.web.admin.properties;
  *     [log.provider blank, non-enterprise]   the guard is checked against the submitted value,
  *                      before the blank-value branch substitutes the stored one, so a build
  *                      already carrying log.provider=fluentd can still submit that field.
+ *     [all cases]                   PropertyChangeSideEffects.applyEditSideEffects delegated to
+ *                                   after save (side-effect behavior itself is covered by
+ *                                   PropertyChangeSideEffectsTest)
  *     [org override of a global-only key]   inetsoft.org.<org>.<key> for a key in
  *                      PropertiesEngine.EXCLUDED_ORG_PROPERTIES is refused with a MessageException
  *                      and nothing is stored, also for a blank value; such an override is never
@@ -79,7 +88,7 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class PropertiesControllerTest {
 
-   @Mock private AssetRepository assetRepository;
+   @Mock private PropertyChangeSideEffects sideEffects;
    @Mock private Principal principal;
 
    private PropertiesController controller;
@@ -88,7 +97,7 @@ class PropertiesControllerTest {
 
    @BeforeEach
    void setUp() {
-      controller = new PropertiesController(assetRepository);
+      controller = new PropertiesController(sideEffects);
 
       sreeEnvStatic = mockStatic(SreeEnv.class, withSettings().lenient());
       licenseManagerStatic = mockStatic(LicenseManager.class, withSettings().lenient());
@@ -278,23 +287,36 @@ class PropertiesControllerTest {
    // [normal property] delegates remove and save to SreeEnv
    @Test
    void deleteProperty_normalProperty_removesAndSaves() throws Exception {
-      sreeEnvStatic.when(() -> SreeEnv.getProperty("some.property")).thenReturn(null);
-
       controller.deleteProperty(principal, "some.property");
 
       sreeEnvStatic.verify(() -> SreeEnv.remove("some.property"));
       sreeEnvStatic.verify(SreeEnv::save);
    }
 
-   // [security.exposedefaultorgtoall] fires repository event after removal
+   // [any property] delegates the pre-removal side effect (e.g. log level cleanup) to
+   // PropertyChangeSideEffects before removal, and the post-removal side effect (e.g.
+   // expose-default-org event) after save
    @Test
-   void deleteProperty_exposeDefaultOrgProperty_firesRepositoryEvent() throws Exception {
-      sreeEnvStatic.when(() -> SreeEnv.getProperty("security.exposedefaultorgtoall"))
-         .thenReturn(null);
-
+   void deleteProperty_delegatesPreAndPostRemoveSideEffects() throws Exception {
       controller.deleteProperty(principal, "security.exposedefaultorgtoall");
 
-      verify(assetRepository).fireExposeDefaultOrgPropertyChange();
+      verify(sideEffects).applyPreRemoveSideEffects("security.exposedefaultorgtoall");
+      verify(sideEffects).applyPostRemoveSideEffects("security.exposedefaultorgtoall");
+   }
+
+   // [ordering] applyPreRemoveSideEffects must run BEFORE SreeEnv.remove() (it reads the
+   // property's pre-removal value); applyPostRemoveSideEffects must run AFTER SreeEnv.save()
+   // -- byte-identical to the pre-refactor PropertiesController ordering
+   @Test
+   void deleteProperty_ordersSideEffectsAroundRemoveAndSave() throws Exception {
+      controller.deleteProperty(principal, "security.exposedefaultorgtoall");
+
+      InOrder inOrder = inOrder(sideEffects, SreeEnv.class);
+      inOrder.verify(sideEffects).applyPreRemoveSideEffects("security.exposedefaultorgtoall");
+      inOrder.verify(sreeEnvStatic,
+         () -> SreeEnv.remove("security.exposedefaultorgtoall"));
+      inOrder.verify(sreeEnvStatic, SreeEnv::save);
+      inOrder.verify(sideEffects).applyPostRemoveSideEffects("security.exposedefaultorgtoall");
    }
 
    // -------------------------------------------------------------------------
@@ -313,6 +335,7 @@ class PropertiesControllerTest {
 
       sreeEnvStatic.verify(() -> SreeEnv.setProperty("my.setting", "hello world"));
       sreeEnvStatic.verify(SreeEnv::save);
+      verify(sideEffects).applyEditSideEffects("my.setting");
    }
 
    // [security.users.multiTenant=true, LDAP provider exists] Bug #79234: refused, nothing stored
@@ -557,9 +580,10 @@ class PropertiesControllerTest {
       sreeEnvStatic.verify(SreeEnv::save);
    }
 
-   // [security.exposedefaultorgtoall] fires repository event after set
+   // [any property] delegates post-save side effects (e.g. expose-default-org event,
+   // format cache invalidation) to PropertyChangeSideEffects
    @Test
-   void editProperty_exposeDefaultOrgProperty_firesRepositoryEvent() throws Exception {
+   void editProperty_delegatesSideEffects() throws Exception {
       PropertyModel property = PropertyModel.builder()
          .name("security.exposedefaultorgtoall")
          .value("true")
@@ -567,6 +591,6 @@ class PropertiesControllerTest {
 
       controller.editProperty(principal, property);
 
-      verify(assetRepository).fireExposeDefaultOrgPropertyChange();
+      verify(sideEffects).applyEditSideEffects("security.exposedefaultorgtoall");
    }
 }

@@ -110,6 +110,12 @@ public class AuthenticationProviderService extends BaseSubscribeChangeHandler {
    public AuthenticationProviderModel getAuthenticationProvider(String name) {
       boolean enterprise = LicenseManager.isEnterprise();
       AuthenticationProvider selectedProvider = getProviderByName(name);
+
+      if(selectedProvider == null) {
+         throw new MessageException(
+            "Authentication provider named \"" + name + "\" does not exist");
+      }
+
       AuthenticationProviderModel.Builder builder = AuthenticationProviderModel.builder()
          .providerName(name)
          .oldName(name)
@@ -154,6 +160,8 @@ public class AuthenticationProviderService extends BaseSubscribeChangeHandler {
       if(getProviderByName(model.providerName()) != null) {
          throw new MessageException(Catalog.getCatalog().getString("security.authentication.exists"));
       }
+
+      checkProviderTypeLicensed(model.providerType(), null);
 
       // checked before getProviderFromModel, which validates the parameters and may connect
       if(model.providerType() == SecurityProviderType.LDAP && multiTenantSupplier.getAsBoolean()) {
@@ -234,6 +242,7 @@ public class AuthenticationProviderService extends BaseSubscribeChangeHandler {
 
             if(Objects.equals(name, provider.getProviderName())) {
                found = true;
+               checkProviderTypeLicensed(model.providerType(), provider);
                AuthenticationProvider newProvider = getProviderFromModel(model).orElseThrow(
                   () -> new MessageException("Failed to edit authentication provider"));
                providerList.set(i, newProvider);
@@ -261,6 +270,22 @@ public class AuthenticationProviderService extends BaseSubscribeChangeHandler {
       if(refresh[0] != null) {
          refresh[0].clearCache();
       }
+   }
+
+   /**
+    * bug 76686: builds a throwaway {@link AuthenticationProvider} instance from a model -- the same
+    * construction path (including, for LDAP, the live {@code checkParameters()} bind and
+    * {@link #replacePlaceholderWithPassword}'s substitution when {@code model.oldName()} is set) that
+    * {@link #addAuthenticationProvider}/{@link #editAuthenticationProvider} already use, exposed here
+    * so a caller can evaluate the proposed provider's {@code getRoles()}/{@code getRoleMembers()}
+    * (e.g. for a self-lockout preflight simulation) WITHOUT adding it to the live chain. Never
+    * mutates the chain. The caller owns the returned instance and MUST {@code tearDown()} it after
+    * use -- this method never adds it to any chain or otherwise retains it.
+    */
+   public Optional<AuthenticationProvider> buildProviderForPreflightSimulation(
+      AuthenticationProviderModel model) throws Exception
+   {
+      return getProviderFromModel(model);
    }
 
    public SecurityProviderStatusList getProviderListModel() {
@@ -715,6 +740,48 @@ public class AuthenticationProviderService extends BaseSubscribeChangeHandler {
             principal, ResourceType.SECURITY_ROLE, roleName.convertToKey(), ResourceAction.ASSIGN))
          .sorted()
          .collect(Collectors.toList());
+   }
+
+   private boolean isSameProviderType(AuthenticationProvider existingProvider,
+                                      SecurityProviderType newType)
+   {
+      return switch(existingProvider) {
+         case FileAuthenticationProvider ignored -> newType == SecurityProviderType.FILE;
+         case DatabaseAuthenticationProvider ignored -> newType == SecurityProviderType.DATABASE;
+         case LdapAuthenticationProvider ignored -> newType == SecurityProviderType.LDAP;
+         case null, default -> newType == SecurityProviderType.CUSTOM;
+      };
+   }
+
+   private void checkProviderTypeLicensed(SecurityProviderType newType,
+                                          AuthenticationProvider existingProvider)
+   {
+      boolean introducingUnlicensedType =
+         (newType == SecurityProviderType.DATABASE || newType == SecurityProviderType.CUSTOM) &&
+         (existingProvider == null || !isSameProviderType(existingProvider, newType));
+
+      if(introducingUnlicensedType && !LicenseManager.isEnterprise()) {
+         String key = newType == SecurityProviderType.DATABASE
+            ? "em.securityProvider.databaseNotLicensed" : "em.securityProvider.customNotLicensed";
+         throw new MessageException(Catalog.getCatalog().getString(key));
+      }
+   }
+
+   /**
+    * Exposes {@link #checkProviderTypeLicensed} for a brand-new provider (no existing provider to
+    * grandfather against) so the programmatic provider-change planner's own
+    * PREVIEW-time resolution (bug 76716) can surface the identical refusal before any human review,
+    * rather than a plan that looks clean at {@code preview_provider_changes} and only fails once
+    * {@code apply_provider_changes} reaches {@link #addAuthenticationProvider}'s own internal call.
+    * Not needed for an {@code update} entry: this area's {@code update} verb never changes a
+    * provider's type (bug 76686), so {@code checkProviderTypeLicensed}'s own
+    * {@code introducingUnlicensedType} condition is always {@code false} for it -- editing an
+    * already-existing DATABASE/CUSTOM provider's OTHER fields is the grandfathered case bug 76359
+    * deliberately leaves unlicensed-safe, and re-deriving that here would only risk drifting from
+    * the one real definition inside {@link #checkProviderTypeLicensed} itself.
+    */
+   public void requireProviderTypeLicensed(SecurityProviderType newType) {
+      checkProviderTypeLicensed(newType, null);
    }
 
    private Optional<AuthenticationProvider> getProviderFromModel(AuthenticationProviderModel model)

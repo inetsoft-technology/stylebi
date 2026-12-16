@@ -178,5 +178,110 @@ class SalesforceBasedQueriesTest {
       }
    }
 
+   @Test
+   void folderChildrenPageByNumberUntilTotalSizeWhenPageTwoHasNoNextLink() throws Exception {
+      for(String name : new String[] { "Folders", "Folder Children" }) {
+         SalesforceReportsQuery query = new SalesforceReportsQuery();
+         query.setDataSource(reports("v50.0"));
+         fill(query, name);
+         query.setJsonPath("$.folders[*]");
+         ScriptedHttpHandler http = new ScriptedHttpHandler().on(
+            url -> true,
+            "{\"folders\":[" + ids(0, 10) + "],\"totalSize\":23,\"nextPageUrl\":\"https://na99.example.com/services/data/v43.0/folders?page=2\"}",
+            "{\"folders\":[" + ids(10, 20) + "],\"totalSize\":23,\"nextPageUrl\":null}",
+            "{\"folders\":[" + ids(20, 23) + "],\"totalSize\":23,\"nextPageUrl\":null}");
+
+         List<Map<String, Object>> rows = ReplaySupport.run(query, http);
+
+         assertEquals(23, rows.size(), name);
+         assertEquals(3, http.requests().size(), name);
+         assertTrue(http.requests().get(1).contains("page=2"), name);
+         assertTrue(http.requests().get(1).contains("pageSize=10"), name);
+         assertTrue(http.requests().get(2).contains("page=3"), name);
+         assertTrue(http.requests().get(2).contains("pageSize=10"), name);
+      }
+   }
+
+   @Test
+   void folderChildrenMaxRowsStillStopsPagingEarly() throws Exception {
+      SalesforceReportsQuery query = new SalesforceReportsQuery();
+      query.setDataSource(reports("v50.0"));
+      fill(query, "Folder Children");
+      query.setJsonPath("$.folders[*]");
+      query.setMaxRows(15);
+      ScriptedHttpHandler http = new ScriptedHttpHandler().on(
+         url -> true,
+         "{\"folders\":[" + ids(0, 10) + "],\"totalSize\":23}",
+         "{\"folders\":[" + ids(10, 20) + "],\"totalSize\":23}",
+         "{\"folders\":[" + ids(20, 23) + "],\"totalSize\":23}");
+
+      List<Map<String, Object>> rows = ReplaySupport.run(query, http);
+
+      assertEquals(15, rows.size());
+      assertEquals(2, http.requests().size());
+   }
+
+   private static String ids(int from, int to) {
+      StringBuilder sb = new StringBuilder();
+
+      for(int i = from; i < to; i++) {
+         sb.append(i > from ? "," : "").append("{\"id\":\"f").append(i).append("\"}");
+      }
+
+      return sb.toString();
+   }
+
+   @Test
+   void reportTypeRequestsTheReportTypePath() throws Exception {
+      SalesforceReportsQuery query = new SalesforceReportsQuery();
+      query.setDataSource(reports("v50.0"));
+      query.setJsonPath("$");
+      query.setEndpoint("Report Type");
+      RestParameters parameters = query.getParameters();
+      List<RestParameter> required = new ArrayList<>();
+
+      for(RestParameter parameter : parameters.getParameters()) {
+         if(parameter.isRequired()) {
+            required.add(parameter);
+         }
+      }
+
+      assertEquals(1, required.size());
+      required.get(0).setValue("Opportunity");
+      query.setParameters(parameters);
+      ScriptedHttpHandler http = new ScriptedHttpHandler().on(url -> true, "{}");
+      ReplaySupport.runTable(query, http);
+
+      assertEquals("/services/data/v50.0/analytics/report-types/Opportunity",
+                   URI.create(http.requests().get(0)).getPath());
+   }
+
+   @Test
+   void notificationRecordIdIsOptionalFreeText() throws Exception {
+      for(String name : new String[] { "Notifications", "Notification Limits" }) {
+         SalesforceReportsQuery query = new SalesforceReportsQuery();
+         query.setDataSource(reports("v50.0"));
+         fill(query, name);
+         RestParameters parameters = query.getParameters();
+         RestParameter recordId = null;
+
+         for(RestParameter parameter : parameters.getParameters()) {
+            if("Record ID".equals(parameter.getName())) {
+               recordId = parameter;
+            }
+         }
+
+         assertNotNull(recordId, name);
+         assertFalse(recordId.isRequired(), name);
+         assertNull(recordId.getPlaceholder(), name);
+         recordId.setValue("00O123456789ABC");
+         query.setParameters(parameters);
+         ScriptedHttpHandler http = new ScriptedHttpHandler().on(url -> true, "{}");
+         ReplaySupport.runTable(query, http);
+
+         assertTrue(http.requests().get(0).contains("recordId=00O123456789ABC"), name);
+      }
+   }
+
    private HttpServer server;
 }

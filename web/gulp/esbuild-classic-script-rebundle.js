@@ -39,9 +39,27 @@ const esbuild = require("esbuild");
 // (both the naive stub trap and this fix) in
 // docs/teams/2026-09-04-bug-76473/01-hypothesis-esbuild-rebundle.md -- this is that exact
 // invocation, wired into a real gulp task instead of an ad hoc CLI command.
-const ESM_SCRIPT_URL_BANNER =
-   "var __esm_script_url = (typeof document!==\"undefined\" && document.currentScript) " +
-   "? document.currentScript.src : undefined;";
+//
+// The same bundle may also be loaded as <script type="module"> (the embed npm package's
+// loader.mjs does so). document.currentScript is always null in a module script, so in that
+// case the URL is read from the first frame of a synchronously thrown Error's stack instead,
+// which is this file's own URL in every current browser ("at <url>:1:2", "@<url>:1:2"). If
+// neither works, the value stays undefined and the Worker construction falls back exactly as
+// before.
+const ESM_SCRIPT_URL_BANNER = [
+   "var __esm_script_url = (function() {",
+   "  if(typeof document === \"undefined\") { return undefined; }",
+   "  if(document.currentScript && document.currentScript.src) {",
+   "    return document.currentScript.src;",
+   "  }",
+   "  try { throw new Error(); }",
+   "  catch(e) {",
+   "    var m = /((?:https?|file):\\/\\/[^\\s()]+?)(?::\\d+){1,2}(?:\\)|\\s|$)/m",
+   "      .exec(String(e && e.stack || \"\"));",
+   "    return m ? m[1] : undefined;",
+   "  }",
+   "})();"
+].join("\n");
 
 // Resolves the real, hashed main-*.js in ngOutputDir (Angular's production build output for
 // the elements/viewer-element project) and re-bundles it in place into rebundleDir, under the
@@ -75,8 +93,12 @@ function rebundleMainForClassicScript(ngOutputDir, rebundleDir) {
       format: "iife",
       outfile: outFile,
       allowOverwrite: true,
+      platform: "browser",
       banner: { js: ESM_SCRIPT_URL_BANNER },
-      define: { "import.meta.url": "__esm_script_url" }
+      define: { "import.meta.url": "__esm_script_url" },
+      // angular.json sets extractLicenses: false for these builds, so license comments are
+      // meant to stay inline rather than be moved to the end of the file or dropped.
+      legalComments: "inline"
    });
 
    return outFile;

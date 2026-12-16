@@ -301,13 +301,15 @@ class HttpHandlerTest {
    }
 
    @Test
-   void aQueryAgainstAFailingServerReturnsNoRowsInsteadOfThrowing() throws Exception {
+   void aQueryAgainstAFailingServerThrowsItsError() throws Exception {
+      // Bug #82010, a failed read is thrown instead of returning no rows
       respond(503, "busy");
       RestJsonQuery query = query("/items");
 
-      XTableNode table = new RestJsonRuntime().runQuery(query, new VariableTable());
+      RuntimeException error = assertThrows(RuntimeException.class,
+         () -> new RestJsonRuntime().runQuery(query, new VariableTable()));
 
-      assertTrue(table == null || !table.next());
+      assertTrue(String.valueOf(error.getMessage()).contains("503"), error.toString());
    }
 
    private RestJsonQuery query(String suffix) {

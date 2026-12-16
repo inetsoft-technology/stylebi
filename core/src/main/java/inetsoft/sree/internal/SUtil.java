@@ -48,6 +48,7 @@ import inetsoft.util.log.LogManager;
 import inetsoft.web.RecycleUtils;
 import inetsoft.web.admin.schedule.model.ServerLocation;
 import inetsoft.web.admin.schedule.model.ServerPathInfoModel;
+import inetsoft.web.security.ServiceApiSecurityPolicy;
 import inetsoft.web.viewsheet.service.LinkUriArgumentResolver;
 import jakarta.servlet.http.*;
 import org.apache.commons.io.IOUtils;
@@ -491,6 +492,21 @@ public class SUtil {
       }
 
       return elems;
+   }
+
+   /**
+    * Gets the server property name of every dashboard toolbar button, regardless of whether the
+    * button is currently offered ({@link #getVSToolBarElements} omits the import button while forms
+    * are disabled, but an organization may still hold a value for it from when they were enabled).
+    */
+   public static List<String> getVSToolBarPropertyNames() {
+      List<String> names = new ArrayList<>(ToolBarElement.VSTOOLBAR_ELEMENTS.size());
+
+      for(ToolBarElementDef def : ToolBarElement.VSTOOLBAR_ELEMENTS) {
+         names.add(def.property());
+      }
+
+      return names;
    }
 
    /**
@@ -2767,6 +2783,13 @@ public class SUtil {
 
    /**
     * Get principal.
+    * <p>
+    * A principal verified for this very request from a service bearer token (see
+    * {@link ServiceApiSecurityPolicy#getVerifiedPrincipal}) takes precedence over the session's.
+    * A service principal found in the session is only returned for service API requests: that
+    * session is a service-only one, and an interactive portal or EM request that happens to reach
+    * it (for example a browser that kept its cookie) must not inherit the permission bypass
+    * (bug #83019).
     */
    public static Principal getPrincipal(HttpServletRequest req, boolean create) {
       if(req == null) {
@@ -2774,6 +2797,12 @@ public class SUtil {
       }
 
       try {
+         Principal verified = ServiceApiSecurityPolicy.get().getVerifiedPrincipal(req);
+
+         if(verified != null) {
+            return verified;
+         }
+
          Principal principal = null;
          HttpSession session = req.getSession(create);
 
@@ -2807,6 +2836,10 @@ public class SUtil {
             principal = (Principal) session.getAttribute(RepletRepository.PRINCIPAL_COOKIE);
          }
 
+         if(isBlockedServiceSessionPrincipal(req, principal)) {
+            return null;
+         }
+
          return principal;
       }
       catch(Exception ex) {
@@ -2814,6 +2847,18 @@ public class SUtil {
       }
 
       return null;
+   }
+
+   /**
+    * Whether a service principal read from the session must not be used for this request,
+    * because it is not a service API request (bug #83019). Every reader of the session
+    * principal that feeds a permission decision applies this one rule.
+    */
+   public static boolean isBlockedServiceSessionPrincipal(HttpServletRequest req,
+                                                          Principal principal)
+   {
+      return PrincipalClassifier.get().isServicePrincipal(principal) &&
+         !ServiceApiSecurityPolicy.get().isServiceApiRequest(req);
    }
 
    public static boolean isEMPrincipal(XPrincipal principal) {

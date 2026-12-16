@@ -24,6 +24,7 @@ import inetsoft.uql.DataSourceFolder;
 import inetsoft.uql.XDataSource;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
+import inetsoft.uql.asset.ManagedFolderPolicy;
 import inetsoft.uql.erm.vpm.VirtualPrivateModel;
 import inetsoft.uql.erm.XDataModel;
 import inetsoft.uql.jdbc.JDBCDataSource;
@@ -35,6 +36,7 @@ import inetsoft.util.Tool;
 import inetsoft.web.RecycleUtils;
 import inetsoft.web.admin.content.repository.ContentRepositoryTreeService;
 import inetsoft.web.composer.AssetTreeController;
+import inetsoft.web.composer.AssetTreeService;
 import inetsoft.web.composer.model.TreeNodeModel;
 import inetsoft.web.portal.model.database.DatasourceTreeAction;
 import org.slf4j.Logger;
@@ -100,6 +102,7 @@ public class DatasourcesTreeService {
    {
       return entries.getOrDefault(parentEntry, Collections.emptyList())
          .stream()
+         .filter(entry -> !ManagedFolderPolicy.get().isHiddenWorkingCopy(entry, false))
          .filter(entry -> checkPermission(entry, principal) && entry.getType().isFolder())
          .sorted()
          .map(entry ->  {
@@ -112,7 +115,7 @@ public class DatasourcesTreeService {
                .type(entry.getType().name())
                .leaf(children == null || children.size() == 0)
                .children(children)
-               .materialized(AssetTreeController.getMaterialized(entry, principal))
+               .materialized(AssetTreeService.getMaterialized(entry, principal))
                .build();
          })
          .collect(Collectors.toList());
@@ -236,7 +239,7 @@ public class DatasourcesTreeService {
                .type(entry.getType().name())
                .leaf(children == null || children.size() == 0)
                .children(children)
-               .materialized(AssetTreeController.getMaterialized(entry, principal))
+               .materialized(AssetTreeService.getMaterialized(entry, principal))
                .build();
          nodes.add(node);
       }

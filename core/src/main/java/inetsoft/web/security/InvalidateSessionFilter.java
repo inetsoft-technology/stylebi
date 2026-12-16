@@ -54,7 +54,15 @@ public class InvalidateSessionFilter extends AbstractSecurityFilter {
       {
          SRPrincipal principal = (SRPrincipal) SUtil.getPrincipal(httpRequest);
 
-         if(principal != null) {
+         // Only a service principal built by the service token authentication filter from a
+         // verified token is exempt. This filter runs before that one, so a request-level hint
+         // (the service auth cookie or a service API path) proves nothing about the session
+         // principal and must not switch the active-user check off for an ordinary browser
+         // session. The registry check below does not fit a service principal (it is never
+         // registered by a login); a service principal in the session is instead re-verified by
+         // the service token authentication filter before it is served without a Bearer
+         // (bug #83509).
+         if(principal != null && !PrincipalClassifier.get().isServicePrincipal(principal)) {
             if(isSecurityEnabled()) {
                SecurityEngine securityEngine = getSecurityEngine();
 

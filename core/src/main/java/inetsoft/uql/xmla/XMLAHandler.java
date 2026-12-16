@@ -205,6 +205,7 @@ public class XMLAHandler extends XHandler {
             hdim.setParentCaption(dim.getCaption());
             hdim.setHierCaption(hierarchy[3]);
             hdim.setUserDefined((origin & MD_USER_DEFINED) != 0);
+            hdim.setParentChild(DiscoverHandler.isParentChild(hierarchy));
             hdim.setLevels(getLevels(hdim.getUniqueName(), hierarchy[2], cubeName));
             dimensions.add(hdim);
          }
@@ -397,6 +398,21 @@ public class XMLAHandler extends XHandler {
    }
 
    /**
+    * Advances the parser. A body the parser rejects as markup (for example an HTML page served
+    * with status 200) came from an endpoint that answered but is not an XMLA endpoint, so it is
+    * reported as an endpoint error. An IOException (a truncated or reset stream) is a transfer
+    * failure and is left to propagate unchanged.
+    */
+   private static int nextState(XMLAParser parser) throws Exception {
+      try {
+         return parser.next();
+      }
+      catch(RuntimeException ex) {
+         throw new EndpointErrorException(ex.getMessage());
+      }
+   }
+
+   /**
     * Parse xml content to discovered object list.
     */
    private static void parseXML(String reqType, List list, XMLAParser parser)
@@ -408,7 +424,7 @@ public class XMLAHandler extends XHandler {
       handler.objList = list;
       handler.setXMLPParser(parser);
 
-      while((state = parser.next()) != XMLAParser.END_DOCUMENT) {
+      while((state = nextState(parser)) != XMLAParser.END_DOCUMENT) {
          switch(state) {
          case XMLAParser.START_TAG:
             handler.startElement();
@@ -850,9 +866,20 @@ public class XMLAHandler extends XHandler {
          }
       }
       else {
-         throw new RuntimeException(
+         throw new EndpointErrorException(
             Catalog.getCatalog().getString(
                "viewer.viewsheet.cube.actionErr", getErrorDetail(status, conn.getResponseMessage())));
+      }
+   }
+
+   /**
+    * Thrown when the XMLA endpoint was reached and answered with an error, as opposed to a
+    * failure to reach it at all: a non-OK HTTP status, an error or SOAP fault in a 200 body, or a
+    * 200 body that is not XMLA markup.
+    */
+   public static final class EndpointErrorException extends RuntimeException {
+      public EndpointErrorException(String message) {
+         super(message);
       }
    }
 

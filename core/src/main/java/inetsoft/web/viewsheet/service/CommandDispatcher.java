@@ -93,6 +93,15 @@ public class CommandDispatcher implements Iterable<CommandDispatcher.Command> {
    }
 
    /**
+    * Whether a data-model trap found while a write is applied is reported back to the caller as a
+    * warning message. The browser dispatcher shows its own confirm dialogs and leaves this false;
+    * the capturing dispatcher has no dialog and returns true.
+    */
+   public boolean reportsModelTrap() {
+      return false;
+   }
+
+   /**
     * Sends a command to the client. This should only be used to send commands not
     * associated with a specific assembly, those should be sent using
     * {@link #sendCommand(String, ViewsheetCommand)}. The result of
@@ -488,7 +497,7 @@ public class CommandDispatcher implements Iterable<CommandDispatcher.Command> {
    private static final String PREVIEW_ID_HEADER = "sheetPreviewId";
    private static final String CLIENT_ID_HEADER = "inetsoftClientId";
    public static final String COMMAND_TYPE_HEADER = "commandType";
-   private static final String ASSEMBLY_NAME_HEADER = "assemblyName";
+   public static final String ASSEMBLY_NAME_HEADER = "assemblyName";
    public static final String COMMANDS_TOPIC = "/commands";
    private static final String TIMER = CommandDispatcher.class.getName() + ".timer";
    private static final Lock timerLock = new ReentrantLock();

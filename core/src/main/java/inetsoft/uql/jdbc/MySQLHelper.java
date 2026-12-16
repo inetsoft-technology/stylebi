@@ -114,6 +114,28 @@ public class MySQLHelper extends SQLHelper {
     */
    @Override
    public boolean supportsOperation(String op, String info) {
+      if(WINDOW_FUNCTION.equals(op)) {
+         JDBCDataSource wdx = uniformSql == null ? null : uniformSql.getDataSource();
+         String wver = wdx == null ? null : wdx.getProductVersion();
+
+         if(wver == null) {
+            return super.supportsOperation(op, info);   // can't prove too old -> permissive
+         }
+
+         // MariaDB reports via the MySQL protocol as "5.5.5-10.x.y-MariaDB"; strip the fake
+         // 5.5.5- prefix so we read the real major (10), not 5.
+         String v = wver.startsWith("5.5.5-") ? wver.substring(6) : wver;
+
+         try {
+            int major = Integer.parseInt(v.split("\\.")[0]);
+            // MySQL >= 8 and MariaDB >= 10 support window functions.
+            return major >= 8;
+         }
+         catch(Exception ex) {
+            return super.supportsOperation(op, info);   // unparseable -> permissive
+         }
+      }
+
       if(MAXROWS.equals(op) && WHERE_SUBQUERY.equals(info)) {
          return false;
       }
@@ -139,6 +161,37 @@ public class MySQLHelper extends SQLHelper {
       }
 
       return super.supportsOperation(op, info);
+   }
+
+   /**
+    * MySQL >= 8 (and MariaDB >= 10, via the version gate on {@link #WINDOW_FUNCTION} above)
+    * supports RANGE frames with a numeric or date/time (INTERVAL) value offset, e.g.
+    * {@code RANGE BETWEEN INTERVAL 7 DAY PRECEDING AND CURRENT ROW}. The GROUPS frame unit is
+    * parsed but not implemented by MySQL; left denied here (falls back to the correct
+    * in-memory engine).
+    */
+   @Override
+   public boolean supportsWindowFrame(String mode, boolean hasValueOffset, boolean dateOffset) {
+      if(!supportsOperation(WINDOW_FUNCTION)) {
+         return false;
+      }
+
+      if("RANGE".equals(mode)) {
+         return true;   // peer, numeric value, and date INTERVAL offsets all supported
+      }
+
+      return super.supportsWindowFrame(mode, hasValueOffset, dateOffset);   // ROWS true, GROUPS false
+   }
+
+   /**
+    * MySQL's interval literal has no surrounding quotes: {@code INTERVAL 7 DAY}. MySQL happens
+    * to support QUARTER natively, but quarter/week are still normalized to month/day first
+    * (see {@link SQLHelper#normalizeFrameInterval}) to keep rendering uniform across dialects.
+    */
+   @Override
+   public String formatWindowFrameInterval(int offset, String unit) {
+      Object[] normalized = normalizeFrameInterval(offset, unit);
+      return "INTERVAL " + normalized[0] + " " + ((String) normalized[1]).toUpperCase();
    }
 
    /**

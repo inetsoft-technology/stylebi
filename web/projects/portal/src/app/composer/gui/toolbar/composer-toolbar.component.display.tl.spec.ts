@@ -46,6 +46,9 @@
  */
 
 import "@angular/compiler";
+import { readFileSync } from "fs";
+import { dirname, join } from "path";
+import { fileURLToPath } from "url";
 import { GuideBounds } from "../../../vsobjects/model/layout/guide-bounds";
 import { PrintLayoutSection } from "../../../vsobjects/model/layout/print-layout-section";
 import { ZoomOptions } from "../../../vsobjects/model/layout/zoom-options";
@@ -55,6 +58,8 @@ import { Viewsheet } from "../../data/vs/viewsheet";
 import { Worksheet } from "../../data/ws/worksheet";
 import { ComposerTabModel } from "../composer-tab-model";
 import { makeMocks, renderComponent } from "./composer-toolbar.spec-helpers";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 // ---------------------------------------------------------------------------
 // Global setup
@@ -412,5 +417,95 @@ describe("ComposerToolbarComponent — snappingOperations: visible and enabled g
       comp.sheet = vs;
 
       expect(comp.snappingOperations.enabled!()).toBe(false);
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Group 8: AI connect icon pairs the Composer tab, with or without a sheet (bug #82242)
+// ---------------------------------------------------------------------------
+
+describe("ComposerToolbarComponent — AI connect icon (bug #82242)", () => {
+   async function renderWithPairing(enabled: boolean, props: Record<string, any> = {}) {
+      const r = await renderComponent(props);
+      (r.comp as any).wizService.sheetAgentPairingEnabled = enabled;
+      r.fixture.detectChanges();
+      return r;
+   }
+
+   const toggle = (fixture: any) =>
+      fixture.nativeElement.querySelector("button.wiz-connect-toggle") as HTMLButtonElement;
+
+   it("renders the icon with no sheet focused when pairing is enabled", async () => {
+      const { fixture } = await renderWithPairing(true, { sheet: null });
+      expect(toggle(fixture)).not.toBeNull();
+   });
+
+   it("hides the icon when pairing is disabled", async () => {
+      const { fixture } = await renderWithPairing(false, { sheet: null });
+      expect(toggle(fixture)).toBeNull();
+   });
+
+   // One link icon, one meaning: it no longer depends on a permission to create a viewsheet,
+   // because no anchor sheet is created any more.
+   it("is not blocked without viewsheet permission or in a deployed composer", async () => {
+      const { fixture } = await renderWithPairing(
+         true, { sheet: null, viewsheetPermission: false, deployed: true });
+      const btn = toggle(fixture);
+      expect(btn).not.toBeNull();
+      expect(btn.classList.contains("connect-blocked")).toBe(false);
+      expect(btn.getAttribute("aria-disabled")).toBeNull();
+   });
+
+   it("no longer exposes the blank-anchor-sheet flow", async () => {
+      const { comp } = await renderComponent();
+      expect((comp as any).onConnectWithoutSheet).toBeUndefined();
+      expect((comp as any).connectWithoutSheet).toBeUndefined();
+      expect((comp as any).beginAutoConnect).toBeUndefined();
+   });
+
+   it("hands the focused sheet's runtime to the pairing only for a worksheet or viewsheet", async () => {
+      const { comp } = await renderComponent();
+      expect(comp.focusedRuntimeId).toBeNull();
+      const vs = new Viewsheet();
+      vs.runtimeId = "rt-vs";
+      comp.sheet = vs;
+      expect(comp.focusedRuntimeId).toBe("rt-vs");
+   });
+
+   it("shows the Composer-level connected state, independent of open sheets", async () => {
+      const { fixture, comp } = await renderWithPairing(
+         true, { sheet: null, composerAgentConnected: true, composerAgentOwner: "alice" });
+      expect(toggle(fixture).classList.contains("agent-connected")).toBe(false);
+      expect(toggle(fixture).querySelector(".wiz-connect-dot.connected")).not.toBeNull();
+      const label = toggle(fixture).querySelector(".wiz-connect-label") as HTMLElement;
+      expect(label.textContent.trim()).toBe("_#(AI Connected)");
+      expect(label.classList.contains("connected")).toBe(true);
+      expect(comp.connectedTooltipText).toContain("alice");
+      expect(toggle(fixture).getAttribute("aria-label")).toBe(comp.connectedTooltipText);
+   });
+
+   it("has no connected class when no agent is connected to the Composer", async () => {
+      const { fixture } = await renderWithPairing(true, { sheet: null, composerAgentConnected: false });
+      expect(toggle(fixture).classList.contains("agent-connected")).toBe(false);
+      expect(toggle(fixture).querySelector(".wiz-connect-dot")).not.toBeNull();
+      expect(toggle(fixture).querySelector(".wiz-connect-dot.connected")).toBeNull();
+      const label = toggle(fixture).querySelector(".wiz-connect-label") as HTMLElement;
+      expect(label.textContent.trim()).toBe("_#(Connect AI)");
+      expect(label.classList.contains("connected")).toBe(false);
+      expect(toggle(fixture).querySelector("i.share-link-icon")).not.toBeNull();
+      expect(toggle(fixture).getAttribute("aria-label")).toBe("_#(js:Connect AI)");
+   });
+
+   // Bug #83792: the button is inline-block, not a flex container, so `align-self: center`
+   // left the shrink-wrapped icon box at the button's left edge while the label was centered.
+   // jsdom does no layout, so guard the stylesheet rule that centers it.
+   it("centers the link icon box on the button like the other toolbar buttons", () => {
+      const scss = readFileSync(join(__dirname, "composer-toolbar.component.scss"), "utf-8");
+      const rule = /\.wiz-connect-icon-wrap\s*\{([^}]*)\}/.exec(scss);
+      expect(rule).not.toBeNull();
+      const body = rule[1].replace(/\/\/.*$/gm, "");
+      expect(body).toMatch(/width:\s*fit-content/);
+      expect(body).toMatch(/margin:\s*0 auto/);
+      expect(body).not.toMatch(/align-self/);
    });
 });

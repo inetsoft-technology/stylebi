@@ -95,6 +95,7 @@ public class ViewsheetObjectPropertyDialogService {
       sizePositionPaneModel.setPositions(pos, size);
       sizePositionPaneModel.setContainer(embeddedVs.getContainer() != null);
       model.sizePositionPaneModel(sizePositionPaneModel);
+      model.revision(rvs.getWriteRevision());
 
       return model.build();
    }
@@ -115,7 +116,11 @@ public class ViewsheetObjectPropertyDialogService {
          return null;
       }
 
-      ViewsheetVSAssemblyInfo info = (ViewsheetVSAssemblyInfo) embeddedVs.getVSAssemblyInfo();
+      // Edited on a clone, like the other property dialogs: editObjectProperty refuses a
+      // duplicate or invalid name only after this method has written the rest of the dialog, and
+      // a live-info write would stay applied when the rename is refused.
+      ViewsheetVSAssemblyInfo info =
+         (ViewsheetVSAssemblyInfo) Tool.clone(embeddedVs.getVSAssemblyInfo());
 
       GeneralPropPaneModel generalPropPaneModel = model.generalPropPaneModel();
       BasicGeneralPaneModel basicGeneralPaneModel = generalPropPaneModel.getBasicGeneralPaneModel();
@@ -133,7 +138,7 @@ public class ViewsheetObjectPropertyDialogService {
 
       this.vsObjectPropertyService.editObjectProperty(
          rvs, info, objectId, basicGeneralPaneModel.getName(), linkUri, principal,
-         commandDispatcher);
+         commandDispatcher, true, model.revision());
 
       return null;
    }

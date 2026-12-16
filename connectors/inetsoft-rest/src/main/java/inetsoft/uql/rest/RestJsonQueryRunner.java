@@ -20,6 +20,7 @@ package inetsoft.uql.rest;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.PathNotFoundException;
 import com.jayway.jsonpath.spi.json.JsonProvider;
+import inetsoft.sree.SreeEnv;
 import inetsoft.uql.XTableNode;
 import inetsoft.uql.rest.json.*;
 import inetsoft.uql.rest.json.lookup.*;
@@ -65,6 +66,8 @@ public class RestJsonQueryRunner extends AbstractQueryRunner<RestJsonQuery> {
         table.beginStreamedLoading();
         warnLookupsBelowExpansion(query);
 
+        boolean sampled = false;
+
         try(RestDataIteratorStrategy<Object> strategy = factory.createStrategy(query)) {
             strategy.setTouchTimestamp(getTouchTimestamp());
 
@@ -75,11 +78,26 @@ public class RestJsonQueryRunner extends AbstractQueryRunner<RestJsonQuery> {
                     break;
                 }
 
-                doLookups(query, json);
+                // A response was received and parsed. QueryRunner.run() collapses an empty
+                // result to null, so say here that the run itself completed (see
+                // TabularQuery.isRunCompleted) and a zero-row refusal does not blame credentials;
+                // failures never reach this line.
+                if(!isCancelled()) {
+                    query.setRunCompleted(true);
+                }
 
-                final Object selectedData = selectData(json, query.getValidJsonPath(), transformer);
+                final Object selectedData = selectResponse(json);
+
+                // first page only, from what jsonPath selected and before loadStreamed flattens it
+                if(!sampled) {
+                    sampled = true;
+                    sampleRows(selectedData);
+                }
+
                 table.loadStreamed(selectedData);
             }
+
+            reportRowLimit(strategy, table);
         }
         catch(Exception ex) {
             if(!(ex instanceof InterruptedException) || !isCancelled()) {
@@ -88,6 +106,48 @@ public class RestJsonQueryRunner extends AbstractQueryRunner<RestJsonQuery> {
         }
 
         return table;
+    }
+
+    /**
+     * Runs the lookups of a response and applies the query's JSON path to it. A runtime whose
+     * responses can carry their own error report (GraphQL) overrides this to read it.
+     *
+     * @return the data the table is loaded with.
+     */
+    protected Object selectResponse(Object json) throws Exception {
+        doLookups(query, json);
+        return selectData(json, query.getValidJsonPath(), transformer);
+    }
+
+    /**
+     * Record a bounded sample of the selected rows on the query when the caller asked for one
+     * (TabularQuery.getSampleRowLimit, 0 by default), swallowing anything that goes wrong: the
+     * sample is a by-product and must not cost the caller the table. The deployment property
+     * rest.sample.rows is the ceiling on the request, and at 0 it turns sampling off.
+     */
+    protected void sampleRows(Object selectedData) {
+        try {
+            final int requested = query.getSampleRowLimit();
+
+            if(requested <= 0) {
+                return;
+            }
+
+            final int ceiling = Integer.parseInt(
+                SreeEnv.getProperty(SAMPLE_ROWS_PROPERTY,
+                                    Integer.toString(JsonRowSampler.DEFAULT_MAX_ROWS)));
+
+            if(ceiling <= 0) {
+                return;
+            }
+
+            final JsonRowSampler.Result result =
+                JsonRowSampler.sample(selectedData, Math.min(requested, ceiling));
+            query.setSampleRows(result.getRows(), result.isTruncated());
+        }
+        catch(Exception ex) {
+            LOG.debug("Failed to sample rows for " + query.getClass().getSimpleName(), ex);
+        }
     }
 
     /**
@@ -218,6 +278,21 @@ public class RestJsonQueryRunner extends AbstractQueryRunner<RestJsonQuery> {
                 transformedJson = transformer.transform(json, endpoint.jsonPath());
             }
             catch(PathNotFoundException e) {
+                if(jsonProvider.isArray(json)) {
+                    // The jsonPath is a property/leaf path (e.g. "$.id"), but this row is
+                    // actually the top-level response of an unpaged query -- an array of all
+                    // rows, not a single row object -- so the path can never structurally
+                    // apply. Silently returning here would drop the lookup entirely with no
+                    // trace, as in #76690 WBT-004.
+                    throw new IllegalStateException(
+                       "customLookups[" + query.getLookupDepth() + "].jsonPath \"" +
+                       endpoint.jsonPath() + "\" could not be applied to the top-level " +
+                       "response, which is an array of " + jsonProvider.length(json) +
+                       " row(s) (typical of an unpaged endpoint) -- jsonPath must select the " +
+                       "row(s) to look up, not a field within a single row; use \"$\" (or an " +
+                       "array-of-rows path) and let \"key\" select the id field instead.", e);
+                }
+
                 // Path is absent because it is empty or null
                 return;
             }
@@ -251,6 +326,14 @@ public class RestJsonQueryRunner extends AbstractQueryRunner<RestJsonQuery> {
                 for(int i = Math.max(length, 0); i < lookups; i++) {
                     moveCollidingField(jsonProvider.getArrayIndex(transformedJson, i), lookupName);
                 }
+            }
+            else if(transformedJson != null) {
+                throw new IllegalStateException(
+                   "customLookups[" + query.getLookupDepth() + "].jsonPath \"" +
+                   endpoint.jsonPath() + "\" resolved to a scalar value, not an object or " +
+                   "array -- jsonPath must select the row(s) to look up, not a single field; " +
+                   "use \"$\" (or an array-of-rows path) and let \"key\" select the id field " +
+                   "instead.");
             }
         }
     }
@@ -362,6 +445,9 @@ public class RestJsonQueryRunner extends AbstractQueryRunner<RestJsonQuery> {
                     break;
                 }
 
+                // The lookup endpoint's own excludes, not the top-level query's: the page is
+                // stripped before doLookups so nested lookups and the graft never carry them.
+                removeExcludedFields(lookupQuery, json);
                 doLookups(lookupQuery, json);
                 final Object selectedJson = selectData(json, lookupQuery.getValidJsonPath(), transformer);
 
@@ -384,6 +470,21 @@ public class RestJsonQueryRunner extends AbstractQueryRunner<RestJsonQuery> {
         return data;
     }
 
+   /**
+    * Removes, in place, the fields the query's endpoint declares as never to be exposed from a
+    * raw response. Called on every path that hands a response body, or anything derived from it,
+    * out of the runner. Nothing to remove here: only endpoint queries declare any.
+    */
+   protected void removeExcludedFields(Object json) {
+   }
+
+   /**
+    * Removes, in place, the fields the given lookup query's own endpoint declares as never to be
+    * exposed. Nothing to remove here: only endpoint queries declare any.
+    */
+   protected void removeExcludedFields(RestJsonQuery lookupQuery, Object json) {
+   }
+
    @Override
    public String generateMetadata() {
       try(RestDataIteratorStrategy<Object> strategy = factory.createStrategy(query)) {
@@ -393,6 +494,10 @@ public class RestJsonQueryRunner extends AbstractQueryRunner<RestJsonQuery> {
          if(json == null) {
             return "{}";
          }
+
+         // The metadata is shown in the query editor and saved with the query, so it must not
+         // carry a field the endpoint declares as never to be exposed.
+         removeExcludedFields(json);
 
          ObjectMapper mapper = new ObjectMapper();
          return mapper.writerWithDefaultPrettyPrinter().writeValueAsString(json);
@@ -406,6 +511,7 @@ public class RestJsonQueryRunner extends AbstractQueryRunner<RestJsonQuery> {
       return "{}";
    }
 
+   private static final String SAMPLE_ROWS_PROPERTY = "rest.sample.rows";
    private static final Logger LOG = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
    protected final RestDataIteratorStrategyFactory<RestJsonQuery, Object> factory;
    private final LookupService lookupService;

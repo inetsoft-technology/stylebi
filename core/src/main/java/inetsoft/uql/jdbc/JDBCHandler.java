@@ -1378,6 +1378,8 @@ public class JDBCHandler extends XHandler {
                   JDBCDataSource.JDBC_SYBASE;
                boolean informix = xds.getDatabaseType() ==
                   JDBCDataSource.JDBC_INFORMIX;
+               boolean postgres = xds.getDatabaseType() ==
+                  JDBCDataSource.JDBC_POSTGRESQL;
                boolean clickhouse = xds.getDatabaseType() ==
                   JDBCDataSource.JDBC_CLICKHOUSE;
                boolean db2 = xds.getDatabaseType() == JDBCDataSource.JDBC_DB2;
@@ -1515,6 +1517,15 @@ public class JDBCHandler extends XHandler {
                            if(informix && val instanceof String) {
                               ((PreparedStatement) stmt).setString(inIdx,
                                  (String) SQLTypes.convert(val, translations));
+                           }
+                           // PostgreSQL needs Types.OTHER for enum columns;
+                           // setObject with Types.OTHER tells the PG driver to
+                           // let the server infer the type, avoiding
+                           // "operator does not exist: <enum> = character varying"
+                           else if(postgres && val instanceof String) {
+                              ((PreparedStatement) stmt).setObject(inIdx,
+                                 SQLTypes.convert(val, translations),
+                                 java.sql.Types.OTHER);
                            }
                            // a number is bound with the setter of the type DB2 gives its marker
                            // (REAL, DOUBLE), else as text: DB2 10.5 compares a number bound as
@@ -3459,6 +3470,13 @@ public class JDBCHandler extends XHandler {
             String fkTableSchem = result.getString(6);
             String fkTableName = result.getString(7);
             String fkColumnName = result.getString(8);
+            // FK_NAME (column 12) is what separates two distinct constraints between the same pair
+            // of tables. Without it, callers can only group by table pair, which merges independent
+            // single-column FKs (e.g. sale_order.partner_id, .partner_invoice_id and
+            // .partner_shipping_id all referencing res_partner.id) into one bogus composite
+            // relationship. Drivers that do not supply it leave this null, and the table-pair
+            // grouping remains the fallback.
+            String fkName = result.getString(12);
 
             XNode keyNode = new XNode("ImportKey" + (cnt ++));
 
@@ -3470,6 +3488,7 @@ public class JDBCHandler extends XHandler {
             keyNode.setAttribute("fkTableSchem", fkTableSchem);
             keyNode.setAttribute("fkTableName", fkTableName);
             keyNode.setAttribute("fkColumnName", fkColumnName);
+            keyNode.setAttribute("fkName", fkName);
 
             root.addChild(keyNode, false, false);
          }
@@ -3797,6 +3816,26 @@ public class JDBCHandler extends XHandler {
    }
 
    /**
+    * Check that a DatabaseMetaData.getColumns() row belongs to the requested table.
+    * The schema and table name arguments of getColumns() are LIKE patterns, so "_" matches any
+    * single character and a request for "oauth_tokens" also returns the rows of "oauth2tokens".
+    * Rows of other tables must be dropped or their columns would be merged into the result.
+    */
+   static boolean matchesRequestedTable(ResultSet row, String schema, String table)
+      throws SQLException
+   {
+      String rowTable = row.getString(3);
+      String rowSchema = row.getString(2);
+
+      if(rowTable != null && table != null && !rowTable.equalsIgnoreCase(table)) {
+         return false;
+      }
+
+      return rowSchema == null || schema == null || schema.isEmpty() ||
+         rowSchema.equalsIgnoreCase(schema);
+   }
+
+   /**
     * Get the table/view columns. [catalog, schema, table]
     * @param conn, the connection used to retrieve meta data.
     * @param meta, the retrieved meta data.
@@ -3920,28 +3959,52 @@ public class JDBCHandler extends XHandler {
          }
 
          try(ResultSet result = meta.getColumns(cat, user, tablename, null)) {
-            while(result != null && result.next()) {
-               isSynonym = false;
-               String col = result.getString(4).trim();
-               int sqltype = result.getMetaData().getColumnType(5) == Types.INTEGER  ?
-                  result.getInt(5): result.getShort(5);
-               String tname = result.getString(6);
-               int length = result.getInt(7);
-               XTypeNode node = sqlTypes.createTypeNode(col, sqltype, tname);
-               boolean isPrimary = primaryKeys.contains(col);
-               Vector foreignKeys = importedKeys.get(col);
+            // Only the rows of the requested table are kept. If the driver reports the table under
+            // a different name than requested (quoted, prefixed or normalized), nothing matches
+            // and all rows are kept as before.
+            List<XTypeNode> allNodes = new ArrayList<>();
+            List<XTypeNode> matchedNodes = new ArrayList<>();
 
-               node.setAttribute("length", length);
-               node.setAttribute("PrimaryKey", isPrimary);
+            try {
+               while(result != null && result.next()) {
+                  isSynonym = false;
+                  boolean matched = matchesRequestedTable(result, user, tablename);
+                  String col = result.getString(4).trim();
+                  int sqltype = result.getMetaData().getColumnType(5) == Types.INTEGER  ?
+                     result.getInt(5): result.getShort(5);
+                  String tname = result.getString(6);
+                  int length = result.getInt(7);
+                  XTypeNode node = sqlTypes.createTypeNode(col, sqltype, tname);
+                  boolean isPrimary = primaryKeys.contains(col);
+                  Vector foreignKeys = importedKeys.get(col);
 
-               if(foreignKeys != null) {
-                  node.setAttribute("ForeignKey", foreignKeys);
+                  node.setAttribute("length", length);
+                  node.setAttribute("PrimaryKey", isPrimary);
+
+                  if(foreignKeys != null) {
+                     node.setAttribute("ForeignKey", foreignKeys);
+                  }
+
+                  String comment = result.getString(12);
+
+                  if(comment != null) {
+                     node.setAttribute("comment", comment);
+                  }
+
+                  allNodes.add(node);
+
+                  if(matched) {
+                     matchedNodes.add(node);
+                  }
                }
-
-               if(resultParam.getChildIndex(node) < 0 &&
-                  (!clickhouse || resultParam.getChild(col) == null))
-               {
-                  resultParam.addChild(node);
+            }
+            finally {
+               for(XTypeNode node : matchedNodes.isEmpty() ? allNodes : matchedNodes) {
+                  if(resultParam.getChildIndex(node) < 0 &&
+                     (!clickhouse || resultParam.getChild(node.getName()) == null))
+                  {
+                     resultParam.addChild(node);
+                  }
                }
             }
          }
@@ -4051,7 +4114,12 @@ public class JDBCHandler extends XHandler {
                   String tuser = result.getString(2);
 
                   try(ResultSet res = meta.getColumns("", tuser, tname, null)) {
+                     List<XTypeNode> allNodes = new ArrayList<>();
+                     List<XTypeNode> matchedNodes = new ArrayList<>();
+
                      while(res.next()) {
+                        boolean matched = matchesRequestedTable(res, tuser, tname);
+
                         String col = res.getString(4);
                         int sqltype = res.getShort(5);
                         int length = res.getInt(7);
@@ -4059,6 +4127,14 @@ public class JDBCHandler extends XHandler {
 
                         node.setAttribute("length", length);
 
+                        allNodes.add(node);
+
+                        if(matched) {
+                           matchedNodes.add(node);
+                        }
+                     }
+
+                     for(XTypeNode node : matchedNodes.isEmpty() ? allNodes : matchedNodes) {
                         resultParam.addChild(node);
                      }
                   }
@@ -4079,7 +4155,12 @@ public class JDBCHandler extends XHandler {
                            String tuser = result2.getString(2);
 
                            try(ResultSet res = meta.getColumns("", tuser, tname, null)) {
+                              List<XTypeNode> allNodes = new ArrayList<>();
+                              List<XTypeNode> matchedNodes = new ArrayList<>();
+
                               while(res.next()) {
+                                 boolean matched = matchesRequestedTable(res, tuser, tname);
+
                                  String col = res.getString(4);
                                  int sqltype = res.getShort(5);
                                  int length = res.getInt(7);
@@ -4088,6 +4169,14 @@ public class JDBCHandler extends XHandler {
 
                                  node.setAttribute("length", length);
 
+                                 allNodes.add(node);
+
+                                 if(matched) {
+                                    matchedNodes.add(node);
+                                 }
+                              }
+
+                              for(XTypeNode node : matchedNodes.isEmpty() ? allNodes : matchedNodes) {
                                  resultParam.addChild(node);
                               }
                            }

@@ -354,11 +354,32 @@ public class CalcTableVSAssembly extends TableDataVSAssembly implements FormulaT
                for(int c = 0; c < region.getColCount(); c++) {
                   CellBinding cellBinding = region.getCellBinding(r, c);
 
-                  if(cellBinding != null && ref.equals(cellBinding.getValue())) {
+                  if(cellBinding != null && cellBinding.getType() == CellBinding.BIND_COLUMN &&
+                     ref.equals(cellBinding.getValue()))
+                  {
                      region.setCellBinding(r, c, new TableCellBinding());
                   }
                }
             }
+         }
+      }
+   }
+
+   /**
+    * Rename the bound column of cells referencing a renamed reference.
+    */
+   @Override
+   public void renameBindingCol(String oname, String nname) {
+      super.renameBindingCol(oname, nname);
+      TableLayout layout = getTableLayout();
+
+      if(oname == null || layout == null) {
+         return;
+      }
+
+      for(TableCellBinding cell : LayoutTool.getTableCellBindings(layout, 0)) {
+         if(oname.equals(cell.getValue())) {
+            cell.setValue(nname);
          }
       }
    }

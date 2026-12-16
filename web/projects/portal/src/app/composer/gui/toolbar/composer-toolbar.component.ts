@@ -78,6 +78,7 @@ import { EventQueueService } from "../vs/event-queue.service";
 import { LayoutUndoRedoEvent } from "../vs/event/layout-undo-redo-event";
 import { MoveResizeLayoutObjectsEvent } from "../vs/event/move-resize-layout-objects-event";
 import { ResizeVSObjectEvent } from "../vs/objects/event/resize-vs-object-event";
+import { WizService } from "../wiz/services/wiz.service";
 import { WSCollectVariablesOverEvent } from "../ws/socket/ws-collect-variables/ws-collect-variables-over-event";
 import { WSConcatenateEvent } from "../ws/socket/ws-concatenate-event";
 import { WSCrossJoinEvent } from "../ws/socket/ws-join/ws-cross-join-event";
@@ -103,6 +104,9 @@ import { GroupingDialog } from "../../dialog/ws/grouping-dialog.component";
 import { TabularQueryDialog } from "../../dialog/ws/tabular-query-dialog.component";
 import { SQLQueryDialog } from "../../../widget/dialog/sql-query-dialog/sql-query-dialog.component";
 import { ImportCSVDialog } from "../../dialog/ws/import-csv-dialog.component";
+import { ConnectToClaudeComponent } from "../wiz/connect-to-claude.component";
+import { ComposerClientService } from "../composer-client.service";
+import { SqlAgentPairing } from "../wiz/editor-context";
 import { FormsModule } from "@angular/forms";
 import { ToolbarGroup } from "../../../widget/toolbar/toolbar-group/toolbar-group.component";
 
@@ -141,7 +145,7 @@ const COMPOSER_WIZARD_STATUS_URI: string = "../api/composer/wizard/status";
     templateUrl: "composer-toolbar.component.html",
     styleUrls: ["composer-toolbar.component.scss"],
     providers: [FullScreenService, NgbTooltipConfig],
-    imports: [ToolbarGroup, NgbDropdown, NgbDropdownToggle, NgbTooltip, NgbDropdownMenu, FormsModule, ImportCSVDialog, SQLQueryDialog, TabularQueryDialog, GroupingDialog, SelectDataSourceDialog, EmbeddedTableDialog, WorksheetPropertyDialog, VariableAssemblyDialog, VariableInputDialog, VPMPrincipalDialogComponent, NewWorksheetDialog]
+    imports: [ToolbarGroup, NgbDropdown, NgbDropdownToggle, NgbTooltip, NgbDropdownMenu, FormsModule, ImportCSVDialog, SQLQueryDialog, TabularQueryDialog, GroupingDialog, SelectDataSourceDialog, EmbeddedTableDialog, WorksheetPropertyDialog, VariableAssemblyDialog, VariableInputDialog, VPMPrincipalDialogComponent, NewWorksheetDialog, ConnectToClaudeComponent]
 })
 export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestroy {
    _sheet: Sheet;
@@ -158,6 +162,15 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
    @Input() showHelpButton = false;
    @Input() wsWizard: boolean;
    @Input() focusedTab: ComposerTabModel;
+   /**
+    * The page's Composer connection, which the link icon's pairing is minted on (Bug #82242): one
+    * code pairs the whole Composer tab, with or without open sheets.
+    */
+   @Input() composerClient: ComposerClientService;
+   /** Whether an agent is connected to this Composer tab (Bug #82242). */
+   @Input() composerAgentConnected: boolean = false;
+   /** Who the connected agent acts as, for the link icon's tooltip. */
+   @Input() composerAgentOwner: string | null = null;
    @Output() onCopy: EventEmitter<Sheet> = new EventEmitter<Sheet>();
    @Output() onCut: EventEmitter<Sheet> = new EventEmitter<Sheet>();
    @Output() onPaste: EventEmitter<Sheet> = new EventEmitter<Sheet>();
@@ -203,6 +216,8 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
    @ViewChild("vpmPrincipalDialog") vpmPrincipalDialog: TemplateRef<any>;
    @ViewChild("newWSDialog") newWSDialog: TemplateRef<any>;
    @ViewChildren(NgbDropdown) dropdowns: QueryList<NgbDropdown>;
+   @ViewChild("wizConnectDropdown") wizConnectDropdown: NgbDropdown;
+   @ViewChild(ConnectToClaudeComponent) connectToClaude: ConnectToClaudeComponent;
    scriptTreeModel: ScriptPaneTreeModel;
    variableInputDialogModel: VariableInputDialogModel;
    tabularDataSourceTypes: TabularDataSourceTypeModel[];
@@ -211,6 +226,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
    selectedDatabaseDataSource: string;
    selectDataSourceModel: SelectDataSourceDialogModel;
    newTableName: string;
+   private _sqlAgentPairing: SqlAgentPairing | null = null;
    editCollapsed: boolean = false;
    previewCollapsed: boolean = false;
    fullScreen: boolean = false;
@@ -285,6 +301,10 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
          total + (!object.container && object.locked !== true ? 1 : 0), 0) >= 2;
    }
 
+   get wizComposer(): boolean {
+      return this.wizService.wizComposer;
+   }
+
    constructor(public aiAssistantDialogService: AiAssistantDialogService,
                private hostElement: ElementRef,
                private renderer: Renderer2,
@@ -298,7 +318,8 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
                private scaleService: ScaleService,
                private tooltipConfig: NgbTooltipConfig,
                private chatService: ChatService,
-               private dropdownObserver: DropdownObserver)
+               private dropdownObserver: DropdownObserver,
+               protected wizService: WizService)
    {
       tooltipConfig.container = "body";
       this.wsSqlQueryController = new WsSqlQueryController(this.http, this.modelService, this.modalService);
@@ -341,6 +362,22 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
                }
             });
       });
+   }
+
+   get connectedTooltipText(): string {
+      return this.composerAgentOwner
+         ? `_#(js:AI connected) (${this.composerAgentOwner})`
+         : "_#(js:AI connected)";
+   }
+
+   get connectAriaLabel(): string {
+      return this.composerAgentConnected ? this.connectedTooltipText : "_#(js:Connect AI)";
+   }
+
+   /** The sheet the user is looking at, sent with a Composer pairing mint (Bug #82242). */
+   get focusedRuntimeId(): string | null {
+      return (this.isWorksheet || this.isViewsheet) && this.sheet?.runtimeId
+         ? this.sheet.runtimeId : null;
    }
 
    ngOnDestroy(): void {
@@ -482,7 +519,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
    }
 
    private save0(close?: boolean): void {
-      if(this.focusedTab.type === "viewsheet") {
+      if(this.focusedTab.type === "viewsheet" || this.focusedTab.type === "wiz") {
          if(this.sheet.newSheet) {
             this.onSaveViewsheetAs.emit(this.sheet);
          }
@@ -532,7 +569,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
    }
 
    saveAs(): void {
-      if(this.sheet && this.sheet.type === "viewsheet") {
+      if(this.sheet && (this.sheet.type === "viewsheet" || this.sheet.type === "wiz")) {
          this.onSaveViewsheetAs.emit(this.sheet);
       }
       else if(this.sheet && this.sheet.type === "worksheet") {
@@ -988,6 +1025,32 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
 
             this.onOpenImportDialog.emit(false);
          });
+   }
+
+   /**
+    * The pairing of a NEW database query dialog: the pre-assigned table name, still to be created.
+    * Memoized on (runtimeId, newTableName): the dialog sits in an ng-template, so a fresh object per
+    * change-detection pass would raise ExpressionChangedAfterItHasBeenChecked.
+    */
+   get sqlAgentPairing(): SqlAgentPairing | null {
+      const runtimeId = this.sheet?.runtimeId;
+      const socketConnection = this.sheet?.socketConnection;
+
+      if(!runtimeId || !socketConnection || !this.newTableName) {
+         return null;
+      }
+
+      const current = this._sqlAgentPairing;
+
+      if(!current || current.runtimeId !== runtimeId || current.table !== this.newTableName ||
+         current.socketConnection !== socketConnection)
+      {
+         this._sqlAgentPairing = {
+            runtimeId, socketConnection, table: this.newTableName, pending: true
+         };
+      }
+
+      return this._sqlAgentPairing;
    }
 
    newDatabaseQuery(dataSource: string, showMashUp: boolean , successCallback?: (model?: any) => void,
@@ -1609,7 +1672,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
             buttonClass: "new-worksheet-button",
             tooltip: () => "<b>_#(js:New Worksheet)</b>\n" + "_#(js:fl.action.newWorksheetDes)",
             enabled: () => this.worksheetPermission,
-            visible: () => !this.deployed,
+            visible: () => !this.deployed && !this.wizComposer,
             action: () => this.newWorksheet()
          },
          {

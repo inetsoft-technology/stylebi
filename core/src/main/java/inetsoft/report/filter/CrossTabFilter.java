@@ -1270,9 +1270,9 @@ public class CrossTabFilter extends AbstractTableLens
     */
    public void setRowTopN(int rcol, int dcol, int topn, boolean reverse, boolean others) {
       if(rcol >= 0 && rcol < rowtopns.length && dcol >= 0 &&
-         dcol < this.dcol.length && topn >= 1)
+         dcol < this.dcol.length)
       {
-         InnerTopNInfo info = new InnerTopNInfo(dcol, topn, reverse, others);
+         InnerTopNInfo info = new InnerTopNInfo(dcol, Math.max(topn, 0), reverse, others);
          rowtopns[rcol] = info;
       }
    }
@@ -1289,9 +1289,9 @@ public class CrossTabFilter extends AbstractTableLens
     */
    public void setColTopN(int ccol, int dcol, int topn, boolean reverse, boolean others) {
       if(ccol >= 0 && ccol < coltopns.length && dcol >= 0 &&
-         dcol < this.dcol.length && topn >= 1)
+         dcol < this.dcol.length)
       {
-         InnerTopNInfo info = new InnerTopNInfo(dcol, topn, reverse, others);
+         InnerTopNInfo info = new InnerTopNInfo(dcol, Math.max(topn, 0), reverse, others);
          coltopns[ccol] = info;
       }
    }
@@ -3951,7 +3951,7 @@ public class CrossTabFilter extends AbstractTableLens
 
    private boolean isOthers(InnerTopNInfo[] topNs) {
       for(InnerTopNInfo topn : topNs) {
-         if(topn == null || topn.n == 0 || topn.n == Integer.MAX_VALUE) {
+         if(topn == null || topn.n == Integer.MAX_VALUE) {
             continue;
          }
 
@@ -4537,11 +4537,25 @@ public class CrossTabFilter extends AbstractTableLens
    private Formula getMergedFormula(int k, Tuple rtuple, Tuple ctuple) {
       Formula formula = null;
 
-      try {
-         formula = (Formula) sum[k].clone();
+      // NoneFormula is a pass-through (last-value-wins) formula, only valid when exactly
+      // one raw row maps to a cell. Top-N + "group others" (or any other grouping that
+      // folds multiple already-aggregated rows into one merged cell, e.g. a pre-aggregated
+      // worksheet column bound with formula "none") forces multiple raw rows into this
+      // merged cell; replaying a cloned NoneFormula over them just overwrites the value on
+      // every addValue() call, so the merged cell silently ends up holding whichever row
+      // happened to be processed last instead of the total across the merged rows. Sum is
+      // the correct way to recombine values that are already per-row aggregates.
+      if(!(sum[k] instanceof NoneFormula)) {
+         try {
+            formula = (Formula) sum[k].clone();
+         }
+         catch(Exception e) {
+            LOG.warn("Failed to reset merged grand total formula", e);
+         }
       }
-      catch(Exception e) {
-         LOG.warn("Failed to reset merged grand total formula", e);
+
+      if(formula == null) {
+         formula = new SumFormula();
       }
 
       List<Integer> allRows = new ArrayList<>();
@@ -5655,7 +5669,7 @@ public class CrossTabFilter extends AbstractTableLens
       topNSections.sort(sc);
 
       assert info != null;
-      int n = (info.n > 0) ? Math.min(info.n, sections.size()) : sections.size();
+      int n = Math.min(Math.max(info.n, 0), sections.size());
 
       // @by billh, 'keep last equal' is not supported, but if we can edit it
       // in topn editor, we should support it

@@ -332,7 +332,8 @@ public class DefaultCheckPermissionStrategy implements CheckPermissionStrategy {
          // no local user (e.g. an SSO user whose provider sends no roles) has no identity, but
          // must still get the "My Dashboards allowed by default" rule that a principal with at
          // least one role or group gets. Nothing else is granted without an identity.
-         return isDefaultMyDashboardsRead(principal, pId, type, resource, action, orgID);
+         return isDefaultMyDashboardsRead(principal, pId, type, resource, action, orgID) ||
+            isDefaultExtensionPermission(principal, pId, type, resource, orgID);
       }
 
       Permission perm = getPermission(type, resource, action, orgID);
@@ -371,7 +372,9 @@ public class DefaultCheckPermissionStrategy implements CheckPermissionStrategy {
             type == ResourceType.CHART_TYPE_FOLDER ||
             type == ResourceType.WORKSHEET_EXPRESSION_COLUMN ||
             type == ResourceType.VIEWSHEET_CALCULATED_FIELD ||
-            type == ResourceType.AI_ASSISTANT)
+            type == ResourceType.AI_ASSISTANT ||
+            type == ResourceType.EXTENSION_PERMISSION &&
+            ExtensionPermissionCatalog.get().isDefaultAllow(resource))
          {
             return true;
          }
@@ -683,6 +686,34 @@ public class DefaultCheckPermissionStrategy implements CheckPermissionStrategy {
    }
 
    /**
+    * Default-allow of an EXTENSION_PERMISSION that
+    * {@link ExtensionPermissionCatalog#isDefaultAllow} allows, for a principal with no identity
+    * (no roles, no groups, no local user), mirroring the default applied to principals that have
+    * an identity: it holds only while no permission is configured on the resource. Admin
+    * permissions, the data-operation end-user permissions, anonymous and internal principals stay
+    * denied.
+    */
+   private boolean isDefaultExtensionPermission(Principal principal, IdentityID pId,
+                                                ResourceType type, String resource, String orgID)
+   {
+      if(!(principal instanceof SRPrincipal) || pId == null ||
+         XPrincipal.ANONYMOUS.equals(pId.name) ||
+         "true".equals(((SRPrincipal) principal).getProperty("__internal__")) ||
+         type != ResourceType.EXTENSION_PERMISSION ||
+         !ExtensionPermissionCatalog.get().isDefaultAllow(resource))
+      {
+         return false;
+      }
+
+      if(!ActionPermissionService.isOrgAdminAction(type, resource) && SUtil.isMultiTenant()) {
+         return false;
+      }
+
+      Permission perm = getPermission(type, resource, ResourceAction.ACCESS, orgID);
+      return perm == null || !perm.hasOrgEditedGrantAll(orgID);
+   }
+
+   /**
     * Check if a security identity resource (user, group, role or organization) belongs to an
     * org other than the one the permission is checked in. Global (org-less) roles and
     * resources whose org can't be determined are never considered out of org.
@@ -777,10 +808,9 @@ public class DefaultCheckPermissionStrategy implements CheckPermissionStrategy {
                                            XPrincipal principal, ResourceAction action,
                                            boolean orgAdminGrantingTarget)
    {
-      AuthenticationProvider currProvider =
-         !(principal instanceof SRPrincipal) || SUtil.isInternalUser(principal) ?
-            getCurrentProvider(principal) : provider;
-      currProvider = currProvider == null ? provider : currProvider;
+      // resolve users/roles/groups against the whole chain, not just the provider that holds the
+      // caller -- the target identity (and its admin roles) may live in a different provider
+      AuthenticationProvider currProvider = provider;
       boolean isSiteAdmin;
       final boolean isOrgAdmin = Arrays
          .stream(principal.getAllRoles(currProvider))
@@ -1033,23 +1063,6 @@ public class DefaultCheckPermissionStrategy implements CheckPermissionStrategy {
       }
 
       return provider.getAllRoles(roles.toArray(new IdentityID[0]));
-   }
-
-   private AuthenticationProvider getCurrentProvider(Principal principal) {
-      if(provider.getAuthenticationProvider() instanceof AuthenticationChain) {
-         AuthenticationChain chain = (AuthenticationChain) provider.getAuthenticationProvider();
-         // a provider that fails the lookup is not the owner (Bug #79268)
-         AuthenticationChain.UserOwner owner = chain.findUserOwner(
-            IdentityID.getIdentityIDFromKey(principal.getName()));
-         Optional<AuthenticationProvider> currProvider =
-            Optional.ofNullable(owner).map(AuthenticationChain.UserOwner::provider);
-
-         if(currProvider.isPresent()) {
-            return currProvider.get();
-         }
-      }
-
-      return null;
    }
 
    private Permission getPermission(final ResourceType type, final String resource,

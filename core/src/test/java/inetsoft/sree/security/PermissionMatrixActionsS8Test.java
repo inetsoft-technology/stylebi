@@ -291,7 +291,11 @@ class PermissionMatrixActionsS8Test {
 
    private static final String SCHEDULE_OPTION_TIME_RANGE = "timeRange";
 
-   /** Leaves left after exclusions with the 4 bundled portal tabs (39 cases: DASHBOARD has 2). */
+   /**
+    * Leaves left after exclusions with the 4 bundled portal tabs (39 cases: DASHBOARD has 2).
+    * Community has no extension permissions (DefaultExtensionPermissionCatalog is empty), so
+    * the extension-permission leaves an enterprise catalog adds are not part of this sweep.
+    */
    private static final int EXPECTED_SWEEP_LEAVES = 38;
 
    private static List<SweepLeaf> sweepLeaves;

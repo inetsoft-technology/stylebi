@@ -17,16 +17,11 @@
  */
 package inetsoft.web.admin.content.repository;
 
-import inetsoft.report.internal.Util;
-import inetsoft.sree.RepositoryEntry;
-import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.ResourceAction;
 import inetsoft.sree.security.ResourceType;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.util.*;
-import inetsoft.util.audit.ActionRecord;
-import inetsoft.util.audit.Audit;
 import inetsoft.web.*;
 import inetsoft.web.admin.deploy.XAssetExportPermission;
 import inetsoft.web.security.RequiredPermission;
@@ -65,15 +60,7 @@ public class AutoSaveController {
 
       for(int i = 0; i < ids.length; i++) {
          String path = ids[i];
-         AutoSaveUtils.deleteAutoSaveFile(path, user);
-         // the scope of an auto save file is not necessarily the temporary scope, so match the
-         // type field of the file name instead of the whole prefix
-         int type = path.contains("^WORKSHEET^") ? RepositoryEntry.AUTO_SAVE_WS :
-                 RepositoryEntry.AUTO_SAVE_VS;
-         String objectName = Util.getObjectFullPath(type, path, user, null);
-         ActionRecord actionRecord = SUtil.getActionRecord(user,
-                 ActionRecord.ACTION_NAME_DELETE, objectName, ActionRecord.OBJECT_TYPE_ASSET);
-         Audit.getInstance().auditAction(actionRecord, user);
+         AutoSaveUtils.deleteAutoSaveFileWithAudit(path, user);
       }
    }
 

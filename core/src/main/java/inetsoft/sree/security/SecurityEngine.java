@@ -255,6 +255,22 @@ public class SecurityEngine implements MessageListener, AutoCloseable {
       provider = CompositeSecurityProvider.create(authcChain, authzChain);
       authcChain.addAuthenticationChangeListener(authzChain);
       authcChain.addAuthenticationChangeListener(this::fireAuthenticationChange);
+
+      // getSecurityProvider()/getAuthenticationChain()/getAuthorizationChain() only ever return
+      // the "provider" field built above when isSecurityEnabled() is true (see
+      // getSecurityProvider()) -- without this, a caller that builds a chain here and
+      // immediately reads it back (e.g. AuthenticationProviderService/AuthorizationProviderService
+      // bootstrapping the first provider into an empty chain) would still see an empty Optional,
+      // because "security.enabled" was never flipped. Mirrors what enableSecurity() already does
+      // for its own newly-built-chain path.
+      if(!isSecurityEnabled()) {
+         try {
+            setSecurityEnabled(true);
+         }
+         catch(IOException e) {
+            LOG.error("Failed to persist security.enabled after initializing a new provider chain", e);
+         }
+      }
    }
 
    private void setSecurityEnabled(boolean enabled) throws IOException {
@@ -538,6 +554,13 @@ public class SecurityEngine implements MessageListener, AutoCloseable {
     * @param principal it represents an entity
     */
    private void logout(Principal principal) {
+      // A principal that counts as logged in only by its tag (a verified service token) or by
+      // ignoreLogin was never registered as a login. Its client info carries the session id of the
+      // user's real browser session, so letting it through would end that session.
+      if(isLoginByTagOnly(principal)) {
+         return;
+      }
+
       if((principal instanceof SRPrincipal) && isLogin(principal)) {
          synchronized(this) {
             removeLoggedInUser(((SRPrincipal) principal).getUser());
@@ -1146,7 +1169,7 @@ public class SecurityEngine implements MessageListener, AutoCloseable {
       throws SRSecurityException
    {
       if(isSecurityEnabled()) {
-         if(!isLogin(principal)) {
+         if(!isLogin(principal) || isLoginByTagOnly(principal)) {
             String user = (principal == null) ?
                "This user" :
                IdentityID.getIdentityIDFromKey(principal.getName()).getLabel();
@@ -1544,6 +1567,17 @@ public class SecurityEngine implements MessageListener, AutoCloseable {
    }
 
    /**
+    * Whether {@code principal} passes {@link #isLogin} only because it is a service principal
+    * ({@link PrincipalClassifier#isServicePrincipal}) or ignores login, not because it is a
+    * registered login. Such a principal is trusted for the requests it authenticated, but it
+    * cannot end the user's login or change the user's password.
+    */
+   private boolean isLoginByTagOnly(Principal principal) {
+      return principal instanceof SRPrincipal sr &&
+         (sr.isIgnoreLogin() || PrincipalClassifier.get().isServicePrincipal(sr));
+   }
+
+   /**
     * Check whether this user has logged in or not.
     */
    private boolean isLogin(Principal principal) {
@@ -1554,7 +1588,9 @@ public class SecurityEngine implements MessageListener, AutoCloseable {
       if(principal instanceof SRPrincipal) {
          SRPrincipal srPrincipal = (SRPrincipal) principal;
 
-         if(srPrincipal.isIgnoreLogin()) {
+         if(srPrincipal.isIgnoreLogin() ||
+            PrincipalClassifier.get().isServicePrincipal(srPrincipal))
+         {
             return true;
          }
 
@@ -1749,7 +1785,17 @@ public class SecurityEngine implements MessageListener, AutoCloseable {
 
    @EventListener(SessionLoggedOutEvent.class)
    public void loggedOut(SessionLoggedOutEvent event) {
-      logout(event.getPrincipal());
+      Principal principal = event.getPrincipal();
+
+      // Tell the session logout listener which browser session ended (the session of the
+      // principal's client info, not XPrincipal.getSessionID(), which is generated separately)
+      if(principal instanceof SRPrincipal sr && !isLoginByTagOnly(principal) &&
+         sr.getUser() != null && sr.getUser().getSession() != null)
+      {
+         SessionLogoutListener.get().sessionLoggedOut(sr, sr.getUser().getSession());
+      }
+
+      logout(principal);
    }
 
    @Override

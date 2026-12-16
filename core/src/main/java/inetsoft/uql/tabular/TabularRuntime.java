@@ -20,11 +20,19 @@ package inetsoft.uql.tabular;
 import inetsoft.report.XSessionManager;
 import inetsoft.report.internal.table.TableFormat;
 import inetsoft.uql.*;
+import inetsoft.util.CancelledException;
+import inetsoft.util.CoreTool;
 import inetsoft.util.Tool;
+import inetsoft.util.UserMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.text.Format;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CancellationException;
 import java.util.function.Supplier;
 
 /**
@@ -101,6 +109,31 @@ public abstract class TabularRuntime {
 
    private static final Logger LOG = LoggerFactory.getLogger(TabularRuntime.class);
 
+   // the pending messages (by identity) that were already there when the current query started
+   private static final ThreadLocal<Set<UserMessage>> PENDING_BEFORE_QUERY = new ThreadLocal<>();
+
+   /**
+    * Marks the start of a connector query on this thread. A failure of the query is then reported
+    * with the newest message recorded after this call, so a message an earlier query left pending
+    * is not reported as this query's cause. The returned action ends the mark and restores the
+    * enclosing one; call it in a finally block.
+    */
+   public static Runnable beginQueryMessageScope() {
+      Set<UserMessage> previous = PENDING_BEFORE_QUERY.get();
+      Set<UserMessage> pending = Collections.newSetFromMap(new IdentityHashMap<>());
+      pending.addAll(CoreTool.peekUserMessages());
+      PENDING_BEFORE_QUERY.set(pending);
+
+      return () -> {
+         if(previous == null) {
+            PENDING_BEFORE_QUERY.remove();
+         }
+         else {
+            PENDING_BEFORE_QUERY.set(previous);
+         }
+      };
+   }
+
    protected XTableNode handleError(VariableTable vars, Throwable e,
                                     Supplier<XTableNode> supplier)
    {
@@ -111,6 +144,105 @@ public abstract class TabularRuntime {
       }
 
       LOG.error("Query failed", e);
-      return supplier.get();
+      XTableNode node = supplier.get();
+
+      if(node != null) {
+         return node;
+      }
+
+      if(isCancel(e)) {
+         if(isInterruption(e)) {
+            Thread.currentThread().interrupt();
+         }
+
+         CancelledException cancel = CancelledException.find(e);
+         throw cancel != null ? cancel : new CancelledException();
+      }
+
+      // A null result here means the query failed, and returning it would show the failure as
+      // an empty table. Throw the connector's own message without a cause so it is the text the
+      // query layer reports (it reports the deepest cause), as the REST runtime does (Bug #83656).
+      throw new RuntimeException(failureMessage(e));
+   }
+
+   private static boolean isCancel(Throwable e) {
+      Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+
+      for(Throwable t = e; t != null && seen.add(t); t = t.getCause()) {
+         if(t instanceof InterruptedException || t instanceof CancellationException ||
+            t instanceof CancelledException)
+         {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   private static boolean isInterruption(Throwable e) {
+      Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+
+      for(Throwable t = e; t != null && seen.add(t); t = t.getCause()) {
+         if(t instanceof InterruptedException) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   private static String failureMessage(Throwable e) {
+      String text = latestMessage(CoreTool.peekUserMessages(), PENDING_BEFORE_QUERY.get());
+
+      if(text != null) {
+         return text;
+      }
+
+      Throwable root = e;
+      Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+
+      while(root.getCause() != null && seen.add(root)) {
+         root = root.getCause();
+      }
+
+      String rootText = singleLine(root.getMessage());
+      return "Query failed: " + (rootText != null ? rootText : root.getClass().getSimpleName());
+   }
+
+   // the newest pending message the query recorded; outside a query scope every pending message counts
+   private static String latestMessage(List<UserMessage> messages, Set<UserMessage> before) {
+      for(int i = messages.size() - 1; i >= 0; i--) {
+         UserMessage message = messages.get(i);
+
+         if(message == null || (before != null && before.contains(message))) {
+            continue;
+         }
+
+         String text = singleLine(message.getMessage());
+
+         if(text != null) {
+            return text;
+         }
+      }
+
+      return null;
+   }
+
+   // a connector may put its whole request or response into the message (a SQL statement, an
+   // HTML error page), which would otherwise reach the chat reply in full
+   private static final int MAX_MESSAGE_LENGTH = 500;
+
+   private static String singleLine(String text) {
+      if(text == null) {
+         return null;
+      }
+
+      text = text.replaceAll("\\s*[\\r\\n]+\\s*", " ").trim();
+
+      if(text.isEmpty()) {
+         return null;
+      }
+
+      return text.length() > MAX_MESSAGE_LENGTH ? text.substring(0, MAX_MESSAGE_LENGTH) + "..." : text;
    }
 }

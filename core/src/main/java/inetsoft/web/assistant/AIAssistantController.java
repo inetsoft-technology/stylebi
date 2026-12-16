@@ -38,7 +38,6 @@ import java.net.URI;
 import java.net.http.*;
 import java.security.KeyManagementException;
 import java.security.NoSuchAlgorithmException;
-import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -50,32 +49,7 @@ public class AIAssistantController {
    public void createHealthClient() {
       HttpClient.Builder builder = HttpClient.newBuilder()
          .connectTimeout(Duration.ofSeconds(3));
-
-      if(!isSslVerifyEnabled()) {
-         LOG.warn("SSL certificate verification is disabled for AI assistant health check " +
-                     "connections (chat.app.server.ssl.verify=false). Set to true in production when " +
-                     "the assistant server uses a CA-signed certificate.");
-
-         try {
-            // trust-all only when chat.app.server.ssl.verify is explicitly set to false (Bug #81264).
-            // nosemgrep: java.lang.security.audit.weak-ssl-context.weak-ssl-context
-            SSLContext sslContext = SSLContext.getInstance("TLS");
-            sslContext.init(null, new TrustManager[] {
-               new X509TrustManager() {
-                  public void checkClientTrusted(X509Certificate[] chain, String authType) {}
-                  public void checkServerTrusted(X509Certificate[] chain, String authType) {}
-                  public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
-               }
-            }, null);
-            SSLParameters sslParameters = new SSLParameters();
-            sslParameters.setEndpointIdentificationAlgorithm("");
-            builder.sslContext(sslContext).sslParameters(sslParameters);
-         }
-         catch(NoSuchAlgorithmException | KeyManagementException e) {
-            LOG.warn("Could not configure trust-all SSL context for AI assistant health check", e);
-         }
-      }
-
+      applyAssistantTls(builder, "health check");
       healthClient = builder.build();
    }
 
@@ -198,6 +172,45 @@ public class AIAssistantController {
    }
 
    /**
+    * Configures an {@code HttpClient.Builder} to skip TLS certificate <em>and</em> hostname
+    * verification when {@code chat.app.server.ssl.verify} is disabled, so that private-network
+    * deployments with self-signed certificates work out of the box.
+    *
+    * <p>Public and static so every outbound HttpClient connection to the assistant server — the
+    * health check here and {@code HttpAssistantDocSearchGateway}'s doc-search POST — trusts the
+    * same certificates the same way. Hostname verification is skipped by the trust manager
+    * itself ({@link AssistantTrustAllTrustManager}, an {@code X509ExtendedTrustManager}); the JDK
+    * {@code HttpClient} ignores an empty {@code SSLParameters} endpoint identification algorithm
+    * and would otherwise still reject a certificate whose CN/SAN doesn't match the connect
+    * host.</p>
+    *
+    * @param builder the client builder to configure, mutated in place.
+    * @param connectionLabel a short label identifying the caller, used only in the warning log
+    *                         message (e.g. {@code "health check"}, {@code "doc search"}).
+    */
+   public static void applyAssistantTls(HttpClient.Builder builder, String connectionLabel) {
+      if(isSslVerifyEnabled()) {
+         return;
+      }
+
+      LOG.warn("SSL certificate verification is disabled for AI assistant {} connections " +
+                  "(chat.app.server.ssl.verify=false). Set to true in production when the " +
+                  "assistant server uses a CA-signed certificate.", connectionLabel);
+
+      try {
+         // trust-all only when chat.app.server.ssl.verify is explicitly set to false (Bug #81264).
+         // nosemgrep: java.lang.security.audit.weak-ssl-context.weak-ssl-context
+         SSLContext sslContext = SSLContext.getInstance("TLS");
+         sslContext.init(null, new TrustManager[] { AssistantTrustAllTrustManager.INSTANCE }, null);
+         builder.sslContext(sslContext);
+      }
+      catch(NoSuchAlgorithmException | KeyManagementException e) {
+         LOG.warn("Could not configure trust-all SSL context for AI assistant " +
+                     connectionLabel, e);
+      }
+   }
+
+   /**
     * Checks whether the AI assistant server is currently reachable.
     *
     * <p>Always returns HTTP 200 with a boolean body ({@code true} = online, {@code false} =
@@ -210,7 +223,7 @@ public class AIAssistantController {
     */
    @GetMapping("/api/assistant/health")
    public CompletableFuture<ResponseEntity<Boolean>> checkAssistantHealth() {
-      String upstreamBase = resolveUpstreamBase();
+      String upstreamBase = resolveAssistantBaseUrl();
 
       if(upstreamBase == null) {
          return CompletableFuture.completedFuture(ResponseEntity.noContent().build());
@@ -234,7 +247,15 @@ public class AIAssistantController {
          });
    }
 
-   private String resolveUpstreamBase() {
+   /**
+    * Resolves the assistant server's base URL: the server-to-server URL when proxy mode is
+    * configured, otherwise the browser-facing one, otherwise null.
+    *
+    * <p>Public and static because another controller must resolve the assistant the
+    * same way this controller's health check does. Two independent resolutions would let the
+    * health check report "online" while doc search reported "not configured".</p>
+    */
+   public static String resolveAssistantBaseUrl() {
       String internalUrl = SreeEnv.getProperty(CHAT_APP_INTERNAL_URL);
 
       if(internalUrl != null && !internalUrl.trim().isEmpty()) {
@@ -358,5 +379,6 @@ public class AIAssistantController {
    public static final String CHAT_APP_LOGO_URL = "chat.app.logo.url";
    public static final String PROXY_PATH_PREFIX = "/api/assistant/proxy";
    public static final String AI_ASSISTANT_VISIBLE = "ai.assistant.visible";
+
    private static final Logger LOG = LoggerFactory.getLogger(AIAssistantController.class);
 }

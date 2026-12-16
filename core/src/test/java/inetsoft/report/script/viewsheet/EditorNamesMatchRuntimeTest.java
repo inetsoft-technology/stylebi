@@ -62,7 +62,8 @@ class EditorNamesMatchRuntimeTest {
 
    /** script library functions: defined only when the script library holds them, so either result is accepted */
    private static final Set<String> LIBRARY_FUNCTIONS = new TreeSet<>(Arrays.asList(
-      "createBulletGraph", "createCirclePackingGraph", "createMekkoGraph", "createSunburstGraph", "createTreemap"));
+      "createBulletGraph", "createCirclePackingGraph", "createIcicleGraph", "createMekkoGraph",
+      "createSunburstGraph", "createTreemap"));
 
    /** js-functions.json entries that are documentation of a method, not a global (the only one left after #81635) */
    private static final Set<String> NOT_GLOBALS = new TreeSet<>(Arrays.asList("StringObjectSplit"));

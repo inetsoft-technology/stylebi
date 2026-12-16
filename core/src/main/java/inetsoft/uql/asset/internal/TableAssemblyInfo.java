@@ -135,6 +135,14 @@ public class TableAssemblyInfo extends WSAssemblyInfo {
    }
 
    /**
+    * Get the maximum rows exactly as stored, without folding in the global row limit.
+    * @return the stored maximum rows (-1 or 0 when undefined).
+    */
+   public int getStoredMaxRows() {
+      return mrow;
+   }
+
+   /**
     * Set the maximum rows.
     * @param row the specified maximum rows.
     */

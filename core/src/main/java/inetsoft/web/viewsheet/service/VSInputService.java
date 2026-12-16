@@ -60,6 +60,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.awt.*;
+import java.math.BigDecimal;
 import java.security.Principal;
 import java.text.Format;
 import java.time.LocalDate;
@@ -234,6 +235,83 @@ public class VSInputService {
       }
    }
 
+   /**
+    * Computes the grid point {@code min + n * increment} nearest to {@code value}. The product
+    * and sum are done in decimal (via the shortest decimal form of each double) so an inexact
+    * binary increment such as 0.05 or 0.1 does not leave noise like 0.15000000000000002; the
+    * noise grows with the number of steps and with a non-zero min.
+    */
+   private static double snapToGrid(double value, double min, double increment) {
+      long steps = Math.round((value - min) / increment);
+
+      return BigDecimal.valueOf(steps).multiply(BigDecimal.valueOf(increment))
+         .add(BigDecimal.valueOf(min)).doubleValue();
+   }
+
+   /**
+    * Rounds a slider's incoming value onto its increment grid when "Snap to Increment" is on.
+    *
+    * <p>Snapping used to live only in the browser — {@code vs-slider.component.ts}'s own
+    * {@code snap()} rounds the drag handle's position before {@code applySelection()} ever sends
+    * a value, and nothing on this side looked at {@code isSnap()} or {@code getIncrement()}
+    * again. {@code NumericRangeVSAssemblyInfo.setSelectedObject} clamps to min/max and stores
+    * whatever else it is given, so every non-browser caller — this service's own programmatic endpoint,
+    * a script, any future API client — stored an off-grid value that the handle could never have
+    * produced. Doing it here rather than in {@code setSelectedObject} keeps range slider and time
+    * slider, which share that setter and have no snap concept, untouched.
+    *
+    * <p>The formula is deliberately the same one the component uses, measured from {@code min}
+    * rather than from zero, so both callers land on the same grid. The min/max clamp still runs
+    * afterwards in {@code setSelectedObject}.
+    *
+    * @return the snapped value, or the value unchanged when snap is off, the increment is
+    *         unusable, or the value is not a number.
+    */
+   // package-private for VSInputServiceSnapTest
+   static Object snapToIncrement(SliderVSAssemblyInfo info, Object obj) {
+      if(!(obj instanceof Number num) || !info.isSnap()) {
+         return obj;
+      }
+
+      double increment = info.getIncrement();
+
+      if(!(increment > 0) || Double.isInfinite(increment)) {
+         return obj;
+      }
+
+      double value = num.doubleValue();
+      double min = info.getMin();
+      double snapped = snapToGrid(value, min, increment);
+
+      if(snapped == value) {
+         return obj;
+      }
+
+      // Keep the caller's own numeric class: the value was produced by Tool.getData() for the
+      // assembly's data type, and handing back a Double for an integer slider would change the
+      // type that gets stored and written back.
+      if(obj instanceof Integer) {
+         return (int) Math.round(snapped);
+      }
+      else if(obj instanceof Long) {
+         return Math.round(snapped);
+      }
+      else if(obj instanceof Short) {
+         return (short) Math.round(snapped);
+      }
+      else if(obj instanceof Byte) {
+         return (byte) Math.round(snapped);
+      }
+      else if(obj instanceof Float) {
+         return (float) snapped;
+      }
+      else if(obj instanceof BigDecimal) {
+         return BigDecimal.valueOf(snapped);
+      }
+
+      return snapped;
+   }
+
    @ClusterWriteMethod
    @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
    public String setDetailHeight(@ClusterProxyKey String runtimeId, String objectId,
@@ -325,6 +403,8 @@ public class VSInputService {
    public Void onClick(@ClusterProxyKey String vsId, String name, String x, String y, VSSubmitEvent submitEvent,
                        String linkUri, Principal principal, CommandDispatcher dispatcher) throws Exception
    {
+      ChangedAssemblyList submitList = null;
+
       if(submitEvent != null && submitEvent.values() != null) {
          final InputValue[] inputValues = submitEvent.values();
 
@@ -343,11 +423,16 @@ public class VSInputService {
             // does a full viewsheet reset. That reset re-derives each input's selected value
             // from its bound table cell, which would otherwise clobber the value just applied
             // above with the stale, pre-submit value before it ever gets written back.
-            commitInputTableWrites(vsId, assemblyNames, principal, dispatcher, linkUri);
+            // The returned list holds what onLoad changed in response to the submitted
+            // values. A later processChange only sees changes made after this one, so the
+            // submit must execute this list or those changes never reach the client
+            // (Bug #78878).
+            submitList = commitInputTableWrites(vsId, assemblyNames, principal, dispatcher,
+                                                linkUri);
          }
       }
 
-      onClick(vsId, name, x, y, linkUri, false, null, principal, dispatcher);
+      onClick(vsId, name, x, y, linkUri, false, null, principal, dispatcher, submitList);
 
       return null;
    }
@@ -355,16 +440,21 @@ public class VSInputService {
    /**
     * Write the current (just-applied) selected values of the given input assemblies into
     * their bound embedded table cells, if any.
+    *
+    * @return the changed assembly list the changes were processed into, or {@code null} if
+    *         the viewsheet has no sandbox.
     */
-   private void commitInputTableWrites(String vsId, String[] assemblyNames, Principal principal,
-                                       CommandDispatcher dispatcher, String linkUri)
+   private ChangedAssemblyList commitInputTableWrites(String vsId, String[] assemblyNames,
+                                                      Principal principal,
+                                                      CommandDispatcher dispatcher,
+                                                      String linkUri)
       throws Exception
    {
       RuntimeViewsheet rvs = viewsheetService.getViewsheet(vsId, principal);
       Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
 
       if(box.isEmpty()) {
-         return;
+         return null;
       }
 
       ChangedAssemblyList clist =
@@ -380,6 +470,8 @@ public class VSInputService {
       finally {
          box.get().unlockWrite();
       }
+
+      return clist;
    }
 
    @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
@@ -572,10 +664,13 @@ public class VSInputService {
       setListValues(checkBoxAssemblyInfo, value, viewsheet, principal);
 
       // TODO validate column/row variable/expression type
-      String table = dataInputPaneModel.getTable();
-      checkBoxAssemblyInfo.setTableName(
-         table == null || "".equals(table.trim()) ? null : table);
-      checkBoxAssemblyInfo.setVariable(table != null && dataInputPaneModel.isVariable());
+      String table = resolveInputTableBinding(viewsheet.getViewsheet().getBaseWorksheet(),
+         viewsheet.getViewsheet(), dataInputPaneModel.getTable(),
+         dataInputPaneModel.getColumnValue());
+      checkBoxAssemblyInfo.setTableName(table == null ? "" : table);
+      checkBoxAssemblyInfo.setVariable(resolvesToVariableBinding(
+         viewsheet.getViewsheet().getBaseWorksheet(), viewsheet.getViewsheet(), table,
+         dataInputPaneModel.getColumnValue()));
 
       checkBoxAssemblyInfo.setScriptEnabled(vsAssemblyScriptPaneModel.scriptEnabled());
       checkBoxAssemblyInfo.setScript(vsAssemblyScriptPaneModel.expression());
@@ -874,7 +969,9 @@ public class VSInputService {
       textInputAssemblyInfo.setInsetStyle(textInputGeneralPaneModel.isInsetStyle());
       textInputAssemblyInfo.setMultiline(textInputGeneralPaneModel.isMultiLine());
 
-      String table = dataInputPaneModel.getTable();
+      String table = resolveInputTableBinding(viewsheet.getViewsheet().getBaseWorksheet(),
+         viewsheet.getViewsheet(), dataInputPaneModel.getTable(),
+         dataInputPaneModel.getColumnValue());
       textInputAssemblyInfo.setTableName(table == null ? "" : table);
       textInputAssemblyInfo.setColumnValue(dataInputPaneModel.getColumnValue());
       textInputAssemblyInfo.setRowValue(dataInputPaneModel.getRowValue());
@@ -1081,12 +1178,18 @@ public class VSInputService {
       sliderAssemblyInfo.setMinValue(numericRangePaneModel.getMinimum());
       sliderAssemblyInfo.setMaxValue(numericRangePaneModel.getMaximum());
 
-      if(sliderAssemblyInfo.getSelectedObject() instanceof Number &&
+      // a script or variable bound written just above has no runtime value yet, and getMin()/
+      // getMax() then report the 0/100 fallback instead of the bound, so only a static side
+      // can be clamped against
+      boolean clampMin = !VSUtil.isDynamicValue(sliderAssemblyInfo.getMinValue());
+      boolean clampMax = !VSUtil.isDynamicValue(sliderAssemblyInfo.getMaxValue());
+
+      if(clampMin && sliderAssemblyInfo.getSelectedObject() instanceof Number &&
          ((Number) sliderAssemblyInfo.getSelectedObject()).doubleValue() < sliderAssemblyInfo.getMin()){
          sliderAssemblyInfo.setSelectedObject(sliderAssemblyInfo.getMin());
       }
 
-      if(sliderAssemblyInfo.getSelectedObject() instanceof Number &&
+      if(clampMax && sliderAssemblyInfo.getSelectedObject() instanceof Number &&
          ((Number) sliderAssemblyInfo.getSelectedObject()).doubleValue() > sliderAssemblyInfo.getMax()){
          sliderAssemblyInfo.setSelectedObject(sliderAssemblyInfo.getMax());
       }
@@ -1096,7 +1199,9 @@ public class VSInputService {
       sliderAssemblyInfo.setPrimary(basicGeneralPaneModel.isPrimary());
       sliderAssemblyInfo.setVisibleValue(basicGeneralPaneModel.getVisible());
 
-      String table = dataInputPaneModel.getTable();
+      String table = resolveInputTableBinding(viewsheet.getViewsheet().getBaseWorksheet(),
+         viewsheet.getViewsheet(), dataInputPaneModel.getTable(),
+         dataInputPaneModel.getColumnValue());
       sliderAssemblyInfo.setTableName(table == null ? "" : table);
       sliderAssemblyInfo.setColumnValue(dataInputPaneModel.getColumnValue());
       sliderAssemblyInfo.setRowValue(dataInputPaneModel.getRowValue());
@@ -1320,11 +1425,15 @@ public class VSInputService {
 
       setListValues(radioButtonAssemblyInfo, value, viewsheet, principal);
 
-      String table = dataInputPaneModel.getTable();
+      String table = resolveInputTableBinding(viewsheet.getViewsheet().getBaseWorksheet(),
+         viewsheet.getViewsheet(), dataInputPaneModel.getTable(),
+         dataInputPaneModel.getColumnValue());
       radioButtonAssemblyInfo.setTableName(table == null ? "" : table);
       radioButtonAssemblyInfo.setColumnValue(dataInputPaneModel.getColumnValue());
       radioButtonAssemblyInfo.setRowValue(dataInputPaneModel.getRowValue());
-      radioButtonAssemblyInfo.setVariable(dataInputPaneModel.isVariable());
+      radioButtonAssemblyInfo.setVariable(resolvesToVariableBinding(
+         viewsheet.getViewsheet().getBaseWorksheet(), viewsheet.getViewsheet(), table,
+         dataInputPaneModel.getColumnValue()));
       radioButtonAssemblyInfo.setWriteBackValue(dataInputPaneModel.isWriteBackDirectly());
 
       radioButtonAssemblyInfo.setScriptEnabled(vsAssemblyScriptPaneModel.scriptEnabled());
@@ -1724,7 +1833,20 @@ public class VSInputService {
                ListData listData = new ListData();
                listData.setDataType(variableListDialogModel.getDataType());
                listData.setDataType(dtype);
-               listData.setLabels(variableListDialogModel.getLabels());
+               String[] labels = variableListDialogModel.getLabels();
+
+               // a list given as values only is still a closed list: the labels default to the
+               // typed values, the same as a list the dialog sends with one label per value
+               if(labels.length == 0 && values.size() > 0) {
+                  labels = new String[values.size()];
+
+                  for(int i = 0; i < labels.length; i++) {
+                     String text = variableListDialogModel.getValues()[i];
+                     labels[i] = "__null__".equals(text) ? null : text;
+                  }
+               }
+
+               listData.setLabels(labels);
                listData.setValues(values.toArray());
                comboBoxColumnOption.setListData(listData);
             }
@@ -1750,6 +1872,11 @@ public class VSInputService {
       }
 
       cols.setAttribute(col, formRef);
+
+      // a runtime execute restores a combo box list from the cached entry of the previous one
+      final int optionCol = col;
+      rvs.getViewsheetSandbox().ifPresent(
+         box -> box.resetFormOptionData(assembly.getAbsoluteName(), optionCol));
 
       int hint = VSAssembly.OUTPUT_DATA_CHANGED;
       this.coreLifecycleService
@@ -2010,7 +2137,9 @@ public class VSInputService {
       setListValues(comboBoxAssemblyInfo, value, viewsheet, principal);
 
       // TODO validate column/row variable/expression type
-      String table = dataInputPaneModel.getTable();
+      String table = resolveInputTableBinding(viewsheet.getViewsheet().getBaseWorksheet(),
+         viewsheet.getViewsheet(), dataInputPaneModel.getTable(),
+         dataInputPaneModel.getColumnValue());
       comboBoxAssemblyInfo.setTableName(table == null ? "" : table);
       comboBoxAssemblyInfo.setColumnValue(dataInputPaneModel.getColumnValue());
       comboBoxAssemblyInfo.setRowValue(dataInputPaneModel.getRowValue());
@@ -2288,12 +2417,18 @@ public class VSInputService {
       spinnerAssemblyInfo.setMinValue(numericRangePaneModel.getMinimum());
       spinnerAssemblyInfo.setMaxValue(numericRangePaneModel.getMaximum());
 
-      if(spinnerAssemblyInfo.getSelectedObject() instanceof Number &&
+      // a script or variable bound written just above has no runtime value yet, and getMin()/
+      // getMax() then report the 0/100 fallback instead of the bound, so only a static side
+      // can be clamped against
+      boolean clampMin = !VSUtil.isDynamicValue(spinnerAssemblyInfo.getMinValue());
+      boolean clampMax = !VSUtil.isDynamicValue(spinnerAssemblyInfo.getMaxValue());
+
+      if(clampMin && spinnerAssemblyInfo.getSelectedObject() instanceof Number &&
          ((Number) spinnerAssemblyInfo.getSelectedObject()).doubleValue() < spinnerAssemblyInfo.getMin()){
          spinnerAssemblyInfo.setSelectedObject(spinnerAssemblyInfo.getMin());
       }
 
-      if(spinnerAssemblyInfo.getSelectedObject() instanceof Number &&
+      if(clampMax && spinnerAssemblyInfo.getSelectedObject() instanceof Number &&
          ((Number) spinnerAssemblyInfo.getSelectedObject()).doubleValue() > spinnerAssemblyInfo.getMax()){
          spinnerAssemblyInfo.setSelectedObject(spinnerAssemblyInfo.getMax());
       }
@@ -2303,7 +2438,9 @@ public class VSInputService {
       spinnerAssemblyInfo.setPrimary(basicGeneralPaneModel.isPrimary());
       spinnerAssemblyInfo.setVisibleValue(basicGeneralPaneModel.getVisible());
 
-      String table = dataInputPaneModel.getTable();
+      String table = resolveInputTableBinding(viewsheet.getViewsheet().getBaseWorksheet(),
+         viewsheet.getViewsheet(), dataInputPaneModel.getTable(),
+         dataInputPaneModel.getColumnValue());
       spinnerAssemblyInfo.setTableName(table == null ? "" : table);
       spinnerAssemblyInfo.setColumnValue(dataInputPaneModel.getColumnValue());
       spinnerAssemblyInfo.setRowValue(dataInputPaneModel.getRowValue());
@@ -2311,16 +2448,26 @@ public class VSInputService {
       spinnerAssemblyInfo.setWriteBackValue(dataInputPaneModel.isWriteBackDirectly());
 
       if(dataInputPaneModel.getDefaultValue() != null) {
-         double dvalue = 0;
-
          try {
-            Double.valueOf(dataInputPaneModel.getDefaultValue());
+            double dvalue = Double.valueOf(dataInputPaneModel.getDefaultValue());
+            // a non-finite value is ignored like unparsable text; a finite one is clamped to
+            // the static sides of the range just applied above, matching the selected-object
+            // clamp
+            if(Double.isFinite(dvalue)) {
+               if(clampMin) {
+                  dvalue = Math.max(dvalue, spinnerAssemblyInfo.getMin());
+               }
+
+               if(clampMax) {
+                  dvalue = Math.min(dvalue, spinnerAssemblyInfo.getMax());
+               }
+
+               spinnerAssemblyInfo.setValue(dvalue);
+            }
          }
          catch(Exception e) {
             //ignore it.
          }
-
-         spinnerAssemblyInfo.setValue(dvalue);
       }
 
       LabelInfo labelInfo = spinnerAssemblyInfo.getLabelInfo();
@@ -2516,6 +2663,18 @@ public class VSInputService {
                        boolean isConfirm, List<UserMessage> usrmsg, Principal principal,
                        CommandDispatcher dispatcher) throws Exception
    {
+      onClick(vsId, name, x, y, linkUri, isConfirm, usrmsg, principal, dispatcher, null);
+   }
+
+   /**
+    * @param submitList the changed assembly list the values of a submit event were processed
+    *                   into, or {@code null}.
+    */
+   private void onClick(String vsId, String name, String x, String y, String linkUri,
+                        boolean isConfirm, List<UserMessage> usrmsg, Principal principal,
+                        CommandDispatcher dispatcher, ChangedAssemblyList submitList)
+      throws Exception
+   {
       RuntimeViewsheet rvs = viewsheetService.getViewsheet(vsId, principal);
       Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
 
@@ -2526,7 +2685,8 @@ public class VSInputService {
       WSExecution.setAssetQuerySandbox(box.get().getAssetQuerySandbox());
 
       try {
-         process0(rvs, name, x, y, linkUri, isConfirm, usrmsg, principal, dispatcher);
+         process0(rvs, name, x, y, linkUri, isConfirm, usrmsg, principal, dispatcher,
+                  submitList);
       }
       finally {
          WSExecution.setAssetQuerySandbox(null);
@@ -2535,7 +2695,8 @@ public class VSInputService {
 
    private void process0(RuntimeViewsheet rvs, String name, String xstr, String ystr,
                          String linkUri, boolean isConfirm, List<UserMessage> usrmsg,
-                         Principal principal, CommandDispatcher dispatcher)
+                         Principal principal, CommandDispatcher dispatcher,
+                         ChangedAssemblyList submitList)
       throws Exception
    {
       Viewsheet vs = rvs.getViewsheet();
@@ -2603,19 +2764,31 @@ public class VSInputService {
       }
 
       Set<AssemblyRef> set = new HashSet<>();
-      ChangedAssemblyList clist = this.coreLifecycleService.createList(true, dispatcher,
-                                                                       rvs, linkUri);
+      //If property "refresh viewsheet after submit" of the submit button is checked,
+      //we should update whole viewsheet after clicking the button.
+      boolean refreshAll = assembly instanceof SubmitVSAssembly &&
+         ((SubmitVSAssemblyInfo) assembly.getInfo()).isRefresh();
+      // without the full refresh only the listed changes are sent, so keep the ones the
+      // submitted values already caused, the submitted inputs included (Bug #78878)
+      ChangedAssemblyList clist = !refreshAll && submitList != null ? submitList :
+         this.coreLifecycleService.createList(true, dispatcher, rvs, linkUri);
 
       VSUtil.getReferencedAssets(script, set,
                                  name.contains(".") ? box0.getViewsheet() : vs, assembly);
+
+      // the data assemblies the onClick script references. clist may already hold the
+      // submitted inputs' changes, which were processed when they were applied
+      List<AssemblyEntry> scriptDataList = new ArrayList<>();
 
       for(AssemblyRef ref : set) {
          switch(ref.getType()) {
          case AssemblyRef.OUTPUT_DATA:
             clist.getDataList().add(ref.getEntry());
+            scriptDataList.add(ref.getEntry());
             break;
          case AssemblyRef.INPUT_DATA:
             clist.getDataList().add(ref.getEntry());
+            scriptDataList.add(ref.getEntry());
             break;
          case AssemblyRef.VIEW:
             clist.getViewList().add(ref.getEntry());
@@ -2628,7 +2801,7 @@ public class VSInputService {
       try {
          // fix bug1269914683174, need to refresh chart when the chart data changed
          // by onclick script
-         for(AssemblyEntry obj : clist.getDataList()) {
+         for(AssemblyEntry obj : scriptDataList) {
             String name0 = obj.getAbsoluteName();
             VSAssembly assembly0 = (VSAssembly) vs.getAssembly(name0);
 
@@ -2665,11 +2838,7 @@ public class VSInputService {
                               VSAssembly.OUTPUT_DATA_CHANGED, clist);
          }
 
-         //If property "refresh viewsheet after submit" of the submit button is checked,
-         //we should update whole viewsheet after clicking the button.
-         if(assembly instanceof SubmitVSAssembly &&
-            ((SubmitVSAssemblyInfo) assembly.getInfo()).isRefresh())
-         {
+         if(refreshAll) {
             // resetRuntime=false: reset=true already re-executes every assembly against the
             // sandbox's current (in-memory) worksheet data, which is all "refresh viewsheet
             // after submit" needs. resetRuntime=true would additionally reload the base
@@ -2813,8 +2982,15 @@ public class VSInputService {
 
       int hint;
 
-      rvs.setSocketSessionId(dispatcher.getSessionId());
-      rvs.setSocketUserName(dispatcher.getUserName());
+      // Only adopt the dispatcher's socket session when it actually has one (a real STOMP
+      // dispatcher from a native browser controller). A CapturingCommandDispatcher (used by the
+      // programmatic input service) has no real session and would otherwise clobber the
+      // already-correct connected-browser session id, silently disabling
+      // the sheet broadcast service's refresh broadcast for every programmatic-driven input change.
+      if(dispatcher.getSessionId() != null) {
+         rvs.setSocketSessionId(dispatcher.getSessionId());
+         rvs.setSocketUserName(dispatcher.getUserName());
+      }
 
       box.get().lockWrite();
 
@@ -2826,6 +3002,46 @@ public class VSInputService {
       }
 
       return hint;
+   }
+
+   /**
+    * Converts a requested value into the value the input stores for it: a calendar combo box's
+    * wall clock date becomes the date it names, every value is converted to the assembly's data
+    * type (a date or time input drops what its type cannot hold), and a slider with snap on moves
+    * it onto its increment grid. This is the conversion {@code applySelection0} applies before
+    * {@code setSelectedObject}; callers that need to know what a write will be stored as (the
+    * external-service {@code InputValueService}) use it too, so the two never drift apart. Only the first value
+    * is converted: a check box converts each of its values separately.
+    *
+    * @param values the requested value(s), or null for none.
+    *
+    * @return the value to hand to {@code setSelectedObject}.
+    */
+   public static Object convertSelected(InputVSAssemblyInfo info, String type, Object[] values) {
+      // don't write back into values[], it may alias the caller's array
+      Object firstValue = values == null || values.length == 0 ? null : values[0];
+
+      if(firstValue != null && info instanceof ComboBoxVSAssemblyInfo cinfo && cinfo.isCalendar()) {
+         firstValue = convertWallClockDate(type, firstValue);
+      }
+
+      Object obj = firstValue == null ? null :
+         ListInputVSAssemblyInfo.getInputData(type, firstValue);
+
+      if(values !=null && values.length > 0 && obj == null && type.equals(CoreTool.BOOLEAN) && values[0].equals("")) {
+         obj = "";
+      }
+
+      // the blank item of a combo box list is "", which has no typed value, keep it so that
+      // validate selects the blank item instead of the first item (Bug #83268). A radio button
+      // keeps its blank item as null, which already matches.
+      if(obj == null && "".equals(firstValue) &&
+         info instanceof ComboBoxVSAssemblyInfo cbi && !cbi.isCalendar())
+      {
+         obj = "";
+      }
+
+      return info instanceof SliderVSAssemblyInfo sinfo ? snapToIncrement(sinfo, obj) : obj;
    }
 
    private int applySelection0(RuntimeViewsheet rvs, String assemblyName, Object selectedObject,
@@ -2863,29 +3079,7 @@ public class VSInputService {
 
       InputVSAssemblyInfo info = (InputVSAssemblyInfo) assembly.getVSAssemblyInfo();
       String type = assembly.getDataType();
-
-      // don't write back into values[], it may alias the caller's array
-      Object firstValue = values == null || values.length == 0 ? null : values[0];
-
-      if(firstValue != null && info instanceof ComboBoxVSAssemblyInfo cinfo && cinfo.isCalendar()) {
-         firstValue = convertWallClockDate(type, firstValue);
-      }
-
-      Object obj = firstValue == null ? null :
-         ListInputVSAssemblyInfo.getInputData(type, firstValue);
-
-      if(values !=null && values.length > 0 && obj == null && type.equals(CoreTool.BOOLEAN) && values[0].equals("")) {
-         obj = "";
-      }
-
-      // the blank item of a combo box list is "", which has no typed value, keep it so that
-      // validate selects the blank item instead of the first item (Bug #83268). A radio button
-      // keeps its blank item as null, which already matches.
-      if(obj == null && "".equals(firstValue) &&
-         info instanceof ComboBoxVSAssemblyInfo cbi && !cbi.isCalendar())
-      {
-         obj = "";
-      }
+      Object obj = convertSelected(info, type, values);
 
       int hint0;
 
@@ -2914,6 +3108,14 @@ public class VSInputService {
          hint0 = info.setSelectedObject(obj);
       }
       else if(info instanceof TextInputVSAssemblyInfo) {
+         ColumnOption option = ((TextInputVSAssemblyInfo) info).getColumnOption();
+
+         if(!option.validate(obj)) {
+            coreLifecycleService.sendMessage(
+               option.getErrorMessage(obj), MessageCommand.Type.ERROR, dispatcher);
+            return 0;
+         }
+
          hint0 = info.setSelectedObject(obj);
       }
       else {
@@ -2941,7 +3143,7 @@ public class VSInputService {
       }
 
       if(info.getWriteBackValue()) {
-         ViewsheetSandbox baseBox = coreLifecycleService.getSandbox(box.get(), assemblyName);
+         ViewsheetSandbox baseBox = box.get().getSandboxForAssembly(assemblyName);
          String tableName = VSUtil.stripOuter(info.getTableName());
 
          baseBox.writeBackFormDataDirectly(viewsheetService.getAssetRepository(),
@@ -3811,6 +4013,112 @@ public class VSInputService {
       return false;
    }
 
+   /**
+    * Resolves a Data Input pane's {@code table} value against the worksheet before it is
+    * stored, instead of letting an unresolvable value be written silently (bug #76478):
+    * {@code refreshVariable()} keys off this exact string later, at apply time, and no-ops
+    * without any error if it doesn't match a real assembly or variable.
+    *
+    * <p>Accepts the correct {@code "$(varName)"} reference form as-is, provided the variable
+    * actually exists; accepts any real worksheet table/assembly name as-is (a genuine
+    * table+column binding); and normalizes two unambiguous natural mistakes into the
+    * {@code "$(varName)"} form the runtime requires: a bare variable name with no
+    * {@code $(...)} wrapping, and the Composer's own "Variables" tree folder label (not a
+    * selectable leaf -- see {@link #getInputTablesTree}) combined with a {@code columnValue}
+    * that names a real variable. Anything else is rejected loud, by field name, rather than
+    * silently persisted as a broken binding.
+    */
+   private static String resolveInputTableBinding(Worksheet ws, Viewsheet vs, String table,
+                                                   String columnValue)
+   {
+      if(table == null || table.isEmpty() || ws == null) {
+         return table;
+      }
+
+      if(table.startsWith("$(") && table.endsWith(")")) {
+         String vname = table.substring(2, table.length() - 1);
+
+         if(!isKnownVariableName(ws, vs, vname)) {
+            throw new MessageException("Unknown variable '" + vname + "' referenced by " +
+               "table binding '" + table + "'. Use add_variable to create it first.");
+         }
+
+         return table;
+      }
+
+      if(isKnownVariableName(ws, vs, table)) {
+         return "$(" + table + ")";
+      }
+
+      if(ws.getAssembly(table) != null) {
+         return table;
+      }
+
+      if("Variables".equals(table) && columnValue != null && !columnValue.isEmpty() &&
+         isKnownVariableName(ws, vs, columnValue))
+      {
+         return "$(" + columnValue + ")";
+      }
+
+      throw new MessageException("Unknown table binding '" + table + "' for this input. " +
+         "It does not match a worksheet table or a worksheet variable; use " +
+         "\"$(variableName)\" to bind to a variable.");
+   }
+
+   /**
+    * Whether {@code table}/{@code columnValue}, once run through {@link
+    * #resolveInputTableBinding}'s normalization above, resolve to a {@code "$(varName)"}
+    * worksheet-variable reference.
+    *
+    * <p>Exposed (bug #76530) so {@code AssemblyPropertyService} can refuse an explicit
+    * {@code dataInputPaneModel.variable} write that this class's own setters would otherwise
+    * silently fail to honor: {@code setTextInputPropertyDialogModel}/
+    * {@code setComboboxPropertyDialogModel}/{@code setSliderPropertyDialogModel}/
+    * {@code setSpinnerPropertyDialogModel} never read {@code dataInputPaneModel.isVariable()} at
+    * all -- the persisted flag is always this method's own answer, derived from {@code table}.
+    */
+   public static boolean resolvesToVariableBinding(Worksheet ws, Viewsheet vs, String table,
+                                                    String columnValue)
+   {
+      String resolved = resolveInputTableBinding(ws, vs, table, columnValue);
+      return resolved != null && resolved.startsWith("$(") && resolved.endsWith(")");
+   }
+
+   private static boolean isKnownVariableName(Worksheet ws, Viewsheet vs, String name) {
+      if(ws == null || name == null) {
+         return false;
+      }
+
+      Assembly assembly = ws.getAssembly(name);
+
+      if(assembly instanceof VariableAssembly) {
+         return true;
+      }
+
+      // A concrete worksheet assembly of this name (e.g. a real table) always outranks an
+      // incidental UserVariable of the same name pulled in from some *other* assembly's own
+      // condition/SQL params by Worksheet.getAllVariables() -- that fallback list is not
+      // restricted to VariableAssembly-backed names.
+      if(assembly != null) {
+         return false;
+      }
+
+      ArrayList<UserVariable> variableList = new ArrayList<>();
+      Viewsheet.mergeVariables(variableList, ws.getAllVariables());
+
+      if(vs != null) {
+         Viewsheet.mergeVariables(variableList, vs.getAllVariables());
+      }
+
+      for(UserVariable var : variableList) {
+         if(var != null && name.equals(var.getName())) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
    private void refreshVariable(VSAssembly assembly, AssetQuerySandbox wbox, Worksheet ws,
                                 Viewsheet vs) throws Exception
    {
@@ -3835,12 +4143,10 @@ public class VSInputService {
                                        assembly);
       }
 
-      String tname = iassembly.getTableName();
+      // an empty table name is unbound too (the property dialog stores "" for no binding),
+      // so its value must go under the input's own name like ViewsheetSandbox does
+      String tname = iassembly.getBindingTargetName();
       VariableTable vt = wbox.getVariableTable();
-
-      if(iassembly.isVariable() && tname != null && tname.contains("$(")) {
-         tname = tname.substring(2, tname.length() - 1);
-      }
 
       if(tname != null) {
          Assembly ass = ws.getAssembly(tname);

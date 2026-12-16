@@ -25,6 +25,7 @@ import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.graph.VSChartAggregateRef;
 import inetsoft.uql.viewsheet.graph.VSChartDimensionRef;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -56,12 +57,20 @@ import static org.junit.jupiter.api.Assertions.*;
 @Tag("core")
 class CategoricalColorFrameContextTest {
    private CategoricalColorFrameContext context;
+   private CategoricalColorFrameContext.Scope scope;
 
    @BeforeEach
    void setUp() {
+      // the context only holds state inside a bound scope (Bug #78989)
+      scope = CategoricalColorFrameContext.bind(null);
       context = CategoricalColorFrameContext.getContext();
       context.setSharedFrames(new HashMap<>());
       context.setDimensionColors(new HashMap<>());
+   }
+
+   @AfterEach
+   void tearDown() {
+      scope.close();
    }
 
    private static VSChartDimensionRef dateDim(String column, int level) {

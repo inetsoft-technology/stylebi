@@ -85,7 +85,9 @@ class RuntimeViewsheetBookmarkOverwriteTest {
       SecurityEngine security = mock(SecurityEngine.class);
       when(security.isSecurityEnabled()).thenReturn(true);
       when(security.checkPermission(any(), any(), anyString(), any())).thenReturn(true);
-      service = new VSBookmarkService(objectService, null, security, null, null, null);
+      // a created bookmark is broadcast to the cluster (Bug #76844)
+      service = new VSBookmarkService(objectService, null, security, null,
+                                      mock(inetsoft.sree.internal.cluster.Cluster.class), null);
       dispatcher = mock(CommandDispatcher.class);
    }
 

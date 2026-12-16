@@ -25,7 +25,7 @@
  *   Group 3 [Risk 1] - display getters and date/calendar helpers
  */
 
-import { Subject } from "rxjs";
+import { BehaviorSubject, Subject } from "rxjs";
 import { ColumnOptionType } from "../../model/column-option-type";
 import { TableDataPathTypes } from "../../../common/data/table-data-path-types";
 import { VSTableCell, CellType } from "./vs-table-cell.component";
@@ -48,6 +48,7 @@ interface VSTableCellTestOverrides {
    cell?: Partial<BaseTableCellModel>;
    table?: Partial<BaseTableModel>;
    context?: CellContextOverrides;
+   zoom?: number;
 }
 
 function makeCell(overrides: Partial<BaseTableCellModel> = {}): BaseTableCellModel {
@@ -158,12 +159,17 @@ function createComponent(overrides: VSTableCellTestOverrides = {}) {
       ...overrides.context,
    };
    const debounceService = { debounce: vi.fn((_key: string, fn: () => void) => fn()) };
-   const changeDetectionRef = { detectChanges: vi.fn() };
+   const changeDetectionRef = { detectChanges: vi.fn(), markForCheck: vi.fn() };
    const popComponentService = {
       isPopComponent: vi.fn(() => false),
       isPopComponentVisible: vi.fn(() => false),
     };
    const zone = { run: (fn: any) => fn() };
+   const zoomSubject = new BehaviorSubject<number>(overrides.zoom ?? 1);
+   const scaleService = {
+      getScale: () => zoomSubject.asObservable(),
+      getCurrentScale: () => zoomSubject.getValue(),
+   };
 
    const comp = new VSTableCell(
       renderer as any,
@@ -176,6 +182,7 @@ function createComponent(overrides: VSTableCellTestOverrides = {}) {
       changeDetectionRef as any,
       popComponentService as any,
       zone as any,
+      scaleService as any,
    );
 
    comp.cell = makeCell(overrides.cell);
@@ -196,10 +203,105 @@ function createComponent(overrides: VSTableCellTestOverrides = {}) {
       changeDetectionRef,
       popComponentService,
       zone,
+      zoomSubject,
    };
 }
 
 describe("VSTableCell", () => {
+   describe("presenter image url", () => {
+      const originalRatio = window.devicePixelRatio;
+
+      function setRatio(ratio: number) {
+         Object.defineProperty(window, "devicePixelRatio", {value: ratio, configurable: true});
+      }
+
+      afterEach(() => setRatio(originalRatio));
+
+      function presenterCell(zoom?: number) {
+         const created = createComponent({
+            cell: { row: 1, col: 2, presenter: "P" } as any,
+            table: { genTime: 9 } as any,
+            zoom,
+         });
+         created.comp.tableName = "Table1";
+         created.comp.linkUri = "/";
+         created.comp.width = 104;
+         created.comp.height = 32;
+         return created;
+      }
+
+      it("should keep the original url at a device pixel ratio and zoom of 1", () => {
+         setRatio(1);
+         const { comp } = presenterCell();
+
+         expect(comp.presenter).toBe("/vs/table/presenter/Table1/1/2/100/30/viewsheet-1?9");
+      });
+
+      it("should size the image to the cell", () => {
+         const { comp } = presenterCell();
+
+         expect(comp.presenterWidth).toBe(100);
+         expect(comp.presenterHeight).toBe(30);
+      });
+
+      it("should request the image at the device pixel ratio", () => {
+         setRatio(2);
+         const { comp } = presenterCell();
+
+         expect(comp.presenter).toMatch(/viewsheet-1\?9&scale=2$/);
+      });
+
+      it("should request the image at the viewsheet zoom", () => {
+         setRatio(1);
+         const { comp } = presenterCell(1.4);
+
+         expect(comp.presenter).toMatch(/viewsheet-1\?9&scale=2$/);
+      });
+
+      it("should combine the device pixel ratio and the zoom, limited to 3", () => {
+         setRatio(2);
+         const { comp } = presenterCell(1.2);
+
+         expect(comp.presenter).toMatch(/viewsheet-1\?9&scale=3$/);
+      });
+
+      it("should refresh the OnPush cell when the zoom crosses a scale step", () => {
+         setRatio(1);
+         const { comp, zoomSubject, changeDetectionRef } = presenterCell();
+         comp.updateCellType();
+         changeDetectionRef.markForCheck.mockClear();
+
+         zoomSubject.next(1.2);
+         expect(changeDetectionRef.markForCheck).toHaveBeenCalledTimes(1);
+         expect(comp.presenter).toMatch(/viewsheet-1\?9&scale=2$/);
+
+         zoomSubject.next(1.4);
+         expect(changeDetectionRef.markForCheck).toHaveBeenCalledTimes(1);
+      });
+
+      it("should not follow the zoom for a cell without a presenter image", () => {
+         const { comp, zoomSubject, changeDetectionRef } = createComponent({
+            cell: { cellLabel: "plain" },
+         });
+         comp.updateCellType();
+
+         zoomSubject.next(1.4);
+
+         expect(changeDetectionRef.markForCheck).not.toHaveBeenCalled();
+      });
+
+      it("should stop following the zoom once destroyed", () => {
+         const { comp, zoomSubject, changeDetectionRef } = presenterCell();
+         comp.updateCellType();
+         comp.ngOnDestroy();
+         changeDetectionRef.markForCheck.mockClear();
+
+         zoomSubject.next(1.4);
+
+         expect(changeDetectionRef.markForCheck).not.toHaveBeenCalled();
+      });
+   });
+
    describe("updateCellType", () => {
       it("should switch to input mode for selected embedded header cells", () => {
          const { comp, changeDetectionRef } = createComponent({

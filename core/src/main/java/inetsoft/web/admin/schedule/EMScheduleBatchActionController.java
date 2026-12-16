@@ -358,6 +358,7 @@ public class EMScheduleBatchActionController {
       else {
          return entries.getOrDefault(parentEntry, Collections.emptyList())
             .stream()
+            .filter(entry -> !ManagedFolderPolicy.get().isHiddenWorkingCopy(entry, false))
             .filter(entry -> checkPermission(entry, principal) && (entry.getType().isFolder() || entry.getType().isWorksheet()))
             .sorted()
             .map(entry -> {

@@ -85,6 +85,8 @@ public class Catalog {
    private ResourceBundle bundle;
    // backup resource bundle
    private ResourceBundle bundle2;
+   // bundles added by CatalogBundleContributor services, looked up last
+   private volatile List<ContributedBundle> contributed = List.of();
 
    /**
     * Create a catalog.
@@ -285,6 +287,7 @@ public class Catalog {
    @SuppressWarnings("unused")
    public static void reloadAll() {
       ResourceBundle.clearCache();
+      clearContributedBundleCache();
 
       for(Object catalog : catalogs.values()) {
          ((Catalog) catalog).reload();
@@ -345,6 +348,59 @@ public class Catalog {
             keys2.trim();
          }
       }
+
+      contributed = loadContributedBundles();
+   }
+
+   /**
+    * Loads the bundles of the {@link CatalogBundleContributor} services. Only the default
+    * catalog, the one whose main or backup resource is {@link #DEFAULT_RESOURCE}, gets them.
+    */
+   private List<ContributedBundle> loadContributedBundles() {
+      if(!DEFAULT_RESOURCE.equals(resource) && !DEFAULT_RESOURCE.equals(resource2)) {
+         return List.of();
+      }
+
+      List<ContributedBundle> list = new ArrayList<>();
+
+      for(CatalogBundleContributor contributor : BundleContributors.LIST) {
+         List<String> names;
+
+         try {
+            names = contributor.getBundleNames();
+         }
+         catch(Exception ex) {
+            LOG.warn("Failed to get the bundle names of {}", contributor.getClass().getName(), ex);
+            continue;
+         }
+
+         for(String name : names == null ? List.<String>of() : names) {
+            try {
+               ResourceBundle cbundle = ResourceBundle.getBundle(
+                  name, locale, contributor.getClass().getClassLoader());
+               list.add(new ContributedBundle(cbundle, Set.copyOf(cbundle.keySet())));
+            }
+            catch(Exception ex) {
+               LOG.debug("Failed to get resource bundle: {} {}", name, locale, ex);
+            }
+         }
+      }
+
+      return List.copyOf(list);
+   }
+
+   /**
+    * Removes the bundles of the {@link CatalogBundleContributor} services from the resource
+    * bundle cache.
+    */
+   private static void clearContributedBundleCache() {
+      for(CatalogBundleContributor contributor : BundleContributors.LIST) {
+         ClassLoader loader = contributor.getClass().getClassLoader();
+
+         if(loader != null) {
+            ResourceBundle.clearCache(loader);
+         }
+      }
    }
 
    /**
@@ -390,6 +446,11 @@ public class Catalog {
       // get strings from backup resource bundle, here we MUST not
       // override main resource bundle strings to avoid conflict
       getStrings(map, id_prefix, bundle2, false);
+
+      // the contributed bundles only add strings that neither bundle above has
+      for(ContributedBundle cbundle : contributed) {
+         getStrings(map, id_prefix, cbundle.bundle(), false);
+      }
 
       return map;
    }
@@ -611,6 +672,19 @@ public class Catalog {
          }
       }
 
+      // get string value from the contributed bundles
+      if(obj == null) {
+         for(ContributedBundle cbundle : contributed) {
+            if(cbundle.keys().contains(id)) {
+               obj = cbundle.bundle().getObject(id);
+
+               if(obj != null) {
+                  break;
+               }
+            }
+         }
+      }
+
       if(obj == null && def) {
          obj = id;
       }
@@ -665,6 +739,7 @@ public class Catalog {
    public void reloadUserBundle() {
       if(bundle != null) {
          ResourceBundle.clearCache();
+         clearContributedBundleCache();
       }
 
       reload();
@@ -682,5 +757,40 @@ public class Catalog {
        * @return catalog of the specified type.
        */
       Catalog getCatalog(Principal user, String type);
+   }
+
+   /**
+    * A bundle added by a {@link CatalogBundleContributor} and its keys.
+    */
+   private record ContributedBundle(ResourceBundle bundle, Set<String> keys) {
+   }
+
+   /**
+    * The {@link CatalogBundleContributor} services, loaded on first use.
+    */
+   private static final class BundleContributors {
+      private static final List<CatalogBundleContributor> LIST = load();
+
+      private static List<CatalogBundleContributor> load() {
+         List<CatalogBundleContributor> list = new ArrayList<>();
+
+         try {
+            ServiceLoader.load(CatalogBundleContributor.class, Catalog.class.getClassLoader())
+               .stream()
+               .forEach(provider -> {
+                  try {
+                     list.add(provider.get());
+                  }
+                  catch(ServiceConfigurationError ex) {
+                     LOG.warn("Failed to load a resource bundle contributor", ex);
+                  }
+               });
+         }
+         catch(ServiceConfigurationError ex) {
+            LOG.warn("Failed to load the resource bundle contributors", ex);
+         }
+
+         return List.copyOf(list);
+      }
    }
 }

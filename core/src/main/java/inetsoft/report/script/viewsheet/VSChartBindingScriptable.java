@@ -38,10 +38,12 @@ import inetsoft.uql.viewsheet.internal.DateComparisonUtil;
 import inetsoft.uql.viewsheet.internal.DrillFilterInfo;
 import inetsoft.util.Tool;
 import inetsoft.util.script.JSObject;
+import inetsoft.util.script.graal.ScriptCallGuard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.*;
+import java.util.function.Supplier;
 
 /**
  * This class represents an ChartInfo in viewsheet the Javascript environment.
@@ -49,7 +51,9 @@ import java.util.*;
  * @version 10.3
  * @author InetSoft Technology Corp
  */
-public class VSChartBindingScriptable extends AbstractChartBindingScriptable {
+public class VSChartBindingScriptable extends AbstractChartBindingScriptable
+   implements ScriptCallGuard
+{
    /**
     * Create a javascript object represent chart binding infos.
     * @param script the parent scriptable
@@ -92,6 +96,28 @@ public class VSChartBindingScriptable extends AbstractChartBindingScriptable {
          public AbstractChartInfo getInfo() {
             return VSChartBindingScriptable.this.getInfo();
          }
+      });
+   }
+
+   /**
+    * Run a function of the chart binding, and invalidate the chart's cached data and graph if
+    * it changed the binding, see {@link ChartVSAScriptable#guardInfoWrite}. This covers every
+    * function registered on the binding, without each one having to do so.
+    */
+   @Override
+   public Object guardCall(String function, Supplier<Object> call) {
+      return script.guardCall(function, call);
+   }
+
+   /**
+    * Sets a binding property, e.g. {@code xFields}, and invalidates the chart's cached data
+    * and graph if it changed the binding.
+    */
+   @Override
+   public void putMember(String name, Object value) {
+      script.guardInfoWrite(() -> {
+         super.putMember(name, value);
+         return null;
       });
    }
 

@@ -18,6 +18,7 @@
 package inetsoft.web.viewsheet.controller;
 
 import inetsoft.sree.security.SecurityEngine;
+import inetsoft.uql.viewsheet.SheetExtensionSupport;
 import inetsoft.web.admin.presentation.AISettingsService;
 import inetsoft.web.viewsheet.command.SetPrincipalCommand;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,7 +43,11 @@ public class PrincipalController {
          return null;
       }
 
-      return new SetPrincipalCommand(securityEngine, aiSettingsService, principal);
+      SetPrincipalCommand command =
+         new SetPrincipalCommand(securityEngine, aiSettingsService, principal);
+      command.getExtensionProperties()
+         .putAll(SheetExtensionSupport.get().getPrincipalProperties(principal));
+      return command;
    }
 
    private final SecurityEngine securityEngine;

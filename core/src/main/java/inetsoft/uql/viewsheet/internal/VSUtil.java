@@ -2357,10 +2357,81 @@ public final class VSUtil {
       }
 
       // prepare vs columns and hidden columns
-      arr = vs.getAssemblies();
       Set bset = new HashSet(); // bound columns
       Set hset = new HashSet(); // hidden columns
       ColumnSelection cols = btable.getColumnSelection(false);
+      collectShrinkRefs(vs, cols, bset, hset);
+
+      DataRef[] vsrefs = new DataRef[bset.size()];
+      ColumnRef[] hrefs = new ColumnRef[hset.size()];
+      bset.toArray(vsrefs);
+      hset.toArray(hrefs);
+      arr = ws.getAssemblies();
+
+      if(vsrefs.length == 0) {
+         return;
+      }
+
+      String modelName = vs.getBaseEntry().getName();
+      CalculateRef[] calcs = vs.getCalcFields(modelName);
+      boolean keepAllCols = Drivers.getInstance().isDataCached();
+
+      // shrink bound table one by one
+      for(int i = 0; i < arr.length; i++) {
+         if(arr[i] instanceof BoundTableAssembly) {
+            TableAssembly table = (TableAssembly) arr[i];
+            String name = table.getName();
+            filterBoundTableColumns((BoundTableAssembly) table, ws,
+                                    vsrefs, hrefs, calcs, keepAllCols);
+            ColumnSelection tcolumns = table.getColumnSelection(true);
+            ColumnSelection columns = new ColumnSelection();
+
+            for(int j = 0; j < tcolumns.getAttributeCount(); j++) {
+               ColumnRef tcolumn = (ColumnRef) tcolumns.getAttribute(j);
+               DataRef attr = AssetUtil.getOuterAttribute(name, tcolumn);
+               String dtype = tcolumn.getDataType();
+               ColumnRef column = new ColumnRef(attr);
+               column.setDataType(dtype);
+               columns.addAttribute(column);
+            }
+
+            if(name.endsWith("_O")) {
+               name = stripOuter(name);
+               table = (TableAssembly) ws.getAssembly(name);
+
+               if(table != null) {
+                  ColumnSelection ncolumns = (ColumnSelection) columns.clone();
+                  ColumnSelection old = table.getColumnSelection();
+                  keepCalcField(old, ncolumns, calcs);
+                  table.setColumnSelection(ncolumns, false);
+                  table.resetColumnSelection();
+               }
+
+               name = Assembly.SELECTION + name;
+               table = (TableAssembly) ws.getAssembly(name);
+
+               if(table != null) {
+                  ColumnSelection old = table.getColumnSelection();
+                  ColumnSelection ncolumns = (ColumnSelection) columns.clone();
+                  keepCalcField(old, ncolumns, calcs);
+                  table.setColumnSelection(ncolumns, false);
+               }
+            }
+         }
+      }
+   }
+
+   /**
+    * Collect the columns shrinkTable keeps on the shared bound table: the union of the
+    * columns bound by every assembly of the viewsheet, plus the hidden columns.
+    *
+    * @param vs   the viewsheet.
+    * @param cols the column selection of the bound table (may be null).
+    * @param bset the set to receive the bound columns.
+    * @param hset the set to receive the hidden columns.
+    */
+   private static void collectShrinkRefs(Viewsheet vs, ColumnSelection cols, Set bset, Set hset) {
+      Assembly[] arr = vs.getAssemblies();
 
       for(int i = 0; i < arr.length; i++) {
          VSAssembly vassembly = (VSAssembly) arr[i];
@@ -2524,64 +2595,51 @@ public final class VSUtil {
             }
          }
       }
+   }
 
-      DataRef[] vsrefs = new DataRef[bset.size()];
-      ColumnRef[] hrefs = new ColumnRef[hset.size()];
-      bset.toArray(vsrefs);
-      hset.toArray(hrefs);
-      arr = ws.getAssemblies();
-
-      if(vsrefs.length == 0) {
-         return;
+   /**
+    * Get a fingerprint of the union of columns {@link #shrinkTable} keeps on the shared bound
+    * table of a logical model viewsheet. Data cached by an assembly is only valid for the
+    * union it was computed with: the join path of the bound table (and so the grain of a
+    * plain Count) follows which entities' columns are selected, and that selection depends
+    * on every assembly in the viewsheet, not only on the assembly that owns the data.
+    *
+    * @return the fingerprint, or null if the viewsheet is not bound to a logical model.
+    */
+   public static String getShrinkUnionKey(Viewsheet vs) {
+      if(vs == null || !vs.isLMSource()) {
+         return null;
       }
 
-      String modelName = vs.getBaseEntry().getName();
-      CalculateRef[] calcs = vs.getCalcFields(modelName);
-      boolean keepAllCols = Drivers.getInstance().isDataCached();
+      Worksheet base = vs.getBaseWorksheet();
+      ColumnSelection cols = null;
 
-      // shrink bound table one by one
-      for(int i = 0; i < arr.length; i++) {
-         if(arr[i] instanceof BoundTableAssembly) {
-            TableAssembly table = (TableAssembly) arr[i];
-            String name = table.getName();
-            filterBoundTableColumns((BoundTableAssembly) table, ws,
-                                    vsrefs, hrefs, calcs, keepAllCols);
-            ColumnSelection tcolumns = table.getColumnSelection(true);
-            ColumnSelection columns = new ColumnSelection();
-
-            for(int j = 0; j < tcolumns.getAttributeCount(); j++) {
-               ColumnRef tcolumn = (ColumnRef) tcolumns.getAttribute(j);
-               DataRef attr = AssetUtil.getOuterAttribute(name, tcolumn);
-               String dtype = tcolumn.getDataType();
-               ColumnRef column = new ColumnRef(attr);
-               column.setDataType(dtype);
-               columns.addAttribute(column);
-            }
-
-            if(name.endsWith("_O")) {
-               name = stripOuter(name);
-               table = (TableAssembly) ws.getAssembly(name);
-
-               if(table != null) {
-                  ColumnSelection ncolumns = (ColumnSelection) columns.clone();
-                  ColumnSelection old = table.getColumnSelection();
-                  keepCalcField(old, ncolumns, calcs);
-                  table.setColumnSelection(ncolumns, false);
-                  table.resetColumnSelection();
-               }
-
-               name = Assembly.SELECTION + name;
-               table = (TableAssembly) ws.getAssembly(name);
-
-               if(table != null) {
-                  ColumnSelection old = table.getColumnSelection();
-                  ColumnSelection ncolumns = (ColumnSelection) columns.clone();
-                  keepCalcField(old, ncolumns, calcs);
-                  table.setColumnSelection(ncolumns, false);
-               }
+      if(base != null) {
+         for(Assembly assembly : base.getAssemblies()) {
+            if(assembly instanceof BoundTableAssembly) {
+               cols = ((BoundTableAssembly) assembly).getColumnSelection(false);
+               break;
             }
          }
       }
+
+      Set bset = new HashSet();
+      Set hset = new HashSet();
+      collectShrinkRefs(vs, cols, bset, hset);
+      DataRef[] vsrefs = decomposeAggregates((DataRef[]) bset.toArray(new DataRef[0]));
+      Set<String> names = new TreeSet<>();
+
+      for(DataRef ref : vsrefs) {
+         if(ref != null) {
+            names.add("b:" + ref.getName());
+         }
+      }
+
+      for(Object ref : hset) {
+         names.add("h:" + ((DataRef) ref).getName());
+      }
+
+      return String.join(",", names);
    }
 
    /**
@@ -3884,9 +3942,21 @@ public final class VSUtil {
    public static int getScope(String mname, XDimension dim, int dlevel) {
       for(int i = 0; i < dim.getLevelCount(); i++) {
          XCubeMember mbr = dim.getLevelAt(i);
+         boolean matches = mbr.getName().equals(mname);
 
-         if(mbr.getName().equals(mname)) {
-            if(mbr instanceof VSDimensionMember) {
+         // a VS-authored custom hierarchy member's name may be entity-qualified (e.g.
+         // "Customer.Region") when built from a joined/multi-table logical model, while
+         // mname here is looked up as the bare attribute (e.g. "Region"). Fall back to the
+         // underlying ref's bare attribute so drill resolution still finds the member.
+         if(!matches && mbr instanceof VSDimensionMember) {
+            DataRef mbrRef = mbr.getDataRef();
+            matches = mbrRef != null && Tool.equals(mbrRef.getAttribute(), mname);
+         }
+
+         if(matches) {
+            // the date option of a non-date member is meaningless: it can differ from the
+            // runtime ref level (5 by default) without the two being different levels
+            if(mbr instanceof VSDimensionMember && isDateMember((VSDimensionMember) mbr)) {
                int level2 = ((VSDimensionMember) mbr).getDateOption();
 
                if(dlevel != level2) {
@@ -3899,6 +3969,11 @@ public final class VSUtil {
       }
 
       return -1;
+   }
+
+   private static boolean isDateMember(VSDimensionMember member) {
+      DataRef ref = member.getDataRef();
+      return ref != null && XSchema.isDateType(ref.getDataType());
    }
 
    /**
@@ -4558,6 +4633,473 @@ public final class VSUtil {
    }
 
    /**
+    * Rewrite the references to a renamed calc field inside another calc field's expression, so
+    * a dependent calc field keeps resolving after the rename. A per-row reference is recognized
+    * as {@code field['X']}, {@code field["X"]} or {@code field.X}, and an aggregate of the field
+    * as a {@code field['...']} accessor in any of the spellings {@link #addUsedAggregateRef}
+    * recognizes, e.g. {@code Sum(X)}, {@code sum([X])}, {@code Correlation(A, X)},
+    * {@code Correlation([A], [X])} or {@code NthLargest(X, 2)}. Other string text is never
+    * touched.
+    *
+    * <p>A per-row reference matches case-insensitively, as the row scope resolves it, unless it
+    * is written exactly as another field's name (see {@link #referencesCalcField}). One that
+    * several other fields tie for is ambiguous and is left unchanged.</p>
+    *
+    * @param expression the dependent calc field's expression.
+    * @param oname      the renamed calc field's old name.
+    * @param nname      the renamed calc field's new name.
+    *
+    * @return the rewritten expression, or {@code expression} itself when nothing referenced
+    *         {@code oname}.
+    */
+   public static String renameCalcFieldReference(String expression, String oname, String nname) {
+      return renameCalcFieldReference(expression, oname, nname, Collections.emptySet());
+   }
+
+   /**
+    * @param otherNames the names of the other fields on the table, used to decide whether a
+    *                   per-row reference that differs from {@code oname} only in case still
+    *                   means {@code oname}.
+    *
+    * @see #renameCalcFieldReference(String, String, String)
+    */
+   public static String renameCalcFieldReference(String expression, String oname, String nname,
+                                                 Collection<String> otherNames)
+   {
+      if(expression == null || oname == null || oname.isEmpty() || nname == null ||
+         oname.equals(nname))
+      {
+         return expression;
+      }
+
+      return scanCalcFieldReferences(expression, oname, nname, otherNames).text();
+   }
+
+   /**
+    * Check whether an expression reads {@code oname}: the same references
+    * {@link #renameCalcFieldReference} rewrites, plus an ambiguous per-row one that it leaves
+    * alone. A per-row name matches case-insensitively, unless it is written exactly as another
+    * field's name; when two or more other fields tie for it, it is ambiguous, and counts as a
+    * reference here so a remove is refused rather than left to resolve to either.
+    */
+   public static boolean referencesCalcField(String expression, String oname,
+                                             Collection<String> otherNames)
+   {
+      if(expression == null || oname == null || oname.isEmpty()) {
+         return false;
+      }
+
+      CalcFieldScan scan =
+         scanCalcFieldReferences(expression, oname, oname + "\u0000", otherNames);
+      return scan.ambiguous() || !expression.equals(scan.text());
+   }
+
+   private static CalcFieldScan scanCalcFieldReferences(String expression, String oname,
+                                                        String nname,
+                                                        Collection<String> otherNames)
+   {
+      if(!expression.toLowerCase().contains(oname.toLowerCase())) {
+         return new CalcFieldScan(expression, false);
+      }
+
+      // {start, end} of each edit, applied by offset
+      List<int[]> spans = new ArrayList<>();
+      List<String> texts = new ArrayList<>();
+      boolean ambiguous = false;
+      // references only count in code, not in string literals, template text or comments
+      boolean[] code = codeMask(expression);
+      Matcher matcher = FIELD_ACCESSOR_PATTERN.matcher(expression);
+
+      int from = 0;
+
+      // the lazy content can run across a literal's quote into the real accessor, so a skipped
+      // or unmatched match resumes one past its start rather than at its end
+      while(from <= expression.length() && matcher.find(from)) {
+         from = matcher.start() + 1;
+
+         if(!code[matcher.start()]) {
+            continue;
+         }
+
+         String content = matcher.group(2);
+         int match = classifyFieldName(content, oname, otherNames);
+         String ncontent = content;
+
+         if(match == FIELD_NAME_MATCH) {
+            ncontent = nname;
+         }
+         else if(match == FIELD_NAME_PREFIXED_MATCH) {
+            // keep the written table prefix, so the accessor still resolves the same way
+            ncontent = content.substring(0, content.lastIndexOf('.') + 1) + nname;
+         }
+         else if(match == FIELD_NAME_AMBIGUOUS) {
+            ambiguous = true;
+         }
+         else {
+            boolean[] aggAmbiguous = { false };
+            ncontent = renameFieldAccessorContent(content, oname, nname, otherNames, aggAmbiguous);
+            ambiguous |= aggAmbiguous[0];
+         }
+
+         if(!ncontent.equals(content)) {
+            spans.add(new int[] { matcher.start(2), matcher.end(2) });
+            texts.add(ncontent);
+            from = matcher.end();
+         }
+      }
+
+      // field.X, outside string literals and comments
+      matcher = FIELD_DOT_PATTERN.matcher(expression);
+
+      while(matcher.find()) {
+         if(!code[matcher.start()]) {
+            continue;
+         }
+
+         int match = classifyFieldName(matcher.group(2), oname, otherNames);
+
+         if(match == FIELD_NAME_AMBIGUOUS) {
+            ambiguous = true;
+         }
+         else if(match == FIELD_NAME_MATCH) {
+            // field.old -> field.new, or field['new name'] when new is not a plain identifier
+            if(isPlainIdentifier(nname)) {
+               spans.add(new int[] { matcher.start(2), matcher.end(2) });
+               texts.add(nname);
+            }
+            else {
+               spans.add(new int[] { matcher.start(1), matcher.end(2) });
+               texts.add(nname.indexOf('\'') >= 0 ? "[\"" + nname + "\"]" : "['" + nname + "']");
+            }
+         }
+      }
+
+      if(spans.isEmpty()) {
+         return new CalcFieldScan(expression, ambiguous);
+      }
+
+      Integer[] order = new Integer[spans.size()];
+
+      for(int i = 0; i < order.length; i++) {
+         order[i] = i;
+      }
+
+      Arrays.sort(order, Comparator.comparingInt(i -> spans.get(i)[0]));
+      StringBuilder sb = new StringBuilder();
+      int last = 0;
+
+      for(int i : order) {
+         int[] span = spans.get(i);
+
+         // an edit inside an earlier one (a field.X written inside a field['...'] accessor)
+         if(span[0] >= last) {
+            sb.append(expression, last, span[0]).append(texts.get(i));
+            last = span[1];
+         }
+      }
+
+      return new CalcFieldScan(sb.append(expression.substring(last)).toString(), ambiguous);
+   }
+
+   private static final int FIELD_NAME_NONE = 0;
+   private static final int FIELD_NAME_MATCH = 1;
+   private static final int FIELD_NAME_AMBIGUOUS = 2;
+   // the written name is {@code <prefix>.<oname>}, the prefix being ignored by the row scope
+   private static final int FIELD_NAME_PREFIXED_MATCH = 3;
+
+   /**
+    * Classify a per-row field name as the row scope resolves it (TableRow#getColFromColMap): an
+    * exact name wins, then the name without a table prefix (the text up to the last '.', e.g.
+    * {@code Order Model.Vat}, matched case-sensitively), then the first case-insensitive match
+    * of the whole name. A name written exactly as another field (including a dotted base column)
+    * never refers to {@code oname}.
+    */
+   private static int classifyFieldName(String written, String oname,
+                                        Collection<String> otherNames)
+   {
+      int match = classifyBareFieldName(written, oname, otherNames);
+
+      if(match != FIELD_NAME_NONE) {
+         return match;
+      }
+
+      int dot = written.lastIndexOf('.');
+
+      if(dot > 0 && written.substring(dot + 1).equals(oname) && !otherNames.contains(written)) {
+         return FIELD_NAME_PREFIXED_MATCH;
+      }
+
+      return FIELD_NAME_NONE;
+   }
+
+   /**
+    * Classify a field name without considering a table prefix: an exact name wins, otherwise
+    * the first case-insensitive match does.
+    */
+   private static int classifyBareFieldName(String written, String oname,
+                                            Collection<String> otherNames)
+   {
+      if(written.equals(oname)) {
+         return FIELD_NAME_MATCH;
+      }
+
+      if(!written.equalsIgnoreCase(oname)) {
+         return FIELD_NAME_NONE;
+      }
+
+      for(String other : otherNames) {
+         if(written.equals(other)) {
+            return FIELD_NAME_NONE;
+         }
+      }
+
+      for(String other : otherNames) {
+         if(written.equalsIgnoreCase(other)) {
+            return FIELD_NAME_AMBIGUOUS;
+         }
+      }
+
+      return FIELD_NAME_MATCH;
+   }
+
+   /**
+    * @return for each character of the script, whether it is code, i.e. outside string literals,
+    *         template literal text and comments. A <code>${...}</code> interpolation inside a
+    *         template literal is code.
+    *
+    *         The mask is only used when it is unambiguous. <code>//</code> and <code>/*</code>
+    *         can never start a regex literal (an empty regex and a nothing-to-repeat regex are
+    *         syntax errors), so the only lexing ambiguity in JavaScript is a lone
+    *         <code>/</code>, which is either division or the start of a regex literal whose body
+    *         may hold quotes, comment openers or real references, plus the Annex-B HTML-like
+    *         comments <code>&lt;!--</code> and <code>--&gt;</code>. On any of those, or when the
+    *         scan ends inside an unterminated string, template, interpolation or block comment,
+    *         every character is reported as code (unmasked matching), so a real reference is
+    *         never silently dropped. Whenever the mask is returned as such, every character marked
+    *         non-code is provably inside a string, template text or comment. A <code>//</code>
+    *         comment ends at any JavaScript line terminator (LF, CR, U+2028, U+2029), and a
+    *         leading hashbang line is treated as ambiguous.
+    */
+   private static boolean[] codeMask(String script) {
+      int n = script.length();
+      boolean[] code = new boolean[n];
+      // open interpolations, each holding the count of unclosed '{' inside it
+      Deque<int[]> braces = new ArrayDeque<>();
+      boolean ok = !script.startsWith("#!");
+      int i = 0;
+      // 0 = code, 1 = template text
+      int mode = 0;
+
+      while(i < n && ok) {
+         char c = script.charAt(i);
+
+         if(mode == 1) {
+            if(c == '\\') {
+               i += 2;
+            }
+            else if(c == '`') {
+               mode = 0;
+               i++;
+            }
+            else if(c == '$' && i + 1 < n && script.charAt(i + 1) == '{') {
+               braces.push(new int[] { 0 });
+               mode = 0;
+               i += 2;
+            }
+            else {
+               i++;
+            }
+
+            if(i >= n && mode == 1) {
+               ok = false;
+            }
+
+            continue;
+         }
+
+         if(c == '\'' || c == '"') {
+            int j = i + 1;
+
+            while(j < n && script.charAt(j) != c) {
+               j += script.charAt(j) == '\\' ? 2 : 1;
+            }
+
+            if(j >= n) {
+               ok = false;
+            }
+
+            i = j + 1;
+         }
+         else if(c == '`') {
+            mode = 1;
+            i++;
+
+            if(i >= n) {
+               ok = false;
+            }
+         }
+         else if(c == '/' && i + 1 < n && script.charAt(i + 1) == '/') {
+            i += 2;
+
+            while(i < n && !isLineTerminator(script.charAt(i))) {
+               i++;
+            }
+         }
+         else if(c == '/' && i + 1 < n && script.charAt(i + 1) == '*') {
+            int end = script.indexOf("*/", i + 2);
+
+            if(end < 0) {
+               ok = false;
+            }
+
+            i = end < 0 ? n : end + 2;
+         }
+         else if(c == '/' || script.startsWith("<!--", i) || script.startsWith("-->", i)) {
+            // division or regex literal, or an HTML-like comment: ambiguous
+            ok = false;
+         }
+         else if(!braces.isEmpty() && c == '{') {
+            braces.peek()[0]++;
+            code[i++] = true;
+         }
+         else if(!braces.isEmpty() && c == '}') {
+            if(braces.peek()[0] == 0) {
+               // end of the interpolation, back to template text without consuming more
+               braces.pop();
+               mode = 1;
+               i++;
+
+               if(i >= n) {
+                  ok = false;
+               }
+            }
+            else {
+               braces.peek()[0]--;
+               code[i++] = true;
+            }
+         }
+         else {
+            code[i++] = true;
+         }
+      }
+
+      if(!ok || !braces.isEmpty()) {
+         Arrays.fill(code, true);
+      }
+
+      return code;
+   }
+
+   private static boolean isLineTerminator(char c) {
+      return c == '\n' || c == '\r' || c == (char) 0x2028 || c == (char) 0x2029;
+   }
+
+   private static boolean isPlainIdentifier(String name) {
+      if(name.isEmpty() || !Character.isJavaIdentifierStart(name.charAt(0)) ||
+         JS_RESERVED_WORDS.contains(name))
+      {
+         return false;
+      }
+
+      for(int i = 1; i < name.length(); i++) {
+         if(!Character.isJavaIdentifierPart(name.charAt(i))) {
+            return false;
+         }
+      }
+
+      return true;
+   }
+
+   private record CalcFieldScan(String text, boolean ambiguous) {
+   }
+
+   /**
+    * @param ambiguous set to true when an argument matches {@code oname} only case-insensitively
+    *                  and several other fields tie for it.
+    */
+   private static String renameFieldAccessorContent(String content, String oname, String nname,
+                                                    Collection<String> otherNames,
+                                                    boolean[] ambiguous)
+   {
+      int open = content.indexOf('(');
+
+      if(open <= 0 || !content.endsWith(")")) {
+         return content;
+      }
+
+      // a table prefix before the formula, e.g. field['Order Model.Sum(Vat)'], is ignored by the
+      // row scope unless the whole name is another field's exact name
+      int dot = content.lastIndexOf('.', open);
+
+      if(dot >= 0) {
+         if(otherNames.contains(content)) {
+            return content;
+         }
+
+         return content.substring(0, dot + 1) + renameFieldAccessorContent(
+            content.substring(dot + 1), oname, nname, otherNames, ambiguous);
+      }
+
+      AggregateFormula formula = AggregateFormula.getFormula(content.substring(0, open).trim());
+
+      if(formula == null || formula == AggregateFormula.NONE) {
+         return content;
+      }
+
+      String prefix = content.substring(0, open + 1);
+      String args = content.substring(open + 1, content.length() - 1);
+      String nargs = renameFormulaArg(args, oname, nname, otherNames, ambiguous);
+
+      // a whole-argument match first, so an old name that itself contains a comma still works
+      if(nargs == null) {
+         String[] parts = args.split(",", -1);
+         boolean changed = false;
+
+         for(int i = 0; i < parts.length; i++) {
+            String npart = renameFormulaArg(parts[i], oname, nname, otherNames, ambiguous);
+
+            if(npart != null) {
+               parts[i] = npart;
+               changed = true;
+            }
+         }
+
+         nargs = changed ? String.join(",", parts) : null;
+      }
+
+      return nargs == null ? content : prefix + nargs + ")";
+   }
+
+   /**
+    * An aggregate tag is resolved case-insensitively (see {@link #addUsedAggregateRef}), so the
+    * column name matches the way a per-row name does: an exact name wins over a case-different one.
+    *
+    * @return the argument with {@code oname} replaced, keeping its brackets and surrounding
+    *         whitespace, or {@code null} when the argument isn't {@code oname}.
+    */
+   private static String renameFormulaArg(String arg, String oname, String nname,
+                                          Collection<String> otherNames, boolean[] ambiguous)
+   {
+      String trimmed = arg.trim();
+      boolean bracket = trimmed.length() >= 2 && trimmed.startsWith("[") && trimmed.endsWith("]");
+      String name = bracket ? trimmed.substring(1, trimmed.length() - 1) : trimmed;
+      int match = classifyBareFieldName(name, oname, otherNames);
+
+      if(match == FIELD_NAME_AMBIGUOUS) {
+         ambiguous[0] = true;
+         return null;
+      }
+
+      if(match != FIELD_NAME_MATCH) {
+         return null;
+      }
+
+      int start = arg.indexOf(trimmed);
+      return arg.substring(0, start) + (bracket ? "[" + nname + "]" : nname) +
+         arg.substring(start + trimmed.length());
+   }
+
+   /**
     * Check the string represent the aggregate ref's alias or not.
     */
    private static boolean isAggregateAlias(String name) {
@@ -4793,6 +5335,41 @@ public final class VSUtil {
    }
 
    /**
+    * Renames a DataRef's name for a condition attribute. For a ColumnRef/VSDimensionRef (the
+    * shapes renameDataRef already mutates in place), defers to renameDataRef and returns the
+    * SAME instance. For a bare AttributeRef/BaseField leaf -- which has no settable name slot,
+    * unlike ColumnRef's mutable wrapped-ref slot -- constructs and returns a NEW instance
+    * carrying the renamed attribute, preserving entity and data type. Callers must use the
+    * RETURNED ref; for a leaf it is a different object from the one passed in.
+    */
+   private static DataRef renameConditionAttribute(DataRef ref, String nname) {
+      if(ref instanceof ColumnRef || ref instanceof VSDimensionRef) {
+         renameDataRef(ref, nname);
+         return ref;
+      }
+
+      // BaseField before the generic AttributeRef check -- BaseField extends AttributeRef, and
+      // preserving the concrete type (rather than downgrading to a plain AttributeRef) avoids
+      // surprising any other code that may check instanceof BaseField/Field/SourceField on a
+      // highlight/condition attribute later.
+      if(ref instanceof BaseField) {
+         BaseField bf = (BaseField) ref;
+         BaseField nref = new BaseField(bf.getEntity(), getMatchRefName(bf.getName(), nname));
+         nref.setDataType(bf.getDataType());
+         return nref;
+      }
+
+      if(ref instanceof AttributeRef) {
+         AttributeRef aref = (AttributeRef) ref;
+         AttributeRef nref = new AttributeRef(aref.getEntity(), getMatchRefName(aref.getName(), nname));
+         nref.setDataType(aref.getDataType());
+         return nref;
+      }
+
+      return ref;
+   }
+
+   /**
     * Set VSAggregateRef name.
     */
    public static void setVSAggregateRefName(VSAggregateRef aref,
@@ -4968,22 +5545,69 @@ public final class VSUtil {
             DataRef cref = item.getAttribute();
 
             if(VSUtil.matchRef(cref, oname)) {
-               VSUtil.renameDataRef(cref, nname);
-               item.setAttribute(cref);
+               item.setAttribute(renameConditionAttribute(cref, nname));
             }
 
-            Condition cond = item.getCondition();
+            renameConditionValueRefs(item, oname, nname);
+         }
+      }
+   }
 
-            if(cond != null) {
-               DataRef[] drefs = cond.getDataRefValues();
+   /**
+    * Renames every field a condition compares against: each field-typed value operand
+    * ({@code {type:"field"}}, a {@link DataRef} stored among the condition's values, including one
+    * inside a multi-value array) and the group-by field of a top/bottom-N ranking condition.
+    *
+    * <p>A bare {@code AttributeRef}/{@code BaseField} operand (the real runtime type of an
+    * aggregate operand such as {@code Sum(Net Revenue)}) has no settable name, so
+    * {@link #renameDataRef} cannot change it in place; the renamed copy must be written back
+    * into the condition. {@code Condition.getDataRefValues()} returns a detached array, so
+    * writing to its elements would never reach the condition.
+    */
+   private static void renameConditionValueRefs(ConditionItem item, String oname, String nname) {
+      XCondition xcond = item.getXCondition();
 
-               if(drefs != null) {
-                  for(int j = 0; j < drefs.length; j++) {
-                     if(VSUtil.matchRef(drefs[j], oname)) {
-                        VSUtil.renameDataRef(drefs[j], nname);
-                     }
-                  }
+      if(xcond instanceof RankingCondition) {
+         RankingCondition ranking = (RankingCondition) xcond;
+         DataRef group = ranking.getDataRef();
+
+         if(group != null && VSUtil.matchRef(group, oname)) {
+            ranking.setDataRef(renameConditionAttribute(group, nname));
+         }
+
+         return;
+      }
+
+      // ConditionItem.getCondition() hands back a throw-away Condition for any other XCondition
+      Condition cond = xcond instanceof Condition ? (Condition) xcond : null;
+
+      if(cond == null) {
+         return;
+      }
+
+      for(int j = 0; j < cond.getValueCount(); j++) {
+         Object value = cond.getValue(j);
+
+         if(value instanceof DataRef) {
+            DataRef ref = (DataRef) value;
+
+            if(VSUtil.matchRef(ref, oname)) {
+               cond.setValue(j, renameConditionAttribute(ref, nname));
+            }
+         }
+         else if(value instanceof Object[]) {
+            Object[] values = ((Object[]) value).clone();
+            boolean changed = false;
+
+            for(int k = 0; k < values.length; k++) {
+               if(values[k] instanceof DataRef && VSUtil.matchRef((DataRef) values[k], oname)) {
+                  values[k] = renameConditionAttribute((DataRef) values[k], nname);
+                  changed = true;
                }
+            }
+
+            if(changed) {
+               cond.setValue(j, values);
             }
          }
       }
@@ -6196,6 +6820,8 @@ public final class VSUtil {
       syncGroupHeader(ocinfo, cinfo, dimNameMap, removed, added, synMap);
 
       if(hasRuntimeRowHeader(ocinfo)) {
+         syncSoleAggregateHeader(ocinfo, cinfo, removed, added, synMap, fromSetInput);
+         syncRemainingAggregateHeader(ocinfo, cinfo, added, synMap, fromSetInput);
          syncSummaryHeader(ocinfo, cinfo, aggNameMap, dimNameMap, removed, added, synMap, fromSetInput);
          syncSummaryCell(ocinfo, cinfo, aggNameMap, dimNameMap, removed, added, synMap,
             clearFormats, fromSetInput);
@@ -6248,6 +6874,91 @@ public final class VSUtil {
       for(TableDataPath ntp : added.keySet()) {
          synMap.put(ntp, added.get(ntp));
       }
+
+      if(!fromSetInput && !fromDrill) {
+         clearNumberFormatOnCountChange(ocinfo, cinfo, aggNameMap, added.keySet(), synMap);
+      }
+   }
+
+   /**
+    * The measure key of a path-keyed setting never contains the formula, so changing
+    * Average(Discount) to Count(Discount) leaves the old number format (e.g. a percent) on the
+    * count (bug #80094). Drop the number/date format of every summary, total and hidden summary
+    * path whose measure key now holds a count (Count or DistinctCount) where it held a non-count,
+    * or the reverse. Count to DistinctCount, and swaps between non-count formulas, keep it.
+    * The origin of a path is decided per path: if its entry was written from the moved entries
+    * ({@code written}), it is the old aggregate carried onto that key; otherwise the entry is the
+    * one that was already there, so it is the old aggregate that had the same key (this covers an
+    * aggregate that was removed or inserted next to one on the same column). Known limit:
+    * Average -> Sum -> Count in two calls is not detected, as the formula is not stored with the
+    * format. A percent aggregate is skipped, as it renders as a percent either way. Entries are
+    * cloned first, as a format object can be shared between the retained old key and the new key.
+    */
+   @SuppressWarnings("unchecked")
+   private static <V> void clearNumberFormatOnCountChange(VSCrosstabInfo ocinfo,
+                                                          VSCrosstabInfo cinfo,
+                                                          Map<String, String> aggNameMap,
+                                                          Set<TableDataPath> written,
+                                                          Map<TableDataPath, V> synMap)
+   {
+      DataRef[] orefs = getRefs(ocinfo, true);
+      DataRef[] nrefs = getRefs(cinfo, true);
+      String[] onames = buildName(orefs, true);
+      String[] nnames = buildName(nrefs, true);
+
+      for(TableDataPath tp : new ArrayList<>(synMap.keySet())) {
+         String[] arr = tp.getPath();
+         int type = tp.getType();
+
+         if(arr == null || arr.length == 0 ||
+            type != TableDataPath.SUMMARY && type != TableDataPath.TRAILER &&
+            type != TableDataPath.HIDDEN_SUMMARY)
+         {
+            continue;
+         }
+
+         String key = arr[arr.length - 1];
+         int j = Arrays.asList(nnames).indexOf(key);
+
+         if(j < 0 || !(nrefs[j] instanceof VSAggregateRef)) {
+            continue;
+         }
+
+         VSAggregateRef nref = (VSAggregateRef) nrefs[j];
+         Calculator calc = nref.getCalculator();
+         boolean percent = (calc != null && calc.isPercent()) ||
+            nref.getPercentageOption() != XConstants.PERCENTAGE_NONE;
+         int origin = -1;
+
+         for(int i = 0; i < onames.length; i++) {
+            boolean match = written.contains(tp) ?
+               key.equals(aggNameMap.get(onames[i])) : key.equals(onames[i]);
+
+            if(match) {
+               origin = i;
+               break;
+            }
+         }
+
+         V obj = synMap.get(tp);
+
+         if(percent || origin < 0 || !(orefs[origin] instanceof VSAggregateRef) ||
+            isCountFormula(((VSAggregateRef) orefs[origin]).getFormula()) ==
+            isCountFormula(nref.getFormula()) || !(obj instanceof VSCompositeFormat))
+         {
+            continue;
+         }
+
+         VSCompositeFormat fmt = ((VSCompositeFormat) obj).clone();
+         fmt.getUserDefinedFormat().setFormatValue(null, false);
+         fmt.getUserDefinedFormat().setFormatExtentValue(null, false);
+         synMap.put(tp, (V) fmt);
+      }
+   }
+
+   private static boolean isCountFormula(AggregateFormula formula) {
+      return AggregateFormula.COUNT_ALL.equals(formula) ||
+         AggregateFormula.COUNT_DISTINCT.equals(formula);
    }
 
    /**
@@ -6438,6 +7149,136 @@ public final class VSUtil {
             remove.add(tp);
             V fmt = synMap.get(tp);
             add.put(ntp, fmt);
+         }
+      }
+   }
+
+   /**
+    * Carry a header setting (label format, highlight, hyperlink) of the only aggregate of a crosstab
+    * that has no column dimension to the header paths it has once a second aggregate is added.
+    * With one aggregate the header cell path is the one-segment [agg]; with two or more it is
+    * [row dims..., agg] (detail and each subtotal level) and [ROW_GRAND_TOTAL, agg], which
+    * syncSummaryHeader never produces from a one-segment path. Only the 1 to 2+ direction is
+    * handled. An aggregate is carried only if the same name is still bound (no runtime ID
+    * fallback, so a replaced measure does not inherit the old measure's setting).
+    */
+   private static <V> void syncSoleAggregateHeader(VSCrosstabInfo ocinfo, VSCrosstabInfo cinfo,
+                                                   Collection<TableDataPath> remove,
+                                                   Map<TableDataPath, V> add,
+                                                   Map<TableDataPath, V> synMap,
+                                                   boolean fromSetInput)
+   {
+      DataRef[] oaggs = ocinfo.getRuntimeAggregates();
+      DataRef[] aggs = cinfo.getRuntimeAggregates();
+      DataRef[] orows = ocinfo.getRuntimeRowHeaders();
+      DataRef[] rows = cinfo.getRuntimeRowHeaders();
+      DataRef[] ocols = ocinfo.getRuntimeColHeaders();
+      DataRef[] cols = cinfo.getRuntimeColHeaders();
+
+      if(oaggs == null || aggs == null || oaggs.length != 1 || aggs.length < 2 ||
+         rows == null || rows.length == 0 || orows == null ||
+         ocols != null && ocols.length > 0 || cols != null && cols.length > 0 ||
+         ocinfo.isSummarySideBySide() || cinfo.isSummarySideBySide())
+      {
+         return;
+      }
+
+      String[] dims = buildNames(cinfo, false);
+      List<String> names = Arrays.asList(buildNames(cinfo, true));
+      String oagg = buildNames(ocinfo, true)[0];
+
+      if(!names.contains(oagg)) {
+         return;
+      }
+
+      for(TableDataPath tp : new ArrayList<>(synMap.keySet())) {
+         String[] arr = tp.getPath();
+
+         if(arr == null || arr.length != 1 || !oagg.equals(arr[0]) ||
+            tp.getType() != TableDataPath.HEADER && tp.getType() != TableDataPath.GROUP_HEADER)
+         {
+            continue;
+         }
+
+         V obj = synMap.get(tp);
+         List<String[]> paths = new ArrayList<>();
+
+         // detail level and each subtotal level
+         for(int i = rows.length; i >= 1; i--) {
+            String[] path = Arrays.copyOf(dims, i + 1);
+            path[i] = oagg;
+            paths.add(path);
+         }
+
+         paths.add(new String[] { "ROW_GRAND_TOTAL", oagg });
+
+         for(String[] path : paths) {
+            TableDataPath ntp = (TableDataPath) tp.clone(path);
+
+            if(!fromSetInput || synMap.get(ntp) == null) {
+               // each key gets its own format object, as later edits are made in place
+               add.put(ntp, obj instanceof VSCompositeFormat ?
+                  (V) ((VSCompositeFormat) obj).clone() : obj);
+            }
+         }
+      }
+   }
+
+   /**
+    * The mirror of {@link #syncSoleAggregateHeader}, for 2+ aggregates going down to one (Bug
+    * #80016): the header of the aggregate that stays is now read from the one-segment [agg] path,
+    * but its label (or header format, highlight, hyperlink) sits at the detail-level
+    * [row dims..., agg] path, so it vanished. The detail-level setting is copied to [agg] only if
+    * it exists, so a setting already on [agg] (made while there was one aggregate) is kept
+    * otherwise. The old multi-segment keys are left in place, so going back to 2+ aggregates
+    * restores them. Same guards as the 1 to 2+ direction: row dimensions, no column dimension,
+    * not side by side, and the surviving aggregate must have been bound by the same name.
+    */
+   private static <V> void syncRemainingAggregateHeader(VSCrosstabInfo ocinfo, VSCrosstabInfo cinfo,
+                                                        Map<TableDataPath, V> add,
+                                                        Map<TableDataPath, V> synMap,
+                                                        boolean fromSetInput)
+   {
+      DataRef[] oaggs = ocinfo.getRuntimeAggregates();
+      DataRef[] aggs = cinfo.getRuntimeAggregates();
+      DataRef[] orows = ocinfo.getRuntimeRowHeaders();
+      DataRef[] rows = cinfo.getRuntimeRowHeaders();
+      DataRef[] ocols = ocinfo.getRuntimeColHeaders();
+      DataRef[] cols = cinfo.getRuntimeColHeaders();
+
+      if(oaggs == null || aggs == null || oaggs.length < 2 || aggs.length != 1 ||
+         rows == null || rows.length == 0 || orows == null || orows.length == 0 ||
+         ocols != null && ocols.length > 0 || cols != null && cols.length > 0 ||
+         ocinfo.isSummarySideBySide() || cinfo.isSummarySideBySide())
+      {
+         return;
+      }
+
+      String[] odims = buildNames(ocinfo, false);
+      String agg = buildNames(cinfo, true)[0];
+
+      if(!Arrays.asList(buildNames(ocinfo, true)).contains(agg)) {
+         return;
+      }
+
+      String[] detail = Arrays.copyOf(odims, odims.length + 1);
+      detail[odims.length] = agg;
+
+      for(TableDataPath tp : new ArrayList<>(synMap.keySet())) {
+         String[] arr = tp.getPath();
+
+         if(arr == null || !Arrays.equals(detail, arr) ||
+            tp.getType() != TableDataPath.HEADER && tp.getType() != TableDataPath.GROUP_HEADER)
+         {
+            continue;
+         }
+
+         V obj = synMap.get(tp);
+         TableDataPath ntp = (TableDataPath) tp.clone(new String[] { agg });
+
+         if(obj != null && (!fromSetInput || synMap.get(ntp) == null)) {
+            add.put(ntp, obj instanceof VSCompositeFormat ?
+               (V) ((VSCompositeFormat) obj).clone() : obj);
          }
       }
    }
@@ -7006,6 +7847,12 @@ public final class VSUtil {
             }
 
             if(oidx == nidx) {
+               // do not carry a path-keyed setting (format, highlight, hyperlink) onto a
+               // different measure that merely took over the slot (bug #79449)
+               if(isAgg && !isSameMeasure((VSAggregateRef) orefs[i], (VSAggregateRef) nrefs[j])) {
+                  continue;
+               }
+
                nmap.put(onames[i], nnames[j]);
 
                if(imap != null) {
@@ -7043,6 +7890,22 @@ public final class VSUtil {
       return isAgg && aggEquals ||
          !isAgg && Tool.equals(((VSDimensionRef) ref0).getFullName(),
             ((VSDimensionRef) ref1).getFullName());
+   }
+
+   /**
+    * Check if two aggregates are the same measure, i.e. they share the design column
+    * (and the secondary column of a two-column formula). The formula, caption and
+    * calculator are not compared. The design value is used instead of the runtime name so
+    * that a variable or script driven column still matches.
+    */
+   private static boolean isSameMeasure(VSAggregateRef oref, VSAggregateRef nref) {
+      return equalsOrEmpty(oref.getColumnValue(), nref.getColumnValue()) &&
+         equalsOrEmpty(oref.getSecondaryColumnValue(), nref.getSecondaryColumnValue());
+   }
+
+   // null and empty are both 'no column', e.g. the secondary column of a one-column formula
+   private static boolean equalsOrEmpty(String a, String b) {
+      return Tool.equals(a == null ? "" : a, b == null ? "" : b);
    }
 
    /**
@@ -9241,12 +10104,23 @@ public final class VSUtil {
       return service.switchToHostOrgForGlobalShareAsset(sheetRuntimeId, principal);
    }
 
+   private static final Logger LOG = LoggerFactory.getLogger(VSUtil.class);
    private static InheritableThreadLocal<Boolean> IGNORE_CSS = new InheritableThreadLocal<>();
    // cached dependency
    private static DataCache<String, Set<AssemblyRef>> scriptDeps = new DataCache<>(1000, 5000);
    private static final Pattern CONTAINS_VARIABLE_PATTERN = Pattern.compile("([\\s\\S]+)(\\$\\([\\s\\S]*?\\))([\\s\\S]*)");
+   // field['...'] / field["..."] accessor in a calc field expression; group 2 is the content
+   private static final Pattern FIELD_ACCESSOR_PATTERN =
+      Pattern.compile("\\bfield\\s*\\[\\s*(['\"])(.*?)\\1\\s*\\]");
+   // field.X in a calc field expression; group 1 is the dot with its whitespace, group 2 the name
+   private static final Pattern FIELD_DOT_PATTERN = Pattern.compile(
+      "\\bfield(\\s*\\.\\s*)(\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*)");
+   private static final Set<String> JS_RESERVED_WORDS = Set.of(
+      "break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete",
+      "do", "else", "enum", "export", "extends", "false", "finally", "for", "function", "if",
+      "import", "in", "instanceof", "new", "null", "return", "super", "switch", "this", "throw",
+      "true", "try", "typeof", "var", "void", "while", "with", "yield", "let", "static",
+      "implements", "interface", "package", "private", "protected", "public", "await");
    public static final ThreadLocal<Boolean> OPEN_VIEWSHEET = ThreadLocal.withInitial(() -> Boolean.FALSE);
    private static final String DEBOUNCER_KEY = "VSUtil.debouncer";
-
-   private static final Logger LOG = LoggerFactory.getLogger(VSUtil.class);
 }

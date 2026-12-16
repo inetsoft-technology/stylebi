@@ -421,7 +421,7 @@ class SQLBoundQueryAggregateQuotedColumnTest {
    private static List<List<Object>> execute(JDBCQuery query, VariableTable vars,
                                               List<String> headers) throws Exception
    {
-      XDataService dataService = mock(XDataService.class);
+      XRepository dataService = mock(XRepository.class);
       when(dataService.execute(any(), any(XQuery.class), any(), any(), anyBoolean(), any()))
          .thenAnswer(inv -> {
             JDBCHandler handler = new JDBCHandler();

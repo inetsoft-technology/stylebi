@@ -192,6 +192,12 @@ class RecycleUtilsScheduledTaskTest {
       RecycleBin recycleBin(KeyValueStorageManager keyValueStorageManager) {
          return new RecycleBin(keyValueStorageManager);
       }
+
+      // checkSheetRemoveable reads the dependency index (#76545); this sheet has no dependents
+      @Bean
+      inetsoft.uql.asset.sync.DependencyStorageService dependencyStorageService() {
+         return org.mockito.Mockito.mock(inetsoft.uql.asset.sync.DependencyStorageService.class);
+      }
    }
 
    private static final String TASK = "Bug77599Task";

@@ -41,6 +41,25 @@ class EmailInfo implements Cloneable, Serializable, HttpXMLSerializable {
    }
 
    /**
+    * Copies the settings. The fields are texts and flags, which the copy may share, except the
+    * CSV settings: the copy gets its own {@link CSVConfig} object (a field copy, so setting the
+    * delimiter, quote or flags on the copy leaves the original alone). That object's list of
+    * tables to export is not copied: it is only ever replaced through its setter, never changed
+    * in place, so the copy and the original may share it.
+    */
+   @Override
+   public Object clone() {
+      try {
+         EmailInfo copy = (EmailInfo) super.clone();
+         copy.csvConfig = csvConfig == null ? null : (CSVConfig) csvConfig.clone();
+         return copy;
+      }
+      catch(CloneNotSupportedException e) {
+         throw new IllegalStateException(e);
+      }
+   }
+
+   /**
     * Set the emails to send the report.
     * @param emails comma separated email list.
     */

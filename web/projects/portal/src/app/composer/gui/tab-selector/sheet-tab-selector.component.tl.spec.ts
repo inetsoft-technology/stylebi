@@ -305,3 +305,19 @@ describe("SheetTabSelectorComponent — getLabel", () => {
       expect(comp.getLabel(tab)).toBe("");
    });
 });
+
+describe("SheetTabSelectorComponent — no per-sheet agent indicator (Bug #82242)", () => {
+   // An agent pairing connects the whole Composer tab, so a sheet tab must not present itself as
+   // separately connected: no star, even for a sheet an agent session is bound to.
+   it("renders no agent indicator on a sheet an agent is attached to", async () => {
+      const { fixture } = await renderComponent();
+      const tab = makeViewsheetTab(false);
+      (tab.asset as any).agentConnected = true;
+      (tab.asset as any).agentOwnerLabel = "alice(host-org)";
+      fixture.componentInstance.tabs = [tab];
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector(".sheet-tab-agent-indicator")).toBeNull();
+      expect(fixture.nativeElement.querySelector(".ai-icon")).toBeNull();
+   });
+});

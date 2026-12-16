@@ -89,12 +89,35 @@ public class VSScriptableService {
                                          boolean isCondition, Principal principal) throws Exception
    {
       RuntimeViewsheet rvs = viewsheetService.getViewsheet(vsId, principal);
-      Viewsheet viewsheet = rvs.getViewsheet();
       // a cube table is resolved from its data source without a permission check, so a cube
       // that no assembly of the viewsheet is bound to is checked before its fields are
-      // listed (Bug #77462)
+      // listed. The table name is client-supplied here, the overload below is only called with
+      // an authorized runtime viewsheet and server-chosen names (Bug #77462)
       queryManagerService.checkNewCubeTablesReadPermission(
-         Collections.singletonList(tableName), VSUtil.getBoundTables(viewsheet), principal);
+         Collections.singletonList(tableName), VSUtil.getBoundTables(rvs.getViewsheet()),
+         principal);
+      return getScriptDefinition(rvs, assemblyName, tableName, isCondition);
+   }
+
+   /**
+    * Same as {@link #getScriptDefinition(String, String, String, boolean, Principal)} but for a
+    * caller that already holds an authorized {@link RuntimeViewsheet} and must not re-resolve it
+    * via {@code ViewsheetEngine.getViewsheet(vsId, principal)} — that re-resolution enforces the
+    * normal session {@code matches()} check, which rejects a caller whose principal isn't the
+    * exact browser session that opened the runtime (e.g. a delegated programmatic session, whose
+    * rebuilt principal has a different per-connection identity than the browser's).
+    *
+    * <p><b>Precondition — security-relevant:</b> this overload performs NO ownership check of
+    * its own. The caller MUST have independently verified the caller is allowed to access
+    * {@code rvs} before invoking it (e.g. via the session-access helper,
+    * which itself requires a verified grant — see the join service's
+    * same-logical-user + runtime-ownership checks). Do not call this with an unauthorized or
+    * unverified {@link RuntimeViewsheet}.</p>
+    */
+   public ObjectNode getScriptDefinition(RuntimeViewsheet rvs, String assemblyName, String tableName,
+                                         boolean isCondition) throws Exception
+   {
+      Viewsheet viewsheet = rvs.getViewsheet();
       Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
       String vsName = null;
 
@@ -139,6 +162,25 @@ public class VSScriptableService {
                                       boolean isCondition, boolean isVSOption, Principal principal) throws Exception
    {
       RuntimeViewsheet rvs = viewsheetService.getViewsheet(vsId, principal);
+      return getColumnTree(rvs, assemblyName, tableName, isCondition, isVSOption, principal);
+   }
+
+   /**
+    * Same as {@link #getColumnTree(String, String, String, boolean, boolean, Principal)} but for
+    * a caller that already holds an authorized {@link RuntimeViewsheet} and must not re-resolve
+    * it via {@code ViewsheetEngine.getViewsheet(vsId, principal)} — see
+    * {@link #getScriptDefinition(RuntimeViewsheet, String, String, boolean)}'s javadoc for why.
+    * {@code principal} here is only used for locale/permission lookups (e.g.
+    * {@code Catalog.getCatalog}), not runtime resolution, so no re-authorization risk.
+    *
+    * <p><b>Precondition — security-relevant:</b> same as the {@code RuntimeViewsheet} overload
+    * of {@code getScriptDefinition} — the caller must have independently verified access to
+    * {@code rvs} before calling this.</p>
+    */
+   public TreeNodeModel getColumnTree(RuntimeViewsheet rvs, String assemblyName, String tableName,
+                                      boolean isCondition, boolean isVSOption, Principal principal)
+      throws Exception
+   {
       return VSUtil.globalShareVsRunInHostScope(
          rvs.getID(), principal,
          () -> getColumnTree0(assemblyName, tableName, isCondition, isVSOption, rvs, principal));
@@ -716,7 +758,8 @@ public class VSScriptableService {
          ScriptPropertyTool.fixPropertyLink(scriptable, null, name, child);
          object.set("bindingInfo", child);
          createBindingInfoDefinition(
-            mapper, library, child, ((CrosstabVSAScriptable) scriptable).getBindingInfo());
+            mapper, library, child, ((CrosstabVSAScriptable) scriptable).getBindingInfo(),
+            "Crosstab.bindingInfo.");
       }
       else if(scriptable instanceof CalcTableVSAScriptable && "layoutInfo".equals(name)) {
          ObjectNode child = mapper.createObjectNode();
@@ -730,7 +773,8 @@ public class VSScriptableService {
          ScriptPropertyTool.fixPropertyLink(scriptable, null, name, child);
          object.set("bindingInfo", child);
          createBindingInfoDefinition(
-            mapper, library, child, ((ChartVSAScriptable) scriptable).getBindingInfo());
+            mapper, library, child, ((ChartVSAScriptable) scriptable).getBindingInfo(),
+            "Chart.bindingInfo.");
       }
       else if(writeBinding && "xAxis".equals(name)) {
          Object[] ids = ((ChartVSAScriptable) scriptable).getAxisIds();
@@ -1287,6 +1331,15 @@ public class VSScriptableService {
 
       if(ScriptPropertyTool.getPropertyLink(scriptable, prefix, property) != null) {
          ScriptPropertyTool.fixPropertyLink(scriptable, prefix, property, propNode);
+
+         // a value member documented as "?" must not lose the type inferred from its value
+         if(prefix != null && prefix.endsWith("bindingInfo.") && !(value instanceof ScriptFunction) &&
+            !(value instanceof JSObject) && (!propNode.has("!type") ||
+            "?".equals(propNode.get("!type").asText())))
+         {
+            propNode.put("!type", getScriptType(mapper, library, value));
+         }
+
          object.set(property, propNode);
       }
       else {
@@ -1426,9 +1479,11 @@ public class VSScriptableService {
    }
 
    private void createBindingInfoDefinition(ObjectMapper mapper, ObjectNode library,
-                                            ObjectNode object, PropertyScriptable bindingScriptable)
+                                            ObjectNode object, PropertyScriptable bindingScriptable,
+                                            String prefix)
    {
-      createProperties(mapper, library, object, bindingScriptable, bindingScriptable.getMemberKeys());
+      createProperties0(mapper, library, object, bindingScriptable,
+                        bindingScriptable.getMemberKeys(), prefix);
    }
 
    /**

@@ -23,6 +23,7 @@ import inetsoft.report.lens.DefaultTableLens;
 import inetsoft.report.script.viewsheet.ViewsheetScope;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.viewsheet.*;
+import inetsoft.uql.viewsheet.internal.TableVSAssemblyInfo;
 import inetsoft.util.MessageFormat;
 
 import java.text.Format;
@@ -122,6 +123,8 @@ public final class ExportCellFormatFixture {
       when(assembly.getName()).thenReturn(name);
       when(assembly.getFormatInfo()).thenReturn(new FormatInfo());
       when(assembly.getColumnSelection()).thenReturn(new ColumnSelection());
+      // VSFormatTableLens reads the table style flag from the info (Bug #79754)
+      when(assembly.getTableDataVSAssemblyInfo()).thenReturn(new TableVSAssemblyInfo());
       when(vs.getAssembly(name)).thenReturn(assembly);
       ViewsheetSandbox box = mock(ViewsheetSandbox.class);
       when(box.getViewsheet()).thenReturn(vs);

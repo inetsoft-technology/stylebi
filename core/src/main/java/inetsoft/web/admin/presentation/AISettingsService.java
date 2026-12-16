@@ -26,6 +26,19 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class AISettingsService {
+   public AISettingsService() {
+      this(null);
+   }
+
+   /**
+    * Creates a service that uses the given extension instead of looking one up.
+    *
+    * @param extension the extension, or null to use {@link PresentationSettingsExtension#get()}.
+    */
+   public AISettingsService(PresentationSettingsExtension extension) {
+      this.extension = extension;
+   }
+
    public PresentationAISettingsModel getModel() {
       String aiAssistantVisibleProp = SreeEnv.getProperty(AIAssistantController.AI_ASSISTANT_VISIBLE, "false");
       boolean aiAssistantVisible = "true".equalsIgnoreCase(aiAssistantVisibleProp);
@@ -42,6 +55,7 @@ public class AISettingsService {
          .chatAppTitle(chatAppTitle)
          .chatAppVendorName(chatAppVendorName)
          .chatAppLogoUrl(chatAppLogoUrl)
+         .putAllExtensionProperties(getExtension().read())
          .build();
    }
 
@@ -51,6 +65,10 @@ public class AISettingsService {
       objectType = ActionRecord.OBJECT_TYPE_EMPROPERTY
    )
    public void setModel(PresentationAISettingsModel model) throws Exception {
+      // the extension validates its settings before it writes any, so a rejected value leaves
+      // every setting unchanged
+      getExtension().apply(model.extensionProperties());
+
       SreeEnv.setProperty(AIAssistantController.AI_ASSISTANT_VISIBLE, model.aiAssistantVisible() ? "true" : "false");
 
       String chatAppServerUrl = model.chatAppServerUrl() != null ? model.chatAppServerUrl().trim() : "";
@@ -122,6 +140,13 @@ public class AISettingsService {
       SreeEnv.remove(AIAssistantController.CHAT_APP_TITLE);
       SreeEnv.remove(AIAssistantController.CHAT_APP_VENDOR_NAME);
       SreeEnv.remove(AIAssistantController.CHAT_APP_LOGO_URL);
+      getExtension().reset();
       SreeEnv.save();
    }
+
+   private PresentationSettingsExtension getExtension() {
+      return extension != null ? extension : PresentationSettingsExtension.get();
+   }
+
+   private final PresentationSettingsExtension extension;
 }

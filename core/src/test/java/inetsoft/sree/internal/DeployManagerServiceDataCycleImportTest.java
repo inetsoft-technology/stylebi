@@ -88,12 +88,15 @@ class DeployManagerServiceDataCycleImportTest {
    }
 
    @AfterEach
-   void tearDown() {
-      for(String cycle : cycles) {
-         manager.removeDataCycle(cycle, null);
+   void tearDown() throws Exception {
+      try {
+         for(String cycle : cycles) {
+            manager.removeDataCycle(cycle, null);
+         }
       }
-
-      ThreadContext.setContextPrincipal(oldPrincipal);
+      finally {
+         ThreadContext.setContextPrincipal(oldPrincipal);
+      }
    }
 
    @Test

@@ -590,6 +590,14 @@ export class WSPaneComponent extends CommandProcessor implements OnDestroy, OnIn
       dialog.controller = controller;
       dialog.crossJoinEnabled = this.crossJoinEnabled;
       dialog.mashUpData = singleQuery;
+      const socket = this.worksheet.socketConnection ?? this.worksheetClient;
+      dialog.agentPairing = this.worksheet.runtimeId && socket
+         ? {
+            runtimeId: this.worksheet.runtimeId,
+            socketConnection: socket,
+            table: table.name,
+            pending: false
+         } : null;
    }
 
    openTabularQueryDialog(table: TabularTableAssembly): void {
@@ -785,6 +793,15 @@ export class WSPaneComponent extends CommandProcessor implements OnDestroy, OnIn
       const event = new OpenWorksheetEvent();
       event.setId(this.worksheet.id);
       event.setVsId(this.worksheet.vsId);
+
+      // The server already opened this runtime and told us to attach to it (open_base_worksheet).
+      // Without both of these the browser opens a SECOND runtime of the same asset: the agent
+      // edits one, the user watches the other, and every call on both sides still succeeds.
+      // Mirrors openExistingViewsheet, which sets runtimeViewsheetId and binds its client.
+      if(this.worksheet.runtimeId) {
+         event.setRuntimeId(this.worksheet.runtimeId);
+         this.worksheetClient.runtimeId = this.worksheet.runtimeId;
+      }
 
       if(this.worksheet.gettingStarted) {
          event.setGettingStartedWs(true);

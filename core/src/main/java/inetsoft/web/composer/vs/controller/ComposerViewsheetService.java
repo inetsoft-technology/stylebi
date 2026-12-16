@@ -59,8 +59,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.security.Principal;
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
 
 @Service
 @ClusterProxy
@@ -142,8 +141,9 @@ public class ComposerViewsheetService {
             rvs.setProperty("mvconfirmed", "true");
          }
 
-         vsService.setViewsheet(rvs.getViewsheet(), entry, principal, true,
-                                !event.isUpdateDepend());
+         SheetExtensionSupport.get().saveSheet(rvs, principal, entry,
+            () -> vsService.setViewsheet(rvs.getViewsheet(), entry, principal, true,
+                                         !event.isUpdateDepend()));
 
          if(event.isUpdateDepend()) {
             vsService.renameDep(rvs.getID());
@@ -528,7 +528,7 @@ public class ComposerViewsheetService {
       VSRefreshEvent refresh = VSRefreshEvent.builder().confirmed(false).initing(false).build();
 
       if(event.isRefreshDirectly()) {
-         this.refreshController.refreshViewsheet(refresh, principal, dispatcher, linkUri);
+         this.refreshController.refreshViewsheet(runtimeId, refresh, principal, dispatcher, linkUri);
          return null;
       }
 
@@ -538,7 +538,7 @@ public class ComposerViewsheetService {
          vs.getBaseEntry().setProperty("mv_background", "true");
          // refresh the viewsheet so that any assemblies that have not been added are added with
          // metadata
-         this.refreshController.refreshViewsheet(refresh, principal, dispatcher, linkUri);
+         this.refreshController.refreshViewsheet(runtimeId, refresh, principal, dispatcher, linkUri);
       }
       // wait for is not confirmed
       else if(event.isConfirmed()) {
@@ -598,7 +598,7 @@ public class ComposerViewsheetService {
          else {
             try {
                // refresh viewsheet after mv data is created.
-               this.refreshController.refreshViewsheet(refresh, principal,
+               this.refreshController.refreshViewsheet(runtimeId, refresh, principal,
                                                        dispatcher, linkUri);
             }
             // when click cancel button in mv message dialog(have Run In Backgound

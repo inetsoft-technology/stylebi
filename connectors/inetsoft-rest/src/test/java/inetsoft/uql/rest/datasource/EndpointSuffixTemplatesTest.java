@@ -37,7 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class EndpointSuffixTemplatesTest {
    private static final String[][] ENDPOINTS = {
       { "hubspot", "Blog Posts" },
-      { "hubspot", "Contacts Informations" },
+      { "hubspot", "Contacts Informations" },
       { "influxdb", "Installed Templates" },
       { "influxdb", "Sources" },
       { "jira", "Audit Records" },
@@ -222,6 +222,40 @@ class EndpointSuffixTemplatesTest {
    void pipelineCrmCompaniesUsesSnakeCaseConditionKey() throws Exception {
       String raw = suffix("pipelinecrm", "Companies");
       assertTrue(raw.contains("conditions[company_name]={Company Name?}"), raw);
+   }
+
+   @Test
+   void serviceNowSuffixesStartWithSlashAndUseRealStatsParameters() throws Exception {
+      List<String> problems = new ArrayList<>();
+
+      try(InputStream in = EndpointSuffixTemplatesTest.class.getResourceAsStream(
+         "/inetsoft/uql/rest/datasource/servicenow/endpoints.json"))
+      {
+         JsonNode root = new ObjectMapper().readTree(in);
+         JsonNode list = root.isArray() ? root : root.get("endpoints");
+
+         for(JsonNode node : list) {
+            String raw = node.get("suffix").asText();
+
+            if(!raw.startsWith("/") || raw.startsWith("/api/")) {
+               problems.add(node.path("name").asText() + ": bad prefix " + raw);
+            }
+         }
+      }
+
+      assertEquals(Collections.emptyList(), problems);
+
+      String stats = suffix("servicenow", "Aggregate Statistics");
+      assertTrue(stats.contains("&sysparm_avg_fields={"), stats);
+      assertTrue(stats.contains("&sysparm_sum_fields={"), stats);
+      assertTrue(!stats.contains("&sysparm_avg={") && !stats.contains("&sysparm_sum={"), stats);
+   }
+
+   @Test
+   void serviceNowChangeClsRequiresAssociationTypeAndQueryIsOptional() throws Exception {
+      String raw = suffix("servicenow", "Change Cls");
+      assertTrue(raw.contains("association_type={Association Type:"), raw);
+      assertTrue(raw.contains("&sysparm_query={Query?}"), raw);
    }
 
    private static String suffix(String dataSource, String endpoint) throws Exception {

@@ -24,6 +24,7 @@ import inetsoft.report.composition.*;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.asset.ColumnRef;
+import inetsoft.uql.asset.SortInfo;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.util.Tool;
@@ -149,6 +150,7 @@ public class TableViewPropertyDialogService {
       vsAssemblyScriptPaneModel.expression(tableAssemblyInfo.getScript() == null ?
                                               "" : tableAssemblyInfo.getScript());
       result.setVsAssemblyScriptPaneModel(vsAssemblyScriptPaneModel.build());
+      result.setRevision(rvs.getWriteRevision());
 
       return result;
    }
@@ -183,6 +185,19 @@ public class TableViewPropertyDialogService {
       TableAdvancedPaneModel tableAdvancedPaneModel = value.getTableAdvancedPaneModel();
       TipPaneModel tipPaneModel = tableAdvancedPaneModel.getTipPaneModel();
       VSAssemblyScriptPaneModel vsAssemblyScriptPaneModel = value.getVsAssemblyScriptPaneModel();
+
+      if(tableViewGeneralPaneModel.getMaxRows() < 0) {
+         throw new IllegalArgumentException(
+            "'maxRows' must be 0 or greater; " + tableViewGeneralPaneModel.getMaxRows() +
+            " is not a valid row limit.");
+      }
+
+      if(tableAdvancedPaneModel.isForm() && tableAdvancedPaneModel.isEnableAdhoc()) {
+         throw new IllegalArgumentException(
+            "'form' and 'enableAdhoc' cannot both be true on a table: enabling form input " +
+            "turns off ad hoc editing in the Composer UI, and enabling ad hoc editing turns " +
+            "off form input. Set at most one of them.");
+      }
 
       if(tableViewGeneralPaneModel.isShowSubmitOnChange()) {
          ((EmbeddedTableVSAssemblyInfo) tableAssemblyInfo).setSubmitOnChangeValue(
@@ -221,8 +236,14 @@ public class TableViewPropertyDialogService {
          }
       }
 
-      if(!tableAdvancedPaneModel.isForm()) {
+      if(tableAssemblyInfo.isForm() && !tableAdvancedPaneModel.isForm()) {
          tableAssemblyInfo.getHiddenColumns().removeAllAttributes();
+         SortInfo sortInfo = tableAssemblyInfo.getSortInfo();
+
+         if(sortInfo != null) {
+            sortInfo.removeUnboundSorts(
+               tableAssemblyInfo.getColumnSelection(), tableAssemblyInfo.getHiddenColumns());
+         }
       }
 
       tableAssemblyInfo.setShrinkValue(tableAdvancedPaneModel.isShrink());
@@ -271,7 +292,7 @@ public class TableViewPropertyDialogService {
 
       this.vsObjectPropertyService.editObjectProperty(
          viewsheet, tableAssemblyInfo, objectId, basicGeneralPaneModel.getName(), linkUri,
-         principal, commandDispatcher);
+         principal, commandDispatcher, true, value.getRevision());
 
       return null;
    }

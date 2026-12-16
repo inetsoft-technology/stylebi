@@ -21,7 +21,9 @@ import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.test.*;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.TabVSAssemblyInfo;
+import inetsoft.uql.viewsheet.vslayout.AbstractLayout;
 import inetsoft.uql.viewsheet.vslayout.VSAssemblyLayout;
+import inetsoft.util.Catalog;
 import inetsoft.web.composer.model.vs.VSLayoutObjectModel;
 import inetsoft.web.viewsheet.model.VSFormatModel;
 import inetsoft.web.viewsheet.model.VSObjectModel;
@@ -37,8 +39,10 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.awt.*;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(SpringExtension.class)
@@ -321,6 +325,66 @@ class VSLayoutServiceTest {
       // top should NOT be shifted for non-bottom tabs
       assertEquals(layoutY, result.top(),
          "model top should not be shifted for non-bottom tabs");
+   }
+
+   /**
+    * Bug #76584 repro: a viewsheet that has never had a print layout configured has
+    * LayoutInfo.printLayout == null. findViewsheetLayout must report that as "not found"
+    * (Optional.empty()) rather than throwing NullPointerException via Optional.of(null).
+    */
+   @Test
+   void findViewsheetLayoutReturnsEmptyForUnconfiguredPrintLayout() {
+      Viewsheet vs = new Viewsheet();
+
+      Optional<AbstractLayout> result = service.findViewsheetLayout(
+         vs, Catalog.getCatalog().getString("Print Layout"));
+
+      assertTrue(result.isEmpty(),
+         "findViewsheetLayout should return Optional.empty() for a viewsheet with no " +
+         "print layout configured yet, not throw NullPointerException");
+   }
+
+   /**
+    * VAR-002 (Redmine #76629): getPageNumber(int, int) is a 1-indexed ceiling-division page
+    * lookup that must special-case y &lt;= 0 back to page 1, since Math.ceil(0 / height) would
+    * otherwise degenerate to 0.
+    */
+   @Test
+   void getPageNumberIntOverloadHandlesTheOriginBoundary() {
+      int pageHeight = 720;
+
+      assertEquals(1, service.getPageNumber(0, pageHeight),
+         "y=0 is still the first page, not the ceiling-division degenerate 0");
+      assertEquals(1, service.getPageNumber(1, pageHeight));
+      assertEquals(1, service.getPageNumber(pageHeight, pageHeight),
+         "an object whose top edge exactly touches the page bottom is still that page -- "
+         + "deliberate boundary-inclusive convention, not left untested by oversight");
+      assertEquals(2, service.getPageNumber(pageHeight + 1, pageHeight));
+      assertEquals(-1, service.getPageNumber(100, 0), "pageHeight=0 is not computable");
+   }
+
+   /**
+    * Same VAR-002 boundary, via the VSAssemblyLayout/Dimension overload used by LayoutReadService.
+    */
+   @Test
+   void getPageNumberLayoutOverloadHandlesTheOriginBoundary() {
+      int pageHeight = 720;
+      Dimension pageSize = new Dimension(500, pageHeight);
+
+      assertEquals(1, service.getPageNumber(
+         new VSAssemblyLayout("Text1", new Point(0, 0), new Dimension(30, 40)), pageSize),
+         "y=0 is still the first page, not the ceiling-division degenerate 0");
+      assertEquals(1, service.getPageNumber(
+         new VSAssemblyLayout("Text1", new Point(0, 1), new Dimension(30, 40)), pageSize));
+      assertEquals(1, service.getPageNumber(
+         new VSAssemblyLayout("Text1", new Point(0, pageHeight), new Dimension(30, 40)), pageSize),
+         "boundary-inclusive convention, same as the int overload");
+      assertEquals(2, service.getPageNumber(
+         new VSAssemblyLayout("Text1", new Point(0, pageHeight + 1), new Dimension(30, 40)),
+         pageSize));
+      assertEquals(-1, service.getPageNumber(
+         new VSAssemblyLayout("Text1", new Point(0, 100), new Dimension(30, 40)),
+         new Dimension(500, 0)), "pageSize.height=0 is not computable");
    }
 
    private VSObjectModel mockObjectModel() {

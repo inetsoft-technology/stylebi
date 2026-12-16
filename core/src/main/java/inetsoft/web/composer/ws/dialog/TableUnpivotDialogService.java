@@ -107,12 +107,46 @@ public class TableUnpivotDialogService extends WorksheetControllerService {
       }
 
       UnpivotTableAssembly table = (UnpivotTableAssembly) assembly;
+      int oldHeaderColumns = table.getHeaderColumns();
+      int newHeaderColumns = event.getModel().getLevel();
 
-      if(table.getHeaderColumns() == event.getModel().getLevel()) {
+      if(oldHeaderColumns == newHeaderColumns) {
          return null;
       }
 
-      table.setHeaderColumns(event.getModel().getLevel());
+      TableAssembly src = table.getTableAssembly();
+      // The melt runs over the source's visible columns, a hidden one never reaches it.
+      ColumnSelection melted = src == null ? new ColumnSelection() : src.getColumnSelection(true);
+      int colCount = melted.getAttributeCount();
+
+      // Same bound check as the programmatic API's editUnpivot (bug 76517/WBS-036). Unlike editUnpivot,
+      // this Composer UI call site had no validation on the level value it receives from
+      // WSUnpivotDialogEvent at all, so an out-of-range level fell straight through to
+      // AssetUtil.checkUnpivotShrinkTypeConflict and threw an uncaught
+      // ArrayIndexOutOfBoundsException instead of this friendly message.
+      if(newHeaderColumns < 0 || newHeaderColumns >= colCount) {
+         throw new MessageException(
+            "headerColumns (" + newHeaderColumns + ") must be between 0 and " +
+            (colCount - 1) + " (table has " + colCount + " columns).");
+      }
+
+      // Same guard as the programmatic API's editUnpivot (bug 76517/WBS-036): shrinking the header
+      // column count moves a column into the melted range, and AssetUtil.unpivot has no way to
+      // reject an incompatible move -- it silently coerces the melted column to STRING and
+      // injects one phantom "column name as data" row per source row.
+      // The runtime clamps the stored header count to the visible columns (AssetUtil.unpivot).
+      int effectiveOld = Math.min(oldHeaderColumns, colCount - 1);
+
+      if(newHeaderColumns < effectiveOld && src != null) {
+         String conflict = AssetUtil.checkUnpivotShrinkTypeConflict(
+            melted, effectiveOld, newHeaderColumns);
+
+         if(conflict != null) {
+            throw new MessageException(conflict);
+         }
+      }
+
+      table.setHeaderColumns(newHeaderColumns);
       AssetQuerySandbox box = rws.getAssetQuerySandbox();
       TableModeService.setDefaultTableMode(table, box);
       WorksheetEventUtil.createAssembly(rws, table, commandDispatcher, principal);

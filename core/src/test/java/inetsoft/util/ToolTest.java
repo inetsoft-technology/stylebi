@@ -17,6 +17,7 @@
  */
 package inetsoft.util;
 
+import inetsoft.sree.SreeEnv;
 import inetsoft.test.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,6 +28,9 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.text.DateFormat;
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -129,6 +133,41 @@ class ToolTest {
       assertTrue(Tool.isDate(validDate), String.format("Valid date failed date check: %s", validDate));
    }
 
+   @Test
+   void getTimeFormatWithKeywordStyleProducesTimeComponent() {
+      String original = SreeEnv.getProperty("format.time");
+
+      try {
+         SreeEnv.setProperty("format.time", "full");
+         Date now = new Date();
+         SimpleDateFormat fmt = Tool.getTimeFormat();
+
+         assertEquals(DateFormat.getTimeInstance(DateFormat.FULL).format(now), fmt.format(now));
+         assertNotEquals(DateFormat.getDateInstance(DateFormat.FULL).format(now), fmt.format(now));
+      }
+      finally {
+         SreeEnv.setProperty("format.time", original);
+      }
+   }
+
+   @Test
+   void getDateTimeFormatWithKeywordStyleProducesDateAndTimeComponents() {
+      String original = SreeEnv.getProperty("format.date.time");
+
+      try {
+         SreeEnv.setProperty("format.date.time", "full");
+         Date now = new Date();
+         SimpleDateFormat fmt = Tool.getDateTimeFormat();
+
+         assertEquals(
+            DateFormat.getDateTimeInstance(DateFormat.FULL, DateFormat.FULL).format(now), fmt.format(now));
+         assertNotEquals(DateFormat.getDateInstance(DateFormat.FULL).format(now), fmt.format(now));
+      }
+      finally {
+         SreeEnv.setProperty("format.date.time", original);
+      }
+   }
+
    // Bug #77721, the folder path helpers that refuse a move into the folder itself or a subfolder
    @Test
    void isSameOrDescendantPath() {
@@ -160,5 +199,25 @@ class ToolTest {
       assertFalse(Tool.isDescendantPath("F", null));
       assertFalse(Tool.isDescendantPath("/", "/"));
       assertFalse(Tool.isDescendantPath("/", "F"));
+   }
+
+   // bug #83024
+   @Test
+   void replaceLocalhostNullStaysNull() {
+      assertNull(Tool.replaceLocalhost(null));
+   }
+
+   @Test
+   void replaceLocalhostKeepsOtherLinksAndRewritesLocalhost() {
+      assertEquals("https://example.com/sree", Tool.replaceLocalhost("https://example.com/sree"));
+      String ip = Tool.getIP();
+      String actual = Tool.replaceLocalhost("http://localhost:8080/sree");
+
+      if(ip != null && !ip.isEmpty()) {
+         assertEquals("http://" + ip + ":8080/sree", actual);
+      }
+      else {
+         assertEquals("http://localhost:8080/sree", actual);
+      }
    }
 }

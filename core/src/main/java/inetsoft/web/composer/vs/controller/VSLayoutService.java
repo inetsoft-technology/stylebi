@@ -196,6 +196,46 @@ public class VSLayoutService {
       return layout;
    }
 
+   /**
+    * Write the options of a layout-only image object's dialog onto its assembly info. Shared by
+    * the Composer's print-layout image dialog and the {@code edit_layout_objects} programmatic path so the
+    * two cannot drift.
+    *
+    * @param info          the image info held by the layout-only entry.
+    * @param selectedImage the image to show, or {@code null} to leave the image (and its alpha)
+    *                      unchanged.
+    * @param alpha         the opacity percentage, written only together with {@code selectedImage}.
+    * @param insets        the scale-9 insets, written only when scaling without keeping the aspect
+    *                      ratio.
+    */
+   public static void applyLayoutImageOptions(ImageVSAssemblyInfo info, String selectedImage,
+                                              int alpha, boolean scaleImage,
+                                              boolean maintainAspectRatio, boolean tile,
+                                              Insets insets)
+   {
+      if(selectedImage != null) {
+         info.setImageValue(selectedImage);
+         info.setImageAlphaValue(Integer.toString(alpha));
+
+         // a skin image is always stretched with 1px insets
+         if(selectedImage.startsWith(ImageVSAssemblyInfo.SKIN_IMAGE)) {
+            info.setMaintainAspectRatioValue(false);
+            info.setScale9Value(new Insets(1, 1, 1, 1));
+         }
+      }
+
+      info.setScaleImageValue(scaleImage);
+      info.setTileValue(tile);
+
+      if(scaleImage) {
+         info.setMaintainAspectRatioValue(maintainAspectRatio);
+
+         if(!maintainAspectRatio) {
+            info.setScale9Value(insets);
+         }
+      }
+   }
+
    private Dimension getVSTabSize(Viewsheet vs, VSAssembly object) {
       TabVSAssemblyInfo tinfo = (TabVSAssemblyInfo) object.getVSAssemblyInfo();
       String[] paneNames = tinfo.getAssemblies();
@@ -294,7 +334,7 @@ public class VSLayoutService {
       LayoutInfo info = viewsheet.getLayoutInfo();
 
       if(Catalog.getCatalog().getString("Print Layout").equals(name)) {
-         return Optional.of(info.getPrintLayout());
+         return Optional.ofNullable(info.getPrintLayout());
       }
       else {
          return info.getViewsheetLayouts()
@@ -472,8 +512,12 @@ public class VSLayoutService {
 
    /**
     * Check if current assembly support editing tablelayout in printlayout.
+    *
+    * <p>Widened from {@code private} to {@code public} for the programmatic
+    * layout-read service, which projects this same
+    * check onto the caller-facing {@code get_layout} response rather than re-deriving it.
     */
-   private boolean supportTableLayout(VSAssembly assembly) {
+   public boolean supportTableLayout(VSAssembly assembly) {
       if(assembly == null) {
          return false;
       }
@@ -757,7 +801,7 @@ public class VSLayoutService {
     */
    public int pushDownToNextPage(VSAssemblyLayout layout, Dimension pageSize, int action) {
       int pageNum = getPageNumber(layout, pageSize);
-      int targetY = (pageNum + 1) * pageSize.height + GAP;
+      int targetY = pageNum * pageSize.height + GAP;
       int old_y = layout.getPosition().y;
       layout.getPosition().y = targetY;
       int pushDownHeight = targetY - old_y;
@@ -795,7 +839,7 @@ public class VSLayoutService {
       int page2 = getPageNumber(targetY + size.height, pageHeight);
 
       if(isPageBreak(layout) && page2 > page1) {
-         targetY = page2 * pageHeight + GAP;
+         targetY = (page2 - 1) * pageHeight + GAP;
          pushDownHeight = targetY - pos.y;
       }
 
@@ -814,7 +858,7 @@ public class VSLayoutService {
          return -1;
       }
 
-      return (int) Math.ceil(y / (float) pageHeight);
+      return y <= 0 ? 1 : (int) Math.ceil(y / (float) pageHeight);
    }
 
    /**
@@ -828,7 +872,7 @@ public class VSLayoutService {
       }
 
       Point pos = layout.getPosition();
-      return (int) Math.ceil(pos.y / (float) pageSize.height);
+      return pos.y <= 0 ? 1 : (int) Math.ceil(pos.y / (float) pageSize.height);
    }
 
    /**
@@ -864,7 +908,7 @@ public class VSLayoutService {
    public Rectangle getForceBlankRegion(Dimension pageSize, VSAssemblyLayout pageBreak) {
       Point pos = pageBreak.getPosition();
       int pageNum = getPageNumber(pageBreak, pageSize);
-      int height = (pageNum + 1) * pageSize.height - pos.y;
+      int height = pageNum * pageSize.height - pos.y;
 
       return new Rectangle(pos.x, pos.y, pageSize.width, height);
    }
@@ -915,6 +959,22 @@ public class VSLayoutService {
    }
 
    public static Dimension getPrintPageSize(PrintLayout layout) {
+      double[] body = getPrintBodySize(layout);
+
+      if(body == null) {
+         return null;
+      }
+
+      Dimension pageSize = new Dimension();
+      pageSize.setSize(body[0], body[1]);
+      return pageSize;
+   }
+
+   /**
+    * The print page body (paper minus margins, landscape-swapped) in points as the raw, unrounded
+    * {width, height}, or {@code null} when the print info has never been configured.
+    */
+   public static double[] getPrintBodySize(PrintLayout layout) {
       if(layout == null || layout.getPrintInfo() == null) {
          return null;
       }
@@ -925,7 +985,6 @@ public class VSLayoutService {
          margin = new Margin();
       }
 
-      Dimension pageSize = new Dimension();
       boolean horizontal = layout.isHorizontalScreen();
       String unit = layout.getPrintInfo().getUnit();
       double width = getPLayoutSize(layout.getPrintInfo().getSize().getWidth(), unit);
@@ -938,15 +997,7 @@ public class VSLayoutService {
       width -= !horizontal ? left + right : top + bottom;
       height -= !horizontal ? top + bottom : left + right;
 
-      if(horizontal) {
-         //noinspection ReassignedVariable
-         pageSize.setSize(height, width);
-      }
-      else {
-         pageSize.setSize(width, height);
-      }
-
-      return pageSize;
+      return horizontal ? new double[] { height, width } : new double[] { width, height };
    }
 
    public static double getPLayoutSize(double asize, String unit) {

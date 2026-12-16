@@ -79,6 +79,7 @@ export class AssetTreeComponent implements OnInit, OnDestroy, OnChanges {
    @Input() library: boolean = false;
    @Input() draggable: boolean = false;
    @Input() physical: boolean = true;
+   @Input() includeModel: boolean = false;
    @Input() multiSelect: boolean = false;
    @Input() showContextmenu: boolean = false;
    @Input() hasMenuFunction: (node: TreeNodeModel) => boolean;
@@ -89,12 +90,15 @@ export class AssetTreeComponent implements OnInit, OnDestroy, OnChanges {
    @Input() dataSourceScope: number = null;
    @Input() defaultFolder: AssetEntry = null;
    @Input() readOnly = false;
+   @Input() publish: boolean = true;
+   @Input() shared: boolean = false;
    @Input() forceType: string = null;
    @Input() recentEnabled: boolean;
    @Input() getRecentTreeFun: () => Observable<TreeNodeModel[]>;
    @Input() initSelectedNodesExpanded: boolean;
    @Input() manyNodesUseVirtualScroll: boolean;
    @Input() stickySearch: boolean = false;
+   @Input() autoExpandRoot: boolean = false;
    @Output() nodesSelected = new EventEmitter<TreeNodeModel[]>();
    @Output() nodeSelected = new EventEmitter<TreeNodeModel>();
    @Output() pathSelected = new EventEmitter<TreeNodeModel[]>();
@@ -161,6 +165,8 @@ export class AssetTreeComponent implements OnInit, OnDestroy, OnChanges {
 
    loadAssetTree() {
       const loadAssetTreeNodesEvent: LoadAssetTreeNodesEvent  = new LoadAssetTreeNodesEvent();
+      loadAssetTreeNodesEvent.setPublish(this.publish);
+      loadAssetTreeNodesEvent.setShared(this.shared);
 
       if(this.dataSourcePath) {
          loadAssetTreeNodesEvent.setPath(this.dataSourcePath.split("/"));
@@ -178,7 +184,7 @@ export class AssetTreeComponent implements OnInit, OnDestroy, OnChanges {
                                              this.columns, this.worksheets, this.viewsheets,
                                              this.tableStyles, this.scripts, this.library,
                                              this.reportRepositoryEnabled,
-                                             this.readOnly, this.physical)
+                                             this.readOnly, this.physical, this.includeModel)
          .subscribe((res) => {
             this.root = res.treeNodeModel;
             this.activeRoot = this.root;
@@ -217,6 +223,15 @@ export class AssetTreeComponent implements OnInit, OnDestroy, OnChanges {
 
             if(this.datasources) {
                this.dataSourcesTree = res.treeNodeModel.children.find(isDataSource);
+            }
+
+            if(this.autoExpandRoot && this.root?.children) {
+               this.root.children.forEach(child => {
+                  if(!child.leaf) {
+                     child.expanded = true;
+                     this.refreshNodeChildren(child, this.createRefreshNodeEvent(child));
+                  }
+               });
             }
 
             this.changeDetector.markForCheck();
@@ -262,7 +277,7 @@ export class AssetTreeComponent implements OnInit, OnDestroy, OnChanges {
       this.setLoadingIndicator(this.root, true);
       const obs = this.assetTreeService.getAssetTreeNode(rootEvent, this.datasources,
          this.columns, this.worksheets, this.viewsheets, this.tableStyles, this.scripts, this.library, false,
-         this.readOnly, this.physical);
+         this.readOnly, this.physical, this.includeModel);
 
       obs.subscribe(
          (res) => {
@@ -401,7 +416,7 @@ export class AssetTreeComponent implements OnInit, OnDestroy, OnChanges {
                                                          this.columns, this.worksheets, this.viewsheets,
                                                          this.tableStyles, this.scripts, this.library,
                                                          this.reportRepositoryEnabled,
-                                                         this.readOnly, this.physical);
+                                                         this.readOnly, this.physical, this.includeModel);
 
       obs.pipe(
          catchError((error) => {
@@ -566,6 +581,8 @@ export class AssetTreeComponent implements OnInit, OnDestroy, OnChanges {
       let event = new LoadAssetTreeNodesEvent();
       event.setTargetEntry(entry);
       event.setLoadAll(loadAll);
+      event.setPublish(this.publish);
+      event.setShared(this.shared);
 
       if(!loadAll && root && entry && !root.leaf) {
          if(root.expanded && root.children && root.children.length > 0) {
@@ -636,6 +653,8 @@ export class AssetTreeComponent implements OnInit, OnDestroy, OnChanges {
          let entry: AssetEntry = node.data;
          let event = new LoadAssetTreeNodesEvent();
          event.setTargetEntry(entry);
+         event.setPublish(this.publish);
+         event.setShared(this.shared);
          this.refreshNodeChildren(node, event, true);
       }
    }

@@ -21,80 +21,89 @@ const sass = require("gulp-dart-sass");
 const postcss = require("gulp-postcss");
 const replace = require("gulp-replace");
 const cssnano = require("cssnano");
+const through = require("through2");
 const glob = require("glob");
 const path = require("path");
 const requireNonEmptyStream = require("./require-non-empty-stream");
 const { verifyClassicScriptBundle } = require("./verify-classic-script");
 const { rebundleMainForClassicScript } = require("./esbuild-classic-script-rebundle");
 
-// The esbuild @angular/build:application builder (in use for this project since the
-// migration away from the older Webpack-based builder) hashes output filenames as
-// "<name>-<HASH>.js" and does not emit a separate runtime chunk -- unlike that older builder's
-// "<name>.<hash>.js" convention these patterns used to target.
-const ngOutputDir = "target/generated-resources/ng/inetsoft/web/resources/elements";
-const rebundleDir = "target/generated-resources/gulp/tmp/elements";
-const appDir = "target/generated-resources/gulp/inetsoft/web/resources/app";
+const NG_ELEMENTS_DIR = "target/generated-resources/ng/inetsoft/web/resources/elements";
+const REBUNDLE_DIR = "target/generated-resources/gulp/tmp/elements";
+const APP_DIR = "target/generated-resources/gulp/inetsoft/web/resources/app";
 
+// The esbuild @angular/build:application builder hashes output filenames as "<name>-<HASH>.js".
+// main-*.js is taken from REBUNDLE_DIR, not from the ng output: it is the esbuild re-bundled
+// copy (see elements:scripts:bundle-main), in which every chunk-*.js it imports is inlined
+// rather than left as a dangling cross-file `import`.
 const scriptFiles = [
-   path.join(ngOutputDir, "polyfills-*.js"),
-   path.join(ngOutputDir, "scripts-*.js"),
-   // Bug #76473: this is the esbuild-rebundled (format=iife, import.meta.url captured via
-   // ESM_SCRIPT_URL_BANNER) copy of Angular's main-*.js, not the raw ng build output -- see
-   // esbuild-classic-script-rebundle.js and docs/teams/2026-09-04-bug-76473/02b-fix-approach-decision.md.
-   path.join(rebundleDir, "main-*.js")
+   `${NG_ELEMENTS_DIR}/polyfills-*.js`,
+   `${NG_ELEMENTS_DIR}/scripts-*.js`,
+   `${REBUNDLE_DIR}/main-*.js`
 ];
 
 const cssFiles = [
    "target/generated-resources/gulp/inetsoft/web/resources/app/global.css",
-   "target/generated-resources/ng/inetsoft/web/resources/elements/styles-*.css"
+   `${NG_ELEMENTS_DIR}/styles-*.css`
 ];
 
-// Bug #76473, piece 1+2: Angular's built main-*.js contains a literal import.meta.url
-// reference (HeartbeatWorkerService's Worker construction, reached via StompClientService),
-// which is a parse-time SyntaxError once concatenated into a classic (non-module) <script>.
-// Re-bundling it with esbuild --format=iife removes the literal import.meta, but only the
-// banner/define pair below makes the substitution a real, working script URL instead of
-// esbuild's silent empty-object stub (which would make the Worker construction throw a
-// caught TypeError and permanently, invisibly degrade to the setInterval fallback -- see
-// docs/teams/2026-09-04-bug-76473/01-hypothesis-esbuild-rebundle.md and 02b-fix-approach-decision.md).
+// Wrap each file's content in an IIFE to prevent variable name collisions.
+// Use .call(window) so that UMD libraries (e.g. tern) that rely on `this`
+// pointing to the global object still work in strict-mode Angular bundles, and so that `this`
+// is the same whether elements.js is loaded as a classic script or as a module.
+const wrapInIIFE = function() {
+   return through.obj(function(file, encoding, callback) {
+      if(file.isBuffer()) {
+         const content = file.contents.toString(encoding);
+         file.contents = Buffer.from(`(function(){\n${content}\n}).call(window);\n`, encoding);
+      }
+      callback(null, file);
+   });
+};
+
+// Angular's built main-*.js contains a literal import.meta.url reference (HeartbeatWorkerService's
+// Worker construction, reached via StompClientService). elements.js is loaded both as a classic
+// <script src="..."> by embedding pages and as <script type="module"> by the embed package's
+// loader.mjs, and import.meta is a parse-time SyntaxError in the former. Re-bundling main-*.js
+// with esbuild --format=iife inlines its chunk-*.js imports and removes the literal import.meta;
+// the banner/define pair in esbuild-classic-script-rebundle.js substitutes the bundle's own
+// script URL for it, rather than esbuild's silent empty-object stub (which would make the
+// Worker construction throw a caught TypeError and silently fall back to setInterval).
 gulp.task("elements:scripts:bundle-main", function (callback) {
-   rebundleMainForClassicScript(ngOutputDir, rebundleDir);
+   rebundleMainForClassicScript(NG_ELEMENTS_DIR, REBUNDLE_DIR);
    callback();
 });
 
-// Bug #76473, piece 3: worker-*.js (Angular's own build output) must be a sibling of the
-// concatenated elements.js at serve time, since the rebundled main-*.js resolves the
-// Worker's URL relative to elements.js's own script URL (document.currentScript.src,
-// captured by ESM_SCRIPT_URL_BANNER). It is not a sibling today -- it lands under
-// .../resources/elements/ (a separate, unmapped Maven <resource> root from
-// .../resources/app/, per web/pom.xml, and for this project specifically that root is also
-// excluded entirely from the packaged jar by the maven-jar-plugin config in the same pom.xml).
+// worker-*.js (Angular's own build output) must be a sibling of the concatenated elements.js
+// at serve time, since the re-bundled main-*.js resolves the Worker's URL relative to
+// elements.js's own script URL. Angular writes it under .../resources/elements/, which is a
+// separate Maven <resource> root from .../resources/app/ and is excluded from the packaged jar
+// (see web/pom.xml), so copy it next to elements.js (see Bug #76473 / #76468).
 gulp.task("elements:scripts:copy-worker", function () {
-   const workerFiles = glob.sync(path.join(ngOutputDir, "worker-*.js"));
+   const workerFiles = glob.sync(path.join(NG_ELEMENTS_DIR, "worker-*.js"));
 
    if(workerFiles.length === 0) {
       return Promise.reject(new Error(
-         `elements:scripts:copy-worker found no worker-*.js in ${ngOutputDir} -- ` +
+         `elements:scripts:copy-worker found no worker-*.js in ${NG_ELEMENTS_DIR} -- ` +
          "expected Angular's production build to emit HeartbeatWorkerService's worker chunk."));
    }
 
    return gulp.src(workerFiles)
-      .pipe(gulp.dest(appDir));
+      .pipe(gulp.dest(APP_DIR));
 });
 
 gulp.task("elements:scripts:concat", function () {
    return gulp.src(scriptFiles)
       .pipe(requireNonEmptyStream("elements:scripts"))
+      .pipe(wrapInIIFE())
       .pipe(concat("elements.js"))
-      .pipe(gulp.dest(appDir));
+      .pipe(gulp.dest(APP_DIR));
 });
 
-// Bug #76473: fail the build loudly if the concatenated bundle regresses back to being
-// unparseable as a classic script, or silently degrades via esbuild's import.meta stub --
-// same discipline as requireNonEmptyStream() above (added for Bug #76468), for a different
-// check.
+// Fail the build if the concatenated bundle no longer parses as a classic script, or if
+// import.meta was replaced by esbuild's empty-object stub instead of the real script URL.
 gulp.task("elements:scripts:verify", function (callback) {
-   verifyClassicScriptBundle(path.join(appDir, "elements.js"));
+   verifyClassicScriptBundle(path.join(APP_DIR, "elements.js"));
    callback();
 });
 
@@ -112,11 +121,27 @@ gulp.task("elements:concat-css", function () {
       .pipe(gulp.dest("target/generated-resources/gulp/inetsoft/web/resources/elements/"));
 });
 
+// elements.scss scopes the shared/global CSS under all 6 custom element tags (they're all
+// registered from the same bundle - see main-elements.ts). Sass compiles the nested `:root`/
+// `body` selectors from the imported global stylesheet into a descendant combinator per tag
+// (e.g. "inetsoft-table :root"), which never matches anything since no such descendant exists
+// inside a custom element - so each tag needs its own replace down to a plain ancestor selector.
+const ELEMENT_TAGS = [
+   "inetsoft-chart", "inetsoft-crosstab", "inetsoft-table",
+   "inetsoft-gauge", "inetsoft-text", "inetsoft-image"
+];
+
 gulp.task("elements:sass", function () {
-   return gulp.src("projects/portal/src/elements.scss")
-      .pipe(sass())
-      .pipe(replace("inetsoft-chart :root", "inetsoft-chart"))
-      .pipe(replace("inetsoft-chart body", "inetsoft-chart"))
+   let stream = gulp.src("projects/portal/src/elements.scss")
+      .pipe(sass());
+
+   for(const tag of ELEMENT_TAGS) {
+      stream = stream
+         .pipe(replace(`${tag} :root`, tag))
+         .pipe(replace(`${tag} body`, tag));
+   }
+
+   return stream
       .pipe(postcss([cssnano()]))
       .pipe(gulp.dest("target/generated-resources/gulp/inetsoft/web/resources/app/"));
 });

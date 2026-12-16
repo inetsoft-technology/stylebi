@@ -50,6 +50,15 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 /**
+ * Bug #76674, the shape PR #5252 fixed for {@code ModifyCalculateFieldService}.
+ *
+ * <p>{@code touchAsset} is a {@code @ClusterProxyKey}-routed method, so it is handed the runtime
+ * id it is executing for. Its auto-update branch used to drop that id and call the four-argument
+ * {@code VSRefreshController.refreshViewsheet}, which re-derives one from
+ * {@code RuntimeViewsheetRef} -- a STOMP-message-scoped bean populated only from a native header
+ * on a live browser WebSocket session. A caller reached without one gets null, and the null
+ * reaches Ignite's {@code AffinityKey} constructor. The id was in scope the whole time; the
+ * private helper simply did not take it.
  * Server-side update (ViewsheetInfo updateEnabled + touchInterval). With assetMonitor.enabled
  * false (the default), every update tick must refresh the viewsheet. The refresh used to be
  * gated on a data-change time that nothing records (ViewsheetEngine.dataChanged() has no
@@ -65,6 +74,13 @@ import static org.mockito.Mockito.*;
 @SreeHome
 @Tag("core")
 class TouchAssetServiceTest {
+   /**
+    * Both verifies carry weight. The first pins that the id reaching the refresh is this call's
+    * own; the second pins that the session-deriving overload is not used at all, which is the
+    * only assertion that would fail against the unfixed code -- a test that merely checked "a
+    * refresh happened" passes either way, since the session-scoped overload would have been
+    * invoked happily on a mock and its null id never examined.
+    */
    @Test
    void updateTickRefreshesWhenNoDataChangeTimeIsRecorded() throws Exception {
       touch(true, true);
@@ -76,28 +92,28 @@ class TouchAssetServiceTest {
    void plainTouchDoesNotRefresh() throws Exception {
       touch(false, true);
 
-      verify(vsRefreshController, never()).refreshViewsheet(any(), any(), any(), any());
+      verifyNoRefresh();
    }
 
    @Test
    void updateTickDoesNotRefreshWhenServerSideUpdateIsDisabled() throws Exception {
       touch(true, false);
 
-      verify(vsRefreshController, never()).refreshViewsheet(any(), any(), any(), any());
+      verifyNoRefresh();
    }
 
    @Test
    void monitorEnabledUpdateTickDoesNotRefreshWithoutDataChange() throws Exception {
       withAssetMonitorEnabled(() -> touch(true, true, 0L));
 
-      verify(vsRefreshController, never()).refreshViewsheet(any(), any(), any(), any());
+      verifyNoRefresh();
    }
 
    @Test
    void monitorEnabledUpdateTickDoesNotRefreshWhenDataChangeIsOlderThanTouch() throws Exception {
       withAssetMonitorEnabled(() -> touch(true, true, 500L));
 
-      verify(vsRefreshController, never()).refreshViewsheet(any(), any(), any(), any());
+      verifyNoRefresh();
    }
 
    @Test
@@ -148,8 +164,15 @@ class TouchAssetServiceTest {
    private void verifyAutoRefresh() throws Exception {
       ArgumentCaptor<VSRefreshEvent> captor = ArgumentCaptor.forClass(VSRefreshEvent.class);
       verify(vsRefreshController).refreshViewsheet(
-         captor.capture(), eq(principal), eq(dispatcher), eq(""));
+         eq(RUNTIME_ID), captor.capture(), eq(principal), eq(dispatcher), eq(""));
+      verify(vsRefreshController, never()).refreshViewsheet(
+         any(VSRefreshEvent.class), any(), any(), any());
       assertTrue(captor.getValue().autoRefresh());
+   }
+
+   private void verifyNoRefresh() throws Exception {
+      verify(vsRefreshController, never()).refreshViewsheet(any(), any(), any(), any(), any());
+      verify(vsRefreshController, never()).refreshViewsheet(any(), any(), any(), any());
    }
 
    private void withAssetMonitorEnabled(ThrowingRunnable action) throws Exception {
@@ -175,7 +198,7 @@ class TouchAssetServiceTest {
    private void touch(boolean update, boolean updateEnabled, long changeTime,
                       ViewsheetSandbox box) throws Exception
    {
-      String runtimeId = "rt-touch-1";
+      String runtimeId = RUNTIME_ID;
 
       TouchAssetEvent event = mock(TouchAssetEvent.class);
       when(event.design()).thenReturn(false);
@@ -204,6 +227,7 @@ class TouchAssetServiceTest {
       when(rvs.getViewsheetSandbox()).thenReturn(Optional.ofNullable(box));
       when(rvs.getViewsheet()).thenReturn(vs);
       when(rvs.isRuntime()).thenReturn(true);
+      // data changed after the last touch, which is what arms the auto-refresh
       when(rvs.getTouchTimestamp()).thenReturn(1_000L);
 
       WorksheetService worksheetService = mock(WorksheetService.class);
@@ -220,6 +244,7 @@ class TouchAssetServiceTest {
    }
 
    private static final String ASSET_MONITOR_ENABLED = "assetMonitor.enabled";
+   private static final String RUNTIME_ID = "rt-touch-1";
    private final Principal principal = mock(Principal.class);
    private final CommandDispatcher dispatcher = mock(CommandDispatcher.class);
    private final VSRefreshController vsRefreshController = mock(VSRefreshController.class);

@@ -21,20 +21,28 @@ import inetsoft.sree.security.IdentityID;
 import inetsoft.sree.security.SRPrincipal;
 import inetsoft.test.*;
 import inetsoft.uql.VariableTable;
+import inetsoft.uql.util.Drivers;
 import inetsoft.uql.schema.UserVariable;
+import inetsoft.uql.XTableNode;
 import inetsoft.uql.tabular.TabularDataSource;
 import inetsoft.uql.tabular.TabularQuery;
+import inetsoft.uql.tabular.TabularRuntime;
 import inetsoft.util.credential.CredentialType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.security.Principal;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
 
 /**
  * Bug #75751: two organizations with independently-scoped tabular data sources that happen to
@@ -44,7 +52,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * its result served to another user from the process wide cache.
  */
 @ExtendWith(SpringExtension.class)
-@ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class }, initializers = ConfigurationContextInitializer.class)
+@ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class,
+                      TabularHandlerTest.DriversConfig.class }, initializers = ConfigurationContextInitializer.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SreeHome
 @Tag("core")
@@ -144,9 +153,196 @@ class TabularHandlerTest {
       return vars;
    }
 
+   /**
+    * The invariant {@link TabularHandler#execute} depends on and cannot state for itself: it runs a
+    * CLONE of the query and copies the clone's response shape back onto the original, so that copy
+    * only clears a stale shape if the clone arrives without one.
+    *
+    * Shallow-copied, this failed silently. A query re-executed in place kept the shape from its last
+    * successful run, and because a runner that fails never reaches {@code setResponseShape}
+    * ({@code EndpointJsonQueryRunner.runStream} catches its own exceptions), the copy-back wrote that
+    * earlier shape straight back — reporting it as current with nothing to mark it stale.
+    */
+   @Test
+   void cloneDoesNotInheritTheOriginalsResponseShape() {
+      TestTabularQuery original = new TestTabularQuery();
+      original.setResponseShape(Map.of("data", List.of(Map.of("id", "string"))), true);
+
+      TabularQuery copy = original.clone();
+
+      assertNull(copy.getResponseShape(), "a clone must not report a shape it did not produce");
+      assertFalse(copy.isResponseShapeTruncated());
+
+      // Clearing the clone must not clear the source: the original is what TabularHandler copies
+      // back ONTO, and every other reader of an executed query holds it.
+      assertNotNull(original.getResponseShape());
+      assertTrue(original.isResponseShapeTruncated());
+   }
+
+   /**
+    * The other half of the same invariant: the clone is the object that executes, so it has to be
+    * able to record a shape without that leaking into the original before the copy-back decides.
+    */
+   @Test
+   void aCloneRecordsItsOwnShapeIndependently() {
+      TestTabularQuery original = new TestTabularQuery();
+      TabularQuery copy = original.clone();
+
+      copy.setResponseShape(Map.of("object", "string"), false);
+
+      assertEquals(Map.of("object", "string"), copy.getResponseShape());
+      assertNull(original.getResponseShape(), "the original must not see the clone's execution");
+   }
+
+   /**
+    * Bug #79438: the timeout a REST runner reports lands on the executed clone and is copied back
+    * by {@link TabularHandler#execute}, so the same two-sided invariant as the response shape holds:
+    * a clone must not arrive reporting the original's earlier timeout, and recording one on the
+    * clone must not reach the original before the copy-back.
+    */
+   @Test
+   void cloneDoesNotInheritTheOriginalsTimeoutAndRecordsItsOwn() {
+      TestTabularQuery original = new TestTabularQuery();
+      original.setTimedOutSeconds(7);
+
+      TabularQuery copy = original.clone();
+
+      assertEquals(0, copy.getTimedOutSeconds(), "a clone must not report a timeout it did not hit");
+      assertEquals(7, original.getTimedOutSeconds());
+
+      copy.setTimedOutSeconds(2);
+      assertEquals(7, original.getTimedOutSeconds(), "the original must not see the clone's run");
+   }
+
+   /**
+    * Bug #79438: the copy-back itself. A runner records the timeout on the CLONE that
+    * {@link TabularHandler#execute} runs; only the copy-back reaches the caller's query, and a rerun
+    * that reports nothing must reset it rather than leave the earlier run's value standing.
+    */
+   @Test
+   void executeCopiesTheRunnersTimeoutBackAndResetsItOnARerunThatReportsNone() throws Exception {
+      int[] reported = { 4 };
+      TabularHandler handler = new TabularHandler() {
+         @Override
+         public TabularRuntime getRuntime(String type) {
+            return new TabularRuntime() {
+               @Override
+               public XTableNode runQuery(TabularQuery query, VariableTable params) {
+                  query.setTimedOutSeconds(reported[0]);
+                  return null;
+               }
+
+               @Override
+               public void testDataSource(TabularDataSource<?> ds, VariableTable params) {
+               }
+            };
+         }
+      };
+
+      TestTabularQuery original = newQuery();
+
+      handler.execute(original, newVars(), principal("admin", "orgA"), null);
+      assertEquals(4, original.getTimedOutSeconds(),
+                   "the timeout recorded on the executed clone must reach the caller's query");
+
+      reported[0] = 0;
+      handler.execute(original, newVars(), principal("admin", "orgA"), null);
+      assertEquals(0, original.getTimedOutSeconds(),
+                   "a rerun that reports no timeout must clear the earlier run's value");
+   }
+
+   @Test
+   void cloneDoesNotInheritTheOriginalsRunCompleted() {
+      TestTabularQuery original = new TestTabularQuery();
+      original.setRunCompleted(true);
+
+      assertFalse(original.clone().isRunCompleted());
+      assertTrue(original.isRunCompleted());
+   }
+
+   /**
+    * Bug #80830: a runtime that fails reports through a user message and returns null, while a
+    * request that ran and matched nothing returns an empty non-null table. {@code execute} must
+    * record that difference on the caller's query, and clear it on a rerun that returns null.
+    */
+   @Test
+   void executeRecordsWhetherTheRuntimeReturnedATableAndResetsItOnARerunThatReturnsNone()
+      throws Exception
+   {
+      XTableNode[] result = { mock(XTableNode.class) };
+      TabularHandler handler = new TabularHandler() {
+         @Override
+         public TabularRuntime getRuntime(String type) {
+            return new TabularRuntime() {
+               @Override
+               public XTableNode runQuery(TabularQuery query, VariableTable params) {
+                  return result[0];
+               }
+
+               @Override
+               public void testDataSource(TabularDataSource<?> ds, VariableTable params) {
+               }
+            };
+         }
+      };
+
+      TestTabularQuery original = newQuery();
+
+      handler.execute(original, newVars(), principal("admin", "orgA"), null);
+      assertTrue(original.isRunCompleted(),
+                 "an empty but non-null table means the request ran to completion");
+
+      result[0] = null;
+      handler.execute(original, newVars(), principal("admin", "orgA"), null);
+      assertFalse(original.isRunCompleted(),
+                  "a null table (the runtime reported a failure) must clear the earlier run's value");
+   }
+
+   @Test
+   void aRuntimeSettingRunCompletedOnTheCloneSurvivesANullResultAndRerunClearsIt() throws Exception {
+      boolean[] set = { true };
+      TabularHandler handler = new TabularHandler() {
+         @Override
+         public TabularRuntime getRuntime(String type) {
+            return new TabularRuntime() {
+               @Override
+               public XTableNode runQuery(TabularQuery query, VariableTable params) {
+                  query.setRunCompleted(set[0]);
+                  return null;
+               }
+
+               @Override
+               public void testDataSource(TabularDataSource<?> ds, VariableTable params) {
+               }
+            };
+         }
+      };
+
+      TestTabularQuery original = newQuery();
+
+      handler.execute(original, newVars(), principal("admin", "orgA"), null);
+      assertTrue(original.isRunCompleted(),
+                 "a runtime that marked the run completed must not be overwritten by a null table");
+
+      set[0] = false;
+      handler.execute(original, newVars(), principal("admin", "orgA"), null);
+      assertFalse(original.isRunCompleted(), "a rerun must clear the earlier run's value");
+   }
+
    private static Principal principal(String name, String orgID) {
       return new SRPrincipal(
          new IdentityID(name, orgID), new IdentityID[0], new String[0], orgID, 0L);
+   }
+
+   /**
+    * {@code execute} asks {@code Drivers} for a custom executor; a mock answers null, i.e. none.
+    */
+   @Configuration
+   static class DriversConfig {
+      @Bean
+      Drivers drivers() {
+         return mock(Drivers.class);
+      }
    }
 
    private static final class TestTabularDataSource extends TabularDataSource<TestTabularDataSource> {

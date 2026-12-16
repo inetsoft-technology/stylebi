@@ -86,6 +86,17 @@ public class DataSourceService {
    }
 
    /**
+    * Whether the user holds the global Physical Table ACCESS permission (resource name
+    * {@code "*"}), evaluated on the request principal, which carries the user's real roles and groups.
+    *
+    * @param principal the requesting user.
+    */
+   public boolean checkPhysicalTableAccess(Principal principal) throws SecurityException {
+      return securityEngine.checkPermission(principal,
+                                      ResourceType.PHYSICAL_TABLE, "*", ResourceAction.ACCESS);
+   }
+
+   /**
     * Determines if the current user has the specified permission on the physical view.
     * @param databasePath the database path.
     * @param folder       the data model folder.

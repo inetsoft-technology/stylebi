@@ -17,6 +17,8 @@
  */
 package inetsoft.sree.security;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonValue;
 import inetsoft.report.LibManager;
 import inetsoft.uql.*;
 import inetsoft.uql.util.XUtil;
@@ -351,7 +353,8 @@ public enum ResourceType {
    WORKSHEET(false),
    WORKSHEET_EXPRESSION_COLUMN(false),
    CREATE_SCRIPT(false),
-   CREATE_TABLE_STYLE(false);
+   CREATE_TABLE_STYLE(false),
+   EXTENSION_PERMISSION(false);
 
    private final boolean hierarchical;
 
@@ -373,6 +376,50 @@ public enum ResourceType {
 
    public boolean isRoot(String path) {
       return Objects.equals(getRoot(), new Resource(this, path));
+   }
+
+   /**
+    * Gets the name under which permissions of this type are stored. It is also the name written
+    * to JSON, so clients see the same name as the stored permissions. It is the enum constant
+    * name, except for {@link #EXTENSION_PERMISSION} when the installed
+    * {@link ExtensionPermissionCatalog} registers a storage name for it.
+    *
+    * @return the storage name of this type.
+    */
+   @JsonValue
+   public String storageName() {
+      if(this == EXTENSION_PERMISSION) {
+         String storageName = ExtensionPermissionCatalog.get().getStorageTypeName();
+
+         if(storageName != null) {
+            return storageName;
+         }
+      }
+
+      return name();
+   }
+
+   /**
+    * Gets the type stored under a name written by {@link #storageName()}.
+    *
+    * @param name the storage name.
+    *
+    * @return the matching type.
+    *
+    * @throws IllegalArgumentException if no type is stored under the name.
+    */
+   @JsonCreator
+   public static ResourceType fromStorageName(String name) {
+      try {
+         return valueOf(name);
+      }
+      catch(IllegalArgumentException e) {
+         if(name.equals(EXTENSION_PERMISSION.storageName())) {
+            return EXTENSION_PERMISSION;
+         }
+
+         throw e;
+      }
    }
 
    protected String getParentPath(String path, String delimiter) {

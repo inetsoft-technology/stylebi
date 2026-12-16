@@ -417,7 +417,7 @@ class JDBCQueryCacheNormalizerOrdinalTest {
    }
 
    private static XSessionManager newSession(boolean cache) throws Exception {
-      XDataService dataService = mock(XDataService.class);
+      XRepository dataService = mock(XRepository.class);
       when(dataService.execute(any(), any(XQuery.class), any(), any(), anyBoolean(), any()))
          .thenAnswer(inv -> execute(inv.getArgument(1), inv.getArgument(2),
                                     inv.getArgument(3), inv.getArgument(5)));

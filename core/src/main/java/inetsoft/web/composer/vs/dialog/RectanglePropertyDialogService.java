@@ -99,15 +99,9 @@ public class RectanglePropertyDialogService {
          linePropPaneModel.setColorValue(null);
       }
       else {
-         try {
-            colorString = VSObjectPropertyService.getColorHexString(colorString);
-            linePropPaneModel.setColorValue(colorString);
-            linePropPaneModel.setColor("Static");
-         }
-         catch(NumberFormatException ex) {
-            // invalid value, must be entered as expression
-            linePropPaneModel.setColor("=" + colorString);
-         }
+         colorString = VSObjectPropertyService.getColorHexString(colorString);
+         linePropPaneModel.setColorValue(colorString);
+         linePropPaneModel.setColor("Static");
       }
 
       fillPropPaneModel.setAlpha(format.getAlphaValue());
@@ -126,13 +120,13 @@ public class RectanglePropertyDialogService {
       GradientColor gradientColor = format.getGradientColorValue();
 
       if(gradientColor != null) {
-         fillPropPaneModel.setGradientColor(gradientColor);
+         fillPropPaneModel.setGradientColor((GradientColor) gradientColor.clone());
       }
 
       ShadowPropPaneModel shadowPropPaneModel = rectanglePropertyPaneModel.getShadowPropPaneModel();
       ShapeShadow shadow0 = rectangleAssemblyInfo.getShadowInfo();
       shadowPropPaneModel.setApply(rectangleAssemblyInfo.getShadowValue());
-      shadowPropPaneModel.setColor(shadow0.getColor());
+      shadowPropPaneModel.setColor(VSObjectPropertyService.getShadowColorHexString(shadow0));
       shadowPropPaneModel.setAlpha(shadow0.getAlpha());
       shadowPropPaneModel.setDirection(shadow0.getDirection());
       shadowPropPaneModel.setDistance(shadow0.getDistance());
@@ -142,6 +136,7 @@ public class RectanglePropertyDialogService {
       vsAssemblyScriptPaneModel.expression(rectangleAssemblyInfo.getScript() == null ?
                                               "" : rectangleAssemblyInfo.getScript());
       result.setVsAssemblyScriptPaneModel(vsAssemblyScriptPaneModel.build());
+      result.setRevision(rvs.getWriteRevision());
 
       return result;
    }
@@ -180,7 +175,8 @@ public class RectanglePropertyDialogService {
       ShadowPropPaneModel shadowPropPaneModel = rectanglePropertyPaneModel.getShadowPropPaneModel();
       rectangleAssemblyInfo.setShadowValue(shadowPropPaneModel.isApply());
       ShapeShadow shadow0 = new ShapeShadow();
-      shadow0.setColor(shadowPropPaneModel.getColor());
+      shadow0.setColor(VSObjectPropertyService.normalizeShadowColor(
+         shadowPropPaneModel.getColor(), "shadowPropPaneModel.color"));
       shadow0.setAlpha(shadowPropPaneModel.getAlpha());
       shadow0.setDirection(shadowPropPaneModel.getDirection());
       shadow0.setDistance(shadowPropPaneModel.getDistance());
@@ -195,7 +191,8 @@ public class RectanglePropertyDialogService {
       String colorString = linePropPaneModel.getColor();
 
       if("Static".equals(colorString)) {
-         format.setForegroundValue(Integer.decode(linePropPaneModel.getColorValue()) + "");
+         format.setForegroundValue(VSObjectPropertyService.decodeStaticColor(
+               linePropPaneModel.getColorValue(), "linePropPaneModel.colorValue"));
       }
       else {
          format.setForegroundValue(colorString);
@@ -207,12 +204,8 @@ public class RectanglePropertyDialogService {
       if("Static".equals(colorString)) {
          String str = fillPropPaneModel.getColorValue();
 
-         if(str == null || str.isEmpty()) {
-            format.setBackgroundValue("");
-         }
-         else {
-            format.setBackgroundValue(Integer.decode(str) + "");
-         }
+         format.setBackgroundValue(
+            VSObjectPropertyService.decodeStaticColor(str, "fillPropPaneModel.colorValue"));
       }
       else {
          format.setBackgroundValue(colorString);
@@ -230,7 +223,7 @@ public class RectanglePropertyDialogService {
 
       this.vsObjectPropertyService.editObjectProperty(
          rvs, rectangleAssemblyInfo, objectId, basicGeneralPaneModel.getName(), linkUri, principal,
-         commandDispatcher);
+         commandDispatcher, true, value.getRevision());
 
       return null;
    }

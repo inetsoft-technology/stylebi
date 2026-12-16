@@ -442,15 +442,23 @@ public class DefaultConnectionPoolFactory implements ConnectionPoolFactory {
       }
 
       /**
-       * Waits for the pool created by another thread.
+       * Waits for the pool created by another thread. The wait can be interrupted, so that a
+       * caller that gave up on an unreachable data source is not held until its pool is built
+       * (Bug #81417).
        *
        * @return the pool, or <tt>null</tt> if the entry was closed while the pool was created.
        */
       HikariDataSource await(JDBCDataSource jdbcDataSource) {
          try {
-            return future.join();
+            return future.get();
          }
-         catch(CompletionException e) {
+         catch(InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(
+               "Interrupted while waiting for the connection pool of data source " +
+               jdbcDataSource.getFullName(), e);
+         }
+         catch(ExecutionException e) {
             // the user message of the failure is thread local, add it for this caller too
             Tool.addUserMessage(
                "Failed to instantiate JDBC data source " + jdbcDataSource.getFullName() + ".");
@@ -463,7 +471,7 @@ public class DefaultConnectionPoolFactory implements ConnectionPoolFactory {
                throw cause;
             }
 
-            throw e;
+            throw new CompletionException(e.getCause());
          }
       }
 

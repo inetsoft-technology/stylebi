@@ -1618,6 +1618,10 @@ public final class Tool extends CoreTool {
     * use ip to replace localhost
     */
    public static String replaceLocalhost(String linkUri) {
+      if(linkUri == null) {
+         return null;
+      }
+
       String ip = Tool.getIP();
       String regx = "http(s)?://localhost.*";
 
@@ -3161,7 +3165,7 @@ public final class Tool extends CoreTool {
          }
 
          try {
-            dateFmt = Tool.createDateFormat(prop, locale);
+            dateFmt = Tool.createDateFormat(prop, locale, DateFormatKind.DATE);
             dateFmt.format(new Date());
          }
          catch(Exception ex) {
@@ -3246,7 +3250,7 @@ public final class Tool extends CoreTool {
          }
 
          try {
-            timeFmt = Tool.createDateFormat(prop, locale);
+            timeFmt = Tool.createDateFormat(prop, locale, DateFormatKind.TIME);
             timeFmt.format(new Date());
          }
          catch(Exception ex) {
@@ -3298,7 +3302,7 @@ public final class Tool extends CoreTool {
          }
 
          try {
-            datetimeFmt = Tool.createDateFormat(prop, locale);
+            datetimeFmt = Tool.createDateFormat(prop, locale, DateFormatKind.DATE_TIME);
             datetimeFmt.format(new Date());
          }
          catch(Exception ex) {

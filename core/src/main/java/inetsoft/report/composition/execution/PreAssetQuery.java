@@ -40,6 +40,7 @@ import inetsoft.uql.schema.*;
 import inetsoft.uql.util.*;
 import inetsoft.uql.viewsheet.CalculateRef;
 import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.internal.VSUtil;
 import inetsoft.util.*;
 import inetsoft.util.script.FormulaContext;
 import inetsoft.util.script.ScriptEnv;
@@ -576,6 +577,14 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          }
       }
 
+      // A JAVASCRIPT-typed condition value referencing field['Col'] needs a genuine per-row
+      // `field` binding (see AssetConditionGroup's per-row field-expression evaluation), which
+      // only the in-memory evaluation path provides -- force it non-mergeable so it is never
+      // pushed into SQL as a single pre-resolved scalar (WBS-042).
+      if(referencesFieldInJavascript(cond0)) {
+         return false;
+      }
+
       if(!(xcond instanceof AssetCondition)) {
          return true;
       }
@@ -656,15 +665,72 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          {
             return false;
          }
+
+         XCondition xcond = item.getXCondition();
+
+         // see isConditionItemMergeable's identical check for the rationale (WBS-042)
+         if(xcond instanceof Condition && referencesFieldInJavascript((Condition) xcond)) {
+            return false;
+         }
       }
 
       return true;
    }
 
    /**
+    * True if any of the condition's values is a JAVASCRIPT-typed {@link ExpressionValue}
+    * referencing the per-row {@code field} binding ({@code field['Col']}/{@code field.Col}).
+    * Such a condition cannot be pushed into SQL as a single pre-resolved scalar -- see
+    * {@link AssetConditionGroup}'s per-row field-expression re-evaluation (WBS-042).
+    */
+   private static boolean referencesFieldInJavascript(Condition cond) {
+      for(Object val : cond.getValues()) {
+         if(val instanceof ExpressionValue && ((ExpressionValue) val).referencesField()) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   /**
     * Merge group by clause.
     * @return <tt>true</tt> if fully merged, <tt>false</tt> otherwise.
     */
+   /** Matches a SQL window-function call: the OVER keyword followed by '(' (case-insensitive). */
+   private static final Pattern WINDOW_FN_PATTERN =
+      Pattern.compile("\\bOVER\\s*\\(", Pattern.CASE_INSENSITIVE);
+
+   /**
+    * True if `column` is a window (analytic) function column. Detection is structural first: a
+    * {@link WindowExpressionRef}-wrapped column (the first-class structured node built by
+    * {@code /ws/table}'s {@code windowColumns}) is always a window column, no text inspection
+    * needed. As a fallback — for a hand-authored {@code sql query table} column whose raw SQL
+    * text contains an {@code OVER (...)} call but isn't a {@code WindowExpressionRef} — the
+    * regex is still applied, preserving prior behavior. Such a column is neither a GROUP BY
+    * dimension nor a standard aggregate; mergeGroupBy emits it into the SELECT list without
+    * grouping/aggregating it. Package-private (static, no instance state) so it can be
+    * unit-tested directly.
+    */
+   static boolean isWindowExpression(ColumnRef column) {
+      if(column == null || !column.isExpression()) {
+         return false;
+      }
+
+      DataRef ref = column.getDataRef();
+
+      if(ref instanceof WindowExpressionRef) {
+         return true;
+      }
+
+      if(!(ref instanceof ExpressionRef)) {
+         return false;
+      }
+
+      String expr = ((ExpressionRef) ref).getExpression();
+      return expr != null && WINDOW_FN_PATTERN.matcher(expr).find();
+   }
+
    protected boolean mergeGroupBy() throws Exception {
       AggregateInfo info = getAggregateInfo();
       GroupRef[] groups = info.getGroups();
@@ -726,6 +792,26 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          if(column.isVisible() && aggs.length > 0) {
             mergeAggregates(nselection, aggs);
             gcolumns.addAttribute(column);
+         }
+         // A window expression column (e.g. RANK() OVER (ORDER BY SUM(x))) is neither a GROUP BY
+         // dimension nor a standard aggregate. Emit it into the SELECT list as a plain expression
+         // (via mergeColumn, NOT mergeAggregates — so it is not flagged as an aggregate) and leave
+         // it OUT of the GROUP BY list (built below from info.getGroups() only). Without this it is
+         // silently dropped from the SELECT when the table also carries group/aggregates.
+         else if(column.isVisible() && group == null && isWindowExpression(column)) {
+            // Use the 3-arg boolean mergeColumn (not the 2-arg void variant, which always
+            // emits) so a window column that AssetQuery's override refuses to push down (a
+            // non-pushable RANGE/GROUPS frame on a non-Postgres dialect) is kept OUT of
+            // gcolumns when it's absent from the SELECT list — otherwise gcolumns count would
+            // not match the emitted SQL columns on that hybrid grouped-SQL + in-memory-window
+            // path. The 2-arg mergeColumn this replaces delegates with a hardcoded true, and
+            // mergeGroupBy already returned false above when !isAggregateInfoMergeable(), so
+            // passing true here is byte-identical to the prior unconditional
+            // mergeColumn(nselection, column) + gcolumns.addAttribute(column) for every dialect
+            // that CAN push the frame down (all-Postgres included).
+            if(mergeColumn(nselection, column, true)) {
+               gcolumns.addAttribute(column);
+            }
          }
 
          // if we have no aggs or one agg for a column, increase the count by 1
@@ -1850,7 +1936,15 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          UniformSQL sql = getUniformSQL();
 
          if(sql == null) {
-            return false;
+            // The UniformSQL may not be built yet on an early mergeability probe. Most
+            // SQLExpressionRefs (DateRangeRef/NumericRangeRef/NamedRangeRef) can't decide without the
+            // dbtype the helper supplies, so stay conservative for them. A WindowExpressionRef is
+            // unconditionally mergeable and DB-type-independent (its OVER(...) with field['..'] tokens
+            // is always rewritable), so a null-SQL probe must not report it non-mergeable — doing so
+            // froze the whole base query as non-mergeable depending on probe/build ordering, making a
+            // sql=true expression layered over a window mirror intermittently fall back to in-memory
+            // JS evaluation instead of SQL pushdown.
+            return exp instanceof WindowExpressionRef;
          }
 
          SQLHelper helper = getSQLHelper(sql);
@@ -3333,7 +3427,88 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       }
 
       expstr.append(exp);
-      return expstr.toString();
+      return expandWindowFrameTokens(expstr.toString(), helper);
+   }
+
+   /**
+    * Prefix of the canonical window-frame date-interval token emitted by
+    * {@code WindowExpressionRef.frameOffsetSql} for a date-valued RANGE frame offset, e.g.
+    * {@code __WINFRAME_INTERVAL(7,day)}. Mirrors the {@code field['} token convention: a
+    * database-agnostic placeholder embedded in the expression text that this rewrite pass expands
+    * into the dialect's real SQL syntax. The {@code __} prefix namespaces the token so it
+    * can never collide with user-authored {@code sql:true} expression-column text, which shares
+    * this same string namespace (unlike {@code field['..']}, whose bracket syntax a user could
+    * not accidentally type as literal SQL).
+    */
+   private static final String WINFRAME_INTERVAL_TOKEN = "__WINFRAME_INTERVAL(";
+
+   /**
+    * Expand every {@code __WINFRAME_INTERVAL(<n>,<unit>)} token in {@code exp} into the given
+    * dialect's {@code INTERVAL} literal via {@link SQLHelper#formatWindowFrameInterval}. Mirrors
+    * the {@code field['..']} rewrite loop above: a simple, well-bounded left-to-right scan that
+    * leaves everything else in the expression untouched.
+    * <p>
+    * This token is only ever produced internally (by {@code WindowExpressionRef.frameOffsetSql})
+    * with validated {@code (offset, unit)} inputs, so a malformed occurrence here -- missing the
+    * closing {@code )}, missing the {@code ,} separator, or a non-integer offset -- signals a
+    * producer bug, not bad user input. Rather than silently leaving the raw token in the emitted
+    * SQL (which would surface as an opaque database syntax error), this fails loud with a named
+    * {@link RuntimeException} identifying the offending token substring.
+    * <p>
+    * {@code helper} may be {@code null} (no resolvable dialect, e.g. no backing SQL) — the base
+    * {@link SQLHelper} (ANSI/Postgres-literal default) is used in that case, matching the fallback
+    * already used elsewhere in this class when no dialect-specific helper is available.
+    *
+    * @param exp the expression text, possibly containing zero or more window-frame interval tokens.
+    * @param helper the dialect's {@code SQLHelper}, or {@code null} to use the ANSI default.
+    * @return {@code exp} with every token replaced by its dialect-rendered literal; unchanged
+    *         (same content) if no token is present.
+    */
+   static String expandWindowFrameTokens(String exp, SQLHelper helper) {
+      if(exp == null || !exp.contains(WINFRAME_INTERVAL_TOKEN)) {
+         return exp;
+      }
+
+      SQLHelper dialect = helper == null ? new SQLHelper() : helper;
+      StringBuilder result = new StringBuilder();
+      int start;
+
+      while((start = exp.indexOf(WINFRAME_INTERVAL_TOKEN)) != -1) {
+         int end = exp.indexOf(")", start + WINFRAME_INTERVAL_TOKEN.length());
+
+         if(end == -1) {
+            throw new RuntimeException(
+               "malformed window-frame interval token: " + exp.substring(start));
+         }
+
+         String args = exp.substring(start + WINFRAME_INTERVAL_TOKEN.length(), end);
+         int comma = args.indexOf(',');
+
+         if(comma == -1) {
+            throw new RuntimeException(
+               "malformed window-frame interval token: " + exp.substring(start, end + 1));
+         }
+
+         result.append(exp, 0, start);
+
+         int offset;
+
+         try {
+            offset = Integer.parseInt(args.substring(0, comma).trim());
+         }
+         catch(NumberFormatException e) {
+            throw new RuntimeException(
+               "malformed window-frame interval token: " + exp.substring(start, end + 1), e);
+         }
+
+         String unit = args.substring(comma + 1).trim();
+         result.append(dialect.formatWindowFrameInterval(offset, unit));
+
+         exp = exp.substring(end + 1);
+      }
+
+      result.append(exp);
+      return result.toString();
    }
 
    /**
@@ -3755,6 +3930,17 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
     * Validate the query.
     */
    protected void validate() {
+      // setColumnSelection() inside validateColumnSelection() drops the group/aggregate/sort
+      // inputs whose column no longer exists in the source; remember them to report the loss
+      AggregateInfo aggregateInfo = getAggregateInfo();
+      // the crosstab state is read first, validation may drop the aggregates it depends on
+      boolean crosstab = aggregateInfo.isCrosstab() || getTable() instanceof AbstractTableAssembly &&
+         ((AbstractTableAssembly) getTable()).isCrosstab();
+      Set<Object> storedInputs = Collections.newSetFromMap(new IdentityHashMap<>());
+      storedInputs.addAll(Arrays.asList(aggregateInfo.getGroups()));
+      storedInputs.addAll(Arrays.asList(aggregateInfo.getAggregates()));
+      storedInputs.addAll(Arrays.asList(getTable().getSortInfo().getSorts()));
+
       // validate select
       validateColumnSelection();
       ColumnSelection columns = getTable().getColumnSelection();
@@ -3763,7 +3949,6 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       ConditionList conds = getPreConditionList();
 
       // validate group by
-      AggregateInfo aggregateInfo = getAggregateInfo();
       aggregateInfo.validate(columns);
 
       // validate having
@@ -3773,11 +3958,71 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       // validate order by
       SortInfo sortInfo = getTable().getSortInfo();
       sortInfo.validate(columns);
+      warnDroppedInputs(storedInputs, aggregateInfo, crosstab);
 
       // validate ranking
       wrapper = getRankingConditionList();
       conds = wrapper.getConditionList();
       validateRanking(conds);
+   }
+
+   /**
+    * Tell the user which stored group, aggregate and sort inputs validate() dropped because
+    * their column no longer exists in the source table. Without this the table silently
+    * loses those columns, e.g. an aggregate mirror whose upstream column was removed.
+    * Only runtime worksheet queries warn; the tables a viewsheet runtime executes, vpm
+    * filtered queries, crosstabs and calc/expression inputs are left alone.
+    */
+   private void warnDroppedInputs(Set<Object> storedInputs, AggregateInfo aggregateInfo,
+                                  boolean crosstab)
+   {
+      if(!AssetQuerySandbox.isRuntimeMode(mode) || crosstab ||
+         box.getVPMUser() != null ||
+         box.getViewsheetSandbox() != null && box.getViewsheetSandbox().isRuntime())
+      {
+         return;
+      }
+
+      Set<Object> kept = Collections.newSetFromMap(new IdentityHashMap<>());
+      kept.addAll(Arrays.asList(aggregateInfo.getGroups()));
+      kept.addAll(Arrays.asList(aggregateInfo.getAggregates()));
+      kept.addAll(Arrays.asList(getTable().getSortInfo().getSorts()));
+
+      for(Object input : storedInputs) {
+         if(kept.contains(input)) {
+            continue;
+         }
+
+         String message = upstreamColumnLossMessage(getTable().getName(), input);
+
+         if(message != null) {
+            CoreTool.addUserWarning(message);
+         }
+      }
+   }
+
+   /**
+    * The warning for a stored group, aggregate or sort input that was dropped because its column
+    * no longer exists in the source table, or {@code null} when the input is one that is never
+    * reported (composite aggregates, expression, calc and alias references). Shared with the
+    * worksheet caller's refresh and preview checks so they word and filter the loss identically.
+    */
+   public static String upstreamColumnLossMessage(String tableName, Object input) {
+      DataRef ref = input instanceof GroupRef ? ((GroupRef) input).getDataRef() :
+         input instanceof AggregateRef ? ((AggregateRef) input).getDataRef() :
+         input instanceof SortRef ? ((SortRef) input).getDataRef() : null;
+
+      if(input instanceof CompositeAggregateRef || ref == null || ref.isExpression() ||
+         ref instanceof CalculateRef || VSUtil.isAggregateCalc(ref) ||
+         ref instanceof ColumnRef && ((ColumnRef) ref).getDataRef() instanceof AliasDataRef)
+      {
+         return null;
+      }
+
+      String kind = input instanceof GroupRef ? "group" :
+         input instanceof AggregateRef ? "aggregate" : "sort";
+      return Catalog.getCatalog().getString(
+         "viewer.worksheet.upstreamColumnMissing", tableName, ref.getName(), kind);
    }
 
    /**
@@ -4046,6 +4291,27 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
    }
 
    /**
+    * Check if the aggregates contain two or more count distinct and the database cannot
+    * run them in one ungrouped select (Derby).
+    */
+   private boolean isMultiDistinctUnsupported(AggregateRef[] aggregates) {
+      int distinct = 0;
+
+      for(AggregateRef aggregate : aggregates) {
+         if(aggregate.getFormula() == AggregateFormula.COUNT_DISTINCT) {
+            distinct++;
+         }
+      }
+
+      if(distinct < 2) {
+         return false;
+      }
+
+      SQLHelper helper = getSQLHelper(getUniformSQL());
+      return helper != null && "derby".equals(helper.getSQLHelperType());
+   }
+
+   /**
     * Check if the group information is mergeable.
     * @return <tt>true</tt> if mergeable, <tt>false</tt> otherwise.
     */
@@ -4106,6 +4372,14 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
 
             return false;
          }
+      }
+
+      // Derby rejects more than one DISTINCT aggregate in a select without a group by
+      // ("Multiple DISTINCT aggregates are not supported at this time"), which the
+      // per-aggregate check above cannot see, so aggregate the set in memory. Grouped
+      // queries and other databases are unaffected.
+      if(groups.length == 0 && isMultiDistinctUnsupported(aggregates)) {
+         return false;
       }
 
       // if precondition/expression requires to add non-group column,
@@ -5428,6 +5702,11 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
             condnode.setIsNot(cond.isNegated());
             return condnode;
          }
+         catch(ScriptException ex) {
+            // a throwing script condition must not be swallowed into an always-true condition,
+            // which would silently return unfiltered rows
+            throw ex;
+         }
          catch(Exception ex) {
             // a stopped condition script fails the query, ignoring the node would run it
             // unfiltered and cache the wrong rows (bug #78212)
@@ -5437,7 +5716,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
             DataUnavailable.rethrow(ex);
             TableLoadException.rethrow(ex);
 
-            if(!ex.getMessage().equals("no parameter set.")) {
+            if(!"no parameter set.".equals(ex.getMessage())) {
                LOG.warn("Failed to create condition", ex);
             }
 
