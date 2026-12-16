@@ -56,7 +56,7 @@
   border-radius: var(--inet-radius-lg);
   background: var(--inet-shell-surface-subtle);
   --inet-float-label-bg-color: var(--inet-shell-surface-subtle);
-  --inet-input-border-color: var(--inet-shell-border-strong);
+  --inet-input-border-color: var(--inet-control-edge-color, var(--inet-shell-border-strong));
 
   &[hidden] {
     display: none;

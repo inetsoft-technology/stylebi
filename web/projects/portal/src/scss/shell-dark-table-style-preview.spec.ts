@@ -58,6 +58,9 @@ const RESTORE_HEAD = ":root.shell-dark :is(.vs-pane, .viewer-root, .wizard-previ
 // the dark card of a dark-default org (Task 2b)
 const DARK_CARD = ":root.shell-dark body.viz-shell-dark table-style-preview-pane .table-container";
 const DARK_CARD_SELECTORS = [DARK_CARD, DARK_CARD + " .selected", DARK_CARD + " .hover"];
+// PR19b: the light shell's pin that keeps the preview's input edge at today's value (shell-control-border.spec.ts)
+const CONTROL_EDGE_PIN = ":where(:root:not(.custom-theme):not(.shell-dark)) :where(body:not(.viz-classic)) " +
+   "table-style-preview-pane .table-container";
 
 // the body of the rule starting at the given index, up to its matching closing brace
 function ruleBody(text: string, start: number): string {
@@ -144,11 +147,12 @@ describe("the Table Style preview restores the light content tokens (PR16 Task 1
    it("restores nothing else in the editor", () => {
       const all = selectors(css());
       const preview = all.filter(s => s.includes("table-style-preview-pane"));
-      const others = preview.filter(s => s !== RESTORE_HEAD && !DARK_CARD_SELECTORS.includes(s));
+      const others = preview.filter(s => s !== RESTORE_HEAD && !DARK_CARD_SELECTORS.includes(s) && s !== CONTROL_EDGE_PIN);
 
-      expect(others, "only the content restore and the three Task 2b dark-card rules may name " +
-         "table-style-preview-pane").toEqual([]);
+      expect(others, "only the content restore, the three Task 2b dark-card rules and PR19b's control-edge pin " +
+         "may name table-style-preview-pane").toEqual([]);
       expect(preview.filter(s => s === RESTORE_HEAD).length).toBeLessThanOrEqual(1);
+      expect(preview.filter(s => s === CONTROL_EDGE_PIN).length, "PR19b's pin").toBe(1);
 
       for(const s of DARK_CARD_SELECTORS) {
          expect(preview.filter(p => p === s).length, s).toBeLessThanOrEqual(1);

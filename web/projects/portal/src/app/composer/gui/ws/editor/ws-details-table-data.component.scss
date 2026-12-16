@@ -141,8 +141,14 @@
 
 .ws-details-table-data__header-input {
   background: var(--inet-shell-surface-default);
-  border: 1px solid var(--inet-default-border-color);
+  border: 1px solid var(--inet-control-edge-color, var(--inet-default-border-color));
   border-radius: var(--inet-radius-sm);
+}
+
+// PR19b (R1, F3): the dark header strip (#0E3B44) fails the control edge (2.87), so the input there takes
+// the muted fallback. The light strip passes (3.23), so light keeps the plain edge.
+:host-context(.shell-dark) .ws-details-table-data__header-input {
+  border-color: var(--inet-control-edge-on-fill, var(--inet-default-border-color));
 }
 
 .notifications-ws-details {

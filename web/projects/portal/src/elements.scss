@@ -17,4 +17,15 @@
  */
 inetsoft-chart {
   @import "target/generated-resources/gulp/inetsoft/web/resources/elements/concat-elements";
+
+  // PR19b (A2): the embed keeps today's edges. Gulp rewrites only the literal "<host> :root" and
+  // "<host> body", so the shell state rule lands on the host while the rules that keep content at
+  // today's value (they start with :where(:root ...)) never match: the input edge and the shell's
+  // control-edge tokens are reset on the host, after the imported sheet.
+  & {
+    --inet-input-border-color: var(--inet-default-border-color);
+    --inet-control-edge-color: initial;
+    --inet-control-edge-inner: initial;
+    --inet-control-edge-on-fill: initial;
+  }
 }

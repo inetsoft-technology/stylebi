@@ -76,8 +76,9 @@
   box-shadow: 2px 2px 1px #cccccc;
 }
 
+// PR19b (M-A): the trigger takes the control edge, so the swatch inside it keeps today's edge
 .color-picker__swatch {
-  border: 1px solid var(--inet-input-border-color);
+  border: 1px solid var(--inet-control-edge-inner, var(--inet-input-border-color));
 }
 
 .color-picker > span.input-group-btn {

@@ -555,7 +555,7 @@ input[type="radio"]:not(.form-check-input) {
   margin-right: var(--inet-form-check-gap);
   border-radius: 999px;
   background-color: var(--inet-shell-surface-default);
-  border-color: var(--inet-default-border-color);
+  border-color: var(--inet-control-edge-color, var(--inet-default-border-color));
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3E%3Ccircle r='3' fill='%238a8477'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: left center;
@@ -733,7 +733,7 @@ ngb-datepicker-navigation-select.d-block .form-select {
   line-height: 1.5;
   // Remaining literals here control caret clearance and optical balance inside the compact datepicker nav select.
   padding: 0.375rem 2rem 0.375rem 0.75rem;
-  border: 1px solid var(--inet-border-color, #c7c6c1);
+  border: 1px solid var(--inet-control-edge-color, var(--inet-border-color, #c7c6c1));
   border-radius: var(--inet-radius-sm);
   color: var(--inet-text-color);
   background-color: var(--inet-input-bg-color, var(--inet-dropdown-bg-color));
@@ -1058,6 +1058,30 @@ a:not([href]) {
   }
 }
 
+// PR19b: a select takes the shell's control edge. Bootstrap draws $input-border-color as a literal, so
+// this is a rule of its own at Bootstrap's (0,1,0): its :focus, .is-valid and .is-invalid rules (0,2,0)
+// still win, and the dark shell's select rule (_shell-dark.scss) comes later. Where the token is off it
+// draws the same literal as before.
+.form-select {
+  border-color: var(--inet-control-edge-color, #{$input-border-color});
+}
+
+// PR19b (R1, F4/F4b): a bordered input in a selected or hovered row of these dialog tables sits on the
+// row's fill, where the control edge fails 3:1 (selected 2.68 light, 2.15 dark; hovered 2.90 dark), so it
+// takes the muted fallback (4.64 and 3.91 selected). (0,1,1): over .form-control and the dark shell's
+// input rule, under :focus and .is-invalid (0,2,0). alias-pane's row has no hover.
+:where(variable-list-editor, embedded-email-pane) tr:where(.selected, :hover) .form-control,
+:where(alias-pane) tr:where(.selected) .form-control {
+  border-color: var(--inet-control-edge-on-fill, var(--inet-input-border-color));
+}
+
+// the read-only label input (alias-pane) has .form-control[readonly] (0,2,0) above it: (0,2,1), still
+// under its :focus (0,3,0), and never on an invalid field
+:where(variable-list-editor, embedded-email-pane) tr:where(.selected, :hover) .form-control[readonly]:where(:not(.is-invalid)),
+:where(alias-pane) tr:where(.selected) .form-control[readonly]:where(:not(.is-invalid)) {
+  border-color: var(--inet-control-edge-on-fill, var(--inet-input-border-color));
+}
+
 .input-group-text {
   // Match single-line input chrome by default so suffix/prefix add-ons stay
   // aligned with normalized form controls across dialogs and inline editors.
@@ -1204,6 +1228,14 @@ a:not([href]) {
   }
 }
 
+// PR19b (R3): a trigger that is both .btn and .form-control (the font-pane toggles, the linear colour
+// dropdown) draws the control edge at rest through .form-control, and Bootstrap's .btn:hover would swap
+// it for the bridge's divider above. Its hover keeps the control edge; where the token is off, the
+// divider as before. Only the hover variable: no rule's weight changes, so :focus still wins.
+.btn.form-control {
+  --bs-btn-hover-border-color: var(--inet-control-edge-color, var(--inet-default-border-color));
+}
+
 .table {
   --bs-table-bg: transparent;
   --bs-table-color: var(--inet-table-text-color);
@@ -1328,10 +1360,24 @@ a:not([href]) {
   }
 }
 
+// PR19b (D2): a secondary or default button attached to a field takes the field's control edge at
+// rest, through a private hook that only the two rest rules below read. A field is a child of the group
+// (or the field of a .form-floating or .dropdown wrapper there); custom-select and tree-dropdown are
+// hosts whose template root is a .form-control trigger. The button is a child of the group or of its
+// .input-group-btn. Where the control-edge token is off (content, light classic, themes) the hook is
+// invalid too and each rest rule draws its old token. Hover, active and focus keep their own edges.
+.input-group:has(> :is(.form-control, .form-select, custom-select, tree-dropdown),
+                 > :is(.form-floating, .dropdown) > :is(.form-control, .form-select)) {
+  > :is(.btn-secondary, .btn-default),
+  > .input-group-btn > :is(.btn-secondary, .btn-default) {
+    --inet-field-button-edge: var(--inet-control-edge-color);
+  }
+}
+
 .btn.btn-secondary {
   color: var(--inet-button-secondary-text-color);
   background-color: var(--inet-button-secondary-bg-color);
-  border: 1px solid var(--inet-button-secondary-border-color);
+  border: 1px solid var(--inet-field-button-edge, var(--inet-button-secondary-border-color));
 
   &:hover:not(:disabled), &:active:not(:disabled),
   &:not(:disabled):not(.disabled):not(.condition-field-combo-toggle.disabled):active,
@@ -1346,7 +1392,7 @@ a:not([href]) {
 .btn.btn-default {
   color: var(--inet-button-default-text-color);
   background-color: var(--inet-button-default-bg-color);
-  border: 1px solid var(--inet-default-border-color);
+  border: 1px solid var(--inet-field-button-edge, var(--inet-default-border-color));
 
   &:hover:not(:disabled), &:active:not(:disabled),
   &:not(:disabled):not(.disabled):not(.condition-field-combo-toggle.disabled):active,
@@ -2079,4 +2125,22 @@ body.viz-classic {
       box-shadow: var(--inet-focus-ring);
     }
   }
+}
+
+// PR19b (R2): CKEditor's editing area, in the light shell. Its edge is CKEditor's base border, #CCCED1,
+// 1.58:1 on its white dialog, the only thing that shows where the area is. It takes the control edge
+// (3.77); its focus rule keeps winning, since this one skips .ck-focused. Not in the dark shell, where
+// the white area carries its own edge. Where the token is off, CKEditor's own border as before.
+:where(:root:not(.shell-dark)) ckeditor-wrapper .ck.ck-editor__main > .ck-editor__editable:not(.ck-focused) {
+  border-color: var(--inet-control-edge-color, var(--ck-color-base-border));
+}
+
+// PR19b (M-C): the editor's other lines (the toolbar's frame, its separators and its panels) take the
+// palette divider in place of CKEditor's cool grey, so the editor shows one grey beside the area's edge.
+// Light shell chrome only: not on themed pages, in classic or in dashboard content.
+:where(:root:not(.custom-theme):not(.shell-dark)) :where(body:not(.viz-classic)) ckeditor-wrapper#{$outside-content} {
+  --ck-color-base-border: var(--inet-default-border-color);
+  --ck-color-toolbar-border: var(--inet-default-border-color);
+  --ck-color-panel-border: var(--inet-default-border-color);
+  --ck-color-dropdown-panel-border: var(--inet-default-border-color);
 }

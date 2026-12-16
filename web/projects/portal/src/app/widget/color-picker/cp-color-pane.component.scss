@@ -197,9 +197,10 @@
 
   // an edge for white and empty cells; the current color gets the ring instead
   // (the recent row's cells carry a 1 px border of their own today; the hairline replaces it)
+  // (PR19b, A1: the control edge, 3.77 light and 3.64 dark on the popup)
   .color-picker-palette__swatch:not(.color-picker-selected) {
     border: 0;
-    box-shadow: inset 0 0 0 1px var(--inet-shell-border-strong);
+    box-shadow: inset 0 0 0 1px var(--inet-control-edge-color, var(--inet-shell-border-strong));
   }
 
   // the product's marker class (color-picker-selected bd-selected), drawn inset so nothing shifts

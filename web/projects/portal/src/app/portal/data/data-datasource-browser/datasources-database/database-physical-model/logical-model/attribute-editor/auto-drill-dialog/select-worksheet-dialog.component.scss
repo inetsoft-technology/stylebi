@@ -77,7 +77,7 @@
     align-items: center;
     position: relative;
     background-image: none;
-    border-color: var(--inet-default-border-color);
+    border-color: var(--inet-control-edge-color, var(--inet-default-border-color));
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
 
     span {
