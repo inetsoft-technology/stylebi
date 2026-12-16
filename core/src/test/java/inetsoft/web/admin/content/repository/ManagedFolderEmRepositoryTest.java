@@ -203,6 +203,55 @@ class ManagedFolderEmRepositoryTest {
       assertTrue(policy.removed.isEmpty());
    }
 
+   @Test
+   void deletingAManagedFolderThatIsRegisteredInTheRegistryKeepsTheRegistryPath() throws Exception {
+      RepletRegistry registry = mock(RepletRegistry.class);
+      when(registry.isFolder(MANAGED)).thenReturn(true);
+      when(repletRegistryManager.getRegistry(nullable(IdentityID.class))).thenReturn(registry);
+
+      try(MockedStatic<AssetUtil> assetUtil = mockStatic(AssetUtil.class);
+          MockedStatic<ScheduleManager> schedule = noScheduledTasks())
+      {
+         assetUtil.when(() -> AssetUtil.getAssetRepository(anyBoolean()))
+            .thenReturn(assetRepository);
+
+         objectService().deleteNodes(new TreeNodeInfo[] { folderNode(MANAGED) }, principal,
+                                     false, false);
+      }
+
+      verify(assetRepository, never()).removeFolder(any(AssetEntry.class), any(Principal.class),
+                                                    anyBoolean());
+      assertTrue(policy.removed.isEmpty());
+   }
+
+   @Test
+   void theFolderEditorKeepsAnEditableFolderForAManagedFolderThatIsRegistered() throws Exception {
+      RepletRegistry registry = mock(RepletRegistry.class);
+      when(registry.isFolder(anyString())).thenReturn(true);
+      when(registry.getFolders(anyString(), anyBoolean())).thenReturn(new String[0]);
+
+      RepositoryFolderSettingsModel model =
+         folderService(registry).getSettings(MANAGED, false, null, principal);
+
+      assertTrue(model.editable());
+   }
+
+   @Test
+   void theFolderEditorRefusesAManagedPathThatNoLongerExistsInEitherStore() throws Exception {
+      RepletRegistry registry = mock(RepletRegistry.class);
+      when(registry.isFolder(anyString())).thenReturn(false);
+      when(registry.getFolders(anyString(), anyBoolean())).thenReturn(new String[0]);
+      when(assetRepository.containsEntry(any(AssetEntry.class))).thenReturn(false);
+
+      assertThrows(inetsoft.util.MessageException.class, () -> {
+         try(MockedStatic<AssetUtil> assetUtil = mockStatic(AssetUtil.class)) {
+            assetUtil.when(() -> AssetUtil.getAssetRepository(anyBoolean()))
+               .thenReturn(assetRepository);
+            folderService(registry).getSettings(MANAGED, false, null, principal);
+         }
+      });
+   }
+
    private RepositoryFolderService folderService(RepletRegistry registry) throws Exception {
       ResourcePermissionService permissions = mock(ResourcePermissionService.class);
       when(registryManager.getName(anyString())).thenAnswer(inv -> inv.getArgument(0));
@@ -218,8 +267,14 @@ class ManagedFolderEmRepositoryTest {
       when(registry.isFolder(anyString())).thenReturn(false);
       when(registry.getFolders(anyString(), anyBoolean())).thenReturn(new String[0]);
 
-      RepositoryFolderSettingsModel model =
-         folderService(registry).getSettings(MANAGED, false, null, principal);
+      when(assetRepository.containsEntry(any(AssetEntry.class))).thenReturn(true);
+      RepositoryFolderSettingsModel model;
+
+      try(MockedStatic<AssetUtil> assetUtil = mockStatic(AssetUtil.class)) {
+         assetUtil.when(() -> AssetUtil.getAssetRepository(anyBoolean()))
+            .thenReturn(assetRepository);
+         model = folderService(registry).getSettings(MANAGED, false, null, principal);
+      }
 
       assertEquals(MANAGED, model.folderName());
       assertFalse(model.editable());
