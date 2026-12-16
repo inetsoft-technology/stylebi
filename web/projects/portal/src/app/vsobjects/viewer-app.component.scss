@@ -227,6 +227,14 @@ main {
   }
 }
 
+// Keyboard focus ring. The buttons drop the native outline, and the toolbar's overflow-x:auto clips
+// anything drawn outside its 33px height, so the ring is inset, on the same rounded shape as the
+// hover chip. !important and the extra class beat the .accessible outer ring (clipped here).
+.viewer-toolbar .viewer-toolbar-btn:focus-visible {
+  border-radius: var(--inet-radius-lg);
+  box-shadow: inset 0 0 0 var(--inet-focus-ring-width) var(--inet-focus-ring-color) !important;
+}
+
 .mobile {
   height: 66px !important;
 }
