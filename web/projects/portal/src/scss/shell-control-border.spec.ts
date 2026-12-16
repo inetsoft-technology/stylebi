@@ -35,6 +35,11 @@
  * each changed component through Angular's encapsulation), for a DOM path. It orders declarations by
  * importance, specificity and order, resolves var() where the custom property is declared, takes
  * `inherit`, and treats `initial` on a custom property as the guaranteed-invalid value.
+ * Rules inside @supports apply (the resolver stands for a current browser). Rules inside @media are
+ * skipped: none of the global, component or CKEditor rules that set a property these cases read sits in
+ * an @media block (the token rules, the moved readers and their state rules are all top level), so a
+ * fixed viewport would add nothing; the embed and Chromium sweeps of the review agree on every cell.
+ * A selector jsdom can't parse fails the case that reads it, so no cell passes by a silent no-match.
  */
 import { encapsulateStyle } from "@angular/compiler";
 import { execFileSync } from "node:child_process";
@@ -43,6 +48,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { JSDOM } from "jsdom";
 import { tmpdir } from "os";
 import { dirname, join } from "path";
+import cssnano from "cssnano";
 import postcss from "postcss";
 import { fileURLToPath } from "url";
 
@@ -374,13 +380,14 @@ class Page {
       }
 
       if(!cache.has(el)) {
-         let ok = false;
+         let ok: boolean;
 
          try {
             ok = el.matches(d.match);
          }
-         catch {
-            ok = false;
+         catch(e) {
+            // a selector that sets a property a case reads must be matched, never skipped
+            throw new Error(`jsdom can't match ${d.selector} (sets ${d.prop}): ${e}`);
          }
 
          cache.set(el, ok);
@@ -687,13 +694,15 @@ const kit = (p: string): string => `
       <tr class="selected"><td><input class="form-control alias-pane-input" readonly id="${p}alias-label"></td>
          <td><input class="form-control alias-pane-input" id="${p}alias-value"></td>
          <td><input class="form-control alias-pane-input" id="${p}alias-focus" data-s-focus></td>
-         <td><input class="form-control alias-pane-input is-invalid" id="${p}alias-invalid"></td></tr>
+         <td><input class="form-control alias-pane-input is-invalid" id="${p}alias-invalid"></td>
+         <td><input class="form-control alias-pane-input" readonly id="${p}alias-ro-focus" data-s-focus></td></tr>
       <tr><td><input class="form-control alias-pane-input" id="${p}alias-rest"></td></tr>
       <tr data-s-hover><td><input class="form-control alias-pane-input" id="${p}alias-hover"></td></tr>
    </tbody></table></alias-pane>
    <variable-list-editor><table class="table table-sm table-hover"><tbody>
       <tr class="selected"><td><input type="text" class="form-control" id="${p}var-selected"></td></tr>
-      <tr data-s-hover><td><input type="text" class="form-control" id="${p}var-hover"></td></tr>
+      <tr data-s-hover><td><input type="text" class="form-control" id="${p}var-hover"></td>
+         <td><input type="text" class="form-control" readonly id="${p}var-hover-ro"></td></tr>
       <tr><td><input type="text" class="form-control" id="${p}var-rest"></td></tr>
    </tbody></table></variable-list-editor>
    <embedded-email-pane><table class="table table-hover table-sm table-bordered user-email-table"><tbody>
@@ -746,6 +755,8 @@ const STRONG_D = "#5E5A66";
 const MY = "#C7C6C1";
 const CK = "#CCCED1";
 const PRIMARY = "#D97A1A";
+// the dark shell's 1px focus ring (_shell-dark.scss)
+const HAIR_FOCUS_D = "0 0 0 1px #F0A75A";
 
 // a border-colour expectation row for every themed scope
 const themedAs = (light: [string, string, string], dark: [string, string, string]): Cells =>
@@ -773,6 +784,8 @@ describe("the control-border token in both shells (PR19b)", () => {
    const pages = new Map<string, Page>();
    let viewerCss: string;
    let chartCss: string;
+   let viewerNano: string;
+   let chartNano: string;
 
    // index.html's order: global.css, the theme, then Angular's styles bundle (CKEditor's sheet,
    // styles.scss) and the component styles
@@ -809,7 +822,7 @@ describe("the control-border token in both shells (PR19b)", () => {
    const shadow = (id: string, pseudo = "") => (p: Page) => p.shadow(p.el(id), pseudo);
    const expectNone = (fails: string[]) => expect(fails, fails.join("\n")).toEqual([]);
 
-   beforeAll(() => {
+   beforeAll(async () => {
       globalCss = compileScss(join(src, "global.scss"));
       ckeditorCss = read(join(web, "node_modules", "ckeditor5", "dist", "ckeditor5.css"), "ckeditor5.css");
 
@@ -845,6 +858,11 @@ describe("the control-border token in both shells (PR19b)", () => {
       finally {
          rmSync(tmp, { recursive: true, force: true });
       }
+
+      // and the artefact gulp ships: the same CSS through cssnano (its postcss step)
+      const nano = async (css: string): Promise<string> => (await postcss([cssnano()]).process(css, { from: undefined })).css;
+      viewerNano = await nano(viewerCss);
+      chartNano = await nano(chartCss);
    }, 300000);
 
    it("control border token: one palette token per shell, read by the shell state rule only", () => {
@@ -953,52 +971,63 @@ describe("the control-border token in both shells (PR19b)", () => {
    });
 
    it("moved readers keep their BASE value off the chrome", () => {
+      // light-shell and dark-shell content, in modern and classic
       const content = (id: string, what: string, read: (id: string) => (p: Page) => Value, want: Cells) =>
          check(`${what} in content`, read(`c-${id}`), want);
+      const ring = (v: Cells): Cells => Object.fromEntries(Object.entries(v).map(([k, c]) => [k, c == null ? c : `inset 0 0 0 1px ${c}`]));
+      const DIVIDER_CONTENT: Cells = { L: DIV_L, D: DIV_L, LC: DIV_C, DC: DIV_L };
       const fails = [
          ...check("ring", shadow("ring"), {
             L: `inset 0 0 0 1px ${EDGE_L}`, D: `inset 0 0 0 1px ${EDGE_D}`, DC: `inset 0 0 0 1px ${EDGE_D}`,
             LC: `inset 0 0 0 1px ${DIV_C}`,
             ...Object.fromEntries(Object.entries(DIVIDER_THEMED).map(([k, v]) => [k, `inset 0 0 0 1px ${v}`])),
          }),
-         ...content("ring", "ring", shadow, { L: `inset 0 0 0 1px ${DIV_L}`, D: `inset 0 0 0 1px ${DIV_L}` }),
-         ...check("mixed ring", shadow("mixed", "::after"), {
-            L: `inset 0 0 0 1px ${EDGE_L}`, D: `inset 0 0 0 1px ${EDGE_D}`, DC: `inset 0 0 0 1px ${EDGE_D}`,
-            LC: `inset 0 0 0 1px ${DIV_C}`, T2L: "inset 0 0 0 1px blue", T3D: `inset 0 0 0 1px ${DIV_D}`,
-         }),
-         ...check("mixed ring in content", p => p.shadow(p.el("c-mixed"), "::after"),
-            { L: `inset 0 0 0 1px ${DIV_L}`, D: `inset 0 0 0 1px ${DIV_L}` }),
+         ...content("ring", "ring", shadow, ring(DIVIDER_CONTENT)),
+         ...check("mixed ring", shadow("mixed", "::after"),
+            ring({ L: EDGE_L, D: EDGE_D, DC: EDGE_D, LC: DIV_C, ...DIVIDER_THEMED })),
+         ...check("mixed ring in content", p => p.shadow(p.el("c-mixed"), "::after"), ring(DIVIDER_CONTENT)),
          ...check("field-group secondary", border("A-sec"),
             { L: EDGE_L, D: EDGE_D, DC: EDGE_D, LC: "#105E5A", ...DIVIDER_THEMED }),
          ...check("field-group default", border("A-def"),
             { L: EDGE_L, D: EDGE_D, DC: EDGE_D, LC: "#105E5A", ...DIVIDER_THEMED }),
-         ...content("A-sec", "field-group secondary", border, { L: DIV_L, D: DIV_L }),
-         ...content("A-def", "field-group default", border, { L: DIV_L, D: DIV_L }),
+         ...content("A-sec", "field-group secondary", border, { ...DIVIDER_CONTENT, LC: "#105E5A" }),
+         ...content("A-def", "field-group default", border, { ...DIVIDER_CONTENT, LC: "#105E5A" }),
          ...check("ws header input", border("wsh"),
             { L: EDGE_L, D: ON_FILL_D, DC: ON_FILL_D, LC: DIV_C, ...DIVIDER_THEMED }),
-         ...content("wsh", "ws header input", border, { L: DIV_L, D: DIV_L }),
+         ...content("wsh", "ws header input", border, DIVIDER_CONTENT),
          ...check("select worksheet trigger", border("sw"),
             { L: EDGE_L, D: EDGE_D, DC: EDGE_D, LC: DIV_C, ...DIVIDER_THEMED }),
-         ...content("sw", "select worksheet trigger", border, { L: DIV_L, D: DIV_L }),
+         ...content("sw", "select worksheet trigger", border, DIVIDER_CONTENT),
          ...check("spacing input", border("sp"), {
             L: ON_FILL_L, D: ON_FILL_D, DC: ON_FILL_D, LC: "rgba(0, 0, 0, 0.25)",
             ...themedAs(["rgba(0, 0, 0, 0.25)", "rgba(0, 0, 0, 0.25)", "rgba(0, 0, 0, 0.25)"], ["red", "blue", DIV_D]),
          }),
-         ...content("sp", "spacing input", border, { L: "rgba(0, 0, 0, 0.25)", D: "rgba(0, 0, 0, 0.25)" }),
+         ...content("sp", "spacing input", border,
+            { L: "rgba(0, 0, 0, 0.25)", D: "rgba(0, 0, 0, 0.25)", LC: "rgba(0, 0, 0, 0.25)", DC: "rgba(0, 0, 0, 0.25)" }),
          ...check("calc section token", token("calc", "--inet-input-border-color"), {
             L: EDGE_L, D: EDGE_D, DC: EDGE_D, LC: STRONG_L,
             ...themedAs([STRONG_L, STRONG_L, STRONG_L], [STRONG_D, STRONG_D, STRONG_D]),
          }),
-         ...check("calc input", border("calc-input"), { L: EDGE_L, D: EDGE_D, LC: STRONG_L, T1L: STRONG_L }),
+         ...check("calc input", border("calc-input"), {
+            L: EDGE_L, D: EDGE_D, DC: EDGE_D, LC: STRONG_L,
+            ...themedAs([STRONG_L, STRONG_L, STRONG_L], [STRONG_D, STRONG_D, STRONG_D]),
+         }),
          ...content("calc", "calc section token", (id: string) => token(id, "--inet-input-border-color"),
-            { L: STRONG_L, D: STRONG_L }),
+            { L: STRONG_L, D: STRONG_L, LC: STRONG_L, DC: STRONG_L }),
+         ...content("calc-input", "calc input", border, { L: STRONG_L, D: STRONG_L, LC: STRONG_L, DC: STRONG_L }),
          ...check("framed hairline", shadow("hair"), {
             L: `inset 0 0 0 1px ${EDGE_L}`, D: `inset 0 0 0 1px ${EDGE_D}`, DC: NONE, LC: NONE,
             ...Object.fromEntries(THEMED.map(k => [k, `inset 0 0 0 1px ${k.endsWith("L") ? STRONG_L : STRONG_D}`])),
          }),
-         ...content("hair", "framed hairline", shadow, { L: `inset 0 0 0 1px ${STRONG_L}`, D: `inset 0 0 0 1px ${STRONG_L}` }),
+         // (the framed palette is modern only, so classic draws no hairline)
+         ...content("hair", "framed hairline", shadow, { ...ring({ L: STRONG_L, D: STRONG_L }), LC: NONE, DC: NONE }),
          ...check("CKEditor area", border("ck-area"), { L: EDGE_L, D: DIV_D, DC: DIV_D, LC: CK, ...themedAs([CK, CK, CK], [DIV_D, "blue", DIV_D]) }),
-         ...content("ck-area", "CKEditor area", border, { L: CK }),
+         ...content("ck-area", "CKEditor area", border, { L: CK, D: DIV_D, LC: CK, DC: DIV_D }),
+         // M-A's inner swatch and F1's hovered tile, in content
+         ...content("cp-swatch", "inner swatch", border, DIVIDER_CONTENT),
+         ...content("gcp-swatch", "gradient inner swatch", border, DIVIDER_CONTENT),
+         ...content("ring-tile-hover", "F1 ring", shadow, ring(DIVIDER_CONTENT)),
+         ...check("F1 mixed ring in content", p => p.shadow(p.el("c-mixed-tile-hover"), "::after"), ring(DIVIDER_CONTENT)),
       ];
       expectNone(fails);
    });
@@ -1067,6 +1096,8 @@ describe("the control-border token in both shells (PR19b)", () => {
          // the framed palette's current colour keeps its ring and the focus keeps the ring
          ...check("framed current colour", shadow("hair-current"),
             { L: "inset 0 0 0 2px #5F5E56", D: "inset 0 0 0 2px #ADA8B4" }),
+         // a focused cell draws the focus ring, not the hairline
+         ...check("framed cell focus", shadow("hair-focus"), { L: "0 0 0 1px #B4610F", D: HAIR_FOCUS_D }),
          // CKEditor's focus edge still wins over the moved rest edge
          ...check("CKEditor focused", border("ck-area-focus"), { L: "hsl(218, 81.8%, 56.9%)", D: PRIMARY, LC: "hsl(218, 81.8%, 56.9%)" }),
       ];
@@ -1184,26 +1215,29 @@ describe("the control-border token in both shells (PR19b)", () => {
    it("R1: the fallback cases read the on-fill token, only on a tinted fill that fails", () => {
       expectNone([
          // F1: the swatch ring while its shelf tile is hovered
-         ...check("F1 ring, hovered tile", shadow("ring-tile-hover"), {
-            L: `inset 0 0 0 1px ${ON_FILL_L}`, D: `inset 0 0 0 1px ${ON_FILL_D}`, DC: `inset 0 0 0 1px ${ON_FILL_D}`,
-            LC: `inset 0 0 0 1px ${DIV_C}`, T1L: `inset 0 0 0 1px ${DIV_L}`, T2L: "inset 0 0 0 1px blue", T3D: `inset 0 0 0 1px ${DIV_D}`,
-         }),
-         ...check("F1 mixed ring, hovered tile", shadow("mixed-tile-hover", "::after"), {
-            L: `inset 0 0 0 1px ${ON_FILL_L}`, D: `inset 0 0 0 1px ${ON_FILL_D}`, LC: `inset 0 0 0 1px ${DIV_C}`,
-            T2L: "inset 0 0 0 1px blue",
-         }),
+         ...check("F1 ring, hovered tile", shadow("ring-tile-hover"), Object.fromEntries(Object.entries(
+            { L: ON_FILL_L, D: ON_FILL_D, DC: ON_FILL_D, LC: DIV_C, ...DIVIDER_THEMED }).map(([k, v]) => [k, `inset 0 0 0 1px ${v}`]))),
+         ...check("F1 mixed ring, hovered tile", shadow("mixed-tile-hover", "::after"), Object.fromEntries(Object.entries(
+            { L: ON_FILL_L, D: ON_FILL_D, DC: ON_FILL_D, LC: DIV_C, ...DIVIDER_THEMED }).map(([k, v]) => [k, `inset 0 0 0 1px ${v}`]))),
          // F3 (M-B): the plain edge in light, the muted fallback in dark only
          ...check("F3 ws header", border("wsh"), { L: EDGE_L, D: ON_FILL_D, DC: ON_FILL_D }),
-         // F4: bordered inputs in selected rows, F4b in hovered rows
-         ...["alias-label", "alias-value", "var-selected", "mail-selected", "var-hover", "mail-hover"].flatMap(id =>
+         // F4: bordered inputs in selected rows, both shells
+         ...["alias-label", "alias-value", "var-selected", "mail-selected"].flatMap(id =>
             check(`F4 ${id}`, border(id), {
                L: ON_FILL_L, D: ON_FILL_D, DC: ON_FILL_D, LC: DIV_C, ...INPUT_THEMED,
+            })),
+         // F4b: hovered rows, dark only (light's hover passes with the plain edge, 3.0015; ruling on M-B)
+         ...["var-hover", "mail-hover", "var-hover-ro"].flatMap(id =>
+            check(`F4b ${id}`, border(id), {
+               L: EDGE_L, D: ON_FILL_D, DC: ON_FILL_D, LC: DIV_C, ...INPUT_THEMED,
             })),
          // alias-pane has no row hover; rows at rest and other tables keep the input token
          ...["alias-hover", "alias-rest", "var-rest", "other-row"].flatMap(id =>
             check(`F4 ${id}`, border(id), { L: EDGE_L, D: EDGE_D, LC: DIV_C })),
          // the row rule stays under :focus and .is-invalid
          ...check("F4 focus", border("alias-focus"), { L: PRIMARY, D: PRIMARY }),
+         // the read-only companion (0,2,1) stays under .form-control[readonly]:focus (0,3,0)
+         ...check("F4 read-only focus", border("alias-ro-focus"), { L: PRIMARY, D: PRIMARY, DC: "#ED711C", LC: "#ED711C" }),
          ...check("F4 invalid", border("alias-invalid"), { L: "#C84C4C", D: "#C84C4C" }),
          // content: unchanged
          ...check("F4 in content", border("c-var-selected"), { L: DIV_L, D: DIV_L, LC: DIV_C }),
@@ -1241,13 +1275,15 @@ describe("the control-border token in both shells (PR19b)", () => {
       ]);
    });
 
-   it("the embed builds keep today's value, on the CSS as gulp transforms it (A2)", () => {
+   it.each([["as gulp transforms it", false], ["after gulp's cssnano step", true]])("the embed builds keep today's value, %s (A2)", (_, minified) => {
+      const viewerCss_ = minified ? viewerNano : viewerCss;
+      const chartCss_ = minified ? chartNano : chartCss;
       const embedPage = (css: string, markup: string) =>
          new Page(new Cascade([css, "", "", ...Object.values(componentCss)]),
             `<!doctype html><html><head></head><body>${markup}</body></html>`);
-      const viewer = embedPage(viewerCss, `<inetsoft-viewer>${MARKUP}</inetsoft-viewer>` +
+      const viewer = embedPage(viewerCss_, `<inetsoft-viewer>${MARKUP}</inetsoft-viewer>` +
          `<div id="inetsoft-viewer-overlay">${MARKUP.replace(/id="/g, 'id="o-')}</div>`);
-      const chart = embedPage(chartCss, `<inetsoft-chart><div class="viewer-root">${kit("")}</div></inetsoft-chart>`);
+      const chart = embedPage(chartCss_, `<inetsoft-chart><div class="viewer-root">${kit("")}</div></inetsoft-chart>`);
       const fails: string[] = [];
       const want = (p: Page, where: string, id: string, read: (p: Page, el: Element) => Value, value: string | null) => {
          const got = read(p, p.el(id));
@@ -1295,6 +1331,10 @@ describe("the control-border token in both shells (PR19b)", () => {
       }
 
       expectNone(fails);
+
+      if(minified) {
+         return;
+      }
 
       // the reset is a rule of its own on the host, after the imported global.css
       for(const [css, hostSel] of [[viewerCss, "inetsoft-viewer, #inetsoft-viewer-overlay"], [chartCss, "inetsoft-chart"]]) {

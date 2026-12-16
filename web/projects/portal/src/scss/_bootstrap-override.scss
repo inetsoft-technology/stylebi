@@ -1066,19 +1066,27 @@ a:not([href]) {
   border-color: var(--inet-control-edge-color, #{$input-border-color});
 }
 
-// PR19b (R1, F4/F4b): a bordered input in a selected or hovered row of these dialog tables sits on the
-// row's fill, where the control edge fails 3:1 (selected 2.68 light, 2.15 dark; hovered 2.90 dark), so it
-// takes the muted fallback (4.64 and 3.91 selected). (0,1,1): over .form-control and the dark shell's
-// input rule, under :focus and .is-invalid (0,2,0). alias-pane's row has no hover.
-:where(variable-list-editor, embedded-email-pane) tr:where(.selected, :hover) .form-control,
-:where(alias-pane) tr:where(.selected) .form-control {
+// PR19b (R1, F4): a bordered input in a selected row of these dialog tables sits on the row's fill,
+// where the control edge fails 3:1 (2.68 light, 2.15 dark), so it takes the muted fallback (4.64 and
+// 3.91). (0,1,1): over .form-control and the dark shell's input rule, under :focus and .is-invalid (0,2,0).
+:where(variable-list-editor, embedded-email-pane, alias-pane) tr:where(.selected) .form-control {
   border-color: var(--inet-control-edge-on-fill, var(--inet-input-border-color));
 }
 
 // the read-only label input (alias-pane) has .form-control[readonly] (0,2,0) above it: (0,2,1), still
 // under its :focus (0,3,0), and never on an invalid field
-:where(variable-list-editor, embedded-email-pane) tr:where(.selected, :hover) .form-control[readonly]:where(:not(.is-invalid)),
-:where(alias-pane) tr:where(.selected) .form-control[readonly]:where(:not(.is-invalid)) {
+:where(variable-list-editor, embedded-email-pane, alias-pane) tr:where(.selected) .form-control[readonly]:where(:not(.is-invalid)) {
+  border-color: var(--inet-control-edge-on-fill, var(--inet-input-border-color));
+}
+
+// F4b: a hovered row's fill fails the control edge in the dark shell only (2.90); in light the plain
+// edge passes (3.0015), so light keeps it. Same weights as above; dark classic follows dark.
+// (alias-pane's rows have no hover.)
+:where(:root.shell-dark) :where(variable-list-editor, embedded-email-pane) tr:where(:hover) .form-control {
+  border-color: var(--inet-control-edge-on-fill, var(--inet-input-border-color));
+}
+
+:where(:root.shell-dark) :where(variable-list-editor, embedded-email-pane) tr:where(:hover) .form-control[readonly]:where(:not(.is-invalid)) {
   border-color: var(--inet-control-edge-on-fill, var(--inet-input-border-color));
 }
 
