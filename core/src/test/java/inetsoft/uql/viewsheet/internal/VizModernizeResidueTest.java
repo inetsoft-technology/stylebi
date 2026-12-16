@@ -356,6 +356,71 @@ class VizModernizeResidueTest {
       assertTrue(info.isUserPadding(), "an unmarked slider draws only a padding its author set");
    }
 
+   // a file saved before the flag existed carries a padding with no userPadding
+   @Test
+   void anOldFilesPaddingSurvivesModernizeAndRevert() {
+      Viewsheet vs = legacySheet();
+      ChartVSAssemblyInfo chart = addChart(vs, "Chart1");
+      chart.setPadding(new Insets(46, 10, 10, 10));
+      assertFalse(chart.isUserPadding(), "premise: no flag");
+
+      gateOn();
+      VizModernizeUtil.modernize(vs);
+
+      assertEquals(VizMark.MODERN_LIGHT, chart.getVizMark());
+      assertEquals(new Insets(46, 10, 10, 10), chart.getPadding());
+      assertTrue(chart.isUserPadding());
+
+      VizModernizeUtil.revert(vs);
+
+      assertNull(chart.getVizMark());
+      assertEquals(new Insets(46, 10, 10, 10), chart.getPadding());
+   }
+
+   @Test
+   void theOptionsSwitchAlsoKeepsAnOldFilesPadding() {
+      Viewsheet vs = legacySheet();
+      ChartVSAssemblyInfo chart = addChart(vs, "Chart1");
+      chart.setPadding(new Insets(46, 10, 10, 10));
+
+      VizModernizeUtil.applyMark(vs, VizMark.MODERN_LIGHT);
+
+      assertEquals(new Insets(46, 10, 10, 10), chart.getPadding());
+   }
+
+   @Test
+   void anUnflaggedClassicDefaultPaddingTakesTheDensityInset() {
+      Viewsheet vs = legacySheet();
+      ChartVSAssemblyInfo chart = addChart(vs, "Chart1");
+      TableVSAssemblyInfo table = addTable(vs, "Table1");
+      assertEquals(new Insets(10, 10, 10, 10), chart.getPadding(), "premise: the classic inset");
+
+      gateOn();
+      VizModernizeUtil.modernize(vs);
+
+      assertEquals(VSDensityDefaults.chartPadding(VizContext.of(chart)), chart.getPadding());
+      assertFalse(chart.isUserPadding());
+      assertEquals(VSDensityDefaults.tablePadding(VizContext.of(table)), table.getPadding());
+      assertFalse(table.isUserPadding());
+   }
+
+   @Test
+   void anUnflaggedSliderPaddingTheClassicLookNeverDrewTakesTheDensityInset() {
+      Viewsheet vs = legacySheet();
+      TimeSliderVSAssembly slider = new TimeSliderVSAssembly(vs, "RangeSlider1");
+      TimeSliderVSAssemblyInfo info = (TimeSliderVSAssemblyInfo) slider.getVSAssemblyInfo();
+      info.initDefaultFormat();
+      vs.addAssembly(slider);
+      info.setPadding(new Insets(7, 8, 9, 10));
+      assertEquals(new Insets(0, 0, 0, 0), info.getBodyPadding(), "premise: never drawn");
+
+      gateOn();
+      VizModernizeUtil.modernize(vs);
+
+      assertEquals(VSDensityDefaults.tablePadding(VizContext.of(info)), info.getPadding());
+      assertFalse(info.isUserPadding());
+   }
+
    @Test
    void aDataLabelColourEqualToTheClassicOneIsKept() {
       Viewsheet vs = legacySheet();
