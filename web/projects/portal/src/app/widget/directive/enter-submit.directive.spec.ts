@@ -103,6 +103,19 @@ describe("EnterSubmitDirective", () => {
       expect(entered.length).toBe(1);
    });
 
+   it("should not evaluate a function enterSubmit for keys other than Enter (#84301)", () => {
+      const dir = makeDirective();
+      const predicate = vi.fn(() => true);
+      dir.enterSubmit = predicate;
+      const entered: any[] = [];
+      dir.onEnter.subscribe(() => entered.push(true));
+      dir.ngAfterContentInit();
+      dir.onKeyDown(makeEvent(9));
+      dir.onKeyDown(makeEvent(16));
+      expect(predicate).not.toHaveBeenCalled();
+      expect(entered.length).toBe(0);
+   });
+
    it("should not emit onEnter when enterSubmit is a function returning false", () => {
       const dir = makeDirective();
       dir.enterSubmit = () => false;

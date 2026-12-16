@@ -182,3 +182,32 @@ describe("ShareLinkDialog â€” classic", () => {
       expect(el.textContent).toContain("_#(em.settings.share.copied)");
    });
 });
+
+describe("ShareLinkDialog — keyboard (#84301)", () => {
+   const key = (el: HTMLElement, keyCode: number, key: string) => {
+      const ev = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      Object.defineProperty(ev, "keyCode", { value: keyCode });
+      el.querySelector(".modal-body")!.dispatchEvent(ev);
+   };
+
+   it("Tab and Shift do not commit the dialog", async () => {
+      const { comp, el } = await renderComponent();
+      const committed = vi.fn();
+      comp.onCommit.subscribe(committed);
+
+      key(el, 9, "Tab");
+      key(el, 16, "Shift");
+
+      expect(committed).not.toHaveBeenCalled();
+   });
+
+   it("Enter commits the dialog once", async () => {
+      const { comp, el } = await renderComponent();
+      const committed = vi.fn();
+      comp.onCommit.subscribe(committed);
+
+      key(el, 13, "Enter");
+
+      expect(committed).toHaveBeenCalledTimes(1);
+   });
+});
