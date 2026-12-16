@@ -237,14 +237,6 @@ public class SecuredAspect {
       try {
          AnalyticRepository repository = SUtil.getRepletRepository();
 
-         // Redmine #82431: the engine approves every service-tagged principal, so a data source
-         // check made with the request principal of a plugin user never refused anything
-         if(type == ResourceType.DATA_SOURCE || type == ResourceType.DATA_SOURCE_FOLDER ||
-            type == ResourceType.DATA_MODEL_FOLDER)
-         {
-            user = user;
-         }
-
          for(ResourceAction action : actions) {
             if(!repository.checkPermission(user, type, resource, action)) {
                result = false;
