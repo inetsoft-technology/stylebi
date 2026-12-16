@@ -108,8 +108,10 @@ public class DatasourcesTreeService {
          .map(entry ->  {
             setWorksheetFolderActions(entry, principal);
             List<TreeNodeModel> children = getGlobalDataSetChildren(entry, entries, principal);
+            String managedLabel = ManagedFolderPolicy.get().getFolderLabel(entry.getPath());
+
             return TreeNodeModel.builder()
-               .label(entry.getName())
+               .label(managedLabel != null ? managedLabel : entry.getName())
                .data(entry)
                .dragName("AssetEntry")
                .type(entry.getType().name())

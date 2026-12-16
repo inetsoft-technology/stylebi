@@ -23,6 +23,7 @@ import inetsoft.sree.internal.AnalyticEngine;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.*;
 import inetsoft.uql.asset.AssetEntry;
+import inetsoft.uql.asset.ManagedFolderPolicy;
 import inetsoft.util.Catalog;
 import inetsoft.util.Tool;
 import inetsoft.web.composer.model.TreeNodeModel;
@@ -256,6 +257,13 @@ public class RepositoryTreeService {
          label = entry.toString();
       }
 
+      if(entry.isFolder() && !entry.isMyReport()) {
+         String managedLabel = ManagedFolderPolicy.get().getFolderLabel(entry.getPath());
+
+         if(managedLabel != null) {
+            label = managedLabel;
+         }
+      }
 
       // some built-in labels should be localizable using main catalog too
       label = entry.isRoot() || entry.getPath().equals(Tool.MY_DASHBOARD) ||

@@ -1102,6 +1102,10 @@ public class ContentRepositoryTreeService {
                name = Catalog.getCatalog().getString("Worksheets");
                icon = "shared-worksheet-icon";
             }
+            else if(ManagedFolderPolicy.get().getFolderLabel(entry.getPath()) != null) {
+               name = Catalog.getCatalog().getString(
+                  ManagedFolderPolicy.get().getFolderLabel(entry.getPath()));
+            }
 
             type = RepositoryEntry.WORKSHEET_FOLDER;
             break;
@@ -1236,7 +1240,7 @@ public class ContentRepositoryTreeService {
       return streamEntries()
          .filter(entry -> path.equals(entry.getPath()) && (global || Objects.equals(owner, entry.getUser())))
          .map(entry -> ContentRepositoryTreeNode.builder()
-            .label(entry.getName())
+            .label(getManagedFolderLabel(global, entry))
             .path(name)
             .type(type)
             .owner(owner)
@@ -1244,6 +1248,11 @@ public class ContentRepositoryTreeService {
             .build())
          .findFirst()
          .orElse(null);
+   }
+
+   private static String getManagedFolderLabel(boolean global, AssetEntry entry) {
+      String label = global ? ManagedFolderPolicy.get().getFolderLabel(entry.getPath()) : null;
+      return label != null ? Catalog.getCatalog().getString(label) : entry.getName();
    }
 
    ContentRepositoryTreeNode getDashboardNode(String name, IdentityID owner) {

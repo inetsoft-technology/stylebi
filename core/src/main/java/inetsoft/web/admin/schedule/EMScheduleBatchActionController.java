@@ -369,8 +369,11 @@ public class EMScheduleBatchActionController {
                   return null;
                }
 
+               String managedLabel = entry.getType().isFolder() && user == null ?
+                  ManagedFolderPolicy.get().getFolderLabel(entry.getPath()) : null;
+
                return LabeledAssetEntryModel.builder()
-                  .label(entry.getName())
+                  .label(managedLabel != null ? managedLabel : entry.getName())
                   .entry(entry)
                   .children(children)
                   .build();
