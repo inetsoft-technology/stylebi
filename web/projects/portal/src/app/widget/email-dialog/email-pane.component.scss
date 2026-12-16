@@ -18,3 +18,46 @@
 .not-resizable {
   resize: none;
 }
+// Modern look (Modern visualization on): the Email tab follows the Content pane. Classic keeps
+// the rules above, unchanged. The component has no view encapsulation, so every rule is scoped
+// to email-pane under .viz-shell.
+.viz-shell email-pane {
+  // Fields sit on the same edges as the Content pane (8px in on the left, none on the right),
+  // so the fields do not shift when the tab changes.
+  .shell-form-row--field > .col {
+    padding-left: 8px;
+    padding-right: 0;
+  }
+
+  .shell-form-row--field > .col-auto {
+    padding-right: 0;
+  }
+
+  // Message editor frame: same corner radius as the inputs.
+  .ck.ck-toolbar {
+    border-top-left-radius: var(--inet-radius-md);
+    border-top-right-radius: var(--inet-radius-md);
+  }
+
+  .ck.ck-editor__editable.ck-rounded-corners {
+    border-bottom-left-radius: var(--inet-radius-md);
+    border-bottom-right-radius: var(--inet-radius-md);
+  }
+
+  // Editor focus: the same ring as the inputs (primary border plus a 1px focus-ring shadow),
+  // not CKEditor's blue border and inner shadow.
+  .ck.ck-editor:focus-within {
+    border-radius: var(--inet-radius-md);
+    box-shadow: 0 0 0 1px var(--inet-focus-ring-color);
+
+    .ck.ck-toolbar,
+    .ck.ck-editor__editable.ck-focused {
+      border-color: var(--inet-primary-color);
+    }
+  }
+
+  .ck.ck-editor__editable.ck-focused:not(.ck-editor__nested-editable) {
+    box-shadow: none;
+    outline: none;
+  }
+}
