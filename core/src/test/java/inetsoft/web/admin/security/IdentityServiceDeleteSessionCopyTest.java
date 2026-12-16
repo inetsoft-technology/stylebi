@@ -73,7 +73,7 @@ import static org.mockito.Mockito.*;
  * from every permission, so a resource the user alone was granted is already blank when the
  * permissions are updated, and the removal that is decided by a permission turning blank never
  * ran. The tests use the real providers and the real order, with a policy that treats the paths
- * under {@code sess/} as session working copies, as the Wiz extension policy does.
+ * under {@code sess/} as session working copies, as an extension's managed folder policy does.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class,
@@ -164,7 +164,7 @@ class IdentityServiceDeleteSessionCopyTest {
       ReflectionTestUtils.setField(OrganizationManager.class, "instance", oldManager);
    }
 
-   // a viewsheet copy only alice was granted (what WizUtil.grantCreatorOnly writes)
+   // a viewsheet copy only alice was granted (what an extension's creator-only grant writes)
    @Test
    void deleteUser_removesViewsheetCopyOnlyTheUserWasGranted() throws Exception {
       grant(ResourceType.REPORT, VS_COPY, ORG, "alice");
