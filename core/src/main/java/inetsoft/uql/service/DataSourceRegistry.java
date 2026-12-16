@@ -1148,6 +1148,10 @@ public class DataSourceRegistry implements MessageListener {
       if(dx != null) {
          String dxname = dx.getFullName();
          boolean existing = containDatasource(dxname);
+         // read before the save, for the change listeners: the stored instance, which the caller
+         // may have edited in place
+         XDataSource before = existing && DataSourceChangeListeners.hasListeners() ?
+            getDataSource(dxname) : null;
 
          // a data source keeps its id for its whole life: a form built object that has none
          // takes the stored one, so that an edit does not give the data source a new identity
@@ -1212,6 +1216,8 @@ public class DataSourceRegistry implements MessageListener {
             }
 
             setObject(entry, new XDataSourceWrapper(dx), fireEvent);
+            DataSourceChangeListeners.fireSaved(
+               OrganizationManager.getInstance().getCurrentOrgID(), before, dx);
 
             if(dx.getType().equals("jdbc")) {
                AssetEntry dEntry = new AssetEntry(AssetRepository.QUERY_SCOPE,
@@ -1333,6 +1339,11 @@ public class DataSourceRegistry implements MessageListener {
          if(pooled && removedObject) {
             closeConnectionPoolsOfRemovedSource();
             fireConnectionChangeEvent();
+         }
+
+         if(removedObject) {
+            DataSourceChangeListeners.fireRemoved(
+               OrganizationManager.getInstance().getCurrentOrgID(), removed, dxname);
          }
       }
    }
@@ -1896,6 +1907,9 @@ public class DataSourceRegistry implements MessageListener {
       if(ds instanceof JDBCDataSource) {
          renameConnectionTestQuery(oname, nname);
       }
+
+      DataSourceChangeListeners.fireRenamed(
+         OrganizationManager.getInstance().getCurrentOrgID(), ds, oname, nname);
    }
 
    /**
