@@ -25,3 +25,28 @@
 .rich-title-tips p {
   margin: 0 0 0.25rem;
 }
+
+// a text run's Driver while it reads the run's own value
+.rich-title-driver-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--inet-space-4);
+  padding: var(--inet-space-2) var(--inet-space-4);
+  border: 1px dashed var(--inet-default-border-color);
+  border-radius: var(--inet-radius-md);
+
+  .btn-link {
+    padding: 0;
+    vertical-align: baseline;
+  }
+}
+
+// what reads the Driver stays with it, apart from Hide
+#rich-title-driver-users {
+  margin: var(--inet-space-1) 0 var(--inet-space-4);
+}
+
+.shell-form-row--field + #rich-title-driver-users {
+  margin-top: calc(var(--inet-space-1) - 1rem);
+}

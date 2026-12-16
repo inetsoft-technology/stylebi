@@ -93,9 +93,15 @@ describe("RichTitleRunPane — accessible names", () => {
    });
 
    it("names a text run's driver after its label", async () => {
-      const container = await renderPane(textRun("Sales", { hideWhenEmpty: true }));
+      const container = await renderPane(textRun("Sales", { driver: "=x" }));
       expect(screen.getByRole("textbox", { name: "_#(js:richTitle.driver)" }))
          .toBe(fieldOf(container, "rich-title-driver"));
+   });
+
+   it("names the Use a different number button", async () => {
+      const container = await renderPane(textRun("Sales"));
+      expect(screen.getByRole("button", { name: "_#(js:Use a different number)" }))
+         .toBe(container.querySelector("#rich-title-driver-open"));
    });
 
    it("names a badge's colour choices as one Colour group", async () => {

@@ -171,27 +171,12 @@ export function deleteRule(run: RichTitleRunDraft, index: number): void {
    }
 }
 
-// a rule counts only once it has a condition
-function hasRules(run: RichTitleRunDraft): boolean {
-   return (run.highlights || []).some(r => r.conditions?.length > 0);
-}
-
-export function showsDriver(run: RichTitleRunDraft): boolean {
-   const forced = hasRules(run) || !!run.hideWhenEmpty;
-
-   if(run.type === "text") {
-      return forced;
-   }
-
-   return run.shape === "AUTO" || forced;
-}
-
 export function driverFieldShown(run: RichTitleRunDraft, opened: boolean): boolean {
    if(isInfoSymbol(run)) {
       return false;
    }
 
-   return run.type !== "text" || !!run.driver || opened;
+   return run.type !== "text" || driverSet(run) || opened;
 }
 
 function driverSet(run: RichTitleRunDraft): boolean {
@@ -209,6 +194,7 @@ export function driverUsers(run: RichTitleRunDraft): string[] {
       users.push("_#(js:Leading symbol)");
    }
 
+   // a rule counts only once it has a condition
    const rules = (run.highlights || []).filter(r => r.conditions?.length > 0).length;
 
    if(rules > 0) {

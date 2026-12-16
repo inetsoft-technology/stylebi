@@ -267,6 +267,7 @@
                 [operatorTreeRoot]="scriptTreeModel?.operatorTree"
                 [scriptDefinitions]="scriptTreeModel?.scriptDefinitions"
                 [value]="run.leadingDriver == null ? '' : run.leadingDriver"
+                promptString="_#(js:Empty: the Driver)"
                 tooltip="_#(js:The number the leading Auto symbol follows: up above zero, down below zero, flat at zero or with no number.)"
                 ariaLabelledby="rich-title-leading-driver-label"
                 (valueChange)="setLeadingDriver($event)">
@@ -284,7 +285,7 @@
   @if (!isInfo) {
     <div class="rich-title-group" role="group" aria-labelledby="rich-title-group-checks">
       <div class="rich-title-group-heading" id="rich-title-group-checks">_#(js:Data checks)</div>
-      @if (showsDriver(run)) {
+      @if (driverShown) {
         <div class="shell-form-row--field">
           <div class="form-floating">
             <dynamic-combo-box #driverBox id="rich-title-driver" [editable]="true"
@@ -295,24 +296,35 @@
               [operatorTreeRoot]="scriptTreeModel?.operatorTree"
               [scriptDefinitions]="scriptTreeModel?.scriptDefinitions"
               [value]="run.driver == null ? '' : run.driver"
+              [promptString]="run.type === 'symbol' ? '' : '_#(js:Empty: the value)'"
               tooltip="_#(js:The number that highlight rules, Hide when empty and Auto symbols check, so the run can react to a value it doesn't show.)"
               ariaLabelledby="rich-title-driver-label"
               (valueChange)="setDriver($event)">
             </dynamic-combo-box>
             <label id="rich-title-driver-label" title="_#(js:The number that highlight rules, Hide when empty and Auto symbols check, so the run can react to a value it doesn't show.)">_#(js:richTitle.driver)</label>
           </div>
-          <small class="form-text text-muted">{{driverNote}}</small>
+          @if (driverNote) {
+            <small class="form-text text-muted">{{driverNote}}</small>
+          }
           <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'DRIVER'}"></ng-container>
           <ng-container [ngTemplateOutlet]="traps" [ngTemplateOutletContext]="{$implicit: run.driver}"></ng-container>
           <ng-container [ngTemplateOutlet]="links" [ngTemplateOutletContext]="{$implicit: 'driver'}"></ng-container>
         </div>
       }
+      @else {
+        <div class="rich-title-driver-line" id="rich-title-driver-line">
+          <span>_#(js:Driver: the value)</span>
+          <button type="button" class="btn btn-link btn-sm" id="rich-title-driver-open"
+            (click)="openDriver()">_#(js:Use a different number)</button>
+        </div>
+      }
+      <div class="rich-title-why small" id="rich-title-driver-users">{{driverUsersText}}</div>
       <div class="form-check">
         <input class="form-check-input" type="checkbox" id="rich-title-hide-empty"
           title="_#(js:Hides the run when its Driver, or its value if there is no Driver, is missing, NaN or infinite. A line or cell left empty takes no space.)"
           [checked]="run.hideWhenEmpty" (change)="setHideWhenEmpty($any($event.target).checked)">
         <label class="form-check-label" for="rich-title-hide-empty"
-          title="_#(js:Hides the run when its Driver, or its value if there is no Driver, is missing, NaN or infinite. A line or cell left empty takes no space.)">_#(js:Hide when empty)</label>
+          title="_#(js:Hides the run when its Driver, or its value if there is no Driver, is missing, NaN or infinite. A line or cell left empty takes no space.)">{{hideText}}</label>
       </div>
       @if (run.type === 'badge') {
         <div class="shell-form-row--field">
@@ -328,6 +340,11 @@
               title="_#(js:Whether a rise is good or bad. Choosing one sets up Better and Worse highlight rules that colour the badge.)">_#(js:Polarity)</label>
           </div>
         </div>
+        @if (polarityNote) {
+          <div class="rich-title-kids">
+            <div class="rich-title-why small" id="rich-title-polarity-note">_#(js:Sets up the Better and Worse rules under Highlight.)</div>
+          </div>
+        }
       }
     </div>
   }

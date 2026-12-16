@@ -38,7 +38,8 @@ import {
    findingText, PointerNote, pointerNote, pointerText, TrapKind, trapNotes, trapText
 } from "./rich-title-checks";
 import {
-   replaceWithPair, setPolarity, showsDriver, showsLeadingDriver, useDirectionSymbol
+   driverFieldShown, driverUsers, hideLabel, isUneditedPair, replaceWithPair, setPolarity,
+   showsLeadingDriver, useDirectionSymbol
 } from "./rich-title-rule-ops";
 import {
    capMessage, convertRun, coveringCell, insertSeriesDot, isInfoSymbol, isSeriesColor,
@@ -83,7 +84,21 @@ export interface RunColumnOption {
 export class RichTitleRunPane {
    @Input() draft: RichTitleDraft;
    @Input() cell: RichTitleCellDraft;
-   @Input() run: RichTitleRunDraft;
+   private _run: RichTitleRunDraft;
+
+   @Input() set run(run: RichTitleRunDraft) {
+      // an opened Driver closes once another run is selected
+      if(run !== this._run) {
+         this.driverOpenedFor = null;
+      }
+
+      this._run = run;
+   }
+
+   get run(): RichTitleRunDraft {
+      return this._run;
+   }
+
    @Input() vsId: string;
    @Input() variableValues: string[] = [];
    @Input() scriptTreeModel: ScriptPaneTreeModel = null;
@@ -107,6 +122,8 @@ export class RichTitleRunPane {
    tipsOpen = false;
    // the field whose link row was last used to open or close the tips
    private tipsField: string = null;
+   // the text run whose Driver field was opened by hand
+   driverOpenedFor: RichTitleRunDraft | null = null;
 
    get tipsHost(): string | null {
       const shown: string[] = [];
@@ -119,11 +136,37 @@ export class RichTitleRunPane {
          shown.push("leadingDriver");
       }
 
-      if(!this.isInfo && showsDriver(this.run)) {
+      if(this.driverShown) {
          shown.push("driver");
       }
 
       return shown.includes(this.tipsField) ? this.tipsField : shown[0] || null;
+   }
+
+   get driverShown(): boolean {
+      return driverFieldShown(this.run, this.driverOpenedFor === this.run);
+   }
+
+   get driverUsersText(): string {
+      const users = driverUsers(this.run);
+
+      return users.length > 0 ? "_#(js:Used by:) " + users.join(", ") :
+         "_#(js:Highlight rules, Hide when missing and Auto symbols read this number.)";
+   }
+
+   get hideText(): string {
+      return hideLabel(this.run);
+   }
+
+   get polarityNote(): boolean {
+      return isUneditedPair(this.run);
+   }
+
+   openDriver(): void {
+      this.driverOpenedFor = this.run;
+      // the button goes with its line, so the field it reveals takes focus
+      afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>(
+         "#rich-title-driver input")?.focus(), { injector: this.injector });
    }
 
    toggleTips(field: string): void {
@@ -132,7 +175,6 @@ export class RichTitleRunPane {
    }
    @ViewChild("valueBox") valueBox: DynamicComboBox;
    @ViewChild("driverBox") driverBox: DynamicComboBox;
-   readonly showsDriver = showsDriver;
    readonly showsLeadingDriver = showsLeadingDriver;
    // the run whose dot the cap refused
    private dotBlocked: RichTitleRunDraft = null;
@@ -152,10 +194,10 @@ export class RichTitleRunPane {
          cellInk(this.cell, this.tones, this.dark, this.titleInk);
    }
 
-   // what an empty Driver does; a symbol has no value to fall back on, only a bound series
-   get driverNote(): string {
+   // what an empty Driver does to a symbol: no value to fall back on, only a bound series
+   get driverNote(): string | null {
       if(this.run.type !== "symbol") {
-         return "_#(js:Empty means the value.)";
+         return null;
       }
 
       return this.run.hideWhenEmpty && !isSeriesColor(this.run.foreground) ?
@@ -343,7 +385,7 @@ export class RichTitleRunPane {
       const box = this.run?.type === "symbol" ? this.driverBox : this.valueBox;
       const input: HTMLElement = box?.textInput?.nativeElement;
 
-      // a symbol with a fixed shape and no rules shows no driver
+      // an info symbol shows no driver
       (input ?? this.host.nativeElement.querySelector<HTMLElement>("#rich-title-shape"))?.focus();
    }
 
@@ -359,6 +401,8 @@ export class RichTitleRunPane {
 
    setDriver(driver: string): void {
       this.run.driver = driver == null || driver.trim() === "" ? null : driver;
+      // a cleared field stays until another run is selected
+      this.driverOpenedFor = this.run;
       this.changed.emit();
    }
 

@@ -23,7 +23,7 @@ import {
    insertDirectionSymbol, insertStateBadge,
    isUneditedPair, moveRule, renameRule, replaceWithPair, RICH_TITLE_RULE_CAP, ruleDisplayName,
    seedPair,
-   setPolarity, showsDriver, showsLeadingDriver, useDirectionSymbol
+   setPolarity, showsLeadingDriver, useDirectionSymbol
 } from "./rich-title-rule-ops";
 
 const SEEDED_PAIR = [{"name":"Better","conditions":[{"jsonType":"condition","field":{"classType":"ColumnRef","name":"Driver","view":"Driver","dataType":"double","dataRefModel":{"classType":"AttributeRef","name":"Driver","attribute":"Driver","view":"Driver","dataType":"double"}},"operation":4,"values":[{"value":0,"type":"VALUE"}],"level":0,"equal":false,"negated":false}],"foreground":"tone:good","background":"tone:good","font":null},
@@ -153,65 +153,6 @@ describe("rich title rule ops", () => {
       expect(r.highlights.map(h => h.name)).toEqual(["b", "z", "c"]);
       deleteRule(r, 1);
       expect(r.highlights.map(h => h.name)).toEqual(["b", "c"]);
-   });
-
-   it("driverVisibilityFollowsTheTable", () => {
-      const rule = seedPair("HIGHER_BETTER")[0];
-
-      const text = run("text");
-      expect(showsDriver(text)).toBe(false);
-      text.highlights = [rule];
-      expect(showsDriver(text)).toBe(true);
-      text.highlights = [];
-      text.hideWhenEmpty = true;
-      expect(showsDriver(text)).toBe(true);
-
-      const symbol = run("symbol");
-      expect(showsDriver(symbol)).toBe(true);
-      symbol.shape = "UP";
-      expect(showsDriver(symbol)).toBe(false);
-      symbol.highlights = [rule];
-      expect(showsDriver(symbol)).toBe(true);
-      symbol.highlights = null;
-      symbol.hideWhenEmpty = true;
-      expect(showsDriver(symbol)).toBe(true);
-
-      const badge = run("badge");
-      expect(showsDriver(badge)).toBe(true);
-      badge.shape = "UP";
-      expect(showsDriver(badge)).toBe(false);
-      badge.highlights = [rule];
-      expect(showsDriver(badge)).toBe(true);
-      badge.highlights = null;
-      badge.hideWhenEmpty = true;
-      expect(showsDriver(badge)).toBe(true);
-   });
-
-   it("aRuleWithoutAConditionDoesNotShowTheDriver", () => {
-      const empty = (): RichTitleRuleDraft => ({
-         name: "a", conditions: [], foreground: "#ff0000", background: null, font: null
-      });
-      const withCondition = seedPair("HIGHER_BETTER")[0];
-
-      const text = run("text");
-      text.highlights = [empty()];
-      expect(showsDriver(text)).toBe(false);
-      text.highlights = [empty(), withCondition];
-      expect(showsDriver(text)).toBe(true);
-
-      const symbol = run("symbol");
-      symbol.shape = "UP";
-      symbol.highlights = [empty()];
-      expect(showsDriver(symbol)).toBe(false);
-      symbol.highlights = [withCondition];
-      expect(showsDriver(symbol)).toBe(true);
-
-      const badge = run("badge");
-      badge.shape = "UP";
-      badge.highlights = [empty()];
-      expect(showsDriver(badge)).toBe(false);
-      badge.highlights = [withCondition];
-      expect(showsDriver(badge)).toBe(true);
    });
 
    it("showsLeadingDriverIsABadgeWithAutoShape", () => {
@@ -509,6 +450,12 @@ describe("driver helpers", () => {
       expect(driverFieldShown(r, true)).toBe(true);
       r.driver = "=x";
       expect(driverFieldShown(r, false)).toBe(true);
+   });
+
+   it("driverFieldShownTreatsABlankDriverAsUnset", () => {
+      const r = run("text");
+      r.driver = "  ";
+      expect(driverFieldShown(r, false)).toBe(false);
    });
 
    it("driverUsersListsAutoShape", () => {

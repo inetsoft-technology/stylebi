@@ -449,7 +449,7 @@ describe("RichTitleRunPane", () => {
       symbolRun();
       expect(labels()).toEqual([
          "_#(js:Type)", "_#(js:Shape)", "_#(js:Size)", "_#(js:richTitle.driver)",
-         "_#(js:Hide when empty)", "_#(js:Column)", "_#(js:Start a new line)"
+         "_#(js:Hide when the Driver is missing)", "_#(js:Column)", "_#(js:Start a new line)"
       ]);
       const shape = select("rich-title-shape");
       expect(Array.from(shape.options).map(o => o.value))
@@ -465,24 +465,214 @@ describe("RichTitleRunPane", () => {
       expect(changed).toBe(1);
    });
 
-   it("the symbol driver shows only for auto and survives hiding", () => {
+   function driverField(): HTMLElement {
+      return comp.nativeElement.querySelector("#rich-title-driver");
+   }
+
+   function driverLine(): HTMLElement {
+      return comp.nativeElement.querySelector("#rich-title-driver-line");
+   }
+
+   function driverUsersLine(): HTMLElement {
+      return comp.nativeElement.querySelector("#rich-title-driver-users");
+   }
+
+   function hideLabelText(): string {
+      return select("rich-title-hide-empty").labels[0].textContent.trim();
+   }
+
+   it("aTextRunShowsTheDriverAsOneLine", () => {
+      create();
+      document.body.appendChild(comp.nativeElement);
+      expect(driverField()).toBeNull();
+      expect(driverLine().textContent).toContain("_#(js:Driver: the value)");
+      const open: HTMLButtonElement = comp.nativeElement.querySelector("#rich-title-driver-open");
+      expect(open.getAttribute("type")).toBe("button");
+      expect(open.textContent.trim()).toBe("_#(js:Use a different number)");
+      expect(driverLine().contains(open)).toBe(true);
+      const stored = pane.run.driver;
+      open.click();
+      comp.detectChanges();
+      expect(driverField()).not.toBeNull();
+      expect(driverLine()).toBeNull();
+      expect(document.activeElement).toBe(driverField().querySelector("input"));
+      // opening changes nothing the title saves
+      expect(pane.run.driver).toBe(stored);
+      expect(changed).toBe(0);
+      comp.nativeElement.remove();
+   });
+
+   it("aTextRunWithADriverShowsTheField", () => {
+      create(d => d.cells[0].runs[0].driver = "=x");
+      expect(driverField()).not.toBeNull();
+      expect(driverLine()).toBeNull();
+   });
+
+   it("clearingTheDriverKeepsTheField", () => {
+      create(d => d.cells[0].runs[0].driver = "[x]");
+      comp.debugElement.query(By.css("#rich-title-driver")).componentInstance.valueChange.emit("");
+      comp.detectChanges();
+      expect(pane.run.driver).toBeNull();
+      expect(driverField()).not.toBeNull();
+      expect(driverLine()).toBeNull();
+      pane.cell = draft.cells[1];
+      pane.run = draft.cells[1].runs[0];
+      comp.detectChanges();
+      expect(driverLine()).not.toBeNull();
+   });
+
+   it("tickingHideKeepsTheDriverInPlace", () => {
+      create();
+      const hide = "_#(js:Hide when the value is missing)";
+      expect(labels()).toContain(hide);
+      const above = (): string[] => labels().slice(0, labels().indexOf(hide));
+      const before = above();
+      check("rich-title-hide-empty", true);
+      expect(above()).toEqual(before);
+      expect(driverLine()).not.toBeNull();
+      expect(driverField()).toBeNull();
+      expect(hideLabelText()).toBe(hide);
+      pane.run.highlights = seedPair("HIGHER_BETTER");
+      comp.detectChanges();
+      expect(above()).toEqual(before);
+      expect(driverLine()).not.toBeNull();
+   });
+
+   it("theOpenedDriverBelongsToOneRun", () => {
+      create();
+      comp.nativeElement.querySelector("#rich-title-driver-open").click();
+      comp.detectChanges();
+      expect(driverField()).not.toBeNull();
+      pane.cell = draft.cells[1];
+      pane.run = draft.cells[1].runs[0];
+      comp.detectChanges();
+      expect(driverLine()).not.toBeNull();
+      expect(driverField()).toBeNull();
+   });
+
+   it("selectingAnotherRunClosesTheOpenedDriver", () => {
+      create();
+      comp.nativeElement.querySelector("#rich-title-driver-open").click();
+      comp.detectChanges();
+      expect(driverField()).not.toBeNull();
+      pane.cell = draft.cells[1];
+      pane.run = draft.cells[1].runs[0];
+      comp.detectChanges();
+      pane.cell = draft.cells[0];
+      pane.run = draft.cells[0].runs[0];
+      comp.detectChanges();
+      expect(pane.run.driver ?? null).toBeNull();
+      expect(driverLine()).not.toBeNull();
+      expect(driverField()).toBeNull();
+      // the same run again keeps it open
+      comp.nativeElement.querySelector("#rich-title-driver-open").click();
+      comp.detectChanges();
+      pane.run = draft.cells[0].runs[0];
+      comp.detectChanges();
+      expect(driverField()).not.toBeNull();
+   });
+
+   it("symbolsAndBadgesAlwaysShowTheDriver", () => {
       symbolRun();
       pane.run.driver = "[x]";
       choose("rich-title-shape", "UP");
-      expect(comp.nativeElement.querySelector("#rich-title-driver")).toBeNull();
-      expect(labels()).not.toContain("_#(js:richTitle.driver)");
+      expect(pane.run.highlights).toBeFalsy();
+      expect(pane.run.hideWhenEmpty).toBeFalsy();
+      expect(driverField()).not.toBeNull();
+      expect(driverLine()).toBeNull();
       expect(pane.run.driver).toBe("[x]");
       choose("rich-title-shape", "AUTO");
-      expect(comp.nativeElement.querySelector("#rich-title-driver")).not.toBeNull();
+      expect(driverField()).not.toBeNull();
       expect(pane.run.driver).toBe("[x]");
+
+      badgeRun();
+      expect(select("rich-title-leading").value).toBe("NONE");
+      expect(driverField()).not.toBeNull();
+      expect(driverLine()).toBeNull();
+      badgeRun("AUTO");
+      pane.run.driver = "[x]";
+      choose("rich-title-leading", "NONE");
+      expect(driverField()).not.toBeNull();
+      expect(pane.run.driver).toBe("[x]");
+      choose("rich-title-leading", "AUTO");
+      expect(driverField()).not.toBeNull();
+      expect(pane.run.driver).toBe("[x]");
+
+      symbolRun();
+      choose("rich-title-shape", "INFO");
+      expect(driverField()).toBeNull();
+      expect(driverLine()).toBeNull();
+      expect(driverUsersLine()).toBeNull();
+   });
+
+   it("usedByNamesTheCurrentReaders", () => {
+      symbolRun();
+      expect(driverUsersLine().textContent.trim()).toBe("_#(js:Used by:) _#(js:Auto shape)");
+      expect(driverUsersLine().classList).toContain("rich-title-why");
+      create();
+      expect(driverUsersLine().textContent.trim())
+         .toBe("_#(js:Highlight rules, Hide when missing and Auto symbols read this number.)");
+      // under the one-line Driver, above Hide
+      expect(driverLine().nextElementSibling).toBe(driverUsersLine());
+      expect(driverUsersLine().nextElementSibling)
+         .toBe(select("rich-title-hide-empty").closest(".form-check"));
+   });
+
+   it("hideLabelFollowsTheSeries", () => {
+      symbolRun();
+      check("rich-title-hide-empty", true);
+      expect(hideLabelText()).toBe("_#(js:Hide when the Driver is missing)");
+      expect(driverUsersLine().textContent).toContain("_#(js:Hide when missing)");
+      expect(comp.nativeElement.textContent).toContain("_#(js:Empty hides the symbol.)");
+      pane.run.foreground = "series:f=Region;v=East";
+      comp.detectChanges();
+      expect(hideLabelText()).toBe("_#(js:Hide when its series isn't in the chart)");
+      expect(driverUsersLine().textContent).not.toContain("_#(js:Hide when missing)");
+      expect(comp.nativeElement.textContent).toContain("_#(js:Empty means no change.)");
+      expect(comp.nativeElement.textContent).not.toContain("_#(js:Empty hides the symbol.)");
+      check("rich-title-hide-empty", false);
+      pane.run.foreground = null;
+      comp.detectChanges();
+      expect(comp.nativeElement.textContent).toContain("_#(js:Empty means no change.)");
+   });
+
+   it("polarityNoteOnlyForTheSeededPair", async () => {
+      const note = (): HTMLElement => comp.nativeElement.querySelector("#rich-title-polarity-note");
+      badgeRun();
+      expect(note()).toBeNull();
+      choose("rich-title-polarity", "HIGHER_BETTER");
+      expect(note().textContent.trim())
+         .toBe("_#(js:Sets up the Better and Worse rules under Highlight.)");
+      expect(note().classList).toContain("rich-title-why");
+      expect(kidsOf("rich-title-polarity").contains(note())).toBe(true);
+      badgeRun();
+      edited(pane.run);
+      vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("no");
+      choose("rich-title-polarity", "HIGHER_WORSE");
+      await comp.whenStable();
+      comp.detectChanges();
+      expect(pane.run.polarity).toBe("HIGHER_WORSE");
+      expect(note()).toBeNull();
+   });
+
+   it("placeholdersShowTheFallback", () => {
+      const placeholder = (id: string): string =>
+         comp.nativeElement.querySelector(`#${id} input`).placeholder;
+      badgeRun("AUTO");
+      expect(placeholder("rich-title-leading-driver")).toBe("_#(js:Empty: the Driver)");
+      expect(placeholder("rich-title-driver")).toBe("_#(js:Empty: the value)");
+      expect(comp.nativeElement.textContent).not.toContain("_#(js:Empty means the value.)");
+      symbolRun();
+      expect(placeholder("rich-title-driver")).toBe("");
    });
 
    it("a badge shows its fields in order", () => {
       badgeRun();
       expect(labels()).toEqual([
          "_#(js:Type)", "_#(js:Value)", "_#(js:If the value is missing, show)", "_#(js:Format)",
-         "_#(js:Font)", "_#(js:Shape)", "_#(js:Hide when empty)", "_#(js:Polarity)",
-         "_#(js:Column)", "_#(js:Start a new line)", "_#(js:Show state word)"
+         "_#(js:Font)", "_#(js:Shape)", "_#(js:richTitle.driver)",
+         "_#(js:Hide when the value is missing)", "_#(js:Polarity)", "_#(js:Column)",
+         "_#(js:Start a new line)", "_#(js:Show state word)"
       ]);
       const leading = select("rich-title-leading");
       expect(Array.from(leading.options).map(o => o.value))
@@ -497,33 +687,6 @@ describe("RichTitleRunPane", () => {
       expect(pane.run.shape).toBe("UP");
       choose("rich-title-leading", "NONE");
       expect(pane.run.shape).toBeNull();
-   });
-
-   it("the badge driver shows only for an auto leading symbol", () => {
-      badgeRun();
-      expect(comp.nativeElement.querySelector("#rich-title-driver")).toBeNull();
-      choose("rich-title-leading", "AUTO");
-      expect(comp.nativeElement.querySelector("#rich-title-driver")).not.toBeNull();
-      expect(labels()).toEqual([
-         "_#(js:Type)", "_#(js:Value)", "_#(js:If the value is missing, show)", "_#(js:Format)",
-         "_#(js:Font)", "_#(js:Shape)", "_#(js:Follows)", "_#(js:richTitle.driver)",
-         "_#(js:Hide when empty)", "_#(js:Polarity)", "_#(js:Column)", "_#(js:Start a new line)",
-         "_#(js:Show state word)"
-      ]);
-      expect(comp.nativeElement.textContent).toContain("_#(js:Empty means the value.)");
-      choose("rich-title-leading", "DOT");
-      expect(comp.nativeElement.querySelector("#rich-title-driver")).toBeNull();
-   });
-
-   it("the badge driver survives leading symbol auto, none, auto", () => {
-      badgeRun("AUTO");
-      pane.run.driver = "[x]";
-      choose("rich-title-leading", "NONE");
-      expect(comp.nativeElement.querySelector("#rich-title-driver")).toBeNull();
-      expect(pane.run.driver).toBe("[x]");
-      choose("rich-title-leading", "AUTO");
-      expect(comp.nativeElement.querySelector("#rich-title-driver")).not.toBeNull();
-      expect(pane.run.driver).toBe("[x]");
    });
 
    it("a badge sets both colours at once", () => {
@@ -682,9 +845,9 @@ describe("RichTitleRunPane", () => {
       comp.nativeElement.remove();
    });
 
-   it("focusValue focuses the shape of a symbol that shows no driver", () => {
+   it("focusValue focuses the shape of an info symbol, which shows no driver", () => {
       symbolRun();
-      pane.run.shape = "UP";
+      pane.run.shape = "INFO";
       comp.detectChanges();
       document.body.appendChild(comp.nativeElement);
       expect(comp.nativeElement.querySelector("#rich-title-driver")).toBeNull();
@@ -748,7 +911,7 @@ describe("RichTitleRunPane", () => {
       };
       const twice = (text: string) => [text, text];
 
-      create(d => d.cells[0].runs[0].hideWhenEmpty = true);
+      create(d => d.cells[0].runs[0].driver = "[x]");
       expect(comboHover("rich-title-driver")).toEqual(twice("_#(js:The number that highlight rules, Hide when empty and Auto symbols check, so the run can react to a value it doesn't show.)"));
       expect(hover("rich-title-null-text")).toEqual(twice("_#(js:Shown in place of a missing value. Leave blank to show a dash.)"));
       expect(hover("rich-title-value-run")).toEqual(twice("_#(js:For a key number. In a narrow Fill column, text after this run is cut first. Then the run shrinks, but not below the title font size, and a number of 1,000 or more takes a short form such as 4.82M.)"));
@@ -779,11 +942,17 @@ describe("RichTitleRunPane", () => {
    });
 
    it("hideWhenEmptyOnEveryKind", () => {
-      for(const make of [() => create(), symbolRun, () => badgeRun()]) {
+      const value = "_#(js:Hide when the value is missing)";
+      const driver = "_#(js:Hide when the Driver is missing)";
+      const kinds: [() => void, string][] = [
+         [() => create(), value], [symbolRun, driver], [() => badgeRun(), value]
+      ];
+
+      for(const [make, label] of kinds) {
          make();
          const box: HTMLInputElement = comp.nativeElement.querySelector("#rich-title-hide-empty");
          expect(box.checked).toBe(false);
-         expect(box.labels[0].textContent.trim()).toBe("_#(js:Hide when empty)");
+         expect(box.labels[0].textContent.trim()).toBe(label);
          const before = changed;
          check("rich-title-hide-empty", true);
          expect(pane.run.hideWhenEmpty).toBe(true);
@@ -791,46 +960,6 @@ describe("RichTitleRunPane", () => {
          expect(pane.run.hideWhenEmpty).toBe(false);
          expect(changed).toBe(before + 2);
       }
-   });
-
-   it("theDriverFieldFollowsTheTable", () => {
-      create();
-      expect(comp.nativeElement.querySelector("#rich-title-driver")).toBeNull();
-      check("rich-title-hide-empty", true);
-      expect(comp.nativeElement.querySelector("#rich-title-driver")).not.toBeNull();
-      expect(comp.nativeElement.textContent).toContain("_#(js:Empty means the value.)");
-      check("rich-title-hide-empty", false);
-      expect(comp.nativeElement.querySelector("#rich-title-driver")).toBeNull();
-      pane.run.driver = "[x]";
-      edited(pane.run);
-      comp.detectChanges();
-      expect(comp.nativeElement.querySelector("#rich-title-driver")).toBeNull();
-      pane.run.highlights = seedPair("HIGHER_BETTER");
-      comp.detectChanges();
-      expect(comp.nativeElement.querySelector("#rich-title-driver")).not.toBeNull();
-      expect(pane.run.driver).toBe("[x]");
-      symbolRun();
-      expect(comp.nativeElement.textContent).toContain("_#(js:Empty means no change.)");
-      choose("rich-title-shape", "UP");
-      expect(comp.nativeElement.querySelector("#rich-title-driver")).toBeNull();
-      check("rich-title-hide-empty", true);
-      expect(comp.nativeElement.querySelector("#rich-title-driver")).not.toBeNull();
-      expect(comp.nativeElement.textContent).toContain("_#(js:Empty hides the symbol.)");
-      expect(comp.nativeElement.textContent).not.toContain("_#(js:Empty means no change.)");
-   });
-
-   it("an empty Driver hides a symbol unless its series decides", () => {
-      symbolRun();
-      check("rich-title-hide-empty", true);
-      expect(comp.nativeElement.textContent).toContain("_#(js:Empty hides the symbol.)");
-      pane.run.foreground = "series:f=Region;v=East";
-      comp.detectChanges();
-      expect(comp.nativeElement.textContent).toContain("_#(js:Empty means no change.)");
-      expect(comp.nativeElement.textContent).not.toContain("_#(js:Empty hides the symbol.)");
-      check("rich-title-hide-empty", false);
-      pane.run.foreground = null;
-      comp.detectChanges();
-      expect(comp.nativeElement.textContent).toContain("_#(js:Empty means no change.)");
    });
 
    it("onlyABadgeHasPolarityAndStateWord", () => {
