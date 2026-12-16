@@ -130,6 +130,21 @@ class ModernizeDialogServiceTest {
    }
 
    @Test
+   void modelPreselectsTheSheetsOwnMarkElseTheOrgs() throws Exception {
+      assertFalse(service.getModel("rid", principal).isDark(), "unmarked in a light org");
+
+      SreeEnv.setProperty("viewsheet.darkMode", "true");
+      assertTrue(service.getModel("rid", principal).isDark(), "unmarked in a dark org");
+
+      viewsheet.getVSAssemblyInfo().setVizMark(VizMark.MODERN_LIGHT);
+      assertFalse(service.getModel("rid", principal).isDark(), "own light mark in a dark org");
+
+      SreeEnv.setProperty("viewsheet.darkMode", "false");
+      viewsheet.getVSAssemblyInfo().setVizMark(VizMark.MODERN_DARK);
+      assertTrue(service.getModel("rid", principal).isDark(), "own dark mark in a light org");
+   }
+
+   @Test
    void suggestedNameSkipsNamesTheSaveValidatorReportsTaken() throws Exception {
       when(saveService.validateSaveViewSheet(anyString(), argThat(
          m -> m != null && "Sales (modern)".equals(m.getName())), nullable(Principal.class)))

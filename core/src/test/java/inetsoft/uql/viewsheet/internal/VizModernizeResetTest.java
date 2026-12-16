@@ -21,6 +21,7 @@ import inetsoft.report.StyleConstants;
 import inetsoft.report.StyleFont;
 import inetsoft.report.TableDataPath;
 import inetsoft.report.composition.graph.ChartFormatDefaults;
+import inetsoft.report.internal.graph.ChartCreationDefaults;
 import inetsoft.sree.SreeEnv;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
@@ -303,6 +304,23 @@ class VizModernizeResetTest {
 
       for(VSAssemblyInfo info : ownContent(vs)) {
          assertEquals(VizMark.MODERN_DARK, info.getVizMark(), info.getName());
+      }
+   }
+
+   @Test
+   void resetTakesTheChosenMarkOverTheSheetsOwn() {
+      gateOn();
+      Viewsheet vs = new Viewsheet();
+      TextVSAssemblyInfo legacy = addText(vs, "Text1");
+      legacy.setVizMark(null);
+      addTable(vs, "Table1");
+      vs.getVSAssemblyInfo().setVizMark(VizMark.MODERN_DARK);
+
+      VizModernizeUtil.resetToModern(vs, VizMark.MODERN_LIGHT,
+                                     info -> ChartCreationDefaults.SourceOrder.NONE);
+
+      for(VSAssemblyInfo info : ownContent(vs)) {
+         assertEquals(VizMark.MODERN_LIGHT, info.getVizMark(), info.getName());
       }
    }
 

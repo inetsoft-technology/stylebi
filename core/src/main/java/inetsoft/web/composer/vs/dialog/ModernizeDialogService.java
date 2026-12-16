@@ -25,6 +25,7 @@ import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.internal.ScriptFormattingScanner;
+import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.uql.viewsheet.internal.VizModernizeUtil;
 import inetsoft.util.Catalog;
 import inetsoft.web.composer.model.vs.*;
@@ -59,6 +60,8 @@ public class ModernizeDialogService {
       model.setParentId(parentId(entry));
       model.setEmbedsDashboards(embedsDashboards(vs));
       model.setScriptWarning(scriptWarning(scan(vs), catalog));
+      VizMark own = vs.getVSAssemblyInfo() == null ? null : vs.getVSAssemblyInfo().getVizMark();
+      model.setDark((own != null ? own : VizMark.fromGate()) == VizMark.MODERN_DARK);
 
       if(entry != null) {
          String parentId = model.getParentId();

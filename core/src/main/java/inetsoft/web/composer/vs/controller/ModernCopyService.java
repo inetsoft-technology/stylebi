@@ -74,9 +74,13 @@ public class ModernCopyService {
       this.composerViewsheetService = composerViewsheetService;
    }
 
+   /**
+    * @param dark the author's light or dark choice, or null for the sheet's own mark, else the
+    *             org's.
+    */
    @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
    @ClusterWriteMethod
-   public Void createModernCopy(@ClusterProxyKey String runtimeId, String name,
+   public Void createModernCopy(@ClusterProxyKey String runtimeId, String name, Boolean dark,
                                 Principal principal, CommandDispatcher dispatcher, String linkUri)
       throws Exception
    {
@@ -147,9 +151,11 @@ public class ModernCopyService {
       try {
          // the save copies the saver's bookmarks of the original
          assetRepository.clearVSBookmark(copy);
+         // no choice keeps the sheet's own mark, else the gate's
+         VizMark mark = dark == null ? null : VizModernizeUtil.chosenMark(dark);
          VizModernizeUtil.resetToModern(
-            vs, info -> new ChartSourceOrder(rvs.getViewsheetSandbox().orElse(null),
-                                             info.getSourceInfo()));
+            vs, mark, info -> new ChartSourceOrder(rvs.getViewsheetSandbox().orElse(null),
+                                                   info.getSourceInfo()));
          vs.getViewsheetInfo().setModernCopyOf(original.toIdentifier());
          // the save comes before any composer draw, so the counts the reset asked for go first
          countLegends(rvs, vs);

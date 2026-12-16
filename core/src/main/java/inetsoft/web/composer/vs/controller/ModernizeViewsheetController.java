@@ -17,6 +17,7 @@
  */
 package inetsoft.web.composer.vs.controller;
 
+import inetsoft.web.composer.vs.event.ModernizeViewsheetEvent;
 import inetsoft.web.composer.vs.event.SwitchVizMarkEvent;
 import inetsoft.web.viewsheet.*;
 import inetsoft.web.viewsheet.model.RuntimeViewsheetRef;
@@ -47,11 +48,13 @@ public class ModernizeViewsheetController {
    @LoadingMask
    @HandleAssetExceptions
    @MessageMapping("composer/viewsheet/modernize")
-   public void modernize(Principal principal, CommandDispatcher commandDispatcher,
+   public void modernize(@Payload(required = false) ModernizeViewsheetEvent event,
+                         Principal principal, CommandDispatcher commandDispatcher,
                          @LinkUri String linkUri)
       throws Exception
    {
-      modernizeViewsheetService.modernize(runtimeViewsheetRef.getRuntimeId(), principal,
+      modernizeViewsheetService.modernize(runtimeViewsheetRef.getRuntimeId(),
+                                         event == null ? null : event.getDark(), principal,
                                          commandDispatcher, linkUri);
    }
 

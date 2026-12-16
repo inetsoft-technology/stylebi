@@ -74,10 +74,30 @@ public final class VizModernizeUtil {
     * on. Callers still gate explicitly - this is a floor, not the policy.
     */
    public static int modernize(Viewsheet vs) {
-      VizMark mark = VizMark.fromGate();
+      return modernize(vs, VizMark.fromGate());
+   }
+
+   /**
+    * As above, with the mark the author chose. A no-op returning 0 when the mark is null.
+    */
+   public static int modernize(Viewsheet vs, VizMark mark) {
       // unmarked(), not applyMark()'s differing predicate: an already-marked sibling (e.g. dark)
       // must survive a light-gated modernize untouched, which "differs from target mark" would not
       return mark == null ? 0 : moveMark(vs, mark, unmarked(vs));
+   }
+
+   /**
+    * The mark for the author's light or dark choice in the Modernize dialog: the gate's when there
+    * is no choice, and null, so nothing is modernized, when the gate is off.
+    */
+   public static VizMark chosenMark(Boolean dark) {
+      VizMark gate = VizMark.fromGate();
+
+      if(gate == null || dark == null) {
+         return gate;
+      }
+
+      return dark ? VizMark.MODERN_DARK : VizMark.MODERN_LIGHT;
    }
 
    /**
@@ -132,8 +152,19 @@ public final class VizModernizeUtil {
    public static int resetToModern(
       Viewsheet vs, Function<ChartVSAssemblyInfo, ChartCreationDefaults.SourceOrder> orders)
    {
+      return resetToModern(vs, null, orders);
+   }
+
+   /**
+    * As above, under the mark the author chose; a null mark falls back to the sheet's, then the
+    * gate's.
+    */
+   public static int resetToModern(
+      Viewsheet vs, VizMark chosen,
+      Function<ChartVSAssemblyInfo, ChartCreationDefaults.SourceOrder> orders)
+   {
       VizMark mark = vs.getVSAssemblyInfo() == null ? null : vs.getVSAssemblyInfo().getVizMark();
-      mark = mark != null ? mark : VizMark.fromGate();
+      mark = chosen != null ? chosen : mark != null ? mark : VizMark.fromGate();
 
       if(mark == null) {
          return 0;
