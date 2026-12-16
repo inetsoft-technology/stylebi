@@ -97,6 +97,22 @@ class SuffixTemplateTest {
       assertTrue(url.contains("x=1") && url.contains("x=2"));
    }
 
+   @Test
+   void splitParameterIsRepeatedOncePerValue() {
+      SuffixTemplate t = new SuffixTemplate("/x?a={A?,:name1,name2,...}&b={B?}");
+      t.setVariable("A", "one,two");
+      t.setVariable("B", "x,y");
+      assertEquals("/x?a=one&a=two&b=x%2Cy", t.build());
+   }
+
+   @Test
+   void splitParameterIgnoresSpacesAndEmptyValues() {
+      SuffixTemplate t = new SuffixTemplate("/x?a={A?,}&b={B?}");
+      t.setVariable("A", " one, two,, ,three, ");
+      t.setVariable("B", "1");
+      assertEquals("/x?a=one&a=two&a=three&b=1", t.build());
+   }
+
    private static int count(String s, String sub) {
       int n = 0;
 
