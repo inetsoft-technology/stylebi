@@ -95,7 +95,24 @@ public class VSTableMaxModeService {
                                                                         linkUri);
 
       tableAssembly.setLastStartRow(0);
-      coreLifecycleService.refreshViewsheet(rvs, rvs.getID(), linkUri, event.width(), event.height(), false,
+      int width = event.width();
+      int height = event.height();
+      Object appliedScale = rvs.getProperty("viewsheet.appliedScale");
+      ViewsheetInfo vsinfo = rvs.getViewsheet().getViewsheetInfo();
+
+      // the refresh clears the runtime column widths and row heights that scale to screen
+      // wrote, and it only scales again for a non-zero size. enlarge sends 0 and restore sends
+      // the container size, so re-scale with the size the viewsheet was scaled with, as the
+      // other refreshes of a scaled viewsheet do.
+      if(appliedScale instanceof Dimension && vsinfo != null && vsinfo.isScaleToScreen() &&
+         (rvs.isViewer() || rvs.isPreview()) && ((Dimension) appliedScale).width > 0 &&
+         ((Dimension) appliedScale).height > 0)
+      {
+         width = ((Dimension) appliedScale).width;
+         height = ((Dimension) appliedScale).height;
+      }
+
+      coreLifecycleService.refreshViewsheet(rvs, rvs.getID(), linkUri, width, height, false,
                                             null, false, dispatcher, false, false, true, clist,
                                             null, null, false, false, false, true);
       return null;
