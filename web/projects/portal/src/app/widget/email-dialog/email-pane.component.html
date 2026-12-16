@@ -21,12 +21,12 @@
       <div class="row shell-form-row--field">
         <div class="col form-floating" [class.pr-0]="securityEnabled">
           <input type="text" class="form-control" formControlName="toAddress"
-            placeholder="_#(To)" [class.is-invalid]="!form.controls['toAddress'].valid"
+            placeholder="_#(To)"
+            [class.is-invalid]="showToInvalid"
             [ngbTypeahead]="addressSearch"
             defaultFocus [autoSelect]="false"/>
           <label>_#(To)</label>
-          @if (form.controls['toAddress'].errors
-            && form.controls['toAddress'].errors['required']) {
+          @if (showToRequired) {
             <span class="invalid-feedback">
               _#(viewer.mailto.invalidToAddress)
             </span>

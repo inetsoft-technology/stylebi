@@ -89,7 +89,9 @@
   .file-format-pane__reason {
     font-size: 12px;
     font-weight: 400;
-    line-height: 1.4;
+    // whole pixels (not 1.4 = 16.8px): a fractional height puts every row below it on a
+    // fractional y, where the checkbox ring and the label's capitals round apart by 1px
+    line-height: 17px;
     letter-spacing: 0;
     text-transform: none;
     color: var(--inet-text-muted-color);
