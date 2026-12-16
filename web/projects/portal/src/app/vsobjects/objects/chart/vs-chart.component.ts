@@ -262,12 +262,32 @@ export class VSChart extends AbstractVSObject<VSChartModel>
    // gives up holding a Refresh's reveal for the chart areas, see chartAreaLoaded()
    private refreshHoldTimer: ReturnType<typeof setTimeout> = null;
    private static readonly REFRESH_HOLD_MS = 8000;
+   // True while the model of a maximize/restore loads: the old chart, stretched to the new size,
+   // stays on screen instead of a blank box with a spinner. The spinner only appears if the
+   // tiles are slow (MAX_SWITCH_SPINNER_MS).
+   maxModeSwitching: boolean = false;
+   private maxSwitchScale: {x: number, y: number} = null;
+   private maxSwitchTimer: ReturnType<typeof setTimeout> = null;
+   // the user just asked this chart to maximize or restore. The server then tells the chart it is
+   // reloading, as it does for a Refresh; that would empty the tiles and drop the old picture.
+   private maxToggleRequested: boolean = false;
+   // the chart shows its new picture of a maximize or restore without the entrance animation; it
+   // stays on until the animations of the new picture are over, since lifting it earlier would
+   // resume them
+   suppressEntrance: boolean = false;
+   private suppressEntranceTimer: ReturnType<typeof setTimeout> = null;
+   private static readonly SUPPRESS_ENTRANCE_MS = 3000;
+   private static readonly SUPPRESS_ENTRANCE_MAX_MS = 20000;
+   private maxToggleTimer: ReturnType<typeof setTimeout> = null;
+   private static readonly MAX_TOGGLE_WAIT_MS = 5000;
+   private static readonly MAX_SWITCH_SPINNER_MS = 600;
    // live value of each plot-resize slider while it is dragged; cleared when the model changes
    private sliderTickRatio: { horizontal?: number, vertical?: number } = {};
 
    @Input()
    set model(m: VSChartModel) {
       this.holdMaxBox(m);
+      this.beginMaxModeSwitch(this._model, m);
       this._model = m;
       // a new model carries the committed sizes, so the live slider values are stale
       this.sliderTickRatio = {};
@@ -855,7 +875,57 @@ export class VSChart extends AbstractVSObject<VSChartModel>
       }
    }
 
+   /**
+    * A maximize or restore brings a model of another size, and tiles for that size have to be
+    * generated. Keep the old picture on screen, stretched to the new size, rather than a blank
+    * box with a spinner, which makes the switch look slower than it is.
+    */
+   private beginMaxModeSwitch(old: VSChartModel, m: VSChartModel): void {
+      const oldFormat = old?.objectFormat;
+      const newFormat = m?.objectFormat;
+
+      if(!old || !m || old === m || !!old.maxMode === !!m.maxMode) {
+         return;
+      }
+
+      this.maxModeSwitching = true;
+      clearTimeout(this.maxSwitchTimer);
+      this.maxSwitchTimer = setTimeout(() => {
+         this.maxSwitchTimer = null;
+
+         if(this.maxModeSwitching) {
+            this.maxModeSwitching = false;
+            this.detectChanges();
+         }
+      }, VSChart.MAX_SWITCH_SPINNER_MS);
+
+      this.maxSwitchScale = oldFormat?.width > 0 && oldFormat?.height > 0 &&
+         newFormat?.width > 0 && newFormat?.height > 0 ?
+         {x: newFormat.width / oldFormat.width, y: newFormat.height / oldFormat.height} : null;
+   }
+
+   private markMaxToggleRequested(): void {
+      this.maxToggleRequested = true;
+      this.holdEntranceSuppressed(VSChart.SUPPRESS_ENTRANCE_MAX_MS);
+      clearTimeout(this.maxToggleTimer);
+      this.maxToggleTimer = setTimeout(() => {
+         this.maxToggleTimer = null;
+         this.maxToggleRequested = false;
+      }, VSChart.MAX_TOGGLE_WAIT_MS);
+   }
+
+   private holdEntranceSuppressed(ms: number): void {
+      this.suppressEntrance = true;
+      clearTimeout(this.suppressEntranceTimer);
+      this.suppressEntranceTimer = setTimeout(() => {
+         this.suppressEntranceTimer = null;
+         this.suppressEntrance = false;
+         this.detectChanges();
+      }, ms);
+   }
+
    openMaxMode(): void {
+      this.markMaxToggleRequested();
       // make sure dom is fully initialized so the max-size is correct.
       setTimeout(() => {
          this.measureMaxBox();
@@ -874,6 +944,7 @@ export class VSChart extends AbstractVSObject<VSChartModel>
    }
 
    closeMaxMode(): void {
+      this.markMaxToggleRequested();
       let chartEvent = new VSChartEvent(this.model, false, this.container);
       this.viewsheetClient.sendEvent(CHART_MAX_MODE_URL, chartEvent);
       this.maxModeChange.emit({assembly: this.model.absoluteName, maxMode: false});
@@ -1331,6 +1402,12 @@ export class VSChart extends AbstractVSObject<VSChartModel>
 
    ngOnDestroy(): void {
       super.ngOnDestroy();
+      clearTimeout(this.maxSwitchTimer);
+      this.maxSwitchTimer = null;
+      clearTimeout(this.maxToggleTimer);
+      this.maxToggleTimer = null;
+      clearTimeout(this.suppressEntranceTimer);
+      this.suppressEntranceTimer = null;
 
       if(this.chartAreasRetryTimer) {
          clearTimeout(this.chartAreasRetryTimer);
@@ -1495,6 +1572,11 @@ export class VSChart extends AbstractVSObject<VSChartModel>
          this.chartLoadingTimeout = null;
       }
 
+      clearTimeout(this.maxSwitchTimer);
+      this.maxSwitchTimer = null;
+      this.maxModeSwitching = false;
+      this.maxSwitchScale = null;
+
       if(this.chartLoading) {
          this.noChartData = this.emptyChart || this.model.noData;
          this.chartLoading = false;
@@ -1506,7 +1588,12 @@ export class VSChart extends AbstractVSObject<VSChartModel>
          // The new picture was injected while the chart was hidden behind its loading icon, so its
          // entrance animations ran unseen. Play them again now that it is shown. A chart that
          // loaded fast was never hidden and has already been seen animating.
-         if(refreshed && wasHidden) {
+         if(this.suppressEntrance) {
+            // the picture of a maximize or restore is shown without its animation; lift the
+            // suppression once any animation left in it has ended
+            this.holdEntranceSuppressed(VSChart.SUPPRESS_ENTRANCE_MS);
+         }
+         else if(refreshed && wasHidden) {
             this.chartArea?.restartAnimations();
          }
       }
@@ -1559,6 +1646,14 @@ export class VSChart extends AbstractVSObject<VSChartModel>
       // Sit above the border-div, which has z-index = model.objectFormat.zIndex in viewer mode.
       clone.style.zIndex = String((this.model?.objectFormat?.zIndex ?? 0) + 1);
       clone.style.visibility = "visible";
+
+      if(this.maxModeSwitching && this.maxSwitchScale) {
+         // the container takes the new size once the new model is rendered; stretch the old
+         // picture to it
+         clone.style.transformOrigin = "0 0";
+         clone.style.transform = `scale(${this.maxSwitchScale.x}, ${this.maxSwitchScale.y})`;
+      }
+
       // Canvases are blank after cloneNode; remove them (they're only selection overlays)
       Array.from(clone.querySelectorAll("canvas")).forEach((c: Element) => c.remove());
 
@@ -1646,6 +1741,11 @@ export class VSChart extends AbstractVSObject<VSChartModel>
    }
 
    processChartReloadingCommand(command: ChartReloadingCommand): void {
+      if(this.maxToggleRequested) {
+         // keep the old picture, see maxToggleRequested
+         return;
+      }
+
       this.reloadRequested = true;
       this.plotSeenOnArrival = false;
       this.chartArea?.clearTiles();

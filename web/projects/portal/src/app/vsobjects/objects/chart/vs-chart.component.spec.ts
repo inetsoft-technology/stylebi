@@ -263,6 +263,84 @@ describe("VSChart Tests", () => {
          expect(chartComponent.chartSnapshot).not.toBeNull();
       });
 
+      // the setter of a maxMode model renders (it asks for chart areas), so the switch is
+      // started directly with the old and the new model
+      function switchMaxMode(oldMax: boolean, newMax: boolean, oldW: number, newW: number): void {
+         const make = (maxMode: boolean, w: number) =>
+            ({ maxMode, objectFormat: { width: w, height: w * 0.75 } }) as any;
+         chartComponent.beginMaxModeSwitch(make(oldMax, oldW), make(newMax, newW));
+         chartComponent._model = make(newMax, newW);
+      }
+
+      it("should stretch the old chart to the new size and hold back the spinner on maximize", () => {
+         vi.useFakeTimers();
+         chartComponent.detectChanges = vi.fn();
+
+         try {
+            switchMaxMode(false, true, 400, 800);
+            chartComponent.captureChartSnapshot();
+
+            expect(chartComponent.maxModeSwitching).toBe(true);
+            expect(chartComponent.chartSnapshot.style.transform).toBe("scale(2, 2)");
+
+            // slow tiles: the spinner comes after a delay
+            vi.advanceTimersByTime(700);
+            expect(chartComponent.maxModeSwitching).toBe(false);
+         }
+         finally {
+            vi.useRealTimers();
+         }
+      });
+
+      it("should end the maximize state when loading is cleared", () => {
+         switchMaxMode(false, true, 400, 800);
+         expect(chartComponent.maxModeSwitching).toBe(true);
+
+         chartComponent.clearChartLoading();
+
+         expect(chartComponent.maxModeSwitching).toBe(false);
+         expect(chartComponent.maxSwitchTimer).toBeNull();
+      });
+
+      it("should keep its tiles and old picture when the server reloads the chart for its own maximize", () => {
+         const clearTiles = vi.fn();
+         chartComponent.chartArea = { clearTiles };
+         chartComponent.markMaxToggleRequested();
+
+         chartComponent.processChartReloadingCommand({});
+
+         expect(clearTiles).not.toHaveBeenCalled();
+         expect(chartComponent.reloadRequested).toBe(false);
+         clearTimeout(chartComponent.maxToggleTimer);
+      });
+
+      it("should show the picture of a maximize without the entrance animation, then lift it", () => {
+         vi.useFakeTimers();
+         chartComponent.detectChanges = vi.fn();
+
+         try {
+            chartComponent.markMaxToggleRequested();
+            expect(chartComponent.suppressEntrance).toBe(true);
+
+            chartComponent.chartLoading = true;
+            chartComponent.model = chartComponent.model ?? <any> { objectFormat: {}, noData: false };
+            chartComponent.clearChartLoading();
+            expect(chartComponent.suppressEntrance).toBe(true);
+
+            vi.advanceTimersByTime(3100);
+            expect(chartComponent.suppressEntrance).toBe(false);
+         }
+         finally {
+            vi.useRealTimers();
+         }
+      });
+
+      it("should not treat a model of the same mode as a switch", () => {
+         switchMaxMode(false, false, 400, 400);
+
+         expect(chartComponent.maxModeSwitching).toBe(false);
+      });
+
       it("should not keep the old chart visible after a user Refresh", () => {
          chartService.refreshGeneration = 1;
          setModel();
