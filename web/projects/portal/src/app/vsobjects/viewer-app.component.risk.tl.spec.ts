@@ -1210,6 +1210,26 @@ describe("ViewerAppComponent — onFullScreenChange()", () => {
       expect(emitted).toHaveLength(1);
       expect(emitted[0]).toBe(false);
    });
+
+   it("should not force a server refresh when the layout does not scale to the screen", async () => {
+      const { comp } = await renderComponent();
+      comp.scaleToScreen = false;
+      const resize = vi.spyOn(comp, "onViewerRootResize").mockImplementation(() => {});
+
+      fullScreenChangeSubject.next();
+
+      expect(resize).not.toHaveBeenCalled();
+   });
+
+   it("should force a resize refresh when the layout scales to the screen", async () => {
+      const { comp } = await renderComponent();
+      comp.scaleToScreen = true;
+      const resize = vi.spyOn(comp, "onViewerRootResize").mockImplementation(() => {});
+
+      fullScreenChangeSubject.next();
+
+      expect(resize).toHaveBeenCalledWith(true);
+   });
 });
 
 // ---------------------------------------------------------------------------
