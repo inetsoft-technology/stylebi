@@ -1832,7 +1832,10 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
    /**
     * Get the data min and max to build the exact long ticks from (bug #82941). A double column
     * (e.g. a DECIMAL(19,0) column read as BigDecimal) gets the exact ticks only when its data
-    * is whole and reaches 2^53, where the double grid repeats and skips values. The raw data
+    * is whole and reaches 2^53, where the double grid repeats and skips values. A bound of
+    * 2^53 or more read as a Double or Float (a DOUBLE column) keeps the double grid; the in
+    * memory min/max of a DECIMAL or BIGINT column keep such a bound exact (FormulaTableLens
+    * doesn't round a whole number of 2^53 or more to a double). The raw data
     * values are used there, since the min/max converted to the column type are already rounded.
     * Every other slider keeps the min/max it has.
     * @param min the data min converted to the column type.
@@ -1861,14 +1864,17 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
    }
 
    /**
-    * Get the exact long value of a whole number, including a whole Double or Float, or null.
+    * Get the exact long value of a whole number, or null. A Double or Float of 2^53 or more
+    * (a genuine floating column) is never exact here: above 2^53 a double holds only some
+    * whole values, so it keeps the double grid, whose ticks are values it holds. A smaller
+    * whole Double is exact, so the min of a DECIMAL or BIGINT column, read as a Double when
+    * it is below 2^53, still pairs with an exact max of 2^53 or more (bug #82941).
     */
    private static Long toWholeLong(Object val) {
       if(val instanceof Double || val instanceof Float) {
          double dval = ((Number) val).doubleValue();
-
-         return Double.isFinite(dval) && dval == Math.rint(dval) ?
-            TimeSliderVSAssembly.toExactLong(new BigDecimal(dval)) : null;
+         return Math.abs(dval) < MAX_EXACT_DOUBLE && dval == Math.rint(dval) ?
+            Long.valueOf((long) dval) : null;
       }
 
       return TimeSliderVSAssembly.toExactLong(val);

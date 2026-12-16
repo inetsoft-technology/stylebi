@@ -384,6 +384,16 @@ export class DatabaseDataModelBrowserComponent implements OnDestroy, OnInit {
    }
 
    /**
+    * Refresh the list on user request, so that changes made elsewhere (another session,
+    * another user, an external client) become visible. The selection is cleared because the
+    * selected items refer to objects of the list that is being replaced.
+    */
+   refreshList(): void {
+      this.selectedItems = [];
+      this.refreshModels();
+   }
+
+   /**
     * Send request to refresh vpms.
     */
    protected refreshModels(folder?: string): void {

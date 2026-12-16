@@ -458,6 +458,39 @@ class TimeSliderLongPrecisionTest {
    }
 
    /**
+    * A genuine DOUBLE column (data read as Double) with whole values of 2^53 or more keeps the
+    * double grid, so every tick is a value a double holds: the exact long grid is only for
+    * DECIMAL/NUMERIC (BigDecimal) data. The data is 2^54 + 4k (a double holds only every 4th
+    * whole value there), as a MySQL CAST(... AS DOUBLE) or a PostgreSQL DOUBLE PRECISION
+    * column returns it.
+    */
+   @ParameterizedTest
+   @CsvSource({ "true", "false" })
+   void wholeDoubleDataBeyond2p53KeepsDoubleTicks(boolean upperInclusive) throws Exception {
+      double lo = 18014398509481984.0; // 2^54
+      double hi = lo + 16;
+      Viewsheet vs = new Viewsheet();
+      TimeSliderVSAssembly ts = createSlider(vs, XSchema.DOUBLE, 1, upperInclusive);
+      query(vs, new Object[] { lo, hi });
+      SelectionList list = ts.getSelectionList();
+      assertTrue(list.getSelectionValueCount() > 2);
+
+      for(int i = 0; i < list.getSelectionValueCount(); i++) {
+         String value = list.getSelectionValue(i).getValue();
+         BigDecimal exact = new BigDecimal(value);
+         assertEquals(0, exact.compareTo(new BigDecimal(Double.parseDouble(value))),
+                      "tick " + i + " " + value + " is not a value a double holds");
+      }
+
+      // inclusive: the segment from 2^54 to 2^54+4 keeps both rows on its ticks
+      if(upperInclusive) {
+         select(ts, doubleIndexOf(ts, lo), doubleIndexOf(ts, lo + 4));
+         assertEquals(List.of(lo, lo + 4), selectedDoubleRows(
+            ts.getConditionList(), lo, lo + 4, lo + 8, lo + 12, lo + 16));
+      }
+   }
+
+   /**
     * Seeded random DOUBLE ranges (negative and positive, magnitudes 1e15 .. 1e30): every tick
     * value parses to a bound equal to the tick's double, the segments holding the data min and
     * max (usually the first and last), selected inclusive, keep the data min and max rows, and

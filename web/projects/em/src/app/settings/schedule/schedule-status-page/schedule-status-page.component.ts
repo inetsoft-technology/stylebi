@@ -154,10 +154,11 @@ export class ScheduleStatusPageComponent implements OnChanges, OnInit {
    }
 
    getThreadDump() {
-      let url = "../em/monitoring/scheduler/get-thread-dump";
+      // check the response first so that the reason is shown when there is no dump
+      let url = "../em/monitoring/scheduler/get-thread-dump?checkForResponse=true";
 
       if(this.model?.clusterStatusTable?.length > 0 && this.selectedClusterServer) {
-         url += "?clusterNode=" + encodeURIComponent(this.selectedClusterServer);
+         url += "&clusterNode=" + encodeURIComponent(this.selectedClusterServer);
       }
 
       this.downloadService.download(url);
@@ -183,8 +184,13 @@ export class ScheduleStatusPageComponent implements OnChanges, OnInit {
          }
       }).afterClosed().subscribe(value => {
          if(value) {
-            this.http.post(url, body)
-               .subscribe(() => {});
+            this.http.post(url, body).subscribe({
+               error: (error) => {
+                  this.snackBar.open(error?.error?.message || "_#(js:Error)", "_#(js:Close)", {
+                     duration: Tool.SNACKBAR_DURATION
+                  });
+               }
+            });
          }
       });
    }

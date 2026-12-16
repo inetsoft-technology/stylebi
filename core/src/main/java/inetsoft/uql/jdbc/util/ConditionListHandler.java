@@ -247,6 +247,32 @@ public class ConditionListHandler {
       return createCondNode(cond, field, vars);
    }
 
+   /**
+    * Bug #83755: check if the condition is a negated "one of" of a string or char column on an
+    * Oracle data source, whose pushed list must not hold ''.
+    */
+   private boolean isOracleNegatedStringOneOf(Condition cond) {
+      String type = cond.getType();
+      return cond.getOperation() == XCondition.ONE_OF && cond.isNegated() && isOracle() &&
+         (inetsoft.uql.schema.XSchema.STRING.equals(type) ||
+          inetsoft.uql.schema.XSchema.CHAR.equals(type));
+   }
+
+   /**
+    * @return a copy of the array without its '' elements (the array itself is not changed).
+    */
+   private static Object[] removeBlank(Object[] arr) {
+      List<Object> kept = new ArrayList<>(arr.length);
+
+      for(Object elem : arr) {
+         if(!"".equals(elem)) {
+            kept.add(elem);
+         }
+      }
+
+      return kept.toArray();
+   }
+
    private boolean isOracle() {
       return sql != null && sql.getDataSource() instanceof JDBCDataSource &&
          ((JDBCDataSource) sql.getDataSource()).getDatabaseType() == JDBCDataSource.JDBC_ORACLE;
@@ -621,12 +647,47 @@ public class ConditionListHandler {
       // Bug #83008: the left side of the comparison, see toDoubleField
       XExpression lhs = toDoubleField(cond, field, condOp);
 
+      // Bug #83008 (MySQL, MariaDB): the plain comparison is kept as one branch, and the one on
+      // the text of the expression is added as another, with its own bind values. Negated, the
+      // set excludes a row that either branch matches.
+      // Bug #84132 (Oracle): the plain branch is bound as a decimal, so that a BINARY_FLOAT
+      // expression (which the cast widens, 0.1f -> 0.10000000149011612) still matches
+      if(lhs != field && isCastAlongsidePlain() && !isStrictCastOnly(cond, condOp)) {
+         boolean decimalBind = isPlainBranchBoundAsDecimal();
+         XSet either = new XSet(XSet.OR);
+         either.addChild(createCompareNode(cond, field, field, vars, condOp, decimalBind));
+         either.addChild(createCompareNode(cond, field, lhs, vars, condOp, false));
+         either.setIsNot(cond.isNegated());
+         return either;
+      }
+
+      condnode = createCompareNode(cond, field, lhs, vars, condOp, false);
+      condnode.setIsNot(cond.isNegated());
+      return condnode;
+   }
+
+   /**
+    * Create the node of the comparison operators of a condition.
+    * @param field the field of the condition.
+    * @param lhs the left side of the comparison: the field, or its copy cast to double.
+    * @param decimalBind true to bind a Double as the decimal of its text (see
+    *                    {@link #toDecimalOfText(Object)}).
+    */
+   private XFilterNode createCompareNode(Condition cond, XExpression field, XExpression lhs,
+                                         VariableTable vars, int condOp, boolean decimalBind)
+   {
+      XFilterNode condnode;
+      SQLTypes sqlTypes = SQLTypes.getSQLTypes(sql.getDataSource());
+      List values = cond.getValues();
+
       switch(condOp) {
       case XCondition.ONE_OF:
          StringBuilder value = new StringBuilder();
          value.append('(');
 
          int itemCount = 0;
+         boolean dropBlank = isOracleNegatedStringOneOf(cond);
+         boolean dropped = false;
 
          for(int j = 0; j < cond.getValueCount(); j++) {
             // bug #83269: text that is not a number matches nothing, it is left out
@@ -634,7 +695,32 @@ public class ConditionListHandler {
                continue;
             }
 
-            Object item = toBindValue(field, cond.getComparisonValue(j));
+            // lhs: the field, or its copy cast to double (Bug #83922)
+            // bug #84132: a VARCHAR column typed Double compares with the text, as "=" does
+            Object item = bind(lhs, fixOneOfValue(field, cond.getComparisonValue(j)), decimalBind);
+
+            // Bug #83755: Oracle binds '' as NULL, and "not col in (..., NULL)" is never true, so
+            // the negated list kept no row, while in memory it keeps the non-null rows that are
+            // not in the list. No stored value equals '' on Oracle, so leave '' out of the
+            // pushed list (only the pushed text, the condition's values are not changed). An
+            // emptied list is "col <> col", negated it keeps every non-null row (SQLHelper).
+            if(dropBlank) {
+               if("".equals(item)) {
+                  dropped = true;
+                  continue;
+               }
+
+               if(item instanceof Object[] arr) {
+                  Object[] kept = removeBlank(arr);
+                  dropped |= kept.length < arr.length;
+
+                  if(kept.length == 0) {
+                     continue;
+                  }
+
+                  item = kept;
+               }
+            }
 
             // an array whose values all are such text
             if(item instanceof Object[] && ((Object[]) item).length == 0 &&
@@ -667,14 +753,22 @@ public class ConditionListHandler {
          }
 
          value.append(')');
+
+         // the list was only '': OracleSQLHelper does not turn an empty "in ()" into a false
+         // condition (SQLHelper does), so push "col <> col" as for the cases above
+         if(dropped && itemCount == 0) {
+            condnode = new XBinaryCondition(field, field, "<>");
+            break;
+         }
+
          condnode = new XBinaryCondition(
             lhs, new XExpression(value.toString(), XExpression.EXPRESSION),
             "IN");
          break;
       case XCondition.BETWEEN:
          condnode = new XTrinaryCondition(lhs,
-                                          getExpression(cond, toBindValue(field, cond.getComparisonValue(0)), vars),
-                                          getExpression(cond, toBindValue(field, cond.getComparisonValue(1)), vars),
+                                          getExpression(cond, bind(lhs, cond.getComparisonValue(0), decimalBind), vars),
+                                          getExpression(cond, bind(lhs, cond.getComparisonValue(1), decimalBind), vars),
                                           "BETWEEN");
          break;
       case XCondition.STARTING_WITH:
@@ -712,12 +806,12 @@ public class ConditionListHandler {
          break;
       case XCondition.LESS_THAN:
          condnode = new XBinaryCondition(lhs,
-                                         getExpression(cond, toBindValue(field, cond.getComparisonValue(0)), vars),
+                                         getExpression(cond, bind(lhs, cond.getComparisonValue(0), decimalBind), vars),
                                          cond.isEqual() ? "<=" : "<");
          break;
       case XCondition.GREATER_THAN:
          condnode = new XBinaryCondition(lhs,
-                                         getExpression(cond, toBindValue(field, cond.getComparisonValue(0)), vars),
+                                         getExpression(cond, bind(lhs, cond.getComparisonValue(0), decimalBind), vars),
                                          cond.isEqual() ? ">=" : ">");
          break;
       default: // EQUAL_TO
@@ -734,12 +828,11 @@ public class ConditionListHandler {
             break;
          }
 
-         condValue = toBindValue(field, fixConditionValue(field, condValue, cond.getType()));
+         condValue = bind(lhs, fixConditionValue(field, condValue), decimalBind);
          condnode = new XBinaryCondition(lhs, getExpression(cond, condValue, vars, true), "=");
          break;
       }
 
-      condnode.setIsNot(cond.isNegated());
       return condnode;
    }
 
@@ -977,6 +1070,90 @@ public class ConditionListHandler {
       return helper.getLikeEscapeClause(esc);
    }
 
+   private Object bind(XExpression lhs, Object condValue, boolean decimalBind) {
+      Object value = toBindValue(lhs, condValue);
+      return decimalBind ? toDecimalOfText(value) : value;
+   }
+
+   /**
+    * Bug #84132: the value of an item of "one of" for a VARCHAR column. The column holds text,
+    * and PostgreSQL has no operator between text and double precision ("character varying =
+    * double precision"), so a number is bound as text, as "=" does (fixConditionValue). Only a
+    * VARCHAR column is touched, and the elements of a multi-value variable one by one. The
+    * range operators are not converted: text compares as text ("zip &lt; '3'" selects 12345),
+    * which is wrong for a number.
+    */
+   private Object fixOneOfValue(XExpression field, Object condValue) {
+      if(field == null || !field.isSqlTypeSet() || field.getSqlType() != Types.VARCHAR) {
+         return condValue;
+      }
+
+      if(condValue instanceof Object[] arr) {
+         Object[] fixed = new Object[arr.length];
+
+         for(int i = 0; i < arr.length; i++) {
+            fixed[i] = fixConditionValue(field, arr[i]);
+         }
+
+         return fixed;
+      }
+
+      return fixConditionValue(field, condValue);
+   }
+
+   /**
+    * Bug #84132: Oracle compares a BINARY_FLOAT with a double parameter as the widened float
+    * (0.1f is 0.10000000149011612, never the double 0.1), but with a NUMBER parameter as the
+    * nearest float, so the plain branch of the comparison binds the decimal of the text of a
+    * Double. A value that is not a finite Double (an exact BigDecimal of 2^53 or more, a Float
+    * already converted...) is left alone. The elements of an array are converted into a new
+    * array.
+    */
+   private static Object toDecimalOfText(Object value) {
+      if(value instanceof Double d) {
+         return d.isNaN() || d.isInfinite() ? value : new BigDecimal(d.toString());
+      }
+
+      if(value instanceof Object[] arr) {
+         Object[] converted = null;
+
+         for(int i = 0; i < arr.length; i++) {
+            Object val = toDecimalOfText(arr[i]);
+
+            if(val != arr[i]) {
+               if(converted == null) {
+                  converted = Arrays.copyOf(arr, arr.length, Object[].class);
+               }
+
+               converted[i] = val;
+            }
+         }
+
+         return converted == null ? value : converted;
+      }
+
+      return value;
+   }
+
+   /**
+    * Check if the comparison is a strict "&lt;" or "&gt;" on a database whose plain branch is
+    * bound as a decimal (Oracle). The OR could not make it exclude the cell, and the plain branch
+    * alone would regress a high-scale DECIMAL expression (bug #83008), so it keeps the cast only.
+    */
+   private boolean isStrictCastOnly(Condition cond, int condOp) {
+      return (condOp == XCondition.LESS_THAN || condOp == XCondition.GREATER_THAN) &&
+         !cond.isEqual() && isPlainBranchBoundAsDecimal();
+   }
+
+   private boolean isPlainBranchBoundAsDecimal() {
+      if(isDb2() || sql == null || sql.getDataSource() == null) {
+         return false;
+      }
+
+      return SQLHelper.getSQLHelper(SQLHelper.getProductName(sql.getDataSource(), true))
+         .isCastToDoublePlainBoundAsDecimal();
+   }
+
    /**
     * Bug #83055: DB2 types an expression built only on REAL columns (e.g. real_col * 1) as a
     * double that holds the widened REAL values, so a Float value compared with it must be bound
@@ -988,13 +1165,21 @@ public class ConditionListHandler {
          return widenFloats(condValue);
       }
 
+      // Bug #83922: an aggregate output cast to double (see toDoubleField) is compared with the
+      // Double itself, not with the exact decimal of a Double of 2^53 or more
+      if(field != null && field.isCastToDouble() && field.isAggregateOutput()) {
+         return condValue;
+      }
+
       // Bug #82976: PostgreSQL compares a double parameter with the widened real of a REAL
       // aggregate, so the Double of the selection list never matches; bind the Float it is the text of.
       if(field != null && field.isSqlTypeSet() && field.getSqlType() == Types.REAL && isPostgreSql()) {
          return toRealValues(condValue);
       }
 
-      return toDecimalValue(field, condValue);
+      // bug #83027: DB2 converts a DOUBLE column to DECFLOAT(16) when it is compared with a decimal
+      // parameter, so the exact decimal of a double of 17 or more digits never matches
+      return toDecimalValue(field, condValue, isDb2() ? DB2_MAX_EXACT_BIG : MAX_EXACT_BIG);
    }
 
    /**
@@ -1004,17 +1189,26 @@ public class ConditionListHandler {
     * and then the double of a value of the chart (0.3333333333333333) never equals it, so
     * brushing a bar or showing its details selected no row. For such an expression and a Double
     * value the expression is cast to DOUBLE, so that the comparison is made in double space,
-    * as in memory, and the bound is kept exact. The cast goes through DECFLOAT(34) because
+    * as in memory, and the bound is kept exact. This is done for DB2, Derby, H2 and Oracle (the
+    * cast form is the SQLHelper's, see SQLHelper#castToDoubleSql); PostgreSQL and SQL Server
+    * compare in double space already. MySQL and MariaDB keep one more, truncated digit of a
+    * DECIMAL division in a condition than the select list shows (0.333333333 and 0.33333333), so
+    * the double of the cell equals neither the expression nor its double; there the expression
+    * is compared as the double of its text, as an OR branch next to the plain comparison (which
+    * still matches an expression typed double, e.g. a FLOAT), for =, between, one of, <= and
+    * >=. On DB2 the cast goes through DECFLOAT(34) because
     * DB2 11.x converts a DECIMAL straight to DOUBLE inexactly (the result can be one ulp off
     * the nearest double); the exact DECFLOAT intermediate makes it correctly rounded. A column with a sql type, a BigDecimal (the
-    * exact decimal of a decimal cell), a Float and other databases are not changed.
+    * exact decimal of a decimal cell), a Float and the other databases are not changed.
     *
     * @return the expression to compare, the field itself if it is not cast.
     */
    private XExpression toDoubleField(Condition cond, XExpression field, int condOp) {
       // compareAsDouble is set only for a column that is a worksheet expression, whether the
-      // field is the expression text or a qualified field of a table derived from it
-      if(field == null || !isDb2() || !field.isCompareAsDouble() || field.isSqlTypeSet() ||
+      // field is the expression text or a qualified field of a table derived from it, and for
+      // the output of a mirrored aggregate (Bug #83922)
+      if(field == null || !field.isCompareAsDouble() || !isCastToDoubleDatabase() ||
+         field.isSqlTypeSet() ||
          XExpression.SUBQUERY.equals(field.getType()) || XExpression.VALUE.equals(field.getType()))
       {
          return field;
@@ -1023,28 +1217,49 @@ public class ConditionListHandler {
       switch(condOp) {
       case XCondition.ONE_OF:
       case XCondition.BETWEEN:
+      case XCondition.EQUAL_TO:
+         break;
       case XCondition.LESS_THAN:
       case XCondition.GREATER_THAN:
-      case XCondition.EQUAL_TO:
+         // MySQL and MariaDB (the cast is an OR branch there): only the boundary of "<=" and
+         // ">=" can be the cell itself and be missed. A strict "<" or ">" is the plain
+         // comparison as before, without the cost of the cast; an OR branch could not make it
+         // exclude the cell
+         if(isCastAlongsidePlain() && !cond.isEqual() && !isPlainBranchBoundAsDecimal()) {
+            return field;
+         }
+
          break;
       default:
          return field;
       }
 
       boolean hasDouble = false;
+      // Bug #83922: a Double of 2^53 or more on an aggregate output is the rounded double of a
+      // fractional decimal (a whole decimal of that size is kept exact as a BigDecimal), so it
+      // is compared in double space too, see toBindValue
+      boolean bigAsDouble = field.isAggregateOutput();
 
       for(int i = 0; i < cond.getValueCount(); i++) {
          Object val = cond.getComparisonValue(i);
 
          if(val instanceof Object[] arr) {
             for(Object item : arr) {
-               if(item instanceof Double) {
+               if(isExactBigDouble(item) && !bigAsDouble) {
+                  return field;
+               }
+               else if(item instanceof Double) {
                   hasDouble = true;
                }
                else if(item != null) {
                   return field;
                }
             }
+         }
+         else if(isExactBigDouble(val) && !bigAsDouble) {
+            // bug #83027: a Double of 2^53 or more is bound as its exact decimal, see
+            // toDecimalValue; a cast of the expression to double would compare 2^53+1 equal to it
+            return field;
          }
          else if(val instanceof Double) {
             hasDouble = true;
@@ -1070,6 +1285,38 @@ public class ConditionListHandler {
    private boolean isPostgreSql() {
       return sql != null && sql.getDataSource() != null &&
          sql.getDataSource().getDatabaseType() == JDBCDataSource.JDBC_POSTGRESQL;
+   }
+
+   /**
+    * Check if the database compares a Double with a decimal expression in decimal space and has a
+    * verified cast to double: DB2, Derby, H2 and Oracle, and MySQL and MariaDB (where the cast is
+    * the text of the value, added to the plain comparison as an OR branch). PostgreSQL and SQL
+    * Server compare in double space.
+    */
+   private boolean isCastToDoubleDatabase() {
+      if(isDb2()) {
+         return true;
+      }
+
+      if(sql == null || sql.getDataSource() == null) {
+         return false;
+      }
+
+      return SQLHelper.getSQLHelper(SQLHelper.getProductName(sql.getDataSource(), true))
+         .isCastToDoubleSupported();
+   }
+
+   /**
+    * Check if the cast to double is an OR branch next to the plain comparison, see
+    * {@link SQLHelper#isCastToDoubleAlongsidePlain()}: MySQL, MariaDB and Oracle (bug #84132).
+    */
+   private boolean isCastAlongsidePlain() {
+      if(isDb2() || sql == null || sql.getDataSource() == null) {
+         return false;
+      }
+
+      return SQLHelper.getSQLHelper(SQLHelper.getProductName(sql.getDataSource(), true))
+         .isCastToDoubleAlongsidePlain();
    }
 
    private boolean isDb2() {
@@ -1113,17 +1360,34 @@ public class ConditionListHandler {
     * array, the condition's own value is not changed.
     */
    static Object toDecimalValue(XExpression field, Object condValue) {
+      return toDecimalValue(field, condValue, MAX_EXACT_BIG);
+   }
+
+   static Object toDecimalValue(XExpression field, Object condValue, double maxAbs) {
       if(field == null) {
          return condValue;
       }
 
       if(!field.isSqlTypeSet()) {
+         // bug #83027: a worksheet expression column has no sql type, and its decimal values of
+         // 2^53 or more are compared by the database as doubles with a Double parameter (SQL
+         // Server, MySQL) or after the #83008 cast (Oracle, Derby, DB2), so 2^53 also selects
+         // 2^53+1. Bind the exact decimal of such a Double instead.
+         condValue = toExactBigValues(condValue, maxAbs);
          return field.isFloatAsDecimal() ? toDecimalValues(condValue) : condValue;
       }
 
       switch(field.getSqlType()) {
       case Types.DECIMAL:
       case Types.NUMERIC:
+         // bug #83027: a Double of 2^53 or more (a selection item or tree node written as
+         // exponent text) is compared by the database as a double with a decimal column, so
+         // it also selects the neighbours that round to it; bind its exact decimal instead. A
+         // column declared DECIMAL/NUMERIC is never converted to DECFLOAT(16) by DB2, so the
+         // DB2 limit of a DOUBLE column does not apply (an exact 2^60 of DECIMAL(31,0) selected
+         // no row)
+         condValue = toExactBigValues(condValue, MAX_EXACT_BIG);
+         break;
       case Types.DOUBLE:
       case Types.FLOAT:
          break;
@@ -1132,6 +1396,58 @@ public class ConditionListHandler {
       }
 
       return toDecimalValues(condValue);
+   }
+
+   /**
+    * Convert a Double of 2^53 or more to the BigDecimal of its exact value. Any other value
+    * is left alone. The elements of an array are converted into a new array.
+    */
+   static Object toExactBigValues(Object condValue) {
+      return toExactBigValues(condValue, MAX_EXACT_BIG);
+   }
+
+   private static Object toExactBigValues(Object condValue, double maxAbs) {
+      if(condValue instanceof Object[] arr) {
+         Object[] converted = null;
+
+         for(int i = 0; i < arr.length; i++) {
+            Object val = toExactBigValue(arr[i], maxAbs);
+
+            if(val != arr[i]) {
+               if(converted == null) {
+                  converted = Arrays.copyOf(arr, arr.length, Object[].class);
+               }
+
+               converted[i] = val;
+            }
+         }
+
+         return converted == null ? condValue : converted;
+      }
+
+      return toExactBigValue(condValue, maxAbs);
+   }
+
+   private static boolean isExactBigDouble(Object value) {
+      return value instanceof Double d && !d.isInfinite() && !d.isNaN() &&
+         Math.abs(d) >= 9007199254740992.0;
+   }
+
+   /**
+    * The largest double bound as an exact decimal: SQL Server rejects a decimal above 38 digits
+    * (a FLOAT column of 1E40 is a double, not a decimal).
+    */
+   private static final double MAX_EXACT_BIG = 1E38;
+   static final double DB2_MAX_EXACT_BIG = 1E17;
+
+   private static Object toExactBigValue(Object value, double maxAbs) {
+      if(isExactBigDouble(value) && Math.abs((Double) value) < maxAbs) {
+         Double d = (Double) value;
+         // a double of this size is a whole number, its decimal has scale 0
+         return new BigDecimal(d);
+      }
+
+      return value;
    }
 
    /**
@@ -1202,7 +1518,7 @@ public class ConditionListHandler {
       return decimal == null ? value : decimal;
    }
 
-   private Object fixConditionValue(XExpression field, Object condValue, String condType) {
+   private Object fixConditionValue(XExpression field, Object condValue) {
       if(field == null || condValue == null || !field.isSqlTypeSet()) {
          return condValue;
       }
@@ -1222,16 +1538,6 @@ public class ConditionListHandler {
       // filtered with a Boolean value is unaffected and keeps its existing string coercion.
       if(condValue instanceof Boolean && sql_type == Types.VARCHAR &&
          XExpression.EXPRESSION.equals(field.getType()))
-      {
-         return condValue;
-      }
-
-      // bug #82976: the sql type of a column that is not a database column (an aggregate)
-      // defaults to VARCHAR. A floating point condition on it must not be bound as a string,
-      // PostgreSQL has no implicit cast from varchar to a number.
-      if(sql_type == Types.VARCHAR && condValue instanceof Number &&
-         (inetsoft.uql.schema.XSchema.DOUBLE.equals(condType) ||
-          inetsoft.uql.schema.XSchema.FLOAT.equals(condType)))
       {
          return condValue;
       }

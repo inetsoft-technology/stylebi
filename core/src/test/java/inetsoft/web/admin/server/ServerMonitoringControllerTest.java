@@ -42,6 +42,7 @@ package inetsoft.web.admin.server;
  */
 
 import inetsoft.sree.SreeEnv;
+import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.internal.cluster.Cluster;
 import inetsoft.sree.portal.CustomThemesManager;
 import inetsoft.sree.schedule.ScheduleClient;
@@ -50,6 +51,8 @@ import inetsoft.sree.security.SecurityException;
 import inetsoft.sree.web.HttpServiceRequest;
 import inetsoft.storage.ExternalStorageService;
 import inetsoft.util.FileSystemService;
+import inetsoft.util.MessageException;
+import inetsoft.util.ThreadPool;
 import inetsoft.web.admin.cache.CacheService;
 import inetsoft.web.admin.monitoring.MonitoringDataService;
 import inetsoft.web.admin.query.QueryService;
@@ -59,12 +62,14 @@ import inetsoft.web.cluster.ServerClusterClient;
 import inetsoft.web.security.DeniedMultiTenancyOrgUser;
 import inetsoft.web.security.RequiredPermission;
 import inetsoft.web.security.Secured;
+import inetsoft.web.security.auth.MissingResourceException;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.bind.annotation.RequestMapping;
 
 import java.lang.reflect.Method;
@@ -185,5 +190,191 @@ class ServerMonitoringControllerTest {
 
       assertFalse(mapped.isEmpty(), "no HTTP-mapped methods found");
       assertTrue(unsecured.isEmpty(), "HTTP-mapped methods without @Secured: " + unsecured);
+   }
+
+   // [G5] Bug #82627: with a cloud runner the scheduler runs in the server JVMs, which do not
+   // publish the scheduler property, so a Schedule Status row names a server node.
+   @Nested
+   class SchedulerDump {
+      private static final String LOCAL = "172.25.0.3:5701";
+      private static final String REMOTE = "172.25.0.4:5701";
+      private static final String SCHEDULER = "172.25.0.5:5702";
+
+      private MockedStatic<SUtil> sutilStatic;
+      private MockHttpServletResponse response;
+
+      @BeforeEach
+      void setUpCluster() {
+         sutilStatic = mockStatic(
+            SUtil.class, withSettings().defaultAnswer(CALLS_REAL_METHODS).lenient());
+         response = new MockHttpServletResponse();
+         lenient().when(cluster.getLocalMember()).thenReturn(LOCAL);
+         lenient().when(cluster.getClusterNodeHost(anyString()))
+            .thenAnswer(inv -> hostOf(inv.getArgument(0)));
+      }
+
+      @AfterEach
+      void closeStatics() {
+         sutilStatic.close();
+      }
+
+      private void cloudMode() {
+         when(scheduleClient.isCloud()).thenReturn(true);
+         // the server nodes as SUtil.computeServerClusterNode resolves them with the cluster
+         sutilStatic.when(() -> SUtil.computeServerClusterNode(anyString())).thenAnswer(inv -> {
+            String host = inv.getArgument(0);
+            return Set.of(LOCAL, REMOTE).stream()
+               .filter(n -> hostOf(n).equals(host)).findFirst().orElse(null);
+         });
+      }
+
+      private void localMode(boolean schedulerJoined) {
+         when(scheduleClient.isCloud()).thenReturn(false);
+         Set<String> nodes = new LinkedHashSet<>(List.of(LOCAL, REMOTE));
+
+         if(schedulerJoined) {
+            nodes.add(SCHEDULER);
+         }
+
+         when(cluster.getClusterNodes()).thenReturn(nodes);
+         lenient().when(cluster.getClusterNodeProperty(anyString(), eq("scheduler")))
+            .thenAnswer(inv -> SCHEDULER.equals(inv.getArgument(0)));
+      }
+
+      private static String hostOf(String node) {
+         return node.substring(0, node.lastIndexOf(':'));
+      }
+
+      private void assertThreadDumpOf(String node) throws Exception {
+         verify(serverService).getThreadDump(node);
+         assertEquals("dump of " + node, response.getContentAsString());
+         assertEquals("attachment; filename=\"ThreadDump-" +
+                         hostOf(node).replace('.', '_') + ".txt\"",
+                      response.getHeader("Content-Disposition"));
+      }
+
+      @Test
+      void cloudRemoteRow_dumpsThatServerNode() throws Exception {
+         cloudMode();
+         when(serverService.getThreadDump(REMOTE)).thenReturn("dump of " + REMOTE);
+
+         controller.getSchedulerThreadDump("172.25.0.4", response);
+
+         assertThreadDumpOf(REMOTE);
+      }
+
+      @Test
+      void cloudLocalRow_dumpsLocalMember() throws Exception {
+         cloudMode();
+         when(serverService.getThreadDump(LOCAL)).thenReturn("dump of " + LOCAL);
+
+         controller.getSchedulerThreadDump("172.25.0.3", response);
+
+         assertThreadDumpOf(LOCAL);
+         sutilStatic.verify(() -> SUtil.computeServerClusterNode(anyString()), never());
+      }
+
+      @Test
+      void cloudNoClusterNode_dumpsLocalMember() throws Exception {
+         cloudMode();
+         when(serverService.getThreadDump(LOCAL)).thenReturn("dump of " + LOCAL);
+
+         controller.getSchedulerThreadDump(null, response);
+
+         assertThreadDumpOf(LOCAL);
+      }
+
+      @Test
+      void cloudUnknownRow_throwsMissingResource() throws Exception {
+         cloudMode();
+
+         MissingResourceException e = assertThrows(
+            MissingResourceException.class,
+            () -> controller.getSchedulerThreadDump("10.0.0.9", response));
+
+         assertTrue(e.getMessage().contains("10.0.0.9"), e.getMessage());
+         verify(serverService, never()).getThreadDump(any());
+         assertEquals(0, response.getContentLength());
+      }
+
+      @Test
+      void localModeSchedulerRow_dumpsSchedulerNode() throws Exception {
+         localMode(true);
+         when(serverService.getThreadDump(SCHEDULER)).thenReturn("dump of " + SCHEDULER);
+
+         controller.getSchedulerThreadDump("172.25.0.5", response);
+
+         assertThreadDumpOf(SCHEDULER);
+         sutilStatic.verify(() -> SUtil.computeServerClusterNode(anyString()), never());
+      }
+
+      @Test
+      void localModeSchedulerNotJoined_throwsMissingResource() throws Exception {
+         // ScheduleClient.getScheduleServers() falls back to the RMI IP of the server
+         localMode(false);
+
+         assertThrows(MissingResourceException.class,
+                      () -> controller.getSchedulerThreadDump("172.25.0.3", response));
+
+         verify(serverService, never()).getThreadDump(any());
+      }
+
+      @Test
+      void threadDumpFailure_throwsMessageException() throws Exception {
+         cloudMode();
+         when(serverService.getThreadDump(REMOTE)).thenThrow(new RuntimeException("timeout"));
+
+         MessageException e = assertThrows(
+            MessageException.class,
+            () -> controller.getSchedulerThreadDump("172.25.0.4", response));
+
+         assertTrue(e.getMessage().contains(REMOTE), e.getMessage());
+      }
+
+      @Test
+      void heapDumpCloudRemoteRow_dumpsThatServerNode() throws Exception {
+         cloudMode();
+         // reject the dump so that the queued task returns without waiting for it
+         when(serverService.createHeapDump(REMOTE)).thenThrow(new IllegalStateException("busy"));
+
+         try(MockedStatic<ThreadPool> pool = mockStatic(ThreadPool.class)) {
+            controller.getSchedulerHeapDump(heapDumpRequest("172.25.0.4"));
+
+            ArgumentCaptor<Runnable> task = ArgumentCaptor.forClass(Runnable.class);
+            pool.verify(() -> ThreadPool.addOnDemand(task.capture()));
+            task.getValue().run();
+         }
+
+         verify(serverService).createHeapDump(REMOTE);
+      }
+
+      @Test
+      void heapDumpUnknownRow_failsBeforeQueueing() throws Exception {
+         cloudMode();
+
+         try(MockedStatic<ThreadPool> pool = mockStatic(ThreadPool.class)) {
+            assertThrows(MissingResourceException.class,
+                         () -> controller.getSchedulerHeapDump(heapDumpRequest("10.0.0.9")));
+            pool.verifyNoInteractions();
+         }
+
+         verify(serverService, never()).createHeapDump(any());
+      }
+
+      @Test
+      void serverThreadDumpFallback_stillDumpsLocalModeScheduler() throws Exception {
+         localMode(true);
+         sutilStatic.when(() -> SUtil.computeServerClusterNode("172.25.0.5")).thenReturn(null);
+         when(serverService.getThreadDump(SCHEDULER)).thenReturn("dump of " + SCHEDULER);
+
+         controller.getThreadDump("172.25.0.5", response);
+
+         assertThreadDumpOf(SCHEDULER);
+         verify(serverService, never()).getThreadDump(null);
+      }
+
+      private HeapDumpRequest heapDumpRequest(String clusterNode) {
+         return HeapDumpRequest.builder().clusterNode(clusterNode).build();
+      }
    }
 }

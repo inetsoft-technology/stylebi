@@ -30,6 +30,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 /**
@@ -48,9 +49,10 @@ class DataSourceSheetDependencyCheckTest {
       try(MockedStatic<DependencyTool> tool = dependents(ws);
           MockedStatic<AssetUtil> util = repositoryContaining(true))
       {
-         DependencyException ex = assertThrows(DependencyException.class,
-                                               () -> service().checkDataSourceOuterDependencies(SOURCE));
-         assertEquals(List.of(ws), ex.getEntries());
+         // since Bug #83802 the check answers every user of the data source in one
+         // ConfirmException that asks "Proceed?" once
+         ConfirmException ex = assertThrows(ConfirmException.class,
+                                            () -> service().checkDataSourceOuterDependencies(SOURCE));
          assertTrue(ex.getMessage().contains("ws82091"), ex.getMessage());
       }
    }
@@ -94,7 +96,8 @@ class DataSourceSheetDependencyCheckTest {
       MockedStatic<DependencyTool> tool = mockStatic(DependencyTool.class);
       tool.when(() -> DependencyTool.getAssetId(eq(SOURCE), any(AssetEntry.Type.class)))
          .thenReturn("source-key");
-      tool.when(() -> DependencyTool.getDependencies("source-key")).thenReturn(List.of(entries));
+      // the check builds the data source key itself (DependencyHandler.getAssetId)
+      tool.when(() -> DependencyTool.getDependencies(anyString())).thenReturn(List.of(entries));
       return tool;
    }
 

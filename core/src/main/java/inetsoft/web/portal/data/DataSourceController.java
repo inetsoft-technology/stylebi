@@ -22,6 +22,7 @@ import inetsoft.report.internal.license.LicenseManager;
 import inetsoft.sree.RepositoryEntry;
 import inetsoft.sree.security.SecurityException;
 import inetsoft.sree.security.*;
+import inetsoft.uql.asset.ConfirmException;
 import inetsoft.uql.tabular.ServerFilePathPolicy;
 import inetsoft.uql.tabular.TabularUtil;
 import inetsoft.uql.tabular.oauth.AuthorizationClient;
@@ -371,6 +372,18 @@ public class DataSourceController {
       databaseDefinition.setName(dataSourceName);
       String fullPath = this.databaseDatasourcesService.getDataSourceAuditPath(path, databaseDefinition, principal);
       CoreTool.clearUserMessage();
+
+      // Bug #83803, without force the delete is refused with a prompt to confirm it if something
+      // depends on the data source. Not done in the audited service method, as a returned prompt
+      // would be audited as a successful delete, as in the folder delete (Bug #77819).
+      if(!force) {
+         try {
+            datasourcesService.checkDataSourceOuterDependencies(path);
+         }
+         catch(ConfirmException ex) {
+            return new ConnectionStatus(ex.getMessage());
+         }
+      }
 
       try {
          return datasourcesService.deleteDataSource(path, fullPath, force);

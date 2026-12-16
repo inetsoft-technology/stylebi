@@ -33,6 +33,25 @@ import java.util.Objects;
  */
 public class SelectionSet extends ObjectOpenHashSet<Object> {
    /**
+    * Get the value text of a selection item. It is the data string of the object, except for a
+    * whole-number Float outside the int range: Float.toString rounds it (2147483648f is
+    * 2.1474836E9), the text then parses to a double that no longer equals {@link #normalize}
+    * of the datum (its exact widening), and the click on the item is dropped (83883). Its exact
+    * plain decimal is used instead, as for the same value held as a double.
+    * @param obj the specified object.
+    * @return the value text, null for a null object.
+    */
+   public static String getItemValue(Object obj) {
+      if(obj instanceof Float f && Float.isFinite(f) && f.floatValue() == Math.rint(f) &&
+         Math.abs(f) >= Integer.MAX_VALUE)
+      {
+         return new java.math.BigDecimal(f.doubleValue()).toPlainString();
+      }
+
+      return obj == null ? null : Tool.getDataString(obj);
+   }
+
+   /**
     * Normalize an object.
     * @param obj the specified object.
     * return the normalized result.

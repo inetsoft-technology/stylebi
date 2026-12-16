@@ -67,6 +67,17 @@
     $checkbox-disabled-color: #686868;
   }
 
+  // The shared AI assistant panel defaults to a light surface; follow the EM dark surface instead
+  @if $is-dark-theme {
+    ai-assistant-panel {
+      --ai-panel-background: #{mat.m2-get-color-from-palette($background, dialog)};
+      --ai-panel-border-color: #{mat.m2-get-color-from-palette($foreground, divider)};
+      --ai-panel-border-color-subtle: #{mat.m2-get-color-from-palette($foreground, divider)};
+      --ai-panel-hover-background: #{mat.m2-get-color-from-palette($background, hover)};
+      color: mat.m2-get-color-from-palette($foreground, text);
+    }
+  }
+
   .em-app-background {
     background: mat.m2-get-color-from-palette($background, background);
   }

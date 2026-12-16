@@ -2127,6 +2127,15 @@ public class Condition extends AbstractCondition {
             // blank, kept as text
          }
       }
+      // bug #83898: a Double item that is the text of a Float (0.1) is the value of a Float (REAL)
+      // cell (0.1f), whose exact widening 0.10000000149011612 is not 0.1; other doubles are kept
+      else if(value instanceof Double && target instanceof Float) {
+         Float narrowed = narrowToFloat((Double) value);
+
+         if(narrowed != null) {
+            value = narrowed;
+         }
+      }
       else if(value instanceof Float && target instanceof Number && !(target instanceof Float)) {
          value = toDecimalDouble((Float) value);
       }
@@ -2139,6 +2148,54 @@ public class Condition extends AbstractCondition {
       }
 
       return value;
+   }
+
+   /**
+    * The Float a Double condition value is the text of, null if it is not one. The result
+    * depends on the value only, so it is kept per value (not per cell, not per operator).
+    */
+   private Float narrowToFloat(Double value) {
+      Map<Double, Object> cache = floatNarrow;
+
+      if(cache == null) {
+         synchronized(this) {
+            cache = floatNarrow;
+
+            if(cache == null) {
+               cache = new java.util.concurrent.ConcurrentHashMap<>();
+               floatNarrow = cache;
+            }
+         }
+      }
+
+      Object narrowed = cache.get(value);
+
+      if(narrowed == null) {
+         if(cache.size() > 1000) {
+            cache.clear();
+         }
+
+         narrowed = isFloatText(value) ? (Object) Float.valueOf(value.floatValue()) : NOT_FLOAT_TEXT;
+         cache.put(value, narrowed);
+      }
+
+      return narrowed instanceof Float ? (Float) narrowed : null;
+   }
+
+   private static final Object NOT_FLOAT_TEXT = new Object();
+   private transient volatile Map<Double, Object> floatNarrow;
+
+   /**
+    * Check if a double is exactly the decimal text of a float (0.1 for 0.1f), so it can be
+    * read as that float. A double that a float cannot hold (0.30000001, 16777217) is not.
+    */
+   private static boolean isFloatText(double d) {
+      if(!Double.isFinite(d)) {
+         return false;
+      }
+
+      float f = (float) d;
+      return Double.isFinite(f) && Double.valueOf(Float.toString(f)).equals(d);
    }
 
    /**
@@ -2627,10 +2684,10 @@ public class Condition extends AbstractCondition {
       // bug #82976: text with '.', 'e' or 'E' is a double rendering (e.g. an in-memory Sum of a
       // BIGINT), so keep the double instead of an exact value that no double can equal
       if(!dval.isInfinite() && !dval.isNaN() && Math.abs(dval) >= 9007199254740992.0 &&
-         isPlainInteger(str))
+         isPlainInteger(stripZeroFraction(str)))
       {
          try {
-            BigDecimal bd = new BigDecimal(str.trim());
+            BigDecimal bd = new BigDecimal(stripZeroFraction(str).trim());
 
             // a value a double holds exactly (e.g. 2^60) is kept exact too: as a Double it is
             // written to SQL by its shortest rendering (1152921504606847000) and matches no row
@@ -2644,6 +2701,27 @@ public class Condition extends AbstractCondition {
       }
 
       return dval;
+   }
+
+   /**
+    * Bug #83027: the text of a whole value of a decimal column with a scale is written with a
+    * zero fraction (9007199254740993.00); it is the whole number, not a double rendering.
+    */
+   private static String stripZeroFraction(String str) {
+      String s = str.trim();
+      int dot = s.indexOf('.');
+
+      if(dot <= 0 || dot == s.length() - 1) {
+         return str;
+      }
+
+      for(int i = dot + 1; i < s.length(); i++) {
+         if(s.charAt(i) != '0') {
+            return str;
+         }
+      }
+
+      return s.substring(0, dot);
    }
 
    private static boolean isPlainInteger(String str) {
