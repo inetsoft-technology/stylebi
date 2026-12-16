@@ -252,6 +252,20 @@ const CHECK_FORM_TABLES: string = "../api/vs/checkFormTables";
 const REFRESH_VS_URI: string = "/events/vs/refresh";
 const TOUCH_ASSET_URI: string = "/events/composer/touch-asset";
 const TEXT_INPUT_TYPES = ["text", "number", "password", "email", "search", "tel", "url"];
+
+/**
+ * Whether something that Escape should dismiss first is showing: a dialog, a dropdown or an
+ * overlay. Only a displayed one counts, because a container can stay mounted while closed.
+ */
+function isEscapeOverlayOpen(): boolean {
+   const open = document.querySelectorAll(
+      "ngb-modal-window, .modal.show, .dropdown-menu.show, .cdk-overlay-pane, .fixed-dropdown");
+
+   return Array.from(open).some(el => {
+      const style = getComputedStyle(el);
+      return style.display !== "none" && style.visibility !== "hidden";
+   });
+}
 const REFRESH_VS_PREVIEW_URI: string = "/events/composer/viewsheet/preview/refresh";
 const UNDO_URI: string = "/events/undo";
 const REDO_URI: string = "/events/redo";
@@ -1165,10 +1179,11 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    /**
     * Escape returns an enlarged component to the dashboard. It never closes the dashboard, and
     * yields to anything that Escape should dismiss first: a dialog, a dropdown, a text field.
+    * An embedded viewer leaves the key to its host page.
     */
    @HostListener("document:keydown.escape", ["$event"])
    onEscapeExitMaxMode(event: KeyboardEvent): void {
-      if(event.defaultPrevented || !this.isMaxModeExitVisible()) {
+      if(event.defaultPrevented || this.embed || this.embedViewer || !this.isMaxModeExitVisible()) {
          return;
       }
 
@@ -1176,8 +1191,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
 
       if(target?.tagName == "INPUT" || target?.tagName == "TEXTAREA" ||
          target?.tagName == "SELECT" || target?.isContentEditable ||
-         document.querySelector("ngb-modal-window, .modal.show, .dropdown-menu.show, " +
-                                ".cdk-overlay-pane, .fixed-dropdown"))
+         isEscapeOverlayOpen())
       {
          return;
       }

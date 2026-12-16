@@ -85,3 +85,75 @@ describe("ViewerAppComponent — deleteBookmarkByCondition()", () => {
       expect(comp.deleteBookMarks).not.toHaveBeenCalled();
    });
 });
+
+/**
+ * Escape returns an enlarged component to the dashboard, never closing the dashboard, and yields
+ * to a dialog, a dropdown, a text field, an embedded host page and an already handled key.
+ */
+describe("ViewerAppComponent — Escape from an enlarged component", () => {
+   let comp: any;
+   let exit: ReturnType<typeof vi.fn>;
+
+   function escape(target: any = document.body, defaultPrevented = false): any {
+      return { target, defaultPrevented, preventDefault: vi.fn() };
+   }
+
+   beforeEach(() => {
+      exit = vi.fn();
+      comp = Object.create(ViewerAppComponent.prototype);
+      comp.maxMode = true;
+      comp.embed = false;
+      comp.embedViewer = false;
+      comp.vsObjectContainer = { getExitableMaxModeObject: () => ({}), exitActiveMaxMode: exit };
+   });
+
+   afterEach(() => {
+      document.body.innerHTML = "";
+   });
+
+   it("returns to the dashboard and consumes the key", () => {
+      const event = escape();
+
+      comp.onEscapeExitMaxMode(event);
+
+      expect(exit).toHaveBeenCalledTimes(1);
+      expect(event.preventDefault).toHaveBeenCalled();
+   });
+
+   it("does nothing when no component is enlarged or none can be exited", () => {
+      comp.maxMode = false;
+      comp.onEscapeExitMaxMode(escape());
+      comp.maxMode = true;
+      comp.vsObjectContainer = { getExitableMaxModeObject: () => null, exitActiveMaxMode: exit };
+      comp.onEscapeExitMaxMode(escape());
+
+      expect(exit).not.toHaveBeenCalled();
+   });
+
+   it("leaves the key to a text field, a handled key and an embedded host page", () => {
+      comp.onEscapeExitMaxMode(escape(document.createElement("input")));
+      comp.onEscapeExitMaxMode(escape(document.createElement("textarea")));
+      comp.onEscapeExitMaxMode(escape(document.body, true));
+      comp.embed = true;
+      comp.onEscapeExitMaxMode(escape());
+      comp.embed = false;
+      comp.embedViewer = true;
+      comp.onEscapeExitMaxMode(escape());
+
+      expect(exit).not.toHaveBeenCalled();
+   });
+
+   it("leaves the key to an open dialog or dropdown", () => {
+      document.body.innerHTML = "<ngb-modal-window></ngb-modal-window>";
+      comp.onEscapeExitMaxMode(escape());
+
+      expect(exit).not.toHaveBeenCalled();
+   });
+
+   it("ignores an overlay container that is still mounted but not displayed", () => {
+      document.body.innerHTML = "<div class=\"cdk-overlay-pane\" style=\"display: none\"></div>";
+      comp.onEscapeExitMaxMode(escape());
+
+      expect(exit).toHaveBeenCalledTimes(1);
+   });
+});

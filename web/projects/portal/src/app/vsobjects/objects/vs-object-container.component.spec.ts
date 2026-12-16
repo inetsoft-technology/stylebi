@@ -498,3 +498,45 @@ describe("VSObjectContainer exit-enlarged button", () => {
       expect(comp.hasMaxModeAction(makeVSObject({ objectType: "VSChart" } as any))).toBe(true);
    });
 });
+
+// The viewer toolbar's Back to dashboard button and the Escape key return the enlarged component
+// through the container.
+describe("VSObjectContainer exiting the enlarged component", () => {
+   function enlarged(extra: any, withActions = true) {
+      const { comp } = makeComponent();
+      const object = makeVSObject({ absoluteName: "Chart1", ...({ maxMode: true } as any), ...extra });
+      const emitted: AssemblyActionEvent<any>[] = [];
+      const onAssemblyActionEvent = new EventEmitter<AssemblyActionEvent<any>>();
+      onAssemblyActionEvent.subscribe(e => emitted.push(e));
+      comp.vsInfo = makeVsInfo([object]) as any;
+
+      if(withActions) {
+         comp.vsObjectActions = [{ onAssemblyActionEvent } as any];
+      }
+
+      return { comp, object, emitted };
+   }
+
+   it("finds the enlarged modern chart and sends its close action", () => {
+      const { comp, object, emitted } = enlarged({ vizModern: true });
+
+      expect(comp.getExitableMaxModeObject()).toBe(object);
+      expect(comp.exitActiveMaxMode()).toBe(true);
+      expect(emitted.map(e => e.id)).toEqual(["chart close-max-mode"]);
+   });
+
+   it("leaves a classic component alone, since its menu says Show Actual Size", () => {
+      const { comp, emitted } = enlarged({ vizModern: false });
+
+      expect(comp.getExitableMaxModeObject()).toBeNull();
+      expect(comp.exitActiveMaxMode()).toBe(false);
+      expect(emitted.length).toBe(0);
+   });
+
+   it("has nothing to exit when no component is enlarged or its type has no close action", () => {
+      expect(enlarged({ vizModern: true, maxMode: false }).comp.getExitableMaxModeObject())
+         .toBeNull();
+      expect(enlarged({ vizModern: true, objectType: "VSTable" }).comp.getExitableMaxModeObject())
+         .toBeNull();
+   });
+});

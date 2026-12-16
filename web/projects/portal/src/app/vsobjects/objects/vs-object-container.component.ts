@@ -621,7 +621,7 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
 
       // An enlarged component always shows the way back, nearest the strip. It is a leading item,
       // so the revealed strip grows leftward and pushes it along instead of covering it.
-      if(model.maxMode && this.hasMaxModeAction(object)) {
+      if(model.maxMode && object.vizModern && this.hasMaxModeAction(object)) {
          items.push({
             id: "exit-max-mode", icon: "contract-icon",
             tooltip: "_#(js:Back to dashboard) (Esc)",
@@ -655,14 +655,22 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
    /** Returns an enlarged component to the dashboard, through the same action as the strip's. */
    public exitMaxMode(object: VSObjectModel, event: MouseEvent): void {
       event.stopPropagation();
+      this.emitExitMaxMode(object);
+   }
+
+   private emitExitMaxMode(object: VSObjectModel): void {
       this.onLeadingItemClick(object, {
          id: "exit-max-mode", actionId: VSObjectContainer.MAX_MODE_ACTIONS[object.objectType]
       } as any);
    }
 
-   /** The enlarged component that can be returned to the dashboard, or null when none. */
+   /**
+    * The enlarged component that can be returned to the dashboard, or null when none. Only a
+    * modern component qualifies: its action menu words the same action "Back to dashboard",
+    * where a classic one says "Show Actual Size", and the strip chip is modern-only too.
+    */
    public getExitableMaxModeObject(): VSObjectModel | null {
-      const object = this.vsInfo?.vsObjects.find(v => (<any> v).maxMode &&
+      const object = this.vsInfo?.vsObjects.find(v => (<any> v).maxMode && v.vizModern &&
          this.hasMaxModeAction(v));
       return object || null;
    }
@@ -678,9 +686,7 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
          return false;
       }
 
-      this.onLeadingItemClick(object, {
-         id: "exit-max-mode", actionId: VSObjectContainer.MAX_MODE_ACTIONS[object.objectType]
-      } as any);
+      this.emitExitMaxMode(object);
       return true;
    }
 
