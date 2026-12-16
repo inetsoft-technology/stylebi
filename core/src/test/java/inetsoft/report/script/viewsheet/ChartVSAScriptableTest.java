@@ -199,6 +199,7 @@ public class ChartVSAScriptableTest {
 
       // round-trip each valid value
       for(String layout : new String[] {
+         PlotDescriptor.TREE_LAYOUT_AUTO,
          PlotDescriptor.TREE_LAYOUT_TOP_BOTTOM,
          PlotDescriptor.TREE_LAYOUT_BOTTOM_TOP,
          PlotDescriptor.TREE_LAYOUT_LEFT_RIGHT,
@@ -211,6 +212,11 @@ public class ChartVSAScriptableTest {
 
       // unknown values fall back to TOP_BOTTOM
       chartVSAScriptable.putMember("treeLayout", "BOGUS");
+      assertEquals(PlotDescriptor.TREE_LAYOUT_TOP_BOTTOM, plot.getTreeLayout());
+
+      // so does an empty value, and AUTO is only reached by naming it
+      chartVSAScriptable.putMember("treeLayout", PlotDescriptor.TREE_LAYOUT_AUTO);
+      chartVSAScriptable.putMember("treeLayout", "");
       assertEquals(PlotDescriptor.TREE_LAYOUT_TOP_BOTTOM, plot.getTreeLayout());
    }
 

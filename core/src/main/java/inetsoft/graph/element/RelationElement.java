@@ -390,11 +390,7 @@ public class RelationElement extends GraphElement {
          break;
       }
       case COMPACT_TREE: {
-         mxCompactTreeLayout layout = new mxCompactTreeLayout(mxgraph, horizontal);
-         layout.setPrefVertEdgeOff(0);
-         layout.setEdgeSpacing(0);
-         layout.setNodeDistance(12);
-         layout0 = layout;
+         layout0 = createTreeLayout(mxgraph, horizontal);
          scalePositions = false;
          break;
       }
@@ -458,9 +454,40 @@ public class RelationElement extends GraphElement {
       layout0.setUseBoundingBox(false);
       layout0.execute(mxroot);
       double treeScale = 1;
+      boolean treeHorizontal = horizontal;
+      autoHorizontal = false;
 
       if(laidOutBox != null && layout0 instanceof mxCompactTreeLayout tree) {
-         treeScale = fitTreeBreadth(tree, nodes.values(), mxroot, horizontal ? layoutH : layoutW);
+         // AUTO starts from the vertical layout, and only the plot-fitted layout can choose
+         treeHorizontal = !treeLayoutAuto && horizontal;
+         treeScale = fitTreeBreadth(tree, nodes.values(), mxroot,
+                                    treeHorizontal ? layoutH : layoutW, treeHorizontal);
+
+         if(treeLayoutAuto) {
+            double[] vertical = getTreeExtent(nodes.values(), treeScale);
+
+            if(!fitsBox(vertical, layoutW, layoutH)) {
+               mxCompactTreeLayout hlayout = createTreeLayout(mxgraph, true);
+               hlayout.setUseBoundingBox(false);
+               hlayout.execute(mxroot);
+               double hscale = fitTreeBreadth(hlayout, nodes.values(), mxroot, layoutH, true);
+               double[] horizontalExtent = getTreeExtent(nodes.values(), hscale);
+
+               if(isHorizontalBetter(vertical, horizontalExtent, layoutW, layoutH)) {
+                  treeHorizontal = true;
+                  treeScale = hscale;
+               }
+               else {
+                  // the layouts share the graph, so lay out the kept vertical one again
+                  mxCompactTreeLayout vlayout = createTreeLayout(mxgraph, false);
+                  vlayout.setUseBoundingBox(false);
+                  vlayout.execute(mxroot);
+                  treeScale = fitTreeBreadth(vlayout, nodes.values(), mxroot, layoutW, false);
+               }
+            }
+         }
+
+         autoHorizontal = treeLayoutAuto && treeHorizontal;
       }
 
       flipY(ggraph);
@@ -540,28 +567,73 @@ public class RelationElement extends GraphElement {
       }
 
       if(flipped && algorithm == Algorithm.COMPACT_TREE) {
-         flipMajorAxis(nodes, edges, horizontal);
+         flipMajorAxis(nodes, edges, treeHorizontal);
       }
+   }
+
+   private static mxCompactTreeLayout createTreeLayout(mxGraph mxgraph, boolean horizontal) {
+      mxCompactTreeLayout layout = new mxCompactTreeLayout(mxgraph, horizontal);
+      layout.setPrefVertEdgeOff(0);
+      layout.setEdgeSpacing(0);
+      layout.setNodeDistance(12);
+      return layout;
+   }
+
+   // width and height the tree needs once the squeeze is applied (real nodes only, the hidden
+   // forest root is not a node)
+   private static double[] getTreeExtent(Collection<RelationGeometry> nodes, double scale) {
+      double minX = Double.MAX_VALUE, minY = Double.MAX_VALUE;
+      double maxX = -Double.MAX_VALUE, maxY = -Double.MAX_VALUE;
+
+      for(RelationGeometry node : nodes) {
+         mxGeometry g = node.getMxCell().getGeometry();
+         minX = Math.min(minX, g.getX());
+         minY = Math.min(minY, g.getY());
+         maxX = Math.max(maxX, g.getX() + g.getWidth());
+         maxY = Math.max(maxY, g.getY() + g.getHeight());
+      }
+
+      return nodes.isEmpty() ? new double[] { 0, 0 } :
+         new double[] { (maxX - minX) * scale, (maxY - minY) * scale };
+   }
+
+   // true if the tree fits the box, so the plot is not stretched (same tolerance as the replot)
+   private static boolean fitsBox(double[] extent, double boxW, double boxH) {
+      return extent[0] <= boxW + 0.5 && extent[1] <= boxH + 0.5;
+   }
+
+   // true only if the horizontal tree overflows the box strictly less than the vertical one,
+   // so a tie keeps the vertical layout
+   static boolean isHorizontalBetter(double[] vertical, double[] horizontal, double boxW,
+                                     double boxH)
+   {
+      return getOverflow(horizontal, boxW, boxH) < getOverflow(vertical, boxW, boxH);
+   }
+
+   // the worse overflow ratio of the two axes (unclamped, so an axis that fits counts as
+   // its own ratio, not 1)
+   private static double getOverflow(double[] extent, double boxW, double boxH) {
+      return Math.max(extent[0] / Math.max(1, boxW), extent[1] / Math.max(1, boxH));
    }
 
    // close the sibling gaps of a tree wider than available, then fit its breadth down to 75%
    private double fitTreeBreadth(mxCompactTreeLayout layout, Collection<RelationGeometry> nodes,
-                                 Object mxroot, double available)
+                                 Object mxroot, double available, boolean horizontal)
    {
-      if(getTreeBreadth(nodes) <= available) {
+      if(getTreeBreadth(nodes, horizontal) <= available) {
          return 1;
       }
 
       layout.setNodeDistance(4);
       layout.setLevelDistance(18);
       layout.execute(mxroot);
-      double breadth = getTreeBreadth(nodes);
+      double breadth = getTreeBreadth(nodes, horizontal);
 
       return breadth > available ? Math.max(0.75, available / breadth) : 1;
    }
 
    // the extent of the nodes across the levels (the hidden forest root is not a node)
-   private double getTreeBreadth(Collection<RelationGeometry> nodes) {
+   private double getTreeBreadth(Collection<RelationGeometry> nodes, boolean horizontal) {
       double min = Double.MAX_VALUE, max = -Double.MAX_VALUE;
 
       for(RelationGeometry node : nodes) {
@@ -1269,6 +1341,32 @@ public class RelationElement extends GraphElement {
    }
 
    /**
+    * Check if the tree orientation is chosen by the layout. When set (and the tree is fitted
+    * to the plot) the vertical layout is kept unless it overflows the plot and the horizontal
+    * layout overflows less. The input is kept apart from the resolved orientation.
+    */
+   public boolean isTreeLayoutAuto() {
+      return treeLayoutAuto;
+   }
+
+   /**
+    * Set if the tree orientation is chosen by the layout. Only honored by the COMPACT_TREE
+    * algorithm when the layout follows the plot box (plotFit).
+    */
+   public void setTreeLayoutAuto(boolean treeLayoutAuto) {
+      this.treeLayoutAuto = treeLayoutAuto;
+   }
+
+   /**
+    * Check if the tree is laid out horizontally after resolving the AUTO input. This is the
+    * orientation the last layout used, and differs from {@link #isHorizontal()} only for AUTO.
+    * @hidden
+    */
+   public boolean isResolvedHorizontal() {
+      return treeLayoutAuto ? autoHorizontal : horizontal;
+   }
+
+   /**
     * Check if the layout is flipped 180° on the major axis after layout
     * (bottom-to-top when vertical, right-to-left when horizontal).
     */
@@ -1378,6 +1476,7 @@ public class RelationElement extends GraphElement {
             smoothEdges == elem.smoothEdges &&
             plotFit == elem.plotFit &&
             horizontal == elem.horizontal &&
+            treeLayoutAuto == elem.treeLayoutAuto &&
             flipped == elem.flipped &&
             Objects.equals(nodeShape, elem.nodeShape) &&
             boxTintAlpha == elem.boxTintAlpha &&
@@ -1435,6 +1534,10 @@ public class RelationElement extends GraphElement {
    private transient Dimension2D laidOutBox;
    private transient boolean layoutDeferred;
    private boolean horizontal = false;
+   // the AUTO input; never overwritten by the layout (see autoHorizontal)
+   private boolean treeLayoutAuto = false;
+   // derived; the orientation the last layout chose for the AUTO input
+   private boolean autoHorizontal = false;
    private boolean flipped = false;
 
    // Bumped to 2L when shapeBorderShape/Color/Line nodeShape were added; null on deserialization = no border (safe).

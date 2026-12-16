@@ -1565,10 +1565,13 @@ public abstract class GraphGenerator {
       if(info.getChartType() == CHART_TREE) {
          elem.setNodeCornerRadius(plotdesc.getNodeCornerRadius());
          String layout = plotdesc.getTreeLayout();
+         // AUTO is resolved by the element's layout (only under plotFit); otherwise vertical
+         boolean auto = PlotDescriptor.TREE_LAYOUT_AUTO.equals(layout);
          boolean horizontal = PlotDescriptor.TREE_LAYOUT_LEFT_RIGHT.equals(layout) ||
             PlotDescriptor.TREE_LAYOUT_RIGHT_LEFT.equals(layout);
          boolean flipped = PlotDescriptor.TREE_LAYOUT_BOTTOM_TOP.equals(layout) ||
             PlotDescriptor.TREE_LAYOUT_RIGHT_LEFT.equals(layout);
+         elem.setTreeLayoutAuto(auto);
          elem.setHorizontal(horizontal);
          elem.setFlipped(flipped);
       }

@@ -230,9 +230,9 @@ class TreeScrollAnchorTest {
 
       ChartDescriptor desc = new ChartDescriptor();
 
-      if(layout != null) {
-         desc.getPlotDescriptor().setTreeLayout(layout);
-      }
+      // the fixtures are about the root anchor of the vertical tree, not the AUTO choice
+      desc.getPlotDescriptor().setTreeLayout(
+         layout != null ? layout : PlotDescriptor.TREE_LAYOUT_TOP_BOTTOM);
 
       ChartVSAssemblyInfo assemblyInfo = new ChartVSAssemblyInfo();
       assemblyInfo.setVSChartInfo(cinfo);
