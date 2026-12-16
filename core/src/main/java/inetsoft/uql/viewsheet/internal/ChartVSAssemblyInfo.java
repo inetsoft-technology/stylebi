@@ -2787,8 +2787,9 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    }
 
    /**
-    * Get the dynamic values of the chart title. They are part of {@link #getDynamicValues()},
-    * but unlike the other assemblies the chart title is not a view dynamic value.
+    * Get the dynamic values of the chart title: the plain value and the rich title's runs. They
+    * are part of {@link #getDynamicValues()}, but unlike the other assemblies the chart title is
+    * not a view dynamic value.
     */
    public List<DynamicValue> getTitleDynamicValues() {
       return titleInfo.getViewDynamicValues();
@@ -3574,13 +3575,6 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     */
    public RichTitle getRichTitle() {
       return titleInfo.getRichTitle();
-   }
-
-   /**
-    * @return the dynamic values of the title, the plain value and the rich title's runs.
-    */
-   public List<DynamicValue> getTitleDynamicValues() {
-      return titleInfo.getViewDynamicValues();
    }
 
    /**
