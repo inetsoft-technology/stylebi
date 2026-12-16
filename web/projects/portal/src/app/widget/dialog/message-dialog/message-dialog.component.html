@@ -15,7 +15,7 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<div blockMouse (keydown)="onKeydown($event)">
+<div blockMouse (keydown)="onKeydown($event)" [class.message-dialog--destructive]="!!destructiveSymbol">
   <div class="modal-header">
     <h3 class="modal-title">{{title}}</h3>
   </div>
@@ -28,7 +28,7 @@
           </div>
         }
         <div class="col">
-          <p class="message-dialog__text" [wExpandString]="expandValues" [innerHTML]="message"></p>
+          <p class="message-dialog__text" #messageText [wExpandString]="expandValues" [innerHTML]="message"></p>
         </div>
       </div>
       @if (showProgress) {
@@ -45,10 +45,11 @@
   <div class="modal-footer">
     @for (option of options; track $index; let first = $first) {
       <button type="button" class="btn"
-        [class.btn-primary]="first && !(vizShell && destructive)"
-        [class.btn-danger]="first && vizShell && destructive"
-        [class.btn-default]="!first" #btn
-        [attr.autofocus]="first && !(vizShell && destructive) ? '' : null"
+        [class.btn-primary]="first && !(vizShell && destructive) && option.symbol !== destructiveSymbol"
+        [class.btn-danger]="first && vizShell && destructive && option.symbol !== destructiveSymbol"
+        [class.btn-default]="!first && option.symbol !== destructiveSymbol"
+        [class.btn-destructive]="option.symbol === destructiveSymbol" #btn
+        [attr.autofocus]="(focusSymbol ? option.symbol === focusSymbol : first && !(vizShell && destructive)) ? '' : null"
       (click)="clickButton(option.symbol)">{{option.label}}</button>
     }
   </div>

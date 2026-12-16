@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { Component, Input, Output, EventEmitter, ViewChildren, ElementRef,
-         AfterViewInit, QueryList } from "@angular/core";
+         AfterViewInit, QueryList, ViewChild } from "@angular/core";
 import { NgbProgressbar } from "@ng-bootstrap/ng-bootstrap";
 import { ExpandStringDirective } from "../../expand-string/expand-string.directive";
 import { GuiTool } from "../../../common/util/gui-tool";
@@ -43,13 +43,22 @@ export class MessageDialog implements AfterViewInit {
     * button and the safe button takes the initial focus.
     */
    @Input() destructive = false;
+   // Bug #84351, all optional (a caller that sets none renders as before): the symbol of the
+   // destructive button (solid danger look), the symbol of the button that takes the initial
+   // focus, and a text inside the message that is shown in bold (as text, never as markup)
+   @Input() destructiveSymbol: string = null;
+   @Input() focusSymbol: string = null;
+   @Input() emphasize: string = null;
    @Output() onCommit = new EventEmitter<string>();
    @ViewChildren("btn") buttons: QueryList<ElementRef>;
+   @ViewChild("messageText") messageText: ElementRef<HTMLElement>;
 
    static lastMessage: string;
    static lastMessageTS: number = 0;
 
    ngAfterViewInit() {
+      this.emphasizeText();
+
       if(this.buttons && this.buttons.first) {
          // The default button takes focus so Enter answers the dialog. In the modern shell this is
          // not keyboard navigation: without focusVisible:false the browser treats it as keyboard
@@ -68,6 +77,28 @@ export class MessageDialog implements AfterViewInit {
       }
    }
 
+   // The expand-string directive keeps only the text of the paragraph, so the bold name is added
+   // after it ran, from text nodes and a strong element (the name is shown as text).
+   private emphasizeText(): void {
+      const element = this.messageText?.nativeElement;
+
+      if(!this.emphasize || !element || !this.message) {
+         return;
+      }
+
+      const at = this.message.indexOf(this.emphasize);
+
+      if(at < 0) {
+         return;
+      }
+
+      const strong = document.createElement("strong");
+      strong.textContent = this.emphasize;
+      element.textContent = "";
+      element.append(this.message.substring(0, at), strong,
+                     this.message.substring(at + this.emphasize.length));
+   }
+
    clickButton(symbol: string) {
       this.onCommit.emit(symbol);
    }
@@ -78,6 +109,15 @@ export class MessageDialog implements AfterViewInit {
 
    // A destructive confirm opens on its safe button (the last one, Cancel), so Enter cannot delete.
    private focusTarget(): ElementRef {
+      // Bug #84351: a caller that names its focus button gets that button
+      if(this.focusSymbol) {
+         const index = this.options.findIndex(option => option.symbol === this.focusSymbol);
+
+         if(index >= 0 && this.buttons.toArray()[index]) {
+            return this.buttons.toArray()[index];
+         }
+      }
+
       return this.vizShell && this.destructive && this.buttons.length > 1 ?
          this.buttons.last : this.buttons.first;
    }

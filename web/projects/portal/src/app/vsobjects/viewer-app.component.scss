@@ -138,26 +138,12 @@ main {
   }
 }
 
-.bookmark-dropdown {
-  width: 400px;
-  max-width: 400px;
-  max-height: 70vh;
-  overflow-y: auto;
-}
-
-.bookmark-dropdown .dropdown-item:not([disabled]) {
-  cursor: default;
-}
-
-.bookmark-item {
-  display: flex;
-  align-items: center;
-}
-
-.bookmark-dropdown .bookmark-label {
-  flex-grow: 1;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+// Bug #84351, modern look: the two dividers of the Zoom menu are drawn (Bootstrap scopes the
+// divider variables to .dropdown-menu, so inside this pane they computed to 0px). Only this pane
+// sets them.
+:host-context(.viz-shell) .view-zoom {
+  --bs-dropdown-divider-bg: var(--inet-default-border-color);
+  --bs-dropdown-divider-margin-y: 4px;
 }
 
 .context-menu-dropdown {

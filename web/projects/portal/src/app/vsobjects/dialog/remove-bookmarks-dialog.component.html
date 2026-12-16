@@ -15,78 +15,156 @@
   ~ You should have received a copy of the GNU Affero General Public License
   ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   -->
-<div>
-  <modal-header [title]="'_#(Delete Bookmarks)'" (onCancel)="cancelChanges()">
-  </modal-header>
+@if (vizShell) {
+  <div class="remove-bookmarks-modern">
+    <modal-header [title]="'_#(Delete Bookmarks)'" (onCancel)="cancelChanges()">
+    </modal-header>
 
-   <div class="modal-body">
+    <div class="modal-body remove-bookmarks-body" [class.remove-bookmarks-body--picker]="pickerOpen">
       <form [formGroup]="form">
-         <div class="row gx-2">
-           <div class="col-4">
-             <div #dropdownInput class="input-group span-as-dropdown">
-               <div draggable="true"
-                    class="display-style form-control remove-bookmarks-dialog__trigger"
-                    [fixedDropdown]="dropdownMenu" [zIndex]="999903"
-                    dropdownPlacement="bottom">
-                  {{selectedFilterOptionLabel}}
-               </div>
-               <ng-template #dropdownMenu>
-                  <div class="dropdown-container dropdown-pane" role="menu" [style.width.px]="dropdownWidth">
-                     <div placement="bottom">
-                        <a>
-                           <div class="dropdown-item dropdown-item-label"
-                                [class.selected]="isSelectedOption(AnnotationFilterOption.OLDER_THAN)"
-                                (mousedown)="selectOption(AnnotationFilterOption.OLDER_THAN)"
-                                [attr.title]="'_#(Older than)'">
-                              <label>
-                                 {{getFilterOptionLabel(AnnotationFilterOption.OLDER_THAN)}}
-                              </label>
-                           </div>
-                        </a>
-                        <a>
-                           <div class="dropdown-item dropdown-item-label"
-                                [class.selected]="isSelectedOption(AnnotationFilterOption.NOT_ACCESSED)"
-                                (mousedown)="selectOption(AnnotationFilterOption.NOT_ACCESSED)"
-                                [attr.title]="'_#(Not Accessed For)'">
-                              <label>
-                                 {{getFilterOptionLabel(AnnotationFilterOption.NOT_ACCESSED)}}
-                              </label>
-                           </div>
-                        </a>
-                     </div>
-                  </div>
-               </ng-template>
-             </div>
-           </div>
-            <div class="col-8">
-               <div class="date-container">
-                  <div class="datemc input-group">
-                     <div class="col-auto input-group">
-                        <input formControlName="filterDate" draggable="true"
-                               class="display-style form-control remove-bookmarks-dialog__date-input"
-                               dropdownPlacement="bottom">
-                        <button class="calendar-button btn input-group-btn-addon"
-                                title="_#(Select a Date)"
-                                [fixedDropdown]="dateDropdown"
-                                [zIndex]="999903"
-                                dropdownPlacement="bottom">
-                           <i class="icon-size-medium calendar-icon"></i>
-                        </button>
-                     </div>
-                  </div>
-                  <ng-template #dateDropdown>
-                     <div class="dropdown-pane">
-                        <date-picker [dateTime]="dateTime" (onCommit)="setFilterDate($event)">
-                        </date-picker>
-                     </div>
-                  </ng-template>
-               </div>
+        <div class="remove-bookmarks-fields">
+          <div class="remove-bookmarks-match">
+            <span class="dlg-caption" id="remove-bookmarks-match-caption">_#(Match)</span>
+            <div #dropdownInput class="remove-bookmarks-select">
+              <button type="button" class="form-control remove-bookmarks-dialog__trigger"
+                      aria-haspopup="menu" aria-labelledby="remove-bookmarks-match-caption"
+                      [fixedDropdown]="dropdownMenu" [zIndex]="999903"
+                      (openChange)="menuOpen = $event"
+                      dropdownPlacement="bottom">
+                {{selectedFilterOptionLabel}}
+              </button>
+              <ng-template #dropdownMenu>
+                <div class="dropdown-container dropdown-pane" role="menu" [style.width.px]="dropdownWidth">
+                  <button type="button" role="menuitemradio" class="dropdown-item dropdown-item-label"
+                          [class.selected]="isSelectedOption(AnnotationFilterOption.OLDER_THAN)"
+                          [attr.aria-checked]="isSelectedOption(AnnotationFilterOption.OLDER_THAN)"
+                          (click)="selectOption(AnnotationFilterOption.OLDER_THAN)"
+                          [attr.title]="getFilterOptionLabel(AnnotationFilterOption.OLDER_THAN)">
+                    {{getFilterOptionLabel(AnnotationFilterOption.OLDER_THAN)}}
+                  </button>
+                  <button type="button" role="menuitemradio" class="dropdown-item dropdown-item-label"
+                          [class.selected]="isSelectedOption(AnnotationFilterOption.NOT_ACCESSED)"
+                          [attr.aria-checked]="isSelectedOption(AnnotationFilterOption.NOT_ACCESSED)"
+                          (click)="selectOption(AnnotationFilterOption.NOT_ACCESSED)"
+                          [attr.title]="getFilterOptionLabel(AnnotationFilterOption.NOT_ACCESSED)">
+                    {{getFilterOptionLabel(AnnotationFilterOption.NOT_ACCESSED)}}
+                  </button>
+                </div>
+              </ng-template>
             </div>
-         </div>
+          </div>
+          <div class="remove-bookmarks-date-col">
+            <span class="dlg-caption" id="remove-bookmarks-date-caption">_#(Date)</span>
+            <div #dateField class="remove-bookmarks-date input-group"
+                 [class.remove-bookmarks-date--invalid]="form.invalid">
+              <input formControlName="filterDate"
+                     class="form-control remove-bookmarks-dialog__date-input"
+                     aria-labelledby="remove-bookmarks-date-caption"
+                     [attr.aria-invalid]="form.invalid ? 'true' : null"
+                     [attr.aria-describedby]="form.invalid ? 'remove-bookmarks-reason' : null">
+              <button type="button" class="calendar-button btn input-group-btn-addon"
+                      title="_#(Select a Date)" aria-label="_#(Select a Date)"
+                      [fixedDropdown]="dateDropdown"
+                      [zIndex]="999903"
+                      [anchorElement]="dateField"
+                      [dropdownOffset]="6"
+                      (openChange)="pickerOpen = $event"
+                      dropdownPlacement="bottom">
+                <i class="icon-size-medium calendar-icon" aria-hidden="true"></i>
+              </button>
+              <ng-template #dateDropdown>
+                <div class="dropdown-pane">
+                  <date-picker [dateTime]="dateTime" (onCommit)="setFilterDate($event)">
+                  </date-picker>
+                </div>
+              </ng-template>
+            </div>
+          </div>
+        </div>
+        <div class="remove-bookmarks-reason" id="remove-bookmarks-reason" role="status"
+             aria-live="polite">{{reasonText}}</div>
       </form>
-   </div>
-   <div class="modal-footer">
-      <button type="button" class="btn btn-primary" (click)="commitChanges()" [disabled]="form.invalid">_#(OK)</button>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn remove-bookmarks-delete" (click)="commitChanges()"
+              [disabled]="deleteDisabled">_#(Delete)</button>
       <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancelChanges()">_#(Cancel)</button>
-   </div>
-</div>
+    </div>
+  </div>
+} @else {
+  <div>
+    <modal-header [title]="'_#(Delete Bookmarks)'" (onCancel)="cancelChanges()">
+    </modal-header>
+
+     <div class="modal-body">
+        <form [formGroup]="form">
+           <div class="row gx-2">
+             <div class="col-4">
+               <div #dropdownInput class="input-group span-as-dropdown">
+                 <div draggable="true"
+                      class="display-style form-control remove-bookmarks-dialog__trigger"
+                      [fixedDropdown]="dropdownMenu" [zIndex]="999903"
+                      dropdownPlacement="bottom">
+                    {{selectedFilterOptionLabel}}
+                 </div>
+                 <ng-template #dropdownMenu>
+                    <div class="dropdown-container dropdown-pane" role="menu" [style.width.px]="dropdownWidth">
+                       <div placement="bottom">
+                          <a>
+                             <div class="dropdown-item dropdown-item-label"
+                                  [class.selected]="isSelectedOption(AnnotationFilterOption.OLDER_THAN)"
+                                  (mousedown)="selectOption(AnnotationFilterOption.OLDER_THAN)"
+                                  [attr.title]="'_#(Older than)'">
+                                <label>
+                                   {{getFilterOptionLabel(AnnotationFilterOption.OLDER_THAN)}}
+                                </label>
+                             </div>
+                          </a>
+                          <a>
+                             <div class="dropdown-item dropdown-item-label"
+                                  [class.selected]="isSelectedOption(AnnotationFilterOption.NOT_ACCESSED)"
+                                  (mousedown)="selectOption(AnnotationFilterOption.NOT_ACCESSED)"
+                                  [attr.title]="'_#(Not Accessed For)'">
+                                <label>
+                                   {{getFilterOptionLabel(AnnotationFilterOption.NOT_ACCESSED)}}
+                                </label>
+                             </div>
+                          </a>
+                       </div>
+                    </div>
+                 </ng-template>
+               </div>
+             </div>
+              <div class="col-8">
+                 <div class="date-container">
+                    <div class="datemc input-group">
+                       <div class="col-auto input-group">
+                          <input formControlName="filterDate" draggable="true"
+                                 class="display-style form-control remove-bookmarks-dialog__date-input"
+                                 dropdownPlacement="bottom">
+                          <button class="calendar-button btn input-group-btn-addon"
+                                  title="_#(Select a Date)"
+                                  [fixedDropdown]="dateDropdown"
+                                  [zIndex]="999903"
+                                  dropdownPlacement="bottom">
+                             <i class="icon-size-medium calendar-icon"></i>
+                          </button>
+                       </div>
+                    </div>
+                    <ng-template #dateDropdown>
+                       <div class="dropdown-pane">
+                          <date-picker [dateTime]="dateTime" (onCommit)="setFilterDate($event)">
+                          </date-picker>
+                       </div>
+                    </ng-template>
+                 </div>
+              </div>
+           </div>
+        </form>
+     </div>
+     <div class="modal-footer">
+        <button type="button" class="btn btn-primary" (click)="commitChanges()" [disabled]="form.invalid">_#(OK)</button>
+        <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancelChanges()">_#(Cancel)</button>
+     </div>
+  </div>
+}

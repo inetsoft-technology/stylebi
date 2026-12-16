@@ -131,3 +131,433 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+// ---------------------------------------------------------------------------------------------------
+// Bug #84351, modern look (body.viz-shell): the Bookmarks pane. Classic keeps the rules above and
+// today's markup. Every colour comes from the --inet-* tokens. The selectors name .bookmark-dropdown
+// and li.dropdown-item, which outrank the global .dropdown-item:hover/:focus/:active rules without
+// editing them; the rows no longer carry hover-bg-primary.
+// ---------------------------------------------------------------------------------------------------
+
+// The row hover colour: 40% of the selected fill over the pane surface; where color-mix is not
+// supported, the list hover colour.
+@mixin bookmark-hover-fill {
+  background-color: var(--inet-list-hover-bg-color);
+
+  @supports (color: color-mix(in srgb, red 50%, blue)) {
+    background-color: color-mix(in srgb, var(--inet-list-selected-bg-color) 40%,
+                                var(--inet-dropdown-bg-color));
+  }
+}
+
+// a literal 2px ring in the accent token (not the 1px shell ring width)
+@mixin bookmark-ring($offset: -2px) {
+  outline: 2px solid var(--inet-focus-ring-color);
+  outline-offset: $offset;
+  box-shadow: none;
+}
+
+:host-context(.viz-shell) .bookmark-dropdown {
+  // the dividers of this pane are drawn (Bootstrap scopes the divider variables to .dropdown-menu)
+  --bs-dropdown-divider-bg: var(--inet-default-border-color);
+  --bs-dropdown-divider-margin-y: 4px;
+  width: min(400px, 100vw - 16px);
+  max-width: min(400px, 100vw - 16px);
+  padding: 5px;
+  border-radius: 4px;
+  margin: 0;
+  list-style: none;
+  overflow-x: hidden;
+
+  // ---- Save as New / Save Current
+  li.bookmark-save-item {
+    padding: 0;
+
+    .bookmark-save-btn {
+      display: flex;
+      align-items: center;
+      width: 100%;
+      padding: 4px 16px 4px 8px;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      cursor: default;
+
+      &:focus-visible,
+      &.bookmark-initial-focus:focus {
+        @include bookmark-ring;
+      }
+    }
+  }
+
+  // ---- search band: one flex row. Content width is 388px at the 400px pane (1px border, 5px
+  // padding): input 388 - 3 - 30 - 30 - 1 = 324; at the 374px pane 362 - 64 = 298.
+  li.bookmark-search-item {
+    padding: 0;
+  }
+
+  .bookmark-search {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    overflow: visible;
+    border-bottom: 0;
+    padding: 0 1px 0 0;
+
+    .search-container {
+      flex: 1 1 auto;
+      min-width: 0;
+      width: auto;
+      margin: 0 3px 0 0;
+
+      .form-control {
+        width: 100%;
+        height: 30px;
+        min-height: 30px;
+        padding-right: 28px;
+
+        &:focus {
+          @include bookmark-ring(-1px);
+        }
+
+        &::placeholder {
+          color: var(--inet-text-muted-color);
+        }
+      }
+
+      .bookmark-clear-btn {
+        position: absolute;
+        top: 3px;
+        right: 3px;
+        width: 24px;
+        height: 24px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        border: 0;
+        border-radius: 4px;
+        background: transparent;
+        cursor: pointer;
+
+        &:focus-visible {
+          @include bookmark-ring;
+        }
+
+        .close-thin-icon {
+          position: static;
+          opacity: 1;
+        }
+      }
+    }
+
+    .bookmark-search-action {
+      position: relative;
+      flex: 0 0 30px;
+      width: 30px;
+      height: 30px;
+      padding: 0;
+      margin: 0;
+
+      &:focus-visible {
+        @include bookmark-ring;
+      }
+    }
+
+    // filter is active: a 7px accent dot at the top right, set off by a 2px surface-coloured gap
+    .bookmark-filter-dot {
+      position: absolute;
+      top: 3px;
+      right: 3px;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background-color: var(--inet-focus-ring-color);
+      box-shadow: 0 0 0 2px var(--inet-dropdown-bg-color);
+    }
+  }
+
+  // ---- nothing matches
+  li.bookmark-empty {
+    padding: 6px 8px;
+    font-size: 13px;
+    line-height: 17px;
+    color: var(--inet-text-muted-color);
+
+    &:empty {
+      height: 0;
+      padding: 0;
+      overflow: hidden;
+    }
+  }
+
+  // ---- rows: 28px, icon at +8px and text at +32px of the content edge on every kind of row
+  li.dropdown-item.bookmark-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    height: 28px;
+    min-height: 28px;
+    padding: 0;
+    color: var(--inet-text-color);
+    background-color: transparent;
+    cursor: default;
+
+    &:not(.bg-bold-selected):hover,
+    &:not(.bg-bold-selected):active {
+      @include bookmark-hover-fill;
+    }
+
+    // the current row keeps its selected fill in every state and has a 3px accent bar; the global
+    // inset ring of the current row is switched off (the name button draws its own ring)
+    &.bg-bold-selected {
+      background-color: var(--inet-list-selected-bg-color);
+      box-shadow: inset 3px 0 0 var(--inet-focus-ring-color);
+
+      &:hover,
+      &:focus,
+      &:active {
+        background-color: var(--inet-list-selected-bg-color);
+      }
+
+      &::after,
+      &:focus-visible::after {
+        content: none;
+      }
+
+      .bookmark-name-btn {
+        font-weight: 600;
+      }
+
+      .bookmark-owner,
+      .bookmark-shared {
+        color: var(--inet-text-color);
+      }
+    }
+
+    .bookmark-lead-icon {
+      flex: 0 0 14px;
+      width: 14px;
+      margin-left: 8px;
+      font-size: 14px;
+      line-height: 1;
+      text-align: center;
+    }
+
+    .bookmark-default-icon {
+      font-size: 14px;
+      color: var(--inet-focus-ring-color);
+    }
+
+    .bookmark-name-btn {
+      display: flex;
+      align-items: center;
+      flex: 1 1 auto;
+      min-width: 0;
+      height: 100%;
+      margin: 0 0 0 10px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font-size: 13px;
+      font-weight: 400;
+      line-height: 17px;
+      text-align: left;
+      text-decoration: none;
+      cursor: default;
+
+      &:hover,
+      &:focus {
+        text-decoration: none;
+      }
+
+      &:focus-visible {
+        @include bookmark-ring;
+      }
+    }
+
+    .bookmark-label {
+      flex: 0 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .bookmark-owner {
+      margin-left: 4px;
+      font-size: 12px;
+      font-weight: 400;
+      color: var(--inet-text-muted-color);
+    }
+
+    .bookmark-shared {
+      flex: 0 0 auto;
+      margin-left: 6px;
+      padding: 0 5px;
+      border: 1px solid var(--inet-default-border-color);
+      border-radius: 3px;
+      font-size: 11px;
+      font-weight: 400;
+      line-height: 15px;
+      color: var(--inet-text-muted-color);
+    }
+
+    // ---- row actions: revealed on row hover and when focus is inside the row (opacity, so they stay
+    // focusable); the coarse rule below reveals them for touch
+    .bookmark-actions {
+      display: flex;
+      flex: 0 0 auto;
+      margin-right: 4px;
+    }
+
+    .bookmark-action-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      border: 0;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--inet-text-muted-color);
+      text-decoration: none;
+      opacity: 0;
+
+      i {
+        font-size: 16px;
+        color: inherit;
+      }
+
+      &:hover:not(:disabled),
+      &:active:not(:disabled) {
+        background-color: var(--inet-list-selected-bg-color);
+        text-decoration: none;
+      }
+
+      &:focus-visible {
+        @include bookmark-ring(0);
+        text-decoration: none;
+      }
+
+      &:disabled {
+        cursor: default;
+      }
+
+      // Remove, on hover only: a solid tint (16% danger over the pane surface) and the dark danger icon
+      &.bookmark-remove-btn:hover:not(:disabled),
+      &.bookmark-remove-btn:active:not(:disabled) {
+        background-color: var(--inet-list-selected-bg-color);
+        color: var(--inet-danger-color-dark);
+
+        @supports (color: color-mix(in srgb, red 50%, blue)) {
+          background-color: color-mix(in srgb, var(--inet-danger-color) 16%,
+                                      var(--inet-dropdown-bg-color));
+        }
+      }
+    }
+
+    &:hover .bookmark-action-btn,
+    &:focus-within .bookmark-action-btn {
+      opacity: 1;
+
+      &:disabled {
+        opacity: 0.5;
+      }
+    }
+  }
+
+  // ---- touch: one rule (no user agent check) reveals the actions and makes the controls 44px
+  @media (hover: none), (pointer: coarse) {
+    li.dropdown-item.bookmark-item {
+      height: 44px;
+      min-height: 44px;
+
+      .bookmark-action-btn {
+        width: 44px;
+        height: 44px;
+        opacity: 1;
+
+        i {
+          font-size: 24px;
+        }
+
+        &:disabled {
+          opacity: 0.5;
+        }
+      }
+    }
+
+    .bookmark-search {
+      .search-container .form-control {
+        height: 44px;
+        min-height: 44px;
+      }
+
+      .bookmark-search-action {
+        flex-basis: 44px;
+        width: 44px;
+        height: 44px;
+      }
+
+      .bookmark-clear-btn {
+        top: 10px;
+      }
+    }
+  }
+
+  // ---- the phone user agent class changes sizes only (selectors outrank the blanket
+  // .mobile-dropdown span / i rules)
+  &.mobile-dropdown {
+    li.dropdown-item.bookmark-item {
+      .bookmark-name-btn,
+      .bookmark-label {
+        font-size: 16px;
+      }
+
+      .bookmark-owner {
+        font-size: 14px;
+      }
+
+      .bookmark-shared {
+        font-size: 12px;
+        line-height: 17px;
+      }
+
+      .bookmark-default-icon,
+      .bookmark-lead-icon {
+        font-size: 18px;
+      }
+
+      .bookmark-action-btn i {
+        font-size: 24px;
+      }
+    }
+  }
+}
+
+// ---- Filter popup: one named group, 28px option rows, a 2px ring on the radios
+:host-context(.viz-shell) .bookmark-filter-group {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+
+  .row-auto {
+    display: flex;
+    align-items: center;
+    min-height: 28px;
+  }
+
+  .form-check {
+    margin-bottom: 0;
+  }
+
+  .form-check-input:focus-visible {
+    @include bookmark-ring(2px);
+  }
+}

@@ -39,10 +39,14 @@
 import { NO_ERRORS_SCHEMA } from "@angular/core";
 import { ReactiveFormsModule } from "@angular/forms";
 import { render } from "@testing-library/angular";
+import { provideHttpClient } from "@angular/common/http";
+import { HttpTestingController, provideHttpClientTesting, TestRequest } from "@angular/common/http/testing";
+import { TestBed } from "@angular/core/testing";
 
 import { RemoveBookmarksDialog } from "./remove-bookmarks-dialog.component";
 import { AnnotationFilterOption } from "../model/remove-annotations-condition";
 import { DateTypeFormatter } from "../../../../../shared/util/date-type-formatter";
+import { Tool } from "../../../../../shared/util/tool";
 
 async function renderComp() {
    const result = await render(RemoveBookmarksDialog, {
@@ -168,5 +172,191 @@ describe("RemoveBookmarksDialog — selectOption / cancelChanges / labels / isSe
 
       comp.selectOption(AnnotationFilterOption.NOT_ACCESSED);
       expect(comp.selectedFilterOptionLabel).toBe("_#(js:Not accessed since)");
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Group 5: modern look (Bug #84351, criteria F3 to F6): count line, reasons, Delete button
+// ---------------------------------------------------------------------------
+
+describe("RemoveBookmarksDialog — modern look (#84351)", () => {
+   const COUNT_URL = "../api/vs/bookmark/delete-count/" + Tool.byteEncode("vs1");
+   const ONE = "_#(js:viewer.viewsheet.bookmark.deleteCountOne)";
+   const MANY = "_#(js:viewer.viewsheet.bookmark.deleteCountMany)";
+   const KEPT = "_#(js:viewer.viewsheet.bookmark.keptInSchedule)";
+   const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   async function renderModern() {
+      const { fixture } = await render(RemoveBookmarksDialog, {
+         imports: [ReactiveFormsModule],
+         schemas: [NO_ERRORS_SCHEMA],
+         providers: [provideHttpClient(), provideHttpClientTesting()],
+         componentInputs: { runtimeId: "vs1" },
+      });
+      const http = TestBed.inject(HttpTestingController);
+      const root: HTMLElement = fixture.nativeElement;
+      const reason = () => root.querySelector("#remove-bookmarks-reason").textContent;
+      const del = () => root.querySelector<HTMLButtonElement>(".modal-footer .remove-bookmarks-delete");
+      const nextCount = async (): Promise<TestRequest> => {
+         await wait(350);
+         return http.expectOne(r => r.url === COUNT_URL);
+      };
+      const answer = (req: TestRequest, count: number, skippedInSchedule: number) => {
+         req.flush({ count, skippedInSchedule });
+         fixture.detectChanges();
+      };
+      return { fixture, comp: fixture.componentInstance, root, http, reason, del, nextCount, answer };
+   }
+
+   // DS44, F4b: one request about 300ms after the change, with the filter as the delete event has it
+   it("F4: asks for the count once after the debounce, with the option and the date", async () => {
+      const { comp, http, fixture, nextCount } = await renderModern();
+      http.expectNone(r => r.url === COUNT_URL);   // not before the delay
+      const req = await nextCount();
+      expect(req.request.method).toBe("GET");
+      expect(req.request.params.get("filterOption")).toBe("OLDER_THAN");
+      expect(req.request.params.get("filterTime")).toBe(comp.condition.filterTime);
+      expect(fixture.nativeElement.querySelector("#remove-bookmarks-reason").getAttribute("role")).toBe("status");
+      http.expectNone(r => r.url === COUNT_URL);
+   });
+
+   // F4a, F5a, F5b: the four count-line cases and singular / plural
+   it("F4/F5: the count line follows the four cases and Delete follows them", async () => {
+      const { fixture, root, comp, http, reason, del, nextCount, answer } = await renderModern();
+
+      // loading: empty, Delete disabled
+      expect(reason()).toBe("");
+      expect(del().disabled).toBe(true);
+      const first = await nextCount();
+
+      // N >= 1
+      answer(first, 3, 0);
+      expect(reason()).toBe(MANY);
+      expect(del().disabled).toBe(false);
+
+      // N = 1, and kept for a schedule
+      comp.selectOption(AnnotationFilterOption.NOT_ACCESSED);
+      fixture.detectChanges();
+      expect(reason()).toBe("");
+      expect(del().disabled).toBe(true);
+      answer(await nextCount(), 1, 2);
+      expect(reason()).toBe(ONE + " " + KEPT);
+      expect(del().disabled).toBe(false);
+
+      // 0 and none kept
+      comp.selectOption(AnnotationFilterOption.OLDER_THAN);
+      answer(await nextCount(), 0, 0);
+      expect(reason()).toBe("_#(js:No bookmarks match)");
+      expect(del().disabled).toBe(true);
+
+      // 0 and some kept: Delete stays enabled so the server message still appears
+      comp.selectOption(AnnotationFilterOption.NOT_ACCESSED);
+      answer(await nextCount(), 0, 2);
+      expect(reason()).toBe("_#(js:No bookmarks will be deleted.) " + KEPT);
+      expect(del().disabled).toBe(false);
+      expect(root.querySelector(".modal-footer .remove-bookmarks-delete").textContent).toBe("_#(Delete)");
+      http.expectNone(r => r.url === COUNT_URL);
+   });
+
+   // DS44: an answer to an earlier question never replaces a newer one
+   it("F4: a stale answer is dropped (the earlier request is cancelled)", async () => {
+      const { comp, http, reason, nextCount, answer } = await renderModern();
+      const first = await nextCount();
+      comp.setFilterDate("2020-01-01");
+      comp.selectOption(AnnotationFilterOption.NOT_ACCESSED);
+      await wait(350);
+      const second = http.expectOne(r => r.url === COUNT_URL);
+      // switchMap unsubscribed from the first question when the second was asked
+      expect(second.request.params.get("filterTime")).toBe("2020-01-01");
+      answer(second, 5, 0);
+      expect(reason()).toBe(MANY);
+      expect(first.cancelled).toBe(true);
+      http.expectNone(r => r.url === COUNT_URL);
+   });
+
+   // F5c, DS37: an invalid date: the one reason slot, frame, aria attributes, Delete disabled, no request
+   it("F5c: an empty or invalid date gives the Enter a valid date reason and disables Delete", async () => {
+      const { fixture, comp, root, http, reason, del, nextCount, answer } = await renderModern();
+      answer(await nextCount(), 4, 0);
+      expect(reason()).toBe(MANY);
+
+      comp.form.get("filterDate").setValue("abc");
+      fixture.detectChanges();
+      expect(reason()).toBe("_#(js:Enter a valid date.)");      // the invalid date wins over a count
+      expect(del().disabled).toBe(true);
+      const input = root.querySelector("input[formcontrolname=filterDate]");
+      expect(input.getAttribute("aria-invalid")).toBe("true");
+      expect(input.getAttribute("aria-describedby")).toBe("remove-bookmarks-reason");
+      expect(root.querySelector(".remove-bookmarks-date--invalid")).not.toBeNull();
+      await wait(350);
+      http.expectNone(r => r.url === COUNT_URL);              // nothing is asked for a bad date
+
+      comp.form.get("filterDate").setValue("");
+      fixture.detectChanges();
+      expect(reason()).toBe("_#(js:Enter a valid date.)");
+      http.expectNone(r => r.url === COUNT_URL);
+   });
+
+   // a failed count must not block the delete (the answer is advisory)
+   it("a failed count request leaves Delete enabled and the line empty", async () => {
+      const { fixture, reason, del, nextCount } = await renderModern();
+      (await nextCount()).flush("x", { status: 500, statusText: "error" });
+      fixture.detectChanges();
+      expect(reason()).toBe("");
+      expect(del().disabled).toBe(false);
+   });
+
+   // F6: Delete commits the live condition with no second step
+   it("F6: Delete emits the condition", async () => {
+      const { comp, del, nextCount, answer } = await renderModern();
+      const commit = vi.fn();
+      comp.onCommit.subscribe(commit);
+      answer(await nextCount(), 2, 0);
+      del().click();
+      expect(commit).toHaveBeenCalledWith(comp.condition);
+   });
+
+   // F7c: Esc while the picker or the match list is open is kept from the modal (which dismisses on an
+   // unprevented Esc keydown), so only the picker closes
+   it("F7c: Esc keydown is prevented while the date picker or the list is open, not otherwise", async () => {
+      const { comp } = await renderModern();
+      const esc = () => new KeyboardEvent("keydown", { key: "Escape", cancelable: true, bubbles: true });
+      let event = esc();
+      comp.onEscape(event);
+      expect(event.defaultPrevented).toBe(false);
+      comp.pickerOpen = true;
+      event = esc();
+      comp.onEscape(event);
+      expect(event.defaultPrevented).toBe(true);
+      comp.pickerOpen = false;
+      comp.menuOpen = true;
+      event = esc();
+      comp.onEscape(event);
+      expect(event.defaultPrevented).toBe(true);
+   });
+
+   // F3: the trigger is a button with a menu popup; the option titles equal their labels
+   it("F3: the match trigger is a native button with aria-haspopup menu", async () => {
+      const { root } = await renderModern();
+      const trigger = root.querySelector("button.remove-bookmarks-dialog__trigger");
+      expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
+      expect(trigger.textContent.trim()).toBe("_#(js:Older than)");
+      expect(root.querySelector("#remove-bookmarks-match-caption").textContent).toBe("_#(Match)");
+      expect(root.querySelector("#remove-bookmarks-date-caption").textContent).toBe("_#(Date)");
+   });
+
+   // J: Classic keeps OK, the old controls, and asks for no count
+   it("J: Classic keeps the OK button and makes no count request", async () => {
+      document.body.classList.remove("viz-shell");
+      const { root, http } = await renderModern();
+      await wait(350);
+      http.expectNone(r => r.url === COUNT_URL);
+      expect(root.querySelector(".remove-bookmarks-modern")).toBeNull();
+      expect(root.querySelector(".modal-footer .btn-primary").textContent).toBe("_#(OK)");
+      expect(root.querySelector("#remove-bookmarks-reason")).toBeNull();
+      http.expectNone(r => r.url === COUNT_URL);
    });
 });

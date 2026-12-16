@@ -378,7 +378,7 @@
       </ng-container>
       <div class="d-inline-block">
         <button #bookmarkDropdownBtn type="button" class="viewer-toolbar-btn icon-hover-bg  bg-white1 no-caret" (click)="showBookmarks(false)"
-                [fixedDropdown]="bookmarkDropdown" dropdownPlacement="bottom"
+                [fixedDropdown]="bookmarkDropdown" dropdownPlacement="bottom" [returnFocusOnEsc]="true"
                 *ngIf="bookmarksVisible()"
                 title="_#(Bookmarks)" aria-haspopup="true"
                 (vsToolbarButton)="onToolbarButtonFocus($event)">
@@ -590,7 +590,7 @@
   ></share-link-dialog>
 </ng-template>
 <ng-template #removeBookmarksDialog let-close="close" let-dismiss="dismiss">
-  <remove-bookmarks-dialog (onCommit)="close($event)"
+  <remove-bookmarks-dialog [runtimeId]="runtimeId" (onCommit)="close($event)"
                            (onCancel)="dismiss($event)"></remove-bookmarks-dialog>
 </ng-template>
 <notifications #notifications class="notifications-viewer-app" [timeout]="5000"></notifications>

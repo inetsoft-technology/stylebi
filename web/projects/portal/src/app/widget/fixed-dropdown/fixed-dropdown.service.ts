@@ -145,6 +145,11 @@ export class FixedDropdownService {
          dropdown.anchor = options.anchor;
       }
 
+      if(options.returnFocusOnEsc) {
+         dropdown.returnFocusOnEsc = true;
+         dropdown.anchor = options.anchor;
+      }
+
       if(options.fitViewport) {
          dropdown.fitViewport = true;
       }

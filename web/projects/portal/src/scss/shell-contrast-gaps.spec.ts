@@ -325,6 +325,10 @@ describe("dark shell: secondary text on a selected row (Bug #81984)", () => {
          "a toggled toolbar button, not a row; its label is outside this fix's scope",
       "app/format/objects/binding-border-pane.component.scss: :host-context(.viz-shell) .popup-editor__container--panel .border-popup__side[aria-checked=\"true\"]":
          "the Border popup's selected side (#84170): a radio holding only its glyph and a --inet-text-color label; its caption sits outside it",
+      "app/vsobjects/bookmark/vs-bookmark-pane.component.scss: :host-context(.viz-shell) .bookmark-dropdown li.dropdown-item.bookmark-item .bookmark-action-btn:hover:not(:disabled), :host-context(.viz-shell) .bookmark-dropdown li.dropdown-item.bookmark-item .bookmark-action-btn:active:not(:disabled)":
+         "a bookmark row action button (#84351): an icon-only button, it holds no text",
+      "app/vsobjects/bookmark/vs-bookmark-pane.component.scss: :host-context(.viz-shell) .bookmark-dropdown li.dropdown-item.bookmark-item .bookmark-action-btn.bookmark-remove-btn:hover:not(:disabled), :host-context(.viz-shell) .bookmark-dropdown li.dropdown-item.bookmark-item .bookmark-action-btn.bookmark-remove-btn:active:not(:disabled)":
+         "a bookmark row action button (#84351): an icon-only button, it holds no text",
    };
 
    it("covers every component rule that fills a row from a selected-background token", () => {

@@ -1,0 +1,109 @@
+/*!
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+// Bug #84351, modern look only (the markup of Classic carries none of these classes; the shared
+// classes used below are the modal helpers dlg-section / dlg-reason and dialog-footer-reason).
+:host-context(.viz-shell) .bookmark-props-body {
+  // the first input frame is 16px below the header, the content starts on the title edge
+  padding: 16px var(--inet-space-6, 16px) 14px;
+
+  .container-fluid {
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .row.shell-form-row--field {
+    margin: 0 0 22px;
+
+    > .col {
+      padding: 0;
+    }
+  }
+
+  .form-control {
+    height: 30px;
+    min-height: 30px;
+  }
+
+  // an empty or invalid name: danger frame and label (the label is drawn on the dialog surface),
+  // the reason is in the footer
+  .bookmark-name-invalid {
+    .form-control,
+    .form-control:focus {
+      border-color: var(--inet-danger-color);
+    }
+
+    label {
+      color: var(--inet-dark-danger-text-color, var(--inet-danger-color));
+      background-color: var(--inet-dialog-bg-color);
+    }
+  }
+}
+
+:host-context(.viz-shell) .bookmark-visibility {
+  // Private, Shared and Read-only rows at a 28px pitch; the audience select is 30px; the hint line
+  // keeps its space (it is only hidden) so the dialog never changes height
+  .bookmark-vis-row {
+    display: flex;
+    align-items: center;
+    height: 28px;
+
+    .form-check {
+      display: flex;
+      align-items: center;
+      min-height: 28px;
+      margin: 0;
+      padding: 0;
+      gap: 8px;
+    }
+
+    .form-check-input {
+      float: none;
+      margin: 0;
+    }
+
+    .form-check-label {
+      margin: 0;
+    }
+
+    .form-check-input:focus-visible {
+      outline: 2px solid var(--inet-focus-ring-color);
+      outline-offset: 2px;
+      box-shadow: none;
+    }
+  }
+
+  .bookmark-vis-readonly {
+    padding-left: 21px;
+  }
+
+  .bookmark-vis-select {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-left: 8px;
+    height: 30px;
+  }
+
+  .bookmark-vis-hint {
+    margin-top: 4px;
+    min-height: 17px;
+
+    &.bookmark-vis-hint--hidden {
+      visibility: hidden;
+    }
+  }
+}

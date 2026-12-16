@@ -154,3 +154,96 @@ describe("BookmarkPropertyDialog — cancelChanges / selectType / isGlobalScope 
       expect(comp.formValid()).toBe(true);
    });
 });
+
+// ---------------------------------------------------------------------------
+// Group 4: modern look (Bug #84351, criteria E3, E4, E5): the reason once in the footer
+// ---------------------------------------------------------------------------
+
+describe("BookmarkPropertyDialog — modern look (#84351)", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   async function renderModern(name: string, assetId: string = "") {
+      const { fixture } = await render(BookmarkPropertyDialog, {
+         imports: [ReactiveFormsModule],
+         schemas: [NO_ERRORS_SCHEMA],
+         componentInputs: {
+            model: makeModel({ name }),
+            runtimeId: "vs1",
+            assetId,
+            shareToAllDisabled: false,
+         },
+      });
+      fixture.detectChanges();
+      return { fixture, root: fixture.nativeElement as HTMLElement };
+   }
+
+   // E3b, E3c: an empty name: the reason once in the footer live region, no banner, OK disabled
+   it("E3: an empty name shows the reason once in the footer, with aria-invalid and aria-describedby, and no banner", async () => {
+      const { fixture, root } = await renderModern("");
+      const reason = root.querySelector(".modal-footer #bookmark-name-reason");
+      expect(reason.getAttribute("role")).toBe("status");
+      expect(reason.getAttribute("aria-live")).toBe("polite");
+      expect(reason.textContent).toBe("_#(js:Enter a bookmark name.)");
+      expect(root.querySelectorAll(".shell-alert").length).toBe(0);
+      expect(root.textContent.split("_#(js:Enter a bookmark name.)").length - 1).toBe(1);
+      const input = root.querySelector("input#name");
+      expect(input.getAttribute("aria-invalid")).toBe("true");
+      expect(input.getAttribute("aria-describedby")).toBe("bookmark-name-reason");
+      expect(root.querySelector<HTMLButtonElement>(".modal-footer .btn-primary").disabled).toBe(true);
+      expect(root.querySelector(".bookmark-name-invalid")).not.toBeNull();
+      expect(fixture.componentInstance.nameReason).toBe("_#(js:Enter a bookmark name.)");
+   });
+
+   // E4: an invalid-character name: the short reason, the region stays the same element
+   it("E4: a name with invalid characters shows the short invalid-characters reason in the same region", async () => {
+      const { root } = await renderModern("a!b");
+      expect(root.querySelector(".modal-footer #bookmark-name-reason").textContent)
+         .toBe("_#(js:viewer.viewsheet.bookmark.nameCharacters)");
+      expect(root.querySelectorAll(".shell-alert").length).toBe(0);
+   });
+
+   it("E3c: a valid name leaves the live region present and empty, without aria-invalid", async () => {
+      const { root } = await renderModern("Good name");
+      const reason = root.querySelector(".modal-footer #bookmark-name-reason");
+      expect(reason).not.toBeNull();
+      expect(reason.textContent).toBe("");
+      expect(root.querySelector("input#name").hasAttribute("aria-invalid")).toBe(false);
+      expect(root.querySelector("input#name").hasAttribute("aria-describedby")).toBe(false);
+      expect(root.querySelector<HTMLButtonElement>(".modal-footer .btn-primary").disabled).toBe(false);
+   });
+
+   // E5: the Visibility group and its reserved hint
+   it("E5: the Visibility group has a caption, the same radios, and a hint present in both states", async () => {
+      const { fixture, root } = await renderModern("Good name");
+      expect(root.querySelector("fieldset.bookmark-visibility > legend").textContent).toBe("_#(Visibility)");
+      expect(root.querySelector("input#private")).not.toBeNull();
+      expect(root.querySelector("input#shared")).not.toBeNull();
+      expect(root.querySelector("input#readonly")).not.toBeNull();
+      expect(root.querySelector("#selection")).not.toBeNull();
+      const hint = root.querySelector(".bookmark-vis-hint");
+      expect(hint.textContent.trim()).toBe("_#(Choose Shared to pick who can open it.)");
+      expect(hint.classList).not.toContain("bookmark-vis-hint--hidden");   // Private is the default
+      fixture.componentInstance.selectType(VSBookmarkType.ALLSHARE);
+      fixture.detectChanges();
+      expect(root.querySelector(".bookmark-vis-hint")).not.toBeNull();
+      expect(root.querySelector(".bookmark-vis-hint").classList).toContain("bookmark-vis-hint--hidden");
+   });
+
+   it("E5: no Visibility group when sharing is not permitted", async () => {
+      const { fixture, root } = await renderModern("Good name");
+      fixture.componentInstance.isSharedBookmarkPermitted = false;
+      fixture.detectChanges();
+      expect(root.querySelector("fieldset.bookmark-visibility")).toBeNull();
+   });
+
+   // J: Classic still shows the banner and no footer reason
+   it("J: Classic keeps the banner and has no footer reason or Visibility group", async () => {
+      document.body.classList.remove("viz-shell");
+      const { root } = await renderModern("");
+      expect(root.querySelectorAll(".shell-alert").length).toBe(1);
+      expect(root.querySelector("#bookmark-name-reason")).toBeNull();
+      expect(root.querySelector("fieldset.bookmark-visibility")).toBeNull();
+      expect(root.querySelector("input#name").hasAttribute("aria-invalid")).toBe(false);
+   });
+});
