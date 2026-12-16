@@ -387,7 +387,7 @@ class Page {
          }
          catch(e) {
             // a selector that sets a property a case reads must be matched, never skipped
-            throw new Error(`jsdom can't match ${d.selector} (sets ${d.prop}): ${e}`);
+            throw new Error(`jsdom can't match ${d.selector} (sets ${d.prop}): ${e}`, { cause: e });
          }
 
          cache.set(el, ok);
@@ -596,7 +596,7 @@ const kit = (p: string): string => `
    <ngb-datepicker-navigation-select class="ngb-dp-navigation-select">
       <select class="form-select" id="${p}my"></select><select class="form-select" id="${p}my-focus" data-s-focus></select>
    </ngb-datepicker-navigation-select>
-   <button class="btn btn-default" id="${p}lone-default"></button>
+   ${states(p, "lone-default", (id, a) => `<button class="btn btn-default" id="${id}" ${a}></button>`)}
    ${states(p, "btnfc", (id, a) => `<button class="btn form-control" id="${id}" ${a}></button>`)}
    <button class="btn form-control selected" id="${p}btnfc-selected"></button>
 
@@ -644,7 +644,8 @@ const kit = (p: string): string => `
    </div>
    <!-- no field, a field deeper than the covered paths, and apply-button's two buttons -->
    <div class="input-group">
-      <button class="btn btn-secondary" id="${p}N-sec"></button><button class="btn btn-default" id="${p}N-def"></button>
+      ${states(p, "N-sec", (id, a) => `<button class="btn btn-secondary" id="${id}" ${a}></button>`)}
+      ${states(p, "N-def", (id, a) => `<button class="btn btn-default" id="${id}" ${a}></button>`)}
    </div>
    <div class="input-group">
       <div><div><input class="form-control"></div></div><button class="btn btn-secondary" id="${p}Deep-sec"></button>
@@ -1123,19 +1124,27 @@ describe("the control-border token in both shells (PR19b)", () => {
       expectNone(fails);
    });
 
-   it("field-group button: secondary and default take the control edge at rest, states keep their own", () => {
+   it("field-group button: secondary and default keep the control edge at rest and in every state", () => {
       const rest = ["A-sec", "A-def", "B-sec", "C-def", "D-def", "E1-def", "E2-def", "G-sec"];
       const fails = [
          ...rest.flatMap(id => check(`${id} at rest`, border(id), { L: EDGE_L, D: EDGE_D, DC: EDGE_D })),
          // format-presenter-pane's tree-dropdown group: classic only; dark classic moves, light classic keeps BASE
          ...check("F-def (tree-dropdown)", border("F-def"), { DC: EDGE_D, LC: "#105E5A", L: EDGE_L }),
-         // the states keep the buttons' own hover/active/focus edges (B:998-1005, B:1013-1020)
+         // hover (R2, owner memo r2): the states' own border is the fill (default) or the weaker divider
+         // (secondary), so at hover the edge vanished into the fill; the state rule reads the same hook. It is
+         // one rule for hover, active and focus, so active and focus keep the edge too; the focus ring is its
+         // own box-shadow. Light classic, content and themes have no control edge: their state borders stay.
          ...["hover", "active", "focus"].flatMap(s => [
-            ...check(`A-sec ${s}`, border(`A-sec-${s}`), { L: DIV_L, D: DIV_D, LC: "#0A3D3B" }),
-            ...check(`A-def ${s}`, border(`A-def-${s}`), { L: "transparent", D: "transparent", LC: "#105E5A" }),
-            ...check(`B-sec ${s}`, border(`B-sec-${s}`), { L: DIV_L, D: DIV_D }),
-            ...check(`C-def ${s}`, border(`C-def-${s}`), { L: "transparent", D: "transparent" }),
-            ...check(`D-def ${s}`, border(`D-def-${s}`), { L: "transparent", D: "transparent" }),
+            ...["A-sec", "B-sec", "A-def", "C-def", "D-def"].flatMap(id =>
+               check(`${id} ${s}`, border(`${id}-${s}`), { L: EDGE_L, D: EDGE_D, DC: EDGE_D })),
+            ...check(`A-sec ${s}`, border(`A-sec-${s}`), { LC: "#0A3D3B" }),
+            ...check(`A-def ${s}`, border(`A-def-${s}`), { LC: "#105E5A" }),
+            ...check(`content A-sec ${s}`, border(`c-A-sec-${s}`), { L: DIV_L, D: DIV_L, LC: "#0A3D3B", DC: DIV_L }),
+            ...check(`content A-def ${s}`, border(`c-A-def-${s}`), { L: "transparent", D: "transparent", LC: "#105E5A", DC: "transparent" }),
+            // R3: a detached button (no field in its group, or on its own) keeps the button's own states
+            ...check(`N-sec ${s}`, border(`N-sec-${s}`), { L: DIV_L, D: DIV_D, LC: "#0A3D3B" }),
+            ...["N-def", "lone-default"].flatMap(id =>
+               check(`${id} ${s}`, border(`${id}-${s}`), { L: "transparent", D: "transparent", LC: "#105E5A" })),
          ]),
          // plain .btn, .btn-outline-secondary and .btn-light in the same group don't move
          ...check("A-plain", border("A-plain"), { L: "transparent", D: "transparent" }),
@@ -1159,6 +1168,11 @@ describe("the control-border token in both shells (PR19b)", () => {
       ];
       expectNone(fails);
 
+      // the buttons' hover, active and focus rule, one selector list, as Sass compiles it
+      const stateRule = (btn: string): string => `${btn}:hover:not(:disabled), ${btn}:active:not(:disabled), ${btn}` +
+         ":not(:disabled):not(.disabled):not(.condition-field-combo-toggle.disabled)" +
+         `:not(.condition-field-combo-toggle.disabled):active, ${btn}.focus, ${btn}:focus`;
+
       // the hook only sets the private hook token; its selector as Sass compiles it, against Bootstrap 5.3.8
       const field = ":is(.form-control, .condition-field-combo-toggle.disabled, .form-select, custom-select, tree-dropdown)";
       const wrapped = ":is(.form-floating, .dropdown) > :is(.form-control, .condition-field-combo-toggle.disabled, .form-select)";
@@ -1168,7 +1182,16 @@ describe("the control-border token in both shells (PR19b)", () => {
          `${group} > :is(.btn-secondary, .btn-default), ${group} > .input-group-btn > :is(.btn-secondary, .btn-default)`,
       ]);
       expect(rulesOf(globalCss).filter(r => r.body.includes("--inet-field-button-edge") && !r.body.startsWith("--inet-field-button-edge:"))
-         .map(r => r.selector), "readers of the hook").toEqual([".btn.btn-secondary", ".btn.btn-default"]);
+         .map(r => r.selector), "readers of the hook: each button's rest rule and its state rule").toEqual([
+         ".btn.btn-secondary", stateRule(".btn.btn-secondary"), ".btn.btn-default", stateRule(".btn.btn-default"),
+      ]);
+      // each state rule draws the hook, then the button's own state border
+      for(const kind of ["secondary", "default"]) {
+         const state = rulesOf(globalCss).filter(r => r.selector === stateRule(`.btn.btn-${kind}`));
+         expect(state.length, `.btn.btn-${kind}: one state rule`).toBe(1);
+         expect(state[0].body, `.btn.btn-${kind} states`).toContain(
+            `border: 1px solid var(--inet-field-button-edge, var(--inet-button-${kind}-hover-border-color));`);
+      }
       expect(globalCss).not.toMatch(/--bs-btn-border-color: var\(--inet-field-button-edge/);
    });
 

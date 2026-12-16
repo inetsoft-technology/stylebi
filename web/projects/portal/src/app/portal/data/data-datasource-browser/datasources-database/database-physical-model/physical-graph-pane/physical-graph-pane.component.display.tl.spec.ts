@@ -1,0 +1,152 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * PhysicalGraphPane — display: the physical view's Zoom menu (Feature #80673, PR19b, R6 of owner memo r2).
+ *
+ * Renders the real component with its zoom toolbar button; the menu is that button's fixedDropdown
+ * template. The service that opens it is mocked, so the template is stamped here, as the dropdown would.
+ * The network graph, join-edit pane and loading pane are not under test: the component's imports are
+ * narrowed to the dropdown directive and unknown elements are allowed.
+ *
+ *   - only the selected level carries aria-current="true", .selected and so the check cue
+ *     (.zoom-option.selected); the other levels carry .zoom-option alone; Zoom In and Zoom Out neither
+ *   - a scale no level matches marks nothing
+ *   - every item is a flex row of the gutter and its label (R1), checked against the compiled global rules
+ */
+
+import { NO_ERRORS_SCHEMA } from "@angular/core";
+import { HttpClient } from "@angular/common/http";
+import { By } from "@angular/platform-browser";
+import { render } from "@testing-library/angular";
+import { installZoomMenuCss, zoomItemLayoutFailures } from "../../../../../../../scss/zoom-menu.test-helpers";
+import { ZoomOptions } from "../../../../../../vsobjects/model/layout/zoom-options";
+import { FixedDropdownDirective } from "../../../../../../widget/fixed-dropdown/fixed-dropdown.directive";
+import { FixedDropdownService } from "../../../../../../widget/fixed-dropdown/fixed-dropdown.service";
+import { DebounceService } from "../../../../../../widget/services/debounce.service";
+import { DataPhysicalModelService } from "../../../../services/data-physical-model.service";
+import { PhysicalGraphPane } from "./physical-graph-pane.component";
+import {
+   createMockDebounceService,
+   createMockHttpClient,
+   createMockPhysicalModelService,
+   makeJoinGraphModel,
+} from "./physical-graph-pane.component.test-helpers";
+
+afterEach(() => vi.restoreAllMocks());
+
+async function renderPane(scale: number) {
+   const result = await render(PhysicalGraphPane, {
+      componentInputs: { physicalView: "v", datasource: "ds", runtimeId: "rt", selectedGraphModels: [] },
+      componentImports: [FixedDropdownDirective],
+      providers: [
+         // the graph POST answers with a graph model that is not in join edit, so the zoom button shows
+         { provide: HttpClient, useValue: createMockHttpClient({ postResponse: makeJoinGraphModel({ joinEdit: false }) }) },
+         { provide: DebounceService, useValue: createMockDebounceService(false) },
+         { provide: DataPhysicalModelService, useValue: createMockPhysicalModelService() },
+         { provide: FixedDropdownService, useValue: { open: vi.fn() } },
+      ],
+      schemas: [NO_ERRORS_SCHEMA],
+   });
+
+   const comp = result.fixture.componentInstance as PhysicalGraphPane;
+   comp.scale = scale;
+   result.fixture.detectChanges();
+
+   const zoomButton = result.fixture.debugElement.queryAll(By.directive(FixedDropdownDirective))
+      .find(de => de.nativeElement.querySelector(".zoom-in-icon"));
+   expect(zoomButton, "the zoom toolbar button").toBeTruthy();
+
+   const view = zoomButton.injector.get(FixedDropdownDirective).fixedDropdown.createEmbeddedView({});
+   view.detectChanges();
+   const menu = (view.rootNodes as Node[]).find((n): n is HTMLElement =>
+      n instanceof HTMLElement && n.classList.contains("zoom-menu"));
+   expect(menu, "the zoom menu").toBeTruthy();
+   // the template is stamped detached; computed styles need it in the document
+   document.body.appendChild(menu);
+
+   const items = Array.from(menu.querySelectorAll(".dropdown-item")) as HTMLElement[];
+   const cleanup = () => {
+      menu.remove();
+      view.destroy();
+   };
+
+   return { comp, items, cleanup };
+}
+
+const label = (el: HTMLElement) => el.textContent.trim();
+
+describe("PhysicalGraphPane — display: the Zoom menu's selected cue (PR19b)", () => {
+   it("marks only the current level, with aria-current and the cue classes", async () => {
+      const { items, cleanup } = await renderPane(ZoomOptions.ZOOM_100);
+
+      expect(items.map(label)).toEqual(["_#(Zoom In)", "_#(Zoom Out)", "40%", "60%", "100%", "140%", "160%"]);
+
+      // aria-current on the selected level only, with the value "true"
+      expect(items.filter(el => el.hasAttribute("aria-current")).map(label)).toEqual(["100%"]);
+      expect(items.find(el => label(el) === "100%").getAttribute("aria-current")).toBe("true");
+
+      // the cue: .zoom-option on every level, .selected on the current one; the glyph rule draws on both
+      expect(items.filter(el => el.classList.contains("zoom-option")).map(label))
+         .toEqual(["40%", "60%", "100%", "140%", "160%"]);
+      expect(items.filter(el => el.matches(".zoom-option.selected")).map(label)).toEqual(["100%"]);
+      expect(items.filter(el => el.classList.contains("selected")).map(label)).toEqual(["100%"]);
+
+      // Zoom In and Zoom Out are commands: no cue, no aria-current; and no item has a role
+      for(const command of items.slice(0, 2)) {
+         expect(command.classList.contains("zoom-option"), label(command)).toBe(false);
+         expect(command.hasAttribute("aria-current"), label(command)).toBe(false);
+      }
+
+      expect(items.filter(el => el.hasAttribute("role"))).toEqual([]);
+      cleanup();
+   });
+
+   it("moves the mark with the scale", async () => {
+      const { items, cleanup } = await renderPane(ZoomOptions.ZOOM_40);
+
+      expect(items.filter(el => el.hasAttribute("aria-current")).map(label)).toEqual(["40%"]);
+      expect(items.filter(el => el.matches(".zoom-option.selected")).map(label)).toEqual(["40%"]);
+      cleanup();
+   });
+
+   it("marks no level when the scale matches none", async () => {
+      const { items, cleanup } = await renderPane(1.2);
+
+      expect(items.length).toBe(7);
+      expect(items.filter(el => el.hasAttribute("aria-current"))).toEqual([]);
+      expect(items.filter(el => el.classList.contains("selected"))).toEqual([]);
+      cleanup();
+   });
+
+   // R1 (owner memo r2): every item, selected or not, is a flex row of the gutter and its label
+   it("lays every item out as a flex row of the gutter and the label", async () => {
+      const removeCss = installZoomMenuCss();
+
+      try {
+         const { items, cleanup } = await renderPane(ZoomOptions.ZOOM_100);
+         expect(items.length).toBe(7);
+         const fails = zoomItemLayoutFailures(items);
+         expect(fails, fails.join("\n")).toEqual([]);
+         cleanup();
+      }
+      finally {
+         removeCss();
+      }
+   });
+});

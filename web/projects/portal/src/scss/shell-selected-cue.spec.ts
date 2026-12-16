@@ -63,6 +63,7 @@ const decls = (rule: Rule): Declaration[] => rule.nodes.filter((n): n is Declara
 
 const CHECK = "✓";
 const GLYPH = ".dropdown-item.zoom-option.selected::before";
+const ITEM = ".zoom-menu .dropdown-item";
 const GUTTER = ".zoom-menu .dropdown-item::before";
 const CUSTOM_ROW = ".zoom-menu .custom-zoom";
 
@@ -100,12 +101,38 @@ describe("shell selected cue: the Zoom menus (PR19b)", () => {
       expect(list.find(d => d.prop === "color")?.value, "the glyph takes the item's text colour").toBe("currentColor");
    });
 
+   it("lays every zoom item out as a flex row, so the label starts at the gutter's end", () => {
+      // R1 (owner memo r2): an inline-block gutter left a collapsed space before the label (about 0.25em,
+      // 3 CSS px in the viewer), so the labels sat right of the viewer's Custom row. As a flex row the
+      // gutter is its own item and the label text an anonymous one, whose leading space is dropped.
+      const rules = rulesFor(ITEM);
+      expect(rules.length, `one rule names ${ITEM}`).toBe(1);
+      expect(Object.fromEntries(decls(rules[0]).map(d => [d.prop, d.value]))).toEqual({
+         display: "flex",
+         "align-items": "baseline",
+      });
+
+      // the gutter is a fixed flex item, never inline-block, never floated: no whitespace width in play
+      const gutter = Object.fromEntries(decls(rulesFor(GUTTER)[0]).map(d => [d.prop, d.value]));
+      expect(gutter.display, "the gutter is not inline-block").toBeUndefined();
+      expect(gutter.float, "the gutter is not floated").toBeUndefined();
+      expect(gutter.flex, "the gutter neither grows nor shrinks").toBe("none");
+
+      // logical sides only: the item padding is Bootstrap's symmetric padding, the Custom row pads its start
+      // side, and a flex row starts at the inline start, so the cue and labels mirror in RTL
+      for(const rule of [...rulesFor(ITEM), ...rulesFor(GUTTER), ...rulesFor(CUSTOM_ROW)]) {
+         for(const d of decls(rule)) {
+            expect(d.prop, `${rule.selector}: no physical side`).not.toMatch(/-(left|right)$|^(left|right)$/);
+         }
+      }
+   });
+
    it("reserves the gutter on every item of a zoom menu", () => {
       const rules = rulesFor(GUTTER);
       expect(rules.length, `one rule names ${GUTTER}`).toBe(1);
 
       const list = Object.fromEntries(decls(rules[0]).map(d => [d.prop, d.value]));
-      expect(list).toEqual({ content: "\"\"", display: "inline-block", width: "1.25rem" });
+      expect(list).toEqual({ content: "\"\"", flex: "none", width: "1.25rem" });
 
       // the glyph rule outranks the gutter rule on a level item (both draw ::before): 0,3,1 over 0,2,1
       const classes = (s: string) => (s.match(/\.[\w-]+/g) || []).length;
@@ -134,7 +161,7 @@ describe("shell selected cue: the Zoom menus (PR19b)", () => {
          }
       });
 
-      expect(found.length, "the glyph, the gutter and the Custom row rules").toBe(3);
+      expect(found.length, "the item row, the gutter, the Custom row and the glyph rules").toBe(4);
 
       for(const rule of found) {
          // top level: no @media, @supports or @layer around it

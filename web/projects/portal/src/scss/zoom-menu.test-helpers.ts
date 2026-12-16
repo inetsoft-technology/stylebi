@@ -1,0 +1,94 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * For the rendered Zoom menu specs (PR19b): the Zoom menu rules as global.scss compiles them, so a
+ * rendered menu can be checked against the shipped layout rules. The tests run from web/ (ng run
+ * portal:test-tl or vitest), so paths start at the working directory, not at the bundled spec.
+ */
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { cwd, execPath } from "node:process";
+import { join } from "node:path";
+import postcss from "postcss";
+
+let cached: string;
+
+/** The compiled global rules whose selector names a zoom menu class, as one style sheet. */
+export function zoomMenuCss(): string {
+   if(cached == null) {
+      const web = cwd();
+      const global = join(web, "projects", "portal", "src", "global.scss");
+
+      if(!existsSync(global)) {
+         throw new Error(`zoomMenuCss: run from web/ (no ${global})`);
+      }
+
+      const css = execFileSync(execPath, [
+         join(web, "node_modules", "sass", "sass.js"),
+         `--load-path=${web}`,
+         `--load-path=${join(web, "node_modules")}`,
+         "--no-source-map",
+         "--quiet",
+         global,
+      ], { encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 });
+
+      const rules: string[] = [];
+      postcss.parse(css).walkRules(rule => {
+         if(/zoom-(menu|option)/.test(rule.selector)) {
+            rules.push(rule.toString());
+         }
+      });
+
+      cached = rules.join("\n");
+   }
+
+   return cached;
+}
+
+/** Adds the zoom menu rules to the test document; returns a function that removes them. */
+export function installZoomMenuCss(): () => void {
+   const style = document.createElement("style");
+   style.setAttribute("data-zoom-menu-css", "");
+   style.textContent = zoomMenuCss();
+   document.head.appendChild(style);
+   return () => style.remove();
+}
+
+/**
+ * The layout every zoom item must have (R1, owner memo r2): a flex row whose only children are the
+ * gutter (::before) and the label text, so the label starts at the gutter's end with no whitespace
+ * width in between. Returns the failures, one line each.
+ */
+export function zoomItemLayoutFailures(items: HTMLElement[]): string[] {
+   return items.flatMap(el => {
+      const label = el.textContent.trim();
+      const out: string[] = [];
+      const style = window.getComputedStyle(el);
+
+      if(style.display !== "flex") {
+         out.push(`${label}: display ${style.display}, want flex`);
+      }
+
+      if(el.children.length !== 0) {
+         out.push(`${label}: ${el.children.length} child elements, want the label text only`);
+      }
+
+      return out;
+   });
+}

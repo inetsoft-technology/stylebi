@@ -55,6 +55,7 @@ import { TabularDataSourceTypeModel } from "../../../../../../shared/util/model/
 import { Viewsheet } from "../../data/vs/viewsheet";
 import { Worksheet } from "../../data/ws/worksheet";
 import { ComposerTabModel } from "../composer-tab-model";
+import { installZoomMenuCss, zoomItemLayoutFailures } from "../../../../scss/zoom-menu.test-helpers";
 import { makeMocks, renderComponent } from "./composer-toolbar.spec-helpers";
 
 // ---------------------------------------------------------------------------
@@ -266,6 +267,31 @@ describe("ComposerToolbarComponent — zoom: boundary conditions and selection s
       expect(items.filter(el => el.classList.contains("zoom-option")).map(label))
          .toEqual(["20%", "60%", "100%", "140%", "180%"]);
       expect(items.filter(el => el.hasAttribute("role"))).toEqual([]);
+   });
+
+   // R1 (owner memo r2): every item, selected or not, is a flex row of the gutter and its label, so the
+   // labels start at the gutter's end with no collapsed space before them. The toolbar's own
+   // .dropdown-menu button.dropdown-item rule makes this menu flex too, so this guards either rule's loss
+   it("lays every zoom item out as a flex row of the gutter and the label", async () => {
+      const removeCss = installZoomMenuCss();
+
+      try {
+         const vs = new Viewsheet();
+         vs.localId = 1;
+         vs.scale = ZoomOptions.ZOOM_100;
+         const { fixture } = await renderComponent({ sheet: vs }, undefined,
+            [NgbDropdown, NgbDropdownToggle, NgbDropdownMenu, NgbTooltip]);
+         fixture.detectChanges();
+
+         const items = Array.from(fixture.nativeElement.querySelectorAll(".zoom-menu .dropdown-item")) as HTMLElement[];
+         expect(items.length).toBe(7);
+         expect(items.filter(el => el.classList.contains("selected")).length, "one selected level").toBe(1);
+         const fails = zoomItemLayoutFailures(items);
+         expect(fails, fails.join("\n")).toEqual([]);
+      }
+      finally {
+         removeCss();
+      }
    });
 
    // a scale no level matches (125%): nothing is current, filled or checked

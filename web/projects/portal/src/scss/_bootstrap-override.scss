@@ -1224,12 +1224,19 @@ a:not([href]) {
 // pages and in the classic look. The glyph is a text character (U+2713), declared plain first and then with
 // empty alt text, so a screen reader announces aria-current rather than the glyph, and an engine without
 // the alt syntax keeps the plain declaration. The viewer's Custom row is not an item: it is padded by the
-// item padding plus the same gutter, so its label lines up with the level labels.
+// item padding plus the same gutter, so its label lines up with the level labels. Each item is a flex row:
+// the gutter and the label text are separate flex items, so the template's white space before the label is
+// dropped. An inline-block gutter kept it as a space, which put the labels right of the Custom row's.
 $zoom-cue-gutter: 1.25rem;
+
+.zoom-menu .dropdown-item {
+  display: flex;
+  align-items: baseline;
+}
 
 .zoom-menu .dropdown-item::before {
   content: "";
-  display: inline-block;
+  flex: none;
   width: $zoom-cue-gutter;
 }
 
@@ -1395,12 +1402,13 @@ $zoom-cue-gutter: 1.25rem;
   }
 }
 
-// PR19b (D2): a secondary or default button attached to a field takes the field's control edge at
-// rest, through a private hook that only the two rest rules below read. A field is a child of the group
+// PR19b (D2): a secondary or default button attached to a field takes the field's control edge, through
+// a private hook that only the two buttons' rest and state rules below read. A field is a child of the group
 // (or the field of a .form-floating or .dropdown wrapper there); custom-select and tree-dropdown are
 // hosts whose template root is a .form-control trigger. The button is a child of the group or of its
 // .input-group-btn. Where the control-edge token is off (content, light classic, themes) the hook is
-// invalid too and each rest rule draws its old token. Hover, active and focus keep their own edges.
+// invalid too and each rule draws its old token. The state rules read it as well: their own border is
+// transparent or the weaker divider, so on hover the edge vanished into the fill.
 .input-group:has(> :is(.form-control, .form-select, custom-select, tree-dropdown),
                  > :is(.form-floating, .dropdown) > :is(.form-control, .form-select)) {
   > :is(.btn-secondary, .btn-default),
@@ -1420,7 +1428,7 @@ $zoom-cue-gutter: 1.25rem;
   {
     color: var(--inet-button-secondary-hover-text-color);
     background-color: var(--inet-button-secondary-hover-bg-color);
-    border: 1px solid var(--inet-button-secondary-hover-border-color);
+    border: 1px solid var(--inet-field-button-edge, var(--inet-button-secondary-hover-border-color));
   }
 }
 
@@ -1435,7 +1443,7 @@ $zoom-cue-gutter: 1.25rem;
   {
     color: var(--inet-button-default-hover-text-color);
     background-color: var(--inet-button-default-hover-bg-color);
-    border: 1px solid var(--inet-button-default-hover-border-color);
+    border: 1px solid var(--inet-field-button-edge, var(--inet-button-default-hover-border-color));
   }
 
   &:disabled, &.disabled {
