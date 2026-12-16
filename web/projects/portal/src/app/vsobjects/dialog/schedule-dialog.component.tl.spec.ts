@@ -468,6 +468,19 @@ describe("ScheduleDialog — modern look", () => {
       expect(MessageDialog.lastMessage).toBe("_#(js:viewer.viewsheet.bookmark.nameFormat)");
    });
 
+   it("S8/S6 modern: Create New with an empty name and security on, ok() raises the empty-name dialog", async () => {
+      document.body.classList.add("viz-shell");
+      const { comp } = await renderComponent({
+         securityEnabled: true,
+         model: makeModel({ bookmarkEnabled: true, currentBookmark: false, bookmark: "" }),
+      });
+
+      comp.ok();
+
+      await waitFor(() => expect(MODAL_MOCK.open).toHaveBeenCalledTimes(1));
+      expect(MessageDialog.lastMessage).toBe("_#(js:viewer.viewsheet.bookmark.emptyName)");
+   });
+
    it("A5.2 classic: Next stays enabled with an empty name and ok() raises the empty-name dialog", async () => {
       document.body.classList.add("viz-classic");
       const { comp, fixture } = await renderComponent({
