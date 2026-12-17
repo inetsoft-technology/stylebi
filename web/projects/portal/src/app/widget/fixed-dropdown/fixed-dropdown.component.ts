@@ -436,4 +436,11 @@ export class FixedDropdownComponent implements OnInit, AfterViewInit, OnDestroy 
    protected elementContainsTarget(target: EventTarget): boolean {
       return this.elementRef.nativeElement.contains(target);
    }
+
+   /**
+    * True if the node is inside this dropdown (used to tell a parent popup from an unrelated one).
+    */
+   public containsNode(node: EventTarget): boolean {
+      return this.elementContainsTarget(node);
+   }
 }
