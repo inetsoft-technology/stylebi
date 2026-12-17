@@ -22,5 +22,5 @@
     <simple-table [tableData]="tableData" [sortEnabled]="false"></simple-table>
 </div>
 <div class="modal-footer">
-    <button class="btn btn-default" (click)="cancel()">_#(Cancel)</button>
+    <button class="btn btn-default" (click)="cancel()">@if (vizShell) {_#(Close)} @else {_#(Cancel)}</button>
 </div>

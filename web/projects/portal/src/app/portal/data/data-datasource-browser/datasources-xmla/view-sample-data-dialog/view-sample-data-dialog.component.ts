@@ -19,6 +19,7 @@ import { Component, EventEmitter, Input, Output } from "@angular/core";
 import { BaseTableCellModel } from "../../../../../vsobjects/model/base-table-cell-model";
 import { SimpleTableComponent } from "../../../../../widget/simple-table/simple-table.component";
 import { ModalHeaderComponent } from "../../../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../../../common/util/gui-tool";
 
 @Component({
     selector: "view-sample-data-dialog",
@@ -30,6 +31,11 @@ export class ViewSampleDataDialog {
    @Input() tableData: BaseTableCellModel[][] = [];
    @Output() onCancel: EventEmitter<any> = new EventEmitter();
    @Output() onCommit: EventEmitter<any> = new EventEmitter();
+
+   // Modern look (Modern visualization on): a read-only dialog closes with "Close".
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
 
    cancel() {
       this.onCancel.emit();

@@ -20,6 +20,7 @@ import { TreeNodeModel } from "../../../widget/tree/tree-node-model";
 import { QueryNode } from "../../data/ws/query-node";
 import { FormsModule } from "@angular/forms";
 import { TreeComponent } from "../../../widget/tree/tree.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
 
@@ -36,6 +37,11 @@ export class QueryPlanDialog implements OnInit {
    focusedQueryNode: QueryNode;
    @Output() onCommit = new EventEmitter<string>();
    @Output() onCancel = new EventEmitter<string>();
+
+   // Modern look (Modern visualization on): a read-only dialog closes with "Close".
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
 
    ngOnInit(): void {
       this.root = this.convertToTreeNodeModel(this.focusedQueryNode);

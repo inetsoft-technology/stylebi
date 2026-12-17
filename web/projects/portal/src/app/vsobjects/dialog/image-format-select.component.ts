@@ -18,6 +18,7 @@
 import { Component, EventEmitter, OnInit, Output } from "@angular/core";
 import { DefaultFocusDirective } from "../../widget/directive/default-focus.directive";
 import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 @Component({
     selector: "c-image-format-select",
@@ -29,6 +30,11 @@ export class ImageFormatSelectComponent implements OnInit {
   @Output() onCommit: EventEmitter<boolean> = new EventEmitter<boolean>();
   @Output() onCancel: EventEmitter<void> = new EventEmitter<void>();
   constructor() { }
+
+  // Modern look (Modern visualization on): PNG (the default focus) is the one primary button.
+  get vizShell(): boolean {
+    return GuiTool.isVizShell();
+  }
 
   ngOnInit() {
   }
