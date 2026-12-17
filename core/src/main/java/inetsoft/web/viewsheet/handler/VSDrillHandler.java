@@ -20,6 +20,7 @@ package inetsoft.web.viewsheet.handler;
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.report.composition.ChangedAssemblyList;
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.internal.table.TableHighlightAttr;
 import inetsoft.uql.XCube;
 import inetsoft.uql.asset.Assembly;
@@ -88,6 +89,9 @@ public class VSDrillHandler {
       fields.stream().forEach((field) -> {
          drillEnabled.put(field, !BaseDrillHandler.containsSelfFilter(targetAssembly, field));
       });
+
+      // the sources whose filters were in force before the drill; a drill up can remove one
+      final Set<String> sources = getDrillFilterSources(vs);
 
       // Remember what every component looks like before it is drilled, so that clearing the drill
       // returns to exactly that (including the runtime date level), not to the authored binding.
@@ -202,7 +206,19 @@ public class VSDrillHandler {
 
       // refreshViewsheet is called in VSChartControllerService.complete(). no need to call explicitly.
       if(!(vsAssembly instanceof ChartVSAssembly)) {
-         refreshViewsheet(rvs, dispatcher, linkUri);
+         // the engine applies a drill filter by source, so only the assemblies on the sources of
+         // the filters in force before or after the drill (and the drilled assembly's own) change
+         sources.addAll(getDrillFilterSources(vs));
+         String source = ConditionUtil.getAssemblySource(vsAssembly);
+         String name = vsAssembly.getAbsoluteName();
+
+         if(source != null) {
+            sources.add(source);
+         }
+
+         Set<String> names = source == null || name.indexOf('.') >= 0 ?
+            Set.of() : getAssembliesOnSources(vs, sources);
+         refreshViewsheet(rvs, name, names, dispatcher, linkUri);
       }
    }
 
@@ -290,6 +306,34 @@ public class VSDrillHandler {
       }
 
       return names;
+   }
+
+   /**
+    * Processes only the named assemblies, or the whole viewsheet when the names are not known.
+    */
+   void refreshViewsheet(RuntimeViewsheet rvs, String name, Set<String> names,
+                                 CommandDispatcher dispatcher, String linkUri)
+      throws Exception
+   {
+      Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
+
+      if(names.isEmpty() || box.isEmpty()) {
+         refreshViewsheet(rvs, dispatcher, linkUri);
+         return;
+      }
+
+      Set<String> changed = new LinkedHashSet<>();
+      changed.add(name);
+      changed.addAll(names);
+      box.get().lockRead();
+
+      try {
+         coreLifecycleService.execute(rvs, name, linkUri, changed,
+                                      VSAssembly.INPUT_DATA_CHANGED, dispatcher);
+      }
+      finally {
+         box.get().unlockRead();
+      }
    }
 
    private void refreshViewsheet(RuntimeViewsheet rvs,

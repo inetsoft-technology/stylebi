@@ -17,10 +17,22 @@
  */
 package inetsoft.web.viewsheet.handler;
 
+import inetsoft.analytic.composition.ViewsheetService;
+import inetsoft.report.composition.ChangedAssemblyList;
+import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.uql.viewsheet.CrosstabVSAssembly;
+import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.internal.CrosstabVSAssemblyInfo;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import inetsoft.web.binding.service.VSBindingService;
+import inetsoft.web.viewsheet.service.CommandDispatcher;
+import inetsoft.web.viewsheet.service.CoreLifecycleService;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -39,6 +51,48 @@ class VSDrillHandlerDrillEnabledTest {
    @Test
    void drillEnabledPeerIsDrilled() {
       assertTrue(VSDrillHandler.isDrillEnabled(crosstab(true)));
+   }
+
+   @Test
+   void crosstabDrillFilterProcessesOnlyTheNamedAssemblies() throws Exception {
+      CoreLifecycleService lifecycle = mock(CoreLifecycleService.class);
+      VSDrillHandler handler = handler(lifecycle);
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      when(rvs.getViewsheetSandbox()).thenReturn(Optional.of(box));
+      CommandDispatcher dispatcher = mock(CommandDispatcher.class);
+
+      handler.refreshViewsheet(rvs, "Crosstab1", Set.of("Chart1", "Crosstab1"), dispatcher, "uri");
+
+      verify(lifecycle).execute(eq(rvs), eq("Crosstab1"), eq("uri"),
+                                eq(Set.of("Crosstab1", "Chart1")),
+                                eq(VSAssembly.INPUT_DATA_CHANGED), eq(dispatcher));
+      verify(box).lockRead();
+      verify(box).unlockRead();
+      verify(lifecycle, never()).refreshViewsheet(any(), any(), any(), any(), anyBoolean(),
+                                                  anyBoolean(), anyBoolean(), any());
+   }
+
+   @Test
+   void crosstabDrillFilterWithUnknownChangesKeepsTheFullRefresh() throws Exception {
+      CoreLifecycleService lifecycle = mock(CoreLifecycleService.class);
+      VSDrillHandler handler = handler(lifecycle);
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getID()).thenReturn("id");
+      when(rvs.getViewsheetSandbox()).thenReturn(Optional.of(mock(ViewsheetSandbox.class)));
+      CommandDispatcher dispatcher = mock(CommandDispatcher.class);
+      ChangedAssemblyList clist = mock(ChangedAssemblyList.class);
+      when(lifecycle.createList(true, dispatcher, rvs, "uri")).thenReturn(clist);
+
+      handler.refreshViewsheet(rvs, "Crosstab1", Set.of(), dispatcher, "uri");
+
+      verify(lifecycle).refreshViewsheet(rvs, "id", "uri", dispatcher, false, false, true, clist);
+      verify(lifecycle, never()).execute(any(), any(), any(), anyCollection(), anyInt(), any());
+   }
+
+   private VSDrillHandler handler(CoreLifecycleService lifecycle) {
+      return new VSDrillHandler(List.of(), mock(ViewsheetService.class), lifecycle,
+                                mock(VSBindingService.class));
    }
 
    private CrosstabVSAssembly crosstab(boolean drill) {
