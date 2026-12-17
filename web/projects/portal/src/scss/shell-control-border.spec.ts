@@ -614,6 +614,8 @@ const kit = (p: string): string => `
       <input type="text" class="form-control" readonly>
       ${states(p, "A-sec", (id, a) => `<button class="btn btn-secondary" id="${id}" ${a}></button>`)}
       ${states(p, "A-def", (id, a) => `<button class="btn btn-default" id="${id}" ${a}></button>`)}
+      <button class="btn btn-secondary" id="${p}A-sec-disabled" disabled></button>
+      <button class="btn btn-default" id="${p}A-def-disabled" disabled></button>
       ${states(p, "A-plain", (id, a) => `<button class="btn" id="${id}" ${a}></button>`)}
       ${states(p, "A-outline", (id, a) => `<button class="btn btn-outline-secondary" id="${id}" ${a}></button>`)}
       ${states(p, "A-light", (id, a) => `<button class="btn btn-light" id="${id}" ${a}></button>`)}
@@ -1161,6 +1163,10 @@ describe("the control-border token in both shells (PR19b)", () => {
             ...["N-def", "lone-default"].flatMap(id =>
                check(`${id} ${s}`, border(`${id}-${s}`), { L: "transparent", D: "transparent", LC: "#105E5A", DC: "transparent" })),
          ]),
+         // a disabled attached button keeps the control edge (accepted, owner memo r2 R4): the disabled fill
+         // and text carry the state
+         ...["A-sec", "A-def"].flatMap(id =>
+            check(`${id} disabled`, border(`${id}-disabled`), { L: EDGE_L, D: EDGE_D, DC: EDGE_D })),
          // plain .btn, .btn-outline-secondary and .btn-light in the same group don't move
          ...check("A-plain", border("A-plain"), { L: "transparent", D: "transparent" }),
          ...check("A-plain hover", border("A-plain-hover"), { L: DIV_L, D: DIV_D }),
