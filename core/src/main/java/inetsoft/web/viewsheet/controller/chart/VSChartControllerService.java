@@ -39,7 +39,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.security.Principal;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.ToIntFunction;
 
@@ -165,7 +168,18 @@ public abstract class VSChartControllerService<T extends VSChartEvent>  {
             coreLifecycleService.sendChartReloading(rvs, dispatcher);
          }
 
-         coreLifecycleService.execute(rvs, name, linkUri, hint, dispatcher);
+         Set<String> changed = chartState.getChangedAssemblies();
+
+         if(!refreshAll && !changed.isEmpty() && name.indexOf('.') < 0) {
+            // the event named everything it changed: process those and what depends on them
+            Set<String> names = new LinkedHashSet<>();
+            names.add(name);
+            names.addAll(changed);
+            coreLifecycleService.execute(rvs, name, linkUri, names, hint, dispatcher);
+         }
+         else {
+            coreLifecycleService.execute(rvs, name, linkUri, hint, dispatcher);
+         }
 
          if(refreshAll) {
             final ChangedAssemblyList clist =
@@ -486,6 +500,20 @@ public abstract class VSChartControllerService<T extends VSChartEvent>  {
          return legendsDes;
       }
 
+      /**
+       * The assemblies the event changed besides the chart itself, set by an event that knows
+       * them. Empty when the event does not know, in which case the whole viewsheet is refreshed.
+       */
+      public Set<String> getChangedAssemblies() {
+         return changedAssemblies;
+      }
+
+      public void setChangedAssemblies(Collection<String> names) {
+         changedAssemblies.clear();
+         changedAssemblies.addAll(names);
+      }
+
+      private final Set<String> changedAssemblies = new LinkedHashSet<>();
       private ViewsheetService engine;
       private RuntimeViewsheet rvs;
       private Viewsheet vs;

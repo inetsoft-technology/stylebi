@@ -27,6 +27,7 @@ import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.graph.VGraphPair;
 import inetsoft.report.composition.graph.VSDataSet;
 import inetsoft.report.internal.graph.ChangeChartProcessor;
+import inetsoft.uql.asset.internal.ConditionUtil;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
@@ -41,7 +42,9 @@ import org.springframework.stereotype.Service;
 
 import java.security.Principal;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @Service
 @ClusterProxy
@@ -136,7 +139,22 @@ public class VSChartDrillActionService extends VSChartControllerService<VSChartD
       filterInfo.setFields(fields)
          .setAssemblyName(name)
          .setDrillUp(event.isDrillUp());
+      // A drill filter reaches only the assemblies on the source of a drill filter in force, so
+      // those are all it can change. Take the sources before and after: a drill up removes the
+      // filter of another component that may be on a different source.
+      Viewsheet dvs = chartState.getViewsheet();
+      String source = ConditionUtil.getAssemblySource(chart);
+      Set<String> sources = new HashSet<>(VSDrillHandler.getDrillFilterSources(dvs));
+
       vsDrillHandler.processDrillAction(runtimeId, filterInfo, dispatcher, linkUri, principal);
+
+      sources.addAll(VSDrillHandler.getDrillFilterSources(dvs));
+
+      // a chart in an embedded viewsheet keeps the refresh of the whole viewsheet
+      if(source != null && name.indexOf('.') < 0) {
+         sources.add(source);
+         chartState.setChangedAssemblies(VSDrillHandler.getAssembliesOnSources(dvs, sources));
+      }
 
       // runtime info may be used during processing, delay clearing it until after all
       // processing has completed.
@@ -147,6 +165,16 @@ public class VSChartDrillActionService extends VSChartControllerService<VSChartD
       dataHandler.changeChartAesthetic(rvs, ninfo);
 
       return VSAssembly.INPUT_DATA_CHANGED;
+   }
+
+   /**
+    * The whole viewsheet is refreshed only when the drill could not name what it changed.
+    */
+   @Override
+   protected boolean isViewsheetRefreshNeeded(VSChartStateInfo chartState, int hint,
+                                              VSChartDrillActionEvent event)
+   {
+      return chartState.getChangedAssemblies().isEmpty();
    }
 
    private List<String> getSelectedFieldName(VSSelection selection, ChartVSAssembly chartAssembly) {

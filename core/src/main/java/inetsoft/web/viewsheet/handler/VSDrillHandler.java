@@ -252,6 +252,46 @@ public class VSDrillHandler {
       }
    }
 
+   /**
+    * The sources of the drill filters that are in force in a viewsheet. A drill filter reaches
+    * every assembly on its source (see ConditionUtil.getMergedDrillFilterCondition()).
+    */
+   public static Set<String> getDrillFilterSources(Viewsheet vs) {
+      Set<String> sources = new HashSet<>();
+
+      for(Assembly assembly : vs.getAssemblies()) {
+         if(assembly instanceof DrillFilterVSAssembly &&
+            ((DrillFilterVSAssembly) assembly).hasDrillFilter())
+         {
+            String source = ConditionUtil.getAssemblySource(assembly);
+
+            if(source != null) {
+               sources.add(source);
+            }
+         }
+      }
+
+      return sources;
+   }
+
+   /**
+    * The assemblies of a viewsheet that a drill filter on one of the sources reaches, which
+    * are the only ones a drill can change.
+    */
+   public static Set<String> getAssembliesOnSources(Viewsheet vs, Collection<String> sources) {
+      Set<String> names = new LinkedHashSet<>();
+
+      for(Assembly assembly : vs.getAssemblies()) {
+         String source = ConditionUtil.getAssemblySource(assembly);
+
+         if(source != null && sources.contains(source)) {
+            names.add(assembly.getAbsoluteName());
+         }
+      }
+
+      return names;
+   }
+
    private void refreshViewsheet(RuntimeViewsheet rvs,
                                  CommandDispatcher dispatcher,
                                  String linkUri)
