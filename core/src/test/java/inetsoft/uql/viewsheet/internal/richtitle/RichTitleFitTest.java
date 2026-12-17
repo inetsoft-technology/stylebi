@@ -285,4 +285,169 @@ class RichTitleFitTest {
       value(fillCell(), "$4.82M", null, F10.deriveFont(22.4f), 10);
       assertEquals(20f, size(line(60).getRuns().get(0)));
    }
+
+   private static int end(ResolvedLine line, int index) {
+      ResolvedRun run = line.getRuns().get(index);
+      return run.getX() + run.getWidth();
+   }
+
+   private static boolean hasKind(ResolvedLine line, String kind) {
+      return line.getRuns().stream().anyMatch(r -> kind.equals(r.getKind()));
+   }
+
+   @Test
+   void aBadgeBeforeALabelThatGoesStaysWhenItFits() {
+      kpiCell();
+      ResolvedLine wide = line(400);
+      int withBadge = end(wide, 1);
+      ResolvedLine kept = line(withBadge);
+      assertEquals(List.of("$4.82M", "12.4%"), texts(kept));
+      assertEquals(0, ellipses(kept));
+      assertEquals(30f, size(kept.getRuns().get(0)));
+
+      // the value at its floor plus the badge's share is the least that keeps the badge
+      int floor = wide.getRuns().get(0).getWidth() * 10 / 30;
+      int least = floor + withBadge - end(wide, 0);
+      assertEquals(List.of("$4.82M", "12.4%"), texts(line(least)));
+      ResolvedLine dropped = line(least - 1);
+      assertEquals(List.of("$4.82M"), texts(dropped));
+      assertEquals(0, ellipses(dropped));
+   }
+
+   @Test
+   void aSymbolBeforeALabelThatGoesStillGoes() {
+      TitleCell cell = fillCell();
+      value(cell, "$4.82M", null, F30, 10);
+      symbol(cell, SymbolShape.UP, F10);
+      run(cell, "12.4%", F10);
+      run(cell, "vs Q2", F10);
+      ResolvedLine wide = line(400);
+      assertEquals(List.of("$4.82M", "12.4%", "vs Q2"), texts(wide).stream()
+         .filter(t -> !t.isEmpty()).collect(Collectors.toList()));
+      ResolvedLine line = line(end(wide, 1));
+      assertEquals(List.of("$4.82M"), texts(line).stream().filter(t -> !t.isEmpty())
+         .collect(Collectors.toList()));
+      assertFalse(hasKind(line, "symbol"));
+   }
+
+   @Test
+   void anInfoSymbolStaysWithTheTextBeforeIt() {
+      TitleCell cell = fillCell();
+      run(cell, "Revenue", F10);
+      symbol(cell, SymbolShape.INFO, F10);
+      run(cell, "net of returns", F10);
+      ResolvedLine wide = line(400);
+      ResolvedLine line = line(end(wide, 1));
+      assertEquals(2, line.getRuns().size());
+      assertEquals("Revenue", line.getRuns().get(0).getText());
+      assertEquals(SymbolShape.INFO, line.getRuns().get(1).getShape());
+      assertEquals(0, ellipses(line));
+   }
+
+   @Test
+   void aDroppedBadgeTakesTheSymbolBeforeIt() {
+      TitleCell cell = fillCell();
+      run(cell, "Sales ", F10);
+      symbol(cell, SymbolShape.UP, F10);
+      badge(cell, "OK", F10);
+      run(cell, " vs Q2", F10);
+      ResolvedLine wide = line(400);
+      assertEquals(4, wide.getRuns().size());
+      ResolvedLine kept = line(end(wide, 2));
+      assertEquals(3, kept.getRuns().size());
+      ResolvedLine line = line(end(wide, 2) - 1);
+      assertEquals(1, line.getRuns().size());
+      assertEquals("Sales ", line.getRuns().get(0).getText());
+      assertFalse(hasKind(line, "symbol"));
+      assertFalse(hasKind(line, "badge"));
+   }
+
+   @Test
+   void anArrowAfterAShrinkingValueGoesWithItsLabel() {
+      TitleCell cell = fillCell();
+      value(cell, "$4.82M", null, F30, 13);
+      symbol(cell, SymbolShape.UP, F10);
+      run(cell, "12.4%", F10);
+      run(cell, "vs Q2", F10);
+      ResolvedLine wide = line(400);
+      ResolvedLine line = line(end(wide, 1));
+      assertEquals(1, line.getRuns().size());
+      assertEquals("$4.82M", line.getRuns().get(0).getText());
+      assertTrue(size(line.getRuns().get(0)) > 13f);
+   }
+
+   @Test
+   void aWrappedLineKeepsItsBadgeWhileItFits() {
+      TitleCell cell = fillCell();
+      cell.setMaxLines(2);
+      run(cell, "Quarterly recurring revenue ", F10);
+      value(cell, "$4.82M", null, F20, 10);
+      badge(cell, "12.4%", F10);
+      run(cell, " vs Q2 plan", F10);
+      boolean keptWithoutLabel = false;
+
+      for(int w = 40; w <= 300; w++) {
+         ResolvedCell rc = layout(w).getCells().get(0);
+
+         if(rc.getLines().size() != 2) {
+            continue;
+         }
+
+         ResolvedLine second = rc.getLines().get(1);
+
+         if(hasKind(second, "badge")) {
+            assertTrue(second.getWidth() <= w, "width " + w);
+            keptWithoutLabel |= second.getRuns().stream()
+               .noneMatch(r -> r.getText() != null && r.getText().contains("Q2"));
+         }
+      }
+
+      assertTrue(keptWithoutLabel);
+   }
+
+   private void sweepMarks(String name) {
+      for(int w = 20; w <= 400; w++) {
+         ResolvedLine line = line(w);
+         boolean marks = false;
+         boolean cut = false;
+
+         for(ResolvedRun r : line.getRuns()) {
+            boolean mark = "badge".equals(r.getKind()) ||
+               "symbol".equals(r.getKind()) && r.getShape() != SymbolShape.INFO;
+            marks |= r.getKind() != null;
+            assertFalse(mark && cut, name + " mark after a cut label at width " + w);
+            cut |= r.getKind() == null && r.getText() != null &&
+               r.getText().endsWith(RichTitleLayout.ELLIPSIS);
+         }
+
+         if(marks) {
+            assertTrue(line.getWidth() <= w, name + " overflows at width " + w);
+         }
+      }
+   }
+
+   @Test
+   void keptMarksNeverOverflowOrFollowACutLabel() {
+      kpiCell();
+      sweepMarks("badge cell");
+   }
+
+   @Test
+   void keptArrowsNeverOverflowOrFollowACutLabel() {
+      TitleCell cell = fillCell();
+      value(cell, "$4.82M", null, F30, 13);
+      symbol(cell, SymbolShape.UP, F10);
+      run(cell, "12.4%", F10);
+      run(cell, "vs Q2", F10);
+      sweepMarks("arrow cell");
+   }
+
+   @Test
+   void keptInfoSymbolsNeverOverflowOrFollowACutLabel() {
+      TitleCell cell = fillCell();
+      run(cell, "Revenue", F10);
+      symbol(cell, SymbolShape.INFO, F10);
+      run(cell, "net of returns", F10);
+      sweepMarks("info cell");
+   }
 }
