@@ -718,8 +718,13 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
          this.viewsheetClient.runtimeId = this.vs.runtimeId;
       }
 
+      // a sheet moved from another composer window arrives with its live runtime sheet: its
+      // autosave and the other window are the very state being taken over, not a conflict
+      if(event.entryId && event.runtimeViewsheetId && !this.vs.closeOnServer) {
+         this.vs.socketConnection.sendEvent("/events/open", event);
+      }
       // when reloading a new sheet, entryId may be null
-      if(event.entryId) {
+      else if(event.entryId) {
          this.modelService.sendModel("../api/vs/open", event).forEach((res) => {
             let promise: Promise<any> = Promise.resolve(null);
             let validator: OpenSheetEventValidator = <OpenSheetEventValidator> res.body;

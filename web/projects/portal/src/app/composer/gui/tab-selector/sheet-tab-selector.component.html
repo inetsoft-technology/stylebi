@@ -21,7 +21,7 @@
       [class.active]="isSelected(_tab)"
       [class.bt-highlight-filler]="!isSelected(_tab)"
       [class.bt-highlight-primary]="isSelected(_tab)">
-      <a class="nav-link" (click)="onSelect(_tab)">
+      <a class="nav-link" (click)="onSelect(_tab)" (contextmenu)="openContextMenu($event, _tab)">
         <span class="sheet-tab-image icon-size-small"
           [class.viewsheet-icon]="'viewsheet'=== getTabClass(_tab)"
           [class.worksheet-icon]="'worksheet'=== getTabClass(_tab)"
