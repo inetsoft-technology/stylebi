@@ -371,6 +371,7 @@ public class SaveWorksheetDialogService extends WorksheetControllerService {
       }
 
       rws.setEntry(entry);
+      SheetBaseline.refresh(rws, entry);
       rws.setEditable(true);
 
       long modified = rws.getWorksheet().getLastModified();

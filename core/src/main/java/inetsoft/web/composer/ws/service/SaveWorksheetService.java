@@ -304,8 +304,19 @@ public class SaveWorksheetService extends WorksheetControllerService {
          String alias = entry.getAlias();
          entry.setAlias(alias);
          ws.setLastModified(System.currentTimeMillis());
-         getWorksheetEngine().setWorksheet(ws, entry, user, event.isForceSave(),
-                                           event.isUpdateDepend() && isSave);
+
+         // do not overwrite a version that was saved after this tab opened the sheet
+         SheetBaseline.expect(rws, event.isOverwrite());
+
+         try {
+            getWorksheetEngine().setWorksheet(ws, entry, user, event.isForceSave(),
+                                              event.isUpdateDepend() && isSave);
+         }
+         finally {
+            SheetBaseline.clear();
+         }
+
+         SheetBaseline.refresh(rws, entry);
          ws.fireEvent(AbstractSheet.SHEET_SAVED, null);
 
          if(actionRecord != null) {

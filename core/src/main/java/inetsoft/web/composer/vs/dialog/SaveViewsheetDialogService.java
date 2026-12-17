@@ -30,6 +30,7 @@ import inetsoft.sree.security.ResourceAction;
 import inetsoft.uql.XPrincipal;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
+import inetsoft.uql.asset.SheetBaseline;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.ViewsheetInfo;
 import inetsoft.util.*;
@@ -297,6 +298,7 @@ public class SaveViewsheetDialogService {
          viewsheetSettingsService.setViewsheetParameterInfo(info, vsParametersDialogModel);
 
          vsService.setViewsheet(viewsheet, entry, principal, true, true);
+         SheetBaseline.refresh(rvs, entry);
 
          if(model.isUpdateDepend()) {
             vsService.fixRenameDepEntry(rvs.getID(), entry);

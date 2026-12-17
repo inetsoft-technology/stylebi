@@ -96,6 +96,19 @@ public class SaveSheetEvent implements AssetEvent {
       this.updateDepend = updateDepend;
    }
 
+   /**
+    * Gets the flag that indicates if the user chose to overwrite a version of the sheet that was
+    * saved after this composer tab opened it. No version check is made then.
+    */
+   public boolean isOverwrite() {
+      return overwrite;
+   }
+
+   public void setOverwrite(boolean overwrite) {
+      this.overwrite = overwrite;
+   }
+
+   private boolean overwrite;
    private boolean forceSave;
    private boolean confirmed;
    private boolean close;

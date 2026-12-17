@@ -3003,6 +3003,10 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
                sheet.removeOuterDependencies();
             }
 
+            if(contained) {
+               checkSheetBaseline(storage, identifier);
+            }
+
             // dependent sheets
             AssetEntry[] dentries = sheet.getOuterDependents();
 
@@ -3302,6 +3306,31 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
       }
       finally {
          unlockWrite();
+      }
+   }
+
+   /**
+    * Checks that the stored sheet is still the version the saving composer tab loaded, see
+    * {@link SheetBaseline}. The stored sheet is read from the storage, not from the cache, so that
+    * a save on another cluster node is seen. This runs under the write lock of the engine, so the
+    * stored sheet cannot change between the check and the write.
+    *
+    * @throws SheetModifiedException if the stored sheet was saved by someone else since.
+    */
+   private void checkSheetBaseline(IndexedStorage storage, String identifier) throws Exception {
+      SheetBaseline expected = SheetBaseline.expected(identifier);
+
+      if(expected == null) {
+         return;
+      }
+
+      XMLSerializable obj = storage.getXMLSerializable(identifier, null);
+      SheetBaseline stored =
+         obj instanceof AbstractSheet ? SheetBaseline.of((AbstractSheet) obj) : null;
+
+      // no stamp: a sheet that has never been saved by a user, nothing to compare with
+      if(stored != null && !stored.equals(expected)) {
+         throw new SheetModifiedException(stored.getModifiedBy(), stored.getModified());
       }
    }
 

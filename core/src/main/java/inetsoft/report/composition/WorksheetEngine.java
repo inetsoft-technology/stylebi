@@ -471,6 +471,7 @@ public abstract class WorksheetEngine extends SheetLibraryEngine implements Work
       }
 
       RuntimeSheet rs = createRuntimeSheet((AssetEntry) entry.clone(), sheet, user);
+      SheetBaseline.record(rs, sheet);
 
       if(lockedBy != null) {
          rs.setEditable(false);
