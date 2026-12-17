@@ -23,7 +23,7 @@ import { AssetEvent } from "./asset-event";
 export class SaveSheetEvent implements AssetEvent {
    constructor(public confirmed: boolean, public close: boolean, public forceSave?: boolean,
                public wizardGridRows?: number, public newViewsheetWizard?: boolean,
-               public updateDepend?: boolean)
+               public updateDepend?: boolean, public overwrite?: boolean)
    {
    }
 }

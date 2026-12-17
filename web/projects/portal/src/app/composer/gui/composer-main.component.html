@@ -175,7 +175,8 @@
                  (onSaveWorksheet)="onSaveWorksheet($event)"
                  (onTransformFinished)="onTransformFinished($event)"
                  (onSheetReload)="onSheetReload($event, true)"
-                 (onSaveWorksheetFinish)="onSaveWorksheetFinish($event)">
+                 (onSaveWorksheetFinish)="onSaveWorksheetFinish($event)"
+                 (onSheetModified)="onSheetModified($event)">
                </ws-pane>
                <viewsheet-pane
                  *ngIf="_tab.type === 'viewsheet' && !asViewsheet(_tab).preview && !asViewsheet(_tab).linkview"
@@ -197,6 +198,7 @@
                  (onSheetClose)="onSheetClosed($event, true)"
                  (onSheetReload)="onSheetReload($event, true)"
                  (onSaveViewsheet)="onSaveViewsheet($event)"
+                 (onSheetModified)="onSheetModified($event)"
                  (onTransformFinished)="onTransformFinished($event)"
                  (onDependencyChanged)="dependencyChange($event[0], $event[1])"
                  (onOpenEmbeddedViewsheet)="openViewsheet($event, true)"

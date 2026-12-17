@@ -45,6 +45,7 @@ import inetsoft.web.composer.ws.WorksheetControllerService;
 import inetsoft.web.composer.ws.event.SaveSheetEvent;
 import inetsoft.web.viewsheet.command.MessageCommand;
 import inetsoft.web.viewsheet.command.SaveSheetCommand;
+import inetsoft.web.viewsheet.command.SheetModifiedCommand;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -311,6 +312,18 @@ public class SaveWorksheetService extends WorksheetControllerService {
          try {
             getWorksheetEngine().setWorksheet(ws, entry, user, event.isForceSave(),
                                               event.isUpdateDepend() && isSave);
+         }
+         catch(SheetModifiedException ex) {
+            // let the user choose between Save As and overwrite, nothing was saved
+            if(dispatcher != null) {
+               dispatcher.sendCommand(SheetModifiedCommand.builder()
+                                         .message(ex.getMessage())
+                                         .close(event.isClose())
+                                         .updateDepend(event.isUpdateDepend())
+                                         .build());
+            }
+
+            return false;
          }
          finally {
             SheetBaseline.clear();

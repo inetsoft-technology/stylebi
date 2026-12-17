@@ -146,6 +146,7 @@ import { LineAnchorService } from "../services/line-anchor.service";
 import { CloseSheetEvent } from "./vs/event/close-sheet-event";
 import { LayoutUndoRedoEvent } from "./vs/event/layout-undo-redo-event";
 import { SaveSheetEvent } from "./ws/socket/save-sheet-event";
+import { SheetModifiedChoice } from "./ws/socket/sheet-modified-command";
 import { ViewsheetPropertyDialog } from "../dialog/vs/viewsheet-property-dialog.component";
 import { EditCustomPatternsDialog } from "./tablestyle/editor/edit-custom-patterns-dialog.component";
 import { SaveScriptDialog } from "../dialog/script/save-script-dialog.component";
@@ -1325,6 +1326,31 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
          .catch(() => { });
    }
 
+   /**
+    * The stored sheet was saved by someone else after the sheet's tab opened it and the server did
+    * not save. Save it under another name, or save it again and overwrite the other version.
+    */
+   onSheetModified(modified: SheetModifiedChoice): void {
+      const sheet = modified.sheet;
+
+      if(modified.choice === "saveAs") {
+         if(sheet instanceof Viewsheet) {
+            this.saveViewsheetAs(sheet, modified.close);
+         }
+         else if(sheet instanceof Worksheet) {
+            this.saveWorksheetAs(sheet, modified.close);
+         }
+      }
+      else if(sheet instanceof Viewsheet) {
+         sheet.saving = true;
+         this.saveViewsheet0(sheet, modified.close, modified.updateDepend, true);
+      }
+      else if(sheet instanceof Worksheet) {
+         sheet.saving = true;
+         this.saveWorksheet0(sheet, modified.close, modified.updateDepend, true);
+      }
+   }
+
    onTransformFinished(sheet: Sheet) {
       ComponentTool.showConfirmDialog(this.modalService, "_#(js:Dependencies Changed)",
          "_#(js:composer.sheet.transformFinished)" + "_*" + sheet.label, CONFIRM_MESSAGE.options)
@@ -1841,7 +1867,9 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       this.saveWorksheet0(sheet, close, false);
    }
 
-   saveWorksheet0(worksheet: Worksheet, close: boolean = false, updateDep: boolean = false): void {
+   saveWorksheet0(worksheet: Worksheet, close: boolean = false, updateDep: boolean = false,
+                  overwrite: boolean = false): void
+   {
       let savePromise = this.checkCycle(worksheet);
 
       savePromise = savePromise.then(res => {
@@ -1882,6 +1910,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                   promise.then((proceed) => {
                      if(proceed) {
                         event.updateDepend = updateDep;
+                        event.overwrite = overwrite;
 
                         if(close) {
                            worksheet.socketConnection.sendEvent(
@@ -2103,9 +2132,12 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       this.saveViewsheet0(sheet, close, false);
    }
 
-   saveViewsheet0(sheet: Viewsheet, close: boolean = false, updateDep: boolean = false): void {
+   saveViewsheet0(sheet: Viewsheet, close: boolean = false, updateDep: boolean = false,
+                  overwrite: boolean = false): void
+   {
       let event: SaveSheetEvent = new SaveSheetEvent(false, close);
       event.updateDepend = updateDep;
+      event.overwrite = overwrite;
 
       if(close) {
          sheet.socketConnection.sendEvent(SAVE_AND_CLOSE_VIEWSHEET_SOCKET_URI, event);

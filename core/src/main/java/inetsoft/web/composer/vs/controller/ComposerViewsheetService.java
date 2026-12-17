@@ -149,6 +149,15 @@ public class ComposerViewsheetService {
             vsService.setViewsheet(rvs.getViewsheet(), entry, principal, true,
                                    !event.isUpdateDepend());
          }
+         catch(SheetModifiedException ex) {
+            // let the user choose between Save As and overwrite, nothing was saved
+            dispatcher.sendCommand(SheetModifiedCommand.builder()
+                                      .message(ex.getMessage())
+                                      .close(event.isClose())
+                                      .updateDepend(event.isUpdateDepend())
+                                      .build());
+            return false;
+         }
          finally {
             SheetBaseline.clear();
          }
