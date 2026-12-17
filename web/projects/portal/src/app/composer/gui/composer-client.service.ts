@@ -64,6 +64,16 @@ export class ComposerClientService {
       });
    }
 
+   /**
+    * Tells the server that this composer window was focused, so edit commands are routed
+    * here rather than to another composer window of the same user.
+    */
+   public focus(): void {
+      if(this.connection) {
+         this.connection.send("/user/composer-client/focus", null, null);
+      }
+   }
+
    private unsubscribe(): void {
       this.connection.send("/user/composer-client/leave", null, null);
    }

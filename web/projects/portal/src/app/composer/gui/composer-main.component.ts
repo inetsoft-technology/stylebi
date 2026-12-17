@@ -2866,6 +2866,15 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
          });
    }
 
+   /**
+    * Tell the server which composer window the user is working in, so that edit commands
+    * from the portal go to it and not to another composer window.
+    */
+   @HostListener("window:focus")
+   onWindowFocus(): void {
+      this.composerClient?.focus();
+   }
+
    @HostListener("window:beforeunload", ["$event"])
    beforeunloadHandler(event) {
       // this message may or may not be shown depending on the browser

@@ -21,6 +21,7 @@ import inetsoft.web.viewsheet.service.ComposerClientService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.event.EventListener;
 import org.springframework.messaging.Message;
+import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
 import org.springframework.messaging.simp.annotation.SubscribeMapping;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
@@ -41,6 +42,15 @@ public class ComposerClientController {
       composerClientService.setSessionID(
          headerAccessor.getSessionAttributes().get("HTTP.SESSION.ID").toString(),
          headerAccessor.getSessionId());
+   }
+
+   /**
+    * Sent by a composer window when the user focuses it, so that commands that edit an
+    * asset (from the portal or another window) go to the window the user is looking at.
+    */
+   @MessageMapping("/composer-client/focus")
+   public void focus(SimpMessageHeaderAccessor headerAccessor) {
+      composerClientService.setFocused(headerAccessor.getSessionId());
    }
 
    @EventListener(SessionDisconnectEvent.class)
