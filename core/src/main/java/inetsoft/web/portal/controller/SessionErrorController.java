@@ -96,8 +96,8 @@ public class SessionErrorController {
 
    /**
     * Resolves the shell mode of a page that can be shown before the user is known (signup, signup
-    * detail, error). The theme that keeps the page light is the portal's for a named user, the
-    * page's or the login page's for an unknown user, and any of them for the guest.
+    * detail, error). The theme that keeps the page light is the portal's or the page's for a named
+    * user, the page's or the login page's for an unknown user, and any of them for the guest.
     *
     * @param request             the page request.
     * @param customThemesManager the custom themes manager.
@@ -112,12 +112,11 @@ public class SessionErrorController {
       Principal principal = request.getUserPrincipal() != null ?
          request.getUserPrincipal() : ThreadContext.getContextPrincipal();
       String orgId = ShellDarkMode.getPrincipalOrgId(principal);
-      boolean themed = principal != null && ShellDarkMode.isPortalThemed(
+      boolean themed = pageTheme || principal != null && ShellDarkMode.isPortalThemed(
          customThemesManager, securityEngine.getSecurityProvider(), orgId);
 
       if(principal == null || XPrincipal.isAnonymous(principal)) {
-         themed = themed || pageTheme ||
-            LoginController.isCustomTheme(request, customThemesManager);
+         themed = themed || LoginController.isCustomTheme(request, customThemesManager);
       }
 
       return ShellDarkMode.isServerPageDark(

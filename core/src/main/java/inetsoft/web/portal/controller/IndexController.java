@@ -32,8 +32,8 @@ public class IndexController {
    @GetMapping({"/", "/index.html"})
    public String home(HttpServletRequest request, Model model) {
       // The workspace chooser is reached from the portal's Home link and before signing in, so it
-      // resolves the shell mode the way the login page does: the mode the portal last resolved
-      // for this browser, otherwise the organization default.
+      // resolves the shell mode the way the login page does: the user's remembered choice,
+      // otherwise the organization default.
       boolean customTheme = LoginController.isCustomTheme(request, CustomThemesManager.getManager());
       String orgID = SUtil.isMultiTenant() ? SUtil.getLoginOrganization(request) :
          Organization.getDefaultOrganizationID();

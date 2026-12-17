@@ -100,8 +100,10 @@ public class ErrorController {
       String orgId = ShellDarkMode.getPrincipalOrgId(principal);
       boolean portalTheme = ShellDarkMode.isPortalThemed(
          customThemesManager, securityEngine.getSecurityProvider(), orgId);
+      // the page's own theme keeps it light too, for every user
       model.addObject("shellDark", ShellDarkMode.isServerPageDark(
-         request, principal, orgId, ShellDarkMode.getLoginPageOrgId(request), portalTheme));
+         request, principal, orgId, ShellDarkMode.getLoginPageOrgId(request),
+         portalTheme || isCustomTheme));
       return model;
    }
 

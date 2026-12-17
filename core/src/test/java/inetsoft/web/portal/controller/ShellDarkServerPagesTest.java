@@ -70,6 +70,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Tag("core")
 class ShellDarkServerPagesTest {
    private static final String ORG = "org1";
+   private static final String MIXED_CASE_ORG = "Org2";
    private static final String ORG_PROPERTY =
       PropertiesEngine.getOrgPropertyPrefix(ORG) + ShellDarkMode.PROPERTY;
    private static final String LINK_URI = "http://localhost/";
@@ -331,6 +332,29 @@ class ShellDarkServerPagesTest {
       assertModel(false, false, show(page, request(NO_HEADER, user)));
    }
 
+   // the page links its own theme style sheet although the portal's rule finds no theme
+   @ParameterizedTest
+   @EnumSource(PublicPage.class)
+   void userIsLightWithThePageTheme(PublicPage page) {
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      assertModel(false, true, show(page, request(NO_HEADER, user)));
+
+      when(themes.getSelectedTheme()).thenReturn("corporate");
+      assertModel(true, false, show(page, request(NO_HEADER, user)));
+   }
+
+   // the organization is found by the ID the portal uses, which keeps its case
+   @ParameterizedTest
+   @EnumSource(PublicPage.class)
+   void userOfAMixedCaseThemedOrganizationIsLight(PublicPage page) {
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      mixedCaseOrganizationTheme(null);
+      assertModel(false, true, show(page, request(NO_HEADER, mixedCaseUser())));
+
+      mixedCaseOrganizationTheme("corporate");
+      assertModel(false, false, show(page, request(NO_HEADER, mixedCaseUser())));
+   }
+
    @Test
    void composerErrorFollowsTheUser() {
       preference(ShellDarkMode.DARK);
@@ -442,6 +466,41 @@ class ShellDarkServerPagesTest {
       when(themes.isCustomThemeApplied()).thenReturn(true);
       when(themes.getSelectedTheme()).thenReturn("corporate");
       assertModel(true, false, commonError(request(NO_HEADER, user)));
+   }
+
+   // the page links its own theme style sheet although the portal's rule finds no theme
+   @Test
+   void commonErrorIsLightWithThePageTheme() {
+      assertCommonErrorIsLightWithThePageTheme(request(NO_HEADER, user));
+   }
+
+   @Test
+   void commonErrorGuestIsLightWithThePageTheme() {
+      assertCommonErrorIsLightWithThePageTheme(request("document", guest));
+   }
+
+   @Test
+   void commonErrorWithoutAUserIsLightWithThePageTheme() {
+      assertCommonErrorIsLightWithThePageTheme(request("document", null));
+   }
+
+   // the organization is found by the ID the portal uses, which keeps its case
+   @Test
+   void commonErrorUserOfAMixedCaseThemedOrganizationIsLight() {
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      mixedCaseOrganizationTheme(null);
+      assertModel(false, true, commonError(request(NO_HEADER, mixedCaseUser())));
+
+      mixedCaseOrganizationTheme("corporate");
+      assertModel(false, false, commonError(request(NO_HEADER, mixedCaseUser())));
+   }
+
+   private void assertCommonErrorIsLightWithThePageTheme(MockHttpServletRequest request) {
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      assertModel(false, true, commonError(request));
+
+      when(themes.getSelectedTheme()).thenReturn("corporate");
+      assertModel(true, false, commonError(request));
    }
 
    @Test
@@ -575,6 +634,19 @@ class ShellDarkServerPagesTest {
       Organization organization = mock(Organization.class);
       when(organization.getTheme()).thenReturn(theme);
       when(provider.getOrganization(ORG)).thenReturn(organization);
+   }
+
+   private static Principal mixedCaseUser() {
+      return new SRPrincipal(new IdentityID("bob", MIXED_CASE_ORG), new IdentityID[0],
+                             new String[0], MIXED_CASE_ORG, 1L);
+   }
+
+   // a storage lookup: the organization is found by its exact ID only
+   private void mixedCaseOrganizationTheme(String theme) {
+      Organization organization = mock(Organization.class);
+      when(organization.getTheme()).thenReturn(theme);
+      when(provider.getOrganization(any())).thenReturn(null);
+      when(provider.getOrganization(MIXED_CASE_ORG)).thenReturn(organization);
    }
 
    private void preference(String value) {

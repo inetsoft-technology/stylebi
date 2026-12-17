@@ -634,15 +634,15 @@ class ShellDarkModeTest {
    }
 
    @Test
-   void principalOrgIdIsLowercase() {
+   void principalOrgIdKeepsItsCase() {
       // no principal is on the thread, so the organization can only come from the argument
       assertNull(ThreadContext.getContextPrincipal());
       Principal principal = new SRPrincipal(
          new IdentityID("alice", "MixedOrg"), new IdentityID[0], new String[0], "MixedOrg", 1L);
 
-      assertEquals("mixedorg", ShellDarkMode.getPrincipalOrgId(principal));
-      assertEquals(Organization.getDefaultOrganizationID().toLowerCase(),
-                   ShellDarkMode.getPrincipalOrgId(null));
+      // the ID the portal's theme check uses, which an organization lookup matches exactly
+      assertEquals("MixedOrg", ShellDarkMode.getPrincipalOrgId(principal));
+      assertEquals(Organization.getDefaultOrganizationID(), ShellDarkMode.getPrincipalOrgId(null));
    }
 
    // ---- the portal's theme rule ----
