@@ -757,12 +757,12 @@ public class ComposerObjectService {
 
          if(event.isHideColorLegend()) {
             VSChartLegendsVisibilityService.hideColorLegends(info);
-
-            // the cached plot still draws the legend
-            if(box != null) {
-               box.clearGraph(assembly.getAbsoluteName());
-            }
          }
+      }
+
+      // the cached plot predates the new title and legends, and hides a failing value
+      if(box != null) {
+         box.clearGraph(assembly.getAbsoluteName());
       }
 
       // the new values have no runtime value until run, nor the runs a match

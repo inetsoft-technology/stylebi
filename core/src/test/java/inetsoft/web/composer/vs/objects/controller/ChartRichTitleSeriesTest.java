@@ -261,21 +261,42 @@ class ChartRichTitleSeriesTest {
    }
 
    @Test
-   void afterApplyTheReplyCarriesColoursFromAReusedPlot() throws Exception {
+   void theReplyCarriesColoursFromAReusedPlot() throws Exception {
       TextRun run = seriesTitle(PRESENT, " East");
-      RichTitleDraft draft = RichTitleDrafts.fromRichTitle(info().getRichTitle());
+      RunColor bound = run.getForeground();
       // the same title, not yet bound, when the plot is built
       run.setForeground(null);
       VGraphPair plot = box().getVGraphPair(CHART, true, info().getMaxSize());
       assertSame(SeriesColors.NONE, info().getSeriesColors(),
                  "premise: an unbound title records nothing");
 
-      apply(draft);
+      // bound afterwards by a change that keeps the plot
+      run.setForeground(bound);
       SetChartAreasCommand reply = areas();
 
       assertSame(plot, box().getVGraphPair(CHART, true, info().getMaxSize()),
                  "premise: the plot is reused");
       Color expected = ChartSeriesTable.of(plot.getEGraph(), info().getVSChartInfo())
+         .colorOf(SeriesKey.value(FIELD, PRESENT));
+      assertNotNull(expected, "premise: the plot gives the series a colour");
+      assertNotNull(reply.richTitle(), "premise: the reply carries the rich title");
+      assertEquals(hex(expected), boundRun(reply.richTitle()).getColor());
+   }
+
+   @Test
+   void afterApplyTheReplyCarriesColoursFromTheRebuiltPlot() throws Exception {
+      TextRun run = seriesTitle(PRESENT, " East");
+      RichTitleDraft draft = RichTitleDrafts.fromRichTitle(info().getRichTitle());
+      // the same title, not yet bound, when the first plot is built
+      run.setForeground(null);
+      VGraphPair plot = box().getVGraphPair(CHART, true, info().getMaxSize());
+
+      apply(draft);
+      SetChartAreasCommand reply = areas();
+
+      VGraphPair rebuilt = box().getVGraphPair(CHART, true, info().getMaxSize());
+      assertNotSame(plot, rebuilt, "premise: the apply drops the cached plot");
+      Color expected = ChartSeriesTable.of(rebuilt.getEGraph(), info().getVSChartInfo())
          .colorOf(SeriesKey.value(FIELD, PRESENT));
       assertNotNull(expected, "premise: the plot gives the series a colour");
       assertNotNull(reply.richTitle(), "premise: the reply carries the rich title");

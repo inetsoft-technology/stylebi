@@ -199,17 +199,41 @@ class ChartRichTitleApplyTest {
    }
 
    @Test
-   void withoutTheFlagThePlotIsReused() throws Exception {
-      showColorLegend();
+   void applyClearsTheCachedGraph() throws Exception {
       RichTitleDraft draft = RichTitleDrafts.fromPlain("Sales");
+      // the same title before and after, so its height keeps the plot's size
       info().setRichTitle(RichTitleDrafts.toRichTitle(draft));
       areas();
       VGraphPair plot = box().getVGraphPair(CHART, true, info().getMaxSize());
 
       apply(draft, false, false);
+
+      assertNotSame(plot, box().getVGraphPair(CHART, true, info().getMaxSize()),
+                    "the plot is rebuilt with the applied title");
+   }
+
+   @Test
+   void convertingToPlainClearsTheCachedGraph() throws Exception {
+      info().setRichTitle(RichTitleDrafts.toRichTitle(RichTitleDrafts.fromPlain("Sales")));
+      areas();
+      VGraphPair plot = box().getVGraphPair(CHART, true, info().getMaxSize());
+
+      apply(null, true);
+
+      assertNotSame(plot, box().getVGraphPair(CHART, true, info().getMaxSize()),
+                    "the plot is rebuilt with the plain title");
+   }
+
+   @Test
+   void withoutTheFlagTheColourLegendStays() throws Exception {
+      showColorLegend();
+      RichTitleDraft draft = RichTitleDrafts.fromPlain("Sales");
+      info().setRichTitle(RichTitleDrafts.toRichTitle(draft));
+      areas();
+
+      apply(draft, false, false);
       List<String> after = legendTypes(areas());
 
-      assertSame(plot, box().getVGraphPair(CHART, true, info().getMaxSize()));
       assertTrue(after.contains(ChartArea.COLOR_LEGEND), "the colour legend stays: " + after);
    }
 

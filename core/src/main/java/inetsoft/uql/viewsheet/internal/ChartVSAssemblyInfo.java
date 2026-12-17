@@ -2803,12 +2803,15 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    }
 
    /**
-    * Get the dynamic values of the chart title: the plain value and the rich title's runs. They
-    * are part of {@link #getDynamicValues()}, but unlike the other assemblies the chart title is
-    * not a view dynamic value.
+    * Get the dynamic values of the chart title: the rich title's values when one is set, else the
+    * plain value. They are part of {@link #getDynamicValues()}, but unlike the other assemblies
+    * the chart title is not a view dynamic value.
     */
    public List<DynamicValue> getTitleDynamicValues() {
-      return titleInfo.getViewDynamicValues();
+      RichTitle rich = titleInfo.getRichTitle();
+
+      // the plain value is neither drawn nor read while a rich title is set
+      return rich != null ? rich.getDynamicValues() : titleInfo.getViewDynamicValues();
    }
 
    /**
@@ -2823,7 +2826,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       // DynamicValues set so that when they are executed, the correct Runtime
       // ChartDescriptor is set.
       list.addAll(desc.getDynamicValues());
-      list.addAll(titleInfo.getViewDynamicValues());
+      list.addAll(getTitleDynamicValues());
 
       // if rt chart descriptor exists, it's used for graph generation. needs to make sure
       // it's dynamic value is executed. (42014)
