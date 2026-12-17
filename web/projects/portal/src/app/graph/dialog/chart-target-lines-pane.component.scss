@@ -23,8 +23,28 @@
   background-color: var(--inet-list-bg-color);
 }
 
-fieldset > legend {
+// the modern look aligns headings with the controls (see .chart-dlg in _bootstrap-override.scss)
+:host-context(body:not(.viz-shell)) fieldset > legend {
   margin-left: -15px;
+}
+
+// modern look: the buttons stack in one column of equal width (Edit no longer wraps to a second
+// row) and the list lines up with the content above. The classic look keeps its markup spacing.
+:host-context(body.viz-shell) {
+  .target-container {
+    padding-left: calc(var(--bs-gutter-x, 1.5rem) / 2) !important; // beats the p-0 utility
+  }
+
+  .target-buttons {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+
+    .btn {
+      margin-bottom: 0 !important; // beats the mb-1 utility; the gap spaces them
+    }
+  }
 }
 
 .chart-target-lines-pane__list {

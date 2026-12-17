@@ -30,7 +30,7 @@
             }
           </div>
         </div>
-        <div class="col-3">
+        <div class="col-3 target-buttons">
           <button type="button" class="btn btn-default mb-1" [disabled]="!model.supportsTarget" (click)="addTarget()">_#(Add)</button>
           <button type="button" class="btn btn-default mb-1" [disabled]="!selectedIndexes || selectedIndexes.length == 0" (click)="deleteTarget()">_#(Delete)</button>
           <button type="button" class="btn btn-default" [disabled]="!selectedIndexes || selectedIndexes.length == 0" (click)="editTarget()">_#(Edit)</button>

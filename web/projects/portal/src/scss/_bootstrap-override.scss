@@ -780,6 +780,36 @@ a:not([href]) {
   }
 }
 
+// Chart Properties dialog (Advanced and Line tabs), modern look: flat muted section captions on one
+// left edge with the controls, even spacing between sections. Opt-in via .chart-dlg.
+.viz-shell .chart-dlg {
+  fieldset {
+    border: 0;
+    margin: 0 0 20px;
+    padding: 0;
+    min-width: 0;
+  }
+
+  fieldset > legend {
+    float: none;
+    width: auto;
+    padding: 0;
+    margin: 0 0 8px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.4;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: var(--inet-text-muted-color);
+  }
+
+  // checkbox rows carry a negative gutter margin that pushes them left of the other controls
+  .shell-form-row {
+    margin-left: 0;
+    margin-right: 0;
+  }
+}
+
 .form-control, .form-control[readonly], .form-control.input-group-btn-addon,
 .input-group > .input-group-btn-addon
 {
