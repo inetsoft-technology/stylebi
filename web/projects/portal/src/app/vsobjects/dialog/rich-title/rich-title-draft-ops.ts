@@ -169,6 +169,7 @@ export function convertRun(run: RichTitleRunDraft, type: RichTitleRunType): void
 
    if(type !== "text") {
       run.valueRun = false;
+      run.spaceBefore = false;
    }
 
    run.type = type;
@@ -261,14 +262,7 @@ export function addRun(draft: RichTitleDraft,
                           { row: number }, type: RichTitleRunType): RichTitleRunDraft | null
 {
    if("row" in after) {
-      let col = -1;
-
-      for(let c = 0; c < draft.columns.length; c++) {
-         if(!coveringCell(draft, after.row, c)) {
-            col = c;
-            break;
-         }
-      }
+      const col = rowTargetColumn(draft, after.row);
 
       if(col < 0) {
          return null;
@@ -283,6 +277,7 @@ export function addRun(draft: RichTitleDraft,
       const run = createRun(draft, type);
       cell = cell || createCell(draft, after.row, col);
       cell.runs.push(run);
+      markSpaceBefore(cell, run);
       return run;
    }
 
@@ -294,7 +289,39 @@ export function addRun(draft: RichTitleDraft,
 
    const run = createRun(draft, type);
    cell.runs.splice(cell.runs.indexOf(after.run) + 1, 0, run);
+   markSpaceBefore(cell, run);
    return run;
+}
+
+function markSpaceBefore(cell: RichTitleCellDraft, run: RichTitleRunDraft): void {
+   const before = cell.runs[cell.runs.indexOf(run) - 1];
+
+   if(run.type === "text" && before && before.type === "text") {
+      run.spaceBefore = true;
+   }
+}
+
+/** The column a row's new run goes in: the first empty uncovered one, else the first uncovered. */
+export function rowTargetColumn(draft: RichTitleDraft, row: number): number {
+   let first = -1;
+
+   for(let c = 0; c < draft.columns.length; c++) {
+      if(coveringCell(draft, row, c)) {
+         continue;
+      }
+
+      const cell = findCell(draft, row, c);
+
+      if(!cell || cell.runs.length === 0) {
+         return c;
+      }
+
+      if(first < 0) {
+         first = c;
+      }
+   }
+
+   return first;
 }
 
 function crossTarget(draft: RichTitleDraft, cell: RichTitleCellDraft, run: RichTitleRunDraft,

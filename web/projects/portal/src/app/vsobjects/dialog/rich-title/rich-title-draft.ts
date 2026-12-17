@@ -74,6 +74,7 @@ export interface RichTitleRunDraft {
    foreground: string | null;
    breakBefore: boolean;
    valueRun?: boolean;
+   spaceBefore?: boolean;
    shape?: RichTitleShape | null;
    driver?: string | null;
    background?: string | null;

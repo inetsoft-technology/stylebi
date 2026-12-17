@@ -382,12 +382,17 @@ export class RichTitleRunPane {
       this.changed.emit();
    }
 
-   focusValue(): void {
+   focusValue(select = false): void {
       const box = this.run?.type === "symbol" ? this.driverBox : this.valueBox;
       const input: HTMLElement = box?.textInput?.nativeElement;
 
       // an info symbol shows no driver
-      (input ?? this.host.nativeElement.querySelector<HTMLElement>("#rich-title-shape"))?.focus();
+      const target = input ?? this.host.nativeElement.querySelector<HTMLElement>("#rich-title-shape");
+      target?.focus();
+
+      if(select && input instanceof HTMLInputElement) {
+         input.select();
+      }
    }
 
    setType(type: RichTitleRunType): void {
@@ -513,6 +518,11 @@ export class RichTitleRunPane {
          // the run stays put, so show its column again
          select.value = String(this.cell.col);
       }
+   }
+
+   setSpaceBefore(on: boolean): void {
+      this.run.spaceBefore = on;
+      this.changed.emit();
    }
 
    setBreakBefore(on: boolean): void {

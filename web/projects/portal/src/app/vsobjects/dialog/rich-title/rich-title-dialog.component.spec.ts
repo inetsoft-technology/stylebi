@@ -917,6 +917,26 @@ describe("RichTitleDialog", () => {
       settle();
    });
 
+   it("a row's new text goes to its empty column while the first is full", () => {
+      const draft = fixture();
+      const full = draft.cells.find(c => c.row === 1 && c.col === 0);
+
+      while(full.runs.length < 12) {
+         full.runs.push(run("f" + full.runs.length, "f"));
+      }
+
+      draft.cells = draft.cells.filter(c => !(c.row === 1 && c.col === 1));
+      create(true, draft);
+      settle();
+      dialog.selectRow(1);
+      comp.detectChanges();
+      expect(dialog.canAddText).toBe(true);
+      dialog.addText();
+      expect(dialog.draft.cells.find(c => c.row === 1 && c.col === 0).runs.length).toBe(12);
+      expect(dialog.draft.cells.find(c => c.row === 1 && c.col === 1).runs.length).toBe(1);
+      settle();
+   });
+
    it("the row pane cannot delete the last row", () => {
       const draft = fixture();
       draft.rows.length = 1;

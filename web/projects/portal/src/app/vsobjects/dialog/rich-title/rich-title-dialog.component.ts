@@ -36,8 +36,8 @@ import {
 } from "./rich-title-draft";
 import { hasClientNotes, missingFontText } from "./rich-title-checks";
 import {
-   addColumn, addRow, addRun, canMoveRun, capMessage, coveringCell, deleteColumn, deleteRow,
-   deleteRun, isInfoSymbol, moveRun, RICH_TITLE_CAPS, rowEntries, RowEntry
+   addColumn, addRow, addRun, canMoveRun, capMessage, deleteColumn, deleteRow,
+   deleteRun, isInfoSymbol, moveRun, RICH_TITLE_CAPS, rowEntries, RowEntry, rowTargetColumn
 } from "./rich-title-draft-ops";
 import { RichTitleCellPane } from "./rich-title-cell-pane.component";
 import { RichTitleHighlightPane } from "./rich-title-highlight-pane.component";
@@ -354,14 +354,14 @@ export class RichTitleDialog implements OnInit, OnDestroy {
          return sel.cell.runs.length >= RICH_TITLE_CAPS.runsPerCell;
       }
 
-      for(let c = 0; c < this.draft.columns.length; c++) {
-         if(!coveringCell(this.draft, sel.row, c)) {
-            const target = this.draft.cells.find(cell => cell.row === sel.row && cell.col === c);
-            return !!target && target.runs.length >= RICH_TITLE_CAPS.runsPerCell;
-         }
+      const col = rowTargetColumn(this.draft, sel.row);
+
+      if(col < 0) {
+         return true;
       }
 
-      return true;
+      const target = this.draft.cells.find(cell => cell.row === sel.row && cell.col === col);
+      return !!target && target.runs.length >= RICH_TITLE_CAPS.runsPerCell;
    }
 
    get canAddText(): boolean {
@@ -390,7 +390,7 @@ export class RichTitleDialog implements OnInit, OnDestroy {
       if(run) {
          const cell = this.draft.cells.find(c => c.runs.includes(run));
          this.selectRun(cell, run);
-         afterNextRender(() => this.runPane?.focusValue(), { injector: this.injector });
+         afterNextRender(() => this.runPane?.focusValue(true), { injector: this.injector });
          this.edited();
       }
    }

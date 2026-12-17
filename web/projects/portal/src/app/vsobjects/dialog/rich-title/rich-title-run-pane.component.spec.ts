@@ -218,6 +218,28 @@ describe("RichTitleRunPane", () => {
       expect(select("rich-title-column").value).toBe("0");
    });
 
+   it("space before shows for a text run only and toggles spaceBefore", () => {
+      create();
+      const box: HTMLInputElement = comp.nativeElement.querySelector("#rich-title-space-before");
+      expect(box.checked).toBe(false);
+      box.checked = true;
+      box.dispatchEvent(new Event("change"));
+      expect(pane.run.spaceBefore).toBe(true);
+      expect(changed).toBe(1);
+      expect(box.title).toBe("_#(js:Puts one space between this run and the text run before it on the same line.)");
+      expect(box.labels[0].textContent.trim()).toBe("_#(js:Space before)");
+      comp.destroy();
+      create(d => {
+         d.cells[0].runs[0].type = "badge";
+      });
+      expect(comp.nativeElement.querySelector("#rich-title-space-before")).toBeNull();
+      comp.destroy();
+      create(d => {
+         d.cells[0].runs[0].type = "symbol";
+      });
+      expect(comp.nativeElement.querySelector("#rich-title-space-before")).toBeNull();
+   });
+
    it("start a new line toggles breakBefore", () => {
       create();
       const box: HTMLInputElement = comp.nativeElement.querySelector("#rich-title-break");
@@ -882,6 +904,18 @@ describe("RichTitleRunPane", () => {
       pane.focusValue();
       expect(document.activeElement)
          .toBe(comp.nativeElement.querySelector("#rich-title-value input"));
+      comp.nativeElement.remove();
+   });
+
+   it("focusValue(true) selects the text of the value input", () => {
+      create();
+      document.body.appendChild(comp.nativeElement);
+      pane.focusValue(true);
+      const input: HTMLInputElement = comp.nativeElement.querySelector("#rich-title-value input");
+      expect(document.activeElement).toBe(input);
+      expect(input.selectionStart).toBe(0);
+      expect(input.selectionEnd).toBe(input.value.length);
+      expect(input.value.length).toBeGreaterThan(0);
       comp.nativeElement.remove();
    });
 

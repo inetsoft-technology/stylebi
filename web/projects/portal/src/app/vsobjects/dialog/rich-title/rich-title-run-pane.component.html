@@ -396,6 +396,13 @@
     </div>
     @if (run.type === 'text') {
       <div class="form-check">
+        <input class="form-check-input" type="checkbox" id="rich-title-space-before"
+          title="_#(js:Puts one space between this run and the text run before it on the same line.)"
+          [checked]="run.spaceBefore" (change)="setSpaceBefore($any($event.target).checked)">
+        <label class="form-check-label" for="rich-title-space-before"
+          title="_#(js:Puts one space between this run and the text run before it on the same line.)">_#(js:Space before)</label>
+      </div>
+      <div class="form-check">
         <input class="form-check-input" type="checkbox" id="rich-title-value-run"
           title="_#(js:For a key number. In a narrow Fill column, text after this run is cut first. Then the run shrinks, but not below the title font size, and a number of 1,000 or more takes a short form such as 4.82M.)"
           [checked]="!!run.valueRun" [disabled]="!valueRunApplies"
