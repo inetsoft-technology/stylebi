@@ -76,6 +76,9 @@ public class RuntimeViewsheet extends RuntimeSheet {
     */
    public static final int VIEWSHEET_RUNTIME_MODE = Viewsheet.SHEET_RUNTIME_MODE;
 
+   // true if setEntry() applied the default bookmark to the viewsheet
+   private transient boolean defaultBookmarkApplied;
+
    /**
     * Create a runtime viewsheet for a viewsheet.
     */
@@ -146,8 +149,9 @@ public class RuntimeViewsheet extends RuntimeSheet {
 
       setEntry(entry);
 
-      // use user defined default bookmark
-      if(isRuntime()) {
+      // use user defined default bookmark, unless setEntry() just applied it to this viewsheet
+      // (applying the same bookmark states twice only parses them twice)
+      if(isRuntime() && !defaultBookmarkApplied) {
          refresh();
       }
 
@@ -473,6 +477,7 @@ public class RuntimeViewsheet extends RuntimeSheet {
          Viewsheet ovs = vs;
          vs = gotoDefaultBookmark(vs);
          resetViewsheet(vs, ovs);
+         defaultBookmarkApplied = true;
       }
 
       // set runtime

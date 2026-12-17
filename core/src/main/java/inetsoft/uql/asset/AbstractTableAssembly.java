@@ -1449,19 +1449,17 @@ public abstract class AbstractTableAssembly extends AbstractWSAssembly implement
          }
       }
 
-      for(Assembly assembly : getWorksheet().getAssemblies()) {
-         if(assembly instanceof ScriptedTableAssembly) {
-            String script = ((ScriptedTableAssembly) assembly).getInputScript();
+      for(ScriptedTableAssembly assembly : getWorksheet().getScriptedTableAssemblies()) {
+         String script = assembly.getInputScript();
 
-            if(script != null) {
-               keyBuilder.append('\n').append(script);
-            }
+         if(script != null) {
+            keyBuilder.append('\n').append(script);
+         }
 
-            script = ((ScriptedTableAssembly) assembly).getOutputScript();
+         script = assembly.getOutputScript();
 
-            if(script != null) {
-               keyBuilder.append('\n').append(script);
-            }
+         if(script != null) {
+            keyBuilder.append('\n').append(script);
          }
       }
 

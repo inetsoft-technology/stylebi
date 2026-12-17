@@ -285,6 +285,14 @@ export class VSText extends AbstractVSObject<VSTextModel>
       const lineH = this.model.objectFormat.lineHeight;
       const textW = this.model.objectFormat.width;
       let textH = this.model.objectFormat.height;
+
+      // Measuring adds a div to the page and reads its height, which forces a layout for every
+      // text object. A short plain text that can't be wider than the object even if every
+      // character were a wide glyph never wraps, and is shown as it is below.
+      if(this.fitsOnOneLine(ostr, font, textW)) {
+         return ostr;
+      }
+
       const test = window.document.createElement("div");
       test.style.padding = "1px";
       test.style.overflowWrap = this.model.objectFormat.wrapping.wordWrap;
@@ -323,6 +331,27 @@ export class VSText extends AbstractVSObject<VSTextModel>
       // word, then to check if wrap(height is larger), then if one word is longer to some rows,
       // should add one chart to check every chart to wrap.
       return this.getWordString(ostr, test, textH);
+   }
+
+   /**
+    * True if the plain text is certain to fit the width in one line: no markup, entity or
+    * line break, and an upper bound of 1.1 em per character is within the width.
+    */
+   private fitsOnOneLine(str: string, font: string, width: number): boolean {
+      if(!str || !font || !(width > 0) || /[<>&\r\n\t]/.test(str)) {
+         return false;
+      }
+
+      const match = /(\d+(?:\.\d+)?)(px|pt)/.exec(font);
+
+      if(!match) {
+         return false;
+      }
+
+      // 1.1 em per character covers the widest glyphs of common fonts, such as a capital W
+      const size = parseFloat(match[1]) * (match[2] === "pt" ? 4 / 3 : 1) * 1.1;
+      // padding of the measuring div is 1px each side
+      return str.length * size + 2 <= width;
    }
 
    getNoWordString(ostr: string, test: HTMLElement, textH: number): string {

@@ -113,6 +113,18 @@ public final class PermissionRequestScope {
    }
 
    /**
+    * Forgets everything memoized in the open scope, whoever the owner is. Used after work that
+    * ran on other threads, whose changes to a principal this thread's scope did not see.
+    */
+   public static void invalidateAll() {
+      Scope scope = CURRENT.get();
+
+      if(scope != null && !scope.values.isEmpty()) {
+         scope.values.clear();
+      }
+   }
+
+   /**
     * Closing the handle leaves the scope when it is the outermost one. Closing twice is a no-op.
     */
    public static final class Handle implements AutoCloseable {

@@ -26,6 +26,7 @@ import org.springframework.messaging.simp.user.DestinationUserNameProvider;
 
 import java.io.*;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -231,14 +232,19 @@ public class DestinationUserNameProviderPrincipal
          return super.getPropertyNames();
       }
 
-      return map.keySet().stream()
-         .filter(key -> key != null && key.startsWith(PROP_PREFIX))
-         .map(key -> key.substring(PROP_PREFIX.length()))
-         .collect(Collectors.toSet());
+      // listing the keys scans the distributed map of the cluster, and is asked for by every
+      // query key and script execution; setProperty() invalidates it
+      Set<String> names = PermissionRequestScope.memo(this, "propertyNames", null, () ->
+         map.keySet().stream()
+            .filter(key -> key != null && key.startsWith(PROP_PREFIX))
+            .map(key -> key.substring(PROP_PREFIX.length()))
+            .collect(Collectors.toSet()));
+      return new HashSet<>(names);
    }
 
    @Override
    protected void setParameter(String name, Object value, long ts) {
+      PermissionRequestScope.invalidate(this);
       super.setParameter(name, value, ts);
       DistributedMap<String, Object> map = getSessionAttributeMap();
 
@@ -286,10 +292,13 @@ public class DestinationUserNameProviderPrincipal
          return super.getParameterNames();
       }
 
-      return map.keySet().stream()
-         .filter(key -> key != null && key.startsWith(PARAM_PREFIX))
-         .map(key -> key.substring(PARAM_PREFIX.length()))
-         .collect(Collectors.toSet());
+      // see getPropertyNames(); setParameter() invalidates it
+      Set<String> names = PermissionRequestScope.memo(this, "parameterNames", null, () ->
+         map.keySet().stream()
+            .filter(key -> key != null && key.startsWith(PARAM_PREFIX))
+            .map(key -> key.substring(PARAM_PREFIX.length()))
+            .collect(Collectors.toSet()));
+      return new HashSet<>(names);
    }
 
    @Override

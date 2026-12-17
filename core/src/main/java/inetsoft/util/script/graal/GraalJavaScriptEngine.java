@@ -56,6 +56,9 @@ public class GraalJavaScriptEngine implements AutoCloseable {
    // lendable so a condition filter holding it can let a lens worker run while it
    // waits for that worker (bug #76938), see LendableReentrantLock
    protected final LendableReentrantLock lock = new LendableReentrantLock();
+   // Java.type of the bindings the class proxies are installed on, see putClassProxy
+   private Value javaTypeFn;
+   private Value javaTypeBindings;
    protected final ScriptTimeoutGuard timeoutGuard = new ScriptTimeoutGuard();
    protected boolean sql;
 
@@ -4449,6 +4452,10 @@ public class GraalJavaScriptEngine implements AutoCloseable {
             context = null;
          }
 
+         // a Value of the closed context must not be kept alive
+         javaTypeFn = null;
+         javaTypeBindings = null;
+
          // a long-lived scope must not keep the stores of the closed context (#77866)
          releaseLocals();
       }
@@ -4464,8 +4471,17 @@ public class GraalJavaScriptEngine implements AutoCloseable {
     */
    private void putClassProxy(Value bindings, String jsName, String fqcn) {
       try {
-         Value java = bindings.getMember("Java");
-         Value hostType = java.getMember("type").execute(fqcn);
+         // Java.type is looked up once per bindings object, not once per class: there are
+         // over a hundred classes and an engine is created for every sandbox
+         Value typeFn = javaTypeFn;
+
+         if(typeFn == null || javaTypeBindings != bindings) {
+            typeFn = bindings.getMember("Java").getMember("type");
+            javaTypeFn = typeFn;
+            javaTypeBindings = bindings;
+         }
+
+         Value hostType = typeFn.execute(fqcn);
          bindings.putMember(jsName, new JavaClassProxy(hostType, fqcn));
       }
       catch(Throwable ex) {

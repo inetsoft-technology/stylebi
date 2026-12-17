@@ -348,6 +348,19 @@ public class TabularUtil {
     * Find all properties in the class.
     */
    public static List<PropertyMeta> findProperties(Class cls) {
+      // introspection and annotation lookup are expensive and this is called repeatedly
+      // (e.g. for every table assembly each time variables are collected), so cache per class
+      return new ArrayList<>(PROPERTY_CACHE.get(cls));
+   }
+
+   private static final ClassValue<List<PropertyMeta>> PROPERTY_CACHE = new ClassValue<>() {
+      @Override
+      protected List<PropertyMeta> computeValue(Class<?> type) {
+         return Collections.unmodifiableList(findProperties0(type));
+      }
+   };
+
+   private static List<PropertyMeta> findProperties0(Class cls) {
       List<PropertyMeta> props = new ArrayList<>();
 
       try {

@@ -1080,6 +1080,8 @@ public class ViewsheetScope implements Cloneable, DynamicScope {
             vtable.copyParameters((XPrincipal) box.getUser());
          }
 
+         // a script can change what the assemblies depend on
+         box.getViewsheet().dependenciesChanged();
          FormulaContext.setRestricted(restricted);
       }
    }

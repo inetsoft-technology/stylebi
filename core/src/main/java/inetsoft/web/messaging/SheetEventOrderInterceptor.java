@@ -158,7 +158,7 @@ public class SheetEventOrderInterceptor implements ExecutorChannelInterceptor {
    {
       // the event will never be handled (rejected by another interceptor or failed to send)
       if(!sent && getTicket(message) instanceof Ticket ticket) {
-         sendNext(ticket, channel);
+         finish(ticket, channel);
       }
    }
 
@@ -169,32 +169,117 @@ public class SheetEventOrderInterceptor implements ExecutorChannelInterceptor {
       if(getTicket(message) instanceof Ticket ticket &&
          ticket.handled.incrementAndGet() == ticket.subscriberCount)
       {
+         finish(ticket, channel);
+      }
+   }
+
+   /**
+    * Release the event after the event that was handled. An event that was released together
+    * with others (see sendNext()) only releases the next one when all of them were handled.
+    */
+   private void finish(Ticket ticket, MessageChannel channel) {
+      Group group = ticket.group;
+
+      if(group == null) {
          sendNext(ticket, channel);
+      }
+      else {
+         if(ticket != group.head) {
+            tickets.remove(ticket.id);
+         }
+
+         if(group.remaining.decrementAndGet() == 0) {
+            sendNext(group.head, channel);
+         }
       }
    }
 
    private void sendNext(Ticket done, MessageChannel channel) {
-      AtomicReference<Ticket> next = new AtomicReference<>();
+      AtomicReference<List<Ticket>> next = new AtomicReference<>();
 
       queues.computeIfPresent(done.key, (k, queue) -> {
          if(queue.peek() == done) {
             queue.poll();
             tickets.remove(done.id);
-            next.set(queue.peek());
+            Ticket first = queue.peek();
+
+            if(first != null) {
+               next.set(releaseGroup(queue, first));
+            }
          }
 
          return queue.isEmpty() ? null : queue;
       });
 
       if(next.get() != null) {
-         try {
-            channel.send(next.get().message);
-         }
-         catch(Exception e) {
-            // afterSendCompletion() has released the event after it
-            LOG.error("Failed to send held event {}", next.get().message, e);
+         for(Ticket ticket : next.get()) {
+            try {
+               channel.send(ticket.message);
+            }
+            catch(Exception e) {
+               // afterSendCompletion() has released the event after it
+               LOG.error("Failed to send held event {}", ticket.message, e);
+            }
          }
       }
+   }
+
+   /**
+    * Get the events to send after the previous one. This is the first held event, or, if it only
+    * reads the sheet (the chart areas of a dashboard with many charts are asked for at once),
+    * all the events that read the sheet and are held in a row after it, as they don't change what
+    * the others read and are faster when handled together. The first event stays in the queue
+    * until all of them are handled, the others are taken out of it.
+    */
+   private static List<Ticket> releaseGroup(Deque<Ticket> queue, Ticket first) {
+      if(!isParallelRead(first)) {
+         return List.of(first);
+      }
+
+      List<Ticket> list = new ArrayList<>();
+      list.add(first);
+      Iterator<Ticket> iterator = queue.iterator();
+      iterator.next();
+
+      while(iterator.hasNext()) {
+         Ticket ticket = iterator.next();
+
+         // an event for the same chart is handled after the one before it
+         if(!isParallelRead(ticket) || isSamePayload(list, ticket)) {
+            break;
+         }
+
+         list.add(ticket);
+      }
+
+      if(list.size() > 1) {
+         Group group = new Group(first, list.size());
+
+         for(Ticket ticket : list) {
+            ticket.group = group;
+
+            if(ticket != first) {
+               queue.remove(ticket);
+            }
+         }
+      }
+
+      return list;
+   }
+
+   private static boolean isParallelRead(Ticket ticket) {
+      return PARALLEL_READ_DESTINATIONS.contains(
+         SimpMessageHeaderAccessor.getDestination(ticket.message.getHeaders()));
+   }
+
+   private static boolean isSamePayload(List<Ticket> list, Ticket ticket) {
+      for(Ticket other : list) {
+         if(Objects.deepEquals(other.message.getPayload(), ticket.message.getPayload())) {
+            return true;
+         }
+      }
+
+      return false;
    }
 
    /**
@@ -368,6 +453,19 @@ public class SheetEventOrderInterceptor implements ExecutorChannelInterceptor {
       // the subscribers the event was dispatched to, set when it is sent
       private volatile int subscriberCount;
       private final AtomicInteger handled = new AtomicInteger(0);
+      // the events that were released together with this one, or null
+      private volatile Group group;
+   }
+
+   private static final class Group {
+      Group(Ticket head, int size) {
+         this.head = head;
+         this.remaining = new AtomicInteger(size);
+      }
+
+      // the event that is in the queue for the group
+      private final Ticket head;
+      private final AtomicInteger remaining;
    }
 
    private final ObjectMapper objectMapper;
@@ -393,6 +491,8 @@ public class SheetEventOrderInterceptor implements ExecutorChannelInterceptor {
       "/events/composer/viewsheet/close",
       "/events/ws/close",
       "/events/close");
+   // events that only read the sheet, those held in a row are handled at the same time
+   private static final Set<String> PARALLEL_READ_DESTINATIONS = Set.of("/events/vschart/areas");
    private static final String TOUCH_ASSET_DESTINATION = "/events/composer/touch-asset";
    // periodic events, a copy of one that is already held is dropped
    private static final Set<String> COALESCED_DESTINATIONS = Set.of(TOUCH_ASSET_DESTINATION);

@@ -37,6 +37,7 @@ import inetsoft.report.lens.SetTableLens;
 import inetsoft.report.lens.xnode.XNodeTableLens;
 import inetsoft.report.script.formula.AssetQueryScope;
 import inetsoft.sree.SreeEnv;
+import inetsoft.sree.security.PermissionRequestScope;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.service.DataSourceRegistry;
@@ -1255,6 +1256,9 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
             return;
          }
 
+         // the query reads the session parameter and property names for its keys and scripts
+         PermissionRequestScope.Handle scope = PermissionRequestScope.open();
+
          try {
             // share same LockHolder for current thread and parent thread
             getCache().lockEntries.set(lockHolder);
@@ -1296,6 +1300,7 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
             throwable = new RuntimeException(ex);
          }
          finally {
+            scope.close();
             processorThread.set(false);
             // publish the results before signalling the joined caller, which reads them
             // right after join() returns (bug #77188)

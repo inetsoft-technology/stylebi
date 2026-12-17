@@ -957,6 +957,8 @@ describe("VSText - single-pass interaction", () => {
          const { comp } = createTextComponent();
          const noWordSpy = vi.spyOn(comp, "getNoWordString").mockReturnValue("abc...");
          comp.model.objectFormat.height = 20;
+         // narrow, so the text is measured: a text that can't be wider than the object is not
+         comp.model.objectFormat.width = 10;
 
          const createElementSpy = vi.spyOn(window.document, "createElement").mockImplementation(() => {
             const el = { style: {}, innerHTML: "" } as any;
@@ -984,6 +986,8 @@ describe("VSText - single-pass interaction", () => {
          const { comp } = createTextComponent();
          const noWordSpy = vi.spyOn(comp, "getNoWordString").mockReturnValue("abc...");
          comp.model.objectFormat.height = 20;
+         // narrow, so the text is measured: a text that can't be wider than the object is not
+         comp.model.objectFormat.width = 10;
 
          const createElementSpy = vi.spyOn(window.document, "createElement").mockImplementation(() => {
             const el = { style: {}, innerHTML: "" } as any;
@@ -1011,6 +1015,8 @@ describe("VSText - single-pass interaction", () => {
          const { comp } = createTextComponent();
          const wordSpy = vi.spyOn(comp, "getWordString").mockReturnValue("word...");
          comp.model.objectFormat.height = 20;
+         // narrow, so the text is measured: a text that can't be wider than the object is not
+         comp.model.objectFormat.width = 10;
 
          const createElementSpy = vi.spyOn(window.document, "createElement").mockImplementation(() => {
             const el = { style: {}, innerHTML: "" } as any;

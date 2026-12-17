@@ -98,6 +98,104 @@ class SheetEventOrderInterceptorTest {
       awaitNoPendingSheet();
    }
 
+   // The chart areas events of one sheet with different payloads are handled at the same time,
+   // and the event after them is held until all of them are done.
+   @Test
+   void chartAreasEventsOfOneSheetRunTogetherAndHoldTheNextEvent() throws Exception {
+      AtomicInteger running = new AtomicInteger();
+      AtomicInteger peak = new AtomicInteger();
+      List<String> finished = new CopyOnWriteArrayList<>();
+      CountDownLatch areasDone = new CountDownLatch(3);
+      CountDownLatch done = new CountDownLatch(4);
+      ExecutorSubscribableChannel channel = channel(m -> {
+         boolean areas = id(m).startsWith("a");
+
+         try {
+            if(areas) {
+               peak.accumulateAndGet(running.incrementAndGet(), Math::max);
+               Thread.sleep(300);
+               running.decrementAndGet();
+            }
+            else {
+               assertEquals(0, areasDone.getCount(), "the next event ran before the areas events");
+            }
+         }
+         catch(InterruptedException e) {
+            Thread.currentThread().interrupt();
+         }
+         finally {
+            finished.add(id(m));
+
+            if(areas) {
+               areasDone.countDown();
+            }
+
+            done.countDown();
+         }
+      });
+
+      for(int i = 0; i < 3; i++) {
+         channel.send(event("s1", "vs1", "/events/vschart/areas", i, "a" + i, "chart" + i));
+      }
+
+      channel.send(event("s1", "vs1", "/events/selectionList/update/List1", 3, "next"));
+
+      assertTrue(done.await(10, TimeUnit.SECONDS), "not all events were handled");
+      assertTrue(peak.get() > 1, "the areas events did not run together");
+      assertEquals("next", finished.get(3));
+      awaitNoPendingSheet();
+   }
+
+   // Two areas events with the same payload are for the same chart, so the second one waits.
+   @Test
+   void chartAreasEventsWithTheSamePayloadAreHandledInOrder() throws Exception {
+      AtomicInteger running = new AtomicInteger();
+      AtomicInteger peak = new AtomicInteger();
+      CountDownLatch done = new CountDownLatch(2);
+      ExecutorSubscribableChannel channel = channel(m -> {
+         try {
+            peak.accumulateAndGet(running.incrementAndGet(), Math::max);
+            Thread.sleep(200);
+         }
+         catch(InterruptedException e) {
+            Thread.currentThread().interrupt();
+         }
+         finally {
+            running.decrementAndGet();
+            done.countDown();
+         }
+      });
+
+      channel.send(event("s1", "vs1", "/events/vschart/areas", 0, "a0", "same"));
+      channel.send(event("s1", "vs1", "/events/vschart/areas", 1, "a1", "same"));
+
+      assertTrue(done.await(10, TimeUnit.SECONDS), "not all events were handled");
+      assertEquals(1, peak.get());
+      awaitNoPendingSheet();
+   }
+
+   // A member of a group that fails does not stop the event after the group.
+   @Test
+   void aFailingChartAreasEventDoesNotHoldTheNextEvent() throws Exception {
+      CountDownLatch next = new CountDownLatch(1);
+      ExecutorSubscribableChannel channel = channel(m -> {
+         if("a1".equals(id(m))) {
+            throw new IllegalStateException("expected failure of a test handler");
+         }
+
+         if("next".equals(id(m))) {
+            next.countDown();
+         }
+      });
+
+      channel.send(event("s1", "vs1", "/events/vschart/areas", 0, "a0", "chart0"));
+      channel.send(event("s1", "vs1", "/events/vschart/areas", 1, "a1", "chart1"));
+      channel.send(event("s1", "vs1", "/events/selectionList/update/List1", 2, "next"));
+
+      assertTrue(next.await(10, TimeUnit.SECONDS), "the event after the group was held");
+      awaitNoPendingSheet();
+   }
+
    // Other sheets (and the same runtime id in another session) are not held behind a busy sheet.
    @Test
    void otherSheetsAndSessionsAreNotHeld() throws Exception {

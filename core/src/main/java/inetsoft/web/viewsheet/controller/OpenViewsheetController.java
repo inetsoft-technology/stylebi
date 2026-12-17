@@ -165,7 +165,8 @@ public class OpenViewsheetController {
       boolean existing = event.getRuntimeViewsheetId() != null;
       String id = null;
 
-      try {
+      // opening reads the session parameter and property names for every script and query
+      try(PermissionRequestScope.Handle scope = PermissionRequestScope.open()) {
          id = vsLifecycleService.openViewsheet(
             event, principal, commandDispatcher, runtimeViewsheetRef, runtimeViewsheetManager,
             linkUri);
