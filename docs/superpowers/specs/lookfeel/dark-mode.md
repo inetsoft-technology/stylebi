@@ -228,8 +228,8 @@ How it works (Feature #80673):
   - **What doesn't, though under 3:1** (ratios computed from the tokens): the f(x) value-type toggle, the
     shelf tiles and their icon buttons, the Text row's layout designer button, the presenter "..."
     button, the shape, line, texture and size pickers' buttons, the color pane's scope, assign and icon
-    buttons, the chart toolbar's button group, the search list box (dark only) and the parameter page's
-    multi-select list.
+    buttons, the chart toolbar's button group, the search list box (dark only) and the multi-select
+    list (`generic-multi-select-list`, in the Variable dialog and on the parameter page).
   - **Private tokens,** declared only in `inet-shell-state-tokens` (`_variables.scss`), so a themed
     page never has them:
     - `--inet-control-edge-color`: the edge.
