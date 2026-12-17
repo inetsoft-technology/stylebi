@@ -314,6 +314,11 @@ class RichTitleHeightInputsTest {
       ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
       info.setVizMark(VizMark.MODERN_LIGHT);
       info.initDefaultFormat();
+      // a title font whose two lines are taller than the lane's minimum height, whatever the
+      // line height of the system's fonts: the logical Dialog font has lines of 13 pixels at 12
+      // points on some of them, and two of those are exactly the minimum
+      info.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH).getUserDefinedFormat()
+         .setFont(new StyleFont("Dialog", Font.PLAIN, 18));
       info.setPixelSize(new Dimension(WIDTH, 300));
       RichTitle title = new RichTitle();
       title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));

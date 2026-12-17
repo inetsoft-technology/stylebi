@@ -95,6 +95,11 @@ class ChartRichTitleResolveTest {
 
    private ChartVSAssemblyInfo wrapping() {
       ChartVSAssemblyInfo info = marked();
+      // a title font whose two lines are taller than the lane's minimum height, whatever the
+      // line height of the system's fonts: the logical Dialog font has lines of 13 pixels at 12
+      // points on some of them, and two of those are exactly the minimum
+      info.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH).getUserDefinedFormat()
+         .setFont(new inetsoft.report.StyleFont("Dialog", java.awt.Font.PLAIN, 18));
       info.setPixelSize(new Dimension(600, 300));
       info.setRichTitle(wrappingTitle());
       return info;
