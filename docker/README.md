@@ -51,7 +51,7 @@ rebuild the StyleBI image on it, then verify with `src/test/docker/check-cjk-fon
 `--container <name>` for a running container), which runs `fc-list` and fails if no outline font
 covers Han or emoji.
 
-In order to push the image, you must have authenticated to `gchr.io` with the `docker login` command
+In order to push the image, you must have authenticated to `ghcr.io` with the `docker login` command
 using a Github user that has write permission on the inetsoft-technology repository. If you don't
 have this permission, you can build the base image locally by replace the `--push` option with
 `--load` in the command above.
