@@ -15,7 +15,7 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<div blockMouse>
+<div blockMouse (keydown)="onKeydown($event)">
   <div class="modal-header">
     <h3 class="modal-title">{{title}}</h3>
   </div>
@@ -45,8 +45,10 @@
   <div class="modal-footer">
     @for (option of options; track $index; let first = $first) {
       <button type="button" class="btn"
-        [class.btn-primary]="first"  [class.btn-default]="!first" #btn
-        [attr.autofocus]="first ? '' : null"
+        [class.btn-primary]="first && !(vizShell && destructive)"
+        [class.btn-danger]="first && vizShell && destructive"
+        [class.btn-default]="!first" #btn
+        [attr.autofocus]="first && !(vizShell && destructive) ? '' : null"
       (click)="clickButton(option.symbol)">{{option.label}}</button>
     }
   </div>

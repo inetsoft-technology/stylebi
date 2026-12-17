@@ -37,6 +37,7 @@ import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { HttpErrorResponse } from "@angular/common/http";
 import { Observable, Subscription } from "rxjs";
 import { ComponentTool } from "../../../common/util/component-tool";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 import { EnterSubmitDirective } from "../../directive/enter-submit.directive";
 import { ModalHeaderComponent } from "../../modal-header/modal-header.component";
@@ -144,6 +145,21 @@ export class InputNameDialog implements OnChanges, OnInit, AfterViewInit, OnDest
 
    ngOnDestroy(): void {
       this.duplicateCheckSubscription?.unsubscribe();
+   }
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   /**
+    * The modern look's reason: the same message, but not while an empty field has not been touched yet
+    * (a new name dialog opens empty, and shouldn't open already red). A prefilled invalid value, or
+    * any edit, shows it at once.
+    */
+   get reasonMessage(): string {
+      const message = this.errorMessage;
+      return message && (this.control.dirty || this.control.touched || !!this.control.value)
+         ? message : null;
    }
 
    get errorMessage(): string {
