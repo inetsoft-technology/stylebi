@@ -20,6 +20,7 @@ package inetsoft.web.viewsheet.command;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
 import inetsoft.web.graph.model.*;
 import inetsoft.web.viewsheet.AllowNulls;
 import org.immutables.value.Value;
@@ -87,6 +88,11 @@ public abstract class SetChartAreasCommand implements ViewsheetCommand {
    @Nullable
    @JsonInclude(JsonInclude.Include.NON_NULL)
    public abstract Boolean lazyTips();
+
+   // resolved with the plot's series colours, only for a chart that draws a rich title
+   @Nullable
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public abstract ResolvedRichTitle richTitle();
 
    public static Builder builder() {
       return new Builder();

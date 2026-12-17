@@ -1,0 +1,55 @@
+<!--
+~ This file is part of StyleBI.
+~ Copyright (C) 2024  InetSoft Technology
+~
+~ This program is free software: you can redistribute it and/or modify
+~ it under the terms of the GNU Affero General Public License as published by
+~ the Free Software Foundation, either version 3 of the License, or
+~ (at your option) any later version.
+~
+~ This program is distributed in the hope that it will be useful,
+~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+~ GNU Affero General Public License for more details.
+~
+~ You should have received a copy of the GNU Affero General Public License
+~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-->
+<div class="rich-title-row-pane">
+  <div class="rich-title-scope">
+    <span class="rich-title-scope-title">_#(js:Row) {{row + 1}}</span>
+    <span class="rich-title-scope-note">_#(js:every cell in this row)</span>
+  </div>
+  <div class="form-check">
+    <input class="form-check-input" type="checkbox" id="rich-title-row-auto"
+      title="_#(js:On: the row is as tall as its tallest cell. Off: it keeps the height you set, which can cut off text.)"
+      [checked]="rowDraft.height === 0" (change)="setAuto($any($event.target).checked)">
+    <label class="form-check-label" for="rich-title-row-auto"
+      title="_#(js:On: the row is as tall as its tallest cell. Off: it keeps the height you set, which can cut off text.)">_#(js:Auto height)</label>
+  </div>
+  @if (rowDraft.height !== 0) {
+    <div class="rich-title-kids">
+      <div class="shell-form-row--field">
+        <label class="form-label" for="rich-title-row-height">_#(js:Height)</label>
+        <number-stepper [id]="'rich-title-row-height'" [min]="1" unit="px"
+          [ngModel]="rowDraft.height" (valueChange)="setHeight($event)"></number-stepper>
+      </div>
+    </div>
+  }
+  <div class="shell-form-row--field">
+    <div class="form-floating">
+      <select class="form-control" id="rich-title-row-valign"
+        title="_#(js:Baseline lines up the first line of text across the row's cells, even when their font sizes differ.)"
+        (change)="setVAlign($any($event.target).value)">
+        <option value="BASELINE" [selected]="rowDraft.vAlign === 'BASELINE'">_#(js:Baseline)</option>
+        <option value="START" [selected]="rowDraft.vAlign === 'START'">_#(js:Top)</option>
+        <option value="CENTER" [selected]="rowDraft.vAlign === 'CENTER'">_#(js:Center)</option>
+        <option value="END" [selected]="rowDraft.vAlign === 'END'">_#(js:Bottom)</option>
+      </select>
+      <label for="rich-title-row-valign"
+        title="_#(js:Baseline lines up the first line of text across the row's cells, even when their font sizes differ.)">_#(js:Vertical alignment)</label>
+    </div>
+  </div>
+  <button type="button" class="btn btn-default btn-sm" [disabled]="!canDelete"
+    (click)="deleteRow.emit(row)">_#(js:Delete row)</button>
+</div>

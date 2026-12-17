@@ -183,6 +183,13 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
             icon: () => "fa fa-link",
             enabled: () => true,
             visible: () => this.chartTitleHyperlinkVisible()
+         },
+         {
+            id: () => "chart rich-title",
+            label: () => "_#(js:Rich Title)...",
+            icon: () => "fa fa-font",
+            enabled: () => true,
+            visible: () => this.chartRichTitleVisible()
          }
       ]));
       groups.push(new AssemblyActionGroup([
@@ -527,6 +534,12 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
 
    private chartTitleHyperlinkVisible(): boolean {
       return this.composer && this.model?.titleSelected;
+   }
+
+   private chartRichTitleVisible(): boolean {
+      return this.composer && !this.contextProvider.vsWizard &&
+         !this.vsWizardPreview &&
+         !!this.model?.titleSelected && !!this.model?.vizModern;
    }
 
    private chartEmptyPlotHyperlinkVisible(): boolean {

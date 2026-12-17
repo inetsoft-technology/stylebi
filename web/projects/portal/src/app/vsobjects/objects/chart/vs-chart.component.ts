@@ -82,13 +82,16 @@ import { RichTextService } from "../../dialog/rich-text-dialog/rich-text.service
 import { AddAnnotationEvent } from "../../event/annotation/add-annotation-event";
 import { ChangeVSObjectTextEvent } from "../../event/change-vs-object-text-event";
 import { FilterChartEvent } from "../../event/filter-chart-event";
+import { FocusObjectEventModel } from "../../model/focus-object-event-model";
 import { AssemblyActionEvent } from "../../../common/action/assembly-action-event";
 import {
    CancelEvent,
    VSChartEvent,
+   VSChartMaxModeEvent,
    VSChartPlotResizeEvent,
    VSChartRefreshEvent
 } from "../../event/vs-chart-event";
+import { openRichTitleDialog, sendRichTitle } from "../../dialog/rich-title/rich-title-launcher";
 import { VSChartModel } from "../../model/vs-chart-model";
 import { ShowHyperlinkService } from "../../show-hyperlink.service";
 import { ViewerResizeService } from "../../util/viewer-resize.service";
@@ -96,6 +99,8 @@ import { VSUtil } from "../../util/vs-util";
 import { AbstractVSObject } from "../abstract-vsobject.component";
 import { AdhocFilterService } from "../data-tip/adhoc-filter.service";
 import { DataTipService } from "../data-tip/data-tip.service";
+import { exitChipLead } from "../mini-toolbar/exit-chip";
+import { NavigationKeys } from "../navigation-keys";
 import { SelectableObject } from "../selectable-object";
 import { DetailDndInfo } from "../table/detail-dnd-info";
 import { SortInfo } from "../table/sort-info";
@@ -168,6 +173,10 @@ export class VSChart extends AbstractVSObject<VSChartModel>
    @Input() container: Element;
    @Input() goToWizardVisible: boolean = false;
    @Input() variableValues: (objName: string) => string[];
+   @Input() set keyNavigation(obs: Observable<FocusObjectEventModel>) {
+      this.keyNavigationSubscription?.unsubscribe();
+      this.keyNavigationSubscription = obs?.subscribe((data) => this.focusInfoButton(data));
+   }
    @Output() onTitleResizeMove: EventEmitter<number> = new EventEmitter<number>();
    @Output() onTitleResizeEnd: EventEmitter<any> = new EventEmitter<any>();
    @Input() appSize: Dimension = new Dimension(0, 0);
@@ -206,6 +215,7 @@ export class VSChart extends AbstractVSObject<VSChartModel>
    private clickAction: AssemblyAction;
    private scale: number;
    private tabSubscription: Subscription;
+   private keyNavigationSubscription: Subscription;
    previewTableType: "Data" | "Details";
    chartLoading: boolean = false;
    chartLoadingIcon: boolean = false;
@@ -929,7 +939,9 @@ export class VSChart extends AbstractVSObject<VSChartModel>
       // make sure dom is fully initialized so the max-size is correct.
       setTimeout(() => {
          this.measureMaxBox();
-         let chartEvent = new VSChartEvent(this.model, true, this.container);
+         const lead = this.getMaxModeLead();
+         let chartEvent = lead > 0 ? new VSChartMaxModeEvent(this.model, this.container, lead) :
+            new VSChartEvent(this.model, true, this.container);
          this.viewsheetClient.sendEvent(CHART_MAX_MODE_URL, chartEvent);
          this.maxModeChange.emit({assembly: this.model.absoluteName, maxMode: true});
 
@@ -941,6 +953,19 @@ export class VSChart extends AbstractVSObject<VSChartModel>
       this.dataTipService.hideDataTip();
       this.adhocFilterService.hideAdhocFilter();
       this.model.selectedAnnotations = [];
+   }
+
+   /**
+    * The width the enlarged chart's rich title keeps clear at the right end of the rows beside the
+    * labelled way back, which the strip in its lane draws at rest. 0 without a rich title lane.
+    */
+   private getMaxModeLead(): number {
+      if(!this.tipsInStrip || !this.model?.richTitle) {
+         return 0;
+      }
+
+      const element: Element = this.chartContainer?.nativeElement ?? document.body;
+      return exitChipLead(getComputedStyle(element).fontFamily);
    }
 
    closeMaxMode(): void {
@@ -1438,6 +1463,44 @@ export class VSChart extends AbstractVSObject<VSChartModel>
       if(this.tabSubscription) {
          this.tabSubscription.unsubscribe();
          this.tabSubscription = null;
+      }
+
+      this.keyNavigationSubscription?.unsubscribe();
+      this.keyNavigationSubscription = null;
+   }
+
+   // accessibility-mode Tab steps through the rich title's info buttons by index
+   private focusInfoButton(data: FocusObjectEventModel): void {
+      if(!data || !this.model ||
+         data.key != NavigationKeys.TAB && data.key != NavigationKeys.SHIFT_TAB)
+      {
+         return;
+      }
+
+      const buttons: NodeListOf<HTMLElement> = this.chartContainer?.nativeElement
+         .querySelectorAll("button.rich-title-info");
+
+      // focus left the chart: its info button hands focus to the viewer root so the next
+      // Tab stays in the viewer's handler; without a viewer root it just blurs
+      if(data.focused?.absoluteName != this.model.absoluteName) {
+         const active = document.activeElement;
+
+         if(buttons && Array.from(buttons).some(b => b === active)) {
+            const root = this.chartContainer.nativeElement.closest(".viewer-root");
+
+            if(root) {
+               (<HTMLElement> root).focus({ preventScroll: true });
+            }
+            else {
+               (<HTMLElement> active).blur();
+            }
+         }
+
+         return;
+      }
+
+      if(data.index >= 0) {
+         buttons?.[data.index]?.focus();
       }
    }
 
@@ -1961,6 +2024,19 @@ export class VSChart extends AbstractVSObject<VSChartModel>
 
       this.model.title = title;
       this.viewsheetClient.sendEvent(url, event);
+   }
+
+   openRichTitle(): void {
+      if(!this.model.vizModern) {
+         return;
+      }
+
+      const name = this.getAssemblyName();
+      openRichTitleDialog(
+         { modelService: this.modelService, dialogService: this.modalService },
+         { runtimeId: this.viewsheetClient.runtimeId, objectId: name,
+           variableValues: this.variableValues ? this.variableValues(name) : [] },
+         result => sendRichTitle(this.viewsheetClient, name, result));
    }
 
    titleResizeMove(event: any): void {

@@ -855,15 +855,7 @@ public class HighlightGroup implements Cloneable, XMLSerializable, Serializable 
          Element element = (Element) list.item(i);
 
          String type = Tool.getAttribute(element, "type");
-         Highlight highlight;
-
-         if(type.equalsIgnoreCase(Highlight.TABLE)) {
-            highlight = new ColumnHighlight();
-         }
-         else {
-            highlight = new TextHighlight();
-         }
-
+         Highlight highlight = createHighlight(type);
          highlight.parseXML(element);
 
          if(!highlight.isEmpty()) {
@@ -873,11 +865,29 @@ public class HighlightGroup implements Cloneable, XMLSerializable, Serializable 
    }
 
    /**
+    * Creates the highlight that parses an element of the given type.
+    */
+   protected Highlight createHighlight(String type) {
+      if(type.equalsIgnoreCase(Highlight.TABLE)) {
+         return new ColumnHighlight();
+      }
+
+      return new TextHighlight();
+   }
+
+   /**
+    * Creates the empty group that {@link #clone()} fills.
+    */
+   protected HighlightGroup newGroup() {
+      return new HighlightGroup();
+   }
+
+   /**
     * Clone the highlight group.
     */
    @Override
    public HighlightGroup clone() {
-      HighlightGroup group = new HighlightGroup();
+      HighlightGroup group = newGroup();
 
       for(String level : highlightGroup.keySet()) {
          OrderedMap<String, Highlight> highlights = highlightGroup.get(level);

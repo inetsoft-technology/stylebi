@@ -28,6 +28,12 @@ import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleLocalization;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleText;
+import inetsoft.web.composer.vs.richtitle.RichTitleDraft;
+import inetsoft.web.composer.vs.richtitle.RichTitleDrafts;
+import inetsoft.web.composer.vs.richtitle.RichTitleEvaluation;
 import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
 import inetsoft.web.composer.vs.VSObjectTreeNode;
 import inetsoft.web.composer.vs.VSObjectTreeService;
@@ -37,6 +43,7 @@ import inetsoft.web.composer.vs.objects.command.ChangeVSSelectionTitleCommand;
 import inetsoft.web.composer.vs.objects.command.ForceEditModeCommand;
 import inetsoft.web.composer.vs.objects.event.*;
 import inetsoft.web.viewsheet.command.RefreshVSObjectCommand;
+import inetsoft.web.viewsheet.controller.chart.VSChartLegendsVisibilityService;
 import inetsoft.web.viewsheet.controller.table.BaseTableService;
 import inetsoft.web.viewsheet.model.VSObjectModelFactoryService;
 import inetsoft.web.viewsheet.service.*;
@@ -695,6 +702,73 @@ public class ComposerObjectService {
          }
       }
 
+      return null;
+   }
+
+   @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
+   @ClusterWriteMethod
+   public Void changeRichTitle(@ClusterProxyKey String vsId, ChangeRichTitleEvent event,
+                               Principal principal, CommandDispatcher dispatcher)
+      throws Exception
+   {
+      RuntimeViewsheet rvs = engine.getViewsheet(vsId, principal);
+      Viewsheet viewsheet = rvs.getViewsheet();
+      VSAssembly assembly = viewsheet.getAssembly(event.getName());
+
+      if(!(assembly instanceof ChartVSAssembly)) {
+         return null;
+      }
+
+      ChartVSAssemblyInfo info = ((ChartVSAssembly) assembly).getChartInfo();
+
+      if(!VizContext.of(info).modern) {
+         return null;
+      }
+
+      RichTitle stored = info.getRichTitle();
+      RichTitleDraft draft = event.getDraft();
+      ViewsheetSandbox box = rvs.getViewsheetSandbox().orElse(null);
+
+      if(event.isToPlain()) {
+         if(stored == null) {
+            return null;
+         }
+
+         VSCompositeFormat titleFormat = info.getFormatInfo().getFormat(TITLEPATH, false);
+         // the dialog's unsaved draft wins over the stored title
+         String plain = draft == null ? RichTitleText.plainValue(stored, titleFormat) :
+            RichTitleEvaluation.plainValue(box, assembly, RichTitleDrafts.toRichTitle(draft),
+                                           titleFormat);
+         info.setTitleValue(plain);
+         info.setRichTitle(null);
+         RichTitleLocalization.prune(info.getViewsheet(), info.getName(), null);
+      }
+      else if(draft == null) {
+         return null;
+      }
+      else {
+         info.setRichTitle(RichTitleDrafts.toRichTitle(draft));
+         RichTitleLocalization.prune(info.getViewsheet(), info.getName(), info.getRichTitle());
+
+         if(stored == null) {
+            info.setUserTitleHeight(false);
+            info.setTitleHeightValue(info.getLegacyTitleHeight());
+         }
+
+         if(event.isHideColorLegend()) {
+            VSChartLegendsVisibilityService.hideColorLegends(info);
+
+            // the cached plot still draws the legend
+            if(box != null) {
+               box.clearGraph(assembly.getAbsoluteName());
+            }
+         }
+      }
+
+      // the new values have no runtime value until run, nor the runs a match
+      RichTitleEvaluation.evaluate(box, assembly, info.getTitleDynamicValues(),
+                                   info.getRichTitle());
+      coreLifecycleService.refreshVSAssembly(rvs, assembly, dispatcher);
       return null;
    }
 

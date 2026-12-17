@@ -34,6 +34,12 @@
       }
    }
 
+   // light and dark side by side
+   .modernize-mode_options {
+      display: flex;
+      column-gap: 1.5rem;
+   }
+
    .modernize-reset-details {
       margin-top: 1rem;
    }

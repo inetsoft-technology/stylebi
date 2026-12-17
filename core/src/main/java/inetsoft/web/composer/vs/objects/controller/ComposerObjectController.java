@@ -280,6 +280,25 @@ public class ComposerObjectController {
    }
 
    /**
+    * Apply a rich title draft to a chart, or convert its rich title back to plain.
+    *
+    * @param event      the event parameters.
+    * @param principal  a principal identifying the current user.
+    * @param dispatcher the command dispatcher.
+    *
+    * @throws Exception if unable to retrieve/edit object.
+    */
+   @Undoable
+   @LoadingMask
+   @MessageMapping("composer/viewsheet/objects/changeRichTitle")
+   public void changeRichTitle(@Payload ChangeRichTitleEvent event, Principal principal,
+                               CommandDispatcher dispatcher) throws Exception
+   {
+      composerObjectServiceProxy.changeRichTitle(runtimeViewsheetRef.getRuntimeId(), event,
+                                                 principal, dispatcher);
+   }
+
+   /**
     * Change the lock state of the object.
     *
     * @param event      the event parameters.

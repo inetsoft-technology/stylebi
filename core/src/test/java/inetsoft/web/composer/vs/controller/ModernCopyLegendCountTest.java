@@ -115,7 +115,7 @@ class ModernCopyLegendCountTest {
       assertEquals(LegendsDescriptor.RIGHT, layout(crowded), "premise: the classic position");
       SreeEnv.setProperty("viewsheet.modernVisualization", "true");
 
-      service.createModernCopy(composer.getRuntimeId(), "EmbeddedVS1 (modern)", principal,
+      service.createModernCopy(composer.getRuntimeId(), "EmbeddedVS1 (modern)", null, principal,
                                mock(CommandDispatcher.class), LINK);
 
       copy = rvs.getEntry();
@@ -148,7 +148,7 @@ class ModernCopyLegendCountTest {
       box.getVGraphPair(PIE, true, null);
       SreeEnv.setProperty("viewsheet.modernVisualization", "true");
 
-      service.createModernCopy(composer.getRuntimeId(), "EmbeddedVS1 (modern)", principal,
+      service.createModernCopy(composer.getRuntimeId(), "EmbeddedVS1 (modern)", null, principal,
                                mock(CommandDispatcher.class), LINK);
 
       copy = rvs.getEntry();
@@ -174,7 +174,7 @@ class ModernCopyLegendCountTest {
       }).when(composerService).saveViewsheet(anyString(), any(), any(), any(), any());
 
       assertThrows(IllegalStateException.class, () -> service.createModernCopy(
-         composer.getRuntimeId(), "EmbeddedVS1 (modern)", principal,
+         composer.getRuntimeId(), "EmbeddedVS1 (modern)", null, principal,
          mock(CommandDispatcher.class), LINK));
 
       assertEquals(original, rvs.getEntry(), "premise: the runtime is back on the original");

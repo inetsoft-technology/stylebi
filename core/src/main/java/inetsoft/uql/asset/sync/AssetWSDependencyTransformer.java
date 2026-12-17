@@ -25,6 +25,8 @@ import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.asset.internal.FunctionIterator;
 import inetsoft.uql.asset.internal.ScriptIterator;
 import inetsoft.uql.util.XNamedGroupInfo;
+import inetsoft.uql.viewsheet.internal.richtitle.RunColor;
+import inetsoft.uql.viewsheet.internal.richtitle.SeriesKey;
 import inetsoft.util.Tool;
 import inetsoft.util.XMLTool;
 import org.w3c.dom.*;
@@ -132,6 +134,55 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
       renameVSBindingInfos(doc, info);
       renameVSAndAssemblyScript(doc, info);
       renameVSCalcTableCellAssetNamedGroup(doc, info);
+
+      if(info.isTable() || info.isColumn()) {
+         NodeList titles = getChildNodes(doc, ".//assemblyInfo/titleInfo/richTitle");
+
+         for(int i = 0; i < titles.getLength(); i++) {
+            renameRichTitle((Element) titles.item(i), info, false);
+         }
+      }
+   }
+
+   // rewrites the = expressions of a rich title, and its series keys when asked
+   private void renameRichTitle(Element richTitle, RenameInfo info, boolean series) {
+      for(String path : RICH_TITLE_SCRIPTS) {
+         NodeList nodes = getChildNodes(richTitle, path);
+
+         for(int i = 0; i < nodes.getLength(); i++) {
+            Element node = (Element) nodes.item(i);
+            String text = Tool.getValue(node);
+
+            if(text == null || !text.startsWith("=")) {
+               continue;
+            }
+
+            String script = text.substring(1);
+            String nscript = Util.renameScriptRefDepended(info.getOldName(), info.getNewName(),
+                                                          script);
+            nscript = renameRunQueryFunctionScript(nscript == null ? script : nscript, info);
+
+            if(nscript != null && !nscript.equals(script)) {
+               replaceCDATANode(node, "=" + nscript);
+            }
+         }
+      }
+
+      if(series) {
+         NodeList nodes = getChildNodes(richTitle, ".//*[@fg]");
+
+         for(int i = 0; i < nodes.getLength(); i++) {
+            Element node = (Element) nodes.item(i);
+            RunColor color = RunColor.parse(Tool.getAttribute(node, "fg"));
+            SeriesKey key = color == null ? null : color.getSeries();
+            SeriesKey nkey = key == null ? null :
+               key.renameColumn(info.getOldName(), info.getNewName());
+
+            if(nkey != null && nkey != key) {
+               node.setAttribute("fg", RunColor.series(nkey).toAttribute());
+            }
+         }
+      }
    }
 
    private void renameVSCalcTableCellAssetNamedGroup(Element doc, RenameInfo info) {
@@ -183,6 +234,16 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
    {
       super.renameVSColumns(assembly, info, isAllAggs, isBookMark);
       renameVSAndAssemblyScript(assembly, info);
+
+      if(info.isTable() || info.isColumn()) {
+         NodeList titles = getChildNodes(assembly, "./assemblyInfo/titleInfo/richTitle");
+         boolean series = info.isColumn() &&
+            DependencyTool.isSameVSSource(assembly, info, isAllAggs);
+
+         for(int i = 0; i < titles.getLength(); i++) {
+            renameRichTitle((Element) titles.item(i), info, series);
+         }
+      }
    }
 
    @Override
@@ -402,4 +463,8 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
 
       return script;
    }
+
+   private static final String[] RICH_TITLE_SCRIPTS = {
+      "./cell/*/value", "./cell/*/driver", "./cell/*/leadingDriver", "./cell/*/tooltip",
+      "./altText" };
 }

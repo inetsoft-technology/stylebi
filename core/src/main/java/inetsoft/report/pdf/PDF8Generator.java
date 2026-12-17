@@ -19,6 +19,8 @@ package inetsoft.report.pdf;
 
 import inetsoft.report.*;
 import inetsoft.report.internal.*;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFootnotePainter;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitlePainter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -117,6 +119,14 @@ public class PDF8Generator extends PDF4Generator {
          else if(pt instanceof TabPaintable) {
             printTab((TabPaintable) pt, pdf);
          }
+         // a rich title or its footnote with alternative text is a figure, not an artifact
+         else if(pt instanceof PainterPaintable painterPt &&
+            richTitleAltText(painterPt.getPainter()) != null)
+         {
+            pdf.startFigure(richTitleAltText(painterPt.getPainter()));
+            pt.paint(pdf);
+            pdf.endFigure();
+         }
          else {
             if(!NON_ARTIFACT.contains(pt.getClass())) {
                LOG.debug(
@@ -135,6 +145,19 @@ public class PDF8Generator extends PDF4Generator {
       else {
          super.print(page, pt, index, g, linkIds, linkContext, pgIndex);
       }
+   }
+
+   // the alternative text of a rich title or footnote painter, or null
+   private static String richTitleAltText(Painter painter) {
+      if(painter instanceof RichTitlePainter title) {
+         return title.getAltText();
+      }
+
+      if(painter instanceof RichTitleFootnotePainter footnote) {
+         return footnote.getAltText();
+      }
+
+      return null;
    }
 
    @Override

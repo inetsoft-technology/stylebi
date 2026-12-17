@@ -19,6 +19,8 @@ package inetsoft.web.viewsheet.model.chart;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import inetsoft.report.Hyperlink;
 import inetsoft.report.TableDataPath;
 import inetsoft.report.composition.RuntimeViewsheet;
@@ -30,6 +32,7 @@ import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VSUtil;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
 import inetsoft.report.internal.Util;
 import inetsoft.util.MessageException;
 import inetsoft.web.adhoc.model.FormatInfoModel;
@@ -56,7 +59,8 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
       TableDataPath titlePath = new TableDataPath(-1, TableDataPath.TITLE);
       VSCompositeFormat compositeFormat = info.getFormatInfo().getFormat(titlePath, false);
 
-      int titleHeight = info.getTitleHeight();
+      // the band at the width the chart is drawn at
+      int titleHeight = info.getTitleHeight((int) getObjectFormat().getWidth());
 
       this.titleFormat = new VSFormatModel(compositeFormat, info);
       this.titleFormat.setPositions(new Point(0, 0),
@@ -64,6 +68,11 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
 
       this.titleVisible = info.isTitleVisible();
       this.title = info.getTitle();
+      // laid out at the lane of the size the chart is drawn at
+      this.richTitle = info.isTitleVisible() && info.isRichTitleActive() ?
+         info.resolveRichTitle(info.getRichTitleLaneWidth((int) getObjectFormat().getWidth())) :
+         null;
+      this.richTitleSpoken = richTitle != null ? info.getSpokenTitle() : null;
 
       this.showValues = info.getChartDescriptor().getPlotDescriptor().isValuesVisible();
       this.empty = info.getTableName() == null;
@@ -463,6 +472,24 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
       this.title = title;
    }
 
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+   public ResolvedRichTitle getRichTitle() {
+      return richTitle;
+   }
+
+   public void setRichTitle(ResolvedRichTitle richTitle) {
+      this.richTitle = richTitle;
+   }
+
+   /**
+    * @return the sentence a screen reader says for the rich title, or null without one.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public String getRichTitleSpoken() {
+      return richTitleSpoken;
+   }
+
    public void setInvalid(boolean invalid) {
       this.invalid = invalid;
    }
@@ -719,6 +746,8 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
    private boolean titleVisible;
    private boolean invalid;
    private String title;
+   private ResolvedRichTitle richTitle;
+   private String richTitleSpoken;
    private boolean empty;
    private boolean changedByScript;
    private boolean editedByWizard = true; //Not edited by binding
@@ -785,6 +814,16 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
             objectFormat.setPositions(new Point(0, 0), maxSize);
             objectFormat.setzIndex(info.getMaxModeZIndex());
             model.maxMode = true;
+
+            // the enlarged chart draws a wider lane, its rows clear of the way back
+            if(model.richTitle != null) {
+               model.richTitle = info.resolveMaxModeRichTitle();
+               model.richTitleSpoken = info.getSpokenTitle();
+               model.titleFormat.setPositions(
+                  new Point(0, 0),
+                  new Dimension((int) model.titleFormat.getWidth(),
+                                info.getMaxModeTitleHeight()));
+            }
          }
 
          try {

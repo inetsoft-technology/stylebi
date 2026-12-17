@@ -1,0 +1,521 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+import {
+   RichTitleCellDraft, RichTitleDraft, RichTitleRunDraft
+} from "./rich-title-draft";
+import {
+   addColumn, addRow, addRun, addText, canMoveRun, capMessage, convertRun, coveringCell,
+   deleteColumn, deleteRow,
+   deleteRun, draftFromPlain, insertSeriesDot, maxColSpan, maxRowSpan, moveRun, moveRunToColumn,
+   newRunId, RICH_TITLE_CAPS, rowEntries, runLabel, showsSeriesDot, spansFillColumn
+} from "./rich-title-draft-ops";
+
+function run(id: string, value: string): RichTitleRunDraft {
+   return {
+      type: "text", id, value, nullText: null, format: null, font: null, foreground: null,
+      breakBefore: false
+   };
+}
+
+function cell(row: number, col: number, runs: RichTitleRunDraft[]): RichTitleCellDraft {
+   return { row, col, rowSpan: 1, colSpan: 1, hideWhenNarrow: false, box: null, runs };
+}
+
+function fixture(): RichTitleDraft {
+   return {
+      columns: [{ width: "FILL", align: "START" }, { width: "AUTO", align: "END" }],
+      rows: [{ height: 0, vAlign: "BASELINE" }, { height: 0, vAlign: "BASELINE" }],
+      cells: [
+         cell(0, 0, [run("r1", "Sales")]),
+         cell(0, 1, [run("r2", "2026")]),
+         cell(1, 0, [run("r3", "a"), run("r4", "b"), run("r5", "x".repeat(40))]),
+         cell(1, 1, [run("r6", "end")])
+      ],
+      runIdMark: 6
+   };
+}
+
+function at(draft: RichTitleDraft, row: number, col: number): RichTitleCellDraft {
+   return draft.cells.find(c => c.row === row && c.col === col);
+}
+
+describe("rich title draft ops", () => {
+   it("lists runs by row in reading order with column labels", () => {
+      const entries = rowEntries(fixture());
+      expect(entries.length).toBe(2);
+      expect(entries[1].runs.length).toBe(4);
+      expect(entries[1].runs.map(r => r.run.id)).toEqual(["r3", "r4", "r5", "r6"]);
+      expect(entries[1].runs[0].label.startsWith("_#(js:Col) 1 · _#(js:Text) \"")).toBe(true);
+      const long = entries[1].runs[2].label;
+      expect(long.endsWith("x".repeat(30) + "…\"")).toBe(true);
+      expect(long.includes("x".repeat(31))).toBe(false);
+      expect(runLabel(run("a", "hi"), 1)).toBe("_#(js:Col) 2 · _#(js:Text) \"hi\"");
+   });
+
+   it("tags the title run's label when the script sets the title", () => {
+      const draft = fixture();
+      draft.cells[1].runs[0].id = "title";
+      draft.cells[2].runs[0].type = "badge";
+      draft.cells[2].runs[0].id = "titlex";
+      const plain = rowEntries(draft).flatMap(e => e.runs.map(r => r.label));
+      expect(plain.some(l => l.includes("set by script"))).toBe(false);
+      expect(rowEntries(draft, false).flatMap(e => e.runs.map(r => r.label))).toEqual(plain);
+      const tagged = rowEntries(draft, true).flatMap(e => e.runs);
+      const labelOf = (id: string) => tagged.find(r => r.run.id === id).label;
+      expect(labelOf("title")).toBe(
+         "_#(js:Col) 2 · _#(js:Text) \"2026\" · _#(js:set by script)");
+      expect(labelOf("r1")).not.toContain("set by script");
+      expect(labelOf("titlex")).not.toContain("set by script");
+   });
+
+   it("tags a badge title run too", () => {
+      const draft = fixture();
+      draft.cells[0].runs[0].id = "title";
+      draft.cells[0].runs[0].type = "badge";
+      const label = rowEntries(draft, true)[0].runs[0].label;
+      expect(label.endsWith(" · _#(js:set by script)")).toBe(true);
+   });
+
+   it("gives new runs ids from the mark and never reuses one", () => {
+      const draft = fixture();
+      const first = addText(draft, { cell: at(draft, 0, 0), run: at(draft, 0, 0).runs[0] });
+      expect(first.id).toBe("r7");
+      expect(first.value).toBe("Text");
+      deleteRun(draft, at(draft, 0, 0), first);
+      const second = addText(draft, { cell: at(draft, 0, 0), run: at(draft, 0, 0).runs[0] });
+      expect(second.id).toBe("r8");
+      expect(newRunId(draft)).toBe("r9");
+   });
+
+   it("adds text at the end of a row, creating the cell", () => {
+      const draft = fixture();
+      deleteRun(draft, at(draft, 1, 1), at(draft, 1, 1).runs[0]);
+      const added = addText(draft, { row: 1 });
+      expect(added).not.toBeNull();
+      expect(at(draft, 1, 0).runs.length).toBe(4);
+      expect(at(draft, 1, 0).runs[3]).toBe(added);
+   });
+
+   it("moves a run across a cell edge and keeps its id", () => {
+      const draft = fixture();
+      expect(moveRun(draft, at(draft, 0, 0), at(draft, 0, 0).runs[0], 1)).toBe(true);
+      expect(at(draft, 0, 1).runs[0].id).toBe("r1");
+      expect(at(draft, 0, 1).runs.map(r => r.id)).toEqual(["r1", "r2"]);
+
+      const d2 = fixture();
+      expect(moveRun(d2, at(d2, 1, 0), at(d2, 1, 0).runs[0], -1)).toBe(true);
+      expect(at(d2, 0, 1).runs.map(r => r.id)).toEqual(["r2", "r3"]);
+   });
+
+   it("removes a cell left empty", () => {
+      const draft = fixture();
+      moveRun(draft, at(draft, 0, 0), at(draft, 0, 0).runs[0], 1);
+      expect(at(draft, 0, 0)).toBeUndefined();
+      deleteRun(draft, at(draft, 1, 1), at(draft, 1, 1).runs[0]);
+      expect(at(draft, 1, 1)).toBeUndefined();
+   });
+
+   it("moves within a cell", () => {
+      const draft = fixture();
+      const c = at(draft, 1, 0);
+      expect(moveRun(draft, c, c.runs[1], -1)).toBe(true);
+      expect(c.runs.map(r => r.id)).toEqual(["r4", "r3", "r5"]);
+   });
+
+   it("disables moves past the last cell", () => {
+      const draft = fixture();
+      const last = at(draft, 1, 1);
+      expect(canMoveRun(draft, last, last.runs[0], 1)).toBe(false);
+      expect(moveRun(draft, last, last.runs[0], 1)).toBe(false);
+      const first = at(draft, 0, 0);
+      expect(canMoveRun(draft, first, first.runs[0], -1)).toBe(false);
+      expect(canMoveRun(draft, first, first.runs[0], 1)).toBe(true);
+   });
+
+   it("stops spans before a cell with runs and at the edge", () => {
+      const draft = fixture();
+      expect(maxColSpan(draft, at(draft, 0, 0))).toBe(1);
+      deleteRun(draft, at(draft, 0, 1), at(draft, 0, 1).runs[0]);
+      expect(maxColSpan(draft, at(draft, 0, 0))).toBe(2);
+      expect(maxRowSpan(draft, at(draft, 1, 0))).toBe(1);
+      expect(maxRowSpan(draft, at(draft, 0, 0))).toBe(1);
+   });
+
+   it("refuses a column covered by a span", () => {
+      const draft = fixture();
+      deleteRun(draft, at(draft, 1, 1), at(draft, 1, 1).runs[0]);
+      const c = at(draft, 1, 0);
+      c.colSpan = 2;
+      expect(coveringCell(draft, 1, 1)).toBe(c);
+      expect(moveRunToColumn(draft, c, c.runs[0], 1)).toBe(false);
+   });
+
+   it("moves a run to another column of its row", () => {
+      const draft = fixture();
+      const c = at(draft, 1, 0);
+      deleteRun(draft, at(draft, 1, 1), at(draft, 1, 1).runs[0]);
+      expect(moveRunToColumn(draft, c, c.runs[0], 1)).toBe(true);
+      expect(at(draft, 1, 1).runs.map(r => r.id)).toEqual(["r3"]);
+      expect(c.runs.length).toBe(2);
+   });
+
+   it("enforces the caps but edits a title loaded over them", () => {
+      const draft = fixture();
+
+      while(draft.rows.length < RICH_TITLE_CAPS.rows) {
+         expect(addRow(draft)).toBe(true);
+      }
+
+      expect(addRow(draft)).toBe(false);
+
+      while(draft.columns.length < RICH_TITLE_CAPS.columns) {
+         expect(addColumn(draft)).toBe(true);
+      }
+
+      expect(addColumn(draft)).toBe(false);
+
+      const c = at(draft, 0, 0);
+
+      for(let i = 0; i < 12; i++) {
+         c.runs.push(run("x" + i, "v"));
+      }
+
+      expect(c.runs.length).toBe(13);
+      expect(addText(draft, { cell: c, run: c.runs[0] })).toBeNull();
+      expect(moveRun(draft, c, c.runs[1], 1)).toBe(true);
+      deleteRun(draft, c, c.runs[0]);
+      expect(c.runs.length).toBe(12);
+      expect(capMessage("rows")).toBe("_#(js:A title can have at most 6 rows.)");
+      expect(capMessage("columns")).toBe("_#(js:A title can have at most 4 columns.)");
+      expect(capMessage("runs")).toBe("_#(js:A cell can have at most 12 runs.)");
+   });
+
+   it("refuses a move into a cell at the cap", () => {
+      const draft = fixture();
+      const target = at(draft, 0, 1);
+
+      for(let i = 0; i < 10; i++) {
+         target.runs.push(run("x" + i, "v"));
+      }
+
+      expect(target.runs.length).toBe(11);
+      expect(moveRun(draft, at(draft, 0, 0), at(draft, 0, 0).runs[0], 1)).toBe(true);
+      expect(target.runs.length).toBe(12);
+      expect(canMoveRun(draft, at(draft, 1, 0), at(draft, 1, 0).runs[0], -1)).toBe(false);
+   });
+
+   it("deleting a row shortens crossing spans and shifts later rows", () => {
+      const draft = fixture();
+      draft.rows.push({ height: 0, vAlign: "BASELINE" });
+      draft.cells.push(cell(2, 0, [run("r7", "z")]));
+      at(draft, 0, 0).rowSpan = 2;
+      deleteRow(draft, 1);
+      expect(draft.rows.length).toBe(2);
+      expect(at(draft, 0, 0).rowSpan).toBe(1);
+      expect(at(draft, 1, 0).runs[0].id).toBe("r7");
+      expect(draft.cells.some(c => c.runs.some(r => r.id === "r3"))).toBe(false);
+   });
+
+   it("deleting a column removes the cells that start in it", () => {
+      const draft = fixture();
+      draft.columns.push({ width: "AUTO", align: "START" });
+      draft.cells.push(cell(0, 2, [run("r7", "z")]));
+      at(draft, 0, 0).colSpan = 2;
+      deleteColumn(draft, 1);
+      expect(draft.columns.length).toBe(2);
+      expect(at(draft, 0, 0).colSpan).toBe(1);
+      expect(at(draft, 0, 1).runs[0].id).toBe("r7");
+      expect(draft.cells.some(c => c.runs.some(r => r.id === "r2"))).toBe(false);
+   });
+
+   it("seeds a plain title as one run called title", () => {
+      const draft = draftFromPlain("=a");
+      expect(draft.columns).toEqual([{ width: "FILL", align: "START" }]);
+      expect(draft.rows).toEqual([{ height: 0, vAlign: "BASELINE" }]);
+      expect(draft.cells.length).toBe(1);
+      expect(draft.cells[0].runs[0].id).toBe("title");
+      expect(draft.cells[0].runs[0].value).toBe("=a");
+      expect(draft.runIdMark).toBe(0);
+   });
+
+   it("addRunAddsAnAutoSymbol", () => {
+      const draft = fixture();
+      const added = addRun(draft, { cell: at(draft, 0, 0), run: at(draft, 0, 0).runs[0] },
+                           "symbol");
+      expect(added.type).toBe("symbol");
+      expect(added.shape).toBe("AUTO");
+      expect(added.value).toBe("");
+      expect(added.driver).toBeNull();
+      expect(added.id).toBe("r7");
+      expect(at(draft, 0, 0).runs[1]).toBe(added);
+   });
+
+   it("addRunAddsANeutralBadge", () => {
+      const draft = fixture();
+      const added = addRun(draft, { row: 0 }, "badge");
+      expect(added.type).toBe("badge");
+      expect(added.value).toBe("Badge");
+      expect(added.shape).toBeNull();
+      expect(added.foreground).toBeNull();
+      expect(added.background).toBeNull();
+      expect(added.id).toBe("r7");
+   });
+
+   it("theCapCountsEveryKind", () => {
+      const draft = fixture();
+      const c = at(draft, 0, 0);
+      c.runs = [];
+
+      for(let i = 0; i < 6; i++) {
+         c.runs.push(run("t" + i, "v"));
+      }
+
+      for(let i = 0; i < 3; i++) {
+         const symbol = run("s" + i, "");
+         symbol.type = "symbol";
+         symbol.shape = "AUTO";
+         const badge = run("b" + i, "v");
+         badge.type = "badge";
+         c.runs.push(symbol, badge);
+      }
+
+      expect(c.runs.length).toBe(12);
+      expect(addRun(draft, { cell: c, run: c.runs[0] }, "text")).toBeNull();
+      expect(addRun(draft, { cell: c, run: c.runs[0] }, "symbol")).toBeNull();
+      expect(addRun(draft, { cell: c, run: c.runs[0] }, "badge")).toBeNull();
+      expect(addRun(draft, { row: 0 }, "badge")).toBeNull();
+      expect(c.runs.length).toBe(12);
+   });
+
+   it("convertingIntoABadgeClearsItsColours", () => {
+      const r = run("a", "v");
+      r.foreground = "tone:good";
+      convertRun(r, "badge");
+      expect(r.type).toBe("badge");
+      expect(r.foreground).toBeNull();
+      expect(r.background).toBeNull();
+   });
+
+   it("convertingOutOfABadgeKeepsItsTextColour", () => {
+      const r = run("a", "v");
+      r.type = "badge";
+      r.foreground = "#123456";
+      r.background = "tone:bad";
+      convertRun(r, "text");
+      expect(r.type).toBe("text");
+      expect(r.foreground).toBe("#123456");
+      expect(r.background).toBeNull();
+   });
+
+   it("textAndSymbolKeepTheirColour", () => {
+      const r = run("a", "v");
+      r.foreground = "tone:good";
+      convertRun(r, "symbol");
+      expect(r.type).toBe("symbol");
+      expect(r.foreground).toBe("tone:good");
+      expect(r.shape).toBe("AUTO");
+      convertRun(r, "text");
+      expect(r.foreground).toBe("tone:good");
+   });
+
+   it("switchingBackRestoresTheTextFields", () => {
+      const r = run("keep", "Revenue");
+      r.nullText = "n/a";
+      r.format = { format: "DECIMAL_FORMAT", formatSpec: "0.0" } as any;
+      const format = r.format;
+      convertRun(r, "symbol");
+      convertRun(r, "text");
+      expect(r.id).toBe("keep");
+      expect(r.value).toBe("Revenue");
+      expect(r.nullText).toBe("n/a");
+      expect(r.format).toBe(format);
+   });
+
+   it("aSymbolsShapeBecomesTheBadgesLeadingSymbol", () => {
+      const r = run("a", "v");
+      r.type = "symbol";
+      r.shape = "UP";
+      convertRun(r, "badge");
+      expect(r.shape).toBe("UP");
+      convertRun(r, "symbol");
+      expect(r.shape).toBe("UP");
+      r.type = "badge";
+      r.shape = null;
+      convertRun(r, "symbol");
+      expect(r.shape).toBe("AUTO");
+      convertRun(r, "symbol");
+      expect(r.type).toBe("symbol");
+   });
+
+   it("runLabelNamesTheKind", () => {
+      const s = run("s", "");
+      s.type = "symbol";
+      s.shape = "AUTO";
+      const b = run("b", "12.4%");
+      b.type = "badge";
+      expect(runLabel(s, 0)).toBe("_#(js:Col) 1 · _#(js:Symbol) _#(js:Auto)");
+      expect(runLabel(b, 1)).toBe("_#(js:Col) 2 · _#(js:Badge) \"12.4%\"");
+      s.shape = "DOWN";
+      expect(runLabel(s, 0)).toBe("_#(js:Col) 1 · _#(js:Symbol) _#(js:richTitle.shape.down)");
+      s.shape = "INFO";
+      expect(runLabel(s, 0)).toBe("_#(js:Col) 1 · _#(js:Symbol) _#(js:Info)");
+   });
+
+   it("insertSeriesDot respects the cap and never doubles", () => {
+      const draft = fixture();
+      const c = at(draft, 1, 0);
+      const r = c.runs[1];
+      r.foreground = "series:f=Region;v=East";
+      r.hideWhenEmpty = true;
+      r.breakBefore = true;
+      expect(showsSeriesDot(c, r)).toBe(true);
+      expect(insertSeriesDot(draft, c, r)).toBe(true);
+      const dot = c.runs[1];
+      expect(c.runs.map(x => x.id)).toEqual(["r3", "r7", "r4", "r5"]);
+      expect(dot.type).toBe("symbol");
+      expect(dot.shape).toBe("DOT");
+      expect(dot.foreground).toBe("series:f=Region;v=East");
+      expect(dot.hideWhenEmpty).toBe(true);
+      expect(dot.driver).toBeNull();
+      expect(dot.background).toBeNull();
+      expect(dot.value).toBe("");
+      expect(dot.breakBefore).toBe(true);
+      expect(r.breakBefore).toBe(false);
+      expect(draft.runIdMark).toBe(7);
+      expect(showsSeriesDot(c, r)).toBe(false);
+      expect(insertSeriesDot(draft, c, r)).toBe(false);
+      expect(c.runs.length).toBe(4);
+      expect(draft.runIdMark).toBe(7);
+
+      // a dot of another series does not count
+      dot.foreground = "series:f=Region;v=West";
+      expect(showsSeriesDot(c, r)).toBe(true);
+
+      const full = at(draft, 0, 0);
+      full.runs = Array.from({ length: 12 }, (_, i) => run("f" + i, "v"));
+      full.runs[3].foreground = "series:m=Sum%28Sales%29";
+      expect(insertSeriesDot(draft, full, full.runs[3])).toBe(false);
+      expect(full.runs.length).toBe(12);
+   });
+
+   it("insertSeriesDot gives the dot the run's font", () => {
+      const draft = fixture();
+      const c = at(draft, 1, 0);
+      const r = c.runs[1];
+      r.foreground = "series:f=Region;v=East";
+      r.font = { fontFamily: "Roboto", fontSize: "14", fontStyle: "normal", fontUnderline: "",
+                 fontStrikethrough: "", fontWeight: "bold" };
+      expect(insertSeriesDot(draft, c, r)).toBe(true);
+      const dot = c.runs[1];
+      expect(dot.font).toEqual(r.font);
+      expect(dot.font).not.toBe(r.font);
+
+      const plain = at(draft, 0, 0).runs[0];
+      plain.foreground = "series:f=Region;v=West";
+      plain.font = null;
+      expect(insertSeriesDot(draft, at(draft, 0, 0), plain)).toBe(true);
+      expect(at(draft, 0, 0).runs[0].font).toBeNull();
+   });
+
+   it("showsSeriesDot only under a text run with a series colour", () => {
+      const r = run("a", "v");
+      const c = cell(0, 0, [r]);
+      expect(showsSeriesDot(c, r)).toBe(false);
+      r.foreground = "tone:good";
+      expect(showsSeriesDot(c, r)).toBe(false);
+      r.foreground = "#123456";
+      expect(showsSeriesDot(c, r)).toBe(false);
+      r.foreground = "series:m=Sum%28Sales%29";
+      expect(showsSeriesDot(c, r)).toBe(true);
+      r.type = "symbol";
+      r.shape = "DOT";
+      expect(showsSeriesDot(c, r)).toBe(false);
+      r.type = "badge";
+      expect(showsSeriesDot(c, r)).toBe(false);
+   });
+
+   it("convertRun drops tooltip and a badge's series", () => {
+      const r = run("a", "v");
+      r.type = "symbol";
+      r.shape = "INFO";
+      r.tooltip = "About it";
+      convertRun(r, "text");
+      expect(r.tooltip).toBeNull();
+
+      const b = run("b", "v");
+      b.type = "symbol";
+      b.shape = "INFO";
+      b.tooltip = "About it";
+      convertRun(b, "badge");
+      expect(b.tooltip).toBeNull();
+      // an info symbol never leads a badge
+      expect(b.shape).toBeNull();
+
+      const s = run("s", "v");
+      s.foreground = "series:f=Region;v=East";
+      convertRun(s, "symbol");
+      expect(s.foreground).toBe("series:f=Region;v=East");
+      convertRun(s, "text");
+      expect(s.foreground).toBe("series:f=Region;v=East");
+      convertRun(s, "badge");
+      expect(s.foreground).toBeNull();
+   });
+
+   it("convertingKeepsTheRules", () => {
+      const r = run("r", "x");
+      r.highlights = [{ name: "a", conditions: [], foreground: "tone:bad", background: null,
+                        font: null }];
+      r.hideWhenEmpty = true;
+      r.polarity = "HIGHER_BETTER";
+      r.showStateWord = true;
+      r.leadingDriver = "=d";
+      convertRun(r, "badge");
+      convertRun(r, "text");
+      expect(r.highlights.length).toBe(1);
+      expect(r.hideWhenEmpty).toBe(true);
+      expect(r.polarity).toBe("HIGHER_BETTER");
+      expect(r.showStateWord).toBe(true);
+      expect(r.leadingDriver).toBe("=d");
+   });
+
+   it("convertRun clears valueRun when a text run becomes a badge or a symbol", () => {
+      const r = run("r1", "x");
+      r.valueRun = true;
+      convertRun(r, "text");
+      expect(r.valueRun).toBe(true);
+      convertRun(r, "badge");
+      expect(r.valueRun).toBe(false);
+
+      const s = run("r2", "y");
+      s.valueRun = true;
+      convertRun(s, "symbol");
+      expect(s.valueRun).toBe(false);
+   });
+
+   it("spansFillColumn tells whether a cell reaches a FILL column", () => {
+      const d = fixture();
+      d.columns = [{ width: "AUTO", align: "START" }, { width: "FILL", align: "START" }];
+      const auto = cell(0, 0, []);
+      const fill = cell(0, 1, []);
+      const both = cell(0, 0, []);
+      both.colSpan = 2;
+      expect(spansFillColumn(d, auto)).toBe(false);
+      expect(spansFillColumn(d, fill)).toBe(true);
+      expect(spansFillColumn(d, both)).toBe(true);
+   });
+});

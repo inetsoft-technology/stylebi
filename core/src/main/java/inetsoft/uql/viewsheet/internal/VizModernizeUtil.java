@@ -33,6 +33,7 @@ import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.graph.VSChartRef;
 
 import java.awt.Dimension;
+import java.awt.Insets;
 import java.awt.Point;
 import java.util.ArrayList;
 import java.util.List;
@@ -73,10 +74,30 @@ public final class VizModernizeUtil {
     * on. Callers still gate explicitly - this is a floor, not the policy.
     */
    public static int modernize(Viewsheet vs) {
-      VizMark mark = VizMark.fromGate();
+      return modernize(vs, VizMark.fromGate());
+   }
+
+   /**
+    * As above, with the mark the author chose. A no-op returning 0 when the mark is null.
+    */
+   public static int modernize(Viewsheet vs, VizMark mark) {
       // unmarked(), not applyMark()'s differing predicate: an already-marked sibling (e.g. dark)
       // must survive a light-gated modernize untouched, which "differs from target mark" would not
       return mark == null ? 0 : moveMark(vs, mark, unmarked(vs));
+   }
+
+   /**
+    * The mark for the author's light or dark choice in the Modernize dialog: the gate's when there
+    * is no choice, and null, so nothing is modernized, when the gate is off.
+    */
+   public static VizMark chosenMark(Boolean dark) {
+      VizMark gate = VizMark.fromGate();
+
+      if(gate == null || dark == null) {
+         return gate;
+      }
+
+      return dark ? VizMark.MODERN_DARK : VizMark.MODERN_LIGHT;
    }
 
    /**
@@ -131,8 +152,19 @@ public final class VizModernizeUtil {
    public static int resetToModern(
       Viewsheet vs, Function<ChartVSAssemblyInfo, ChartCreationDefaults.SourceOrder> orders)
    {
+      return resetToModern(vs, null, orders);
+   }
+
+   /**
+    * As above, under the mark the author chose; a null mark falls back to the sheet's, then the
+    * gate's.
+    */
+   public static int resetToModern(
+      Viewsheet vs, VizMark chosen,
+      Function<ChartVSAssemblyInfo, ChartCreationDefaults.SourceOrder> orders)
+   {
       VizMark mark = vs.getVSAssemblyInfo() == null ? null : vs.getVSAssemblyInfo().getVizMark();
-      mark = mark != null ? mark : VizMark.fromGate();
+      mark = chosen != null ? chosen : mark != null ? mark : VizMark.fromGate();
 
       if(mark == null) {
          return 0;
@@ -200,10 +232,10 @@ public final class VizModernizeUtil {
 
    /**
     * Stamp and seed the targets, after an unmarked target moving to a modern mark drops its
-    * residue and keeps the axis titles its classic look shows. A mark change re-seeds sizes and
-    * title lanes, so it re-flushes bottom-tabs children as a density change does. Nothing moves
-    * when nothing was seeded. A chart leaving the classic look requests a legend count; one
-    * already marked keeps its saved verdict.
+    * residue and keeps the padding and axis titles its classic look shows. A mark change re-seeds
+    * sizes and title lanes, so it re-flushes bottom-tabs children as a density change does.
+    * Nothing moves when nothing was seeded. A chart leaving the classic look requests a legend
+    * count; one already marked keeps its saved verdict.
     */
    private static int moveMark(Viewsheet vs, VizMark mark, List<VSAssemblyInfo> targets) {
       if(mark != null) {
@@ -211,6 +243,7 @@ public final class VizModernizeUtil {
             // only content leaving the classic look
             if(info.getVizMark() == null) {
                clearResidue(info);
+               keepClassicPadding(info);
 
                // classic to marked takes a count; marked to marked keeps the saved verdict
                if(info instanceof ChartVSAssemblyInfo chart) {
@@ -290,6 +323,25 @@ public final class VizModernizeUtil {
       }
 
       return cleared;
+   }
+
+   /**
+    * Makes a padding the classic look shows, other than the classic default, the author's, so the
+    * modern seed and a later Revert keep it. A file saved before the flag existed carries none.
+    * A format.css padding is already kept, and an unmarked slider draws no unflagged padding.
+    */
+   private static void keepClassicPadding(VSAssemblyInfo info) {
+      Insets padding = info.getPadding();
+
+      if(padding == null || info.isUserPadding() || info.isCssPaddingDefined() ||
+         info instanceof TimeSliderVSAssemblyInfo)
+      {
+         return;
+      }
+
+      if(!padding.equals(info.defaultPadding(VizContext.of(info)))) {
+         info.setUserPadding(true);
+      }
    }
 
    /**

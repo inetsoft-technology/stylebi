@@ -1117,3 +1117,292 @@ describe("MiniToolbar state marker (#83893)", () => {
       expect(container.querySelector(".mini-toolbar-chip-clear")).toBeNull();
    });
 });
+
+// A rich title fills its lane, so its strip keeps every action as an ordinary hover strip, sitting
+// right-aligned in the lane. Its buttons stay tab stops at rest, so the strip is transparent and
+// takes no clicks there instead of being visibility: hidden.
+describe("MiniToolbar rendered - rich title lane strip", () => {
+   async function renderRichLane(forceHide: boolean = false, extra: any = {}, on: any = {}) {
+      const miniToolbarService = new MiniToolbarService(
+         { runOutsideAngular: (fn: () => any) => fn() } as any);
+
+      return render(MiniToolbar, {
+         providers: [
+            { provide: ContextProvider, useValue: { composer: false, vsWizard: false, binding: false } },
+            { provide: MiniToolbarService, useValue: miniToolbarService },
+            { provide: PopComponentService, useValue: { isPopComponentShow: () => false } }
+         ],
+         componentInputs: {
+            actions: {
+               showingActions: [
+                  new AssemblyActionGroup([makeAction("chart show-data")]),
+                  new AssemblyActionGroup([makeAction("more actions")])
+               ]
+            } as any,
+            top: 10,
+            left: 0,
+            width: 100,
+            assembly: "Chart1",
+            anchorInTitleLane: true,
+            richTitleLane: true,
+            forceHide,
+            ...extra
+         },
+         on
+      });
+   }
+
+   // the epic's state marker on a rich lane: icons only, at the lane's right inset
+   const ownState = { id: "states", icon: "filter-active-icon", tooltip: "Brush: Region = North",
+      states: [{ kind: "brush", text: "Region = North", scope: "dashboard", own: true }] };
+   const dateComparison = { id: "date-comparison", icon: "calendar-double-icon", tooltip: "t",
+      label: "Date Comparison", actionId: "chart date-comparison" };
+
+   it("draws the state marker and Date Comparison as icons, never labelled chips", async () => {
+      const leadingItem = vi.fn();
+      const { fixture } = await renderRichLane(false, { leadingItems: [dateComparison, ownState] },
+                                               { leadingItemClick: leadingItem });
+      const root: HTMLElement = fixture.nativeElement;
+      const icons = root.querySelectorAll<HTMLElement>(".mini-toolbar-leading .mini-toolbar-leading-item");
+
+      expect(root.querySelector(".mini-toolbar-chip")).toBeNull();
+      expect(root.querySelector(".mini-toolbar-chip-text")).toBeNull();
+      expect(icons.length).toBe(2);
+      expect(root.querySelector(".mini-toolbar--has-leading")).not.toBeNull();
+
+      icons[0].click();
+      expect(leadingItem).toHaveBeenCalledWith(dateComparison);
+
+      icons[1].click();
+      fixture.detectChanges();
+      expect(root.querySelectorAll(".mini-toolbar-state-row").length).toBe(1);
+   });
+
+   it("keeps the way back from max mode a labelled chip; the other items stay icons", async () => {
+      const exitMaxMode = { id: "exit-max-mode", icon: "contract-icon", tooltip: "Back to dashboard (Esc)",
+         label: "Back to dashboard", actionId: "chart close-max-mode" };
+      const leadingItem = vi.fn();
+      const { fixture } = await renderRichLane(false,
+         { leadingItems: [dateComparison, ownState, exitMaxMode] }, { leadingItemClick: leadingItem });
+      const root: HTMLElement = fixture.nativeElement;
+      const lead = root.querySelector<HTMLElement>(".mini-toolbar-leading");
+      const chips = lead.querySelectorAll<HTMLElement>(".mini-toolbar-chip");
+
+      expect(chips.length).toBe(1);
+      expect(chips[0].querySelector(".mini-toolbar-chip-text").textContent).toBe("Back to dashboard");
+      expect(chips[0].querySelector("button").title).toBe("Back to dashboard (Esc)");
+      expect(lead.querySelectorAll(".mini-toolbar-leading-item").length).toBe(2);
+      // nearest the strip, as the container orders it
+      expect(lead.lastElementChild).toBe(chips[0]);
+
+      chips[0].querySelector("button").click();
+      expect(leadingItem).toHaveBeenCalledWith(exitMaxMode);
+   });
+
+   it("draws the chip on the marker's backdrop, which is its outline", async () => {
+      await renderRichLane(false, { leadingItems: [ownState] });
+      const styleText = Array.from(document.querySelectorAll("style"))
+         .map(s => s.textContent)
+         .join("\n");
+      const chip = "\\.mini-toolbar--rich-lane[^{},]*\\.mini-toolbar-leading[^{},]*\\.mini-toolbar-chip[^{},.]*\\{[^}]*";
+
+      expect(styleText).toMatch(new RegExp(chip + "height:\\s*100%"));
+      expect(styleText).toMatch(new RegExp(chip + "margin:\\s*0"));
+      expect(styleText).toMatch(new RegExp(chip + "border:\\s*0"));
+      expect(styleText).toMatch(new RegExp(chip + "background:\\s*transparent"));
+   });
+
+   // an enlarged chart's row 1 keeps a lead for the way back, so the box stays whole at rest
+   it("steps only the revealed strip aside by the shift it is given", async () => {
+      const { fixture } = await renderRichLane(false, { revealShift: 120, pinned: true });
+      const host: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar");
+      const styleText = Array.from(document.querySelectorAll("style"))
+         .map(s => s.textContent)
+         .join("\n");
+      const reveal = (state: string) => new RegExp(
+         "\\.mini-toolbar--rich-lane[^{}]*" + state +
+         "[^{}]*\\{\\s*padding-right:\\s*var\\(--mini-toolbar-reveal-shift,\\s*0px\\)");
+
+      expect(host.style.getPropertyValue("--mini-toolbar-reveal-shift")).toBe("120px");
+      expect(host.style.width).toBe("100px");
+      expect(styleText).toMatch(reveal(":hover"));
+      expect(styleText).toMatch(reveal("\\.mini-toolbar--pinned"));
+      expect(styleText).toMatch(reveal(":has\\(:focus-visible\\)"));
+   });
+
+   it("a strip with no shift carries none", async () => {
+      const { fixture } = await renderRichLane(false, { pinned: true });
+      const host: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar");
+
+      expect(host.style.getPropertyValue("--mini-toolbar-reveal-shift")).toBe("");
+      expect(host.getAttribute("style")).not.toContain("reveal-shift");
+   });
+
+   // the popover is placed against the strip host, whose revealed box ends the shift further right;
+   // opened without a click, which jsdom counts as hovering the strip
+   async function openStates(pinned: boolean): Promise<HTMLElement> {
+      const { fixture } = await renderRichLane(false,
+         { revealShift: 120, pinned, leadingItems: [ownState] });
+      fixture.componentInstance.statesOpen = true;
+      fixture.detectChanges();
+      return fixture.nativeElement.querySelector(".mini-toolbar-states");
+   }
+
+   it("opens the states popover from the revealed strip's end", async () => {
+      const popover = await openStates(true);
+      const styleText = Array.from(document.querySelectorAll("style"))
+         .map(s => s.textContent)
+         .join("\n");
+      const reveal = (state: string) => new RegExp(
+         "\\.mini-toolbar--rich-lane[^{}]*" + state +
+         "[^{},]*\\.mini-toolbar-states[^{},]*[,{][^}]*right:\\s*var\\(--mini-toolbar-reveal-shift,\\s*0px\\)");
+
+      expect(popover).not.toBeNull();
+      expect(window.getComputedStyle(popover).right).toBe("var(--mini-toolbar-reveal-shift, 0px)");
+      expect(styleText).toMatch(reveal(":hover"));
+      expect(styleText).toMatch(reveal("\\.mini-toolbar--pinned"));
+      expect(styleText).toMatch(reveal(":has\\([^)]*:focus-visible\\)"));
+   });
+
+   // at rest the chip is at the lane's end, and so is the popover
+   it("opens the states popover from the lane's end at rest", async () => {
+      const popover = await openStates(false);
+
+      expect(popover).not.toBeNull();
+      expect(window.getComputedStyle(popover).right).toBe("0px");
+   });
+
+   it("pinned: reveals the pill and takes its clicks", async () => {
+      const { fixture } = await renderRichLane(false, { pinned: true });
+      const host: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar");
+      const pill: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar-container");
+      const groups = Array.from<HTMLElement>(
+         fixture.nativeElement.querySelectorAll(".mini-toolbar-button-group"));
+
+      expect(host.classList.contains("mini-toolbar--pinned")).toBe(true);
+      expect(window.getComputedStyle(pill).opacity).toBe("1");
+      groups.forEach(g => expect(window.getComputedStyle(g).pointerEvents).toBe("all"));
+   });
+
+   it("pinned: a dismissed strip stays hidden", async () => {
+      const { fixture } = await renderRichLane(true, { pinned: true });
+      const pill: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar-container");
+
+      expect(window.getComputedStyle(pill).opacity).toBe("0");
+   });
+
+   it("gives the marker the strip's backdrop, light and dark, and a gap before the revealed pill", async () => {
+      await renderRichLane(false, { leadingItems: [ownState] });
+      const styleText = Array.from(document.querySelectorAll("style"))
+         .map(s => s.textContent)
+         .join("\n");
+      const marker = "\\.mini-toolbar--rich-lane[^{},]*\\.mini-toolbar-leading[^{},.]*\\{[^}]*";
+
+      expect(styleText).toMatch(new RegExp(marker + "background-color:\\s*var\\(--inet-shell-surface-default\\)"));
+      expect(styleText).toMatch(new RegExp(marker + "border:\\s*1px solid var\\(--inet-default-border-color\\)"));
+      expect(styleText).toMatch(new RegExp(marker + "border-radius:\\s*var\\(--inet-radius-xl\\)"));
+      expect(styleText).toMatch(new RegExp(marker + "height:\\s*26px"));
+      expect(styleText).toMatch(new RegExp("\\.viz-dark[^{},]*" + marker +
+         "background-color:\\s*var\\(--inet-viz-surface-dark\\)[^}]*border-color:\\s*var\\(--inet-viz-hairline-dark\\)"));
+      expect(styleText).toMatch(new RegExp("\\.mini-toolbar--has-leading\\.mini-toolbar--rich-lane" +
+         "[^{},]*\\.mini-toolbar-container[^{},]*\\{[^}]*margin-left:\\s*var\\(--inet-space-2\\)"));
+   });
+
+   it("with a marker, the pill leaves the flow at rest and rejoins it on every reveal", async () => {
+      await renderRichLane(false, { leadingItems: [ownState] });
+      const styleText = Array.from(document.querySelectorAll("style"))
+         .map(s => s.textContent)
+         .join("\n");
+      const lane = "\\.mini-toolbar--has-leading\\.mini-toolbar--rich-lane";
+
+      expect(styleText).toMatch(new RegExp(lane + "[^{},]*\\.mini-toolbar-container[^{},]*\\{[^}]*position:\\s*absolute"));
+
+      for(const state of [":hover", "\\.mini-toolbar--pinned", ":has\\([^)]*:focus-visible\\)"]) {
+         expect(styleText).toMatch(new RegExp(lane + "[^{},]*" + state +
+            "[^{},]*\\.mini-toolbar-container[^{},]*[,{][^}]*position:\\s*static"));
+      }
+   });
+
+   it("right-aligns the pill in the lane", async () => {
+      const { fixture } = await renderRichLane();
+      const host: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar");
+      const pill: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar-container");
+
+      expect(host.classList.contains("mini-toolbar--rich-lane")).toBe(true);
+      expect(host.style.width).toBe("100px");
+      expect(window.getComputedStyle(pill).marginLeft).toBe("auto");
+   });
+
+   it("at rest: keeps its buttons tab stops, transparent and out of hit-testing", async () => {
+      const { fixture } = await renderRichLane();
+      const host: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar");
+      const pill: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar-container");
+      const groups = Array.from<HTMLElement>(
+         fixture.nativeElement.querySelectorAll(".mini-toolbar-button-group"));
+
+      expect(window.getComputedStyle(host).visibility).not.toBe("hidden");
+      expect(window.getComputedStyle(pill).visibility).not.toBe("hidden");
+      expect(window.getComputedStyle(pill).opacity).toBe("0");
+      expect(groups.length).toBe(2);
+      groups.forEach(g => {
+         expect(window.getComputedStyle(g).pointerEvents).toBe("none");
+         expect(window.getComputedStyle(g).display).not.toBe("none");
+      });
+   });
+
+   it("stays hidden once dismissed", async () => {
+      const { fixture } = await renderRichLane(true);
+      const host: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar");
+
+      expect(window.getComputedStyle(host).visibility).toBe("hidden");
+   });
+
+   it("reveals on strip hover and keyboard focus, never on a dismissed strip", async () => {
+      await renderRichLane();
+      const styleText = Array.from(document.querySelectorAll("style"))
+         .map(s => s.textContent)
+         .join("\n");
+
+      for(const state of [":hover", ":has\\([^)]*:focus-visible\\)"]) {
+         const lane = "\\.mini-toolbar--rich-lane[^{},]*:not\\(\\.hidden-mini-toolbar\\)[^{},]*" +
+            state + "[^{},]*";
+         expect(styleText).toMatch(
+            new RegExp(lane + "\\.mini-toolbar-container[^{},]*[,{][^}]*opacity:\\s*1"));
+         expect(styleText).toMatch(
+            new RegExp(lane + "\\.mini-toolbar-button-group[^{},]*[,{][^}]*pointer-events:\\s*all"));
+      }
+   });
+
+   // The TL render injects only component styles, so the global rule is read as source.
+   it("reveals on assembly hover and on keyboard focus in the chart, from the global stylesheet", () => {
+      const source = readFileSync(
+         join(dirname(fileURLToPath(import.meta.url)), "../../../../scss/internal/_moving-resize.scss"),
+         "utf-8").replace(/\r\n/g, "\n");
+      const reveals = new RegExp([
+         ".vs-object-parent-container:not(.popup-showing):hover + mini-toolbar > ",
+         ".object-editor:not(.moving-resizing):hover + mini-toolbar > ",
+         ".vs-object-container:hover ",
+         ".force-show-toolbar.vs-object-parent-container + mini-toolbar > ",
+         ".vs-object-parent-container:not(.popup-showing):has(:focus-visible) + mini-toolbar > ",
+         "mini-toolbar:has(:focus-visible) > "
+      ].map(prefix => (prefix + ".mini-toolbar--rich-lane:not(.hidden-mini-toolbar)")
+         .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(",\\s*") + "\\s*\\{");
+      const m = reveals.exec(source);
+
+      expect(m).not.toBeNull();
+      let depth = 1;
+      let i = m.index + m[0].length;
+
+      while(depth > 0 && i < source.length) {
+         depth += source[i] == "{" ? 1 : source[i] == "}" ? -1 : 0;
+         i++;
+      }
+
+      const body = source.substring(m.index + m[0].length, i);
+      expect(body).toMatch(/(^|\n)\s*\.mini-toolbar-container\s*\{[^}]*opacity:\s*1;/);
+      expect(body).toMatch(
+         /\.mini-toolbar-container \.mini-toolbar-button-group\s*\{\s*pointer-events:\s*all;/);
+      // the old visibility-only focus rule is gone
+      expect(source).not.toMatch(/mini-toolbar--rich-lane\s*\{\s*visibility:\s*visible/);
+   });
+});

@@ -18,14 +18,26 @@
 <div class="container-fluid">
   <div class="shell-form-row--field row">
     <div class="col-8">
-      <div class="form-floating">
-        <dynamic-combo-box id="visible" [editable]="true" [variables]="variableValues"
-          [vsId]="vsId"
-          [columnTreeRoot]="columnTreeRoot" [functionTreeRoot]="functionTreeRoot"
-          [isCondition]="true" [operatorTreeRoot]="operatorTreeRoot"
-          [scriptDefinitions]="scriptDefinitions" [(value)]="model.title">
-        </dynamic-combo-box>
-        <label>_#(Title)</label>
+      <div class="d-flex align-items-center gap-2">
+        <div class="form-floating flex-grow-1">
+          @if (model.richTitleMarked && model.richTitle) {
+            <input id="visible" class="form-control rich-title-flat" type="text" readonly
+              [value]="model.flatTitle">
+          }
+          @else {
+            <dynamic-combo-box id="visible" [editable]="true" [variables]="variableValues"
+              [vsId]="vsId"
+              [columnTreeRoot]="columnTreeRoot" [functionTreeRoot]="functionTreeRoot"
+              [isCondition]="true" [operatorTreeRoot]="operatorTreeRoot"
+              [scriptDefinitions]="scriptDefinitions" [(value)]="model.title">
+            </dynamic-combo-box>
+          }
+          <label>_#(Title)</label>
+        </div>
+        @if (model.richTitleMarked) {
+          <button type="button" class="btn btn-default rich-title-button text-nowrap"
+            (click)="editRichTitle.emit()">_#(js:Rich Title)...</button>
+        }
       </div>
     </div>
     <div class="col-4">

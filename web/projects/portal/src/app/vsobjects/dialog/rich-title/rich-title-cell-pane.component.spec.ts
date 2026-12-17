@@ -1,0 +1,303 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+import { ComponentFixture, TestBed } from "@angular/core/testing";
+import { By } from "@angular/platform-browser";
+import { NumberStepperComponent } from "../../../widget/number-stepper/number-stepper.component";
+import {
+   RichTitleCellDraft, RichTitleDraft, RichTitleRunDraft
+} from "./rich-title-draft";
+import { RichTitleCellPane } from "./rich-title-cell-pane.component";
+import { RichTitleColorField } from "./rich-title-color-field.component";
+import { TONES } from "./rich-title-test-tones";
+
+function run(id: string): RichTitleRunDraft {
+   return {
+      type: "text", id, value: id, nullText: null, format: null, font: null, foreground: null,
+      breakBefore: false
+   };
+}
+
+function cell(row: number, col: number): RichTitleCellDraft {
+   return {
+      row, col, rowSpan: 1, colSpan: 1, hideWhenNarrow: false, box: null, runs: [run("r" + col)]
+   };
+}
+
+function fixture(): RichTitleDraft {
+   return {
+      columns: [
+         { width: "FILL", align: "START" }, { width: "AUTO", align: "END" },
+         { width: "AUTO", align: "END" }
+      ],
+      rows: [{ height: 0, vAlign: "BASELINE" }, { height: 0, vAlign: "BASELINE" }],
+      cells: [cell(0, 0), cell(0, 2), cell(1, 1)],
+      runIdMark: 3
+   };
+}
+
+describe("RichTitleCellPane", () => {
+   let comp: ComponentFixture<RichTitleCellPane>;
+   let pane: RichTitleCellPane;
+   let draft: RichTitleDraft;
+   let changed: number;
+
+   function create(): void {
+      draft = fixture();
+      comp = TestBed.createComponent(RichTitleCellPane);
+      pane = comp.componentInstance;
+      pane.draft = draft;
+      pane.cell = draft.cells[0];
+      changed = 0;
+      pane.changed.subscribe(() => changed++);
+      comp.detectChanges();
+   }
+
+   function check(id: string, on: boolean): void {
+      const box: HTMLInputElement = comp.nativeElement.querySelector("#" + id);
+      box.checked = on;
+      box.dispatchEvent(new Event("change"));
+      comp.detectChanges();
+   }
+
+   function steppers(): NumberStepperComponent[] {
+      return comp.debugElement.queryAll(By.directive(NumberStepperComponent))
+         .map(d => d.componentInstance);
+   }
+
+   it("shows the cell band", () => {
+      create();
+      const band = comp.nativeElement.querySelector(".rich-title-scope");
+      expect(band.querySelector(".rich-title-scope-title").textContent.trim())
+         .toBe("_#(js:Cell)");
+      expect(band.querySelector(".rich-title-scope-note").textContent.trim())
+         .toBe("_#(js:row) 1, _#(js:column) 1 · _#(js:every run in this cell)");
+   });
+
+   it("nests the box settings under the Box check", () => {
+      create();
+      expect(comp.nativeElement.querySelector(".rich-title-kids")).toBeNull();
+      check("rich-title-box", true);
+      const kids = comp.nativeElement.querySelector("#rich-title-box")
+         .closest(".form-check").nextElementSibling;
+      expect(kids.classList.contains("rich-title-kids")).toBe(true);
+      expect(kids.querySelector("#rich-title-radius")).not.toBeNull();
+      expect(kids.querySelector("#rich-title-fill")).not.toBeNull();
+   });
+
+   it("turning the box on uses the defaults", () => {
+      create();
+      expect(comp.debugElement.query(By.directive(RichTitleColorField))).toBeNull();
+      check("rich-title-box", true);
+      expect(pane.cell.box).toEqual({
+         background: null, foreground: null, radius: 0,
+         padding: { top: 3, left: 8, bottom: 3, right: 8 }, fill: false
+      });
+      expect(comp.debugElement.queryAll(By.directive(RichTitleColorField)).length).toBe(2);
+      expect(changed).toBe(1);
+      check("rich-title-box", false);
+      expect(pane.cell.box).toBeNull();
+      expect(comp.debugElement.query(By.directive(RichTitleColorField))).toBeNull();
+      expect(changed).toBe(2);
+   });
+
+   it("edits the box colours, radius and padding", () => {
+      create();
+      check("rich-title-box", true);
+      const [background, text] = comp.debugElement.queryAll(By.directive(RichTitleColorField))
+         .map(d => d.componentInstance as RichTitleColorField);
+      expect(background.nullLabel).toBe("_#(js:None)");
+      expect(text.nullLabel).toBe("_#(js:Inherit)");
+      background.colorChange.emit("#ffeecc");
+      text.colorChange.emit("#112233");
+      expect(pane.cell.box.background).toBe("#ffeecc");
+      expect(pane.cell.box.foreground).toBe("#112233");
+      const [radius, top, right, bottom, left] = steppers();
+      expect(radius.min).toBe(0);
+      expect([top.min, right.min, bottom.min, left.min]).toEqual([0, 0, 0, 0]);
+      radius.valueChange.emit(6);
+      top.valueChange.emit(1);
+      right.valueChange.emit(2);
+      bottom.valueChange.emit(3);
+      left.valueChange.emit(4);
+      expect(pane.cell.box.radius).toBe(6);
+      expect(pane.cell.box.padding).toEqual({ top: 1, left: 4, bottom: 3, right: 2 });
+   });
+
+   it("names each padding side under its stepper", () => {
+      create();
+      check("rich-title-box", true);
+      const sides: HTMLElement[] = Array.from(
+         comp.nativeElement.querySelectorAll(".rich-title-padding-grid .rich-title-padding-side"));
+      expect(sides.map(s => s.querySelector(".rich-title-padding-caption").textContent.trim()))
+         .toEqual(["_#(js:Top)", "_#(js:Right)", "_#(js:Bottom)", "_#(js:Left)"]);
+      expect(sides.map(s => s.querySelector("number-stepper input").getAttribute("aria-label")))
+         .toEqual(["_#(js:Top)", "_#(js:Right)", "_#(js:Bottom)", "_#(js:Left)"]);
+   });
+
+   it("box colours offer tones by role", () => {
+      create();
+      pane.tones = TONES;
+      check("rich-title-box", true);
+      const [background, text] = comp.debugElement.queryAll(By.directive(RichTitleColorField))
+         .map(d => d.componentInstance as RichTitleColorField);
+      expect(background.role).toBe("background");
+      expect(text.role).toBe("text");
+      expect(background.tones).toBe(TONES);
+      expect(text.tones).toBe(TONES);
+   });
+
+   it("box colours seed custom with what the cell shows", () => {
+      const customOf = (index: number) => Array.from<HTMLButtonElement>(
+         comp.nativeElement.querySelectorAll("rich-title-color-field")[index]
+            .querySelectorAll("button"))
+         .find(b => b.textContent.trim() === "_#(js:Custom colour)…");
+      create();
+      pane.tones = TONES;
+      pane.dark = true;
+      pane.titleInk = "#e6e1e5";
+      pane.laneBackground = "#313034";
+      check("rich-title-box", true);
+      const [background, text] = comp.debugElement.queryAll(By.directive(RichTitleColorField))
+         .map(d => d.componentInstance as RichTitleColorField);
+      expect(background.darkLook).toBe(true);
+      expect(background.inherited).toBe("#313034");
+      expect(text.darkLook).toBe(true);
+      expect(text.inherited).toBe("#e6e1e5");
+      customOf(0).click();
+      customOf(1).click();
+      expect(pane.cell.box.background).toBe("#313034");
+      expect(pane.cell.box.foreground).toBe("#e6e1e5");
+   });
+
+   it("hide when narrow and fill the cell explain themselves on hover", () => {
+      create();
+      check("rich-title-box", true);
+      const hover = (id: string): string[] => {
+         const el: HTMLInputElement = comp.nativeElement.querySelector("#" + id);
+         return [el.title, el.labels[0].title];
+      };
+      const narrow = "_#(js:Drops this cell when the title is too narrow for all its columns. The last such cell goes first.)";
+      const fill = "_#(js:On: the box fills the whole cell. Off: it fits around the text.)";
+      expect(hover("rich-title-hide-narrow")).toEqual([narrow, narrow]);
+      expect(hover("rich-title-fill")).toEqual([fill, fill]);
+   });
+
+   it("fill the cell sets the flag", () => {
+      create();
+      check("rich-title-box", true);
+      check("rich-title-fill", true);
+      expect(pane.cell.box.fill).toBe(true);
+      check("rich-title-fill", false);
+      expect(pane.cell.box.fill).toBe(false);
+   });
+
+   it("the column span stops before a cell with runs", () => {
+      create();
+      const [rowSpan, colSpan] = steppers();
+      expect(colSpan.min).toBe(1);
+      expect(colSpan.max).toBe(2);
+      expect(rowSpan.min).toBe(1);
+      expect(rowSpan.max).toBe(2);
+      colSpan.valueChange.emit(2);
+      expect(pane.cell.colSpan).toBe(2);
+      expect(changed).toBe(1);
+   });
+
+   it("the row span stops before a cell with runs", () => {
+      create();
+      pane.cell = draft.cells[1];
+      comp.detectChanges();
+      const [rowSpan] = steppers();
+      expect(rowSpan.max).toBe(2);
+      rowSpan.valueChange.emit(2);
+      expect(pane.cell.rowSpan).toBe(2);
+   });
+
+   it("hide when narrow sets the flag", () => {
+      create();
+      check("rich-title-hide-narrow", true);
+      expect(pane.cell.hideWhenNarrow).toBe(true);
+      expect(changed).toBe(1);
+   });
+
+   function wrapBox(): HTMLInputElement {
+      return comp.nativeElement.querySelector("#rich-title-wrap");
+   }
+
+   it("Wrap is enabled in a fill column", () => {
+      create();
+      const box = wrapBox();
+      expect(box.disabled).toBe(false);
+      expect(box.checked).toBe(false);
+      expect(box.labels[0].textContent.trim()).toBe("_#(js:Wrap, up to 2 lines)");
+      expect(box.closest("span").getAttribute("title")).toBe("_#(js:A too-long line breaks onto a second line, and the row grows to fit it. A fixed-height row too short for two lines keeps one.)");
+      expect(box.title).toBe("_#(js:A too-long line breaks onto a second line, and the row grows to fit it. A fixed-height row too short for two lines keeps one.)");
+   });
+
+   it("Wrap is disabled with the tooltip outside a fill column and keeps a stored true", () => {
+      create();
+      pane.cell = draft.cells[1];
+      pane.cell.wrap = true;
+      comp.detectChanges();
+      const box = wrapBox();
+      expect(box.disabled).toBe(true);
+      expect(box.checked).toBe(true);
+      expect(box.closest("span").getAttribute("title"))
+         .toBe("_#(js:Only cells in a Fill column wrap.)");
+      expect(box.title).toBe("_#(js:Only cells in a Fill column wrap.)");
+      expect(pane.cell.wrap).toBe(true);
+   });
+
+   it("Wrap is enabled for a span reaching a fill column", () => {
+      create();
+      pane.cell = draft.cells[2];
+      comp.detectChanges();
+      expect(wrapBox().disabled).toBe(true);
+      draft.cells[2].col = 0;
+      draft.cells[2].colSpan = 2;
+      comp.detectChanges();
+      expect(wrapBox().disabled).toBe(false);
+   });
+
+   it("names why Wrap is disabled under its check", () => {
+      create();
+      expect(comp.nativeElement.querySelector("#rich-title-wrap-why")).toBeNull();
+      expect(wrapBox().hasAttribute("aria-describedby")).toBe(false);
+      pane.cell = draft.cells[1];
+      comp.detectChanges();
+      const why = comp.nativeElement.querySelector("#rich-title-wrap-why");
+      expect(why.textContent.trim()).toBe("_#(js:Only cells in a Fill column wrap.)");
+      expect(why.parentElement).toBe(wrapBox().closest(".form-check"));
+      expect(wrapBox().disabled).toBe(true);
+      // the disabled box names its reason
+      expect(wrapBox().getAttribute("aria-describedby")).toBe("rich-title-wrap-why");
+      pane.cell = draft.cells[0];
+      comp.detectChanges();
+      expect(wrapBox().hasAttribute("aria-describedby")).toBe(false);
+   });
+
+   it("checking Wrap sets it and emits changed", () => {
+      create();
+      check("rich-title-wrap", true);
+      expect(pane.cell.wrap).toBe(true);
+      expect(changed).toBe(1);
+      check("rich-title-wrap", false);
+      expect(pane.cell.wrap).toBe(false);
+      expect(changed).toBe(2);
+   });
+});

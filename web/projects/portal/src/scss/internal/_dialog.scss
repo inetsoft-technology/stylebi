@@ -54,6 +54,15 @@ slide-out div.slide-out-content-container {
   max-width: 750px;
 }
 
+.rich-title-dialog-window .modal-dialog {
+  width: min(1000px, calc(100vw - 32px));
+  max-width: none;
+}
+
+.rich-title-dialog-window .modal-content {
+  height: min(760px, calc(100vh - 32px));
+}
+
 .property-dialog-window.chart-area-dialog .modal-content {
   min-height: 28rem;
 }

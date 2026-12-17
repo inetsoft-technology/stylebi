@@ -33,6 +33,21 @@
         </div>
       </div>
     </fieldset>
+    <fieldset class="modernize-mode">
+      <legend>_#(composer.vs.modernize.mode)</legend>
+      <div class="modernize-mode_options">
+        <div class="form-check">
+          <input class="form-check-input" type="radio" id="modernize-mode-light"
+                 name="modernize-mode" value="light" [checked]="!dark" (change)="selectMode(false)">
+          <label class="form-check-label" for="modernize-mode-light">_#(composer.vs.modernize.mode.light)</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="radio" id="modernize-mode-dark"
+                 name="modernize-mode" value="dark" [checked]="dark" (change)="selectMode(true)">
+          <label class="form-check-label" for="modernize-mode-dark">_#(composer.vs.modernize.mode.dark)</label>
+        </div>
+      </div>
+    </fieldset>
     @if (choice === 'reset') {
       <div class="modernize-reset-details">
         <div class="form-floating">

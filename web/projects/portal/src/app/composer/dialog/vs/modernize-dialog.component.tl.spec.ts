@@ -39,7 +39,7 @@ let checkResponse: any = { exists: false, permissionDenied: "", invalidName: "" 
 
 function baseModel(over: Partial<ModernizeDialogModel> = {}): ModernizeDialogModel {
    return { keepAvailable: true, neverSaved: false, suggestedName: "Sales (modern)", parentId: "",
-      embedsDashboards: false, scriptWarning: null, ...over };
+      embedsDashboards: false, scriptWarning: null, dark: false, ...over };
 }
 
 async function renderDialog(model: ModernizeDialogModel, modified = false) {
@@ -61,6 +61,8 @@ async function renderDialog(model: ModernizeDialogModel, modified = false) {
 
 const keepRadio = () => screen.getByRole("radio", { name: "_#(composer.vs.modernize.keep)" }) as HTMLInputElement;
 const resetRadio = () => screen.getByRole("radio", { name: "_#(composer.vs.modernize.reset)" }) as HTMLInputElement;
+const lightRadio = () => screen.getByRole("radio", { name: "_#(composer.vs.modernize.mode.light)" }) as HTMLInputElement;
+const darkRadio = () => screen.getByRole("radio", { name: "_#(composer.vs.modernize.mode.dark)" }) as HTMLInputElement;
 const saveAs = () => screen.getByLabelText("_#(composer.vs.modernize.saveAs)") as HTMLInputElement;
 const primary = () => document.querySelector(".modal-footer .btn-primary") as HTMLButtonElement;
 
@@ -95,7 +97,34 @@ describe("ModernizeDialogComponent", () => {
       expect(screen.queryByLabelText("_#(composer.vs.modernize.saveAs)")).toBeNull();
       expect(primary().textContent).toContain("_#(composer.vs.modernize.action)");
       fireEvent.click(primary());
-      expect(commits).toEqual([{ choice: "keep" }]);
+      expect(commits).toEqual([{ choice: "keep", dark: false }]);
+   });
+
+   it("preselects dark when the model asks for it", async () => {
+      await renderDialog(baseModel({ dark: true }));
+      expect(darkRadio().checked).toBe(true);
+      expect(lightRadio().checked).toBe(false);
+   });
+
+   it("preselects light when the model does not ask for dark", async () => {
+      await renderDialog(baseModel({ dark: false }));
+      expect(lightRadio().checked).toBe(true);
+      expect(darkRadio().checked).toBe(false);
+   });
+
+   it("emits keep with the mode the author picked", async () => {
+      const { commits } = await renderDialog(baseModel({ dark: true }));
+      fireEvent.click(lightRadio());
+      fireEvent.click(primary());
+      expect(commits).toEqual([{ choice: "keep", dark: false }]);
+   });
+
+   it("emits the copy with the mode the author picked", async () => {
+      const { commits } = await renderDialog(baseModel({ keepAvailable: false, dark: false }));
+      fireEvent.click(darkRadio());
+      await settled();
+      fireEvent.click(primary());
+      expect(commits).toEqual([{ choice: "copy", name: "Sales (modern)", dark: true }]);
    });
 
    it("disables keep and preselects reset when nothing is unmarked", async () => {
@@ -116,7 +145,7 @@ describe("ModernizeDialogComponent", () => {
 
       expect(primary().disabled).toBe(false);
       fireEvent.click(primary());
-      expect(commits).toEqual([{ choice: "copy", name: "Sales (modern)" }]);
+      expect(commits).toEqual([{ choice: "copy", name: "Sales (modern)", dark: false }]);
       expect(checks).toEqual([{ name: "Sales (modern)" }]);
    });
 
@@ -178,7 +207,7 @@ describe("ModernizeDialogComponent", () => {
       await waitFor(() => expect(primary().disabled).toBe(false));
       fireEvent.click(primary());
       fireEvent.click(primary());
-      expect(commits).toEqual([{ choice: "copy", name: "My Copy" }]);
+      expect(commits).toEqual([{ choice: "copy", name: "My Copy", dark: false }]);
    });
 
    it("ignores a slow response for an older name", async () => {

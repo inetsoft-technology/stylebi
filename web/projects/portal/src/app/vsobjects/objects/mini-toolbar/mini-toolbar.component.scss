@@ -192,6 +192,58 @@
   }
 }
 
+// A rich lane's strip: right-aligned, and its buttons stay tab stops, so it is transparent and
+// unclickable at rest rather than hidden. Assembly-hover reveal is in _moving-resize.scss
+.mini-toolbar.mini-toolbar--rich-lane {
+  visibility: visible;
+}
+
+.mini-toolbar--rich-lane .mini-toolbar-container {
+  margin-left: auto;
+  opacity: 0;
+}
+
+.mini-toolbar--rich-lane .mini-toolbar-button-group {
+  pointer-events: none;
+}
+
+// a click on the chart pins the strip open, as hover does
+.mini-toolbar--rich-lane:not(.hidden-mini-toolbar):hover .mini-toolbar-container,
+.mini-toolbar--rich-lane.mini-toolbar--pinned:not(.hidden-mini-toolbar) .mini-toolbar-container,
+.mini-toolbar--rich-lane:not(.hidden-mini-toolbar):has(:focus-visible) .mini-toolbar-container {
+  opacity: 1;
+}
+
+.mini-toolbar--rich-lane:not(.hidden-mini-toolbar):hover .mini-toolbar-button-group,
+.mini-toolbar--rich-lane.mini-toolbar--pinned:not(.hidden-mini-toolbar) .mini-toolbar-button-group,
+.mini-toolbar--rich-lane:not(.hidden-mini-toolbar):has(:focus-visible) .mini-toolbar-button-group {
+  pointer-events: all;
+}
+
+// with a lead the box stays whole; the revealed strip steps left of a row 1 info button
+// (the assembly-hover reveal is in _moving-resize.scss)
+.mini-toolbar--rich-lane:not(.hidden-mini-toolbar):hover,
+.mini-toolbar--rich-lane.mini-toolbar--pinned:not(.hidden-mini-toolbar),
+.mini-toolbar--rich-lane:not(.hidden-mini-toolbar):has(:focus-visible) {
+  padding-right: var(--mini-toolbar-reveal-shift, 0px);
+
+  // the states popover opens from the revealed strip's end, not the lane's
+  .mini-toolbar-states {
+    right: var(--mini-toolbar-reveal-shift, 0px);
+  }
+}
+
+// Steps aside for the info button the pointer is over (set by MiniToolbar.watchStrip), against
+// every reveal here and in _moving-resize.scss. Keyboard focus in the pill keeps it.
+.mini-toolbar--rich-lane.mini-toolbar--info-aside:not(:has(:focus-visible)) .mini-toolbar-container {
+  opacity: 0 !important;
+  transition: opacity 0.15s linear;
+}
+
+.mini-toolbar--rich-lane.mini-toolbar--info-aside:not(:has(:focus-visible)) .mini-toolbar-button-group {
+  pointer-events: none !important;
+}
+
 // The corner pill floats over the assembly with no lane behind it, so it carries a shadow. It has
 // no tone, so it keeps the base pill's fill, border and radius.
 .mini-toolbar--corner .mini-toolbar-container {
@@ -411,6 +463,11 @@
   margin-left: 0;
 }
 
+// a rich lane's revealed pill keeps clear of the marker's backdrop; MiniToolbar.measurePill counts it
+.mini-toolbar--has-leading.mini-toolbar--rich-lane .mini-toolbar-container {
+  margin-left: var(--inet-space-2);
+}
+
 // At rest the strip is transparent, but its resident kebab still took layout width, so the marker
 // floated about a kebab-width in from the card edge. Where the device can hover, the strip leaves
 // the flow at rest (the marker takes the lane's right inset) and rejoins it when revealed, which
@@ -427,6 +484,19 @@
   .mini-toolbar--has-leading.mini-toolbar--anchored:not(.hidden-mini-toolbar):hover .mini-toolbar-container,
   .mini-toolbar--has-leading.mini-toolbar--pinned:not(.hidden-mini-toolbar) .mini-toolbar-container,
   .mini-toolbar--has-leading.mini-toolbar--anchored:not(.hidden-mini-toolbar):has(:focus-visible) .mini-toolbar-container {
+    position: static;
+  }
+
+  // a rich lane's marker takes the same right inset, its pill the same reveals
+  .mini-toolbar--has-leading.mini-toolbar--rich-lane .mini-toolbar-container {
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+
+  .mini-toolbar--has-leading.mini-toolbar--rich-lane:not(.hidden-mini-toolbar):hover .mini-toolbar-container,
+  .mini-toolbar--has-leading.mini-toolbar--rich-lane.mini-toolbar--pinned:not(.hidden-mini-toolbar) .mini-toolbar-container,
+  .mini-toolbar--has-leading.mini-toolbar--rich-lane:not(.hidden-mini-toolbar):has(:focus-visible) .mini-toolbar-container {
     position: static;
   }
 }
@@ -466,6 +536,40 @@
 
 :host-context(.viz-dark) .mini-toolbar-leading .mini-toolbar-leading-item:not(.mini-toolbar-leading-warning) {
   color: var(--inet-viz-text-dark);
+}
+
+// On a rich lane the marker sits over row 1, so it takes the strip's backdrop and button height.
+// Not clipped: the states popover and the focus ring draw outside it.
+.mini-toolbar--rich-lane .mini-toolbar-leading {
+  height: 26px; // the strip's height
+  background-color: var(--inet-shell-surface-default);
+  border: 1px solid var(--inet-default-border-color);
+  border-radius: var(--inet-radius-xl);
+
+  .mini-toolbar-leading-item {
+    height: 100%;
+    border-radius: calc(var(--inet-radius-xl) - 1px);
+
+    // the strip's glyph offset
+    i {
+      position: relative;
+      top: 1px;
+    }
+  }
+
+  // the labelled way back from max mode: the backdrop is its outline
+  .mini-toolbar-chip {
+    height: 100%;
+    margin: 0;
+    border: 0;
+    border-radius: calc(var(--inet-radius-xl) - 1px);
+    background: transparent;
+  }
+}
+
+:host-context(.viz-dark) .mini-toolbar--rich-lane .mini-toolbar-leading {
+  background-color: var(--inet-viz-surface-dark);
+  border-color: var(--inet-viz-hairline-dark);
 }
 
 .mini-toolbar--has-leading .mini-toolbar-bottom {

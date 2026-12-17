@@ -62,9 +62,11 @@ import { anchoredLaneHeight, CORNER_KEBAB_INSET, isAnchoredChromeSuppressed, isA
 import { StripGlyphTone, stripGlyphTone } from "./mini-toolbar/strip-glyph-tone";
 import { NavigationKeys } from "./navigation-keys";
 import { SelectionBaseController } from "./selection/selection-base-controller";
+import { infoButtonBoxes, richLaneToolbarWidth, richTitleContentLeft } from "./title/rich-title-info";
 import { PlaceholderDragElement } from "../../widget/placeholder-drag-element/placeholder-drag-element.component";
 import { MiniToolbar } from "./mini-toolbar/mini-toolbar.component";
 import { MiniToolbarLeadingItem } from "./mini-toolbar/mini-toolbar-leading-item";
+import { EXIT_MAX_MODE_LABEL } from "./mini-toolbar/exit-chip";
 import { AssemblyActionEvent } from "../../common/action/assembly-action-event";
 import {
    ActiveStateModel, clearState, clearStates, stateLabel
@@ -215,6 +217,7 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
    private scale: number;
    private popDimDrew: boolean;
    private renderedObjects = new Map<string, boolean>();
+   private pillWidths = new Map<string, number>();
    private _scrollViewport: ScrollViewportRect;
 
    constructor(public miniToolbarService: MiniToolbarService,
@@ -535,6 +538,11 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
       return this.isKebabResident(object) && !VSObjectContainer.isMaxModeSelection(object);
    }
 
+   // A rich title fills its lane, so the strip keeps the kebab as an ordinary hover action.
+   public hasRichTitleLane(object: VSObjectModel): boolean {
+      return this.isToolbarAnchored(object) && (object as VSChartModel).richTitle != null;
+   }
+
    /**
     * Whether the anchored strip draws this assembly's drill filter and Date Comparison tips, in
     * place of the bare icons the chart or crosstab otherwise draws at its top right. True only
@@ -625,7 +633,7 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
          items.push({
             id: "exit-max-mode", icon: "contract-icon",
             tooltip: "_#(js:Back to dashboard) (Esc)",
-            label: "_#(js:Back to dashboard)",
+            label: EXIT_MAX_MODE_LABEL,
             actionId: VSObjectContainer.MAX_MODE_ACTIONS[object.objectType]
          });
       }
@@ -809,7 +817,10 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
          // Inside the assembly, at the lane's top inset. The inset is the assembly's own card
          // inset — what vs-title already positions against. Centre the fixed-height strip in
          // whatever lane it has.
-         const slack = anchoredLaneHeight(object) - GuiTool.MINI_TOOLBAR_HEIGHT_MODERN;
+         // A rich lane centres it on the first row instead, clear of the rows below.
+         const band = this.hasRichTitleLane(object) ?
+            ((<VSChartModel> object).richTitle.rowHeights?.[0] ?? 0) : anchoredLaneHeight(object);
+         const slack = band - GuiTool.MINI_TOOLBAR_HEIGHT_MODERN;
          const centring = Math.floor(Math.max(0, slack) / 2);
 
          // a shrunk table in bottom tabs draws its card below objectFormat.top
@@ -874,10 +885,45 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
     * auto absorbs to right-align. The host is pointer-events: none and .mini-toolbar-bottom is
     * transparent and pointer-events: none too, so a lane-wide box adds no hit target over the plot.
     * A shrunk table's card is narrower than its design width; realWidth carries it.
+    * On a rich lane the box ends left of an info button on row 1 that the pill would cover,
+    * unless the title keeps a lead clear for the marker: the box then stays whole, so the marker
+    * rests there, and only the revealed strip steps aside (getRevealShift).
     */
    public getAnchoredToolbarWidth(object: VSObjectModel): number {
+      const box = this.getAnchoredBox(object);
+      return box.lead ? box.lane : box.width;
+   }
+
+   /**
+    * How far a rich lane's revealed strip steps left of the lane's end to clear a row 1 info
+    * button, when the title keeps a lead clear for the marker at rest; 0 otherwise.
+    */
+   public getRevealShift(object: VSObjectModel): number {
+      const box = this.getAnchoredBox(object);
+      return box.lead ? box.lane - box.width : 0;
+   }
+
+   private getAnchoredBox(object: VSObjectModel): { lane: number, width: number, lead: boolean } {
       const inset = VSObjectContainer.getLaneInset(object);
-      return (object.realWidth || object.objectFormat.width) - inset.left - inset.right;
+      const lane = (object.realWidth || object.objectFormat.width) - inset.left - inset.right;
+      const pill = this.pillWidths.get(object.absoluteName);
+
+      if(pill > 0 && this.hasRichTitleLane(object)) {
+         const chart = <VSChartModel> object;
+         const width = richLaneToolbarWidth(lane, pill, infoButtonBoxes(chart.richTitle),
+                                            richTitleContentLeft(chart.titleFormat));
+         return { lane, width, lead: chart.richTitle.lead > 0 };
+      }
+
+      return { lane, width: lane, lead: false };
+   }
+
+   // the measured width of a rich lane's pill
+   setPillWidth(object: VSObjectModel, width: number): void {
+      if(this.pillWidths.get(object.absoluteName) !== width) {
+         this.pillWidths.set(object.absoluteName, width);
+         this.changeDetectorRef.detectChanges();
+      }
    }
 
    /**

@@ -327,20 +327,27 @@ describe("VSPane — processSetViewsheetInfoCommand", () => {
       return { mocks, comp };
    };
 
-   it("sends the modernize event for keep", async () => {
-      const { mocks } = await openWith({ choice: "keep" });
+   it("sends the modernize event for keep with the chosen mode", async () => {
+      const { mocks } = await openWith({ choice: "keep", dark: true });
 
       await vi.waitFor(() => expect(mocks.vsClient.sendEvent).toHaveBeenCalledWith(
-         "/events/composer/viewsheet/modernize"));
+         "/events/composer/viewsheet/modernize", { dark: true }));
       expect(mocks.modelService.getModel).toHaveBeenCalledWith(
          "../api/composer/vs/modernize-dialog-model/" + Tool.byteEncode("rt 1"));
    });
 
-   it("sends the copy event with the name", async () => {
-      const { mocks } = await openWith({ choice: "copy", name: "S (modern)" });
+   it("sends the modernize event for keep with light", async () => {
+      const { mocks } = await openWith({ choice: "keep", dark: false });
 
       await vi.waitFor(() => expect(mocks.vsClient.sendEvent).toHaveBeenCalledWith(
-         "/events/composer/viewsheet/modernize-copy", { name: "S (modern)" }));
+         "/events/composer/viewsheet/modernize", { dark: false }));
+   });
+
+   it("sends the copy event with the name and the chosen mode", async () => {
+      const { mocks } = await openWith({ choice: "copy", name: "S (modern)", dark: false });
+
+      await vi.waitFor(() => expect(mocks.vsClient.sendEvent).toHaveBeenCalledWith(
+         "/events/composer/viewsheet/modernize-copy", { name: "S (modern)", dark: false }));
    });
 
    it("sends nothing when the dialog is cancelled", async () => {
@@ -353,7 +360,7 @@ describe("VSPane — processSetViewsheetInfoCommand", () => {
       await Promise.resolve();
 
       expect(mocks.vsClient.sendEvent).not.toHaveBeenCalledWith(
-         "/events/composer/viewsheet/modernize");
+         "/events/composer/viewsheet/modernize", expect.anything());
    });
 
    it("opens only one dialog when pressed twice before the model arrives", async () => {
@@ -456,7 +463,7 @@ describe("VSPane — processSetViewsheetInfoCommand", () => {
       comp.vs.modernizeAvailable = true;
       comp.vs.newSheet = true;
 
-      comp.modernize();
+      comp.modernize(false);
 
       const entry = comp.menuActions
          .reduce((all, group) => all.concat(group.actions), [])

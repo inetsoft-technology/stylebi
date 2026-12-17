@@ -1,0 +1,128 @@
+/*!
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+:host {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+.rich-title-dialog-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 0.75rem;
+}
+
+.rich-title-preview-section {
+  flex: 0 0 auto;
+}
+
+.rich-title-preview-header {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 0.25rem;
+}
+
+.rich-title-preview-scroll {
+  overflow-x: auto;
+  min-height: 1rem;
+}
+
+.rich-title-preview-box {
+  position: relative;
+  flex: 0 0 auto;
+  overflow: hidden;
+}
+
+.rich-title-preview-error,
+.rich-title-preview-note {
+  margin-top: 0.25rem;
+}
+
+.rich-title-panes {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 1rem;
+  border-top: 1px solid var(--bs-border-color, #dee2e6);
+  padding-top: 0.75rem;
+}
+
+.rich-title-structure,
+.rich-title-detail {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: auto;
+}
+
+// no gutter: the row's negative margins would scroll the pane sideways
+:host ::ng-deep .rich-title-detail font-pane .row {
+  --bs-gutter-x: 0;
+}
+
+.rich-title-section-label {
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+
+.rich-title-rows-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 0.75rem;
+}
+
+.rich-title-chips,
+.rich-title-run-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-top: 0.25rem;
+}
+
+.rich-title-column-editor {
+  margin-top: 0.5rem;
+}
+
+.rich-title-row-header,
+.rich-title-run-entry {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rich-title-row-header {
+  font-weight: 600;
+  padding: 0.125rem 0.25rem;
+}
+
+.rich-title-run-entry {
+  padding: 0.125rem 0.25rem 0.125rem 1rem;
+}
+
+.rich-title-row-header.selected,
+.rich-title-run-entry.selected {
+  background: var(--bs-primary-bg-subtle, #cfe2ff);
+}

@@ -579,6 +579,17 @@ public final class VSUtil {
     * Get content size.
     */
    public static Dimension getContentSize(FloatableVSAssembly chart, Dimension maxsize) {
+      return getContentSize(chart, maxsize, false);
+   }
+
+   /**
+    * Get content size.
+    * @param export true to take off the title lane an export draws, which leaves out info
+    *               symbols, and the info footnote band.
+    */
+   public static Dimension getContentSize(FloatableVSAssembly chart, Dimension maxsize,
+                                          boolean export)
+   {
       VSAssemblyInfo cinfo = chart.getVSAssemblyInfo();
       Viewsheet vs = chart.getViewsheet();
       int width, height;
@@ -598,6 +609,10 @@ public final class VSUtil {
          height = size.height;
       }
 
+      // the size the title band and the footnote are drawn at, before the borders come off
+      int drawnWidth = width;
+      int drawnHeight = height;
+
       VSCompositeFormat format = cinfo.getFormat();
 
       if(format != null && format.getBorders() != null) {
@@ -608,8 +623,18 @@ public final class VSUtil {
          height -= Common.getLineWidth(borders.bottom);
       }
 
-      if(((ChartVSAssemblyInfo) cinfo).isTitleVisible()) {
-         height -= ((ChartVSAssemblyInfo) cinfo).getTitleHeight();
+      ChartVSAssemblyInfo chartInfo = (ChartVSAssemblyInfo) cinfo;
+
+      if(chartInfo.isTitleVisible()) {
+         // the enlarged chart's own size: its title keeps its rows clear of the way back
+         boolean maxMode = !export && maxsize != null && maxsize.equals(chartInfo.getMaxSize());
+         height -= maxMode ? chartInfo.getMaxModeTitleHeight() :
+            chartInfo.getTitleHeight(drawnWidth, export);
+      }
+
+      // an export draws the info footnote under the plot
+      if(export) {
+         height -= ((ChartVSAssemblyInfo) cinfo).getFootnoteBand(drawnWidth, drawnHeight);
       }
 
       return new Dimension(width, height);

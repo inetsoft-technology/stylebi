@@ -18,6 +18,8 @@
 package inetsoft.web.composer.model.vs;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import inetsoft.web.composer.vs.richtitle.RichTitleDraft;
 
 import java.io.Serializable;
 
@@ -39,6 +41,56 @@ public class TitlePropPaneModel implements Serializable {
       this.title = title;
    }
 
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public RichTitleDraft getRichTitle() {
+      return richTitle;
+   }
+
+   public void setRichTitle(RichTitleDraft richTitle) {
+      this.richTitle = richTitle;
+   }
+
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public Boolean getRichTitleMarked() {
+      return richTitleMarked;
+   }
+
+   public void setRichTitleMarked(Boolean richTitleMarked) {
+      this.richTitleMarked = richTitleMarked;
+   }
+
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public String getFlatTitle() {
+      return flatTitle;
+   }
+
+   public void setFlatTitle(String flatTitle) {
+      this.flatTitle = flatTitle;
+   }
+
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public Boolean getHideColorLegend() {
+      return hideColorLegend;
+   }
+
+   public void setHideColorLegend(Boolean hideColorLegend) {
+      this.hideColorLegend = hideColorLegend;
+   }
+
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public Boolean getScriptSetsTitle() {
+      return scriptSetsTitle;
+   }
+
+   public void setScriptSetsTitle(Boolean scriptSetsTitle) {
+      this.scriptSetsTitle = scriptSetsTitle;
+   }
+
    private boolean visible;
+   private Boolean scriptSetsTitle;
    private String title;
+   private RichTitleDraft richTitle;
+   private Boolean richTitleMarked;
+   private String flatTitle;
+   private Boolean hideColorLegend;
 }

@@ -138,7 +138,7 @@ class ModernCopyOriginalUnchangedTest {
 
    @Test
    void aCreatedCopyLeavesTheOriginalByteIdentical() throws Exception {
-      service.createModernCopy(runtimeId, copyName(), principal, dispatcher(), LINK);
+      service.createModernCopy(runtimeId, copyName(), null, principal, dispatcher(), LINK);
 
       AssetEntry copy = runtime().getEntry();
       created.add(copy);
@@ -154,7 +154,7 @@ class ModernCopyOriginalUnchangedTest {
    void unsavedChangesGoIntoTheCopyAndNotTheOriginal() throws Exception {
       addUnsavedChange();
 
-      service.createModernCopy(runtimeId, copyName(), principal, dispatcher(), LINK);
+      service.createModernCopy(runtimeId, copyName(), null, principal, dispatcher(), LINK);
 
       AssetEntry copy = runtime().getEntry();
       created.add(copy);
@@ -172,7 +172,7 @@ class ModernCopyOriginalUnchangedTest {
       }).when(saveService).saveViewsheet(anyString(), any(), any(), any(), any());
 
       assertThrows(IllegalStateException.class, () ->
-         service.createModernCopy(runtimeId, copyName(), principal, dispatcher(), LINK));
+         service.createModernCopy(runtimeId, copyName(), null, principal, dispatcher(), LINK));
 
       assertRolledBack();
    }
@@ -184,14 +184,14 @@ class ModernCopyOriginalUnchangedTest {
       try(MockedStatic<VizModernizeUtil> util =
              mockStatic(VizModernizeUtil.class, CALLS_REAL_METHODS))
       {
-         util.when(() -> VizModernizeUtil.resetToModern(any(), any()))
+         util.when(() -> VizModernizeUtil.resetToModern(any(), any(), any()))
             .thenAnswer(i -> {
                created.add(runtime().getEntry());
                throw new IllegalStateException("forced");
             });
 
          assertThrows(IllegalStateException.class, () ->
-            service.createModernCopy(runtimeId, copyName(), principal, dispatcher(), LINK));
+            service.createModernCopy(runtimeId, copyName(), null, principal, dispatcher(), LINK));
       }
 
       assertRolledBack();
@@ -207,7 +207,7 @@ class ModernCopyOriginalUnchangedTest {
       }).when(composerService).saveViewsheet(anyString(), any(), any(), any(), any());
 
       assertThrows(IllegalStateException.class, () ->
-         service.createModernCopy(runtimeId, copyName(), principal, dispatcher(), LINK));
+         service.createModernCopy(runtimeId, copyName(), null, principal, dispatcher(), LINK));
 
       assertRolledBack();
    }
@@ -220,7 +220,7 @@ class ModernCopyOriginalUnchangedTest {
                            any());
 
       assertThrows(IllegalStateException.class, () ->
-         service.createModernCopy(runtimeId, copyName(), principal, dispatcher(), LINK));
+         service.createModernCopy(runtimeId, copyName(), null, principal, dispatcher(), LINK));
 
       AssetEntry copy = runtime().getEntry();
       created.add(copy);

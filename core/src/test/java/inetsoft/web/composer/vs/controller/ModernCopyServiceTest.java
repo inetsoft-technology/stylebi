@@ -149,7 +149,7 @@ class ModernCopyServiceTest {
 
    @Test
    void createsTheCopyInOrder() throws Exception {
-      service.createModernCopy("rid", "  Sales (modern) ", principal, dispatcher, "uri");
+      service.createModernCopy("rid", "  Sales (modern) ", null, principal, dispatcher, "uri");
 
       InOrder order = inOrder(dialogService, saveDialogService, assetRepository, composerService,
                               coreLifecycleService);
@@ -187,8 +187,30 @@ class ModernCopyServiceTest {
    }
 
    @Test
+   void theCopyTakesTheChosenLightMarkInADarkOrg() throws Exception {
+      SreeEnv.setProperty("viewsheet.darkMode", "true");
+
+      service.createModernCopy("rid", "Sales (modern)", false, principal, dispatcher, "uri");
+
+      assertEquals(VizMark.MODERN_LIGHT, viewsheet.getVSAssemblyInfo().getVizMark());
+      assertEquals(VizMark.MODERN_LIGHT, info("Text1").getVizMark());
+      assertEquals(VizMark.MODERN_LIGHT, savedMark, "the second save writes the chosen mark");
+   }
+
+   @Test
+   void theCopyTakesTheChosenDarkMarkOverTheSheetsOwn() throws Exception {
+      viewsheet.getVSAssemblyInfo().setVizMark(VizMark.MODERN_LIGHT);
+
+      service.createModernCopy("rid", "Sales (modern)", true, principal, dispatcher, "uri");
+
+      assertEquals(VizMark.MODERN_DARK, viewsheet.getVSAssemblyInfo().getVizMark());
+      assertEquals(VizMark.MODERN_DARK, info("Text1").getVizMark());
+      assertEquals(VizMark.MODERN_DARK, savedMark);
+   }
+
+   @Test
    void onlyOneSaveCommandReachesTheClientAfterTheCopyIsDone() throws Exception {
-      service.createModernCopy("rid", "Sales (modern)", principal, dispatcher, "uri");
+      service.createModernCopy("rid", "Sales (modern)", null, principal, dispatcher, "uri");
 
       List<SaveSheetCommand> saves = commands(SaveSheetCommand.class);
       assertEquals(1, saves.size(), "the saves' own save commands are withheld");
@@ -205,7 +227,7 @@ class ModernCopyServiceTest {
 
    @Test
    void theCopySaveCommandIsQuietSoTheCreatedMessageIsTheOnlyNotification() throws Exception {
-      service.createModernCopy("rid", "Sales (modern)", principal, dispatcher, "uri");
+      service.createModernCopy("rid", "Sales (modern)", null, principal, dispatcher, "uri");
 
       List<SaveSheetCommand> saves = commands(SaveSheetCommand.class);
       assertEquals(1, saves.size());
@@ -214,7 +236,7 @@ class ModernCopyServiceTest {
 
    @Test
    void theCopyListsUnderItsTypedName() throws Exception {
-      service.createModernCopy("rid", "Sales (modern)", principal, dispatcher, "uri");
+      service.createModernCopy("rid", "Sales (modern)", null, principal, dispatcher, "uri");
 
       ArgumentCaptor<SaveViewsheetDialogModel> model =
          ArgumentCaptor.forClass(SaveViewsheetDialogModel.class);
@@ -231,7 +253,7 @@ class ModernCopyServiceTest {
          any(), any(), any(), any(), anyBoolean(), anyBoolean(), anyBoolean(), any());
 
       assertSame(failure, assertThrows(IllegalStateException.class, () ->
-         service.createModernCopy("rid", "Sales (modern)", principal, dispatcher, "uri")));
+         service.createModernCopy("rid", "Sales (modern)", null, principal, dispatcher, "uri")));
 
       verify(assetRepository, never()).removeSheet(any(), any(), anyBoolean());
       assertEquals("Folder/Sales (modern)", currentEntry.getPath());
@@ -245,7 +267,7 @@ class ModernCopyServiceTest {
 
    @Test
    void theCopyKeepsNoBookmarksOfTheOriginal() throws Exception {
-      service.createModernCopy("rid", "Sales (modern)", principal, dispatcher, "uri");
+      service.createModernCopy("rid", "Sales (modern)", null, principal, dispatcher, "uri");
 
       InOrder order = inOrder(saveDialogService, assetRepository, composerService);
       order.verify(saveDialogService).saveViewsheet(anyString(), any(), any(), any(), any());
@@ -256,7 +278,7 @@ class ModernCopyServiceTest {
 
    @Test
    void theResetIsOneUndoStepAndTheCopysSavePoint() throws Exception {
-      service.createModernCopy("rid", "Sales (modern)", principal, dispatcher, "uri");
+      service.createModernCopy("rid", "Sales (modern)", null, principal, dispatcher, "uri");
 
       verify(rvs, times(1)).addCheckpoint(any(AbstractSheet.class));
       assertEquals(4, current);
@@ -274,7 +296,7 @@ class ModernCopyServiceTest {
       text2.setScript("Text1.foreground = [255,0,0];");
       text2.setScriptEnabled(true);
 
-      service.createModernCopy("rid", "Sales (modern)", principal, dispatcher, "uri");
+      service.createModernCopy("rid", "Sales (modern)", null, principal, dispatcher, "uri");
 
       MessageCommand message = lastMessage();
       assertEquals(MessageCommand.Type.INFO, message.getType());
@@ -287,7 +309,7 @@ class ModernCopyServiceTest {
    void aDashboardScriptWithoutATargetStillWarns() throws Exception {
       viewsheet.getViewsheetInfo().setOnInit("Missing1.foreground = [255,0,0];");
 
-      service.createModernCopy("rid", "Sales (modern)", principal, dispatcher, "uri");
+      service.createModernCopy("rid", "Sales (modern)", null, principal, dispatcher, "uri");
 
       MessageCommand message = lastMessage();
       assertEquals(MessageCommand.Type.INFO, message.getType());
@@ -303,7 +325,7 @@ class ModernCopyServiceTest {
       text2.setScriptEnabled(true);
       viewsheet.getViewsheetInfo().setOnInit("Missing1.foreground = [255,0,0];");
 
-      service.createModernCopy("rid", "Sales (modern)", principal, dispatcher, "uri");
+      service.createModernCopy("rid", "Sales (modern)", null, principal, dispatcher, "uri");
 
       MessageCommand message = lastMessage();
       assertEquals(MessageCommand.Type.INFO, message.getType());
@@ -319,7 +341,7 @@ class ModernCopyServiceTest {
                         .alreadyExists("exists").permissionDenied("").build());
 
       MessageException ex = assertThrows(MessageException.class, () ->
-         service.createModernCopy("rid", "Sales", principal, dispatcher, "uri"));
+         service.createModernCopy("rid", "Sales", null, principal, dispatcher, "uri"));
 
       assertEquals("A dashboard with this name already exists.", ex.getMessage());
       assertNothingSaved();
@@ -332,7 +354,7 @@ class ModernCopyServiceTest {
                         .permissionDenied("denied").build());
 
       MessageException ex = assertThrows(MessageException.class, () ->
-         service.createModernCopy("rid", "Sales (modern)", principal, dispatcher, "uri"));
+         service.createModernCopy("rid", "Sales (modern)", null, principal, dispatcher, "uri"));
 
       assertEquals("denied", ex.getMessage());
       assertNothingSaved();
@@ -348,7 +370,7 @@ class ModernCopyServiceTest {
       }).when(saveDialogService).saveViewsheet(anyString(), any(), any(), any(), any());
 
       assertThrows(MessageException.class, () ->
-         service.createModernCopy("rid", "Sales (modern)", principal, dispatcher, "uri"));
+         service.createModernCopy("rid", "Sales (modern)", null, principal, dispatcher, "uri"));
 
       verify(assetRepository, never()).removeSheet(any(), any(), anyBoolean());
       verify(composerService, never()).saveViewsheet(anyString(), any(), any(), any(), any());
@@ -368,7 +390,7 @@ class ModernCopyServiceTest {
          .saveViewsheet(anyString(), any(), any(), any(), any());
 
       RuntimeException thrown = assertThrows(RuntimeException.class, () ->
-         service.createModernCopy("rid", "Sales (modern)", principal, dispatcher, "uri"));
+         service.createModernCopy("rid", "Sales (modern)", null, principal, dispatcher, "uri"));
 
       assertSame(failure, thrown);
       AssetEntry copy = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
@@ -386,7 +408,7 @@ class ModernCopyServiceTest {
          .when(assetRepository).removeSheet(any(), any(), anyBoolean());
 
       RuntimeException thrown = assertThrows(RuntimeException.class, () ->
-         service.createModernCopy("rid", "Sales (modern)", principal, dispatcher, "uri"));
+         service.createModernCopy("rid", "Sales (modern)", null, principal, dispatcher, "uri"));
 
       assertSame(failure, thrown);
       assertRestored();
@@ -398,7 +420,7 @@ class ModernCopyServiceTest {
          .when(assetRepository).clearVSBookmark(any());
 
       assertThrows(IllegalStateException.class, () ->
-         service.createModernCopy("rid", "Sales (modern)", principal, dispatcher, "uri"));
+         service.createModernCopy("rid", "Sales (modern)", null, principal, dispatcher, "uri"));
 
       verify(assetRepository).removeSheet(argThat(e -> !original.equals(e)), eq(principal),
                                           eq(true));
@@ -413,7 +435,7 @@ class ModernCopyServiceTest {
          .saveViewsheet(anyString(), any(), any(), any(), any());
 
       assertThrows(RuntimeException.class, () ->
-         service.createModernCopy("rid", "Sales (modern)", principal, dispatcher, "uri"));
+         service.createModernCopy("rid", "Sales (modern)", null, principal, dispatcher, "uri"));
 
       verify(assetRepository).removeSheet(argThat(e -> !original.equals(e)), eq(principal),
                                           eq(true));
@@ -433,7 +455,7 @@ class ModernCopyServiceTest {
       }).when(saveDialogService).saveViewsheet(anyString(), any(), any(), any(), any());
 
       assertSame(failure, assertThrows(IllegalStateException.class, () ->
-         service.createModernCopy("rid", "Sales (modern)", principal, dispatcher, "uri")));
+         service.createModernCopy("rid", "Sales (modern)", null, principal, dispatcher, "uri")));
 
       AssetEntry copy = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
                                        "Folder/Sales (modern)", null);
@@ -449,7 +471,7 @@ class ModernCopyServiceTest {
       currentSheet = uncloneable;
 
       MessageException ex = assertThrows(MessageException.class, () ->
-         service.createModernCopy("rid", "Sales (modern)", principal, dispatcher, "uri"));
+         service.createModernCopy("rid", "Sales (modern)", null, principal, dispatcher, "uri"));
 
       assertEquals("An unexpected error has occurred.", ex.getMessage());
       verify(saveDialogService, never()).getSaveViewsheetInfo(anyString(), any());
@@ -467,7 +489,7 @@ class ModernCopyServiceTest {
       doNothing().when(saveDialogService).saveViewsheet(anyString(), any(), any(), any(), any());
 
       assertThrows(IllegalStateException.class, () ->
-         service.createModernCopy("rid", "Sales (modern)", principal, dispatcher, "uri"));
+         service.createModernCopy("rid", "Sales (modern)", null, principal, dispatcher, "uri"));
 
       verify(composerService, never()).saveViewsheet(anyString(), any(), any(), any(), any());
       verify(assetRepository, never()).removeSheet(any(), any(), anyBoolean());
@@ -478,20 +500,20 @@ class ModernCopyServiceTest {
    @Test
    void bannedCharactersAreRefusedServerSide() throws Exception {
       MessageException ex = assertThrows(MessageException.class, () ->
-         service.createModernCopy("rid", "a/b", principal, dispatcher, "uri"));
+         service.createModernCopy("rid", "a/b", null, principal, dispatcher, "uri"));
       assertNotNull(ex.getMessage());
       assertNothingSaved();
 
       assertThrows(MessageException.class, () ->
-         service.createModernCopy("rid", " \u0007 ", principal, dispatcher, "uri"));
+         service.createModernCopy("rid", " \u0007 ", null, principal, dispatcher, "uri"));
       assertThrows(MessageException.class, () ->
-         service.createModernCopy("rid", null, principal, dispatcher, "uri"));
+         service.createModernCopy("rid", null, null, principal, dispatcher, "uri"));
       assertNothingSaved();
    }
 
    @Test
    void controlCharactersAreDroppedBeforeTheNameIsChecked() throws Exception {
-      service.createModernCopy("rid", "Sales\u0007 (modern)", principal, dispatcher, "uri");
+      service.createModernCopy("rid", "Sales\u0007 (modern)", null, principal, dispatcher, "uri");
 
       verify(dialogService).checkName(
          eq("rid"), argThat(r -> "Sales (modern)".equals(r.getName())), eq(principal));
@@ -502,14 +524,14 @@ class ModernCopyServiceTest {
    void refusedWithTheGateOffOrANeverSavedSheet() throws Exception {
       SreeEnv.setProperty("viewsheet.modernVisualization", "false");
       assertThrows(MessageException.class, () ->
-         service.createModernCopy("rid", "Sales (modern)", principal, dispatcher, "uri"));
+         service.createModernCopy("rid", "Sales (modern)", null, principal, dispatcher, "uri"));
       assertNothingSaved();
 
       SreeEnv.setProperty("viewsheet.modernVisualization", "true");
       currentEntry = new AssetEntry(AssetRepository.TEMPORARY_SCOPE, AssetEntry.Type.VIEWSHEET,
                                     "Untitled", null);
       MessageException ex = assertThrows(MessageException.class, () ->
-         service.createModernCopy("rid", "Sales (modern)", principal, dispatcher, "uri"));
+         service.createModernCopy("rid", "Sales (modern)", null, principal, dispatcher, "uri"));
       assertEquals("Save the dashboard first.", ex.getMessage());
       assertNothingSaved();
    }

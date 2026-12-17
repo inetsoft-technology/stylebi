@@ -1,0 +1,522 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+import { NgTemplateOutlet } from "@angular/common";
+import {
+   afterNextRender, Component, ElementRef, EventEmitter, Injector, Input, Output, ViewChild
+} from "@angular/core";
+import { NgbModal, NgbModalOptions } from "@ng-bootstrap/ng-bootstrap";
+import { FontInfo, FormatInfoModel } from "../../../common/data/format-info-model";
+import { FormulaType } from "../../../common/data/formula-type";
+import { ComponentTool } from "../../../common/util/component-tool";
+import { FormattingPane } from "../../../format/objects/formatting-pane.component";
+import { DynamicComboBox } from "../../../widget/dynamic-combo-box/dynamic-combo-box.component";
+import { ScriptPaneTreeModel } from "../../../widget/dialog/script-pane/script-pane-tree-model";
+import { FontPane } from "../../../widget/font-pane/font-pane.component";
+import {
+   FormulaEditorDialog
+} from "../../../widget/formula-editor/formula-editor-dialog.component";
+import {
+   RichTitleCellDraft, RichTitleDraft, RichTitleFinding, RichTitlePolarity, RichTitleRunDraft,
+   RichTitleRunType, RichTitleSeriesOption, RichTitleShape, RichTitleTextValue, RichTitleTone
+} from "./rich-title-draft";
+import {
+   findingText, PointerNote, pointerNote, pointerText, TrapKind, trapNotes, trapText
+} from "./rich-title-checks";
+import {
+   driverFieldShown, driverUsers, hideLabel, isUneditedPair, replaceWithPair, setPolarity,
+   showsLeadingDriver, useDirectionSymbol
+} from "./rich-title-rule-ops";
+import {
+   capMessage, convertRun, coveringCell, insertSeriesDot, isInfoSymbol, isSeriesColor,
+   moveRunToColumn, RICH_TITLE_CAPS, showsSeriesDot, spansFillColumn
+} from "./rich-title-draft-ops";
+import { BadgeColors, RichTitleBadgeColorField } from "./rich-title-badge-color-field.component";
+import {
+   cellInk, RichTitleColorField, shownColor
+} from "./rich-title-color-field.component";
+
+const FORMAT_TYPE = "inetsoft.web.adhoc.model.FormatInfoModel";
+
+export const SHAPES: { value: RichTitleShape, label: string }[] = [
+   { value: "AUTO", label: "_#(js:Auto)" },
+   { value: "UP", label: "_#(js:richTitle.shape.up)" },
+   { value: "DOWN", label: "_#(js:richTitle.shape.down)" },
+   { value: "FLAT", label: "_#(js:Flat)" },
+   { value: "DOT", label: "_#(js:Dot)" },
+   { value: "INFO", label: "_#(js:Info)" }
+];
+
+// an info symbol never leads a badge
+const LEADING_SHAPES = SHAPES.filter(s => s.value !== "INFO");
+
+export interface RunColumnOption {
+   index: number;
+   label: string;
+   disabled: boolean;
+}
+
+@Component({
+   selector: "rich-title-run-pane",
+   templateUrl: "rich-title-run-pane.component.html",
+   styleUrls: [
+      "rich-title-warning-line.scss", "rich-title-groups.scss", "rich-title-run-pane.component.scss"
+   ],
+   imports: [
+      DynamicComboBox, FontPane, FormattingPane, NgTemplateOutlet, RichTitleColorField,
+      RichTitleBadgeColorField
+   ]
+})
+export class RichTitleRunPane {
+   @Input() draft: RichTitleDraft;
+   @Input() cell: RichTitleCellDraft;
+   private _run: RichTitleRunDraft;
+
+   @Input() set run(run: RichTitleRunDraft) {
+      // an opened Driver closes once another run is selected
+      if(run !== this._run) {
+         this.driverOpenedFor = null;
+      }
+
+      this._run = run;
+   }
+
+   get run(): RichTitleRunDraft {
+      return this._run;
+   }
+
+   @Input() vsId: string;
+   @Input() variableValues: string[] = [];
+   @Input() scriptTreeModel: ScriptPaneTreeModel = null;
+   readonly shapes = SHAPES;
+   readonly leadingShapes = LEADING_SHAPES;
+   @Input() tones: RichTitleTone[] = [];
+   @Input() dark: boolean = false;
+   @Input() series: RichTitleSeriesOption[] = null;
+   // what a run without a box text colour draws, as #rrggbb
+   @Input() titleInk: string | null = null;
+   @Input() findings: RichTitleFinding[] = [];
+   @Input() textValues: RichTitleTextValue[] = [];
+   @Input() objectId: string;
+   @Output() changed = new EventEmitter<void>();
+   @Output() selectRun = new EventEmitter<{ run: RichTitleRunDraft, focus: boolean }>();
+   readonly findingText = findingText;
+   readonly pointerText = pointerText;
+   readonly trapText = trapText;
+   // the expression field whose Text value list is open
+   openMenu: string = null;
+   tipsOpen = false;
+   // the field whose link row was last used to open or close the tips
+   private tipsField: string = null;
+   // the text run whose Driver field was opened by hand
+   driverOpenedFor: RichTitleRunDraft | null = null;
+
+   get tipsHost(): string | null {
+      const shown: string[] = [];
+
+      if(this.run.type !== "symbol") {
+         shown.push("value");
+      }
+
+      if(this.run.type === "badge" && showsLeadingDriver(this.run)) {
+         shown.push("leadingDriver");
+      }
+
+      if(this.driverShown) {
+         shown.push("driver");
+      }
+
+      return shown.includes(this.tipsField) ? this.tipsField : shown[0] || null;
+   }
+
+   get driverShown(): boolean {
+      return driverFieldShown(this.run, this.driverOpenedFor === this.run);
+   }
+
+   get driverUsersText(): string {
+      const users = driverUsers(this.run);
+
+      if(users.length > 0) {
+         return "_#(js:Used by:) " + users.join(", ");
+      }
+
+      // a text run has no Auto symbol to read it
+      return this.run.type === "text" ?
+         "_#(js:Highlight rules and Hide when missing read this number.)" :
+         "_#(js:Highlight rules, Hide when missing and Auto symbols read this number.)";
+   }
+
+   get hideText(): string {
+      return hideLabel(this.run);
+   }
+
+   get polarityNote(): boolean {
+      return isUneditedPair(this.run);
+   }
+
+   openDriver(): void {
+      this.driverOpenedFor = this.run;
+      // the button goes with its line, so the field it reveals takes focus
+      afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>(
+         "#rich-title-driver input")?.focus(), { injector: this.injector });
+   }
+
+   toggleTips(field: string): void {
+      this.tipsField = field;
+      this.tipsOpen = !this.tipsOpen;
+   }
+   @ViewChild("valueBox") valueBox: DynamicComboBox;
+   @ViewChild("driverBox") driverBox: DynamicComboBox;
+   readonly showsLeadingDriver = showsLeadingDriver;
+   // the run whose dot the cap refused
+   private dotBlocked: RichTitleRunDraft = null;
+
+   constructor(private modalService: NgbModal, private host: ElementRef<HTMLElement>,
+               private injector: Injector)
+   {
+   }
+
+   get isInfo(): boolean {
+      return isInfoSymbol(this.run);
+   }
+
+   // what Inherit draws: muted for an info symbol, else the box's text colour or the title's
+   get inheritedInk(): string | null {
+      return this.isInfo ? shownColor("tone:muted", this.tones, this.dark, "text") :
+         cellInk(this.cell, this.tones, this.dark, this.titleInk);
+   }
+
+   // what an empty Driver does to a symbol: no value to fall back on, only a bound series
+   get driverNote(): string | null {
+      if(this.run.type !== "symbol") {
+         return null;
+      }
+
+      return this.run.hideWhenEmpty && !isSeriesColor(this.run.foreground) ?
+         "_#(js:Empty hides the symbol.)" : "_#(js:Empty means no change.)";
+   }
+
+   // a value run shrinks only where a Fill column gives way
+   get valueRunApplies(): boolean {
+      return spansFillColumn(this.draft, this.cell);
+   }
+
+   get showsAddDot(): boolean {
+      return showsSeriesDot(this.cell, this.run);
+   }
+
+   get dotCapNote(): string | null {
+      const full = !!this.cell && this.cell.runs.length >= RICH_TITLE_CAPS.runsPerCell;
+      return full && !!this.dotBlocked && this.dotBlocked === this.run ?
+         capMessage("runs") : null;
+   }
+
+   get pointer(): PointerNote | null {
+      return pointerNote(this.cell, this.run);
+   }
+
+   get capText(): string {
+      return capMessage("runs");
+   }
+
+   pointerButton(note: PointerNote): string {
+      switch(note.action) {
+      case "leading":
+         return "_#(js:Use as leading symbol)";
+      case "auto":
+         return "+ _#(js:Auto symbol before it)";
+      default:
+         return note.up ? "_#(js:Use the Up symbol)" : "_#(js:Use the Down symbol)";
+      }
+   }
+
+   trapKinds(expression: string | null): TrapKind[] {
+      return trapNotes(expression);
+   }
+
+   fieldFindings(field: string): RichTitleFinding[] {
+      return (this.findings || []).filter(f => f.field === field && !f.rule);
+   }
+
+   fixPointer(): void {
+      const next = useDirectionSymbol(this.draft, this.cell, this.run);
+
+      if(next) {
+         this.changed.emit();
+         // the button goes with its note, so the selected run's field takes focus
+         this.selectRun.emit({ run: next, focus: true });
+      }
+   }
+
+   toggleMenu(field: string): void {
+      this.openMenu = this.openMenu === field ? null : field;
+   }
+
+   useTextValue(field: "value" | "driver" | "leadingDriver", name: string): void {
+      const expression = "=" + name + ".value";
+      this.openMenu = null;
+
+      if(field === "value") {
+         this.setValue(expression);
+      }
+      else if(field === "driver") {
+         this.setDriver(expression);
+      }
+      else {
+         this.setLeadingDriver(expression);
+      }
+
+      // the picked item goes with the menu, so focus returns to the field's toggle
+      afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>(
+         `.rich-title-text-values-link[data-field="${field}"]`)?.focus(),
+         { injector: this.injector });
+   }
+
+   addDot(): void {
+      if(insertSeriesDot(this.draft, this.cell, this.run)) {
+         this.dotBlocked = null;
+         this.changed.emit();
+      }
+      else {
+         this.dotBlocked = this.run;
+      }
+   }
+
+   setTooltip(text: string): void {
+      this.run.tooltip = text == null || text === "" ? null : text;
+      this.changed.emit();
+   }
+
+   editTooltip(): void {
+      const text = this.run.tooltip || "";
+      const options: NgbModalOptions = { windowClass: "formula-dialog", backdrop: "static" };
+      const dialog: FormulaEditorDialog = ComponentTool.showDialog(this.modalService,
+         FormulaEditorDialog, (result: any) => {
+            const expression: string = (result?.expression || "").trim();
+
+            // an empty result keeps literal text and clears an expression
+            if(expression === "") {
+               if(text.startsWith("=")) {
+                  this.setTooltip(null);
+               }
+
+               return;
+            }
+
+            this.setTooltip(expression.startsWith("=") ? expression : "=" + expression);
+         }, options);
+      dialog.resizeable = true;
+      dialog.vsId = this.vsId;
+      dialog.assemblyName = this.objectId;
+      // literal text is no expression to start from
+      dialog.expression = text.startsWith("=") ? text.substring(1) : "";
+      dialog.nameVisible = false;
+      dialog.returnTypeVisible = false;
+      dialog.isCondition = true;
+      dialog.columnTreeRoot = this.scriptTreeModel?.columnTree;
+      dialog.functionTreeRoot = this.scriptTreeModel?.functionTree;
+      dialog.operatorTreeRoot = this.scriptTreeModel?.operatorTree;
+      dialog.scriptDefinitions = this.scriptTreeModel?.scriptDefinitions;
+      dialog.formulaType = FormulaType.SCRIPT;
+   }
+
+   async setPolarity(select: HTMLSelectElement): Promise<void> {
+      const value = select.value;
+      const polarity = value === "NONE" ? null : <RichTitlePolarity> value;
+
+      if(setPolarity(this.run, polarity) === "ask") {
+         // a dismissed or rejected confirm changes nothing
+         const answer = await ComponentTool.showConfirmDialog(this.modalService,
+            "_#(js:Polarity)",
+            "_#(js:Replace this badge's rules with the Better / Worse pair?)",
+            {"yes": "_#(js:Yes)", "no": "_#(js:No)"})
+            .catch(() => null);
+
+         if(answer === "yes") {
+            replaceWithPair(this.run, polarity);
+         }
+         else if(answer === "no") {
+            this.run.polarity = polarity;
+         }
+         else {
+            select.value = this.run.polarity || "NONE";
+            return;
+         }
+      }
+
+      this.changed.emit();
+   }
+
+   // one setting for every info symbol in the title
+   setInfoFootnote(on: boolean): void {
+      this.draft.infoFootnote = on;
+      this.changed.emit();
+   }
+
+   setValueRun(on: boolean): void {
+      this.run.valueRun = on;
+      this.changed.emit();
+   }
+
+   setHideWhenEmpty(on: boolean): void {
+      this.run.hideWhenEmpty = on;
+      this.changed.emit();
+   }
+
+   setLeadingDriver(driver: string): void {
+      this.run.leadingDriver = driver == null || driver.trim() === "" ? null : driver;
+      this.changed.emit();
+   }
+
+   focusValue(): void {
+      const box = this.run?.type === "symbol" ? this.driverBox : this.valueBox;
+      const input: HTMLElement = box?.textInput?.nativeElement;
+
+      // an info symbol shows no driver
+      (input ?? this.host.nativeElement.querySelector<HTMLElement>("#rich-title-shape"))?.focus();
+   }
+
+   setType(type: RichTitleRunType): void {
+      convertRun(this.run, type);
+      this.changed.emit();
+   }
+
+   setShape(shape: string): void {
+      this.run.shape = shape === "NONE" ? null : <RichTitleShape> shape;
+      this.changed.emit();
+   }
+
+   setDriver(driver: string): void {
+      this.run.driver = driver == null || driver.trim() === "" ? null : driver;
+      // a cleared field stays until another run is selected
+      this.driverOpenedFor = this.run;
+      this.changed.emit();
+   }
+
+   setSizeMode(mode: string): void {
+      this.setFontMode(mode === "pixels" ? "custom" : "inherit");
+   }
+
+   private static validSize(text: string): number | null {
+      const size = Number(text);
+      return text.trim() !== "" && Number.isInteger(size) && size >= 1 && size <= 999 ?
+         size : null;
+   }
+
+   setSize(input: HTMLInputElement): void {
+      const size = RichTitleRunPane.validSize(input.value);
+
+      if(size != null && this.run.font) {
+         this.run.font.fontSize = String(size);
+         this.changed.emit();
+      }
+   }
+
+   commitSize(input: HTMLInputElement): void {
+      // an entry that was ignored while typing shows the stored size again
+      if(this.run.font && RichTitleRunPane.validSize(input.value) == null) {
+         input.value = this.run.font.fontSize;
+      }
+   }
+
+   setBadgeColors(colors: BadgeColors): void {
+      this.run.background = colors.background;
+      this.run.foreground = colors.foreground;
+      this.changed.emit();
+   }
+
+   get columns(): RunColumnOption[] {
+      return this.draft.columns.map((_, index) => {
+         const cover = coveringCell(this.draft, this.cell.row, index);
+         const target = cover ? null : this.draft.cells.find(
+            c => c !== this.cell && c.row === this.cell.row && c.col === index);
+         const full = !!target && target.runs.length >= RICH_TITLE_CAPS.runsPerCell;
+
+         return {
+            index,
+            label: cover ?
+               `${index + 1} (_#(js:Covered by the cell in row) ${cover.row + 1}, ` +
+                  `_#(js:column) ${cover.col + 1})` :
+               full ? `${index + 1} (${capMessage("runs")})` : String(index + 1),
+            disabled: !!cover || full
+         };
+      });
+   }
+
+   setValue(value: string): void {
+      this.run.value = value == null ? "" : value;
+      this.changed.emit();
+   }
+
+   setNullText(text: string): void {
+      this.run.nullText = text === "" ? null : text;
+      this.changed.emit();
+   }
+
+   setFormatMode(mode: string): void {
+      if(mode === "format" && !this.run.format) {
+         this.run.format = <FormatInfoModel> {
+            type: FORMAT_TYPE, color: null, backgroundColor: null, font: null, align: null,
+            format: null
+         };
+      }
+      else if(mode !== "format") {
+         this.run.format = null;
+      }
+
+      this.changed.emit();
+   }
+
+   setFontMode(mode: string): void {
+      if(mode === "custom" && !this.run.font) {
+         const font = new FontInfo();
+         font.fontFamily = "Default";
+         font.fontSize = "11";
+         font.fontStyle = "normal";
+         font.fontWeight = "normal";
+         font.fontUnderline = "normal";
+         font.fontStrikethrough = "normal";
+         this.run.font = font;
+      }
+      else if(mode !== "custom") {
+         this.run.font = null;
+      }
+
+      this.changed.emit();
+   }
+
+   setColor(color: string | null): void {
+      this.run.foreground = color;
+      this.changed.emit();
+   }
+
+   setColumn(select: HTMLSelectElement): void {
+      if(moveRunToColumn(this.draft, this.cell, this.run, +select.value)) {
+         this.cell = this.draft.cells.find(c => c.runs.includes(this.run));
+         this.changed.emit();
+      }
+      else {
+         // the run stays put, so show its column again
+         select.value = String(this.cell.col);
+      }
+   }
+
+   setBreakBefore(on: boolean): void {
+      this.run.breakBefore = on;
+      this.changed.emit();
+   }
+}

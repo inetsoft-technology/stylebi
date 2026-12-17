@@ -114,8 +114,7 @@ public class VSChartAreasService {
 
          try {
             pair = box.getVGraphPair(absoluteName, true, maxSize);
-            model = new VSChartModel.VSChartModelFactory().createModel(
-               state.getAssembly(), state.getRuntimeViewsheet());
+            model = createModel(state, pair);
          }
          catch(ExpiredSheetException e) {
             LOG.warn("Viewsheet [{}] is expired.", state.getRuntimeViewsheet().getID());
@@ -138,6 +137,22 @@ public class VSChartAreasService {
             // otherwise the two paths keep cancelling each other's graph, which makes the
             // image requests return Retry-After forever and the chart always loading.
             pair = box.getVGraphPair(absoluteName, true, maxSize);
+
+            // the rich title takes the rebuilt plot's series colours
+            if(info.isTitleVisible() && info.isRichTitleActive()) {
+               box.lockRead();
+
+               try {
+                  model = createModel(state, pair);
+               }
+               finally {
+                  box.unlockRead();
+               }
+
+               if(model == null) {
+                  return null;
+               }
+            }
          }
 
          if(pair != null) {
@@ -253,6 +268,8 @@ public class VSChartAreasService {
                .noData(model.isNoData())
                .tipVersion(lazyTips ? pair.getVersion() : null)
                .lazyTips(lazyTips ? Boolean.TRUE : null)
+               .richTitle(info.isTitleVisible() && info.isRichTitleActive() ?
+                             model.getRichTitle() : null)
                .build();
             dispatcher.sendCommand(absoluteName, command);
             CoreLifecycleService.sendDataFreshness(box, dispatcher);
@@ -335,6 +352,18 @@ public class VSChartAreasService {
       }
 
       return null;
+   }
+
+   // records a finished plot's series colours first, so the model's rich title takes them
+   private static VSChartModel createModel(VSChartControllerService.VSChartStateInfo state,
+                                           VGraphPair pair)
+   {
+      if(pair != null && pair.isCompleted()) {
+         ChartSeriesTable.record(pair, state.getChartAssemblyInfo());
+      }
+
+      return new VSChartModel.VSChartModelFactory().createModel(
+         state.getAssembly(), state.getRuntimeViewsheet());
    }
 
    private final ViewsheetService viewsheetService;

@@ -1,0 +1,69 @@
+/*!
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+.rich-title-links,
+.rich-title-text-values,
+.rich-title-tips {
+  margin-top: 0.25rem;
+}
+
+.rich-title-links .btn-link,
+.rich-title-field-note .btn-link,
+.rich-title-text-value-item {
+  padding: 0 0.25rem;
+  vertical-align: baseline;
+}
+
+.rich-title-text-values {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.rich-title-text-values-header,
+.rich-title-text-values-empty {
+  color: var(--bs-secondary-color);
+}
+
+.rich-title-tips p {
+  margin: 0 0 0.25rem;
+}
+
+// a text run's Driver while it reads the run's own value
+.rich-title-driver-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--inet-space-4);
+  padding: var(--inet-space-2) var(--inet-space-4);
+  border: 1px dashed var(--inet-default-border-color);
+  border-radius: var(--inet-radius-md);
+
+  .btn-link {
+    padding: 0;
+    vertical-align: baseline;
+  }
+}
+
+// what reads the Driver stays with it, apart from Hide
+#rich-title-driver-users {
+  margin: var(--inet-space-1) 0 var(--inet-space-4);
+}
+
+.shell-form-row--field + #rich-title-driver-users {
+  margin-top: calc(var(--inet-space-1) - 1rem);
+}

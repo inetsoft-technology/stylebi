@@ -55,7 +55,7 @@
                       (click)="selectLocalized($event, component)">
                       <td class="component-col">
                         <w-elided-cell (dblclick)="remove()"
-                        [text]="getDisplayName(component.name)"></w-elided-cell>
+                        [text]="component.label ?? getDisplayName(component.name)"></w-elided-cell>
                       </td>
                       <td class="text-id-col">
                         <input type="text" class="form-control" [(ngModel)]="component.textId"

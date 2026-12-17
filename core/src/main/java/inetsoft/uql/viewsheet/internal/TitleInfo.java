@@ -24,6 +24,7 @@ import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.XUtil;
 import inetsoft.uql.viewsheet.*;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.util.Tool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,6 +35,7 @@ import java.io.PrintWriter;
 import java.text.Format;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * This class is to store the title information about a vs assembly info.
@@ -191,6 +193,22 @@ public class TitleInfo implements AssetObject {
       this.userTitleHeight = userTitleHeight;
    }
 
+   /**
+    * Get the rich title.
+    * @return the rich title, or null when the title is plain text.
+    */
+   public RichTitle getRichTitle() {
+      return richTitle;
+   }
+
+   /**
+    * Set the rich title.
+    * @param richTitle the rich title, or null for a plain text title.
+    */
+   public void setRichTitle(RichTitle richTitle) {
+      this.richTitle = richTitle;
+   }
+
    public Insets getPadding() {
       return padding.get();
    }
@@ -208,6 +226,10 @@ public class TitleInfo implements AssetObject {
     */
    public void renameDepended(String oname, String nname, Viewsheet vs) {
       VSUtil.renameDynamicValueDepended(oname, nname, title, vs);
+
+      if(richTitle != null) {
+         richTitle.renameDepended(oname, nname, vs);
+      }
    }
 
    /**
@@ -353,6 +375,10 @@ public class TitleInfo implements AssetObject {
          writer.print("<![CDATA[" + Tool.cdataText(getTitleValue()) + "]]>");
          writer.println("</titleValue>");
       }
+
+      if(richTitle != null) {
+         richTitle.writeXML(writer);
+      }
    }
 
    /**
@@ -362,6 +388,16 @@ public class TitleInfo implements AssetObject {
    protected void parseContents(Element elem) throws Exception {
       Element node = Tool.getChildNodeByTagName(elem, "titleValue");
       setTitleValue(node == null ? null : Tool.getValue(node));
+
+      Element rnode = Tool.getChildNodeByTagName(elem, "richTitle");
+
+      if(rnode == null) {
+         richTitle = null;
+      }
+      else {
+         richTitle = new RichTitle();
+         richTitle.parseXML(rnode);
+      }
    }
 
    /**
@@ -388,7 +424,8 @@ public class TitleInfo implements AssetObject {
          Tool.equals(titleHeight, info.titleHeight) &&
          Tool.equals(getTitleHeight(), info.getTitleHeight()) &&
          userTitleHeight == info.userTitleHeight &&
-         Tool.equals(padding, info.padding);
+         Tool.equals(padding, info.padding) &&
+         Objects.equals(richTitle, info.richTitle);
    }
 
    /**
@@ -403,6 +440,7 @@ public class TitleInfo implements AssetObject {
          info.titleVisible = (DynamicValue2) titleVisible.clone();
          info.titleHeight = (DynamicValue2) titleHeight.clone();
          info.padding = (CompositeValue<Insets>) padding.clone();
+         info.richTitle = richTitle == null ? null : richTitle.clone();
 
          return info;
       }
@@ -421,6 +459,10 @@ public class TitleInfo implements AssetObject {
       List<DynamicValue> list = new ArrayList<>();
       list.add(title);
 
+      if(richTitle != null) {
+         list.addAll(richTitle.getDynamicValues());
+      }
+
       return list;
    }
 
@@ -431,6 +473,10 @@ public class TitleInfo implements AssetObject {
       title.setRValue(null);
       titleVisible.setRValue(null);
       titleHeight.setRValue(null);
+
+      if(richTitle != null) {
+         richTitle.resetRuntimeValues();
+      }
    }
 
    private DynamicValue2 title;
@@ -438,5 +484,6 @@ public class TitleInfo implements AssetObject {
    private DynamicValue2 titleHeight;
    private CompositeValue<Insets> padding = new CompositeValue<>(Insets.class, null);
    private boolean userTitleHeight = false;
+   private RichTitle richTitle;
    private static final Logger LOG = LoggerFactory.getLogger(TitleInfo.class);
 }

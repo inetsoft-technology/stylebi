@@ -1,0 +1,179 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+import { FontInfo, FormatInfoModel } from "../../../common/data/format-info-model";
+import { RichTitleModel } from "../../model/rich-title-model";
+
+export interface RichTitleColumnDraft {
+   width: "AUTO" | "FILL";
+   align: "START" | "CENTER" | "END";
+}
+
+export interface RichTitleRowDraft {
+   height: number;
+   vAlign: "BASELINE" | "START" | "CENTER" | "END";
+}
+
+export interface RichTitlePaddingDraft {
+   top: number;
+   left: number;
+   bottom: number;
+   right: number;
+}
+
+export interface RichTitleBoxDraft {
+   background: string | null;
+   foreground: string | null;
+   radius: number;
+   padding: RichTitlePaddingDraft;
+   fill: boolean;
+}
+
+export type RichTitleRunType = "text" | "symbol" | "badge";
+export type RichTitleShape = "UP" | "DOWN" | "AUTO" | "DOT" | "FLAT" | "INFO";
+
+export interface RichTitleTone {
+   name: string;
+   lightInk: string;
+   lightFill: string;
+   darkInk: string;
+   darkFill: string;
+}
+
+export type RichTitlePolarity = "HIGHER_BETTER" | "HIGHER_WORSE";
+
+export interface RichTitleRuleDraft {
+   name: string;
+   conditions: any[];
+   foreground: string | null;
+   background: string | null;
+   font: FontInfo | null;
+}
+
+export interface RichTitleRunDraft {
+   type: RichTitleRunType;
+   id: string;
+   value: string;
+   nullText: string | null;
+   format: FormatInfoModel | null;
+   font: FontInfo | null;
+   foreground: string | null;
+   breakBefore: boolean;
+   valueRun?: boolean;
+   shape?: RichTitleShape | null;
+   driver?: string | null;
+   background?: string | null;
+   highlights?: RichTitleRuleDraft[] | null;
+   hideWhenEmpty?: boolean;
+   polarity?: RichTitlePolarity | null;
+   showStateWord?: boolean;
+   leadingDriver?: string | null;
+   tooltip?: string | null;
+}
+
+export interface RichTitleCellDraft {
+   row: number;
+   col: number;
+   rowSpan: number;
+   colSpan: number;
+   hideWhenNarrow: boolean;
+   wrap?: boolean;
+   box: RichTitleBoxDraft | null;
+   runs: RichTitleRunDraft[];
+}
+
+export interface RichTitleDraft {
+   columns: RichTitleColumnDraft[];
+   rows: RichTitleRowDraft[];
+   cells: RichTitleCellDraft[];
+   runIdMark: number;
+   altText?: string | null;
+   infoFootnote?: boolean;
+}
+
+export interface RichTitleDialogModel {
+   draft: RichTitleDraft;
+   rich: boolean;
+   scriptSetsTitle?: boolean;
+}
+
+export interface RichTitlePreviewRequest {
+   draft: RichTitleDraft;
+   width?: number;
+   padding?: RichTitlePaddingDraft;
+   userTitleHeight?: boolean;
+   titleHeight?: number;
+   openedPlain?: boolean;
+}
+
+export interface RichTitleFinding {
+   kind: "FONT" | "GLYPH" | "SCRIPT";
+   field: "FONT" | "VALUE" | "NULL_TEXT" | "STATE_WORD" | "TOOLTIP" | "DRIVER" |
+      "LEADING_DRIVER" | "RULE";
+   rule?: string;
+   family?: string;
+   chars?: string;
+   message?: string;
+}
+
+export interface RichTitleTextValue {
+   name: string;
+   label: string;
+   hidden: boolean;
+}
+
+export interface RichTitleRunPreview {
+   id: string;
+   findings?: RichTitleFinding[];
+   match: string | null;
+   driverType: string;
+   driverText: string | null;
+}
+
+export interface RichTitleSeriesOption {
+   key: string;
+   label: string;
+   color: string | null;
+   fixed: boolean;
+   measure: boolean;
+   field: string | null;
+   aggregate: string | null;
+}
+
+export interface RichTitlePreviewModel {
+   title: RichTitleModel;
+   runs: RichTitleRunPreview[];
+   laneWidth: number;
+   laneHeight: number;
+   background: string | null;
+   titleInk?: string | null;
+   tooTall: boolean;
+   setHeight: number;
+   sample: boolean;
+   plainValue: string;
+   flatText: string;
+   dark: boolean;
+   series?: RichTitleSeriesOption[];
+   colorLegendShown?: boolean;
+   legendOffer?: boolean;
+   spoken?: string | null;
+   footnoteNote?: boolean;
+   missingTitleFont?: string;
+   altTextError?: string;
+}
+
+export type RichTitlePreviewOverrides = Omit<RichTitlePreviewRequest, "draft" | "openedPlain">;

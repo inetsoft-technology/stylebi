@@ -1674,6 +1674,11 @@ public class AssetDependencyTransformer extends DependencyTransformer {
       for(int i = 0; i < list.getLength(); i++){
          Element ref = (Element) list.item(i);
 
+         // a rich title rule tests its run's driver, not a column
+         if(isInRichTitle(ref)) {
+            continue;
+         }
+
          if("inetsoft.uql.erm.ExpressionRef".equals(Tool.getAttribute(ref, "class"))) {
             renameExpressionRef(ref, info, ":");
 
@@ -1685,6 +1690,16 @@ public class AssetDependencyTransformer extends DependencyTransformer {
             renameVSColumn(ref, info);
          }
       }
+   }
+
+   private static boolean isInRichTitle(Element elem) {
+      for(Node node = elem.getParentNode(); node instanceof Element; node = node.getParentNode()) {
+         if("richTitle".equals(((Element) node).getTagName())) {
+            return true;
+         }
+      }
+
+      return false;
    }
 
    // rename binding infos for source/table

@@ -1,0 +1,117 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.web.binding.handler;
+
+import inetsoft.report.composition.graph.SeriesNames;
+import inetsoft.uql.viewsheet.VSAggregateRef;
+import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.richtitle.*;
+
+import java.util.*;
+
+/**
+ * Keeps the colour-bound words of a chart's rich title on their series when the author changes
+ * a measure's formula or calculation. A measure's series is named by its full name, which such a
+ * change renames.
+ */
+public final class RichTitleSeriesSync {
+   private RichTitleSeriesSync() {
+   }
+
+   /**
+    * Move the series keys of the new info's title from the measures the change removed to the
+    * measures it added. Only a column with exactly one removed and one added measure is paired.
+    * It is called with the info the chart has now and the info it is about to get.
+    */
+   public static void sync(ChartVSAssemblyInfo oldInfo, ChartVSAssemblyInfo newInfo) {
+      RichTitle title = newInfo == null ? null : newInfo.getRichTitle();
+
+      if(oldInfo == null || title == null || !title.hasSeries()) {
+         return;
+      }
+
+      Map<String, String> columns = new LinkedHashMap<>();
+      Map<String, String> oldNames = names(oldInfo, columns);
+      Map<String, String> newNames = names(newInfo, columns);
+      Map<String, String> renames = new HashMap<>();
+
+      for(String column : new LinkedHashSet<>(columns.values())) {
+         List<String> gone = missing(oldNames, newNames, column);
+         List<String> added = missing(newNames, oldNames, column);
+
+         if(gone.size() == 1 && added.size() == 1) {
+            renames.put(gone.get(0), added.get(0));
+         }
+      }
+
+      if(renames.isEmpty()) {
+         return;
+      }
+
+      for(TitleRun run : title.getRuns()) {
+         SeriesKey key = run.getSeries();
+         String name = key == null ? null : renames.get(key.getAggregate());
+
+         if(name != null) {
+            run.setForeground(RunColor.series(withAggregate(key, name)));
+         }
+      }
+   }
+
+   /**
+    * @return the key with another measure.
+    */
+   static SeriesKey withAggregate(SeriesKey key, String aggregate) {
+      return key.isMeasure() ? SeriesKey.measure(aggregate) :
+         SeriesKey.value(aggregate, key.getField(), key.getValue());
+   }
+
+   // the full names of the aggregates of an info to their columns, also noted in all
+   private static Map<String, String> names(ChartVSAssemblyInfo info,
+                                            Map<String, String> all)
+   {
+      Map<String, String> names = new LinkedHashMap<>();
+      // as authored: the runtime refs carry what date comparison made of them
+      for(VSAggregateRef ref : SeriesNames.designAggregates(info.getVSChartInfo())) {
+         if(ref.getColumnValue() == null) {
+            continue;
+         }
+
+         String column = ref.getColumnValue();
+         names.put(SeriesNames.keyName(ref), column);
+         all.put(SeriesNames.keyName(ref), column);
+      }
+
+      return names;
+   }
+
+   // the names of the column in the first map and not in the second
+   private static List<String> missing(Map<String, String> from, Map<String, String> other,
+                                       String column)
+   {
+      List<String> list = new ArrayList<>();
+
+      for(Map.Entry<String, String> entry : from.entrySet()) {
+         if(column.equals(entry.getValue()) && !other.containsKey(entry.getKey())) {
+            list.add(entry.getKey());
+         }
+      }
+
+      return list;
+   }
+}

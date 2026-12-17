@@ -71,11 +71,12 @@ class ModernizeViewsheetServiceTest {
    @AfterEach
    void reset() {
       SreeEnv.setProperty("viewsheet.modernVisualization", null);
+      SreeEnv.setProperty("viewsheet.darkMode", null);
    }
 
    @Test
    void modernizeStampsAndRefreshes() throws Exception {
-      service.modernize("rid", principal, dispatcher, "uri");
+      service.modernize("rid", null, principal, dispatcher, "uri");
 
       assertEquals(VizMark.MODERN_LIGHT, viewsheet.getVSAssemblyInfo().getVizMark());
       assertEquals(VizMark.MODERN_LIGHT,
@@ -87,10 +88,51 @@ class ModernizeViewsheetServiceTest {
    }
 
    @Test
+   void modernizeStampsTheChosenLightMarkInADarkOrg() throws Exception {
+      SreeEnv.setProperty("viewsheet.darkMode", "true");
+
+      service.modernize("rid", false, principal, dispatcher, "uri");
+
+      assertEquals(VizMark.MODERN_LIGHT, viewsheet.getVSAssemblyInfo().getVizMark());
+      assertEquals(VizMark.MODERN_LIGHT,
+                   viewsheet.getAssembly("Text1").getVSAssemblyInfo().getVizMark());
+   }
+
+   @Test
+   void modernizeStampsTheChosenDarkMarkInALightOrg() throws Exception {
+      service.modernize("rid", true, principal, dispatcher, "uri");
+
+      assertEquals(VizMark.MODERN_DARK, viewsheet.getVSAssemblyInfo().getVizMark());
+      assertEquals(VizMark.MODERN_DARK,
+                   viewsheet.getAssembly("Text1").getVSAssemblyInfo().getVizMark());
+   }
+
+   @Test
+   void modernizeWithoutAChoiceTakesTheOrgsMark() throws Exception {
+      SreeEnv.setProperty("viewsheet.darkMode", "true");
+
+      service.modernize("rid", null, principal, dispatcher, "uri");
+
+      assertEquals(VizMark.MODERN_DARK, viewsheet.getVSAssemblyInfo().getVizMark());
+      assertEquals(VizMark.MODERN_DARK,
+                   viewsheet.getAssembly("Text1").getVSAssemblyInfo().getVizMark());
+   }
+
+   @Test
+   void aChoiceDoesNotModernizeWithTheGateOff() throws Exception {
+      SreeEnv.setProperty("viewsheet.modernVisualization", "false");
+
+      service.modernize("rid", false, principal, dispatcher, "uri");
+
+      assertNull(viewsheet.getVSAssemblyInfo().getVizMark());
+      assertNull(viewsheet.getAssembly("Text1").getVSAssemblyInfo().getVizMark());
+   }
+
+   @Test
    void modernizeDoesNothingWithTheGateOff() throws Exception {
       SreeEnv.setProperty("viewsheet.modernVisualization", "false");
 
-      service.modernize("rid", principal, dispatcher, "uri");
+      service.modernize("rid", null, principal, dispatcher, "uri");
 
       assertNull(viewsheet.getVSAssemblyInfo().getVizMark());
       verify(coreLifecycleService, never())
@@ -104,7 +146,7 @@ class ModernizeViewsheetServiceTest {
          .when(assetRepository).checkAssetPermission(any(), any(), any());
 
       assertThrows(SecurityException.class,
-                   () -> service.modernize("rid", principal, dispatcher, "uri"));
+                   () -> service.modernize("rid", null, principal, dispatcher, "uri"));
       assertNull(viewsheet.getVSAssemblyInfo().getVizMark(),
                  "the permission check precedes any write");
    }
@@ -115,7 +157,7 @@ class ModernizeViewsheetServiceTest {
          .when(assetRepository).checkAssetPermission(any(), any(), any());
 
       assertThrows(SecurityException.class,
-                   () -> service.modernize("rid", principal, dispatcher, "uri"));
+                   () -> service.modernize("rid", null, principal, dispatcher, "uri"));
       verify(coreLifecycleService).setViewsheetInfo(eq(rvs), eq("uri"), eq(dispatcher));
    }
 
@@ -123,7 +165,7 @@ class ModernizeViewsheetServiceTest {
    void modernizeDispatchesViewsheetInfoOnGateOffNoOp() throws Exception {
       SreeEnv.setProperty("viewsheet.modernVisualization", "false");
 
-      service.modernize("rid", principal, dispatcher, "uri");
+      service.modernize("rid", null, principal, dispatcher, "uri");
 
       verify(coreLifecycleService).setViewsheetInfo(eq(rvs), eq("uri"), eq(dispatcher));
       verify(coreLifecycleService, never())

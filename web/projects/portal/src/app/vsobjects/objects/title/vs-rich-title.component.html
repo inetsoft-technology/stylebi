@@ -1,0 +1,121 @@
+<!--
+~ This file is part of StyleBI.
+~ Copyright (C) 2024  InetSoft Technology
+~
+~ This program is free software: you can redistribute it and/or modify
+~ it under the terms of the GNU Affero General Public License as published by
+~ the Free Software Foundation, either version 3 of the License, or
+~ (at your option) any later version.
+~
+~ This program is distributed in the hope that it will be useful,
+~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+~ GNU Affero General Public License for more details.
+~
+~ You should have received a copy of the GNU Affero General Public License
+~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-->
+@if (spoken) {
+  <span class="rich-title-spoken visually-hidden">{{spoken}}</span>
+}
+<div class="rich-title-content"
+  [style.height.px]="model.contentHeight"
+  [style.margin-top.px]="model.offsetY">
+  @for (cell of model.cells; track $index) {
+    <div class="rich-title-cell"
+      [style.left.px]="cell.x"
+      [style.top.px]="cell.y"
+      [style.width.px]="cell.width"
+      [style.height.px]="cell.height"
+      style="overflow: hidden">
+      @if(cell.background) {
+        <div class="rich-title-box"
+          [style.left.px]="cell.boxX"
+          [style.top.px]="cell.boxY"
+          [style.width.px]="cell.boxWidth"
+          [style.height.px]="cell.boxHeight"
+          [style.background]="cell.background"
+          [style.border-radius.px]="cell.radius"></div>
+      }
+      @for (line of cell.lines; track $index) {
+        <div class="rich-title-line"
+          [style.left.px]="line.x"
+          [style.top.px]="line.top"
+          [style.width.px]="line.width"
+          [style.height.px]="line.height">
+          @for (run of line.runs; track $index) {
+            @switch (run.kind) {
+              @case ("symbol") {
+                @if (run.tooltip != null) {
+                  @let box = infoBox(run, line);
+                  <button type="button" class="rich-title-info"
+                    [style.left.px]="box.left"
+                    [style.top.px]="box.top"
+                    [style.width.px]="box.width"
+                    [style.height.px]="box.height"
+                    [attr.aria-label]="infoName(run)"
+                    [attr.aria-description]="run.tooltip"
+                    [attr.title]="''"
+                    [attr.tabindex]="interactive ? 0 : -1"
+                    [wTooltip]="infoTip(run)"
+                    [tooltipOnFocus]="interactive"
+                    [tooltipHoverable]="true"
+                    [tooltipOnClick]="interactive"
+                    (mousedown)="interactive && $event.stopPropagation()"
+                    (click)="interactive && $event.stopPropagation()">
+                    <ng-container *ngTemplateOutlet="symbolTemplate; context: {$implicit: run, dx: box.left, dy: box.top}"></ng-container>
+                  </button>
+                }
+                @else {
+                  <ng-container *ngTemplateOutlet="symbolTemplate; context: {$implicit: run}"></ng-container>
+                }
+              }
+              @case ("badge") {
+                <span class="rich-title-badge" aria-hidden="true"
+                  [style.left.px]="run.x"
+                  [style.top.px]="run.top"
+                  [style.width.px]="run.width"
+                  [style.height.px]="run.height"
+                  [style.background]="run.badge.background"
+                  [style.border-radius.px]="run.badge.radius">
+                  @if (run.badge.symbol) {
+                    <ng-container *ngTemplateOutlet="symbolTemplate; context: {$implicit: run.badge.symbol}"></ng-container>
+                  }
+                  <span class="rich-title-badge-text"
+                    [style.left.px]="run.badge.textX"
+                    [style.top.px]="run.badge.textTop"
+                    [style.height.px]="run.badge.textHeight"
+                    [style.--rich-title-font]="run.cssFont"
+                    [style.--rich-title-ascent.px]="run.ascent"
+                    [style.color]="run.color"
+                    [style.text-decoration]="run.decoration"
+                    style="white-space: pre">{{run.text}}</span>
+                </span>
+              }
+              @default {
+                <span class="rich-title-run" aria-hidden="true"
+                  [style.left.px]="run.x"
+                  [style.top.px]="run.top"
+                  [style.height.px]="run.height"
+                  [style.--rich-title-font]="run.cssFont"
+                  [style.--rich-title-ascent.px]="run.ascent"
+                  [style.color]="run.color"
+                  [style.text-decoration]="run.decoration"
+                  style="white-space: pre">{{run.text}}</span>
+              }
+            }
+          }
+        </div>
+      }
+    </div>
+  }
+</div>
+<ng-template #symbolTemplate let-symbol let-dx="dx" let-dy="dy">
+  <svg class="rich-title-symbol" viewBox="0 0 10 10" aria-hidden="true"
+    [style.left.px]="symbol.x - (dx ?? 0)"
+    [style.top.px]="symbol.top - (dy ?? 0)"
+    [style.width.px]="symbol.width"
+    [style.height.px]="symbol.height">
+    <path [attr.d]="symbol.path" [attr.fill]="symbol.color"></path>
+  </svg>
+</ng-template>

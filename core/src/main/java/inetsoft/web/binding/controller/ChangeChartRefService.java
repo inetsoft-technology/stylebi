@@ -104,6 +104,7 @@ public class ChangeChartRefService {
       ChartVSAssemblyInfo oinfo = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo().clone();
       // a title that is still the default follows the new binding
       ChartAutoTitle.sync(oinfo, info);
+      RichTitleSeriesSync.sync(oinfo, info);
       vs = assembly.getViewsheet();
       VSSelection bselection = assembly.getBrushSelection();
       String table = assembly.getTableName();

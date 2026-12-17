@@ -68,10 +68,22 @@ public class ModernizeDialogModel implements Serializable {
       this.scriptWarning = scriptWarning;
    }
 
+   /**
+    * Whether the dialog preselects dark: the sheet's own mark, else the org's.
+    */
+   public boolean isDark() {
+      return dark;
+   }
+
+   public void setDark(boolean dark) {
+      this.dark = dark;
+   }
+
    private boolean keepAvailable;
    private boolean neverSaved;
    private String suggestedName;
    private String parentId;
    private boolean embedsDashboards;
    private String scriptWarning;
+   private boolean dark;
 }

@@ -1,0 +1,543 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+import {
+   afterNextRender, Component, EventEmitter, HostListener, Injector, Input, OnDestroy, OnInit,
+   Output, ViewChild
+} from "@angular/core";
+import { HttpClient, HttpHeaders } from "@angular/common/http";
+import { FormsModule } from "@angular/forms";
+import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
+import { Observable, Subject, Subscription, of, timer } from "rxjs";
+import { catchError, map, switchMap } from "rxjs/operators";
+import { Tool } from "../../../../../../shared/util/tool";
+import { ComponentTool } from "../../../common/util/component-tool";
+import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { ScriptPaneTreeModel } from "../../../widget/dialog/script-pane/script-pane-tree-model";
+import { VSRichTitle } from "../../objects/title/vs-rich-title.component";
+import {
+   RichTitleCellDraft, RichTitleColumnDraft, RichTitleDraft, RichTitlePreviewModel,
+   RichTitlePreviewOverrides, RichTitlePreviewRequest, RichTitleRunDraft, RichTitleRunPreview,
+   RichTitleRunType, RichTitleTextValue, RichTitleTone
+} from "./rich-title-draft";
+import { hasClientNotes, missingFontText } from "./rich-title-checks";
+import {
+   addColumn, addRow, addRun, canMoveRun, capMessage, coveringCell, deleteColumn, deleteRow,
+   deleteRun, isInfoSymbol, moveRun, RICH_TITLE_CAPS, rowEntries, RowEntry
+} from "./rich-title-draft-ops";
+import { RichTitleCellPane } from "./rich-title-cell-pane.component";
+import { RichTitleHighlightPane } from "./rich-title-highlight-pane.component";
+import { RichTitleRowPane } from "./rich-title-row-pane.component";
+import { RichTitleRunPane } from "./rich-title-run-pane.component";
+import { RichTitleTitlePane } from "./rich-title-title-pane.component";
+
+const PREVIEW_URI = "../api/composer/vs/rich-title/preview/";
+const TONES_URI = "../api/composer/vs/rich-title/tones";
+const TEXT_VALUES_URI = "../api/composer/vs/rich-title/text-values/";
+const PREVIEW_DELAY = 400;
+
+export interface RichTitleDialogResult {
+   draft: RichTitleDraft | null;
+   toPlain: boolean;
+   plainValue: string | null;
+   flatText: string | null;
+   hideColorLegend?: boolean;
+}
+
+export type RichTitleSelection =
+   { cell: RichTitleCellDraft, run: RichTitleRunDraft } | { row: number } | null;
+
+@Component({
+   selector: "rich-title-dialog",
+   templateUrl: "rich-title-dialog.component.html",
+   styleUrls: ["rich-title-warning-line.scss", "rich-title-dialog.component.scss"],
+   imports: [
+      FormsModule, ModalHeaderComponent, VSRichTitle, RichTitleRunPane, RichTitleHighlightPane,
+      RichTitleCellPane, RichTitleRowPane, RichTitleTitlePane
+   ]
+})
+export class RichTitleDialog implements OnInit, OnDestroy {
+   @Input() draft: RichTitleDraft;
+   @Input() rich: boolean = false;
+   @Input() scriptSetsTitle: boolean = false;
+   @Input() runtimeId: string;
+   @Input() objectId: string;
+   @Input() overrides: RichTitlePreviewOverrides | null = null;
+   @Input() variableValues: string[] = [];
+   @Input() scriptTreeModel: ScriptPaneTreeModel;
+   // pending from the host's earlier OK, so its note shows and OK keeps it
+   @Input() hideColorLegend: boolean = false;
+   @Output() onCommit = new EventEmitter<RichTitleDialogResult>();
+   @Output() onCancel = new EventEmitter<void>();
+
+   tones: RichTitleTone[] = [];
+   textValues: RichTitleTextValue[] = [];
+   readonly structureMarkTitle =
+      "_#(js:Font, character or expression warnings: select the run.)";
+   selected: RichTitleSelection = null;
+   selectedColumn: number = -1;
+   preview: RichTitlePreviewModel = null;
+   previewError: string = null;
+   // true sends at once, false after the delay
+   private queue = new Subject<boolean>();
+   private subscription: Subscription;
+   private revision = 0;
+   private answeredRevision = -1;
+   // waits for the answer to the current draft
+   private pendingCommit: ((answered: boolean) => void) | null = null;
+
+   @ViewChild(RichTitleRunPane) runPane: RichTitleRunPane;
+
+   constructor(private http: HttpClient, private modalService: NgbModal,
+               private injector: Injector)
+   {
+   }
+
+   ngOnInit(): void {
+      this.draft = JSON.parse(JSON.stringify(this.draft));
+      this.subscription = this.queue.pipe(
+         switchMap(now => (now ? of(0) : timer(PREVIEW_DELAY)).pipe(
+            switchMap(() => {
+               const revision = this.revision;
+               return this.requestPreview().pipe(map(result => ({ result, revision })));
+            })
+         ))
+      ).subscribe(({ result, revision }) => this.answer(result, revision));
+      this.subscription.add(this.http.get<RichTitleTone[]>(TONES_URI, {
+         headers: new HttpHeaders({ "X-Requested-With": "XMLHttpRequest" })
+      }).pipe(catchError(() => of([] as RichTitleTone[])))
+         .subscribe(tones => this.tones = tones || []));
+      this.subscription.add(this.http.get<RichTitleTextValue[]>(this.textValuesUri(), {
+         headers: new HttpHeaders({ "X-Requested-With": "XMLHttpRequest" })
+      }).pipe(catchError(() => of([] as RichTitleTextValue[])))
+         .subscribe(values => this.textValues = values || []));
+      this.edited();
+   }
+
+   private textValuesUri(): string {
+      return TEXT_VALUES_URI + Tool.encodeURIPath(this.objectId) + "/" +
+         Tool.byteEncode(this.runtimeId);
+   }
+
+   hasWarnings(run: RichTitleRunDraft): boolean {
+      return !!this.previewOf(run)?.findings?.length || hasClientNotes(run);
+   }
+
+   selectFromPane(event: { run: RichTitleRunDraft, focus: boolean }): void {
+      const cell = this.draft.cells.find(c => c.runs.includes(event.run));
+
+      if(!cell) {
+         return;
+      }
+
+      this.selectRun(cell, event.run);
+
+      if(event.focus) {
+         afterNextRender(() => this.runPane?.focusValue(), { injector: this.injector });
+      }
+   }
+
+   get dark(): boolean {
+      return this.preview?.dark ?? false;
+   }
+
+   private answer(result: { model: RichTitlePreviewModel, error: string },
+                  revision: number): void
+   {
+      const answered = result.error == null && !!result.model;
+
+      if(result.error != null) {
+         this.previewError = result.error;
+      }
+      else if(result.model) {
+         this.preview = result.model;
+         this.previewError = null;
+         this.answeredRevision = revision;
+      }
+
+      if(revision === this.revision && this.pendingCommit) {
+         const commit = this.pendingCommit;
+         this.pendingCommit = null;
+         commit(answered);
+      }
+   }
+
+   private get answered(): boolean {
+      return this.answeredRevision === this.revision;
+   }
+
+   // sends the current draft now, then commits with its answer
+   private flush(commit: (answered: boolean) => void): void {
+      this.pendingCommit = commit;
+      this.queue.next(true);
+   }
+
+   ngOnDestroy(): void {
+      this.subscription?.unsubscribe();
+   }
+
+   private requestPreview(): Observable<{ model: RichTitlePreviewModel, error: string }> {
+      const request: RichTitlePreviewRequest = {
+         draft: JSON.parse(JSON.stringify(this.draft)), ...this.overrides,
+         openedPlain: !this.rich
+      };
+
+      const headers = new HttpHeaders({ "X-Requested-With": "XMLHttpRequest" });
+
+      return this.http.post<RichTitlePreviewModel>(this.previewUri(), request, { headers })
+         .pipe(
+            // no model, e.g. the chart is no longer marked, fails like an error
+            map(model => ({
+               model, error: model ? null as string : "_#(js:The preview is not available.)"
+            })),
+            catchError(err => of({
+               model: null as RichTitlePreviewModel, error: RichTitleDialog.errorText(err)
+            }))
+         );
+   }
+
+   private static errorText(err: any): string {
+      const body = err?.error;
+      const message = typeof body === "string" ? body : body?.message;
+      return message || err?.statusText || String(err?.status || err);
+   }
+
+   private previewUri(): string {
+      return PREVIEW_URI + Tool.encodeURIPath(this.objectId) + "/" +
+         Tool.byteEncode(this.runtimeId);
+   }
+
+   edited(): void {
+      this.revision++;
+      this.queue.next(!!this.pendingCommit);
+   }
+
+   get entries(): RowEntry[] {
+      return rowEntries(this.draft, this.scriptSetsTitle);
+   }
+
+   get scriptNote(): boolean {
+      return this.scriptSetsTitle && !this.draft.cells.some(
+         c => c.runs.some(r => r.id === "title" && r.type !== "symbol"));
+   }
+
+   get titleFontNote(): string | null {
+      const family = this.preview?.missingTitleFont;
+      return family ? missingFontText(family, true) : null;
+   }
+
+   get tooTallNote(): string {
+      return Tool.formatCatalogString("_#(js:richTitle.tooTall)", [this.preview.setHeight]);
+   }
+
+   get rowsCapMessage(): string {
+      return this.draft.rows.length >= RICH_TITLE_CAPS.rows ? capMessage("rows") : null;
+   }
+
+   get columnsCapMessage(): string {
+      return this.draft.columns.length >= RICH_TITLE_CAPS.columns ? capMessage("columns") : null;
+   }
+
+   get capRunsMessage(): string {
+      return capMessage("runs");
+   }
+
+   get selectedRun(): { cell: RichTitleCellDraft, run: RichTitleRunDraft } | null {
+      return this.selected && "run" in this.selected ? this.selected : null;
+   }
+
+   get selectedRowIndex(): number {
+      return this.selected && "row" in this.selected ? this.selected.row : -1;
+   }
+
+   previewOf(run: RichTitleRunDraft): RichTitleRunPreview | null {
+      return this.preview?.runs?.find(r => r.id === run.id) || null;
+   }
+
+   paneChanged(): void {
+      const sel = this.selected;
+
+      if(sel && "run" in sel) {
+         sel.cell = this.draft.cells.find(c => c.runs.includes(sel.run)) || sel.cell;
+      }
+
+      this.edited();
+   }
+
+   get isRunSelectedAny(): boolean {
+      return !!this.selected && "run" in this.selected;
+   }
+
+   get textCapMessage(): string {
+      return this.textTargetFull() ? capMessage("runs") : null;
+   }
+
+   chipLabel(col: RichTitleColumnDraft, index: number): string {
+      return (index + 1) + " · " +
+         (col.width === "FILL" ? "_#(js:richTitle.width.fill)" : "_#(js:Auto)") + " · " +
+         (col.align === "START" ? "_#(js:richTitle.align.start)" :
+            col.align === "CENTER" ? "_#(js:Center)" : "_#(js:richTitle.align.end)");
+   }
+
+   isRunSelected(run: RichTitleRunDraft): boolean {
+      return !!this.selected && "run" in this.selected && this.selected.run === run;
+   }
+
+   isRowSelected(row: number): boolean {
+      return !!this.selected && "row" in this.selected && this.selected.row === row;
+   }
+
+   selectRun(cell: RichTitleCellDraft, run: RichTitleRunDraft): void {
+      this.selectedColumn = -1;
+      this.selected = { cell, run };
+   }
+
+   selectRow(row: number): void {
+      this.selectedColumn = -1;
+      this.selected = { row };
+   }
+
+   selectColumn(col: number): void {
+      this.selectedColumn = this.selectedColumn === col ? -1 : col;
+   }
+
+   setColumnWidth(col: number, width: "AUTO" | "FILL"): void {
+      this.draft.columns[col].width = width;
+      this.edited();
+   }
+
+   setColumnAlign(col: number, align: "START" | "CENTER" | "END"): void {
+      this.draft.columns[col].align = align;
+      this.edited();
+   }
+
+   addColumn(): void {
+      if(addColumn(this.draft)) {
+         this.edited();
+      }
+   }
+
+   addRow(): void {
+      if(addRow(this.draft)) {
+         this.edited();
+      }
+   }
+
+   private textTargetFull(): boolean {
+      const sel = this.selected;
+
+      if(!sel) {
+         return false;
+      }
+
+      if("run" in sel) {
+         return sel.cell.runs.length >= RICH_TITLE_CAPS.runsPerCell;
+      }
+
+      for(let c = 0; c < this.draft.columns.length; c++) {
+         if(!coveringCell(this.draft, sel.row, c)) {
+            const target = this.draft.cells.find(cell => cell.row === sel.row && cell.col === c);
+            return !!target && target.runs.length >= RICH_TITLE_CAPS.runsPerCell;
+         }
+      }
+
+      return true;
+   }
+
+   get canAddText(): boolean {
+      return !!this.selected && !this.textTargetFull();
+   }
+
+   addText(): void {
+      this.addAndSelect("text");
+   }
+
+   addSymbol(): void {
+      this.addAndSelect("symbol");
+   }
+
+   addBadge(): void {
+      this.addAndSelect("badge");
+   }
+
+   private addAndSelect(type: RichTitleRunType): void {
+      if(!this.canAddText) {
+         return;
+      }
+
+      const run = addRun(this.draft, this.selected, type);
+
+      if(run) {
+         const cell = this.draft.cells.find(c => c.runs.includes(run));
+         this.selectRun(cell, run);
+         afterNextRender(() => this.runPane?.focusValue(), { injector: this.injector });
+         this.edited();
+      }
+   }
+
+   canMove(dir: -1 | 1): boolean {
+      const sel = this.selected;
+      return !!sel && "run" in sel && canMoveRun(this.draft, sel.cell, sel.run, dir);
+   }
+
+   moveBlockedByCap(dir: -1 | 1): boolean {
+      const sel = this.selected;
+
+      if(!sel || !("run" in sel) || this.canMove(dir)) {
+         return false;
+      }
+
+      const index = sel.cell.runs.indexOf(sel.run);
+
+      if(index + dir >= 0 && index + dir < sel.cell.runs.length) {
+         return false;
+      }
+
+      const ordered = [...this.draft.cells].sort((a, b) => a.row - b.row || a.col - b.col);
+      return !!ordered[ordered.indexOf(sel.cell) + dir];
+   }
+
+   moveRun(dir: -1 | 1): void {
+      const sel = this.selected;
+
+      if(sel && "run" in sel && moveRun(this.draft, sel.cell, sel.run, dir)) {
+         sel.cell = this.draft.cells.find(c => c.runs.includes(sel.run));
+         this.edited();
+      }
+   }
+
+   deleteSelectedRun(): void {
+      const sel = this.selected;
+
+      if(sel && "run" in sel) {
+         deleteRun(this.draft, sel.cell, sel.run);
+         this.selected = null;
+         this.edited();
+      }
+   }
+
+   canDeleteColumn(): boolean {
+      return this.draft.columns.length > 1;
+   }
+
+   async deleteColumnAt(col: number): Promise<void> {
+      if(!this.canDeleteColumn()) {
+         return;
+      }
+
+      const holds = this.draft.cells.some(c => c.col === col && c.runs.length > 0);
+
+      if(holds && !await this.confirm("_#(js:Delete Column)",
+         "_#(js:The runs in this column will be deleted.)"))
+      {
+         return;
+      }
+
+      deleteColumn(this.draft, col);
+      this.selectedColumn = -1;
+      this.dropStaleSelection();
+      this.edited();
+   }
+
+   async deleteRowAt(row: number): Promise<void> {
+      const holds = this.draft.cells.some(c => c.row === row && c.runs.length > 0);
+
+      if(holds && !await this.confirm("_#(js:Delete Row)",
+         "_#(js:The runs in this row will be deleted.)"))
+      {
+         return;
+      }
+
+      deleteRow(this.draft, row);
+      this.selected = null;
+      this.edited();
+   }
+
+   private async confirm(title: string, message: string): Promise<boolean> {
+      return await ComponentTool.showConfirmDialog(this.modalService, title, message) === "ok";
+   }
+
+   private dropStaleSelection(): void {
+      const sel = this.selected;
+
+      if(sel && "run" in sel && !this.draft.cells.includes(sel.cell)) {
+         this.selected = null;
+      }
+   }
+
+   isInfo(run: RichTitleRunDraft): boolean {
+      return isInfoSymbol(run);
+   }
+
+   // applied on OK; the offer leaving keeps it
+   setHideColorLegend(on: boolean): void {
+      this.hideColorLegend = on;
+   }
+
+   ok(): void {
+      // never blocked: a failed preview leaves the last flat text
+      const emit = () => {
+         const result: RichTitleDialogResult = {
+            draft: this.draft, toPlain: false, plainValue: null,
+            flatText: this.preview?.flatText ?? null
+         };
+
+         if(this.hideColorLegend) {
+            result.hideColorLegend = true;
+         }
+
+         this.onCommit.emit(result);
+      };
+
+      if(this.answered) {
+         emit();
+      }
+      else {
+         this.flush(emit);
+      }
+   }
+
+   @HostListener("keydown.escape")
+   cancel(): void {
+      this.onCancel.emit();
+   }
+
+   async convertToPlain(): Promise<void> {
+      if(!await this.confirm("_#(js:Convert to Plain Title)",
+         "_#(js:The rich title's layout, fonts and colours will be lost.)"))
+      {
+         return;
+      }
+
+      const emit = () => this.onCommit.emit({
+         draft: this.draft, toPlain: true, plainValue: this.preview?.plainValue ?? null,
+         flatText: null
+      });
+
+      if(this.answered) {
+         emit();
+      }
+      else {
+         // a failed preview shows its error and converts nothing
+         this.flush(answered => {
+            if(answered) {
+               emit();
+            }
+         });
+      }
+   }
+}

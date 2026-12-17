@@ -51,6 +51,7 @@ public class ModernCopyController {
    {
       modernCopyService.createModernCopy(runtimeViewsheetRef.getRuntimeId(),
                                          request == null ? null : request.getName(),
+                                         request == null ? null : request.getDark(),
                                          principal, commandDispatcher, linkUri);
    }
 

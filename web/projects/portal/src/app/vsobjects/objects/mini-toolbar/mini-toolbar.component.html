@@ -18,19 +18,21 @@
 <div class="mini-toolbar"
   [class.hidden-mini-toolbar]="forceHide"
   [class.mini-toolbar--anchored]="kebabResident"
-  [class.mini-toolbar--pinned]="pinned && kebabResident"
+  [class.mini-toolbar--pinned]="pinned && (kebabResident || richLane)"
   [class.mini-toolbar--corner]="cornerKebab"
   [class.mini-toolbar--has-leading]="shownLeadingItems.length > 0"
+  [class.mini-toolbar--rich-lane]="richLane"
   [style.top.px]="topY"
   [style.left.px]="leftPx"
   [style.z-index]="zIndex"
-  [style.width.px]="anchorInTitleLane || cornerKebab ? width : null">
+  [style.width.px]="anchorInTitleLane || cornerKebab ? width : null"
+  [style.--mini-toolbar-reveal-shift]="revealShift > 0 ? revealShift + 'px' : null">
   @if (shownLeadingItems.length > 0) {
     <!-- State icons left of the strip. A sibling of the container, not inside it: the anchored
          container is transparent until hover, and these stay visible. -->
-    <div class="mini-toolbar-leading" role="group" aria-label="Component State">
+    <div #lead class="mini-toolbar-leading" role="group" aria-label="Component State">
       @for (item of shownLeadingItems; track item.id) {
-        @if(item.states?.length && hasOwnState(item.states)) {
+        @if(!richLane && item.states?.length && hasOwnState(item.states)) {
           <span class="mini-toolbar-chip">
             <button type="button" class="btn btn-sm mini-toolbar-chip-body mini-toolbar-chip-body-solo"
               [attr.aria-expanded]="statesOpen"
@@ -40,7 +42,7 @@
             </button>
           </span>
         }
-        @else if(item.label) {
+        @else if(labelled(item)) {
           <span class="mini-toolbar-chip mini-toolbar-chip-info" [class.mini-toolbar-chip-warning]="item.warning">
             <button type="button" class="btn btn-sm mini-toolbar-chip-body mini-toolbar-chip-body-solo"
               title="{{item.tooltip}}" (click)="onLeadingClick(item, $event)">
@@ -82,7 +84,7 @@
     </div>
   }
   @if (showToolbarContainer) {
-    <div
+    <div #pill
       class="mini-toolbar-container btn-toolbar" role="toolbar"
       [style.min-width.px]="width"
       [style.justify-content]="alignLeft ? 'flex-start' : null"

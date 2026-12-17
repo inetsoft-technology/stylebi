@@ -1,0 +1,956 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.uql.viewsheet.internal.richtitle;
+
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.Insets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Turns resolved run content into cell, line and run geometry.
+ */
+public final class RichTitleLayout {
+   public static final int COLUMN_GAP = 16;
+   public static final int ROW_GAP = 4;
+   public static final String ELLIPSIS = "\u2026";
+
+   private RichTitleLayout() {
+   }
+
+   /**
+    * Lays out in the light look.
+    */
+   public static ResolvedRichTitle layout(RichTitle rt, Map<String, RunContent> content,
+                                          int width, TextMeasurer m)
+   {
+      return layout(rt, content, width, m, false);
+   }
+
+   /**
+    * @param content the run content by run id; a run without content is skipped.
+    * @param dark true to take a box background tone's dark fill.
+    */
+   public static ResolvedRichTitle layout(RichTitle rt, Map<String, RunContent> content,
+                                          int width, TextMeasurer m, boolean dark)
+   {
+      return layout(rt, content, width, m, dark, 0, 0);
+   }
+
+   /**
+    * @param content the run content by run id; a run without content is skipped.
+    * @param dark true to take a box background tone's dark fill.
+    * @param lead the width kept clear at the right end of every row that starts above the
+    *             reach, 0 for none. Those rows lay out and fit in the width less the lead; the
+    *             rows below keep it all.
+    * @param reach how far below the content's top the lead reaches.
+    */
+   public static ResolvedRichTitle layout(RichTitle rt, Map<String, RunContent> content,
+                                          int width, TextMeasurer m, boolean dark, int lead,
+                                          int reach)
+   {
+      boolean[] leadRows = new boolean[rt.getRows().size()];
+      Pass pass = pass(rt, content, width, m, lead, leadRows);
+
+      // one row at a time from the top, since a row starts lower as the rows above it grow
+      for(int r = lead > 0 ? pass.nextLeadRow(leadRows, reach) : -1; r >= 0;
+          r = pass.nextLeadRow(leadRows, reach))
+      {
+         leadRows[r] = true;
+         pass = pass(rt, content, width, m, lead, leadRows);
+      }
+
+      List<ResolvedCell> cells = new ArrayList<>();
+      boolean leads = false;
+
+      for(Item item : pass.items) {
+         TitleColumn.Align align = rt.getColumns().get(item.col).getAlign();
+         cells.add(resolve(item, align, dark));
+         leads |= leadRows[item.row];
+      }
+
+      ResolvedRichTitle resolved = new ResolvedRichTitle(width, pass.colW, pass.rowH, cells);
+      resolved.setShortened(pass.shortened);
+      resolved.setLead(leads ? lead : 0);
+      return resolved;
+   }
+
+   /**
+    * Lays out the cells once, the rows flagged in leadRows beside the lead.
+    */
+   private static Pass pass(RichTitle rt, Map<String, RunContent> content, int width,
+                            TextMeasurer m, int lead, boolean[] leadRows)
+   {
+      int nc = rt.getColumns().size();
+      int nr = rt.getRows().size();
+      List<Item> items = new ArrayList<>();
+
+      for(TitleCell cell : rt.getCells()) {
+         if(!rt.isInGrid(cell)) {
+            continue;
+         }
+
+         Item item = measure(cell, content, nr, nc, m);
+
+         // a cell with nothing to show draws nothing, its box included
+         if(!item.lines.isEmpty()) {
+            items.add(item);
+         }
+      }
+
+      items.sort((a, b) -> a.row != b.row ? Integer.compare(a.row, b.row) :
+         Integer.compare(a.col, b.col));
+
+      int[] auto = new int[nc];
+      boolean[] visible = new boolean[nc];
+      boolean shortened = false;
+
+      while(true) {
+         int[] fillNeed = new int[nc];
+         // each lead row's own fill content, which must fit beside the lead
+         int[][] fillNeedLead = new int[nr][nc];
+         auto = new int[nc];
+
+         for(Item item : items) {
+            if(item.colSpan == 1) {
+               if(rt.getColumns().get(item.col).getWidth() == TitleColumn.Width.FILL) {
+                  fillNeed[item.col] = Math.max(fillNeed[item.col], item.contentW);
+
+                  if(leadRows[item.row]) {
+                     int[] row = fillNeedLead[item.row];
+                     row[item.col] = Math.max(row[item.col], item.contentW);
+                  }
+               }
+               else {
+                  auto[item.col] = Math.max(auto[item.col], item.contentW);
+               }
+            }
+         }
+
+         List<Item> spans = new ArrayList<>();
+
+         for(Item item : items) {
+            if(item.colSpan > 1 && item.contentW > 0) {
+               spans.add(item);
+            }
+         }
+
+         spans.sort((a, b) -> Integer.compare(a.colSpan, b.colSpan));
+
+         for(Item item : spans) {
+            int end = item.col + item.colSpan - 1;
+            boolean fill = false;
+            int have = 0;
+            int shown = 0;
+
+            for(int c = item.col; c <= end; c++) {
+               fill |= rt.getColumns().get(c).getWidth() == TitleColumn.Width.FILL;
+
+               if(auto[c] > 0) {
+                  have += auto[c];
+                  shown++;
+               }
+            }
+
+            if(fill) {
+               continue;
+            }
+
+            have += COLUMN_GAP * Math.max(0, shown - 1);
+
+            if(item.contentW > have) {
+               if(auto[end] == 0) {
+                  int gap = shown > 0 ? COLUMN_GAP : 0;
+                  auto[end] = Math.max(1, item.contentW - have - gap);
+               }
+               else {
+                  auto[end] += item.contentW - have;
+               }
+            }
+         }
+
+         int count = 0;
+         int need = 0;
+
+         for(int c = 0; c < nc; c++) {
+            visible[c] = rt.getColumns().get(c).getWidth() == TitleColumn.Width.FILL ||
+               auto[c] > 0;
+            need += auto[c] + fillNeed[c];
+
+            if(visible[c]) {
+               count++;
+            }
+         }
+
+         need += COLUMN_GAP * Math.max(0, count - 1);
+         Item drop = null;
+
+         if(need > width) {
+            for(Item item : items) {
+               if(item.hide) {
+                  drop = item;
+               }
+            }
+         }
+
+         // a lead row hides its own marked cells to fit beside the lead
+         if(drop == null && lead > 0) {
+            for(Item item : items) {
+               if(item.hide && leadRows[item.row] &&
+                  rowNeed(auto, fillNeedLead[item.row], count) > width - lead)
+               {
+                  drop = item;
+               }
+            }
+         }
+
+         if(drop == null) {
+            break;
+         }
+
+         items.remove(drop);
+         shortened = true;
+      }
+
+      int visibleCount = 0;
+      int fillCount = 0;
+      int autoSum = 0;
+      int lastFill = -1;
+
+      for(int c = 0; c < nc; c++) {
+         if(visible[c]) {
+            visibleCount++;
+         }
+
+         if(rt.getColumns().get(c).getWidth() == TitleColumn.Width.FILL) {
+            fillCount++;
+            lastFill = c;
+         }
+         else {
+            autoSum += auto[c];
+         }
+      }
+
+      int gaps = COLUMN_GAP * Math.max(0, visibleCount - 1);
+      int[] colW = columnWidths(rt, auto, Math.max(0, width - autoSum - gaps), fillCount,
+                                lastFill);
+      int[] colX = columnStarts(colW, visible);
+      // a lead row's columns end short of the lead
+      int[] leadW = lead > 0 ? leadWidths(rt, colW, lead) : colW;
+      int[] leadX = lead > 0 ? columnStarts(leadW, visible) : colX;
+
+      // before any cell wraps; wrapping never moves a baseline down
+      for(Item item : items) {
+         item.firstBase = item.baseline();
+      }
+
+      for(Item item : items) {
+         int[] cw = leadRows[item.row] ? leadW : colW;
+         int[] cx = leadRows[item.row] ? leadX : colX;
+         int first = -1;
+         int last = -1;
+
+         for(int c = item.col; c < item.col + item.colSpan; c++) {
+            if(visible[c]) {
+               first = first < 0 ? c : first;
+               last = c;
+            }
+         }
+
+         if(first < 0) {
+            first = item.col;
+            last = item.col + item.colSpan - 1;
+         }
+
+         item.x = cx[first];
+         item.width = cx[last] + cw[last] - cx[first];
+         int avail = item.width - item.l - item.r;
+         List<Line> unwrapped = wrap(rt, items, item, avail, m);
+         boolean blank = false;
+
+         for(Line line : item.lines) {
+            shortened |= RichTitleFit.fit(line, avail, m);
+            blank |= unwrapped != null && line.runs.isEmpty() && !unwrapped.contains(line);
+         }
+
+         // a wrapped line emptied by fitting: the row never grows by a blank line
+         if(blank) {
+            for(Line line : unwrapped) {
+               if(!item.lines.contains(line)) {
+                  shortened |= RichTitleFit.fit(line, avail, m);
+               }
+            }
+
+            item.lines.clear();
+            item.lines.addAll(unwrapped);
+         }
+
+         int sumH = 0;
+
+         for(Line line : item.lines) {
+            sumH += line.height;
+         }
+
+         item.contentH = sumH + item.t + item.b;
+      }
+
+      int[] rowH = layoutRows(rt, items, nr);
+      int[] rowY = new int[nr];
+      int y = 0;
+
+      for(int r = 0; r < nr; r++) {
+         rowY[r] = y;
+
+         if(rowH[r] > 0) {
+            y += rowH[r] + ROW_GAP;
+         }
+      }
+
+      for(Item item : items) {
+         int last = item.row + item.rowSpan - 1;
+         item.y = rowY[item.row];
+         item.height = rowY[last] + rowH[last] - rowY[item.row];
+      }
+
+      return new Pass(items, colW, rowH, rowY, shortened);
+   }
+
+   // a lead row's need: the shared auto widths, its own fill content and the gaps
+   private static int rowNeed(int[] auto, int[] fillNeed, int visibleCount) {
+      int need = COLUMN_GAP * Math.max(0, visibleCount - 1);
+
+      for(int c = 0; c < auto.length; c++) {
+         need += auto[c] + fillNeed[c];
+      }
+
+      return need;
+   }
+
+   // the fill columns give up the lead, the last first; the auto columns keep their widths
+   private static int[] leadWidths(RichTitle rt, int[] colW, int lead) {
+      int[] leadW = colW.clone();
+      int left = lead;
+
+      for(int c = leadW.length - 1; c >= 0 && left > 0; c--) {
+         if(rt.getColumns().get(c).getWidth() == TitleColumn.Width.FILL) {
+            int give = Math.min(leadW[c], left);
+            leadW[c] -= give;
+            left -= give;
+         }
+      }
+
+      return leadW;
+   }
+
+   // the fill columns share the room; an auto column keeps its width
+   private static int[] columnWidths(RichTitle rt, int[] auto, int room, int fillCount,
+                                     int lastFill)
+   {
+      int nc = auto.length;
+      int[] colW = new int[nc];
+
+      for(int c = 0; c < nc; c++) {
+         if(rt.getColumns().get(c).getWidth() == TitleColumn.Width.FILL) {
+            int each = room / fillCount;
+            colW[c] = c == lastFill ? room - each * (fillCount - 1) : each;
+         }
+         else {
+            colW[c] = auto[c];
+         }
+      }
+
+      return colW;
+   }
+
+   private static int[] columnStarts(int[] colW, boolean[] visible) {
+      int[] colX = new int[colW.length];
+      int x = 0;
+
+      for(int c = 0; c < colW.length; c++) {
+         colX[c] = x;
+
+         if(visible[c]) {
+            x += colW[c] + COLUMN_GAP;
+         }
+      }
+
+      return colX;
+   }
+
+   private static Item measure(TitleCell cell, Map<String, RunContent> content, int nr,
+                               int nc, TextMeasurer m)
+   {
+      Item item = new Item();
+      item.cell = cell;
+      item.row = cell.getRow();
+      item.col = cell.getCol();
+      item.rowSpan = Math.max(1, Math.min(cell.getRowSpan(), nr - item.row));
+      item.colSpan = Math.max(1, Math.min(cell.getColSpan(), nc - item.col));
+      item.hide = cell.isHideWhenNarrow();
+      CellBox box = cell.getBox();
+      Insets p = box == null ? new Insets(0, 0, 0, 0) : box.getPadding();
+      item.t = p.top;
+      item.l = p.left;
+      item.b = p.bottom;
+      item.r = p.right;
+      Line line = null;
+      boolean pendingBreak = false;
+
+      for(TitleRun run : cell.getRuns()) {
+         RunContent rc = run.getId() == null ? null : content.get(run.getId());
+         pendingBreak |= run.isBreakBefore();
+
+         if(rc == null || !hasContent(rc)) {
+            continue;
+         }
+
+         if(line == null || pendingBreak) {
+            line = new Line();
+            item.lines.add(line);
+         }
+
+         pendingBreak = false;
+         Seg seg = new Seg();
+         seg.kind = rc.getKind();
+         seg.text = rc.getText() == null ? "" : rc.getText();
+         seg.font = rc.getFont();
+         seg.color = rc.getColor();
+         seg.valueRun = rc.isValueRun();
+         seg.fullText = seg.text;
+         seg.compact = rc.getCompactText();
+         seg.floor = rc.getFloor();
+         seg.ownFont = seg.font;
+         seg.tooltip = rc.getTooltip();
+         seg.label = rc.getLabel();
+         seg.measureText(m);
+
+         if(seg.kind == RunKind.SYMBOL) {
+            symbol(seg, rc, m);
+         }
+         else if(seg.kind == RunKind.BADGE) {
+            badge(seg, rc, m);
+         }
+
+         line.runs.add(seg);
+      }
+
+      int maxW = 0;
+      int sumH = 0;
+
+      for(Line ln : item.lines) {
+         ln.update();
+         maxW = Math.max(maxW, ln.width);
+         sumH += ln.height;
+      }
+
+      item.contentW = maxW + item.l + item.r;
+      item.contentH = sumH + item.t + item.b;
+      return item;
+   }
+
+   // empty text and a badge with neither text nor symbol show nothing
+   private static boolean hasContent(RunContent rc) {
+      boolean empty = rc.getText() == null || rc.getText().isEmpty();
+
+      if(rc.getKind() == RunKind.TEXT) {
+         return !empty;
+      }
+
+      if(rc.getKind() == RunKind.BADGE) {
+         return !empty || rc.getShape() != null;
+      }
+
+      return true;
+   }
+
+   // the symbol's box wide, a line of its font tall
+   private static void symbol(Seg seg, RunContent rc, TextMeasurer m) {
+      seg.metrics = new Metrics(seg.font, m);
+      seg.shape = rc.getShape();
+      seg.width = seg.metrics.size;
+      seg.setOff = seg.metrics.symbolSetOff;
+   }
+
+   // the pill around the measured text and any leading symbol
+   private static void badge(Seg seg, RunContent rc, TextMeasurer m) {
+      Metrics mt = new Metrics(seg.font, m);
+      int tw = seg.width;
+      int th = seg.height;
+      int ta = seg.ascent;
+      seg.metrics = mt;
+      seg.shape = rc.getShape();
+      seg.fill = rc.getFill();
+      seg.textHeight = th;
+      seg.textAscent = ta;
+      seg.textX = mt.padH + (seg.shape == null ? 0 : mt.size + mt.symbolGap);
+      seg.width = seg.textX + tw + mt.padH;
+      seg.height = th + 2 * mt.padV;
+      seg.ascent = mt.padV + ta;
+      seg.setOff = mt.badgeSetOff;
+   }
+
+   /**
+    * A wrapping cell in a fill column breaks each too-wide line in two, if its rows hold them.
+    * @return the unwrapped lines if the cell wrapped, else null.
+    */
+   private static List<Line> wrap(RichTitle rt, List<Item> items, Item item, int avail,
+                                  TextMeasurer m)
+   {
+      if(item.cell.getMaxLines() < 2 || !inFill(rt, item)) {
+         return null;
+      }
+
+      List<Line> lines = new ArrayList<>();
+      int sumH = 0;
+
+      for(Line line : item.lines) {
+         for(Line part : RichTitleFit.wrap(line, avail, m)) {
+            lines.add(part);
+            sumH += part.height;
+         }
+      }
+
+      if(lines.size() == item.lines.size()) {
+         return null;
+      }
+
+      // a baseline row pushes the cell down to the row's baseline
+      int shift = 0;
+
+      if(item.rowSpan == 1 &&
+         rt.getRows().get(item.row).getVAlign() == TitleRow.VAlign.BASELINE)
+      {
+         int base = item.t + lines.get(0).ascent;
+         int rowBase = base;
+
+         // the other cells before they wrap: never above the row's real baseline
+         for(Item other : items) {
+            if(other != item && other.row == item.row && other.rowSpan == 1) {
+               rowBase = Math.max(rowBase, other.firstBase);
+            }
+         }
+
+         shift = rowBase - base;
+      }
+
+      // a fixed row never grows: too short, the cell keeps its lines
+      if(shift + item.t + item.b + sumH > holds(rt, item)) {
+         return null;
+      }
+
+      List<Line> unwrapped = new ArrayList<>(item.lines);
+      item.lines.clear();
+      item.lines.addAll(lines);
+      return unwrapped;
+   }
+
+   private static boolean inFill(RichTitle rt, Item item) {
+      for(int c = item.col; c < item.col + item.colSpan; c++) {
+         if(rt.getColumns().get(c).getWidth() == TitleColumn.Width.FILL) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   // the content height the cell's rows hold; unlimited when the last row is auto
+   private static int holds(RichTitle rt, Item item) {
+      int last = item.row + item.rowSpan - 1;
+
+      if(rt.getRows().get(last).getHeight() <= 0) {
+         return Integer.MAX_VALUE;
+      }
+
+      int sum = 0;
+      int shown = 0;
+
+      for(int r = item.row; r <= last; r++) {
+         int h = rt.getRows().get(r).getHeight();
+
+         if(h > 0) {
+            sum += h;
+            shown++;
+         }
+      }
+
+      return sum + ROW_GAP * (shown - 1);
+   }
+
+   private static int[] layoutRows(RichTitle rt, List<Item> items, int nr) {
+      int[] base = new int[nr];
+
+      for(Item item : items) {
+         if(item.rowSpan == 1 && rt.getRows().get(item.row).getVAlign() ==
+            TitleRow.VAlign.BASELINE)
+         {
+            base[item.row] = Math.max(base[item.row], item.baseline());
+         }
+      }
+
+      int[] rowH = new int[nr];
+
+      for(int r = 0; r < nr; r++) {
+         rowH[r] = Math.max(0, rt.getRows().get(r).getHeight());
+      }
+
+      for(Item item : items) {
+         if(item.rowSpan == 1) {
+            if(rt.getRows().get(item.row).getVAlign() == TitleRow.VAlign.BASELINE) {
+               item.shift = base[item.row] - item.baseline();
+            }
+
+            if(rt.getRows().get(item.row).getHeight() <= 0) {
+               rowH[item.row] = Math.max(rowH[item.row], item.shift + item.contentH);
+            }
+         }
+      }
+
+      for(Item item : items) {
+         if(item.rowSpan > 1) {
+            int last = item.row + item.rowSpan - 1;
+
+            if(rt.getRows().get(last).getHeight() > 0) {
+               continue;
+            }
+
+            int have = 0;
+            int shown = 0;
+
+            for(int r = item.row; r <= last; r++) {
+               if(rowH[r] > 0) {
+                  have += rowH[r];
+                  shown++;
+               }
+            }
+
+            have += ROW_GAP * Math.max(0, shown - 1);
+            int need = item.contentH + (rowH[last] == 0 && shown > 0 ? ROW_GAP : 0);
+
+            if(need > have) {
+               rowH[last] += need - have;
+            }
+         }
+      }
+
+      for(Item item : items) {
+         TitleRow.VAlign v = rt.getRows().get(item.row).getVAlign();
+
+         if(item.rowSpan == 1) {
+            int cellH = rowH[item.row];
+
+            if(v == TitleRow.VAlign.CENTER) {
+               item.shift = (cellH - item.contentH) / 2;
+            }
+            else if(v == TitleRow.VAlign.END) {
+               item.shift = cellH - item.contentH;
+            }
+         }
+      }
+
+      return rowH;
+   }
+
+   private static ResolvedCell resolve(Item item, TitleColumn.Align align, boolean dark) {
+      ResolvedCell cell = new ResolvedCell(item.row, item.col, item.rowSpan, item.colSpan,
+                                           item.x, item.y, item.width, item.height);
+      CellBox box = item.cell.getBox();
+
+      if(box != null) {
+         cell.setBackgroundColor(box.getBackground() == null ? null :
+                                    box.getBackground().resolve(RunColor.Role.FILL, dark));
+         cell.setRadius(box.getRadius());
+      }
+
+      int innerW = item.width - item.l - item.r;
+      int top = item.t + item.shift;
+
+      for(Line line : item.lines) {
+         int lx = item.l;
+
+         if(line.width <= innerW) {
+            if(align == TitleColumn.Align.CENTER) {
+               lx = item.l + (innerW - line.width) / 2;
+            }
+            else if(align == TitleColumn.Align.END) {
+               lx = item.l + innerW - line.width;
+            }
+         }
+
+         List<ResolvedRun> runs = new ArrayList<>();
+         int rx = 0;
+
+         for(Seg seg : line.runs) {
+            rx += seg.gap;
+            runs.add(seg.resolve(rx, line.ascent));
+            rx += seg.width;
+         }
+
+         cell.getLines().add(new ResolvedLine(lx, top, line.width, line.height, line.ascent,
+                                              runs));
+         top += line.height;
+      }
+
+      if(box != null) {
+         if(box.isFill() || cell.getLines().isEmpty()) {
+            cell.setBox(0, 0, item.width, item.height);
+         }
+         else {
+            int minX = Integer.MAX_VALUE;
+            int minY = Integer.MAX_VALUE;
+            int maxX = Integer.MIN_VALUE;
+            int maxY = Integer.MIN_VALUE;
+
+            // hug only the lines that still show something
+            for(ResolvedLine line : cell.getLines()) {
+               if(line.getRuns().isEmpty()) {
+                  continue;
+               }
+
+               minX = Math.min(minX, line.getX());
+               minY = Math.min(minY, line.getTop());
+               maxX = Math.max(maxX, line.getX() + line.getWidth());
+               maxY = Math.max(maxY, line.getTop() + line.getHeight());
+            }
+
+            if(minX == Integer.MAX_VALUE) {
+               // every line emptied by fitting: keep the space, paint nothing
+               cell.setBackgroundColor(null);
+            }
+            else {
+               Insets p = box.getPadding();
+               cell.setBox(minX - p.left, minY - p.top, maxX - minX + p.left + p.right,
+                           maxY - minY + p.top + p.bottom);
+            }
+         }
+      }
+
+      return cell;
+   }
+
+   // symbol and badge sizes of one font
+   private static final class Metrics {
+      Metrics(Font font, TextMeasurer m) {
+         float em = font.getSize2D();
+         size = Math.max(1, Math.round(0.75f * em));
+         symbolSetOff = Math.round(0.25f * em);
+         badgeSetOff = Math.round(0.75f * em);
+         padV = Math.round(0.25f * em);
+         padH = Math.round(0.6f * em);
+         symbolGap = Math.round(0.3f * em);
+         // box centred halfway up the capitals
+         lift = Math.round(m.capHeight(font) / 2 + size / 2f);
+         // a triangle's bottom row on the baseline, to the nearest pixel
+         triangleLift = (SymbolShape.TRIANGLE_BOTTOM * size + 5) / 10;
+      }
+
+      // how far the box's top sits above the baseline
+      int lift(SymbolShape shape) {
+         return shape != null && shape.standsOnBaseline() ? triangleLift : lift;
+      }
+
+      final int size;
+      final int symbolSetOff;
+      final int badgeSetOff;
+      final int padV;
+      final int padH;
+      final int symbolGap;
+      private final int lift;
+      private final int triangleLift;
+   }
+
+   static final class Seg implements Cloneable {
+      Seg copy() {
+         try {
+            return (Seg) super.clone();
+         }
+         catch(CloneNotSupportedException e) {
+            throw new IllegalStateException(e);
+         }
+      }
+
+      // a piece of a plain text segment, in the same font and colour
+      Seg part(String piece, TextMeasurer m) {
+         Seg seg = copy();
+         seg.text = piece;
+         seg.fullText = piece;
+         seg.measureText(m);
+         return seg;
+      }
+
+      // width, height and ascent of the text in the font
+      void measureText(TextMeasurer m) {
+         width = (int) Math.ceil(m.width(text, font));
+         height = (int) Math.ceil(m.height(font));
+         ascent = (int) Math.ceil(m.ascent(font));
+      }
+
+      ResolvedRun resolve(int x, int lineAscent) {
+         if(kind == RunKind.SYMBOL) {
+            if(shape == SymbolShape.INFO) {
+               return ResolvedRun.info(shape, font, color, x, lineAscent - metrics.lift(shape),
+                                       metrics.size, tooltip, label);
+            }
+
+            return ResolvedRun.symbol(shape, font, color, x, lineAscent - metrics.lift(shape),
+                                      metrics.size);
+         }
+
+         if(kind == RunKind.BADGE) {
+            ResolvedRun lead = shape == null ? null :
+               ResolvedRun.symbol(shape, font, color, metrics.padH,
+                                  metrics.padV + textAscent - metrics.lift(shape), metrics.size);
+            ResolvedBadge badge = new ResolvedBadge(fill, (height + 1) / 2, textX, metrics.padV,
+                                                    textHeight, lead);
+            return ResolvedRun.badge(text, font, color, x, lineAscent - ascent, width, height,
+                                     textAscent, badge);
+         }
+
+         return new ResolvedRun(text, font, color, x, lineAscent - ascent, width, height,
+                                ascent);
+      }
+
+      RunKind kind;
+      String text;
+      Font font;
+      Color color;
+      int width;
+      int height;
+      int ascent;
+      // the space before this segment, set by its line
+      int gap;
+      int setOff;
+      Metrics metrics;
+      // a symbol's shape or a badge's leading symbol
+      SymbolShape shape;
+      // an info symbol's tooltip text and the text it is about
+      String tooltip;
+      String label;
+      Color fill;
+      int textX;
+      int textHeight;
+      int textAscent;
+      // a value run may shrink toward its floor or take its compact text
+      boolean valueRun;
+      String fullText;
+      // null for none
+      String compact;
+      float floor;
+      // the font before fitting
+      Font ownFont;
+   }
+
+   static final class Line {
+      void update() {
+         width = 0;
+         height = 0;
+         ascent = 0;
+         int descent = 0;
+         mixed = false;
+         Seg prev = null;
+
+         for(Seg seg : runs) {
+            seg.gap = prev == null ? 0 : Math.max(prev.setOff, seg.setOff);
+            prev = seg;
+
+            width += seg.gap + seg.width;
+            height = Math.max(height, seg.height);
+            ascent = Math.max(ascent, seg.ascent);
+            descent = Math.max(descent, seg.height - seg.ascent);
+            mixed |= seg.kind != RunKind.TEXT;
+         }
+
+         // on the shared baseline, the tallest ascent over the deepest descent
+         if(mixed) {
+            height = Math.max(height, ascent + descent);
+         }
+
+         height = Math.max(height, minHeight);
+         ascent = Math.max(ascent, minAscent);
+      }
+
+      final List<Seg> runs = new ArrayList<>();
+      int width;
+      int height;
+      int ascent;
+      // true when the line holds a symbol or badge
+      boolean mixed;
+      // kept from before fitting, so fitting never moves the baseline
+      int minHeight;
+      int minAscent;
+   }
+
+   // one layout of the cells
+   private static final class Pass {
+      Pass(List<Item> items, int[] colW, int[] rowH, int[] rowY, boolean shortened) {
+         this.items = items;
+         this.colW = colW;
+         this.rowH = rowH;
+         this.rowY = rowY;
+         this.shortened = shortened;
+      }
+
+      // the first row not yet beside the lead that draws a cell and starts above the reach,
+      // or -1 when none does
+      int nextLeadRow(boolean[] leadRows, int reach) {
+         for(Item item : items) {
+            if(!leadRows[item.row] && rowY[item.row] < reach) {
+               return item.row;
+            }
+         }
+
+         return -1;
+      }
+
+      // in row then column order
+      final List<Item> items;
+      final int[] colW;
+      final int[] rowH;
+      final int[] rowY;
+      final boolean shortened;
+   }
+
+   private static final class Item {
+      int baseline() {
+         return t + (lines.isEmpty() ? 0 : lines.get(0).ascent);
+      }
+
+      TitleCell cell;
+      int row;
+      int col;
+      int rowSpan;
+      int colSpan;
+      boolean hide;
+      int t;
+      int l;
+      int b;
+      int r;
+      final List<Line> lines = new ArrayList<>();
+      int contentW;
+      int contentH;
+      // the baseline before any cell wraps
+      int firstBase;
+      int shift;
+      int x;
+      int y;
+      int width;
+      int height;
+   }
+}

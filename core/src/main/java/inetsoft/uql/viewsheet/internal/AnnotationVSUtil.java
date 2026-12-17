@@ -1211,7 +1211,19 @@ public final class AnnotationVSUtil {
       int titleH = 0;
 
       if(chartInfo.isTitleVisible()) {
-         titleH = chartInfo.getTitleHeight();
+         if(chartInfo.isRichTitleActive()) {
+            // the width the chart is drawn at
+            Dimension size = chartInfo.getLayoutSize();
+
+            if(size == null || size.width == 0 || size.height == 0) {
+               size = chartInfo.getPixelSize();
+            }
+
+            titleH = chartInfo.getTitleHeight(size.width);
+         }
+         else {
+            titleH = chartInfo.getTitleHeight();
+         }
       }
 
       for(DefaultArea child : childs) {

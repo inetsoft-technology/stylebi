@@ -1,0 +1,64 @@
+<!--
+~ This file is part of StyleBI.
+~ Copyright (C) 2026  InetSoft Technology
+~
+~ This program is free software: you can redistribute it and/or modify
+~ it under the terms of the GNU Affero General Public License as published by
+~ the Free Software Foundation, either version 3 of the License, or
+~ (at your option) any later version.
+~
+~ This program is distributed in the hope that it will be useful,
+~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+~ GNU Affero General Public License for more details.
+~
+~ You should have received a copy of the GNU Affero General Public License
+~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-->
+<div class="d-flex flex-wrap align-items-center gap-2" role="group" [attr.aria-label]="label">
+  @if (noneLabel != null) {
+    <button type="button" class="btn btn-sm btn-outline-secondary rich-title-badge-choice"
+      [class.active]="isNeutral" [attr.aria-pressed]="isNeutral"
+      (click)="chooseNeutral()">{{noneLabel}}</button>
+  }
+  @else {
+    <button type="button" class="btn btn-sm btn-outline-secondary rich-title-badge-choice"
+      [class.active]="isNeutral" [attr.aria-pressed]="isNeutral"
+      [attr.title]="toneTitle('neutral')" (click)="chooseNeutral()">
+      <span class="rich-title-swatch d-inline-flex align-middle me-1">
+        <span class="rich-title-swatch-half" [style.background]="swatchFill('neutral', false)"
+          [style.box-shadow]="swatchInk('neutral', false)"></span><span
+          class="rich-title-swatch-half" [style.background]="swatchFill('neutral', true)"
+          [style.box-shadow]="swatchInk('neutral', true)"></span>
+      </span>_#(js:Neutral)
+    </button>
+  }
+  @for (name of toneNames; track name) {
+    <button type="button" class="btn btn-sm btn-outline-secondary rich-title-badge-choice"
+      [class.active]="isToneSelected(name)" [attr.aria-pressed]="isToneSelected(name)"
+      [attr.title]="toneTitle(name)" (click)="chooseTone(name)">
+      <span class="rich-title-swatch d-inline-flex align-middle me-1">
+        <span class="rich-title-swatch-half" [style.background]="swatchFill(name, false)"
+          [style.box-shadow]="swatchInk(name, false)"></span><span
+          class="rich-title-swatch-half" [style.background]="swatchFill(name, true)"
+          [style.box-shadow]="swatchInk(name, true)"></span>
+      </span>{{toneLabel(name)}}
+    </button>
+  }
+  <button type="button" class="btn btn-sm btn-outline-secondary rich-title-badge-choice"
+    [class.active]="isCustom" [attr.aria-pressed]="isCustom" (click)="chooseCustom()">_#(js:Custom colour)…</button>
+</div>
+@if (isCustom) {
+  <div class="rich-title-kids">
+    <label class="form-label mb-0">_#(js:Background)</label>
+    <rich-title-color-field [color]="background" [role]="'background'" [tones]="tones"
+      [nullLabel]="noneLabel ?? '_#(js:Neutral)'" label="_#(js:Background)"
+      [darkLook]="dark" [inherited]="nullFill"
+      (colorChange)="setBackground($event)"></rich-title-color-field>
+    <label class="form-label mb-0 mt-1">_#(js:Text)</label>
+    <rich-title-color-field [color]="foreground" [role]="'text'" [tones]="tones"
+      [nullLabel]="noneLabel ?? '_#(js:Automatic)'" label="_#(js:Text)"
+      [darkLook]="dark" [inherited]="nullInk"
+      (colorChange)="setForeground($event)"></rich-title-color-field>
+  </div>
+}

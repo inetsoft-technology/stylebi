@@ -25,6 +25,8 @@ import { FormsModule } from "@angular/forms";
 import { SafeFontDirective } from "../../directives/safe-font.directive";
 import { InteractableDirective } from "../../../widget/interact/interactable.directive";
 import { TooltipIfDirective } from "../../../widget/tooltip/tooltip-if.directive";
+import { RichTitleModel } from "../../model/rich-title-model";
+import { VSRichTitle } from "./vs-rich-title.component";
 
 
 @Component({
@@ -32,10 +34,13 @@ import { TooltipIfDirective } from "../../../widget/tooltip/tooltip-if.directive
     templateUrl: "vs-title.component.html",
     styleUrls: ["vs-title.component.scss"],
     changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [TooltipIfDirective, InteractableDirective, SafeFontDirective, FormsModule, DefaultFocusDirective]
+    imports: [TooltipIfDirective, InteractableDirective, SafeFontDirective, FormsModule, DefaultFocusDirective,
+               VSRichTitle]
 })
 export class VSTitle implements OnChanges {
    @Input() titleContent: string;
+   @Input() richTitle: RichTitleModel;
+   @Input() richTitleSpoken: string;
    @Input() titleFormat: VSFormatModel;
    @Input() titleWidth: number;
    @Input() titleSelected: boolean;
@@ -49,6 +54,7 @@ export class VSTitle implements OnChanges {
    @Input() cornerRadius: string;
    @Output() selectTitle = new EventEmitter<MouseEvent>();
    @Output() changeTitle = new EventEmitter<string>();
+   @Output() editRichTitle = new EventEmitter<void>();
    @Output() titleResizeMove = new EventEmitter<number>();
    @Output() titleResizeEnd = new EventEmitter<any>();
    editingTitle: boolean = false;
@@ -62,6 +68,25 @@ export class VSTitle implements OnChanges {
       if(changes["titleSelected"] && !this.titleSelected) {
          this.editingTitle = false;
       }
+   }
+
+   startEditing() {
+      if(this.richTitle) {
+         if(!this.viewer && !this.preview && !this.binding && !this.vsWizard &&
+            !this.vsWizardPreview)
+         {
+            this.editRichTitle.emit();
+         }
+
+         return;
+      }
+
+      this.editingTitle = true;
+   }
+
+   // a rich title's one-line text, on hover only when the drawn title leaves some of it out
+   get richTitleTip(): string | null {
+      return this.richTitle?.shortened ? this.titleContent : null;
    }
 
    public get viewer() {

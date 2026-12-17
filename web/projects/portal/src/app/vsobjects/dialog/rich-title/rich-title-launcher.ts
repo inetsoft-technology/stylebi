@@ -1,0 +1,97 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+import { HttpParams } from "@angular/common/http";
+import { Tool } from "../../../../../../shared/util/tool";
+import { ComponentTool } from "../../../common/util/component-tool";
+import { ViewsheetClientService } from "../../../common/viewsheet-client";
+import { ScriptPaneTreeModel, loadingScriptTreeModel }
+   from "../../../widget/dialog/script-pane/script-pane-tree-model";
+import { ModelService } from "../../../widget/services/model.service";
+import { DialogService } from "../../../widget/slide-out/dialog-service.service";
+import { ChangeRichTitleEvent } from "../../event/change-rich-title-event";
+import { RichTitleDialogModel, RichTitlePreviewOverrides } from "./rich-title-draft";
+import { RichTitleDialog, RichTitleDialogResult } from "./rich-title-dialog.component";
+
+const MODEL_URI = "../api/composer/vs/rich-title/model/";
+const SCRIPT_TREE_URI = "../api/vsscriptable/scriptTree";
+const CHANGE_URI = "/events/composer/viewsheet/objects/changeRichTitle";
+
+export interface RichTitleLauncherDeps {
+   modelService: ModelService;
+   dialogService: DialogService;
+}
+
+export interface RichTitleLauncherArgs {
+   runtimeId: string;
+   objectId: string;
+   variableValues: string[];
+   seed?: RichTitleDialogModel;
+   overrides?: RichTitlePreviewOverrides;
+   // a Hide legend the host dialog holds pending from an earlier OK
+   hideColorLegend?: boolean;
+}
+
+export function openRichTitleDialog(deps: RichTitleLauncherDeps, args: RichTitleLauncherArgs,
+                                    onResult: (r: RichTitleDialogResult) => void): void
+{
+   // a seeded window belongs to the host dialog, which reports the object change itself
+   if(args.seed) {
+      open(deps, args, args.seed, onResult, false);
+      return;
+   }
+
+   const uri = MODEL_URI + Tool.encodeURIPath(args.objectId) + "/" +
+      Tool.byteEncode(args.runtimeId);
+   deps.modelService.getModel<RichTitleDialogModel>(uri).subscribe(model => {
+      if(model) {
+         open(deps, args, model, onResult, true);
+      }
+   });
+}
+
+function open(deps: RichTitleLauncherDeps, args: RichTitleLauncherArgs,
+              model: RichTitleDialogModel, onResult: (r: RichTitleDialogResult) => void,
+              ownsObject: boolean): void
+{
+   const dialog = ComponentTool.showDialog(
+      deps.dialogService, RichTitleDialog, onResult,
+      { windowClass: "rich-title-dialog-window", popup: true,
+        objectId: ownsObject ? args.objectId : undefined, limitResize: false });
+   dialog.draft = model.draft;
+   dialog.rich = model.rich;
+   dialog.scriptSetsTitle = !!model.scriptSetsTitle;
+   dialog.runtimeId = args.runtimeId;
+   dialog.objectId = args.objectId;
+   dialog.overrides = args.overrides ?? null;
+   dialog.hideColorLegend = !!args.hideColorLegend;
+   dialog.variableValues = args.variableValues;
+   dialog.scriptTreeModel = loadingScriptTreeModel;
+   const params = new HttpParams()
+      .set("vsId", args.runtimeId)
+      .set("assemblyName", args.objectId);
+   deps.modelService.getModel<ScriptPaneTreeModel>(SCRIPT_TREE_URI, params)
+      .subscribe(tree => dialog.scriptTreeModel = tree);
+}
+
+export function sendRichTitle(viewsheetClient: ViewsheetClientService, objectName: string,
+                              r: RichTitleDialogResult): void
+{
+   viewsheetClient.sendEvent(
+      CHANGE_URI,
+      new ChangeRichTitleEvent(objectName, r.draft, r.toPlain, !!r.hideColorLegend));
+}

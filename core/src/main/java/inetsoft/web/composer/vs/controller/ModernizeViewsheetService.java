@@ -50,9 +50,12 @@ public class ModernizeViewsheetService {
       this.assetRepository = assetRepository;
    }
 
+   /**
+    * @param dark the author's light or dark choice, or null for the org's mark.
+    */
    @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
    @ClusterWriteMethod
-   public Void modernize(@ClusterProxyKey String runtimeId, Principal principal,
+   public Void modernize(@ClusterProxyKey String runtimeId, Boolean dark, Principal principal,
                          CommandDispatcher dispatcher, String linkUri)
       throws Exception
    {
@@ -63,7 +66,7 @@ public class ModernizeViewsheetService {
          assetRepository.checkAssetPermission(principal, rvs.getEntry(), ResourceAction.WRITE);
          Viewsheet vs = rvs.getViewsheet();
 
-         if(vs == null || VizModernizeUtil.modernize(vs) == 0) {
+         if(vs == null || VizModernizeUtil.modernize(vs, VizModernizeUtil.chosenMark(dark)) == 0) {
             // nothing changed, but the client already cleared its modernizable flag when it sent
             // the event; dispatch so it recomputes and the affordance doesn't stay hidden
             coreLifecycleService.setViewsheetInfo(rvs, linkUri, dispatcher);

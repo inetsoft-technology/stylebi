@@ -25,7 +25,9 @@ import { Legend } from "../../graph/model/legend";
 import { Plot } from "../../graph/model/plot";
 import { Title } from "../../graph/model/title";
 import {
-   BindingContextProviderFactory, ComposerContextProviderFactory, ContextProvider, ViewerContextProviderFactory
+   BindingContextProviderFactory, ComposerContextProviderFactory, ContextProvider,
+   ViewerContextProviderFactory, VSWizardContextProviderFactory,
+   VSWizardPreviewContextProviderFactory
 } from "../context-provider.service";
 import { VSChartModel } from "../model/vs-chart-model";
 import { ChartActions } from "./chart-actions";
@@ -1390,6 +1392,27 @@ describe("ChartActions", () => {
 
       expect(menuActions).toMatchSnapshot();
       expect(toolbarActions).toMatchSnapshot();
+   });
+
+   it("shows rich title only for the selected title of a marked chart in the composer", () => {
+      const find = (actions: ChartActions) => actions.menuActions
+         .reduce((all, g) => all.concat(g.actions), [])
+         .find(a => a.id() === "chart rich-title");
+      const make = (ctx: ContextProvider, titleSelected: boolean, vizModern: boolean) => {
+         const model = createModel();
+         model.titleSelected = titleSelected;
+         model.vizModern = vizModern;
+         return find(new ChartActions(model, popService, ctx));
+      };
+
+      const action = make(composerContext, true, true);
+      expect(TestUtils.toString(action.label())).toEqual("Rich Title");
+      expect(action.visible()).toBe(true);
+      expect(make(composerContext, true, false).visible()).toBe(false);
+      expect(make(composerContext, false, true).visible()).toBe(false);
+      expect(make(viewerContext, true, true).visible()).toBe(false);
+      expect(make(VSWizardContextProviderFactory(), true, true).visible()).toBe(false);
+      expect(make(VSWizardPreviewContextProviderFactory(), true, true).visible()).toBe(false);
    });
 
    //Bug #17710，#18532 should not show filter when click text measure

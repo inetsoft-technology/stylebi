@@ -21,23 +21,31 @@ import { TestBed } from "@angular/core/testing";
 import { By } from "@angular/platform-browser";
 import { TestUtils } from "../../../common/test/test-utils";
 import {
-   ComposerToken, ContextProvider, EmbedToken,
-   ViewerContextProviderFactory
+   BindingContextProviderFactory, ComposerContextProviderFactory, ComposerToken,
+   ContextProvider, EmbedToken, ViewerContextProviderFactory, VSWizardContextProviderFactory,
+   VSWizardPreviewContextProviderFactory
 } from "../../context-provider.service";
+import { DomService } from "../../../widget/dom-service/dom.service";
 import { InteractService } from "../../../widget/interact/interact.service";
+import { VSRichTitle } from "./vs-rich-title.component";
 import { VSTitle } from "./vs-title.component";
 
 @Component({
    selector: "test-app",
-   template: "<vs-title [titleFormat]='titleFormat' [titleVisible]='titleVisible' " +
-      "[cornerRadius]='cornerRadius'></vs-title>",
+   template: "<vs-title [titleFormat]='titleFormat' [titleVisible]='titleVisible' [titleContent]='titleContent' " +
+      "[cornerRadius]='cornerRadius' [richTitle]='richTitle' [richTitleSpoken]='spoken' (editRichTitle)='edits = edits + 1'>" +
+      "</vs-title>",
    standalone: true,
    imports: [VSTitle]
 })
 class TestApp {
    public titleFormat = TestUtils.createMockVSFormatModel();
    public titleVisible: boolean = true;
+   public titleContent: string = null;
    public cornerRadius: string = null;
+   public richTitle: any = null;
+   public spoken: string = null;
+   public edits: number = 0;
 }
 
 describe("VSTitle", () => {
@@ -91,5 +99,193 @@ describe("VSTitle", () => {
 
       const titleDiv = fixture.debugElement.query(By.css(".vs-title")).nativeElement;
       expect(titleDiv.style.borderRadius).toBe("6px 6px 4px 4px");
+   });
+
+   const richTitle = () => ({
+      width: 100, columnWidths: [100], rowHeights: [14], columnGap: 16, rowGap: 4,
+      contentHeight: 14, laneHeight: 20, offsetY: 0,
+      cells: [{ row: 0, col: 0, rowSpan: 1, colSpan: 1, x: 0, y: 0, width: 100, height: 14,
+                background: null, radius: 0, lines: [] }]
+   });
+
+   describe("hover text", () => {
+      let overflow: boolean;
+      const saved = Object.getOwnPropertyDescriptor(Element.prototype, "scrollWidth");
+
+      beforeEach(() => {
+         overflow = true;
+         Object.defineProperty(Element.prototype, "scrollWidth", {
+            configurable: true, get: () => overflow ? 1000 : 0
+         });
+         // the overflow check runs at once instead of on the next frame
+         TestBed.overrideProvider(DomService, { useValue: {
+            requestRead: (cb: () => void) => cb(), requestWrite: (cb: () => void) => cb(),
+            cancelAnimationFrame: () => {}
+         }});
+      });
+
+      afterEach(() => Object.defineProperty(Element.prototype, "scrollWidth", saved));
+
+      const titles = (fixture: any) => ["vs-title > div", ".title-content", "vs-rich-title"]
+         .map(s => fixture.nativeElement.querySelector(s)?.getAttribute("title") ?? null);
+
+      const render = (rich: any, text = "Revenue · $4.82M") => {
+         const fixture = TestBed.createComponent(TestApp);
+         fixture.componentInstance.titleContent = text;
+         fixture.componentInstance.richTitle = rich;
+         fixture.componentInstance.spoken = "Revenue, 4.82 million";
+         fixture.detectChanges();
+         fixture.detectChanges();
+         return fixture;
+      };
+
+      it("a shortened rich title shows its one-line text, never the screen reader text", () => {
+         const fixture = render({ ...richTitle(), shortened: true });
+         expect(titles(fixture)).toEqual([null, null, "Revenue · $4.82M"]);
+      });
+
+      it("a rich title that shows all of itself has none, overflowing or not", () => {
+         expect(titles(render(richTitle()))).toEqual([null, null, null]);
+         overflow = false;
+         expect(titles(render(richTitle()))).toEqual([null, null, null]);
+      });
+
+      it("a plain title shows its text only when it overflows", () => {
+         expect(titles(render(null, "Revenue"))).toEqual(["Revenue", "Revenue", null]);
+         overflow = false;
+         expect(titles(render(null, "Revenue"))).toEqual([null, null, null]);
+      });
+
+      it("a title that turns plain again is checked again", () => {
+         overflow = false;
+         const fixture = render(null, "Revenue");
+         fixture.componentInstance.richTitle = richTitle();
+         fixture.detectChanges();
+         fixture.detectChanges();
+         fixture.componentInstance.richTitle = null;
+         fixture.detectChanges();
+         fixture.detectChanges();
+         expect(titles(fixture)).toEqual([null, null, null]);
+      });
+   });
+
+   it("passes the sentence and interactive to the rich title", () => {
+      const fixture = TestBed.createComponent(TestApp);
+      fixture.componentInstance.richTitle = richTitle();
+      fixture.componentInstance.spoken = "Revenue is 4.82M";
+      fixture.detectChanges();
+
+      const rich = fixture.debugElement.query(By.directive(VSRichTitle)).componentInstance;
+      expect(rich.spoken).toBe("Revenue is 4.82M");
+      expect(rich.interactive).toBe(true);
+   });
+
+   it("is not interactive in the composer or the binding editor", () => {
+      for(const ctx of [ComposerContextProviderFactory(), BindingContextProviderFactory(false)]) {
+         TestBed.resetTestingModule();
+         TestBed.configureTestingModule({
+            imports: [TestApp, VSTitle],
+            providers: [
+               { provide: ContextProvider, useValue: ctx },
+               { provide: InteractService, useValue: { addInteractable: vi.fn(), removeInteractable: vi.fn(), notify: vi.fn() } }
+            ],
+            schemas: [NO_ERRORS_SCHEMA]
+         });
+         const fixture = TestBed.createComponent(TestApp);
+         fixture.componentInstance.richTitle = richTitle();
+         fixture.detectChanges();
+
+         const rich = fixture.debugElement.query(By.directive(VSRichTitle)).componentInstance;
+         expect(rich.interactive).toBe(false);
+      }
+   });
+
+   it("draws vs-rich-title instead of the HTML text when it has a rich title", () => {
+      const fixture = TestBed.createComponent(TestApp);
+      fixture.componentInstance.richTitle = richTitle();
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector("vs-rich-title")).not.toBeNull();
+      expect(fixture.nativeElement.querySelector(".title-text")).toBeNull();
+   });
+
+   it("insets the rich content by nothing when the title has no padding", () => {
+      const fixture = TestBed.createComponent(TestApp);
+      fixture.componentInstance.richTitle = richTitle();
+      fixture.detectChanges();
+
+      const content = fixture.nativeElement.querySelector(".title-content") as HTMLElement;
+      expect(getComputedStyle(content).paddingLeft).toBe("0px");
+      expect(getComputedStyle(content).paddingTop).toBe("0px");
+   });
+
+   it("insets the rich content by the title padding", () => {
+      const fixture = TestBed.createComponent(TestApp);
+      fixture.componentInstance.titleFormat.padding = { top: 4, left: 8, bottom: 6, right: 10 };
+      fixture.componentInstance.richTitle = richTitle();
+      fixture.detectChanges();
+
+      const content = fixture.nativeElement.querySelector(".title-content") as HTMLElement;
+      expect(getComputedStyle(content).paddingLeft).toBe("8px");
+      expect(getComputedStyle(content).paddingTop).toBe("4px");
+   });
+
+   it("keeps a plain title's 2px left padding", () => {
+      const fixture = TestBed.createComponent(TestApp);
+      fixture.detectChanges();
+
+      const content = fixture.nativeElement.querySelector(".title-content") as HTMLElement;
+      expect(content.style.paddingLeft).toBe("");
+      expect(getComputedStyle(content).paddingLeft).toBe("2px");
+   });
+
+   it("does not open the inline editor on a rich title", () => {
+      const fixture = TestBed.createComponent(TestApp);
+      fixture.componentInstance.richTitle = richTitle();
+      fixture.detectChanges();
+
+      const content = fixture.nativeElement.querySelector(".title-content") as HTMLElement;
+      content.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector("input")).toBeNull();
+   });
+
+   const dblclickRich = (ctx: ContextProvider) => {
+      TestBed.overrideProvider(ContextProvider, { useValue: ctx });
+      const fixture = TestBed.createComponent(TestApp);
+      fixture.componentInstance.richTitle = richTitle();
+      fixture.detectChanges();
+      const content = fixture.nativeElement.querySelector(".title-content") as HTMLElement;
+      content.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      fixture.detectChanges();
+      return fixture;
+   };
+
+   it("double-click on a rich title asks for the dialog in the composer", () => {
+      const fixture = dblclickRich(ComposerContextProviderFactory());
+
+      expect(fixture.componentInstance.edits).toBe(1);
+      expect(fixture.nativeElement.querySelector("input")).toBeNull();
+   });
+
+   it("double-click on a rich title does nothing in the viewer and the binding editor", () => {
+      for(const ctx of [ViewerContextProviderFactory(false), BindingContextProviderFactory(true),
+                        ViewerContextProviderFactory(true), VSWizardContextProviderFactory(),
+                        VSWizardPreviewContextProviderFactory()])
+      {
+         TestBed.resetTestingModule();
+         TestBed.configureTestingModule({
+            imports: [TestApp, VSTitle],
+            providers: [
+               { provide: InteractService, useValue: { addInteractable: vi.fn(), removeInteractable: vi.fn(), notify: vi.fn() } }
+            ],
+            schemas: [NO_ERRORS_SCHEMA]
+         });
+         const fixture = dblclickRich(ctx);
+
+         expect(fixture.componentInstance.edits).toBe(0);
+         expect(fixture.nativeElement.querySelector("input")).toBeNull();
+      }
    });
 });

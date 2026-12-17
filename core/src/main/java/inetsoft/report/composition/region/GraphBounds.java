@@ -413,7 +413,7 @@ public class GraphBounds {
       Rectangle2D cbounds = getContentBounds();
       Rectangle2D tbounds = getYTitleBounds();
       Rectangle2D pb = getPlotBounds();
-      boolean lane = isLaneTitle(evgraph.getYTitle());
+      boolean lane = evgraph != null && isLaneTitle(evgraph.getYTitle());
       double x = (tbounds.getWidth() == 0 || lane) ? cbounds.getX() : tbounds.getMaxX();
       // a title of the row above the plot reserves no strip beside the plot
       double titlew = lane ? 0 : tbounds.getWidth();
@@ -433,8 +433,8 @@ public class GraphBounds {
       Rectangle2D pb = getPlotBounds();
       Rectangle2D y2bounds = getY2TitleBounds();
       double x = pb.getMaxX();
-      double w = isLaneTitle(evgraph.getY2Title()) ? bounds.getMaxX() - pb.getMaxX()
-         : y2bounds.getX() - pb.getMaxX();
+      double w = evgraph != null && isLaneTitle(evgraph.getY2Title())
+         ? bounds.getMaxX() - pb.getMaxX() : y2bounds.getX() - pb.getMaxX();
       Rectangle2D bottom = getBottomXAxisBounds();
       double y = bottom.getMaxY();
       double h = pb.getMaxY() - y;

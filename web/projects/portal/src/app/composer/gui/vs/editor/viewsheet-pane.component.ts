@@ -1799,10 +1799,11 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
 
                         if(result.choice === "copy") {
                            this.vs.socketConnection.sendEvent(
-                              "/events/composer/viewsheet/modernize-copy", {name: result.name});
+                              "/events/composer/viewsheet/modernize-copy",
+                              {name: result.name, dark: result.dark});
                         }
                         else {
-                           this.modernize();
+                           this.modernize(result.dark);
                         }
                      },
                      () => this.modernizeDialogOpening = false);
@@ -1817,11 +1818,11 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
          });
    }
 
-   modernize(): void {
+   modernize(dark: boolean): void {
       // hide both affordances at once: a second press before the refresh lands would reach the
       // endpoint with nothing to do, and @Undoable would still checkpoint it
       this.vs.modernizable = false;
-      this.vs.socketConnection.sendEvent("/events/composer/viewsheet/modernize");
+      this.vs.socketConnection.sendEvent("/events/composer/viewsheet/modernize", {dark});
    }
 
    /** The mark offered after the page background crossed sides, until acted on or superseded. */

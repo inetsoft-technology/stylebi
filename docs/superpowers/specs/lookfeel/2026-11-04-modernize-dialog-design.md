@@ -96,6 +96,10 @@ Two options, as radio buttons:
 2. **Reset all look and feel to modern defaults** — overwrites author formatting, always on a
    saved copy.
 
+Under the two options a **Mode** choice, **Light** or **Dark**, sets the mark either option
+stamps. It preselects the dashboard's own mark, else the org's (`VizMark.fromGate()`), so an
+unmarked dashboard in a dark org preselects Dark (decision 35).
+
 When option 2 is selected the dialog shows, under it:
 
 - A **Save as** field prefilled with the first free name in the original's folder:
@@ -116,7 +120,8 @@ When the dashboard has never been saved (temporary scope), option 2 is disabled 
 
 ### 3.3 After "Keep my formatting"
 
-Exactly today's result (one undo step, the bar and menu recompute), plus residue cleanup (§4).
+Exactly today's result (one undo step, the bar and menu recompute), plus residue cleanup (§4),
+under the mark picked in the Mode choice (§3.2) instead of always the org's.
 
 ### 3.4 After "Create modern copy"
 
@@ -256,8 +261,9 @@ A font the author never set takes today's default whole in both cases.
 ### 5.2 Marks
 
 Every assembly and the sheet itself is stamped and seeded, including assemblies already marked.
-The mark is the dashboard's own when it has one (a dashboard switched to dark in Options stays
-dark); otherwise `VizMark.fromGate()`, the mark new content gets.
+The mark is the one picked in the dialog's Mode choice (§3.2, decision 35), which preselects the
+dashboard's own mark when it has one (a dashboard switched to dark in Options stays dark);
+otherwise `VizMark.fromGate()`, the mark new content gets.
 
 ### 5.3 Sizes and positions
 
@@ -369,7 +375,7 @@ recommendations wholesale and added residue cleanup). "Design" = settled in writ
 | 5 | Reset table style | Owner |
 | 6 | Keep expression-bound formatting; count it in the warning | Owner |
 | 7 | Keep positions and author sizes; allow what Modernize already re-seeds | Owner |
-| 8 | Keep a per-dashboard dark/light mark; else the gate's mark | Owner |
+| 8 | Keep a per-dashboard dark/light mark; else the gate's mark (now the Mode choice's preselection, decision 35) | Owner |
 | 9 | `format.css` and CSS class/ID out of scope | Owner |
 | 10 | Embedded dashboards untouched; dialog line only when present | Owner |
 | 11 | Reuse Save As; composer ends on the copy | Owner |
@@ -398,6 +404,7 @@ recommendations wholesale and added residue cleanup). "Design" = settled in writ
 | 32 | "Modern defaults" = today's creation defaults for the type plus the modern seed, so the reset refreshes DEFAULT tiers | Request's intent ("people do not see the modern look") |
 | 33 | Residue compares against what renders under classic with the author value removed (CSS tier, legacy seed, render-context chart text), not the stored DEFAULT | Owner's premise for residue cleanup (Revert returns the same look) |
 | 34 | No residue cleanup path for an already fully marked dashboard ("Keep" stays disabled); Revert then Keep, or the reset, reaches it. Few exist: the epic is unreleased | Design |
+| 35 | The dialog has a Light / Dark Mode choice that both options apply. It preselects the dashboard's own mark, else the org's; an unmarked dashboard is not forced to light. Reason: "Keep my formatting" under a dark org mark left author colours chosen for a light page unreadable, with no switch offered | Owner, 2026-12-16 |
 
 ## 10. Left to the builder
 

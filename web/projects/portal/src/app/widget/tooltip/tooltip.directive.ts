@@ -71,6 +71,11 @@ export class TooltipDirective implements OnChanges, OnInit, OnDestroy {
     */
    @Input() tooltipHoverable = false;
    @Input() tooltipCloseGrace = 150;
+   /**
+    * Opt-in (default off): a click on the host toggles the tooltip at once, placed under the host,
+    * and a pointerdown outside the host and the tooltip closes it. For touch, which has no hover.
+    */
+   @Input() tooltipOnClick = false;
    private tooltipRef: ComponentRef<TooltipComponent>;
    private mousePosition: Point;
    private lastAnchorKey: string = null;
@@ -81,6 +86,10 @@ export class TooltipDirective implements OnChanges, OnInit, OnDestroy {
    private mousedownListener: () => void;
    private focusListener: () => void;
    private blurListener: () => void;
+   private clickListener: () => void;
+   private outsideDown: (e: Event) => void;
+   private outsideDoc: Document;
+   private openedByClick = false;
    private tooltipEnterListener: () => void;
    private tooltipLeaveListener: () => void;
    private graceTimeout: any;
@@ -105,6 +114,10 @@ export class TooltipDirective implements OnChanges, OnInit, OnDestroy {
    ngOnChanges(changes: SimpleChanges) {
       if(changes.hasOwnProperty("tooltipOnFocus")) {
          this.updateFocusListeners();
+      }
+
+      if(changes.hasOwnProperty("tooltipOnClick")) {
+         this.updateClickListener();
       }
 
       if(changes.hasOwnProperty("wTooltip")) {
@@ -146,6 +159,8 @@ export class TooltipDirective implements OnChanges, OnInit, OnDestroy {
    ngOnDestroy() {
       this.close();
       this.clearFocusListeners();
+      this.clearClickListener();
+      this.clearSwallow();
       this.clearSuppress();
       this.clearMousemoveListener();
       this.clearMouseenterListener();
@@ -159,6 +174,10 @@ export class TooltipDirective implements OnChanges, OnInit, OnDestroy {
       }
 
       this.setTooltipHandled(event);
+      if(this.tooltipOnClick && this.tooltipShowing()) {
+         return;
+      }
+
       this.close();
       this.clearMousemoveListener();
    }
@@ -217,6 +236,8 @@ export class TooltipDirective implements OnChanges, OnInit, OnDestroy {
       this.clearGrace();
       this.clearTooltipListeners();
       this.clearEscapeListener();
+      this.clearOutsideListener();
+      this.openedByClick = false;
 
       if(this.tooltipShowing()) {
          this.tooltipService.removeTooltip(this.tooltipRef);
@@ -302,6 +323,67 @@ export class TooltipDirective implements OnChanges, OnInit, OnDestroy {
       }
    }
 
+   private updateClickListener(): void {
+      this.clearClickListener();
+
+      if(this.tooltipOnClick) {
+         this.clickListener = this.renderer.listen(this.hostRef.nativeElement, "click",
+                                                   () => this.clicked());
+      }
+   }
+
+   private clearClickListener(): void {
+      if(this.clickListener) {
+         this.clickListener();
+         this.clickListener = null;
+      }
+   }
+
+   private clicked(): void {
+      if(this.tooltipShowing()) {
+         // a tooltip opened by hover or focus stays; one opened by a click toggles closed
+         if(this.openedByClick) {
+            this.close();
+         }
+         else {
+            this.openedByClick = true;
+         }
+      }
+      else if(this.wTooltip) {
+         this.clearTimeout();
+         this.showTooltip(true);
+         this.openedByClick = this.tooltipShowing();
+      }
+   }
+
+   private addOutsideListener(): void {
+      this.clearOutsideListener();
+
+      if(!this.tooltipOnClick || !this.tooltipRef) {
+         return;
+      }
+
+      const doc: Document = this.hostRef.nativeElement.ownerDocument;
+      const tip = this.tooltipRef.location.nativeElement as HTMLElement;
+      this.outsideDoc = doc;
+      this.outsideDown = (e: Event) => {
+         const target = e.target as Node;
+
+         if(!this.hostRef.nativeElement.contains(target) && !tip.contains(target)) {
+            this.close();
+         }
+      };
+      this.zone.runOutsideAngular(() => doc.addEventListener("pointerdown", this.outsideDown, true));
+   }
+
+   private clearOutsideListener(): void {
+      if(this.outsideDown) {
+         this.outsideDoc.removeEventListener("pointerdown", this.outsideDown, true);
+         this.outsideDown = null;
+         this.outsideDoc = null;
+      }
+   }
+
    private clearSuppress(): void {
       this.suppressFocusTip = false;
 
@@ -357,7 +439,7 @@ export class TooltipDirective implements OnChanges, OnInit, OnDestroy {
    private addEscapeListener(): void {
       this.clearEscapeListener();
 
-      if(!this.tooltipOnFocus && !this.tooltipHoverable) {
+      if(!this.tooltipOnFocus && !this.tooltipHoverable && !this.tooltipOnClick) {
          return;
       }
 
@@ -429,7 +511,10 @@ export class TooltipDirective implements OnChanges, OnInit, OnDestroy {
       }
 
       this.tooltipRef = this.tooltipService.createTooltip();
-      this.tooltipRef.onDestroy(() => this.tooltipRef = null);
+      this.tooltipRef.onDestroy(() => {
+         this.tooltipRef = null;
+         this.openedByClick = false;
+      });
       const tooltip = this.tooltipRef.instance;
       tooltip.content = tooltipStr;
       tooltip.tooltipCSS = this.tooltipCSS;
@@ -448,6 +533,7 @@ export class TooltipDirective implements OnChanges, OnInit, OnDestroy {
       this.positionTooltipWithinViewport();
       this.addTooltipListeners();
       this.addEscapeListener();
+      this.addOutsideListener();
    }
 
    /**

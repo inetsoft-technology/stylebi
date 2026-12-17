@@ -1,0 +1,197 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.uql.viewsheet.internal.richtitle;
+
+import java.awt.Color;
+import java.awt.Font;
+import java.util.Objects;
+
+/**
+ * The resolved text, symbol or badge of one run, with its font and colours.
+ */
+public final class RunContent {
+   /**
+    * Text content.
+    */
+   public RunContent(String text, Font font, Color color) {
+      this(RunKind.TEXT, text, font, color, null, null, null, 0, false, null, null);
+   }
+
+   private RunContent(RunKind kind, String text, Font font, Color color, Color fill,
+                      SymbolShape shape, String compact, float floor, boolean valueRun,
+                      String tooltip, String label)
+   {
+      this.tooltip = tooltip;
+      this.label = label;
+      this.compact = compact;
+      this.floor = floor;
+      this.valueRun = valueRun;
+      this.kind = kind;
+      this.text = text;
+      this.font = font;
+      this.color = color;
+      this.fill = fill;
+      this.shape = shape;
+   }
+
+   /**
+    * @param shape the resolved shape, never AUTO.
+    * @param font the font whose size sizes the symbol.
+    */
+   public static RunContent symbol(SymbolShape shape, Font font, Color ink) {
+      return new RunContent(RunKind.SYMBOL, null, font, ink, null, shape, null, 0, false,
+                            null, null);
+   }
+
+   /**
+    * An info symbol.
+    * @param tooltip the tooltip text.
+    * @param label the text the symbol is about, or null.
+    */
+   public static RunContent info(Font font, Color ink, String tooltip, String label) {
+      return new RunContent(RunKind.SYMBOL, null, font, ink, null, SymbolShape.INFO, null, 0,
+                            false, tooltip, label);
+   }
+
+   /**
+    * @param leading the resolved leading symbol, never AUTO, or null for none.
+    */
+   public static RunContent badge(String text, Font font, Color ink, Color fill,
+                                  SymbolShape leading)
+   {
+      return new RunContent(RunKind.BADGE, text, font, ink, fill, leading, null, 0, false,
+                            null, null);
+   }
+
+   /**
+    * Text of a value run, which the layout may shrink toward its floor or swap for its
+    * compact form.
+    * @param compact the compact text, or null for none.
+    * @param floor the smallest font size the run may be drawn at.
+    */
+   public static RunContent value(String text, String compact, Font font, Color color,
+                                  float floor)
+   {
+      return new RunContent(RunKind.TEXT, text, font, color, null, null, compact, floor, true,
+                            null, null);
+   }
+
+   public boolean isValueRun() {
+      return valueRun;
+   }
+
+   /**
+    * @return the compact text of a value run, or null.
+    */
+   public String getCompactText() {
+      return compact;
+   }
+
+   /**
+    * @return the smallest font size of a value run, or 0 for another run.
+    */
+   public float getFloor() {
+      return floor;
+   }
+
+   public RunKind getKind() {
+      return kind;
+   }
+
+   /**
+    * @return the text, or null for a symbol.
+    */
+   public String getText() {
+      return text;
+   }
+
+   public Font getFont() {
+      return font;
+   }
+
+   /**
+    * @return the text colour, or a symbol's or badge's ink.
+    */
+   public Color getColor() {
+      return color;
+   }
+
+   /**
+    * @return a badge's pill fill, or null.
+    */
+   public Color getFill() {
+      return fill;
+   }
+
+   /**
+    * @return a symbol's shape or a badge's leading symbol, or null.
+    */
+   public SymbolShape getShape() {
+      return shape;
+   }
+
+   /**
+    * @return an info symbol's tooltip text, or null.
+    */
+   public String getTooltip() {
+      return tooltip;
+   }
+
+   /**
+    * @return the text an info symbol is about, or null.
+    */
+   public String getLabel() {
+      return label;
+   }
+
+   @Override
+   public boolean equals(Object obj) {
+      if(this == obj) {
+         return true;
+      }
+
+      if(!(obj instanceof RunContent)) {
+         return false;
+      }
+
+      RunContent c = (RunContent) obj;
+      return kind == c.kind && valueRun == c.valueRun &&
+         Float.compare(floor, c.floor) == 0 && Objects.equals(text, c.text) &&
+         Objects.equals(compact, c.compact) && Objects.equals(font, c.font) &&
+         Objects.equals(color, c.color) && Objects.equals(fill, c.fill) && shape == c.shape &&
+         Objects.equals(tooltip, c.tooltip) && Objects.equals(label, c.label);
+   }
+
+   @Override
+   public int hashCode() {
+      return Objects.hash(kind, text, compact, font, color, fill, shape, floor, valueRun, tooltip,
+                          label);
+   }
+
+   private final RunKind kind;
+   private final String text;
+   private final Font font;
+   private final Color color;
+   private final Color fill;
+   private final SymbolShape shape;
+   private final String compact;
+   private final float floor;
+   private final boolean valueRun;
+   private final String tooltip;
+   private final String label;
+}

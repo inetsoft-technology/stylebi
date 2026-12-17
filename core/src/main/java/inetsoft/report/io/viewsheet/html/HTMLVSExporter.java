@@ -266,6 +266,25 @@ public class HTMLVSExporter extends AbstractVSExporter {
       }
    }
 
+   @Override
+   protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly box,
+                                  BufferedImage img, Insets insets, String alt,
+                                  boolean footnote)
+   {
+      Rectangle2D bounds = getTitleImageBounds(helper, box, insets);
+      String id = (footnote ? "richTitleFootnote_" : "richTitle_") + info.getAbsoluteName();
+
+      try {
+         helper.drawImage(img, bounds);
+         // above the title text box, which takes the chart's z-index, so it carries its link
+         helper.writeImage(img, writer, id, bounds, box.getVSAssemblyInfo().getHyperlinkRef(),
+                           null, false, null, info.getZIndex() + 1, alt);
+      }
+      catch(Exception ex) {
+         LOG.error("Failed to write rich title: {}", info.getAbsoluteName(), ex);
+      }
+   }
+
    /**
     * Write Textinput assembly.
     * @param assembly the specified TextInputVSAssembly.

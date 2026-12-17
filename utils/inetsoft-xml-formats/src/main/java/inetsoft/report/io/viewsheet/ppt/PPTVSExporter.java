@@ -38,6 +38,7 @@ import org.apache.poi.sl.usermodel.PictureData.PictureType;
 import org.apache.poi.xslf.usermodel.*;
 import org.openxmlformats.schemas.drawingml.x2006.main.*;
 import org.openxmlformats.schemas.presentationml.x2006.main.CTBackgroundProperties;
+import org.openxmlformats.schemas.presentationml.x2006.main.CTPicture;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -1037,6 +1038,25 @@ public class PPTVSExporter extends AbstractVSExporter {
       }
    }
 
+   @Override
+   protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly box,
+                                  BufferedImage img, Insets insets, String alt,
+                                  boolean footnote)
+   {
+      try {
+         XSLFPictureShape picture =
+            createPicture(img, getTitleImageBounds(coordinator, box, insets), null);
+
+         if(alt != null) {
+            CTPicture xml = (CTPicture) picture.getXmlObject();
+            xml.getNvPicPr().getCNvPr().setDescr(alt);
+         }
+      }
+      catch(Exception ex) {
+         LOG.error("Failed to write rich title: " + info.getAbsoluteName(), ex);
+      }
+   }
+
    /**
     * Write given BufferedImage to slide.
     * @param img the specified BufferedImage.
@@ -1053,6 +1073,13 @@ public class PPTVSExporter extends AbstractVSExporter {
     * @param alpha the alpha of the image.
     */
    public void writePicture(BufferedImage img, Rectangle2D anchor, String alpha)
+      throws Exception
+   {
+      createPicture(img, anchor, alpha);
+   }
+
+   // write the image to the slide and return its picture
+   private XSLFPictureShape createPicture(BufferedImage img, Rectangle2D anchor, String alpha)
       throws Exception
    {
       // This is poi bug, change image data to make the image on different slide
@@ -1079,6 +1106,7 @@ public class PPTVSExporter extends AbstractVSExporter {
       picture.setAnchor(new Rectangle((int) anchor.getX(), (int) anchor.getY(),
          (int) anchor.getWidth(),
          (int) anchor.getHeight()));
+      return picture;
    }
 
    /**

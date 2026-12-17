@@ -49,6 +49,8 @@ export class ModernizeDialogComponent implements OnInit {
    @Output() onCancel = new EventEmitter<void>();
 
    choice: "keep" | "reset" = "keep";
+   // the mark both options apply
+   dark = false;
    saveAs: FormControl<string>;
    submitted = false;
    private checkedName: string = null;
@@ -69,6 +71,8 @@ export class ModernizeDialogComponent implements OnInit {
       if(!this.model.keepAvailable) {
          this.choice = "reset";
       }
+
+      this.dark = !!this.model.dark;
 
       this.nameRequests.pipe(
          debounceTime(300),
@@ -111,6 +115,10 @@ export class ModernizeDialogComponent implements OnInit {
       if(choice === "reset") {
          this.requestCheck();
       }
+   }
+
+   selectMode(dark: boolean): void {
+      this.dark = dark;
    }
 
    private requestCheck(): void {
@@ -162,10 +170,10 @@ export class ModernizeDialogComponent implements OnInit {
       this.submitted = true;
 
       if(this.choice === "keep") {
-         this.onCommit.emit({ choice: "keep" });
+         this.onCommit.emit({ choice: "keep", dark: this.dark });
       }
       else {
-         this.onCommit.emit({ choice: "copy", name: this.trimmedName });
+         this.onCommit.emit({ choice: "copy", name: this.trimmedName, dark: this.dark });
       }
    }
 

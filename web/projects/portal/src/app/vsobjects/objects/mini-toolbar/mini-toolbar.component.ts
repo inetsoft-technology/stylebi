@@ -16,7 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import {
-   Component, DoCheck, ElementRef, EventEmitter, HostListener, Input, Output, OnChanges, OnDestroy, Optional, Self, SimpleChanges
+   Component, DoCheck, ElementRef, EventEmitter, HostListener, Input, NgZone, OnChanges, OnDestroy,
+   Optional, Output, Self, SimpleChanges, ViewChild
 } from "@angular/core";
 import { AssemblyActionGroup } from "../../../common/action/assembly-action-group";
 import { GuiTool } from "../../../common/util/gui-tool";
@@ -86,6 +87,21 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
    @Output() stateClear = new EventEmitter<ActiveStateModel>();
    @Output() stateClearAll = new EventEmitter<ActiveStateModel[]>();
    statesOpen: boolean = false;
+   // Set by the host when the title lane holds a rich title, so the kebab stays in the hover strip.
+   @Input() richTitleLane: boolean = false;
+   // How far a rich lane's revealed strip steps left of the lane's end; the box is whole at rest
+   @Input() revealShift: number = 0;
+   // A rich lane's revealed strip width: the state marker, the gap and the pill, measured as laid
+   // out; all are laid out at rest, so this is their width on reveal
+   @Output() pillWidthChange = new EventEmitter<number>();
+   @ViewChild("pill") set pill(ref: ElementRef<HTMLElement>) {
+      this.pillElement = ref?.nativeElement ?? null;
+      this.observePill();
+   }
+   @ViewChild("lead") set lead(ref: ElementRef<HTMLElement>) {
+      this.leadElement = ref?.nativeElement ?? null;
+      this.observePill();
+   }
    @Input() visible: boolean = true;
    @Input() forceHide: boolean = false;
    @Input() set forceShow(value: boolean) {
@@ -128,6 +144,14 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
    private focused: boolean = false;
    private subscription: Subscription;
    private focusedElement: any;
+   private pillElement: HTMLElement = null;
+   private leadElement: HTMLElement = null;
+   private pillObserver: ResizeObserver = null;
+   private pillWidth: number;
+   // a rich lane's pointer watch, and the one that follows the pointer while the pill steps
+   // aside for an info button
+   private stripListener: (event: MouseEvent) => void = null;
+   private asideListener: (event: MouseEvent) => void = null;
 
    constructor(private contextProvider: ContextProvider,
                private element: ElementRef,
@@ -138,7 +162,8 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
                // DataTipService) so there is a single source of truth for "is this element
                // currently the active, position-owning data tip" shared with the directive's
                // own imperative positioning -- see isActiveDataTip below.
-               @Optional() @Self() private dataTipDirective: VSDataTipDirective) {
+               @Optional() @Self() private dataTipDirective: VSDataTipDirective,
+               @Optional() private zone?: NgZone) {
    }
 
    ngOnChanges(changes: SimpleChanges): void {
@@ -146,6 +171,14 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
          changes["maxMode"])
       {
          this.displayActions = this.getActions();
+      }
+
+      if(changes["richTitleLane"] && !changes["richTitleLane"].firstChange) {
+         this.observePill();
+      }
+
+      if(changes["richTitleLane"]) {
+         this.watchStrip();
       }
    }
 
@@ -160,6 +193,105 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
    ngOnDestroy() {
       if(this.subscription) {
          this.subscription.unsubscribe();
+      }
+
+      this.pillObserver?.disconnect();
+      this.pillObserver = null;
+      this.unwatchStrip();
+   }
+
+   /**
+    * A rich lane's pill that covers an info button steps aside while the pointer is over the
+    * button: it fades and takes no clicks, so the button gets them, and returns when the pointer
+    * leaves it. A pill clear of every button never sees one under it. The pointer is watched
+    * outside change detection, as the class is set directly.
+    */
+   private watchStrip(): void {
+      if(!this.richTitleLane) {
+         this.unwatchStrip();
+      }
+      else if(!this.stripListener) {
+         const host: HTMLElement = this.element.nativeElement;
+         this.stripListener = (event: MouseEvent) => {
+            if(!this.mobileDevice && !this.asideListener && MiniToolbar.infoButtonAt(event)) {
+               this.setInfoAside(true);
+            }
+         };
+         const listen = () => host.addEventListener("mousemove", this.stripListener);
+
+         if(this.zone) {
+            this.zone.runOutsideAngular(listen);
+         }
+         else {
+            listen();
+         }
+      }
+   }
+
+   private unwatchStrip(): void {
+      if(this.stripListener) {
+         this.element.nativeElement.removeEventListener("mousemove", this.stripListener);
+         this.stripListener = null;
+      }
+
+      this.setInfoAside(false);
+   }
+
+   // sets the class directly, so it needs no change detection
+   private setInfoAside(aside: boolean): void {
+      if(aside === !!this.asideListener) {
+         return;
+      }
+
+      if(aside) {
+         this.asideListener = (event: MouseEvent) => {
+            if(!MiniToolbar.infoButtonAt(event)) {
+               this.setInfoAside(false);
+            }
+         };
+         document.addEventListener("mousemove", this.asideListener, true);
+      }
+      else {
+         document.removeEventListener("mousemove", this.asideListener, true);
+         this.asideListener = null;
+      }
+
+      this.element.nativeElement.querySelector(".mini-toolbar")
+         ?.classList.toggle("mini-toolbar--info-aside", aside);
+   }
+
+   // the hit test passes through a pill that takes no clicks
+   private static infoButtonAt(event: MouseEvent): boolean {
+      const hits: Element[] = typeof document.elementsFromPoint === "function" ?
+         document.elementsFromPoint(event.clientX, event.clientY) : [];
+      return hits.some(e => e.classList?.contains("rich-title-info"));
+   }
+
+   // only a rich lane's pill and state marker are measured
+   private observePill(): void {
+      this.pillObserver?.disconnect();
+      this.pillObserver = null;
+
+      if(this.richTitleLane && this.pillElement && typeof ResizeObserver !== "undefined") {
+         this.pillObserver = new ResizeObserver(() => this.measurePill());
+         this.pillObserver.observe(this.pillElement);
+
+         if(this.leadElement) {
+            this.pillObserver.observe(this.leadElement);
+         }
+      }
+   }
+
+   private measurePill(): void {
+      const lead = this.leadElement?.offsetWidth ?? 0;
+      // with a marker, the pill's left margin is the gap between them
+      const gap = lead > 0 && this.pillElement ?
+         parseFloat(getComputedStyle(this.pillElement).marginLeft) || 0 : 0;
+      const width = (this.pillElement?.offsetWidth ?? 0) + lead + gap;
+
+      if(width > 0 && width !== this.pillWidth) {
+         this.pillWidth = width;
+         this.pillWidthChange.emit(width);
       }
    }
 
@@ -243,6 +375,14 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
       return states.some(s => s.own !== false);
    }
 
+   /**
+    * Whether an item with a label draws as a labelled chip. A rich lane draws its items as icons,
+    * except the way back from max mode, which keeps its label.
+    */
+   labelled(item: MiniToolbarLeadingItem): boolean {
+      return !!item.label && (!this.richLane || item.id === "exit-max-mode");
+   }
+
    /** The chip's text: the value of a single state, or a count when several are active. */
    chipText(states: ActiveStateModel[]): string {
       if(states.length === 1) {
@@ -289,8 +429,14 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
       }
    }
 
+   // a rich lane: the strip is hover-only and its state marker is icons only
+   get richLane(): boolean {
+      return this.richTitleLane && !this.mobileDevice;
+   }
+
    get kebabResident(): boolean {
-      return (this.anchorInTitleLane || this.cornerKebab) && !this.mobileDevice;
+      return (this.anchorInTitleLane || this.cornerKebab) && !this.mobileDevice &&
+         !this.richTitleLane;
    }
 
    private get kebabSplit(): { groups: AssemblyActionGroup[], kebab: AssemblyAction } {

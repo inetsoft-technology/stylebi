@@ -1,0 +1,37 @@
+<!--
+~ This file is part of StyleBI.
+~ Copyright (C) 2024  InetSoft Technology
+~
+~ This program is free software: you can redistribute it and/or modify
+~ it under the terms of the GNU Affero General Public License as published by
+~ the Free Software Foundation, either version 3 of the License, or
+~ (at your option) any later version.
+~
+~ This program is distributed in the hope that it will be useful,
+~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+~ GNU Affero General Public License for more details.
+~
+~ You should have received a copy of the GNU Affero General Public License
+~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-->
+<div class="rich-title-title-pane">
+  <div class="rich-title-scope">
+    <span class="rich-title-scope-title">_#(js:Whole title)</span>
+  </div>
+  <div class="shell-form-row--field">
+    <label class="form-label" for="rich-title-alt-text"
+      title="_#(js:What screen readers say for this title. Exports also use it as alt text. Leave empty to generate it from the title.)">_#(js:Screen reader text)</label>
+    <input type="text" class="form-control" id="rich-title-alt-text"
+      title="_#(js:What screen readers say for this title. Exports also use it as alt text. Leave empty to generate it from the title.)"
+      [placeholder]="spoken ?? ''"
+      [value]="draft.altText == null ? '' : draft.altText"
+      (input)="setAltText($any($event.target).value)">
+    @if (errorText) {
+      <div class="rich-title-field-note small" role="note">
+        <span class="rich-title-warn-glyph" aria-hidden="true"></span>
+        <span>{{errorText}}</span>
+      </div>
+    }
+  </div>
+</div>

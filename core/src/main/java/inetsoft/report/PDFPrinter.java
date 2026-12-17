@@ -40,6 +40,7 @@ import java.awt.image.*;
 import java.awt.image.renderable.RenderableImage;
 import java.awt.print.PrinterJob;
 import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.text.*;
 import java.util.List;
@@ -898,6 +899,51 @@ public class PDFPrinter extends Graphics2D implements PDFDevice {
       return getTextHexString(encrypt(onum, gnum, bs));
    }
 
+
+   /**
+    * Get a text string a reader decodes back to exactly the given text: printable ASCII in an
+    * unencrypted file as a literal string, any other text as UTF-16BE after a byte order mark,
+    * encrypted and written in hex.
+    */
+   private String getExactTextString(int onum, int gnum, String str) {
+      if(!isEncrypted() && isLiteralText(str)) {
+         StringBuilder buf = new StringBuilder("(");
+
+         for(int i = 0; i < str.length(); i++) {
+            char c = str.charAt(i);
+
+            switch(c) {
+            case '\\':
+            case '(':
+            case ')':
+               buf.append('\\').append(c);
+               break;
+            // an unescaped carriage return reads back as a line feed
+            case '\r':
+               buf.append("\\r");
+               break;
+            default:
+               buf.append(c);
+            }
+         }
+
+         return buf.append(')').toString();
+      }
+
+      byte[] text = str.getBytes(StandardCharsets.UTF_16BE);
+      byte[] bytes = new byte[text.length + 2];
+      bytes[0] = (byte) 0xFE;
+      bytes[1] = (byte) 0xFF;
+      System.arraycopy(text, 0, bytes, 2, text.length);
+
+      return getTextHexString(encrypt(onum, gnum, bytes));
+   }
+
+   // printable ASCII, tabs and line breaks
+   private static boolean isLiteralText(String str) {
+      return str.chars().allMatch(c -> c >= 0x20 && c <= 0x7E || c == '\t' || c == '\n' ||
+         c == '\r');
+   }
 
    /**
     * Get the Hex string representation of a byte array.
@@ -5039,7 +5085,7 @@ public class PDFPrinter extends Graphics2D implements PDFDevice {
       os.println("<<");
 
       if(node.altText != null) {
-         os.println("/Alt (" + node.altText + ")");
+         os.println("/Alt " + getExactTextString(node.id, 0, node.altText));
       }
 
       os.print("/K");

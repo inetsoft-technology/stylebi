@@ -18,4 +18,5 @@
 export class LocalizationComponent {
    name: string;
    textId: string;
+   label?: string;
 }

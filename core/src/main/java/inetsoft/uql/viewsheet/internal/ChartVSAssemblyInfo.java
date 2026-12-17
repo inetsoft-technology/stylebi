@@ -17,6 +17,7 @@
  */
 package inetsoft.uql.viewsheet.internal;
 
+import inetsoft.analytic.composition.VSCSSUtil;
 import inetsoft.graph.GraphConstants;
 import inetsoft.graph.aesthetic.BluesColorFrame;
 import inetsoft.graph.aesthetic.CategoricalColorFrame;
@@ -31,9 +32,11 @@ import inetsoft.graph.internal.DimensionD;
 import inetsoft.graph.internal.GDefaults;
 import inetsoft.report.Hyperlink;
 import inetsoft.report.StyleConstants;
+import inetsoft.report.StyleFont;
 import inetsoft.report.TableDataPath;
 import inetsoft.report.composition.graph.GraphGenerator;
 import inetsoft.report.composition.graph.GraphUtil;
+import inetsoft.report.internal.Common;
 import inetsoft.report.internal.graph.ChangeChartTypeProcessor;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
@@ -48,6 +51,20 @@ import inetsoft.uql.viewsheet.graph.aesthetic.ColorFrameWrapper;
 import inetsoft.uql.viewsheet.graph.aesthetic.LinearColorFrameWrapper;
 import inetsoft.uql.viewsheet.graph.aesthetic.StaticColorFrameWrapper;
 import inetsoft.uql.viewsheet.graph.aesthetic.VisualFrameWrapper;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedFootnote;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFootnote;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleLocalization;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleResolver;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedTitleCache;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleSpeech;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleText;
+import inetsoft.uql.viewsheet.internal.richtitle.RunContent;
+import inetsoft.uql.viewsheet.internal.richtitle.RunTranslator;
+import inetsoft.uql.viewsheet.internal.richtitle.SeriesColors;
+import inetsoft.uql.viewsheet.internal.richtitle.TextMeasurer;
+import inetsoft.uql.viewsheet.internal.richtitle.TextRun;
 import inetsoft.util.*;
 import inetsoft.util.css.*;
 import org.slf4j.Logger;
@@ -2099,6 +2116,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
          // a clone never carries a guard armed mid-drill
          info.drillCountGuard = false;
          info.drillCountPending = false;
+         info.richTitleCache = null;
 
          return info;
       }
@@ -2153,6 +2171,10 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       if(maxSize != null) {
          writer.print(" maxSizeWidth=\"" + maxSize.width + "\"");
          writer.print(" maxSizeHeight=\"" + maxSize.height + "\"");
+
+         if(maxModeLead > 0) {
+            writer.print(" maxModeLead=\"" + maxModeLead + "\"");
+         }
       }
    }
 
@@ -2198,6 +2220,8 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
 
       if(maxSizeWidth != null && maxSizeHeight != null) {
          maxSize = new Dimension(Integer.parseInt(maxSizeWidth), Integer.parseInt(maxSizeHeight));
+         String lead = Tool.getAttribute(element, "maxModeLead");
+         maxModeLead = lead == null ? 0 : Integer.parseInt(lead);
       }
    }
 
@@ -2637,6 +2661,11 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
          result = true;
       }
 
+      if(maxModeLead != ninfo.maxModeLead) {
+         maxModeLead = ninfo.maxModeLead;
+         result = true;
+      }
+
       if(!Tool.equals(titleInfo, ninfo.titleInfo)) {
          titleInfo = ninfo.titleInfo;
          result = true;
@@ -2769,8 +2798,9 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    }
 
    /**
-    * Get the dynamic values of the chart title. They are part of {@link #getDynamicValues()},
-    * but unlike the other assemblies the chart title is not a view dynamic value.
+    * Get the dynamic values of the chart title: the plain value and the rich title's runs. They
+    * are part of {@link #getDynamicValues()}, but unlike the other assemblies the chart title is
+    * not a view dynamic value.
     */
    public List<DynamicValue> getTitleDynamicValues() {
       return titleInfo.getViewDynamicValues();
@@ -3500,6 +3530,24 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    }
 
    /**
+    * Get the width the rich title's rows beside the lane's top right keep clear at their right
+    * end while the chart is enlarged, where the viewer draws the way back to the dashboard.
+    * @return the width in pixels, or 0 when the chart is not enlarged or nothing is drawn there.
+    */
+   public int getMaxModeLead() {
+      return maxSize == null ? 0 : maxModeLead;
+   }
+
+   /**
+    * Set the width the rich title's rows beside the way back keep clear while the chart is
+    * enlarged.
+    * @param lead the width in pixels, 0 for none.
+    */
+   public void setMaxModeLead(int lead) {
+      this.maxModeLead = Math.max(0, lead);
+   }
+
+   /**
     * @return the z-index value when in max mode
     */
    public int getMaxModeZIndex() {
@@ -3518,8 +3566,367 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     * @return the title of assembly.
     */
    public String getTitle() {
+      RichTitle rich = titleInfo.getRichTitle();
+
+      if(rich != null) {
+         return RichTitleText.flatten(rich, getFormatInfo().getFormat(TITLEPATH, false),
+                                      getRunTranslator());
+      }
+
       return titleInfo.getTitle(getFormatInfo().getFormat(TITLEPATH),
                                 getViewsheet(), getName());
+   }
+
+   /**
+    * Get the translator of the chart's text IDs for its rich title runs.
+    * @return the translator, which leaves every run as it is when the chart has no text IDs.
+    */
+   public RunTranslator getRunTranslator() {
+      return RichTitleLocalization.translator(getViewsheet(), getName());
+   }
+
+   /**
+    * Get the sentence a screen reader says for the rich title.
+    * @return the spoken title, or null when the rich title is not active or says nothing.
+    */
+   public String getSpokenTitle() {
+      if(!isRichTitleActive()) {
+         return null;
+      }
+
+      return RichTitleSpeech.sentence(getRichTitle(), getFormatInfo().getFormat(TITLEPATH, false),
+                                      getRunTranslator());
+   }
+
+   /**
+    * Get the rich title.
+    * @return the rich title, or null when the title is plain text.
+    */
+   public RichTitle getRichTitle() {
+      return titleInfo.getRichTitle();
+   }
+
+   /**
+    * Set the rich title.
+    * @param richTitle the rich title, or null for a plain text title.
+    */
+   public void setRichTitle(RichTitle richTitle) {
+      titleInfo.setRichTitle(richTitle);
+   }
+
+   /**
+    * Check whether the rich title is drawn, which needs a modern marked chart.
+    * @return true if a rich title is set and the chart is modern marked.
+    */
+   public boolean isRichTitleActive() {
+      return getRichTitle() != null && VizContext.of(this).modern;
+   }
+
+   /**
+    * Get the series colours of the chart's last built plot.
+    * @return the series colours, or {@link SeriesColors#NONE} before any are recorded.
+    */
+   public SeriesColors getSeriesColors() {
+      SeriesColors colors = seriesColors;
+      return colors == null ? SeriesColors.NONE : colors;
+   }
+
+   /**
+    * Set the series colours of the chart's last built plot.
+    * @param seriesColors the series colours, or null for none.
+    */
+   public void setSeriesColors(SeriesColors seriesColors) {
+      this.seriesColors = seriesColors;
+   }
+
+   /**
+    * Resolve the rich title at the lane width of the chart's own pixel size.
+    * @return the resolved title, or null unless the rich title is active.
+    */
+   public ResolvedRichTitle resolveRichTitle() {
+      return resolveRichTitle(VizContext.of(this).dark);
+   }
+
+   /**
+    * Resolve the rich title at the lane width of the chart's own pixel size for a given look.
+    * @param dark true to resolve tones for a dark chart.
+    * @return the resolved title, or null unless the rich title is active.
+    */
+   public ResolvedRichTitle resolveRichTitle(boolean dark) {
+      return resolveRichTitle(dark, false);
+   }
+
+   /**
+    * Resolve the rich title at the lane width of the chart's own pixel size for a given look.
+    * @param dark true to resolve tones for a dark chart.
+    * @param export true to leave out the info symbols, as an export draws it.
+    * @return the resolved title, or null unless the rich title is active.
+    */
+   public ResolvedRichTitle resolveRichTitle(boolean dark, boolean export) {
+      if(!isRichTitleActive()) {
+         return null;
+      }
+
+      return resolveRichTitle(getRichTitleLaneWidth(getPixelSize().width), dark, export);
+   }
+
+   /**
+    * Resolve the rich title at a given lane width.
+    * @param laneWidth the width of the lane's content box.
+    * @return the resolved title, or null unless the rich title is active.
+    */
+   public ResolvedRichTitle resolveRichTitle(int laneWidth) {
+      return resolveRichTitle(laneWidth, VizContext.of(this).dark);
+   }
+
+   /**
+    * Resolve the rich title at a given lane width for a given look.
+    * @param laneWidth the width of the lane's content box.
+    * @param dark true to resolve tones for a dark chart.
+    * @return the resolved title, or null unless the rich title is active.
+    */
+   public ResolvedRichTitle resolveRichTitle(int laneWidth, boolean dark) {
+      return resolveRichTitle(laneWidth, dark, false);
+   }
+
+   /**
+    * Resolve the rich title at a given lane width for a given look.
+    * @param laneWidth the width of the lane's content box.
+    * @param dark true to resolve tones for a dark chart.
+    * @param export true to leave out the info symbols, as an export draws it.
+    * @return the resolved title, or null unless the rich title is active.
+    */
+   public ResolvedRichTitle resolveRichTitle(int laneWidth, boolean dark, boolean export) {
+      return resolveRichTitle(laneWidth, dark, export, 0);
+   }
+
+   /**
+    * Resolve the rich title at a given lane width clear of a lead at the lane's top right.
+    * @param laneWidth the width of the lane's content box.
+    * @param dark true to resolve tones for a dark chart.
+    * @param export true to leave out the info symbols, as an export draws it.
+    * @param lead the width the rows beside the lane's top right keep clear, 0 for none.
+    * @return the resolved title, or null unless the rich title is active.
+    */
+   public ResolvedRichTitle resolveRichTitle(int laneWidth, boolean dark, boolean export,
+                                             int lead)
+   {
+      if(!isRichTitleActive()) {
+         return null;
+      }
+
+      int author = isUserTitleHeight() ? getTitleHeightValue() : 0;
+      VSCompositeFormat titleFormat = getFormatInfo().getFormat(TITLEPATH, false);
+      RichTitle rt = getRichTitle();
+      Insets insets = getRichTitleInsets(titleFormat);
+      int minHeight = VSDensityDefaults.titleHeight(VizContext.of(this));
+      Map<String, RunContent> content = RichTitleResolver.content(
+         rt, titleFormat, dark, getSeriesColors(), export, getRunTranslator());
+
+      synchronized(this) {
+         if(richTitleCache == null) {
+            richTitleCache = new ResolvedTitleCache();
+         }
+      }
+
+      return richTitleCache.get(
+         rt, content, insets, laneWidth, minHeight, author, dark, lead,
+         () -> RichTitleResolver.resolve(rt, content, insets, laneWidth, minHeight, author,
+                                         dark, lead, TextMeasurer.common()));
+   }
+
+   /**
+    * Resolve the rich title an enlarged chart draws: at the lane of its max size, its rows
+    * clear of the viewer's way back to the dashboard.
+    * @return the resolved title, or null unless the chart is enlarged and its rich title is
+    *         active.
+    */
+   public ResolvedRichTitle resolveMaxModeRichTitle() {
+      Dimension size = maxSize;
+
+      if(size == null) {
+         return null;
+      }
+
+      return resolveRichTitle(getRichTitleLaneWidth(size.width), VizContext.of(this).dark, false,
+                              getMaxModeLead());
+   }
+
+   /**
+    * Get the title height when the chart is drawn at a given width.
+    * @param objectWidth the width the chart is drawn at.
+    * @return the height of the rich title lane at that width, or the title height.
+    */
+   public int getTitleHeight(int objectWidth) {
+      return getTitleHeight(objectWidth, false);
+   }
+
+   /**
+    * Get the title height when the chart is drawn at a given width.
+    * @param objectWidth the width the chart is drawn at.
+    * @param export true for the export layout, which leaves out info symbols.
+    * @return the height of the rich title lane at that width, or the title height.
+    */
+   public int getTitleHeight(int objectWidth, boolean export) {
+      return getTitleHeight(objectWidth, export, 0);
+   }
+
+   private int getTitleHeight(int objectWidth, boolean export, int lead) {
+      if(isRichTitleActive() && !isUserTitleHeight()) {
+         return resolveRichTitle(getRichTitleLaneWidth(objectWidth),
+                                 VizContext.of(this).dark, export, lead).getLaneHeight();
+      }
+
+      return getTitleHeight();
+   }
+
+   /**
+    * Get the title height of an enlarged chart, its rich title's rows clear of the viewer's way
+    * back to the dashboard.
+    * @return the height of the rich title lane at the max size, or the title height.
+    */
+   public int getMaxModeTitleHeight() {
+      Dimension size = maxSize;
+      return size == null ? getTitleHeight() :
+         getTitleHeight(size.width, false, getMaxModeLead());
+   }
+
+   /**
+    * Get the info footnote an export or print draws at the bottom of the chart.
+    * @param objectWidth the width the chart is drawn at.
+    * @param objectHeight the height the chart is drawn at.
+    * @param dark true for the dark look's ink.
+    * @return the footnote, or null unless a visible, active rich title asks for one, has an
+    *         info symbol with text, and leaves the plot room under the export title.
+    */
+   public ResolvedFootnote getFootnote(int objectWidth, int objectHeight, boolean dark) {
+      RichTitle rt = getRichTitle();
+
+      if(rt == null || !rt.isInfoFootnote() || !isTitleVisible() || !isRichTitleActive()) {
+         return null;
+      }
+
+      VSCompositeFormat titleFormat = getFormatInfo().getFormat(TITLEPATH, false);
+      List<RichTitleFootnote.Note> notes = RichTitleFootnote.notes(rt, titleFormat, getRunTranslator());
+
+      if(notes.isEmpty()) {
+         return null;
+      }
+
+      Insets insets = getFootnoteInsets();
+      Font font = titleFormat == null ? null : titleFormat.getFont();
+      font = font == null ? new StyleFont(StyleFont.DEFAULT_FONT_FAMILY, Font.BOLD, 11) : font;
+      // the band and its gap take at most a third of the chart
+      int maxHeight = objectHeight / 3 - ResolvedFootnote.GAP;
+      ResolvedFootnote fn = RichTitleFootnote.layout(
+         notes, font, objectWidth - insets.left - insets.right, maxHeight, dark,
+         TextMeasurer.common());
+
+      // no band that would leave the plot no room or reach the title
+      if(fn != null && objectHeight - insets.top - insets.bottom -
+         getTitleHeight(objectWidth, true) - fn.getBand() <= 0)
+      {
+         return null;
+      }
+
+      return fn;
+   }
+
+   /**
+    * Get the height an export or print takes off the plot for the info footnote.
+    * @param objectWidth the width the chart is drawn at.
+    * @param objectHeight the height the chart is drawn at.
+    * @return the footnote height plus its gap above, or 0 when there is no footnote.
+    */
+   public int getFootnoteBand(int objectWidth, int objectHeight) {
+      ResolvedFootnote fn = getFootnote(objectWidth, objectHeight, false);
+      return fn == null ? 0 : fn.getBand();
+   }
+
+   /**
+    * Get the space between the chart's edges and its info footnote.
+    * @return the chart padding plus the chart border.
+    */
+   public Insets getFootnoteInsets() {
+      Insets padding = getPadding();
+      Insets insets = padding == null ? new Insets(0, 0, 0, 0) : (Insets) padding.clone();
+      VSCompositeFormat format = getFormat();
+      Insets borders = format == null ? null : format.getBorders();
+
+      if(borders != null) {
+         insets.top += (int) Math.ceil(Common.getLineWidth(borders.top));
+         insets.left += (int) Math.ceil(Common.getLineWidth(borders.left));
+         insets.bottom += (int) Math.ceil(Common.getLineWidth(borders.bottom));
+         insets.right += (int) Math.ceil(Common.getLineWidth(borders.right));
+      }
+
+      return insets;
+   }
+
+   /**
+    * Get the title height of an export, drawn at the chart's own width.
+    * @return the height of the rich title lane without info symbols, or the title height.
+    */
+   public int getExportTitleHeight() {
+      if(isTitleVisible() && isRichTitleActive()) {
+         return getTitleHeight(getPixelSize().width, true);
+      }
+
+      return getTitleHeight();
+   }
+
+   /**
+    * Get the title height when the rich title lane's content box has a given width.
+    * @param laneWidth the width of the lane's content box.
+    * @return the height of the rich title lane at that width, or the title height.
+    */
+   public int getTitleHeightAtLane(int laneWidth) {
+      return getTitleHeightAtLane(laneWidth, false);
+   }
+
+   /**
+    * Get the title height when the rich title lane's content box has a given width.
+    * @param laneWidth the width of the lane's content box.
+    * @param export true for the export layout, which leaves out info symbols.
+    * @return the height of the rich title lane at that width, or the title height.
+    */
+   public int getTitleHeightAtLane(int laneWidth, boolean export) {
+      if(isRichTitleActive() && !isUserTitleHeight()) {
+         return resolveRichTitle(laneWidth, VizContext.of(this).dark, export).getLaneHeight();
+      }
+
+      return getTitleHeight();
+   }
+
+   /**
+    * Get the space between the title lane's edges and its rich content.
+    * @return the title border, as the browser draws it, plus the title padding.
+    */
+   public Insets getRichTitleInsets() {
+      return getRichTitleInsets(getFormatInfo().getFormat(TITLEPATH, false));
+   }
+
+   private Insets getRichTitleInsets(VSCompositeFormat titleFormat) {
+      Insets tp = getTitlePadding();
+      Insets border = VSCSSUtil.getBorderWidths(titleFormat);
+
+      if(tp == null) {
+         return border;
+      }
+
+      return new Insets(tp.top + border.top, tp.left + border.left,
+                        tp.bottom + border.bottom, tp.right + border.right);
+   }
+
+   /**
+    * Get the width of the rich title's content box in a chart drawn at a given width.
+    * @param objectWidth the width the chart is drawn at.
+    * @return the width less the chart padding, the title border and the title padding.
+    */
+   public int getRichTitleLaneWidth(int objectWidth) {
+      Insets cp = getPadding();
+      Insets insets = getRichTitleInsets();
+      return objectWidth - (cp == null ? 0 : cp.left + cp.right) - insets.left - insets.right;
    }
 
    /**
@@ -3527,7 +3934,48 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     * @param value the specified title.
     */
    public void setTitle(String value) {
-      titleInfo.setTitle(value);
+      RichTitle rich = titleInfo.getRichTitle();
+
+      if(rich == null) {
+         titleInfo.setTitle(value);
+         return;
+      }
+
+      // a script write goes to the title run, and a symbol or no such run ignores it
+      if(rich.getRun(RichTitleLocalization.TITLE_RUN_ID) instanceof TextRun run) {
+         run.getValue().setRValue(value);
+         titleWritten = true;
+      }
+   }
+
+   /**
+    * Get the title a script reads: the text of the rich title's title run, else the one-line
+    * title.
+    * @return the title text, or null when the title run has no value.
+    */
+   public String getScriptTitle() {
+      RichTitle rich = titleInfo.getRichTitle();
+
+      if(rich != null && rich.getRun(RichTitleLocalization.TITLE_RUN_ID) instanceof TextRun run) {
+         if(run.getValue().getRuntimeValue(true) == null) {
+            return null;
+         }
+
+         return RichTitleText.runText(run, getFormatInfo().getFormat(TITLEPATH, false),
+                                      getRunTranslator());
+      }
+
+      return getTitle();
+   }
+
+   /**
+    * Take the mark of a script write to the rich title's title run.
+    * @return true if a script wrote the title run since the mark was last taken.
+    */
+   public boolean takeTitleWritten() {
+      boolean written = titleWritten;
+      titleWritten = false;
+      return written;
    }
 
    /**
@@ -3583,6 +4031,10 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     * @return the title height of assembly.
     */
    public int getTitleHeight() {
+      if(isRichTitleActive() && !isUserTitleHeight()) {
+         return resolveRichTitle().getLaneHeight();
+      }
+
       return VSDensityDefaults.titleHeight(this, titleInfo.getTitleHeight());
    }
 
@@ -4333,6 +4785,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    }
 
    private Dimension maxSize = null;
+   private int maxModeLead = 0;
    private int maxModeZIndex = -1;
    private VSSelection bselection = null;
    private VSSelection zselection = null;
@@ -4368,6 +4821,11 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    private transient boolean legendCountPending = false;
    private transient boolean drillCountGuard = false;
    private transient boolean drillCountPending = false;
+   private transient boolean titleWritten = false;
+   // fitted titles; a clone starts empty
+   private transient ResolvedTitleCache richTitleCache;
+   // the last plot's series colours; not saved, a clone carries it
+   private transient volatile SeriesColors seriesColors;
    private transient List<String> seededLegendKey;
    // the viewer's Gantt collapse level; null is fully expanded. Not saved, a clone carries it
    private transient Integer ganttDeepestLevel;

@@ -28,5 +28,17 @@ public class ModernCopyRequest implements Serializable {
       this.name = name;
    }
 
+   /**
+    * The light or dark choice, or null for the sheet's own mark, else the org's.
+    */
+   public Boolean getDark() {
+      return dark;
+   }
+
+   public void setDark(Boolean dark) {
+      this.dark = dark;
+   }
+
    private String name;
+   private Boolean dark;
 }

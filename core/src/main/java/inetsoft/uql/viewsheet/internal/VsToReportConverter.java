@@ -52,6 +52,10 @@ import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedFootnote;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFootnotePainter;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitlePainter;
 import inetsoft.uql.viewsheet.vslayout.*;
 import inetsoft.util.*;
 import inetsoft.util.graphics.SVGSupport;
@@ -1683,6 +1687,48 @@ public class VsToReportConverter {
    }
 
    /**
+    * Add the title of a chart as a text box, and a rich title as a painter over it.
+    */
+   void addChartTitle(ChartVSAssemblyInfo cinfo, Rectangle tbounds, String sectionName) {
+      TableDataPath tpath = new TableDataPath(-1, TableDataPath.TITLE);
+      Rectangle content = null;
+      ResolvedRichTitle rich = null;
+
+      if(cinfo.isRichTitleActive()) {
+         // the lane inset by the title border and padding
+         Insets insets = cinfo.getRichTitleInsets();
+         content = new Rectangle(tbounds.x + insets.left, tbounds.y + insets.top,
+                                 tbounds.width - insets.left - insets.right,
+                                 tbounds.height - insets.top - insets.bottom);
+         rich = cinfo.resolveRichTitle(content.width, VizContext.of(cinfo).dark, true);
+      }
+
+      String title = rich != null ? "" : cinfo.getTitle();
+      TextBoxElementDef def = addTextBoxElement0(cinfo, tpath, title, tbounds, sectionName);
+      def.setBorder(StyleConstants.NO_BORDER);
+      VSCompositeFormat tformat = cinfo.getFormatInfo().getFormat(tpath);
+
+      if(tformat != null) {
+         Insets tborders = tformat.getBorders() != null ?
+            tformat.getBorders() : new Insets(0, 0, 0, 0);
+         def.setBorders(tborders);
+      }
+
+      Hyperlink titleLink = cinfo.getTitleLinkValue();
+
+      if(titleLink != null) {
+         def.setHyperlink(titleLink);
+      }
+
+      if(rich != null) {
+         PainterElementDef painter = new PainterElementDef(
+            report, new RichTitlePainter(rich, cinfo.getSpokenTitle()));
+         painter.setZIndex(def.getZIndex() + 1);
+         addElement0(content, painter, sectionName);
+      }
+   }
+
+   /**
     * Convert ChartVSAssembly to ChartElementDef and add to the reportsheet.
     */
    private void addChart(ChartVSAssembly assembly, DataSet data,
@@ -1690,6 +1736,8 @@ public class VsToReportConverter {
    {
       ChartVSAssemblyInfo cinfo = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
       Rectangle cbounds = getPixelBounds(assembly);
+      // the chart's own box, the info footnote sits at its bottom
+      Rectangle obounds = (Rectangle) cbounds.clone();
       // the same padding getVGraph() sizes the graph with, so placement and size agree
       Insets padding = cinfo.getLayoutPadding();
       VSCompositeFormat format = cinfo.getFormat();
@@ -1719,39 +1767,73 @@ public class VsToReportConverter {
 
       cinfo.setLayoutPosition(new Point(cbounds.x, cbounds.y));
       cinfo.setLayoutSize(new Dimension(cbounds.width, cbounds.height));
+      Rectangle tbounds = null;
 
       if(cinfo.isTitleVisible()) {
          assembly = assembly.clone();
          cinfo = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
 
-         String title = cinfo.getTitle();
-         int theight = cinfo.getTitleHeight();
-         TableDataPath tpath = new TableDataPath(-1, TableDataPath.TITLE);
+         int theight;
 
-         Rectangle tbounds = new Rectangle(cbounds.x, cbounds.y, cbounds.width - padding.right,
-                                           theight);
-         TextBoxElementDef def = addTextBoxElement0(cinfo, tpath, title, tbounds, sectionName);
-         def.setBorder(StyleConstants.NO_BORDER);
-         VSCompositeFormat tformat = assembly.getFormatInfo().getFormat(tpath);
-
-         if(tformat != null) {
-            Insets tborders = tformat.getBorders() != null ?
-               tformat.getBorders() : new Insets(0, 0, 0, 0);
-            def.setBorders(tborders);
+         if(cinfo.isRichTitleActive()) {
+            // the lane addChartTitle draws, which leaves out info symbols
+            Insets tinsets = cinfo.getRichTitleInsets();
+            theight = cinfo.getTitleHeightAtLane(
+               cbounds.width - padding.right - tinsets.left - tinsets.right, true);
+         }
+         else {
+            theight = cinfo.getTitleHeight();
          }
 
-         Hyperlink titleLink = cinfo.getTitleLinkValue();
-
-         if(titleLink != null) {
-            def.setHyperlink(titleLink);
-         }
+         tbounds = new Rectangle(cbounds.x, cbounds.y, cbounds.width - padding.right, theight);
 
          cinfo.setLayoutPosition(new Point(cbounds.x, cbounds.y + theight));
          cinfo.setLayoutSize(new Dimension(cbounds.width, cbounds.height - theight));
          cbounds = getPixelBounds(assembly);
       }
 
-      final VGraph graph = getVGraph(assembly, data);
+      // the box a print layout gives the chart, not its pixel size
+      ResolvedFootnote footnote =
+         cinfo.getFootnote(obounds.width, obounds.height, VizContext.of(cinfo).dark);
+      Rectangle fbounds = null;
+
+      if(footnote != null) {
+         // at the bottom of the chart's box, inside its padding and borders
+         Insets finsets = cinfo.getFootnoteInsets();
+         fbounds = new Rectangle(
+            obounds.x + finsets.left,
+            obounds.y + obounds.height - finsets.bottom - footnote.getHeight(),
+            footnote.getWidth(), footnote.getHeight());
+
+         // the chart element ends a gap above the band, both from the chart's box, as the
+         // element can reach past the content box
+         int height = Math.min(cbounds.height, fbounds.y - ResolvedFootnote.GAP - cbounds.y);
+
+         // no band that would leave the plot no room or reach the title
+         if(height <= 0) {
+            footnote = null;
+         }
+         // the plot makes room for the info footnote under it
+         else {
+            cinfo.setLayoutSize(new Dimension(cbounds.width, height));
+            cbounds = getPixelBounds(assembly);
+         }
+      }
+
+      final VGraph graph;
+
+      // a rich title takes the colours of the plot it draws with, so it follows the graph
+      if(tbounds != null && cinfo.isRichTitleActive()) {
+         graph = getVGraph(assembly, data);
+         addChartTitle(cinfo, tbounds, sectionName);
+      }
+      else {
+         if(tbounds != null) {
+            addChartTitle(cinfo, tbounds, sectionName);
+         }
+
+         graph = getVGraph(assembly, data);
+      }
 
       ChartElementDef chartelem = new ChartElementDef(report, data);
       int pwidth = getPageContentSize().width;
@@ -1764,6 +1846,13 @@ public class VsToReportConverter {
       chartelem.setLayout(cbounds.x + cbounds.width >= pwidth || cbounds.height >= pheight
                           ? ReportSheet.PAINTER_BREAKABLE : ReportSheet.PAINTER_NON_BREAK);
       addElement(assembly, chartelem, sectionName);
+
+      if(footnote != null) {
+         PainterElementDef painter = new PainterElementDef(
+            report, new RichTitleFootnotePainter(footnote, footnote.getText()));
+         painter.setZIndex(chartelem.getZIndex() + 1);
+         addElement0(fbounds, painter, sectionName);
+      }
 
       FormatInfo finfo = cinfo.getFormatInfo();
 
@@ -1802,6 +1891,12 @@ public class VsToReportConverter {
       size.height += layoutPadding.top;
       VGraphPair pair = box.getVGraphPair(assembly.getAbsoluteName(), true, size, true,
          scalefont, true);
+      ChartVSAssemblyInfo cinfo = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
+
+      // the printed copy's title takes its series colours from this plot
+      if(cinfo.isTitleVisible()) {
+         ChartSeriesTable.record(pair, cinfo);
+      }
 
       if (data == null && pair != null) {
          data = pair.getData();

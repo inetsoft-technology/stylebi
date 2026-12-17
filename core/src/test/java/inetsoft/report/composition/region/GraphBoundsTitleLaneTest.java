@@ -145,6 +145,21 @@ class GraphBoundsTitleLaneTest {
                    bounds.getAxisBounds(Coordinate.LEFT_AXIS).getX(), 0.01);
    }
 
+   // no expanded graph (a chart that stopped scrolling, asked for a stale corner tile): empty
+   // corners, not an NPE
+   @Test
+   void noExpandedGraphGivesEmptyFacetCorners() {
+      VGraph vgraph = layout(bar(12, "Sales", true), 320, 240);
+      GraphBounds bounds = new GraphBounds(null, vgraph, null);
+      Rectangle2D empty = new Rectangle2D.Double(0, 0, 0, 0);
+
+      assertTrue(vgraph.isYTitleLane(), "premise");
+      assertEquals(empty, bounds.getFacetBLBounds());
+      assertEquals(empty, bounds.getFacetBRBounds());
+      assertEquals(empty, bounds.getFacetTLBounds());
+      assertEquals(empty, bounds.getFacetTRBounds());
+   }
+
    private static VGraph layout(EGraph graph, int w, int h) {
       return Plotter.getPlotter(graph).plotAndLayout(new DefaultDataSet(rows()), 0, 0, w, h);
    }

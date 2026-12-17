@@ -19,6 +19,7 @@ package inetsoft.report.composition.execution;
 
 import inetsoft.analytic.composition.ViewsheetEngine;
 import inetsoft.analytic.composition.ViewsheetService;
+import inetsoft.graph.data.DataSet;
 import inetsoft.mv.*;
 import inetsoft.report.*;
 import inetsoft.report.composition.*;
@@ -45,12 +46,17 @@ import inetsoft.uql.util.*;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleMatch;
+import inetsoft.uql.viewsheet.internal.richtitle.SeriesKey;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleRun;
 import inetsoft.util.*;
 import inetsoft.util.audit.ExecutionBreakDownRecord;
 import inetsoft.util.log.LogContext;
 import inetsoft.util.profile.ProfileUtils;
 import inetsoft.util.script.*;
 import inetsoft.util.script.graal.ScriptTimeoutGuard;
+import inetsoft.util.script.graal.pool.WorksheetScriptEnv;
 import inetsoft.util.stall.LockStallException;
 import inetsoft.util.swap.DataUnavailable;
 import inetsoft.util.swap.SwapFileReadException;
@@ -5683,6 +5689,11 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
          executeViewDynamicValues(name, assembly);
 
+         if(assembly instanceof ChartVSAssembly chart) {
+            matchRichTitle(chart, chart.getChartInfo().getRichTitle());
+            updateRichTitlePresence(chart, chart.getChartInfo().getRichTitle());
+         }
+
          List<DynamicValue> hvalues = assembly.getHyperlinkDynamicValues();
 
          try{
@@ -5803,6 +5814,10 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          }
 
          executeScript(assembly);
+
+         if(assembly instanceof ChartVSAssembly chart && chart.getChartInfo().takeTitleWritten()) {
+            matchRichTitle(chart, chart.getChartInfo().getRichTitle());
+         }
 
          // reposition input child in bottom-tab container after script may
          // have changed label properties (visible, position, gap, font).
@@ -6929,6 +6944,17 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             executeDynamicValues(assembly.getName(), values);
          }
 
+         if(chart != null) {
+            RichTitle rt = chart.getChartInfo().getRichTitle();
+            matchRichTitle(chart, rt);
+
+            // only cached data: an update may run before the data is current (reset), and
+            // inside the chart's own fetch there is none yet
+            if(RichTitlePresence.needsPresence(rt) && !isFetchingData(chart)) {
+               updateRichTitlePresence(chart, rt, true);
+            }
+         }
+
          if(out) {
             values = assembly.getOutputDynamicValues();
             executeDynamicValues(assembly.getName(), values);
@@ -7197,7 +7223,21 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       }
 
       try {
-         updateAssembly(assembly);
+         // a chart's update reads no rich title presence from the data fetched here; only a
+         // title that reads presence checks the mark
+         boolean marked = assembly instanceof ChartVSAssembly chart &&
+            RichTitlePresence.needsPresence(chart.getChartInfo().getRichTitle()) &&
+            markFetchingData(assembly);
+
+         try {
+            updateAssembly(assembly);
+         }
+         finally {
+            if(marked) {
+               unmarkFetchingData(assembly);
+            }
+         }
+
          query = VSAQuery.createVSAQuery(this, assembly, type);
       }
       finally {
@@ -7289,6 +7329,161 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       }
 
       executeDynamicValues(name, strict);
+   }
+
+   /**
+    * Tests the rules of a rich title's runs against their drivers, keeping each run's match.
+    * Run it after the title's values are executed. Inside a match of the same chart on this
+    * thread it does nothing.
+    * @param assembly the chart the title belongs to.
+    * @param rt the rich title, or null for none.
+    */
+   public void matchRichTitle(VSAssembly assembly, RichTitle rt) {
+      if(rt == null || !rt.hasRules()) {
+         return;
+      }
+
+      // a threshold reading the chart's data gets here again through getData()
+      Set<String> matching = matchingTitles.get();
+      String key = assembly.getAbsoluteName();
+
+      if(!matching.add(key)) {
+         return;
+      }
+
+      AssetQuerySandbox qbox = null;
+
+      try {
+         qbox = getConditionAssetQuerySandbox(assembly.getViewsheet());
+         RichTitleMatch.match(rt, getAllVariables(), qbox);
+      }
+      finally {
+         matching.remove(key);
+
+         if(matching.isEmpty()) {
+            matchingTitles.remove();
+         }
+
+         // a throwaway sandbox, release the contexts its expressions used
+         if(qbox != null && qbox.peekScriptEnv() instanceof WorksheetScriptEnv env) {
+            env.retire();
+         }
+      }
+   }
+
+   /**
+    * Tells each run of a rich title that follows a series and hides when empty whether its
+    * series is in the chart: a measure the chart binds, or a value in the chart's data. The
+    * data is read only for a value, once, running the chart's query if needed. A failed read
+    * or no data leaves such runs shown. Inside an update of the same chart on this thread it
+    * does nothing.
+    * @param assembly the chart the title belongs to.
+    * @param rt the rich title, or null for none.
+    */
+   public void updateRichTitlePresence(VSAssembly assembly, RichTitle rt) {
+      updateRichTitlePresence(assembly, rt, false);
+   }
+
+   /**
+    * @param cached true to read only data already in the data map; on a miss a value run
+    *               keeps its previous presence.
+    */
+   private void updateRichTitlePresence(VSAssembly assembly, RichTitle rt, boolean cached) {
+      if(!RichTitlePresence.needsPresence(rt) || !(assembly instanceof ChartVSAssembly chart)) {
+         return;
+      }
+
+      Set<String> updating = presenceTitles.get();
+      String key = assembly.getAbsoluteName();
+
+      if(!updating.add(key)) {
+         return;
+      }
+
+      try {
+         VSChartInfo cinfo = chart.getVSChartInfo();
+         DataSet data = null;
+         boolean read = false;
+
+         for(TitleRun run : rt.getRuns()) {
+            if(!RichTitlePresence.needsPresence(run)) {
+               continue;
+            }
+
+            SeriesKey series = run.getSeries();
+
+            if(!series.isMeasure() && !read) {
+               read = true;
+               data = readPresenceData(assembly, key, cached);
+            }
+
+            // a cached read that missed knows nothing new
+            if(cached && data == null && !series.isMeasure()) {
+               continue;
+            }
+
+            run.setSeriesPresent(RichTitlePresence.present(series, cinfo, data));
+         }
+      }
+      finally {
+         updating.remove(key);
+
+         if(updating.isEmpty()) {
+            presenceTitles.remove();
+         }
+      }
+   }
+
+   /**
+    * @return the chart's data set, or null when there is none or the read failed. A lost lock,
+    *         a cancel and a stopped script are rethrown.
+    */
+   private DataSet readPresenceData(VSAssembly assembly, String key, boolean cached) {
+      // the assembly's own box reads its local name without releasing its locks
+      String name = assembly.getViewsheet() == vs ? assembly.getName() : key;
+
+      try {
+         Object data = cached ? getData(name, false, DataMap.NORMAL) : getData(name);
+         return data instanceof DataSet set ? set : null;
+      }
+      catch(LockRestoreException | CancelledException ex) {
+         throw ex;
+      }
+      catch(Exception ex) {
+         ScriptTimeoutGuard.rethrowStop(ex);
+         LOG.debug("Failed to read the data of {} for its title", key, ex);
+         return null;
+      }
+   }
+
+   // marks a chart's data fetch on this thread; false when it is already marked
+   private static boolean markFetchingData(VSAssembly assembly) {
+      Set<String> fetching = fetchingData.get();
+
+      if(fetching == null) {
+         fetching = new HashSet<>();
+         fetchingData.set(fetching);
+      }
+
+      return fetching.add(assembly.getAbsoluteName());
+   }
+
+   private static void unmarkFetchingData(VSAssembly assembly) {
+      Set<String> fetching = fetchingData.get();
+
+      if(fetching != null) {
+         fetching.remove(assembly.getAbsoluteName());
+
+         if(fetching.isEmpty()) {
+            fetchingData.remove();
+         }
+      }
+   }
+
+   // true while this thread prepares the assembly's data fetch
+   private static boolean isFetchingData(VSAssembly assembly) {
+      Set<String> fetching = fetchingData.get();
+      return fetching != null && fetching.contains(assembly.getAbsoluteName());
    }
 
    /**
@@ -9652,6 +9847,14 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       ThreadLocal.withInitial(() -> 0);
    private static final ThreadLocal<Set<String>> execAssemblies =
            ThreadLocal.withInitial(HashSet::new);
+   // charts whose rich title rules this thread is matching
+   private static final ThreadLocal<Set<String>> matchingTitles =
+      ThreadLocal.withInitial(HashSet::new);
+   // charts whose rich title presence this thread is updating
+   private static final ThreadLocal<Set<String>> presenceTitles =
+      ThreadLocal.withInitial(HashSet::new);
+   // assemblies whose data fetch this thread is preparing
+   private static final ThreadLocal<Set<String>> fetchingData = new ThreadLocal<>();
    private static final Logger LOG = LoggerFactory.getLogger(ViewsheetSandbox.class);
    private static final String FORM_OPTION = "__FORM_OPTION__";
    private static final String DEBOUNCER_KEY = "ViewsheetSandbox.debouncer";

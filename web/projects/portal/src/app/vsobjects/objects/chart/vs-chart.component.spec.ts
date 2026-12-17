@@ -33,6 +33,7 @@ import { DndService } from "../../../common/dnd/dnd.service";
 import { FullScreenService } from "../../../common/services/full-screen.service";
 import { TestUtils } from "../../../common/test/test-utils";
 import { GuiTool } from "../../../common/util/gui-tool";
+import { EXIT_MAX_MODE_LABEL } from "../mini-toolbar/exit-chip";
 import { ViewsheetClientService } from "../../../common/viewsheet-client";
 import { ChartService } from "../../../graph/services/chart.service";
 import { InteractService } from "../../../widget/interact/interact.service";
@@ -48,6 +49,7 @@ import {
    ViewerContextProviderFactory
 } from "../../context-provider.service";
 import { RichTextService } from "../../dialog/rich-text-dialog/rich-text.service";
+import { FocusObjectEventModel } from "../../model/focus-object-event-model";
 import { VSChartModel } from "../../model/vs-chart-model";
 import { ShowHyperlinkService } from "../../show-hyperlink.service";
 import { VSTabService } from "../../util/vs-tab.service";
@@ -55,6 +57,7 @@ import { AdhocFilterService } from "../data-tip/adhoc-filter.service";
 import { DataTipService } from "../data-tip/data-tip.service";
 import { PopComponentService } from "../data-tip/pop-component.service";
 import { MiniToolbar } from "../mini-toolbar/mini-toolbar.component";
+import { NavigationKeys } from "../navigation-keys";
 import { VSChartService } from "./services/vs-chart.service";
 import { VSChart } from "./vs-chart.component";
 
@@ -591,6 +594,134 @@ describe("VSChart Tests", () => {
       expect(newModel.annotationScrollTop).toBe(52);
    });
 
+   it("keyNavigation focuses the indexed info button", () => {
+      const fixture = TestBed.createComponent(VSChart);
+      const chartComponent: any = fixture.componentInstance;
+      const model: VSChartModel = TestUtils.createMockVSChartModel("Chart1");
+      model.sheetMaxMode = true;
+      chartComponent.model = model;
+
+      const container = document.createElement("div");
+      container.innerHTML = `<button class="rich-title-info"></button>` +
+         `<button class="rich-title-info"></button><button class="other"></button>`;
+      document.body.appendChild(container);
+
+      try {
+         const buttons = container.querySelectorAll("button.rich-title-info");
+         const keys = new Subject<FocusObjectEventModel>();
+         chartComponent.chartContainer = { nativeElement: container };
+         chartComponent.keyNavigation = keys;
+
+         keys.next({ focused: <any> { absoluteName: "Chart1" }, key: NavigationKeys.TAB, index: 1 });
+         expect(document.activeElement).toBe(buttons[1]);
+
+         keys.next({ focused: <any> { absoluteName: "Chart1" }, key: NavigationKeys.SHIFT_TAB,
+                     index: 0 });
+         expect(document.activeElement).toBe(buttons[0]);
+
+         // another key or no button leaves focus where it is
+         keys.next({ focused: <any> { absoluteName: "Chart1" }, key: NavigationKeys.DOWN, index: 1 });
+         keys.next({ focused: <any> { absoluteName: "Chart1" }, key: NavigationKeys.TAB, index: 5 });
+         keys.next({ focused: <any> { absoluteName: "Chart2" }, key: NavigationKeys.DOWN, index: 1 });
+         expect(document.activeElement).toBe(buttons[0]);
+
+         fixture.destroy();
+         keys.next({ focused: <any> { absoluteName: "Chart1" }, key: NavigationKeys.TAB, index: 1 });
+         expect(document.activeElement).toBe(buttons[0]);
+      }
+      finally {
+         document.body.removeChild(container);
+      }
+   });
+
+   it("Tab out of the chart lets go of its focused info button", () => {
+      const fixture = TestBed.createComponent(VSChart);
+      const chartComponent: any = fixture.componentInstance;
+      const model: VSChartModel = TestUtils.createMockVSChartModel("Chart1");
+      model.sheetMaxMode = true;
+      chartComponent.model = model;
+
+      const container = document.createElement("div");
+      container.innerHTML = `<button class="rich-title-info"></button>`;
+      const other = document.createElement("button");
+      document.body.appendChild(container);
+      document.body.appendChild(other);
+
+      try {
+         const button = container.querySelector<HTMLElement>("button.rich-title-info");
+         const blurred = vi.fn();
+         button.addEventListener("blur", blurred);
+         const keys = new Subject<FocusObjectEventModel>();
+         chartComponent.chartContainer = { nativeElement: container };
+         chartComponent.keyNavigation = keys;
+
+         keys.next({ focused: <any> { absoluteName: "Chart1" }, key: NavigationKeys.TAB, index: 0 });
+         expect(document.activeElement).toBe(button);
+
+         // Shift+Tab to another object
+         keys.next({ focused: <any> { absoluteName: "List1" }, key: NavigationKeys.SHIFT_TAB,
+                     index: -1 });
+         expect(document.activeElement).not.toBe(button);
+         expect(blurred).toHaveBeenCalledTimes(1);
+
+         // Tab past the last object
+         button.focus();
+         keys.next({ focused: null, key: NavigationKeys.TAB, index: -1 });
+         expect(document.activeElement).not.toBe(button);
+
+         // focus elsewhere on the page is left alone
+         other.focus();
+         keys.next({ focused: <any> { absoluteName: "List1" }, key: NavigationKeys.TAB, index: -1 });
+         expect(document.activeElement).toBe(other);
+      }
+      finally {
+         document.body.removeChild(container);
+         document.body.removeChild(other);
+      }
+   });
+
+   it("leavingTheChartHandsFocusToTheViewer", () => {
+      const fixture = TestBed.createComponent(VSChart);
+      const chartComponent: any = fixture.componentInstance;
+      const model: VSChartModel = TestUtils.createMockVSChartModel("Chart1");
+      model.sheetMaxMode = true;
+      chartComponent.model = model;
+
+      const root = document.createElement("div");
+      root.className = "viewer-root";
+      root.tabIndex = 0;
+      const container = document.createElement("div");
+      container.innerHTML = `<button class="rich-title-info"></button>` +
+         `<button class="rich-title-info"></button>`;
+      root.appendChild(container);
+      const other = document.createElement("button");
+      document.body.appendChild(root);
+      document.body.appendChild(other);
+
+      try {
+         const button = container.querySelector<HTMLElement>("button.rich-title-info");
+         const keys = new Subject<FocusObjectEventModel>();
+         chartComponent.chartContainer = { nativeElement: container };
+         chartComponent.keyNavigation = keys;
+
+         keys.next({ focused: <any> { absoluteName: "Chart1" }, key: NavigationKeys.TAB, index: 0 });
+         expect(document.activeElement).toBe(button);
+
+         keys.next({ focused: <any> { absoluteName: "List1" }, key: NavigationKeys.SHIFT_TAB,
+                     index: -1 });
+         expect(document.activeElement).toBe(root);
+
+         // focus elsewhere on the page is left alone
+         other.focus();
+         keys.next({ focused: <any> { absoluteName: "List1" }, key: NavigationKeys.TAB, index: -1 });
+         expect(document.activeElement).toBe(other);
+      }
+      finally {
+         document.body.removeChild(root);
+         document.body.removeChild(other);
+      }
+   });
+
    // The axis drill actions: a slot of the drillable fields drills the field as its axis button does.
    describe("axis drill actions", () => {
       const withAxes = (chartComponent: VSChart): void => {
@@ -849,6 +980,49 @@ describe("VSChart Tests", () => {
          expect(events[0][1].maxSize).toEqual(new Dimension(1018, 764));
       });
 
+      it("sends the room row 1 keeps for the way back when its strip is in a rich lane", () => {
+         const chart = createChart();
+         chart.tipsInStrip = true;
+         chart.model.richTitle = <any> { cells: [] };
+         const measure = vi.spyOn(GuiTool, "measureText").mockReturnValue(100);
+         chart.openMaxMode();
+         vi.advanceTimersByTime(100);
+
+         const events = maxModeEvents();
+         expect(events.length).toBe(1);
+         // the chip's chrome 40, its measured label 100 and the gap 8
+         expect(events[0][1].maxModeLead).toBe(148);
+         expect(events[0][1].maxSize).toEqual(new Dimension(1018, 764));
+         expect(measure.mock.calls[0][0]).toBe(EXIT_MAX_MODE_LABEL);
+         expect(measure.mock.calls[0][1]).toMatch(/^12px /);
+
+         // the way back sends no lead
+         sendEvent.mockClear();
+         chart.closeMaxMode();
+         expect(maxModeEvents().length).toBe(1);
+         expect("maxModeLead" in maxModeEvents()[0][1]).toBe(false);
+      });
+
+      it("sends no lead without a rich title or with its strip out of the lane", () => {
+         const measure = vi.spyOn(GuiTool, "measureText").mockReturnValue(100);
+
+         for(const [tipsInStrip, rich] of [[false, true], [true, false]]) {
+            const chart = createChart();
+            chart.tipsInStrip = tipsInStrip;
+            chart.model.richTitle = rich ? <any> { cells: [] } : undefined;
+            chart.openMaxMode();
+            vi.advanceTimersByTime(100);
+
+            const events = maxModeEvents();
+            expect(events.length).toBe(1);
+            expect("maxModeLead" in events[0][1]).toBe(false);
+            expect(events[0][1].maxSize).toEqual(new Dimension(1018, 764));
+            sendEvent.mockClear();
+         }
+
+         expect(measure).not.toHaveBeenCalled();
+      });
+
       it("writes the offset to a model that arrives with the size of the box", () => {
          const chart = createChart();
          chart.openMaxMode();
@@ -1072,6 +1246,16 @@ describe("VSChart Tests", () => {
          chart.openMaxMode();
          vi.advanceTimersByTime(100);
          expect(chart.model.maxBox).toBeUndefined();
+      });
+
+      it("a chart-areas reply replaces the rich title", () => {
+         const chart = createChart();
+         (<any> chart).chartArea = { axisLoaded: vi.fn(), resetScrollPosition: vi.fn() };
+         const reply = { width: 100, cells: [], contentHeight: 14 };
+         chart.model.richTitle = <any> { width: 50, cells: [], contentHeight: 14 };
+         chart.processSetChartAreasCommand(
+            <any> {completed: true, genTime: 5, axes: [], richTitle: reply});
+         expect(chart.model.richTitle).toBe(<any> reply);
       });
    });
 

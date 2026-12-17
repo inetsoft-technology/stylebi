@@ -42,6 +42,7 @@ import inetsoft.uql.util.XSourceInfo;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleLocalization;
 import inetsoft.uql.viewsheet.vslayout.*;
 import inetsoft.util.*;
 import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
@@ -280,6 +281,7 @@ public class ViewsheetPropertyDialogService {
                locale.setName(component);
                locale.setTextId(info.getLocalID(component) == null ?
                                    component : info.getLocalID(component));
+               locale.setLabel(richLabel(viewsheet, component));
                return locale;
             })
             .collect(Collectors.toList());
@@ -1379,6 +1381,19 @@ public class ViewsheetPropertyDialogService {
       }
    }
 
+   // the row label of a key whose chart lists that child now, else null
+   private String richLabel(Viewsheet vs, String key) {
+      String[] parts = Tool.split(key, "^_^", false);
+
+      if(parts.length != 2) {
+         return null;
+      }
+
+      RichTitleLocalization.Row row =
+         vsAssemblyInfoHandler.getLocalizationRows(vs.getAssembly(parts[0])).get(parts[1]);
+      return row == null ? null : parts[0] + "." + row.label();
+   }
+
    private TreeNodeModel getTree(Viewsheet vs) {
       List<TreeNodeModel> treeChildren = new ArrayList<>();
 
@@ -1396,9 +1411,15 @@ public class ViewsheetPropertyDialogService {
          List<TreeNodeModel> nodeChildren = new ArrayList<>();
 
          if(children != null) {
+            Map<String, RichTitleLocalization.Row> rich =
+               vsAssemblyInfoHandler.getLocalizationRows(assembly);
+
             for(String child : children) {
+               RichTitleLocalization.Row row = rich.get(child);
+
                nodeChildren.add(TreeNodeModel.builder()
-                                   .label(child)
+                                   .label(row == null ? child : row.label())
+                                   .dataLabel(row == null ? null : row.seed())
                                    .icon("composer-toolbox-image composer-component-tree-file")
                                    .leaf(true)
                                    .data(assembly.getName() + "^_^" + child)

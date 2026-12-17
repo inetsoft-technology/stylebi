@@ -48,6 +48,33 @@ import { StripGlyphTone } from "./strip-glyph-tone";
 class TestApp {
 }
 
+@Component({
+   standalone: true,
+   imports: [MiniToolbar],
+   template: `
+      <mini-toolbar [anchorInTitleLane]="true" [richTitleLane]="true" [width]="200"></mini-toolbar>
+   `
+})
+class RichLaneHostComponent {
+}
+
+@Component({
+   standalone: true,
+   imports: [MiniToolbar],
+   template: `
+      <mini-toolbar [anchorInTitleLane]="true" [richTitleLane]="richTitleLane" [width]="200"
+         [actions]="actions" [leadingItems]="leadingItems" [revealShift]="revealShift"
+         (pillWidthChange)="widths.push($event)"></mini-toolbar>
+   `
+})
+class PillHostComponent {
+   richTitleLane = true;
+   leadingItems: any[] = [];
+   revealShift = 0;
+   actions: any = { showingActions: [new AssemblyActionGroup([makeAction("chart show-data")])] };
+   widths: number[] = [];
+}
+
 describe("MiniToolbar Tests", () => {
    let fixture: ComponentFixture<TestApp>;
    let miniToolbarDebugEl: DebugElement;
@@ -367,6 +394,295 @@ describe("MiniToolbar kebab split (Step 8)", () => {
 
       expect(comp.isKebabFocused()).toBe(true);
    });
+
+   it("a rich title lane keeps the kebab in the strip", () => {
+      const comp = makeToolbar();
+      comp.anchorInTitleLane = true;
+      comp.richTitleLane = true;
+      setShowingActions(comp, [
+         new AssemblyActionGroup([makeAction("chart show-data")]),
+         new AssemblyActionGroup([makeAction("chart open-max-mode"), makeAction("more actions")])
+      ]);
+
+      expect(comp.kebabResident).toBe(false);
+      expect(comp.kebabAction).toBeNull();
+      const last = comp.actionButtonGroups[comp.actionButtonGroups.length - 1];
+      expect(last.actions[last.actions.length - 1].id()).toBe("more actions");
+   });
+
+   describe("rich lane host class", () => {
+      function richLaneHost(mobileDevice: boolean): HTMLElement {
+         TestBed.configureTestingModule({
+            imports: [RichLaneHostComponent],
+            providers: [
+               { provide: ContextProvider, useValue: { composer: false, vsWizard: false, binding: false } },
+               { provide: MiniToolbarService, useValue: {} },
+               { provide: PopComponentService, useValue: { isPopComponentShow: () => false } }
+            ]
+         });
+         const fixture = TestBed.createComponent(RichLaneHostComponent);
+         const toolbar = fixture.debugElement.query(By.directive(MiniToolbar))
+            .componentInstance as MiniToolbar;
+         toolbar.mobileDevice = mobileDevice;
+         fixture.detectChanges();
+         return fixture.nativeElement.querySelector(".mini-toolbar");
+      }
+
+      it("marks the strip on a device that can hover", () => {
+         expect(richLaneHost(false).classList.contains("mini-toolbar--rich-lane")).toBe(true);
+      });
+
+      it("a rich title lane on a mobile device changes nothing", () => {
+         expect(richLaneHost(true).classList.contains("mini-toolbar--rich-lane")).toBe(false);
+      });
+   });
+
+   describe("rich lane pill width", () => {
+      let observed: { callback: () => void, target: Element }[];
+
+      beforeEach(() => {
+         observed = [];
+         vi.stubGlobal("ResizeObserver", class {
+            constructor(private readonly callback: () => void) {
+            }
+
+            observe(target: Element): void {
+               observed.push({ callback: this.callback, target });
+            }
+
+            unobserve(): void {
+            }
+
+            disconnect(): void {
+               observed = observed.filter(o => o.callback !== this.callback);
+            }
+         });
+      });
+
+      afterEach(() => {
+         vi.unstubAllGlobals();
+      });
+
+      function pillHost(richTitleLane: boolean): ComponentFixture<PillHostComponent> {
+         TestBed.configureTestingModule({
+            imports: [PillHostComponent],
+            providers: [
+               { provide: ContextProvider, useValue: { composer: false, vsWizard: false, binding: false } },
+               { provide: MiniToolbarService, useValue: { getActionsWidth: () => 0 } },
+               { provide: PopComponentService, useValue: { isPopComponentShow: () => false } }
+            ]
+         });
+         const fixture = TestBed.createComponent(PillHostComponent);
+         fixture.componentInstance.richTitleLane = richTitleLane;
+         fixture.detectChanges();
+         return fixture;
+      }
+
+      it("emits the measured pill width on a rich lane", () => {
+         const fixture = pillHost(true);
+         const pill = fixture.nativeElement.querySelector(".mini-toolbar-container");
+         Object.defineProperty(pill, "offsetWidth", { configurable: true, value: 72 });
+
+         expect(observed.map(o => o.target)).toEqual([pill]);
+         observed[0].callback();
+         observed[0].callback();
+         expect(fixture.componentInstance.widths).toEqual([72]);
+
+         fixture.destroy();
+         expect(observed).toEqual([]);
+      });
+
+      it("adds the state marker's width and the gap before the pill, as both show on reveal", () => {
+         const fixture = pillHost(true);
+         fixture.componentInstance.leadingItems = [
+            { id: "states", icon: "filter-active-icon", tooltip: "Brush: Region = North",
+              states: [{ kind: "brush", text: "Region = North", scope: "dashboard", own: true }] }
+         ];
+         fixture.detectChanges();
+         const pill = fixture.nativeElement.querySelector(".mini-toolbar-container");
+         const lead = fixture.nativeElement.querySelector(".mini-toolbar-leading");
+         Object.defineProperty(pill, "offsetWidth", { configurable: true, value: 72 });
+         Object.defineProperty(lead, "offsetWidth", { configurable: true, value: 28 });
+         pill.style.marginLeft = "4px";
+
+         expect(observed.map(o => o.target)).toEqual([pill, lead]);
+         observed[0].callback();
+         expect(fixture.componentInstance.widths).toEqual([104]);
+
+         // the marker goes when its states are cleared, and the gap with it
+         fixture.componentInstance.leadingItems = [];
+         fixture.detectChanges();
+         expect(observed.map(o => o.target)).toEqual([pill]);
+         observed[0].callback();
+         expect(fixture.componentInstance.widths).toEqual([104, 72]);
+         fixture.destroy();
+      });
+
+      it("counts the labelled way back from max mode in the marker's width", () => {
+         const fixture = pillHost(true);
+         fixture.componentInstance.leadingItems = [
+            { id: "states", icon: "filter-active-icon", tooltip: "Brush: Region = North",
+              states: [{ kind: "brush", text: "Region = North", scope: "dashboard", own: true }] },
+            { id: "exit-max-mode", icon: "contract-icon", tooltip: "Back to dashboard (Esc)",
+              label: "Back to dashboard", actionId: "chart close-max-mode" }
+         ];
+         fixture.detectChanges();
+         const pill = fixture.nativeElement.querySelector(".mini-toolbar-container");
+         const lead: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar-leading");
+
+         // the chip is in the measured marker, so its label widens the strip
+         expect(lead.querySelector(".mini-toolbar-chip-text").textContent).toBe("Back to dashboard");
+         expect(observed.map(o => o.target)).toEqual([pill, lead]);
+
+         Object.defineProperty(pill, "offsetWidth", { configurable: true, value: 72 });
+         Object.defineProperty(lead, "offsetWidth", { configurable: true, value: 160 });
+         pill.style.marginLeft = "4px";
+         observed[1].callback();
+         expect(fixture.componentInstance.widths).toEqual([236]);
+         fixture.destroy();
+      });
+
+      it("does not measure a strip outside a rich lane", () => {
+         const fixture = pillHost(false);
+
+         expect(fixture.nativeElement.querySelector(".mini-toolbar-container")).not.toBeNull();
+         expect(observed).toEqual([]);
+      });
+
+      it("hands the revealed strip's step aside to its styles, and nothing without one", () => {
+         const fixture = pillHost(true);
+         const host: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar");
+
+         expect(host.style.getPropertyValue("--mini-toolbar-reveal-shift")).toBe("");
+         expect(host.getAttribute("style")).not.toContain("reveal-shift");
+
+         fixture.componentInstance.revealShift = 120;
+         fixture.detectChanges();
+         expect(host.style.getPropertyValue("--mini-toolbar-reveal-shift")).toBe("120px");
+         // the box stays the width it is given
+         expect(host.style.width).toBe("200px");
+
+         fixture.componentInstance.revealShift = 0;
+         fixture.detectChanges();
+         expect(host.style.getPropertyValue("--mini-toolbar-reveal-shift")).toBe("");
+         fixture.destroy();
+      });
+   });
+
+   describe("rich lane pill over an info button", () => {
+      let hits: Element[];
+      let saved: PropertyDescriptor | undefined;
+      let info: HTMLElement;
+
+      beforeEach(() => {
+         hits = [];
+         saved = Object.getOwnPropertyDescriptor(document, "elementsFromPoint");
+         Object.defineProperty(document, "elementsFromPoint", {
+            configurable: true, value: () => hits
+         });
+         info = document.createElement("button");
+         info.className = "rich-title-info";
+      });
+
+      afterEach(() => {
+         if(saved) {
+            Object.defineProperty(document, "elementsFromPoint", saved);
+         }
+         else {
+            delete (document as any).elementsFromPoint;
+         }
+      });
+
+      function pillHost(richTitleLane: boolean): ComponentFixture<PillHostComponent> {
+         TestBed.configureTestingModule({
+            imports: [PillHostComponent],
+            providers: [
+               { provide: ContextProvider, useValue: { composer: false, vsWizard: false, binding: false } },
+               { provide: MiniToolbarService, useValue: { getActionsWidth: () => 0 } },
+               { provide: PopComponentService, useValue: { isPopComponentShow: () => false } }
+            ]
+         });
+         const fixture = TestBed.createComponent(PillHostComponent);
+         fixture.componentInstance.richTitleLane = richTitleLane;
+         fixture.debugElement.query(By.directive(MiniToolbar))
+            .componentInstance.mobileDevice = false;
+         fixture.detectChanges();
+         return fixture;
+      }
+
+      function aside(fixture: ComponentFixture<PillHostComponent>): boolean {
+         return fixture.nativeElement.querySelector(".mini-toolbar")
+            .classList.contains("mini-toolbar--info-aside");
+      }
+
+      function moveOverPill(fixture: ComponentFixture<PillHostComponent>): void {
+         fixture.nativeElement.querySelector(".mini-toolbar-container button")
+            .dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 40, clientY: 8 }));
+      }
+
+      it("steps aside while the pointer is over an info button under it", () => {
+         const fixture = pillHost(true);
+
+         moveOverPill(fixture);
+         expect(aside(fixture)).toBe(false);
+
+         hits = [info];
+         moveOverPill(fixture);
+         expect(aside(fixture)).toBe(true);
+
+         // still over the info button
+         document.dispatchEvent(new MouseEvent("mousemove", { clientX: 41, clientY: 8 }));
+         expect(aside(fixture)).toBe(true);
+
+         // the pointer leaves it
+         hits = [];
+         document.dispatchEvent(new MouseEvent("mousemove", { clientX: 90, clientY: 8 }));
+         expect(aside(fixture)).toBe(false);
+
+         fixture.destroy();
+      });
+
+      it("returns when the strip goes", () => {
+         const fixture = pillHost(true);
+         hits = [info];
+         moveOverPill(fixture);
+         expect(aside(fixture)).toBe(true);
+         const remove = vi.spyOn(document, "removeEventListener");
+
+         try {
+            fixture.destroy();
+            expect(remove).toHaveBeenCalledWith("mousemove", expect.any(Function), true);
+         }
+         finally {
+            remove.mockRestore();
+         }
+      });
+
+      it("a lane that stops being rich steps back and stops watching", () => {
+         const fixture = pillHost(true);
+         hits = [info];
+         moveOverPill(fixture);
+         expect(aside(fixture)).toBe(true);
+
+         fixture.componentInstance.richTitleLane = false;
+         fixture.detectChanges();
+         expect(aside(fixture)).toBe(false);
+
+         moveOverPill(fixture);
+         expect(aside(fixture)).toBe(false);
+         fixture.destroy();
+      });
+
+      it("a strip outside a rich lane never steps aside", () => {
+         const fixture = pillHost(false);
+         hits = [info];
+
+         moveOverPill(fixture);
+
+         expect(aside(fixture)).toBe(false);
+         fixture.destroy();
+      });
+   });
 });
 
 // Important 3: below the 32px control floor, AbstractVSActions.showingActions leaves both
@@ -445,6 +761,42 @@ describe("MiniToolbar.showToolbarContainer", () => {
       ]);
 
       expect(comp.showToolbarContainer).toBe(true);
+   });
+});
+
+describe("MiniToolbar.labelled", () => {
+   const dateComparison = { id: "date-comparison", icon: "calendar-double-icon", tooltip: "t",
+      label: "Date Comparison", actionId: "chart date-comparison" };
+   const exitMaxMode = { id: "exit-max-mode", icon: "contract-icon", tooltip: "Back to dashboard (Esc)",
+      label: "Back to dashboard", actionId: "chart close-max-mode" };
+
+   function toolbar(richTitleLane: boolean): MiniToolbar {
+      const comp = makeToolbar();
+      comp.anchorInTitleLane = true;
+      comp.richTitleLane = richTitleLane;
+      comp.mobileDevice = false;
+      return comp;
+   }
+
+   it("labels every item with a label on a plain lane", () => {
+      const comp = toolbar(false);
+
+      expect(comp.labelled(dateComparison)).toBe(true);
+      expect(comp.labelled(exitMaxMode)).toBe(true);
+   });
+
+   it("keeps only the way back from max mode labelled on a rich lane", () => {
+      const comp = toolbar(true);
+
+      expect(comp.labelled(dateComparison)).toBe(false);
+      expect(comp.labelled(exitMaxMode)).toBe(true);
+   });
+
+   it("never labels an item without a label", () => {
+      const item = { id: "exit-max-mode", icon: "contract-icon", tooltip: "t" };
+
+      expect(toolbar(false).labelled(item)).toBe(false);
+      expect(toolbar(true).labelled(item)).toBe(false);
    });
 });
 

@@ -167,6 +167,53 @@ class VizModernizeUtilTest {
    }
 
    @Test
+   void modernizeStampsAndSeedsTheGivenMarkOverTheGates() {
+      Viewsheet vs = legacySheet();
+      gateOn();
+      SreeEnv.setProperty("viewsheet.darkMode", "true");
+      assertEquals(VizMark.MODERN_DARK, VizMark.fromGate(), "premise: the gate gives dark");
+
+      assertEquals(3, VizModernizeUtil.modernize(vs, VizMark.MODERN_LIGHT));
+
+      assertEquals(VizMark.MODERN_LIGHT, vs.getVSAssemblyInfo().getVizMark());
+
+      for(Assembly assembly : vs.getAssemblies(true)) {
+         assertEquals(VizMark.MODERN_LIGHT,
+                      ((VSAssembly) assembly).getVSAssemblyInfo().getVizMark());
+      }
+
+      assertEquals(VSObjectChromeDefaults.pageBackgroundCss(VizContext.of(VizMark.MODERN_LIGHT)),
+                   vs.getVSAssemblyInfo().getFormat().getDefaultFormat().getBackgroundValue(),
+                   "the page is seeded for the given mark");
+   }
+
+   @Test
+   void modernizeWithoutAMarkChangesNothing() {
+      Viewsheet vs = legacySheet();
+      gateOn();
+
+      assertEquals(0, VizModernizeUtil.modernize(vs, null));
+      assertNull(vs.getVSAssemblyInfo().getVizMark());
+      assertNull(vs.getAssembly("Text1").getVSAssemblyInfo().getVizMark());
+   }
+
+   @Test
+   void theChosenMarkFollowsTheChoiceElseTheGate() {
+      gateOff();
+      assertNull(VizModernizeUtil.chosenMark(false), "no mark while the gate is off");
+      assertNull(VizModernizeUtil.chosenMark(null));
+
+      gateOn();
+      SreeEnv.setProperty("viewsheet.darkMode", "true");
+      assertEquals(VizMark.MODERN_DARK, VizModernizeUtil.chosenMark(null));
+      assertEquals(VizMark.MODERN_LIGHT, VizModernizeUtil.chosenMark(false));
+
+      SreeEnv.setProperty("viewsheet.darkMode", "false");
+      assertEquals(VizMark.MODERN_LIGHT, VizModernizeUtil.chosenMark(null));
+      assertEquals(VizMark.MODERN_DARK, VizModernizeUtil.chosenMark(true));
+   }
+
+   @Test
    void modernizeIsIdempotent() {
       Viewsheet vs = legacySheet();
       gateOn();

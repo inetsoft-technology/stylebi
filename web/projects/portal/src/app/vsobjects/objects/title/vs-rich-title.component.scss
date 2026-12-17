@@ -1,0 +1,67 @@
+/*!
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+:host {
+  display: block;
+  position: relative;
+  align-self: flex-start;
+  width: 100%;
+}
+
+.rich-title-content {
+  position: relative;
+}
+
+.rich-title-cell,
+.rich-title-box,
+.rich-title-line,
+.rich-title-run,
+.rich-title-symbol,
+.rich-title-badge,
+.rich-title-badge-text {
+  position: absolute;
+}
+
+.rich-title-info {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  z-index: 1;
+
+  // inset, so the cell's clipping does not hide it
+  &:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 var(--inet-focus-ring-width, 2px) var(--inet-focus-ring-color, currentColor);
+  }
+}
+
+// the font from a rule, so line-height 0 after it holds; the strut alone sets the line's top
+.rich-title-run,
+.rich-title-badge-text {
+  font: var(--rich-title-font);
+  line-height: 0;
+
+  // its bottom edge is the baseline, the model's ascent below the top
+  &::before {
+    content: "";
+    display: inline-block;
+    height: var(--rich-title-ascent);
+  }
+}

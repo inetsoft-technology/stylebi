@@ -202,6 +202,7 @@ import { ActionHandler } from "./objects/table/action-handler";
 import { CalcTableActionHandler } from "./objects/table/calc-table-action-handler";
 import { CrosstabActionHandler } from "./objects/table/crosstab-action-handler";
 import { TableActionHandler } from "./objects/table/table-action-handler";
+import { infoButtonCount } from "./objects/title/rich-title-info";
 import { ShowHyperlinkService } from "./show-hyperlink.service";
 import { VSTabService } from "./util/vs-tab.service";
 import { FontService } from "../widget/services/font.service";
@@ -1302,6 +1303,9 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
          const shift: boolean = event.shiftKey;
          const selectionContainer: boolean = this.focusedObject &&
             this.focusedObject.objectType == "VSSelectionContainer";
+         // from the live model, which a refresh replaces
+         const infoButtons: number = infoButtonCount(this.focusedObject &&
+            this.vsObjects.find(o => o.absoluteName == this.focusedObject.absoluteName));
          let changeAssembly: boolean = true;
 
          if(this.focusedToolbarButton >= 0) {
@@ -1330,6 +1334,11 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
             changeAssembly = this.innerIndex < 0 ||
                this.innerIndex >= assembly.childObjects.length;
          }
+         // a chart steps through its rich title's info buttons
+         else if(infoButtons > 0) {
+            this.innerIndex = shift ? this.innerIndex - 1 : this.innerIndex + 1;
+            changeAssembly = this.innerIndex < 0 || this.innerIndex >= infoButtons;
+         }
 
          if(changeAssembly) {
             this.innerIndex = -1;
@@ -1346,6 +1355,12 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
             }
             else {
                this.focusedObject = this.vsObjects[nextIndex];
+               const count: number = infoButtonCount(this.focusedObject);
+
+               // entered at the first info button, or at the last going back
+               if(count > 0) {
+                  this.innerIndex = shift ? count - 1 : 0;
+               }
             }
          }
 

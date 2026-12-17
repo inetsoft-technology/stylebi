@@ -22,6 +22,9 @@ export interface ModernizeDialogModel {
    parentId: string;
    embedsDashboards: boolean;
    scriptWarning: string | null;
+   // preselects dark: the sheet's own mark, else the org's
+   dark: boolean;
 }
 
-export type ModernizeDialogResult = { choice: "keep" } | { choice: "copy"; name: string };
+export type ModernizeDialogResult =
+   { choice: "keep"; dark: boolean } | { choice: "copy"; name: string; dark: boolean };
