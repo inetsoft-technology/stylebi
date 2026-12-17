@@ -44,6 +44,9 @@ export class StartTimeEditor implements OnInit, ControlValueAccessor {
    @Input() timeZoneName: string;
    @Input() serverTimeZone = true;
    @Input() showMeridian = true;
+   // Modern look, set by the viewer's Schedule dialog only: names for the two option radios and a
+   // line saying why Time Range is unavailable.
+   @Input() modern = false;
    @Input() set model(m: StartTimeData) {
       this._model = m;
 
@@ -150,7 +153,10 @@ export class StartTimeEditor implements OnInit, ControlValueAccessor {
    }
 
    startTimeChanged(model: any) {
-      if(model != null) {
+      // A time equal to the one the parent last set is not a change, so it is not announced back.
+      // Without this the parent replaced its model object with every announcement and wrote it in
+      // again, which reset the radio each pass, so a click on Time Range could not stay selected.
+      if(model != null && this.isChangeStateTime(model)) {
          const data = Object.assign({
             valid: this.form.valid,
             startTimeSelected: this.form.get("selectedType").value === "START_TIME"

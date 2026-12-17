@@ -37,6 +37,7 @@ import { getTimeZoneOffset } from "../../../../../shared/schedule/time-zone-offs
 import { TimeZoneService } from "../../../../../shared/schedule/time-zone.service";
 import { Tool } from "../../../../../shared/util/tool";
 import { ComponentTool } from "../../common/util/component-tool";
+import { GuiTool } from "../../common/util/gui-tool";
 import { LocalStorage } from "../../common/util/local-storage.util";
 import { getStoredCondition, storeCondition } from "../../common/util/schedule-condition.util";
 import { EmailValidationResponse } from "../../vsobjects/dialog/email/email-validation-response";
@@ -116,6 +117,79 @@ export class SimpleScheduleDialog implements OnInit, OnDestroy {
    constructor(private http: HttpClient, private modalService: NgbModal,
                private timeZoneService: TimeZoneService)
    {
+   }
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   // The value the Format select shows. A dashboard keeps its format in formatType (a number, the
+   // same type as the option values); a report keeps it in formatStr.
+   get formatValue(): any {
+      return this.isReport ? this.formatStr : this.model?.actionModel?.emailInfoModel?.formatType;
+   }
+
+   get expandSelectionsDisabled(): boolean {
+      const info = this.model.actionModel.emailInfoModel;
+      return !this.model.expandEnabled || !!info.matchLayout ||
+         !!info.onlyDataComponents && info.formatType == FileFormatType.EXPORT_TYPE_EXCEL;
+   }
+
+   get onlyDataComponentsDisabled(): boolean {
+      return !this.model.expandEnabled || !!this.model.actionModel.emailInfoModel.matchLayout;
+   }
+
+   // Modern look: the single reason line of the data size options; at most one shows.
+   get dataSizeReason(): string | null {
+      const info = this.model.actionModel.emailInfoModel;
+
+      if(!this.model.expandEnabled) {
+         return "_#(js:Expand Components isn't available for your account.)";
+      }
+
+      if(info.matchLayout) {
+         return "_#(js:Available with Expand Components.)";
+      }
+
+      if(info.onlyDataComponents && info.formatType == FileFormatType.EXPORT_TYPE_EXCEL) {
+         return "_#(js:Not used with Only Data Elements.)";
+      }
+
+      return null;
+   }
+
+   // Modern look: the email field's error is shown once the field was visited; until then the
+   // footer reason says why Finish is unavailable.
+   showEmailError(name: string): boolean {
+      const control = this.form?.controls[name];
+      return !!control && !control.valid && (!this.vizShell || control.touched);
+   }
+
+   // Modern look: why Finish is unavailable (null when it is available).
+   get okReason(): string | null {
+      if(!this.okDisabled()) {
+         return null;
+      }
+
+      const controls = this.form?.controls;
+
+      if(controls?.["emails"]?.errors?.["required"]) {
+         return "_#(js:Enter a delivery email address.)";
+      }
+
+      if(controls?.["emails"]?.invalid || controls?.["cc"]?.invalid || controls?.["bcc"]?.invalid) {
+         return "_#(js:Enter valid email addresses.)";
+      }
+
+      if(this.isEmptyTable()) {
+         return "_#(js:Select at least one table to export.)";
+      }
+
+      if(this.model?.startTimeEnabled && this.startTimeData?.startTimeSelected) {
+         return "_#(js:Enter a valid start time.)";
+      }
+
+      return "_#(js:viewer.schedule.condition.timeRangeRequired)";
    }
 
    get formatSelectOptions(): CustomSelectOption<any>[] {
@@ -486,6 +560,11 @@ export class SimpleScheduleDialog implements OnInit, OnDestroy {
    }
 
    ok(): void {
+      // Modern look: Finish is unavailable and the footer says why, so Enter does nothing here.
+      if(this.vizShell && this.okDisabled()) {
+         return;
+      }
+
       if(this.model.emailDeliveryEnabled) {
          if (!this.model.actionModel.emailInfoModel.emails) {
             ComponentTool.showMessageDialog(this.modalService, "_#(js:Error)", "_#(js:em.scheduler.actions.emailEmpty)");

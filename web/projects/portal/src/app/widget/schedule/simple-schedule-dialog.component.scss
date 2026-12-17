@@ -49,3 +49,184 @@
 .simple-schedule-dialog__monthly-short-select {
   width: 120px;
 }
+
+// Modern look (Modern visualization on): flat captions, one 30px control line, 8px between lines,
+// the data size options in the Export pane's two-column grid. Classic keeps the rules above only.
+:host-context(.viz-shell) {
+  .dlg-flush .row {
+    margin-left: 0;
+    margin-right: 0;
+
+    > :first-child {
+      padding-left: 0;
+    }
+
+    > :last-child {
+      padding-right: 0;
+    }
+  }
+
+  fieldset.dlg-section {
+    margin-top: 16px;
+  }
+
+  form > fieldset.dlg-section:first-child,
+  form > div:first-child > fieldset.dlg-section {
+    margin-top: 0;
+  }
+
+  legend.dlg-caption {
+    margin-top: 8px;
+  }
+
+  .row.shell-form-row--field {
+    align-items: center;
+    min-height: var(--inet-control-height-md, 30px);
+    margin-bottom: 8px;
+
+    .form-check {
+      display: flex;
+      align-items: center;
+      min-height: var(--inet-control-height-md, 30px);
+      margin: 0;
+      padding: 0;
+    }
+
+    .btn {
+      height: var(--inet-control-height-md, 30px);
+    }
+  }
+
+  // one dim layer: a disabled option's label uses the muted token at full opacity
+  .form-check-input:disabled ~ .form-check-label {
+    opacity: 1;
+    color: var(--inet-text-muted-color);
+  }
+
+  // the data size rows lay out as a grid: two columns, 16px between them, 8px between rows
+  .sd-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 16px;
+    row-gap: 8px;
+
+    > .row {
+      display: contents;
+
+      > .col {
+        padding: 0;
+        min-width: 0;
+      }
+    }
+
+    > .sd-reason {
+      grid-column: 1 / -1;
+      margin-top: -4px;
+    }
+  }
+
+  // the start time editor: its floating labels become plain labels on the control line, the time
+  // zone label a flat caption above its select
+  ::ng-deep w-start-time-editor {
+    // the editor's rows start on the dialog's content edge, like the dialog's own rows
+    .row {
+      margin-left: 0;
+      margin-right: 0;
+
+      > :first-child {
+        padding-left: 0;
+      }
+    }
+
+    .form-floating > label {
+      position: static;
+      display: block;
+      width: auto;
+      height: auto;
+      padding: 0;
+      margin: 0 0 4px;
+      overflow: visible;
+      border: 0;
+      background: transparent;
+      transform: none;
+      opacity: 1;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1.4;
+      text-transform: uppercase;
+      letter-spacing: .06em;
+      color: var(--inet-text-muted-color);
+
+      &::after {
+        display: none;
+      }
+    }
+
+    .form-floating {
+      display: flex;
+      flex-direction: column-reverse;
+      width: auto;
+    }
+
+    .start-time-editor__time-field.form-floating,
+    .time-range-input.form-floating {
+      flex-direction: row-reverse;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 12px;
+
+      > label {
+        width: 88px;
+        margin: 0;
+        font-size: inherit;
+        font-weight: 400;
+        line-height: var(--inet-control-height-md, 30px);
+        text-transform: none;
+        letter-spacing: 0;
+        white-space: nowrap;
+        color: var(--inet-text-color);
+      }
+    }
+
+    .time-range-input {
+      width: auto;
+    }
+
+    .select-type-option {
+      min-height: var(--inet-control-height-md, 30px);
+      padding-right: 0;
+    }
+
+    .start-time-editor__field-col {
+      padding-left: 8px;
+    }
+
+    // the time zone line sits under the Start Time label when it wraps below the time fields
+    .start-time-editor__timezone-text-col {
+      padding-left: 29px;
+    }
+
+    .start-time-editor__timezone-meta {
+      gap: 12px;
+    }
+
+    .start-time-editor__time-row,
+    .start-time-editor__range-row {
+      min-height: var(--inet-control-height-md, 30px);
+      margin-bottom: 8px;
+    }
+
+    .start-time-editor__supplemental-row {
+      margin-top: 0;
+      margin-bottom: 8px;
+
+      .row {
+        margin-bottom: 0;
+      }
+    }
+
+    .start-time-editor__range-reason {
+      margin: -4px 0 8px 28px;
+    }
+  }
+}
