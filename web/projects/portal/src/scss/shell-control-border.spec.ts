@@ -1246,13 +1246,19 @@ describe("the control-border token in both shells (PR19b)", () => {
       // dark themed pages: the add-on rule reads the theme's own input token, as before
       const addonThemed = themedAs([DIV_L, "blue", DIV_L], ["red", "blue", DIV_D]);
       const divider = { L: DIV_L, D: DIV_D, DC: DIV_D, LC: "#105E5A" };
-      // dark classic content: the light literal divider, as at BASE (PR19a fix round 1: the content input-edge
-      // rule); light classic draws the classic button's own border, from a rule gated off the dark shell
-      const content = { L: DIV_L, D: DIV_L, DC: DIV_L, LC: "#105E5A" };
+      // dark classic content: both halves read the input token, light classic content's value (PR19a, K); light
+      // classic draws the classic button's own border, from a rule gated off the dark shell
+      const content = { L: DIV_L, D: DIV_L, DC: DIV_C, LC: "#105E5A" };
       expectNone(["", "-disabled"].flatMap(s => [
          ...check(`apply${s}`, border(`apply${s}`), { ...divider, ...DIVIDER_THEMED }),
          ...check(`collapse${s}`, border(`collapse${s}`), { ...divider, ...addonThemed }),
+         ...check(`content apply${s}`, border(`c-apply${s}`), content),
          ...check(`content collapse${s}`, border(`c-collapse${s}`), content),
+         // the two halves of one split button always match, in every page (PR19a fix round 2)
+         ...(Object.keys(SCOPES) as ScopeKey[]).flatMap(key => {
+            const [apply, collapse] = [border(`c-apply${s}`)(page(key)), border(`c-collapse${s}`)(page(key))];
+            return apply === collapse ? [] : [`content split button${s} [${key}]: apply ${apply}, collapse ${collapse}`];
+         }),
          ...check(`browse${s}`, border(`browse${s}`), { L: EDGE_L, D: EDGE_D, DC: EDGE_D, LC: "#105E5A", ...addonThemed }),
       ]));
    });

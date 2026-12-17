@@ -950,7 +950,11 @@ describe("classic content keeps the classic palette in the dark shell (PR19a, K)
          const doc = page(htmlClass, bodyClass);
          byId(doc, "text").innerHTML = "<select class=\"form-select\" id=\"select\"></select>" +
             "<div class=\"input-group\"><div><button class=\"input-group-btn-addon\" id=\"addon\"></button>" +
-            "<button class=\"input-group-btn-addon-no-padding\" id=\"addonNp\"></button></div></div>";
+            "<button class=\"input-group-btn-addon-no-padding\" id=\"addonNp\"></button></div></div>" +
+            // a direct child: light reads the input token there, so the edge rule must not reach it (fix round 2)
+            "<div class=\"input-group\"><button class=\"input-group-btn-addon\" id=\"addonDirect\"></button>" +
+            "<button class=\"btn btn-default input-group-btn\" id=\"apply\"></button>" +
+            "<button class=\"btn btn-default input-group-btn-addon\" id=\"collapse\"></button></div>";
          return doc;
       };
       const color = (htmlClass: string, bodyClass: string, id: string) =>
@@ -970,6 +974,18 @@ describe("classic content keeps the classic palette in the dark shell (PR19a, K)
          expect(color("shell-dark custom-theme", "viz-classic", id).rule).toBe(baked[0]);
          expect(color("shell-dark custom-theme", "viz-shell", id).rule).toBe(baked[0]);
       }
+
+      // a direct-child add-on keeps light classic's input token, and a split button's halves match
+      for(const [htmlClass, bodyClass] of [["", "viz-classic"], ["shell-dark", "viz-classic"], ["shell-dark", "viz-shell"]]) {
+         const what = `${htmlClass || "light"} ${bodyClass}`;
+         expect(color(htmlClass, bodyClass, "addonDirect").rule, `${what} #addonDirect`).not.toBe(edge[0]);
+         expect(color(htmlClass, bodyClass, "collapse").rule, `${what} #collapse`).not.toBe(edge[0]);
+         expect(asHex(color(htmlClass, bodyClass, "collapse").value), `${what}: split button halves`)
+            .toBe(asHex(color(htmlClass, bodyClass, "apply").value));
+      }
+
+      expect(asHex(color("", "viz-classic", "addonDirect").value)).toBe("#e0e0e0");
+      expect(asHex(color("shell-dark", "viz-classic", "addonDirect").value)).toBe("#e0e0e0");
 
       // outside content the dark select keeps the shell's token rule
       const chrome = fixture("shell-dark", "viz-classic");

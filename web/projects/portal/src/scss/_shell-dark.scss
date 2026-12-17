@@ -822,14 +822,17 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
 }
 
 // The input edges a light shell draws as a literal where the dark shell's baked-value rule above reads the
-// input token: a select, and an input-group add-on that is not the group's direct child. Light content draws
-// the literal divider (the control edge is off in content), so content does here too; with the classic input
-// token (K below) the token would differ from it. Same weight as the dark rules, later. Off on themed pages,
-// whose content keeps the theme's input token.
+// input token: a select, and an input-group add-on nested below the group (not its direct child). Light
+// content draws the literal divider there (the control edge is off in content), so content does here too;
+// with the classic input token (K below) the token would differ from it. A direct-child add-on is left out:
+// light reads the input token for it (_bootstrap-override.scss, .input-group > .input-group-btn-addon), and
+// the Apply split button's halves keep PR19b's divider rule together. Same weight as the dark rules
+// ((0,1,0) and (0,2,0): the :where() adds nothing), later. Off on themed pages, whose content keeps the
+// theme's input token.
 :where(:root:not(.custom-theme).shell-dark) :where(#{$dashboard-content}, #{$content-popup-light}, #{$wizard-content-light}) {
   .form-select,
-  .input-group .input-group-btn-addon,
-  .input-group .input-group-btn-addon-no-padding {
+  .input-group :where(:not(.input-group)) > .input-group-btn-addon,
+  .input-group :where(:not(.input-group)) > .input-group-btn-addon-no-padding {
     border-color: var(--inet-control-edge-color, #{$input-border-color});
   }
 }
