@@ -81,6 +81,7 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
       // defensive copy: Insets is mutable, and the assembly's stored instance must not be aliased
       Insets infoPadding = info.getLayoutPadding();
       this.padding = infoPadding == null ? null : (Insets) infoPadding.clone();
+      this.topLabelOverhang = infoPadding == null ? 0 : info.getTopLabelOverhang();
       setHasDynamic(containsDynamic(assembly));
       this.isWordCloud = GraphTypeUtil.isWordCloud(assembly.getVSChartInfo());
       this.scatterMatrix = GraphTypeUtil.isScatterMatrix(assembly.getVSChartInfo());
@@ -538,6 +539,14 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
       return padding;
    }
 
+   /**
+    * The part of padding.top that is label room, not the card inset. The corner kebab leaves it
+    * out so it sits at the same height as the strip of a chart with its title shown.
+    */
+   public int getTopLabelOverhang() {
+      return topLabelOverhang;
+   }
+
    public List<String> getAxisFields() {
       return axisFields;
    }
@@ -752,6 +761,7 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
    private boolean changedByScript;
    private boolean editedByWizard = true; //Not edited by binding
    private Insets padding;
+   private int topLabelOverhang;
    private boolean hasLegend;
    private List<String> axisFields = new ArrayList<>();
    private static final Logger LOG = LoggerFactory.getLogger(VSChartModel.class);
