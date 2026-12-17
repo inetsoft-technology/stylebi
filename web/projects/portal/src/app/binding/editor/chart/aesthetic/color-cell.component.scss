@@ -30,7 +30,7 @@
   box-sizing: border-box;
   border-radius: 2px;
   overflow: hidden;
-  box-shadow: inset 0 0 0 1px var(--inet-default-border-color);
+  box-shadow: inset 0 0 0 1px var(--inet-control-edge-color, var(--inet-default-border-color));
 }
 
 // The mixed swatch: two palette colors split on the diagonal, ringed like the others. The ring is
@@ -51,8 +51,15 @@
     position: absolute;
     inset: 0;
     border-radius: 2px;
-    box-shadow: inset 0 0 0 1px var(--inet-default-border-color);
+    box-shadow: inset 0 0 0 1px var(--inet-control-edge-color, var(--inet-default-border-color));
   }
+}
+
+// PR19b (R1, F1): on a hovered shelf tile the ring sits on the tile's hover fill, where the control edge
+// fails 3:1 (2.97 light, 2.60 dark on the binding pane's hover), so it takes the muted fallback.
+:host-context(.field-icon:hover) .color-cell__ring,
+:host-context(.field-icon:hover) .color-cell__mixed::after {
+  box-shadow: inset 0 0 0 1px var(--inet-control-edge-on-fill, var(--inet-default-border-color));
 }
 
 .color-cell__surface--empty {

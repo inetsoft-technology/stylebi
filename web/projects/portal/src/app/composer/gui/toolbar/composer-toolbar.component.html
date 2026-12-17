@@ -242,7 +242,7 @@ _#(viewer.viewsheet.action.layoutFooterEditDes)</div>
       <span>_#(Zoom)<i class="downward-icon icon-size1"
       style="display: inline-block;vertical-align: middle;"></i></span>
     </button>
-    <div ngbDropdownMenu class="dropdown-menu-right" aria-labelledby="Zoom">
+    <div ngbDropdownMenu class="dropdown-menu-right zoom-menu" aria-labelledby="Zoom">
       <button class="dropdown-item" (click)="zoomLayout(ZoomOptions.ZOOM_IN)"
         [class.selected]="isZoomItemSelected(ZoomOptions.ZOOM_IN)"
         [disabled]="!zoomInEnabled()">
@@ -254,24 +254,29 @@ _#(viewer.viewsheet.action.layoutFooterEditDes)</div>
         _#(Zoom Out)
       </button>
       <div class="dropdown-divider"></div>
-      <button class="dropdown-item" (click)="zoomLayout(ZoomOptions.ZOOM_20)"
-        [class.selected]="isZoomItemSelected(ZoomOptions.ZOOM_20)">
+      <button class="dropdown-item zoom-option" (click)="zoomLayout(ZoomOptions.ZOOM_20)"
+        [class.selected]="isZoomItemSelected(ZoomOptions.ZOOM_20)"
+        [attr.aria-current]="isZoomItemSelected(ZoomOptions.ZOOM_20) ? 'true' : null">
         20%
       </button>
-      <button class="dropdown-item" (click)="zoomLayout(ZoomOptions.ZOOM_60)"
-        [class.selected]="isZoomItemSelected(ZoomOptions.ZOOM_60)">
+      <button class="dropdown-item zoom-option" (click)="zoomLayout(ZoomOptions.ZOOM_60)"
+        [class.selected]="isZoomItemSelected(ZoomOptions.ZOOM_60)"
+        [attr.aria-current]="isZoomItemSelected(ZoomOptions.ZOOM_60) ? 'true' : null">
         60%
       </button>
-      <button class="dropdown-item" (click)="zoomLayout(ZoomOptions.ZOOM_100)"
-        [class.selected]="isZoomItemSelected(ZoomOptions.ZOOM_100)">
+      <button class="dropdown-item zoom-option" (click)="zoomLayout(ZoomOptions.ZOOM_100)"
+        [class.selected]="isZoomItemSelected(ZoomOptions.ZOOM_100)"
+        [attr.aria-current]="isZoomItemSelected(ZoomOptions.ZOOM_100) ? 'true' : null">
         100%
       </button>
-      <button class="dropdown-item" (click)="zoomLayout(ZoomOptions.ZOOM_140)"
-        [class.selected]="isZoomItemSelected(ZoomOptions.ZOOM_140)">
+      <button class="dropdown-item zoom-option" (click)="zoomLayout(ZoomOptions.ZOOM_140)"
+        [class.selected]="isZoomItemSelected(ZoomOptions.ZOOM_140)"
+        [attr.aria-current]="isZoomItemSelected(ZoomOptions.ZOOM_140) ? 'true' : null">
         140%
       </button>
-      <button class="dropdown-item" (click)="zoomLayout(ZoomOptions.ZOOM_180)"
-        [class.selected]="isZoomItemSelected(ZoomOptions.ZOOM_180)">
+      <button class="dropdown-item zoom-option" (click)="zoomLayout(ZoomOptions.ZOOM_180)"
+        [class.selected]="isZoomItemSelected(ZoomOptions.ZOOM_180)"
+        [attr.aria-current]="isZoomItemSelected(ZoomOptions.ZOOM_180) ? 'true' : null">
         180%
       </button>
     </div>

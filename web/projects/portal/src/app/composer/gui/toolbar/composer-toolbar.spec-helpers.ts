@@ -88,7 +88,8 @@ export type ComposerToolbarMocks = ReturnType<typeof makeMocks>;
 
 export async function renderComponent(
    componentProperties: Record<string, any> = {},
-   mocks = makeMocks()
+   mocks = makeMocks(),
+   componentImports: any[] = []
 ) {
    const defaultVs = new Viewsheet();
    defaultVs.localId = 1;
@@ -98,7 +99,7 @@ export async function renderComponent(
          focusedTab: new ComposerTabModel("viewsheet", defaultVs),
          ...componentProperties,
       },
-      componentImports: [],
+      componentImports,
       componentProviders: [
          { provide: FullScreenService, useValue: mocks.fullScreenService },
          { provide: NgbTooltipConfig, useValue: {} },

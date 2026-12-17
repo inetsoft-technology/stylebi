@@ -61,6 +61,9 @@ $dark-surface-raised: #3A383D;
 $dark-selected-bg: #4A4750;
 $dark-border-default: #49454F;
 $dark-border-strong: #5E5A66;
+// the control edge (PR19b): 3:1 or better on the dark shell's surfaces (default 3.64, subtle 3.30,
+// canvas 4.04, chrome 4.37)
+$dark-border-control: #7E7984;
 $dark-chrome: #141316;
 $dark-text-strong: #E6E0E9;
 $dark-text-default: #CAC4D0;
@@ -142,6 +145,7 @@ $dark-ws-row-hover-bg: #302D27;
   --inet-shell-surface-hover: #{$dark-surface-hover};
   --inet-shell-border-default: #{$dark-border-default};
   --inet-shell-border-strong: #{$dark-border-strong};
+  --inet-shell-border-control: #{$dark-border-control};
   --inet-shell-selected-bg-color: #{$dark-selected-bg};
   --inet-selected-item-text-color: #{$dark-text-strong};
 
@@ -409,6 +413,13 @@ $dark-ws-row-hover-bg: #302D27;
     border-color: var(--inet-input-border-color);
   }
 
+  // PR19b: except the Apply split button (apply-button), which has no field. The rule above gave its
+  // collapse half the control edge beside Apply's divider; both halves keep the divider, as in light. Same
+  // weight as the rule above, later. Not on a themed page, where the add-on keeps the theme's input token.
+  &:where(:not(.custom-theme)) .input-group > :where(.btn.input-group-btn) + .input-group-btn-addon {
+    border-color: var(--inet-default-border-color);
+  }
+
   .form-control:disabled,
   .condition-field-combo-toggle.disabled:disabled,
   .form-select:disabled,
@@ -664,6 +675,10 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
   // content inherits the body's text color, computed from the dark token before this point
   color: var(--inet-text-color);
   @include inet-runtime-tokens;
+  // the shell's control edge is off in content (PR19b): every moved reader keeps its old value
+  --inet-control-edge-color: initial;
+  --inet-control-edge-inner: initial;
+  --inet-control-edge-on-fill: initial;
   // the scroll bar color is inherited from <html>, computed there from the dark token, so it is
   // declared again to compute from the light token below (same expression as _html-override.scss)
   scrollbar-color: color-mix(in srgb, var(--inet-text-muted-color) 55%, transparent) transparent;
@@ -950,6 +965,16 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
     background-color: var(--inet-viz-selected-bg-dark) !important;
     color: var(--inet-viz-selected-text-dark) !important;
   }
+}
+
+// PR19b: the dark-marked calendar is outside the restore above ($content-popup-light), so it inherited
+// :root's input edge, the dark divider. It keeps it, with the shell's control edge off. Also in dark
+// classic.
+:root.shell-dark:not(.custom-theme) .dropdown-datepicker.viz-dark {
+  --inet-input-border-color: var(--inet-shell-border-default);
+  --inet-control-edge-color: initial;
+  --inet-control-edge-inner: initial;
+  --inet-control-edge-on-fill: initial;
 }
 
 // A dark-marked combo box's value list (over 500 labels) on its dark surface: the format background

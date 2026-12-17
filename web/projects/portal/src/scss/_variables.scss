@@ -70,6 +70,10 @@ $shell-hover-default: #E9E5DD;
 $shell-hover-subtle: #E8E4DB;
 $shell-border-default: #D9D5CC;
 $shell-border-strong: #C8C2B7;
+// the control edge (PR19b): inputs, selects, field-group buttons, switch tracks and swatch rings, 3:1 or
+// better on the shell's surfaces (white 3.77, beige 3.28, canvas 3.52, hover 3.0015). Shell only:
+// dashboard content keeps the divider.
+$shell-border-control: #888379;
 $shell-chrome-dark: #4A4845;
 $shell-text-strong: #1F1F1B;
 $shell-text-default: #35342F;
@@ -370,6 +374,7 @@ $outside-content: ":where(:not(:is(#{$dashboard-content}, #{$content-popup}) *))
   --inet-shell-surface-hover: #{$shell-surface-hover};
   --inet-shell-border-default: #{$shell-border-default};
   --inet-shell-border-strong: #{$shell-border-strong};
+  --inet-shell-border-control: #{$shell-border-control};
 
   // panels
   --inet-main-panel-bg-color: var(--inet-shell-surface-canvas);
@@ -729,6 +734,21 @@ $outside-content: ":where(:not(:is(#{$dashboard-content}, #{$content-popup}) *))
   // the hover on white and the canvas (D7); beige containers declare their own below. Dashboard
   // content re-declares the old value below.
   --inet-shell-surface-hover: #{$shell-hover-default};
+
+  // the control edge (PR19b). Dashboard content re-declares the input token below with the runtime
+  // alias, and every scope that keeps today's edges resets the three private tokens to initial.
+  --inet-input-border-color: var(--inet-shell-border-control);
+  // Private tokens, declared here only, so they exist only in the shell (never on a themed page).
+  // A reader that moves keeps its selector and reads var(--inet-control-edge-color, <its old
+  // value>), so wherever the token is off (content, light classic, themes, embeds, the layout pane)
+  // it draws exactly what it drew before.
+  --inet-control-edge-color: var(--inet-input-border-color);
+  // the divider, for a swatch inside a colour trigger: the trigger takes the edge, so the swatch
+  // keeps today's value rather than doubling it
+  --inet-control-edge-inner: var(--inet-default-border-color);
+  // for a control on a tinted fill where the edge fails 3:1 (a selected or hovered row, a hovered
+  // shelf tile, the spacer chip): the muted text colour, 4.64:1 or better on those fills
+  --inet-control-edge-on-fill: var(--inet-text-muted-color);
 }
 
 :root {
@@ -809,6 +829,55 @@ $outside-content: ":where(:not(:is(#{$dashboard-content}, #{$content-popup}) *))
   // the scroll bar color is inherited from <html>, computed there from the muted token, so it is
   // declared again to compute from the content value (same expression as _html-override.scss)
   scrollbar-color: color-mix(in srgb, var(--inet-text-muted-color) 55%, transparent) transparent;
+
+  // the input edge, today's value (the runtime alias), and the shell's control-edge tokens off (PR19b)
+  --inet-input-border-color: var(--inet-default-border-color);
+  --inet-control-edge-color: initial;
+  --inet-control-edge-inner: initial;
+  --inet-control-edge-on-fill: initial;
+}
+
+// PR19b: the input edge in the content scopes the rule above leaves out or reaches with the wrong
+// value, pinned to today's value outside themes, one rule each.
+// The dark-marked calendar, modern light: it inherited :root's runtime alias (the divider). Its own
+// block (_shell-dark.scss) declares a local divider, so the shell's divider token is read here.
+// Light classic needs no pin: it inherits body's classic value before and after.
+:where(:root:not(.custom-theme):not(.shell-dark)) :where(body:not(.viz-classic)) .dropdown-datepicker.viz-dark {
+  --inet-input-border-color: var(--inet-shell-border-default);
+  --inet-control-edge-color: initial;
+  --inet-control-edge-inner: initial;
+  --inet-control-edge-on-fill: initial;
+}
+
+// The dark-marked combo list is in the rule above on purpose (it takes the content focus ring,
+// selected and hover tokens from it), where the redeclaration reads its local dark divider. In a light
+// shell it inherited :root's divider: (0,2,0) beats the (0,0,0) redeclaration. In dark the
+// redeclaration already gives today's #49454F.
+:where(:root:not(.custom-theme):not(.shell-dark)) :where(body:not(.viz-classic)) .vs-combo-box__list.viz-dark {
+  --inet-input-border-color: var(--inet-shell-border-default);
+}
+
+// the same list in light classic: body's classic value, as it inherited before
+:where(:root:not(.custom-theme):not(.shell-dark)) body.viz-classic .vs-combo-box__list.viz-dark {
+  --inet-input-border-color: inherit;
+}
+
+// The Table Style editor's sample table ($content-preview-light, _shell-dark.scss): content the dark
+// restore covers but the rule above doesn't. Light classic inherits body's value.
+:where(:root:not(.custom-theme):not(.shell-dark)) :where(body:not(.viz-classic)) table-style-preview-pane .table-container {
+  --inet-input-border-color: var(--inet-default-border-color);
+  --inet-control-edge-color: initial;
+  --inet-control-edge-inner: initial;
+  --inet-control-edge-on-fill: initial;
+}
+
+// The composer's print and device layouts draw live assemblies, which keep the viewer's edges. The
+// divider resolves here as before in both shells and in classic.
+:where(:root:not(.custom-theme)) :where(.layout-pane .object-container) {
+  --inet-input-border-color: var(--inet-default-border-color);
+  --inet-control-edge-color: initial;
+  --inet-control-edge-inner: initial;
+  --inet-control-edge-on-fill: initial;
 }
 
 // The dark-marked calendar keeps today's values in the light shell too. The rule above leaves it out
@@ -1105,6 +1174,10 @@ body.viz-classic .viz-modern {
   --inet-input-bg-color: transparent;
   --inet-input-text-color: #495057;
   --inet-input-border-color: #e0e0e0;
+  // the shell's control edge is off in classic (PR19b): every moved reader keeps its old value
+  --inet-control-edge-color: initial;
+  --inet-control-edge-inner: initial;
+  --inet-control-edge-on-fill: initial;
   --inet-input-disabled-bg-color: #e0e0e0;
   --inet-dropdown-bg-color: white;
   --inet-dropdown-toggle-color: black;

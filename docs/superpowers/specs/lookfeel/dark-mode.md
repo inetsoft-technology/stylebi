@@ -121,7 +121,7 @@ How it works (Feature #80673):
   `:root.shell-dark` or `:where(.shell-dark)`, and component styles read dark-only roles (below). The
   login page (which loads `global.css` but no component styles) and the workspace chooser (which
   loads neither) are server pages, so `login.css` and `layout.css` carry their own dark rules, scoped
-  the same way. The dark rules apply only under the class. Eight both-shell changes shipped with this
+  the same way. The dark rules apply only under the class. Nine both-shell changes shipped with this
   work and are not gated by it: the New Data Source cards (#8277), the hover consistency pass (one
   hover language, see shell-design-spec.md), the composer's selection indicators (PR8: handles,
   the selection and layout outlines and the authoring marquee use one content-independent two-tone
@@ -156,12 +156,13 @@ How it works (Feature #80673):
   guides (PR12: the lines drawn while an object is dragged in the dashboard, print and device
   panes take one palette colour, readable on light and dark dashboards; the colour is a single
   token, `--inet-composer-snap-guide`, so it can be changed; the same in both shells, 2px, with no
-  ring; custom-theme pages keep the old colour), and the worksheet editor's endpoint discs (PR17,
+  ring; custom-theme pages keep the old colour), the worksheet editor's endpoint discs (PR17,
   approved by the owner on 2026-12-14: the join and concatenation discs and the union, intersect and
   minus icons return to teal on their own role, `--inet-graph-endpoint-color`, `#105E5A` in light, as
   main and the classic look draw them, and `#4FB3BC` in dark, where the glyph on a teal or hovered
   disc is dark; the portal's Data pages draw the same discs; hover stays orange, invalid and indeterminate
-  discs stay red); everything else in a light shell is unchanged.
+  discs stay red), and the control edges and the Zoom menus' check (PR19b, approved by the owner on
+  2026-12-16: see "Control edges" below); everything else in a light shell is unchanged.
 - **Resolved on the server** by `ShellDarkMode.isDark()`, called from `HomePageController`: a custom
   theme is never dark; then the user's `UserEnv` `shellAppearance` (`light` / `dark`; honored, but no
   UI writes it yet); then `portal.shellDark`, org scoped with the site value as fallback, default
@@ -212,6 +213,79 @@ How it works (Feature #80673):
     cards and workspace chooser tiles included;
   - tooltips and popovers are opaque raised surfaces; danger text uses its own dark role (the danger
     color is kept for borders and fills).
+- **Control edges** (PR19b, both shells): at rest, a field and a button attached to a field show an edge
+  of at least 3:1 (WCAG 1.4.11), apart from the exceptions listed below. The color is
+  `--inet-shell-border-control`: `#888379` light (3.77 on `#FFFFFF`, 3.28 on `#F1EFEA`) and `#7E7984`
+  dark (3.64 on `#252428`, 3.30 on `#2D2B30`). Dividers, panes and cards keep the divider tone.
+  Dashboard content, themed pages, light classic, the embeds and the composer's print and device
+  layouts keep their earlier edges; dark classic follows the dark shell.
+  - **What moves:** inputs, selects, color triggers and their add-ons, switch tracks, the calendar's
+    month and year select, the Calculation inputs, the Select Worksheet trigger, the worksheet column
+    header's rename input, the Text layout spacing input, the shelf-tile swatch rings and the framed
+    palette's swatch hairline. In light, the CKEditor editing area takes the edge too. Its toolbar
+    frame and other lines take the divider `#D9D5CC` (1.46), accepted: the editor's lines take the
+    palette divider; the area carries the 3:1 edge.
+  - **What doesn't, though under 3:1** (ratios computed from the tokens): the f(x) value-type toggle, the
+    shelf tiles and their icon buttons, the Text row's layout designer button, the presenter "..."
+    button, the shape, line, texture and size pickers' buttons, the color pane's scope, assign and icon
+    buttons, the chart toolbar's button group, the search list box (dark only) and the multi-select
+    list (`generic-multi-select-list`, in the Variable dialog and on the parameter page). accepted:
+    pre-existing at BASE and not changed by this PR; the full 1.4.11 audit is Redmine #84348.
+  - **Private tokens,** declared only in `inet-shell-state-tokens` (`_variables.scss`), so a themed
+    page never has them:
+    - `--inet-control-edge-color`: the edge.
+    - `--inet-control-edge-inner`: the divider, for the swatch inside a color trigger. The trigger
+      takes the edge, so the swatch doesn't double it.
+    - `--inet-control-edge-on-fill`: the muted text color, where the edge fails 3:1 on a tinted fill:
+      a selected table row, a hovered row (dark only), a swatch on a hovered shelf tile, the spacing
+      input's chip and the worksheet column header (dark only).
+  - **Where they are reset:** all three are set to `initial` in
+    - `_variables.scss`: the light content rule, the light classic block, and the pins for the
+      dark-marked calendar (light shell), the Table Style editor's sample table and the layout pane;
+    - `_shell-dark.scss`: the dark content rule, and the dark-marked calendar's pin (dark shell);
+    - `viewer-element.scss` and `elements.scss`: the embed hosts.
+
+    The dark-marked combo box list has two pins of its own for `--inet-input-border-color` only; the
+    content rule already resets its private tokens.
+
+    Most fields read `--inet-input-border-color`, which the shell points at the control color. Each scope
+    above also gives that token its earlier value, so a new scope needs both.
+  - **Rule for a reader that moves:** it keeps its earlier selector and reads
+    `var(--inet-control-edge-color, <its earlier expression>)` (or `-on-fill` or `-inner` in its place,
+    with the same fallback). Where the token is off it draws exactly what it drew before, and its focus,
+    open and invalid rules still win.
+  - **Attached buttons:** only a secondary or default button attached to a field takes the edge, at
+    rest, hover, press and focus. The field-group rule in `_bootstrap-override.scss` sets a private
+    hook, `--inet-field-button-edge`, which only those two buttons' own rules read. Detached buttons
+    (the Email browse "...", the border popup's Default, Cancel, the f(x) and sort buttons) keep the
+    button edge by design.
+  - **The attached buttons at `24b3633f97`:** 33 buttons in 27 groups, in 17 templates. The hook covers
+    every shape:
+    - the field and the button are both direct children of the group (22): `data-input-pane` (4),
+      `viewsheet-options-pane` (2), `action-accordion` (4), `task-action-pane` (2),
+      `task-options-pane` (4), `tabular-google-picker-editor`, `tabular-file-editor`, and the Copy
+      buttons of `share-link-dialog` (:29 and :50, and :76 and :91 in the classic version);
+    - the field is in a `.form-floating` wrapper (6): `data-auto-drill-dialog`,
+      `logical-model-attribute-editor`, `query-fields-pane`, `vpm-conditions`, `datasources-xmla` (2);
+    - the field is a `custom-select` (2): `calculate-pane`;
+    - the button is in `.input-group-btn` (1): `presenter-property-dialog`;
+    - the field is a `custom-select` or in a `.dropdown` wrapper, and the button is in
+      `.input-group-btn` (1): `tabular-tags-editor`;
+    - the field is a `tree-dropdown` (1, classic only): `format-presenter-pane`.
+  - **Zoom menus** (composer, physical view, viewer): the current level shows a check (U+2713) in a
+    `1.25rem` gutter reserved on every item, and carries `aria-current="true"`. It is an accessibility
+    cue, so it also applies on themed pages and in classic.
+  - **Accepted:**
+    - Labelled default buttons and field-less button groups keep the divider tone: accepted: the label
+      identifies the button. That includes the Apply split button; its
+      collapse half is identified by its chevron.
+    - The status-bar Layout switcher keeps the selected fill: accepted: the selected option is bold and
+      announced as selected.
+    - Dark attached button and number-stepper divider, hover and pressed: 2.90 against its fill;
+      on a subtle surface's hover (the binding editor's Format tab) 2.60, light 2.97: accepted:
+      transient states; the outer edge stays 3:1 or better (3.64 on a dialog, 3.30 on the subtle
+      surface), and focus adds the ring.
+    - PR19's rows, unchanged.
 - **Authored and third-party surfaces stay as designed for white:** CKEditor editing areas (email
   messages and annotations) and data source brand logos, which sit on a white circle in both shells.
   CodeMirror uses the Darcula theme in a dark shell, and the portal's Profile dialog asks the server
@@ -253,17 +327,20 @@ and not counted. The feature is still behind `portal.shellDark` and isn't releas
   under the line is written "accepted: <reason>".
 - Unmeasured (not a pass): the AI message styles; light Eclipse live (its static proof holds); 26 of
   the re-capture's targets still unreached, named in PR19's body; transient frames the sweep doesn't
-  keep. No check yet measures ordinary control edges and fills against 1.4.11; their accepted
-  values are carried on the PR bodies' evidence.
-- Owner-pending: Shell-wide b, the input and default-button borders (1.65 / 1.50), the inline
-  Calculation input borders (2.09), the shelf-tile swatch ring (1.65) and the selected fill in
-  the three Zoom menus, where it is the only cue (1.70), for PR19b; the server's default calendar
-  title colour (a Draft 1 row).
+  keep. For ordinary control edges and fills, the edge-and-fill check is dropped: a full 1.4.11 audit
+  is separate accessibility work (Redmine #84348). Accepted values stay on the PR bodies' evidence.
+- Fixed by PR19b (Shell-wide b; before is the old dark value, see "Control edges" above): the input
+  borders and the borders of buttons attached to a field (1.65 on the dialog, now 3.64), the inline
+  Calculation input borders (2.09, now 3.30), the shelf-tile swatch ring (1.65, now 3.64) and the
+  three Zoom menus, where the selected fill was the only cue (1.70, now with a check).
+- Record correction: PR13's dark shelf-tile hover border was accepted at 1.65, against a surface the
+  tile doesn't sit on. The real value is 1.50 (`#49454F` on `#2D2B30`), accepted: decorative or
+  mirroring light's weight (classic tile hover border). PR19b doesn't change it.
+- Owner-pending: the server's default calendar title colour (a Draft 1 row).
 - Follow-ups: each PR's Known limits in its body, and the light-only rows of Draft 1 (unfiled).
-- Still owed: PR19b, the control-border token (`#888379` light, `#7E7984` dark) and the 1.4.11
-  edge-and-fill check; then PR20, the light error, signup and restricted pages and the stale cookie;
-  PR21, the Preferences Appearance; PR22, the EM control, the lock, the release note and the
-  before-release check.
+- Still owed: PR20, the light error, signup and restricted pages and the stale cookie; PR21, the
+  Preferences Appearance; PR22, the EM control, the lock, the release note and the before-release
+  check.
 - Build order: PR19b, then PR19a. The letters are names, not sequence.
 
 **PR7 palette** (Feature #80673; decisions and reasoning in
@@ -295,9 +372,9 @@ Build order:
    binding, format panels, the VS wizard, and the worksheet editor. Many dialogs and widgets are
    shared with the portal, so phase 1 converts part of the composer too.
 
-Until phase 2's open failures close (PR19a, the AI vendor) and PR19b lands, a few composer surfaces
-may still look wrong or light next to a dark portal (see Status). That is expected for testers and
-is not a release state.
+Until phase 2's open failures close (PR19a, the AI vendor), a few composer surfaces may still
+look wrong or light next to a dark portal (see Status). That is expected for testers and is not a
+release state.
 
 ## Deferred
 

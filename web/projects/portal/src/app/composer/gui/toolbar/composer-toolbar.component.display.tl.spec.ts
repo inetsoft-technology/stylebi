@@ -46,6 +46,7 @@
  */
 
 import "@angular/compiler";
+import { NgbDropdown, NgbDropdownMenu, NgbDropdownToggle, NgbTooltip } from "@ng-bootstrap/ng-bootstrap";
 import { GuideBounds } from "../../../vsobjects/model/layout/guide-bounds";
 import { PrintLayoutSection } from "../../../vsobjects/model/layout/print-layout-section";
 import { ZoomOptions } from "../../../vsobjects/model/layout/zoom-options";
@@ -54,6 +55,7 @@ import { TabularDataSourceTypeModel } from "../../../../../../shared/util/model/
 import { Viewsheet } from "../../data/vs/viewsheet";
 import { Worksheet } from "../../data/ws/worksheet";
 import { ComposerTabModel } from "../composer-tab-model";
+import { installZoomMenuCss, zoomItemLayoutFailures } from "../../../../scss/zoom-menu.test-helpers";
 import { makeMocks, renderComponent } from "./composer-toolbar.spec-helpers";
 
 // ---------------------------------------------------------------------------
@@ -244,6 +246,68 @@ describe("ComposerToolbarComponent — zoom: boundary conditions and selection s
       comp.sheet = vs;
 
       expect(comp.isZoomItemSelected(ZoomOptions.ZOOM_150)).toBe(false);
+   });
+
+   // PR19b: the selected level is announced, not shown by its fill alone; Zoom In and Zoom Out are commands
+   it("marks the selected level with aria-current", async () => {
+      const vs = new Viewsheet();
+      vs.localId = 1;
+      vs.scale = ZoomOptions.ZOOM_100;
+      // the viewsheet toolbar's template reads its dropdowns' state, so they are real here
+      const { fixture } = await renderComponent({ sheet: vs }, undefined,
+         [NgbDropdown, NgbDropdownToggle, NgbDropdownMenu, NgbTooltip]);
+      fixture.detectChanges();
+
+      const items = Array.from(fixture.nativeElement.querySelectorAll(".zoom-menu .dropdown-item")) as HTMLElement[];
+      const label = (el: HTMLElement) => el.textContent.trim();
+      expect(items.map(label)).toEqual(["_#(Zoom In)", "_#(Zoom Out)", "20%", "60%", "100%", "140%", "180%"]);
+
+      expect(items.filter(el => el.hasAttribute("aria-current")).map(label)).toEqual(["100%"]);
+      expect(items.find(el => label(el) === "100%").getAttribute("aria-current")).toBe("true");
+      expect(items.filter(el => el.classList.contains("zoom-option")).map(label))
+         .toEqual(["20%", "60%", "100%", "140%", "180%"]);
+      expect(items.filter(el => el.hasAttribute("role"))).toEqual([]);
+   });
+
+   // R1 (owner memo r2): every item, selected or not, is a flex row of the gutter and its label, so the
+   // labels start at the gutter's end with no collapsed space before them. The toolbar's own
+   // .dropdown-menu button.dropdown-item rule makes this menu flex too: either rule alone keeps the items
+   // flex, so this fails only when both are gone or a stronger rule overrides them
+   it("lays every zoom item out as a flex row of the gutter and the label", async () => {
+      const removeCss = installZoomMenuCss();
+
+      try {
+         const vs = new Viewsheet();
+         vs.localId = 1;
+         vs.scale = ZoomOptions.ZOOM_100;
+         const { fixture } = await renderComponent({ sheet: vs }, undefined,
+            [NgbDropdown, NgbDropdownToggle, NgbDropdownMenu, NgbTooltip]);
+         fixture.detectChanges();
+
+         const items = Array.from(fixture.nativeElement.querySelectorAll(".zoom-menu .dropdown-item")) as HTMLElement[];
+         expect(items.length).toBe(7);
+         expect(items.filter(el => el.classList.contains("selected")).length, "one selected level").toBe(1);
+         const fails = zoomItemLayoutFailures(items);
+         expect(fails, fails.join("\n")).toEqual([]);
+      }
+      finally {
+         removeCss();
+      }
+   }, 60000);
+
+   // a scale no level matches (125%): nothing is current, filled or checked
+   it("marks no level when the scale matches none", async () => {
+      const vs = new Viewsheet();
+      vs.localId = 1;
+      vs.scale = 1.25;
+      const { fixture } = await renderComponent({ sheet: vs }, undefined,
+         [NgbDropdown, NgbDropdownToggle, NgbDropdownMenu, NgbTooltip]);
+      fixture.detectChanges();
+
+      const items = Array.from(fixture.nativeElement.querySelectorAll(".zoom-menu .dropdown-item")) as HTMLElement[];
+      expect(items.length).toBe(7);
+      expect(items.filter(el => el.hasAttribute("aria-current"))).toEqual([]);
+      expect(items.filter(el => el.classList.contains("selected"))).toEqual([]);
    });
 });
 

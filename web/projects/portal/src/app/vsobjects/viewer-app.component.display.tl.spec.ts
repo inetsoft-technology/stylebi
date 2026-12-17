@@ -35,6 +35,9 @@
  *   Group 11 — viewer-root CSS class: overflow-hide / mobile-viewer-root
  */
 
+import { By } from "@angular/platform-browser";
+import { installZoomMenuCss, mountInFixedDropdown, zoomItemLayoutFailures } from "../../scss/zoom-menu.test-helpers";
+import { FixedDropdownDirective } from "../widget/fixed-dropdown/fixed-dropdown.directive";
 import { resetMocks, renderComponent } from "./viewer-app.test-fixtures";
 
 beforeEach(() => {
@@ -681,4 +684,71 @@ describe("ViewerAppComponent — viewer-root CSS classes", () => {
       const root = (fixture.nativeElement as HTMLElement).querySelector(".viewer-root");
       expect(root?.classList.contains("overflow-hide")).toBe(false);
    });
+});
+
+// ---------------------------------------------------------------------------
+// PR19b — the Zoom menu's selected cue: only the current level is announced
+// ---------------------------------------------------------------------------
+
+describe("ViewerAppComponent — Zoom menu selected cue", () => {
+   it("marks only Fit to Width as current while fitting the width", async () => {
+      const { comp, fixture } = await renderComponent();
+      comp.fitMode = "width";
+      comp.scale = 1;
+      fixture.detectChanges();
+
+      // the menu is the zoom button's fixedDropdown template; the service that opens it is mocked, so the
+      // template is stamped here, as the dropdown would
+      const zoomButton = fixture.debugElement.queryAll(By.directive(FixedDropdownDirective))
+         .find((de: any) => de.nativeElement.querySelector(".zoom-in-icon"));
+      expect(zoomButton, "the zoom toolbar button").toBeTruthy();
+      const view = zoomButton.injector.get(FixedDropdownDirective).fixedDropdown.createEmbeddedView({});
+      view.detectChanges();
+
+      const menu = (view.rootNodes as Node[]).find((n): n is HTMLElement =>
+         n instanceof HTMLElement && n.classList.contains("zoom-menu"));
+      const items = Array.from(menu.querySelectorAll(".dropdown-item")) as HTMLElement[];
+      const label = (el: HTMLElement) => el.textContent.trim();
+
+      expect(items.map(label)).toEqual(["_#(Zoom In)", "_#(Zoom Out)", "_#(Fit to Width)", "_#(Fit to Screen)",
+         "40%", "60%", "100%", "140%", "160%"]);
+      expect(items.filter(el => el.hasAttribute("aria-current")).map(label)).toEqual(["_#(Fit to Width)"]);
+      expect(items.filter(el => el.classList.contains("selected")).map(label)).toEqual(["_#(Fit to Width)"]);
+      view.destroy();
+   });
+
+   // R1 (owner memo r2): every item is a flex row of the gutter and its label, and the Custom row pads its
+   // start by the item padding plus the same gutter, so Custom and the level labels share one start edge
+   it("lays every item out as a flex row; the Custom row starts at the same edge", async () => {
+      const cleanups = [installZoomMenuCss()];
+
+      try {
+         const { comp, fixture } = await renderComponent();
+         comp.fitMode = "width";
+         comp.scale = 1;
+         fixture.detectChanges();
+
+         const zoomButton = fixture.debugElement.queryAll(By.directive(FixedDropdownDirective))
+            .find((de: any) => de.nativeElement.querySelector(".zoom-in-icon"));
+         const view = zoomButton.injector.get(FixedDropdownDirective).fixedDropdown.createEmbeddedView({});
+         cleanups.push(() => view.destroy());
+         view.detectChanges();
+         const menu = (view.rootNodes as Node[]).find((n): n is HTMLElement =>
+            n instanceof HTMLElement && n.classList.contains("zoom-menu"));
+         // the template is stamped detached; computed styles need it in the document
+         cleanups.push(mountInFixedDropdown(menu));
+
+         const items = Array.from(menu.querySelectorAll(".dropdown-item")) as HTMLElement[];
+         expect(items.length).toBe(9);
+         const fails = zoomItemLayoutFailures(items);
+         expect(fails, fails.join("\n")).toEqual([]);
+
+         const custom = menu.querySelector(".custom-zoom") as HTMLElement;
+         expect(window.getComputedStyle(custom).getPropertyValue("padding-inline-start").replace(/\s+/g, " "))
+            .toBe("calc(var(--bs-dropdown-item-padding-x) + 1.25rem)");
+      }
+      finally {
+         cleanups.reverse().forEach(fn => fn());
+      }
+   }, 60000);
 });

@@ -150,6 +150,14 @@ const VIZ_CHAIN = [
    "--inet-viz-sorted-color",
 ];
 const CONTENT_CHAIN = [...PR7_CHAIN, ...BRIDGE_CHAIN];
+// PR19b: the content rule also keeps today's input edge (the runtime alias) and turns the shell's three
+// private control-edge tokens off (shell-control-border.spec.ts)
+const PR19B_CONTENT = new Map([
+   ["--inet-input-border-color", "var(--inet-default-border-color)"],
+   ["--inet-control-edge-color", "initial"],
+   ["--inet-control-edge-inner", "initial"],
+   ["--inet-control-edge-on-fill", "initial"],
+]);
 
 const CONTENT_RULE = ":where(:root:not(.custom-theme)) " +
    ":where(#{$dashboard-content}, #{$content-popup}, #{$annotation-tooltip})" +
@@ -206,10 +214,16 @@ describe("light dashboard content", () => {
       }
    });
 
-   it("re-declares only the PR7 chain, never the whole runtime token set", () => {
+   it("re-declares only the PR7 chain and PR19b's control edge, never the whole runtime token set", () => {
       const css = contentRule();
+      const declared = declarations(css);
 
-      expect([...declarations(css).keys()].sort()).toEqual([...CONTENT_CHAIN].sort());
+      expect([...declared.keys()].sort()).toEqual([...CONTENT_CHAIN, ...PR19B_CONTENT.keys()].sort());
+
+      for(const [name, value] of PR19B_CONTENT) {
+         expect(declared.get(name), name).toBe(value);
+      }
+
       expect(css).not.toMatch(/@include inet-runtime-tokens/);
    });
 
@@ -254,6 +268,8 @@ describe("light dashboard content", () => {
 
 describe("dark-marked calendar in the light shell", () => {
    const CAL_RULE = ":where(:root:not(.custom-theme):not(.shell-dark)) .dropdown-datepicker.viz-dark";
+   // PR19b's own pin for the input edge, modern light only (light classic inherits body's value)
+   const PR19B_PIN = ":where(:root:not(.custom-theme):not(.shell-dark)) :where(body:not(.viz-classic)) .dropdown-datepicker.viz-dark";
    const SCROLLBAR = /^\s*scrollbar-color:\s*([^;]*?)\s*;/m;
    // the values :root gave these base tokens before PR7 (284e8fcee4)
    const PRE_PR7_BASES = {
@@ -287,18 +303,20 @@ describe("dark-marked calendar in the light shell", () => {
 
       return resolve(content.get(name));
    };
-   // the content rule's properties the calendar block does not declare itself
+   // the content rule's properties the calendar block does not declare itself (PR19b's control edge
+   // has its own pin)
    const expectedPins = (): string[] => {
       const own = props(calendarBlock());
-      return [...props(block(variables(), CONTENT_RULE)).keys()].filter(name => !own.has(name));
+      return [...props(block(variables(), CONTENT_RULE)).keys()].filter(name => !own.has(name) && !PR19B_CONTENT.has(name));
    };
 
    it("is gated off on themed pages and in the dark shell, where the calendar follows the shell", () => {
       // every rule in _variables.scss whose selector ends in the dark calendar's class, whatever its
-      // gate: exactly one, and its selector is exactly the gated one
+      // gate: PR7's and PR19b's, each gated off on themed pages and in the dark shell
       const selectors = [...variables().matchAll(/^([^\r\n{]*\.dropdown-datepicker\.viz-dark)\s*\{/gm)]
          .map(m => m[1]);
-      expect(selectors).toEqual([CAL_RULE]);
+      expect(selectors).toEqual([PR19B_PIN, CAL_RULE]);
+      expect([...declarations(block(variables(), PR19B_PIN)).keys()].sort()).toEqual([...PR19B_CONTENT.keys()].sort());
    });
 
    it("pins every content-rule property the calendar block does not re-declare, and no other", () => {

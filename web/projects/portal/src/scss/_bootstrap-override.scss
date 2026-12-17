@@ -555,7 +555,7 @@ input[type="radio"]:not(.form-check-input) {
   margin-right: var(--inet-form-check-gap);
   border-radius: 999px;
   background-color: var(--inet-shell-surface-default);
-  border-color: var(--inet-default-border-color);
+  border-color: var(--inet-control-edge-color, var(--inet-default-border-color));
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3E%3Ccircle r='3' fill='%238a8477'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: left center;
@@ -733,7 +733,7 @@ ngb-datepicker-navigation-select.d-block .form-select {
   line-height: 1.5;
   // Remaining literals here control caret clearance and optical balance inside the compact datepicker nav select.
   padding: 0.375rem 2rem 0.375rem 0.75rem;
-  border: 1px solid var(--inet-border-color, #c7c6c1);
+  border: 1px solid var(--inet-control-edge-color, var(--inet-border-color, #c7c6c1));
   border-radius: var(--inet-radius-sm);
   color: var(--inet-text-color);
   background-color: var(--inet-input-bg-color, var(--inet-dropdown-bg-color));
@@ -1058,6 +1058,38 @@ a:not([href]) {
   }
 }
 
+// PR19b: a select takes the shell's control edge. Bootstrap draws $input-border-color as a literal, so
+// this is a rule of its own at Bootstrap's (0,1,0): its :focus, .is-valid and .is-invalid rules (0,2,0)
+// still win, and the dark shell's select rule (_shell-dark.scss) comes later. Where the token is off it
+// draws the same literal as before.
+.form-select {
+  border-color: var(--inet-control-edge-color, #{$input-border-color});
+}
+
+// PR19b (R1, F4): a bordered input in a selected row of these dialog tables sits on the row's fill,
+// where the control edge fails 3:1 (2.68 light, 2.15 dark), so it takes the muted fallback (4.64 and
+// 3.91). (0,1,1): over .form-control and the dark shell's input rule, under :focus and .is-invalid (0,2,0).
+:where(variable-list-editor, embedded-email-pane, alias-pane) tr:where(.selected) .form-control {
+  border-color: var(--inet-control-edge-on-fill, var(--inet-input-border-color));
+}
+
+// the read-only label input (alias-pane) has .form-control[readonly] (0,2,0) above it: (0,2,1), still
+// under its :focus (0,3,0), and never on an invalid field
+:where(variable-list-editor, embedded-email-pane, alias-pane) tr:where(.selected) .form-control[readonly]:where(:not(.is-invalid)) {
+  border-color: var(--inet-control-edge-on-fill, var(--inet-input-border-color));
+}
+
+// F4b: a hovered row's fill fails the control edge in the dark shell only (2.90); in light the plain
+// edge passes (3.0015), so light keeps it. Same weights as above; dark classic follows dark.
+// (alias-pane's rows have no hover.)
+:where(:root.shell-dark) :where(variable-list-editor, embedded-email-pane) tr:where(:hover) .form-control {
+  border-color: var(--inet-control-edge-on-fill, var(--inet-input-border-color));
+}
+
+:where(:root.shell-dark) :where(variable-list-editor, embedded-email-pane) tr:where(:hover) .form-control[readonly]:where(:not(.is-invalid)) {
+  border-color: var(--inet-control-edge-on-fill, var(--inet-input-border-color));
+}
+
 .input-group-text {
   // Match single-line input chrome by default so suffix/prefix add-ons stay
   // aligned with normalized form controls across dialogs and inline editors.
@@ -1184,6 +1216,40 @@ a:not([href]) {
   }
 }
 
+// PR19b: the Zoom menus (composer toolbar, physical view, viewer toolbar) marked the current level by the
+// selected fill alone. A check glyph in the item's text colour now marks it too (#E6E0E9 on #4A4750 is
+// 7.02:1 in the dark shell, #35342F on #DFD9CC 8.87:1 in the light shell), in a 1.25rem start gutter
+// reserved on every item of those menus so the labels stay aligned. Zoom In and Zoom Out are commands and
+// never carry .zoom-option. An accessibility cue: no theme or classic guard, so it also applies on themed
+// pages and in the classic look. The glyph is a text character (U+2713), declared plain first and then with
+// empty alt text, so a screen reader announces aria-current rather than the glyph, and an engine without
+// the alt syntax keeps the plain declaration. The viewer's Custom row is not an item: it is padded by the
+// item padding plus the same gutter, so its label lines up with the level labels. Each item is a flex row:
+// the gutter and the label text are separate flex items, so the template's white space before the label is
+// dropped. An inline-block gutter kept it as a space, which put the labels right of the Custom row's.
+$zoom-cue-gutter: 1.25rem;
+
+.zoom-menu .dropdown-item {
+  display: flex;
+  align-items: baseline;
+}
+
+.zoom-menu .dropdown-item::before {
+  content: "";
+  flex: none;
+  width: $zoom-cue-gutter;
+}
+
+.zoom-menu .custom-zoom {
+  padding-inline-start: calc(var(--bs-dropdown-item-padding-x) + #{$zoom-cue-gutter});
+}
+
+.dropdown-item.zoom-option.selected::before {
+  content: "\2713";
+  content: "\2713" / "";
+  color: currentColor;
+}
+
 .card {
   background-color: var(--inet-card-bg-color);
   --inet-float-label-bg-color: var(--inet-card-bg-color);
@@ -1202,6 +1268,14 @@ a:not([href]) {
   &:hover {
     color: var(--inet-text-color);
   }
+}
+
+// PR19b (R3): a trigger that is both .btn and .form-control (the font-pane toggles, the linear colour
+// dropdown) draws the control edge at rest through .form-control, and Bootstrap's .btn:hover would swap
+// it for the bridge's divider above. Its hover keeps the control edge; where the token is off, the
+// divider as before. Only the hover variable: no rule's weight changes, so :focus still wins.
+.btn.form-control {
+  --bs-btn-hover-border-color: var(--inet-control-edge-color, var(--inet-default-border-color));
 }
 
 .table {
@@ -1328,10 +1402,25 @@ a:not([href]) {
   }
 }
 
+// PR19b (D2): a secondary or default button attached to a field takes the field's control edge, through
+// a private hook that only the two buttons' rest and state rules below read. A field is a child of the group
+// (or the field of a .form-floating or .dropdown wrapper there); custom-select and tree-dropdown are
+// hosts whose template root is a .form-control trigger. The button is a child of the group or of its
+// .input-group-btn. Where the control-edge token is off (content, light classic, themes) the hook is
+// invalid too and each rule draws its old token. The state rules read it as well: their own border is
+// transparent or the weaker divider, so on hover the edge vanished into the fill.
+.input-group:has(> :is(.form-control, .form-select, custom-select, tree-dropdown),
+                 > :is(.form-floating, .dropdown) > :is(.form-control, .form-select)) {
+  > :is(.btn-secondary, .btn-default),
+  > .input-group-btn > :is(.btn-secondary, .btn-default) {
+    --inet-field-button-edge: var(--inet-control-edge-color);
+  }
+}
+
 .btn.btn-secondary {
   color: var(--inet-button-secondary-text-color);
   background-color: var(--inet-button-secondary-bg-color);
-  border: 1px solid var(--inet-button-secondary-border-color);
+  border: 1px solid var(--inet-field-button-edge, var(--inet-button-secondary-border-color));
 
   &:hover:not(:disabled), &:active:not(:disabled),
   &:not(:disabled):not(.disabled):not(.condition-field-combo-toggle.disabled):active,
@@ -1339,14 +1428,14 @@ a:not([href]) {
   {
     color: var(--inet-button-secondary-hover-text-color);
     background-color: var(--inet-button-secondary-hover-bg-color);
-    border: 1px solid var(--inet-button-secondary-hover-border-color);
+    border: 1px solid var(--inet-field-button-edge, var(--inet-button-secondary-hover-border-color));
   }
 }
 
 .btn.btn-default {
   color: var(--inet-button-default-text-color);
   background-color: var(--inet-button-default-bg-color);
-  border: 1px solid var(--inet-default-border-color);
+  border: 1px solid var(--inet-field-button-edge, var(--inet-default-border-color));
 
   &:hover:not(:disabled), &:active:not(:disabled),
   &:not(:disabled):not(.disabled):not(.condition-field-combo-toggle.disabled):active,
@@ -1354,7 +1443,7 @@ a:not([href]) {
   {
     color: var(--inet-button-default-hover-text-color);
     background-color: var(--inet-button-default-hover-bg-color);
-    border: 1px solid var(--inet-button-default-hover-border-color);
+    border: 1px solid var(--inet-field-button-edge, var(--inet-button-default-hover-border-color));
   }
 
   &:disabled, &.disabled {
@@ -2079,4 +2168,22 @@ body.viz-classic {
       box-shadow: var(--inet-focus-ring);
     }
   }
+}
+
+// PR19b (R2): CKEditor's editing area, in the light shell. Its edge is CKEditor's base border, #CCCED1,
+// 1.58:1 on its white dialog, the only thing that shows where the area is. It takes the control edge
+// (3.77); its focus rule keeps winning, since this one skips .ck-focused. Not in the dark shell, where
+// the white area carries its own edge. Where the token is off, CKEditor's own border as before.
+:where(:root:not(.shell-dark)) ckeditor-wrapper .ck.ck-editor__main > .ck-editor__editable:not(.ck-focused) {
+  border-color: var(--inet-control-edge-color, var(--ck-color-base-border));
+}
+
+// PR19b (M-C): the editor's other lines (the toolbar's frame, its separators and its panels) take the
+// palette divider in place of CKEditor's cool grey, so the editor shows one grey beside the area's edge.
+// Light shell chrome only: not on themed pages, in classic or in dashboard content.
+:where(:root:not(.custom-theme):not(.shell-dark)) :where(body:not(.viz-classic)) ckeditor-wrapper#{$outside-content} {
+  --ck-color-base-border: var(--inet-default-border-color);
+  --ck-color-toolbar-border: var(--inet-default-border-color);
+  --ck-color-panel-border: var(--inet-default-border-color);
+  --ck-color-dropdown-panel-border: var(--inet-default-border-color);
 }
