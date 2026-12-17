@@ -758,8 +758,17 @@ const MARKUP = `
       <input class="form-control" id="layout-input"><div class="vs-combo-box-trigger" id="layout-combo"></div></div></div>
 `;
 
-const documentFor = (scope: Scope, markup = MARKUP): string =>
-   `<!doctype html><html class="${scope.html}"><head></head><body class="${scope.body}">${markup}</body></html>`;
+// a standards-mode page around fixed fixture markup
+const pageHtml = (body: string): string => `<!doctype html><html><head></head><body>${body}</body></html>`;
+
+// the scope's classes are set through the DOM, not written into the markup
+const documentFor = (scope: Scope): string => {
+   const dom = new JSDOM(pageHtml(MARKUP));
+   const doc = dom.window.document;
+   doc.documentElement.className = scope.html;
+   doc.body.className = scope.body;
+   return dom.serialize();
+};
 
 // expected values per scope; a missing key is not checked
 type Cells = Partial<Record<ScopeKey, string | null>>;
@@ -1347,8 +1356,7 @@ describe("the control-border token in both shells (PR19b)", () => {
       const viewerCss_ = minified ? viewerNano : viewerCss;
       const chartCss_ = minified ? chartNano : chartCss;
       const embedPage = (css: string, markup: string) =>
-         new Page(new Cascade([css, "", "", ...Object.values(componentCss)]),
-            `<!doctype html><html><head></head><body>${markup}</body></html>`);
+         new Page(new Cascade([css, "", "", ...Object.values(componentCss)]), pageHtml(markup));
       const viewer = embedPage(viewerCss_, `<inetsoft-viewer>${MARKUP}</inetsoft-viewer>` +
          `<div id="inetsoft-viewer-overlay">${MARKUP.replace(/id="/g, 'id="o-')}</div>`);
       const chart = embedPage(chartCss_, `<inetsoft-chart><div class="viewer-root">${kit("")}</div></inetsoft-chart>`);
