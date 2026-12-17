@@ -74,7 +74,8 @@ function makeAction(id: string, overrides: Partial<AssemblyAction> = {}): Assemb
 }
 
 async function renderWithActions(actions: any, anchorInTitleLane: boolean,
-                                forceHide: boolean = false, cornerKebab: boolean = false)
+                                forceHide: boolean = false, cornerKebab: boolean = false,
+                                extraInputs: any = {})
 {
    const miniToolbarService = new MiniToolbarService(
       { runOutsideAngular: (fn: () => any) => fn() } as any);
@@ -93,7 +94,8 @@ async function renderWithActions(actions: any, anchorInTitleLane: boolean,
          assembly: "Chart1",
          anchorInTitleLane,
          cornerKebab,
-         forceHide
+         forceHide,
+         ...extraInputs
       }
    });
 }
@@ -1430,5 +1432,83 @@ describe("MiniToolbar rendered - rich title lane strip", () => {
          /\.mini-toolbar-container \.mini-toolbar-button-group\s*\{\s*pointer-events:\s*all;/);
       // the old visibility-only focus rule is gone
       expect(source).not.toMatch(/mini-toolbar--rich-lane\s*\{\s*visibility:\s*visible/);
+   });
+});
+
+
+describe("MiniToolbar rendered - alignEnd on the composer's modern strip", () => {
+   const groups = () => [new AssemblyActionGroup([makeAction("chart show-data")])];
+   const modernActions = () =>
+      ({ showingActions: groups(), getModel: () => ({ vizModern: true }) } as any);
+
+   const styleText = () => Array.from(document.querySelectorAll("style"))
+      .map(s => s.textContent)
+      .join(" ");
+
+   it("spans the bound width and aligns the pill to the end for a modern floating strip",
+      async () => {
+         const { fixture } = await renderWithActions(modernActions(), false, false, false,
+                                                     { alignEnd: true });
+         const host = fixture.nativeElement.querySelector(".mini-toolbar");
+
+         expect(host.classList.contains("mini-toolbar--align-end")).toBe(true);
+         expect(host.style.width).toBe("100px");
+
+         const text = styleText();
+         const index = text.indexOf("mini-toolbar--align-end");
+         expect(index).toBeGreaterThan(-1);
+         const selector = text.slice(text.lastIndexOf("}", index) + 1,
+                                     text.indexOf("{", index));
+         const rule = text.slice(text.indexOf("{", index), text.indexOf("}", index));
+
+         expect(selector).toContain(".viz-modern");
+         expect(selector).toContain(".mini-toolbar-container");
+         expect(rule).toContain("margin-left: auto");
+      });
+
+   it("keeps a narrow card's pill at the left edge by never shifting the host", async () => {
+      const { fixture } = await renderWithActions(modernActions(), false, false, false,
+                                                  { alignEnd: true, width: 120, left: 40 });
+      const host = fixture.nativeElement.querySelector(".mini-toolbar");
+
+      expect(host.style.width).toBe("120px");
+      expect(host.style.left).toBe("40px");
+      expect(styleText()).not.toMatch(/mini-toolbar--align-end[^{]*\{[^}]*margin-right/);
+   });
+
+   it("leaves a classic strip unchanged", async () => {
+      const { fixture } = await renderWithActions({ showingActions: groups() } as any, false,
+                                                  false, false, { alignEnd: true });
+      const host = fixture.nativeElement.querySelector(".mini-toolbar");
+      const pill = fixture.nativeElement.querySelector(".mini-toolbar-container");
+
+      expect(host.classList.contains("mini-toolbar--align-end")).toBe(false);
+      expect(host.style.width).toBe("");
+      expect(pill.style.minWidth).toBe("100px");
+   });
+
+   it("ignores alignEnd on an anchored or corner strip", async () => {
+      const anchored = await renderWithActions(modernActions(), true, false, false,
+                                               { alignEnd: true });
+      const anchoredHost = anchored.fixture.nativeElement.querySelector(".mini-toolbar");
+
+      expect(anchoredHost.classList.contains("mini-toolbar--align-end")).toBe(false);
+      expect(anchoredHost.style.width).toBe("100px");
+   });
+
+   it("ignores alignEnd on a corner strip", async () => {
+      const corner = await renderWithActions(modernActions(), false, false, true,
+                                             { alignEnd: true });
+      const cornerHost = corner.fixture.nativeElement.querySelector(".mini-toolbar");
+
+      expect(cornerHost.classList.contains("mini-toolbar--align-end")).toBe(false);
+   });
+
+   it("does not align a modern strip by default", async () => {
+      const { fixture } = await renderWithActions(modernActions(), false);
+      const host = fixture.nativeElement.querySelector(".mini-toolbar");
+
+      expect(host.classList.contains("mini-toolbar--align-end")).toBe(false);
+      expect(host.style.width).toBe("");
    });
 });

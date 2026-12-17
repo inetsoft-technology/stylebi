@@ -78,6 +78,8 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
    // Set by the host when the assembly has no usable lane, so the kebab sits inside its top-right
    // corner. Positioned like an anchored strip, but not in a lane.
    @Input() cornerKebab: boolean = false;
+   // Set by the composer canvas so a modern floating strip lies at the card's right end
+   @Input() alignEnd: boolean = false;
    // State icons (Date Comparison, drill filter) drawn left of an anchored strip, always visible.
    // Ignored unless the strip is anchored in a title lane on a device that can hover.
    @Input() leadingItems: MiniToolbarLeadingItem[] = [];
@@ -496,6 +498,10 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
     */
    get toolbarModern(): boolean {
       return this.actions?.getModel?.()?.vizModern ?? this.vizModern;
+   }
+
+   get alignedEnd(): boolean {
+      return this.alignEnd && this.toolbarModern && !this.anchorInTitleLane && !this.cornerKebab;
    }
 
    get miniToolbarHeight(): number {
