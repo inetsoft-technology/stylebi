@@ -69,8 +69,9 @@ public class VSChartEvent implements Serializable {
    }
 
    /**
-    * Gets the width an enlarged chart's rich title keeps clear at the right end of its top
-    * row, for the way back to the dashboard the viewer draws there. Sent only to enlarge.
+    * Gets the width an enlarged chart's rich title keeps clear at the right end of the rows
+    * beside the way back to the dashboard, which the viewer draws at the lane's top right. Sent
+    * only to enlarge.
     *
     * @return the width in pixels, 0 for none.
     */

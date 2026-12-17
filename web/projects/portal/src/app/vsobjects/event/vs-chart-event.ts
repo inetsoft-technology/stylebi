@@ -57,7 +57,7 @@ export class VSChartEvent implements ViewsheetEvent {
 
 /**
  * Event which enlarges a chart, with the width its rich title keeps clear at the right end of
- * its top row for the way back to the dashboard.
+ * the rows beside the way back to the dashboard.
  */
 export class VSChartMaxModeEvent extends VSChartEvent {
    constructor(model: VSChartModel, container: any, private maxModeLead: number) {

@@ -1238,6 +1238,40 @@ describe("MiniToolbar rendered - rich title lane strip", () => {
       expect(host.getAttribute("style")).not.toContain("reveal-shift");
    });
 
+   // the popover is placed against the strip host, whose revealed box ends the shift further right;
+   // opened without a click, which jsdom counts as hovering the strip
+   async function openStates(pinned: boolean): Promise<HTMLElement> {
+      const { fixture } = await renderRichLane(false,
+         { revealShift: 120, pinned, leadingItems: [ownState] });
+      fixture.componentInstance.statesOpen = true;
+      fixture.detectChanges();
+      return fixture.nativeElement.querySelector(".mini-toolbar-states");
+   }
+
+   it("opens the states popover from the revealed strip's end", async () => {
+      const popover = await openStates(true);
+      const styleText = Array.from(document.querySelectorAll("style"))
+         .map(s => s.textContent)
+         .join("\n");
+      const reveal = (state: string) => new RegExp(
+         "\\.mini-toolbar--rich-lane[^{}]*" + state +
+         "[^{},]*\\.mini-toolbar-states[^{},]*[,{][^}]*right:\\s*var\\(--mini-toolbar-reveal-shift,\\s*0px\\)");
+
+      expect(popover).not.toBeNull();
+      expect(window.getComputedStyle(popover).right).toBe("var(--mini-toolbar-reveal-shift, 0px)");
+      expect(styleText).toMatch(reveal(":hover"));
+      expect(styleText).toMatch(reveal("\\.mini-toolbar--pinned"));
+      expect(styleText).toMatch(reveal(":has\\([^)]*:focus-visible\\)"));
+   });
+
+   // at rest the chip is at the lane's end, and so is the popover
+   it("opens the states popover from the lane's end at rest", async () => {
+      const popover = await openStates(false);
+
+      expect(popover).not.toBeNull();
+      expect(window.getComputedStyle(popover).right).toBe("0px");
+   });
+
    it("pinned: reveals the pill and takes its clicks", async () => {
       const { fixture } = await renderRichLane(false, { pinned: true });
       const host: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar");

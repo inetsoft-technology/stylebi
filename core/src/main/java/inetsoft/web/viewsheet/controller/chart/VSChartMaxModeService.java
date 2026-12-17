@@ -65,7 +65,7 @@ public class VSChartMaxModeService extends VSChartControllerService<VSChartEvent
     * Sets max mode enabled or disabled on this chart
     *
     * @param maxSize The size of the chart in max mode or null
-    * @param lead the width the rich title's top row keeps clear in max mode
+    * @param lead the width the rich title's rows beside the way back keep clear in max mode
     *
     * @return the hint to reset view if this value is changed
     */

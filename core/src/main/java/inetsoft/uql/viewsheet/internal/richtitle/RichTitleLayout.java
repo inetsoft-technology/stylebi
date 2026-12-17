@@ -51,17 +51,52 @@ public final class RichTitleLayout {
    public static ResolvedRichTitle layout(RichTitle rt, Map<String, RunContent> content,
                                           int width, TextMeasurer m, boolean dark)
    {
-      return layout(rt, content, width, m, dark, 0);
+      return layout(rt, content, width, m, dark, 0, 0);
    }
 
    /**
     * @param content the run content by run id; a run without content is skipped.
     * @param dark true to take a box background tone's dark fill.
-    * @param lead the width kept clear at the right end of the top row, 0 for none. The top
-    *             row lays out and fits in the width less the lead; the rows below keep it all.
+    * @param lead the width kept clear at the right end of every row that starts above the
+    *             reach, 0 for none. Those rows lay out and fit in the width less the lead; the
+    *             rows below keep it all.
+    * @param reach how far below the content's top the lead reaches.
     */
    public static ResolvedRichTitle layout(RichTitle rt, Map<String, RunContent> content,
-                                          int width, TextMeasurer m, boolean dark, int lead)
+                                          int width, TextMeasurer m, boolean dark, int lead,
+                                          int reach)
+   {
+      boolean[] leadRows = new boolean[rt.getRows().size()];
+      Pass pass = pass(rt, content, width, m, lead, leadRows);
+
+      // one row at a time from the top, since a row starts lower as the rows above it grow
+      for(int r = lead > 0 ? pass.nextLeadRow(leadRows, reach) : -1; r >= 0;
+          r = pass.nextLeadRow(leadRows, reach))
+      {
+         leadRows[r] = true;
+         pass = pass(rt, content, width, m, lead, leadRows);
+      }
+
+      List<ResolvedCell> cells = new ArrayList<>();
+      boolean leads = false;
+
+      for(Item item : pass.items) {
+         TitleColumn.Align align = rt.getColumns().get(item.col).getAlign();
+         cells.add(resolve(item, align, dark));
+         leads |= leadRows[item.row];
+      }
+
+      ResolvedRichTitle resolved = new ResolvedRichTitle(width, pass.colW, pass.rowH, cells);
+      resolved.setShortened(pass.shortened);
+      resolved.setLead(leads ? lead : 0);
+      return resolved;
+   }
+
+   /**
+    * Lays out the cells once, the rows flagged in leadRows beside the lead.
+    */
+   private static Pass pass(RichTitle rt, Map<String, RunContent> content, int width,
+                            TextMeasurer m, int lead, boolean[] leadRows)
    {
       int nc = rt.getColumns().size();
       int nr = rt.getRows().size();
@@ -89,9 +124,8 @@ public final class RichTitleLayout {
 
       while(true) {
          int[] fillNeed = new int[nc];
-         // the top row's own fill content, which must fit beside the lead
-         int[] fillNeedTop = new int[nc];
-         int top = lead > 0 ? topRow(items) : -1;
+         // each lead row's own fill content, which must fit beside the lead
+         int[][] fillNeedLead = new int[nr][nc];
          auto = new int[nc];
 
          for(Item item : items) {
@@ -99,8 +133,9 @@ public final class RichTitleLayout {
                if(rt.getColumns().get(item.col).getWidth() == TitleColumn.Width.FILL) {
                   fillNeed[item.col] = Math.max(fillNeed[item.col], item.contentW);
 
-                  if(item.row == top) {
-                     fillNeedTop[item.col] = Math.max(fillNeedTop[item.col], item.contentW);
+                  if(leadRows[item.row]) {
+                     int[] row = fillNeedLead[item.row];
+                     row[item.col] = Math.max(row[item.col], item.contentW);
                   }
                }
                else {
@@ -153,13 +188,11 @@ public final class RichTitleLayout {
 
          int count = 0;
          int need = 0;
-         int needTop = 0;
 
          for(int c = 0; c < nc; c++) {
             visible[c] = rt.getColumns().get(c).getWidth() == TitleColumn.Width.FILL ||
                auto[c] > 0;
             need += auto[c] + fillNeed[c];
-            needTop += auto[c] + fillNeedTop[c];
 
             if(visible[c]) {
                count++;
@@ -167,7 +200,6 @@ public final class RichTitleLayout {
          }
 
          need += COLUMN_GAP * Math.max(0, count - 1);
-         needTop += COLUMN_GAP * Math.max(0, count - 1);
          Item drop = null;
 
          if(need > width) {
@@ -178,10 +210,12 @@ public final class RichTitleLayout {
             }
          }
 
-         // the top row hides its own marked cells to fit beside the lead
-         if(drop == null && top >= 0 && needTop > width - lead) {
+         // a lead row hides its own marked cells to fit beside the lead
+         if(drop == null && lead > 0) {
             for(Item item : items) {
-               if(item.hide && item.row == top) {
+               if(item.hide && leadRows[item.row] &&
+                  rowNeed(auto, fillNeedLead[item.row], count) > width - lead)
+               {
                   drop = item;
                }
             }
@@ -218,11 +252,9 @@ public final class RichTitleLayout {
       int[] colW = columnWidths(rt, auto, Math.max(0, width - autoSum - gaps), fillCount,
                                 lastFill);
       int[] colX = columnStarts(colW, visible);
-      int top = lead > 0 ? topRow(items) : -1;
-      // the top row's columns end short of the lead: its fill columns give up the width
-      int[] topW = top < 0 ? colW : columnWidths(
-         rt, auto, Math.max(0, width - lead - autoSum - gaps), fillCount, lastFill);
-      int[] topX = top < 0 ? colX : columnStarts(topW, visible);
+      // a lead row's columns end short of the lead
+      int[] leadW = lead > 0 ? leadWidths(rt, colW, lead) : colW;
+      int[] leadX = lead > 0 ? columnStarts(leadW, visible) : colX;
 
       // before any cell wraps; wrapping never moves a baseline down
       for(Item item : items) {
@@ -230,8 +262,8 @@ public final class RichTitleLayout {
       }
 
       for(Item item : items) {
-         int[] cw = item.row == top ? topW : colW;
-         int[] cx = item.row == top ? topX : colX;
+         int[] cw = leadRows[item.row] ? leadW : colW;
+         int[] cx = leadRows[item.row] ? leadX : colX;
          int first = -1;
          int last = -1;
 
@@ -291,31 +323,40 @@ public final class RichTitleLayout {
          }
       }
 
-      List<ResolvedCell> cells = new ArrayList<>();
-
       for(Item item : items) {
          int last = item.row + item.rowSpan - 1;
          item.y = rowY[item.row];
          item.height = rowY[last] + rowH[last] - rowY[item.row];
-         TitleColumn.Align align = rt.getColumns().get(item.col).getAlign();
-         cells.add(resolve(item, align, dark));
       }
 
-      ResolvedRichTitle resolved = new ResolvedRichTitle(width, colW, rowH, cells);
-      resolved.setShortened(shortened);
-      resolved.setLead(top < 0 ? 0 : lead);
-      return resolved;
+      return new Pass(items, colW, rowH, rowY, shortened);
    }
 
-   // the first row that draws a cell, or -1 when none does
-   private static int topRow(List<Item> items) {
-      int top = -1;
+   // a lead row's need: the shared auto widths, its own fill content and the gaps
+   private static int rowNeed(int[] auto, int[] fillNeed, int visibleCount) {
+      int need = COLUMN_GAP * Math.max(0, visibleCount - 1);
 
-      for(Item item : items) {
-         top = top < 0 ? item.row : Math.min(top, item.row);
+      for(int c = 0; c < auto.length; c++) {
+         need += auto[c] + fillNeed[c];
       }
 
-      return top;
+      return need;
+   }
+
+   // the fill columns give up the lead, the last first; the auto columns keep their widths
+   private static int[] leadWidths(RichTitle rt, int[] colW, int lead) {
+      int[] leadW = colW.clone();
+      int left = lead;
+
+      for(int c = leadW.length - 1; c >= 0 && left > 0; c--) {
+         if(rt.getColumns().get(c).getWidth() == TitleColumn.Width.FILL) {
+            int give = Math.min(leadW[c], left);
+            leadW[c] -= give;
+            left -= give;
+         }
+      }
+
+      return leadW;
    }
 
    // the fill columns share the room; an auto column keeps its width
@@ -854,6 +895,36 @@ public final class RichTitleLayout {
       // kept from before fitting, so fitting never moves the baseline
       int minHeight;
       int minAscent;
+   }
+
+   // one layout of the cells
+   private static final class Pass {
+      Pass(List<Item> items, int[] colW, int[] rowH, int[] rowY, boolean shortened) {
+         this.items = items;
+         this.colW = colW;
+         this.rowH = rowH;
+         this.rowY = rowY;
+         this.shortened = shortened;
+      }
+
+      // the first row not yet beside the lead that draws a cell and starts above the reach,
+      // or -1 when none does
+      int nextLeadRow(boolean[] leadRows, int reach) {
+         for(Item item : items) {
+            if(!leadRows[item.row] && rowY[item.row] < reach) {
+               return item.row;
+            }
+         }
+
+         return -1;
+      }
+
+      // in row then column order
+      final List<Item> items;
+      final int[] colW;
+      final int[] rowH;
+      final int[] rowY;
+      final boolean shortened;
    }
 
    private static final class Item {

@@ -38,6 +38,7 @@ import inetsoft.uql.viewsheet.internal.richtitle.ResolvedLine;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFixtures;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleResolver;
 import inetsoft.uql.viewsheet.internal.richtitle.TextRun;
 import inetsoft.uql.viewsheet.internal.richtitle.TitleCell;
 import inetsoft.uql.viewsheet.internal.richtitle.TitleColumn;
@@ -263,7 +264,7 @@ class VSChartModelRichTitleTest {
    }
 
    @Test
-   void maxModeKeepsTheTopRowClearOfTheLead() throws Exception {
+   void maxModeKeepsEveryRowBesideTheWayBackClearOfTheLead() throws Exception {
       ChartVSAssembly assembly = assembly(VizMark.MODERN_LIGHT, true, true);
       ChartVSAssemblyInfo info = sized(assembly);
       info.setMaxSize(new Dimension(1049, 262));
@@ -276,15 +277,39 @@ class VSChartModelRichTitleTest {
       assertEquals(lane, title.getWidth());
       assertEquals(150, title.getLead());
       assertEquals(150, new ObjectMapper().valueToTree(model).get("richTitle").get("lead").asInt());
+      assertTrue(info.getRichTitleInsets().top + cell(title, 1, 1).getY() <
+                 RichTitleResolver.LEAD_HEIGHT, "premise: row 2 starts above the way back's bottom");
 
       for(ResolvedCell cell : title.getCells()) {
-         if(cell.getRow() == 0) {
-            assertTrue(right(cell) <= lane - 150, "row 1 ends before the lead");
-         }
+         assertTrue(right(cell) <= lane - 150, "every row ends before the lead");
       }
 
       assertEquals(lane - 150, right(cell(title, 0, 1)), "Q3 2026 ends where the lead starts");
-      assertEquals(lane, right(cell(title, 1, 1)), "Target $4.50M keeps the lane's end");
+      assertEquals(lane - 150, right(cell(title, 1, 1)), "so does Target $4.50M");
+   }
+
+   @Test
+   void maxModeKeepsTheWholeWidthForARowBelowTheWayBack() throws Exception {
+      ChartVSAssembly assembly = assembly(VizMark.MODERN_LIGHT, true, true);
+      ChartVSAssemblyInfo info = sized(assembly);
+      info.setMaxSize(new Dimension(1049, 262));
+      info.setMaxModeLead(150);
+      int lane = 1049 - 20 - 16;
+      int row2 = cell(createModel(assembly).getRichTitle(), 1, 1).getY();
+
+      // the title's top padding puts row 2's top at the way back's bottom
+      info.setTitlePadding(new Insets(RichTitleResolver.LEAD_HEIGHT - row2, 8, 4, 8),
+                           CompositeValue.Type.CSS);
+      ResolvedRichTitle below = createModel(assembly).getRichTitle();
+
+      assertEquals(lane, below.getWidth(), "premise: the same lane");
+      assertEquals(lane - 150, right(cell(below, 0, 1)), "row 1 keeps the lead");
+      assertEquals(lane, right(cell(below, 1, 1)), "Target $4.50M keeps the lane's end");
+
+      // a pixel higher, row 2 keeps the lead too
+      info.setTitlePadding(new Insets(RichTitleResolver.LEAD_HEIGHT - row2 - 1, 8, 4, 8),
+                           CompositeValue.Type.CSS);
+      assertEquals(lane - 150, right(cell(createModel(assembly).getRichTitle(), 1, 1)));
    }
 
    @Test

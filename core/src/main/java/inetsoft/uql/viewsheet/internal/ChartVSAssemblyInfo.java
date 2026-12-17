@@ -3530,8 +3530,8 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    }
 
    /**
-    * Get the width the rich title's top row keeps clear at its right end while the chart is
-    * enlarged, where the viewer draws the way back to the dashboard.
+    * Get the width the rich title's rows beside the lane's top right keep clear at their right
+    * end while the chart is enlarged, where the viewer draws the way back to the dashboard.
     * @return the width in pixels, or 0 when the chart is not enlarged or nothing is drawn there.
     */
    public int getMaxModeLead() {
@@ -3539,7 +3539,8 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    }
 
    /**
-    * Set the width the rich title's top row keeps clear while the chart is enlarged.
+    * Set the width the rich title's rows beside the way back keep clear while the chart is
+    * enlarged.
     * @param lead the width in pixels, 0 for none.
     */
    public void setMaxModeLead(int lead) {
@@ -3700,11 +3701,11 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    }
 
    /**
-    * Resolve the rich title at a given lane width with its top row clear of a lead.
+    * Resolve the rich title at a given lane width clear of a lead at the lane's top right.
     * @param laneWidth the width of the lane's content box.
     * @param dark true to resolve tones for a dark chart.
     * @param export true to leave out the info symbols, as an export draws it.
-    * @param lead the width the top row keeps clear at its right end, 0 for none.
+    * @param lead the width the rows beside the lane's top right keep clear, 0 for none.
     * @return the resolved title, or null unless the rich title is active.
     */
    public ResolvedRichTitle resolveRichTitle(int laneWidth, boolean dark, boolean export,
@@ -3735,7 +3736,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    }
 
    /**
-    * Resolve the rich title an enlarged chart draws: at the lane of its max size, its top row
+    * Resolve the rich title an enlarged chart draws: at the lane of its max size, its rows
     * clear of the viewer's way back to the dashboard.
     * @return the resolved title, or null unless the chart is enlarged and its rich title is
     *         active.
@@ -3780,8 +3781,8 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    }
 
    /**
-    * Get the title height of an enlarged chart, its rich title's top row clear of the viewer's
-    * way back to the dashboard.
+    * Get the title height of an enlarged chart, its rich title's rows clear of the viewer's way
+    * back to the dashboard.
     * @return the height of the rich title lane at the max size, or the title height.
     */
    public int getMaxModeTitleHeight() {

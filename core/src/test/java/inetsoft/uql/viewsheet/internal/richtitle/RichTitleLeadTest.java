@@ -23,21 +23,29 @@ import org.junit.jupiter.api.Test;
 
 import java.awt.Color;
 import java.awt.Font;
+import java.awt.Insets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * The top row of a rich title keeps a lead clear at its right end (an enlarged chart's way back
- * to the dashboard); the rows below keep the whole width.
+ * The rows of a rich title that start beside the lead (an enlarged chart's way back to the
+ * dashboard, at the lane's top right) keep it clear at their right end; the rows below keep the
+ * whole width.
  */
 @Tag("core")
 class RichTitleLeadTest {
    private static final Font F10 = new Font("Dialog", Font.PLAIN, 10);
    private static final Font F20 = new Font("Dialog", Font.PLAIN, 20);
    private static final TextMeasurer M = new FakeTextMeasurer();
+   // where a row starts below one 10 px text row: its 14 px line and the row gap
+   private static final int ROW_2 = 14 + RichTitleLayout.ROW_GAP;
 
    private final RichTitle title = new RichTitle();
    private final Map<String, RunContent> content = new HashMap<>();
@@ -69,8 +77,13 @@ class RichTitleLeadTest {
       return cell;
    }
 
+   // a lead that reaches down to where a second row starts below a 10 px first row
    private ResolvedRichTitle layout(int width, int lead) {
-      return RichTitleLayout.layout(title, content, width, M, false, lead);
+      return layout(width, lead, ROW_2);
+   }
+
+   private ResolvedRichTitle layout(int width, int lead, int reach) {
+      return RichTitleLayout.layout(title, content, width, M, false, lead, reach);
    }
 
    private static ResolvedCell at(ResolvedRichTitle rt, int r, int c) {
@@ -300,5 +313,178 @@ class RichTitleLeadTest {
       assertEquals(2, lines.size());
       assertEquals(plain.getLaneHeight() + lines.get(1).getHeight(), lead.getLaneHeight());
       assertEquals(40, lead.getLead());
+   }
+
+   // Orders by Region | Updated 9:40 AM over North 12,480 | Total 41,902, end-aligned
+   private void ordersGrid() {
+      col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.END);
+      row();
+      row();
+      text(0, 0, "Orders by Region", F10);
+      text(0, 1, "Updated 9:40 AM", F10);
+      text(1, 0, "North 12,480", F10);
+      text(1, 1, "Total 41,902", F10);
+   }
+
+   @Test
+   void aSecondRowThatStartsBesideTheLeadKeepsItClear() {
+      ordersGrid();
+      ResolvedRichTitle rt = layout(400, 60, RichTitleResolver.LEAD_HEIGHT);
+
+      assertEquals(ROW_2, at(rt, 1, 1).getY(), "premise: row 2 starts above the lead's bottom");
+      assertEquals(400 - 60, right(at(rt, 0, 1)), "Updated 9:40 AM ends where the lead starts");
+      assertEquals(400 - 60, right(at(rt, 1, 1)), "so does Total 41,902");
+      assertEquals(400 - 60 - 75 - 16, at(rt, 1, 0).getWidth(),
+                   "row 2's fill column gives up the lead too");
+      assertEquals(60, rt.getLead());
+   }
+
+   @Test
+   void aRowThatStartsAtTheLeadsBottomKeepsTheWholeWidth() throws Exception {
+      ordersGrid();
+      ResolvedRichTitle plain = layout(400, 0);
+      ResolvedRichTitle atBottom = layout(400, 60, ROW_2);
+      ResolvedRichTitle above = layout(400, 60, ROW_2 + 1);
+
+      assertEquals(400, right(at(atBottom, 1, 1)));
+      assertEquals(json(at(plain, 1, 0)), json(at(atBottom, 1, 0)));
+      assertEquals(json(at(plain, 1, 1)), json(at(atBottom, 1, 1)));
+      assertEquals(400 - 60, right(at(above, 1, 1)), "one pixel higher, it keeps the lead");
+      assertArrayEquals(plain.getRowHeights(), above.getRowHeights(), "row heights stay");
+   }
+
+   @Test
+   void aRowPushedDownByAWrappedRowAboveKeepsTheWholeWidth() {
+      col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.END);
+      row();
+      row();
+      text(0, 0, "Revenue by region and quarter", F10).setMaxLines(2);
+      text(1, 0, "Sales", F10);
+      text(1, 1, "Total 41,902", F10);
+
+      ResolvedRichTitle plain = layout(240, 0);
+      ResolvedRichTitle rt = layout(240, 80, RichTitleResolver.LEAD_HEIGHT);
+
+      assertEquals(ROW_2, at(plain, 1, 1).getY(), "premise: unwrapped, row 2 starts beside it");
+      assertEquals(2, at(rt, 0, 0).getLines().size(), "row 1 wraps beside the lead");
+      assertTrue(at(rt, 1, 1).getY() >= RichTitleResolver.LEAD_HEIGHT, "premise");
+      assertEquals(240, right(at(rt, 1, 1)), "row 2 now starts below the lead");
+   }
+
+   @Test
+   void aRowMovedUpByAHiddenCellAboveTakesTheLead() {
+      col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.END);
+      row();
+      row();
+      row();
+      text(0, 1, "Updated 9:40 AM", F20).setHideWhenNarrow(true);
+      text(1, 0, "Orders", F10);
+      text(1, 1, "Q3 2026", F10);
+      text(2, 1, "Total 41,902", F10);
+
+      ResolvedRichTitle rt = layout(200, 100, RichTitleResolver.LEAD_HEIGHT);
+
+      assertNull(at(rt, 0, 1), "row 1's only cell does not fit beside the lead");
+      assertEquals(0, at(rt, 1, 1).getY());
+      assertEquals(200 - 100, right(at(rt, 1, 1)), "the next row starts at the top instead");
+      assertEquals(ROW_2, at(rt, 2, 1).getY());
+      assertEquals(200 - 100, right(at(rt, 2, 1)), "and the one below it still starts beside it");
+   }
+
+   @Test
+   void aSecondRowBesideTheLeadHidesItsOwnMarkedCell() {
+      col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.END);
+      row();
+      row();
+      text(0, 0, "Orders", F10);
+      text(1, 0, "North 12,480", F10);
+      text(1, 1, "Total 41,902", F10).setHideWhenNarrow(true);
+
+      // North 12,480 60 + gap 16 + Total 41,902 60 fit in 260 - 100, not in 260 - 140
+      assertNotNull(at(layout(260, 100, RichTitleResolver.LEAD_HEIGHT), 1, 1));
+
+      ResolvedRichTitle rt = layout(260, 140, RichTitleResolver.LEAD_HEIGHT);
+
+      assertNull(at(rt, 1, 1));
+      assertTrue(rt.isShortened());
+      assertNotNull(at(layout(260, 140, ROW_2), 1, 1), "premise: kept when it starts below");
+   }
+
+   @Test
+   void theLeadComesOutOfTheLastFillColumnFirst() {
+      col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.END);
+      row();
+      row();
+      text(0, 0, "Region", F10);
+      text(0, 1, "Orders", F10);
+      text(0, 2, "Q3 2026", F10);
+      text(1, 0, "North", F10);
+      text(1, 1, "12,480", F10);
+      text(1, 2, "Total", F10);
+
+      // 400 less Q3 2026's 35 and two gaps: 166 and 167 for the fill columns
+      ResolvedRichTitle rt = layout(400, 60);
+
+      assertEquals(0, at(rt, 0, 0).getX());
+      assertEquals(166, at(rt, 0, 0).getWidth(), "the first fill column keeps its width");
+      assertEquals(at(rt, 1, 1).getX(), at(rt, 0, 1).getX(), "row 1's label stays over row 2's");
+      assertEquals(167 - 60, at(rt, 0, 1).getWidth(), "the last fill column gives the lead");
+      assertEquals(400 - 60, right(at(rt, 0, 2)));
+
+      // more than the last fill column has: the one before it gives the rest
+      ResolvedRichTitle wide = layout(400, 200);
+
+      assertEquals(166 - (200 - 167), at(wide, 0, 0).getWidth());
+      assertEquals(0, at(wide, 0, 1).getWidth());
+      assertEquals(400 - 200, right(at(wide, 0, 2)));
+      assertEquals(166, at(wide, 1, 0).getWidth(), "the row below keeps its columns");
+   }
+
+   @Test
+   void theResolverMeasuresTheReachFromTheLanesTop() {
+      ordersGrid();
+
+      ResolvedRichTitle flush = RichTitleResolver.resolve(
+         title, content, null, 400, 0, 0, false, 60, M);
+      // the title's padding puts row 2 at the lead's bottom
+      ResolvedRichTitle padded = RichTitleResolver.resolve(
+         title, content, new Insets(RichTitleResolver.LEAD_HEIGHT - ROW_2, 0, 0, 0),
+         400, 0, 0, false, 60, M);
+      // the lead ends above the content, but the way back centres on a tall first row
+      ResolvedRichTitle deep = RichTitleResolver.resolve(
+         title, content, new Insets(RichTitleResolver.LEAD_HEIGHT, 0, 0, 0),
+         400, 0, 0, false, 60, M);
+
+      assertEquals(400 - 60, right(at(flush, 1, 1)));
+      assertEquals(400, right(at(padded, 1, 1)));
+      assertEquals(400 - 60, right(at(padded, 0, 1)));
+      assertEquals(400 - 60, right(at(deep, 0, 1)));
+      assertEquals(400, right(at(deep, 1, 1)));
+   }
+
+   // the lead's height is the backdrop the viewer draws the way back on
+   @Test
+   void theLeadHeightIsTheWayBacksBackdrop() throws Exception {
+      String basedir = System.getProperty("basedir");
+      assertNotNull(basedir, "basedir system property is not set (it is set by Maven surefire)");
+      Path portal = Path.of(basedir).resolve("../web/projects/portal/src/app").normalize();
+      String scss = Files.readString(portal.resolve(
+         "vsobjects/objects/mini-toolbar/mini-toolbar.component.scss"));
+      String gui = Files.readString(portal.resolve("common/util/gui-tool.ts"));
+      Matcher backdrop = Pattern.compile(
+         "\\n\\.mini-toolbar--rich-lane \\.mini-toolbar-leading \\{[^}]*?\\n\\s*height:\\s*(\\d+)px;")
+         .matcher(scss.replace("\r\n", "\n"));
+      Matcher strip = Pattern.compile("MINI_TOOLBAR_HEIGHT_MODERN = (\\d+);").matcher(gui);
+
+      assertTrue(backdrop.find(), "the rich lane's backdrop rule");
+      assertEquals(RichTitleResolver.LEAD_HEIGHT, Integer.parseInt(backdrop.group(1)));
+      assertTrue(strip.find(), "the modern strip height");
+      assertEquals(RichTitleResolver.LEAD_HEIGHT, Integer.parseInt(strip.group(1)));
    }
 }

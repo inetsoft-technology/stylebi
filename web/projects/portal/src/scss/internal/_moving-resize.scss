@@ -36,8 +36,13 @@ $handle-mid: calc(50% - 4px);
 .force-show-toolbar.vs-object-parent-container + mini-toolbar > .mini-toolbar--rich-lane:not(.hidden-mini-toolbar),
 .vs-object-parent-container:not(.popup-showing):has(:focus-visible) + mini-toolbar > .mini-toolbar--rich-lane:not(.hidden-mini-toolbar),
 mini-toolbar:has(:focus-visible) > .mini-toolbar--rich-lane:not(.hidden-mini-toolbar) {
-  // with a row 1 lead, the revealed strip steps left of an info button
+  // with a lead, the revealed strip steps left of an info button
   padding-right: var(--mini-toolbar-reveal-shift, 0px);
+
+  // the states popover opens from the revealed strip's end, not the lane's
+  .mini-toolbar-states {
+    right: var(--mini-toolbar-reveal-shift, 0px);
+  }
 
   .mini-toolbar-container {
     opacity: 1;

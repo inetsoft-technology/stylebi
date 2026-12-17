@@ -626,7 +626,7 @@ public final class VSUtil {
       ChartVSAssemblyInfo chartInfo = (ChartVSAssemblyInfo) cinfo;
 
       if(chartInfo.isTitleVisible()) {
-         // the enlarged chart's own size: its title keeps the top row clear of the way back
+         // the enlarged chart's own size: its title keeps its rows clear of the way back
          boolean maxMode = !export && maxsize != null && maxsize.equals(chartInfo.getMaxSize());
          height -= maxMode ? chartInfo.getMaxModeTitleHeight() :
             chartInfo.getTitleHeight(drawnWidth, export);

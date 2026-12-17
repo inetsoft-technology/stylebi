@@ -886,7 +886,7 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
     * transparent and pointer-events: none too, so a lane-wide box adds no hit target over the plot.
     * A shrunk table's card is narrower than its design width; realWidth carries it.
     * On a rich lane the box ends left of an info button on row 1 that the pill would cover,
-    * unless row 1 keeps a lead clear for the marker: the box then stays whole, so the marker
+    * unless the title keeps a lead clear for the marker: the box then stays whole, so the marker
     * rests there, and only the revealed strip steps aside (getRevealShift).
     */
    public getAnchoredToolbarWidth(object: VSObjectModel): number {
@@ -896,7 +896,7 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
 
    /**
     * How far a rich lane's revealed strip steps left of the lane's end to clear a row 1 info
-    * button, when row 1 keeps a lead clear for the marker at rest; 0 otherwise.
+    * button, when the title keeps a lead clear for the marker at rest; 0 otherwise.
     */
    public getRevealShift(object: VSObjectModel): number {
       const box = this.getAnchoredBox(object);

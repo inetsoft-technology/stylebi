@@ -956,8 +956,8 @@ export class VSChart extends AbstractVSObject<VSChartModel>
    }
 
    /**
-    * The width the enlarged chart's rich title keeps clear at the right end of its top row: the
-    * strip in its lane draws the labelled way back there at rest. 0 without a rich title lane.
+    * The width the enlarged chart's rich title keeps clear at the right end of the rows beside the
+    * labelled way back, which the strip in its lane draws at rest. 0 without a rich title lane.
     */
    private getMaxModeLead(): number {
       if(!this.tipsInStrip || !this.model?.richTitle) {

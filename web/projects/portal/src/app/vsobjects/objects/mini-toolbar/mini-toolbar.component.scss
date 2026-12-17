@@ -220,12 +220,17 @@
   pointer-events: all;
 }
 
-// with a row 1 lead the box stays whole; the revealed strip steps left of a row 1 info button
+// with a lead the box stays whole; the revealed strip steps left of a row 1 info button
 // (the assembly-hover reveal is in _moving-resize.scss)
 .mini-toolbar--rich-lane:not(.hidden-mini-toolbar):hover,
 .mini-toolbar--rich-lane.mini-toolbar--pinned:not(.hidden-mini-toolbar),
 .mini-toolbar--rich-lane:not(.hidden-mini-toolbar):has(:focus-visible) {
   padding-right: var(--mini-toolbar-reveal-shift, 0px);
+
+  // the states popover opens from the revealed strip's end, not the lane's
+  .mini-toolbar-states {
+    right: var(--mini-toolbar-reveal-shift, 0px);
+  }
 }
 
 // Steps aside for the info button the pointer is over (set by MiniToolbar.watchStrip), against

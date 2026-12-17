@@ -30,6 +30,13 @@ import java.util.Map;
  * Resolves a rich title's run content and sizes its lane.
  */
 public final class RichTitleResolver {
+   /**
+    * How far below the lane's top a lead reaches: the height of the backdrop the viewer draws
+    * the way back to the dashboard on (.mini-toolbar--rich-lane .mini-toolbar-leading in
+    * mini-toolbar.component.scss, GuiTool.MINI_TOOLBAR_HEIGHT_MODERN).
+    */
+   public static final int LEAD_HEIGHT = 26;
+
    private RichTitleResolver() {
    }
 
@@ -160,16 +167,21 @@ public final class RichTitleResolver {
    }
 
    /**
-    * Sizes the lane around the content laid out with its top row clear of a lead.
-    * @param lead the width the top row keeps clear at its right end, 0 for none.
+    * Sizes the lane around the content laid out clear of a lead at the lane's top right.
+    * @param lead the width kept clear at the right end of every row that starts within
+    *             LEAD_HEIGHT of the lane's top, 0 for none.
     */
    public static ResolvedRichTitle resolve(RichTitle rt, Map<String, RunContent> content,
                                            Insets insets, int laneWidth, int minLaneHeight,
                                            int authorHeight, boolean dark, int lead,
                                            TextMeasurer m)
    {
-      ResolvedRichTitle resolved = RichTitleLayout.layout(rt, content, laneWidth, m, dark, lead);
       int top = insets == null ? 0 : insets.top;
+      // from the content's top, which a lane taller than its content only moves down; the
+      // first row always, since the way back centres on a first row taller than it
+      int reach = Math.max(1, LEAD_HEIGHT - top);
+      ResolvedRichTitle resolved =
+         RichTitleLayout.layout(rt, content, laneWidth, m, dark, lead, reach);
       int bottom = insets == null ? 0 : insets.bottom;
 
       if(authorHeight > 0) {

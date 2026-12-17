@@ -106,7 +106,8 @@ public final class ResolvedRichTitle implements Serializable {
    }
 
    /**
-    * @return the width the top row keeps clear at its right end, 0 for none.
+    * @return the width the rows beside the lane's top right keep clear at their right end,
+    *         0 for none.
     */
    @JsonInclude(JsonInclude.Include.NON_DEFAULT)
    public int getLead() {

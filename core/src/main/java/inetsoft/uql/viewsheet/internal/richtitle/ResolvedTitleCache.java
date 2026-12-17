@@ -28,7 +28,7 @@ import java.util.function.Supplier;
 public final class ResolvedTitleCache {
    /**
     * Gets the kept title for an equal key, or resolves and keeps one.
-    * @param lead the width the top row keeps clear at its right end, 0 for none.
+    * @param lead the width the rows beside the lane's top right keep clear, 0 for none.
     * @param resolve lays the title out on a miss.
     */
    public synchronized ResolvedRichTitle get(RichTitle rt, Map<String, RunContent> content,

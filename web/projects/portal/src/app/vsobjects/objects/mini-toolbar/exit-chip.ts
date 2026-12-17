@@ -23,15 +23,15 @@ export const EXIT_MAX_MODE_LABEL = "_#(js:Back to dashboard)";
 // the labelled chip on a rich lane (mini-toolbar.component.scss): 8 px body padding each side,
 // an 18 px icon, a 4 px gap, and the backdrop's 1 px border each side
 export const EXIT_CHIP_CHROME = 8 + 18 + 4 + 8 + 2;
-// between the end of the title's top row and the chip
+// between the end of a title row and the chip
 export const EXIT_CHIP_GAP = 8;
 // the chip text's size
-const EXIT_CHIP_FONT_SIZE = "12px";
+export const EXIT_CHIP_FONT_SIZE = "12px";
 
 /**
- * The width an enlarged chart's rich title keeps clear at the right end of its top row, where
- * the strip draws the labelled way back at rest: the chip as drawn, in the user's language and
- * the font it inherits, and a gap before it.
+ * The width an enlarged chart's rich title keeps clear at the right end of the rows beside the
+ * strip's labelled way back at rest: the chip as drawn, in the user's language and the font it
+ * inherits, and a gap before it.
  *
  * @param fontFamily the font family the chip text inherits.
  */
