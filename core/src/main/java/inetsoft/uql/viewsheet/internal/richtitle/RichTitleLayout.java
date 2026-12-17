@@ -51,6 +51,18 @@ public final class RichTitleLayout {
    public static ResolvedRichTitle layout(RichTitle rt, Map<String, RunContent> content,
                                           int width, TextMeasurer m, boolean dark)
    {
+      return layout(rt, content, width, m, dark, 0);
+   }
+
+   /**
+    * @param content the run content by run id; a run without content is skipped.
+    * @param dark true to take a box background tone's dark fill.
+    * @param lead the width kept clear at the right end of the top row, 0 for none. The top
+    *             row lays out and fits in the width less the lead; the rows below keep it all.
+    */
+   public static ResolvedRichTitle layout(RichTitle rt, Map<String, RunContent> content,
+                                          int width, TextMeasurer m, boolean dark, int lead)
+   {
       int nc = rt.getColumns().size();
       int nr = rt.getRows().size();
       List<Item> items = new ArrayList<>();
@@ -77,12 +89,19 @@ public final class RichTitleLayout {
 
       while(true) {
          int[] fillNeed = new int[nc];
+         // the top row's own fill content, which must fit beside the lead
+         int[] fillNeedTop = new int[nc];
+         int top = lead > 0 ? topRow(items) : -1;
          auto = new int[nc];
 
          for(Item item : items) {
             if(item.colSpan == 1) {
                if(rt.getColumns().get(item.col).getWidth() == TitleColumn.Width.FILL) {
                   fillNeed[item.col] = Math.max(fillNeed[item.col], item.contentW);
+
+                  if(item.row == top) {
+                     fillNeedTop[item.col] = Math.max(fillNeedTop[item.col], item.contentW);
+                  }
                }
                else {
                   auto[item.col] = Math.max(auto[item.col], item.contentW);
@@ -134,11 +153,13 @@ public final class RichTitleLayout {
 
          int count = 0;
          int need = 0;
+         int needTop = 0;
 
          for(int c = 0; c < nc; c++) {
             visible[c] = rt.getColumns().get(c).getWidth() == TitleColumn.Width.FILL ||
                auto[c] > 0;
             need += auto[c] + fillNeed[c];
+            needTop += auto[c] + fillNeedTop[c];
 
             if(visible[c]) {
                count++;
@@ -146,11 +167,21 @@ public final class RichTitleLayout {
          }
 
          need += COLUMN_GAP * Math.max(0, count - 1);
+         needTop += COLUMN_GAP * Math.max(0, count - 1);
          Item drop = null;
 
          if(need > width) {
             for(Item item : items) {
                if(item.hide) {
+                  drop = item;
+               }
+            }
+         }
+
+         // the top row hides its own marked cells to fit beside the lead
+         if(drop == null && top >= 0 && needTop > width - lead) {
+            for(Item item : items) {
+               if(item.hide && item.row == top) {
                   drop = item;
                }
             }
@@ -183,29 +214,15 @@ public final class RichTitleLayout {
          }
       }
 
-      int[] colW = new int[nc];
-      int room = Math.max(0, width - autoSum - COLUMN_GAP * Math.max(0, visibleCount - 1));
-
-      for(int c = 0; c < nc; c++) {
-         if(rt.getColumns().get(c).getWidth() == TitleColumn.Width.FILL) {
-            int each = room / fillCount;
-            colW[c] = c == lastFill ? room - each * (fillCount - 1) : each;
-         }
-         else {
-            colW[c] = auto[c];
-         }
-      }
-
-      int[] colX = new int[nc];
-      int x = 0;
-
-      for(int c = 0; c < nc; c++) {
-         colX[c] = x;
-
-         if(visible[c]) {
-            x += colW[c] + COLUMN_GAP;
-         }
-      }
+      int gaps = COLUMN_GAP * Math.max(0, visibleCount - 1);
+      int[] colW = columnWidths(rt, auto, Math.max(0, width - autoSum - gaps), fillCount,
+                                lastFill);
+      int[] colX = columnStarts(colW, visible);
+      int top = lead > 0 ? topRow(items) : -1;
+      // the top row's columns end short of the lead: its fill columns give up the width
+      int[] topW = top < 0 ? colW : columnWidths(
+         rt, auto, Math.max(0, width - lead - autoSum - gaps), fillCount, lastFill);
+      int[] topX = top < 0 ? colX : columnStarts(topW, visible);
 
       // before any cell wraps; wrapping never moves a baseline down
       for(Item item : items) {
@@ -213,6 +230,8 @@ public final class RichTitleLayout {
       }
 
       for(Item item : items) {
+         int[] cw = item.row == top ? topW : colW;
+         int[] cx = item.row == top ? topX : colX;
          int first = -1;
          int last = -1;
 
@@ -228,8 +247,8 @@ public final class RichTitleLayout {
             last = item.col + item.colSpan - 1;
          }
 
-         item.x = colX[first];
-         item.width = colX[last] + colW[last] - colX[first];
+         item.x = cx[first];
+         item.width = cx[last] + cw[last] - cx[first];
          int avail = item.width - item.l - item.r;
          List<Line> unwrapped = wrap(rt, items, item, avail, m);
          boolean blank = false;
@@ -284,7 +303,54 @@ public final class RichTitleLayout {
 
       ResolvedRichTitle resolved = new ResolvedRichTitle(width, colW, rowH, cells);
       resolved.setShortened(shortened);
+      resolved.setLead(top < 0 ? 0 : lead);
       return resolved;
+   }
+
+   // the first row that draws a cell, or -1 when none does
+   private static int topRow(List<Item> items) {
+      int top = -1;
+
+      for(Item item : items) {
+         top = top < 0 ? item.row : Math.min(top, item.row);
+      }
+
+      return top;
+   }
+
+   // the fill columns share the room; an auto column keeps its width
+   private static int[] columnWidths(RichTitle rt, int[] auto, int room, int fillCount,
+                                     int lastFill)
+   {
+      int nc = auto.length;
+      int[] colW = new int[nc];
+
+      for(int c = 0; c < nc; c++) {
+         if(rt.getColumns().get(c).getWidth() == TitleColumn.Width.FILL) {
+            int each = room / fillCount;
+            colW[c] = c == lastFill ? room - each * (fillCount - 1) : each;
+         }
+         else {
+            colW[c] = auto[c];
+         }
+      }
+
+      return colW;
+   }
+
+   private static int[] columnStarts(int[] colW, boolean[] visible) {
+      int[] colX = new int[colW.length];
+      int x = 0;
+
+      for(int c = 0; c < colW.length; c++) {
+         colX[c] = x;
+
+         if(visible[c]) {
+            x += colW[c] + COLUMN_GAP;
+         }
+      }
+
+      return colX;
    }
 
    private static Item measure(TitleCell cell, Map<String, RunContent> content, int nr,

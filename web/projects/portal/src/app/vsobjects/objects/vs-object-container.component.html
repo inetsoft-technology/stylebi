@@ -377,6 +377,7 @@
           [top]="getToolbarTop(vsObject, i)"
           [left]="getToolbarLeft(vsObject, i)"
           [width]="anchored ? getAnchoredToolbarWidth(vsObject) : corner ? getCornerToolbarWidth(vsObject) : getToolbarWidth(vsObject)"
+          [revealShift]="anchored ? getRevealShift(vsObject) : 0"
           [anchorInTitleLane]="anchored"
           [cornerKebab]="corner"
           [leadingItems]="getLeadingItems(vsObject)"

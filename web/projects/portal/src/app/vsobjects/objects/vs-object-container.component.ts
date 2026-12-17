@@ -66,6 +66,7 @@ import { infoButtonBoxes, richLaneToolbarWidth, richTitleContentLeft } from "./t
 import { PlaceholderDragElement } from "../../widget/placeholder-drag-element/placeholder-drag-element.component";
 import { MiniToolbar } from "./mini-toolbar/mini-toolbar.component";
 import { MiniToolbarLeadingItem } from "./mini-toolbar/mini-toolbar-leading-item";
+import { EXIT_MAX_MODE_LABEL } from "./mini-toolbar/exit-chip";
 import { AssemblyActionEvent } from "../../common/action/assembly-action-event";
 import {
    ActiveStateModel, clearState, clearStates, stateLabel
@@ -632,7 +633,7 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
          items.push({
             id: "exit-max-mode", icon: "contract-icon",
             tooltip: "_#(js:Back to dashboard) (Esc)",
-            label: "_#(js:Back to dashboard)",
+            label: EXIT_MAX_MODE_LABEL,
             actionId: VSObjectContainer.MAX_MODE_ACTIONS[object.objectType]
          });
       }
@@ -884,20 +885,37 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
     * auto absorbs to right-align. The host is pointer-events: none and .mini-toolbar-bottom is
     * transparent and pointer-events: none too, so a lane-wide box adds no hit target over the plot.
     * A shrunk table's card is narrower than its design width; realWidth carries it.
-    * On a rich lane the box ends left of an info button on row 1 that the pill would cover.
+    * On a rich lane the box ends left of an info button on row 1 that the pill would cover,
+    * unless row 1 keeps a lead clear for the marker: the box then stays whole, so the marker
+    * rests there, and only the revealed strip steps aside (getRevealShift).
     */
    public getAnchoredToolbarWidth(object: VSObjectModel): number {
+      const box = this.getAnchoredBox(object);
+      return box.lead ? box.lane : box.width;
+   }
+
+   /**
+    * How far a rich lane's revealed strip steps left of the lane's end to clear a row 1 info
+    * button, when row 1 keeps a lead clear for the marker at rest; 0 otherwise.
+    */
+   public getRevealShift(object: VSObjectModel): number {
+      const box = this.getAnchoredBox(object);
+      return box.lead ? box.lane - box.width : 0;
+   }
+
+   private getAnchoredBox(object: VSObjectModel): { lane: number, width: number, lead: boolean } {
       const inset = VSObjectContainer.getLaneInset(object);
       const lane = (object.realWidth || object.objectFormat.width) - inset.left - inset.right;
       const pill = this.pillWidths.get(object.absoluteName);
 
       if(pill > 0 && this.hasRichTitleLane(object)) {
          const chart = <VSChartModel> object;
-         return richLaneToolbarWidth(lane, pill, infoButtonBoxes(chart.richTitle),
-                                     richTitleContentLeft(chart.titleFormat));
+         const width = richLaneToolbarWidth(lane, pill, infoButtonBoxes(chart.richTitle),
+                                            richTitleContentLeft(chart.titleFormat));
+         return { lane, width, lead: chart.richTitle.lead > 0 };
       }
 
-      return lane;
+      return { lane, width: lane, lead: false };
    }
 
    // the measured width of a rich lane's pill

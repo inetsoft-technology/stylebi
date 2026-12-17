@@ -17,6 +17,8 @@
  */
 package inetsoft.uql.viewsheet.internal.richtitle;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.io.Serializable;
 import java.util.List;
 
@@ -103,6 +105,18 @@ public final class ResolvedRichTitle implements Serializable {
       this.shortened = shortened;
    }
 
+   /**
+    * @return the width the top row keeps clear at its right end, 0 for none.
+    */
+   @JsonInclude(JsonInclude.Include.NON_DEFAULT)
+   public int getLead() {
+      return lead;
+   }
+
+   public void setLead(int lead) {
+      this.lead = lead;
+   }
+
    private final int width;
    private final int[] columnWidths;
    private final int[] rowHeights;
@@ -111,4 +125,5 @@ public final class ResolvedRichTitle implements Serializable {
    private int laneHeight;
    private int offsetY;
    private boolean shortened;
+   private int lead;
 }

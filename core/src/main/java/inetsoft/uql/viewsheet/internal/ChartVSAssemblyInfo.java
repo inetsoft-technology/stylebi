@@ -2171,6 +2171,10 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       if(maxSize != null) {
          writer.print(" maxSizeWidth=\"" + maxSize.width + "\"");
          writer.print(" maxSizeHeight=\"" + maxSize.height + "\"");
+
+         if(maxModeLead > 0) {
+            writer.print(" maxModeLead=\"" + maxModeLead + "\"");
+         }
       }
    }
 
@@ -2216,6 +2220,8 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
 
       if(maxSizeWidth != null && maxSizeHeight != null) {
          maxSize = new Dimension(Integer.parseInt(maxSizeWidth), Integer.parseInt(maxSizeHeight));
+         String lead = Tool.getAttribute(element, "maxModeLead");
+         maxModeLead = lead == null ? 0 : Integer.parseInt(lead);
       }
    }
 
@@ -2652,6 +2658,11 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
 
       if(!Tool.equals(maxSize, ninfo.maxSize)) {
          maxSize = ninfo.maxSize;
+         result = true;
+      }
+
+      if(maxModeLead != ninfo.maxModeLead) {
+         maxModeLead = ninfo.maxModeLead;
          result = true;
       }
 
@@ -3519,6 +3530,23 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    }
 
    /**
+    * Get the width the rich title's top row keeps clear at its right end while the chart is
+    * enlarged, where the viewer draws the way back to the dashboard.
+    * @return the width in pixels, or 0 when the chart is not enlarged or nothing is drawn there.
+    */
+   public int getMaxModeLead() {
+      return maxSize == null ? 0 : maxModeLead;
+   }
+
+   /**
+    * Set the width the rich title's top row keeps clear while the chart is enlarged.
+    * @param lead the width in pixels, 0 for none.
+    */
+   public void setMaxModeLead(int lead) {
+      this.maxModeLead = Math.max(0, lead);
+   }
+
+   /**
     * @return the z-index value when in max mode
     */
    public int getMaxModeZIndex() {
@@ -3668,6 +3696,20 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     * @return the resolved title, or null unless the rich title is active.
     */
    public ResolvedRichTitle resolveRichTitle(int laneWidth, boolean dark, boolean export) {
+      return resolveRichTitle(laneWidth, dark, export, 0);
+   }
+
+   /**
+    * Resolve the rich title at a given lane width with its top row clear of a lead.
+    * @param laneWidth the width of the lane's content box.
+    * @param dark true to resolve tones for a dark chart.
+    * @param export true to leave out the info symbols, as an export draws it.
+    * @param lead the width the top row keeps clear at its right end, 0 for none.
+    * @return the resolved title, or null unless the rich title is active.
+    */
+   public ResolvedRichTitle resolveRichTitle(int laneWidth, boolean dark, boolean export,
+                                             int lead)
+   {
       if(!isRichTitleActive()) {
          return null;
       }
@@ -3687,9 +3729,26 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       }
 
       return richTitleCache.get(
-         rt, content, insets, laneWidth, minHeight, author, dark,
+         rt, content, insets, laneWidth, minHeight, author, dark, lead,
          () -> RichTitleResolver.resolve(rt, content, insets, laneWidth, minHeight, author,
-                                         dark, TextMeasurer.common()));
+                                         dark, lead, TextMeasurer.common()));
+   }
+
+   /**
+    * Resolve the rich title an enlarged chart draws: at the lane of its max size, its top row
+    * clear of the viewer's way back to the dashboard.
+    * @return the resolved title, or null unless the chart is enlarged and its rich title is
+    *         active.
+    */
+   public ResolvedRichTitle resolveMaxModeRichTitle() {
+      Dimension size = maxSize;
+
+      if(size == null) {
+         return null;
+      }
+
+      return resolveRichTitle(getRichTitleLaneWidth(size.width), VizContext.of(this).dark, false,
+                              getMaxModeLead());
    }
 
    /**
@@ -3708,12 +3767,27 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     * @return the height of the rich title lane at that width, or the title height.
     */
    public int getTitleHeight(int objectWidth, boolean export) {
+      return getTitleHeight(objectWidth, export, 0);
+   }
+
+   private int getTitleHeight(int objectWidth, boolean export, int lead) {
       if(isRichTitleActive() && !isUserTitleHeight()) {
          return resolveRichTitle(getRichTitleLaneWidth(objectWidth),
-                                 VizContext.of(this).dark, export).getLaneHeight();
+                                 VizContext.of(this).dark, export, lead).getLaneHeight();
       }
 
       return getTitleHeight();
+   }
+
+   /**
+    * Get the title height of an enlarged chart, its rich title's top row clear of the viewer's
+    * way back to the dashboard.
+    * @return the height of the rich title lane at the max size, or the title height.
+    */
+   public int getMaxModeTitleHeight() {
+      Dimension size = maxSize;
+      return size == null ? getTitleHeight() :
+         getTitleHeight(size.width, false, getMaxModeLead());
    }
 
    /**
@@ -4710,6 +4784,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    }
 
    private Dimension maxSize = null;
+   private int maxModeLead = 0;
    private int maxModeZIndex = -1;
    private VSSelection bselection = null;
    private VSSelection zselection = null;

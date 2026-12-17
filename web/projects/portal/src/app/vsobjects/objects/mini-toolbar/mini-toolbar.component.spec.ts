@@ -63,13 +63,14 @@ class RichLaneHostComponent {
    imports: [MiniToolbar],
    template: `
       <mini-toolbar [anchorInTitleLane]="true" [richTitleLane]="richTitleLane" [width]="200"
-         [actions]="actions" [leadingItems]="leadingItems"
+         [actions]="actions" [leadingItems]="leadingItems" [revealShift]="revealShift"
          (pillWidthChange)="widths.push($event)"></mini-toolbar>
    `
 })
 class PillHostComponent {
    richTitleLane = true;
    leadingItems: any[] = [];
+   revealShift = 0;
    actions: any = { showingActions: [new AssemblyActionGroup([makeAction("chart show-data")])] };
    widths: number[] = [];
 }
@@ -546,6 +547,25 @@ describe("MiniToolbar kebab split (Step 8)", () => {
 
          expect(fixture.nativeElement.querySelector(".mini-toolbar-container")).not.toBeNull();
          expect(observed).toEqual([]);
+      });
+
+      it("hands the revealed strip's step aside to its styles, and nothing without one", () => {
+         const fixture = pillHost(true);
+         const host: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar");
+
+         expect(host.style.getPropertyValue("--mini-toolbar-reveal-shift")).toBe("");
+         expect(host.getAttribute("style")).not.toContain("reveal-shift");
+
+         fixture.componentInstance.revealShift = 120;
+         fixture.detectChanges();
+         expect(host.style.getPropertyValue("--mini-toolbar-reveal-shift")).toBe("120px");
+         // the box stays the width it is given
+         expect(host.style.width).toBe("200px");
+
+         fixture.componentInstance.revealShift = 0;
+         fixture.detectChanges();
+         expect(host.style.getPropertyValue("--mini-toolbar-reveal-shift")).toBe("");
+         fixture.destroy();
       });
    });
 

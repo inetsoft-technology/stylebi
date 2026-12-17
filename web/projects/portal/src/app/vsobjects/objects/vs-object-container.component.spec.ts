@@ -20,6 +20,7 @@ import { AssemblyActionEvent } from "../../common/action/assembly-action-event";
 import { DateTipHelper } from "./data-tip/date-tip-helper";
 import { makeComponent, makeDataTipService, makeObjectFormat, makeVSObject, makeVsInfo }
    from "./vs-object-container.component.test-helpers";
+import { EXIT_MAX_MODE_LABEL } from "./mini-toolbar/exit-chip";
 
 // Bug #76461 / #76458: a max-mode (enlarged) assembly and a different assembly's active
 // Data Tip popup both received the identical +99999 z-index boost from
@@ -489,6 +490,47 @@ describe("VSObjectContainer corner kebab", () => {
          const plainComp = viewerComponent(plain);
          plainComp.setPillWidth(plain, 60);
          expect(plainComp.getAnchoredToolbarWidth(plain)).toBe(lane);
+         expect(comp.getRevealShift(obj)).toBe(0);
+         expect(plainComp.getRevealShift(plain)).toBe(0);
+      });
+
+      // an enlarged chart's row 1 keeps a lead clear for the way back at the lane's end
+      it("keeps the whole lane at rest when row 1 keeps a lead, and steps aside only revealed", () => {
+         const infoRun = {
+            text: "", x: 10, top: 5, width: 14, height: 14, ascent: 11, cssFont: "", color: "",
+            kind: "symbol", path: "M0 0", tooltip: "About revenue"
+         };
+         const richTitle = (runs: any[]) => ({
+            offsetY: 0, rowHeights: [24], lead: 150,
+            cells: [{ row: 0, x: 150, y: 0,
+                      lines: [{ x: 50, top: 0, width: 80, height: 24, runs }] }]
+         });
+         const titleFormat = { height: 30, padding: { top: 0, left: 6, bottom: 0, right: 0 },
+                               border: { left: "1px solid #000" } };
+         const obj = richChart({ titleFormat, richTitle: richTitle([infoRun]), maxMode: true });
+         const comp = viewerComponent(obj);
+         const lane = 400 - 10 - 6;
+
+         // the marker, the gap and the pill (150) cover the button at 7 + 150 + 50 + 5
+         comp.setPillWidth(obj, 150);
+
+         expect(comp.getAnchoredToolbarWidth(obj)).toBe(lane);
+         expect(comp.getRevealShift(obj)).toBe(lane - (7 + 205 - 4));
+
+         // a row 1 clear of the pill: nothing to step aside for
+         const clear = richChart({ titleFormat, richTitle: richTitle([]), maxMode: true });
+         const clearComp = viewerComponent(clear);
+         clearComp.setPillWidth(clear, 150);
+         expect(clearComp.getAnchoredToolbarWidth(clear)).toBe(lane);
+         expect(clearComp.getRevealShift(clear)).toBe(0);
+      });
+
+      it("labels the way back with the text the lead is measured from", () => {
+         const obj = richChart({ maxMode: true, enabled: true });
+         const comp = viewerComponent(obj);
+         const exit = comp.getLeadingItems(obj).find(item => item.id === "exit-max-mode");
+
+         expect(exit.label).toBe(EXIT_MAX_MODE_LABEL);
       });
    });
 

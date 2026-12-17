@@ -815,14 +815,14 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
             objectFormat.setzIndex(info.getMaxModeZIndex());
             model.maxMode = true;
 
-            // the enlarged chart draws a wider lane
+            // the enlarged chart draws a wider lane, its top row clear of the way back
             if(model.richTitle != null) {
-               model.richTitle = info.resolveRichTitle(info.getRichTitleLaneWidth(maxSize.width));
+               model.richTitle = info.resolveMaxModeRichTitle();
                model.richTitleSpoken = info.getSpokenTitle();
                model.titleFormat.setPositions(
                   new Point(0, 0),
                   new Dimension((int) model.titleFormat.getWidth(),
-                                info.getTitleHeight(maxSize.width)));
+                                info.getMaxModeTitleHeight()));
             }
          }
 

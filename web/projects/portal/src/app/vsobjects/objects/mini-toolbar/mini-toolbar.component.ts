@@ -89,6 +89,8 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
    statesOpen: boolean = false;
    // Set by the host when the title lane holds a rich title, so the kebab stays in the hover strip.
    @Input() richTitleLane: boolean = false;
+   // How far a rich lane's revealed strip steps left of the lane's end; the box is whole at rest
+   @Input() revealShift: number = 0;
    // A rich lane's revealed strip width: the state marker, the gap and the pill, measured as laid
    // out; all are laid out at rest, so this is their width on reveal
    @Output() pillWidthChange = new EventEmitter<number>();

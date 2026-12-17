@@ -54,7 +54,8 @@ public class VSChartMaxModeService extends VSChartControllerService<VSChartEvent
                             CommandDispatcher dispatcher) throws Exception
    {
       processEvent(runtimeId, event, principal, linkUri, dispatcher,
-                   chartState -> toggleMaxMode(chartState, event.getMaxSize()));
+                   chartState -> toggleMaxMode(chartState, event.getMaxSize(),
+                                               event.getMaxModeLead()));
       getViewsheetEngine().flushRuntimeSheet(runtimeId);
 
       return null;
@@ -64,14 +65,16 @@ public class VSChartMaxModeService extends VSChartControllerService<VSChartEvent
     * Sets max mode enabled or disabled on this chart
     *
     * @param maxSize The size of the chart in max mode or null
+    * @param lead the width the rich title's top row keeps clear in max mode
     *
     * @return the hint to reset view if this value is changed
     */
-   private int toggleMaxMode(VSChartStateInfo chartState, Dimension maxSize) {
+   private int toggleMaxMode(VSChartStateInfo chartState, Dimension maxSize, int lead) {
       final ChartVSAssemblyInfo info = chartState.getChartAssemblyInfo();
       RuntimeViewsheet runtimeViewsheet = chartState.getRuntimeViewsheet();
       boolean isBinding = runtimeViewsheet.isBinding();
       info.setMaxSize(maxSize);
+      info.setMaxModeLead(maxSize == null ? 0 : lead);
       chartState.getViewsheet().setMaxMode(maxSize != null);
 
       Viewsheet viewsheet = chartState.getViewsheet();

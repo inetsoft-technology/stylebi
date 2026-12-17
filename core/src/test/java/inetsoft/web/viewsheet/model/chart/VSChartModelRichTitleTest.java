@@ -33,6 +33,9 @@ import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedCell;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedLine;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFixtures;
 import inetsoft.uql.viewsheet.internal.richtitle.TextRun;
@@ -41,15 +44,20 @@ import inetsoft.uql.viewsheet.internal.richtitle.TitleColumn;
 import inetsoft.uql.viewsheet.internal.richtitle.TitleRow;
 import inetsoft.uql.viewsheet.internal.VSUtil;
 import inetsoft.report.internal.Common;
+import inetsoft.util.Tool;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.w3c.dom.Element;
 
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Insets;
+import java.io.PrintWriter;
+import java.io.StringReader;
+import java.io.StringWriter;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -252,6 +260,170 @@ class VSChartModelRichTitleTest {
          Common.getLineWidth(borders.bottom);
       Dimension plot = VSUtil.getContentSize(assembly, info.getMaxSize());
       assertEquals((int) (262 - lines - model.getTitleFormat().getHeight()), plot.height);
+   }
+
+   @Test
+   void maxModeKeepsTheTopRowClearOfTheLead() throws Exception {
+      ChartVSAssembly assembly = assembly(VizMark.MODERN_LIGHT, true, true);
+      ChartVSAssemblyInfo info = sized(assembly);
+      info.setMaxSize(new Dimension(1049, 262));
+      info.setMaxModeLead(150);
+      int lane = 1049 - 20 - 16;
+
+      VSChartModel model = createModel(assembly);
+      ResolvedRichTitle title = model.getRichTitle();
+
+      assertEquals(lane, title.getWidth());
+      assertEquals(150, title.getLead());
+      assertEquals(150, new ObjectMapper().valueToTree(model).get("richTitle").get("lead").asInt());
+
+      for(ResolvedCell cell : title.getCells()) {
+         if(cell.getRow() == 0) {
+            assertTrue(right(cell) <= lane - 150, "row 1 ends before the lead");
+         }
+      }
+
+      assertEquals(lane - 150, right(cell(title, 0, 1)), "Q3 2026 ends where the lead starts");
+      assertEquals(lane, right(cell(title, 1, 1)), "Target $4.50M keeps the lane's end");
+   }
+
+   @Test
+   void aTopRowWrappedBesideTheLeadGrowsTheBandAndThePlotFollows() throws Exception {
+      ChartVSAssembly assembly = wrapping(300);
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
+      info.setMaxSize(new Dimension(1049, 262));
+      double flat = createModel(assembly).getTitleFormat().getHeight();
+      info.setMaxModeLead(info.getRichTitleLaneWidth(1049) - 200);
+
+      VSChartModel model = createModel(assembly);
+
+      assertTrue(model.getTitleFormat().getHeight() > flat, "the top row wraps beside the lead");
+      assertEquals(model.getRichTitle().getLaneHeight(), model.getTitleFormat().getHeight(), 0);
+      assertEquals(info.getMaxModeTitleHeight(), model.getTitleFormat().getHeight(), 0);
+
+      Insets borders = info.getFormat() == null ? null : info.getFormat().getBorders();
+      float lines = borders == null ? 0 : Common.getLineWidth(borders.top) +
+         Common.getLineWidth(borders.bottom);
+      Dimension plot = VSUtil.getContentSize(assembly, info.getMaxSize());
+      assertEquals((int) (262 - lines - model.getTitleFormat().getHeight()), plot.height);
+   }
+
+   @Test
+   void theLeadStaysOutOfEveryOtherPath() throws Exception {
+      ChartVSAssembly assembly = wrapping(300);
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
+      Dimension max = new Dimension(1049, 262);
+      info.setMaxSize(max);
+      int stored = info.getTitleHeight();
+      int atWidth = info.getTitleHeight(1049);
+      int export = info.getExportTitleHeight();
+      int exportAtMax = info.getTitleHeight(1049, true);
+      Dimension plot = VSUtil.getContentSize(assembly, null);
+      Dimension exportPlot = VSUtil.getContentSize(assembly, max, true);
+      Dimension other = VSUtil.getContentSize(assembly, new Dimension(1049, 400));
+      String pixelModel = json(model(assembly));
+
+      info.setMaxModeLead(info.getRichTitleLaneWidth(1049) - 200);
+
+      assertNotEquals(atWidth, info.getMaxModeTitleHeight(), "premise: the lead wraps row 1");
+      assertEquals(stored, info.getTitleHeight());
+      assertEquals(atWidth, info.getTitleHeight(1049));
+      assertEquals(export, info.getExportTitleHeight());
+      assertEquals(exportAtMax, info.getTitleHeight(1049, true));
+      assertEquals(plot, VSUtil.getContentSize(assembly, null));
+      assertEquals(exportPlot, VSUtil.getContentSize(assembly, max, true));
+      assertEquals(other, VSUtil.getContentSize(assembly, new Dimension(1049, 400)));
+      assertEquals(pixelModel, json(model(assembly)), "the chart drawn at its own size");
+   }
+
+   @Test
+   void outOfMaxModeTheLeadIsIgnored() throws Exception {
+      ChartVSAssembly assembly = assembly(VizMark.MODERN_LIGHT, true, true);
+      ChartVSAssemblyInfo info = sized(assembly);
+      String before = json(createModel(assembly));
+
+      info.setMaxModeLead(150);
+
+      assertEquals(0, info.getMaxModeLead());
+      assertEquals(before, json(createModel(assembly)));
+      assertFalse(new ObjectMapper().valueToTree(createModel(assembly)).get("richTitle")
+                     .has("lead"));
+
+      info.setMaxSize(new Dimension(1049, 262));
+      info.setMaxModeLead(0);
+      assertFalse(new ObjectMapper().valueToTree(createModel(assembly)).get("richTitle")
+                     .has("lead"), "an enlarged chart with no lead writes none");
+   }
+
+   @Test
+   void withoutARichTitleTheLeadChangesNothing() throws Exception {
+      for(ChartVSAssembly assembly : new ChartVSAssembly[] {
+         assembly(VizMark.MODERN_LIGHT, true, false), assembly(null, true, true) })
+      {
+         ChartVSAssemblyInfo info = sized(assembly);
+         info.setMaxSize(new Dimension(1049, 262));
+         String before = json(createModel(assembly));
+         Dimension plot = VSUtil.getContentSize(assembly, info.getMaxSize());
+
+         info.setMaxModeLead(150);
+
+         assertNull(createModel(assembly).getRichTitle());
+         assertEquals(info.getTitleHeight(), info.getMaxModeTitleHeight());
+         assertEquals(before, json(createModel(assembly)));
+         assertEquals(plot, VSUtil.getContentSize(assembly, info.getMaxSize()));
+      }
+   }
+
+   @Test
+   void theLeadTravelsWithTheMaxSize() throws Exception {
+      ChartVSAssembly assembly = assembly(VizMark.MODERN_LIGHT, true, true);
+      ChartVSAssemblyInfo info = sized(assembly);
+      info.setMaxSize(new Dimension(1049, 262));
+      info.setMaxModeLead(150);
+
+      ChartVSAssemblyInfo copy = new ChartVSAssemblyInfo();
+      copy.parseXML(xml(info));
+      assertEquals(new Dimension(1049, 262), copy.getMaxSize());
+      assertEquals(150, copy.getMaxModeLead());
+      assertEquals(150, ((ChartVSAssemblyInfo) info.clone()).getMaxModeLead());
+
+      info.setMaxSize(null);
+      assertFalse(writeXml(info).contains("maxModeLead"), "no max size, no lead");
+   }
+
+   private static String writeXml(ChartVSAssemblyInfo info) {
+      StringWriter out = new StringWriter();
+      PrintWriter writer = new PrintWriter(out);
+      info.writeXML(writer);
+      writer.flush();
+      return out.toString();
+   }
+
+   private static Element xml(ChartVSAssemblyInfo info) throws Exception {
+      return Tool.parseXML(new StringReader(writeXml(info))).getDocumentElement();
+   }
+
+   private static String json(VSChartModel model) throws Exception {
+      return new ObjectMapper().writeValueAsString(model.getRichTitle()) + "|" +
+         model.getTitleFormat().getHeight();
+   }
+
+   private static ResolvedCell cell(ResolvedRichTitle title, int row, int col) {
+      return title.getCells().stream().filter(c -> c.getRow() == row && c.getCol() == col)
+         .findFirst().orElseThrow();
+   }
+
+   // the right edge of the cell's widest drawn line, in the content box
+   private static int right(ResolvedCell cell) {
+      int right = 0;
+
+      for(ResolvedLine line : cell.getLines()) {
+         if(!line.getRuns().isEmpty()) {
+            right = Math.max(right, cell.getX() + line.getX() + line.getWidth());
+         }
+      }
+
+      return right;
    }
 
    private static ChartVSAssembly wrapping(int pixelWidth) throws Exception {

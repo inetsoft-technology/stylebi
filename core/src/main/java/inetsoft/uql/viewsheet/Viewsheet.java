@@ -826,6 +826,7 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
          {
             if(ocinfo.getMaxSize() != null) {
                ncinfo.setMaxSize(ocinfo.getMaxSize());
+               ncinfo.setMaxModeLead(ocinfo.getMaxModeLead());
                ncinfo.setMaxModeZIndex(ocinfo.getMaxModeZIndex());
             }
          }

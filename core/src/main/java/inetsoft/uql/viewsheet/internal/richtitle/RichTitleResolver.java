@@ -156,7 +156,19 @@ public final class RichTitleResolver {
                                            Insets insets, int laneWidth, int minLaneHeight,
                                            int authorHeight, boolean dark, TextMeasurer m)
    {
-      ResolvedRichTitle resolved = RichTitleLayout.layout(rt, content, laneWidth, m, dark);
+      return resolve(rt, content, insets, laneWidth, minLaneHeight, authorHeight, dark, 0, m);
+   }
+
+   /**
+    * Sizes the lane around the content laid out with its top row clear of a lead.
+    * @param lead the width the top row keeps clear at its right end, 0 for none.
+    */
+   public static ResolvedRichTitle resolve(RichTitle rt, Map<String, RunContent> content,
+                                           Insets insets, int laneWidth, int minLaneHeight,
+                                           int authorHeight, boolean dark, int lead,
+                                           TextMeasurer m)
+   {
+      ResolvedRichTitle resolved = RichTitleLayout.layout(rt, content, laneWidth, m, dark, lead);
       int top = insets == null ? 0 : insets.top;
       int bottom = insets == null ? 0 : insets.bottom;
 

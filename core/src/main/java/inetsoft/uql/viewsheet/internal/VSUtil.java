@@ -623,8 +623,13 @@ public final class VSUtil {
          height -= Common.getLineWidth(borders.bottom);
       }
 
-      if(((ChartVSAssemblyInfo) cinfo).isTitleVisible()) {
-         height -= ((ChartVSAssemblyInfo) cinfo).getTitleHeight(drawnWidth, export);
+      ChartVSAssemblyInfo chartInfo = (ChartVSAssemblyInfo) cinfo;
+
+      if(chartInfo.isTitleVisible()) {
+         // the enlarged chart's own size: its title keeps the top row clear of the way back
+         boolean maxMode = !export && maxsize != null && maxsize.equals(chartInfo.getMaxSize());
+         height -= maxMode ? chartInfo.getMaxModeTitleHeight() :
+            chartInfo.getTitleHeight(drawnWidth, export);
       }
 
       // an export draws the info footnote under the plot

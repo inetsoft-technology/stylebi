@@ -28,14 +28,16 @@ import java.util.function.Supplier;
 public final class ResolvedTitleCache {
    /**
     * Gets the kept title for an equal key, or resolves and keeps one.
+    * @param lead the width the top row keeps clear at its right end, 0 for none.
     * @param resolve lays the title out on a miss.
     */
    public synchronized ResolvedRichTitle get(RichTitle rt, Map<String, RunContent> content,
                                              Insets insets, int laneWidth, int minLaneHeight,
-                                             int authorHeight, boolean dark,
+                                             int authorHeight, boolean dark, int lead,
                                              Supplier<ResolvedRichTitle> resolve)
    {
-      Key probe = new Key(rt, content, insets, laneWidth, minLaneHeight, authorHeight, dark);
+      Key probe = new Key(rt, content, insets, laneWidth, minLaneHeight, authorHeight, dark,
+                          lead);
       ResolvedRichTitle kept = entries.get(probe);
 
       if(kept != null) {
@@ -45,7 +47,7 @@ public final class ResolvedTitleCache {
       ResolvedRichTitle result = resolve.get();
       entries.put(new Key(rt.clone(), new HashMap<>(content),
                           insets == null ? null : (Insets) insets.clone(), laneWidth,
-                          minLaneHeight, authorHeight, dark),
+                          minLaneHeight, authorHeight, dark, lead),
                   result);
       return result;
    }
@@ -62,7 +64,8 @@ public final class ResolvedTitleCache {
       };
 
    private record Key(RichTitle rt, Map<String, RunContent> content, Insets insets,
-                       int laneWidth, int minLaneHeight, int authorHeight, boolean dark)
+                       int laneWidth, int minLaneHeight, int authorHeight, boolean dark,
+                       int lead)
    {
    }
 }

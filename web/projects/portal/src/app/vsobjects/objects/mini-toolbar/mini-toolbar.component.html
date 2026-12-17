@@ -25,7 +25,8 @@
   [style.top.px]="topY"
   [style.left.px]="leftPx"
   [style.z-index]="zIndex"
-  [style.width.px]="anchorInTitleLane || cornerKebab ? width : null">
+  [style.width.px]="anchorInTitleLane || cornerKebab ? width : null"
+  [style.--mini-toolbar-reveal-shift]="revealShift > 0 ? revealShift + 'px' : null">
   @if (shownLeadingItems.length > 0) {
     <!-- State icons left of the strip. A sibling of the container, not inside it: the anchored
          container is transparent until hover, and these stay visible. -->

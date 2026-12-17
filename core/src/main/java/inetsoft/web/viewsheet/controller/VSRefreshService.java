@@ -351,6 +351,7 @@ public class VSRefreshService {
 
          String maxModeChart = null;
          Dimension maxModeSize = null;
+         int maxModeLead = 0;
 
          if(resizing) {
             for(Assembly assembly : box.get().getViewsheet().getAssemblies(true)) {
@@ -359,6 +360,7 @@ public class VSRefreshService {
 
                   if(maxModeSize != null) {
                      maxModeChart = assembly.getAbsoluteName();
+                     maxModeLead = ((ChartVSAssemblyInfo) assembly.getInfo()).getMaxModeLead();
                      break;
                   }
                }
@@ -375,8 +377,10 @@ public class VSRefreshService {
          }
 
          if(maxModeChart != null) {
-            ((ChartVSAssemblyInfo) box.get().getViewsheet().getAssembly(maxModeChart).getInfo())
-               .setMaxSize(maxModeSize);
+            ChartVSAssemblyInfo maxModeInfo = (ChartVSAssemblyInfo)
+               box.get().getViewsheet().getAssembly(maxModeChart).getInfo();
+            maxModeInfo.setMaxSize(maxModeSize);
+            maxModeInfo.setMaxModeLead(maxModeLead);
          }
 
          // refresh the current bookmark info when other user changed the current

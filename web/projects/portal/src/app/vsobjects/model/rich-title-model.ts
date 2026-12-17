@@ -80,5 +80,7 @@ export interface RichTitleModel {
    offsetY: number;
    // true when the title draws less than its whole text
    shortened?: boolean;
+   // the width the top row keeps clear at its right end; absent for none
+   lead?: number;
    cells: RichTitleCellModel[];
 }

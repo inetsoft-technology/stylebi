@@ -1212,6 +1212,32 @@ describe("MiniToolbar rendered - rich title lane strip", () => {
       expect(styleText).toMatch(new RegExp(chip + "background:\\s*transparent"));
    });
 
+   // an enlarged chart's row 1 keeps a lead for the way back, so the box stays whole at rest
+   it("steps only the revealed strip aside by the shift it is given", async () => {
+      const { fixture } = await renderRichLane(false, { revealShift: 120, pinned: true });
+      const host: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar");
+      const styleText = Array.from(document.querySelectorAll("style"))
+         .map(s => s.textContent)
+         .join("\n");
+      const reveal = (state: string) => new RegExp(
+         "\\.mini-toolbar--rich-lane[^{}]*" + state +
+         "[^{}]*\\{\\s*padding-right:\\s*var\\(--mini-toolbar-reveal-shift,\\s*0px\\)");
+
+      expect(host.style.getPropertyValue("--mini-toolbar-reveal-shift")).toBe("120px");
+      expect(host.style.width).toBe("100px");
+      expect(styleText).toMatch(reveal(":hover"));
+      expect(styleText).toMatch(reveal("\\.mini-toolbar--pinned"));
+      expect(styleText).toMatch(reveal(":has\\(:focus-visible\\)"));
+   });
+
+   it("a strip with no shift carries none", async () => {
+      const { fixture } = await renderRichLane(false, { pinned: true });
+      const host: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar");
+
+      expect(host.style.getPropertyValue("--mini-toolbar-reveal-shift")).toBe("");
+      expect(host.getAttribute("style")).not.toContain("reveal-shift");
+   });
+
    it("pinned: reveals the pill and takes its clicks", async () => {
       const { fixture } = await renderRichLane(false, { pinned: true });
       const host: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar");

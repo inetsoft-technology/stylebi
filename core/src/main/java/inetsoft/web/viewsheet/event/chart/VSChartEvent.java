@@ -68,8 +68,23 @@ public class VSChartEvent implements Serializable {
       this.viewportHeight = viewportHeight;
    }
 
+   /**
+    * Gets the width an enlarged chart's rich title keeps clear at the right end of its top
+    * row, for the way back to the dashboard the viewer draws there. Sent only to enlarge.
+    *
+    * @return the width in pixels, 0 for none.
+    */
+   public int getMaxModeLead() {
+      return maxModeLead;
+   }
+
+   public void setMaxModeLead(int maxModeLead) {
+      this.maxModeLead = maxModeLead;
+   }
+
    private String chartName;
    private Dimension maxSize;
    private int viewportWidth = 0;
    private int viewportHeight = 0;
+   private int maxModeLead = 0;
 }
