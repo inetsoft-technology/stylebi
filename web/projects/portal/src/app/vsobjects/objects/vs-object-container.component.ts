@@ -823,18 +823,20 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
 
    public getToolbarTop(object: VSObjectModel, i: number): number {
       if(this.isCornerKebab(object)) {
-         // A hidden title keeps its configured lane height. Centre the kebab in that lane, so it
-         // sits at the same height as the strip of the same chart with its title shown. With no
-         // configured height it falls back to the corner inset.
+         // Where the strip of the same assembly with its title shown would sit: centred in the
+         // title lane (a hidden title keeps its configured height), from the card inset. A chart's
+         // top label room is part of padding.top but not of that inset, so it is left out. With no
+         // configured lane the kebab keeps the corner inset.
          const lane = Math.round((<any> object).titleFormat?.height || 0);
          const maxOffset = Math.max(CORNER_KEBAB_INSET, object.objectFormat.height -
             GuiTool.MINI_TOOLBAR_HEIGHT_MODERN - CORNER_KEBAB_INSET);
-         const centring = lane > GuiTool.MINI_TOOLBAR_HEIGHT_MODERN ?
-            Math.min(maxOffset, Math.floor((lane - GuiTool.MINI_TOOLBAR_HEIGHT_MODERN) / 2)) :
+         const centring = lane > 0 ?
+            Math.min(maxOffset, Math.floor(Math.max(0, lane - GuiTool.MINI_TOOLBAR_HEIGHT_MODERN) / 2)) :
             CORNER_KEBAB_INSET;
+         const overhang = (<VSChartModel> object).topLabelOverhang || 0;
 
          return object.objectFormat.top + VSObjectContainer.getCardTopShift(object) +
-            VSObjectContainer.getLaneInset(object).top + centring;
+            VSObjectContainer.getLaneInset(object).top - overhang + centring;
       }
 
       if(this.isToolbarAnchored(object)) {

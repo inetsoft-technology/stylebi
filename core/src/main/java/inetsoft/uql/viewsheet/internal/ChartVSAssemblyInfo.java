@@ -327,13 +327,18 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       }
 
       padding = (Insets) padding.clone();
-
-      // with a y title row the row owns the space above the plot, so no extra space is added
-      if(getVizMark() != null && !isTitleVisible() && !hasYTitleLane()) {
-         padding.top += TOP_LABEL_OVERHANG;
-      }
+      padding.top += getTopLabelOverhang();
 
       return padding;
+   }
+
+   /**
+    * The extra top padding getLayoutPadding adds for the top y-axis label, 0 when none is added.
+    * With a y title row the row owns the space above the plot, so no extra space is added.
+    */
+   public int getTopLabelOverhang() {
+      return getVizMark() != null && !isTitleVisible() && !hasYTitleLane() ?
+         TOP_LABEL_OVERHANG : 0;
    }
 
    /**
