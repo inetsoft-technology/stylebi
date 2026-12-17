@@ -302,6 +302,8 @@ describe("wizard-grid objects render as content in the dark shell (PR19a, D9)", 
    let restore: Rule;
    let vizState: Rule;
    let whereList: Rule[];
+   // K and K-viz (PR19a Task 4): classic content's palette in the dark shell
+   let classic: Rule[];
 
    beforeAll(() => {
       rules = rulesOf(compileGlobal());
@@ -318,6 +320,9 @@ describe("wizard-grid objects render as content in the dark shell (PR19a, D9)", 
 
       whereList = rules.filter(r => r.selector.startsWith(":where(.shell-dark) :where(.vs-pane"));
       expect(whereList.length, "the :where() list's rules").toBeGreaterThan(0);
+
+      classic = rules.filter(r => r.selector.startsWith(":where(:root:not(.custom-theme)).shell-dark body.viz-classic :is(.vs-pane"));
+      expect(classic.length, "K and K-viz").toBe(2);
    }, 120000);
 
    it("adds the wizard entry to the content restore at (0,4,0)", () => {
@@ -361,6 +366,7 @@ describe("wizard-grid objects render as content in the dark shell (PR19a, D9)", 
       const lists: [string, string[]][] = [
          ["restore", argsOf(restore.selector, "is")],
          ["viz-state", argsOf(vizState.selector, "is")],
+         ...classic.map(r => [r.selector, argsOf(r.selector, "is")] as [string, string[]]),
          ...whereList.map(r => [r.selector, argsOf(r.selector.slice(r.selector.indexOf(":where(", 1)), "where")] as
             [string, string[]]),
       ];
@@ -403,6 +409,7 @@ describe("wizard-grid objects render as content in the dark shell (PR19a, D9)", 
             for(const el of [dark, plainDark]) {
                expect(el.matches(restore.selector), `${what}: dark-marked, restore`).toBe(false);
                expect(el.matches(vizState.selector), `${what}: dark-marked, viz-state`).toBe(false);
+               expect(classic.some(r => el.matches(r.selector)), `${what}: dark-marked, K`).toBe(false);
                expect(el.querySelector(".form-select")?.matches(where.selector) ?? false,
                   `${what}: dark-marked, :where() list`).toBe(false);
             }
@@ -412,6 +419,9 @@ describe("wizard-grid objects render as content in the dark shell (PR19a, D9)", 
                // the legacy viz-state rule: an unmarked object in a classic org only (a light mark and a
                // modern org's body scope declare their own)
                expect(el.matches(vizState.selector), `${what}: viz-state`).toBe(org === "classic" && !light);
+               // K in a classic org; K-viz where the viz-state rule is
+               expect(el.matches(classic[0].selector), `${what}: K`).toBe(org === "classic");
+               expect(el.matches(classic[1].selector), `${what}: K-viz`).toBe(org === "classic" && !light);
             }
 
             expect(content.querySelector(".form-select").matches(where.selector), `${what}: :where() list`).toBe(true);
@@ -423,7 +433,8 @@ describe("wizard-grid objects render as content in the dark shell (PR19a, D9)", 
       // the grid is the element vs-wizard-grid-pane (the pane template), not a class
       expect(paneTemplate()).toContain("<vs-wizard-grid-pane class=\"bottom-pane\"");
       const wizardRules = rules.filter(r => r.selector.includes(".object-border >"));
-      expect(wizardRules.length, "rules naming .object-border >").toBe(2 + whereList.length);
+      // the restore, the viz-state rule, K, K-viz and the :where() list
+      expect(wizardRules.length, "rules naming .object-border >").toBe(4 + whereList.length);
 
       for(const bodyClass of ["viz-classic", "viz-shell"]) {
          const doc = wizardPage(bodyClass, "");

@@ -243,7 +243,15 @@ describe("wizard object frames in the dark shell (PR15)", () => {
 
       expect(darkScss).toContain("--inet-shell-border-strong: #{$dark-border-strong};");
       expect(darkScss).toContain("--inet-shell-border-default: #{$dark-border-default};");
-      expect(/--inet-primary-color\s*:/.test(darkScss), "the dark shell keeps the primary").toBe(false);
+      // only classic content re-declares it (PR19a, K), to main's classic orange, never the shell's
+      const kHead = ":where(:root:not(.custom-theme)).shell-dark body.viz-classic :is(#{$dashboard-content}, #{$annotation-tooltip}";
+      const kAt = darkScss.indexOf(kHead);
+      expect(kAt, "K in _shell-dark.scss").toBeGreaterThanOrEqual(0);
+      const kEnd = darkScss.slice(kAt).search(/\r?\n\}\r?\n/);
+      expect(kEnd, "the end of K").toBeGreaterThan(0);
+      const kBlock = darkScss.slice(kAt, kAt + kEnd);
+      expect([...kBlock.matchAll(/--inet-primary-color\s*:[^;]*;/g)].map(m => m[0])).toEqual(["--inet-primary-color: #ed711c;"]);
+      expect(/--inet-primary-color\s*:/.test(darkScss.replace(kBlock, "")), "the dark shell keeps the primary").toBe(false);
       expect(vars).toContain("--inet-primary-color: #{$inet-orange};");
       expect(vars).toContain("$inet-orange: $shell-primary;");
 

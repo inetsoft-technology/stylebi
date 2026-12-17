@@ -835,6 +835,170 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
   background-color: #FFFFFF;
 }
 
+// Classic content (PR19a, K): content never moves between shells. In a light shell a classic org's content
+// inherits main's palette from body.viz-classic (_variables.scss), but the content restore above re-declares
+// the modern light runtime tokens on every content root, so in the dark shell classic content drew the modern
+// palette. K re-declares the classic tokens there, each with light classic's own value: the classic body
+// rules' declarations, and the light content rule's own value where it re-declares one for content (the input
+// edge). A token declared as var() of a token the light content rule re-declares takes the value body
+// computes (the header-selected fill). The table style preview is left out: it stays modern-light, as before.
+// (0,4,1), after the restore (0,4,0). Off on themed pages, as the classic body rules are, at no weight.
+:where(:root:not(.custom-theme)).shell-dark body.viz-classic :is(#{$dashboard-content}, #{$annotation-tooltip}, #{$content-popup-light}, #{$wizard-content-light}) {
+  // the primary family (the ungated classic body rule)
+  --inet-primary-color: #ed711c;
+  --inet-primary-color-light: #ffb17c;
+  --inet-primary-color-dark: #d25f11;
+  --inet-primary-color-hover: #{$inet-primary-hover-mix};
+  --inet-navbar-selected-border-color: var(--inet-primary-color);
+  --inet-navbar-logo-color: var(--inet-primary-color);
+  --inet-nav-tabs-selected-border-color: var(--inet-primary-color);
+  --inet-composer-primary-accent: var(--inet-primary-color);
+  --inet-composer-primary-hover: var(--inet-primary-color-dark);
+  --inet-button-primary-bg-color: var(--inet-primary-color);
+  // the adaptive labels: the classic body rule and its relative-colour twin are not gated off the dark shell,
+  // so body computes them as light classic does, and content inherits them, as in light
+  --inet-button-primary-text-color: inherit;
+  --inet-button-primary-border-color: var(--inet-primary-color);
+  --inet-button-primary-hover-bg-color: var(--inet-primary-color-hover);
+  --inet-button-primary-hover-text-color: inherit;
+  --inet-button-primary-hover-border-color: var(--inet-primary-color-hover);
+  --inet-check-mark-color: inherit;
+  --inet-vs-toolbar-bg-color: #fcfcfc;
+
+  // main's runtime palette (the light-only classic body rule)
+  --inet-button-secondary-bg-color: #105e5a;
+  --inet-button-secondary-text-color: white;
+  --inet-button-secondary-border-color: #105e5a;
+  --inet-button-secondary-hover-text-color: white;
+  --inet-button-secondary-hover-border-color: #0a3d3b;
+  --inet-button-default-border-color: #105e5a;
+  --inet-button-default-hover-text-color: #cdf7f6;
+  --inet-button-default-hover-border-color: #105e5a;
+  --inet-button-light-border-color: #fff;
+  --inet-button-light-hover-border-color: #dcdcdc;
+
+  --inet-text-color: #212529;
+  --inet-icon-color: #6d6d6d;
+  --inet-dark-color: #202020;
+  --inet-secondary-color: #105e5a;
+  --inet-third-color: #f2f3ae;
+  --inet-fourth-color: #dbf4ad;
+  --inet-success-color: #dbf4ad;
+  --inet-danger-color: #fe688b;
+  --inet-warning-color: #f2f3ae;
+  --inet-info-color: #17a2b8;
+
+  --inet-dark-color-light: rgb(57.5, 57.5, 57.5);
+  --inet-dark-color-dark: rgb(6.5, 6.5, 6.5);
+  --inet-secondary-color-light: #cdf7f6;
+  --inet-secondary-color-dark: #0a3d3b;
+  --inet-third-color-light: #feffd2;
+  --inet-third-color-dark: rgb(234.8709677419, 236.4193548387, 129.5806451613);
+  --inet-fourth-color-light: rgb(238.7419354839, 250.0322580645, 217.9677419355);
+  --inet-fourth-color-dark: rgb(199.2580645161, 237.9677419355, 128.0322580645);
+  --inet-success-color-light: #f8fdef;
+  --inet-success-color-dark: #727f5a;
+  --inet-danger-color-light: #fff3f5;
+  --inet-danger-color-dark: #85646c;
+  --inet-warning-color-light: #fcfdef;
+  --inet-warning-color-dark: #7e7e5a;
+  --inet-info-color-light: #d1ecf1;
+  --inet-info-color-dark: #0c5460;
+
+  --inet-main-panel-bg-color: white;
+  --inet-portal-side-panel-bg-color: var(--inet-side-panel-bg-color, #f9f9f9);
+  --inet-composer-side-panel-bg-color: var(--inet-side-panel-bg-color, white);
+  --inet-hover-text-color: #424242;
+  --inet-selected-item-text-color: #202020;
+  --inet-navbar-bg-color: #424242;
+  --inet-navbar-home-bg-color: var(--inet-primary-color);
+  --inet-composer-navbar-hover-bg-color: var(--inet-navbar-hover-bg-color, var(--inet-secondary-color));
+  --inet-nav-tabs-bg-color: #f0f0f0;
+  --inet-toolbar-bg-color: #fcfcfc;
+  --inet-repository-tree-toolbar-bg-color: var(--inet-toolbar-bg-color);
+  --inet-default-border-color: #e0e0e0;
+  --inet-link-color: #656616;
+  --inet-link-hover-color: #272708;
+  --inet-dialog-title-font-size: 1.3125rem;
+  --inet-input-bg-color: transparent;
+  --inet-input-text-color: #495057;
+  // light content's own value (the light content rule in _variables.scss)
+  --inet-input-border-color: var(--inet-default-border-color);
+  --inet-input-disabled-bg-color: #e0e0e0;
+  --inet-dropdown-toggle-color: black;
+
+  --inet-graph-assembly-bg-color: #fcfcfc;
+  --inet-graph-assembly-header-selected-text-color: var(--inet-selected-item-text-color);
+  // body's selected fill (the light content rule re-declares --inet-selected-item-bg-color for content)
+  --inet-graph-assembly-header-selected-bg-color: #cdf7f6;
+  --inet-graph-assembly-error-text-color: red;
+  --inet-graph-connection-color: #424242;
+  --inet-graph-connection-warning-color: #ffb17c;
+  --inet-schema-connection-color: #bdbdbd;
+  --inet-schema-column-connected-bg-color: var(--inet-fourth-color);
+  --inet-schema-column-compatible-bg-color: var(--inet-secondary-color-light);
+  --inet-schema-column-incompatible-bg-color: #ffb17c;
+  --inet-ws-table-even-row-bg-color: #f2f2f2;
+  --inet-drag-drop-highlight-color: #66DD66;
+  --inet-ruler-text-color: #424242;
+  --inet-ruler-bg-color: #fcfcfc;
+  --inet-ruler-border-color: #757575;
+
+  // The tokens the restore derives from those bases. Light classic resolves them on :root, from the shell's
+  // own bases (classic content inherits them unchanged), so they keep that value here: the restore would
+  // derive them on content from the classic bases above. Each is :root's expression with the base inlined.
+  --inet-shell-text-default: #{$shell-text-default};
+  --inet-table-text-color: #{$shell-text-default};
+  --inet-nav-tabs-text-color: #{$shell-text-default};
+  --inet-ui-neutral-hover-color: #{$shell-text-default};
+  --inet-button-light-text-color: #{$shell-text-default};
+  --inet-button-light-hover-text-color: #{$shell-text-default};
+  --inet-graph-assembly-text-color: #{$shell-text-default};
+  --inet-graph-assembly-header-text-color: #{$shell-text-default};
+  --inet-input-focus-text-color: #{$shell-text-default};
+  --inet-input-focus-bg-color: var(--inet-shell-surface-default);
+  --inet-portal-main-panel-bg-color: var(--inet-shell-surface-canvas);
+  --inet-composer-main-panel-bg-color: var(--inet-shell-surface-canvas);
+  --inet-float-label-bg-color: var(--inet-shell-surface-canvas);
+  --inet-panel-border-default: 1px solid var(--inet-shell-border-default);
+  --inet-table-border-color: var(--inet-shell-border-default);
+  --inet-list-border-color: var(--inet-shell-border-default);
+  --inet-ui-neutral-border-color: var(--inet-shell-border-default);
+  --inet-portal-navbar-bg-color: #{$navbar-bg};
+  --inet-composer-navbar-bg-color: #{$navbar-bg};
+  --inet-secondary-soft-color: #{$secondary-light};
+  --inet-secondary-active-color: #{$secondary-dark};
+  --inet-third-soft-color: #{$third-color-light};
+  --inet-ws-header-primary-bg-color: #{$third-color};
+  --inet-ws-header-secondary-bg-color: #{$third-color-light};
+  --inet-fourth-soft-color: #{$fourth-color-light};
+  --inet-ws-schema-compatible-bg: #{$shell-success-soft};
+  --inet-ws-schema-incompatible-bg: #{$shell-danger-soft};
+  // and the Bootstrap bridge's (inet-bootstrap-bridge, which the restore includes)
+  --bs-body-color: #{$shell-text-default};
+  --bs-list-group-color: #{$shell-text-default};
+  --bs-list-group-active-color: #{$shell-text-default};
+  --bs-body-bg: var(--inet-shell-surface-canvas);
+  --bs-border-color: var(--inet-shell-border-default);
+  --bs-dropdown-border-color: var(--inet-shell-border-default);
+  --bs-card-border-color: var(--inet-shell-border-default);
+  --bs-modal-border-color: var(--inet-shell-border-default);
+  --bs-list-group-border-color: var(--inet-shell-border-default);
+  --bs-list-group-active-border-color: var(--inet-shell-border-default);
+}
+
+// K-viz: the legacy viz-state rule above (0,6,0) derives the viz state tokens on content from K's bases, but
+// light classic inherits five of them from :root, where they derive from the shell's own bases. Those five
+// are pinned to that value; the other ten derive to light classic's value. (0,6,1), after the viz-state rule.
+// The annotation tooltip is not in the viz-state rule and reads no viz state token, so it is not here.
+:where(:root:not(.custom-theme)).shell-dark body.viz-classic :is(#{$dashboard-content}, #{$content-popup-light}, #{$wizard-content-light}):not(#{$viz-scopes}):not(:is(#{$viz-scopes}) *) {
+  --inet-viz-selected-text: #{$selected-item-color};
+  --inet-viz-selected-border: #{$inet-orange};
+  --inet-viz-active-border: #{$inet-orange};
+  --inet-viz-warning-bg: #{$shell-warning-soft};
+  --inet-viz-anomaly-bg: #{$shell-danger-soft};
+}
+
 // _layout.scss gives every .fade element half opacity (meant for the modal backdrop), and its
 // :not() chain outranks Bootstrap's .tooltip.show. On a dark shell that washes the tooltip into the
 // page. Shown tooltips and popovers are drawn opaque; the light shell and dashboard content keep
