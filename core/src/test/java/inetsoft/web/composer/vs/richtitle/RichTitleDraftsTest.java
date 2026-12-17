@@ -805,6 +805,28 @@ class RichTitleDraftsTest {
    }
 
    @Test
+   void spaceBeforeRoundTrips() throws Exception {
+      RichTitleDraft source = RichTitleDrafts.fromPlain("Weekly Active Base");
+      RichTitleDraft.Run text = run("r2", "Text");
+      text.setSpaceBefore(true);
+      source.getCells().get(0).getRuns().add(text);
+      RichTitle original = RichTitleDrafts.toRichTitle(source);
+      assertFalse(((TextRun) original.getRuns().get(0)).isSpaceBefore());
+      assertTrue(((TextRun) original.getRuns().get(1)).isSpaceBefore());
+
+      RichTitleDraft draft = RichTitleDrafts.fromRichTitle(original);
+      assertFalse(draft.getCells().get(0).getRuns().get(0).isSpaceBefore());
+      assertTrue(draft.getCells().get(0).getRuns().get(1).isSpaceBefore());
+
+      String json = MAPPER.writeValueAsString(draft);
+      RichTitle back = RichTitleDrafts.toRichTitle(MAPPER.readValue(json, RichTitleDraft.class));
+
+      assertTrue(json.contains("\"spaceBefore\":true"), json);
+      assertEquals(original, back);
+      assertTrue(((TextRun) back.getRuns().get(1)).isSpaceBefore());
+   }
+
+   @Test
    void aBadgeDraftWithValueRunStoresNone() {
       RichTitleDraft draft = RichTitleDrafts.fromPlain("x");
       RichTitleDraft.Run badge = run("r2", "ok");

@@ -404,6 +404,42 @@ class RichTitleFitTest {
       assertTrue(keptAlone);
    }
 
+   private void spaced(TitleCell cell, String text, Font font) {
+      String id = "r" + nextId++;
+      TextRun run = new TextRun(id, text);
+      run.setSpaceBefore(true);
+      cell.getRuns().add(run);
+      content.put(id, new RunContent(text, font, Color.BLACK));
+   }
+
+   @Test
+   void aFlaggedJoinIsAWrapBreak() {
+      TitleCell cell = fillCell();
+      cell.setMaxLines(2);
+      run(cell, "Weekly", F10);
+      spaced(cell, "Text", F10);
+      List<ResolvedLine> lines = layout(45).getCells().get(0).getLines();
+      assertEquals(2, lines.size());
+      assertEquals(List.of("text:Weekly"), parts(lines.get(0)));
+      assertEquals(List.of("text:Text"), parts(lines.get(1)));
+      assertEquals(0, lines.get(1).getRuns().get(0).getX());
+      assertEquals(20, lines.get(1).getWidth());
+   }
+
+   @Test
+   void aFlaggedJoinKeepsItsSpaceWhenTheLineBreaksEarlier() {
+      TitleCell cell = fillCell();
+      cell.setMaxLines(2);
+      run(cell, "Weekly Active Base", F10);
+      spaced(cell, "Text", F10);
+      List<ResolvedLine> lines = layout(95).getCells().get(0).getLines();
+      assertEquals(2, lines.size());
+      assertEquals(List.of("text:Weekly Active"), parts(lines.get(0)));
+      assertEquals(List.of("text:Base", "text:Text"), parts(lines.get(1)));
+      assertEquals(0, lines.get(1).getRuns().get(0).getX());
+      assertEquals(20 + 5, lines.get(1).getRuns().get(1).getX());
+   }
+
    private void sweepMarks(String name) {
       for(int w = 20; w <= 400; w++) {
          ResolvedLine line = line(w);

@@ -153,6 +153,18 @@ public class BadgeRun extends TextRun {
    public void setValueRun(boolean valueRun) {
    }
 
+   /**
+    * @return false; a badge keeps its own automatic gap.
+    */
+   @Override
+   public boolean isSpaceBefore() {
+      return false;
+   }
+
+   @Override
+   public void setSpaceBefore(boolean spaceBefore) {
+   }
+
    @Override
    protected String getTagName() {
       return "badge";

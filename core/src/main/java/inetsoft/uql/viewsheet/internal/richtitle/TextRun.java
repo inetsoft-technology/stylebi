@@ -84,10 +84,25 @@ public class TextRun extends TitleRun {
       this.valueRun = valueRun;
    }
 
+   /**
+    * @return true if one space sets the run off from a text run before it on its line.
+    */
+   public boolean isSpaceBefore() {
+      return spaceBefore;
+   }
+
+   public void setSpaceBefore(boolean spaceBefore) {
+      this.spaceBefore = spaceBefore;
+   }
+
    @Override
    protected void writeKindAttributes(PrintWriter writer) {
       if(valueRun) {
          writer.print(" valueRun=\"true\"");
+      }
+
+      if(spaceBefore) {
+         writer.print(" spaceBefore=\"true\"");
       }
    }
 
@@ -148,6 +163,7 @@ public class TextRun extends TitleRun {
       parseCommonAttributes(elem);
       nullText = Tool.getAttribute(elem, "nullText");
       setValueRun("true".equals(Tool.getAttribute(elem, "valueRun")));
+      setSpaceBefore("true".equals(Tool.getAttribute(elem, "spaceBefore")));
       String text = Tool.getChildValueByTagName(elem, "value");
       value.setDValue(text == null ? "" : text);
       Element fnode = Tool.getChildNodeByTagName(elem, "XFormatInfo");
@@ -177,16 +193,17 @@ public class TextRun extends TitleRun {
       TextRun run = (TextRun) obj;
       return Objects.equals(value.getDValue(), run.value.getDValue()) &&
          Objects.equals(format, run.format) && Objects.equals(nullText, run.nullText) &&
-         isValueRun() == run.isValueRun();
+         isValueRun() == run.isValueRun() && isSpaceBefore() == run.isSpaceBefore();
    }
 
    @Override
    public int hashCode() {
       return Objects.hash(super.hashCode(), value.getDValue(), format, nullText,
-                          isValueRun());
+                          isValueRun(), isSpaceBefore());
    }
 
    private boolean valueRun;
+   private boolean spaceBefore;
    private DynamicValue2 value;
    private XFormatInfo format;
    private String nullText;

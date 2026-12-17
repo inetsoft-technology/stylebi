@@ -259,6 +259,60 @@ class RichTitleXmlTest {
    }
 
    @Test
+   void spaceBeforeIsWrittenOnlyWhenSet() throws Exception {
+      RichTitle title = new RichTitle();
+      TitleCell cell = new TitleCell(0, 0);
+      TextRun first = new TextRun("r1", "Weekly Active Base");
+      TextRun second = new TextRun("r2", "Text");
+      cell.getRuns().add(first);
+      cell.getRuns().add(second);
+      title.getCells().add(cell);
+      RichTitle plain = title.clone();
+
+      assertFalse(second.isSpaceBefore());
+      assertEquals("""
+         <richTitle>
+         <cell row="0" col="0">
+         <text id="r1">
+         <value><![CDATA[Weekly Active Base]]></value></text>
+         <text id="r2">
+         <value><![CDATA[Text]]></value></text>
+         </cell>
+         </richTitle>
+         """, unix(write(title)));
+
+      second.setSpaceBefore(true);
+      String xml = write(title);
+      assertTrue(xml.contains("<text id=\"r2\" spaceBefore=\"true\">"), xml);
+      assertFalse(xml.contains("<text id=\"r1\" spaceBefore"), xml);
+
+      RichTitle back = parse(xml);
+      assertFalse(((TextRun) back.getRuns().get(0)).isSpaceBefore());
+      assertTrue(((TextRun) back.getRuns().get(1)).isSpaceBefore());
+      assertEquals(title, back);
+      assertEquals(xml, write(back));
+
+      assertNotEquals(plain, title);
+      assertNotEquals(plain.hashCode(), title.hashCode());
+      TextRun copy = second.clone();
+      assertTrue(copy.isSpaceBefore());
+      assertEquals(second, copy);
+   }
+
+   @Test
+   void aBadgeNeverCarriesSpaceBefore() throws Exception {
+      RichTitle title = parse("<richTitle><cell row=\"0\" col=\"0\">" +
+         "<badge id=\"b1\" spaceBefore=\"true\"><value><![CDATA[OK]]></value></badge>" +
+         "</cell></richTitle>");
+      BadgeRun badge = (BadgeRun) title.getRuns().get(0);
+      assertFalse(badge.isSpaceBefore());
+      assertFalse(write(title).contains("spaceBefore"));
+
+      badge.setSpaceBefore(true);
+      assertFalse(badge.isSpaceBefore());
+   }
+
+   @Test
    void cloneIsDeep() throws Exception {
       RichTitle original = pattern("C");
       RichTitle copy = original.clone();

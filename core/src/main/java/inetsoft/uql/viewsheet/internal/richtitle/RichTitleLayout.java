@@ -433,6 +433,7 @@ public final class RichTitleLayout {
          seg.font = rc.getFont();
          seg.color = rc.getColor();
          seg.valueRun = rc.isValueRun();
+         seg.spaceBefore = RichTitleText.isPlainText(run) && ((TextRun) run).isSpaceBefore();
          seg.fullText = seg.text;
          seg.compact = rc.getCompactText();
          seg.floor = rc.getFloor();
@@ -795,11 +796,12 @@ public final class RichTitleLayout {
          return seg;
       }
 
-      // width, height and ascent of the text in the font
+      // width, height and ascent of the text in the font, and a space's width
       void measureText(TextMeasurer m) {
          width = (int) Math.ceil(m.width(text, font));
          height = (int) Math.ceil(m.height(font));
          ascent = (int) Math.ceil(m.ascent(font));
+         space = (int) Math.ceil(m.width(" ", font));
       }
 
       ResolvedRun resolve(int x, int lineAscent) {
@@ -849,6 +851,10 @@ public final class RichTitleLayout {
       int textAscent;
       // a value run may shrink toward its floor or take its compact text
       boolean valueRun;
+      // set off by a space from a text segment before it on the line
+      boolean spaceBefore;
+      // the width of a space in the font
+      int space;
       String fullText;
       // null for none
       String compact;
@@ -868,6 +874,14 @@ public final class RichTitleLayout {
 
          for(Seg seg : runs) {
             seg.gap = prev == null ? 0 : Math.max(prev.setOff, seg.setOff);
+
+            // a flagged join of two texts takes a space unless one is typed there
+            if(prev != null && seg.spaceBefore && prev.kind == RunKind.TEXT &&
+               seg.kind == RunKind.TEXT && !endsInSpace(prev.text) && !startsInSpace(seg.text))
+            {
+               seg.gap = Math.max(seg.gap, seg.space);
+            }
+
             prev = seg;
 
             width += seg.gap + seg.width;
@@ -884,6 +898,14 @@ public final class RichTitleLayout {
 
          height = Math.max(height, minHeight);
          ascent = Math.max(ascent, minAscent);
+      }
+
+      private static boolean endsInSpace(String text) {
+         return !text.isEmpty() && Character.isWhitespace(text.charAt(text.length() - 1));
+      }
+
+      private static boolean startsInSpace(String text) {
+         return !text.isEmpty() && Character.isWhitespace(text.charAt(0));
       }
 
       final List<Seg> runs = new ArrayList<>();

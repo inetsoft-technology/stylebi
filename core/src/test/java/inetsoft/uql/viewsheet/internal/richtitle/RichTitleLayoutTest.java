@@ -178,6 +178,123 @@ class RichTitleLayoutTest {
       assertEquals(65, line.getWidth());
    }
 
+   private TextRun spaced(TitleCell cell, String text, Font font) {
+      TextRun run = (TextRun) run(cell, text, font, false);
+      run.setSpaceBefore(true);
+      return run;
+   }
+
+   // a run in the cell without content, as a hidden run is
+   private TextRun hidden(TitleCell cell) {
+      TextRun run = new TextRun("r" + nextId++, "gone");
+      cell.getRuns().add(run);
+      return run;
+   }
+
+   @Test
+   void aFlaggedTextRunGetsOneSpace() {
+      TitleCell cell = autoCell();
+      run(cell, "Revenue", F10, false);
+      spaced(cell, "Q3", F10);
+      ResolvedLine line = firstLine(layout(400));
+      assertEquals(0, line.getRuns().get(0).getX());
+      assertEquals(35 + 5, line.getRuns().get(1).getX());
+      assertEquals(50, line.getWidth());
+   }
+
+   @Test
+   void anUnflaggedTextRunStillAbuts() {
+      TitleCell cell = autoCell();
+      run(cell, "Revenue", F10, false);
+      run(cell, "Q3", F10, false);
+      ResolvedLine line = firstLine(layout(400));
+      assertEquals(35, line.getRuns().get(1).getX());
+      assertEquals(45, line.getWidth());
+   }
+
+   @Test
+   void noSpaceAtALineStartOrAfterABreak() {
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      row(0, TitleRow.VAlign.BASELINE);
+      row(0, TitleRow.VAlign.BASELINE);
+      TitleCell cell = cell(0, 0);
+      spaced(cell, "Revenue", F10);
+      spaced(cell, "Q3", F10).setBreakBefore(true);
+      TitleCell below = cell(1, 0);
+      run(below, "A", F10, false);
+      hidden(below).setBreakBefore(true);
+      spaced(below, "Q3", F10);
+      ResolvedRichTitle rt = layout(400);
+
+      List<ResolvedLine> lines = at(rt, 0, 0).getLines();
+      assertEquals(2, lines.size());
+      assertEquals(0, lines.get(0).getRuns().get(0).getX());
+      assertEquals(35, lines.get(0).getWidth());
+      assertEquals(0, lines.get(1).getRuns().get(0).getX());
+      assertEquals(10, lines.get(1).getWidth());
+
+      List<ResolvedLine> after = at(rt, 1, 0).getLines();
+      assertEquals(2, after.size());
+      assertEquals(0, after.get(1).getRuns().get(0).getX());
+      assertEquals(10, after.get(1).getWidth());
+   }
+
+   @Test
+   void noDoubleSpaceWithATypedSpace() {
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      row(0, TitleRow.VAlign.BASELINE);
+      row(0, TitleRow.VAlign.BASELINE);
+      TitleCell ends = cell(0, 0);
+      run(ends, "Revenue ", F10, false);
+      spaced(ends, "Q3", F10);
+      TitleCell starts = cell(1, 0);
+      run(starts, "Revenue", F10, false);
+      spaced(starts, " Q3", F10);
+      ResolvedRichTitle rt = layout(400);
+
+      ResolvedLine typedBefore = at(rt, 0, 0).getLines().get(0);
+      assertEquals(40, typedBefore.getRuns().get(1).getX());
+      assertEquals(50, typedBefore.getWidth());
+      ResolvedLine typedAfter = at(rt, 1, 0).getLines().get(0);
+      assertEquals(35, typedAfter.getRuns().get(1).getX());
+      assertEquals(50, typedAfter.getWidth());
+   }
+
+   @Test
+   void aHiddenRunBetweenKeepsOneSpace() {
+      TitleCell cell = autoCell();
+      run(cell, "Revenue", F10, false);
+      hidden(cell).setSpaceBefore(true);
+      spaced(cell, "Q3", F10);
+      ResolvedLine line = firstLine(layout(400));
+      assertEquals(2, line.getRuns().size());
+      assertEquals(35 + 5, line.getRuns().get(1).getX());
+      assertEquals(50, line.getWidth());
+   }
+
+   @Test
+   void theSpaceFollowsAShrunkValueFont() {
+      TitleCell cell = fillCell();
+      run(cell, "Revenue", F10, false);
+      String id = "r" + nextId++;
+      TextRun value = new TextRun(id, "$4.82M");
+      value.setValueRun(true);
+      value.setSpaceBefore(true);
+      cell.getRuns().add(value);
+      content.put(id, RunContent.value("$4.82M", null, new Font("Dialog", Font.PLAIN, 30),
+                                       Color.BLACK, 10));
+
+      ResolvedLine wide = firstLine(layout(400));
+      assertEquals(35 + 15, wide.getRuns().get(1).getX());
+
+      ResolvedLine line = firstLine(layout(100));
+      ResolvedRun shrunk = line.getRuns().get(1);
+      assertEquals(18f, shrunk.getAwtFont().getSize2D());
+      assertEquals((int) Math.ceil(M.width(" ", shrunk.getAwtFont())), shrunk.getX() - 35);
+      assertEquals(9, shrunk.getX() - 35);
+      assertEquals(98, line.getWidth());
+   }
+
    @Test
    void aBreakStartsANewLineInTheCell() {
       col(TitleColumn.Width.AUTO, TitleColumn.Align.CENTER);

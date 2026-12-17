@@ -312,6 +312,39 @@ class RichTitleTextTest {
                                          new TextRun("c", "Q3")));
    }
 
+   @Test
+   void aFlaggedJoinInsertsOneSpace() {
+      assertEquals("Weekly Active Base Text",
+                   oneCell(new TextRun("a", "Weekly Active Base"), spaced("b", "Text")));
+      assertEquals("Weekly Active BaseText",
+                   oneCell(new TextRun("a", "Weekly Active Base"), new TextRun("b", "Text")));
+      assertEquals("Weekly Active Base Text",
+                   oneCell(new TextRun("a", "Weekly Active Base "), spaced("b", "Text")));
+      assertEquals("Weekly Active Base Text",
+                   oneCell(new TextRun("a", "Weekly Active Base"), spaced("b", " Text")));
+
+      TextRun hidden = spaced("h", "gone");
+      hidden.setDriver("=driver");
+      hidden.setHideWhenEmpty(true);
+      assertTrue(hidden.isHidden());
+      assertEquals("Weekly Active Base Text",
+                   oneCell(new TextRun("a", "Weekly Active Base"), hidden, spaced("b", "Text")));
+
+      TextRun below = spaced("b", "Text");
+      below.setBreakBefore(true);
+      assertEquals("Weekly Active Base Text",
+                   oneCell(new TextRun("a", "Weekly Active Base"), below));
+      assertEquals("Text", oneCell(spaced("b", "Text")));
+      assertEquals("A OK B",
+                   oneCell(new TextRun("a", "A"), new BadgeRun("g", "OK"), spaced("b", "B")));
+   }
+
+   private static TextRun spaced(String id, String value) {
+      TextRun run = new TextRun(id, value);
+      run.setSpaceBefore(true);
+      return run;
+   }
+
    private static BadgeRun stateBadge(boolean showWord, String match) {
       BadgeRun badge = new BadgeRun("g", "12.4%");
       badge.setLeading(SymbolShape.UP);

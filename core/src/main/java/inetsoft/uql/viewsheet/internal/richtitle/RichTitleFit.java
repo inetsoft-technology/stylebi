@@ -98,8 +98,11 @@ final class RichTitleFit {
          if(i > 0) {
             Seg prev = line.runs.get(i - 1);
             boolean mark = seg.kind == RunKind.SYMBOL || seg.kind == RunKind.BADGE;
+            // a flagged join of two texts may break; line 2 starts with no gap
+            boolean spaced = seg.spaceBefore && prev.kind == RunKind.TEXT &&
+               seg.kind == RunKind.TEXT;
 
-            if((mark && prev.kind != RunKind.SYMBOL) || prev.kind == RunKind.BADGE) {
+            if((mark && prev.kind != RunKind.SYMBOL) || prev.kind == RunKind.BADGE || spaced) {
                list.add(new int[] { i, -1, -1 });
             }
          }
