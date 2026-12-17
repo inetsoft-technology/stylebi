@@ -20,27 +20,80 @@
   (onCancel)="cancelChanges()">
 </modal-header>
 @if (model && form) {
-  <div class="modal-body" [enterSubmit]="formValid" (onEnter)="saveChanges()">
+  <div class="modal-body" [class.bookmark-props-body]="vizShell" [enterSubmit]="formValid" (onEnter)="saveChanges()">
     <form class="container-fluid" [formGroup]="form">
       <div class="row shell-form-row--field">
-        <div class="col form-floating">
+        <div class="col form-floating" [class.bookmark-name-invalid]="vizShell && !!nameReason">
           <input class="form-control" type="text" id="name" trim placeholder="_#(Name)"
-            formControlName="name" [(ngModel)]="model.name">
+            formControlName="name" [(ngModel)]="model.name"
+            [attr.aria-invalid]="vizShell && nameReason ? 'true' : null"
+            [attr.aria-describedby]="vizShell && nameReason ? 'bookmark-name-reason' : null">
           <label>_#(Name)</label>
         </div>
       </div>
-      @if (form.controls['name'].errors && form.controls['name'].errors['required']) {
-        <div
-          class="shell-alert shell-alert--danger">
-          <strong>_#(Error)</strong> _#(viewer.viewsheet.bookmark.emptyName)
-        </div>
+      @if (!vizShell) {
+        @if (form.controls['name'].errors && form.controls['name'].errors['required']) {
+          <div
+            class="shell-alert shell-alert--danger">
+            <strong>_#(Error)</strong> _#(viewer.viewsheet.bookmark.emptyName)
+          </div>
+        }
+        @if (form.controls['name'].errors && form.controls['name'].errors['bookmarkSpecialCharacters']) {
+          <div class="shell-alert shell-alert--danger">
+            <strong>_#(Error)</strong> _#(viewer.viewsheet.bookmark.nameFormat)
+          </div>
+        }
       }
-      @if (form.controls['name'].errors && form.controls['name'].errors['bookmarkSpecialCharacters']) {
-        <div class="shell-alert shell-alert--danger">
-          <strong>_#(Error)</strong> _#(viewer.viewsheet.bookmark.nameFormat)
-        </div>
+      @if (isGlobalScope() && isSharedBookmarkPermitted && vizShell) {
+        <fieldset class="dlg-section bookmark-visibility">
+          <legend>_#(Visibility)</legend>
+          <div class="bookmark-vis-row">
+            <div class="form-check">
+              <input type="radio" name="private" class="form-check-input" id="private"
+                (click)="selectType(VSBookmarkType.PRIVATE)"
+                [checked]="model.type == VSBookmarkType.PRIVATE" enterClick>
+              <label class="form-check-label" for="private">
+                _#(Private)
+              </label>
+            </div>
+          </div>
+          <div class="bookmark-vis-row">
+            <div class="form-check">
+              <input type="radio" name="shared" class="form-check-input" id="shared"
+                (click)="selectType(sharedOption)" enterClick
+                [checked]="model.type == VSBookmarkType.ALLSHARE || model.type == VSBookmarkType.GROUPSHARE">
+              <label class="form-check-label" for="shared">
+                _#(Shared)
+              </label>
+            </div>
+            @if (!shareToAllDisabled) {
+              <custom-select id="selection"
+                             class="bookmark-vis-select"
+                             [disabled]="model.type == VSBookmarkType.PRIVATE"
+                             (selectionChange)="selectType(sharedOption)"
+                             [(ngModel)]="sharedOption"
+                             [ngModelOptions]="{standalone: true}"
+                             [options]="shareTypeOptions">
+              </custom-select>
+            }
+          </div>
+          <div class="bookmark-vis-row bookmark-vis-readonly">
+            <div class="form-check">
+              <input type="checkbox" name="read-only" class="form-check-input" id="readonly"
+                [disabled]="model.type == VSBookmarkType.PRIVATE" enterClick
+                [(ngModel)]="model.readOnly" [ngModelOptions]="{standalone: true}">
+              <label class="form-check-label" for="readonly">
+                _#(Read-only)
+              </label>
+            </div>
+          </div>
+          <div class="dlg-reason bookmark-vis-hint"
+               [class.bookmark-vis-hint--hidden]="model.type != VSBookmarkType.PRIVATE">
+            _#(Choose Shared to pick who can open it.)
+          </div>
+        </fieldset>
       }
-      @if (isGlobalScope() && isSharedBookmarkPermitted) {
+      @if (isGlobalScope() && isSharedBookmarkPermitted && !vizShell) {
         <div>
           <div class="row shell-form-row--field mb-0">
             <div class="col-auto">
@@ -96,7 +149,10 @@
   </div>
 }
 
-<div class="modal-footer">
+<div class="modal-footer" [class.bookmark-props-footer]="vizShell">
+  @if (vizShell) {
+    <span class="dialog-footer-reason" id="bookmark-name-reason" role="status" aria-live="polite">{{nameReason}}</span>
+  }
   <button type="button" class="btn btn-primary" (click)="saveChanges()" [disabled]="!model || !form?.valid" #okButton>_#(OK)</button>
   <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancelChanges()">_#(Cancel)</button>
 </div>

@@ -30,10 +30,12 @@ import { InputTrimDirective } from "../../widget/directive/input-trim.directive"
 import { EnterSubmitDirective } from "../../widget/directive/enter-submit.directive";
 import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.component";
 import { CustomSelectOption, CustomSelectComponent } from "../../widget/custom-select/custom-select.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 @Component({
     selector: "bookmark-property-dialog",
     templateUrl: "bookmark-property-dialog.component.html",
+    styleUrls: ["bookmark-property-dialog.component.scss"],
     imports: [
     ModalHeaderComponent,
     EnterSubmitDirective,
@@ -51,6 +53,8 @@ export class BookmarkPropertyDialog implements OnInit {
    @Input() assetId: string;
    @Input() isSharedBookmarkPermitted: boolean = true;
    form: UntypedFormGroup;
+   // Bug #84351: the modern look shows the reason once in the footer instead of a banner
+   vizShell: boolean = GuiTool.isVizShell();
    sharedOption: VSBookmarkType = VSBookmarkType.ALLSHARE;
    VSBookmarkType = VSBookmarkType;
    formValid = () => this.model && this.form && this.form.valid;
@@ -75,6 +79,21 @@ export class BookmarkPropertyDialog implements OnInit {
             FormValidators.bookmarkSpecialCharacters,
          ])
       });
+   }
+
+   /** Why the name is not accepted (modern look): the first failing rule, or null. */
+   get nameReason(): string | null {
+      const errors = this.form?.controls["name"]?.errors;
+
+      if(errors?.["required"]) {
+         return "_#(js:Enter a bookmark name.)";
+      }
+
+      if(errors?.["bookmarkSpecialCharacters"]) {
+         return "_#(js:viewer.viewsheet.bookmark.nameCharacters)";
+      }
+
+      return null;
    }
 
    selectType(type: VSBookmarkType): void {

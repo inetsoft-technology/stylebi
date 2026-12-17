@@ -27,6 +27,8 @@ export interface DropdownOptions {
    // opt-in: close while open when an ancestor of the anchor scrolls (the anchor moves away from
    // the menu); the menu's own scroll and unrelated elements are ignored
    closeOnAncestorScroll?: boolean;
+   // opt-in (Bug #84351): Esc closes the dropdown and focus returns to the anchor (modern look)
+   returnFocusOnEsc?: boolean;
    // opt-in: keep the pane inside the viewport (cap its height, shift it up on a user expand)
    fitViewport?: boolean;
    // the element the dropdown belongs to (the trigger); focus returns to it on a scroll close

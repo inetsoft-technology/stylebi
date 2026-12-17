@@ -16,6 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { ComponentFixture, TestBed } from "@angular/core/testing";
+import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
+import { ComponentTool } from "../../../common/util/component-tool";
 import { MessageDialog } from "./message-dialog.component";
 
 describe("MessageDialog", () => {
@@ -245,5 +247,121 @@ describe("MessageDialog - modern look of confirm dialogs (Delete)", () => {
       escape(buttons[0]);
 
       expect(committed).toEqual([]);
+   });
+});
+
+// Bug #84351: the optional destructive / focus / emphasize settings of a confirm
+describe("MessageDialog — confirm options (#84351)", () => {
+   let fixture: ComponentFixture<MessageDialog>;
+   const OPTIONS = [{ symbol: "yes", label: "Delete" }, { symbol: "no", label: "Cancel" }];
+
+   beforeEach(() => {
+      document.body.classList.add("viz-shell");
+      TestBed.configureTestingModule({ imports: [MessageDialog] });
+      fixture = TestBed.createComponent(MessageDialog);
+   });
+
+   afterEach(() => {
+      vi.restoreAllMocks();
+      document.body.classList.remove("viz-shell");
+      fixture.nativeElement.remove();
+   });
+
+   function open(init: (dialog: MessageDialog) => void): HTMLElement {
+      init(fixture.componentInstance);
+      document.body.appendChild(fixture.nativeElement);
+      fixture.detectChanges();
+      return fixture.nativeElement;
+   }
+
+   // G3: a caller without options renders as before
+   it("G3: without options the first button is primary, the others default, nothing destructive", () => {
+      const root = open(dialog => {
+         dialog.title = "Confirm";
+         dialog.message = "Restore?";
+         dialog.options = [{ symbol: "yes", label: "Yes" }, { symbol: "no", label: "No" }];
+      });
+      const [yes, no] = Array.from(root.querySelectorAll("button"));
+      expect(yes.className).toBe("btn btn-primary");
+      expect(no.className).toBe("btn btn-default");
+      expect(yes.getAttribute("autofocus")).toBe("");
+      expect(no.hasAttribute("autofocus")).toBe(false);
+      expect(root.querySelector(".message-dialog--destructive")).toBeNull();
+      expect(root.querySelector("strong")).toBeNull();
+      expect(document.activeElement).toBe(yes);
+      expect(root.querySelector(".modal-title").textContent).toBe("Confirm");
+   });
+
+   // G1, G2: the options give the destructive Delete, the focused Cancel and the bold name
+   it("G2: the options give a destructive Delete, the focus on Cancel (without a ring at open) and a bold name", () => {
+      const focus = vi.spyOn(HTMLElement.prototype, "focus");
+      const root = open(dialog => {
+         dialog.title = "Delete bookmark";
+         dialog.message = "Do you want to delete the bookmark 'Team view'?";
+         dialog.options = OPTIONS;
+         dialog.destructiveSymbol = "yes";
+         dialog.focusSymbol = "no";
+         dialog.emphasize = "Team view";
+      });
+      const [del, cancel] = Array.from(root.querySelectorAll("button"));
+      expect(root.querySelector(".message-dialog--destructive")).not.toBeNull();
+      expect(del.classList).toContain("btn-destructive");
+      expect(del.classList).not.toContain("btn-primary");
+      expect(del.classList).not.toContain("btn-default");
+      expect(cancel.classList).toContain("btn-default");
+      expect(del.textContent).toBe("Delete");
+      expect(document.activeElement).toBe(cancel);
+      expect(focus.mock.instances[0]).toBe(cancel);
+      expect(focus).toHaveBeenCalledWith({ focusVisible: false });
+      expect(root.querySelector(".modal-title").textContent).toBe("Delete bookmark");
+      const text = root.querySelector(".message-dialog__text");
+      expect(text.textContent).toBe("Do you want to delete the bookmark 'Team view'?");
+      expect(text.querySelector("strong").textContent).toBe("Team view");
+   });
+
+   it("G1c: a name with markup characters is shown as text", () => {
+      const root = open(dialog => {
+         dialog.message = "Delete '<img src=x onerror=alert(1)>'?";
+         dialog.options = OPTIONS;
+         dialog.emphasize = "<img src=x onerror=alert(1)>";
+      });
+      const text = root.querySelector(".message-dialog__text");
+      expect(text.querySelector("img")).toBeNull();
+      expect(text.querySelector("strong").textContent).toBe("<img src=x onerror=alert(1)>");
+      expect(text.textContent).toBe("Delete '<img src=x onerror=alert(1)>'?");
+   });
+
+   it("an emphasized text that is not in the message changes nothing", () => {
+      const root = open(dialog => {
+         dialog.message = "Plain message";
+         dialog.options = OPTIONS;
+         dialog.emphasize = "missing";
+      });
+      expect(root.querySelector("strong")).toBeNull();
+      expect(root.querySelector(".message-dialog__text").textContent).toBe("Plain message");
+   });
+
+   // the optional trailing parameters of the helpers reach the dialog; none leaves it as before
+   it("showConfirmDialog passes its options to the dialog, and none sets nothing", async () => {
+      const dialog = new MessageDialog();
+      const modal = { componentInstance: dialog, result: Promise.resolve("no"), close: vi.fn() };
+      const service = { open: vi.fn(() => modal) } as unknown as NgbModal;
+      dialog.onCommit.subscribe(symbol => modal.close(symbol));
+
+      await ComponentTool.showConfirmDialog(service, "Delete bookmark", "Delete 'A'?",
+         { yes: "Delete", no: "Cancel" }, { backdrop: "static" }, false,
+         { destructiveSymbol: "yes", focusSymbol: "no", emphasize: "A" });
+      expect(dialog.destructiveSymbol).toBe("yes");
+      expect(dialog.focusSymbol).toBe("no");
+      expect(dialog.emphasize).toBe("A");
+      expect(dialog.options.map(o => o.symbol)).toEqual(["yes", "no"]);
+
+      const plain = new MessageDialog();
+      const plainModal = { componentInstance: plain, result: Promise.resolve("ok"), close: vi.fn() };
+      await ComponentTool.showMessageDialog(
+         { open: vi.fn(() => plainModal) } as unknown as NgbModal, "T", "another message");
+      expect(plain.destructiveSymbol).toBeNull();
+      expect(plain.focusSymbol).toBeNull();
+      expect(plain.emphasize).toBeNull();
    });
 });

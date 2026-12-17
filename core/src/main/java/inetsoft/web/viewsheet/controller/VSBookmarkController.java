@@ -184,6 +184,36 @@ public class VSBookmarkController {
       return vsBookmarkServiceProxy.checkBookmarkChanged(runtimeId, name, owner, principal);
    }
 
+   /**
+    * Count the bookmarks a Delete Bookmarks filter would delete (read-only, Bug #84351).
+    */
+   @RequestMapping(
+      value="/api/vs/bookmark/delete-count/**",
+      method = RequestMethod.GET
+   )
+   @ResponseBody
+   public BookmarkDeleteCount countMatchedBookmarks(
+      @RemainingPath String runtimeId,
+      @RequestParam(value = "filterOption", defaultValue = "") String filterOption,
+      @RequestParam(value = "filterTime", defaultValue = "") String filterTime,
+      Principal principal)
+      throws Exception
+   {
+      runtimeId = Tool.byteDecode(runtimeId);
+      RemoveAnnotationsCondition condition = new RemoveAnnotationsCondition();
+
+      try {
+         condition.setFilterOption(
+            RemoveAnnotationsCondition.AnnotationFilterOption.valueOf(filterOption));
+      }
+      catch(IllegalArgumentException ex) {
+         // unknown kind: counts nothing
+      }
+
+      condition.setFilterTime(filterTime);
+      return vsBookmarkServiceProxy.countMatchedBookmarks(runtimeId, condition, principal);
+   }
+
    @RequestMapping(
       value="/api/vs/bookmark/check-bookmark-deleted/**",
       method = RequestMethod.GET

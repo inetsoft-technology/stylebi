@@ -37,10 +37,12 @@ import inetsoft.uql.viewsheet.internal.AnnotationVSUtil;
 import inetsoft.uql.viewsheet.internal.VSUtil;
 import inetsoft.util.*;
 import inetsoft.util.audit.*;
+import inetsoft.util.log.LogLevel;
 import inetsoft.util.log.LogUtil;
 import inetsoft.web.viewsheet.command.AnnotationChangedCommand;
 import inetsoft.web.viewsheet.command.MessageCommand;
 import inetsoft.web.viewsheet.event.*;
+import inetsoft.web.viewsheet.model.BookmarkDeleteCount;
 import inetsoft.web.viewsheet.model.RemoveAnnotationsCondition;
 import inetsoft.web.viewsheet.model.VSBookmarkInfoModel;
 import org.apache.commons.lang3.StringUtils;
@@ -475,6 +477,90 @@ public class VSBookmarkService implements ApplicationListener<ProcessBookmarkEve
       return null;
    }
 
+   /**
+    * Whether a bookmark is one the Delete Bookmarks filter removes (or keeps for a schedule): owned
+    * by the user, not (Home) or the initial state, and strictly before the filter time by the
+    * created time (older than) or the last accessed time (not accessed since). Shared by the
+    * delete event and the count so the two always agree.
+    */
+   private static boolean matchesDeleteCondition(VSBookmarkInfo bookmark, IdentityID user,
+                                                 RemoveAnnotationsCondition condition,
+                                                 long filterMillis)
+   {
+      if(!user.equals(bookmark.getOwner()) || VSBookmark.HOME_BOOKMARK.equals(bookmark.getName()) ||
+         VSBookmark.INITIAL_STATE.equals(bookmark.getName()))
+      {
+         return false;
+      }
+
+      return condition.getFilterOption() ==
+            RemoveAnnotationsCondition.AnnotationFilterOption.NOT_ACCESSED &&
+            bookmark.getLastAccessed() < filterMillis ||
+         condition.getFilterOption() ==
+            RemoveAnnotationsCondition.AnnotationFilterOption.OLDER_THAN &&
+            bookmark.getCreateTime() < filterMillis;
+   }
+
+   /**
+    * Count the bookmarks a Delete Bookmarks filter would delete (Bug #84351). Read-only: nothing is
+    * changed and no last-accessed time is updated. The answer is advisory; the delete event
+    * evaluates the filter again.
+    *
+    * @return the number that would be deleted and the number kept because a scheduled task uses
+    *         them. A null or unparsable date counts 0 and 0.
+    */
+   @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
+   public BookmarkDeleteCount countMatchedBookmarks(@ClusterProxyKey String runtimeId,
+                                                    RemoveAnnotationsCondition condition,
+                                                    Principal principal) throws Exception
+   {
+      if(principal == null) {
+         // getRuntimeViewsheet only checks the owner of the runtime sheet for a non-null principal
+         throw new InvalidUserException(
+            catalog.getString("common.noPermission"), LogLevel.INFO, false, null);
+      }
+
+      RuntimeViewsheet rvs = vsObjectService.getRuntimeViewsheet(runtimeId, principal);
+      IdentityID user = IdentityID.getIdentityIDFromKey(principal.getName());
+
+      if(condition == null || condition.getFilterOption() == null ||
+         condition.getFilterTime() == null)
+      {
+         return new BookmarkDeleteCount(0, 0);
+      }
+
+      java.util.Date filterTime;
+
+      try {
+         filterTime = Tool.parseDate(condition.getFilterTime());
+      }
+      catch(Exception ex) {
+         filterTime = null;
+      }
+
+      if(filterTime == null) {
+         return new BookmarkDeleteCount(0, 0);
+      }
+
+      int count = 0;
+      int skipped = 0;
+
+      for(VSBookmarkInfo bookmark : rvs.getBookmarks(user)) {
+         if(matchesDeleteCondition(bookmark, user, condition, filterTime.getTime())) {
+            if(getScheduledTasksUsingBookmark(
+               bookmark.getName(), user, rvs.getEntry().toIdentifier()).isEmpty())
+            {
+               count++;
+            }
+            else {
+               skipped++;
+            }
+         }
+      }
+
+      return new BookmarkDeleteCount(count, skipped);
+   }
+
    @ClusterWriteMethod
    @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
    public Void deleteMatchedBookmarks(@ClusterProxyKey String runtimeId, VSDeletedMatchedBookmarksEvent event,
@@ -494,17 +580,7 @@ public class VSBookmarkService implements ApplicationListener<ProcessBookmarkEve
       StringBuilder deleteConfirmMessage = new StringBuilder();
 
       for(VSBookmarkInfo bookmark : bookmarks) {
-         if(!user.equals(bookmark.getOwner()) || VSBookmark.HOME_BOOKMARK.equals(bookmark.getName()) ||
-            VSBookmark.INITIAL_STATE.equals(bookmark.getName()))
-         {
-            continue;
-         }
-
-         if(condition.getFilterOption() == RemoveAnnotationsCondition.AnnotationFilterOption.NOT_ACCESSED &&
-            bookmark.getLastAccessed() < filterTime.getTime() ||
-            condition.getFilterOption() == RemoveAnnotationsCondition.AnnotationFilterOption.OLDER_THAN &&
-               bookmark.getCreateTime() < filterTime.getTime())
-         {
+         if(matchesDeleteCondition(bookmark, user, condition, filterTime.getTime())) {
             final List<ScheduleTask> tasksUsingBookmark =
                getScheduledTasksUsingBookmark(bookmark.getName(), user, rvs.getEntry().toIdentifier());
 

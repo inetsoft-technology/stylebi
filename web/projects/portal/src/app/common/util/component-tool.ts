@@ -159,6 +159,20 @@ export namespace ComponentTool {
    }
 
    /**
+    * Optional extras of a message or confirm dialog (Bug #84351). A caller that passes none gets
+    * the dialog as before.
+    *
+    * destructiveSymbol: the symbol of the button that deletes (solid danger look, modern look)
+    * focusSymbol:       the symbol of the button that takes the initial focus
+    * emphasize:         a text inside the message that is shown in bold, as text
+    */
+   export interface MessageDialogOptions {
+      destructiveSymbol?: string;
+      focusSymbol?: string;
+      emphasize?: string;
+   }
+
+   /**
     * Shows a message dialog.
     *
     * @param modalService the modal service
@@ -182,7 +196,8 @@ export namespace ComponentTool {
       buttonOptions: {[key: string]: string} = {"ok": "_#(js:OK)"},
       modalOptions: NgbModalOptions = {backdrop: "static" },
       closeSubject: Subject<any> = null,
-      destructive: boolean = false): Promise<any>
+      destructive: boolean = false,
+      dialogOptions: MessageDialogOptions = null): Promise<any>
    {
       // ignore duplicate messages
       if(message == MessageDialog.lastMessage && MessageDialog.lastMessageTS > Date.now() - 500) {
@@ -212,6 +227,12 @@ export namespace ComponentTool {
       dialog.title = title;
       dialog.message = messMix[0];
       dialog.destructive = destructive;
+
+      if(dialogOptions) {
+         dialog.destructiveSymbol = dialogOptions.destructiveSymbol ?? null;
+         dialog.focusSymbol = dialogOptions.focusSymbol ?? null;
+         dialog.emphasize = dialogOptions.emphasize ?? null;
+      }
 
       if(messMix.length > 1) {
          dialog.expandValues = messMix[1].split(",");
@@ -256,11 +277,13 @@ export namespace ComponentTool {
       message: string,
       buttonOptions: {[key: string]: string} = {"ok": "_#(js:OK)", "cancel": "_#(js:Cancel)"},
       modalOptions: NgbModalOptions = {backdrop: "static" },
-      destructive: boolean = false): Promise<any>
+      destructive: boolean = false,
+      dialogOptions: MessageDialogOptions = null): Promise<any>
    {
       // keep the original call shape for every ordinary confirm
-      return destructive ?
-         showMessageDialog(modalService, title, message, buttonOptions, modalOptions, null, true) :
+      return destructive || dialogOptions ?
+         showMessageDialog(modalService, title, message, buttonOptions, modalOptions, null,
+                           destructive, dialogOptions) :
          showMessageDialog(modalService, title, message, buttonOptions, modalOptions);
    }
 

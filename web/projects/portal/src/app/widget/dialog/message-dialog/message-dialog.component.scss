@@ -26,3 +26,76 @@
   word-break: break-word;
   color: var(--inet-text-color);
 }
+
+// Bug #84351: a confirm that names a destructive button (modern look only; a dialog without one
+// carries no class and keeps every style above). Solid danger fill and white label for that
+// button; its keyboard ring is an outline set 2px off the button so it is drawn on the footer,
+// never on the red fill. The initial focus draws no ring (only keyboard focus does).
+:host-context(.viz-shell) .message-dialog--destructive {
+  .modal-body {
+    // the text starts on the title edge, 18px under the header and above the footer
+    padding: 18px var(--inet-space-6, 16px);
+
+    .container-fluid {
+      padding-left: 0;
+      padding-right: 0;
+    }
+
+    .shell-form-row {
+      margin: 0;
+
+      > .col {
+        padding: 0;
+      }
+    }
+
+    .message-dialog__text {
+      margin: 0;
+    }
+
+    strong {
+      font-weight: 700;
+    }
+  }
+
+  // the footer kept the height the 32px Delete gave it (10 + 32 + 10): the 30px buttons sit in 11 + 30 + 11
+  .modal-footer {
+    padding-top: 11px;
+    padding-bottom: 11px;
+  }
+
+  .modal-footer .btn.btn-destructive {
+    // same box as the neighbouring .btn-primary / .btn-default (modern sizing): 30px high
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--inet-control-height-md);
+    padding: 0 var(--inet-space-5);
+    border-radius: var(--inet-radius-md);
+    font-size: var(--inet-font-size-base);
+    font-weight: 500;
+    line-height: 1;
+        color: #fff;
+    background-color: var(--inet-danger-hover-bg-color);
+    border: 1px solid var(--inet-danger-hover-bg-color);
+
+    &:hover:not(:disabled),
+    &:active:not(:disabled),
+    &:focus {
+      color: #fff;
+      background-color: var(--inet-danger-hover-bg-color);
+      border-color: var(--inet-danger-hover-bg-color);
+    }
+
+    &:focus-visible {
+      box-shadow: none;
+      outline: 2px solid var(--inet-focus-ring-color) !important;
+      outline-offset: 2px;
+    }
+  }
+
+  .modal-footer .btn.btn-default:focus-visible {
+    outline: 2px solid var(--inet-focus-ring-color) !important;
+    outline-offset: 0;
+  }
+}

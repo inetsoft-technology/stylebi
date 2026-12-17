@@ -367,3 +367,227 @@ describe("VsBookmarkPaneComponent — row buttons do not go to the bookmark", ()
       expect(goTo.mock.calls.map(c => c[0].name)).toEqual(["Q1", "Q1"]);
    });
 });
+
+// ---------------------------------------------------------------------------
+// Group 8: modern look (Bug #84351): list rows with a name button and sibling actions
+// ---------------------------------------------------------------------------
+
+describe("VsBookmarkPaneComponent — modern look (#84351)", () => {
+   const ALICE = { name: "alice", orgID: "org1" };
+   const MARIA = { name: "maria", orgID: "org1" };
+   const home = makeBookmark({ name: VSBookmarkInfoModel.HOME, label: "(Home)", owner: ALICE, type: 1 });
+   const mine = makeBookmark({ name: "Q3 review", label: "Q3 review", owner: ALICE, type: 0,
+                               defaultBookmark: true });
+   const current = makeBookmark({ name: "West", label: "West", owner: ALICE, type: 0,
+                                  currentBookmark: true });
+   const shared = makeBookmark({ name: "Weekly", label: "Weekly(maria)", owner: MARIA, type: 1 });
+   // a name that itself ends with ")" is not an owner suffix
+   const parens = makeBookmark({ name: "Plan (v2)", label: "Plan (v2)", owner: ALICE, type: 0 });
+   const sharedParens = makeBookmark({ name: "Plan (v3)", label: "Plan (v3)(maria)", owner: MARIA, type: 2 });
+   const list = [home, mine, current, shared, parens, sharedParens];
+
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   async function renderModern(inputs: Partial<VsBookmarkPaneComponent> = {}) {
+      const result = await render(VsBookmarkPaneComponent, {
+         providers: [{ provide: NgbModal, useValue: MODAL_MOCK }],
+         schemas: [NO_ERRORS_SCHEMA],
+         componentInputs: { vsBookmarkList: list, principal: "alice~;~org1", isDefaultOrgAsset: false,
+                            addBookmarkDisabled: false, saveCurrentBookmarkDisabled: false,
+                            setDefaultBookmarkDisabled: false, ...inputs },
+      });
+      const root: HTMLElement = result.fixture.nativeElement;
+      const row = (label: string): HTMLElement => root.querySelector(`li.bookmark-item[aria-label='${label}']`);
+      return { ...result, comp: result.fixture.componentInstance, root, row };
+   }
+
+   // C1a, C1b, C1c, DS10: a named list, one name button and sibling actions per row, nothing nested
+   it("C1: the pane is a list named Bookmarks; each row is an li with a name button and sibling actions", async () => {
+      const { root } = await renderModern();
+      const ul = root.querySelector("ul.bookmark-dropdown");
+      expect(ul.getAttribute("aria-label")).toBe("_#(Bookmarks)");
+      expect(ul.hasAttribute("role")).toBe(false);
+      expect(root.querySelectorAll("li.bookmark-item.dropdown-item").length).toBe(list.length);
+      expect(root.querySelectorAll("li.bookmark-item.hover-bg-primary").length).toBe(0);
+      expect(root.querySelectorAll("li[role=button]").length).toBe(0);
+      expect(root.querySelectorAll("button button").length).toBe(0);
+      expect(root.querySelectorAll("[aria-selected]").length).toBe(0);
+      expect(root.querySelectorAll("li.dropdown-divider[role=separator]").length).toBeGreaterThan(0);
+
+      for(const li of Array.from(root.querySelectorAll("li.bookmark-item"))) {
+         const names = li.querySelectorAll(":scope > button.bookmark-name-btn");
+         expect(names.length).toBe(1);
+         expect(names[0].hasAttribute("title")).toBe(false);
+         expect(li.querySelector(":scope > .bookmark-actions")).not.toBeNull();
+         expect(li.hasAttribute("tabindex")).toBe(false);
+      }
+   });
+
+   // C2a: aria-current on the current row only
+   it("C2a: the current row's name button has aria-current and carries bg-bold-selected", async () => {
+      const { root, row } = await renderModern();
+      expect(row("West").classList).toContain("bg-bold-selected");
+      expect(row("West").querySelector("button.bookmark-name-btn").getAttribute("aria-current")).toBe("true");
+      expect(root.querySelectorAll("[aria-current]").length).toBe(1);
+   });
+
+   // C2b, DS16, A12: label text, owner suffix, Shared tag and the hidden Default text in order
+   it("C2b: the name button reads Name(Owner) Shared Default; the owner suffix and Shared tag are inside it", async () => {
+      const { row } = await renderModern({
+         vsBookmarkList: [home, makeBookmark({ name: "Weekly", label: "Weekly(maria)", owner: MARIA, type: 1,
+                                               defaultBookmark: true })]
+      });
+      const button = row("Weekly(maria)").querySelector("button.bookmark-name-btn");
+      expect(button.textContent.replace(/\s+/g, " ").trim()).toBe("Weekly(maria) _#(Shared) _#(Default)");
+      const label = button.querySelector(".bookmark-label");
+      expect(label.textContent).toBe("Weekly(maria)");
+      expect(label.querySelector(".bookmark-owner").textContent).toBe("(maria)");
+      expect(label.querySelector(".bookmark-shared")).toBeNull();
+      expect(button.querySelector(":scope > .bookmark-shared")).not.toBeNull();
+      expect(button.querySelector(".visually-hidden").textContent).toBe("_#(Default)");
+      expect(row("(Home)").querySelector(".bookmark-shared")).toBeNull();
+   });
+
+   it("N4: a name ending with a parenthesis is not split as an owner suffix", async () => {
+      const { comp } = await renderModern();
+      expect(comp.ownerSuffix(parens)).toBeNull();
+      expect(comp.labelBase(parens)).toBe("Plan (v2)");
+      expect(comp.ownerSuffix(sharedParens)).toBe("(maria)");
+      expect(comp.labelBase(sharedParens)).toBe("Plan (v3)");
+      expect(comp.ownerSuffix(home)).toBeNull();
+   });
+
+   // A8: the star slot, default row
+   it("A8: the default row has the star icon class", async () => {
+      const { row } = await renderModern();
+      expect(row("Q3 review").querySelector("i.bookmark-default-icon")).not.toBeNull();
+      expect(row("West").querySelector("i.bookmark-default-icon")).toBeNull();
+   });
+
+   // C4, DS23: dimmed actions of another user's bookmark
+   it("C4: Edit and Remove of another user's bookmark are disabled, aria-disabled, described by the reason", async () => {
+      const { comp, row } = await renderModern();
+      const li = row("Weekly(maria)");
+      const edit = li.querySelector<HTMLButtonElement>("button[title='_#(Edit)']");
+      const remove = li.querySelector<HTMLButtonElement>("button[title='_#(Remove)']");
+      expect(edit.disabled).toBe(true);
+      expect(edit.getAttribute("aria-disabled")).toBe("true");
+      expect(remove.disabled).toBe(true);
+      expect(remove.getAttribute("aria-disabled")).toBe("true");
+      const reason = comp.ownerOnlyReason(shared);
+      expect(reason).toContain("Only the owner can change this bookmark.");
+      expect(li.querySelector(".bookmark-actions").getAttribute("title")).toBe(reason);
+      const describedBy = li.querySelector("button.bookmark-name-btn").getAttribute("aria-describedby");
+      expect(li.querySelector("#" + describedBy).textContent).toBe(reason);
+   });
+
+   it("C4: an own bookmark has enabled actions and no reason", async () => {
+      const { row } = await renderModern();
+      const li = row("West");
+      expect(li.querySelector<HTMLButtonElement>("button[title='_#(Edit)']").disabled).toBe(false);
+      expect(li.querySelector("button[title='_#(Edit)']").hasAttribute("aria-disabled")).toBe(false);
+      expect(li.querySelector(".bookmark-actions").hasAttribute("title")).toBe(false);
+      expect(li.querySelector("button.bookmark-name-btn").hasAttribute("aria-describedby")).toBe(false);
+   });
+
+   // N5: the owner-only sentence is not given when Edit/Remove are dimmed for another reason
+   it("N5: an own bookmark dimmed only because bookmarks can not be changed gives no owner-only reason", async () => {
+      const { row } = await renderModern({ addBookmarkDisabled: true });
+      const li = row("West");
+      expect(li.querySelector<HTMLButtonElement>("button[title='_#(Edit)']").disabled).toBe(true);
+      expect(li.querySelector(".bookmark-actions").hasAttribute("title")).toBe(false);
+   });
+
+   // T1: row click goes to the bookmark via the name button; edit and remove do not
+   it("goes to the bookmark from the name button, and edit / remove do not", async () => {
+      const { comp, row } = await renderModern();
+      const goTo = vi.fn();
+      const edit = vi.fn();
+      const del = vi.fn();
+      comp.onGoToBookmark.subscribe(goTo);
+      comp.onEditBookmark.subscribe(edit);
+      comp.onDeleteBookmark.subscribe(del);
+      const li = row("West");
+
+      li.querySelector<HTMLButtonElement>("button.bookmark-name-btn").click();
+      expect(goTo.mock.calls.map(c => c[0].name)).toEqual(["West"]);
+      li.querySelector<HTMLButtonElement>("button[title='_#(Edit)']").click();
+      li.querySelector<HTMLButtonElement>("button[title='_#(Remove)']").click();
+      expect(edit.mock.calls.map(c => c[0].name)).toEqual(["West"]);
+      expect(del.mock.calls.map(c => c[0].name)).toEqual(["West"]);
+      expect(goTo).toHaveBeenCalledTimes(1);
+   });
+
+   // DS11, DS14: Save buttons and the search band
+   it("DS11: Save as New and Save Current are buttons filling their li; the disabled state is on both", async () => {
+      const { root } = await renderModern({ saveCurrentBookmarkDisabled: true });
+      const first = root.querySelector("li.dropdown-item:has(#save-as-bookmark)");
+      const second = root.querySelector("li.dropdown-item:has(#save-current-bookmark)");
+      expect(first.querySelector("button[aria-labelledby=save-as-bookmark]")).not.toBeNull();
+      expect(second.classList).toContain("disabled");
+      expect(second.querySelector<HTMLButtonElement>("button").disabled).toBe(true);
+      expect(first.classList).not.toContain("disabled");
+   });
+
+   it("DS14: the search input is named Search bookmarks; trash and Filter keep role, tabindex and aria-disabled", async () => {
+      const { root } = await renderModern({ addBookmarkDisabled: true });
+      expect(root.querySelector("input[type=text]").getAttribute("aria-label")).toBe("_#(Search bookmarks)");
+      expect(root.querySelector("[role=group]").getAttribute("aria-label")).toBe("_#(Search and filter)");
+
+      for(const title of ["_#(Remove Bookmarks)", "_#(Filter)"]) {
+         const a = root.querySelector(`a[title='${title}']`);
+         expect(a.getAttribute("role")).toBe("button");
+         expect(a.getAttribute("tabindex")).toBe("0");
+         expect(a.getAttribute("aria-disabled")).toBe("true");
+      }
+   });
+
+   // C3b: the clear button
+   it("C3b: the clear search button is a real button shown only with text, and clears the search", async () => {
+      const { comp, fixture, root } = await renderModern();
+      expect(root.querySelector("button[aria-label='_#(Clear search)']")).toBeNull();
+      comp.searchString = "west";
+      fixture.detectChanges();
+      const clear = root.querySelector<HTMLButtonElement>("button[aria-label='_#(Clear search)']");
+      expect(clear).not.toBeNull();
+      clear.click();
+      fixture.detectChanges();
+      expect(comp.searchString).toBeNull();
+      expect(root.querySelector("button[aria-label='_#(Clear search)']")).toBeNull();
+   });
+
+   // A14, C7, DS24: no match
+   it("A14: a search with no match shows No bookmarks match in a live region that exists before", async () => {
+      const { comp, fixture, root } = await renderModern();
+      const region = root.querySelector("li.bookmark-empty");
+      expect(region.getAttribute("role")).toBe("status");
+      expect(region.getAttribute("aria-live")).toBe("polite");
+      expect(region.textContent).toBe("");
+      comp.searchString = "zzz-no-such";
+      fixture.detectChanges();
+      expect(region.textContent).toBe("_#(No bookmarks match)");
+      expect(root.querySelectorAll("li.bookmark-item").length).toBe(0);
+   });
+
+   // A13: the filter dot
+   it("A13: the filter dot shows while the filter is not All", async () => {
+      const { comp, fixture, root } = await renderModern();
+      expect(root.querySelector(".bookmark-filter-dot")).toBeNull();
+      comp.filterByValue = comp.BookmarkFilter.OWNED_BY_ME;
+      fixture.detectChanges();
+      expect(root.querySelector("a[title='_#(Filter)'] .bookmark-filter-dot")).not.toBeNull();
+      comp.filterByValue = comp.BookmarkFilter.ALL;
+      fixture.detectChanges();
+      expect(root.querySelector(".bookmark-filter-dot")).toBeNull();
+   });
+
+   it("J: Classic keeps the role=menu pane and the li rows (no name button)", async () => {
+      document.body.classList.remove("viz-shell");
+      const { root } = await renderModern();
+      expect(root.querySelector("ul.bookmark-dropdown").getAttribute("role")).toBe("menu");
+      expect(root.querySelectorAll("button.bookmark-name-btn").length).toBe(0);
+      expect(root.querySelector("li.bookmark-item").classList).toContain("hover-bg-primary");
+      expect(root.querySelector("li.bookmark-empty")).toBeNull();
+   });
+});

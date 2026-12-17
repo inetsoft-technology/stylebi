@@ -15,135 +15,256 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<ul role="menu" class="dropdown-pane bookmark-dropdown" [class.mobile-dropdown]="mobileDevice">
-  @if (!isDefaultOrgAsset) {
-    <li class="dropdown-item icon-with-dropdown-item"
-      [class.disabled]="addBookmarkDisabled"
-      tabindex="0" aria-labelledby="save-as-bookmark" defaultFocus [autoSelect]="false" [preventScroll]="true"
-      (click)="addBookmark()" enterClick>
-      <i class="save-as-icon viewer-toolbar-icon-align me-1 icon-size-small icon-hover-bg" aria-hidden="true"></i>
-      <span id="save-as-bookmark">_#(Save as New Bookmark)</span>
-    </li>
-  }
-  @if (!isDefaultOrgAsset) {
-    <li class="dropdown-item icon-with-dropdown-item"
-      [class.disabled]="saveCurrentBookmarkDisabled"
-      tabindex="0" aria-labelledby="save-current-bookmark"
-      (click)="saveBookmark()" enterClick>
-      <i class="save-icon viewer-toolbar-icon-align me-1 icon-size-small icon-hover-bg" aria-hidden="true"></i>
-      <span id="save-current-bookmark">_#(Save Current Bookmark)</span>
-    </li>
-  }
-  <li class="dropdown-divider"></li>
-  <div class="bookmark-search">
-    <div class="my-1 mx-1 search-container" blockMouse>
-      <input [ngClass]="{'disabled': addBookmarkDisabled}" class="form-control form-control-sm" type="text" [(ngModel)]="searchString"
-        placeholder="_#(Search)" aria-label="_#(Search Repository Tree)">
-      @if (searchString) {
-        <i class="close-thin-icon icon-size-medium icon-color-default"
-        aria-hidden="true" (click)="resetSearchMode()"></i>
-      }
-    </div>
-    <ul class="nav nav-inline ms-auto">
-      <li class="nav-item">
-        <a [ngClass]="{'disabled': addBookmarkDisabled}" class="nav-link nav-icon icon-size-medium p-2 icon-btn-ghost" role="button" (click)="deleteBookmarks()"
-          title="_#(Remove Bookmarks)" tabindex="0" aria-label="_#(Remove Bookmarks)">
+@if (vizShell) {
+  <ul class="dropdown-pane bookmark-dropdown" [class.mobile-dropdown]="mobileDevice" aria-label="_#(Bookmarks)">
+    @if (!isDefaultOrgAsset) {
+      <li class="dropdown-item icon-with-dropdown-item bookmark-save-item"
+        [class.disabled]="addBookmarkDisabled">
+        <button type="button" class="bookmark-save-btn bookmark-initial-focus"
+          aria-labelledby="save-as-bookmark" [disabled]="addBookmarkDisabled"
+          defaultFocus [autoSelect]="false" [preventScroll]="true" (click)="addBookmark()">
+          <i class="save-as-icon viewer-toolbar-icon-align me-1 icon-size-small icon-hover-bg" aria-hidden="true"></i>
+          <span id="save-as-bookmark">_#(Save as New Bookmark)</span>
+        </button>
+      </li>
+      <li class="dropdown-item icon-with-dropdown-item bookmark-save-item"
+        [class.disabled]="saveCurrentBookmarkDisabled">
+        <button type="button" class="bookmark-save-btn"
+          aria-labelledby="save-current-bookmark" [disabled]="saveCurrentBookmarkDisabled"
+          (click)="saveBookmark()">
+          <i class="save-icon viewer-toolbar-icon-align me-1 icon-size-small icon-hover-bg" aria-hidden="true"></i>
+          <span id="save-current-bookmark">_#(Save Current Bookmark)</span>
+        </button>
+      </li>
+    }
+    <li class="dropdown-divider" role="separator"></li>
+    <li class="bookmark-search-item">
+      <div class="bookmark-search" role="group" aria-label="_#(Search and filter)">
+        <div class="search-container" blockMouse>
+          <input [ngClass]="{'disabled': addBookmarkDisabled}" class="form-control form-control-sm" type="text"
+            [(ngModel)]="searchString" placeholder="_#(Search)" aria-label="_#(Search bookmarks)">
+          @if (searchString) {
+            <button type="button" class="bookmark-clear-btn" aria-label="_#(Clear search)"
+              (click)="resetSearchMode()">
+              <i class="close-thin-icon icon-size-medium icon-color-default" aria-hidden="true"></i>
+            </button>
+          }
+        </div>
+        <a [ngClass]="{'disabled': addBookmarkDisabled}" class="nav-link nav-icon icon-size-medium icon-btn-ghost bookmark-search-action"
+          role="button" (click)="deleteBookmarks()" title="_#(Remove Bookmarks)" tabindex="0"
+          aria-label="_#(Remove Bookmarks)" [attr.aria-disabled]="addBookmarkDisabled ? 'true' : null" enterClick>
           <i class="trash-icon icon-size-medium icon-color-default" aria-hidden="true"></i>
           <span class="visually-hidden">_#(Remove Bookmarks)</span>
         </a>
-      </li>
-    </ul>
-    <ul class="nav nav-inline ms-auto" blockMouse>
-      <li class="nav-item">
-        <a [ngClass]="{'disabled': addBookmarkDisabled}" [fixedDropdown]="bookmarkFilterDropdown" dropdownPlacement="bottom" [autoClose]="false"
-          class="nav-link nav-icon icon-size-medium p-2 icon-btn-ghost" role="button"
-          title="_#(Filter)" tabindex="0" aria-label="_#(Filter)" enterClick>
+        <a [ngClass]="{'disabled': addBookmarkDisabled}" [fixedDropdown]="bookmarkFilterDropdown" dropdownPlacement="bottom"
+          [autoClose]="false" blockMouse
+          class="nav-link nav-icon icon-size-medium icon-btn-ghost bookmark-search-action bookmark-filter-btn" role="button"
+          title="_#(Filter)" tabindex="0" aria-label="_#(Filter)"
+          [attr.aria-disabled]="addBookmarkDisabled ? 'true' : null" enterClick>
           <i class="condition-icon icon-size-medium icon-color-default" aria-hidden="true"></i>
+          @if (filterActive) {
+            <span class="bookmark-filter-dot" aria-hidden="true"></span>
+          }
           <span class="visually-hidden">_#(Filter)</span>
         </a>
-      </li>
-    </ul>
-  </div>
-  @for (bookmark of vsBookmarkList; track bookmark.name) {
-    @if (bookmarkVisible(bookmark)) {
-      <li class="dropdown-item bookmark-item hover-bg-primary"
-        [class.bg-bold-selected]="bookmark.currentBookmark"
-        [class.icon-with-dropdown-item]="bookmark.defaultBookmark"
-        (click)="gotoBookmark(bookmark)"
-        [attr.aria-label]="bookmark.label"
-        tabindex="0" enterClick [attr.aria-selected]="bookmark.currentBookmark">
-        <i [class.me-1]="bookmark.defaultBookmark" [class.bookmark-default-icon]="bookmark.defaultBookmark"
-        class="icon-size-small" aria-hidden="true"></i>
-        <span class="bookmark-label" title="{{bookmark.label + '\n' + bookmark.tooltip}}">{{bookmark.label}}</span>
-        <span>
-          @if (isSetDefaultBookmarkVisible(bookmark)) {
-            <button
-              class="btn btn-link btn-xs force-focus-highlight"
-              [disabled]="setDefaultBookmarkDisabled"
-              title="_#(viewer.viewsheet.bookmark.setDefault)"
-              (click)="setDefaultBookmark(bookmark); $event.stopPropagation();"
-              (keydown.enter)="$event.stopPropagation()">
-              <i [class.bookmark-set-default-icon]="!bookmark.defaultBookmark"
-                class="icon-size-small align-middle"
-              (click)="preview ? $event.stopPropagation() : null"></i>
-            </button>
+      </div>
+    </li>
+    <li class="dropdown-divider" role="separator"></li>
+    <li class="bookmark-empty" role="status" aria-live="polite">@if (noBookmarksMatch) {_#(No bookmarks match)}</li>
+    @for (bookmark of vsBookmarkList; track bookmark.name; let i = $index) {
+      @if (bookmarkVisible(bookmark)) {
+        <li class="dropdown-item bookmark-item"
+          [class.bg-bold-selected]="bookmark.currentBookmark"
+          [class.icon-with-dropdown-item]="bookmark.defaultBookmark"
+          [attr.aria-label]="bookmark.label">
+          <i [class.bookmark-default-icon]="bookmark.defaultBookmark"
+            class="bookmark-lead-icon icon-size-small" aria-hidden="true"></i>
+          <button type="button" class="bookmark-name-btn"
+            [attr.aria-current]="bookmark.currentBookmark ? 'true' : null"
+            [attr.aria-describedby]="ownerOnlyReason(bookmark) ? 'bookmark-reason-' + i : null"
+            (click)="gotoBookmark(bookmark)">
+            <span class="bookmark-label" title="{{bookmark.label + '\n' + bookmark.tooltip}}">{{labelBase(bookmark)}}@if (ownerSuffix(bookmark)) {<span class="bookmark-owner">{{ownerSuffix(bookmark)}}</span>}</span>
+            @if (isSharedTagVisible(bookmark)) {
+              &ngsp;<span class="bookmark-shared">_#(Shared)</span>
+            }
+            @if (bookmark.defaultBookmark) {
+              &ngsp;<span class="visually-hidden">_#(Default)</span>
+            }
+          </button>
+          @if (ownerOnlyReason(bookmark) && isEditBookmarkVisible(bookmark)) {
+            <span class="visually-hidden" [id]="'bookmark-reason-' + i">{{ownerOnlyReason(bookmark)}}</span>
           }
-          @if (isEditBookmarkVisible(bookmark)) {
-            <button class="btn btn-link btn-xs force-focus-highlight" title="_#(Edit)"
-              [disabled]="isEditBookmarkDisabled(bookmark)"
-              (click)="editBookmark(bookmark); $event.stopPropagation();"
-              (keydown.enter)="$event.stopPropagation()">
-              <i class="edit-icon icon-size-small align-middle"
-              (click)="isEditBookmarkDisabled(bookmark) ? $event.stopPropagation() : null"></i>
-            </button>
-          }
-          @if (isEditBookmarkVisible(bookmark)) {
-            <button class="btn btn-link btn-xs force-focus-highlight" title="_#(Remove)"
-              [disabled]="isEditBookmarkDisabled(bookmark)"
-              (click)="deleteBookmark(bookmark); $event.stopPropagation();"
-              (keydown.enter)="$event.stopPropagation()">
-              <i class="trash-icon icon-size-small align-middle"
-              (click)="isEditBookmarkDisabled(bookmark) ? $event.stopPropagation() : null"></i>
-            </button>
-          }
-        </span>
+          <span class="bookmark-actions" [attr.title]="isEditBookmarkVisible(bookmark) ? ownerOnlyReason(bookmark) : null">
+            @if (isSetDefaultBookmarkVisible(bookmark)) {
+              <button type="button" class="bookmark-action-btn"
+                [disabled]="setDefaultBookmarkDisabled"
+                [attr.aria-disabled]="setDefaultBookmarkDisabled ? 'true' : null"
+                title="_#(viewer.viewsheet.bookmark.setDefault)"
+                (click)="setDefaultBookmark(bookmark); $event.stopPropagation();">
+                <i [class.bookmark-set-default-icon]="!bookmark.defaultBookmark"
+                  class="icon-size-small align-middle" aria-hidden="true"></i>
+              </button>
+            }
+            @if (isEditBookmarkVisible(bookmark)) {
+              <button type="button" class="bookmark-action-btn" title="_#(Edit)"
+                [disabled]="isEditBookmarkDisabled(bookmark)"
+                [attr.aria-disabled]="isEditBookmarkDisabled(bookmark) ? 'true' : null"
+                (click)="editBookmark(bookmark); $event.stopPropagation();">
+                <i class="edit-icon icon-size-small align-middle" aria-hidden="true"></i>
+              </button>
+              <button type="button" class="bookmark-action-btn bookmark-remove-btn" title="_#(Remove)"
+                [disabled]="isEditBookmarkDisabled(bookmark)"
+                [attr.aria-disabled]="isEditBookmarkDisabled(bookmark) ? 'true' : null"
+                (click)="deleteBookmark(bookmark); $event.stopPropagation();">
+                <i class="trash-icon icon-size-small align-middle" aria-hidden="true"></i>
+              </button>
+            }
+          </span>
+        </li>
+      }
+    }
+  </ul>
+} @else {
+  <ul role="menu" class="dropdown-pane bookmark-dropdown" [class.mobile-dropdown]="mobileDevice">
+    @if (!isDefaultOrgAsset) {
+      <li class="dropdown-item icon-with-dropdown-item"
+        [class.disabled]="addBookmarkDisabled"
+        tabindex="0" aria-labelledby="save-as-bookmark" defaultFocus [autoSelect]="false" [preventScroll]="true"
+        (click)="addBookmark()" enterClick>
+        <i class="save-as-icon viewer-toolbar-icon-align me-1 icon-size-small icon-hover-bg" aria-hidden="true"></i>
+        <span id="save-as-bookmark">_#(Save as New Bookmark)</span>
       </li>
     }
-  }
-</ul>
+    @if (!isDefaultOrgAsset) {
+      <li class="dropdown-item icon-with-dropdown-item"
+        [class.disabled]="saveCurrentBookmarkDisabled"
+        tabindex="0" aria-labelledby="save-current-bookmark"
+        (click)="saveBookmark()" enterClick>
+        <i class="save-icon viewer-toolbar-icon-align me-1 icon-size-small icon-hover-bg" aria-hidden="true"></i>
+        <span id="save-current-bookmark">_#(Save Current Bookmark)</span>
+      </li>
+    }
+    <li class="dropdown-divider"></li>
+    <div class="bookmark-search">
+      <div class="my-1 mx-1 search-container" blockMouse>
+        <input [ngClass]="{'disabled': addBookmarkDisabled}" class="form-control form-control-sm" type="text" [(ngModel)]="searchString"
+          placeholder="_#(Search)" aria-label="_#(Search Repository Tree)">
+        @if (searchString) {
+          <i class="close-thin-icon icon-size-medium icon-color-default"
+          aria-hidden="true" (click)="resetSearchMode()"></i>
+        }
+      </div>
+      <ul class="nav nav-inline ms-auto">
+        <li class="nav-item">
+          <a [ngClass]="{'disabled': addBookmarkDisabled}" class="nav-link nav-icon icon-size-medium p-2 icon-btn-ghost" role="button" (click)="deleteBookmarks()"
+            title="_#(Remove Bookmarks)" tabindex="0" aria-label="_#(Remove Bookmarks)">
+            <i class="trash-icon icon-size-medium icon-color-default" aria-hidden="true"></i>
+            <span class="visually-hidden">_#(Remove Bookmarks)</span>
+          </a>
+        </li>
+      </ul>
+      <ul class="nav nav-inline ms-auto" blockMouse>
+        <li class="nav-item">
+          <a [ngClass]="{'disabled': addBookmarkDisabled}" [fixedDropdown]="bookmarkFilterDropdown" dropdownPlacement="bottom" [autoClose]="false"
+            class="nav-link nav-icon icon-size-medium p-2 icon-btn-ghost" role="button"
+            title="_#(Filter)" tabindex="0" aria-label="_#(Filter)" enterClick>
+            <i class="condition-icon icon-size-medium icon-color-default" aria-hidden="true"></i>
+            <span class="visually-hidden">_#(Filter)</span>
+          </a>
+        </li>
+      </ul>
+    </div>
+    @for (bookmark of vsBookmarkList; track bookmark.name) {
+      @if (bookmarkVisible(bookmark)) {
+        <li class="dropdown-item bookmark-item hover-bg-primary"
+          [class.bg-bold-selected]="bookmark.currentBookmark"
+          [class.icon-with-dropdown-item]="bookmark.defaultBookmark"
+          (click)="gotoBookmark(bookmark)"
+          [attr.aria-label]="bookmark.label"
+          tabindex="0" enterClick [attr.aria-selected]="bookmark.currentBookmark">
+          <i [class.me-1]="bookmark.defaultBookmark" [class.bookmark-default-icon]="bookmark.defaultBookmark"
+          class="icon-size-small" aria-hidden="true"></i>
+          <span class="bookmark-label" title="{{bookmark.label + '\n' + bookmark.tooltip}}">{{bookmark.label}}</span>
+          <span>
+            @if (isSetDefaultBookmarkVisible(bookmark)) {
+              <button
+                class="btn btn-link btn-xs force-focus-highlight"
+                [disabled]="setDefaultBookmarkDisabled"
+                title="_#(viewer.viewsheet.bookmark.setDefault)"
+                (click)="setDefaultBookmark(bookmark); $event.stopPropagation();"
+                (keydown.enter)="$event.stopPropagation()">
+                <i [class.bookmark-set-default-icon]="!bookmark.defaultBookmark"
+                  class="icon-size-small align-middle"
+                (click)="preview ? $event.stopPropagation() : null"></i>
+              </button>
+            }
+            @if (isEditBookmarkVisible(bookmark)) {
+              <button class="btn btn-link btn-xs force-focus-highlight" title="_#(Edit)"
+                [disabled]="isEditBookmarkDisabled(bookmark)"
+                (click)="editBookmark(bookmark); $event.stopPropagation();"
+                (keydown.enter)="$event.stopPropagation()">
+                <i class="edit-icon icon-size-small align-middle"
+                (click)="isEditBookmarkDisabled(bookmark) ? $event.stopPropagation() : null"></i>
+              </button>
+            }
+            @if (isEditBookmarkVisible(bookmark)) {
+              <button class="btn btn-link btn-xs force-focus-highlight" title="_#(Remove)"
+                [disabled]="isEditBookmarkDisabled(bookmark)"
+                (click)="deleteBookmark(bookmark); $event.stopPropagation();"
+                (keydown.enter)="$event.stopPropagation()">
+                <i class="trash-icon icon-size-small align-middle"
+                (click)="isEditBookmarkDisabled(bookmark) ? $event.stopPropagation() : null"></i>
+              </button>
+            }
+          </span>
+        </li>
+      }
+    }
+  </ul>
+}
 <ng-template #bookmarkFilterDropdown>
   <div class="dropdown-pane" blockMouse>
-    <div class="row-auto">
-      <div class="form-check">
-        <input class="form-check-input" type="radio" name="bookmarkFilter" id="all"
-          [ngModelOptions]="{standalone: true}"
-          [value]="BookmarkFilter.ALL" [(ngModel)]="filterByValue" (ngModelChange)="closeFilterDropDown()">
-        <label class="form-check-label" for="all" [attr.title]="'_#(All)'">
-          _#(All)
-        </label>
-      </div>
+    @if (vizShell) {
+      <fieldset class="bookmark-filter-group">
+        <legend class="visually-hidden">_#(Filter)</legend>
+        <ng-container *ngTemplateOutlet="bookmarkFilterRows"></ng-container>
+      </fieldset>
+    } @else {
+      <ng-container *ngTemplateOutlet="bookmarkFilterRows"></ng-container>
+    }
+  </div>
+</ng-template>
+<ng-template #bookmarkFilterRows>
+  <div class="row-auto">
+    <div class="form-check">
+      <input class="form-check-input" type="radio" name="bookmarkFilter" id="all"
+        [ngModelOptions]="{standalone: true}"
+        [value]="BookmarkFilter.ALL" [(ngModel)]="filterByValue" (ngModelChange)="closeFilterDropDown()">
+      <label class="form-check-label" for="all" [attr.title]="'_#(All)'">
+        _#(All)
+      </label>
     </div>
-    <div class="row-auto">
-      <div class="form-check">
-        <input class="form-check-input" type="radio" name="bookmarkFilter" id="sharedByOthers"
-          [ngModelOptions]="{standalone: true}"
-          [(ngModel)]="filterByValue" [value]="BookmarkFilter.SHARE_BY_OTHERS"
-          (ngModelChange)="closeFilterDropDown()">
-        <label class="form-check-label" for="sharedByOthers" [attr.title]="'_#(Shared By Others)'">
-          _#(Shared By Others)
-        </label>
-      </div>
+  </div>
+  <div class="row-auto">
+    <div class="form-check">
+      <input class="form-check-input" type="radio" name="bookmarkFilter" id="sharedByOthers"
+        [ngModelOptions]="{standalone: true}"
+        [(ngModel)]="filterByValue" [value]="BookmarkFilter.SHARE_BY_OTHERS"
+        (ngModelChange)="closeFilterDropDown()">
+      <label class="form-check-label" for="sharedByOthers" [attr.title]="'_#(Shared By Others)'">
+        _#(Shared By Others)
+      </label>
     </div>
-    <div class="row-auto">
-      <div class="form-check">
-        <input class="form-check-input" type="radio" name="bookmarkFilter" id="ownedByMe"
-          [ngModelOptions]="{standalone: true}"
-          [value]="BookmarkFilter.OWNED_BY_ME" [(ngModel)]="filterByValue"
-          (ngModelChange)="closeFilterDropDown()">
-        <label class="form-check-label" for="ownedByMe" [attr.title]="'_#(Owned by Me)'">
-          _#(Owned by Me)
-        </label>
-      </div>
+  </div>
+  <div class="row-auto">
+    <div class="form-check">
+      <input class="form-check-input" type="radio" name="bookmarkFilter" id="ownedByMe"
+        [ngModelOptions]="{standalone: true}"
+        [value]="BookmarkFilter.OWNED_BY_ME" [(ngModel)]="filterByValue"
+        (ngModelChange)="closeFilterDropDown()">
+      <label class="form-check-label" for="ownedByMe" [attr.title]="'_#(Owned by Me)'">
+        _#(Owned by Me)
+      </label>
     </div>
   </div>
 </ng-template>

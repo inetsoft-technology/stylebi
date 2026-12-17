@@ -62,6 +62,9 @@ export class FixedDropdownComponent implements OnInit, AfterViewInit, OnDestroy 
    @Input() closeOnAncestorScroll: boolean = false;
    // the trigger element; focus returns to it when a scroll closes the dropdown
    @Input() anchor: Element;
+   // opt-in (default false, Bug #84351): Esc closes the dropdown and focus goes back to the anchor
+   // (modern look only), as for a select list; set only for the Bookmarks dropdown
+   @Input() returnFocusOnEsc: boolean = false;
    // opt-in (default false): cap the height to the viewport, shift the pane up on a user expand
    @Input() fitViewport: boolean = false;
    // opt-in (default false, Bug #84086): open above the anchor when the pane does not fit below
@@ -391,6 +394,12 @@ export class FixedDropdownComponent implements OnInit, AfterViewInit, OnDestroy 
             // focus is not on the trigger while its list is open (it is on the page body): put
             // it back on the trigger when Esc closes the list
             if(this.closeOnAncestorScroll && this.anchor) {
+               this.onClose.emit();
+               (this.anchor as HTMLElement).focus?.();
+               return;
+            }
+
+            if(this.returnFocusOnEsc && this.anchor) {
                this.onClose.emit();
                (this.anchor as HTMLElement).focus?.();
                return;

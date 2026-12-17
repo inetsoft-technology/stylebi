@@ -55,3 +55,151 @@
     padding-left: 0;
   }
 }
+
+// ---------------------------------------------------------------------------------------------------
+// Bug #84351, modern look only: captions, 30px controls, thin chevron, a calendar button joined to the
+// date frame, the count line, a destructive Delete. Classic keeps the rules above.
+// ---------------------------------------------------------------------------------------------------
+:host-context(.viz-shell) .remove-bookmarks-body {
+  padding: 16px var(--inet-space-6, 16px) 13.61px;
+
+  .remove-bookmarks-fields {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+  }
+
+  .remove-bookmarks-match {
+    flex: 0 0 calc(33.3333% - 4px);
+    min-width: 0;
+  }
+
+  .remove-bookmarks-date-col {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .remove-bookmarks-select {
+    position: relative;
+
+    // a thin chevron instead of the solid triangle
+    &::after {
+      content: "";
+      position: absolute;
+      right: 12px;
+      top: calc(50% - 5px);
+      width: 7px;
+      height: 7px;
+      border-right: 1.5px solid var(--inet-dropdown-toggle-color);
+      border-bottom: 1.5px solid var(--inet-dropdown-toggle-color);
+      transform: rotate(45deg);
+      pointer-events: none;
+    }
+  }
+
+  .remove-bookmarks-dialog__trigger {
+    display: block;
+    width: 100%;
+    height: 30px;
+    min-height: 30px;
+    padding-right: 28px;
+    font-size: 13px;
+    text-align: left;
+  }
+
+  .remove-bookmarks-dialog__trigger:focus-visible,
+  .calendar-button:focus-visible {
+    outline: 2px solid var(--inet-focus-ring-color) !important;
+    outline-offset: 0;
+    box-shadow: none;
+  }
+
+  .remove-bookmarks-date {
+    flex-wrap: nowrap;
+
+    .remove-bookmarks-dialog__date-input {
+      flex: 1 1 auto;
+      min-width: 0;
+      height: 30px;
+      min-height: 30px;
+      font-size: 13px;
+      border-top-right-radius: 0;
+      border-bottom-right-radius: 0;
+    }
+
+    // joined to the field frame: same height and border, no gap, no double border
+    .calendar-button {
+      flex: 0 0 auto;
+      height: 30px;
+      min-height: 30px;
+      margin-left: -1px;
+      padding: 0 8px;
+      border: 1px solid var(--inet-input-border-color);
+      border-top-left-radius: 0;
+      border-bottom-left-radius: 0;
+      background: var(--inet-input-bg-color);
+    }
+
+    &.remove-bookmarks-date--invalid {
+      .remove-bookmarks-dialog__date-input,
+      .calendar-button {
+        border-color: var(--inet-danger-color);
+      }
+    }
+  }
+
+  // the count line, or the reason the date is not accepted: always present, one line reserved
+  .remove-bookmarks-reason {
+    min-height: 17px;
+    margin-top: 6px;
+    font-size: 12px;
+    line-height: 17px;
+    color: var(--inet-text-muted-color);
+  }
+
+  // the date picker is drawn over the dialog: the dialog grows so Cancel stays visible (picker 295px
+  // plus the 6px gap, less the room the count line and the bottom padding already have)
+  &.remove-bookmarks-body--picker {
+    padding-bottom: calc(13.61px + 298px);
+  }
+}
+
+:host-context(.viz-shell) .remove-bookmarks-modern .modal-footer .btn.remove-bookmarks-delete {
+  // same box as the neighbouring .btn-primary / .btn-default (modern sizing): 30px high
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--inet-control-height-md);
+  padding: 0 var(--inet-space-5);
+  border-radius: var(--inet-radius-md);
+  font-size: var(--inet-font-size-base);
+  font-weight: 500;
+  line-height: 1;
+    color: #fff;
+  background-color: var(--inet-danger-hover-bg-color);
+  border: 1px solid var(--inet-danger-hover-bg-color);
+
+  &:hover:not(:disabled),
+  &:active:not(:disabled),
+  &:focus {
+    color: #fff;
+    background-color: var(--inet-danger-hover-bg-color);
+    border-color: var(--inet-danger-hover-bg-color);
+  }
+
+  &:focus-visible {
+    box-shadow: none;
+    outline: 2px solid var(--inet-focus-ring-color) !important;
+    outline-offset: 2px;
+  }
+
+  &:disabled {
+    opacity: 0.5;
+  }
+}
+
+// the footer buttons of the modern dialog: the global button outline reset is !important, so the ring is too
+:host-context(.viz-shell) .remove-bookmarks-modern .modal-footer .btn.btn-default:focus-visible {
+  outline: 2px solid var(--inet-focus-ring-color) !important;
+  outline-offset: 2px;
+}

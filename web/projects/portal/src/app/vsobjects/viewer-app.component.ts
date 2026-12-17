@@ -381,6 +381,10 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    @ViewChild("fileSelector") importExcelFileSelector: ElementRef<HTMLInputElement>;
    @ViewChild("scaleContainer") scaleContainer: ElementRef<HTMLInputElement>;
    @ViewChild("bookmarkDropdownBtn", { read: FixedDropdownDirective }) bookmarkDropdownBtn: FixedDropdownDirective;
+   @ViewChild("bookmarkDropdownBtn", { read: ElementRef }) bookmarkDropdownBtnElement: ElementRef;
+   // Bug #84351: the toolbar button a bookmark dialog was opened from; focus goes back to it when
+   // the dialog closes or is dismissed (modern look)
+   private bookmarkFocusTarget: HTMLElement = null;
    @ViewChildren(VsToolbarButtonDirective) toolbarButtons: QueryList<VsToolbarButtonDirective>;
    @Input() touchDevice: boolean = false;
    @Input() annotationChanged: boolean = false;
@@ -2292,14 +2296,29 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       // until "Yes" is clicked, so the generic Confirm modal (.modal, z-index 10500) rendered
       // underneath it. Raise this dialog's z-index above the panel's, mirroring the same fix
       // already applied to the "Remove Bookmarks" batch-delete dialog below.
-      ComponentTool.showConfirmDialog(this.modalService, "_#(js:Confirm)", message,
-         {"yes": "_#(js:Yes)", "no": "_#(js:No)"},
+      // Modern look (Bug #84351): "Delete bookmark", Cancel (initial focus) and a danger Delete,
+      // with the name in bold; the symbols stay yes / no. Classic keeps Confirm and Yes / No.
+      const modern = GuiTool.isVizShell();
+      this.rememberBookmarkButton();
+
+      if(modern) {
+         // like Edit: the pane closes, so focus returns to the toolbar button after the dialog
+         this.bookmarkDropdownBtn?.close();
+      }
+
+      ComponentTool.showConfirmDialog(this.modalService,
+         modern ? "_#(js:Delete bookmark)" : "_#(js:Confirm)", message,
+         modern ? {"yes": "_#(js:Delete)", "no": "_#(js:Cancel)"} :
+            {"yes": "_#(js:Yes)", "no": "_#(js:No)"},
          <NgbModalOptions> {
             backdrop: "static",
             windowClass: "delete-bookmark-confirm-dialog",
             backdropClass: "delete-bookmark-confirm-dialog-backdrop"
-         })
+         },
+         false, modern ? {destructiveSymbol: "yes", focusSymbol: "no", emphasize: bookmark.name} : null)
          .then((buttonClicked) => {
+            this.restoreBookmarkFocus();
+
             if(buttonClicked === "yes") {
                this.bookmarkDropdownBtn?.close();
                this.sendBookmarkEvent("delete", bookmark);
@@ -2313,7 +2332,23 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
                   }
                }
             }
+         }, () => {
+            this.restoreBookmarkFocus();
          });
+   }
+
+   private rememberBookmarkButton(): void {
+      this.bookmarkFocusTarget = GuiTool.isVizShell() ?
+         this.bookmarkDropdownBtnElement?.nativeElement || null : null;
+   }
+
+   private restoreBookmarkFocus(): void {
+      const target = this.bookmarkFocusTarget;
+      this.bookmarkFocusTarget = null;
+
+      if(target && GuiTool.isVizShell()) {
+         target.focus();
+      }
    }
 
    deleteBookMarks(con: RemoveAnnotationsCondition) {
@@ -2325,6 +2360,13 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
          mobile: this.mobileDevice,
          userAgent: window.navigator.userAgent
       };
+
+      // Modern look (Bug #84351): the Delete button of the dialog is the confirmation, and the
+      // server answers with its own messages, so there is no second confirm
+      if(GuiTool.isVizShell()) {
+         this.viewsheetClient.sendEvent("/events/" + BOOKMARK_URIS["delete-matched"], event);
+         return;
+      }
 
       const message = "_#(js:viewer.viewsheet.bookmark.deleteMatched)";
 
@@ -2348,8 +2390,10 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       this.bookmarkDropdownBtn?.close();
       this.propertyBookmark = Tool.clone(bookmark);
       const options: SlideOutOptions = {backdrop: "static", popup: true};
+      this.rememberBookmarkButton();
       this.dialogService.open(this.bookmarkDialog, options).result.then(
          (result: VSBookmarkInfoModel) => {
+            this.restoreBookmarkFocus();
             let event: VSEditBookmarkEvent = new VSEditBookmarkEvent();
             event.setInstruction("edit");
             event.setVSBookmarkInfoModel(result);
@@ -2358,6 +2402,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
          },
          () => {
             // cancel
+            this.restoreBookmarkFocus();
          }
       );
    }
@@ -2391,8 +2436,10 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       };
 
       const options: SlideOutOptions = {backdrop: "static", popup: true};
+      this.rememberBookmarkButton();
       this.dialogService.open(this.bookmarkDialog, options).result.then(
          (result: VSBookmarkInfoModel) => {
+            this.restoreBookmarkFocus();
             let event: VSEditBookmarkEvent = new VSEditBookmarkEvent();
             event.setInstruction("add");
             event.setVSBookmarkInfoModel(result);
@@ -2400,6 +2447,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
          },
          () => {
             // cancel
+            this.restoreBookmarkFocus();
          }
       );
    }
@@ -4154,14 +4202,18 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
          backdropClass: "remove-bookmarks-dialog-backdrop"
       };
 
+      this.rememberBookmarkButton();
       this.modalService.open(this.removeBookmarksDialog, options)
          .result.then((con: RemoveAnnotationsCondition) => {
+            this.restoreBookmarkFocus();
+
             if(con != null) {
                this.deleteBookMarks(con);
             }
          },
          () => {
             // dismissed (cancel, x or escape), nothing to delete
+            this.restoreBookmarkFocus();
          });
    }
 

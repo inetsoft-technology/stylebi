@@ -50,6 +50,8 @@ export class FixedDropdownDirective implements OnDestroy {
    // opt-in (default false): see DropdownOptions
    @Input() closeOnAncestorScroll: boolean = false;
    @Input() fitViewport: boolean = false;
+   // opt-in (Bug #84351, default false): Esc returns focus to this element (modern look)
+   @Input() returnFocusOnEsc: boolean = false;
    // opt-ins of the Format panel popups (Bug #84086), all off by default: a gap in px between the
    // anchor and a "bottom" popup, the element whose box positions the popup (default: this
    // element; focus and scroll-close still use this element), and opening above the anchor when
@@ -182,6 +184,11 @@ export class FixedDropdownDirective implements OnDestroy {
 
          if(this.closeOnAncestorScroll) {
             options.closeOnAncestorScroll = true;
+            options.anchor = this.elementRef.nativeElement;
+         }
+
+         if(this.returnFocusOnEsc) {
+            options.returnFocusOnEsc = true;
             options.anchor = this.elementRef.nativeElement;
          }
 
