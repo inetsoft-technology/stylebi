@@ -17,6 +17,8 @@
  */
 package inetsoft.web;
 
+import inetsoft.report.composition.RuntimeSheet;
+import inetsoft.report.composition.WorksheetEngine;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.*;
@@ -25,10 +27,12 @@ import inetsoft.storage.BlobStorageManager;
 import inetsoft.storage.BlobTransaction;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
+import inetsoft.uql.XPrincipal;
 import inetsoft.util.*;
 import inetsoft.util.migrate.MigrateViewsheetTask;
 import inetsoft.util.migrate.MigrateWorksheetTask;
 import inetsoft.web.admin.deploy.XAssetExportPermission;
+import inetsoft.web.viewsheet.service.ComposerClientService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.w3c.dom.*;
@@ -112,6 +116,7 @@ public final class AutoSaveUtils {
       List<String> list = getAutoSavedFiles(principal, false);
       String ipAddress = getIPAddress(principal);
       String ipString = Tool.replaceAll(ipAddress, ":", "_") + "~";
+      Set<String> live = getLiveAutoSaveFiles(principal);
 
       if(list != null) {
          for(String file : list) {
@@ -120,6 +125,11 @@ public final class AutoSaveUtils {
 
             if(attrs.length > 3) {
                String user = attrs[2];
+
+               // the sheet is open in a live composer tab, its auto save file is not an orphan
+               if(live.contains(asset)) {
+                  continue;
+               }
 
                if(!Tool.equals(AssetRepository.TEMPORARY_SCOPE + "", attrs[0])) {
                   continue;
@@ -186,11 +196,59 @@ public final class AutoSaveUtils {
       return true;
    }
 
+   /**
+    * Gets the names of the auto save files that belong to an editable sheet of the user that is
+    * open in another live composer tab. Such a file is not a leftover of a crash, so it must
+    * neither be offered for restore nor recycled by a second composer tab of the same user.
+    * <p>
+    * The files are only reported when another composer tab is registered for the HTTP session of
+    * the user. After a page reload or a crash no other tab is registered (the disconnect has been
+    * seen), the runtime sheet of the lost tab is only waiting for its heartbeat timeout, and its
+    * file must still be offered for restore. A runtime sheet that has timed out is never live.
+    * <p>
+    * When the files are recycled (the user declined the restore) the requesting tab has registered
+    * itself, so a sheet that has not timed out yet is kept even after a reload. That only leaves a
+    * file for the next restore prompt; it never destroys one.
+    */
+   private static Set<String> getLiveAutoSaveFiles(Principal user) {
+      Set<String> names = new HashSet<>();
+
+      try {
+         if(!(user instanceof XPrincipal) || ((XPrincipal) user).getSessionID() == null) {
+            return names;
+         }
+
+         ComposerClientService composerClients = ConfigurationContext.getContext()
+            .getSpringBean(ComposerClientService.class);
+
+         if(composerClients.getFirstSimpSessionId(((XPrincipal) user).getSessionID()) == null) {
+            return names;
+         }
+
+         for(RuntimeSheet rs : WorksheetEngine.getWorksheetService().getRuntimeSheets(user)) {
+            if(rs == null || rs.isRuntime() || rs.isPreview() || rs.isTimeout() ||
+               rs.getEntry() == null)
+            {
+               continue;
+            }
+
+            names.add(getAutoSavedFile(rs.getEntry(), rs.getUser(), false));
+         }
+      }
+      catch(Exception ex) {
+         // no spring context or engine, treat every auto save file as a leftover
+         LOG.debug("Failed to determine the auto save files of open sheets", ex);
+      }
+
+      return names;
+   }
+
    public static void recycleUserAutoSave(Principal user) {
       String userName = getUserName(user);
       List<String> list = getAutoSavedFiles(user, false);
       String ipAddress = getIPAddress(user);
       String ipString = Tool.replaceAll(ipAddress, ":", "_") + "~";
+      Set<String> live = getLiveAutoSaveFiles(user);
 
       if(list != null) {
          for(String file : list) {
@@ -199,6 +257,11 @@ public final class AutoSaveUtils {
 
             if(attrs.length > 3) {
                String fileUser = attrs[2];
+
+               // never recycle the auto save file of a sheet that is open in a live composer tab
+               if(live.contains(asset)) {
+                  continue;
+               }
 
                if(!Tool.equals(AssetRepository.TEMPORARY_SCOPE + "", attrs[0])) {
                   continue;
