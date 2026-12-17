@@ -26,8 +26,10 @@ import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const scss = readFileSync(join(__dirname, "file-format-pane.component.scss"), "utf-8");
-const html = readFileSync(join(__dirname, "file-format-pane.component.html"), "utf-8");
+// the sources are checked out with CRLF line endings on Windows, the guards search for "\n"
+const read = (name: string) => readFileSync(join(__dirname, name), "utf-8").replace(/\r\n/g, "\n");
+const scss = read("file-format-pane.component.scss");
+const html = read("file-format-pane.component.html");
 
 // the text of the :host-context(.viz-shell) { ... } block, and the rest
 function split(source: string): { modern: string, rest: string } {
