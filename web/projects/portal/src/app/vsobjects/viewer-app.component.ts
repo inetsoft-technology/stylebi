@@ -2300,6 +2300,12 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       // with the name in bold; the symbols stay yes / no. Classic keeps Confirm and Yes / No.
       const modern = GuiTool.isVizShell();
       this.rememberBookmarkButton();
+
+      if(modern) {
+         // like Edit: the pane closes, so focus returns to the toolbar button after the dialog
+         this.bookmarkDropdownBtn?.close();
+      }
+
       ComponentTool.showConfirmDialog(this.modalService,
          modern ? "_#(js:Delete bookmark)" : "_#(js:Confirm)", message,
          modern ? {"yes": "_#(js:Delete)", "no": "_#(js:Cancel)"} :

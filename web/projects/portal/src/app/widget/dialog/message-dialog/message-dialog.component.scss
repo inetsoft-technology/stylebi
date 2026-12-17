@@ -73,13 +73,13 @@
 
     &:focus-visible {
       box-shadow: none;
-      outline: 2px solid var(--inet-focus-ring-color);
+      outline: 2px solid var(--inet-focus-ring-color) !important;
       outline-offset: 2px;
     }
   }
 
   .modal-footer .btn.btn-default:focus-visible {
-    outline: 2px solid var(--inet-focus-ring-color);
+    outline: 2px solid var(--inet-focus-ring-color) !important;
     outline-offset: 0;
   }
 }

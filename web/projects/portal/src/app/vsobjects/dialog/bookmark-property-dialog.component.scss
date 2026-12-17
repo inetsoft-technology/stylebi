@@ -19,7 +19,7 @@
 // classes used below are the modal helpers dlg-section / dlg-reason and dialog-footer-reason).
 :host-context(.viz-shell) .bookmark-props-body {
   // the first input frame is 16px below the header, the content starts on the title edge
-  padding: 16px var(--inet-space-6, 16px) 14px;
+  padding: 16px var(--inet-space-6, 16px) 10.01px; // 14px less the 3.99px the measured build was over 313.4
 
   .container-fluid {
     padding-left: 0;
@@ -81,7 +81,7 @@
     }
 
     .form-check-input:focus-visible {
-      outline: 2px solid var(--inet-focus-ring-color);
+      outline: 2px solid var(--inet-focus-ring-color) !important;
       outline-offset: 2px;
       box-shadow: none;
     }
@@ -106,4 +106,9 @@
       visibility: hidden;
     }
   }
+}
+
+:host-context(.viz-shell) .bookmark-props-footer .btn:focus-visible {
+  outline: 2px solid var(--inet-focus-ring-color) !important;
+  outline-offset: 2px;
 }

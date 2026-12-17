@@ -156,7 +156,7 @@
           <i class="zoom-in-icon viewer-toolbar-icon-align"></i>
         </button>
         <ng-template #dropdownMenu class="dropdown-menu-left">
-          <div class="dropdown-pane view-zoom">
+          <div class="dropdown-pane view-zoom view-zoom-pane">
             <button class="dropdown-item" (click)="zoomLayout(zoomOptions.ZOOM_IN)"
                     [class.selected]="isZoomItemSelected(zoomOptions.ZOOM_IN)"
                     [disabled]="!zoomInEnabled()">

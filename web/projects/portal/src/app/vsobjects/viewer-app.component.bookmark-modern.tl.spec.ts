@@ -106,6 +106,23 @@ describe("ViewerAppComponent — single delete confirm (#84351 G)", () => {
    });
 });
 
+describe("ViewerAppComponent — single delete closes the pane (#84351 C6b)", () => {
+   it("modern: the pane closes before the single confirm opens, classic leaves it open", async () => {
+      document.body.classList.add("viz-shell");
+      modalResult(Promise.resolve("no"));
+      const { comp } = await renderComponent();
+      const close = vi.fn();
+      comp.bookmarkDropdownBtn = <any> { close };
+      comp.deleteBookmark(<any> { name: "A", currentBookmark: false });
+      expect(close).toHaveBeenCalledTimes(1);
+
+      document.body.classList.remove("viz-shell");
+      close.mockClear();
+      comp.deleteBookmark(<any> { name: "A", currentBookmark: false });
+      expect(close).not.toHaveBeenCalled();
+   });
+});
+
 describe("ViewerAppComponent — deleteBookMarks modern branch (#84351 F6)", () => {
    it("modern: sends the delete event directly, with no confirm dialog", async () => {
       document.body.classList.add("viz-shell");

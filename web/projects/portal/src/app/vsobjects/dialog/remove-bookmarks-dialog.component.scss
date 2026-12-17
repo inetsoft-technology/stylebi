@@ -61,7 +61,7 @@
 // date frame, the count line, a destructive Delete. Classic keeps the rules above.
 // ---------------------------------------------------------------------------------------------------
 :host-context(.viz-shell) .remove-bookmarks-body {
-  padding: 16px var(--inet-space-6, 16px) 14px;
+  padding: 16px var(--inet-space-6, 16px) 11.61px; // 14px less the 2.39px the measured build was over 213
 
   .remove-bookmarks-fields {
     display: flex;
@@ -109,7 +109,7 @@
 
   .remove-bookmarks-dialog__trigger:focus-visible,
   .calendar-button:focus-visible {
-    outline: 2px solid var(--inet-focus-ring-color);
+    outline: 2px solid var(--inet-focus-ring-color) !important;
     outline-offset: 0;
     box-shadow: none;
   }
@@ -160,7 +160,7 @@
   // the date picker is drawn over the dialog: the dialog grows so Cancel stays visible (picker 295px
   // plus the 6px gap, less the room the count line and the bottom padding already have)
   &.remove-bookmarks-body--picker {
-    padding-bottom: calc(14px + 298px);
+    padding-bottom: calc(11.61px + 298px);
   }
 }
 
@@ -179,11 +179,17 @@
 
   &:focus-visible {
     box-shadow: none;
-    outline: 2px solid var(--inet-focus-ring-color);
+    outline: 2px solid var(--inet-focus-ring-color) !important;
     outline-offset: 2px;
   }
 
   &:disabled {
     opacity: 0.5;
   }
+}
+
+// the footer buttons of the modern dialog: the global button outline reset is !important, so the ring is too
+:host-context(.viz-shell) .remove-bookmarks-modern .modal-footer .btn.btn-default:focus-visible {
+  outline: 2px solid var(--inet-focus-ring-color) !important;
+  outline-offset: 2px;
 }

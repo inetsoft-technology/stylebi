@@ -152,7 +152,7 @@
 
 // a literal 2px ring in the accent token (not the 1px shell ring width)
 @mixin bookmark-ring($offset: -2px) {
-  outline: 2px solid var(--inet-focus-ring-color);
+  outline: 2px solid var(--inet-focus-ring-color) !important;
   outline-offset: $offset;
   box-shadow: none;
 }
@@ -347,7 +347,7 @@
     }
 
     .bookmark-default-icon {
-      font-size: 14px;
+      font-size: 14px !important;
       color: var(--inet-focus-ring-color);
     }
 
@@ -429,7 +429,7 @@
       opacity: 0;
 
       i {
-        font-size: 16px;
+        font-size: 16px !important;
         color: inherit;
       }
 
@@ -483,7 +483,7 @@
         opacity: 1;
 
         i {
-          font-size: 24px;
+          font-size: 24px !important;
         }
 
         &:disabled {
@@ -530,18 +530,19 @@
 
       .bookmark-default-icon,
       .bookmark-lead-icon {
-        font-size: 18px;
+        font-size: 18px !important;
       }
 
       .bookmark-action-btn i {
-        font-size: 24px;
+        font-size: 24px !important;
       }
     }
   }
 }
 
 // ---- Filter popup: one named group, 28px option rows, a 2px ring on the radios
-:host-context(.viz-shell) .bookmark-filter-group {
+// the popup is rendered under body > fixed-dropdown, outside the host: :host-context would never match
+::ng-deep body.viz-shell .bookmark-filter-group {
   min-width: 0;
   margin: 0;
   padding: 0;

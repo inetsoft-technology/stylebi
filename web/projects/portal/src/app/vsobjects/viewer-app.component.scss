@@ -141,7 +141,9 @@ main {
 // Bug #84351, modern look: the two dividers of the Zoom menu are drawn (Bootstrap scopes the
 // divider variables to .dropdown-menu, so inside this pane they computed to 0px). Only this pane
 // sets them.
-:host-context(.viz-shell) .view-zoom {
+// the pane is rendered under body > fixed-dropdown, outside this component's host, so it is
+// reached with ::ng-deep from the body class instead of :host-context
+::ng-deep body.viz-shell .dropdown-pane.view-zoom.view-zoom-pane {
   --bs-dropdown-divider-bg: var(--inet-default-border-color);
   --bs-dropdown-divider-margin-y: 4px;
 }

@@ -149,7 +149,7 @@
   </div>
 }
 
-<div class="modal-footer">
+<div class="modal-footer" [class.bookmark-props-footer]="vizShell">
   @if (vizShell) {
     <span class="dialog-footer-reason" id="bookmark-name-reason" role="status" aria-live="polite">{{nameReason}}</span>
   }
