@@ -1164,7 +1164,7 @@ export class WSAssemblyGraphPaneComponent
             {
                id: () => "worksheet assembly-graph-pane paste",
                label: () => "_#(js:Paste)",
-               icon: () => "fa fa-paste",
+               icon: () => "paste-icon",
                enabled: () => this.pasteEnabled,
                visible: () => true,
                action: (e: MouseEvent) => this.paste(pastePosition)

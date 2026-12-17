@@ -46,14 +46,14 @@ export class SelectionContainerActions extends AbstractVSActions<VSSelectionCont
          {
             id: () => "selection-container properties",
             label: () => "_#(js:Properties)...",
-            icon: () => "fa fa-sliders",
+            icon: () => "setting-icon",
             enabled: () => true,
             visible: () => this.composer
          },
          {
             id: () => "selection-container show-format-pane",
             label: () => "_#(js:Format)...",
-            icon: () => "fa fa-format",
+            icon: () => "format-icon",
             enabled: () => true,
             visible: () => this.composer
          },

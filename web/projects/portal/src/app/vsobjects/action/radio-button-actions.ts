@@ -41,14 +41,14 @@ export class RadioButtonActions extends AbstractVSActions<VSRadioButtonModel> {
          {
             id: () => "radio-button properties",
             label: () => "_#(js:Properties)...",
-            icon: () => "fa fa-sliders",
+            icon: () => "setting-icon",
             enabled: () => true,
             visible: () => this.composer
          },
          {
             id: () => "radio-button show-format-pane",
             label: () => "_#(js:Format)...",
-            icon: () => "fa fa-format",
+            icon: () => "format-icon",
             enabled: () => true,
             visible: () => this.composer
          },

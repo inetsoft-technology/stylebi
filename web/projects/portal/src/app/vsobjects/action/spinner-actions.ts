@@ -41,14 +41,14 @@ export class SpinnerActions extends AbstractVSActions<VSSpinnerModel> {
          {
             id: () => "spinner properties",
             label: () => "_#(js:Properties)...",
-            icon: () => "fa fa-spinners",
+            icon: () => "spinner-icon",
             enabled: () => true,
             visible: () => this.composer
          },
          {
             id: () => "spinner show-format-pane",
             label: () => "_#(js:Format)...",
-            icon: () => "fa fa-format",
+            icon: () => "format-icon",
             enabled: () => true,
             visible: () => this.composer
          },

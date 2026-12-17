@@ -42,21 +42,21 @@ export class ImageActions extends AbstractVSActions<VSImageModel> implements Ann
          {
             id: () => "image properties",
             label: () => "_#(js:Properties)...",
-            icon: () => "fa fa-sliders",
+            icon: () => "setting-icon",
             enabled: () => true,
             visible: () => this.composer && !this.annotationsSelected
          },
          {
             id: () => "image show-format-pane",
             label: () => "_#(js:Format)...",
-            icon: () => "fa fa-format",
+            icon: () => "format-icon",
             enabled: () => true,
             visible: () => this.composer && !this.annotationsSelected
          },
          {
             id: () => "image conditions",
             label: () => "_#(js:Conditions)...",
-            icon: () => "fa fa-filter",
+            icon: () => "filter-conditions-icon",
             enabled: () => true,
             visible: () => this.composer && !this.annotationsSelected &&
                (!this.model.cubeType || this.model.worksheetCube)
@@ -64,7 +64,7 @@ export class ImageActions extends AbstractVSActions<VSImageModel> implements Ann
          {
             id: () => "image lock",
             label: () => "_#(js:Lock)",
-            icon: () => "fa fa-lock",
+            icon: () => "lock-icon",
             enabled: () => true,
             visible: () => this.composer && !this.model.locked && !this.annotationsSelected &&
                this.model.containerType != "VSGroupContainer"
@@ -82,14 +82,14 @@ export class ImageActions extends AbstractVSActions<VSImageModel> implements Ann
          {
             id: () => "image hyperlink",
             label: () => "_#(js:Hyperlink)...",
-            icon: () => "fa fa-link",
+            icon: () => "share-link-icon",
             enabled: () => true,
             visible: () => this.composer && !this.annotationsSelected
          },
          {
             id: () => "image highlight",
             label: () => "_#(js:Highlight)...",
-            icon: () => "fa fa-filter",
+            icon: () => "filter-conditions-icon",
             enabled: () => true,
             visible: () => this.composer && !this.annotationsSelected
          }
@@ -132,7 +132,7 @@ export class ImageActions extends AbstractVSActions<VSImageModel> implements Ann
       return {
          id: () => "image show-hyperlink",
          label: () => "_#(js:Show Hyperlinks)",
-         icon: () => "fa fa-link",
+         icon: () => "share-link-icon",
          enabled: () => true,
          visible: () => !!this.model.hyperlinks && this.model.hyperlinks.length > 0 &&
             this.isActionVisibleInViewer("Show Hyperlinks")

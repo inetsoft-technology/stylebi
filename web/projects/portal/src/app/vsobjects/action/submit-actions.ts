@@ -41,14 +41,14 @@ export class SubmitActions extends AbstractVSActions<VSSubmitModel> {
          {
             id: () => "submit properties",
             label: () => "_#(js:Properties)...",
-            icon: () => "fa fa-submits",
+            icon: () => "submit-icon",
             enabled: () => true,
             visible: () => this.composer
          },
          {
             id: () => "submit show-format-pane",
             label: () => "_#(js:Format)...",
-            icon: () => "fa fa-format",
+            icon: () => "format-icon",
             enabled: () => true,
             visible: () => this.composer
          },

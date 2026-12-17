@@ -469,7 +469,7 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
          {
             id: () => "composer show-format-pane",
             label: () => "_#(js:Format)...",
-            icon: () => "fa fa-format",
+            icon: () => "format-icon",
             enabled: () => true,
             visible: () => true,
             action: () => this.onOpenFormatPane.emit(null)

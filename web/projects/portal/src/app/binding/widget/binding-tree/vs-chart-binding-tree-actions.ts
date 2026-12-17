@@ -52,7 +52,7 @@ export class VSChartBindingTreeActions extends VSDataEditorBindingTreeActions {
          {
             id: () => "binding tree set-geographic",
             label: () => "_#(js:Set Geographic)",
-            icon: () => "fa fa-eye-slash",
+            icon: () => "eye-off-icon",
             enabled: () => true,
             visible: () => this.isGeographicVisible(false, this.bindingInfo),
             action: () => this.changeGeographic(this.SET_GEOGRAPHIC, this.bindingInfo)
@@ -60,7 +60,7 @@ export class VSChartBindingTreeActions extends VSDataEditorBindingTreeActions {
          {
             id: () => "binding tree clear-geographic",
             label: () => "_#(js:Edit Geographic)",
-            icon: () => "fa fa-eye-slash",
+            icon: () => "eye-off-icon",
             enabled: () => true,
             visible: () => this.isGeographicVisible(true, this.bindingInfo),
             action: () => this.editGeographic(this.bindingInfo)
@@ -68,7 +68,7 @@ export class VSChartBindingTreeActions extends VSDataEditorBindingTreeActions {
          {
             id: () => "binding tree clear-geographic",
             label: () => "_#(js:Clear Geographic)",
-            icon: () => "fa fa-eye-slash",
+            icon: () => "eye-off-icon",
             enabled: () => true,
             visible: () => this.isGeographicVisible(true, this.bindingInfo),
             action: () => this.changeGeographic(this.CLEAR_GEOGRAPHIC, this.bindingInfo)

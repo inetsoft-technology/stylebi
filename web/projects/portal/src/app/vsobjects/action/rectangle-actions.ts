@@ -41,21 +41,21 @@ export class RectangleActions extends AbstractVSActions<VSRectangleModel> {
          {
             id: () => "rectangle properties",
             label: () => "_#(js:Properties)...",
-            icon: () => "fa fa-sliders",
+            icon: () => "setting-icon",
             enabled: () => true,
             visible: () => this.composer
          },
          {
             id: () => "rectangle show-format-pane",
             label: () => "_#(js:Format)...",
-            icon: () => "fa fa-format",
+            icon: () => "format-icon",
             enabled: () => true,
             visible: () => this.composer
          },
          {
             id: () => "rectangle lock",
             label: () => "_#(js:Lock)",
-            icon: () => "fa fa-lock",
+            icon: () => "lock-icon",
             enabled: () => true,
             visible: () => this.composer && !this.model.locked &&
                this.model.containerType != "VSGroupContainer"

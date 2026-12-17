@@ -43,7 +43,7 @@ export class WSVariableActions extends WSAssemblyActions {
          {
             id: () => "worksheet variable properties",
             label: () => "_#(js:Properties)...",
-            icon: () => "fa fa-slider",
+            icon: () => "slider-icon",
             enabled: () => true,
             visible: () => true,
             action: () => this.showPropertiesDialog()
@@ -51,7 +51,7 @@ export class WSVariableActions extends WSAssemblyActions {
          {
             id: () => "worksheet variable update-mirror",
             label: () => "_#(js:Update Mirror)",
-            icon: () => "fa fa-refresh",
+            icon: () => "refresh-icon",
             enabled: () => true,
             visible: () => super.updateMirrorVisible(),
             action: () => super.updateMirror()

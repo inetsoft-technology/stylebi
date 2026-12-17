@@ -50,7 +50,7 @@ describe("Table Style Pane unit test", () => {
                dragName: null,
                expanded: false,
                expandedIcon: null,
-               icon: "fa fa-table",
+               icon: "table-icon",
                label: "StandardStyle",
                leaf: true,
                toggleExpandedIcon: null,

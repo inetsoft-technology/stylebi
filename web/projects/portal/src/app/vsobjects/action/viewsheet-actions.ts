@@ -41,7 +41,7 @@ export class ViewsheetActions extends AbstractVSActions<VSViewsheetModel> {
          {
             id: () => "viewsheet properties",
             label: () => "_#(js:Properties)...",
-            icon: () => "fa fa-sliders",
+            icon: () => "setting-icon",
             enabled: () => true,
             visible: () => this.composer
          },

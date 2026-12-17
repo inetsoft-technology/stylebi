@@ -67,7 +67,7 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          {
             id: () => "chart legend-properties",
             label: () => "_#(js:Legend Properties)...",
-            icon: () => this.model.vizModern ? "setting-icon" : "fa fa-slider",
+            icon: () => this.model.vizModern ? "setting-icon" : "slider-icon",
             enabled: () => true,
             visible: () => this.legendSelected && !this.isPopComponent() && !this.mobileDevice &&
                this.isActionVisibleInViewer("Legend Properties") && !this.annotationsSelected
@@ -75,7 +75,7 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          {
             id: () => "chart properties",
             label: () => this.model.vizModern ? "_#(js:Chart Properties)..." : "_#(js:Properties)...",
-            icon: () => this.model.vizModern ? "setting-icon" : "fa fa-slider",
+            icon: () => this.model.vizModern ? "setting-icon" : "slider-icon",
             enabled: () => true,
             visible: () => this.isActionVisibleInViewer("Properties") && !this.annotationsSelected
                && !this.isPopComponent() && !this.mobileDevice
@@ -83,7 +83,7 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          {
             id: () => "chart title-properties",
             label: () => "_#(js:Title Properties)...",
-            icon: () => this.model.vizModern ? "setting-icon" : "fa fa-sliders",
+            icon: () => "setting-icon",
             enabled: () => true,
             visible: () => this.titleSelected && !this.isPopComponent() && !this.mobileDevice &&
                this.isActionVisibleInViewer("Title Properties") && !this.annotationsSelected
@@ -91,7 +91,7 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          {
             id: () => "chart show-format-pane",
             label: () => "_#(js:Format)...",
-            icon: () => "fa fa-format",
+            icon: () => "format-icon",
             enabled: () => true,
             visible: () => !this.preview && !this.isPopComponent() && !this.mobileDevice &&
                this.isActionVisibleInViewer("Format") && !this.annotationsSelected &&
@@ -150,7 +150,7 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          {
             id: () => "chart show-titleHyperlink",
             label: () => "_#(js:Show Hyperlinks)",
-            icon: () => "fa fa-link",
+            icon: () => "share-link-icon",
             enabled: () => true,
             visible: () => this.model.titleSelected && this.model.titleLinkModel &&
                               this.isActionVisibleInViewer("Show Hyperlinks") && this.mobileDevice
@@ -158,7 +158,7 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          {
             id: () => "chart show-emptyPlotHyperlink",
             label: () => "_#(js:Show Hyperlinks)",
-            icon: () => "fa fa-link",
+            icon: () => "share-link-icon",
             enabled: () => true,
             visible: () => this.model.emptyPlotLinkModel &&
                this.model.chartSelection?.regions?.length == 0 &&
@@ -180,7 +180,7 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          {
             id: () => "chart title-hyperlink",
             label: () => "_#(js:Hyperlink Title)",
-            icon: () => "fa fa-link",
+            icon: () => "share-link-icon",
             enabled: () => true,
             visible: () => this.chartTitleHyperlinkVisible()
          },
@@ -196,7 +196,7 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          {
             id: () => "chart axis-hyperlink",
             label: () => this.axisHyperlinkLabel,
-            icon: () => "fa fa-link",
+            icon: () => "share-link-icon",
             enabled: () => true,
             visible: () => this.axisHyperlinkVisible &&
                this.isActionVisibleInViewer(this.axisHyperlinkLabel) && !this.annotationsSelected
@@ -204,21 +204,21 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          {
             id: () => "chart plot-hyperlink",
             label: () => this.plotHyperlinkLabel,
-            icon: () => "fa fa-link",
+            icon: () => "share-link-icon",
             enabled: () => true,
             visible: () => this.chartHyperlinkVisible()
          },
          {
             id: () => "chart emptyPlot-hyperlink",
             label: () => "_#(js:Hyperlink Empty Plot Area)",
-            icon: () => "fa fa-link",
+            icon: () => "share-link-icon",
             enabled: () => true,
             visible: () => this.chartEmptyPlotHyperlinkVisible()
          },
          {
             id: () => "chart highlight",
             label: () => this.highlightLabel,
-            icon: () => this.model.vizModern ? "highlight-values-icon" : "fa fa-filter",
+            icon: () => this.model.vizModern ? "highlight-values-icon" : "filter-conditions-icon",
             enabled: () => true,
             visible: () => this.chartHighlightVisible()
          },
@@ -243,7 +243,7 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          {
             id: () => "chart conditions",
             label: () => "_#(js:Conditions)...",
-            icon: () => this.model.vizModern ? "filter-conditions-icon" : "fa fa-filter",
+            icon: () => "filter-conditions-icon",
             enabled: () => true,
             visible: () => this.composer && !this.annotationsSelected && !this.isPopComponent() &&
                (!this.model.cubeType || this.model.worksheetCube)
@@ -251,7 +251,7 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          {
             id: () => "chart filter",
             label: () => "_#(js:Filter)",
-            icon: () => this.model.vizModern ? "chart-funnel-icon" : "fa fa-filter",
+            icon: () => this.model.vizModern ? "chart-funnel-icon" : "filter-conditions-icon",
             enabled: () => this.filterEnabled,
             visible: () => this.filterVisible && !this.isPopComponent() &&
                this.isActionVisibleInViewer("Filter") && !this.annotationsSelected
@@ -259,7 +259,7 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          {
             id: () => "chart date-comparison",
             label: () => "_#(js:Date Comparison)...",
-            icon: () => this.model.vizModern ? "calendar-double-icon" : "fa fa-filter",
+            icon: () => this.model.vizModern ? "calendar-double-icon" : "filter-conditions-icon",
             enabled: () => true,
             visible: () => this.dateComparisonVisible() && !this.annotationsSelected &&
                !this.isPopComponent() && this.isActionVisibleInViewer("Date Comparison")
@@ -270,7 +270,7 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          {
             id: () => "chart group",
             label: () => "_#(js:Group Items)...",
-            icon: () => "fa fa-object-group",
+            icon: () => "grouping-icon",
             enabled: () => true,
             visible: () => this.groupFieldsVisible && !this.isPopComponent() &&
                !this.mobileDevice &&
@@ -279,7 +279,7 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          {
             id: () => "chart rename",
             label: () => "_#(js:Rename Group)...",
-            icon: () => "fa fa-pencil-square-o",
+            icon: () => "edit-icon",
             enabled: () => true,
             visible: () => this.ungroupFieldsVisible && !this.isPopComponent() &&
                !this.mobileDevice &&
@@ -1001,7 +1001,7 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
       return {
          id: () => "chart show-hyperlink",
          label: () => "_#(js:Show Hyperlinks)",
-         icon: () => "fa fa-link",
+         icon: () => "share-link-icon",
          enabled: () => true,
          visible: () => !!this.model.hyperlinks && (this.viewer || this.preview) &&
             this.isActionVisibleInViewer("Show Hyperlinks")

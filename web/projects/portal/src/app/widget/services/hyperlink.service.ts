@@ -156,7 +156,7 @@ export abstract class HyperlinkService implements OnDestroy {
          return {
             id: () => "hyperlink-cell",
             label: () => link.label,
-            icon: () => "fa-link",
+            icon: () => "share-link-icon",
             visible: () => true,
             enabled: () => true,
             action: () => this.clickLink(link, runtimeId, linkUri, params)

@@ -168,7 +168,7 @@ export class LayoutObject implements OnInit, OnDestroy {
          {
             id: () => "composer viewsheet layout properties",
             label: () => "_#(js:Properties)...",
-            icon: () => "fa fa-slider",
+            icon: () => "slider-icon",
             enabled: () => true,
             visible: () => this.model.editable,
             action: () => this.openPropertiesDialog()
@@ -184,7 +184,7 @@ export class LayoutObject implements OnInit, OnDestroy {
          {
             id: () => "composer viewsheet table flow control",
             label: () => "_#(js:Table Flow Control)...",
-            icon: () => "fa fa-slider",
+            icon: () => "slider-icon",
             enabled: () => true,
             visible: () => this.model.supportTableLayout && this._layout.printLayout,
             action: () => this.openTableLayoutPropertyDialog()

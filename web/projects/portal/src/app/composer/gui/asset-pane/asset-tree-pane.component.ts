@@ -362,7 +362,7 @@ export class AssetTreePane implements OnChanges, OnInit {
       return {
          id: () => "asset-tree new-folder",
          label: () => "_#(js:New Folder)",
-         icon: () => "fa fa-folder",
+         icon: () => "folder-icon",
          enabled: () => !this.containsAuditNodes([parent]),
          visible: () => true,
          action: () => this.createNewFolder(parent)
@@ -483,7 +483,7 @@ export class AssetTreePane implements OnChanges, OnInit {
       return {
          id: () => "asset-tree remove-folder",
          label: () => "_#(js:Remove)",
-         icon: () => "fa fa-times",
+         icon: () => "close-icon",
          enabled: () => !this.containsAuditNodes(entries),
          visible: () => true,
          action: () => this.deleteAssets(entries)

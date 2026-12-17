@@ -44,7 +44,7 @@ export class WSGroupingActions extends WSAssemblyActions {
          {
             id: () => "worksheet grouping properties",
             label: () => "_#(js:Properties)...",
-            icon: () => "fa fa-slider",
+            icon: () => "slider-icon",
             enabled: () => true,
             visible: () => true,
             action: () => this.showPropertiesDialog()
@@ -52,7 +52,7 @@ export class WSGroupingActions extends WSAssemblyActions {
          {
             id: () => "worksheet grouping update-mirror",
             label: () => "_#(js:Update Mirror)",
-            icon: () => "fa fa-refresh",
+            icon: () => "refresh-icon",
             enabled: () => true,
             visible: () => super.updateMirrorVisible(),
             action: () => super.updateMirror()

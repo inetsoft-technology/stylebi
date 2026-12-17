@@ -66,7 +66,7 @@ export class CrosstabActions extends BaseTableActions<VSCrosstabModel> {
          {
             id: () => "crosstab show-format-pane",
             label: () => "_#(js:Format)...",
-            icon: () => "fa fa-format",
+            icon: () => "format-icon",
             enabled: () => true,
             visible: () => !this.annotationsSelected && (this.binding || this.composer)
          },
@@ -172,7 +172,7 @@ export class CrosstabActions extends BaseTableActions<VSCrosstabModel> {
          {
             id: () => "crosstab date-comparison",
             label: () => "_#(js:Date Comparison)...",
-            icon: () => "fa fa-filter",
+            icon: () => "filter-conditions-icon",
             enabled: () => true,
             visible: () => this.dateComparisonVisible() && this.isActionVisibleInViewer("Date Comparison")
          },

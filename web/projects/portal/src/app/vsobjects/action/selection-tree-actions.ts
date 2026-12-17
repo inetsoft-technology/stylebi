@@ -50,14 +50,14 @@ export class SelectionTreeActions extends AbstractVSActions<VSSelectionTreeModel
          {
             id: () => "selection-tree properties",
             label: () => "_#(js:Properties)...",
-            icon: () => "fa fa-sliders",
+            icon: () => "setting-icon",
             enabled: () => true,
             visible: () => this.composer
          },
          {
             id: () => "selection-tree show-format-pane",
             label: () => "_#(js:Format)...",
-            icon: () => "fa fa-format",
+            icon: () => "format-icon",
             enabled: () => true,
             visible: () => this.composer
          },
@@ -66,21 +66,21 @@ export class SelectionTreeActions extends AbstractVSActions<VSSelectionTreeModel
          {
             id: () => "selection-tree select-all",
             label: () => "_#(js:Select All)",
-            icon: () => "fa fa-trash",
+            icon: () => "trash-icon",
             enabled: () => true,
             visible: () => this.isSelectAllVisible() && this.isActionVisibleInViewer("Select All")
          },
          {
             id: () => "selection-tree select-subtree",
             label: () => "_#(js:Select Subtree)",
-            icon: () => "fa fa-sliders",
+            icon: () => "setting-icon",
             enabled: () => this.isSelectSubTreeEnable(),
             visible: () => this.isSelectSubtreeVisible() && this.isActionVisibleInViewer("Select Subtree")
          },
          {
             id: () => "selection-tree clear-subtree",
             label: () => "_#(js:Clear Subtree)",
-            icon: () => "fa fa-sliders",
+            icon: () => "setting-icon",
             enabled: () => this.isSelectSubTreeEnable(),
             visible: () => this.isClearSubtreeVisible() && this.isActionVisibleInViewer("Clear Subtree")
          }

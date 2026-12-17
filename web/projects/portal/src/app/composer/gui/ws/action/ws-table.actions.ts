@@ -87,7 +87,7 @@ export class WSTableActions extends WSAssemblyActions {
          {
             id: () => "worksheet table edit",
             label: () => WSTableActions.getEditCompositionLabel(this.table),
-            icon: () => "fa fa-slider",
+            icon: () => "slider-icon",
             enabled: () => true,
             visible: () => this.isCompositeTable(),
             action: () => this.onEditCompositionTable.next(this.table)
@@ -103,7 +103,7 @@ export class WSTableActions extends WSAssemblyActions {
          {
             id: () => "worksheet table properties",
             label: () => "_#(js:Properties)...",
-            icon: () => "fa fa-slider",
+            icon: () => "slider-icon",
             enabled: () => true,
             visible: () => true,
             action: () => this.showPropertiesDialog()
@@ -111,7 +111,7 @@ export class WSTableActions extends WSAssemblyActions {
          {
             id: () => "worksheet table show-plan",
             label: () => "_#(js:Show Plan)...",
-            icon: () => "fa fa-database",
+            icon: () => "database-icon",
             enabled: () => true,
             visible: () => showPlanVisible,
             action: () => this.showPlanDialog()
@@ -119,7 +119,7 @@ export class WSTableActions extends WSAssemblyActions {
          {
             id: () => "worksheet table update-mirror",
             label: () => "_#(js:Update Mirror)",
-            icon: () => "fa fa-refresh",
+            icon: () => "refresh-icon",
             enabled: () => true,
             visible: () => super.updateMirrorVisible(),
             action: () => super.updateMirror()
@@ -130,7 +130,7 @@ export class WSTableActions extends WSAssemblyActions {
             {
                id: () => "worksheet table rotate",
                label: () => "_#(js:Rotate)",
-               icon: () => "fa fa-rotate-right",
+               icon: () => "redo-icon",
                enabled: () => true,
                visible: () => true,
                action: () => this.rotate()
@@ -138,7 +138,7 @@ export class WSTableActions extends WSAssemblyActions {
             {
                id: () => "worksheet table unpivot",
                label: () => "_#(js:Unpivot)...",
-               icon: () => "fa fa-rotate-right",
+               icon: () => "redo-icon",
                enabled: () => true,
                visible: () => true,
                action: () => this.unpivot()
@@ -146,7 +146,7 @@ export class WSTableActions extends WSAssemblyActions {
             {
                id: () => "edit worksheet table pivot level",
                label: () => "_#(js:Edit Pivot Level)...",
-               icon: () => "fa fa-rotate-right",
+               icon: () => "redo-icon",
                enabled: () => true,
                visible: () => this.isUnpivotTable(),
                action: () => this.unpivotLevel()
@@ -154,7 +154,7 @@ export class WSTableActions extends WSAssemblyActions {
             {
                id: () => "worksheet table mirror",
                label: () => "_#(js:Mirror)",
-               icon: () => "fa fa-copy",
+               icon: () => "copy-icon",
                enabled: () => true,
                visible: () => true,
                action: () => this.mirror()
@@ -162,7 +162,7 @@ export class WSTableActions extends WSAssemblyActions {
             {
                id: () => "worksheet table convert-to-embedded",
                label: () => "_#(js:Convert To Embedded Table)",
-               icon: () => "fa fa-copy",
+               icon: () => "copy-icon",
                enabled: () => true,
                visible: () => convertToEmbeddedVisible,
                action: () => this.convertToEmbeddedTable()

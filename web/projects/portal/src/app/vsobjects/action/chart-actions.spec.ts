@@ -2244,10 +2244,10 @@ describe("ChartActions", () => {
          expect(zoom.tooltip()).toBe("");
          expect(find(actions.menuActions, "chart properties").label())
             .toBe("_#(js:Properties)...");
-         expect(find(actions.menuActions, "chart properties").icon()).toBe("fa fa-slider");
+         expect(find(actions.menuActions, "chart properties").icon()).toBe("slider-icon");
          expect(find(actions.menuActions, "chart show-title").icon()).toBe("eye-off-icon");
-         expect(find(actions.menuActions, "chart filter").icon()).toBe("fa fa-filter");
-         expect(find(actions.menuActions, "chart date-comparison").icon()).toBe("fa fa-filter");
+         expect(find(actions.menuActions, "chart filter").icon()).toBe("filter-conditions-icon");
+         expect(find(actions.menuActions, "chart date-comparison").icon()).toBe("filter-conditions-icon");
       });
    });
 });

@@ -82,7 +82,7 @@ export class WSAssemblyActions extends AssemblyActions<WSAssembly> {
             {
                id: () => "worksheet assembly cut",
                label: () => "_#(js:Cut)",
-               icon: () => "fa fa-cut",
+               icon: () => "cut-icon",
                enabled: () => true,
                visible: () => true,
                action: () => this.cut()
@@ -90,7 +90,7 @@ export class WSAssemblyActions extends AssemblyActions<WSAssembly> {
             {
                id: () => "worksheet assembly copy",
                label: () => "_#(js:Copy)",
-               icon: () => "fa fa-copy",
+               icon: () => "copy-icon",
                enabled: () => true,
                visible: () => true,
                action: () => this.copy()
@@ -98,7 +98,7 @@ export class WSAssemblyActions extends AssemblyActions<WSAssembly> {
             {
                id: () => "worksheet assembly remove",
                label: () => "_#(js:Remove)",
-               icon: () => "fa fa-trash",
+               icon: () => "trash-icon",
                enabled: () => true,
                visible: () => true,
                action: () => this.remove()
@@ -109,7 +109,7 @@ export class WSAssemblyActions extends AssemblyActions<WSAssembly> {
          {
             id: () => "worksheet assembly set-primary",
             label: () => "_#(js:Set as Primary)",
-            icon: () => "fa fa-star",
+            icon: () => "star-icon",
             enabled: () => true,
             visible: () => true,
             action: () => this.setAsPrimary()

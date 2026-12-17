@@ -123,7 +123,7 @@ export class EmbedChartActions extends ChartActions {
          {
             id: () => "chart group",
             label: () => "_#(js:Group Items)...",
-            icon: () => "fa fa-object-group",
+            icon: () => "grouping-icon",
             enabled: () => true,
             visible: () => this.groupFieldsVisible && !this.isPopComponent() &&
                !this.mobileDevice &&
@@ -132,7 +132,7 @@ export class EmbedChartActions extends ChartActions {
          {
             id: () => "chart rename",
             label: () => "_#(js:Rename Group)...",
-            icon: () => "fa fa-pencil-square-o",
+            icon: () => "edit-icon",
             enabled: () => true,
             visible: () => this.ungroupFieldsVisible && !this.isPopComponent() &&
                !this.mobileDevice &&

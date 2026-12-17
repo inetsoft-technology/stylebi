@@ -41,21 +41,21 @@ export class LineActions extends AbstractVSActions<VSLineModel> {
          {
             id: () => "line properties",
             label: () => "_#(js:Properties)...",
-            icon: () => "fa fa-sliders",
+            icon: () => "setting-icon",
             enabled: () => true,
             visible: () => this.composer
          },
          {
             id: () => "line show-format-pane",
             label: () => "_#(js:Format)...",
-            icon: () => "fa fa-format",
+            icon: () => "format-icon",
             enabled: () => true,
             visible: () => this.composer
          },
          {
             id: () => "line lock",
             label: () => "_#(js:Lock)",
-            icon: () => "fa fa-lock",
+            icon: () => "lock-icon",
             enabled: () => true,
             visible: () => this.composer && !this.model.locked &&
                this.model.containerType != "VSGroupContainer"
