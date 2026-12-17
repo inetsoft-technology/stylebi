@@ -93,7 +93,7 @@ describe("label above the box, modern shell (#84400)", () => {
 
    it("criterion 1: the label lane is 16.8px plus the 4px gap, in the field's own top border", () => {
       expect(shell).toMatch(/\$field-label-offset: 20\.8px;/);
-      expect(body(shell, ".form-floating:not(.form-control):not(#{$plain-label-host} .form-floating) {")).toMatch(/border-top: \$field-label-offset solid transparent;/);
+      expect(body(shell, ".form-floating:has(> label:not(.no-float-label)):not(.form-control):not(.list-group-item):not(#{$plain-label-host} .form-floating) {")).toMatch(/border-top: \$field-label-offset solid transparent;/);
       // the label stands in the lane, so its bottom is 4px above the box
       const label = body(shell, "#{$field-label-selector} {");
 
@@ -116,6 +116,34 @@ describe("label above the box, modern shell (#84400)", () => {
    it("keeps the start-time editor's own plain captions: no lane, no absolute label (Schedule dialog)", () => {
       expect(shell).toContain('$plain-label-host: "w-start-time-editor";');
       expect(shell).toMatch(/\$field-label-selector: "\.form-floating:not\(#\{\$plain-label-host\} \.form-floating\) > label/);
+   });
+
+   it("lane only for a field that has a label; a card or combo trigger takes it as an outer margin", () => {
+      expect(body(shell, ".form-floating.form-control:has(> label:not(.no-float-label)),"))
+         .toMatch(/margin-top: \$field-label-offset;/);
+      expect(shell).toContain(".form-floating.list-group-item:has(> label:not(.no-float-label)) {");
+   });
+
+   it("a column beside a labelled field without a field of its own drops by the lane", () => {
+      const col = body(shell, '> [class*="col"]:not(:has(> .form-floating, > * > .form-floating)) {');
+
+      expect(col).toMatch(/margin-top: \$field-label-offset;/);
+      expect(shell).toContain('.row:has(> [class*="col"] > .form-floating > label:not(.no-float-label))');
+   });
+
+   it("classic: the label rule keeps the base's descendant combinator (label at any depth)", () => {
+      expect(override).toContain(":where(body:not(.viz-shell)) & label:not(.no-float-label) {");
+      expect(override).not.toContain("& > label:not(.no-float-label) {\n    width: auto;");
+   });
+
+   it("the old margins that made room for the floating label are zero in the shell", () => {
+      for(const f of ["../app/composer/dialog/vs/input-label-pane.component.scss",
+         "../app/composer/dialog/vs/viewsheet-options-pane.component.scss"]) {
+         expect(read(f)).toMatch(/:host-context\(body\.viz-shell\) [^{]*\.form-floating \{\s*margin-top: 0;/);
+      }
+
+      expect(read("../app/vsobjects/dialog/graph/chart-line-pane.component.scss"))
+         .toMatch(/:host-context\(body\.viz-shell\) \.chart-line-pane__for-measures \{\s*margin-top: 0;/);
    });
 
    it("keeps a disabled field's label subtle", () => {

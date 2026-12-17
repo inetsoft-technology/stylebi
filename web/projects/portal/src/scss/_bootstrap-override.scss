@@ -164,7 +164,8 @@ label {
     opacity: 1 !important;
   }
 
-  :where(body:not(.viz-shell)) & > span , :where(body:not(.viz-shell)) & > label:not(.no-float-label) {
+  // base: `> span, label:not(.no-float-label)`, i.e. span as a child, label at any depth
+  :where(body:not(.viz-shell)) & > span , :where(body:not(.viz-shell)) & label:not(.no-float-label) {
     width: auto;
     font-weight: bold;
     margin-top: -$form-floating-label-y; // moves the float label to the border
@@ -248,12 +249,23 @@ $plain-label-host: "w-start-time-editor";
 $field-label-selector: ".form-floating:not(#{$plain-label-host} .form-floating) > label:not(.no-float-label):not(.form-check-label)";
 
 body.viz-shell {
-  .form-floating:not(.form-control):not(#{$plain-label-host} .form-floating) {
+  // only a field that has a label gets a lane (a label-less .form-floating, e.g. a tabular boolean
+  // editor, stays as tall as its box)
+  .form-floating:has(> label:not(.no-float-label)):not(.form-control):not(.list-group-item):not(#{$plain-label-host} .form-floating) {
     border-top: $field-label-offset solid transparent;
   }
 
-  // a combo trigger that is itself the .form-floating box: the lane is outside its border
-  .form-floating.form-control {
+  // a combo trigger or a card that is itself the .form-floating box (it has its own border): the lane
+  // is outside that border
+  .form-floating.form-control:has(> label:not(.no-float-label)),
+  .form-floating.list-group-item:has(> label:not(.no-float-label)) {
+    margin-top: $field-label-offset;
+  }
+
+  // a column beside a labelled field that has no field of its own on top (a checkbox, a select without
+  // a label, a button) drops by the lane so it lines up with the boxes, not with the labels
+  .row:has(> [class*="col"] > .form-floating > label:not(.no-float-label)):not(#{$plain-label-host} *)
+    > [class*="col"]:not(:has(> .form-floating, > * > .form-floating)) {
     margin-top: $field-label-offset;
   }
 
@@ -295,6 +307,11 @@ body.viz-shell {
     &::after {
       content: none;
     }
+  }
+
+  .form-floating.list-group-item > label:not(.no-float-label) {
+    top: calc(-#{$field-label-offset} - 1px);
+    left: -1px;
   }
 
   .form-floating.form-control > label:not(.no-float-label) {

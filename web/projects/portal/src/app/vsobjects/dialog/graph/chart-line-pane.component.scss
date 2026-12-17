@@ -37,3 +37,8 @@
 .chart-line-pane__for-measures {
   margin-top: 0.7rem;
 }
+
+// same: the lane replaces the old margin for the overhanging floating label (#84400)
+:host-context(body.viz-shell) .chart-line-pane__for-measures {
+  margin-top: 0;
+}
