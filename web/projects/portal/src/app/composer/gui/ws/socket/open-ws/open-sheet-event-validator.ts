@@ -18,4 +18,5 @@
 export interface OpenSheetEventValidator {
    autoSaveFileExists: boolean;
    forbiddenSourcesMessage: string;
+   openElsewhere?: boolean;
 }

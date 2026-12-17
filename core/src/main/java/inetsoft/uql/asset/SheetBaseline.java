@@ -18,8 +18,10 @@
 package inetsoft.uql.asset;
 
 import inetsoft.report.composition.RuntimeSheet;
+import inetsoft.report.composition.WorksheetService;
 import inetsoft.util.Tool;
 
+import java.security.Principal;
 import java.util.Date;
 
 /**
@@ -39,6 +41,7 @@ public final class SheetBaseline {
     * The runtime sheet property holding the encoded baseline.
     */
    public static final String PROPERTY = "sheetBaseline";
+   private static final long LIVE_WINDOW = 40000L;
 
    /**
     * @param modifiedBy the user name in any of the forms a sheet or an entry holds it. A viewsheet
@@ -117,6 +120,33 @@ public final class SheetBaseline {
       if(baseline != null) {
          EXPECTED.set(new Expectation(rs.getEntry().toIdentifier(), baseline));
       }
+   }
+
+   /**
+    * Check if the user has the sheet open in a live runtime sheet already, that is, in
+    * another composer window. A runtime sheet without a recent heartbeat does not count: it
+    * is left behind by a reload or a closed tab until it times out.
+    *
+    * @param service the service holding the runtime sheets.
+    * @param entry   the sheet that is about to be opened.
+    * @param user    the user opening it.
+    */
+   public static boolean isOpenElsewhere(WorksheetService service, AssetEntry entry,
+                                         Principal user)
+   {
+      if(service == null || entry == null || user == null) {
+         return false;
+      }
+
+      for(RuntimeSheet rs : service.getRuntimeSheets(user)) {
+         if(rs != null && !rs.isPreview() && entry.equals(rs.getEntry()) &&
+            !rs.isTimeout() && rs.isBeating(LIVE_WINDOW))
+         {
+            return true;
+         }
+      }
+
+      return false;
    }
 
    public static void clear() {

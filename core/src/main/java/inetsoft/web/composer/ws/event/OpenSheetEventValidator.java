@@ -28,6 +28,14 @@ public interface OpenSheetEventValidator {
    boolean autoSaveFileExists();
    String forbiddenSourcesMessage();
 
+   /**
+    * True if the user already has this sheet open in another live composer window.
+    */
+   @Value.Default
+   default boolean openElsewhere() {
+      return false;
+   }
+
    static Builder builder() {
       return new Builder();
    }

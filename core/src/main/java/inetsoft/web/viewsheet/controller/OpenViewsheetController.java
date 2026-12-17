@@ -121,6 +121,7 @@ public class OpenViewsheetController {
       return OpenSheetEventValidator.builder()
          .autoSaveFileExists(autoSaveFileExists)
          .forbiddenSourcesMessage("")
+         .openElsewhere(SheetBaseline.isOpenElsewhere(viewsheetService, entry, principal))
          .build();
    }
 

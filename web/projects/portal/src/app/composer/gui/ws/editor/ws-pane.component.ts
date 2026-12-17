@@ -820,6 +820,12 @@ export class WSPaneComponent extends CommandProcessor implements OnDestroy, OnIn
             }
          }
 
+         if(!!validator && validator.openElsewhere) {
+            promise = promise.then(() => ComponentTool.showMessageDialog(
+               this.modalService, "_#(js:Warning)", "_#(js:composer.sheetOpenElsewhere)")
+               .catch(() => null));
+         }
+
          promise.then(() => {
             this.worksheet.socketConnection.sendEvent(URI_OPEN_WORKSHEET, event);
          });

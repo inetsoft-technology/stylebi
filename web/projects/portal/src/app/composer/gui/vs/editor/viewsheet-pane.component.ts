@@ -731,6 +731,12 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
                });
             }
 
+            if(validator != null && validator.openElsewhere) {
+               promise = promise.then(() => ComponentTool.showMessageDialog(
+                  this.modalService, "_#(js:Warning)", "_#(js:composer.sheetOpenElsewhere)")
+                  .catch(() => null));
+            }
+
             promise.then(() => {
                this.vs.socketConnection.sendEvent("/events/open", event);
             });
