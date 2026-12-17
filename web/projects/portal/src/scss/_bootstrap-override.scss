@@ -242,10 +242,13 @@ label {
  * tall as label + gap + box, so a row can never put the label over the field above it.
  ***********************************************************************************************/
 $field-label-offset: 20.8px; // 16.8px label line + 4px gap
-$field-label-selector: ".form-floating > label:not(.no-float-label):not(.form-check-label)";
+// The start-time editor (Schedule dialog, #84265) turns its floating labels into static captions of its
+// own and sizes the field by them (width:auto), so it keeps that look: no label lane there.
+$plain-label-host: "w-start-time-editor";
+$field-label-selector: ".form-floating:not(#{$plain-label-host} .form-floating) > label:not(.no-float-label):not(.form-check-label)";
 
 body.viz-shell {
-  .form-floating:not(.form-control) {
+  .form-floating:not(.form-control):not(#{$plain-label-host} .form-floating) {
     border-top: $field-label-offset solid transparent;
   }
 

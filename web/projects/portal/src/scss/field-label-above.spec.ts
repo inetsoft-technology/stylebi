@@ -93,7 +93,7 @@ describe("label above the box, modern shell (#84400)", () => {
 
    it("criterion 1: the label lane is 16.8px plus the 4px gap, in the field's own top border", () => {
       expect(shell).toMatch(/\$field-label-offset: 20\.8px;/);
-      expect(body(shell, ".form-floating:not(.form-control) {")).toMatch(/border-top: \$field-label-offset solid transparent;/);
+      expect(body(shell, ".form-floating:not(.form-control):not(#{$plain-label-host} .form-floating) {")).toMatch(/border-top: \$field-label-offset solid transparent;/);
       // the label stands in the lane, so its bottom is 4px above the box
       const label = body(shell, "#{$field-label-selector} {");
 
@@ -111,6 +111,11 @@ describe("label above the box, modern shell (#84400)", () => {
       expect(plain).toMatch(/font-size: 12px;/);
       expect(plain).toMatch(/font-weight: 500;/);
       expect(plain).toMatch(/color: var\(--inet-text-muted-color\);/);
+   });
+
+   it("keeps the start-time editor's own plain captions: no lane, no absolute label (Schedule dialog)", () => {
+      expect(shell).toContain('$plain-label-host: "w-start-time-editor";');
+      expect(shell).toMatch(/\$field-label-selector: "\.form-floating:not\(#\{\$plain-label-host\} \.form-floating\) > label/);
    });
 
    it("keeps a disabled field's label subtle", () => {
