@@ -374,7 +374,8 @@ public class ViewsheetInfo implements AssetObject {
    public void renameLocalID(String oname, String nname) {
       String[] onames = Tool.split(oname, "^_^", false);
 
-      for(String key : localMap.keySet()) {
+      // iterate a copy, the loop moves keys
+      for(String key : new ArrayList<>(localMap.keySet())) {
          String value = localMap.get(key);
          String[] names = Tool.split(key, "^_^", false);
 
