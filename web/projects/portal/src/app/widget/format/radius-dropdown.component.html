@@ -16,7 +16,9 @@
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
 <form [formGroup]="form">
-  <div class="input-group">
+  <!-- has-validation keeps Bootstrap from squaring the stepper's right corners: in the modern shell the
+       add-on is hidden (the stepper shows the unit) and the stepper is the whole box (#84400) -->
+  <div class="input-group has-validation radius-dropdown__group">
     <number-stepper formControlName="radius" [unit]="'px'" data-test="radius-input"
                   [invalid]="!disabled && form.get('radius').invalid">
   </number-stepper>

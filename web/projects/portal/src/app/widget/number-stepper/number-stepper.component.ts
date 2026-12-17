@@ -87,11 +87,21 @@ export class NumberStepperComponent implements ControlValueAccessor, OnDestroy {
    }
 
    get isDecrementDisabled(): boolean {
-      return this.isDisabled || (this.min != null && this._value != null && this._value <= this.min);
+      return this.isDisabled || this.isDecrementAtLimit;
    }
 
    get isIncrementDisabled(): boolean {
-      return this.isDisabled || (this.max != null && this._value != null && this._value >= this.max);
+      return this.isDisabled || this.isIncrementAtLimit;
+   }
+
+   /** The value is at the minimum, so the minus button cannot step (styling hook). */
+   get isDecrementAtLimit(): boolean {
+      return this.min != null && this._value != null && this._value <= this.min;
+   }
+
+   /** The value is at the maximum, so the plus button cannot step (styling hook). */
+   get isIncrementAtLimit(): boolean {
+      return this.max != null && this._value != null && this._value >= this.max;
    }
 
    writeValue(value: number): void {

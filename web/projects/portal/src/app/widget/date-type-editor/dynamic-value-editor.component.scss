@@ -33,12 +33,13 @@
       padding-right: 0;
       padding-left: 0;
     }
+  }
+}
 
-    .form-floating {
-      label {
-        margin-left: -8px;
-      }
-    }
+// the classic floating label sits 8px right of the box; the modern shell label is flush (#84400)
+:host-context(body:not(.viz-shell)) .dynamic-value-editor-dropdown ::ng-deep .month-year-row .form-floating {
+  label {
+    margin-left: -8px;
   }
 }
 

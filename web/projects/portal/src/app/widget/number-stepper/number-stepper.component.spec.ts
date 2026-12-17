@@ -181,4 +181,53 @@ describe("NumberStepperComponent", () => {
       fixture.detectChanges();
       expect(host.value).toBe(100);
    }));
+
+   // #84400 criterion 4: the modern box tells "this end cannot step" apart from "the stepper is disabled"
+   it("marks only the button that cannot step as at-limit (#84400 criterion 4)", fakeAsync(() => {
+      host.min = 0;
+      host.max = 10;
+      host.value = 10;
+      fixture.detectChanges();
+      tick();
+      fixture.detectChanges();
+      const [decrement, increment] = getButtons(fixture);
+      expect(decrement.classList.contains("at-limit")).toBe(false);
+      expect(increment.classList.contains("at-limit")).toBe(true);
+      expect(increment.disabled).toBe(true);
+      expect(decrement.disabled).toBe(false);
+
+      host.value = 0;
+      fixture.detectChanges();
+      tick();
+      fixture.detectChanges();
+      expect(decrement.classList.contains("at-limit")).toBe(true);
+      expect(increment.classList.contains("at-limit")).toBe(false);
+   }));
+
+   it("has the minus button, the value and the plus button in one host, in that order (#84400 criterion 3)", () => {
+      const el: HTMLElement = fixture.debugElement.query(By.css("number-stepper")).nativeElement;
+      const children = Array.from(el.children);
+
+      expect(children.length).toBe(3);
+      expect(children[0].classList.contains("ns-btn")).toBe(true);
+      expect(children[1].classList.contains("ns-input-wrap")).toBe(true);
+      expect(children[1].querySelector("input")).toBeTruthy();
+      expect(children[2].classList.contains("ns-btn")).toBe(true);
+   });
+
+   it("marks a disabled stepper as disabled and leaves the buttons without at-limit (#84400 criterion 4)", fakeAsync(() => {
+      const stepper: HTMLElement = fixture.debugElement.query(By.css("number-stepper")).nativeElement;
+      fixture.debugElement.query(By.directive(NumberStepperComponent)).componentInstance.setDisabledState(true);
+      fixture.detectChanges();
+      tick();
+      fixture.detectChanges();
+
+      const [decrement, increment] = getButtons(fixture);
+      expect(stepper.classList.contains("disabled")).toBe(true);
+      expect(decrement.disabled).toBe(true);
+      expect(increment.disabled).toBe(true);
+      // not at a limit: the modern look must not dim the buttons a second time
+      expect(decrement.classList.contains("at-limit")).toBe(false);
+      expect(increment.classList.contains("at-limit")).toBe(false);
+   }));
 });

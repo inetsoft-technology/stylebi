@@ -58,9 +58,10 @@
     cursor: pointer;
   }
 
-  // floating labels take about 8px of the row gap, so rows are 20px apart here (16px elsewhere)
+  // the label stands above its box (inside the field's own top lane), so the gap from a box
+  // bottom to the next label is the plain 12px (#84400)
   .shell-form-row--field {
-    margin-bottom: 1.25rem;
+    margin-bottom: 12px;
   }
 
   .format-pane__group {

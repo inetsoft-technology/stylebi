@@ -44,6 +44,7 @@
   }
 }
 
-.row>.form-floating>label {
+// undoes the classic floating label's .75rem indent; the modern shell label has none (#84400)
+:host-context(body:not(.viz-shell)) .row>.form-floating>label {
   margin-left: -1.25rem;
 }

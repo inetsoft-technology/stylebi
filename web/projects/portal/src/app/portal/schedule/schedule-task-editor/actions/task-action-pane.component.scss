@@ -125,3 +125,9 @@ span.disabled {
   gap: 8px;
   margin-bottom: 0;
 }
+
+// the modern shell: 16px between the fields of the action form, and an error text (4px under its
+// box) is followed by the same gap (#84400)
+:host-context(body.viz-shell) > .task-action-pane > .task-action-pane__form {
+  gap: 16px;
+}
