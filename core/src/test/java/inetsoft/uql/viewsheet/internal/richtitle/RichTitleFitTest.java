@@ -440,6 +440,21 @@ class RichTitleFitTest {
       assertEquals(20 + 5, lines.get(1).getRuns().get(1).getX());
    }
 
+   @Test
+   void cuttingALabelNeverWidensAFlaggedJoin() {
+      TitleCell cell = fillCell();
+      run(cell, "Revenue ", F10);
+      value(cell, "$4.82M", null, F10, 10);
+      ((TextRun) cell.getRuns().get(1)).setSpaceBefore(true);
+      ResolvedLine line = line(60);
+      ResolvedRun value = line.getRuns().get(1);
+      assertTrue(line.getWidth() <= 60, "width " + line.getWidth());
+      assertEquals("Reven" + RichTitleLayout.ELLIPSIS, line.getRuns().get(0).getText());
+      assertEquals("$4.82M", value.getText());
+      assertEquals(10f, size(value));
+      assertEquals(30, value.getX());
+   }
+
    private void sweepMarks(String name) {
       for(int w = 20; w <= 400; w++) {
          ResolvedLine line = line(w);

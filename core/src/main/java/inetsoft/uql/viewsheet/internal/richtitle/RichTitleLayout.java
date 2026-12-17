@@ -875,9 +875,11 @@ public final class RichTitleLayout {
          for(Seg seg : runs) {
             seg.gap = prev == null ? 0 : Math.max(prev.setOff, seg.setOff);
 
-            // a flagged join of two texts takes a space unless one is typed there
+            // a flagged join of two texts takes a space unless one is typed there; the written
+            // text decides, so a cut never changes the gap
             if(prev != null && seg.spaceBefore && prev.kind == RunKind.TEXT &&
-               seg.kind == RunKind.TEXT && !endsInSpace(prev.text) && !startsInSpace(seg.text))
+               seg.kind == RunKind.TEXT && !endsInSpace(prev.fullText) &&
+               !startsInSpace(seg.fullText))
             {
                seg.gap = Math.max(seg.gap, seg.space);
             }
