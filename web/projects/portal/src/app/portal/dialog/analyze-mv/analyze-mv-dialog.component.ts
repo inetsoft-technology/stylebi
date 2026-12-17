@@ -124,9 +124,10 @@ export class AnalyzeMVDialog implements OnInit, AfterViewInit, OnDestroy {
    }
 
    ngAfterViewInit() {
-      // Capture phase on the dialog: the enter-submit directive of the body swallows Escape, and the
-      // modal would dismiss on an Escape from the footer, so the dialog decides itself (modern look).
-      this.dialogElement?.nativeElement.addEventListener("keydown", this.escapeListener, true);
+      // Capture phase on the document, for the life of the dialog: the enter-submit directive of the
+      // body swallows Escape, the modal would dismiss on an Escape from the footer, and a disabled
+      // Analyze button leaves the focus on the page body, so the dialog decides itself (modern look).
+      document.addEventListener("keydown", this.escapeListener, true);
 
       if(this.vizShell) {
          setTimeout(() => this.focusInitial());
@@ -135,7 +136,7 @@ export class AnalyzeMVDialog implements OnInit, AfterViewInit, OnDestroy {
 
    ngOnDestroy() {
       this.destroyed = true;
-      this.dialogElement?.nativeElement.removeEventListener("keydown", this.escapeListener, true);
+      document.removeEventListener("keydown", this.escapeListener, true);
       this.subscription.unsubscribe();
       this.destroy$.next();
       this.destroy$.unsubscribe();
@@ -197,6 +198,14 @@ export class AnalyzeMVDialog implements OnInit, AfterViewInit, OnDestroy {
    // otherwise the dialog, except while Delete or Create runs (swallowed). The X button always works.
    private onEscapeCapture(event: KeyboardEvent): void {
       if(!this.vizShell || event.key !== "Escape") {
+         return;
+      }
+
+      // one Escape closes only the topmost window: a confirm or the exceptions dialog on top wins
+      const own = this.dialogElement?.nativeElement.closest("ngb-modal-window");
+      const windows = document.querySelectorAll("ngb-modal-window");
+
+      if(own && windows[windows.length - 1] !== own) {
          return;
       }
 

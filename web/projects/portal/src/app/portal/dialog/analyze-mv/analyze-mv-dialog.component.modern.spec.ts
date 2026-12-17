@@ -287,6 +287,44 @@ describe("AnalyzeMVDialog - modern look (#84403)", () => {
          expect(cancelled).toHaveBeenCalledTimes(1);
       });
 
+      it("[D22/18c] Analyze busy with the focus on the page body (button disabled): Escape closes", async () => {
+         await open(true);
+         (host.querySelector(".mv-analyze-btn") as HTMLElement).click();
+         fixture.detectChanges();
+         // the key arrives on the body, as when the focused button became disabled
+         const event = escape(document.body);
+         expect(event.defaultPrevented).toBe(true);
+         expect(cancelled).toHaveBeenCalledTimes(1);
+      });
+
+      it("[D23] Delete or Create running with the focus on the body: Escape is swallowed", async () => {
+         await open(true);
+         for(const kind of ["delete", "create"]) {
+            (comp as any).startLoading(kind);
+            fixture.detectChanges();
+            (document.activeElement as HTMLElement).blur();
+            escape(document.body);
+         }
+
+         expect(cancelled).not.toHaveBeenCalled();
+      });
+
+      it("[D26] a window on top of the dialog wins: Escape does not close the dialog underneath", async () => {
+         await open(true);
+         const own = document.createElement("ngb-modal-window");
+         host.parentElement.insertBefore(own, host);
+         own.appendChild(host);
+         const top = document.createElement("ngb-modal-window");
+         document.body.appendChild(top);
+         escape(top);
+         expect(cancelled).not.toHaveBeenCalled();
+         top.remove();
+         escape(document.body);
+         expect(cancelled).toHaveBeenCalledTimes(1);
+         document.body.appendChild(host);
+         own.remove();
+      });
+
       it("[D23/14/13b] Delete or Create running: Escape is swallowed, the X still works", async () => {
          await open(true);
          for(const kind of ["delete", "create"]) {
