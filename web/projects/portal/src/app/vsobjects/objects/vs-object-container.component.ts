@@ -823,8 +823,18 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
 
    public getToolbarTop(object: VSObjectModel, i: number): number {
       if(this.isCornerKebab(object)) {
+         // A hidden title keeps its configured lane height. Centre the kebab in that lane, so it
+         // sits at the same height as the strip of the same chart with its title shown. With no
+         // configured height it falls back to the corner inset.
+         const lane = Math.round((<any> object).titleFormat?.height || 0);
+         const maxOffset = Math.max(CORNER_KEBAB_INSET, object.objectFormat.height -
+            GuiTool.MINI_TOOLBAR_HEIGHT_MODERN - CORNER_KEBAB_INSET);
+         const centring = lane > GuiTool.MINI_TOOLBAR_HEIGHT_MODERN ?
+            Math.min(maxOffset, Math.floor((lane - GuiTool.MINI_TOOLBAR_HEIGHT_MODERN) / 2)) :
+            CORNER_KEBAB_INSET;
+
          return object.objectFormat.top + VSObjectContainer.getCardTopShift(object) +
-            VSObjectContainer.getLaneInset(object).top + CORNER_KEBAB_INSET;
+            VSObjectContainer.getLaneInset(object).top + centring;
       }
 
       if(this.isToolbarAnchored(object)) {
