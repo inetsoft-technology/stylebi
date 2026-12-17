@@ -113,8 +113,10 @@ describe("classic viewer toolbar band in the dark shell (PR19, D1)", () => {
    });
 
    it("re-points the band and its bottom rule to the dark toolbar tokens in the dark shell", () => {
+      // the same rule keeps the classic home tile's fill (PR19a, shell-dark-classic-cues.spec.ts)
       expect(compiled.filter(r => r.selector === DARK_BAND).map(r => r.body), "the dark band")
-         .toEqual(["--inet-vs-toolbar-bg-color: var(--inet-toolbar-bg-color);"]);
+         .toEqual(["--inet-vs-toolbar-bg-color: var(--inet-toolbar-bg-color); " +
+            "--inet-navbar-home-bg-color: var(--inet-primary-color);"]);
       expect(compiled.filter(r => r.selector === DARK_RULE).map(r => r.body), "the dark bottom rule")
          .toEqual(["border-bottom-color: var(--inet-default-border-color);"]);
 
