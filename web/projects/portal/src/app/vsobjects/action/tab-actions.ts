@@ -41,14 +41,14 @@ export class TabActions extends AbstractVSActions<VSTabModel> {
          {
             id: () => "tab properties",
             label: () => "_#(js:Properties)...",
-            icon: () => "fa fa-tabs",
+            icon: () => "tab-icon",
             enabled: () => true,
             visible: () => this.composer
          },
          {
             id: () => "tab show-format-pane",
             label: () => "_#(js:Format)...",
-            icon: () => "fa fa-format",
+            icon: () => "format-icon",
             enabled: () => true,
             visible: () => this.composer
          },

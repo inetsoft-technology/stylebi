@@ -41,14 +41,14 @@ export class CheckBoxActions extends AbstractVSActions<VSCheckBoxModel> {
          {
             id: () => "checkbox properties",
             label: () => "_#(js:Properties)...",
-            icon: () => "fa fa-sliders",
+            icon: () => "setting-icon",
             enabled: () => true,
             visible: () => this.composer
          },
          {
             id: () => "checkbox show-format-pane",
             label: () => "_#(js:Format)...",
-            icon: () => "fa fa-format",
+            icon: () => "format-icon",
             enabled: () => true,
             visible: () => this.composer
          },

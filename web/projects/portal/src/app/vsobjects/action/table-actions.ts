@@ -49,7 +49,7 @@ export class TableActions extends BaseTableActions<VSTableModel> {
          {
             id: () => "table show-format-pane",
             label: () => "_#(js:Format)...",
-            icon: () => "fa fa-format",
+            icon: () => "format-icon",
             enabled: () => true,
             visible: () => !this.annotationsSelected && (this.binding || this.composer)
          },
@@ -72,7 +72,7 @@ export class TableActions extends BaseTableActions<VSTableModel> {
          {
             id: () => "table copy-highlight",
             label: () => "_#(js:Copy Highlight)",
-            icon: () => "fa fa-files-o",
+            icon: () => "copy-icon",
             enabled: () => true,
             visible: () => this.copyHighlightVisible && !this.annotationsSelected
          },

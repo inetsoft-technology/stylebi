@@ -45,21 +45,21 @@ export class CalcTableActions extends BaseTableActions<VSCalcTableModel> {
          {
             id: () => "calc-table properties",
             label: () => "_#(js:Properties)...",
-            icon: () => "fa fa-sliders",
+            icon: () => "setting-icon",
             enabled: () => true,
             visible: () => (this.composer || this.composerBinding) && !this.annotationsSelected
          },
          {
             id: () => "calc-table show-format-pane",
             label: () => "_#(js:Format)...",
-            icon: () => "fa fa-format",
+            icon: () => "format-icon",
             enabled: () => true,
             visible: () => (this.composer || this.composerBinding) && !this.annotationsSelected
          },
          {
             id: () => "calc-table conditions",
             label: () => "_#(js:Conditions)...",
-            icon: () => "fa fa-filter",
+            icon: () => "filter-conditions-icon",
             enabled: () => true,
             visible: () => (this.composer || (this.viewer || this.preview) &&
                             this.model.enableAdvancedFeatures &&
@@ -70,7 +70,7 @@ export class CalcTableActions extends BaseTableActions<VSCalcTableModel> {
          {
             id: () => "calc-table reset-table-layout",
             label: () => "_#(js:Reset Table Layout)",
-            icon: () => "fa fa-undo",
+            icon: () => "undo-icon",
             enabled: () => true,
             visible: () => this.resetTableLayoutVisible && !this.annotationsSelected
          },
@@ -88,7 +88,7 @@ export class CalcTableActions extends BaseTableActions<VSCalcTableModel> {
          {
             id: () => "calc-table filter",
             label: () => "_#(js:Filter)",
-            icon: () => "fa fa-filter",
+            icon: () => "filter-conditions-icon",
             enabled: () => true,
             visible: () => !this.annotationsSelected &&
                !this.binding && !this.model.titleSelected && this.oneCellSelected &&
@@ -101,7 +101,7 @@ export class CalcTableActions extends BaseTableActions<VSCalcTableModel> {
          {
             id: () => "calc-table sorting",
             label: () => "_#(js:Sorting)...",
-            icon: () => "fa fa-sort",
+            icon: () => "sort-icon",
             enabled: () => true,
             visible: () => !this.annotationsSelected &&
                this.composer && !this.model.selectedHeaders && !this.model.selectedData
@@ -111,7 +111,7 @@ export class CalcTableActions extends BaseTableActions<VSCalcTableModel> {
          {
             id: () => "calc-table hyperlink",
             label: () => "_#(js:Hyperlink)...",
-            icon: () => "fa fa-link",
+            icon: () => "share-link-icon",
             enabled: () => true,
             visible: () => !this.annotationsSelected &&
                this.composer && !this.model.titleSelected && this.oneCellSelected
@@ -119,7 +119,7 @@ export class CalcTableActions extends BaseTableActions<VSCalcTableModel> {
          {
             id: () => "calc-table highlight",
             label: () => "_#(js:Highlight)...",
-            icon: () => "fa fa-filter",
+            icon: () => "filter-conditions-icon",
             enabled: () => true,
             visible: () => !this.annotationsSelected &&
                (this.composer || (this.viewer || this.preview) &&
@@ -138,21 +138,21 @@ export class CalcTableActions extends BaseTableActions<VSCalcTableModel> {
          {
             id: () => "calc-table merge-cells",
             label: () => "_#(js:Merge Cells)",
-            icon: () => "fa fa-plus",
+            icon: () => "add-icon",
             enabled: () => this.isStateEnabled("calc-table merge-cells", false),
             visible: () => this.binding && !this.annotationsSelected
          },
          {
             id: () => "calc-table split-cells",
             label: () => "_#(js:Split Cells)",
-            icon: () => "fa fa-plus",
+            icon: () => "add-icon",
             enabled: () => this.isStateEnabled("calc-table split-cells", false),
             visible: () => this.binding && !this.annotationsSelected
          },
          {
             id: () => "calc-table insert-rows-columns",
             label: () => "_#(js:Insert Rows/Columns)",
-            icon: () => "fa fa-plus",
+            icon: () => "add-icon",
             enabled: () => this.cellSelected,
             visible: () => this.binding && !this.annotationsSelected
          }
@@ -161,21 +161,21 @@ export class CalcTableActions extends BaseTableActions<VSCalcTableModel> {
          {
             id: () => "calc-table insert-row",
             label: () => "_#(js:Insert Row)",
-            icon: () => "fa fa-plus",
+            icon: () => "add-icon",
             enabled: () => this.cellSelected,
             visible: () => this.binding && !this.annotationsSelected && !this.mobileDevice
          },
          {
             id: () => "calc-table append-row",
             label: () => "_#(js:Append Row)",
-            icon: () => "fa fa-plus",
+            icon: () => "add-icon",
             enabled: () => this.cellSelected,
             visible: () => this.binding && !this.annotationsSelected && !this.mobileDevice
          },
          {
             id: () => "calc-table delete-row",
             label: () => "_#(js:Delete Row)",
-            icon: () => "fa fa-plus",
+            icon: () => "add-icon",
             enabled: () => this.isStateEnabled("calc-table delete-row", false) &&
                this.cellSelected,
             visible: () => this.binding && !this.annotationsSelected && !this.mobileDevice
@@ -185,21 +185,21 @@ export class CalcTableActions extends BaseTableActions<VSCalcTableModel> {
          {
             id: () => "calc-table insert-column",
             label: () => "_#(js:Insert Column)",
-            icon: () => "fa fa-plus",
+            icon: () => "add-icon",
             enabled: () => this.cellSelected,
             visible: () => this.binding && !this.annotationsSelected
          },
          {
             id: () => "calc-table append-column",
             label: () => "_#(js:Append Column)",
-            icon: () => "fa fa-plus",
+            icon: () => "add-icon",
             enabled: () => this.cellSelected,
             visible: () => this.binding && !this.annotationsSelected
          },
          {
             id: () => "calc-table delete-column",
             label: () => "_#(js:Delete Column)",
-            icon: () => "fa fa-plus",
+            icon: () => "add-icon",
             enabled: () => this.isStateEnabled("calc-table delete-column", false) &&
                this.cellSelected,
             visible: () => this.binding && !this.annotationsSelected
@@ -209,28 +209,28 @@ export class CalcTableActions extends BaseTableActions<VSCalcTableModel> {
          {
             id: () => "calc-table copy-cell",
             label: () => "_#(js:Copy)",
-            icon: () => "fa fa-plus",
+            icon: () => "add-icon",
             enabled: () => this.cellSelected,
             visible: () => this.binding && !this.annotationsSelected
          },
          {
             id: () => "calc-table cut-cell",
             label: () => "_#(js:Cut)",
-            icon: () => "fa fa-plus",
+            icon: () => "add-icon",
             enabled: () => this.cellSelected,
             visible: () => this.binding && !this.annotationsSelected
          },
          {
             id: () => "calc-table paste-cell",
             label: () => "_#(js:Paste)",
-            icon: () => "fa fa-plus",
+            icon: () => "add-icon",
             enabled: () => this.cellSelected,
             visible: () => this.binding && !this.annotationsSelected
          },
          {
             id: () => "calc-table remove-cell",
             label: () => "_#(js:Remove)",
-            icon: () => "fa fa-plus",
+            icon: () => "add-icon",
             enabled: () => this.cellSelected,
             visible: () => this.binding && !this.annotationsSelected
          }

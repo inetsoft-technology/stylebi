@@ -44,7 +44,7 @@ export class RangeSliderActions extends AbstractVSActions<VSRangeSliderModel> {
          {
             id: () => "range-slider properties",
             label: () => "_#(js:Properties)...",
-            icon: () => "fa fa-sliders",
+            icon: () => "setting-icon",
             enabled: () => true,
             visible: () => this.composer && !this.model.adhocFilter
                && !GuiTool.isMobileDevice()
@@ -52,7 +52,7 @@ export class RangeSliderActions extends AbstractVSActions<VSRangeSliderModel> {
          {
             id: () => "range-slider viewer-advanced-pane",
             label: () => "_#(js:Properties)...",
-            icon: () => "fa fa-sliders",
+            icon: () => "setting-icon",
             enabled: () => true,
             visible: () => (this.preview || this.viewer)
                && this.model.containerType === "VSSelectionContainer"
@@ -63,14 +63,14 @@ export class RangeSliderActions extends AbstractVSActions<VSRangeSliderModel> {
          {
             id: () => "range-slider show-format-pane",
             label: () => "_#(js:Format)...",
-            icon: () => "fa fa-format",
+            icon: () => "format-icon",
             enabled: () => true,
             visible: () => this.composer && !this.model.adhocFilter && !GuiTool.isMobileDevice()
          },
          {
             id: () => "range-slider edit-range",
             label: () => "_#(js:Edit)",
-            icon: () => "fa fa-calculator",
+            icon: () => "formula-icon",
             enabled: () => true,
             visible: () => this.isActionVisibleInViewer("Edit")
                && !this.model.composite
@@ -80,7 +80,7 @@ export class RangeSliderActions extends AbstractVSActions<VSRangeSliderModel> {
          {
             id: () => "range-slider convert-to-selection-list",
             label: () => "_#(js:Convert to Selection List)",
-            icon: () => "fa fa-calculator",
+            icon: () => "formula-icon",
             enabled: () => true,
             visible: () => this.composer && this.inSelectionContainer
                && !this.model.adhocFilter && !this.isConvertDisabled()
@@ -91,7 +91,7 @@ export class RangeSliderActions extends AbstractVSActions<VSRangeSliderModel> {
          {
             id: () => "vs-object remove",
             label: () => "_#(js:Remove)",
-            icon: () => "fa fa-trash",
+            icon: () => "trash-icon",
             enabled: () => true,
             visible: () => this.composer
             && this.model.containerType === "VSSelectionContainer"
@@ -100,7 +100,7 @@ export class RangeSliderActions extends AbstractVSActions<VSRangeSliderModel> {
          {
             id: () => "range-slider viewer-remove-from-container",
             label: () => "_#(js:Remove)",
-            icon: () => "fa fa-trash",
+            icon: () => "trash-icon",
             enabled: () => true,
             visible: () => (this.preview || this.viewer)
             && this.model.supportRemoveChild

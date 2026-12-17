@@ -1095,7 +1095,7 @@ export class WSDetailsTableDataComponent extends CommandProcessor
                {
                   id: () => "worksheet table-row remove-row",
                   label: () => "_#(js:Remove Row)",
-                  icon: () => "fa fa-times",
+                  icon: () => "close-icon",
                   enabled: () => this.table && this.table.totalRows > 1,
                   visible: () => true,
                   action: () => this.deleteData(this.tableData.startRow + relativeRow)

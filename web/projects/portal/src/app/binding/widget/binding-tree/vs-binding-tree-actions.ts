@@ -100,7 +100,7 @@ export class VSBindingTreeActions extends ContextMenuActions {
             {
                id: () => "binding tree new-calculated-field",
                label: () => "_#(js:New Calculated Field)",
-               icon: () => "fa fa-eye-slash",
+               icon: () => "eye-off-icon",
                enabled: () => true,
                visible: () => this.isNewCalculatedVisible(),
                action: () => this.createCalculatedField()
@@ -108,7 +108,7 @@ export class VSBindingTreeActions extends ContextMenuActions {
             {
                id: () => "binding tree edit",
                label: () => "_#(js:Edit)",
-               icon: () => "fa fa-eye-slash",
+               icon: () => "eye-off-icon",
                enabled: () => true,
                visible: () => this.isEditCalculatedVisible(),
                action: () => this.editCalculatedField()
@@ -116,7 +116,7 @@ export class VSBindingTreeActions extends ContextMenuActions {
             {
                id: () => "binding tree remove",
                label: () => "_#(js:Remove)",
-               icon: () => "fa fa-eye-slash",
+               icon: () => "eye-off-icon",
                enabled: () => true,
                visible: () => this.isEditCalculatedVisible(),
                action: () => this.removeCalculatedField()
@@ -124,7 +124,7 @@ export class VSBindingTreeActions extends ContextMenuActions {
             {
                id: () => "binding tree convert-to-measure",
                label: () => "_#(js:Convert To Measure)",
-               icon: () => "fa fa-eye-slash",
+               icon: () => "eye-off-icon",
                enabled: () => true,
                visible: () => this.isConvertToMeasureVisible(this.currentEntry),
                action: () => this.convertToMeasure()
@@ -132,7 +132,7 @@ export class VSBindingTreeActions extends ContextMenuActions {
             {
                id: () => "binding tree convert-to-dimension",
                label: () => "_#(js:Convert To Dimension)",
-               icon: () => "fa fa-eye-slash",
+               icon: () => "eye-off-icon",
                enabled: () => true,
                visible: () => this.isConvertToDimensionVisible(this.currentEntry),
                action: () => this.convertToDimension()
