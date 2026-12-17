@@ -975,9 +975,8 @@ describe("the control-border token in both shells (PR19b)", () => {
          // resolution.md 3b, moved global readers
          ...check(".form-select", border("select"),
             { L: EDGE_L, D: EDGE_D, LC: DIV_L, DC: EDGE_D, ...themedAs([DIV_L, DIV_L, DIV_L], ["red", "blue", DIV_D]) }),
-         // dark classic: the dark shell's .form-select rule reads the input token, which K sets to light classic
-         // content's value, where the light rule reads the literal divider (PR19a report: not a token)
-         ...check(".form-select in content", border("c-select"), { L: DIV_L, D: DIV_L, LC: DIV_L, DC: DIV_C }),
+         // dark content takes the light literal back (PR19a fix round 1), so dark classic is light classic's
+         ...check(".form-select in content", border("c-select"), { L: DIV_L, D: DIV_L, LC: DIV_L, DC: DIV_L }),
          ...check("switch track", border("switch"), { L: EDGE_L, D: EDGE_D, LC: DIV_C, DC: EDGE_D, ...DIVIDER_THEMED }),
          ...check("switch track in content", border("c-switch"), keptC),
       ];
@@ -1247,8 +1246,9 @@ describe("the control-border token in both shells (PR19b)", () => {
       // dark themed pages: the add-on rule reads the theme's own input token, as before
       const addonThemed = themedAs([DIV_L, "blue", DIV_L], ["red", "blue", DIV_D]);
       const divider = { L: DIV_L, D: DIV_D, DC: DIV_D, LC: "#105E5A" };
-      // dark classic content: the input token K sets (light classic draws the button's own border, as before K)
-      const content = { L: DIV_L, D: DIV_L, DC: DIV_C, LC: "#105E5A" };
+      // dark classic content: the light literal divider, as at BASE (PR19a fix round 1: the content input-edge
+      // rule); light classic draws the classic button's own border, from a rule gated off the dark shell
+      const content = { L: DIV_L, D: DIV_L, DC: DIV_L, LC: "#105E5A" };
       expectNone(["", "-disabled"].flatMap(s => [
          ...check(`apply${s}`, border(`apply${s}`), { ...divider, ...DIVIDER_THEMED }),
          ...check(`collapse${s}`, border(`collapse${s}`), { ...divider, ...addonThemed }),

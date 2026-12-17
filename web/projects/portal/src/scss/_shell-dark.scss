@@ -821,6 +821,19 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
   }
 }
 
+// The input edges a light shell draws as a literal where the dark shell's baked-value rule above reads the
+// input token: a select, and an input-group add-on that is not the group's direct child. Light content draws
+// the literal divider (the control edge is off in content), so content does here too; with the classic input
+// token (K below) the token would differ from it. Same weight as the dark rules, later. Off on themed pages,
+// whose content keeps the theme's input token.
+:where(:root:not(.custom-theme).shell-dark) :where(#{$dashboard-content}, #{$content-popup-light}, #{$wizard-content-light}) {
+  .form-select,
+  .input-group .input-group-btn-addon,
+  .input-group .input-group-btn-addon-no-padding {
+    border-color: var(--inet-control-edge-color, #{$input-border-color});
+  }
+}
+
 // The wizard grid's paper (PR19a, D9): an unmarked or light-marked object lies on the light shell's page,
 // as it does in a light shell (measured: modern #F8F7F4, the shell canvas; classic #FFFFFF, main's white
 // panel). Only the frame's padding box is painted, so the frame's border keeps the dark grid around it.
@@ -919,6 +932,7 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
   --inet-default-border-color: #e0e0e0;
   --inet-link-color: #656616;
   --inet-link-hover-color: #272708;
+  // not a colour, but a classic value content read too (main's dialog title size)
   --inet-dialog-title-font-size: 1.3125rem;
   --inet-input-bg-color: transparent;
   --inet-input-text-color: #495057;

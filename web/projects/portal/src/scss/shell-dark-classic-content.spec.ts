@@ -308,6 +308,39 @@ class Resolver {
       return out;
    }
 
+   // A border colour as the cascade gives it on the element (a resting element: no state pseudo-class
+   // matches), from border-color or the colour in a border shorthand, var() substituted on the element.
+   // Returns the winning rule too.
+   borderColor(el: Element): { value: string, rule: Rule } {
+      let best: { spec: Spec, order: number, important: boolean, value: string, rule: Rule } = null;
+
+      for(const rule of this.rules) {
+         const decls = rule.decls.filter(([p]) => p === "border-color" || p === "border");
+
+         if(!decls.length) {
+            continue;
+         }
+
+         const spec = matchSpecificity(el, rule.selector);
+
+         if(!spec) {
+            continue;
+         }
+
+         for(const [prop, value, important] of decls) {
+            const color = prop === "border" ? splitTop(value, c => c === " ").pop() : value;
+            const wins = !best || (important !== best.important ? important :
+               cmp(spec, best.spec) > 0 || cmp(spec, best.spec) === 0 && rule.order >= best.order);
+
+            if(wins) {
+               best = { spec, order: rule.order, important, value: color, rule };
+            }
+         }
+      }
+
+      return best ? { value: this.substitute(el, best.value, new Set()), rule: best.rule } : null;
+   }
+
    // the computed value, "" for the guaranteed-invalid value
    value(el: Element, name: string, seen: Set<string> = new Set()): string {
       const memo = this.memo.get(el) ?? new Map<string, string>();
@@ -343,7 +376,7 @@ class Resolver {
    }
 
    // var() substituted on the element; null when a reference is invalid with no fallback
-   private substitute(el: Element, value: string, seen: Set<string>): string {
+   substitute(el: Element, value: string, seen: Set<string>): string {
       let out = "";
       let i = 0;
 
@@ -902,6 +935,47 @@ describe("classic content keeps the classic palette in the dark shell (PR19a, K)
          expect(matchSpecificity(byId(doc, "wizard"), rule.selector), "a dark-marked wizard object").toBeNull();
       }
    });
+
+   it("keeps the light-classic edge on content selects and add-ons, outside themes (fix round 1)", () => {
+      // the content rule that restores the light literal, after the dark shell's baked-value rule
+      const baked = rules.filter(r => r.selector.startsWith(":where(.shell-dark) .form-control") &&
+         r.decls.some(([p, v]) => p === "border-color" && v === "var(--inet-input-border-color)"));
+      expect(baked.length, "the dark shell's baked input rule").toBe(1);
+      const edge = rules.filter(r => r.selector.startsWith(":where(:root:not(.custom-theme).shell-dark) :where(.vs-pane"));
+      expect(edge.length, "the content edge rule").toBe(1);
+      expect(edge[0].order).toBeGreaterThan(baked[0].order);
+      expect(edge[0].decls).toEqual([["border-color", "var(--inet-control-edge-color, #D9D5CC)", false]]);
+
+      const fixture = (htmlClass: string, bodyClass: string): Document => {
+         const doc = page(htmlClass, bodyClass);
+         byId(doc, "text").innerHTML = "<select class=\"form-select\" id=\"select\"></select>" +
+            "<div class=\"input-group\"><div><button class=\"input-group-btn-addon\" id=\"addon\"></button>" +
+            "<button class=\"input-group-btn-addon-no-padding\" id=\"addonNp\"></button></div></div>";
+         return doc;
+      };
+      const color = (htmlClass: string, bodyClass: string, id: string) =>
+         new Resolver(rules).borderColor(byId(fixture(htmlClass, bodyClass), id));
+
+      for(const id of ["select", "addon", "addonNp"]) {
+         // light classic and light modern draw the literal divider; both dark orgs keep it (modern as at BASE)
+         for(const [htmlClass, bodyClass] of [["", "viz-classic"], ["", "viz-shell"], ["shell-dark", "viz-classic"],
+            ["shell-dark", "viz-shell"]])
+         {
+            expect(asHex(color(htmlClass, bodyClass, id).value), `${htmlClass || "light"} ${bodyClass} #${id}`)
+               .toBe("#d9d5cc");
+         }
+
+         // dark classic: the content edge rule wins; a themed page keeps the dark shell's token rule
+         expect(color("shell-dark", "viz-classic", id).rule).toBe(edge[0]);
+         expect(color("shell-dark custom-theme", "viz-classic", id).rule).toBe(baked[0]);
+         expect(color("shell-dark custom-theme", "viz-shell", id).rule).toBe(baked[0]);
+      }
+
+      // outside content the dark select keeps the shell's token rule
+      const chrome = fixture("shell-dark", "viz-classic");
+      byId(chrome, "navbar").innerHTML = "<select class=\"form-select\" id=\"chromeSelect\"></select>";
+      expect(new Resolver(rules).borderColor(byId(chrome, "chromeSelect")).rule).not.toBe(edge[0]);
+   }, 60000);
 
    it("resolves custom properties as a browser does", () => {
       const doc = new JSDOM("<!doctype html><html><body><div class=\"a\"><div class=\"b\"></div></div></body></html>")

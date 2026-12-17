@@ -433,8 +433,8 @@ describe("wizard-grid objects render as content in the dark shell (PR19a, D9)", 
       // the grid is the element vs-wizard-grid-pane (the pane template), not a class
       expect(paneTemplate()).toContain("<vs-wizard-grid-pane class=\"bottom-pane\"");
       const wizardRules = rules.filter(r => r.selector.includes(".object-border >"));
-      // the restore, the viz-state rule, K, K-viz and the :where() list
-      expect(wizardRules.length, "rules naming .object-border >").toBe(4 + whereList.length);
+      // the restore, the viz-state rule, K, K-viz, the content input-edge rule and the :where() list
+      expect(wizardRules.length, "rules naming .object-border >").toBe(5 + whereList.length);
 
       for(const bodyClass of ["viz-classic", "viz-shell"]) {
          const doc = wizardPage(bodyClass, "");
