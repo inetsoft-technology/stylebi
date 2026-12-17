@@ -16,21 +16,26 @@
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
 <!-- Modal Header -->
-<div class="modal-header">
-  <h3 [style.width]="'50%'" class="modal-title">_#(Enter Parameters)</h3>
-  <div [style.width]="'50%'" [style.text-align]="'right'">
-    <button type="button" class="btn-close" aria-label="Close" (click)="cancel()"></button>
+@if (vizShell) {
+  <modal-header [title]="'_#(Enter Parameters)'" (onCancel)="cancel()"></modal-header>
+}
+@else {
+  <div class="modal-header">
+    <h3 [style.width]="'50%'" class="modal-title">_#(Enter Parameters)</h3>
+    <div [style.width]="'50%'" [style.text-align]="'right'">
+      <button type="button" class="btn-close" aria-label="Close" (click)="cancel()"></button>
+    </div>
   </div>
-</div>
+}
 
 <!-- Modal Body -->
 @if (model) {
-  <div class="modal-body" [enterSubmit]="formValid" (onEnter)="saveChanges()"
+  <div class="modal-body" [class.var-input-modern]="vizShell" [enterSubmit]="formValid" (onEnter)="saveChanges()"
     (onEsc)="cancel()" blockMouse>
     <div (mouseup)="onMouseUp($event)">
       @for (_variableInfo of model.varInfos; track $index; let i = $index) {
-        <div>
-          <fieldset>
+        <div [class.var-block]="vizShell">
+          <fieldset [class.dlg-section]="vizShell">
             <legend>{{_variableInfo.alias ? _variableInfo.alias : _variableInfo.name}}</legend>
             @if (_variableInfo.style === 0) {
               <variable-value-editor
@@ -59,7 +64,12 @@
 
 <!-- Modal Footer -->
 <div class="modal-footer" blockMouse>
-  <button type="button" class="btn btn-primary" [disabled]="!model" (click)="saveChanges()" #okButton>_#(OK)</button>
+  @if (vizShell && okReason) {
+    <span class="dialog-footer-reason" id="variable-input-ok-reason">{{ okReason }}</span>
+  }
+  <button type="button" class="btn btn-primary" [disabled]="!model || (vizShell && !!okReason)"
+    [attr.aria-describedby]="vizShell && okReason ? 'variable-input-ok-reason' : null"
+    (click)="saveChanges()" #okButton>_#(OK)</button>
   <button type="button" class="btn btn-default" (click)="clear()" [disabled]="clearDisabled()">_#(Clear)</button>
   <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancel()">_#(Cancel)</button>
 </div>
