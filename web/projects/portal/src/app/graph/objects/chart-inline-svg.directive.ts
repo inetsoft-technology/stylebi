@@ -1227,25 +1227,10 @@ export class ChartInlineSvgDirective implements OnDestroy {
       // repeated getPointAtLength() calls. getPointAtLength is O(path-length) in all browsers;
       // at 60 fps with multiple series that compounds quickly. Pre-sampling once at load time
       // and doing a binary search on the cached array per mousemove is far cheaper.
-      const SAMPLES = 100;
+      // The samples are taken when a series is first hovered (getSeriesSamples), not here:
+      // measuring the paths of every line and area chart at load costs more than most of
+      // them are ever hovered.
       this.areaSeriesCache = [];
-      for(const s of this.areaSeries) {
-         const pts: {localX: number, localY: number}[] = [];
-         // A path with no geometry API (nothing to measure) leaves the sample list empty, so
-         // getScreenYAtX reports NaN for it and the series is simply never selected.
-         const total = typeof s.linePath.getTotalLength === "function"
-            ? s.linePath.getTotalLength() : 0;
-         if(total > 0) {
-            for(let j = 0; j <= SAMPLES; j++) {
-               const lp = s.linePath.getPointAtLength(j / SAMPLES * total);
-               pts.push({localX: lp.x, localY: lp.y});
-            }
-         }
-         // Sort ascending by localX so the binary search in getScreenYAtX is correct for
-         // non-monotone paths (step charts, RTL series, reversed axes).
-         pts.sort((a, b) => a.localX - b.localX);
-         this.areaSeriesCache.push(pts);
-      }
 
       const svgEl = this.element.nativeElement.querySelector("svg") as SVGSVGElement | null;
       if(!svgEl) return;
@@ -1879,8 +1864,42 @@ export class ChartInlineSvgDirective implements OnDestroy {
     * targetScreenX (a mathematical identity of the CTM/inverse pair), so a direct comparison
     * at the extrapolated point would never detect an out-of-range position.
     */
+   private getSeriesSamples(seriesIdx: number): {localX: number, localY: number}[] {
+      const cached = this.areaSeriesCache[seriesIdx];
+
+      if(cached) {
+         return cached;
+      }
+
+      const s = this.areaSeries[seriesIdx];
+
+      if(!s) {
+         return undefined;
+      }
+
+      const SAMPLES = 100;
+      const pts: {localX: number, localY: number}[] = [];
+      // A path with no geometry API (nothing to measure) leaves the sample list empty, so
+      // getScreenYAtX reports NaN for it and the series is simply never selected.
+      const total = typeof s.linePath.getTotalLength === "function"
+         ? s.linePath.getTotalLength() : 0;
+
+      if(total > 0) {
+         for(let j = 0; j <= SAMPLES; j++) {
+            const lp = s.linePath.getPointAtLength(j / SAMPLES * total);
+            pts.push({localX: lp.x, localY: lp.y});
+         }
+      }
+
+      // Sort ascending by localX so the binary search in getScreenYAtX is correct for
+      // non-monotone paths (step charts, RTL series, reversed axes).
+      pts.sort((a, b) => a.localX - b.localX);
+      this.areaSeriesCache[seriesIdx] = pts;
+      return pts;
+   }
+
    private getScreenYAtX(seriesIdx: number, targetScreenX: number): number {
-      const pts = this.areaSeriesCache[seriesIdx];
+      const pts = this.getSeriesSamples(seriesIdx);
       const s   = this.areaSeries[seriesIdx];
       if(!pts || pts.length === 0 || !s) return NaN;
 

@@ -346,6 +346,31 @@ public class Worksheet extends AbstractSheet implements VariableProvider {
    }
 
    /**
+    * Get the table assemblies bound to scripted queries, in assembly order. Looking for them
+    * in getAssemblies() copies and scans the whole list, which the dependency calculation
+    * of every table assembly does.
+    */
+   public List<ScriptedTableAssembly> getScriptedTableAssemblies() {
+      List<ScriptedTableAssembly> list = scriptedCache;
+
+      if(list == null) {
+         synchronized(this) {
+            list = new ArrayList<>();
+
+            for(WSAssembly assembly : assemblies) {
+               if(assembly instanceof ScriptedTableAssembly) {
+                  list.add((ScriptedTableAssembly) assembly);
+               }
+            }
+
+            scriptedCache = list;
+         }
+      }
+
+      return list;
+   }
+
+   /**
     * Add an assembly.
     * @param assembly the specified assembly, <tt>null</tt> to remove it.
     * @return <tt>true</tt> if successful, <tt>false</tt> otherwise.
@@ -377,6 +402,7 @@ public class Worksheet extends AbstractSheet implements VariableProvider {
          assembly.setWorksheet(this);
          assemblies.add(assembly);
          amap = null;
+         scriptedCache = null;
 
          if(assembly instanceof TableAssembly) {
             ((TableAssembly) assembly).clearCache();
@@ -413,6 +439,7 @@ public class Worksheet extends AbstractSheet implements VariableProvider {
 
                assemblies.remove(i);
                amap = null;
+               scriptedCache = null;
                removeMirrors(assembly);
                removed = true;
                break;
@@ -867,6 +894,7 @@ public class Worksheet extends AbstractSheet implements VariableProvider {
 
       if(assemblies.removeIf(tassembly -> copies.contains(tassembly.getName()))) {
          amap = null;
+         scriptedCache = null;
       }
    }
 
@@ -1300,6 +1328,7 @@ public class Worksheet extends AbstractSheet implements VariableProvider {
             Element anode = Tool.getChildNodeByTagName(onenode, "assembly");
             WSAssembly aobj = AbstractWSAssembly.createWSAssembly(anode, this);
             this.assemblies.add(aobj);
+            scriptedCache = null;
          }
       }
 
@@ -1332,6 +1361,7 @@ public class Worksheet extends AbstractSheet implements VariableProvider {
          }
 
          ws.amap = null;
+         ws.scriptedCache = null;
          ws.update();
 
          return ws;
@@ -1508,6 +1538,7 @@ public class Worksheet extends AbstractSheet implements VariableProvider {
       if(assemblies.removeIf(assembly -> assembly.isOuter() && !used.contains(assembly.getName())))
       {
          amap = null;
+         scriptedCache = null;
       }
    }
 
@@ -1530,5 +1561,7 @@ public class Worksheet extends AbstractSheet implements VariableProvider {
    private WorksheetInfo winfo; // viewsheet info
    private boolean offline;
    private transient Map<String, WSAssembly> amap;
+   // the scripted table assemblies, cleared with amap; their scripts are read when used
+   private transient volatile List<ScriptedTableAssembly> scriptedCache;
    private transient String wsID = null; // for mv cache
 }

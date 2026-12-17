@@ -294,8 +294,35 @@ export class VSChart extends AbstractVSObject<VSChartModel>
    // live value of each plot-resize slider while it is dragged; cleared when the model changes
    private sliderTickRatio: { horizontal?: number, vertical?: number } = {};
 
+   /**
+    * True if the two models have the same properties, with the same values (by reference), such
+    * as a model and its shallow copy.
+    */
+   private static sameModel(m1: VSChartModel, m2: VSChartModel): boolean {
+      const keys1 = Object.keys(m1);
+
+      if(keys1.length !== Object.keys(m2).length) {
+         return false;
+      }
+
+      for(const key of keys1) {
+         if((<any> m1)[key] !== (<any> m2)[key]) {
+            return false;
+         }
+      }
+
+      return true;
+   }
+
    @Input()
    set model(m: VSChartModel) {
+      // A copy of the model that has not changed (the z-index update of the viewsheet replaces
+      // the objects with copies) has nothing new: don't ask the server for the chart areas again.
+      if(m != null && this._model != null && m !== this._model && VSChart.sameModel(this._model, m)) {
+         this._model = m;
+         return;
+      }
+
       this.holdMaxBox(m);
       this.beginMaxModeSwitch(this._model, m);
       this._model = m;

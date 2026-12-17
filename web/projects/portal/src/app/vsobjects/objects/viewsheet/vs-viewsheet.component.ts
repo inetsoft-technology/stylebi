@@ -311,6 +311,14 @@ export class VSViewsheet extends NavigationComponent<VSViewsheetModel> implement
       for(let i = 0; i < command.assemblies.length; i++) {
          const idx = this.vsObjects.findIndex((obj) => obj.absoluteName === command.assemblies[i]);
 
+         // Nothing to do if the z-index is the same. Replacing the object gives it to its
+         // component as a new model, and a chart asks the server for its chart areas again
+         // whenever it gets a new model, so this was a second round trip for every chart of the
+         // viewsheet while it was loading.
+         if(idx >= 0 && this.vsObjects[idx].objectFormat?.zIndex === command.zIndexes[i]) {
+            continue;
+         }
+
          if(idx >= 0) {
             const object = Object.assign({}, this.vsObjects[idx]);
             object.objectFormat.zIndex = command.zIndexes[i];

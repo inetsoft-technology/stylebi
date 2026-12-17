@@ -253,11 +253,13 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
             this.containerRef,
             (e) => {
                this.containerScrollLeft = e.target.scrollLeft;
+               this.verticalScrollbarCache = null;
                this.containerHasVerticalScrollbar = this.checkContainerHasVerticalScrollbar();
                this.changeDetectorRef.detectChanges();
             },
             () => {
                this.containerBounds = this.containerRef.getBoundingClientRect();
+               this.verticalScrollbarCache = null;
                this.containerHasVerticalScrollbar = this.checkContainerHasVerticalScrollbar();
             }
          ));
@@ -968,9 +970,29 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
                                                      this.embeddedVSBounds);
    }
 
+   // Reading scrollHeight/clientHeight forces a synchronous layout, and the template asks for
+   // this on every change detection tick, once per object. While a viewsheet is loading there is
+   // a tick for every message, each after a DOM change, so each ask re-did the layout of the
+   // whole page. A scrollbar only appears or goes away when the content or the window is
+   // resized, so the answer is kept for a short time; scroll and resize events refresh it.
+   private verticalScrollbarCache: boolean = null;
+   private verticalScrollbarCheckedAt = 0;
+
    private checkContainerHasVerticalScrollbar(): boolean {
-      return this.containerRef.scrollHeight > this.containerRef.clientHeight;
+      const now = performance.now();
+
+      if(this.verticalScrollbarCache == null ||
+         now - this.verticalScrollbarCheckedAt > VSObjectContainer.SCROLLBAR_CHECK_INTERVAL)
+      {
+         this.verticalScrollbarCache =
+            this.containerRef.scrollHeight > this.containerRef.clientHeight;
+         this.verticalScrollbarCheckedAt = now;
+      }
+
+      return this.verticalScrollbarCache;
    }
+
+   private static readonly SCROLLBAR_CHECK_INTERVAL = 200;
 
    openWizardPane(evt: any) {
       if(!!evt) {

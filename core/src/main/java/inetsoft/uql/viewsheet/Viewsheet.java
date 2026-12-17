@@ -502,9 +502,7 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
 
       Set<String> used = createSelectionTables(resetVS);
 
-      // remove useless assemblies and initialize variable map
-      Map<String, Set<Assembly>> varmap = new HashMap<>();
-
+      // remove useless assemblies; the variable map is built when it is first used (getTables)
       for(Assembly wsAssembly : ws.getAssemblies()) {
          String name = wsAssembly.getName();
 
@@ -513,7 +511,25 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
          {
             ws.removeAssembly(name);
          }
+      }
 
+      // finding the variables of every table reads the properties of every query, which is
+      // too slow to repeat each time an assembly changes
+      varmapVersion++;
+   }
+
+   /**
+    * Build the map of variable name to the worksheet tables that use the variable.
+    */
+   private Map<String, Set<Assembly>> buildVarmap(int version) {
+      Map<String, Set<Assembly>> map = new HashMap<>();
+      Worksheet ws = this.ws;
+
+      if(ws == null) {
+         return null;
+      }
+
+      for(Assembly wsAssembly : ws.getAssemblies()) {
          if(wsAssembly instanceof TableAssembly) {
             UserVariable[] vars = wsAssembly instanceof ComposedTableAssembly ?
                ((ComposedTableAssembly) wsAssembly).getAllVariables(false) :
@@ -522,14 +538,17 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
             if(vars != null) {
                for(UserVariable var : vars) {
                   String vname = var.getName();
-                  Set<Assembly> vset = varmap.computeIfAbsent(vname, k -> new HashSet<>());
+                  Set<Assembly> vset = map.computeIfAbsent(vname, k -> new HashSet<>());
                   vset.add(wsAssembly);
                }
             }
          }
       }
 
-      this.varmap = varmap;
+      // a resetWS() during the build leaves the version ahead, so the next call builds again
+      varmap = map;
+      varmapBuilt = version;
+      return map;
    }
 
    /**
@@ -631,7 +650,14 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
     * Get the tables which used the specified variable.
     */
    public Collection<Assembly> getTables(String var) {
-      return varmap == null ? null : varmap.get(var);
+      Map<String, Set<Assembly>> map = varmap;
+      int version = varmapVersion;
+
+      if(version != varmapBuilt) {
+         map = buildVarmap(version);
+      }
+
+      return map == null ? null : map.get(var);
    }
 
    /**
@@ -772,6 +798,7 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
       for(int i = 0; i < assemblies.size(); i++) {
          if(assemblies.get(i).equals(vsAssembly)) {
             assemblies.set(i, newAssembly);
+            clearCache();
             return;
          }
       }
@@ -1104,6 +1131,36 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
     * @param delete is delete for get dependings.
     */
    public synchronized AssemblyRef[] getDependings(AssemblyEntry entry, boolean delete) {
+      return withAssemblySnapshot(() -> getDependings0(entry, delete));
+   }
+
+   private AssemblyRef[] getDependings0(AssemblyEntry entry, boolean delete) {
+      Set<AssemblyRef> set = new HashSet<>();
+      Set<AssemblyRef> set2 = new HashSet<>();
+      Assembly assembly = getAssembly(entry);
+
+      if(assembly == null) {
+         return new AssemblyRef[0];
+      }
+
+      if(!delete && !entry.isWSAssembly()) {
+         DependencyIndex index = getDependencyIndex();
+
+         if(index != null) {
+            AssemblyRef[] result = index.getDependings(entry, (VSAssembly) assembly);
+
+            if(DEPINDEX_VERIFY) {
+               verifyDependencyIndex("getDependings", entry, result, getDependingsScan(entry, false));
+            }
+
+            return result;
+         }
+      }
+
+      return getDependingsScan(entry, delete);
+   }
+
+   private AssemblyRef[] getDependingsScan(AssemblyEntry entry, boolean delete) {
       Set<AssemblyRef> set = new HashSet<>();
       Set<AssemblyRef> set2 = new HashSet<>();
       Assembly assembly = getAssembly(entry);
@@ -1197,6 +1254,29 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
     * @param entry the specified assembly entry.
     */
    public synchronized AssemblyRef[] getViewDependings(AssemblyEntry entry, boolean delete) {
+      return withAssemblySnapshot(() -> getViewDependings0(entry, delete));
+   }
+
+   private AssemblyRef[] getViewDependings0(AssemblyEntry entry, boolean delete) {
+      if(!delete) {
+         DependencyIndex index = getDependencyIndex();
+
+         if(index != null) {
+            AssemblyRef[] result = index.getViewDependings(entry);
+
+            if(DEPINDEX_VERIFY) {
+               verifyDependencyIndex("getViewDependings", entry, result,
+                                     getViewDependingsScan(entry, false));
+            }
+
+            return result;
+         }
+      }
+
+      return getViewDependingsScan(entry, delete);
+   }
+
+   private AssemblyRef[] getViewDependingsScan(AssemblyEntry entry, boolean delete) {
       Set<AssemblyRef> set = new HashSet<>();
       Set<AssemblyRef> set2 = new HashSet<>();
 
@@ -1410,6 +1490,8 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
     */
    protected void setName(String name) {
       info.setName(name);
+      // the absolute names of the assemblies in the filtered cache start with this name
+      clearCache();
    }
 
    /**
@@ -1629,11 +1711,16 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
             amapLock.unlock();
          }
 
+         vs.depEpoch = new java.util.concurrent.atomic.AtomicLong();
+         vs.depVerified = new java.util.concurrent.atomic.AtomicLong();
+         vs.depScopeDepth = 0;
+         vs.depIndex = null;
          vs.dependencies = new HashSet<>(dependencies);
          vs.ws = ws == null || checkpoint ? null: (Worksheet) ws.clone();
          vs.wentry = wentry == null ? null : (AssetEntry) wentry.clone();
          vs.clearCache();
          vs.varmap = null;
+         vs.varmapBuilt = vs.varmapVersion;
          vs.annotationsVisible = annotationsVisible;
 
          if(imgmap != null) {
@@ -3365,6 +3452,179 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
       return getAssemblies(false);
    }
 
+   // ---- dependency index -------------------------------------------------------------
+   //
+   // While a sandbox is being reset, ViewsheetSandbox asks for the dependings of every changed
+   // assembly, and each answer scans all the assemblies and recomputes what each depends on, so
+   // a reset costs the square of the number of assemblies. Inside a dependency scope the
+   // dependencies of all the assemblies are computed once and the answers are looked up. The
+   // index is thrown away when a script runs or the assemblies change, since either can change
+   // what an assembly depends on, and when the scope ends, so nothing outside a reset sees it.
+
+   private static final boolean DEPINDEX_VERIFY = "true".equals(System.getenv("INETSOFT_DEPINDEX_VERIFY"));
+   private static final boolean DEPINDEX_ENABLED = !"false".equals(System.getenv("INETSOFT_DEPINDEX"));
+
+   /**
+    * Begin a scope in which the dependencies of the assemblies are indexed. It must be ended
+    * by {@link #endDependencyScope()}.
+    */
+   public synchronized void beginDependencyScope() {
+      depScopeDepth++;
+      depEpoch.incrementAndGet();
+   }
+
+   public synchronized void endDependencyScope() {
+      if(--depScopeDepth <= 0) {
+         depScopeDepth = 0;
+         depIndex = null;
+      }
+   }
+
+   /**
+    * Notify that what the assemblies depend on may have changed, such as after a script ran.
+    */
+   public void dependenciesChanged() {
+      depEpoch.incrementAndGet();
+   }
+
+   private synchronized DependencyIndex getDependencyIndex() {
+      if(!DEPINDEX_ENABLED || depScopeDepth <= 0) {
+         return null;
+      }
+
+      long epoch = depEpoch.get();
+      DependencyIndex index = depIndex;
+
+      if(index == null || index.epoch != epoch) {
+         index = new DependencyIndex(epoch, getAssemblies());
+         depIndex = index;
+      }
+
+      return index;
+   }
+
+   private void verifyDependencyIndex(String name, AssemblyEntry entry, AssemblyRef[] indexed,
+                                      AssemblyRef[] scanned)
+   {
+      if(!new HashSet<>(Arrays.asList(indexed)).equals(new HashSet<>(Arrays.asList(scanned)))) {
+         LOG.error("DEPINDEX MISMATCH {} {} index={} scan={}", name, entry,
+                   Arrays.toString(indexed), Arrays.toString(scanned));
+      }
+      else {
+         depVerified.incrementAndGet();
+      }
+   }
+
+   private static final class DependencyIndex {
+      DependencyIndex(long epoch, Assembly[] assemblies) {
+         this.epoch = epoch;
+         Set<AssemblyRef> set2 = new HashSet<>();
+
+         for(Assembly item : assemblies) {
+            VSAssembly assembly = (VSAssembly) item;
+            AssemblyEntry self = assembly.getAssemblyEntry();
+            set2.clear();
+            assembly.getDependeds(set2);
+
+            for(AssemblyRef ref : set2) {
+               if(ref.getType() == AssemblyRef.VIEW) {
+                  add(viewDependings, ref.getEntry(), new AssemblyRef(AssemblyRef.INPUT_DATA, self));
+               }
+               else if(ref.getType() == AssemblyRef.INPUT_DATA) {
+                  add(dependings, ref.getEntry(), new AssemblyRef(AssemblyRef.INPUT_DATA, self));
+               }
+            }
+
+            set2.clear();
+
+            if(!(assembly instanceof CurrentSelectionVSAssembly) &&
+               assembly instanceof AbstractContainerVSAssembly)
+            {
+               ((AbstractContainerVSAssembly) assembly).getViewDependeds(set2, true, false);
+            }
+            else {
+               assembly.getViewDependeds(set2, true);
+            }
+
+            for(AssemblyRef ref : set2) {
+               if(ref.getType() == AssemblyRef.VIEW) {
+                  add(viewDependings, ref.getEntry(), new AssemblyRef(AssemblyRef.VIEW, self));
+               }
+            }
+
+            // getDependings uses the plain view dependeds, which differ for the containers
+            if(!(assembly instanceof CurrentSelectionVSAssembly) &&
+               assembly instanceof AbstractContainerVSAssembly)
+            {
+               set2.clear();
+               assembly.getViewDependeds(set2, true);
+            }
+
+            for(AssemblyRef ref : set2) {
+               if(ref.getType() == AssemblyRef.INPUT_DATA) {
+                  add(dependings, ref.getEntry(), new AssemblyRef(AssemblyRef.VIEW, self));
+               }
+            }
+
+            if(assembly instanceof DateCompareAbleAssembly) {
+               String share = ((DateCompareAbleAssembly) assembly).getComparisonShareFromAssembly();
+
+               if(share != null) {
+                  shares.computeIfAbsent(share, k -> new ArrayList<>())
+                     .add(new AssemblyRef(AssemblyRef.VIEW, self));
+               }
+            }
+         }
+      }
+
+      private static void add(Map<AssemblyEntry, List<AssemblyRef>> map, AssemblyEntry key,
+                              AssemblyRef ref)
+      {
+         map.computeIfAbsent(key, k -> new ArrayList<>()).add(ref);
+      }
+
+      AssemblyRef[] getViewDependings(AssemblyEntry entry) {
+         List<AssemblyRef> list = viewDependings.get(entry);
+         return list == null ? new AssemblyRef[0] : new HashSet<>(list).toArray(new AssemblyRef[0]);
+      }
+
+      AssemblyRef[] getDependings(AssemblyEntry entry, VSAssembly assembly) {
+         Set<AssemblyRef> set = new HashSet<>();
+         List<AssemblyRef> list = dependings.get(entry);
+
+         if(list != null) {
+            set.addAll(list);
+         }
+
+         list = shares.get(entry.getName());
+
+         if(list != null) {
+            set.addAll(list);
+         }
+
+         Collections.addAll(set, assembly.getDependingWSAssemblies());
+         return set.toArray(new AssemblyRef[0]);
+      }
+
+      final long epoch;
+      // target entry -> the refs of the assemblies that depend on it
+      private final Map<AssemblyEntry, List<AssemblyRef>> viewDependings = new HashMap<>();
+      private final Map<AssemblyEntry, List<AssemblyRef>> dependings = new HashMap<>();
+      // name of the shared-from assembly -> the date comparisons that share from it
+      private final Map<String, List<AssemblyRef>> shares = new HashMap<>();
+   }
+
+   private transient int depScopeDepth;
+   // not final: a clone gets its own, see clone()
+   private transient java.util.concurrent.atomic.AtomicLong depEpoch =
+      new java.util.concurrent.atomic.AtomicLong();
+   private transient java.util.concurrent.atomic.AtomicLong depVerified =
+      new java.util.concurrent.atomic.AtomicLong();
+   private transient DependencyIndex depIndex;
+
+   private static final ThreadLocal<Map<Viewsheet, Map<Integer, Assembly[]>>> ASSEMBLY_SNAPSHOT =
+      new ThreadLocal<>();
+
    /**
     * Get all the assemblies.
     * @return all the assemblies.
@@ -3410,18 +3670,83 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
                                    boolean includeWizardExpiredTemp,
                                    boolean includeWarningText)
    {
+      Map<Viewsheet, Map<Integer, Assembly[]>> snapshot = ASSEMBLY_SNAPSHOT.get();
+
+      // inside a dependency computation the assemblies are not modified, so the (otherwise
+      // repeated for every assembly) filtered list is computed once per viewsheet and flags
+      if(snapshot == null || sort) {
+         return getAssemblies0(recursive, sort, includeWizardTemp, includeWizardExpiredTemp,
+                               includeWarningText);
+      }
+
+      int key = (recursive ? 1 : 0) | (includeWizardTemp ? 2 : 0) |
+         (includeWizardExpiredTemp ? 4 : 0) | (includeWarningText ? 8 : 0);
+      Map<Integer, Assembly[]> cache = snapshot.computeIfAbsent(this, k -> new HashMap<>());
+      Assembly[] arr = cache.get(key);
+
+      if(arr == null) {
+         arr = getAssemblies0(recursive, false, includeWizardTemp,
+                              includeWizardExpiredTemp, includeWarningText);
+         cache.put(key, arr);
+      }
+
+      return arr.clone();
+   }
+
+   /**
+    * Run the specified dependency computation with the assemblies list memoized, so that
+    * the per-assembly dependency lookups don't each rescan and refilter the whole viewsheet.
+    * The assemblies must not be modified by the computation.
+    */
+   private <T> T withAssemblySnapshot(java.util.function.Supplier<T> fn) {
+      boolean owner = ASSEMBLY_SNAPSHOT.get() == null;
+
+      if(owner) {
+         ASSEMBLY_SNAPSHOT.set(new IdentityHashMap<>());
+      }
+
+      try {
+         return fn.get();
+      }
+      finally {
+         if(owner) {
+            ASSEMBLY_SNAPSHOT.remove();
+         }
+      }
+   }
+
+   private Assembly[] getAssemblies0(boolean recursive, boolean sort,
+                                     boolean includeWizardTemp,
+                                     boolean includeWizardExpiredTemp,
+                                     boolean includeWarningText)
+   {
       List<VSAssembly> list;
+      Assembly[] cached = null;
 
       synchronized(this) {
+         final boolean cacheable = !recursive && !includeWizardExpiredTemp && !sort;
+         final int ckey = (includeWizardTemp ? 1 : 0) | (includeWarningText ? 2 : 0);
+
+         if(cacheable) {
+            Assembly[][] fc = filteredCache;
+
+            if(fc != null && fc[ckey] != null) {
+               return fc[ckey].clone();
+            }
+         }
+
          if(!recursive) {
             if(includeWizardExpiredTemp) {
                list = assemblies;
             }
             else {
                VSAssembly lastedTemp = getLatestTempAssembly();
+               // same value as assembly.getAbsoluteName() for a direct child, without
+               // recomputing this viewsheet's own absolute name for every assembly
+               String pname = getAbsoluteName();
 
                list = assemblies.stream().filter(assembly -> {
-                  String name = assembly.getAbsoluteName();
+                  String name = pname == null ? assembly.getName() : pname + "." + assembly.getName();
 
                   if(!includeWizardTemp && WizardRecommenderUtil.isWizardTempAssembly(name)) {
                      return false;
@@ -3439,12 +3764,28 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
 
                   return true;
                }).collect(Collectors.toList());
+
+               if(cacheable) {
+                  Assembly[][] fc = filteredCache;
+
+                  if(fc == null) {
+                     fc = new Assembly[4][];
+                     filteredCache = fc;
+                  }
+
+                  cached = list.toArray(new Assembly[0]);
+                  fc[ckey] = cached;
+               }
             }
          }
          else {
             list = new ArrayList<>();
             getAssemblies(list, includeWizardTemp, includeWizardExpiredTemp);
          }
+      }
+
+      if(cached != null) {
+         return cached.clone();
       }
 
       if(sort) {
@@ -4489,6 +4830,7 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
 
          if("true".equalsIgnoreCase(Tool.getAttribute(onenode, "isLatestTemp"))) {
             latestTemp = assembly;
+            clearCache();
          }
 
          // parse state content may have been added the assembly
@@ -5789,6 +6131,8 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
 
    private void clearCache() {
       amap = null;
+      filteredCache = null;
+      depEpoch.incrementAndGet();
    }
 
    public void clearCalcMap() {
@@ -5862,11 +6206,18 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
    private transient Worksheet ws; // base worksheet
    private transient Worksheet originalWs; // original base ws without added table assemblies for vs
    private transient volatile Map<String, VSAssembly> amap; // assembly name -> assembly cache
+   // filtered assemblies of getAssemblies0(), by includeWizardTemp and includeWarningText; the
+   // filtering formats the absolute name of every assembly, and is repeated for every assembly
+   // that looks for its container. built and cleared under the lock of this viewsheet.
+   private transient volatile Assembly[][] filteredCache;
    private VSAssembly latestTemp;
    private transient Lock amapLock;
    // user create aggregate aoa's aggregate
    private transient List<AggregateRef> aggrs;
-   private transient Map<String, Set<Assembly>> varmap;
+   private transient volatile Map<String, Set<Assembly>> varmap;
+   // incremented by resetWS(); varmap is current when varmapBuilt equals it
+   private transient volatile int varmapVersion;
+   private transient volatile int varmapBuilt;
    private Point upperLeft; // upper left corner
    private Point bottomRight; // bottom right corner
    private Point upperLeftPixel;

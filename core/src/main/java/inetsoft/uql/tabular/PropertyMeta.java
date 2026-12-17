@@ -82,12 +82,23 @@ public class PropertyMeta implements Comparable {
       return new String[0];
    }
 
+   private volatile java.lang.reflect.Method readMethod;
+
    /**
     * Get the property value from the bean.
     */
    public Object getValue(Object bean) {
       try {
-         Object val = desc.getReadMethod().invoke(bean);
+         // PropertyDescriptor.getReadMethod() resolves a soft reference on every call, and this
+         // is called for every property of every query each time the variables are collected
+         java.lang.reflect.Method read = readMethod;
+
+         if(read == null) {
+            read = desc.getReadMethod();
+            readMethod = read;
+         }
+
+         Object val = read.invoke(bean);
 
          if(val instanceof Enum) {
             val = ((Enum) val).name();
@@ -162,6 +173,9 @@ public class PropertyMeta implements Comparable {
    }
 
    public String getDisplayLabel() {
+      // looked up on use (not cached in a field) since instances are shared per bean class
+      Catalog catalog = Catalog.getCatalog();
+
       if(property.label().length() > 0) {
          return catalog.getString(property.label());
       }
@@ -189,7 +203,6 @@ public class PropertyMeta implements Comparable {
    private PropertyDescriptor desc;
    private Property property;
    private PropertyEditor editor;
-   private Catalog catalog = Catalog.getCatalog();
 
    private static final Logger LOG =
       LoggerFactory.getLogger(PropertyMeta.class);
