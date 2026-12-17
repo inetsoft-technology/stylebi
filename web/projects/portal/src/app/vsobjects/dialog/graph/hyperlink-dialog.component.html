@@ -248,13 +248,23 @@
     }
 
     <div class="modal-footer">
-      <apply-button (onApply)="apply($event)" [disabled]="!isValid()"></apply-button>
-      <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancel()">
-        _#(Cancel)
-      </button>
-      <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="!isValid()" #okButton>
-        _#(OK)
-      </button>
+      @if (vizShell) {
+        <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="!isValid()" #okButton>
+          _#(OK)
+        </button>
+        <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancel()">
+          _#(Cancel)
+        </button>
+        <apply-button (onApply)="apply($event)" [disabled]="!isValid()"></apply-button>
+      } @else {
+        <apply-button (onApply)="apply($event)" [disabled]="!isValid()"></apply-button>
+        <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancel()">
+          _#(Cancel)
+        </button>
+        <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="!isValid()" #okButton>
+          _#(OK)
+        </button>
+      }
     </div>
 
     <ng-template #parameterDialog let-close="close" let-dismiss="dismiss">

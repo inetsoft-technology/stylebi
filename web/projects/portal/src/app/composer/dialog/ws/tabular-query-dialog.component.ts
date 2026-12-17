@@ -40,6 +40,7 @@ import { InputTrimDirective } from "../../../widget/directive/input-trim.directi
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
 import { CustomSelectOption, CustomSelectComponent } from "../../../widget/custom-select/custom-select.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "tabular-query-dialog",
@@ -48,6 +49,11 @@ import { CustomSelectOption, CustomSelectComponent } from "../../../widget/custo
     imports: [ModalHeaderComponent, EnterSubmitDirective, FormsModule, ReactiveFormsModule, InputTrimDirective, TabularViewComponent, ApplyButtonComponent, CustomSelectComponent]
 })
 export class TabularQueryDialog implements OnInit {
+   // org-level modern switch: with it off the dialog keeps the main footer order
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() runtimeId: string;
    @Input() tableName: string;
    @Input() initTableName: string;

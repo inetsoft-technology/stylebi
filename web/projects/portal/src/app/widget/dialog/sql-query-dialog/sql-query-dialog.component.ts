@@ -62,6 +62,7 @@ import { InputTrimDirective } from "../../directive/input-trim.directive";
 import { EnterSubmitDirective } from "../../directive/enter-submit.directive";
 import { ModalHeaderComponent } from "../../modal-header/modal-header.component";
 import { CustomSelectOption, CustomSelectComponent } from "../../custom-select/custom-select.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 const CHANGE_EDIT_MODE_URI: string = "../api/composer/ws/sql-query-dialog/change-edit-mode";
 const QUERY_OPERATIONS_URI = "../api/data/datasource/query/operations";
@@ -76,6 +77,11 @@ const CLEAR_MODEL_URI = "../api/composer/ws/sql-query-dialog/clear";
     imports: [ModalHeaderComponent, EnterSubmitDirective, FormsModule, ReactiveFormsModule, InputTrimDirective, SimpleQueryPaneComponent, DatabaseQueryComponent, ApplyButtonComponent, CustomSelectComponent]
 })
 export class SQLQueryDialog implements OnInit {
+   // org-level modern switch: with it off the dialog keeps the main footer order
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: SqlQueryDialogModel;
    @Input() tableName: string;
    @Input() initTableName: string;

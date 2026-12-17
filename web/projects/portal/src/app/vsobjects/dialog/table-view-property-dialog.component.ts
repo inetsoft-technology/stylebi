@@ -30,6 +30,7 @@ import { NgbNav, NgbNavItem, NgbNavLink, NgbNavLinkBase, NgbNavContent, NgbNavOu
 import { EnterSubmitDirective } from "../../widget/directive/enter-submit.directive";
 
 import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 @Component({
     selector: "table-view-property-dialog",
@@ -50,6 +51,11 @@ import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.com
 ]
 })
 export class TableViewPropertyDialog extends PropertyDialog implements OnInit {
+   // org-level modern switch: with it off the dialog keeps the main footer order
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: TableViewPropertyDialogModel;
    @Input() scriptTreeModel: ScriptPaneTreeModel;
    form: UntypedFormGroup;

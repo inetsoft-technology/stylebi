@@ -22,6 +22,7 @@ import { TitleFormatPane } from "./title-format-pane.component";
 import { EnterSubmitDirective } from "../../widget/directive/enter-submit.directive";
 
 import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 @Component({
     selector: "title-format-dialog",
@@ -34,6 +35,11 @@ import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.com
 ]
 })
 export class TitleFormatDialog {
+   // org-level modern switch: with it off the dialog keeps the main footer order
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: TitleFormatDialogModel;
    @Input() variableValues: string[] = [];
    @Input() viewer: boolean = false;

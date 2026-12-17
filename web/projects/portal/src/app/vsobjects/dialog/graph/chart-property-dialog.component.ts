@@ -38,6 +38,7 @@ import { ComponentTool } from "../../../common/util/component-tool";
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
 
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 const CHECK_TRAP_URI: string = "../api/composer/vs/chart-property-dialog-model/checkTrap/";
 
@@ -62,6 +63,11 @@ const CHECK_TRAP_URI: string = "../api/composer/vs/chart-property-dialog-model/c
 ]
 })
 export class ChartPropertyDialog extends PropertyDialog implements OnInit {
+   // org-level modern switch: with it off the dialog keeps the main footer order
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: ChartPropertyDialogModel;
    @Input() scriptTreeModel: ScriptPaneTreeModel;
    @Input() viewer: boolean = false;

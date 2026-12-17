@@ -30,6 +30,7 @@ import { NgbNav, NgbNavItem, NgbNavLink, NgbNavLinkBase, NgbNavContent, NgbNavOu
 import { EnterSubmitDirective } from "../../widget/directive/enter-submit.directive";
 
 import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 @Component({
     selector: "calc-table-property-dialog",
@@ -38,6 +39,11 @@ import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.com
     imports: [ModalHeaderComponent, EnterSubmitDirective, NgbNav, NgbNavItem, NgbNavLink, NgbNavLinkBase, NgbNavContent, TableViewGeneralPane, CalcTableAdvancedPane, VSAssemblyScriptPane, NgbNavOutlet, ApplyButtonComponent]
 })
 export class CalcTablePropertyDialog extends PropertyDialog implements OnInit {
+   // org-level modern switch: with it off the dialog keeps the main footer order
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: CalcTablePropertyDialogModel;
    @Input() scriptTreeModel: ScriptPaneTreeModel;
    initialHeaderRows: number;

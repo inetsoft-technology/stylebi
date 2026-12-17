@@ -32,6 +32,7 @@ import { DateComparisonSharePaneComponent } from "./date-comparison-share-pane.c
 
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
 import { DateComparisonUtil } from "./date-comparison-utill";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 const DATE_COMPARISON_URI: string = "composer/vs/date-comparison-model";
 
@@ -42,6 +43,11 @@ const DATE_COMPARISON_URI: string = "composer/vs/date-comparison-model";
     imports: [ModalHeaderComponent, DateComparisonSharePaneComponent, DateComparisonPaneComponent, ApplyButtonComponent]
 })
 export class DateComparisonDialog implements OnInit {
+   // org-level modern switch: with it off the dialog keeps the main footer order
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() dateComparisonDialogModel: DateComparisonDialogModel;
    @Input() scriptTreeModel: ScriptPaneTreeModel;
    @Input() variableValues: string[] = [];

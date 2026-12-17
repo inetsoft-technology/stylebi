@@ -81,7 +81,13 @@
 
 <!-- Modal Footer -->
 <div class="modal-footer">
-  <apply-button (onApply)="apply($event)"></apply-button>
-  <button class="btn btn-primary" type="button" (click)="ok()">_#(OK)</button>
-  <button class="btn btn-default" type="button" (click)="cancelChanges()">_#(Cancel)</button>
+  @if (vizShell) {
+    <button class="btn btn-primary" type="button" (click)="ok()">_#(OK)</button>
+    <button class="btn btn-default" type="button" (click)="cancelChanges()">_#(Cancel)</button>
+    <apply-button (onApply)="apply($event)"></apply-button>
+  } @else {
+    <apply-button (onApply)="apply($event)"></apply-button>
+    <button class="btn btn-primary" type="button" (click)="ok()">_#(OK)</button>
+    <button class="btn btn-default" type="button" (click)="cancelChanges()">_#(Cancel)</button>
+  }
 </div>

@@ -21,6 +21,7 @@ import { ApplyButtonComponent } from "../../widget/slide-out/apply-button.compon
 import { EnterSubmitDirective } from "../../widget/directive/enter-submit.directive";
 
 import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 @Component({
     selector: "hide-columns-dialog",
@@ -29,6 +30,11 @@ import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.com
     imports: [ModalHeaderComponent, EnterSubmitDirective, ApplyButtonComponent]
 })
 export class HideColumnsDialog {
+   // org-level modern switch: with it off the dialog keeps the main footer order
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: HideColumnsDialogModel;
    selectedAvailableColumnIndexes: number[] = [];
    selectedHiddenColumnIndexes: number[] = [];
