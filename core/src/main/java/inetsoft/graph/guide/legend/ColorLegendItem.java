@@ -95,5 +95,13 @@ public class ColorLegendItem extends LegendItem {
       g2.dispose();
    }
 
+   /**
+    * Get the shape that is drawn instead of the default square swatch.
+    * @return the shape, or null if the default swatch is drawn.
+    */
+   public GShape getSymbolShape() {
+      return marker;
+   }
+
    private final GShape marker;
 }

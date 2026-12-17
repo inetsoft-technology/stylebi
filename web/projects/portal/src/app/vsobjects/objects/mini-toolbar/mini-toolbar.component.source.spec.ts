@@ -106,7 +106,7 @@ describe("mini-toolbar.component.scss source guard", () => {
 
    // one icon and one label, so one gap
    it("the labelled chip holds the small icon and its label", () => {
-      const at = html.indexOf("@else if(labelled(item))");
+      const at = html.indexOf("@else if(labelled(item) && !cornerKebab)");
       expect(at).toBeGreaterThan(-1);
       const chip = html.substring(at, html.indexOf("</span>\n", html.indexOf("</button>", at)));
 

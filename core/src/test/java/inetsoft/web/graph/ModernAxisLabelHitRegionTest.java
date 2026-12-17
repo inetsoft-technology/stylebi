@@ -155,7 +155,8 @@ class ModernAxisLabelHitRegionTest {
 
    @Test
    void aClassicBarKeepsItsLabelSlots() {
-      Hits hits = hits(bar(stores(30)), null, 220, 240, Coordinate.BOTTOM_AXIS);
+      // narrow enough that some names are hidden even with a font whose text is narrow
+      Hits hits = hits(bar(stores(30)), null, 120, 240, Coordinate.BOTTOM_AXIS);
 
       assertEquals(0, hits.axis.getScale().getAxisSpec().getLabelLimit(), 1e-9,
                    "premise: a classic axis has no label limit");
@@ -172,10 +173,12 @@ class ModernAxisLabelHitRegionTest {
          Rectangle2D slot = ((RectangleRegion) hits.slots.get(i)[0]).getDoubleBounds();
 
          assertEquals(1, region.pts().length, "row " + i + " " + where);
+         // the region is the area's text box in float and the slot is the box of the area, they
+         // differ by the fraction of a pixel that a font's text width has
          assertArrayEquals(new double[] { slot.getX(), slot.getY() }, region.pts()[0][0][0],
-                           1e-9, "row " + i + " " + where);
+                           1, "row " + i + " " + where);
          assertArrayEquals(new double[] { slot.getWidth(), slot.getHeight() },
-                           region.pts()[0][0][1], 1e-9, "row " + i + " " + where);
+                           region.pts()[0][0][1], 1, "row " + i + " " + where);
       }
    }
 

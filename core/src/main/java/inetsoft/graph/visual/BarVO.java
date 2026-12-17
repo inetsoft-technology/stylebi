@@ -537,12 +537,33 @@ public class BarVO extends ElementVO {
 
       // with no rotation the bar runs up the screen, otherwise across it
       if(GTool.isHorizontal(getScreenTransform())) {
-         return new Rectangle2D.Double(box.getX() - 1, done.getY(),
-                                       box.getWidth() + 2, done.getHeight());
+         double[] range = extendToBar(done.getY(), done.getMaxY(), box.getY(), box.getMaxY());
+         return new Rectangle2D.Double(box.getX() - 1, range[0],
+                                       box.getWidth() + 2, range[1] - range[0]);
       }
 
-      return new Rectangle2D.Double(done.getX(), box.getY() - 1,
-                                    done.getWidth(), box.getHeight() + 2);
+      double[] range = extendToBar(done.getX(), done.getMaxX(), box.getX(), box.getMaxX());
+      return new Rectangle2D.Double(range[0], box.getY() - 1,
+                                    range[1] - range[0], box.getHeight() + 2);
+   }
+
+   /**
+    * Extend the done range over the end of the bar that it starts at. A clip is not anti-aliased,
+    * it keeps the pixels whose centre it contains, so a bar end that is not on a pixel edge has a
+    * faint anti-aliased pixel that is outside the done range and was painted in the tint of the
+    * part that is not done, a light halo around the end of the bar.
+    * @return the range of the done share, along the bar.
+    */
+   private static double[] extendToBar(double from, double to, double barFrom, double barTo) {
+      if(from - barFrom < 1) {
+         from = barFrom - 1;
+      }
+
+      if(barTo - to < 1) {
+         to = barTo + 1;
+      }
+
+      return new double[] { from, to };
    }
 
    /**

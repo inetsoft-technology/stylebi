@@ -178,6 +178,12 @@ class VsToReportConverterRichTitleTest {
       info.setTitleValue("Chart");
       info.setVizMark(VizMark.MODERN_LIGHT);
       // wraps in the narrow print box, not at the pixel width
+      // a title font whose two lines are taller than the lane's minimum height, whatever the
+      // line height of the system's fonts: the logical Dialog font has lines of 13 pixels at 12
+      // points on some of them, and two of those are exactly the minimum
+      info.initDefaultFormat();
+      info.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH).getUserDefinedFormat()
+         .setFont(new inetsoft.report.StyleFont("Dialog", java.awt.Font.PLAIN, 18));
       info.setPixelSize(new Dimension(900, 400));
       info.setRichTitle(wrappingTitle());
       info.setLayoutPosition(new Point(0, 0));
@@ -405,7 +411,7 @@ class VsToReportConverterRichTitleTest {
    private static ChartVSAssembly smallTitledChart(boolean footnote, int height) {
       ChartVSAssembly assembly = seriesChart();
       ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
-      info.setTitlePadding(new Insets(30, 0, 30, 0), CompositeValue.Type.CSS);
+      info.setTitlePadding(new Insets(34, 0, 34, 0), CompositeValue.Type.CSS);
       info.setLayoutSize(new Dimension(600, height));
       info.getRichTitle().setInfoFootnote(footnote);
       return assembly;
