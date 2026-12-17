@@ -268,7 +268,7 @@ body.viz-shell {
   // a label, a button) drops by the lane so it lines up with the boxes, not with the labels
   // (a column that is itself the field, .col.form-floating, has its own lane and is left alone)
   .row:has(> :is(.col, [class*="col-"]) > .form-floating > label:not(.no-float-label)):not(#{$plain-label-host} *)
-    > :is(.col, [class*="col-"]):not(.form-floating):not(:has(> .form-floating, > * > .form-floating)) {
+    > :is(.col, [class*="col-"]):not(.form-floating):not(:has(> .form-floating, > * > .form-floating, .stepper-float-label)) {
     margin-top: $field-label-offset;
   }
 
