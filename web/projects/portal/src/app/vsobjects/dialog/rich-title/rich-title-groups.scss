@@ -91,3 +91,24 @@
 .form-check + .rich-title-why {
   padding-left: calc(1em / 0.875 + var(--inet-form-check-gap));
 }
+
+// a long label wraps instead of widening the pane
+.form-check-label {
+  white-space: normal;
+}
+
+// classic shell: the floating label's chip clears the band above it
+:host-context(body:not(.viz-shell)) .rich-title-scope + .shell-form-row--field:has(> .form-floating) {
+  margin-top: var(--inet-space-4);
+}
+
+// modern shell: a plain field label stands above its box, as the floating ones do
+:host-context(body.viz-shell) .shell-form-row--field > label.form-label,
+:host-context(body.viz-shell) .rich-title-kids > label.form-label {
+  display: block;
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--inet-text-muted-color);
+}

@@ -50,3 +50,17 @@ describe("rich-title-dialog.component.scss source guard", () => {
       expect(rule(scss, ".rich-title-detail font-pane .row")).toMatch(/--bs-gutter-x:\s*0;/);
    });
 });
+
+describe("rich-title-dialog.component.scss narrow pane guard", () => {
+   it("the font pane's row wraps and its columns take their own width", () => {
+      const row = rule(scss, ".rich-title-detail font-pane .row");
+      expect(row).toMatch(/flex-wrap:\s*wrap;/);
+      expect(row).toMatch(/row-gap:\s*var\(--inet-space-2\);/);
+      expect(row).toMatch(/>\s*\.col\s*\{\s*width:\s*auto;\s*\}/);
+   });
+
+   it("the formatting pane's popup editor shrinks to the pane", () => {
+      expect(rule(scss, ".rich-title-detail formatting-pane .popup-editor__container"))
+         .toMatch(/max-width:\s*100%;/);
+   });
+});
