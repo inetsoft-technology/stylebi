@@ -112,15 +112,30 @@ public class SessionErrorController {
       Principal principal = request.getUserPrincipal() != null ?
          request.getUserPrincipal() : ThreadContext.getContextPrincipal();
       String orgId = ShellDarkMode.getPrincipalOrgId(principal);
-      boolean themed = pageTheme || principal != null && ShellDarkMode.isPortalThemed(
-         customThemesManager, securityEngine.getSecurityProvider(), orgId);
+      boolean themed = pageTheme || (principal != null && ShellDarkMode.isPortalThemed(
+         customThemesManager, securityEngine.getSecurityProvider(), orgId));
 
       if(principal == null || XPrincipal.isAnonymous(principal)) {
-         themed = themed || LoginController.isCustomTheme(request, customThemesManager);
+         themed = themed || isLoginPageThemed(request, customThemesManager);
       }
 
       return ShellDarkMode.isServerPageDark(
          request, principal, orgId, ShellDarkMode.getLoginPageOrgId(request), themed);
+   }
+
+   /**
+    * Checks the login page's theme for a request: the theme selected for the organization of the
+    * login page on a multi-tenant host, otherwise the selected theme.
+    *
+    * @param request             the page request.
+    * @param customThemesManager the custom themes manager.
+    *
+    * @return {@code true} if the login page links a custom theme style sheet.
+    */
+   public static boolean isLoginPageThemed(HttpServletRequest request,
+                                           CustomThemesManager customThemesManager)
+   {
+      return LoginController.isCustomTheme(request, customThemesManager);
    }
 
    private final CustomThemesManager customThemesManager;

@@ -495,6 +495,48 @@ class ShellDarkServerPagesTest {
       assertModel(false, false, commonError(request(NO_HEADER, mixedCaseUser())));
    }
 
+   // as on signup and /error/**: the login page's theme, that of the organization in the URL,
+   // keeps the page light for a visitor who isn't signed in, but doesn't change its customTheme
+   @Test
+   void commonErrorGuestIsLightWithTheLoginTheme() {
+      assertCommonErrorIsLightWithTheLoginTheme(guest);
+   }
+
+   @Test
+   void commonErrorWithoutAUserIsLightWithTheLoginTheme() {
+      assertCommonErrorIsLightWithTheLoginTheme(null);
+   }
+
+   // a named user's page doesn't read the login page's theme
+   @Test
+   void commonErrorUserIgnoresTheLoginTheme() {
+      sUtilStatic.when(SUtil::isMultiTenant).thenReturn(true);
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      MockHttpServletRequest request = request(NO_HEADER, user);
+      request.setServerName(ORG + ".example.com");
+      assertModel(false, true, commonError(request));
+
+      loginTheme("corporate");
+      assertModel(false, true, commonError(request));
+   }
+
+   private void assertCommonErrorIsLightWithTheLoginTheme(Principal principal) {
+      sUtilStatic.when(SUtil::isMultiTenant).thenReturn(true);
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      MockHttpServletRequest request = request("document", principal);
+      request.setServerName(ORG + ".example.com");
+      assertModel(false, true, commonError(request));
+
+      loginTheme("corporate");
+      assertModel(false, false, commonError(request));
+   }
+
+   // the theme selected for the organization in the URL only
+   private void loginTheme(String theme) {
+      when(themes.getSelectedTheme()).thenAnswer(
+         i -> ORG.equals(OrganizationContextHolder.getCurrentOrgId()) ? theme : "default");
+   }
+
    private void assertCommonErrorIsLightWithThePageTheme(MockHttpServletRequest request) {
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
       assertModel(false, true, commonError(request));
