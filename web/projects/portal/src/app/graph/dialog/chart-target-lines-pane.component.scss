@@ -23,8 +23,17 @@
   background-color: var(--inet-list-bg-color);
 }
 
-fieldset > legend {
+// the modern look aligns headings with the controls (see .chart-dlg in _bootstrap-override.scss)
+:host-context(body:not(.viz-shell)) fieldset > legend {
   margin-left: -15px;
+}
+
+// the buttons stack in one column of equal width, Edit no longer wraps to a second row
+.target-buttons {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
 }
 
 .chart-target-lines-pane__list {
