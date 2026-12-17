@@ -16,7 +16,7 @@
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
 <div class="color-picker input-group">
-  @if (label) {
+  @if (label && !vizShell) {
     <span class="input-group-text" [ngClass]="{'style-text-width': isTableStyle}">{{label}}</span>
   }
   <span class="input-group-btn">
@@ -24,6 +24,8 @@
       <button #trigger type="button" class="btn form-control dropdown-toggle input-group-addon-action"
         [class.no-caret]="vizShell" [class.color-picker__trigger]="vizShell" [class.bd-gray]="!vizShell"
         [class.color-picker__trigger--open]="open"
+        [class.color-picker__trigger--labelled]="vizShell && !!label"
+        [class.color-picker__trigger--wide]="vizShell && !!label && isTableStyle"
         data-toggle="dropdown" aria-haspopup="dialog" [attr.aria-expanded]="open"
         [returnFocusOnEsc]="true"
         [disabled]="!enabled" [class.disabled]="!enabled" [fixedDropdown]="dropdownMenu"
@@ -35,6 +37,10 @@
           [style.background-color]="colorString">
           <span class="visually-hidden">{{color}}</span>
         </span>
+        @if (vizShell && label) {
+          <span class="color-picker__label">{{label}}</span>
+          <span class="chevron-down-icon icon-size-small0 color-picker__caret" aria-hidden="true"></span>
+        }
       </button>
     }
   </span>
