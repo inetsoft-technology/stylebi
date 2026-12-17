@@ -31,6 +31,7 @@ import { VSConditionDialogModel } from "../../common/data/condition/vs-condition
 import { AddHighlightDialog } from "./add-highlight-dialog.component";
 import { FontInfo } from "../../common/data/format-info-model";
 import { Tool } from "../../../../../shared/util/tool";
+import { GuiTool } from "../../common/util/gui-tool";
 import { ComponentTool } from "../../common/util/component-tool";
 import { JunctionOperatorPipe } from "../condition/junction-operator.pipe";
 import { ConditionPipe } from "../condition/condition.pipe";
@@ -67,6 +68,12 @@ export class HighlightPane implements OnInit {
       { label: "_#(Warning)", foreground: "#7A4E10", background: "#F8E8CC" },
       { label: "_#(Anomaly)", foreground: "#7F2E2E", background: "#F7DEDE" }
    ];
+
+   // Modern visualization (Bug #84141): the Font and colour popups open as in the Format panel
+   // (card, footer, anchored under the field). Classic keeps the old popups.
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
 
    // Modern semantic presets: non-chart highlights only (charts have no background), modern gate only.
    get showSemanticPresets(): boolean {
