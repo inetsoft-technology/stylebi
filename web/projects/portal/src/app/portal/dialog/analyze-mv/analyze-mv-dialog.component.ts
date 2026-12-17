@@ -197,7 +197,7 @@ export class AnalyzeMVDialog implements OnInit, AfterViewInit, OnDestroy {
    // Modern look: Escape. One Escape closes one thing: an open Full Data or Set Cycle list first,
    // otherwise the dialog, except while Delete or Create runs (swallowed). The X button always works.
    private onEscapeCapture(event: KeyboardEvent): void {
-      if(!this.vizShell || event.key !== "Escape") {
+      if(!this.vizShell || event.key !== "Escape" || event.isComposing) {
          return;
       }
 
@@ -354,7 +354,12 @@ export class AnalyzeMVDialog implements OnInit, AfterViewInit, OnDestroy {
          mvs: materializedSelection
       };
       this.startLoading("delete");
-      setTimeout(() => this.stopLoading(), 30000);
+      // a later Create or Analyze owns the busy state: only stop a Delete that is still running
+      setTimeout(() => {
+         if(this.loadingKind === "delete") {
+            this.stopLoading();
+         }
+      }, 30000);
       this.http.post("../api/em/content/materialized-view/remove", removeModel)
          .pipe(takeUntil(this.destroy$)).subscribe(() => {
          if(this.vizShell && this.analyzeMVPane) {

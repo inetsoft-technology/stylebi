@@ -325,6 +325,25 @@ describe("AnalyzeMVDialog - modern look (#84403)", () => {
          own.remove();
       });
 
+      it("[I1] the 30 s Delete timeout does not end a Create that started meanwhile", async () => {
+         await open(true);
+         tick(0);
+         vi.useFakeTimers();
+         comp.deleteMV();
+         http.expectOne("../api/em/content/materialized-view/remove").flush({});
+         (comp as any).startLoading("create");
+         vi.advanceTimersByTime(30000);
+         expect(comp.loading).toBe(true);
+         expect(comp.loadingKind).toBe("create");
+      });
+
+      it("[I3] Escape during IME composition is left alone", async () => {
+         await open(true);
+         const event = new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true, cancelable: true });
+         document.body.dispatchEvent(event);
+         expect(cancelled).not.toHaveBeenCalled();
+      });
+
       it("[D23/14/13b] Delete or Create running: Escape is swallowed, the X still works", async () => {
          await open(true);
          for(const kind of ["delete", "create"]) {

@@ -62,7 +62,8 @@
   background-color: var(--inet-card-bg-color);
 }
 
-.mv-table {
+// scoped by the shell: Classic markup uses the class mv-table too and must not be reached
+.mv-shell .mv-table {
   margin-bottom: 0;
 
   th {
