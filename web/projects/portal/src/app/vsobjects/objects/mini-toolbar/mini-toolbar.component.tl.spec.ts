@@ -1022,6 +1022,32 @@ describe("MiniToolbar leading items", () => {
       expect(leadingItem).toHaveBeenCalled();
    });
 
+   it("draws the items as icons beside the corner kebab when there is no title lane", async () => {
+      const leadingItem = vi.fn();
+      const { container } = await renderLeading(false, leadingItem, {
+         cornerKebab: true,
+         leadingItems: [{ id: "date-comparison", icon: "calendar-double-icon", tooltip: "t",
+                          actionId: "chart date-comparison" }]
+      });
+      const button = container.querySelector<HTMLElement>(
+         ".mini-toolbar--corner .mini-toolbar-leading .mini-toolbar-leading-item");
+      expect(button).not.toBeNull();
+      expect(container.querySelector(".mini-toolbar-chip")).toBeNull();
+      button.click();
+      expect(leadingItem).toHaveBeenCalled();
+   });
+
+   it("drops the label and the own-state chip in the corner", async () => {
+      const { container } = await renderLeading(false, vi.fn(), {
+         cornerKebab: true,
+         leadingItems: [{ id: "states", icon: "filter-active-icon", tooltip: "x",
+                          states: [{ kind: "drill", text: "Year = 2023", scope: "dashboard",
+                                     own: true }] }]
+      });
+      expect(container.querySelector(".mini-toolbar-chip")).toBeNull();
+      expect(container.querySelector(".mini-toolbar-leading-item")).not.toBeNull();
+   });
+
    it("draws nothing when the strip is not anchored", async () => {
       const { container } = await renderLeading(false);
       expect(container.querySelector(".mini-toolbar-leading")).toBeNull();
