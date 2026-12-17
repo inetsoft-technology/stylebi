@@ -25,6 +25,7 @@
           name="selectedType"
           formControlName="selectedType"
           value="START_TIME"
+          [attr.aria-label]="modern ? '_#(Start Time)' : null"
           (change)="fireStartTimeChanged()"
           />
       </div>
@@ -67,6 +68,7 @@
           name="selectedType"
           formControlName="selectedType"
           value="TIME_RANGE"
+          [attr.aria-label]="modern ? '_#(Time Range)' : null"
           (change)="fireStartTimeChanged()"
           />
       </div>
@@ -82,6 +84,9 @@
         </div>
       </div>
     </div>
+  }
+  @if (modern && timeRangeEnabled && (!timeRanges || timeRanges.length == 0)) {
+    <div class="dlg-reason start-time-editor__range-reason">_#(No time ranges available.)</div>
   }
   @if (form.controls.startTime?.invalid && timeRangeEnabled||
     !!timeRanges && timeRanges.length != 0 && form.controls.timeRange?.invalid && timeRangeEnabled) {

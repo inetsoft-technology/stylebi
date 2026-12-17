@@ -173,4 +173,58 @@ describe("StartTimeEditor - single pass", () => {
          expect(comp.form.get("timeRange").enabled).toBe(true);
       });
    });
+
+   describe("Group 4 - no echo of the parent's own model", () => {
+      it("should not announce a model written in by the parent", () => {
+         const comp = createComponent();
+         comp.ngOnInit();
+         const emitSpy = vi.spyOn(comp.modelChange, "emit");
+
+         comp.model = makeStartTimeData();
+
+         expect(emitSpy).not.toHaveBeenCalled();
+      });
+
+      it("should not announce a time equal to the one the parent last set", () => {
+         const comp = createComponent();
+         comp.ngOnInit();
+         comp.model = makeStartTimeData({ startTime: { hour: 9, minute: 15, second: 0 } });
+         const emitSpy = vi.spyOn(comp.modelChange, "emit");
+
+         comp.startTimeChanged({ hour: 9, minute: 15, second: 0 });
+
+         expect(emitSpy).not.toHaveBeenCalled();
+      });
+
+      it("should announce a time the user changed", () => {
+         const comp = createComponent();
+         comp.ngOnInit();
+         comp.model = makeStartTimeData({ startTime: { hour: 9, minute: 15, second: 0 } });
+         const emitSpy = vi.spyOn(comp.modelChange, "emit");
+
+         comp.form.get("startTime").setValue({ hour: 10, minute: 45, second: 0 });
+
+         expect(emitSpy).toHaveBeenCalledTimes(1);
+         expect(emitSpy).toHaveBeenCalledWith(expect.objectContaining({
+            startTime: { hour: 10, minute: 45, second: 0 },
+            startTimeSelected: true,
+         }));
+      });
+
+      it("should keep Time Range selected when the parent writes back the model it was given", () => {
+         const comp = createComponent();
+         comp.ngOnInit();
+         comp.model = makeStartTimeData();
+         let announced: StartTimeData = null;
+         comp.modelChange.subscribe((m: StartTimeData) => announced = m);
+         comp.registerOnChange(vi.fn());
+
+         comp.form.get("selectedType").setValue("TIME_RANGE");
+         comp.fireStartTimeChanged();
+         comp.model = announced;
+
+         expect(comp.form.get("selectedType").value).toBe("TIME_RANGE");
+         expect(comp.form.get("timeRange").enabled).toBe(true);
+      });
+   });
 });
