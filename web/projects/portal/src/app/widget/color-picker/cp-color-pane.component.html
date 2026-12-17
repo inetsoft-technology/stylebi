@@ -31,10 +31,15 @@
           [ngModel]="colorValue" (ngModelChange)="setColorValue($event)" required/>
         @if (clearEnabled) {
           <i class="reset-icon icon-size-small icon-color-default"
-          aria-hidden="true" (click)="clearColor()" title="_#(Reset to Default)"></i>
+            role="button" tabindex="0" aria-label="_#(Reset to Default)"
+            (click)="clearColor()" (keydown.enter)="clearColor()"
+            (keydown.space)="$event.preventDefault(); clearColor()"
+            title="_#(Reset to Default)"></i>
         }
         <img src="assets/colorIcon.gif" class="color-cell" style="border: none"
-          (click)="openColorEditor()">
+          role="button" tabindex="0" alt="_#(Color)" title="_#(Color)"
+          (click)="openColorEditor()" (keydown.enter)="openColorEditor()"
+          (keydown.space)="$event.preventDefault(); openColorEditor()">
       </div>
       @if (showRecentColors) {
         <div class="color-picker-palette-row color-picker-recent"
@@ -47,7 +52,7 @@
                     [class.color-picker-palette__swatch]="vizShell" [class.bd-gray]="!vizShell"
                     [class.transparent-swatch]="swatch === ''"
                     [class.disable-actions]="(swatch === '' || !swatch) && !allowNullColors"
-                    (mousedown)="selectColor(swatch)" blockMouse
+                    (mousedown)="selectColor(swatch)" (click)="$event.detail === 0 && selectColor(swatch)" blockMouse
                     [style.background-color]="swatch">
                     <span class="visually-hidden">{{swatch}}</span>
                   </button>
@@ -69,7 +74,7 @@
                     [ngClass]="{'color-picker-selected bd-selected' : color == swatch || !color && !swatch,
                                 'border-0' : !(color == swatch || !color && !swatch)}"
                     [class.transparent-swatch]="swatch === ''"
-                    (mousedown)="selectColor(swatch)" blockMouse
+                    (mousedown)="selectColor(swatch)" (click)="$event.detail === 0 && selectColor(swatch)" blockMouse
                     [style.background-color]="swatch">
                     <span class="visually-hidden">
                       {{swatch}}

@@ -169,12 +169,21 @@ describe("FixedDropdownComponent nested dropdowns (Bug #78604)", () => {
       });
    }
 
-   it("closes the dropdowns on Escape", async () => {
+   // Bug #84144: one Esc closes the top dropdown only; the next Esc closes the one under it
+   it("closes one dropdown per Escape, top first", async () => {
       await open(".outer-pane .inner-toggle");
+      const before = openDropdowns();
 
       document.dispatchEvent(new KeyboardEvent("keyup", { key: "Escape", bubbles: true }));
       await tick(10);
 
-      expect(openDropdowns()).toBe(0);
+      expect(openDropdowns()).toBe(before - 1);
+
+      while(openDropdowns() > 0) {
+         const n = openDropdowns();
+         document.dispatchEvent(new KeyboardEvent("keyup", { key: "Escape", bubbles: true }));
+         await tick(10);
+         expect(openDropdowns()).toBe(n - 1);
+      }
    });
 });

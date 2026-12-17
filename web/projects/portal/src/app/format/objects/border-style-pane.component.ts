@@ -19,13 +19,14 @@ import { Component, EventEmitter, Input, Output, OnInit, OnChanges, SimpleChange
 import { FormatInfoModel } from "../../common/data/format-info-model";
 import { StyleConstants } from "../../common/util/style-constants";
 import { FixedDropdownDirective } from "../../widget/fixed-dropdown/fixed-dropdown.directive";
+import { ListboxNavDirective } from "../../widget/listbox-nav/listbox-nav.directive";
 
 
 @Component({
     selector: "border-style-pane",
     styleUrls: ["binding-border-pane.component.scss"],
     templateUrl: "border-style-pane.component.html",
-    imports: [FixedDropdownDirective]
+    imports: [FixedDropdownDirective, ListboxNavDirective]
 })
 
 export class BorderStylePane implements OnInit, OnChanges {
@@ -40,6 +41,21 @@ export class BorderStylePane implements OnInit, OnChanges {
    @Output() onClick: EventEmitter<any> = new EventEmitter<any>();
    @ViewChild(FixedDropdownDirective) dropdown: FixedDropdownDirective;
    readonly lineStyleLabel = "_#(js:Line style)";
+   // accessible names of the line styles that are drawn without text (Bug #84144)
+   readonly lineNames: {[cssClass: string]: string} = {
+      "line-style-THIN_LINE": "_#(js:Thin line)",
+      "line-style-MEDIUM_LINE": "_#(js:Medium line)",
+      "line-style-THICK_LINE": "_#(js:Thick line)",
+      "line-style-DOUBLE_LINE": "_#(js:Double line)",
+      "line-style-DOT_LINE": "_#(js:Dotted line)",
+      "line-style-DASH_LINE": "_#(js:Dashed line)",
+      "line-style-MEDIUM_DASH": "_#(js:Medium dashed line)",
+      "line-style-LARGE_DASH": "_#(js:Large dashed line)",
+      "line-style-RAISED_3D": "_#(js:Raised line)",
+      "line-style-LOWERED_3D": "_#(js:Lowered line)",
+      "line-style-DOUBLE_3D_RAISED": "_#(js:Double raised line)",
+      "line-style-DOUBLE_3D_LOWERED": "_#(js:Double lowered line)"
+   };
    styles: Array<{label: string, value: string, cssClass: string}> = [];
    label: string;
    cssClass: string;

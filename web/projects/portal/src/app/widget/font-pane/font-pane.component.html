@@ -24,12 +24,13 @@
       </button>
     </div>
   }
-  <ul class="fontList form-control" #scrollBar>
-    <li class="font-option" [title]="defaultFont" [class.selected]="'Default' == font_family"
+  <ul class="fontList form-control" #scrollBar listboxNav role="listbox" aria-label="_#(Font)">
+    <li class="font-option" role="option" [title]="defaultFont" [class.selected]="'Default' == font_family"
+    [attr.aria-selected]="'Default' == font_family"
     (click)="changeFontFamily('Default')">Default ({{defaultFont}})</li>
     @for (font of fonts; track font) {
-      <li class="font-option" title="{{font}}"
-        [class.selected]="font === font_family"
+      <li class="font-option" role="option" title="{{font}}"
+        [class.selected]="font === font_family" [attr.aria-selected]="font === font_family"
       (click)="changeFontFamily(font)">{{font}}</li>
     }
   </ul>

@@ -50,6 +50,7 @@ import { FontPane } from "./font-pane.component";
 import { FontInfo } from "../../common/data/format-info-model";
 import { FontService } from "../services/font.service";
 import { DebounceService } from "../services/debounce.service";
+import { ListboxNavDirective } from "../listbox-nav/listbox-nav.directive";
 
 // ---------------------------------------------------------------------------
 // Shared mocks
@@ -82,11 +83,12 @@ function makeFont(overrides: Partial<FontInfo> = {}): FontInfo {
    };
 }
 
-async function renderComponent(fontModelOverrides: Partial<FontInfo> | null = {}) {
+async function renderComponent(fontModelOverrides: Partial<FontInfo> | null = {},
+                               imports: any[] = []) {
    const fontModel = fontModelOverrides === null ? null : makeFont(fontModelOverrides);
    const { fixture } = await render(FontPane, {
       schemas: [NO_ERRORS_SCHEMA],
-      componentImports: [],
+      componentImports: imports,
       providers: [
          { provide: FontService, useValue: FONT_SERVICE_MOCK },
          { provide: DebounceService, useValue: DEBOUNCE_SERVICE_MOCK },
@@ -331,5 +333,35 @@ describe("FontPane — subscribe leak", () => {
 
       // fonts should remain [] because the subscription was unsubscribed before emit
       expect(comp["fonts"]).toEqual([]);
+   });
+});
+
+// Bug #84144: the font list is a keyboard-operable listbox
+describe("FontPane — keyboard access", () => {
+   it("exposes the list as a listbox whose selected option is announced", async () => {
+      const { fixture } = await renderComponent({ fontFamily: "Arial" });
+      const el = fixture.nativeElement as HTMLElement;
+      const options = Array.from(el.querySelectorAll<HTMLElement>("[role=option]"));
+
+      expect(el.querySelector("ul")?.getAttribute("role")).toBe("listbox");
+      expect(options.map(o => o.getAttribute("aria-selected"))).toEqual(["false", "true", "false"]);
+   });
+
+   it("chooses a font with the keyboard and does not choose one by moving the focus", async () => {
+      const { comp, fixture } = await renderComponent({ fontFamily: "Arial" }, [ListboxNavDirective]);
+      const el = fixture.nativeElement as HTMLElement;
+      await new Promise(resolve => setTimeout(resolve, 5));
+      const options = Array.from(el.querySelectorAll<HTMLElement>("[role=option]"));
+      const press = (target: HTMLElement, key: string) =>
+         target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+
+      // one tab stop: the selected font
+      expect(options.map(o => o.tabIndex)).toEqual([-1, 0, -1]);
+
+      press(options[1], "ArrowDown");
+      expect(comp._font.fontFamily).toBe("Arial");
+
+      press(options[2], "Enter");
+      expect(comp._font.fontFamily).toBe("Roboto");
    });
 });

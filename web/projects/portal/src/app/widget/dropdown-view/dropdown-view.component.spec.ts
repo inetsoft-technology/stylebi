@@ -67,6 +67,25 @@ describe("DropdownView", () => {
 
       expect(focusSpy).toHaveBeenCalled();
    }));
+
+   // Bug #84144
+   it("announces a popup and its open state on the trigger", fakeAsync(() => {
+      const trigger = fixture.debugElement.query(By.css(".dropdown-button")).nativeElement as HTMLButtonElement;
+      expect(trigger.getAttribute("aria-haspopup")).toBe("dialog");
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
+
+      trigger.click();
+      fixture.detectChanges();
+      tick();
+      fixture.detectChanges();
+      expect(trigger.getAttribute("aria-expanded")).toBe("true");
+
+      fixture.componentInstance.dropdown.close();
+      fixture.detectChanges();
+      tick();
+      fixture.detectChanges();
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
+   }));
 });
 
 // #84086 (G-5, G-6, C-16): the new placement input is the only opt-in; the directive's own inputs

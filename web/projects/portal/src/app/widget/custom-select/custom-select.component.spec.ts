@@ -432,14 +432,15 @@ describe("CustomSelectComponent - Esc with a list open [#83368 criterion 25]", (
       expect(documentKeyups).toHaveLength(1);
    }));
 
-   it("should not swallow the keyup of a closed list's Esc in the main look", fakeAsync(() => {
+   // Bug #84144: one Esc closes one thing in the main look too
+   it("should swallow the keyup of a closed list's Esc in the main look", fakeAsync(() => {
       openDropdown(fixture);
 
       escape(getOptions().item(0), "keydown");
       tick();
       escape(trigger, "keyup");
 
-      expect(documentKeyups).toHaveLength(1);
+      expect(documentKeyups).toHaveLength(0);
    }));
 
    it("should set closeOnAncestorScroll on its dropdown only with the modern shell on", fakeAsync(() => {

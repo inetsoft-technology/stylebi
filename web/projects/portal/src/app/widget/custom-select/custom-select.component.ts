@@ -182,7 +182,7 @@ export class CustomSelectComponent implements ControlValueAccessor, AfterViewIni
    /**
     * Esc closes only the open list. The keyup that follows is dispatched on the trigger (focus went
     * back to it) and bubbles to the document, where the pane around the select closes itself on
-    * Esc: with the modern shell on that keyup is swallowed so one Esc closes one thing.
+    * Esc: that keyup is swallowed so one Esc closes one thing.
     */
    onTriggerKeyup(event: KeyboardEvent): void {
       if(this.swallowEscKeyup && event.key === "Escape") {
@@ -192,7 +192,7 @@ export class CustomSelectComponent implements ControlValueAccessor, AfterViewIni
    }
 
    private armEscKeyupSwallow(): void {
-      this.swallowEscKeyup = GuiTool.isVizShell();
+      this.swallowEscKeyup = true;
    }
 
    onTriggerKeydown(event: KeyboardEvent): void {
