@@ -318,7 +318,13 @@ export class VSChart extends AbstractVSObject<VSChartModel>
    set model(m: VSChartModel) {
       // A copy of the model that has not changed (the z-index update of the viewsheet replaces
       // the objects with copies) has nothing new: don't ask the server for the chart areas again.
-      if(m != null && this._model != null && m !== this._model && VSChart.sameModel(this._model, m)) {
+      // The comparison is shallow: it assumes that an object that is changed in place is
+      // delivered as a different object (the z-index update changes the copy's format object only,
+      // which the chart doesn't draw). A pending refresh or reload still goes through.
+      if(m != null && this._model != null && m !== this._model &&
+         this.chartService.refreshGeneration === this.refreshGenerationSeen &&
+         !this.reloadRequested && VSChart.sameModel(this._model, m))
+      {
          this._model = m;
          return;
       }

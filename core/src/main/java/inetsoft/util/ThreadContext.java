@@ -206,6 +206,16 @@ public final class ThreadContext {
       }
    }
 
+   /**
+    * Stop sharing the session info with the thread this was inherited from. Used by pool
+    * threads at the end of a task, so that the session is not kept by an idle thread.
+    */
+   public static void releaseSession() {
+      synchronized(sessionInfos) {
+         sessionInfos.remove(Thread.currentThread());
+      }
+   }
+
    private static Map<String, Object> getSessionOrCreate(Thread thread) {
       synchronized(sessionInfos) {
          Map<String, Object> session = sessionInfos.get(thread);

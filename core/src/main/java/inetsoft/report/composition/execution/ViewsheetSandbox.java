@@ -2171,6 +2171,25 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    private static final int MAX_NESTED_DEPTH = 2;
    private static volatile ThreadPool nestedPool;
    private static volatile ThreadPool nestedPool2;
+   // the most tasks of one request that are given to the pool at the same time
+   private static final int MAX_REQUEST_WORKERS = 4;
+   // how long a request waits for its nested resets
+   private static final long NESTED_RESET_TIMEOUT_MS = Long.getLong(
+      "inetsoft.nestedReset.timeoutMs", 30 * 60 * 1000L);
+   private static final int NESTED_THREADS = Math.max(4, Runtime.getRuntime().availableProcessors());
+   private static final int NESTED_THREADS2 = Math.max(12, 2 * NESTED_THREADS);
+   private static final java.util.concurrent.Semaphore NESTED_PERMITS =
+      new java.util.concurrent.Semaphore(NESTED_THREADS);
+   private static final java.util.concurrent.Semaphore NESTED_PERMITS2 =
+      new java.util.concurrent.Semaphore(NESTED_THREADS2);
+
+   /**
+    * Get the permits of the pool at a depth. A task is only given to the pool with a permit,
+    * so it starts at once, and never waits in a queue behind the tasks of another user.
+    */
+   private static java.util.concurrent.Semaphore getNestedPermits(int depth) {
+      return depth == 0 ? NESTED_PERMITS : NESTED_PERMITS2;
+   }
 
    /**
     * Get the pool for the workers at a depth. A worker only waits for the tasks of the next
@@ -2182,7 +2201,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          if(nestedPool == null) {
             synchronized(ViewsheetSandbox.class) {
                if(nestedPool == null) {
-                  nestedPool = new ThreadPool(4, 4, "NestedReset");
+                  nestedPool = new ThreadPool(NESTED_THREADS, NESTED_THREADS, "NestedReset");
                }
             }
          }
@@ -2193,7 +2212,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       if(nestedPool2 == null) {
          synchronized(ViewsheetSandbox.class) {
             if(nestedPool2 == null) {
-               nestedPool2 = new ThreadPool(12, 12, "NestedReset2");
+               nestedPool2 = new ThreadPool(NESTED_THREADS2, NESTED_THREADS2, "NestedReset2");
             }
          }
       }
@@ -2202,9 +2221,15 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    }
 
    /**
-    * Prototype: reset the sibling embedded viewsheets concurrently. Each embedded viewsheet has
-    * its own sandbox, so the resets only share the (concurrent) data cache. Returns the changed
-    * lists by embedded viewsheet, or null to use the sequential path.
+    * Reset the sibling embedded viewsheets concurrently. Each embedded viewsheet has its own
+    * sandbox, so the resets only share the (concurrent) data cache. Returns the changed lists
+    * by embedded viewsheet, or null to use the sequential path.
+    * <p>
+    * The sandboxes of all the embedded viewsheets are created here first, on the calling thread:
+    * creating one takes the write lock of the root sandbox, which the caller may hold, and a
+    * worker thread would wait for it forever. A task that finds no free thread in the pool, or
+    * more tasks than {@link #MAX_REQUEST_WORKERS} are running for this request, is run by the
+    * calling thread, so a busy server is not slower than the sequential reset.
     */
    private Map<Assembly, ChangedAssemblyList> resetNestedInParallel(
       Assembly[] arr, boolean initing, boolean doOnLoad, boolean toggleMaxMode)
@@ -2227,14 +2252,24 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          return null;
       }
 
+      for(Viewsheet sub : subs) {
+         createNestedSandboxes(sub);
+      }
+
       long t0 = System.nanoTime();
       Map<Assembly, ChangedAssemblyList> result = new IdentityHashMap<>();
       java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(subs.size());
       List<List<Exception>> exceptions = new ArrayList<>();
+      List<List<UserMessage>> messages = new ArrayList<>();
       Throwable[] failures = new Throwable[subs.size()];
+      java.util.concurrent.atomic.AtomicBoolean cancelled =
+         new java.util.concurrent.atomic.AtomicBoolean(false);
       Thread parent = Thread.currentThread();
       inetsoft.web.messaging.MessageAttributes messageContext = inetsoft.web.messaging.MessageContextHolder.getMessageAttributes();
       String vsobj = XUtil.VS_ASSEMBLY.get();
+      java.util.concurrent.Semaphore permits = getNestedPermits(depth);
+      List<Runnable> inline = new ArrayList<>();
+      int dispatched = 0;
 
       for(int i = 0; i < subs.size(); i++) {
          final int idx = i;
@@ -2242,6 +2277,33 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          final ChangedAssemblyList cl = new ChangedAssemblyList();
          result.put(sub, cl);
          exceptions.add(null);
+         messages.add(null);
+
+         if(dispatched >= MAX_REQUEST_WORKERS || !permits.tryAcquire()) {
+            inline.add(() -> {
+               int old = NESTED_WORKER.get();
+
+               try {
+                  NESTED_WORKER.set(depth + 1);
+
+                  if(!cancelled.get()) {
+                     reset(sub.getAbsoluteName(), sub.getAssemblies(), cl, initing, doOnLoad,
+                           null, toggleMaxMode);
+                  }
+               }
+               catch(Throwable ex) {
+                  failures[idx] = ex;
+               }
+               finally {
+                  NESTED_WORKER.set(old);
+                  latch.countDown();
+               }
+            });
+
+            continue;
+         }
+
+         dispatched++;
 
          getNestedPool(depth).add(new ThreadPool.AbstractContextRunnable() {
             @Override
@@ -2255,36 +2317,61 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
                   WorksheetService.ASSET_EXCEPTIONS.set(new ArrayList<>());
                   inetsoft.uql.asset.AssetRepository.ASSET_ERRORS.set(new ArrayList<>());
                   XUtil.QUERY_INFOS.set(new ArrayList<>());
+                  CoreTool.clearUserMessage();
                   inetsoft.web.messaging.MessageContextHolder.setMessageAttributes(messageContext);
-                  reset(sub.getAbsoluteName(), sub.getAssemblies(), cl, initing, doOnLoad, null,
-                        toggleMaxMode);
-                                 }
+
+                  if(!cancelled.get()) {
+                     reset(sub.getAbsoluteName(), sub.getAssemblies(), cl, initing, doOnLoad,
+                           null, toggleMaxMode);
+                  }
+               }
                catch(Throwable ex) {
                   failures[idx] = ex;
                }
                finally {
                   synchronized(exceptions) {
                      exceptions.set(idx, WorksheetService.ASSET_EXCEPTIONS.get());
+                     // handed to the requesting thread, the pool thread keeps none of them
+                     messages.set(idx, CoreTool.drainUserMessages());
                   }
 
                   scope.close();
+                  ThreadContext.releaseSession();
                   NESTED_WORKER.set(0);
                   WorksheetService.ASSET_EXCEPTIONS.set(new ArrayList<>());
                   inetsoft.uql.asset.AssetRepository.ASSET_ERRORS.set(new ArrayList<>());
                   XUtil.QUERY_INFOS.set(new ArrayList<>());
                   XUtil.VS_ASSEMBLY.set(null);
                   inetsoft.web.messaging.MessageContextHolder.setMessageAttributes(null);
+                  permits.release();
                   latch.countDown();
                }
             }
          });
       }
 
+      // this thread does its share while the workers run
+      for(Runnable task : inline) {
+         task.run();
+      }
+
       boolean interrupted = false;
+      boolean timedOut = false;
+      long deadline = System.nanoTime() + NESTED_RESET_TIMEOUT_MS * 1_000_000L;
 
       while(true) {
          try {
-            if(latch.await(120, java.util.concurrent.TimeUnit.SECONDS)) {
+            long left = deadline - System.nanoTime();
+
+            if(left <= 0) {
+               timedOut = true;
+               cancelled.set(true);
+               break;
+            }
+
+            if(latch.await(Math.min(left, 120_000_000_000L),
+                           java.util.concurrent.TimeUnit.NANOSECONDS))
+            {
                break;
             }
 
@@ -2292,6 +2379,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          }
          catch(InterruptedException ex) {
             interrupted = true;
+            cancelled.set(true);
+            break;
          }
       }
 
@@ -2299,13 +2388,30 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          Thread.currentThread().interrupt();
       }
 
+      if(timedOut || interrupted) {
+         // the workers that have not started skip their reset, the ones that did are left to
+         // finish on their own
+         throw new RuntimeException(
+            "Nested viewsheet reset " + (timedOut ? "timed out after " + NESTED_RESET_TIMEOUT_MS +
+               " ms" : "was interrupted"));
+      }
+
       List<Exception> mine = WorksheetService.ASSET_EXCEPTIONS.get();
 
-      for(List<Exception> list : exceptions) {
-         if(list != null && mine != null) {
-            mine.addAll(list);
+      synchronized(exceptions) {
+         for(List<Exception> list : exceptions) {
+            if(list != null && mine != null) {
+               mine.addAll(list);
+            }
+         }
+
+         for(List<UserMessage> list : messages) {
+            CoreTool.restoreUserMessages(list);
          }
       }
+
+      // a script in a worker may have changed the principal, which only the worker's scope saw
+      PermissionRequestScope.invalidateAll();
 
       for(Throwable t : failures) {
          if(t != null) {
@@ -2322,9 +2428,22 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          }
       }
 
-      LOG.info("Parallel nested reset of {} viewsheets took {} ms", subs.size(),
-               (System.nanoTime() - t0) / 1_000_000);
+      LOG.debug("Parallel nested reset of {} viewsheets took {} ms", subs.size(),
+                (System.nanoTime() - t0) / 1_000_000);
       return result;
+   }
+
+   /**
+    * Create the sandboxes of the viewsheets embedded in a viewsheet, at every depth.
+    */
+   private void createNestedSandboxes(Viewsheet vs) {
+      getSandbox(vs.getAbsoluteName());
+
+      for(Assembly a : vs.getAssemblies()) {
+         if(a instanceof Viewsheet) {
+            createNestedSandboxes((Viewsheet) a);
+         }
+      }
    }
 
    /**

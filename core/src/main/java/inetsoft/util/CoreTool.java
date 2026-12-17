@@ -4326,6 +4326,36 @@ public class CoreTool {
    }
 
    /**
+    * Take the user messages of this thread, leaving none. For a task on another thread to
+    * hand its messages over to the thread that waits for it.
+    */
+   public static List<UserMessage> drainUserMessages() {
+      List<UserMessage> list = new ArrayList<>(USER_MESSAGE_LOCAL.get());
+      USER_MESSAGE_LOCAL.remove();
+      return list;
+   }
+
+   /**
+    * Add the user messages that a task on another thread produced to this thread. An error
+    * level message counts as produced here, like one added by this thread.
+    */
+   public static void restoreUserMessages(List<UserMessage> messages) {
+      if(messages != null) {
+         for(UserMessage msg : messages) {
+            if(msg != null) {
+               if(msg.getLevel() == ConfirmException.ERROR) {
+                  ERROR_MESSAGE_COUNT.set(ERROR_MESSAGE_COUNT.get() + 1);
+               }
+
+               if(!existUserMessage(msg)) {
+                  USER_MESSAGE_LOCAL.get().add(msg);
+               }
+            }
+         }
+      }
+   }
+
+   /**
     * Clear all user message.
     */
    public static void clearUserMessage() {

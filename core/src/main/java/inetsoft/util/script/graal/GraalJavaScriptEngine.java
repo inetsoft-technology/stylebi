@@ -4452,6 +4452,10 @@ public class GraalJavaScriptEngine implements AutoCloseable {
             context = null;
          }
 
+         // a Value of the closed context must not be kept alive
+         javaTypeFn = null;
+         javaTypeBindings = null;
+
          // a long-lived scope must not keep the stores of the closed context (#77866)
          releaseLocals();
       }
