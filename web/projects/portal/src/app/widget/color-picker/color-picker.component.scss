@@ -61,6 +61,47 @@
   }
 }
 
+// Modern shell, labelled variant: swatch, label and caret are one outlined button (one click
+// target, one tab stop) instead of a grey label add-on beside a swatch button.
+:host-context(.viz-shell) .color-picker > span.input-group-btn > button.color-picker__trigger--labelled {
+  width: auto;
+  justify-content: flex-start;
+  gap: var(--inet-space-4);
+  padding-inline: var(--inet-space-4);
+  border-radius: var(--inet-radius-md);
+  color: var(--inet-input-text-color);
+  background-color: var(--inet-input-bg-color);
+  white-space: nowrap;
+
+  &:hover:not(:disabled):not(:focus):not(.color-picker__trigger--open) {
+    background-color: var(--inet-shell-surface-hover);
+  }
+
+  &.color-picker__trigger--wide {
+    min-width: 155px;
+    width: 100%;
+  }
+
+  .color-picker-swatch {
+    flex: none;
+  }
+
+  .color-picker__label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .color-picker__caret {
+    margin-left: auto;
+  }
+}
+
+// Table-style panes: the control fills its column, as the label add-on plus swatch did.
+:host-context(.viz-shell) .color-picker > span.input-group-btn:has(> button.color-picker__trigger--wide) {
+  flex: 1 1 auto;
+}
+
 .color-picker__trigger {
   border-color: var(--inet-input-border-color);
   background-color: var(--inet-input-bg-color);

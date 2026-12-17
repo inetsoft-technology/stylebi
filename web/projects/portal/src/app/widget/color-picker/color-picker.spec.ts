@@ -126,3 +126,53 @@ describe("Color Picker popupAnchor [#84086]", () => {
       expect(directive().dropdownPlacement).toBe("mouse");
    });
 });
+
+// #84401: in the Modern look a labelled picker is one outlined button (swatch, label, caret);
+// the classic look keeps the grey label add-on beside the swatch button.
+describe("Color Picker labelled trigger [#84401]", () => {
+   let fixture: ComponentFixture<ColorPicker>;
+
+   function create(modern: boolean, label: string) {
+      document.body.classList.toggle("viz-shell", modern);
+      fixture = TestBed.createComponent(ColorPicker);
+      fixture.componentInstance.label = label;
+      fixture.detectChanges();
+      return fixture.nativeElement as HTMLElement;
+   }
+
+   beforeEach(() => TestBed.configureTestingModule({
+      imports: [ColorPicker, ColorPane],
+      providers: [FixedDropdownService],
+      schemas: [NO_ERRORS_SCHEMA]
+   }));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   it("modern: swatch, label and caret live in the one button; no label add-on", () => {
+      const el = create(true, "Background");
+      const btn = el.querySelector("button");
+
+      expect(el.querySelector(".input-group-text")).toBeNull();
+      expect(btn.classList).toContain("color-picker__trigger--labelled");
+      expect(btn.querySelector(".color-picker__swatch")).toBeTruthy();
+      expect(btn.querySelector(".color-picker__label").textContent).toBe("Background");
+      expect(btn.querySelector(".color-picker__caret")).toBeTruthy();
+      expect(el.querySelectorAll("button").length).toBe(1);
+   });
+
+   it("modern: without a label the swatch-only button is unchanged", () => {
+      const btn = create(true, null).querySelector("button");
+
+      expect(btn.classList).not.toContain("color-picker__trigger--labelled");
+      expect(btn.querySelector(".color-picker__label")).toBeNull();
+      expect(btn.querySelector(".color-picker__caret")).toBeNull();
+   });
+
+   it("classic: keeps the label add-on and the swatch-only button", () => {
+      const el = create(false, "Background");
+      const btn = el.querySelector("button");
+
+      expect(el.querySelector(".input-group-text").textContent.trim()).toBe("Background");
+      expect(btn.classList).not.toContain("color-picker__trigger--labelled");
+      expect(btn.querySelector(".color-picker__label")).toBeNull();
+   });
+});
