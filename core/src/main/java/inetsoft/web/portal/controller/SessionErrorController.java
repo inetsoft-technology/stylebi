@@ -18,18 +18,26 @@
 package inetsoft.web.portal.controller;
 
 import inetsoft.sree.portal.CustomThemesManager;
-import inetsoft.util.Catalog;
-import inetsoft.util.Tool;
+import inetsoft.sree.security.SecurityEngine;
+import inetsoft.uql.XPrincipal;
+import inetsoft.util.*;
 import inetsoft.web.factory.RemainingPath;
+import inetsoft.web.portal.ShellDarkMode;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.servlet.ModelAndView;
 
+import java.security.Principal;
+
 @Controller
 public class SessionErrorController {
-   public SessionErrorController(CustomThemesManager customThemesManager) {
+   public SessionErrorController(CustomThemesManager customThemesManager,
+                                 SecurityEngine securityEngine)
+   {
       this.customThemesManager = customThemesManager;
+      this.securityEngine = securityEngine;
    }
 
    /**
@@ -37,7 +45,7 @@ public class SessionErrorController {
     * @return the error page model and view.
     */
    @RequestMapping(value = "/error/**", method = { RequestMethod.GET, RequestMethod.POST })
-   public ModelAndView showErrorPage(@RemainingPath String path) {
+   public ModelAndView showErrorPage(HttpServletRequest request, @RemainingPath String path) {
       final Catalog catalog = Catalog.getCatalog();
       final ModelAndView model = new ModelAndView("error/error-template");
       final String error;
@@ -81,10 +89,43 @@ public class SessionErrorController {
       boolean isCustomTheme = !Tool.isEmptyString(customThemesManager.getSelectedTheme()) &&
                               !"default".equals(customThemesManager.getSelectedTheme());
       model.addObject("customTheme", isCustomTheme);
+      model.addObject("shellDark", isShellDark(
+         request, customThemesManager, securityEngine, isCustomTheme));
       return model;
    }
 
+   /**
+    * Resolves the shell mode of a page that can be shown before the user is known (signup, signup
+    * detail, error). The theme that keeps the page light is the portal's for a named user, the
+    * page's or the login page's for an unknown user, and any of them for the guest.
+    *
+    * @param request             the page request.
+    * @param customThemesManager the custom themes manager.
+    * @param securityEngine      the security engine.
+    * @param pageTheme           {@code true} when the page links a custom theme style sheet.
+    *
+    * @return {@code true} if the page is drawn dark.
+    */
+   static boolean isShellDark(HttpServletRequest request, CustomThemesManager customThemesManager,
+                              SecurityEngine securityEngine, boolean pageTheme)
+   {
+      Principal principal = request.getUserPrincipal() != null ?
+         request.getUserPrincipal() : ThreadContext.getContextPrincipal();
+      String orgId = ShellDarkMode.getPrincipalOrgId(principal);
+      boolean themed = principal != null && ShellDarkMode.isPortalThemed(
+         customThemesManager, securityEngine.getSecurityProvider(), orgId);
+
+      if(principal == null || XPrincipal.isAnonymous(principal)) {
+         themed = themed || pageTheme ||
+            LoginController.isCustomTheme(request, customThemesManager);
+      }
+
+      return ShellDarkMode.isServerPageDark(
+         request, principal, orgId, ShellDarkMode.getLoginPageOrgId(request), themed);
+   }
+
    private final CustomThemesManager customThemesManager;
+   private final SecurityEngine securityEngine;
 
    public static final String NO_COMPOSER_LICENSE = "no-composer-license";
    public static final String NO_COMPOSER_PERMISSION = "no-composer-permission";

@@ -18,8 +18,9 @@
 package inetsoft.web;
 
 import inetsoft.sree.portal.CustomThemesManager;
-import inetsoft.util.Catalog;
-import inetsoft.util.Tool;
+import inetsoft.sree.security.SecurityEngine;
+import inetsoft.util.*;
+import inetsoft.web.portal.ShellDarkMode;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Controller;
@@ -31,8 +32,9 @@ import java.security.Principal;
 
 @Controller
 public class ErrorController {
-   public ErrorController(CustomThemesManager customThemesManager) {
+   public ErrorController(CustomThemesManager customThemesManager, SecurityEngine securityEngine) {
       this.customThemesManager = customThemesManager;
+      this.securityEngine = securityEngine;
    }
 
    @RequestMapping(
@@ -92,8 +94,17 @@ public class ErrorController {
       boolean isCustomTheme = !Tool.isEmptyString(customThemesManager.getSelectedTheme()) &&
                               !"default".equals(customThemesManager.getSelectedTheme());
       model.addObject("customTheme", isCustomTheme);
+
+      Principal principal = request.getUserPrincipal() != null ?
+         request.getUserPrincipal() : ThreadContext.getContextPrincipal();
+      String orgId = ShellDarkMode.getPrincipalOrgId(principal);
+      boolean portalTheme = ShellDarkMode.isPortalThemed(
+         customThemesManager, securityEngine.getSecurityProvider(), orgId);
+      model.addObject("shellDark", ShellDarkMode.isServerPageDark(
+         request, principal, orgId, ShellDarkMode.getLoginPageOrgId(request), portalTheme));
       return model;
    }
 
    private final CustomThemesManager customThemesManager;
+   private final SecurityEngine securityEngine;
 }

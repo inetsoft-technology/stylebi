@@ -21,6 +21,8 @@ import inetsoft.sree.PropertiesEngine;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.UserEnv;
 import inetsoft.sree.internal.SUtil;
+import inetsoft.sree.portal.CustomTheme;
+import inetsoft.sree.portal.CustomThemesManager;
 import inetsoft.sree.security.*;
 import inetsoft.test.*;
 import inetsoft.util.ThreadContext;
@@ -35,6 +37,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.security.Principal;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -318,6 +321,10 @@ class ShellDarkModeTest {
 
          assertFalse(isAnonymousPageDark(embed), contextPath);
          assertTrue(isAnonymousPageDark(portal), contextPath);
+
+         preference(ShellDarkMode.DARK);
+         assertFalse(ShellDarkMode.isServerPageDark(embed, user, ORG, null, false), contextPath);
+         assertTrue(ShellDarkMode.isServerPageDark(portal, user, ORG, null, false), contextPath);
       }
    }
 
@@ -506,6 +513,57 @@ class ShellDarkModeTest {
          new IdentityID("alice", "MixedOrg"), new IdentityID[0], new String[0], "MixedOrg", 1L);
 
       assertEquals("mixedorg", ShellDarkMode.getPrincipalOrgId(principal));
+      assertEquals(Organization.getDefaultOrganizationID().toLowerCase(),
+                   ShellDarkMode.getPrincipalOrgId(null));
+   }
+
+   // ---- the portal's theme rule ----
+
+   @Test
+   void portalThemedByTheAppliedTheme() {
+      CustomThemesManager themes = mock(CustomThemesManager.class);
+      SecurityProvider provider = mock(SecurityProvider.class);
+
+      for(String orgId : new String[] { ORG, null }) {
+         when(themes.isCustomThemeApplied()).thenReturn(false);
+         assertFalse(ShellDarkMode.isPortalThemed(themes, provider, orgId), orgId);
+         when(themes.isCustomThemeApplied()).thenReturn(true);
+         assertTrue(ShellDarkMode.isPortalThemed(themes, provider, orgId), orgId);
+      }
+   }
+
+   @Test
+   void portalThemedByTheOrganizationTheme() {
+      CustomThemesManager themes = mock(CustomThemesManager.class);
+      when(themes.getCustomThemes()).thenReturn(Set.of(themeOf(ORG)));
+      Organization organization = mock(Organization.class);
+      SecurityProvider provider = mock(SecurityProvider.class);
+      when(provider.getOrganization(ORG)).thenReturn(organization);
+
+      try(MockedStatic<SUtil> sUtil = mockStatic(SUtil.class, CALLS_REAL_METHODS)) {
+         sUtil.when(SUtil::isMultiTenant).thenReturn(true);
+
+         for(String none : new String[] { null, "", "default" }) {
+            when(organization.getTheme()).thenReturn(none);
+            assertFalse(ShellDarkMode.isPortalThemed(themes, provider, ORG), none);
+         }
+
+         when(organization.getTheme()).thenReturn("t1");
+         assertTrue(ShellDarkMode.isPortalThemed(themes, provider, ORG));
+         assertFalse(ShellDarkMode.isPortalThemed(themes, provider, "org2"));
+
+         // a theme of another organization is hidden from this one
+         when(themes.getCustomThemes()).thenReturn(Set.of(themeOf("org2")));
+         assertFalse(ShellDarkMode.isPortalThemed(themes, provider, ORG));
+      }
+   }
+
+   private static CustomTheme themeOf(String orgId) {
+      CustomTheme theme = new CustomTheme();
+      theme.setId("t1");
+      theme.setName("t1");
+      theme.setOrgID(orgId);
+      return theme;
    }
 
    private static boolean isAnonymousPageDark(MockHttpServletRequest request) {

@@ -21,10 +21,11 @@ import inetsoft.sree.PropertiesEngine;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.portal.CustomTheme;
-import inetsoft.sree.security.Organization;
-import inetsoft.sree.security.OrganizationManager;
+import inetsoft.sree.portal.CustomThemesManager;
+import inetsoft.sree.security.*;
 import inetsoft.sree.UserEnv;
 import inetsoft.uql.XPrincipal;
+import inetsoft.util.Tool;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
@@ -245,14 +246,46 @@ public final class ShellDarkMode {
    }
 
    /**
-    * Gets the current organization of a user, without reading the thread's principal.
+    * Gets the current organization of a user, without reading the thread's principal. A
+    * {@code null} user or an empty organization falls back to the organization of the
+    * {@link OrganizationContextHolder}, then to the default one.
     *
-    * @param principal the user, or {@code null}.
+    * @param principal the user, which must be an {@link XPrincipal}, or {@code null}.
     *
     * @return the organization ID, in lower case.
     */
    public static String getPrincipalOrgId(Principal principal) {
       return OrganizationManager.getInstance().getCurrentOrgID(principal).toLowerCase();
+   }
+
+   /**
+    * Determines whether the portal shows a custom theme to the users of an organization: one is
+    * applied, or the organization has a theme of its own that it can see.
+    *
+    * @param themes   the custom themes manager.
+    * @param provider the security provider that has the organization.
+    * @param orgId    the organization ID, or {@code null} to check the applied theme only.
+    *
+    * @return {@code true} if the portal has a custom theme.
+    */
+   public static boolean isPortalThemed(CustomThemesManager themes, SecurityProvider provider,
+                                        String orgId)
+   {
+      boolean hasOrgTheme = false;
+
+      if(orgId != null) {
+         if(provider.getOrganization(orgId) != null &&
+            !Tool.isEmptyString(provider.getOrganization(orgId).getTheme()) &&
+            !(Tool.equals("default", provider.getOrganization(orgId).getTheme())) &&
+            // same rule as GlobalStyleController, which does not serve the theme then
+            !CustomTheme.isHiddenFromOrganization(themes.getCustomThemes(),
+                                                  provider.getOrganization(orgId).getTheme(), orgId))
+         {
+            hasOrgTheme = true;
+         }
+      }
+
+      return themes.isCustomThemeApplied() || hasOrgTheme;
    }
 
    /**

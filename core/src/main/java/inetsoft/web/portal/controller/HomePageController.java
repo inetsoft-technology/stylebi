@@ -18,7 +18,6 @@
 package inetsoft.web.portal.controller;
 
 import inetsoft.sree.SreeEnv;
-import inetsoft.sree.portal.CustomTheme;
 import inetsoft.sree.portal.CustomThemesManager;
 import inetsoft.sree.security.*;
 import inetsoft.uql.asset.*;
@@ -88,25 +87,11 @@ public class HomePageController {
          .getHeaderValue();
       response.setHeader(HttpHeaders.CACHE_CONTROL, header);
 
-      boolean hasOrgTheme = false;
-
-      if(OrganizationManager.getInstance().getCurrentOrgID() != null) {
-         String orgId = OrganizationManager.getInstance().getCurrentOrgID();
-         SecurityProvider provider = securityEngine.getSecurityProvider();
-
-         if(provider.getOrganization(orgId) != null &&
-            !Tool.isEmptyString(provider.getOrganization(orgId).getTheme()) &&
-            !(Tool.equals("default", provider.getOrganization(orgId).getTheme())) &&
-            // same rule as GlobalStyleController, which does not serve the theme then
-            !CustomTheme.isHiddenFromOrganization(customThemesManager.getCustomThemes(),
-                                                  provider.getOrganization(orgId).getTheme(), orgId))
-         {
-            hasOrgTheme = true;
-         }
-      }
-
       String customLoadingText = SreeEnv.getProperty("portal.customLoadingText").replaceAll("\\s", " ");
-      boolean customTheme = customThemesManager.isCustomThemeApplied() || hasOrgTheme;
+      // the organization ID may be null, then only the applied theme counts
+      boolean customTheme = ShellDarkMode.isPortalThemed(
+         customThemesManager, securityEngine.getSecurityProvider(),
+         OrganizationManager.getInstance().getCurrentOrgID());
       Principal principal = request.getUserPrincipal() != null ?
          request.getUserPrincipal() : ThreadContext.getContextPrincipal();
       // An embed page is shown inside a customer's own page, which the shell's dark mode must not
