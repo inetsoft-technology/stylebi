@@ -367,7 +367,7 @@ describe("VSObjectContainer corner kebab", () => {
 
       expect(comp.isChromeSuppressed(obj)).toBe(false);
       expect(comp.isCornerKebab(obj)).toBe(true);
-      expect(comp.getToolbarTop(obj, 0)).toBe(40 + 12 + 4);
+      expect(comp.getToolbarTop(obj, 0)).toBe(40 + 12 + 2);   // (30 - 26) / 2, as the strip
       expect(comp.getToolbarLeft(obj, 0)).toBe(250 + 10);
       expect(comp.getCornerToolbarWidth(obj)).toBe(400 - 10 - 6 - 4);
    });
@@ -392,7 +392,23 @@ describe("VSObjectContainer corner kebab", () => {
       const obj = cornerObject({ absoluteName: "Table1", objectType: "VSTable", cardTopShift: 120 });
       const comp = viewerComponent(obj);
 
-      expect(comp.getToolbarTop(obj, 0)).toBe(40 + 120 + 12 + 4);
+      expect(comp.getToolbarTop(obj, 0)).toBe(40 + 120 + 12 + 2);
+   });
+
+   it("leaves a chart's top label room out of the corner kebab's inset", () => {
+      const obj = cornerObject({ padding: { top: 18, left: 10, bottom: 12, right: 6 },
+                                 topLabelOverhang: 6 });
+      const comp = viewerComponent(obj);
+
+      // the same height as the strip of the chart with its title shown (padding.top 12)
+      expect(comp.getToolbarTop(obj, 0)).toBe(40 + 12 + 2);
+   });
+
+   it("keeps the corner inset when the hidden title has no configured lane", () => {
+      const obj = cornerObject({ titleFormat: { height: 0 } });
+      const comp = viewerComponent(obj);
+
+      expect(comp.getToolbarTop(obj, 0)).toBe(40 + 12 + 4);
    });
 
    describe("rich title lane", () => {
