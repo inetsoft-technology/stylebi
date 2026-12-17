@@ -38,6 +38,11 @@ export class MessageDialog implements AfterViewInit {
    @Input() options: DialogOption[] = [];
    @Input() showProgress = false;
    @Input() expandValues: string[] = [];
+   /**
+    * Modern look only: the first button removes something (Delete), so it is drawn as a danger
+    * button and the safe button takes the initial focus.
+    */
+   @Input() destructive = false;
    @Output() onCommit = new EventEmitter<string>();
    @ViewChildren("btn") buttons: QueryList<ElementRef>;
 
@@ -52,7 +57,7 @@ export class MessageDialog implements AfterViewInit {
          // normal look at the first click elsewhere. A key press that moves focus still shows the
          // focus look. Browsers without the option ignore it and keep the old behaviour. A classic
          // organization (the Modern Visualization switch off) keeps the main branch's plain focus().
-         const button = this.buttons.first.nativeElement;
+         const button = this.focusTarget().nativeElement;
 
          if(GuiTool.isVizShell()) {
             button.focus({ focusVisible: false } as FocusOptions);
@@ -65,6 +70,68 @@ export class MessageDialog implements AfterViewInit {
 
    clickButton(symbol: string) {
       this.onCommit.emit(symbol);
+   }
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   // A destructive confirm opens on its safe button (the last one, Cancel), so Enter cannot delete.
+   private focusTarget(): ElementRef {
+      return this.vizShell && this.destructive && this.buttons.length > 1 ?
+         this.buttons.last : this.buttons.first;
+   }
+
+   // Modern look keyboard model, bound on the blockMouse element in the template (that element
+   // stops keydown from reaching the host).
+   onKeydown(event: KeyboardEvent): void {
+      if(!this.vizShell) {
+         return;
+      }
+
+      if(event.key === "Escape") {
+         this.onEscape(event);
+      }
+      else if(event.key === "Tab") {
+         this.keepFocusInDialog(event);
+      }
+   }
+
+   // Escape answers a confirm dialog with its Cancel button. The dialogs are opened with a static
+   // backdrop, which makes the modal ignore Escape. Only a dialog with an explicit "cancel" option
+   // reacts: a message with one OK button, a Trap choice and a Yes/No question keep ignoring it
+   // ("no" often means "discard", so it is never chosen for the user).
+   private onEscape(event: Event): void {
+      const cancel = this.options?.find(o => o.symbol === "cancel");
+
+      if(cancel) {
+         event.stopPropagation();
+         this.clickButton(cancel.symbol);
+      }
+   }
+
+   // Tab and Shift+Tab wrap between the dialog's own buttons instead of moving to the page behind
+   // the modal.
+   private keepFocusInDialog(event: KeyboardEvent): void {
+      const buttons: HTMLElement[] = this.buttons?.map(b => b.nativeElement) ?? [];
+
+      if(buttons.length === 0) {
+         return;
+      }
+
+      const first = buttons[0];
+      const last = buttons[buttons.length - 1];
+      const active = document.activeElement;
+
+      // only wrap at the ends; focus on anything else (a link in the message) moves as usual
+      if(event.shiftKey && active === first) {
+         event.preventDefault();
+         last.focus();
+      }
+      else if(!event.shiftKey && active === last) {
+         event.preventDefault();
+         first.focus();
+      }
    }
 
    errorSource(): string {

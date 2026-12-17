@@ -20,23 +20,38 @@
   (onCancel)="cancel()">
 </modal-header>
 <div class="modal-body" enterSubmit [enterSubmit]="formValid" (onEsc)="cancel()" (onEnter)="ok()">
-  <form class="container-fluid">
-    <div class="row">
-      <div class="col form-floating">
-        <input #input id="inputNameField" type="text" class="form-control" [formControl]="control"
-          [placeholder]="label" [class.is-invalid]="errorMessage">
-        <label>{{label}}</label>
-        @if (errorMessage) {
-          <span class="invalid-feedback">
-            {{errorMessage}}
-          </span>
-        }
+  @if (vizShell) {
+    <!-- Modern look: a flat caption over the field; the reason OK is off sits in the footer. -->
+    <form>
+      <label class="dlg-caption" for="inputNameField">{{label}}</label>
+      <input #input id="inputNameField" type="text" class="form-control" [formControl]="control"
+        autocomplete="off" [class.is-invalid]="errorMessage"
+        [attr.aria-invalid]="errorMessage ? 'true' : null"
+        [attr.aria-describedby]="errorMessage ? 'input-name-reason' : null">
+    </form>
+  } @else {
+    <form class="container-fluid">
+      <div class="row">
+        <div class="col form-floating">
+          <input #input id="inputNameField" type="text" class="form-control" [formControl]="control"
+            [placeholder]="label" [class.is-invalid]="errorMessage">
+          <label>{{label}}</label>
+          @if (errorMessage) {
+            <span class="invalid-feedback">
+              {{errorMessage}}
+            </span>
+          }
+        </div>
       </div>
-    </div>
-  </form>
+    </form>
+  }
 </div>
 <div class="modal-footer">
-  <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="control.errors">
+  @if (vizShell && errorMessage) {
+    <span class="dialog-footer-reason" id="input-name-reason" aria-live="polite">{{errorMessage}}</span>
+  }
+  <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="control.errors"
+    [attr.aria-describedby]="vizShell && errorMessage ? 'input-name-reason' : null">
     _#(OK)
   </button>
   <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancel()">

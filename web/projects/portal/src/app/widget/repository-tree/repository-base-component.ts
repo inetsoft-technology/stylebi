@@ -394,7 +394,8 @@ export abstract class RepositoryBaseComponent {
          }
       }
 
-      ComponentTool.showConfirmDialog(this.modalService, "_#(js:Confirm)", msg).then(
+      ComponentTool.showConfirmDialog(this.modalService, "_#(js:Confirm)", msg,
+                                      this.deleteButtons(), undefined, GuiTool.isVizShell()).then(
          (buttonClicked) => {
             if(buttonClicked === "ok") {
                entries.forEach((entry) => {
@@ -402,6 +403,13 @@ export abstract class RepositoryBaseComponent {
                });
             }
          });
+   }
+
+   // Modern look: the confirm button names the action; the main look keeps OK / Cancel.
+   private deleteButtons(): {[key: string]: string} {
+      return GuiTool.isVizShell() ?
+         {"ok": "_#(js:Delete)", "cancel": "_#(js:Cancel)"} :
+         {"ok": "_#(js:OK)", "cancel": "_#(js:Cancel)"};
    }
 
    private dispatchRemoveRepositoryEntryEvent(entry: RepositoryEntry,
@@ -423,7 +431,8 @@ export abstract class RepositoryBaseComponent {
                }
                else if(!confirmed) {
                   ComponentTool.showConfirmDialog(this.modalService, "Confirm",
-                     messageCommand.message).then((buttonClicked) => {
+                     messageCommand.message, this.deleteButtons(), undefined,
+                     GuiTool.isVizShell()).then((buttonClicked) => {
                      if(buttonClicked === "ok") {
                         this.dispatchRemoveRepositoryEntryEvent(entry, true);
                      }

@@ -37,6 +37,7 @@ import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { HttpErrorResponse } from "@angular/common/http";
 import { Observable, Subscription } from "rxjs";
 import { ComponentTool } from "../../../common/util/component-tool";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 import { EnterSubmitDirective } from "../../directive/enter-submit.directive";
 import { ModalHeaderComponent } from "../../modal-header/modal-header.component";
@@ -144,6 +145,10 @@ export class InputNameDialog implements OnChanges, OnInit, AfterViewInit, OnDest
 
    ngOnDestroy(): void {
       this.duplicateCheckSubscription?.unsubscribe();
+   }
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
    }
 
    get errorMessage(): string {

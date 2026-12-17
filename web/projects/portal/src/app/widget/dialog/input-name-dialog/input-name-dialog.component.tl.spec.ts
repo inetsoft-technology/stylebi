@@ -324,3 +324,70 @@ describe("InputNameDialog - single pass", () => {
       });
    });
 });
+
+describe("InputNameDialog - modern look", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   it("[R1][R2][R3] shows a flat caption tied to a plain input instead of a floating label", async () => {
+      const { fixture, input } = await renderComponent();
+      const caption = fixture.nativeElement.querySelector("label.dlg-caption") as HTMLLabelElement;
+
+      expect(caption.textContent?.trim()).toBe("Name");
+      expect(caption.htmlFor).toBe("inputNameField");
+      expect(fixture.nativeElement.querySelector(".form-floating")).toBeNull();
+      expect(input.getAttribute("placeholder")).toBeNull();
+   });
+
+   it("[R4] shows no reason and no invalid wiring for a valid name", async () => {
+      const { fixture, input } = await renderComponent({ value: "Alpha" });
+
+      expect(fixture.nativeElement.querySelector(".dialog-footer-reason")).toBeNull();
+      expect(input.classList.contains("is-invalid")).toBe(false);
+      expect(input.hasAttribute("aria-invalid")).toBe(false);
+      expect(input.hasAttribute("aria-describedby")).toBe(false);
+   });
+
+   it("[R5][R6][R7][R8][R9] puts the reason in the footer and wires it to the field and OK", async () => {
+      const { fixture, comp, input } = await renderComponent();
+
+      comp.control.setValue("");
+      fixture.detectChanges();
+
+      const reason = fixture.nativeElement.querySelector(".modal-footer > .dialog-footer-reason") as HTMLElement;
+      const ok = fixture.nativeElement.querySelector(".modal-footer .btn-primary") as HTMLButtonElement;
+
+      expect(reason.textContent?.trim()).toBe("Name is required");
+      expect(reason.id).toBe("input-name-reason");
+      expect(reason.getAttribute("aria-live")).toBe("polite");
+      expect(fixture.nativeElement.querySelector(".invalid-feedback")).toBeNull();
+      expect(input.classList.contains("is-invalid")).toBe(true);
+      expect(input.getAttribute("aria-invalid")).toBe("true");
+      expect(input.getAttribute("aria-describedby")).toBe("input-name-reason");
+      expect(ok.getAttribute("aria-describedby")).toBe("input-name-reason");
+      expect(ok.disabled).toBe(true);
+   });
+
+   it("[R4][R9] clears the reason again once the name is valid", async () => {
+      const { fixture, comp } = await renderComponent();
+
+      comp.control.setValue("");
+      fixture.detectChanges();
+      comp.control.setValue("Beta");
+      fixture.detectChanges();
+
+      const ok = fixture.nativeElement.querySelector(".modal-footer .btn-primary") as HTMLButtonElement;
+
+      expect(fixture.nativeElement.querySelector(".dialog-footer-reason")).toBeNull();
+      expect(ok.disabled).toBe(false);
+      expect(ok.hasAttribute("aria-describedby")).toBe(false);
+   });
+
+   it("[R10] focuses the input and selects its text", async () => {
+      const { input } = await renderComponent({ value: "Alpha" });
+
+      expect(document.activeElement).toBe(input);
+      expect(input.selectionStart).toBe(0);
+      expect(input.selectionEnd).toBe(5);
+   });
+});

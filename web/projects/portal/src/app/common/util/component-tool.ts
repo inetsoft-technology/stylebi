@@ -168,6 +168,9 @@ export namespace ComponentTool {
     *                labels. The symbolic name will be the value resolved in the returned
     *                promise. By default this is {"ok": "OK"}.
     * @param modalOptions the modal options.
+    * @param closeSubject  when given, the dialog shows a progress bar until it emits.
+    * @param destructive   modern look only: the first button removes something and is drawn as a
+    *                danger button, with the safe button focused first.
     *
     * @returns a promise that resolves to the symbolic name of the button clicked by the
     *          user.
@@ -178,7 +181,8 @@ export namespace ComponentTool {
       message: string,
       buttonOptions: {[key: string]: string} = {"ok": "_#(js:OK)"},
       modalOptions: NgbModalOptions = {backdrop: "static" },
-      closeSubject: Subject<any> = null): Promise<any>
+      closeSubject: Subject<any> = null,
+      destructive: boolean = false): Promise<any>
    {
       // ignore duplicate messages
       if(message == MessageDialog.lastMessage && MessageDialog.lastMessageTS > Date.now() - 500) {
@@ -207,6 +211,7 @@ export namespace ComponentTool {
       dialog.options = options;
       dialog.title = title;
       dialog.message = messMix[0];
+      dialog.destructive = destructive;
 
       if(messMix.length > 1) {
          dialog.expandValues = messMix[1].split(",");
@@ -240,6 +245,7 @@ export namespace ComponentTool {
     * @param message the message text.
     * @param buttonOptions the button options.
     * @param modalOptions the modal options.
+    * @param destructive see showMessageDialog().
     *
     * @returns a promise that resolves to the symbolic name of the button clicked by the
     *          user.
@@ -249,9 +255,13 @@ export namespace ComponentTool {
       title: string,
       message: string,
       buttonOptions: {[key: string]: string} = {"ok": "_#(js:OK)", "cancel": "_#(js:Cancel)"},
-      modalOptions: NgbModalOptions = {backdrop: "static" }): Promise<any>
+      modalOptions: NgbModalOptions = {backdrop: "static" },
+      destructive: boolean = false): Promise<any>
    {
-      return showMessageDialog(modalService, title, message, buttonOptions, modalOptions);
+      // keep the original call shape for every ordinary confirm
+      return destructive ?
+         showMessageDialog(modalService, title, message, buttonOptions, modalOptions, null, true) :
+         showMessageDialog(modalService, title, message, buttonOptions, modalOptions);
    }
 
    export function showTrapAlert(
