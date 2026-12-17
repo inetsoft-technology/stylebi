@@ -30,8 +30,8 @@ import java.util.List;
 public interface ManagedFolderPolicy {
    /**
     * Determines if a repository folder path is one of the managed folders, or inside one. Such a
-    * folder is not registered in the replet registry, so it is removed directly from the asset
-    * repository.
+    * folder may or may not be registered in the replet registry, so it is removed through
+    * {@link RepositoryFolderRemover} instead of the recycle bin.
     *
     * @param path the path of the repository folder.
     *

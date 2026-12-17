@@ -135,15 +135,16 @@ public class RemoveAssetController {
                securityProvider, ResourceType.TABLE_STYLE, entry.getProperty("folder"));
          }
          else if(isManagedFolder(entry)) {
-            // Managed folders are created directly via assetRepository.addFolder(), never
-            // through repletRepository.addFolder(), so they are never registered in the
-            // RepletRegistry's folder map. The RecycleUtils.moveRepositoryToRecycleBin() path
-            // below renames the entry inside the RepletRegistry -- for a folder that isn't
-            // registered there, RepletRegistry#changeFolder finds nothing to rename but still
-            // returns "true", so the delete silently no-ops while the folder stays in place.
-            // Remove it directly from the AssetRepository instead, and let the managed folder
-            // policy remove anything that belongs to the folder.
-            assetRepository.removeFolder(entry, principal, true);
+            // A managed folder created by an extension (assetRepository.addFolder()) is not in
+            // the RepletRegistry's folder map, but one created in the Composer (New Folder) is.
+            // RecycleUtils.moveRepositoryToRecycleBin() below renames the entry inside the
+            // RepletRegistry -- for a folder that isn't registered there, RepletRegistry#changeFolder
+            // finds nothing to rename but still returns "true", so the delete silently no-ops while
+            // the folder stays in place. And the asset repository refuses to remove a registered
+            // folder directly. Remove it through RepositoryFolderRemover, which unregisters the
+            // folder first when needed, and let the managed folder policy remove anything that
+            // belongs to the folder.
+            RepositoryFolderRemover.removeFolder(assetRepository, entry, principal);
             ManagedFolderPolicy.get().afterFolderRemoved(assetRepository, entry.getPath(), principal);
          }
          else if(entry.isRepositoryFolder()) {
@@ -273,10 +274,10 @@ public class RemoveAssetController {
 
    /**
     * @return {@code true} if {@code entry} is a repository folder under one of the managed
-    *         roots (see {@link ManagedFolderPolicy#isManagedFolder(String)}) -- folders created
-    *         via {@code assetRepository.addFolder()} and never registered in the RepletRegistry,
-    *         so they need the AssetRepository-direct removal path above rather than the
-    *         RepletRegistry-based recycle-bin path.
+    *         roots (see {@link ManagedFolderPolicy#isManagedFolder(String)}) -- folders that may
+    *         or may not be registered in the RepletRegistry, so they need the
+    *         {@link RepositoryFolderRemover} path above rather than the RepletRegistry-based
+    *         recycle-bin path.
     */
    private boolean isManagedFolder(AssetEntry entry) {
       if(!entry.isRepositoryFolder() || entry.getPath() == null) {
