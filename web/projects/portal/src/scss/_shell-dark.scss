@@ -413,6 +413,13 @@ $dark-ws-row-hover-bg: #302D27;
     border-color: var(--inet-input-border-color);
   }
 
+  // PR19b: except the Apply split button (apply-button), which has no field. The rule above gave its
+  // collapse half the control edge beside Apply's divider; both halves keep the divider, as in light. Same
+  // weight as the rule above, later. Not on a themed page, where the add-on keeps the theme's input token.
+  &:where(:not(.custom-theme)) .input-group > :where(.btn.input-group-btn) + .input-group-btn-addon {
+    border-color: var(--inet-default-border-color);
+  }
+
   .form-control:disabled,
   .condition-field-combo-toggle.disabled:disabled,
   .form-select:disabled,

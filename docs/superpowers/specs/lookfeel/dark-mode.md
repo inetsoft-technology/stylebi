@@ -276,7 +276,7 @@ How it works (Feature #80673):
     cue, so it also applies on themed pages and in classic.
   - **Accepted:**
     - Labelled default buttons and field-less button groups keep the divider tone: accepted: the label
-      identifies the button.
+      identifies the button. That includes the Apply split button, on both halves.
     - The status-bar Layout switcher keeps the selected fill: accepted: the selected option is bold and
       announced as selected.
     - Dark attached button, hover and pressed: 2.90 against its fill: accepted: transient states; the

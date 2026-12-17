@@ -661,6 +661,17 @@ const kit = (p: string): string => `
    <div class="input-group">
       <div><div><input class="form-control"></div></div><button class="btn btn-secondary" id="${p}Deep-sec"></button>
    </div>
+   <!-- apply-button:18-28 in a slide-out, a split button with no field, enabled and disabled; and
+        tabular-file-editor:18-21, the same add-on classes beside a field -->
+   ${["", "-disabled"].map(s => `
+   <div class="input-group">
+      <button type="button" class="btn btn-default input-group-btn" id="${p}apply${s}" ${s.slice(1)}></button>
+      <button type="button" class="btn btn-default input-group-btn-addon" id="${p}collapse${s}" ${s.slice(1)}></button>
+   </div>
+   <div class="input-group">
+      <input type="text" class="form-control folder-input">
+      <button type="button" class="btn btn-default input-group-btn-addon" id="${p}browse${s}" ${s.slice(1)}></button>
+   </div>`).join("")}
 
    <!-- the components -->
    ${host("color-cell", "c1", `<div><div class="visual-cell color-cell__surface color-cell__ring" id="${p}ring"></div></div>`)}
@@ -1216,6 +1227,19 @@ describe("the control-border token in both shells (PR19b)", () => {
       expect(globalCss).not.toMatch(/--bs-btn-border-color: var\(--inet-field-button-edge/);
    });
 
+   it("the Apply split button keeps the divider on both halves; an add-on beside a field takes the edge", () => {
+      // dark themed pages: the add-on rule reads the theme's own input token, as before
+      const addonThemed = themedAs([DIV_L, "blue", DIV_L], ["red", "blue", DIV_D]);
+      const divider = { L: DIV_L, D: DIV_D, DC: DIV_D, LC: "#105E5A" };
+      const content = { L: DIV_L, D: DIV_L, DC: DIV_L, LC: "#105E5A" };
+      expectNone(["", "-disabled"].flatMap(s => [
+         ...check(`apply${s}`, border(`apply${s}`), { ...divider, ...DIVIDER_THEMED }),
+         ...check(`collapse${s}`, border(`collapse${s}`), { ...divider, ...addonThemed }),
+         ...check(`content collapse${s}`, border(`c-collapse${s}`), content),
+         ...check(`browse${s}`, border(`browse${s}`), { L: EDGE_L, D: EDGE_D, DC: EDGE_D, LC: "#105E5A", ...addonThemed }),
+      ]));
+   });
+
    it("Calculation keep: the section's token falls back to the strong border, never a literal", () => {
       const calc = rulesOf(componentCss.c5).filter(r => r.selector === ".calc-section[_ngcontent-c5]");
       expect(calc.length).toBe(1);
@@ -1357,6 +1381,8 @@ describe("the control-border token in both shells (PR19b)", () => {
          want(p, where, prefix + "switch", bord, DIV_L);
          want(p, where, prefix + "A-sec", bord, DIV_L);
          want(p, where, prefix + "A-def", bord, DIV_L);
+         want(p, where, prefix + "collapse", bord, DIV_L);
+         want(p, where, prefix + "collapse-disabled", bord, DIV_L);
 
          // the states too: attached and detached buttons draw their own state tokens
          for(const s of ["hover", "active", "focus"]) {
