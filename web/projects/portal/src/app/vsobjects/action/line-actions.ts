@@ -63,7 +63,7 @@ export class LineActions extends AbstractVSActions<VSLineModel> {
          {
             id: () => "line unlock",
             label: () => "_#(js:Unlock)",
-            icon: () => "fa fa-unlock",
+            icon: () => "unlock-icon",
             enabled: () => true,
             visible: () => this.composer && this.model.locked &&
                this.model.containerType != "VSGroupContainer"

@@ -63,7 +63,7 @@ export class RectangleActions extends AbstractVSActions<VSRectangleModel> {
          {
             id: () => "rectangle unlock",
             label: () => "_#(js:Unlock)",
-            icon: () => "fa fa-unlock",
+            icon: () => "unlock-icon",
             enabled: () => true,
             visible: () => this.composer && this.model.locked &&
                this.model.containerType != "VSGroupContainer"

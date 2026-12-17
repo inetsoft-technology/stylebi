@@ -72,7 +72,7 @@ export class ImageActions extends AbstractVSActions<VSImageModel> implements Ann
          {
             id: () => "image unlock",
             label: () => "_#(js:Unlock)",
-            icon: () => "fa fa-unlock",
+            icon: () => "unlock-icon",
             enabled: () => true,
             visible: () => this.composer && this.model.locked && !this.annotationsSelected &&
                this.model.containerType != "VSGroupContainer"
