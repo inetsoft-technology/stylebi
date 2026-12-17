@@ -25,9 +25,9 @@
     <form>
       <label class="dlg-caption" for="inputNameField">{{label}}</label>
       <input #input id="inputNameField" type="text" class="form-control" [formControl]="control"
-        autocomplete="off" [class.is-invalid]="errorMessage"
-        [attr.aria-invalid]="errorMessage ? 'true' : null"
-        [attr.aria-describedby]="errorMessage ? 'input-name-reason' : null">
+        autocomplete="off" [class.is-invalid]="reasonMessage"
+        [attr.aria-invalid]="reasonMessage ? 'true' : null"
+        [attr.aria-describedby]="reasonMessage ? 'input-name-reason' : null">
     </form>
   } @else {
     <form class="container-fluid">
@@ -47,11 +47,11 @@
   }
 </div>
 <div class="modal-footer">
-  @if (vizShell && errorMessage) {
+  @if (vizShell && reasonMessage) {
     <span class="dialog-footer-reason" id="input-name-reason" aria-live="polite">{{errorMessage}}</span>
   }
   <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="control.errors"
-    [attr.aria-describedby]="vizShell && errorMessage ? 'input-name-reason' : null">
+    [attr.aria-describedby]="vizShell && reasonMessage ? 'input-name-reason' : null">
     _#(OK)
   </button>
   <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancel()">

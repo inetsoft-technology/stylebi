@@ -352,6 +352,7 @@ describe("InputNameDialog - modern look", () => {
       const { fixture, comp, input } = await renderComponent();
 
       comp.control.setValue("");
+      comp.control.markAsDirty();
       fixture.detectChanges();
 
       const reason = fixture.nativeElement.querySelector(".modal-footer > .dialog-footer-reason") as HTMLElement;
@@ -372,6 +373,7 @@ describe("InputNameDialog - modern look", () => {
       const { fixture, comp } = await renderComponent();
 
       comp.control.setValue("");
+      comp.control.markAsDirty();
       fixture.detectChanges();
       comp.control.setValue("Beta");
       fixture.detectChanges();
@@ -381,6 +383,23 @@ describe("InputNameDialog - modern look", () => {
       expect(fixture.nativeElement.querySelector(".dialog-footer-reason")).toBeNull();
       expect(ok.disabled).toBe(false);
       expect(ok.hasAttribute("aria-describedby")).toBe(false);
+   });
+
+   it("[R11] a new name dialog opens empty without the reason or the red field, OK still off", async () => {
+      const { fixture, input } = await renderComponent({ value: "" });
+      const ok = fixture.nativeElement.querySelector(".modal-footer .btn-primary") as HTMLButtonElement;
+
+      expect(fixture.nativeElement.querySelector(".dialog-footer-reason")).toBeNull();
+      expect(input.classList.contains("is-invalid")).toBe(false);
+      expect(input.hasAttribute("aria-invalid")).toBe(false);
+      expect(ok.disabled).toBe(true);
+   });
+
+   it("[R12] a prefilled invalid name shows the reason at once", async () => {
+      const { fixture, input } = await renderComponent({ value: "a/b" });
+
+      expect(fixture.nativeElement.querySelector(".dialog-footer-reason")).not.toBeNull();
+      expect(input.classList.contains("is-invalid")).toBe(true);
    });
 
    it("[R10] focuses the input and selects its text", async () => {

@@ -1024,7 +1024,10 @@ a:not([href]) {
 
 // Button sizing, modern shell only (see $modern-sizing above).
 .btn.btn-primary#{$modern-sizing}, .btn.btn-secondary#{$modern-sizing},
-.btn.btn-default#{$modern-sizing}
+.btn.btn-default#{$modern-sizing},
+// A dialog's danger button (the repository tree's Delete) is as tall as the Cancel beside it; the one in
+// the viewer toolbar (.btn-sm) keeps its own size.
+.modal-footer .btn.btn-danger#{$modern-sizing}
 {
   display: inline-flex;
   align-items: center;
