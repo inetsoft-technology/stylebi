@@ -158,10 +158,21 @@ class ShellDarkServerPagesTest {
    @EnumSource(PublicPage.class)
    void anonymousPageFollowsTheCookie(PublicPage page) {
       assertShellDark(false, show(page, request("document", null)));
-      assertShellDark(true, show(page, request("document", null, "1")));
+      assertShellDark(true, show(page, request("document", null, ShellDarkMode.DARK)));
 
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
-      assertShellDark(false, show(page, request("document", null, "0")));
+      assertShellDark(false, show(page, request("document", null, ShellDarkMode.LIGHT)));
+   }
+
+   // 1 is the value written before the cookie was limited to the user's choice
+   @ParameterizedTest
+   @EnumSource(PublicPage.class)
+   void anonymousPageIgnoresTheLegacyCookie(PublicPage page) {
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "false");
+      assertShellDark(false, show(page, request("document", null, "1")));
+
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      assertShellDark(true, show(page, request("document", null, "1")));
    }
 
    @ParameterizedTest
@@ -245,7 +256,7 @@ class ShellDarkServerPagesTest {
 
       assertShellDark(false, show(page, request(NO_HEADER, guest)));
       assertShellDark(false, show(page, request("document", guest)));
-      assertShellDark(true, show(page, request("document", guest, "1")));
+      assertShellDark(true, show(page, request("document", guest, ShellDarkMode.DARK)));
 
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
       assertShellDark(false, show(page, request(NO_HEADER, guest)));
@@ -403,6 +414,14 @@ class ShellDarkServerPagesTest {
    }
 
    @Test
+   void commonErrorWithoutAUserNeedsATopLevelNavigation() {
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+
+      assertShellDark(false, commonError(request(NO_HEADER, null)));
+      assertShellDark(true, commonError(request("document", null)));
+   }
+
+   @Test
    void commonErrorFollowsTheOrganization() {
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, "false");
       assertShellDark(false, commonError(request(NO_HEADER, user)));
@@ -452,7 +471,7 @@ class ShellDarkServerPagesTest {
                                       "/error/sessions-exceeded" })
       {
          for(boolean dark : new boolean[] { true, false }) {
-            for(String cookie : new String[] { null, "1" }) {
+            for(String cookie : new String[] { null, ShellDarkMode.DARK }) {
                preference(dark ? ShellDarkMode.DARK : ShellDarkMode.LIGHT);
                MockHttpServletRequestBuilder request =
                   get(url).session(signupSession()).principal(user);

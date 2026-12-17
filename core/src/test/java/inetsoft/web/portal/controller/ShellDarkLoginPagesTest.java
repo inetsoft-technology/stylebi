@@ -46,7 +46,7 @@ import static org.mockito.Mockito.*;
 
 /**
  * The workspace chooser (/) and the login page are served before the user is known, so they follow
- * the mode the portal last resolved for this browser (the cookie), otherwise the default of the
+ * the choice of the browser's last portal user (the cookie), otherwise the default of the
  * organization the page is served for. On a single-tenant server that is the default organization,
  * the organization the portal reads, so an org-scoped value set there reaches these pages too.
  */
@@ -108,14 +108,26 @@ class ShellDarkLoginPagesTest {
 
    @Test
    void chooserFollowsRememberedDark() {
-      assertEquals(Boolean.TRUE, chooserShellDark(new Cookie(ShellDarkMode.COOKIE, "1")));
+      assertEquals(Boolean.TRUE,
+                   chooserShellDark(new Cookie(ShellDarkMode.COOKIE, ShellDarkMode.DARK)));
    }
 
    @Test
    void chooserFollowsRememberedLightOverDarkDefault() {
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
 
-      assertEquals(Boolean.FALSE, chooserShellDark(new Cookie(ShellDarkMode.COOKIE, "0")));
+      assertEquals(Boolean.FALSE,
+                   chooserShellDark(new Cookie(ShellDarkMode.COOKIE, ShellDarkMode.LIGHT)));
+   }
+
+   // 1 is the value written before the cookie was limited to the user's choice
+   @Test
+   void legacyOneIgnored() throws Exception {
+      assertEquals(Boolean.FALSE, chooserShellDark(new Cookie(ShellDarkMode.COOKIE, "1")));
+      assertEquals(Boolean.FALSE,
+                   loginShellDark(null, new Cookie(ShellDarkMode.COOKIE, "1")));
+      assertEquals(Boolean.TRUE,
+                   loginShellDark(null, new Cookie(ShellDarkMode.COOKIE, ShellDarkMode.DARK)));
    }
 
    @Test
@@ -130,7 +142,8 @@ class ShellDarkLoginPagesTest {
    void chooserIsLightWithCustomTheme() {
       when(customThemes.getSelectedTheme()).thenReturn("corporate");
 
-      assertEquals(Boolean.FALSE, chooserShellDark(new Cookie(ShellDarkMode.COOKIE, "1")));
+      assertEquals(Boolean.FALSE,
+                   chooserShellDark(new Cookie(ShellDarkMode.COOKIE, ShellDarkMode.DARK)));
    }
 
    // ---- login page ----
@@ -169,13 +182,18 @@ class ShellDarkLoginPagesTest {
       return loginShellDark(null);
    }
 
-   private Object loginShellDark(String requestedUrl) throws Exception {
+   private Object loginShellDark(String requestedUrl, Cookie... cookies) throws Exception {
       PortalThemesManager themes = mock(PortalThemesManager.class);
       when(themes.getWelcomePage()).thenReturn(new PortalWelcomePage());
       LoginController controller = new LoginController(securityEngine, customThemes, themes);
       MockHttpServletRequest request = new MockHttpServletRequest("GET", "/login.html");
       request.setServerName("localhost");
       request.setServerPort(80);
+
+      if(cookies.length > 0) {
+         request.setCookies(cookies);
+      }
+
       ModelAndView model = controller.showLoginPage(requestedUrl, request, new MockHttpServletResponse(),
                                                     "http://localhost/");
       return model.getModel().get("shellDark");

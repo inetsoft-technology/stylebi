@@ -97,10 +97,13 @@ public class HomePageController {
       // An embed page is shown inside a customer's own page, which the shell's dark mode must not
       // restyle (its loading splash, overflow and color-scheme would show dark there), so it
       // always renders light. It never shows the shell mode either, so it leaves the cookie that
-      // remembers the mode for the login page and the workspace chooser alone.
+      // remembers the user's choice for the login page and the workspace chooser alone.
       boolean embed = ShellDarkMode.isEmbedUrl(request.getRequestURI(), request.getContextPath());
-      boolean shellDark = !embed && ShellDarkMode.isDark(principal, customTheme);
-      Cookie shellDarkCookie = embed ? null : ShellDarkMode.getCookieUpdate(request, shellDark);
+      ShellDarkMode.Resolution resolution =
+         embed ? null : ShellDarkMode.resolve(principal, customTheme);
+      boolean shellDark = resolution != null && resolution.dark();
+      Cookie shellDarkCookie =
+         resolution == null ? null : ShellDarkMode.getCookieUpdate(request, resolution);
 
       if(shellDarkCookie != null) {
          response.addCookie(shellDarkCookie);
