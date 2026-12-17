@@ -96,10 +96,12 @@ describe("RichTitleTitlePane", () => {
       pane.altTextError = "Unknown name x";
       comp.detectChanges();
       expect(error().textContent.trim())
-         .toBe("_#(js:This expression failed:) Unknown name x");
+         .toBe("_#(js:This expression failed:) Unknown name x"
+            + " _#(js:Until it's fixed, the chart shows \"Failed to generate graph\" in the viewer and the composer. Exports skip it.)");
       pane.altTextError = "";
       comp.detectChanges();
-      expect(error().textContent.trim()).toBe("_#(js:The expression failed.)");
+      expect(error().textContent.trim()).toBe("_#(js:The expression failed.)"
+         + " _#(js:Until it's fixed, the chart shows \"Failed to generate graph\" in the viewer and the composer. Exports skip it.)");
       pane.altTextError = null;
       comp.detectChanges();
       expect(error()).toBeNull();
