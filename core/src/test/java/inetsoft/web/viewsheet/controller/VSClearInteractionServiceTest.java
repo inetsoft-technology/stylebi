@@ -279,7 +279,7 @@ class VSClearInteractionServiceTest {
       return dim;
    }
 
-   private void clear() throws Exception {
+   private CoreLifecycleService clear() throws Exception {
       ViewsheetService viewsheetService = mock(ViewsheetService.class);
       when(viewsheetService.getViewsheet(eq(rvs.getID()), any())).thenReturn(rvs);
       CoreLifecycleService lifecycle = mock(CoreLifecycleService.class);
@@ -289,6 +289,32 @@ class VSClearInteractionServiceTest {
 
       service.eventHandler(rvs.getID(), new VSClearInteractionEvent(), null,
                            ThreadContext.getPrincipal(), mock(CommandDispatcher.class));
+      return lifecycle;
+   }
+
+   /**
+    * Bug #83952: clearing a drill filter changes only the assemblies on the source of the filter,
+    * so a chart on another source is left alone instead of the whole viewsheet being reset.
+    */
+   @Test
+   void clearFiltersProcessesOnlyTheAssembliesOnTheClearedSource() throws Exception {
+      ChartVSAssembly chart = open();
+      Viewsheet vs = rvs.getViewsheet();
+      chart.setSourceInfo(new SourceInfo(inetsoft.uql.util.XSourceInfo.ASSET, null, "Sales"));
+      ChartVSAssembly same = new ChartVSAssembly(vs, "Chart2");
+      same.setSourceInfo(new SourceInfo(inetsoft.uql.util.XSourceInfo.ASSET, null, "Sales"));
+      vs.addAssembly(same);
+      ChartVSAssembly other = new ChartVSAssembly(vs, "Chart3");
+      other.setSourceInfo(new SourceInfo(inetsoft.uql.util.XSourceInfo.ASSET, null, "Orders"));
+      vs.addAssembly(other);
+      drillFilter(chart);
+
+      CoreLifecycleService lifecycle = clear();
+
+      verify(lifecycle).execute(eq(rvs), anyString(), any(), eq(java.util.Set.of("Chart1", "Chart2")),
+                                eq(VSAssembly.INPUT_DATA_CHANGED), any());
+      verify(lifecycle, never()).refreshViewsheet(any(), anyString(), any(), any(), anyBoolean(),
+                                                  anyBoolean(), anyBoolean(), any());
    }
 
    private void assertClearedToMonth() {
