@@ -15,6 +15,84 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
+@if (vizShell) {
+  <div class="mv-pane">
+    <div class="mv-caption-line">
+      <span class="dlg-caption mv-caption" id="mv-existing-caption">_#(Existing MVs)</span>
+      @if (models && models.length > 0) {
+        <button type="button" class="btn btn-danger mv-delete-btn"
+          [class.disabled]="deleteDisabled" [attr.aria-disabled]="deleteDisabled ? 'true' : null"
+          [attr.aria-describedby]="deleteReason ? 'mv-delete-reason' : null"
+          (click)="deleteClicked()">_#(Delete)</button>
+        <span class="visually-hidden" id="mv-delete-reason">{{deleteReason}}</span>
+      }
+    </div>
+    <div class="mv-shell">
+      <table class="table table-bordered table-hover table-sm w-100 mv-table">
+        <thead class="thead-light">
+          <tr>
+            <th class="table-header mv-check-col align-middle">
+              <input class="form-check-input" type="checkbox" aria-label="_#(Select All)"
+                [disabled]="!models || models.length === 0"
+                [ngModel]="isModelAllSelected()" (ngModelChange)="selectionAll($event)">
+            </th>
+            @for (header of tableHeaders; track header.name) {
+              <th class="table-header align-middle" sortColumn #sort="sortColumn" tabindex="0"
+                [attr.aria-sort]="sortType === header.name ? sort.direction : 'none'"
+                [sortKey]="header.name" [data]="models" [sortType]="sortType"
+                (sortTypeChanged)="changeSortType($event)"
+                (keydown.enter)="activateHeader($event)"
+                (keydown.space)="activateHeader($event)">{{header.label}}
+              </th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (model of models; track model.name; let i = $index) {
+            <tr>
+              <td class="mv-check-col">
+                <input class="form-check-input" type="checkbox"
+                  [attr.aria-label]="model.sheets + ' / ' + model.table"
+                  [ngModel]="isModelSelected(model)" (ngModelChange)="selectionChanged($event, model)">
+              </td>
+              @for (header of tableHeaders; track header.name) {
+                <td>{{model[header.name]}}</td>
+              }
+            </tr>
+          }
+          @if (!models || models.length == 0) {
+            <tr>
+              <td class="mv-empty" colspan="12">_#(viewer.viewsheet.materialization.noMVs)</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    @if (isFullDataVisible() || securityEnabled) {
+      <div class="mv-options">
+        <div class="dlg-caption mv-caption" id="mv-options-caption">_#(MV Analysis Options)</div>
+        @if (isFullDataVisible()) {
+          <custom-select class="mv-select" [options]="fullDataSelectOptions"
+            ariaLabel="_#(MV Analysis Options)"
+            [(ngModel)]="analyzeMVModel.fullData">
+          </custom-select>
+        }
+        @if (!testDrive) {
+          <div class="form-check mv-check-row">
+            <label class="form-check-label">
+              <input class="form-check-input" type="checkbox" aria-describedby="mv-apply-parent-hint"
+                [(ngModel)]="analyzeMVModel.applyParentVsParameters"
+                [ngModelOptions]="{standalone: true}">
+              _#(em.mv.applyParentVsParameters)
+            </label>
+          </div>
+          <div class="dlg-reason mv-hint" id="mv-apply-parent-hint">_#(em.mv.applyParentVsParametersTooltip)</div>
+        }
+      </div>
+    }
+  </div>
+}
+@else {
 <fieldset>
   <legend>_#(Existing MVs):</legend>
   <div class="shell-form-row--field table-style">
@@ -76,4 +154,5 @@
       </div>
     }
   </fieldset>
+}
 }

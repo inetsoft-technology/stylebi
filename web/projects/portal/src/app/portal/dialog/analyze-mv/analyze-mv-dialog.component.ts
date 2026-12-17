@@ -17,7 +17,9 @@
  */
 import { HttpClient, HttpParams } from "@angular/common/http";
 import {
+   AfterViewInit,
    Component,
+   ElementRef,
    EventEmitter,
    Input,
    OnDestroy,
@@ -48,6 +50,7 @@ import { NameLabelTuple } from "../../../../../../shared/util/name-label-tuple";
 import { Tool } from "../../../../../../shared/util/tool";
 import { RepositoryClientService } from "../../../common/repository-client/repository-client.service";
 import { ComponentTool } from "../../../common/util/component-tool";
+import { GuiTool } from "../../../common/util/gui-tool";
 import { AnalyzeMVPortalRequest } from "../../../vsobjects/model/analyze-mv-portal-request";
 import { RepositoryTreeService } from "../../../widget/repository-tree/repository-tree.service";
 import { AnalyzeMVModel } from "../../data/model/analyze-mv-model";
@@ -66,14 +69,18 @@ import { StandardDialogComponent } from "../../../widget/standard-dialog/standar
     styleUrls: ["./analyze-mv-dialog.component.scss"],
     imports: [StandardDialogComponent, DialogContentDirective, AnalyzeMVPane, CreateMVPane, DialogButtonsDirective]
 })
-export class AnalyzeMVDialog implements OnInit, OnDestroy {
+export class AnalyzeMVDialog implements OnInit, AfterViewInit, OnDestroy {
    @Input() selectedNodes: MVTreeModel[] = [];
    @Output() onCommit: EventEmitter<string> = new EventEmitter<string>();
    @Output() onCancel: EventEmitter<string> = new EventEmitter<string>();
    @ViewChild(CreateMVPane) createMVPane: CreateMVPane;
    @ViewChild(AnalyzeMVPane) analyzeMVPane: AnalyzeMVPane;
+   @ViewChild(StandardDialogComponent, {read: ElementRef}) dialogElement: ElementRef<HTMLElement>;
    analyzed = false;
    loading = false;
+   // what the dialog is busy with while loading is true (modern look: chip text, footer reason,
+   // Delete description and the Escape rule)
+   loadingKind: "analyze" | "create" | "delete" | null = null;
    canCreateOrUpdate: boolean = true;
    models: MaterializedModel[] = null;
    existingModels: MaterializedModel[] = null;
@@ -87,6 +94,8 @@ export class AnalyzeMVDialog implements OnInit, OnDestroy {
    analysisId: string;
    private subscription = new Subscription();
    private destroy$ = new Subject<void>();
+   private destroyed = false;
+   private escapeListener = (event: KeyboardEvent) => this.onEscapeCapture(event);
 
    constructor(private repositoryTreeService: RepositoryTreeService,
                private http: HttpClient, private repositoryClient: RepositoryClientService,
@@ -114,13 +123,134 @@ export class AnalyzeMVDialog implements OnInit, OnDestroy {
       this.refreshModels();
    }
 
+   ngAfterViewInit() {
+      // Capture phase on the dialog: the enter-submit directive of the body swallows Escape, and the
+      // modal would dismiss on an Escape from the footer, so the dialog decides itself (modern look).
+      this.dialogElement?.nativeElement.addEventListener("keydown", this.escapeListener, true);
+
+      if(this.vizShell) {
+         setTimeout(() => this.focusInitial());
+      }
+   }
+
    ngOnDestroy() {
+      this.destroyed = true;
+      this.dialogElement?.nativeElement.removeEventListener("keydown", this.escapeListener, true);
       this.subscription.unsubscribe();
       this.destroy$.next();
       this.destroy$.unsubscribe();
    }
 
-   refreshModels() {
+   // Modern look (Modern visualization on).
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   // Modern look: the text of the progress chip.
+   get busyText(): string {
+      switch(this.loadingKind) {
+      case "create":
+         return "_#(js:Creating...)";
+      case "delete":
+         return "_#(js:Deleting...)";
+      default:
+         return "_#(js:Analyzing...)";
+      }
+   }
+
+   // Modern look: why a footer button is unavailable, or what the dialog is doing.
+   get footerReason(): string {
+      if(this.loading) {
+         return this.loadingKind === "create" ?
+            "_#(js:Creating materialized views. This can take several minutes. Closing this window does not stop it.)" :
+            this.busyText;
+      }
+
+      if(this.analyzed) {
+         if(!this.models || this.models.length === 0) {
+            return "_#(js:No assets to create or update.)";
+         }
+
+         if(!this.canCreateOrUpdate) {
+            return "_#(js:Select at least one asset to create.)";
+         }
+      }
+
+      return "";
+   }
+
+   get createDisabled(): boolean {
+      return this.loading || !this.models || this.models.length === 0 || !this.canCreateOrUpdate;
+   }
+
+   private startLoading(kind: "analyze" | "create" | "delete") {
+      this.loading = true;
+      this.loadingKind = kind;
+   }
+
+   private stopLoading() {
+      this.loading = false;
+      this.loadingKind = null;
+   }
+
+   // Modern look: Escape. One Escape closes one thing: an open Full Data or Set Cycle list first,
+   // otherwise the dialog, except while Delete or Create runs (swallowed). The X button always works.
+   private onEscapeCapture(event: KeyboardEvent): void {
+      if(!this.vizShell || event.key !== "Escape") {
+         return;
+      }
+
+      if(this.dialogElement?.nativeElement.querySelector("custom-select.is-open")) {
+         return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+
+      if(this.loadingKind !== "delete" && this.loadingKind !== "create") {
+         this.closeDialog();
+      }
+   }
+
+   // Modern look: initial focus. Step 1 starts on Analyze (a read-only action), step 2 on the
+   // select-all box, or on Back when the list is empty. Create/Update is never the first focus.
+   private focusInitial(): void {
+      if(!this.analyzed) {
+         this.focusControl(".mv-analyze-btn");
+      }
+      else {
+         this.focusControl(this.models && this.models.length > 0 ?
+            ".mv-select-all" : ".mv-back-btn");
+      }
+   }
+
+   private focusControl(selector: string): boolean {
+      const element = !this.destroyed ?
+         this.dialogElement?.nativeElement.querySelector<HTMLElement>(selector) : null;
+
+      if(!element) {
+         return false;
+      }
+
+      element.focus({ focusVisible: false } as FocusOptions);
+      return true;
+   }
+
+   // Focus goes back to Delete, or to Analyze when Delete is gone (no MVs left).
+   private focusDeleteOrAnalyze(): void {
+      setTimeout(() => {
+         if(!this.focusControl(".mv-delete-btn")) {
+            this.focusControl(".mv-analyze-btn");
+         }
+      });
+   }
+
+   back(): void {
+      this.analyzed = false;
+      setTimeout(() => this.focusInitial());
+   }
+
+   refreshModels(done?: () => void) {
       const request = <AnalyzeMVPortalRequest>{
          expanded: this.analyzeMVModel.groupExpanded,
          full: this.analyzeMVModel.fullData,
@@ -130,6 +260,7 @@ export class AnalyzeMVDialog implements OnInit, OnDestroy {
       };
 
       this.http.post("../api/portal/content/materialized-view/info", request)
+         .pipe(takeUntil(this.destroy$))
          .subscribe((mvManagementModel: MVManagementModel) => {
             mvManagementModel.mvs.map(mv => {
                mv.dataString = mv.hasData ? "_#(js:Yes)" : "_#(js:No)";
@@ -142,6 +273,7 @@ export class AnalyzeMVDialog implements OnInit, OnDestroy {
             });
 
             this.existingModels = mvManagementModel.mvs;
+            done?.();
          });
    }
 
@@ -153,7 +285,7 @@ export class AnalyzeMVDialog implements OnInit, OnDestroy {
          applyParentVsParameters: this.analyzeMVModel.applyParentVsParameters,
          nodes: this.selectedNodes
       };
-      this.loading = true;
+      this.startLoading("analyze");
 
       let onlyViewsheetsAndWorksheets: boolean = request.nodes.reduce((previous: boolean, current: MVTreeModel) => {
          return previous && (current.type == RepositoryEntryType.VIEWSHEET ||
@@ -161,14 +293,15 @@ export class AnalyzeMVDialog implements OnInit, OnDestroy {
       }, true);
 
       if(onlyViewsheetsAndWorksheets) {
-         this.http.post<AnalyzeMVResponse>("../api/portal/content/repository/mv/analyze", request).subscribe(
+         this.http.post<AnalyzeMVResponse>("../api/portal/content/repository/mv/analyze", request)
+            .pipe(takeUntil(this.destroy$)).subscribe(
             (response) => {
                this.analysisId = response.analysisId;
             },
             (error) => {
                ComponentTool.showMessageDialog(this.modalService, "_#(js:Error)",
                   error.error.message);
-               this.loading = false;
+               this.stopLoading();
             },
             () => {
                this.checkCompleted();
@@ -177,26 +310,62 @@ export class AnalyzeMVDialog implements OnInit, OnDestroy {
       else {
          ComponentTool.showMessageDialog(this.modalService, "_#(js:Error)",
             "_#(js:em.mv.folderFound)");
-         this.loading = false;
+         this.stopLoading();
       }
    }
 
-   deleteMV() {
+   // Modern look: Delete asks first. Only the Delete answer posts the removal.
+   requestDelete() {
+      const selected = this.analyzeMVPane?.selectedMVs ?? [];
+
+      if(this.loading || selected.length === 0) {
+         return;
+      }
+
+      const assets = Array.from(new Set(selected.map((sel: any) => sel.sheets)));
+      const msg = "_#(js:em.common.items.delete) " + assets.join(", ") + "?";
+
+      ComponentTool.showConfirmDialog(this.modalService, "_#(js:Confirm)", msg,
+         {"delete": "_#(js:Delete)", "cancel": "_#(js:Cancel)"}, undefined, true,
+         {destructiveSymbol: "delete", focusSymbol: "cancel"})
+         .then((answer) => {
+            if(answer === "delete" && !this.destroyed) {
+               this.deleteMV(() => this.focusDeleteOrAnalyze());
+            }
+            else {
+               this.focusDeleteOrAnalyze();
+            }
+         }, () => this.focusDeleteOrAnalyze());
+   }
+
+   deleteMV(done?: () => void) {
       let materializedSelection: MaterializedModel[] = this.analyzeMVPane.selectedMVs.map(
          sel => <MaterializedModel> sel);
       let removeModel: MVManagementModel = <MVManagementModel>{
          mvs: materializedSelection
       };
-      this.loading = true;
-      setTimeout(() => this.loading = false, 30000);
-      this.http.post("../api/em/content/materialized-view/remove", removeModel).subscribe(() => {
-         this.refreshModels();
-         this.loading = false;
+      this.startLoading("delete");
+      setTimeout(() => this.stopLoading(), 30000);
+      this.http.post("../api/em/content/materialized-view/remove", removeModel)
+         .pipe(takeUntil(this.destroy$)).subscribe(() => {
+         if(this.vizShell && this.analyzeMVPane) {
+            // the removed MVs are gone, so no tick is left on a row that no longer exists
+            this.analyzeMVPane.selectedMVs = [];
+         }
+
+         this.refreshModels(done);
+         this.stopLoading();
       });
    }
 
    checkCompleted(retryDelayMillis: number = 500) {
+      // the analyze request completes when the dialog is destroyed: nothing to poll then
+      if(this.destroyed) {
+         return;
+      }
+
       this.http.get("../api/em/content/materialized-view/check-analysis/" + this.analysisId)
+         .pipe(takeUntil(this.destroy$))
          .subscribe((response: AnalyzeMVResponse) => {
             this.processAnalyzeResult(response, retryDelayMillis);
          });
@@ -211,16 +380,25 @@ export class AnalyzeMVDialog implements OnInit, OnDestroy {
          return;
       }
 
-      this.loading = false;
+      this.stopLoading();
 
       if(response.exception) {
-         this.http.get("../api/em/content/repository/mv/exceptions/" + this.analysisId).subscribe(
+         this.http.get("../api/em/content/repository/mv/exceptions/" + this.analysisId)
+            .pipe(takeUntil(this.destroy$)).subscribe(
             (exceptions: MVExceptionResponse) =>
             {
-               //navigate to exception page
+               //navigate to exception page; the modern look gives the dialog its own width and
+               //returns the focus to Analyze when it is cancelled
                let dialog: MVExceptionsPortalDialogComponent = ComponentTool.showDialog(
                   this.modalService, MVExceptionsPortalDialogComponent,
-                  () => this.showCreateMVPage(response), {backdrop: "static"});
+                  () => this.showCreateMVPage(response),
+                  this.vizShell ?
+                     {backdrop: "static", windowClass: "mv-exceptions-dialog"} : {backdrop: "static"},
+                  () => {
+                     if(this.vizShell) {
+                        this.focusControl(".mv-analyze-btn");
+                     }
+                  });
                dialog.exceptions = exceptions.exceptions;
          });
       }
@@ -242,6 +420,10 @@ export class AnalyzeMVDialog implements OnInit, OnDestroy {
       this.mvCycle = response.onDemand ? response.defaultCycle : "";
       this.runInBackground = response.runInBackground;
       this.analyzed = true;
+
+      if(this.vizShell) {
+         setTimeout(() => this.focusInitial());
+      }
    }
 
    refresh(hide: string) {
@@ -259,6 +441,7 @@ export class AnalyzeMVDialog implements OnInit, OnDestroy {
       let params = new HttpParams().set("hideData", String(this.hideData))
          .set("hideExist", String(this.hideExist));
       this.http.get("../api/em/content/repository/mv/get-model/" + this.analysisId, {params: params})
+         .pipe(takeUntil(this.destroy$))
          .subscribe((response: AnalyzeMVResponse) => {
             this.models = response.status;
          });
@@ -271,7 +454,7 @@ export class AnalyzeMVDialog implements OnInit, OnDestroy {
    }
 
    create(request: CreateUpdateMvRequest) {
-      this.loading = true;
+      this.startLoading("create");
       const createId = Tool.generateRandomUUID();
       const options =
          {
@@ -286,19 +469,21 @@ export class AnalyzeMVDialog implements OnInit, OnDestroy {
                this.http.post<CreateMvResponse>("../api/em/content/repository/mv/create", request, options)),
             filter(response => response.complete),
             take(1),
-            timeout(600000)
+            timeout(600000),
+            // polling lives as long as the dialog: no message follows a close
+            takeUntil(this.destroy$)
          )
          .subscribe(() => {
                this.refresh("ALL");
                const dialog = ComponentTool.showMessageDialog(this.modalService, "_#(js:Info)",
                   "_#(js:em.alert.createMV)");
                dialog.then(() => {
-                  this.loading = false;
+                  this.stopLoading();
                   this.okClicked();
                });
             },
             (error) => {
-               this.loading = false;
+               this.stopLoading();
                ComponentTool.showMessageDialog(this.modalService, "_#(js:Error)",
                   error?.error?.message || error?.error || error);
             });

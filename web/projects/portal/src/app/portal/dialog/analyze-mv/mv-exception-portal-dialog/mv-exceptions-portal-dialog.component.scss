@@ -20,8 +20,68 @@
 }
 
 .mv-exceptions-table-shell {
-  overflow: hidden;
+  max-height: 60vh;
+  overflow: auto;
   border: 1px solid var(--inet-table-border-color);
   border-radius: var(--inet-radius-md);
   background-color: var(--inet-card-bg-color);
+}
+
+// Modern look (Bug #84403): intro, table and footer. The markup is only drawn with Modern
+// visualization on. Tokens only.
+.mv-exceptions-intro {
+  margin: 0 0 10px;
+  font-size: var(--inet-font-size-base);
+  font-weight: 400;
+  color: var(--inet-text-color);
+}
+
+.mv-exceptions-table {
+  margin-bottom: 0;
+
+  th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    text-align: left;
+    font-weight: 600;
+    background-color: var(--inet-table-heading-bg-color);
+  }
+
+  td {
+    text-align: left;
+    vertical-align: top;
+  }
+
+  .mv-exceptions-asset {
+    min-width: 9em;
+    overflow-wrap: break-word;
+  }
+
+  .mv-exceptions-reasons {
+    white-space: normal;
+    line-height: 1.4;
+  }
+
+  tbody tr:hover td {
+    background-color: var(--inet-table-hover-bg-color);
+  }
+
+  td.mv-exceptions-empty {
+    padding: 16px var(--inet-space-5);
+    text-align: center;
+    color: var(--inet-text-muted-color);
+  }
+}
+
+:host-context(.viz-shell) {
+  // natural-width footer buttons, right aligned: the shared rule stretches every footer child
+  ::ng-deep .modal-footer-spacer {
+    flex-grow: 0;
+    flex-basis: 0;
+  }
+
+  .mv-footer-btn {
+    flex: 0 0 auto;
+  }
 }

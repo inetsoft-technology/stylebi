@@ -15,12 +15,13 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { Component, Input, OnInit } from "@angular/core";
+import { Component, EventEmitter, Input, OnInit, Output } from "@angular/core";
 import { RepositoryEntryType } from "../../../../../../../shared/data/repository-entry-type.enum";
 import { MaterializedModel } from "../../../../../../../shared/util/model/mv/materialized-model";
 import { NameLabelTuple } from "../../../../../../../shared/util/name-label-tuple";
 import { AnalyzeMVModel } from "../../../data/model/analyze-mv-model";
 import { MVTreeModel } from "../../../data/model/mv-tree-model";
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { SortColumnDirective } from "../../../../widget/directive/sort-column.directive";
 import { FormsModule } from "@angular/forms";
 import { CustomSelectOption, CustomSelectComponent } from "../../../../widget/custom-select/custom-select.component";
@@ -36,6 +37,10 @@ export class AnalyzeMVPane implements OnInit {
    @Input() analyzeMVModel: AnalyzeMVModel;
    @Input() securityEnabled = false;
    @Input() models: MaterializedModel[] = [];
+   /** What the dialog is busy with, so the Delete button can say why it is unavailable. */
+   @Input() loadingKind: "analyze" | "create" | "delete" | null = null;
+   /** The Delete button was activated while it was available (modern look). */
+   @Output() deleteRequested = new EventEmitter<void>();
    selectedMVs: MaterializedModel[] = [];
    sortType: any;
    tableHeaders: NameLabelTuple[] = [
@@ -80,6 +85,42 @@ export class AnalyzeMVPane implements OnInit {
 
    isModelSelected(model): boolean {
       return this.selectedMVs.includes(model);
+   }
+
+   // Modern look (Modern visualization on).
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   // Modern look: why Delete is unavailable, or null when it is available.
+   get deleteReason(): string | null {
+      if(this.loadingKind === "analyze") {
+         return "_#(js:Analyzing...)";
+      }
+
+      if(this.loadingKind === "delete") {
+         return "_#(js:Deleting...)";
+      }
+
+      return !this.selectedMVs || this.selectedMVs.length === 0 ?
+         "_#(js:Select at least one MV to delete.)" : null;
+   }
+
+   get deleteDisabled(): boolean {
+      return !!this.deleteReason;
+   }
+
+   // Delete stays in the Tab order while unavailable (aria-disabled), so a click does nothing.
+   deleteClicked(): void {
+      if(!this.deleteDisabled) {
+         this.deleteRequested.emit();
+      }
+   }
+
+   // Enter and Space on a sortable header sort it, as a click does.
+   activateHeader(event: Event): void {
+      event.preventDefault();
+      (event.currentTarget as HTMLElement).click();
    }
 
    changeSortType(sortType: any) {

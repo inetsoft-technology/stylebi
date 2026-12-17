@@ -216,6 +216,11 @@ div.ws-grouping-property-dialog.slide-out-content-container {
   }
 }
 
+// MV Analysis Exceptions dialog, modern look only (the window class is set only then), Bug #84403
+.viz-shell .mv-exceptions-dialog .modal-dialog {
+  max-width: 600px;
+}
+
 .vswizard-dialog {
    .modal-dialog {
       max-width: 1100px;

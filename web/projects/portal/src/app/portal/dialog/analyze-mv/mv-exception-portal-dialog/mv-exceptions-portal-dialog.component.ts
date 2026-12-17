@@ -15,7 +15,16 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { Component, EventEmitter, Inject, OnInit, Output } from "@angular/core";
+import {
+   AfterViewInit,
+   Component,
+   ElementRef,
+   EventEmitter,
+   OnDestroy,
+   Output,
+   ViewChild
+} from "@angular/core";
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { MVExceptionModel } from "../../../../../../../shared/util/model/mv/mv-exception-model";
 import { DialogButtonsDirective } from "../../../../widget/standard-dialog/dialog-buttons.directive";
 
@@ -29,11 +38,41 @@ import { StandardDialogComponent } from "../../../../widget/standard-dialog/stan
     styleUrls: ["./mv-exceptions-portal-dialog.component.scss"],
     imports: [StandardDialogComponent, DialogContentDirective, ScrollableFlexTableDirective, DialogButtonsDirective]
 })
-export class MVExceptionsPortalDialogComponent {
+export class MVExceptionsPortalDialogComponent implements AfterViewInit, OnDestroy {
    @Output() onCommit: EventEmitter<string> = new EventEmitter<string>();
    @Output() onCancel: EventEmitter<string> = new EventEmitter<string>();
+   @ViewChild(StandardDialogComponent, {read: ElementRef}) dialogElement: ElementRef<HTMLElement>;
    exceptions: MVExceptionModel[];
    submitOnEnter = () => true;
+   private escapeListener = (event: KeyboardEvent) => this.onEscapeCapture(event);
+
+   // Modern look (Modern visualization on).
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   ngAfterViewInit(): void {
+      // Escape cancels (the body's enter-submit directive would swallow it), capture phase
+      this.dialogElement?.nativeElement.addEventListener("keydown", this.escapeListener, true);
+
+      if(this.vizShell) {
+         // initial focus is Proceed
+         setTimeout(() => this.dialogElement?.nativeElement
+            .querySelector<HTMLElement>(".mv-proceed-btn")?.focus({ focusVisible: false } as FocusOptions));
+      }
+   }
+
+   ngOnDestroy(): void {
+      this.dialogElement?.nativeElement.removeEventListener("keydown", this.escapeListener, true);
+   }
+
+   private onEscapeCapture(event: KeyboardEvent): void {
+      if(this.vizShell && event.key === "Escape") {
+         event.preventDefault();
+         event.stopPropagation();
+         this.closeDialog();
+      }
+   }
 
    okClicked(): void {
       this.onCommit.emit("ok");
