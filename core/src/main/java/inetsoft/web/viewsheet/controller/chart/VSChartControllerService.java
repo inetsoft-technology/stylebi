@@ -156,7 +156,10 @@ public abstract class VSChartControllerService<T extends VSChartEvent>  {
       try {
          String name = event.getChartName();
 
-         if((hint & VSAssembly.INPUT_DATA_CHANGED) == VSAssembly.INPUT_DATA_CHANGED) {
+         boolean refreshAll = (hint & VSAssembly.INPUT_DATA_CHANGED) == VSAssembly.INPUT_DATA_CHANGED &&
+            isViewsheetRefreshNeeded(chartState, hint, event);
+
+         if(refreshAll) {
             // the refresh of the whole viewsheet below sends every chart again, which the
             // changes found by execute() may not name
             coreLifecycleService.sendChartReloading(rvs, dispatcher);
@@ -164,7 +167,7 @@ public abstract class VSChartControllerService<T extends VSChartEvent>  {
 
          coreLifecycleService.execute(rvs, name, linkUri, hint, dispatcher);
 
-         if((hint & VSAssembly.INPUT_DATA_CHANGED) == VSAssembly.INPUT_DATA_CHANGED) {
+         if(refreshAll) {
             final ChangedAssemblyList clist =
                coreLifecycleService.createList(true, dispatcher, rvs, linkUri);
             coreLifecycleService.refreshViewsheet(rvs, rvs.getID(), linkUri, event.getViewportWidth(),
@@ -177,6 +180,17 @@ public abstract class VSChartControllerService<T extends VSChartEvent>  {
       finally {
          box.get().unlockRead();
       }
+   }
+
+   /**
+    * Whether a change of the input data of the chart has to refresh the whole viewsheet after
+    * {@link CoreLifecycleService#execute} has processed the assemblies it names. The refresh
+    * resets and sends every assembly, which a brush or a drill filter needs because it reaches
+    * the other components of the same source. An event that only changes how the chart itself
+    * is bound can return false, so only the chart and what depends on it are processed.
+    */
+   protected boolean isViewsheetRefreshNeeded(VSChartStateInfo chartState, int hint, T event) {
+      return true;
    }
 
    /**
