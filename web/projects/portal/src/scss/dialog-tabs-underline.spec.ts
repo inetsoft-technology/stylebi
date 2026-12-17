@@ -50,12 +50,12 @@ function ruleFrom(text: string, marker: string): string {
 describe("dialog tabs underline, modern shell (#84399)", () => {
    const override = read("_bootstrap-override.scss");
    const variables = read("_variables.scss");
-   const gate = ".viz-shell .modal-body .nav-tabs:not(.tabs-bottom)";
+   const gate = ".viz-shell .modal-body .nav-tabs:not(.tabs-bottom):not(.query-tabs):not(query-grouping-pane .nav-tabs)";
    const block = ruleFrom(stripComments(override), gate + " {");
    const rule = (selector: string): string => ruleFrom(block, selector + " {");
 
    it("H2: every new tab rule sits under the .viz-shell gate, scoped to dialogs", () => {
-      expect(block.startsWith(".viz-shell .modal-body .nav-tabs:not(.tabs-bottom) {")).toBe(true);
+      expect(block.startsWith(gate + " {")).toBe(true);
       // the gate selector appears once: all other new rules are nested in it
       expect(stripComments(override).split(gate).length - 1).toBe(1);
    });
@@ -127,6 +127,65 @@ describe("dialog tabs underline, modern shell (#84399)", () => {
 
    it("I1: the gate excludes tabs-bottom", () => {
       expect(gate).toContain(":not(.tabs-bottom)");
+   });
+
+   it("I1/I2: the gate text excludes tabs-bottom, query-tabs and the query grouping bar", () => {
+      expect(gate).toContain(":not(.tabs-bottom)");
+      expect(gate).toContain(":not(.query-tabs)");
+      expect(gate).toContain(":not(query-grouping-pane .nav-tabs)");
+   });
+
+   describe("what the gate reaches (rendered on DOM fixtures)", () => {
+      const selector = gate;
+      let host: HTMLElement;
+
+      beforeEach(() => {
+         host = document.createElement("div");
+         document.body.appendChild(host);
+      });
+
+      afterEach(() => {
+         host.remove();
+         document.body.classList.remove("viz-shell");
+      });
+
+      // a body with the shell class, a modal-body and the given markup inside it
+      const bar = (shell: boolean, markup: string, wrap = (s: string) => s): HTMLElement => {
+         document.body.classList.toggle("viz-shell", shell);
+         host.innerHTML = '<div class="modal-body">' + wrap(markup) + "</div>";
+         return host.querySelector("ul") as HTMLElement;
+      };
+      const reaches = (el: HTMLElement): boolean => el.matches(selector);
+
+      it("A1/H2: a dialog ul.nav-tabs inside .modal-body matches in the shell", () => {
+         expect(reaches(bar(true, '<ul class="nav-tabs"></ul>'))).toBe(true);
+      });
+
+      it("H1/H2: without .viz-shell nothing matches", () => {
+         expect(reaches(bar(false, '<ul class="nav-tabs"></ul>'))).toBe(false);
+      });
+
+      it("I1: a tabs-bottom bar does not match", () => {
+         expect(reaches(bar(true, '<ul class="nav nav-tabs tabs-bottom"></ul>'))).toBe(false);
+      });
+
+      it("I2: Database Query's ul.query-tabs inside .modal-body does not match", () => {
+         expect(reaches(bar(true, '<ul class="nav-tabs query-tabs"></ul>'))).toBe(false);
+      });
+
+      it("I2: the query grouping-pane bar inside .modal-body does not match", () => {
+         const el = bar(true, '<ul class="nav-tabs"></ul>',
+            (s) => "<query-grouping-pane><div>" + s + "</div></query-grouping-pane>");
+
+         expect(reaches(el)).toBe(false);
+      });
+
+      it("I2: a page bar outside any .modal-body does not match", () => {
+         document.body.classList.add("viz-shell");
+         host.innerHTML = '<ul class="nav-tabs"></ul>';
+
+         expect(reaches(host.querySelector("ul") as HTMLElement)).toBe(false);
+      });
    });
 
    it("J1: the --inet-nav-tabs-* tokens keep their declarations", () => {

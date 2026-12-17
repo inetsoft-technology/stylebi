@@ -1701,11 +1701,13 @@ $zoom-cue-gutter: 1.25rem;
  * one 1px hairline of .nav-tabs above. Scoped to .modal-body so it reaches the dialog bars
  * (w-tabbed-dialog, Chart Properties slide-out, property dialogs) and not the page bars (Schedule
  * editor, VPM, query grouping, Database Query's own query-tabs); :not(.tabs-bottom) keeps the
- * composer and viewer bottom tabs on their own highlight system. The base rules above stay as they
+ * composer and viewer bottom tabs on their own highlight system; :not(.query-tabs) and
+ * :not(query-grouping-pane .nav-tabs) keep the Database Query bars (hosted in the sql-query-dialog
+ * .modal-body) on their own look. The base rules above stay as they
  * are, so Modern visualization off (body.viz-classic) keeps the main look. Tab height and font
  * size are untouched; the focus ring is Bootstrap's box-shadow (the dark shell recolours it).
  */
-.viz-shell .modal-body .nav-tabs:not(.tabs-bottom) {
+.viz-shell .modal-body .nav-tabs:not(.tabs-bottom):not(.query-tabs):not(query-grouping-pane .nav-tabs) {
   .nav-link {
     background-color: transparent;
     border-width: 0;
