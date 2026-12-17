@@ -344,6 +344,7 @@ export function useDirectionSymbol(draft: RichTitleDraft, cell: RichTitleCellDra
    const out: RichTitleRunDraft[] = [];
    const keep = Math.max(0, pieces.findIndex(p => "text" in p));
    const breakBefore = run.breakBefore;
+   const spaceBefore = run.spaceBefore;
    let first: RichTitleRunDraft = null;
 
    pieces.forEach((piece: TrianglePiece, index: number) => {
@@ -379,6 +380,7 @@ export function useDirectionSymbol(draft: RichTitleDraft, cell: RichTitleCellDra
       }
 
       item.breakBefore = index === 0 && breakBefore;
+      item.spaceBefore = index === 0 && !!spaceBefore;
 
       out.push(item);
    });

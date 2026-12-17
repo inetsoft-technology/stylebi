@@ -796,12 +796,12 @@ public final class RichTitleLayout {
          return seg;
       }
 
-      // width, height and ascent of the text in the font, and a space's width
+      // width, height and ascent of the text in the font, and a space's width when flagged
       void measureText(TextMeasurer m) {
          width = (int) Math.ceil(m.width(text, font));
          height = (int) Math.ceil(m.height(font));
          ascent = (int) Math.ceil(m.ascent(font));
-         space = (int) Math.ceil(m.width(" ", font));
+         space = spaceBefore ? (int) Math.ceil(m.width(" ", font)) : 0;
       }
 
       ResolvedRun resolve(int x, int lineAscent) {

@@ -105,7 +105,7 @@ describe("rich-title-groups.scss shell and wrapping guard", () => {
 
    it("only the classic shell spaces a floating-label row under a band", () => {
       const classic = rule(scss, ":host-context(body:not(.viz-shell)) .rich-title-scope + .shell-form-row--field:has(> .form-floating)");
-      expect(classic).toMatch(/margin-top:\s*var\(--inet-space-4\);/);
+      expect(classic).toMatch(/margin-top:\s*var\(--inet-space-5\);/);
    });
 
    it("only the modern shell styles a plain label above its box", () => {

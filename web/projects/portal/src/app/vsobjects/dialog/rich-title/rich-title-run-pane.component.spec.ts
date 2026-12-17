@@ -919,6 +919,31 @@ describe("RichTitleRunPane", () => {
       comp.nativeElement.remove();
    });
 
+   it("focusValue(true) keeps the text selected after the combo box writes its value", async() => {
+      badgeRun("DOWN");
+      document.body.appendChild(comp.nativeElement);
+      pane.run.type = "symbol";
+      comp.detectChanges();
+      const selected: string[] = [];
+      const spy = vi.spyOn(HTMLInputElement.prototype, "select")
+         .mockImplementation(function(this: HTMLInputElement) { selected.push(this.value); });
+      await new Promise<void>(resolve => setTimeout(() => {
+         const next = run("r9", "Text");
+         pane.cell.runs.push(next);
+         pane.run = next;
+         comp.detectChanges();
+         pane.focusValue(true);
+         resolve();
+      }));
+      await comp.whenStable();
+      await new Promise(resolve => setTimeout(resolve));
+      spy.mockRestore();
+      const input: HTMLInputElement = comp.nativeElement.querySelector("#rich-title-value input");
+      expect(input.value).toBe("Text");
+      expect(selected.length).toBeGreaterThan(0);
+      expect(selected[selected.length - 1]).toBe("Text");
+   });
+
    it("focusValue focuses the value of a text run", () => {
       create();
       document.body.appendChild(comp.nativeElement);

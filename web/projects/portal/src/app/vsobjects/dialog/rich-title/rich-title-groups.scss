@@ -99,7 +99,7 @@
 
 // classic shell: the floating label's chip clears the band above it
 :host-context(body:not(.viz-shell)) .rich-title-scope + .shell-form-row--field:has(> .form-floating) {
-  margin-top: var(--inet-space-4);
+  margin-top: var(--inet-space-5);
 }
 
 // modern shell: a plain field label stands above its box, as the floating ones do

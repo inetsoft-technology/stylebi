@@ -391,7 +391,15 @@ export class RichTitleRunPane {
       target?.focus();
 
       if(select && input instanceof HTMLInputElement) {
-         input.select();
+         const apply = () => {
+            if(document.activeElement === input) {
+               input.select();
+            }
+         };
+
+         // the combo box writes its value after this call, which would drop the selection
+         apply();
+         setTimeout(apply);
       }
    }
 

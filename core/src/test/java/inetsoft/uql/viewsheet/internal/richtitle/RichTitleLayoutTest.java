@@ -387,6 +387,31 @@ class RichTitleLayoutTest {
    }
 
    @Test
+   void anUnflaggedTitleNeverMeasuresASpace() {
+      TitleCell cell = autoCell();
+      run(cell, "Revenue", F10, false);
+      run(cell, "Q3", F10, false);
+      int[] spaces = { 0 };
+      TextMeasurer counting = new FakeTextMeasurer() {
+         @Override
+         public float width(String text, Font font) {
+            if(" ".equals(text)) {
+               spaces[0]++;
+            }
+
+            return super.width(text, font);
+         }
+      };
+
+      RichTitleLayout.layout(title, content, 400, counting);
+      assertEquals(0, spaces[0]);
+
+      spaced(cell, "Q4", F10);
+      RichTitleLayout.layout(title, content, 400, counting);
+      assertTrue(spaces[0] > 0);
+   }
+
+   @Test
    void aLongRunEllipsizesWithFewMeasurements() {
       col(TitleColumn.Width.FILL, TitleColumn.Align.START);
       row(0, TitleRow.VAlign.BASELINE);
