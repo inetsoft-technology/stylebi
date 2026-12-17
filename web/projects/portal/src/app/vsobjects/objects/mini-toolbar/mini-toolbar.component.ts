@@ -363,7 +363,8 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
     * (viewer-app's viewer-mobile-toolbar) instead, so it never gets a resident kebab here.
     */
    get shownLeadingItems(): MiniToolbarLeadingItem[] {
-      return this.anchorInTitleLane && !this.mobileDevice && this.leadingItems ?
+      return (this.anchorInTitleLane || this.cornerKebab) && !this.mobileDevice &&
+         this.leadingItems ?
          this.leadingItems : [];
    }
 

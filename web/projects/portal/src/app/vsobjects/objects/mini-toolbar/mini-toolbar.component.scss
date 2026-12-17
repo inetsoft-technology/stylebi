@@ -501,6 +501,28 @@
   }
 }
 
+// A card with no title lane: the state icons sit in a row with the corner kebab, each a round button
+// like it, so they stay readable over the plot. The pill keeps its place at the right inset.
+.mini-toolbar--has-leading.mini-toolbar--corner .mini-toolbar-leading {
+  margin-right: 4px;
+  gap: 4px;
+
+  .mini-toolbar-leading-item {
+    min-width: 26px;
+    border: 1px solid var(--inet-default-border-color);
+    border-radius: var(--inet-radius-pill);
+    background: var(--inet-shell-surface-default);
+    box-shadow: var(--inet-shadow-low);
+    opacity: 1;
+    justify-content: center;
+  }
+}
+
+:host-context(.viz-dark) .mini-toolbar--corner .mini-toolbar-leading .mini-toolbar-leading-item {
+  background: var(--inet-viz-surface-dark);
+  border-color: var(--inet-viz-hairline-dark);
+}
+
 .mini-toolbar-leading {
   display: inline-flex;
   // The lane spans the whole card, with the title underneath. Keep room for the title and the strip

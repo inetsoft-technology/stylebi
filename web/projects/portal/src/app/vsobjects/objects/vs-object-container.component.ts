@@ -550,7 +550,19 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
     * template), so the tips are never drawn twice and never lost.
     */
    public stripCarriesTips(object: VSObjectModel): boolean {
-      return this.stripInLane(object) && VSObjectContainer.isTipType(object);
+      return (this.stripInLane(object) || this.stateIconsInCorner(object)) &&
+         VSObjectContainer.isTipType(object);
+   }
+
+   /**
+    * Whether a card with no usable title lane draws its state markers (Date Comparison, drill
+    * filter) as icons beside the corner kebab, in place of the bare legacy icons. Same mount
+    * conditions as the corner kebab itself.
+    */
+   private stateIconsInCorner(object: VSObjectModel): boolean {
+      return !!object.vizModern && !this.mobile && !this.hideMiniToolbar && !!object.enabled &&
+         this.isMiniToolbarVisible(object) && !this.isChromeSuppressed(object) &&
+         !this.isToolbarAnchored(object) && this.isCornerKebab(object) && !(<any> object).maxMode;
    }
 
    /**
@@ -590,7 +602,9 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
    }
 
    public getLeadingItems(object: VSObjectModel): MiniToolbarLeadingItem[] {
-      if(!this.stripInLane(object)) {
+      const inLane = this.stripInLane(object);
+
+      if(!inLane && !this.stateIconsInCorner(object)) {
          return NO_LEADING_ITEMS;
       }
 
@@ -608,7 +622,7 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
             tooltip: notApplied ?
                "_#(js:Date comparison is defined but not in effect.)\n" +
                "_#(js:Drill filters are unavailable while a date comparison is defined.)" : dc,
-            label: "_#(js:Date Comparison)",
+            label: inLane ? "_#(js:Date Comparison)" : undefined,
             warning: notApplied,
             actionId: (chart ? "chart" : "crosstab") + " date-comparison"
          });
@@ -629,7 +643,7 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
 
       // An enlarged component always shows the way back, nearest the strip. It is a leading item,
       // so the revealed strip grows leftward and pushes it along instead of covering it.
-      if(model.maxMode && object.vizModern && this.hasMaxModeAction(object)) {
+      if(inLane && model.maxMode && object.vizModern && this.hasMaxModeAction(object)) {
          items.push({
             id: "exit-max-mode", icon: "contract-icon",
             tooltip: "_#(js:Back to dashboard) (Esc)",
