@@ -32,6 +32,12 @@ $content-popup-light: ".vs-combo-box__list:not(.viz-dark), .dropdown-datepicker:
 // paper a dashboard gets (dark shell only, PR16). Only the restore below and the dark-default card
 // after it name it, never $outside-content, so the shell rules that skip content still reach it as before.
 $content-preview-light: "table-style-preview-pane .table-container";
+// The wizard grid's objects (PR19a, D9): each object's content, inside its frame. The grid, the frame
+// (.object-border), the handles and the mini-toolbar are the wizard's chrome and stay dark. A dark-marked
+// object follows its mark: .viz-dark sits on .wizard-object-container, so it is excluded inside a :where(),
+// which keeps the entry at (0,2,0) and every list that takes it at its weight (a bare :not() would add one).
+// Only the lists below name it, never $outside-content, like the table style preview above.
+$wizard-content-light: ".vs-wizard-pane :where(.wizard-object-container:not(.viz-dark)) > .object-border > *";
 
 /***
  * Shell dark
@@ -670,7 +676,7 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
   selected-tint-color, neutral-chip-color, neutral-chip-border-color,
   disabled-primary-bg, disabled-primary-text, disabled-selected-color, disabled-selected-mark-color;
 
-:root.shell-dark :is(#{$dashboard-content}, #{$annotation-tooltip}, #{$content-popup-light}, #{$content-preview-light}) {
+:root.shell-dark :is(#{$dashboard-content}, #{$annotation-tooltip}, #{$content-popup-light}, #{$content-preview-light}, #{$wizard-content-light}) {
   color-scheme: light;
   // content inherits the body's text color, computed from the dark token before this point
   color: var(--inet-text-color);
@@ -762,12 +768,12 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
 // the content root or any ancestor already declares its own (.viz-shell / .viz-shell-dark on body
 // for the org, .viz-modern / .viz-dark on a marked assembly such as the chart editor preview).
 // $viz-scopes lives in _variables.scss.
-:root.shell-dark :is(#{$dashboard-content}, #{$content-popup-light}):not(#{$viz-scopes}):not(:is(#{$viz-scopes}) *) {
+:root.shell-dark :is(#{$dashboard-content}, #{$content-popup-light}, #{$wizard-content-light}):not(#{$viz-scopes}):not(:is(#{$viz-scopes}) *) {
   @include inet-viz-legacy-state-tokens;
 }
 
 // the rules above whose dark value is not a token
-:where(.shell-dark) :where(#{$dashboard-content}, #{$content-popup-light}) {
+:where(.shell-dark) :where(#{$dashboard-content}, #{$content-popup-light}, #{$wizard-content-light}) {
   .form-select {
     --bs-form-select-bg-img: #{escape-svg($form-select-indicator)};
   }
@@ -813,6 +819,20 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
   .selection-box {
     background-color: rgba($inet-offwhite2, 0.4);
   }
+}
+
+// The wizard grid's paper (PR19a, D9): an unmarked or light-marked object lies on the light shell's page,
+// as it does in a light shell (measured: modern #F8F7F4, the shell canvas; classic #FFFFFF, main's white
+// panel). Only the frame's padding box is painted, so the frame's border keeps the dark grid around it.
+// A dark-marked object has no paper: its page is the dark grid.
+:root.shell-dark .vs-wizard-pane .wizard-object-container:not(.viz-dark) > .object-border {
+  background-color: $shell-surface-canvas;
+  background-clip: padding-box;
+}
+
+// a classic organization's light page is main's white (--inet-main-panel-bg-color in _variables.scss)
+:root.shell-dark body.viz-classic .vs-wizard-pane .wizard-object-container:not(.viz-dark) > .object-border {
+  background-color: #FFFFFF;
 }
 
 // _layout.scss gives every .fade element half opacity (meant for the modal backdrop), and its
