@@ -899,6 +899,26 @@ a:not([href]) {
   color: var(--inet-text-muted-color);
 }
 
+// A dialog footer button that uses btn-secondary (Cancel in the Data portal and Schedule dialogs, among
+// others) reads like the footer's default Cancel, modern look: same label colour, the border dropped on
+// hover, focus and press, and the same disabled opacity. Classic keeps the secondary button as it is.
+// Not the edit-join dialog's Remove button, which its component styles in the danger colour.
+// Not on a custom-themed page (:root.custom-theme), where the theme owns the secondary button's colours.
+:where(:root:not(.custom-theme)) body.viz-shell .modal-footer .btn.btn-secondary:not(.join-dialog__remove-btn) {
+  color: var(--inet-button-default-text-color);
+
+  // The press selector repeats the global press rule's :not() chain so it is not out-ranked by it.
+  &:hover:not(:disabled), &:active:not(:disabled):not(.disabled):not(.condition-field-combo-toggle.disabled),
+  &.focus, &:focus {
+    color: var(--inet-button-default-hover-text-color);
+    border-color: var(--inet-button-default-hover-border-color);
+  }
+
+  &:disabled, &.disabled {
+    opacity: var(--inet-input-disabled-opacity);
+  }
+}
+
 // Schedule and Share dialogs, modern look (#84265). Opt-in helper classes; each is inert in
 // Classic and on any element that does not carry it.
 //  .dlg-section   fieldset with a flat caption: legend 11px/600 uppercase .06em, muted, no border
