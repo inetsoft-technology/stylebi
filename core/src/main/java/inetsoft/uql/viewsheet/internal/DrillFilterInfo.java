@@ -66,13 +66,64 @@ public class DrillFilterInfo implements Cloneable {
       if(drillCondition == null || drillCondition.isEmpty()) {
          for(int i = 0; i < drillConds.size(); i++) {
             if(field.equals(drillConds.get(i).field)) {
-               drillConds.remove(i);
+               DrillCondition removed = drillConds.remove(i);
+               removeJointSiblings(removed);
                break;
             }
          }
       }
       else {
          drillConds.add(0, new DrillCondition(field, drillCondition));
+      }
+   }
+
+   /**
+    * Check if a drill condition constrains more than one field. This is the condition of a
+    * selection whose points are not the cartesian product of the values of the fields (bug
+    * #84131), e.g. (Year=2001 and v='') or (Year=2004 and v='abc'). Such a condition can't be
+    * split per field without selecting other rows, so it is kept whole.
+    *
+    * It is stored as a copy under the key of every field that it constrains, so the format is
+    * the plain per-field one and every code that works on one key per field still finds it.
+    * Removing it under one key (drill up of a field, a change of a dimension) also removes the
+    * copies under the other keys, see {@link #removeJointSiblings}.
+    */
+   public static boolean isJointCondition(ConditionList conds) {
+      if(conds == null) {
+         return false;
+      }
+
+      Set<String> names = new HashSet<>();
+
+      for(int i = 0; i < conds.getSize(); i++) {
+         ConditionItem item = conds.getConditionItem(i);
+
+         if(item != null && item.getAttribute() != null) {
+            names.add(item.getAttribute().getName());
+         }
+      }
+
+      return names.size() > 1;
+   }
+
+   /**
+    * Remove the copies of a removed joint condition that are stored under the other fields.
+    */
+   private void removeJointSiblings(DrillCondition removed) {
+      if(removed == null || !isJointCondition(removed.conditions)) {
+         return;
+      }
+
+      Set<String> done = new HashSet<>();
+      done.add(removed.field);
+
+      for(int i = 0; i < drillConds.size(); i++) {
+         DrillCondition other = drillConds.get(i);
+
+         if(!done.contains(other.field) && removed.conditions.equals(other.conditions)) {
+            done.add(other.field);
+            drillConds.remove(i--);
+         }
       }
    }
 
@@ -204,9 +255,19 @@ public class DrillFilterInfo implements Cloneable {
       }
 
       ConditionList conds = new ConditionList();
+      List<ConditionList> joints = new ArrayList<>();
 
       for(String field : getFields()) {
          ConditionList filter = getDrillFilterConditionList(field).clone();
+
+         // a joint condition is stored under each of its fields, apply it once
+         if(isJointCondition(filter)) {
+            if(joints.contains(filter)) {
+               continue;
+            }
+
+            joints.add(filter);
+         }
 
          if(conds.isEmpty()) {
             conds = filter;

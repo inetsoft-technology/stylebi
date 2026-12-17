@@ -369,7 +369,8 @@ public abstract class ChartVSSelectionUtil {
             if(expothers && !labels.isEmpty()) {
                labelPts = lens.getOthersLabelPoints(
                   labels.stream().map(l -> (String) l[0]).collect(Collectors.toList()),
-                  labels.stream().map(l -> (String) l[1]).collect(Collectors.toList()));
+                  labels.stream().map(l -> (String) l[1]).collect(Collectors.toList()),
+                  (Integer) labels.get(0)[2]);
             }
 
             if(labelPts != null) {
