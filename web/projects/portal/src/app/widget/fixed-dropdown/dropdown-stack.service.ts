@@ -56,6 +56,28 @@ export class DropdownStackService {
       return this.dropdowns[this.dropdowns.length - 1];
    }
 
+   /**
+    * Close the open dropdowns that are unrelated to a trigger that is about to open its own, from
+    * the top down. A dropdown that contains the trigger (a parent popup, Bug #78604) is left open
+    * and so is everything below it, and so is one that opted out of outside-click closing.
+    * Needed for a trigger that blocks mouse events (see DropdownView), whose mousedown never
+    * reaches the document listener that closes the open dropdowns (Bug #84145).
+    */
+   public closeUnrelated(trigger: Node): void {
+      let top = this.current();
+
+      while(top && top.closeOnOutsideClick && !top.containsNode(trigger)) {
+         top.onClose.emit();
+
+         // closing pops the dropdown; stop if it did not, so this can not loop
+         if(this.current() === top) {
+            break;
+         }
+
+         top = this.current();
+      }
+   }
+
    public isDropdownOpened(): boolean {
       return this.dropdowns.length > 0;
    }

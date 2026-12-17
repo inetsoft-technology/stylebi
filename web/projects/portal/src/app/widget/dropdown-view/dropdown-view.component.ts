@@ -18,6 +18,7 @@
 import { Component, ElementRef, EventEmitter, HostBinding, Input, Output, ViewChild } from "@angular/core";
 import { FixedDropdownDirective } from "../fixed-dropdown/fixed-dropdown.directive";
 import { GuiTool } from "../../common/util/gui-tool";
+import { DropdownStackService } from "../fixed-dropdown/dropdown-stack.service";
 import { BlockMouseDirective } from "../mouse-event/block-mouse.directive";
 
 @Component({
@@ -49,6 +50,9 @@ export class DropdownView {
       return this.placement === "bottom" && GuiTool.isVizShell();
    }
 
+   constructor(private stackService: DropdownStackService) {
+   }
+
    public close(): void {
       this.restoreFocusOnClose = true;
       this.dropdown.close();
@@ -60,6 +64,14 @@ export class DropdownView {
 
    public toggled(open: boolean): void {
       this.open = open;
+
+      if(open && this.triggerRef) {
+         // blockMouse on the trigger wrapper keeps this trigger's mousedown from reaching the
+         // document listener that closes the other open dropdowns, so close them here
+         // (Bug #84145). A parent popup holding this dropdown-view stays open.
+         this.stackService.closeUnrelated(this.triggerRef.nativeElement);
+      }
+
       this.onToggle.emit(open.toString());
 
       if(!open) {
