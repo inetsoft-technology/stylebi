@@ -70,6 +70,17 @@
   flex-basis: auto;
 }
 
+// Favorite marker: a quiet, small star so it doesn't outweigh the row label.
+// Scoped to the tree node so other uses of star-icon are unchanged.
+.tree-node span.tree-node-icon.star-icon {
+  font-size: 14px;
+  color: var(--inet-text-muted-color);
+
+  &.txt-primary {
+    color: var(--inet-primary-color);
+  }
+}
+
 .tree-node .tree-node__checkbox {
   flex: 0 0 auto;
   pointer-events: none;
