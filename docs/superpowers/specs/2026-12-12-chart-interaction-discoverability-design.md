@@ -419,12 +419,18 @@ surfaces. Pair with the reset icon: View All Data keeps `zoom-no` unless the des
 | 6 | Auto / Manual Refresh | one filled circle that differs only by a class; not on the chart strip | Optional |
 | 7 | Clear Zoom / View All Data | `zoom-no` on the strip, `eye-plus` in the menu | One icon for both (see above) |
 
-**Separate study (not part of this design): Font Awesome usage.** The portal is meant to use its own icon
-font, moving to inline SVG, yet 39 portal files carry 149 `fa fa-*` class uses (32 distinct names). The
-classes `fa-filter`, `fa-slider` and `fa-sliders` are not defined in any stylesheet or package in the web
-project, so they may render nothing. Not yet checked in a running portal. The study should answer: is
-Font Awesome loaded at all, which of the 32 names show an icon, and what is the migration path to the inet
-set. Chart actions are one instance.
+**Font Awesome usage (study #83892, done).** The portal was meant to use its own icon font, yet 39 portal
+files carried 149 `fa fa-*` class uses (32 distinct names). Findings:
+- Font Awesome was never loaded: no package, stylesheet or font in `web/projects`, `server` or `enterprise`.
+  Checked in a running portal: all 32 names rendered nothing (`::before` content `none`, 0px wide).
+- Only one of them was ever drawn, `fa-bars` on the composer mobile toolbar's Show Menu button. The rest were
+  action `icon()` strings that no template draws: the chart's right-click and kebab menus, and the composer
+  menus, show labels only, and the toolbar templates draw only toolbar-group actions, which already used
+  inet classes. So the table in this section describes the strings in the code, not icons users saw.
+- Converted to inet classes in #9796 (`format-icon`, `setting-icon`, `slider-icon`, `filter-conditions-icon`,
+  `share-link-icon`, `add-icon` and so on), and in #9797 for the three that had no glyph: `unlock-icon`,
+  `ungrouping-icon` (Tabler `stack-pop`) and `text-size-icon`. No `fa fa-*` string is left under
+  `web/projects`. A menu that starts to show icons will need its rows checked for width and alignment first.
 
 **Redraw.** Find out why axis drill refreshes unaffected components and stop it if it is not needed.
 
