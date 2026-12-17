@@ -45,6 +45,7 @@
  * Shared helpers: see app.component.test-helpers.ts
  */
 
+import { ComponentTool } from "../common/util/component-tool";
 import { of } from "rxjs";
 
 import { PortalTabs } from "./portal-tab";
@@ -566,4 +567,29 @@ describe("PortalAppComponent — Group 10: launchComposer", () => {
          expect(modalSvc.open).toHaveBeenCalled();
       }
    );
+
+   it("should open a second composer window only when the user chooses it", async () => {
+      const spy = vi.spyOn(ComponentTool, "showMessageDialog");
+      const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
+
+      try {
+         const { comp } = await renderComponent({ composerOpen: true });
+         comp.model = makePortalModel({ composerEnabled: true });
+
+         spy.mockReturnValueOnce(Promise.resolve("newWindow"));
+         comp.launchComposer();
+         await new Promise(resolve => setTimeout(resolve));
+         expect(openSpy).toHaveBeenCalledWith("composer", "_blank");
+
+         openSpy.mockClear();
+         spy.mockReturnValueOnce(Promise.resolve("ok"));
+         comp.launchComposer();
+         await new Promise(resolve => setTimeout(resolve));
+         expect(openSpy).not.toHaveBeenCalled();
+      }
+      finally {
+         spy.mockRestore();
+         openSpy.mockRestore();
+      }
+   });
 });
