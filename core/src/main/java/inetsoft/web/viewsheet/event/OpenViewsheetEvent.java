@@ -450,6 +450,20 @@ public class OpenViewsheetEvent implements Serializable {
       this.embed = embed;
    }
 
+   /**
+    * Gets whether an embedded chart is opened without its title bar. The hide is applied to the
+    * runtime copy only; the saved sheet keeps its title.
+    *
+    * @return true to open the embedded chart with its title hidden.
+    */
+   public boolean isEmbedHideChartTitle() {
+      return embedHideChartTitle;
+   }
+
+   public void setEmbedHideChartTitle(boolean embedHideChartTitle) {
+      this.embedHideChartTitle = embedHideChartTitle;
+   }
+
    public Dimension getMaxModeSize() {
       return maxModeSize;
    }
@@ -533,6 +547,7 @@ public class OpenViewsheetEvent implements Serializable {
    private String embedAssemblyName;
    private Dimension embedAssemblySize;
    private boolean embed;
+   private boolean embedHideChartTitle;
    private Dimension maxModeSize;
    // a HashMap so that the event stays serializable
    private final HashMap<String, Object> extensionAttributes = new HashMap<>();

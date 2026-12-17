@@ -49,8 +49,21 @@ public class EmbedAssemblyInfo {
       this.assemblySize = assemblySize;
    }
 
+   /**
+    * Whether the embedded chart's title bar is hidden in this runtime. Runtime-only: the saved
+    * sheet is not changed.
+    */
+   public boolean isHideChartTitle() {
+      return hideChartTitle;
+   }
+
+   public void setHideChartTitle(boolean hideChartTitle) {
+      this.hideChartTitle = hideChartTitle;
+   }
+
    private String assemblyName;
    private Dimension assemblySize;
+   private boolean hideChartTitle;
 
    public static final class Serializer extends StdSerializer<EmbedAssemblyInfo> {
       public Serializer() {
@@ -74,6 +87,7 @@ public class EmbedAssemblyInfo {
             gen.writeEndObject();
          }
 
+         gen.writeBooleanField("hideChartTitle", value.hideChartTitle);
          gen.writeEndObject();
       }
    }
@@ -98,6 +112,8 @@ public class EmbedAssemblyInfo {
             assemblyInfo.assemblySize = new Dimension(width, height);
          }
 
+         JsonNode hide = node.get("hideChartTitle");
+         assemblyInfo.hideChartTitle = hide != null && hide.asBoolean(false);
          return assemblyInfo;
       }
    }
