@@ -31,8 +31,12 @@
 // modern look: the buttons stack in one column of equal width (Edit no longer wraps to a second
 // row) and the list lines up with the content above. The classic look keeps its markup spacing.
 :host-context(body.viz-shell) {
+  // The box border is on .target-container itself, so padding would only move its content. A margin
+  // moves the border onto the content edge (the row's negative gutter margin put it a half gutter
+  // left); the width gives the same space back so the buttons stay on the row.
   .target-container {
-    padding-left: calc(var(--bs-gutter-x, 1.5rem) / 2) !important; // beats the p-0 utility
+    margin-left: calc(var(--bs-gutter-x, 1.5rem) / 2);
+    width: calc(75% - var(--bs-gutter-x, 1.5rem) / 2);
   }
 
   .target-buttons {
