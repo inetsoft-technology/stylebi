@@ -406,7 +406,7 @@ public class VSDialogService {
          children.add(TreeNodeModel.builder()
                          .label(getDisplayName(style.getName()))
                          .data(style.getID())
-                         .icon("fa fa-table")
+                         .icon("table-icon")
                          .type("style")
                          .leaf(true)
                          .build());
@@ -416,7 +416,7 @@ public class VSDialogService {
          children.add(TreeNodeModel.builder()
                          .label("Crosstab Style")
                          .data("inetsoft.report.style.CrosstabStyle")
-                         .icon("fa fa-table")
+                         .icon("table-icon")
                          .type("style")
                          .leaf(true)
                          .build());
