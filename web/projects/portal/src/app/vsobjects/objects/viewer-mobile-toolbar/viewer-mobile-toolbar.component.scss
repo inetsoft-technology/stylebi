@@ -62,6 +62,22 @@
   flex-direction: column;
 }
 
+// Modern look: the dividers of the sandwich menu are drawn. Bootstrap scopes the divider variables
+// to .dropdown-menu, and this menu is a .dropdown-pane, so they computed to 0px here (same fix as
+// the Bookmarks and Zoom panes of Bug #84351). Only this menu sets them.
+// The menu is rendered under body > fixed-dropdown, outside this component's host, so it is reached
+// with ::ng-deep from the body class instead of :host-context; .viewer-mobile-menu keeps it off the
+// other .mobile-dropdown panes. The menu is a centred flex column, so an empty divider would also
+// shrink to 0px wide; it is stretched to the menu's width.
+::ng-deep body.viz-shell .viewer-mobile-menu {
+  --bs-dropdown-divider-bg: var(--inet-default-border-color);
+  --bs-dropdown-divider-margin-y: 4px;
+
+  .dropdown-divider {
+    align-self: stretch;
+  }
+}
+
 .mobile-dropdown,
 .dropdown-item {
   i {

@@ -52,6 +52,16 @@
    padding: 0;
 }
 
+// Modern look: the divider of the Zoom menu is drawn. Bootstrap scopes the divider variables to
+// .dropdown-menu, and this menu sits under fixed-dropdown, not in a .dropdown-menu, so they computed
+// to 0px here (same fix as the Bookmarks and Zoom panes of Bug #84351). Only this menu sets them.
+// The menu is rendered under body > fixed-dropdown, outside this component's host, so it is reached
+// with ::ng-deep from the body class instead of :host-context.
+::ng-deep body.viz-shell .physical-view-zoom {
+   --bs-dropdown-divider-bg: var(--inet-default-border-color);
+   --bs-dropdown-divider-margin-y: 4px;
+}
+
 .join-edit-button-container {
    display: flex;
    flex-direction: row;
