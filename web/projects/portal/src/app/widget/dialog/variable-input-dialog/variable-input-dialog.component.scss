@@ -18,3 +18,51 @@
 legend {
   float: none;
 }
+
+// Modern look (Modern visualization on): the dialog follows the Share and Schedule dialogs. The
+// captions come from .dlg-section and .dialog-footer-reason in _bootstrap-override.scss; this only
+// lays out the controls of the value editor and the collection selector inside this dialog.
+:host-context(.viz-shell) .modal-body.var-input-modern {
+  padding-top: 16px;
+
+  .var-block + .var-block {
+    margin-top: 16px;
+  }
+
+  ::ng-deep {
+    .shell-alert {
+      margin-top: 4px;
+    }
+
+    .container-fluid {
+      padding: 0;
+
+      > .row, > form.row {
+        margin: 0;
+        gap: 0 16px;
+      }
+    }
+
+    .form-check.col-auto {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: auto;
+      min-height: var(--inet-control-height-md, 30px);
+      padding: 0;
+      margin: 0;
+
+      .form-check-input {
+        float: none;
+        margin: 0;
+      }
+    }
+
+    .boolean-from-check-input-in {
+      display: flex;
+      align-items: center;
+      min-height: var(--inet-control-height-md, 30px);
+      margin: 0;
+    }
+  }
+}

@@ -16,7 +16,10 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import {
+   AfterViewInit,
+   ChangeDetectorRef,
    Component,
+   ElementRef,
    OnInit,
    Output,
    EventEmitter,
@@ -34,15 +37,18 @@ import {
 } from "../variable-list-dialog/variable-value-editor/variable-value-editor.component";
 import { EnterSubmitDirective } from "../../directive/enter-submit.directive";
 import { BlockMouseDirective } from "../../mouse-event/block-mouse.directive";
+import { GuiTool } from "../../../common/util/gui-tool";
+import { ModalHeaderComponent } from "../../modal-header/modal-header.component";
 
 
 @Component({
     selector: "variable-input-dialog",
     templateUrl: "variable-input-dialog.component.html",
     styleUrls: ["variable-input-dialog.component.scss"],
-    imports: [BlockMouseDirective, EnterSubmitDirective, VariableValueEditor, VariableCollectionSelector]
+    imports: [BlockMouseDirective, EnterSubmitDirective, VariableValueEditor, VariableCollectionSelector,
+       ModalHeaderComponent]
 })
-export class VariableInputDialog implements OnInit {
+export class VariableInputDialog implements OnInit, AfterViewInit {
    @ViewChildren(VariableValueEditor) valueEditors: QueryList<VariableValueEditor>;
    @Input() model: VariableInputDialogModel;
    @Input() enterParameters: boolean = true;
@@ -55,8 +61,40 @@ export class VariableInputDialog implements OnInit {
    dataTypeList = XSchema.standardDataTypeList;
    formValid = () => this.model;
 
+   constructor(private host: ElementRef<HTMLElement>, private changeDetector: ChangeDetectorRef) {
+   }
+
    ngOnInit(): void {
       this.initModel();
+   }
+
+   ngAfterViewInit(): void {
+      if(!this.vizShell) {
+         return;
+      }
+
+      // Modern look: the footer reason reads the value editors, which exist only now.
+      this.changeDetector.detectChanges();
+
+      // Modern look: keyboard users start in the first control.
+      setTimeout(() => {
+         const first = this.host.nativeElement.querySelector<HTMLElement>(
+            ".modal-body input:not([disabled]), .modal-body button:not([disabled])");
+         first?.focus();
+      });
+   }
+
+   // Modern look (Modern visualization on).
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   // Modern look: why OK is disabled. A single-value editor holds a value that is out of range or
+   // malformed. A one-of list ("1,2") is not gated: the short and byte range checks cannot read a
+   // list, so the editor still shows its own alert and the dialog keeps the classic behavior.
+   get okReason(): string | null {
+      return this.valueEditors?.some(editor => !editor.oneOf && !editor.isValid())
+         ? "_#(js:Fix the highlighted value to continue.)" : null;
    }
 
    private initModel() {
@@ -126,6 +164,10 @@ export class VariableInputDialog implements OnInit {
    }
 
    saveChanges(): void {
+      if(this.vizShell && this.okReason) {
+         return;
+      }
+
       this.prepareModel();
       const event = <VariableInputDialogModel> Object.assign(this.model);
       // clear out the choices and values used to populate the dialog in order to reduce the message
