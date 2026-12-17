@@ -268,7 +268,7 @@ body.viz-shell {
   // a label, a button) drops by the lane so it lines up with the boxes, not with the labels
   // (a column that is itself the field, .col.form-floating, has its own lane and is left alone)
   .row:has(> :is(.col, [class*="col-"]) > .form-floating > label:not(.no-float-label)):not(#{$plain-label-host} *)
-    > :is(.col, [class*="col-"]):not(.form-floating):not(:has(> .form-floating, > * > .form-floating, .stepper-float-label)) {
+    > :is(.col, [class*="col-"]):not(.form-floating):not(:has(> .form-floating, > * > .form-floating, .stepper-float-label > .stepper-float-label__text)) {
     margin-top: $field-label-offset;
   }
 
@@ -348,7 +348,9 @@ body.viz-shell {
 
   // the stepper with its own label element (Chart Properties, Project Forward): the label stands in a
   // 20.8px lane above the box, in the same style as the other labels
-  .stepper-float-label {
+  // (only where the wrapper holds that label element; import-csv-dialog uses the class around a control
+  // with a plain label after it and keeps the base look)
+  .stepper-float-label:has(> .stepper-float-label__text) {
     margin-top: $field-label-offset;
     vertical-align: top;
 

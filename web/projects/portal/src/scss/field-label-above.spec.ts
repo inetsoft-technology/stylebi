@@ -126,7 +126,7 @@ describe("label above the box, modern shell (#84400)", () => {
    });
 
    it("a column beside a labelled field without a field of its own drops by the lane", () => {
-      const col = body(shell, '> :is(.col, [class*="col-"]):not(.form-floating):not(:has(> .form-floating, > * > .form-floating, .stepper-float-label)) {');
+      const col = body(shell, '> :is(.col, [class*="col-"]):not(.form-floating):not(:has(> .form-floating, > * > .form-floating, .stepper-float-label > .stepper-float-label__text)) {');
 
       expect(col).toMatch(/margin-top: \$field-label-offset;/);
       expect(shell).toContain('.row:has(> :is(.col, [class*="col-"]) > .form-floating > label:not(.no-float-label))');
@@ -135,7 +135,7 @@ describe("label above the box, modern shell (#84400)", () => {
    });
 
    it("a column that holds a .stepper-float-label (its own lane) is not dropped a second time", () => {
-      expect(shell).toContain(", .stepper-float-label)) {");
+      expect(shell).toContain(", .stepper-float-label > .stepper-float-label__text)) {");
    });
 
    it("classic: the label rule keeps the base's descendant combinator (label at any depth)", () => {
@@ -154,7 +154,7 @@ describe("label above the box, modern shell (#84400)", () => {
    });
 
    it("Project Forward's own label stands in the lane above its stepper, like the other labels", () => {
-      const rule = body(shell, ".stepper-float-label {");
+      const rule = body(shell, ".stepper-float-label:has(> .stepper-float-label__text) {");
 
       expect(rule).toMatch(/margin-top: \$field-label-offset;/);
       expect(body(rule, ".stepper-float-label__text {")).toMatch(/top: -\$field-label-offset;/);
