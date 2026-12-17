@@ -281,8 +281,10 @@ How it works (Feature #80673):
       collapse half is identified by its chevron.
     - The status-bar Layout switcher keeps the selected fill: accepted: the selected option is bold and
       announced as selected.
-    - Dark attached button and number-stepper divider, hover and pressed: 2.90 against its fill:
-      accepted: transient states; the edge against the dialog stays 3.64, and focus adds the ring.
+    - Dark attached button and number-stepper divider, hover and pressed: 2.90 against its fill;
+      on a subtle surface's hover (the binding editor's Format tab) 2.60, light 2.97: accepted:
+      transient states; the outer edge stays 3:1 or better (3.64 on a dialog, 3.30 on the subtle
+      surface), and focus adds the ring.
     - PR19's rows, unchanged.
 - **Authored and third-party surfaces stay as designed for white:** CKEditor editing areas (email
   messages and annotations) and data source brand logos, which sit on a white circle in both shells.
