@@ -19,12 +19,18 @@ package inetsoft.web.portal;
 
 import inetsoft.sree.PropertiesEngine;
 import inetsoft.sree.SreeEnv;
+import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.portal.CustomTheme;
+import inetsoft.sree.security.Organization;
+import inetsoft.sree.security.OrganizationManager;
 import inetsoft.sree.UserEnv;
+import inetsoft.uql.XPrincipal;
+import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 
 import java.security.Principal;
+import java.util.List;
 
 /**
  * Resolves whether the portal and composer shell (navigation, panels, dialogs, lists, forms) is
@@ -41,6 +47,10 @@ import java.security.Principal;
  *    <li>The user's preference ({@link #USER_PREFERENCE}, {@code light} or {@code dark}).</li>
  *    <li>The {@link #PROPERTY} property, organization scoped with a fallback to the site value.</li>
  * </ol>
+ *
+ * <p>The server pages outside the portal (signup, restricted, error) follow the same order for a
+ * known user and the login page otherwise, and are light inside an embed or a frame. See
+ * {@link #isServerPageDark}.</p>
  *
  * <p>The property defaults to {@code false} and is not exposed in any UI until the portal and the
  * composer are both converted. With it off and no user preference stored, nothing changes: the
@@ -82,6 +92,12 @@ public final class ShellDarkMode {
 
    // embed pages, which always render light (see isEmbedUrl)
    private static final String EMBED_PATH = "/app/embed/";
+
+   private static final String FETCH_DESTINATION_HEADER = "Sec-Fetch-Dest";
+
+   // Sec-Fetch-Dest values of a page that loads inside another page
+   private static final List<String> FRAME_FETCH_DESTINATIONS =
+      List.of("iframe", "frame", "embed", "object", "fencedframe");
 
    private ShellDarkMode() {
    }
@@ -134,6 +150,109 @@ public final class ShellDarkMode {
 
       Boolean remembered = readCookie(request);
       return remembered != null ? remembered : isDefaultDark(orgId);
+   }
+
+   /**
+    * Resolves the shell mode for a server page outside the portal: signup, signup detail, restricted
+    * and error. A page known to be inside another page is always light. A known user gets the mode the
+    * portal would use; an unknown user, or the anonymous (guest) user, gets the mode of the login
+    * page, but only on a top-level navigation the browser declares. Without that header the page
+    * may be framed, so it is light: browsers send it only to secure origins, and old ones never.
+    * Nothing is written; in particular these pages never set the {@link #COOKIE} cookie.
+    *
+    * @param request            the page request.
+    * @param principal          the current user, or {@code null}.
+    * @param principalOrgId     the organization of {@code principal}, or {@code null} to use the
+    *                           site value. The thread's principal is never read.
+    * @param loginOrgId         the organization the login page would be served for, or
+    *                           {@code null} to use the site value (see {@link #getLoginPageOrgId}).
+    * @param customThemeApplied {@code true} when the page links a custom theme style sheet.
+    *
+    * @return {@code true} if the page is drawn dark.
+    */
+   public static boolean isServerPageDark(HttpServletRequest request, Principal principal,
+                                          String principalOrgId, String loginOrgId,
+                                          boolean customThemeApplied)
+   {
+      if(customThemeApplied || isEmbedOrFramed(request)) {
+         return false;
+      }
+
+      if(principal != null && !XPrincipal.isAnonymous(principal)) {
+         String preference = getUserPreference(principal);
+
+         if(DARK.equals(preference)) {
+            return true;
+         }
+
+         if(LIGHT.equals(preference)) {
+            return false;
+         }
+
+         return isDefaultDark(principalOrgId);
+      }
+
+      return isTopLevelNavigation(request) && isLoginDark(request, loginOrgId, false);
+   }
+
+   /**
+    * Determines whether a page is known to be shown inside another page: the request, or the
+    * request it was forwarded from, is an embed page, or the browser says it loads into a frame.
+    *
+    * @param request the page request.
+    *
+    * @return {@code true} if the page is embedded or framed. {@code false} is not proof that it is
+    *         not, because the browser may not send the header (see {@link #isTopLevelNavigation}).
+    */
+   public static boolean isEmbedOrFramed(HttpServletRequest request) {
+      String contextPath = request.getContextPath();
+      String forwardUri = (String) request.getAttribute(RequestDispatcher.FORWARD_REQUEST_URI);
+      String errorUri = (String) request.getAttribute(RequestDispatcher.ERROR_REQUEST_URI);
+
+      if(isEmbedUrl(request.getRequestURI(), contextPath) ||
+         isEmbedUrl(forwardUri, contextPath) || isEmbedUrl(errorUri, contextPath))
+      {
+         return true;
+      }
+
+      String destination = request.getHeader(FETCH_DESTINATION_HEADER);
+      return destination != null &&
+         FRAME_FETCH_DESTINATIONS.stream().anyMatch(destination::equalsIgnoreCase);
+   }
+
+   /**
+    * Determines whether the browser declares the request a top-level navigation.
+    *
+    * @param request the page request.
+    *
+    * @return {@code true} if it does, {@code false} if it declares something else or nothing.
+    */
+   public static boolean isTopLevelNavigation(HttpServletRequest request) {
+      return "document".equalsIgnoreCase(request.getHeader(FETCH_DESTINATION_HEADER));
+   }
+
+   /**
+    * Gets the organization the login page is served for, with the same lookup as the login page.
+    *
+    * @param request the page request.
+    *
+    * @return the organization ID, or {@code null} if the server is multi-tenant and the request
+    *         URL names no organization.
+    */
+   public static String getLoginPageOrgId(HttpServletRequest request) {
+      return SUtil.isMultiTenant() ? SUtil.getLoginOrganization(request) :
+         Organization.getDefaultOrganizationID();
+   }
+
+   /**
+    * Gets the current organization of a user, without reading the thread's principal.
+    *
+    * @param principal the user, or {@code null}.
+    *
+    * @return the organization ID, in lower case.
+    */
+   public static String getPrincipalOrgId(Principal principal) {
+      return OrganizationManager.getInstance().getCurrentOrgID(principal).toLowerCase();
    }
 
    /**
