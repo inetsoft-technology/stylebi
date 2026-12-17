@@ -187,7 +187,7 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          {
             id: () => "chart rich-title",
             label: () => "_#(js:Rich Title)...",
-            icon: () => "fa fa-font",
+            icon: () => "text-size-icon",
             enabled: () => true,
             visible: () => this.chartRichTitleVisible()
          }
@@ -288,7 +288,7 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          {
             id: () => "chart ungroup",
             label: () => "_#(js:Ungroup Items)",
-            icon: () => "fa fa-object-ungroup",
+            icon: () => "ungrouping-icon",
             enabled: () => true,
             visible: () => this.ungroupFieldsVisible && !this.isPopComponent() &&
                !this.mobileDevice &&

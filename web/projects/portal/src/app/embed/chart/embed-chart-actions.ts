@@ -141,7 +141,7 @@ export class EmbedChartActions extends ChartActions {
          {
             id: () => "chart ungroup",
             label: () => "_#(js:Ungroup Items)",
-            icon: () => "fa fa-object-ungroup",
+            icon: () => "ungrouping-icon",
             enabled: () => true,
             visible: () => this.ungroupFieldsVisible && !this.isPopComponent() &&
                !this.mobileDevice &&

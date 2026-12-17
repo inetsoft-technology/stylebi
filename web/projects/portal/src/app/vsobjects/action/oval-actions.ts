@@ -63,7 +63,7 @@ export class OvalActions extends AbstractVSActions<VSOvalModel> {
          {
             id: () => "oval unlock",
             label: () => "_#(js:Unlock)",
-            icon: () => "fa fa-unlock",
+            icon: () => "unlock-icon",
             enabled: () => true,
             visible: () => this.composer && this.model.locked &&
                this.model.containerType != "VSGroupContainer"
