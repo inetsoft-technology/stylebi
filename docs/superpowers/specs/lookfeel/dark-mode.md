@@ -214,19 +214,20 @@ How it works (Feature #80673):
   - tooltips and popovers are opaque raised surfaces; danger text uses its own dark role (the danger
     color is kept for borders and fills).
 - **Control edges** (PR19b, both shells): at rest, a field and a button attached to a field show an edge
-  of at least 3:1 (WCAG 1.4.11). The color is `--inet-shell-border-control`: `#888379` light (3.77 on
-  `#FFFFFF`, 3.28 on `#F1EFEA`) and `#7E7984` dark (3.64 on `#252428`, 3.30 on `#2D2B30`). Dividers,
-  panes and cards keep the divider tone. Dashboard content, themed pages, light classic, the embeds
-  and the composer's print and device layouts keep their earlier edges; dark classic follows the dark
-  shell.
+  of at least 3:1 (WCAG 1.4.11), apart from the exceptions listed below. The color is
+  `--inet-shell-border-control`: `#888379` light (3.77 on `#FFFFFF`, 3.28 on `#F1EFEA`) and `#7E7984`
+  dark (3.64 on `#252428`, 3.30 on `#2D2B30`). Dividers, panes and cards keep the divider tone.
+  Dashboard content, themed pages, light classic, the embeds and the composer's print and device
+  layouts keep their earlier edges; dark classic follows the dark shell.
   - **What moves:** inputs, selects, color triggers and their add-ons, switch tracks, the calendar's
     month and year select, the Calculation inputs, the Select Worksheet trigger, the worksheet column
     header's rename input, the Text layout spacing input, the shelf-tile swatch rings and the framed
     palette's swatch hairline. In light, the CKEditor editing area takes the edge too. Its toolbar
     frame and other lines take the divider `#D9D5CC` (1.46), accepted: the editor's lines take the
     palette divider; the area carries the 3:1 edge.
-  - **What doesn't, though under 3:1** (computed, not measured): the f(x) value-type toggle, the shelf
-    tiles and their icon buttons, the presenter "..." button, the color pane's scope, assign and icon
+  - **What doesn't, though under 3:1** (ratios computed from the tokens): the f(x) value-type toggle, the
+    shelf tiles and their icon buttons, the Text row's layout designer button, the presenter "..."
+    button, the shape, line, texture and size pickers' buttons, the color pane's scope, assign and icon
     buttons, the chart toolbar's button group, the search list box (dark only) and the parameter page's
     multi-select list.
   - **Private tokens,** declared only in `inet-shell-state-tokens` (`_variables.scss`), so a themed
@@ -245,15 +246,19 @@ How it works (Feature #80673):
 
     The dark-marked combo box list has two pins of its own for `--inet-input-border-color` only; the
     content rule already resets its private tokens.
+
+    Most fields read `--inet-input-border-color`, which the shell points at the control color. Each scope
+    above also gives that token its earlier value, so a new scope needs both.
   - **Rule for a reader that moves:** it keeps its earlier selector and reads
-    `var(--inet-control-edge-color, <its earlier expression>)`. Where the token is off it draws exactly
-    what it drew before, and its focus, open and invalid rules still win.
+    `var(--inet-control-edge-color, <its earlier expression>)` (or `-on-fill` or `-inner` in its place,
+    with the same fallback). Where the token is off it draws exactly what it drew before, and its focus,
+    open and invalid rules still win.
   - **Attached buttons:** only a secondary or default button attached to a field takes the edge, at
     rest, hover, press and focus. The field-group rule in `_bootstrap-override.scss` sets a private
     hook, `--inet-field-button-edge`, which only those two buttons' own rules read. Detached buttons
     (the Email browse "...", the border popup's Default, Cancel, the f(x) and sort buttons) keep the
     button edge by design.
-  - **The attached buttons at `00e9475605`:** 33 buttons in 27 groups, in 17 templates. The hook covers
+  - **The attached buttons at `24b3633f97`:** 33 buttons in 27 groups, in 17 templates. The hook covers
     every shape:
     - the field and the button are both direct children of the group (22): `data-input-pane` (4),
       `viewsheet-options-pane` (2), `action-accordion` (4), `task-action-pane` (2),
