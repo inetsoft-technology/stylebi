@@ -35,6 +35,7 @@ import { RangeSliderGeneralPane } from "./range-slider-general-pane.component";
 import { EnterSubmitDirective } from "../../widget/directive/enter-submit.directive";
 
 import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 const CHECK_TRAP_URI: string = "../api/composer/vs/range-slider-property-dialog-model/checkTrap/";
 
@@ -58,6 +59,11 @@ const CHECK_TRAP_URI: string = "../api/composer/vs/range-slider-property-dialog-
 ]
 })
 export class RangeSliderPropertyDialog extends PropertyDialog implements OnInit {
+   // org-level modern switch: with it off the dialog keeps the main footer order
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: RangeSliderPropertyDialogModel;
    @Input() scriptTreeModel: ScriptPaneTreeModel;
    @Input() advancedPaneOnly: boolean = false;

@@ -22,6 +22,7 @@ import { FormsModule } from "@angular/forms";
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
 
 import { NumberStepperComponent } from "../../../widget/number-stepper/number-stepper.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 @Component({
     selector: "insert-row-col-dialog",
     templateUrl: "insert-row-col-dialog.component.html",
@@ -30,6 +31,11 @@ import { NumberStepperComponent } from "../../../widget/number-stepper/number-st
 })
 
 export class InsertRowColDialog {
+   // org-level modern switch: with it off the dialog keeps the main footer order
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() helpLinkKey: string = "FreehandTableVS";
    public insertRadio: string = "true";
    public insertBefore: string = "true";

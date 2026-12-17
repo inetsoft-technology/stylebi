@@ -44,6 +44,7 @@ import { RichTitleHighlightPane } from "./rich-title-highlight-pane.component";
 import { RichTitleRowPane } from "./rich-title-row-pane.component";
 import { RichTitleRunPane } from "./rich-title-run-pane.component";
 import { RichTitleTitlePane } from "./rich-title-title-pane.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 const PREVIEW_URI = "../api/composer/vs/rich-title/preview/";
 const TONES_URI = "../api/composer/vs/rich-title/tones";
@@ -71,6 +72,11 @@ export type RichTitleSelection =
    ]
 })
 export class RichTitleDialog implements OnInit, OnDestroy {
+   // org-level modern switch: with it off the dialog keeps the main footer order
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() draft: RichTitleDraft;
    @Input() rich: boolean = false;
    @Input() scriptSetsTitle: boolean = false;

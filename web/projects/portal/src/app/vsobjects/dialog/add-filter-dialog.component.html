@@ -29,6 +29,11 @@
   </div>
 }
 <div class="modal-footer">
-  <button type="button" class="btn btn-default" data-dismiss="modal" (click)="close()">_#(Cancel)</button>
-  <button defaultFocus type="button" class="btn btn-primary" (click)="ok()" #okButton>_#(OK)</button>
+  @if (vizShell) {
+    <button defaultFocus type="button" class="btn btn-primary" (click)="ok()" #okButton>_#(OK)</button>
+    <button type="button" class="btn btn-default" data-dismiss="modal" (click)="close()">_#(Cancel)</button>
+  } @else {
+    <button type="button" class="btn btn-default" data-dismiss="modal" (click)="close()">_#(Cancel)</button>
+    <button defaultFocus type="button" class="btn btn-primary" (click)="ok()" #okButton>_#(OK)</button>
+  }
 </div>

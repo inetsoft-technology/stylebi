@@ -74,6 +74,11 @@ const GET_REPOSITORY_TREE_URI: string = "../api/composer/vs/hyperlink-dialog-mod
     imports: [ModalHeaderComponent, EnterSubmitDirective, FormsModule, ExpressionEditor, FixedDropdownDirective, NgbDropdown, NgbDropdownToggle, NgbDropdownMenu, RepositoryTreeComponent, LargeFormFieldComponent, GenericSelectableList, ApplyButtonComponent, InputParameterDialog, CustomSelectComponent]
 })
 export class HyperlinkDialog implements OnInit {
+   // org-level modern switch: with it off the dialog keeps the main footer order
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() objectName: string;
    @Input() runtimeId: string;
    @Input() isVSContext = true;

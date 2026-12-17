@@ -40,11 +40,21 @@
     _#(Clear Date Comparison)
   </button>
   <div class="spacer"></div>
-  <apply-button (onApply)="apply($event)" [disabled]="!isValid()"></apply-button>
-  <button type="button" class="btn btn-default" data-dismiss="modal" (click)="close()">
-    _#(Cancel)
-  </button>
-  <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="!isValid()">
-    _#(OK)
-  </button>
+  @if (vizShell) {
+    <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="!isValid()">
+      _#(OK)
+    </button>
+    <button type="button" class="btn btn-default" data-dismiss="modal" (click)="close()">
+      _#(Cancel)
+    </button>
+    <apply-button (onApply)="apply($event)" [disabled]="!isValid()"></apply-button>
+  } @else {
+    <apply-button (onApply)="apply($event)" [disabled]="!isValid()"></apply-button>
+    <button type="button" class="btn btn-default" data-dismiss="modal" (click)="close()">
+      _#(Cancel)
+    </button>
+    <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="!isValid()">
+      _#(OK)
+    </button>
+  }
 </div>

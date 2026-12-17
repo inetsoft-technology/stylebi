@@ -34,6 +34,7 @@ import { TextEditor } from "./text-editor.component";
 import { EnterSubmitDirective } from "../../widget/directive/enter-submit.directive";
 import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.component";
 import { CustomSelectOption, CustomSelectComponent } from "../../widget/custom-select/custom-select.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 @Component({
     selector: "column-option-dialog",
@@ -50,6 +51,11 @@ import { CustomSelectOption, CustomSelectComponent } from "../../widget/custom-s
     ApplyButtonComponent, CustomSelectComponent]
 })
 export class ColumnOptionDialog {
+   // org-level modern switch: with it off the dialog keeps the main footer order
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    _model: ColumnOptionDialogModel;
    runtimeId: string;
    readonly inputsTypes: CustomSelectOption<string>[] = [

@@ -31,9 +31,17 @@
   </div>
 }
 <div class="modal-footer">
-  @if (supportApply) {
-    <apply-button (onApply)="apply($event)"></apply-button>
+  @if (vizShell) {
+    <button type="button" class="btn btn-primary" (click)="ok()" #okButton>_#(OK)</button>
+    <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancel()">_#(Cancel)</button>
+    @if (supportApply) {
+      <apply-button (onApply)="apply($event)"></apply-button>
+    }
+  } @else {
+    @if (supportApply) {
+      <apply-button (onApply)="apply($event)"></apply-button>
+    }
+    <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancel()">_#(Cancel)</button>
+    <button type="button" class="btn btn-primary" (click)="ok()" #okButton>_#(OK)</button>
   }
-  <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancel()">_#(Cancel)</button>
-  <button type="button" class="btn btn-primary" (click)="ok()" #okButton>_#(OK)</button>
 </div>

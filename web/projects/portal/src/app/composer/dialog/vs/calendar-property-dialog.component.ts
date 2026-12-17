@@ -40,6 +40,7 @@ import { NgbNav, NgbNavItem, NgbNavLink, NgbNavLinkBase, NgbNavContent, NgbNavOu
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
 
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 const CHECK_TRAP_URI: string = "../api/composer/vs/calendar-property-dialog-model/checkTrap/";
 const SINGLE_CALENDAR_MODE: number = 1;
@@ -68,6 +69,11 @@ const DEFAULT_HEIGHT = 20;
 ]
 })
 export class CalendarPropertyDialog extends PropertyDialog implements OnInit {
+   // org-level modern switch: with it off the dialog keeps the main footer order
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: CalendarPropertyDialogModel;
    @Input() scriptTreeModel: ScriptPaneTreeModel;
    @Output() onApply = new EventEmitter<{collapse: boolean, result: any}>();

@@ -34,6 +34,7 @@ import { NgbNav, NgbNavItem, NgbNavLink, NgbNavLinkBase, NgbNavContent, NgbNavOu
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
 
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 const CHECK_TRAP_URI: string = "../api/composer/vs/radiobutton-property-dialog-model/checkTrap/";
 
@@ -56,6 +57,11 @@ const CHECK_TRAP_URI: string = "../api/composer/vs/radiobutton-property-dialog-m
 ]
 })
 export class RadioButtonPropertyDialog extends PropertyDialog {
+   // org-level modern switch: with it off the dialog keeps the main footer order
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: RadioButtonPropertyDialogModel;
    @Input() scriptTreeModel: ScriptPaneTreeModel;
    form: UntypedFormGroup;

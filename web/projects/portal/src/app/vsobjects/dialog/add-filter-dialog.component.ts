@@ -38,6 +38,11 @@ import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.com
 ]
 })
 export class AddFilterDialog {
+   // org-level modern switch: with it off the dialog keeps the main footer order
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: TreeNodeModel;
    @Input() grayedOutFields: DataRef[];
    @Output() onCommit = new EventEmitter<TreeNodeModel[]>();

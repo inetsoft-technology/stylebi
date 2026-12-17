@@ -47,6 +47,7 @@ import { ApplyButtonComponent } from "../../widget/slide-out/apply-button.compon
 import { EnterSubmitDirective } from "../../widget/directive/enter-submit.directive";
 
 import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 const CHECK_CONDITION_TRAP_URI = "../api/composer/viewsheet/check-condition-trap/";
 
@@ -60,6 +61,11 @@ const CHECK_CONDITION_TRAP_URI = "../api/composer/viewsheet/check-condition-trap
     imports: [ModalHeaderComponent, EnterSubmitDirective, ConditionPane, ApplyButtonComponent]
 })
 export class VSConditionDialog extends BaseResizeableDialogComponent implements OnInit, AfterViewInit {
+   // org-level modern switch: with it off the dialog keeps the main footer order
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() highlightModel: VSConditionDialogModel;
    @Input() model: VSConditionDialogModel;
    @Input() nonSupportBrowseFields: string[];

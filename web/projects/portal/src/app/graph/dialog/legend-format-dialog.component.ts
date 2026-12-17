@@ -26,6 +26,7 @@ import { LegendFormatGeneralPane } from "./legend-format-general-pane.component"
 import { NgbNav, NgbNavItem, NgbNavLink, NgbNavLinkBase, NgbNavContent, NgbNavOutlet } from "@ng-bootstrap/ng-bootstrap";
 
 import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 @Component({
     selector: "legend-format-dialog",
@@ -45,6 +46,11 @@ import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.com
 ]
 })
 export class LegendFormatDialog implements OnInit {
+   // org-level modern switch: with it off the dialog keeps the main footer order
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: LegendFormatDialogModel;
    @Input() variableValues: string[] = [];
    @Input() vsId: string = null;

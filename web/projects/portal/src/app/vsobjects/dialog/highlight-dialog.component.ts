@@ -38,6 +38,7 @@ import { ApplyButtonComponent } from "../../widget/slide-out/apply-button.compon
 import { HighlightPane } from "../../widget/highlight/highlight-pane.component";
 
 import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 const CHECK_TRAP_REST_URI: string = "../api/composer/viewsheet/check-highlight-dialog-trap/";
 
@@ -47,6 +48,11 @@ const CHECK_TRAP_REST_URI: string = "../api/composer/viewsheet/check-highlight-d
     imports: [ModalHeaderComponent, HighlightPane, ApplyButtonComponent, VSConditionDialog]
 })
 export class HighlightDialog extends AbstractHighlight implements OnInit {
+   // org-level modern switch: with it off the dialog keeps the main footer order
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() runtimeId: string;
    @Input() assemblyName: string;
    @Input() variableValues: string[];
