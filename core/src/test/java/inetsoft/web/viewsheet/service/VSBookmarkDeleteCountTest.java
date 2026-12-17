@@ -165,8 +165,9 @@ class VSBookmarkDeleteCountTest {
       assertEquals(1, count(AnnotationFilterOption.NOT_ACCESSED, DATE).getCount());
    }
 
-   // H1g: the midnight is the parse in the server zone; changing the zone moves it (the parse of
-   // the same date after the default zone changed is the one the endpoint uses)
+   // H1g: the boundary is the midnight from Tool.parseDate, the same parse the endpoint uses. This
+   // does not prove the zone matters: CoreTool caches the zone at class load, so setDefault does not
+   // move the parse; it checks the strict boundary rows against the parse of the date.
    @Test
    void h1gBoundaryFollowsTheServerParseOfTheDate() throws Exception {
       TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"));

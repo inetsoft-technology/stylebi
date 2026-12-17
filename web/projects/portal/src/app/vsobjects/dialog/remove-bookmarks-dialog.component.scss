@@ -61,7 +61,7 @@
 // date frame, the count line, a destructive Delete. Classic keeps the rules above.
 // ---------------------------------------------------------------------------------------------------
 :host-context(.viz-shell) .remove-bookmarks-body {
-  padding: 16px var(--inet-space-6, 16px) 11.61px; // 14px less the 2.39px the measured build was over 213
+  padding: 16px var(--inet-space-6, 16px) 14px;
 
   .remove-bookmarks-fields {
     display: flex;
@@ -160,12 +160,22 @@
   // the date picker is drawn over the dialog: the dialog grows so Cancel stays visible (picker 295px
   // plus the 6px gap, less the room the count line and the bottom padding already have)
   &.remove-bookmarks-body--picker {
-    padding-bottom: calc(11.61px + 298px);
+    padding-bottom: calc(14px + 298px);
   }
 }
 
 :host-context(.viz-shell) .remove-bookmarks-modern .modal-footer .btn.remove-bookmarks-delete {
-  color: #fff;
+  // same box as the neighbouring .btn-primary / .btn-default (modern sizing): 30px high
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--inet-control-height-md);
+  padding: 0 var(--inet-space-5);
+  border-radius: var(--inet-radius-md);
+  font-size: var(--inet-font-size-base);
+  font-weight: 500;
+  line-height: 1;
+    color: #fff;
   background-color: var(--inet-danger-hover-bg-color);
   border: 1px solid var(--inet-danger-hover-bg-color);
 
