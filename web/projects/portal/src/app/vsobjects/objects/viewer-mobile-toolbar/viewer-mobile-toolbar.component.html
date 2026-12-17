@@ -77,7 +77,7 @@
       <span class="visually-hidden">_#(Show Menu)</span>
     </button>
     <ng-template #mobileSandwichDropdown>
-      <div class="dropdown-pane mobile-dropdown" role="menu">
+      <div class="dropdown-pane mobile-dropdown viewer-mobile-menu" role="menu">
         @for (group of actions.menuActions; track $index) {
           @if (group.visible) {
             @if (actions.requiresMenuSeparator(group) && group.visible) {
