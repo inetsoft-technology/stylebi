@@ -108,4 +108,3 @@ class TextHighlightUnsetVariableTest {
       assertEquals(XSchema.INTEGER, type);
    }
 }
-

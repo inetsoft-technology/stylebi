@@ -284,4 +284,3 @@ class AssetWSDependencyTransformerRichTitleTest {
       }
    }
 }
-

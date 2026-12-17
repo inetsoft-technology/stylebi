@@ -92,7 +92,7 @@ import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.Mockito.*;
 
 /**
- * Feature #83691: every export draws a modern-marked chart's rich title. The title text box
+ * Every export draws a modern-marked chart's rich title. The title text box
  * keeps drawing the lane chrome with empty text, and the rich title is drawn over the lane's
  * content box as an image. Runs the real {@code export(...)} with a PDF exporter that only
  * captures the title writes; the chart body is not painted (that needs batik, which core lacks).

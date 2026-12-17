@@ -215,7 +215,7 @@ class ChartPropertyDialogRichTitleTest {
       assertTrue(badge.isShowStateWord());
    }
 
-   // pattern A of the slice 3 gallery, its delta badge holding the seeded pair
+   // pattern A of gallery-s3.xml, its delta badge holding the seeded pair
    private static RichTitle ruledPattern() throws Exception {
       RichTitle rt = RichTitleFixtures.pattern("gallery-s3.xml", "A");
       BadgeRun badge = (BadgeRun) rt.getRuns().get(3);

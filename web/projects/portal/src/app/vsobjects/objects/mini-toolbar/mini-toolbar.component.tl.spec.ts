@@ -1178,7 +1178,7 @@ describe("MiniToolbar rendered - rich title lane strip", () => {
       });
    }
 
-   // the epic's state marker on a rich lane: icons only, at the lane's right inset
+   // the state marker on a rich lane: icons only, at the lane's right inset
    const ownState = { id: "states", icon: "filter-active-icon", tooltip: "Brush: Region = North",
       states: [{ kind: "brush", text: "Region = North", scope: "dashboard", own: true }] };
    const dateComparison = { id: "date-comparison", icon: "calendar-double-icon", tooltip: "t",
