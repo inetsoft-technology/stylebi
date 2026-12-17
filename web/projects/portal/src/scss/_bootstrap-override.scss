@@ -264,8 +264,9 @@ body.viz-shell {
 
   // a column beside a labelled field that has no field of its own on top (a checkbox, a select without
   // a label, a button) drops by the lane so it lines up with the boxes, not with the labels
-  .row:has(> [class*="col"] > .form-floating > label:not(.no-float-label)):not(#{$plain-label-host} *)
-    > [class*="col"]:not(:has(> .form-floating, > * > .form-floating)) {
+  // (a column that is itself the field, .col.form-floating, has its own lane and is left alone)
+  .row:has(> :is(.col, [class*="col-"]) > .form-floating > label:not(.no-float-label)):not(#{$plain-label-host} *)
+    > :is(.col, [class*="col-"]):not(.form-floating):not(:has(> .form-floating, > * > .form-floating)) {
     margin-top: $field-label-offset;
   }
 
