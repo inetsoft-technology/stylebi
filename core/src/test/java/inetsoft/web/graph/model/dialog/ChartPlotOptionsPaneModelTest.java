@@ -465,14 +465,15 @@ class ChartPlotOptionsPaneModelTest {
    }
 
    @Test
-   void treeLayout_defaultsToTopBottom() {
+   void treeLayout_defaultsToAuto() {
       ChartPlotOptionsPaneModel model = modelFor(GraphTypes.CHART_TREE);
-      assertEquals(PlotDescriptor.TREE_LAYOUT_TOP_BOTTOM, model.getTreeLayout());
+      assertEquals(PlotDescriptor.TREE_LAYOUT_AUTO, model.getTreeLayout());
    }
 
    @Test
    void treeLayout_roundTripsThroughDescriptor() {
       String[] values = {
+         PlotDescriptor.TREE_LAYOUT_AUTO,
          PlotDescriptor.TREE_LAYOUT_TOP_BOTTOM,
          PlotDescriptor.TREE_LAYOUT_BOTTOM_TOP,
          PlotDescriptor.TREE_LAYOUT_LEFT_RIGHT,
@@ -493,6 +494,22 @@ class ChartPlotOptionsPaneModelTest {
          assertEquals(value, target.getTreeLayout(),
             "updateChartPlotOptionsPaneModel should write the model value back");
       }
+   }
+
+   @Test
+   void treeLayout_missingValueKeepsTheDescriptorChoice() {
+      VSChartInfo info = new VSChartInfo();
+      info.setChartType(GraphTypes.CHART_TREE);
+      ChartPlotOptionsPaneModel model = new ChartPlotOptionsPaneModel(info, new PlotDescriptor());
+      model.setTreeLayout(null);
+
+      PlotDescriptor target = new PlotDescriptor();
+      model.updateChartPlotOptionsPaneModel(info, target);
+      assertEquals(PlotDescriptor.TREE_LAYOUT_AUTO, target.getTreeLayout());
+
+      target.setTreeLayout(PlotDescriptor.TREE_LAYOUT_LEFT_RIGHT);
+      model.updateChartPlotOptionsPaneModel(info, target);
+      assertEquals(PlotDescriptor.TREE_LAYOUT_LEFT_RIGHT, target.getTreeLayout());
    }
 
    private ChartPlotOptionsPaneModel roundTripDialog(VSChartInfo info, PlotDescriptor plotDesc) {

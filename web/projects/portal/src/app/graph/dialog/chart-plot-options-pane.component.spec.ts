@@ -18,6 +18,7 @@
 import { NO_ERRORS_SCHEMA } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { FormsModule, ReactiveFormsModule, UntypedFormGroup } from "@angular/forms";
+import { CustomSelectComponent } from "../../widget/custom-select/custom-select.component";
 import { NumberStepperComponent } from "../../widget/number-stepper/number-stepper.component";
 import { ChartPlotOptionsPaneModel } from "../model/dialog/chart-plot-options-pane-model";
 import { ChartPlotOptionsPaneComponent } from "./chart-plot-options-pane.component";
@@ -77,5 +78,38 @@ describe("ChartPlotOptionsPaneComponent corner radius label", () => {
       const fixture = render(cornerModel(false, 0.8));
 
       expect(fixture.nativeElement.textContent).toContain("_#(viewer.viewsheet.chart.barCornerRadius.rangeWarning)");
+   });
+});
+
+describe("ChartPlotOptionsPaneComponent tree layout direction", () => {
+   beforeEach(() => {
+      TestBed.configureTestingModule({ imports: [ChartPlotOptionsPaneComponent] });
+      TestBed.overrideComponent(ChartPlotOptionsPaneComponent, {
+         set: { imports: [FormsModule, ReactiveFormsModule, NumberStepperComponent, CustomSelectComponent], schemas: [NO_ERRORS_SCHEMA] }
+      });
+   });
+
+   it("offers Auto first, followed by the four explicit directions", () => {
+      const fixture = render(cornerModel(false));
+
+      expect(fixture.componentInstance.treeLayoutOptions.map(o => o.value))
+         .toEqual(["AUTO", "TOP_BOTTOM", "BOTTOM_TOP", "LEFT_RIGHT", "RIGHT_LEFT"]);
+      expect(fixture.componentInstance.treeLayoutOptions[0].label).toBe("_#(Auto)");
+   });
+
+   it("shows the direction field only for a tree and passes the options to it", async () => {
+      const hidden = render(cornerModel(false));
+      expect(hidden.nativeElement.querySelector("custom-select.tree-layout")).toBeNull();
+
+      const model = cornerModel(false);
+      model.treeLayoutVisible = true;
+      model.treeLayout = "AUTO";
+      const shown = render(model);
+      await shown.whenStable();
+      shown.detectChanges();
+      expect(shown.nativeElement.querySelector("custom-select.tree-layout")).not.toBeNull();
+      expect(shown.nativeElement.querySelector("custom-select.tree-layout").textContent)
+         .toContain("_#(Auto)");
+      expect(model.treeLayout).toBe("AUTO");
    });
 });

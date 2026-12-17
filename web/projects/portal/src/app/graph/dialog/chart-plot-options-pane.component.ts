@@ -37,6 +37,7 @@ export class ChartPlotOptionsPaneComponent implements OnInit {
    alphaInvalid: boolean = false;
    contourEdgeAlphaInvalid: boolean = false;
    readonly treeLayoutOptions: CustomSelectOption<string>[] = [
+      { value: "AUTO", label: "_#(Auto)" },
       { value: "TOP_BOTTOM", label: "_#(Top to Bottom)" },
       { value: "BOTTOM_TOP", label: "_#(Bottom to Top)" },
       { value: "LEFT_RIGHT", label: "_#(Left to Right)" },

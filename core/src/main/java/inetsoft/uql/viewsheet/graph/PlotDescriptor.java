@@ -49,7 +49,12 @@ import java.util.*;
  * @author InetSoft Technology Corp.
  */
 public class PlotDescriptor implements AssetObject, ContentObject {
-   /** Tree chart layout direction values for {@link #setTreeLayout(String)}. */
+   /**
+    * Tree chart layout direction values for {@link #setTreeLayout(String)}. AUTO (the default)
+    * lets the chart pick the orientation with less overflow when the plot is too small for
+    * the vertical layout.
+    */
+   public static final String TREE_LAYOUT_AUTO = "AUTO";
    public static final String TREE_LAYOUT_TOP_BOTTOM = "TOP_BOTTOM";
    public static final String TREE_LAYOUT_BOTTOM_TOP = "BOTTOM_TOP";
    public static final String TREE_LAYOUT_LEFT_RIGHT = "LEFT_RIGHT";
@@ -640,7 +645,8 @@ public class PlotDescriptor implements AssetObject, ContentObject {
    }
 
    /**
-    * Get the tree chart layout direction. One of {@link #TREE_LAYOUT_TOP_BOTTOM},
+    * Get the tree chart layout direction. One of {@link #TREE_LAYOUT_AUTO},
+    * {@link #TREE_LAYOUT_TOP_BOTTOM},
     * {@link #TREE_LAYOUT_BOTTOM_TOP}, {@link #TREE_LAYOUT_LEFT_RIGHT},
     * {@link #TREE_LAYOUT_RIGHT_LEFT}. Only meaningful for CHART_TREE.
     */
@@ -649,12 +655,14 @@ public class PlotDescriptor implements AssetObject, ContentObject {
    }
 
    /**
-    * Set the tree chart layout direction. Unknown values fall back to
+    * Set the tree chart layout direction. Unknown values (and null) fall back to
     * {@link #TREE_LAYOUT_TOP_BOTTOM} so callers (REST clients, hand-edited
-    * XML) can't inject arbitrary strings into the serialized form.
+    * XML) can't inject arbitrary strings into the serialized form, and a bogus
+    * value never turns into {@link #TREE_LAYOUT_AUTO}.
     */
    public void setTreeLayout(String treeLayout) {
-      if(TREE_LAYOUT_BOTTOM_TOP.equals(treeLayout) ||
+      if(TREE_LAYOUT_AUTO.equals(treeLayout) ||
+         TREE_LAYOUT_BOTTOM_TOP.equals(treeLayout) ||
          TREE_LAYOUT_LEFT_RIGHT.equals(treeLayout) ||
          TREE_LAYOUT_RIGHT_LEFT.equals(treeLayout))
       {
@@ -1752,7 +1760,9 @@ public class PlotDescriptor implements AssetObject, ContentObject {
       writer.print(" fillGapWithDash=\"" + fillGapWithDash + "\" ");
       writer.print(" smoothLines=\"" + smoothLines + "\" ");
 
-      if(!TREE_LAYOUT_TOP_BOTTOM.equals(treeLayout)) {
+      // AUTO is the default (an absent attribute reads as AUTO), so only an explicit
+      // choice, including TOP_BOTTOM, is written
+      if(!TREE_LAYOUT_AUTO.equals(treeLayout)) {
          writer.print(" treeLayout=\"" + treeLayout + "\" ");
       }
 
@@ -2067,7 +2077,7 @@ public class PlotDescriptor implements AssetObject, ContentObject {
    // Default false so saved viewsheets without the smoothLines XML attribute keep their original
    // straight-line look. New area charts get smooth=true via the chart-type chooser/wizard hook.
    private boolean smoothLines = false;
-   private String treeLayout = TREE_LAYOUT_TOP_BOTTOM;
+   private String treeLayout = TREE_LAYOUT_AUTO;
    private CompositeTextFormat errorFormat;
    private double pieRatio = 0;
    private static final double DEFAULT_BAR_CORNER_RADIUS = 0;

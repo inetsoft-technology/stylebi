@@ -461,7 +461,7 @@ public class RelationCoord extends Coordinate {
       EGraph eg = vg != null ? vg.getEGraph() : null;
       return eg != null && eg.getElementCount() > 0
          && eg.getElement(0) instanceof RelationElement re
-         && re.isHorizontal();
+         && re.isResolvedHorizontal();
    }
 
    private static final int GAP = 4;

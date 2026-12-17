@@ -218,8 +218,11 @@ public class ChartPlotOptionsPaneModel implements Serializable {
 
       plotDesc.setSmoothLines(smoothLines);
       // applied for all chart types so the value survives a chart-type switch;
-      // GraphGenerator only reads it for CHART_TREE.
-      plotDesc.setTreeLayout(treeLayout);
+      // GraphGenerator only reads it for CHART_TREE. A payload without the value keeps the
+      // descriptor's (AUTO by default) instead of pinning an explicit top-to-bottom.
+      if(treeLayout != null) {
+         plotDesc.setTreeLayout(treeLayout);
+      }
       color = Tool.getColorFromHexString(backgroundColor);
       plotDesc.setBackground(color, false);
       color = Tool.getColorFromHexString(mapEmptyColor);
