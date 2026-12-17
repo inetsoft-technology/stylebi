@@ -18,57 +18,95 @@
 <modal-header [title]="'_#(Profile Dialog)'" (onCancel)="cancel()" [cshid]="'profile'">
 </modal-header>
 <div class="modal-body">
-  <div class="profile-content">
+  <div class="profile-content" [class.profile-modern]="vizShell">
     @if (tableData) {
       <div>
-        <div class="row shell-form-row--field">
-          @if (!showDetails) {
-            <div class="col-5">
-              <div class="shell-form-group form-floating">
+        @if (vizShell) {
+          <div class="profile-toolbar">
+            @if (!showDetails) {
+              <div class="profile-toolbar__group form-floating">
                 <custom-select [options]="groupBySelectOptions"
                            [ngModelOptions]="{standalone: true}"
                            [(ngModel)]="groupBy"
                            placeholder="_#(Group By)"></custom-select>
                 <label>_#(Group By)</label>
               </div>
+            }
+            <div class="profile-toolbar__options">
+              @if (!showDetails) {
+                <div class="form-check">
+                  <input class="form-check-input" type="checkbox" id="showValue" [(ngModel)]="showValue">
+                  <label class="form-check-label" for="showValue">_#(Show Value)</label>
+                </div>
+              }
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="showDetails" [(ngModel)]="showDetails">
+                <label class="form-check-label" for="showDetails">_#(Show Detail Records)</label>
+              </div>
             </div>
-          }
-          <div [class.col-8]="showDetails" [class.col-1]="!showDetails"></div>
-          @if (!showDetails) {
-            <div class="col-2 form-check">
-              <input class="form-check-input" type="checkbox" id="showValue" [(ngModel)]="showValue">
-              <label class="form-check-label" for="showValue">
-                <span>_#(Show Value)</span>
+            <button type="button" class="btn btn-default profile-export" (click)="exportTable()">
+              <i class="export-icon" aria-hidden="true"></i>_#(Export)
+            </button>
+          </div>
+        }
+        @if (!vizShell) {
+          <div class="row shell-form-row--field">
+            @if (!showDetails) {
+              <div class="col-5">
+                <div class="shell-form-group form-floating">
+                  <custom-select [options]="groupBySelectOptions"
+                             [ngModelOptions]="{standalone: true}"
+                             [(ngModel)]="groupBy"
+                             placeholder="_#(Group By)"></custom-select>
+                  <label>_#(Group By)</label>
+                </div>
+              </div>
+            }
+            <div [class.col-8]="showDetails" [class.col-1]="!showDetails"></div>
+            @if (!showDetails) {
+              <div class="col-2 form-check">
+                <input class="form-check-input" type="checkbox" id="showValue" [(ngModel)]="showValue">
+                <label class="form-check-label" for="showValue">
+                  <span>_#(Show Value)</span>
+                </label>
+              </div>
+            }
+            <div class="col-3 form-check">
+              <input class="form-check-input" type="checkbox" id="showDetails" [(ngModel)]="showDetails">
+              <label class="form-check-label" for="showDetails">
+                <span>_#(Show Detail Records)</span>
               </label>
             </div>
-          }
-          <div class="col-3 form-check">
-            <input class="form-check-input" type="checkbox" id="showDetails" [(ngModel)]="showDetails">
-            <label class="form-check-label" for="showDetails">
-              <span>_#(Show Detail Records)</span>
-            </label>
-          </div>
-          <div class="col-1 btn-toolbar">
-            <div class="btn-group">
-              <i role="button" class="btn export-icon" title="_#(Export)" (click)="exportTable()"></i>
+            <div class="col-1 btn-toolbar">
+              <div class="btn-group">
+                <i role="button" class="btn export-icon" title="_#(Export)" (click)="exportTable()"></i>
+              </div>
             </div>
           </div>
-        </div>
+        }
         @if (!showDetails) {
-          <div class="row shell-form-row--field">
-            <div class="col-12">
-              <div class="profile-banner bg-darken1">_#(Breakdown Chart)</div>
+          @if (vizShell) {
+            <div class="dlg-caption" id="profile-chart-caption">_#(Breakdown Chart)</div>
+          }
+          @else {
+            <div class="row shell-form-row--field">
+              <div class="col-12">
+                <div class="profile-banner bg-darken1">_#(Breakdown Chart)</div>
+              </div>
             </div>
-          </div>
+          }
         }
         @if (!showDetails) {
           <div class="row shell-form-row--field">
             <div class="col-12 profiling-chart">
-              <img [src]="chartUri" >
+              <img [src]="chartUri" [attr.alt]="vizShell ? '_#(Breakdown Chart)' : null">
             </div>
           </div>
         }
-        @if (showDetails) {
+        @if (showDetails && vizShell && tableData.length <= 1) {
+          <div class="dlg-reason profile-empty" role="status">_#(no records)</div>
+        }
+        @if (showDetails && !(vizShell && tableData.length <= 1)) {
           <div class="row shell-form-row--field">
             <div class="col-12 profiling-table">
               <div class="preview-table" [class.mobile]="mobileDevice" [style.maxWidth.px]="tableWidth + 16">
@@ -91,7 +129,14 @@
                               <div [title]="_cell.cellLabel">
                                 {{_cell.cellLabel}}
                                 <span class="preview-header-cell-button">
-                                  @if (sortEnabled) {
+                                  @if (sortEnabled && vizShell) {
+                                    <button type="button" class="profile-sort-btn"
+                                      title="_#(Sort)" aria-label="_#(Sort) {{_cell.cellLabel}}"
+                                      (click)="sortClicked(i)">
+                                      <i class="icon-size-small {{getSortLabel(i)}}-icon" aria-hidden="true"></i>
+                                    </button>
+                                  }
+                                  @else if (sortEnabled) {
                                     <i
                                       class="float-right btn-icon bg-white3 icon-size-small {{getSortLabel(i)}}-icon"
                                     title="_#(Sort)" (click)="sortClicked(i)"></i>
@@ -172,5 +217,10 @@
 </div>
 
 <div class="modal-footer">
-  <button defaultFocus type="button" class="btn btn-primary" (click)="cancel()">_#(OK)</button>
+  @if (vizShell) {
+    <button type="button" class="btn btn-primary" (click)="cancel()">_#(Close)</button>
+  }
+  @else {
+    <button defaultFocus type="button" class="btn btn-primary" (click)="cancel()">_#(OK)</button>
+  }
 </div>

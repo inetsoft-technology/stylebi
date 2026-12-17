@@ -17,6 +17,7 @@
  */
 
 import {
+  AfterViewInit,
   ChangeDetectorRef,
   Component,
   ElementRef,
@@ -64,7 +65,7 @@ interface GroupByFieldList {
     styleUrls: ["./profiling-dialog.component.scss"],
     imports: [ModalHeaderComponent, FormsModule, TouchScrollDirective, NgbTooltip, OutOfZoneDirective, DefaultFocusDirective, CustomSelectComponent]
 })
-export class ProfilingDialog implements OnInit {
+export class ProfilingDialog implements OnInit, AfterViewInit {
    @Input() objName: string;
    @Input() isViewsheet: boolean;
    @Output() onCommit: EventEmitter<any> = new EventEmitter<any>();
@@ -105,7 +106,8 @@ export class ProfilingDialog implements OnInit {
 
    constructor(private modelService: ModelService, private renderer: Renderer2,
                private changeRef: ChangeDetectorRef, @Inject(DOCUMENT) private document: Document,
-               private downloadService: DownloadService)
+               private downloadService: DownloadService,
+               private host: ElementRef<HTMLElement>)
    {
    }
 
@@ -162,6 +164,24 @@ export class ProfilingDialog implements OnInit {
       };
 
       this.reloadTable(event);
+   }
+
+   // Modern look (Modern visualization on).
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   ngAfterViewInit(): void {
+      if(!this.vizShell) {
+         return;
+      }
+
+      // Modern look: keyboard users start in the first control (the dialog only reads data).
+      setTimeout(() => {
+         const first = this.host.nativeElement.querySelector<HTMLElement>(
+            ".modal-body button:not([disabled]), .modal-body input:not([disabled])");
+         first?.focus();
+      });
    }
 
    ngOnInit(): void {

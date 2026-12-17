@@ -145,3 +145,101 @@
   vertical-align: middle;
   padding-left: 3px
 }
+
+// Modern look (Modern visualization on): the dialog follows the Export, Share and Schedule dialogs.
+// Captions (.dlg-caption, .dlg-reason) come from _bootstrap-override.scss; this lays out the option
+// row, the export button and the header sort buttons. Classic markup and rules above are untouched.
+:host-context(.viz-shell) .profile-content.profile-modern {
+  // the modal body already carries the dialog padding; the classic 30px inset put the content off the title edge
+  margin: 0;
+
+  .profile-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    margin-bottom: 16px;
+
+    &__group {
+      flex: 0 1 260px;
+      min-width: 180px;
+    }
+
+    &__options {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      margin-left: auto;
+
+      .form-check {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: var(--inet-control-height-md, 30px);
+        margin: 0;
+        padding: 0;
+
+        .form-check-input {
+          float: none;
+          margin: 0;
+        }
+
+        .form-check-label {
+          margin: 0;
+        }
+      }
+    }
+  }
+
+  .profile-export {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: var(--inet-control-height-md, 30px);
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+
+  .profiling-chart {
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+
+  .profile-empty {
+    margin: 0;
+    padding: 32px 0;
+    text-align: center;
+  }
+
+  // the table view is as tall as the chart view, so the dialog does not jump when the toggle flips
+  .preview-table-container {
+    height: min(50vh, 350px);
+  }
+
+  .profile-sort-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--inet-radius-sm, 4px);
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--inet-ui-neutral-hover-bg-color);
+    }
+
+    &:focus-visible {
+      outline: var(--inet-focus-ring-width, 2px) solid var(--inet-focus-ring-color);
+      outline-offset: 0;
+    }
+  }
+
+  .preview-table-container th:focus-within .sort-icon {
+    visibility: visible;
+  }
+}
