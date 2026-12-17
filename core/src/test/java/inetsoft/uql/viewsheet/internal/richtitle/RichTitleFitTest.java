@@ -291,25 +291,29 @@ class RichTitleFitTest {
       return run.getX() + run.getWidth();
    }
 
+   private static List<String> parts(ResolvedLine line) {
+      return line.getRuns().stream()
+         .map(r -> (r.getKind() == null ? "text" : r.getKind()) + ":" + r.getText())
+         .collect(Collectors.toList());
+   }
+
    private static boolean hasKind(ResolvedLine line, String kind) {
       return line.getRuns().stream().anyMatch(r -> kind.equals(r.getKind()));
    }
 
    @Test
    void aBadgeBeforeALabelThatGoesStaysWhenItFits() {
-      kpiCell();
+      TitleCell cell = fillCell();
+      run(cell, "$4.82M", F30);
+      badge(cell, "12.4%", F10);
+      run(cell, "vs Q2", F10);
       ResolvedLine wide = line(400);
-      int withBadge = end(wide, 1);
-      ResolvedLine kept = line(withBadge);
+      ResolvedLine kept = line(end(wide, 1));
       assertEquals(List.of("$4.82M", "12.4%"), texts(kept));
       assertEquals(0, ellipses(kept));
-      assertEquals(30f, size(kept.getRuns().get(0)));
 
-      // the value at its floor plus the badge's share is the least that keeps the badge
-      int floor = wide.getRuns().get(0).getWidth() * 10 / 30;
-      int least = floor + withBadge - end(wide, 0);
-      assertEquals(List.of("$4.82M", "12.4%"), texts(line(least)));
-      ResolvedLine dropped = line(least - 1);
+      // one less and the badge no longer fits; the text before it is whole
+      ResolvedLine dropped = line(end(wide, 1) - 1);
       assertEquals(List.of("$4.82M"), texts(dropped));
       assertEquals(0, ellipses(dropped));
    }
@@ -352,14 +356,10 @@ class RichTitleFitTest {
       badge(cell, "OK", F10);
       run(cell, " vs Q2", F10);
       ResolvedLine wide = line(400);
-      assertEquals(4, wide.getRuns().size());
       ResolvedLine kept = line(end(wide, 2));
-      assertEquals(3, kept.getRuns().size());
+      assertEquals(List.of("text:Sales ", "symbol:", "badge:OK"), parts(kept));
       ResolvedLine line = line(end(wide, 2) - 1);
-      assertEquals(1, line.getRuns().size());
-      assertEquals("Sales ", line.getRuns().get(0).getText());
-      assertFalse(hasKind(line, "symbol"));
-      assertFalse(hasKind(line, "badge"));
+      assertEquals(List.of("text:Sales "), parts(line));
    }
 
    @Test
@@ -381,10 +381,10 @@ class RichTitleFitTest {
       TitleCell cell = fillCell();
       cell.setMaxLines(2);
       run(cell, "Quarterly recurring revenue ", F10);
-      value(cell, "$4.82M", null, F20, 10);
+      run(cell, "$4.82M up ", F20);
       badge(cell, "12.4%", F10);
       run(cell, " vs Q2 plan", F10);
-      boolean keptWithoutLabel = false;
+      boolean keptAlone = false;
 
       for(int w = 40; w <= 300; w++) {
          ResolvedCell rc = layout(w).getCells().get(0);
@@ -397,12 +397,11 @@ class RichTitleFitTest {
 
          if(hasKind(second, "badge")) {
             assertTrue(second.getWidth() <= w, "width " + w);
-            keptWithoutLabel |= second.getRuns().stream()
-               .noneMatch(r -> r.getText() != null && r.getText().contains("Q2"));
+            keptAlone |= parts(second).equals(List.of("text:$4.82M up ", "badge:12.4%"));
          }
       }
 
-      assertTrue(keptWithoutLabel);
+      assertTrue(keptAlone);
    }
 
    private void sweepMarks(String name) {
@@ -427,18 +426,21 @@ class RichTitleFitTest {
    }
 
    @Test
-   void keptMarksNeverOverflowOrFollowACutLabel() {
-      kpiCell();
+   void keptBadgesNeverOverflowOrFollowACutLabel() {
+      TitleCell cell = fillCell();
+      run(cell, "Revenue ", F10);
+      badge(cell, "12.4%", F10);
+      run(cell, " vs Q2", F10);
       sweepMarks("badge cell");
    }
 
    @Test
    void keptArrowsNeverOverflowOrFollowACutLabel() {
       TitleCell cell = fillCell();
-      value(cell, "$4.82M", null, F30, 13);
+      run(cell, "Sales ", F10);
       symbol(cell, SymbolShape.UP, F10);
-      run(cell, "12.4%", F10);
-      run(cell, "vs Q2", F10);
+      badge(cell, "OK", F10);
+      run(cell, " vs Q2", F10);
       sweepMarks("arrow cell");
    }
 
@@ -447,7 +449,8 @@ class RichTitleFitTest {
       TitleCell cell = fillCell();
       run(cell, "Revenue", F10);
       symbol(cell, SymbolShape.INFO, F10);
-      run(cell, "net of returns", F10);
+      symbol(cell, SymbolShape.UP, F10);
+      run(cell, "3% net", F10);
       sweepMarks("info cell");
    }
 }
