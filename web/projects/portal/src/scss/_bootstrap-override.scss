@@ -1695,6 +1695,45 @@ $zoom-cue-gutter: 1.25rem;
   border-color: transparent;
 }
 
+/*
+ * Modern shell: underline tabs for dialog and slide-out tab bars (#84399).
+ * No box: a 2px accent line under the active label, muted inactive text, a neutral hover, on the
+ * one 1px hairline of .nav-tabs above. Scoped to .modal-body so it reaches the dialog bars
+ * (w-tabbed-dialog, Chart Properties slide-out, property dialogs) and not the page bars (Schedule
+ * editor, VPM, query grouping, Database Query's own query-tabs); :not(.tabs-bottom) keeps the
+ * composer and viewer bottom tabs on their own highlight system. The base rules above stay as they
+ * are, so Modern visualization off (body.viz-classic) keeps the main look. Tab height and font
+ * size are untouched; the focus ring is Bootstrap's box-shadow (the dark shell recolours it).
+ */
+.viz-shell .modal-body .nav-tabs:not(.tabs-bottom) {
+  .nav-link {
+    background-color: transparent;
+    border-width: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    margin-bottom: -1px;
+    color: var(--inet-text-muted-color);
+  }
+
+  .nav-link:not(.active):hover {
+    background-color: var(--inet-ui-neutral-hover-bg-color);
+    color: var(--inet-text-color);
+  }
+
+  .nav-item.show .nav-link,
+  .nav-link.active {
+    background-color: transparent;
+    color: var(--inet-text-color);
+    font-weight: 600;
+    border-bottom-color: var(--inet-nav-tabs-selected-border-color);
+  }
+
+  // a disabled tab shares the muted colour of an inactive one; dim it so it still reads disabled
+  .nav-link.disabled {
+    opacity: 0.5;
+  }
+}
+
 .nav-pills .nav-link.selected {
   background-color: var(--inet-shell-selected-bg-color);
   color: var(--inet-text-color);
