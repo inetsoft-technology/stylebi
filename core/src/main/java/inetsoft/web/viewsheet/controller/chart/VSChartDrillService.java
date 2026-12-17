@@ -90,6 +90,18 @@ public class VSChartDrillService extends VSChartControllerService<VSChartDrillEv
       return null;
    }
 
+   /**
+    * An axis drill only changes the level of a dimension in the binding of the drilled chart,
+    * it does not filter anything. The chart and the assemblies that depend on it are processed
+    * by execute(), so the other components of the viewsheet are not reset and sent again.
+    */
+   @Override
+   protected boolean isViewsheetRefreshNeeded(VSChartStateInfo chartState, int hint,
+                                              VSChartDrillEvent event)
+   {
+      return false;
+   }
+
    private int doDrill(@Payload VSChartDrillEvent event,
                        VSChartStateInfo chartState,
                        CommandDispatcher dispatcher, Principal principal)

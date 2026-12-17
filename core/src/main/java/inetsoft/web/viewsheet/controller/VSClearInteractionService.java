@@ -22,6 +22,7 @@ import inetsoft.cluster.*;
 import inetsoft.report.composition.ChangedAssemblyList;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.WorksheetEngine;
+import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.asset.internal.ConditionUtil;
@@ -31,6 +32,7 @@ import inetsoft.uql.viewsheet.internal.DataVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.DrillFilterInfo;
 import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
 import inetsoft.web.viewsheet.event.VSClearInteractionEvent;
+import inetsoft.web.viewsheet.handler.VSDrillHandler;
 import inetsoft.web.viewsheet.model.VSActiveStates;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
 import inetsoft.web.viewsheet.service.CoreLifecycleService;
@@ -38,6 +40,7 @@ import org.springframework.stereotype.Service;
 
 import java.security.Principal;
 import java.util.HashSet;
+import java.util.Optional;
 import java.util.Set;
 
 @Service
@@ -62,11 +65,33 @@ public class VSClearInteractionService {
          return null;
       }
 
-      if(clearDrillFilters(rvs)) {
-         final ChangedAssemblyList clist =
-            coreLifecycleService.createList(true, dispatcher, rvs, linkUri);
-         coreLifecycleService.refreshViewsheet(rvs, rvs.getID(), linkUri, dispatcher,
-                                               false, false, true, clist);
+      Cleared cleared = clearDrillFilters(rvs);
+
+      if(cleared.any) {
+         // clearing changes only the assemblies on the sources of the filters and levels it
+         // removed (the engine applies a drill filter by source), so only those are processed
+         Set<String> names = cleared.narrow ?
+            VSDrillHandler.getAssembliesOnSources(rvs.getViewsheet(), cleared.sources) :
+            Set.of();
+         Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
+
+         if(!names.isEmpty() && box.isPresent()) {
+            box.get().lockRead();
+
+            try {
+               coreLifecycleService.execute(rvs, names.iterator().next(), linkUri, names,
+                                            VSAssembly.INPUT_DATA_CHANGED, dispatcher);
+            }
+            finally {
+               box.get().unlockRead();
+            }
+         }
+         else {
+            final ChangedAssemblyList clist =
+               coreLifecycleService.createList(true, dispatcher, rvs, linkUri);
+            coreLifecycleService.refreshViewsheet(rvs, rvs.getID(), linkUri, dispatcher,
+                                                  false, false, true, clist);
+         }
       }
 
       return null;
@@ -81,9 +106,9 @@ public class VSClearInteractionService {
     * enabled chart and crosstab over the same source (see VSDrillHandler), and those carry no
     * filter, so they are restored too.
     *
-    * @return true if anything was cleared.
+    * @return what was cleared, and the sources it was on.
     */
-   private boolean clearDrillFilters(RuntimeViewsheet rvs) {
+   private Cleared clearDrillFilters(RuntimeViewsheet rvs) {
       Viewsheet vs = rvs.getViewsheet();
       Viewsheet original = rvs.getOriginalViewsheet();
       Set<String> sources = new HashSet<>();
@@ -96,7 +121,8 @@ public class VSClearInteractionService {
          }
       }
 
-      boolean cleared = false;
+      Cleared cleared = new Cleared();
+      cleared.sources.addAll(sources);
 
       for(Assembly assembly : vs.getAssemblies(true)) {
          if(!(assembly instanceof DrillFilterVSAssembly)) {
@@ -141,7 +167,7 @@ public class VSClearInteractionService {
 
             chart.getChartInfo().setDrillFilterInfo(new DrillFilterInfo());
             chart.getVSChartInfo().clearRuntime();
-            cleared = true;
+            cleared.add(assembly);
          }
          else if(assembly instanceof CrosstabVSAssembly) {
             CrosstabVSAssembly crosstab = (CrosstabVSAssembly) assembly;
@@ -158,11 +184,31 @@ public class VSClearInteractionService {
             }
 
             ((CrosstabVSAssemblyInfo) crosstab.getInfo()).setDrillFilterInfo(new DrillFilterInfo());
-            cleared = true;
+            cleared.add(assembly);
          }
       }
 
       return cleared;
+   }
+
+   /** What clearing the drill filters changed. */
+   private static final class Cleared {
+      void add(Assembly assembly) {
+         any = true;
+         String source = ConditionUtil.getAssemblySource(assembly);
+
+         // a component of an embedded viewsheet, or one without a source, can't be narrowed
+         if(source == null || ((VSAssembly) assembly).getAbsoluteName().indexOf('.') >= 0) {
+            narrow = false;
+         }
+         else {
+            sources.add(source);
+         }
+      }
+
+      boolean any;
+      boolean narrow = true;
+      final Set<String> sources = new HashSet<>();
    }
 
    /** Whether the component follows drills of others; same rule as VSDrillHandler. */

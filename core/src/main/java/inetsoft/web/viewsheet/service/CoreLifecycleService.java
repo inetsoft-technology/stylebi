@@ -2259,6 +2259,26 @@ public class CoreLifecycleService {
                        boolean refreshData, CommandDispatcher dispatcher)
       throws Exception
    {
+      execute(rvs, name, uri, null, hint, refreshData, dispatcher);
+   }
+
+   /**
+    * Process the change of several assemblies at once, then execute what they changed. For an
+    * event that knows every assembly it changed, so the rest of the viewsheet is left alone.
+    *
+    * @param names the top-level assemblies the event changed, including <tt>name</tt>.
+    */
+   public void execute(RuntimeViewsheet rvs, String name, String uri, Collection<String> names,
+                       int hint, CommandDispatcher dispatcher)
+      throws Exception
+   {
+      execute(rvs, name, uri, names, hint, true, dispatcher);
+   }
+
+   private void execute(RuntimeViewsheet rvs, String name, String uri, Collection<String> names,
+                        int hint, boolean refreshData, CommandDispatcher dispatcher)
+      throws Exception
+   {
       Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
 
       if(box.isEmpty()) {
@@ -2268,7 +2288,12 @@ public class CoreLifecycleService {
       ChangedAssemblyList clist = new ChangedAssemblyList();
 
       try {
-         box.get().processChange(name, hint, clist);
+         if(names == null) {
+            box.get().processChange(name, hint, clist);
+         }
+         else {
+            box.get().processChange(names, hint, clist);
+         }
       }
       catch(ConfirmException e) {
          if(!waitForMV(e, rvs, dispatcher)) {

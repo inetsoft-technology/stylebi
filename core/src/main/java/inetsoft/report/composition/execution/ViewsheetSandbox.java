@@ -2315,6 +2315,37 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    }
 
    /**
+    * Process the same change on several top-level assemblies of this viewsheet. The steps that
+    * do not depend on the assembly (cancelling the queries it supersedes, resetting the scripts,
+    * onInit and onLoad) run once, not once for each assembly.
+    *
+    * @param names the names of the assemblies, none of them in an embedded viewsheet.
+    * @param hint  the specified change hint.
+    * @param clist the specified changed assembly list.
+    */
+   public void processChange(Collection<String> names, int hint, ChangedAssemblyList clist)
+      throws Exception
+   {
+      if((hint & VSAssembly.OUTPUT_DATA_CHANGED) == VSAssembly.OUTPUT_DATA_CHANGED) {
+         cancel(false, true);
+      }
+
+      if((hint & VSAssembly.BINDING_CHANGED) != 0) {
+         for(String name : names) {
+            vs.fireEvent(Viewsheet.BINDING_CHANGED, name);
+         }
+      }
+
+      resetScriptable(0);
+      processOnInit();
+      processOnLoad(clist, true);
+
+      for(String name : names) {
+         processChange0(name, hint, clist);
+      }
+   }
+
+   /**
     * Reset scope.
     * This causes the scope and initScope to be recreated as well as forces
     * the onInit script to re-executed.  It should be called whenever assemblies

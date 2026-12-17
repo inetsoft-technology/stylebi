@@ -39,7 +39,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.security.Principal;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.ToIntFunction;
 
@@ -156,15 +159,29 @@ public abstract class VSChartControllerService<T extends VSChartEvent>  {
       try {
          String name = event.getChartName();
 
-         if((hint & VSAssembly.INPUT_DATA_CHANGED) == VSAssembly.INPUT_DATA_CHANGED) {
+         boolean refreshAll = (hint & VSAssembly.INPUT_DATA_CHANGED) == VSAssembly.INPUT_DATA_CHANGED &&
+            isViewsheetRefreshNeeded(chartState, hint, event);
+
+         if(refreshAll) {
             // the refresh of the whole viewsheet below sends every chart again, which the
             // changes found by execute() may not name
             coreLifecycleService.sendChartReloading(rvs, dispatcher);
          }
 
-         coreLifecycleService.execute(rvs, name, linkUri, hint, dispatcher);
+         Set<String> changed = chartState.getChangedAssemblies();
 
-         if((hint & VSAssembly.INPUT_DATA_CHANGED) == VSAssembly.INPUT_DATA_CHANGED) {
+         if(!refreshAll && !changed.isEmpty() && name.indexOf('.') < 0) {
+            // the event named everything it changed: process those and what depends on them
+            Set<String> names = new LinkedHashSet<>();
+            names.add(name);
+            names.addAll(changed);
+            coreLifecycleService.execute(rvs, name, linkUri, names, hint, dispatcher);
+         }
+         else {
+            coreLifecycleService.execute(rvs, name, linkUri, hint, dispatcher);
+         }
+
+         if(refreshAll) {
             final ChangedAssemblyList clist =
                coreLifecycleService.createList(true, dispatcher, rvs, linkUri);
             coreLifecycleService.refreshViewsheet(rvs, rvs.getID(), linkUri, event.getViewportWidth(),
@@ -177,6 +194,17 @@ public abstract class VSChartControllerService<T extends VSChartEvent>  {
       finally {
          box.get().unlockRead();
       }
+   }
+
+   /**
+    * Whether a change of the input data of the chart has to refresh the whole viewsheet after
+    * {@link CoreLifecycleService#execute} has processed the assemblies it names. The refresh
+    * resets and sends every assembly, which a brush or a drill filter needs because it reaches
+    * the other components of the same source. An event that only changes how the chart itself
+    * is bound can return false, so only the chart and what depends on it are processed.
+    */
+   protected boolean isViewsheetRefreshNeeded(VSChartStateInfo chartState, int hint, T event) {
+      return true;
    }
 
    /**
@@ -472,6 +500,20 @@ public abstract class VSChartControllerService<T extends VSChartEvent>  {
          return legendsDes;
       }
 
+      /**
+       * The assemblies the event changed besides the chart itself, set by an event that knows
+       * them. Empty when the event does not know, in which case the whole viewsheet is refreshed.
+       */
+      public Set<String> getChangedAssemblies() {
+         return changedAssemblies;
+      }
+
+      public void setChangedAssemblies(Collection<String> names) {
+         changedAssemblies.clear();
+         changedAssemblies.addAll(names);
+      }
+
+      private final Set<String> changedAssemblies = new LinkedHashSet<>();
       private ViewsheetService engine;
       private RuntimeViewsheet rvs;
       private Viewsheet vs;
