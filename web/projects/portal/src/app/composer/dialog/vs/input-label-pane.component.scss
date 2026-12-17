@@ -6,3 +6,8 @@
   }
 }
 
+// the modern shell's label lane is part of the field, so the old margin that made room for the
+// overhanging floating label would double the gap (#84400)
+:host-context(body.viz-shell) .input-label-pane__control-row .form-floating {
+  margin-top: 0;
+}

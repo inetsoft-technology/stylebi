@@ -16,6 +16,7 @@
   ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   -->
 <button type="button" class="ns-btn"
+        [class.at-limit]="isDecrementAtLimit"
         [disabled]="isDecrementDisabled"
         [attr.aria-disabled]="isDecrementDisabled"
         aria-label="_#(Decrease)"
@@ -51,6 +52,7 @@
 </div>
 
 <button type="button" class="ns-btn"
+        [class.at-limit]="isIncrementAtLimit"
         [disabled]="isIncrementDisabled"
         [attr.aria-disabled]="isIncrementDisabled"
         aria-label="_#(Increase)"

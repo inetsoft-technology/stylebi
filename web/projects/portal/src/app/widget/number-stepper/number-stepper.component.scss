@@ -298,3 +298,108 @@
    opacity: var(--inet-input-disabled-opacity);
    pointer-events: none;
 }
+
+// ── Modern shell: one box (#84400) ────────────────────────────────────────────
+// With Modern visualization on (body.viz-shell) the host is the only bordered box: 1px outer
+// border, three areas inside (minus button | value | plus button) and a 1px divider owned by each
+// button on its inner side. md is 1 + 30 + 80 + 30 + 1 = 142px wide and 30px high; sm and lg keep
+// their own sizes. The block above (classic) and the rules before it are not changed; everything
+// here is behind :host-context(body.viz-shell), so a classic organization and the EM and login
+// page (no body class) keep their look. Colours are tokens only.
+
+:host-context(body.viz-shell) {
+   box-sizing: border-box;
+   vertical-align: top;
+   overflow: hidden;
+   border: 1px solid var(--inet-input-border-color);
+   border-radius: var(--inet-radius-md);
+   background: var(--inet-input-bg-color);
+
+   .ns-btn {
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+   }
+
+   .ns-btn:first-child {
+      border-right: 1px solid var(--inet-input-border-color);
+   }
+
+   .ns-btn:last-child {
+      border-left: 1px solid var(--inet-input-border-color);
+   }
+
+   .ns-btn:not(:disabled):hover {
+      background: var(--inet-ui-neutral-hover-bg-color);
+      color: var(--inet-text-color);
+   }
+
+   .form-control {
+      min-height: 0;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      box-shadow: none;
+   }
+}
+
+// md: the 142 x 30 box. The buttons and the value fill the 28px inside the border. sm and lg keep
+// their outer height (24 / 36) and their own widths.
+:host-context(body.viz-shell):not(.sm):not(.lg) {
+   width: 142px;
+   height: var(--inet-control-height-md);
+
+   .ns-btn,
+   .form-control {
+      height: auto;
+   }
+}
+
+:host-context(body.viz-shell).sm {
+   height: var(--inet-control-height-sm);
+
+   .ns-btn,
+   .form-control {
+      height: auto;
+   }
+}
+
+:host-context(body.viz-shell).lg {
+   height: var(--inet-control-height-lg);
+
+   .ns-btn,
+   .form-control {
+      height: auto;
+   }
+}
+
+// one focus ring for the whole box: primary border and the shell ring on the host, nothing inside
+:host-context(body.viz-shell):focus-within {
+   border-color: var(--inet-primary-color);
+}
+
+// the Format pane's Round Corner field has no add-on in the modern shell, so the box draws its own ring
+:host-context(body.viz-shell .radius-dropdown__group):focus-within {
+   box-shadow: var(--inet-focus-ring);
+}
+
+:host-context(body.viz-shell).is-invalid {
+   border-color: var(--inet-danger-color);
+}
+
+// disabled: the opacity token applies once, to the host; the buttons add no second dimming
+:host-context(body.viz-shell).disabled {
+   background: var(--inet-input-disabled-bg-color);
+   opacity: var(--inet-input-disabled-opacity);
+
+   .ns-btn,
+   .form-control {
+      opacity: 1;
+   }
+
+   // a button that cannot step at the min or max keeps its own 60%, relative to the host
+   .ns-btn.at-limit {
+      opacity: 0.6;
+   }
+}
+

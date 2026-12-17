@@ -90,13 +90,21 @@ label {
 */
 
 /* overwrite bootstrap-float-label */
-.form-floating {
+// The floating-label geometry (label on the box border, bold, 85%, with a background chip) is the
+// classic look. With Modern visualization on (body.viz-shell) the label sits above the box instead
+// (see "Modern shell: label above the box" below), so the rules that place or paint the floating
+// label are wrapped in :where(body:not(.viz-shell)): :where() adds no specificity, so classic, the EM
+// and the login page keep these rules at exactly the weight they had (#84400).
+:where(body:not(.viz-shell)) .form-floating {
   .form-control:placeholder-shown:not(:focus) + label {
     top: $form-floating-padding-y;
     opacity: 1;
     background: none;
     font-weight: normal;
   }
+}
+
+.form-floating {
 
   .form-control:not(textarea) {
     height: calc(1.5em + .75rem + 2px);
@@ -118,7 +126,7 @@ label {
     }
   }
 
-  .form-control-sm:placeholder-shown:not(:focus) + * {
+  :where(body:not(.viz-shell)) & .form-control-sm:placeholder-shown:not(:focus) + * {
     top: .5em;
   }
 
@@ -132,12 +140,13 @@ label {
     padding-right: var(--inet-space-4);
   }
 
-  > span.invalid-feedback {
+  // the error text and its chip hang on the box border; the modern shell puts it below the box
+  :where(body:not(.viz-shell)) & > span.invalid-feedback {
     @include invalid-feedback-text(relative, -.8em);
   }
 
-  > .form-control.is-invalid + span::after,
-  > span.invalid-feedback::after {
+  :where(body:not(.viz-shell)) & > .form-control.is-invalid + span::after,
+  :where(body:not(.viz-shell)) & > span.invalid-feedback::after {
     @include invalid-feedback-bg;
   }
 
@@ -155,7 +164,8 @@ label {
     opacity: 1 !important;
   }
 
-  > span , label:not(.no-float-label) {
+  // base: `> span, label:not(.no-float-label)`, i.e. span as a child, label at any depth
+  :where(body:not(.viz-shell)) & > span , :where(body:not(.viz-shell)) & label:not(.no-float-label) {
     width: auto;
     font-weight: bold;
     margin-top: -$form-floating-label-y; // moves the float label to the border
@@ -170,12 +180,16 @@ label {
     background: var(--inet-input-bg-color);
   }
 
-  > *:not(:placeholder-shown) ~ label, > .condition-field-combo-toggle.disabled:focus ~ label,
-  > .condition-field-combo-toggle.disabled:not(:placeholder-shown) ~ label,
-  > custom-select.has-value ~ label, > custom-select.is-focused ~ label,
-  > custom-select.is-open ~ label,
-  > .form-control-plaintext ~ label, > .form-control:focus ~ label,
-  > .form-control:not(:placeholder-shown) ~ label, > .form-select ~ label
+  :where(body:not(.viz-shell)) & > *:not(:placeholder-shown) ~ label,
+  :where(body:not(.viz-shell)) & > .condition-field-combo-toggle.disabled:focus ~ label,
+  :where(body:not(.viz-shell)) & > .condition-field-combo-toggle.disabled:not(:placeholder-shown) ~ label,
+  :where(body:not(.viz-shell)) & > custom-select.has-value ~ label,
+  :where(body:not(.viz-shell)) & > custom-select.is-focused ~ label,
+  :where(body:not(.viz-shell)) & > custom-select.is-open ~ label,
+  :where(body:not(.viz-shell)) & > .form-control-plaintext ~ label,
+  :where(body:not(.viz-shell)) & > .form-control:focus ~ label,
+  :where(body:not(.viz-shell)) & > .form-control:not(:placeholder-shown) ~ label,
+  :where(body:not(.viz-shell)) & > .form-select ~ label
   {
     // Intentional literal transform: this is fine-tuned floating-label positioning rather than a reusable size token.
     color: var(--inet-text-color);
@@ -207,11 +221,203 @@ label {
   }
 }
 
-.row {
+:where(body:not(.viz-shell)) .row {
   > .form-floating {
     > label {
       margin-left: 0.75rem;
     }
+  }
+}
+
+/***********************************************************************************************
+ * Modern shell: label above the box (#84400)
+ *
+ * With Modern visualization on (body.viz-shell) a field's label is a plain line above its box, not
+ * a bold 85% chip on the top border. Classic (body.viz-classic), the EM and the login page keep the
+ * floating label above (its rules are wrapped in :where(body:not(.viz-shell))).
+ *
+ * The label's lane is the field's own transparent top border: .form-floating gets a top border of
+ * one label line (12px x 1.4 = 16.8px) plus the 4px gap, and the label sits in it, 20.8px above the
+ * padding edge. The box therefore starts exactly where it did before, so everything positioned
+ * against it (toggle buttons, calendar icons, helper text) stays on the box, and the field is as
+ * tall as label + gap + box, so a row can never put the label over the field above it.
+ ***********************************************************************************************/
+$field-label-offset: 20.8px; // 16.8px label line + 4px gap
+// The start-time editor inside the viewer's Schedule dialog (#84265) turns its floating labels into
+// static captions of its own (simple-schedule-dialog.component.scss) and sizes the field by them
+// (width:auto), so it keeps that look: no label lane there. The same editor on the Schedule page
+// (task-condition-pane) has no such override, so it gets the normal modern label above its box.
+$plain-label-host: "simple-schedule-dialog w-start-time-editor";
+$field-label-selector: ".form-floating:not(#{$plain-label-host} .form-floating) > label:not(.no-float-label):not(.form-check-label)";
+
+body.viz-shell {
+  // only a field that has a label gets a lane (a label-less .form-floating, e.g. a tabular boolean
+  // editor, stays as tall as its box)
+  .form-floating:has(> label:not(.no-float-label)):not(.form-control):not(.list-group-item):not(#{$plain-label-host} .form-floating) {
+    border-top: $field-label-offset solid transparent;
+  }
+
+  // a combo trigger or a card that is itself the .form-floating box (it has its own border): the lane
+  // is outside that border
+  .form-floating.form-control:has(> label:not(.no-float-label)),
+  .form-floating.list-group-item:has(> label:not(.no-float-label)) {
+    margin-top: $field-label-offset;
+  }
+
+  // a column beside a labelled field that has no field of its own on top (a checkbox, a select without
+  // a label, a button) drops by the lane so it lines up with the boxes, not with the labels
+  // (a column that is itself the field, .col.form-floating, has its own lane and is left alone)
+  .row:has(> :is(.col, [class*="col-"]) > .form-floating > label:not(.no-float-label)):not(#{$plain-label-host} *)
+    > :is(.col, [class*="col-"]):not(.form-floating):not(:has(> .form-floating, > * > .form-floating, .stepper-float-label > .stepper-float-label__text)) {
+    margin-top: $field-label-offset;
+  }
+
+  // a .form-floating that carries .form-check has no checkbox, only the form-check indent
+  .form-floating.form-check {
+    padding-left: 0;
+  }
+
+  #{$field-label-selector} {
+    position: absolute;
+    top: -$field-label-offset;
+    // auto = the static position, the left edge of the field's content box: a column's gutter
+    // padding (.col, .row > *) is not part of the box, so 0 would sit left of the box
+    left: auto;
+    right: auto;
+    z-index: auto;
+    display: block;
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    background: none;
+    transform: none;
+    transition: none;
+    opacity: 1;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.4;
+    letter-spacing: normal;
+    text-transform: none;
+    text-align: start;
+    white-space: nowrap;
+    color: var(--inet-text-muted-color);
+
+    &::before,
+    &::after {
+      content: none;
+    }
+  }
+
+  .form-floating.list-group-item > label:not(.no-float-label) {
+    top: calc(-#{$field-label-offset} - 1px);
+    left: -1px;
+  }
+
+  .form-floating.form-control > label:not(.no-float-label) {
+    top: calc(-#{$field-label-offset} - 1px);
+    left: -1px;
+  }
+
+  // a disabled field's label stays subtle (the muted colour above is for an enabled field)
+  .form-floating > :disabled ~ label:not(.no-float-label):not(.form-check-label),
+  .form-floating > .disabled ~ label:not(.no-float-label):not(.form-check-label),
+  .form-floating:has(> number-stepper.disabled, > alpha-dropdown number-stepper.disabled)
+    > label:not(.no-float-label):not(.form-check-label) {
+    color: var(--inet-text-subtle-color);
+  }
+
+  // plain labels that already stand above their field (Max Rows, Layout, Banding X / Y / Size, ...)
+  // and the Padding labels, which the template lists after the box: same style, 4px above the box
+  .d-flex.flex-column > label.form-label,
+  [class*="col-"] > label.form-label,
+  .d-flex.flex-column > label.field-label-above {
+    order: -1;
+    margin: 0 0 4px;
+    padding: 0;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.4;
+    letter-spacing: normal;
+    text-transform: none;
+    color: var(--inet-text-muted-color);
+  }
+
+  // the stepper with its own label element (Chart Properties, Project Forward): the label stands in a
+  // 20.8px lane above the box, in the same style as the other labels
+  // (only where the wrapper holds that label element; import-csv-dialog uses the class around a control
+  // with a plain label after it and keeps the base look)
+  .stepper-float-label:has(> .stepper-float-label__text) {
+    margin-top: $field-label-offset;
+    vertical-align: top;
+
+    .stepper-float-label__text {
+      top: -$field-label-offset;
+      left: 0;
+      transform: none;
+      padding: 0;
+      background: none;
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 1.4;
+      text-transform: none;
+      color: var(--inet-text-muted-color);
+    }
+  }
+
+  // the error text is a line in the flow, 4px under the box, instead of a chip on its border
+  .form-floating > span.invalid-feedback {
+    position: static;
+    float: none;
+    width: auto;
+    margin: 4px 0 0;
+    padding: 0;
+    z-index: auto;
+    background: none;
+    line-height: inherit;
+    font-size: var(--inet-feedback-font-size);
+    font-weight: 400;
+    color: var(--inet-dark-danger-text-color, var(--inet-danger-color));
+
+    &::after {
+      content: none;
+    }
+  }
+
+  // a checkbox that shares a row with a labelled field lines up with the box, not with label + box
+  :is(.shell-form-row--field, .shell-form-row--checkbox):has(> .form-floating):has(.form-check) {
+    align-items: flex-end;
+
+    .form-check:not(.form-floating) {
+      display: flex;
+      align-items: center;
+      min-height: var(--inet-control-height-md);
+      margin-bottom: 0;
+    }
+  }
+
+  // the Format pane's Round Corner shows its unit once: the stepper's "px", not the add-on beside it
+  radius-dropdown .input-group > .input-group-text {
+    display: none;
+  }
+
+  // gap from a box bottom to the next label: 12px in property windows and the docked Format pane.
+  // The default (.shell-form-row--field, 16px) already applies in every other dialog.
+  .property-dialog-window .shell-form-row--field,
+  vs-formats-pane .shell-form-row--field,
+  formats-pane .shell-form-row--field {
+    margin-bottom: 12px;
+  }
+
+  // a checkbox-class row that holds a labelled field (Dashboard Options Description) keeps its 1rem
+  // top margin otherwise, which collapses with the row above and makes the gap 16px
+  .property-dialog-window .shell-form-row--checkbox:has(.form-floating),
+  vs-formats-pane .shell-form-row--checkbox:has(.form-floating),
+  formats-pane .shell-form-row--checkbox:has(.form-floating) {
+    margin-top: 0;
   }
 }
 
