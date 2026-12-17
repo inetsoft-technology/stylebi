@@ -114,7 +114,7 @@
   </div>
 </ng-template>
 <ng-template #alignmentRow>
-  <div class="row g-0 shell-form-row--field" [class.mt-4]="!grouped">
+  <div class="row g-0 shell-form-row--field" [class.mt-4]="!grouped && !vizShell">
     <div class="col">
       <div class="form-floating" #alignmentField [class.disabled]="alignDisabled">
         <dropdown-view #alignmentDropdown [label]="getAlignment()" [disabled]="alignDisabled" data-test="alignment-dropdown"
@@ -211,7 +211,7 @@
   </div>
 </ng-template>
 <ng-template #formatRow>
-  <div class="row g-0 shell-form-row--field" [class.mt-4]="!grouped">
+  <div class="row g-0 shell-form-row--field" [class.mt-4]="!grouped && !vizShell">
     <div class="col">
       <div class="form-floating" #formatField [class.disabled]="formattingDisabled">
         <dropdown-view #formatDropdown [label]="getFormat()" [isOk]="false"

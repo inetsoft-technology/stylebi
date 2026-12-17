@@ -98,7 +98,8 @@ describe("label above the box, modern shell (#84400)", () => {
       const label = body(shell, "#{$field-label-selector} {");
 
       expect(label).toMatch(/top: -\$field-label-offset;/);
-      expect(label).toMatch(/left: 0;/);
+      // the static position: the content edge, also inside a column with gutter padding
+      expect(label).toMatch(/left: auto;/);
    });
 
    it("criterion 1: Banding / Max Rows / Layout labels and the Padding labels share the style", () => {

@@ -262,7 +262,9 @@ body.viz-shell {
   #{$field-label-selector} {
     position: absolute;
     top: -$field-label-offset;
-    left: 0;
+    // auto = the static position, the left edge of the field's content box: a column's gutter
+    // padding (.col, .row > *) is not part of the box, so 0 would sit left of the box
+    left: auto;
     right: auto;
     z-index: auto;
     display: block;
@@ -308,6 +310,7 @@ body.viz-shell {
   // plain labels that already stand above their field (Max Rows, Layout, Banding X / Y / Size, ...)
   // and the Padding labels, which the template lists after the box: same style, 4px above the box
   .d-flex.flex-column > label.form-label,
+  [class*="col-"] > label.form-label,
   .d-flex.flex-column > label.field-label-above {
     order: -1;
     margin: 0 0 4px;
@@ -362,6 +365,14 @@ body.viz-shell {
   vs-formats-pane .shell-form-row--field,
   formats-pane .shell-form-row--field {
     margin-bottom: 12px;
+  }
+
+  // a checkbox-class row that holds a labelled field (Dashboard Options Description) keeps its 1rem
+  // top margin otherwise, which collapses with the row above and makes the gap 16px
+  .property-dialog-window .shell-form-row--checkbox:has(.form-floating),
+  vs-formats-pane .shell-form-row--checkbox:has(.form-floating),
+  formats-pane .shell-form-row--checkbox:has(.form-floating) {
+    margin-top: 0;
   }
 }
 
