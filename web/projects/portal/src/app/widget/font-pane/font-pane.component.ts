@@ -27,6 +27,7 @@ import { FormsModule } from "@angular/forms";
 
 
 import { NumberStepperComponent } from "../number-stepper/number-stepper.component";
+import { ListboxNavDirective } from "../listbox-nav/listbox-nav.directive";
 import { GuiTool } from "../../common/util/gui-tool";
 let scrollPos: any;
 
@@ -34,7 +35,7 @@ let scrollPos: any;
     selector: "font-pane",
     templateUrl: "font-pane.component.html",
     styleUrls: ["font-pane.component.scss", "../format/format-popup-panel.scss"],
-    imports: [FormsModule, NumberStepperComponent]
+    imports: [FormsModule, NumberStepperComponent, ListboxNavDirective]
 })
 export class FontPane implements OnInit, OnChanges, OnDestroy {
    // the Format panel's popup (Bug #84086): with footer on and Modern visualization on, the pane

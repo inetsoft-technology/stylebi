@@ -17,6 +17,7 @@
   -->
 <div class="input-group w-100" blockMouse>
   <button #trigger id="split-button" class="dropdown-button custom-select-trigger no-caret form-control" type="button"
+          aria-haspopup="dialog" [attr.aria-expanded]="open" [returnFocusOnEsc]="true"
           [disabled]="disabled" [class.disabled]="disabled" [fixedDropdown]="dropdownMenu"
           [autoClose]="isOk" [zIndex]="zIndex" (openChange)="toggled($event)"
           [dropdownPlacement]="bottomPlacement ? 'bottom' : 'mouse'"

@@ -22,6 +22,7 @@
           [disabled]="isNullSelectedBorder()"
           [fixedDropdown]="dropdownMenu"
           [style.white-space]="'nowrap'"
+          aria-haspopup="listbox" [attr.aria-expanded]="open" [returnFocusOnEsc]="true"
           [attr.aria-label]="panel ? lineStyleLabel : null"
           [attr.aria-describedby]="panel ? describedBy : null"
           [attr.aria-disabled]="panel && isNullSelectedBorder() ? 'true' : null"
@@ -40,10 +41,12 @@
   </button>
 </div>
 <ng-template #dropdownMenu>
-  <ul role="menu" class="dropdown-pane">
+  <ul role="listbox" class="dropdown-pane" listboxNav [attr.aria-label]="lineStyleLabel">
     @for (style of styles; track $index) {
-      <li class="line-style hover-bg-primary-selectable"
+      <li class="line-style hover-bg-primary-selectable" role="option"
         [class.selected]="style.value == currentBorderStyle"
+        [attr.aria-selected]="style.value == currentBorderStyle"
+        [attr.aria-label]="style.label ? null : lineNames[style.cssClass]"
         [class.fade]="style.value == '1'"
         (click)="setBorderStyle($event, style.value)">
         @if (style.label) {

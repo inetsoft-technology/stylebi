@@ -406,16 +406,17 @@ describe("FixedDropdownComponent - Esc with a select list open [#83368 criterion
       expect(pane.closed).toHaveBeenCalledTimes(1);
    });
 
-   it("should close both as before on the main look (25e)", () => {
+   // Bug #84144: the main look closes only the list too (it closed both before)
+   it("should close only the list on the main look (25e)", () => {
       document.body.classList.remove("viz-shell");
       const { pane, list, focus } = paneAndList();
 
       pane.esc();
       list.esc();
 
-      expect(pane.closed).toHaveBeenCalledTimes(1);
+      expect(pane.closed).not.toHaveBeenCalled();
       expect(list.closed).toHaveBeenCalledTimes(1);
-      expect(focus).not.toHaveBeenCalled();
+      expect(focus).toHaveBeenCalledTimes(1);
    });
 
    it("should close a pane with no list above it (Esc in a stepper or on a checkbox, 25d)", () => {

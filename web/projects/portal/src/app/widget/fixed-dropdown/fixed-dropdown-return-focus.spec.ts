@@ -91,12 +91,13 @@ describe("FixedDropdown returnFocusOnEsc (Bug #84351)", () => {
       expect(document.activeElement).not.toBe(trigger);
    });
 
-   it("classic: the opt-in does nothing", async () => {
+   // Bug #84144: keyboard behaviour is the same in both looks
+   it("classic: Esc closes the dropdown and focuses the trigger too", async () => {
       document.body.classList.remove("viz-shell");
       const trigger = await open(".opt-in");
       pressEsc();
       await tick();
       expect(isOpen()).toBe(false);
-      expect(document.activeElement).not.toBe(trigger);
+      expect(document.activeElement).toBe(trigger);
    });
 });

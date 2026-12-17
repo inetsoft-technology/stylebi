@@ -113,3 +113,53 @@ describe("ColorPane framed and selected marker [#84086]", () => {
       expect(marked(render("#123456", true, true))).toHaveLength(0);
    });
 });
+
+// #84144: the swatches select on mousedown; a keyboard press (Enter/Space on a focused button)
+// arrives as a click with detail 0 and must select too, without a second select after a mouse click.
+describe("ColorPane keyboard access [#84144]", () => {
+   function render(): { fixture: any, pane: ColorPane, el: HTMLElement } {
+      const fixture = TestBed.createComponent(ColorPane);
+      fixture.componentInstance.palette = DefaultPalette.MODERN_PALETTE;
+      fixture.componentInstance.color = "#000000";
+      fixture.detectChanges();
+      return { fixture, pane: fixture.componentInstance, el: fixture.nativeElement as HTMLElement };
+   }
+
+   function swatch(el: HTMLElement): HTMLButtonElement {
+      return el.querySelector<HTMLButtonElement>(
+         ".color-picker-palette-row:not(.color-picker-recent) button.color-picker-swatch");
+   }
+
+   beforeEach(() => TestBed.configureTestingModule({ imports: [ColorPane] }));
+
+   it("selects a swatch on a keyboard click (detail 0)", () => {
+      const { pane, el } = render();
+      const spy = vi.spyOn(pane, "selectColor");
+
+      swatch(el).dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
+
+      expect(spy).toHaveBeenCalledTimes(1);
+   });
+
+   it("selects once for a mouse press: mousedown selects, the click that follows does not", () => {
+      const { pane, el } = render();
+      const spy = vi.spyOn(pane, "selectColor");
+
+      swatch(el).dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      swatch(el).dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+
+      expect(spy).toHaveBeenCalledTimes(1);
+   });
+
+   it("opens the color editor from the keyboard", () => {
+      const { pane, el } = render();
+      const spy = vi.spyOn(pane, "openColorEditor").mockImplementation(() => {});
+      const opener = el.querySelector<HTMLElement>("img.color-cell");
+
+      expect(opener.getAttribute("role")).toBe("button");
+      expect(opener.tabIndex).toBe(0);
+      opener.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+
+      expect(spy).toHaveBeenCalledTimes(1);
+   });
+});

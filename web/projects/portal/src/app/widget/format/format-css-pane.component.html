@@ -32,11 +32,11 @@
       <div class="css-picker__dropdown" ngbDropdown #cssIDDropdown="ngbDropdown">
         <div class="form-floating">
           <input class="form-control css-picker__input" type='text' [(ngModel)]="cssID"
-            (focusout)="cssIDChange.emit(cssID)" ngbDropdownToggle>
+            (focusout)="cssIDChange.emit(cssID)" ngbDropdownToggle aria-haspopup="listbox">
           <label>_#(ID)</label>
         </div>
         @if (cssIDs) {
-          <span class="values-caret"
+          <span class="values-caret" aria-hidden="true"
             (click)="$event.stopPropagation(); cssIDDropdown.toggle()"
             >
             <i class="dropdown-caret icon-color-default chevron-down-icon" aria-hidden="true"></i>
@@ -45,14 +45,16 @@
         @if (cssIDs) {
           <ul ngbDropdownMenu>
             <li>
-              <a class="dropdown-item"
+              <a class="dropdown-item" ngbDropdownItem aria-label="_#(None)"
                 (mousedown)="selectCSSID('', -1); $event.stopPropagation(); cssIDDropdown.close()"
+                (keydown.enter)="selectCSSID('', -1); $event.preventDefault(); $event.stopPropagation(); cssIDDropdown.close()"
               [class.selected]="selectedCSSIDIndex == -1"></a>
             </li>
             @for (choice of cssIDs; track choice; let _i = $index) {
               <li>
-                <a class="dropdown-item"
+                <a class="dropdown-item" ngbDropdownItem
                   (mousedown)="selectCSSID(choice, _i); $event.stopPropagation(); cssIDDropdown.close()"
+                  (keydown.enter)="selectCSSID(choice, _i); $event.preventDefault(); $event.stopPropagation(); cssIDDropdown.close()"
                 [class.selected]="selectedCSSIDIndex == _i">{{choice}}</a>
               </li>
             }
@@ -65,11 +67,11 @@
       <div class="css-picker__dropdown" ngbDropdown #cssClassDropdown="ngbDropdown" autoClose="outside">
         <div class="form-floating">
           <input class="form-control css-picker__input" type="text" [(ngModel)]="cssClass"
-            (focusout)="cssClassChange.emit(cssClass)" ngbDropdownToggle>
+            (focusout)="cssClassChange.emit(cssClass)" ngbDropdownToggle aria-haspopup="listbox">
           <label>_#(Class)</label>
         </div>
         @if (cssClasses) {
-          <span class="values-caret"
+          <span class="values-caret" aria-hidden="true"
             (click)="$event.stopPropagation(); cssClassDropdown.toggle()"
             >
             <i class="dropdown-caret icon-color-default chevron-down-icon" aria-hidden="true"></i>
@@ -78,8 +80,9 @@
         @if (cssClasses) {
           <ul ngbDropdownMenu>
             <li>
-              <a class="dropdown-item"
+              <a class="dropdown-item" ngbDropdownItem aria-label="_#(None)"
                 (mousedown)="selectCSSClass('', -1); $event.stopPropagation(); cssClassDropdown.close();"
+                (keydown.enter)="selectCSSClass('', -1); $event.preventDefault(); $event.stopPropagation(); cssClassDropdown.close();"
               [class.selected]="!selectedCSSClassIndexes || selectedCSSClassIndexes.length == 0"></a>
             </li>
             @for (choice of cssClasses; track choice; let _i = $index) {

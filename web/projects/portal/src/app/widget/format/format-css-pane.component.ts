@@ -16,8 +16,11 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import {
+   AfterViewInit,
    Component,
+   ElementRef,
    Input,
+   OnDestroy,
    Output,
    EventEmitter,
    OnChanges,
@@ -25,7 +28,7 @@ import {
 } from "@angular/core";
 
 import { FormsModule } from "@angular/forms";
-import { NgbDropdown, NgbDropdownToggle, NgbDropdownMenu } from "@ng-bootstrap/ng-bootstrap";
+import { NgbDropdown, NgbDropdownToggle, NgbDropdownMenu, NgbDropdownItem } from "@ng-bootstrap/ng-bootstrap";
 import { EnterSubmitDirective } from "../directive/enter-submit.directive";
 import { GuiTool } from "../../common/util/gui-tool";
 
@@ -33,9 +36,9 @@ import { GuiTool } from "../../common/util/gui-tool";
     selector: "format-css-pane",
     templateUrl: "format-css-pane.component.html",
     styleUrls: ["format-css-pane.component.scss", "format-popup-panel.scss"],
-    imports: [EnterSubmitDirective, NgbDropdown, FormsModule, NgbDropdownToggle, NgbDropdownMenu]
+    imports: [EnterSubmitDirective, NgbDropdown, FormsModule, NgbDropdownToggle, NgbDropdownMenu, NgbDropdownItem]
 })
-export class FormatCSSPane implements OnChanges {
+export class FormatCSSPane implements OnChanges, AfterViewInit, OnDestroy {
    // the Format panel's popup (Bug #84086): with footer on and Modern visualization on, the pane
    // renders the panel variant (card rhythm, a footer with a text Apply button in place of the
    // corner icon); every other host renders the main markup unchanged
@@ -61,7 +64,37 @@ export class FormatCSSPane implements OnChanges {
    selectedCSSClassIndexes: number[] = [];
    selectedCSSClassIndex: number = -1;
 
-   constructor() {
+   // an Esc that closed one of the ID/Class lists (Bug #84144): its keyup must not reach the
+   // popup around this pane, so one Esc closes only the list
+   private escClosedList = false;
+   private removeEscListeners: () => void;
+
+   constructor(private elementRef: ElementRef<HTMLElement>) {
+   }
+
+   ngAfterViewInit(): void {
+      const root = this.elementRef.nativeElement;
+      // capture: this runs before the dropdown directive closes the list on the same keydown
+      const down = (e: KeyboardEvent) => {
+         this.escClosedList = e.key === "Escape" &&
+            !!(e.target as Element)?.closest?.("[ngbDropdown].show");
+      };
+      const up = (e: KeyboardEvent) => {
+         if(e.key === "Escape" && this.escClosedList) {
+            this.escClosedList = false;
+            e.stopPropagation();
+         }
+      };
+      root.addEventListener("keydown", down, true);
+      root.addEventListener("keyup", up, true);
+      this.removeEscListeners = () => {
+         root.removeEventListener("keydown", down, true);
+         root.removeEventListener("keyup", up, true);
+      };
+   }
+
+   ngOnDestroy(): void {
+      this.removeEscListeners?.();
    }
 
    ngOnChanges(changes: SimpleChanges): void {
