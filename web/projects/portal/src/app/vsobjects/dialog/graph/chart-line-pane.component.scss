@@ -42,3 +42,13 @@
 :host-context(body.viz-shell) .chart-line-pane__for-measures {
   margin-top: 0;
 }
+
+// the label lane sits inside each field (20.8px), so the boxes of side-by-side siblings line up when
+// the columns start at the same top; the colour button stays on its combo's box, not the lane (#84400)
+:host-context(body.viz-shell) .row.shell-form-row--field {
+  align-items: flex-start;
+}
+
+:host-context(body.viz-shell) .line-combo-container {
+  align-items: flex-end;
+}

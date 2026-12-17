@@ -114,7 +114,8 @@ describe("label above the box, modern shell (#84400)", () => {
    });
 
    it("keeps the start-time editor's own plain captions: no lane, no absolute label (Schedule dialog)", () => {
-      expect(shell).toContain('$plain-label-host: "w-start-time-editor";');
+      // only the viewer dialog: the Schedule page's editor gets the normal modern label
+      expect(shell).toContain('$plain-label-host: "simple-schedule-dialog w-start-time-editor";');
       expect(shell).toMatch(/\$field-label-selector: "\.form-floating:not\(#\{\$plain-label-host\} \.form-floating\) > label/);
    });
 
@@ -146,6 +147,21 @@ describe("label above the box, modern shell (#84400)", () => {
 
       expect(read("../app/vsobjects/dialog/graph/chart-line-pane.component.scss"))
          .toMatch(/:host-context\(body\.viz-shell\) \.chart-line-pane__for-measures \{\s*margin-top: 0;/);
+   });
+
+   it("Project Forward's own label stands in the lane above its stepper, like the other labels", () => {
+      const rule = body(shell, ".stepper-float-label {");
+
+      expect(rule).toMatch(/margin-top: \$field-label-offset;/);
+      expect(body(rule, ".stepper-float-label__text {")).toMatch(/top: -\$field-label-offset;/);
+      expect(body(rule, ".stepper-float-label__text {")).toMatch(/font-weight: 500;/);
+   });
+
+   it("chart line pane: side-by-side columns start at the same top and the colour button sits on the box", () => {
+      const scss = read("../app/vsobjects/dialog/graph/chart-line-pane.component.scss");
+
+      expect(scss).toMatch(/:host-context\(body\.viz-shell\) \.row\.shell-form-row--field \{\s*align-items: flex-start;/);
+      expect(scss).toMatch(/:host-context\(body\.viz-shell\) \.line-combo-container \{\s*align-items: flex-end;/);
    });
 
    it("keeps a disabled field's label subtle", () => {
