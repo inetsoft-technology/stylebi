@@ -790,6 +790,12 @@ a:not([href]) {
     min-width: 0;
   }
 
+  // the base `:not(.modal-body) > fieldset:first-child` top margin loses to the reset above; give the
+  // first section room under the tab line
+  fieldset:first-child {
+    margin-top: 16px;
+  }
+
   fieldset > legend {
     float: none;
     width: auto;
@@ -807,6 +813,12 @@ a:not([href]) {
   .shell-form-row {
     margin-left: 0;
     margin-right: 0;
+  }
+
+  // 16px under a checkbox row (was .75rem): the floating label of a stepper below it sits on the
+  // top edge of its box, so the visible gap is less than the margin
+  .shell-form-row--checkbox {
+    margin-bottom: 16px;
   }
 }
 
