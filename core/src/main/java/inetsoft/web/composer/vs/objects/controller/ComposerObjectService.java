@@ -23,6 +23,7 @@ import inetsoft.analytic.composition.event.VSEventUtil;
 import inetsoft.cluster.*;
 import inetsoft.report.TableDataPath;
 import inetsoft.report.composition.*;
+import inetsoft.report.composition.execution.DataMap;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
@@ -760,14 +761,24 @@ public class ComposerObjectService {
          }
       }
 
-      // the cached plot predates the new title and legends, and hides a failing value
+      // the cached plot was drawn with the old title and legends
       if(box != null) {
          box.clearGraph(assembly.getAbsoluteName());
       }
 
       // the new values have no runtime value until run, nor the runs a match
+      Map<DynamicValue, String> failures = new IdentityHashMap<>();
       RichTitleEvaluation.evaluate(box, assembly, info.getTitleDynamicValues(),
-                                   info.getRichTitle());
+                                   info.getRichTitle(), failures);
+
+      // fetch again when a value fails (it fails the plot only in a fetch) or a failed fetch
+      // left no data; a working chart keeps its cached data
+      if(box != null && (!failures.isEmpty() ||
+         box.getData(assembly.getAbsoluteName(), false, DataMap.NORMAL) == null))
+      {
+         box.resetDataMap(assembly.getAbsoluteName());
+      }
+
       coreLifecycleService.refreshVSAssembly(rvs, assembly, dispatcher);
       return null;
    }

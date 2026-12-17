@@ -20,6 +20,7 @@ package inetsoft.web.composer.vs.objects.controller;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import inetsoft.analytic.composition.ViewsheetService;
+import inetsoft.report.composition.execution.DataMap;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.graph.VGraphPair;
 import inetsoft.report.composition.region.ChartArea;
@@ -38,6 +39,7 @@ import inetsoft.uql.viewsheet.TextVSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.ViewsheetInfo;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
+import inetsoft.util.MessageException;
 import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
 import inetsoft.web.composer.vs.VSObjectTreeService;
 import inetsoft.web.composer.vs.objects.event.ChangeRichTitleEvent;
@@ -210,6 +212,48 @@ class ChartRichTitleApplyTest {
 
       assertNotSame(plot, box().getVGraphPair(CHART, true, info().getMaxSize()),
                     "the plot is rebuilt with the applied title");
+   }
+
+   @Test
+   void afterOkANewlyFailingRunFailsThePlot() throws Exception {
+      info().setRichTitle(RichTitleDrafts.toRichTitle(RichTitleDrafts.fromPlain("Sales")));
+      assertFalse(areas().invalid(), "premise: the plot is drawn and its data cached");
+
+      apply(RichTitleDrafts.fromPlain("=noSuchThing.value"), false);
+      CommandDispatcher dispatcher = mock(CommandDispatcher.class);
+
+      // the draw the composer requests after the refresh, as Refresh fails it
+      MessageException ex =
+         assertThrows(MessageException.class, () -> requestAreas(dispatcher));
+      assertTrue(ex.getMessage().contains("noSuchThing"), ex.getMessage());
+      assertTrue(reply(dispatcher).invalid(), "the plot shows its failure");
+   }
+
+   @Test
+   void afterOkAFixedRunDrawsThePlot() throws Exception {
+      info().setRichTitle(
+         RichTitleDrafts.toRichTitle(RichTitleDrafts.fromPlain("=noSuchThing.value")));
+      box().resetDataMap(CHART);
+      CommandDispatcher failing = mock(CommandDispatcher.class);
+      assertThrows(MessageException.class, () -> requestAreas(failing),
+                   "premise: the plot fails");
+
+      apply(RichTitleDrafts.fromPlain("Sales"), false);
+
+      assertFalse(areas().invalid(), "the plot draws right after OK");
+   }
+
+   @Test
+   void anOkThatFailsNothingKeepsTheCachedData() throws Exception {
+      RichTitleDraft draft = RichTitleDrafts.fromPlain("Sales");
+      info().setRichTitle(RichTitleDrafts.toRichTitle(draft));
+      areas();
+      Object data = box().getData(CHART, false, DataMap.NORMAL);
+      assertNotNull(data, "premise: the chart's data is cached");
+
+      apply(draft, false);
+
+      assertSame(data, box().getData(CHART, false, DataMap.NORMAL));
    }
 
    @Test
@@ -409,17 +453,26 @@ class ChartRichTitleApplyTest {
 
    // the reply of a chart-areas request
    private SetChartAreasCommand areas() throws Exception {
+      CommandDispatcher dispatcher = mock(CommandDispatcher.class);
+      requestAreas(dispatcher);
+      SetChartAreasCommand reply = reply(dispatcher);
+      assertTrue(reply.completed(), "premise: the reply sends a plotted chart");
+      return reply;
+   }
+
+   // the chart-areas request the composer sends to draw the chart
+   private void requestAreas(CommandDispatcher dispatcher) throws Exception {
       VSChartEvent event = new VSChartEvent();
       event.setChartName(CHART);
-      CommandDispatcher dispatcher = mock(CommandDispatcher.class);
 
       new VSChartAreasService(viewsheetService)
          .refreshChartAreasModel(composer.getRuntimeId(), event, dispatcher, null);
+   }
 
+   private static SetChartAreasCommand reply(CommandDispatcher dispatcher) {
       ArgumentCaptor<SetChartAreasCommand> reply =
          ArgumentCaptor.forClass(SetChartAreasCommand.class);
       verify(dispatcher).sendCommand(eq(CHART), reply.capture());
-      assertTrue(reply.getValue().completed(), "premise: the reply sends a plotted chart");
       return reply.getValue();
    }
 

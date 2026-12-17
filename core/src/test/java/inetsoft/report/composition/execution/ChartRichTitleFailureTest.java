@@ -26,6 +26,7 @@ import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.util.script.ScriptException;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -49,10 +50,21 @@ import static org.junit.jupiter.api.Assertions.*;
 @Tag("core")
 @Tag("integration")
 class ChartRichTitleFailureTest {
-   @AfterEach
-   void clearScriptErrors() {
-      // the view phase records a failed script on the thread
+   // the view phase records a failed script on the thread, which an earlier class may have left
+   @BeforeEach
+   void saveScriptErrors() {
+      oldScriptErrors = WorksheetService.ASSET_EXCEPTIONS.get();
       WorksheetService.ASSET_EXCEPTIONS.remove();
+   }
+
+   @AfterEach
+   void restoreScriptErrors() {
+      if(oldScriptErrors == null) {
+         WorksheetService.ASSET_EXCEPTIONS.remove();
+      }
+      else {
+         WorksheetService.ASSET_EXCEPTIONS.set(oldScriptErrors);
+      }
    }
 
    @Test
@@ -203,6 +215,8 @@ class ChartRichTitleFailureTest {
       event.setViewer(true);
       return event;
    }
+
+   private List<Exception> oldScriptErrors;
 
    private static final String ASSET_ID = "1^128^__NULL__^TEST_GraphRender";
    private static final String CHART = "Chart1";
