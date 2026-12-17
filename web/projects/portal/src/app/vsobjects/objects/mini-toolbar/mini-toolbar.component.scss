@@ -563,6 +563,12 @@
 
 :host-context(.viz-dark) .mini-toolbar-leading .mini-toolbar-leading-item:not(.mini-toolbar-leading-warning) {
   color: var(--inet-viz-text-dark);
+
+  // the glyph declares its own colour (see the floating strip above), so the button's never reaches
+  // it: the icon token's ink measures under 2:1 on the marker
+  i {
+    color: var(--inet-viz-text-dark);
+  }
 }
 
 // On a rich lane the marker sits over row 1, so it takes the strip's backdrop and button height.
@@ -658,6 +664,13 @@
   color: var(--inet-viz-text-dark);
 }
 
+// The chip's glyph (the drill funnel, Date Comparison, an enlarged chart's exit chip) is an icon-font
+// element that declares the icon token's colour, 2.76:1 on the dark chip, so the chip's ink is set on
+// it too (9.05:1). The warning glyph keeps its red: the rule above, excluded here by name.
+:host-context(.viz-dark) .mini-toolbar-chip:not(.mini-toolbar-chip-warning) i {
+  color: var(--inet-viz-text-dark);
+}
+
 // The state marker's popover: one row per active state with a clear control, then Clear all.
 
 .mini-toolbar-states {
@@ -711,4 +724,24 @@
 :host-context(.viz-dark) .mini-toolbar-states {
   background: var(--inet-viz-surface-dark);
   color: var(--inet-viz-text-dark);
+
+  // The close glyph declares the icon token's colour, and each button takes .btn's light text, so
+  // neither inherits the popover's ink.
+  i,
+  button {
+    color: var(--inet-viz-text-dark);
+  }
+
+  // The buttons draw no fill at rest or under .btn's states (the transparent background above
+  // outranks them), so the dark mark gives them its own hover fill and a focus ring, on the button
+  // itself.
+  button:hover {
+    background-color: var(--inet-viz-hover-bg-dark);
+    color: var(--inet-viz-hover-text-dark);
+  }
+
+  button:focus-visible {
+    box-shadow: inset 0 0 0 1px var(--inet-viz-active-border-dark), var(--inet-focus-ring);
+    outline: var(--inet-focus-ring-outline);
+  }
 }
