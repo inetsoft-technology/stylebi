@@ -25,6 +25,7 @@ import {
 
 @Directive({
     selector: "[sortColumn]",
+    exportAs: "sortColumn",
     standalone: true
 })
 export class SortColumnDirective implements OnInit, OnChanges {
@@ -34,8 +35,21 @@ export class SortColumnDirective implements OnInit, OnChanges {
    @Input() enableUnsorted = false;
    @Output() sortTypeChanged: EventEmitter<any> = new EventEmitter();
    private toggleSort: boolean = false;
+   private sortActive: boolean = false;
 
    constructor(private el: ElementRef, private renderer: Renderer2) {
+   }
+
+   /**
+    * The sort state of this column, for aria-sort: "ascending" or "descending" while the column
+    * is the sorted one, "none" otherwise.
+    */
+   get direction(): "ascending" | "descending" | "none" {
+      if(!this.sortActive) {
+         return "none";
+      }
+
+      return this.toggleSort ? "ascending" : "descending";
    }
 
    ngOnChanges(changes: SimpleChanges) {
@@ -97,6 +111,7 @@ export class SortColumnDirective implements OnInit, OnChanges {
             a[this.sortKey] > b[this.sortKey] ? -1 : 1;
       });
 
+      this.sortActive = true;
       this.updateSortIcon();
       this.sortTypeChanged.emit(this.sortKey);
       return tempArray;
@@ -128,6 +143,7 @@ export class SortColumnDirective implements OnInit, OnChanges {
       const element = this.el.nativeElement;
       let iconElement = element.querySelector(".sort-column-sort-icon");
       this.toggleSort = false;
+      this.sortActive = false;
 
       if(iconElement) {
          this.renderer.setStyle(iconElement, "display", "none");

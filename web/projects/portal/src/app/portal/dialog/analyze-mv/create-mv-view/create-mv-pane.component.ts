@@ -24,6 +24,7 @@ import { ComponentTool } from "../../../../common/util/component-tool";
 import { SortColumnDirective } from "../../../../widget/directive/sort-column.directive";
 import { FormsModule } from "@angular/forms";
 import { CustomSelectOption, CustomSelectComponent } from "../../../../widget/custom-select/custom-select.component";
+import { GuiTool } from "../../../../common/util/gui-tool";
 
 @Component({
     selector: "create-mv-pane",
@@ -36,6 +37,8 @@ export class CreateMVPane implements OnInit {
    @Input() cycles: NameLabelTuple[] = [];
    @Input() mvCycle = "";
    @Input() runInBackground: boolean = false;
+   /** What the dialog is busy with; while it creates, the controls of this pane are disabled. */
+   @Input() loadingKind: "analyze" | "create" | "delete" | null = null;
    @Output() hideExist = new EventEmitter<boolean>();
    @Output() hideData = new EventEmitter<boolean>();
    @Output() create = new EventEmitter<CreateUpdateMvRequest>();
@@ -149,6 +152,21 @@ export class CreateMVPane implements OnInit {
       if(!checked) {
          this.runInBackground = false;
       }
+   }
+
+   // Modern look (Modern visualization on).
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   get busy(): boolean {
+      return this.loadingKind === "create";
+   }
+
+   // Enter and Space on a sortable header sort it, as a click does.
+   activateHeader(event: Event): void {
+      event.preventDefault();
+      (event.currentTarget as HTMLElement).click();
    }
 
    changeSortType(sortType: any) {

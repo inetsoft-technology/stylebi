@@ -15,6 +15,104 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
+@if (vizShell) {
+  <div class="mv-pane">
+    <div class="dlg-caption mv-caption" id="mv-result-caption">_#(MV Analysis Result)</div>
+    <div class="mv-shell">
+      <table class="table table-bordered table-hover table-sm w-100 mv-table">
+        <thead class="thead-light">
+          <tr>
+            <th class="table-header mv-check-col align-middle">
+              <input type="checkbox" class="form-check-input mv-select-all" aria-label="_#(Select All)"
+                [disabled]="busy || !models || models.length === 0"
+                [ngModel]="models && models.length > 0 && isModelAllSelected()"
+                (ngModelChange)="selectionAll($event)">
+            </th>
+            @for (header of tableHeaders; track header.name) {
+              <th class="table-header align-middle" sortColumn #sort="sortColumn" tabindex="0"
+                [attr.aria-sort]="sortType === header.name ? sort.direction : 'none'"
+                [sortKey]="header.name" [data]="models" [sortType]="sortType"
+                (sortTypeChanged)="changeSortType($event)"
+                (keydown.enter)="activateHeader($event)"
+                (keydown.space)="activateHeader($event)">{{header.label}}</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (model of models; track model.name; let i = $index) {
+            <tr>
+              <td class="mv-check-col">
+                <input type="checkbox" class="form-check-input" [disabled]="busy"
+                  [attr.aria-label]="model.sheets + ' / ' + model.table"
+                  [ngModel]="isModelSelected(model)"
+                  (ngModelChange)="selectionChanged($event, model)">
+              </td>
+              @for (header of tableHeaders; track header.name) {
+                <td>{{model[header.name]}}</td>
+              }
+            </tr>
+          }
+          @if (!models || models.length == 0) {
+            <tr>
+              <td class="mv-empty" colspan="12">_#(viewer.viewsheet.materialization.noAssets)</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <div class="mv-group-row">
+      <div class="mv-group">
+        <div class="dlg-caption mv-caption" id="mv-filter-caption">_#(Filter)</div>
+        <div class="form-check mv-check-row">
+          <label class="form-check-label">
+            <input class="form-check-input" type="checkbox" [disabled]="busy"
+              [ngModel]="hideMV" (ngModelChange)="changeHideExistingMV($event)"
+              [ngModelOptions]="{standalone: true}">
+            _#(Hide existing MV)
+          </label>
+        </div>
+        <div class="form-check mv-check-row">
+          <label class="form-check-label">
+            <input class="form-check-input" type="checkbox" [disabled]="busy"
+              [ngModel]="hideMVData" (ngModelChange)="changeHideExistingMVWithData($event)"
+              [ngModelOptions]="{standalone: true}">
+            _#(Hide existing MV with data)
+          </label>
+        </div>
+      </div>
+      <div class="mv-group">
+        <div class="dlg-caption mv-caption" id="mv-create-options-caption">_#(Create Options)</div>
+        <div class="form-check mv-check-row">
+          <label class="form-check-label">
+            <input class="form-check-input" type="checkbox" [disabled]="busy"
+              [(ngModel)]="generateData" (ngModelChange)="generateDataChanged($event)"
+              [ngModelOptions]="{standalone: true}">
+            _#(em.mv.genertate)
+          </label>
+        </div>
+        <div class="form-check mv-check-row">
+          <label class="form-check-label">
+            <input class="form-check-input" type="checkbox" aria-describedby="mv-background-hint"
+              [disabled]="busy"
+              [(ngModel)]="runInBackground" (ngModelChange)="runInBackgroundChanged($event)"
+              [ngModelOptions]="{standalone: true}">
+            _#(em.mv.background)
+          </label>
+        </div>
+        <div class="dlg-reason mv-hint" id="mv-background-hint">_#(Also generates data.)</div>
+      </div>
+    </div>
+    <div class="mv-cycle">
+      <div class="dlg-caption mv-caption" id="mv-cycle-caption">_#(Set Cycle)</div>
+      <custom-select class="mv-select" [options]="cycleSelectOptions"
+        ariaLabelledby="mv-cycle-caption" [disabled]="busy"
+        [(ngModel)]="mvCycle"
+        (selectionChange)="cycleChange()">
+      </custom-select>
+    </div>
+  </div>
+}
+@else {
 <div class="row shell-form-row--field">
   <div class="row-style table-style">
     <table class="table table-bordered table-hover table-sm w-100 mv-table">
@@ -104,3 +202,4 @@
     </div>
   </div>
 </div>
+}

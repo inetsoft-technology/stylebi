@@ -18,3 +18,72 @@
 .viewsheet-loading-icon {
   text-align: center;
 }
+// Modern look (Modern visualization on), Bug #84403. The footer buttons carry this component's
+// attribute, so these rules beat the shared w-standard-dialog rule that stretches every footer child.
+:host-context(.viz-shell) {
+  // the shared spacer would take a share of the free width beside the reason, and its margin
+  // pushes Back in from the dialog's content edge
+  ::ng-deep .modal-footer-spacer {
+    display: none;
+  }
+
+  // the buttons sit 8px apart (gap) instead of carrying the 4px margins of .modal-footer > *
+  ::ng-deep .modal-footer {
+    gap: var(--inet-space-4);
+  }
+
+  .mv-footer-btn {
+    flex: 0 0 auto;
+    margin: 0;
+  }
+
+  // Back stays at the left edge, the other buttons at the right
+  .mv-back-btn {
+    margin-right: auto;
+  }
+
+  // nothing to say: the live region stays in the DOM but takes no room
+  .mv-footer-reason {
+    margin: 0;
+  }
+
+  .mv-footer-reason:empty {
+    flex: 0 0 0;
+    min-width: 0;
+  }
+
+  // the progress chip, centred on the scrim
+  .mv-busy-chip {
+    display: flex;
+    align-items: center;
+    gap: var(--inet-space-4);
+    padding: 10px 14px;
+    font-size: var(--inet-font-size-base);
+    color: var(--inet-text-color);
+    background-color: var(--inet-card-bg-color);
+    border: 1px solid var(--inet-table-border-color);
+    border-radius: var(--inet-radius-md);
+  }
+
+  .mv-busy-spinner {
+    flex: 0 0 auto;
+    width: 16px;
+    height: 16px;
+    font-size: 16px;
+    line-height: 16px;
+  }
+}
+
+// narrow dialog: the reason takes its own line, first, and the buttons follow, right aligned
+@media (max-width: 575.98px) {
+  :host-context(.viz-shell) .mv-footer-reason:not(:empty) {
+    order: -1;
+    flex: 1 1 100%;
+  }
+
+  // four buttons must fit one row of a 378px dialog
+  :host-context(.viz-shell) .mv-footer-btn {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+}

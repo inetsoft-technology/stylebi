@@ -25,16 +25,19 @@
         <analyze-mv-pane [selectedNodes]="selectedNodes"
           [analyzeMVModel]="analyzeMVModel"
           [securityEnabled]="securityEnabled"
-          [models]="existingModels">
+          [loadingKind]="loadingKind"
+          [models]="existingModels"
+          (deleteRequested)="requestDelete()">
         </analyze-mv-pane>
       </div>
     }
     @if (analyzed) {
-      <div class="h-100 container">
+      <div class="h-100" [class.container]="!vizShell">
         <create-mv-pane [models]="models"
           [cycles]="cycles"
           [mvCycle]="mvCycle"
           [runInBackground]="runInBackground"
+          [loadingKind]="loadingKind"
           (hideData)="hideData = $event; refresh('DATA')"
           (hideExist)="hideExist = $event; refresh('EXIST')"
           (showPlan)="showPlan($event)"
@@ -45,15 +48,47 @@
       </div>
     }
     @if (loading) {
-      <div class="loading-container portal-loading-container">
-        <div class="portal-loading-icon">
-          <i class="loading-icon--spin icon-size-xlarge loading-icon icon-4x" aria-hidden="true"></i>
-          <span class="visually-hidden">_#(Loading)</span>
+      @if (vizShell) {
+        <div class="loading-container portal-loading-container">
+          <div class="mv-busy-chip" aria-hidden="true">
+            <i class="loading-icon--spin loading-icon mv-busy-spinner"></i>
+            <span>{{busyText}}</span>
+          </div>
         </div>
-      </div>
+      }
+      @else {
+        <div class="loading-container portal-loading-container">
+          <div class="portal-loading-icon">
+            <i class="loading-icon--spin icon-size-xlarge loading-icon icon-4x" aria-hidden="true"></i>
+            <span class="visually-hidden">_#(Loading)</span>
+          </div>
+        </div>
+      }
     }
   </ng-template>
   <ng-template wDialogButtons>
+    @if (vizShell) {
+      @if (!analyzed) {
+        <span class="dialog-footer-reason mv-footer-reason" id="mv-footer-reason"
+          aria-live="polite">{{footerReason}}</span>
+        <button type="button" class="btn btn-primary mv-footer-btn mv-analyze-btn" [disabled]="loading"
+          (click)="analyzeMV()">_#(Analyze)</button>
+        <button type="button" class="btn btn-default mv-footer-btn" (click)="closeDialog()">_#(Close)</button>
+      }
+      @else {
+        <button type="button" class="btn btn-default mv-footer-btn mv-back-btn" [disabled]="loading"
+          (click)="back()">_#(Back)</button>
+        <span class="dialog-footer-reason mv-footer-reason" id="mv-footer-reason"
+          aria-live="polite">{{footerReason}}</span>
+        <button type="button" class="btn btn-primary mv-footer-btn" [disabled]="createDisabled"
+          [attr.aria-describedby]="footerReason ? 'mv-footer-reason' : null"
+          (click)="createOrUpdate()">_#(Create/Update)</button>
+        <button type="button" class="btn btn-default mv-footer-btn" [disabled]="loading"
+          (click)="showPlanClicked()">_#(Show Plan)</button>
+        <button type="button" class="btn btn-default mv-footer-btn" (click)="okClicked()">_#(Close)</button>
+      }
+    }
+    @else {
     @if (!analyzed) {
       <button type="button" class="btn btn-primary" [disabled]="loading"
       (click)="analyzeMV()">_#(Analyze)</button>
@@ -71,6 +106,7 @@
       </button>
       <button type="button" class="btn btn-default" (click)="showPlanClicked()">_#(Show Plan)</button>
       <button type="button" class="btn btn-default" (click)="okClicked()">_#(Close)</button>
+    }
     }
   </ng-template>
 </w-standard-dialog>

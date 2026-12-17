@@ -15,6 +15,8 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+@use "../mv-pane-modern";
+
 .materialization-empty-warning {
   .invalid-feedback {
      display: block;
@@ -47,4 +49,38 @@
 
 .mv-table {
    margin-bottom: 0;
+}
+
+// Modern look, step 2 only
+.mv-shell {
+  max-height: max(9rem, calc(90vh - 28rem));
+}
+
+.mv-group-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 16px;
+  margin-top: 14px;
+
+  @media (max-width: 575.98px) {
+    grid-template-columns: 1fr;
+    gap: 14px 0;
+  }
+}
+
+.mv-group {
+  min-width: 0;
+
+  .mv-check-row + .mv-check-row {
+    margin-top: var(--inet-space-4);
+  }
+
+  .mv-hint {
+    // under the label text of the checkbox above (13px box + 8px gap)
+    margin-left: 21px;
+  }
+}
+
+.mv-cycle {
+  margin-top: 14px;
 }

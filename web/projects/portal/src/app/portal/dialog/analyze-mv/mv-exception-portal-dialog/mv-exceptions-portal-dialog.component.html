@@ -20,6 +20,33 @@
   [cshid]="'PortalMaterialization'"
   (onSubmit)="okClicked()">
   <ng-template wDialogContent>
+    @if (vizShell) {
+      <p class="mv-exceptions-intro">_#(The analysis found issues with the assets below. Proceed to continue to the result, or Cancel to go back.)</p>
+      <div class="mv-exceptions-table-shell">
+        <table class="table table-sm w-100 mv-exceptions-table">
+          <thead>
+            <tr>
+              <th class="mv-exceptions-asset">_#(Asset)</th>
+              <th>_#(Reasons)</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (exception of exceptions; track $index) {
+              <tr>
+                <td class="mv-exceptions-asset">{{ exception.viewsheet }}</td>
+                <td class="mv-exceptions-reasons">{{ exception.reasons }}</td>
+              </tr>
+            }
+            @if (!exceptions || exceptions.length == 0) {
+              <tr>
+                <td class="mv-exceptions-empty" colspan="2">_#(Empty)</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+    @else {
     <table class="table table-bordered table-hover table-sm w-100" wScrollableFlexTable>
       <thead class="thead-default">
         <tr>
@@ -41,10 +68,16 @@
         }
       </tbody>
     </table>
+    }
   </ng-template>
   <ng-template wDialogButtons>
+    @if (vizShell) {
+      <button type="button" class="btn btn-primary mv-footer-btn mv-proceed-btn" (click)="okClicked()">_#(Proceed)</button>
+      <button type="button" class="btn btn-default mv-footer-btn" (click)="closeDialog()">_#(Cancel)</button>
+    }
+    @else {
     <button type="button" class="btn btn-primary" (click)="okClicked()">_#(Proceed)</button>
     <button type="button" class="btn btn-default" (click)="closeDialog()">_#(Cancel)</button>
+    }
   </ng-template>
 </w-standard-dialog>
-

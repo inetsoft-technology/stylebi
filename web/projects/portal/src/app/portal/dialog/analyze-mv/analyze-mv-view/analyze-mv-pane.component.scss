@@ -15,6 +15,8 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+@use "../mv-pane-modern";
+
  .row-style {
    width: 100%;
 }
@@ -47,5 +49,18 @@
    .invalid-feedback {
       display: block;
       color: var(--inet-dark-danger-text-color, var(--inet-danger-color));
+  }
+}
+
+// Modern look, step 1 only
+.mv-shell {
+  max-height: max(9rem, calc(90vh - 22rem));
+}
+
+.mv-options {
+  margin-top: 14px;
+
+  .mv-select {
+    margin-bottom: var(--inet-space-4);
   }
 }
