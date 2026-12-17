@@ -1,9 +1,9 @@
 # Chart rich title, Phase 2 item 0: fix wave F1-F7
 
 - Date: 2026-12-17
-- Branch: community `rich-title-p2-fixwave` (local; renamed `bug-<fix-wave issue id>` once the issue exists), base
+- Branch: community `bug-84501` (local), base
   `origin/epic-74519` `2fea2159b3`. One PR into `epic-74519` (owner, P2).
-- Feature: #84493 (Phase 2 of #83691, epic 74519); this item is its fix-wave Bug.
+- Bug: #84501, child of Feature #84493 (Phase 2 of #83691, epic 74519).
 - Evidence: `E:/Temp/rich-title-p2-fixwave-2026-12-17/verify/F<n>/report.md` (one verification report per item, live on
   :18380) and `summary.md`. Decisions log: `notes.md` in the same folder.
 

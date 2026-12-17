@@ -17,7 +17,7 @@ the probe/CSS sources referenced below.
 
 ## Global Constraints
 
-- Worktree `E:/StyleBI/git-worktree/rich-title-p2`, branch `rich-title-p2-fixwave` (renamed `bug-<id>` by the controller).
+- Worktree `E:/StyleBI/git-worktree/rich-title-p2`, branch `bug-84501` (Bug #84501).
   Implementers never run `git add`, `commit`, `stash`, `reset`, `checkout`; the controller commits after each review.
 - A chart without a rich title changes in no byte (XML, client model JSON, export output); a classic chart changes in no
   way; the screen and every export show the same text; a chart script that sets `title` keeps working.
