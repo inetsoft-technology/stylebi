@@ -204,10 +204,15 @@ public final class AutoSaveUtils {
     * The files are only reported when another composer tab is registered for the HTTP session of
     * the user. After a page reload or a crash no other tab is registered (the disconnect has been
     * seen), the runtime sheet of the lost tab is only waiting for its heartbeat timeout, and its
-    * file must still be offered for restore. A runtime sheet that has timed out is never live.
+    * file must still be offered for restore.
+    * <p>
+    * A runtime sheet only counts as live while its tab is still sending heartbeats (see
+    * {@link SheetBaseline#LIVE_WINDOW}). The heartbeat timeout of the runtime sheet itself is
+    * minutes long, so a sheet that is merely waiting for it, such as the one left behind by a
+    * reload of the requesting tab, must not hide its own auto save file from the restore prompt.
     * <p>
     * When the files are recycled (the user declined the restore) the requesting tab has registered
-    * itself, so a sheet that has not timed out yet is kept even after a reload. That only leaves a
+    * itself, so a sheet that is still beating is kept even after a reload. That only leaves a
     * file for the next restore prompt; it never destroys one.
     */
    private static Set<String> getLiveAutoSaveFiles(Principal user) {
@@ -225,19 +230,32 @@ public final class AutoSaveUtils {
             return names;
          }
 
-         for(RuntimeSheet rs : WorksheetEngine.getWorksheetService().getRuntimeSheets(user)) {
-            if(rs == null || rs.isRuntime() || rs.isPreview() || rs.isTimeout() ||
-               rs.getEntry() == null)
-            {
-               continue;
-            }
-
-            names.add(getAutoSavedFile(rs.getEntry(), rs.getUser(), false));
-         }
+         names.addAll(liveAutoSaveNames(
+            WorksheetEngine.getWorksheetService().getRuntimeSheets(user)));
       }
       catch(Exception ex) {
          // no spring context or engine, treat every auto save file as a leftover
          LOG.debug("Failed to determine the auto save files of open sheets", ex);
+      }
+
+      return names;
+   }
+
+   /**
+    * Gets the auto save file names of the editable runtime sheets that are still open in a live
+    * composer tab: not a viewer or preview sheet, not timed out, and with a recent heartbeat.
+    */
+   static Set<String> liveAutoSaveNames(RuntimeSheet[] sheets) {
+      Set<String> names = new HashSet<>();
+
+      for(RuntimeSheet rs : sheets) {
+         if(rs == null || rs.isRuntime() || rs.isPreview() || rs.isTimeout() ||
+            !rs.isBeating(SheetBaseline.LIVE_WINDOW) || rs.getEntry() == null)
+         {
+            continue;
+         }
+
+         names.add(getAutoSavedFile(rs.getEntry(), rs.getUser(), false));
       }
 
       return names;
