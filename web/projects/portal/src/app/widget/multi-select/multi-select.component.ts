@@ -26,7 +26,10 @@ import {
    ViewChild
 } from "@angular/core";
 import { FormsModule } from "@angular/forms";
+import { GuiTool } from "../../common/util/gui-tool";
 import { FixedDropdownDirective } from "../fixed-dropdown/fixed-dropdown.directive";
+
+let nextInstanceId = 0;
 
 @Component({
     selector: "multi-select",
@@ -40,6 +43,7 @@ export class MultiSelect implements OnChanges {
    @Input() disabled: boolean = false;
    @Output() selectedItemsChange: EventEmitter<any[]> = new EventEmitter<any[]>();
    @ViewChild("trigger", { read: ElementRef }) triggerRef: ElementRef<HTMLElement>;
+   readonly instanceId = nextInstanceId++;
    open: boolean = false;
    label: string = "";
 
@@ -60,6 +64,15 @@ export class MultiSelect implements OnChanges {
       this.label = this.selectedItems ? this.selectedItems.join(",") : "";
       this.selectedItemsChange.emit(this.selectedItems);
       setTimeout(() => this.triggerRef?.nativeElement?.focus());
+   }
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   // modern look: ids unique per instance so a label never toggles another instance
+   itemId(i: number): string {
+      return this.vizShell ? "multi-select-" + this.instanceId + "-item" + i : "item" + i;
    }
 
    isSelected(item: any): boolean {
