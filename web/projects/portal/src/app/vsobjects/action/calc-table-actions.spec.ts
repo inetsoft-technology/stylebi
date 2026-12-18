@@ -730,4 +730,27 @@ describe("CalcTableActions", () => {
          ]);
       });
    });
+
+   describe("viewer menu helper text (#84544)", () => {
+      const helper = (actions: CalcTableActions) => actions.menuActions
+         .reduce((all, g) => all.concat(g.actions), [])
+         .find(a => a.id() == "chart MenuAction HelperText");
+
+      it("shows the helper line in the viewer menu when the object is not modern", () => {
+         const model = createModel();
+         model.vizModern = false;
+         expect(helper(new CalcTableActions(model, ViewerContextProviderFactory(false))).visible())
+            .toBe(true);
+      });
+
+      it("hides the helper line and its group in the viewer menu when the object is modern", () => {
+         const model = createModel();
+         model.vizModern = true;
+         const actions = new CalcTableActions(model, ViewerContextProviderFactory(false));
+         const action = helper(actions);
+         expect(action.visible()).toBe(false);
+         const group = actions.menuActions.find(g => g.actions.includes(action));
+         expect(group.visible).toBe(false);
+      });
+   });
 });

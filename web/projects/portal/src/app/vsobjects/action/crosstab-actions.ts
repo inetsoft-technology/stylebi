@@ -266,7 +266,7 @@ export class CrosstabActions extends BaseTableActions<VSCrosstabModel> {
             label: () => "_#(js:composer.vs.action.helperText.menuAction.table)",
             icon: () => "edit-icon",
             enabled: () => false,
-            visible: () => this.menuActionHelperTextVisible,
+            visible: () => this.menuActionHelperTextVisible && !this.model.vizModern,
             classes: () => "helper-text"
          }
       ]));
