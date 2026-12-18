@@ -105,7 +105,7 @@
                     }
                     <span class="rich-title-run rich-title-key-label"
                       [style.left.px]="run.x + entry.textX"
-                      [style.top.px]="run.top"
+                      [style.top.px]="run.top + (entry.top ?? 0)"
                       [style.height.px]="run.height"
                       [style.--rich-title-font]="run.cssFont"
                       [style.--rich-title-ascent.px]="run.ascent"
@@ -115,7 +115,7 @@
                   @if (run.more) {
                     <span class="rich-title-run rich-title-key-more"
                       [style.left.px]="run.x + run.moreX"
-                      [style.top.px]="run.top"
+                      [style.top.px]="run.top + (run.moreTop ?? 0)"
                       [style.height.px]="run.height"
                       [style.--rich-title-font]="run.cssFont"
                       [style.--rich-title-ascent.px]="run.ascent"
