@@ -44,7 +44,7 @@
     </div>
   }
   @if (mappingVisible) {
-    <div class="row shell-form-row--field">
+    <div class="row shell-form-row--field gop-mapping-row">
       <div class="col pe-0 form-floating">
         @if (chartGeoModel) {
           <custom-select
@@ -57,10 +57,22 @@
         <label><span>_#(Mapping)</span></label>
       </div>
       <div class="col-auto ms-2">
-        <i class="icon-size-medium icon-color-default geo-mapping-icon"
-          [class.geo-not-mapped-icon]="!allMapping"
-          [class.geo-mapped-icon]="allMapping"
-        aria-hidden="true" (click)="showGeoMappingDialog()" title="_#(Edit Mapping)"></i>
+        @if (vizShell) {
+          <button type="button" class="icon-btn-ghost geo-mapping-btn"
+                  aria-label="_#(Edit Mapping)" title="_#(Edit Mapping)"
+                  (click)="showGeoMappingDialog()">
+            <i class="icon-size-medium icon-color-default geo-mapping-icon"
+               [class.geo-not-mapped-icon]="!allMapping"
+               [class.geo-mapped-icon]="allMapping"
+               aria-hidden="true"></i>
+          </button>
+        }
+        @else {
+          <i class="icon-size-medium icon-color-default geo-mapping-icon"
+            [class.geo-not-mapped-icon]="!allMapping"
+            [class.geo-mapped-icon]="allMapping"
+          aria-hidden="true" (click)="showGeoMappingDialog()" title="_#(Edit Mapping)"></i>
+        }
       </div>
     </div>
   }

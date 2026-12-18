@@ -19,6 +19,7 @@ import { Component, EventEmitter, Input, OnInit, Output } from "@angular/core";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { GeoProvider } from "../../../../common/data/geo-provider";
 import { ComponentTool } from "../../../../common/util/component-tool";
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { ChartGeoRef } from "../../../data/chart/chart-geo-ref";
 import { FeatureMappingInfo } from "../../../data/chart/feature-mapping-info";
 import { GeoMappingDialog } from "./geo-mapping-dialog.component";
@@ -32,6 +33,10 @@ import { CustomSelectOption, CustomSelectComponent } from "../../../../widget/cu
     imports: [FormsModule, CustomSelectComponent]
 })
 export class GeoOptionPane implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() mapVisible: boolean;
    @Input() layerVisible: boolean;
    @Input() mappingVisible: boolean;
