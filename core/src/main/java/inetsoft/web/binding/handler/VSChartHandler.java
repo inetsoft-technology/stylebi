@@ -83,6 +83,15 @@ public class VSChartHandler extends ChartHandler {
       ainfo.setName(name);
       VSChartInfo cinfo = ainfo.getVSChartInfo();
       nassembly.setBrushSelection(null);
+
+      // A geo column that was just set has no runtime counterpart yet (the runtime columns are
+      // built before the column is added), so it would be missing from this data when it is not
+      // on the chart. Auto detect then found nothing and fell back to World / City, which left the
+      // field unmapped. Rebuild the runtime columns when one is missing.
+      if(hasMissingRTGeoColumn(cinfo)) {
+         updateGeoColumns(box0, assembly.getViewsheet(), assembly, cinfo);
+      }
+
       ColumnSelection rcols = cinfo.getRTGeoColumns();
 
       for(int i = 0; i < rcols.getAttributeCount(); i++) {
@@ -132,6 +141,24 @@ public class VSChartHandler extends ChartHandler {
       finally {
          vs.removeAssembly(name, false);
       }
+   }
+
+   /**
+    * Check if a design geo column has no runtime column yet.
+    */
+   private boolean hasMissingRTGeoColumn(VSChartInfo cinfo) {
+      ColumnSelection gcols = cinfo.getGeoColumns();
+      ColumnSelection rcols = cinfo.getRTGeoColumns();
+
+      for(int i = 0; i < gcols.getAttributeCount(); i++) {
+         DataRef gcol = gcols.getAttribute(i);
+
+         if(gcol instanceof VSChartGeoRef && rcols.getAttribute(gcol.getName()) == null) {
+            return true;
+         }
+      }
+
+      return false;
    }
 
    /**
