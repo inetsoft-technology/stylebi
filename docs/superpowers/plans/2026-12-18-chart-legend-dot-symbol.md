@@ -54,7 +54,7 @@
   - `equalsContentTellsDotApart`: two descriptors differing only in Dot are not `equalsContent`; equal after setting both.
   - `cloneKeepsDot`: `((LegendDescriptor) d.clone()).isSymbolDot()` is true.
   - `legendArrayBroadcastsDot`: `new LegendDescriptor.LegendArray(new LegendDescriptor[] { a, b }).setSymbolDot(true)` sets both; `isSymbolDot()` reads the last.
-  
+
   In `LegendScriptableTest`: `symbolDotPropertyRoutesToDescriptor` (default `Boolean.FALSE`; `putMember("symbolDot", TRUE)` sets it) and `symbolDotBroadcastsAcrossAllLegendDescriptor`.
 
 - [ ] **Step 2: Run and see them fail**
@@ -96,9 +96,9 @@
   - `aGanttLegendDotsTheBarsAndKeepsTheMilestone`: as `ColorLegendMilestoneShapeTest.sharedMeasureLegendDrawsEachEntryWithItsOwnShape`, with Dot on the legend: the bars' entry paints a circle (corner (X, Y) alpha 0, centre filled) and the milestone entry's mask equals its mask without Dot.
   - `otherSwatchesIgnoreDot`: `SizeLegendItem` (as `SizeLegendSymbolTest`), `TextureLegendItem` (`GridTextureFrame` as `TextureLegendItemLinearSwatchTest`, round true and false), `ShapeLegendItem` and `LineLegendItem` (solid and dashed) paint the same pixels with `symbolDot` true and false (compare `getRGB` arrays).
   - `specEqualityTellsDotApart`: two `LegendSpec`s differing only in Dot are not `equals`; two Dot specs are `equals` with equal `hashCode`; `clone()` keeps Dot.
-  
+
   `VSChartChromeDefaultsTest.symbolDotOnlyForAModernChart`: the five assertions of `symbolRoundCornersOnlyForAModernChart`, for `resolveSymbolDot`, plus `VizMark.MODERN_DARK` resolving to Dot.
-  
+
   `ChartKeyTableTest` (use `generate(..., VizMark.MODERN_LIGHT, ...)` through a `chart` variant that takes a mark; colour descriptor `setSymbolDot(true)`):
   - `aDotLegendGivesDotSwatches`: on a modern bar coloured by Region, `graph.getKeyFrames()[0].getLegendSpec().isSymbolDot()` is true; for every entry and heights 8, 12, 24, `swatchImage(swatch, h)` has h painted rows, centre-row `paintedWidth` == h (as `aColourSwatchScalesWithItsHeight`), top painted row width ≤ 0.6·h (a Square gives h) and corner pixel (2, 2) alpha ≤ 64; `svg(8)` differs from the same chart's without Dot and contains no `<rect`; `height(8)` == 8 and `width(8)` == 8, as without Dot.
   - `aDotKeySwatchMatchesItsLegendItem`: the first swatch painted at h = 12 and its legend item's `paintSymbol` at size 12 (same chart, `Legend.createLegend(graph.getKeyFrames()[0], graph).getRowItems().get(0)`) give alpha masks within 16 per pixel (the key is y-flipped; a circle is symmetric) and the same centre colour.
@@ -107,7 +107,7 @@
   - `aClassicChartIgnoresDot`: the same chart with a null mark and Dot set: the key frame's spec is not Dot, and `svg(8)` equals the one without Dot.
   - `mergedLegendsIgnoreDot`: `lineAtSymbolSize(12)` and the point chart of `mergedLineAndShapeGiveTheirSwatches`, each with the colour descriptor's (or colour frame spec's) Dot set, give the same `svg(8)` and painted mask as without (line swatch width 30 at size 12, shape swatch 12).
   - `multiStyleDotsOnlyItsOwnLegend`: a modern `multiStyle()` with Dot on the Region colour descriptor only (Total's aggregate): Region's entries are dots (corner check), Tier's stay squares (corner pixel painted).
-  
+
   `LegendKeyFramesTest` (modern charts through `chart(type, VizMark.MODERN_LIGHT, ...)`):
   - `aHighlightedBarKeepsItsDots`: a highlighted bar (as `highlightedBar`) with the colour descriptor's Dot set: `graph.getKeyFrames()[0].getLegendSpec().isSymbolDot()` is true; with a null mark it is false.
   - `aHiddenHighlightedBarKeepsItsDots`: the same with the colour legend hidden (`highlightedBar(false)` pattern): the key frame's spec is Dot.

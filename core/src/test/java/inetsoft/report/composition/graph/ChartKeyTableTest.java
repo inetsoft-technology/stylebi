@@ -472,6 +472,7 @@ class ChartKeyTableTest {
       assertEquals(3, dots);
       assertEquals(3, squares);
    }
+
    @Test
    void aColourSwatchScalesWithItsHeight() {
       KeySwatch swatch = ChartKeyTable.of(bar(true), 12).entries().get(0).swatch();
@@ -680,7 +681,7 @@ class ChartKeyTableTest {
       assertTrue(alpha(image, 2, 2) <= 64, message + " corner at " + height);
    }
 
-   
+
 
    // Total as a bar coloured by Region, Profit as a line coloured by Tier
    private static EGraph multiStyle() {

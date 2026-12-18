@@ -89,6 +89,7 @@ public class LegendScriptableTest {
 
       assertTrue(a.isSymbolDot());
       assertTrue(b.isSymbolDot());
+      assertTrue(all.isSymbolDot());
    }
 
    @Test

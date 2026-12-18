@@ -81,7 +81,7 @@ public class ColorLegendItem extends LegendItem {
       LegendSpec spec = frame.getLegendSpec();
       RectangularShape rect = createSwatch(x, y, size);
 
-      if(spec.isSymbolRoundCorners() || spec.isSymbolDot()) {
+      if(spec.isSymbolRoundCorners() || rect instanceof Ellipse2D) {
          g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
       }
 
