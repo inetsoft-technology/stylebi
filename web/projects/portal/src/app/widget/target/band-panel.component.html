@@ -29,14 +29,18 @@
     </div>
   </div>
   <div class="row shell-form-row--field">
-    <div class="col">
-      <div class="form-floating" [ngClass]="{ 'has-error' : !model.value}">
+    <div class="col" [class.target-field]="vizShell" (focusout)="fromTouched = true">
+      <div class="form-floating" [ngClass]="{ 'has-error' : vizShell ? fromError : !model.value}">
         <value-input-field *ngIf="!isDateField()" [value]="model.value" [hideDcombox]="hideDcombox"
+                           [invalid]="vizShell && fromError"
+                           [ariaDescribedby]="vizShell && fromError ? 'target-from-msg' : null"
                            [variables]="variables" [formulaSupported]="isFormulaSupported()"
                            (valueChange)="onFromValueChange($event)" [vsId]="vsId"
                            (enableFormulaLabelOnValueInput)="enableFromFormulaLabel($event)">
         </value-input-field>
         <date-input-field *ngIf="isDateField()" [value]="model.value" #dateField1
+                          [invalid]="vizShell && fromError"
+                          [ariaDescribedby]="vizShell && fromError ? 'target-from-msg' : null"
                           [variables]="variables" [formulaSupported]="isFormulaSupported()"
                           [vsId]="vsId" [hideDcombox]="hideDcombox"
                           [timeField]="isTimeField()" [todaySupported]="isGantt()"
@@ -44,7 +48,15 @@
         </date-input-field>
         <label>_#(From Value)</label>
       </div>
-      <div *ngIf="!model.value" class="shell-alert shell-alert--danger mb-0">_#(composer.bandPanel.fromCheck)</div>
+      @if (vizShell) {
+        <div id="target-from-msg" class="target-field-msg" aria-live="polite">
+          @if (fromError) {
+            _#(composer.bandPanel.fromCheck)
+          }
+        </div>
+      } @else {
+        <div *ngIf="!model.value" class="shell-alert shell-alert--danger mb-0">_#(composer.bandPanel.fromCheck)</div>
+      }
     </div>
     <div class="col-auto ps-0">
       <div class="checkbox col-auto">
@@ -77,15 +89,19 @@
     </div>
   </div>
   <div class="row shell-form-row--field">
-    <div class="col">
-      <div class="form-floating" [ngClass]="{ 'has-error' : !model.toValue}">
+    <div class="col" [class.target-field]="vizShell" (focusout)="toTouched = true">
+      <div class="form-floating" [ngClass]="{ 'has-error' : vizShell ? toError : !model.toValue}">
         <value-input-field *ngIf="!isDateField()" [value]="model.toValue"
+                           [invalid]="vizShell && toError"
+                           [ariaDescribedby]="vizShell && toError ? 'target-to-msg' : null"
                            [hideDcombox]="hideDcombox" [variables]="variables"
                            [formulaSupported]="isFormulaSupported()"
                            (valueChange)="onToValueChange($event)" [vsId]="vsId"
                            (enableFormulaLabelOnValueInput)="enableToFormulaLabel($event)">
         </value-input-field>
         <date-input-field *ngIf="isDateField()" [value]="model.toValue" #dateField2
+                          [invalid]="vizShell && toError"
+                          [ariaDescribedby]="vizShell && toError ? 'target-to-msg' : null"
                           [variables]="variables" [formulaSupported]="isFormulaSupported()"
                           [hideDcombox]="hideDcombox" (valueChange)="onToValueChange($event)"
                           [vsId]="vsId" [timeField]="isTimeField()"
@@ -93,7 +109,15 @@
         </date-input-field>
         <label>_#(To Value)</label>
       </div>
-      <div *ngIf="!model.toValue" class="shell-alert shell-alert--danger mb-0">_#(composer.bandPanel.toCheck)</div>
+      @if (vizShell) {
+        <div id="target-to-msg" class="target-field-msg" aria-live="polite">
+          @if (toError) {
+            _#(composer.bandPanel.toCheck)
+          }
+        </div>
+      } @else {
+        <div *ngIf="!model.toValue" class="shell-alert shell-alert--danger mb-0">_#(composer.bandPanel.toCheck)</div>
+      }
     </div>
   </div>
   <div class="row shell-form-row--field">
@@ -144,15 +168,24 @@
                       label="_#(Below)" [enabled]="model.supportFill"></color-editor>
       </div>
       <div class="col-3">
-        <div class="form-floating">
+        <div class="form-floating" [class.target-field]="vizShell">
           <alpha-dropdown [(alpha)]="model.alpha" (alphaInvalid)="changeAlphaWarning($event)"
+                          [invalid]="vizShell && alphaInvalid"
+                          [ariaDescribedby]="vizShell && alphaInvalid ? 'target-alpha-msg' : null"
                           [disabled]="!alphaEnabled">
           </alpha-dropdown>
           <label>_#(Alpha)</label>
+          @if (vizShell) {
+            <div id="target-alpha-msg" class="target-field-msg target-field-msg--end" aria-live="polite">
+              @if (alphaInvalid) {
+                _#(viewer.flash.format.invalidTransparencyError)
+              }
+            </div>
+          }
         </div>
       </div>
     </div>
-    <div *ngIf=alphaInvalid class="shell-alert shell-alert--danger">
+    <div *ngIf="alphaInvalid && !vizShell" class="shell-alert shell-alert--danger">
       _#(viewer.flash.format.invalidTransparencyError)
     </div>
   </fieldset>

@@ -64,6 +64,9 @@ export class BandPanel {
    enableFromFormulaLabelBandPanel: boolean = false;
    enableToFormulaLabelBandPanel: boolean = false;
    alphaInvalid: boolean = false;
+   // modern look: a required value's error waits until its field has been touched
+   fromTouched: boolean = false;
+   toTouched: boolean = false;
    @ViewChild("dateField1") dateField1: DateInputField;
    @ViewChild("dateField2") dateField2: DateInputField;
    fillPalette = DefaultPalette.bgWithTransparent;
@@ -100,12 +103,22 @@ export class BandPanel {
       return !!(this.model.measure && this.model.measure.label) && !this.isGantt();
    }
 
+   get fromError(): boolean {
+      return this.fromTouched && !this.model.value;
+   }
+
+   get toError(): boolean {
+      return this.toTouched && !this.model.toValue;
+   }
+
    onFromValueChange(value: any) {
       this.model.value = value;
+      this.fromTouched = true;
    }
 
    onToValueChange(value: any) {
       this.model.toValue = value;
+      this.toTouched = true;
    }
 
    onFromLabelChange(label: any) {

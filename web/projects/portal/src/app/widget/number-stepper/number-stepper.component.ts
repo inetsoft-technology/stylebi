@@ -27,6 +27,7 @@ import {
    ViewChild,
 } from "@angular/core";
 import { ControlValueAccessor, NG_VALUE_ACCESSOR } from "@angular/forms";
+import { GuiTool } from "../../common/util/gui-tool";
 
 export type NumberStepperSize = "sm" | "md" | "lg";
 
@@ -52,6 +53,7 @@ export class NumberStepperComponent implements ControlValueAccessor, OnDestroy {
    @Input() ariaLabel: string = null;
    @Input() inputmode: "numeric" | "decimal" = "numeric";
    @Input() invalid: boolean = false;
+   @Input() ariaDescribedby: string = null;
    @Input()
    set disabled(value: boolean) {
       this.explicitlyDisabled = value;
@@ -60,6 +62,11 @@ export class NumberStepperComponent implements ControlValueAccessor, OnDestroy {
    @Output() valueChange = new EventEmitter<number>();
 
    @ViewChild("inputRef") inputRef: ElementRef<HTMLInputElement>;
+
+   // modern look only: aria-invalid is announced there; Classic keeps its old markup
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
 
    @HostBinding("class.sm") get smClass(): boolean { return this.size === "sm"; }
    @HostBinding("class.lg") get lgClass(): boolean { return this.size === "lg"; }

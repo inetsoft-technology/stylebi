@@ -21,6 +21,7 @@
     <div>
       <target-combo-box
         [values]="values" [promptString]="promptString"
+        [invalid]="invalid" [ariaDescribedby]="ariaDescribedby"
         [value]="displayValue" [editable]="isValueEditable()"
         (valueChange)="onValueChange($event)">
       </target-combo-box>
@@ -31,6 +32,7 @@
     <div>
       <dynamic-combo-box
         [type]="valueType" [values]="values" [promptString]="promptString"
+        [invalid]="invalid" [ariaDescribedby]="ariaDescribedby"
         [value]="displayValue" [variables]="variables" [editable]="isValueEditable()"
         [vsId]="vsId" (valueChange)="onValueChange($event)"
         (onValueTyping)="onValueChange($event)">

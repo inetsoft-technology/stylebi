@@ -164,6 +164,42 @@ export class ChartTargetDialog implements OnInit {
       return true;
    }
 
+   /**
+    * Modern look: why OK is off, naming the first failing field, in the order isValid() checks.
+    * Null while OK is on.
+    */
+   get reasonMessage(): string {
+      if(!this.chartTarget || this.isValid()) {
+         return null;
+      }
+
+      const tab = Number(this.chartTarget.tabFlag);
+
+      if(tab == 0 && !this.chartTarget.value) {
+         return "_#(js:designer.chartProp.specifyTargetVal)";
+      }
+
+      if(tab == 1 && !this.chartTarget.value) {
+         return "_#(js:composer.bandPanel.fromCheck)";
+      }
+
+      if(tab == 1 && !this.chartTarget.toValue) {
+         return "_#(js:composer.bandPanel.toCheck)";
+      }
+
+      if(tab != 0 && tab != 1 && (!this.chartTarget.measure || !this.chartTarget.measure.label)) {
+         return "_#(js:field.required)";
+      }
+
+      if((this.linePanel && this.linePanel.dateField && !this.linePanel.dateField.valid) ||
+         (this.bandPanel && !this.bandPanel.isValid() && !this.bandPanel.alphaInvalid))
+      {
+         return "_#(js:enter.date)";
+      }
+
+      return "_#(js:viewer.flash.format.invalidTransparencyError)";
+   }
+
    get cshid(): string {
       return "AddingTargetLineVS";
    }

@@ -97,15 +97,24 @@
                       label="_#(Below)" [enabled]="model.supportFill"></color-editor>
       </div>
       <div class="col-3">
-        <div class="form-floating">
+        <div class="form-floating" [class.target-field]="vizShell">
           <alpha-dropdown [(alpha)]="model.alpha" (alphaInvalid)="changeAlphaWarning($event)"
+                          [invalid]="vizShell && alphaInvalid"
+                          [ariaDescribedby]="vizShell && alphaInvalid ? 'target-alpha-msg' : null"
                           [disabled]="!alphaEnabled">
           </alpha-dropdown>
           <label>_#(Alpha)</label>
+          @if (vizShell) {
+            <div id="target-alpha-msg" class="target-field-msg target-field-msg--end" aria-live="polite">
+              @if (alphaInvalid) {
+                _#(viewer.flash.format.invalidTransparencyError)
+              }
+            </div>
+          }
         </div>
       </div>
     </div>
-    <div *ngIf=alphaInvalid class="shell-alert shell-alert--danger">
+    <div *ngIf="alphaInvalid && !vizShell" class="shell-alert shell-alert--danger">
       _#(viewer.flash.format.invalidTransparencyError)
     </div>
   </fieldset>

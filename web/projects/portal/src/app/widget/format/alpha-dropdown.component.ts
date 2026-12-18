@@ -32,6 +32,8 @@ export class AlphaDropdown {
    @Input() alpha: number = 100;
    @Input() disabled: boolean = false;
    @Input() defaultAlpha: number = null;
+   @Input() invalid: boolean = false;
+   @Input() ariaDescribedby: string = null;
    @Output() alphaChange: EventEmitter<number> = new EventEmitter<number>();
    @Output() alphaInvalid: EventEmitter<boolean> = new EventEmitter<boolean>();
    alphaOptions: number[] = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];

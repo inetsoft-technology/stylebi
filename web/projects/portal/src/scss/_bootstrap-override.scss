@@ -948,6 +948,53 @@ a:not([href]) {
   }
 }
 
+// Add/Edit Target dialog (Line, Band and Statistics tabs), modern look (#84561): a field's error is one
+// line that hangs in the 16px gap under the field, so it never pushes the rows below it down. The element
+// is always present (an empty live region), so its text is announced when it appears. --end right-aligns
+// it for the Alpha field, whose message is wider than its column.
+.viz-shell .target-field {
+  position: relative;
+
+  > .target-field-msg {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    z-index: 1;
+    margin-top: 2px;
+    max-width: 100%;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 15px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--inet-dark-danger-text-color, var(--inet-danger-color));
+
+    &:empty {
+      display: none;
+    }
+
+    &.target-field-msg--end {
+      left: auto;
+      right: 0;
+      max-width: none;
+      overflow: visible;
+    }
+  }
+
+  // a .col field sits inside the column padding; start the message at the input's own edge
+  &.col > .target-field-msg:not(.target-field-msg--end) {
+    left: calc(var(--bs-gutter-x, 1.5rem) * .5);
+    max-width: calc(100% - var(--bs-gutter-x, 1.5rem));
+  }
+}
+
+// The row that holds such a field always keeps 24px under it (the 16px default plus 8px), so the message
+// has clear space above the next row's caption and nothing moves when it appears.
+.viz-shell .modal-body .shell-form-row--field:has(.target-field-msg) {
+  margin-bottom: 24px;
+}
+
 // A dialog footer button that uses btn-secondary (Cancel in the Data portal and Schedule dialogs, among
 // others) reads like the footer's default Cancel, modern look: same label colour, the border dropped on
 // hover, focus and press, and the same disabled opacity. Classic keeps the secondary button as it is.

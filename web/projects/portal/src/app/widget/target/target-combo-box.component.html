@@ -23,6 +23,9 @@
     @let currentVal = getCurrentValue();
     <input
       class="input-area form-control"
+      [class.is-invalid]="invalid"
+      [attr.aria-invalid]="invalid ? 'true' : null"
+      [attr.aria-describedby]="ariaDescribedby"
       [placeholder]="promptString"
       type='text' [ngModel]="currentVal"
       (ngModelChange)="updateValue($event); valueDropdown.close()"
@@ -31,6 +34,9 @@
   @if (mode == ValueMode.NUMBER) {
     <input
       class="input-area no-spinner form-control"
+      [class.is-invalid]="invalid"
+      [attr.aria-invalid]="invalid ? 'true' : null"
+      [attr.aria-describedby]="ariaDescribedby"
       [placeholder]="promptString"
       (ngModelChange)="updateValue($event) ;valueDropdown.close()"
       type='number' [ngModel]="value" (focusout)="updateValue($event)"

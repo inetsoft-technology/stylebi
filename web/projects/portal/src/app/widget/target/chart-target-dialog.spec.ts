@@ -104,4 +104,27 @@ describe("ChartTargetDialog Unit Test", () => {
       expect(showMessageDialog.mock.calls[0][1]).toEqual("_#(js:Error)");
       expect(showMessageDialog.mock.calls[0][2]).toEqual("_#(js:designer.chartProp.statisticsDateField)");
    });
+
+   // #84561 the footer says why OK is off, naming the first failing field
+   it("reasonMessage names the first failing field and is null when OK is on", () => {
+      chartTargetDialog.chartTarget = createModel();
+      chartTargetDialog.chartTarget.measure.label = "Total";
+      expect(chartTargetDialog.reasonMessage).toBe("_#(js:designer.chartProp.specifyTargetVal)");
+
+      chartTargetDialog.chartTarget.value = "5";
+      expect(chartTargetDialog.isValid()).toBe(true);
+      expect(chartTargetDialog.reasonMessage).toBeNull();
+
+      chartTargetDialog.chartTarget.tabFlag = 1;
+      expect(chartTargetDialog.reasonMessage).toBe("_#(js:composer.bandPanel.toCheck)");
+
+      chartTargetDialog.chartTarget.value = "";
+      expect(chartTargetDialog.reasonMessage).toBe("_#(js:composer.bandPanel.fromCheck)");
+   });
+
+   it("reasonMessage asks for a field on the Statistics tab", () => {
+      chartTargetDialog.chartTarget = createModel();
+      chartTargetDialog.chartTarget.tabFlag = 2;
+      expect(chartTargetDialog.reasonMessage).toBe("_#(js:field.required)");
+   });
 });

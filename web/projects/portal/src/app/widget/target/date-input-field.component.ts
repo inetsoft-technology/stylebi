@@ -33,6 +33,8 @@ export class DateInputField implements OnInit {
    @Input() formulaSupported: boolean = false;
    @Input() vsId: string = null;
    @Input() hideDcombox: boolean = false;
+   @Input() invalid: boolean = false;
+   @Input() ariaDescribedby: string = null;
    @Input() timeField: boolean = false;
    // offer the current date as a value; the server translates "TODAY" when the chart is generated
    @Input() todaySupported: boolean = false;
