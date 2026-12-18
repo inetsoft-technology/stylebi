@@ -391,7 +391,7 @@ class SignupControllerTest {
 
       @Test
       void showSignUpPage_redirectsToLogin() {
-         ModelAndView model = signupController.showSignUpPage(response, LINK_URI);
+         ModelAndView model = signupController.showSignUpPage(request, response, LINK_URI);
 
          assertRedirectsToLogin(model);
          verifyNoInteractions(userSignupService);

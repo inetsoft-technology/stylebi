@@ -68,7 +68,9 @@ public class SignupController {
     * @return the login page model and view.
     */
    @GetMapping("/signup.html")
-   public ModelAndView showSignUpPage(HttpServletResponse response, @LinkUri String linkUri) {
+   public ModelAndView showSignUpPage(HttpServletRequest request, HttpServletResponse response,
+                                      @LinkUri String linkUri)
+   {
       if(!isSelfSignupEnabled()) {
          return new ModelAndView(new RedirectView("login.html"));
       }
@@ -81,6 +83,8 @@ public class SignupController {
       boolean isCustomTheme = !Tool.isEmptyString(customThemesManager.getSelectedTheme()) &&
                               !"default".equals(customThemesManager.getSelectedTheme());
       model.addObject("customTheme", isCustomTheme);
+      model.addObject("shellDark", SessionErrorController.isShellDark(
+         request, customThemesManager, securityEngine, isCustomTheme));
 
       if(GoogleSignInSupport.isEnabled()) {
          model.addObject("gClientId", GoogleSignInSupport.getClientId());
@@ -117,7 +121,7 @@ public class SignupController {
       if(!(emailObj instanceof String) || !Tool.matchEmail((String) emailObj) ||
          !(codeObj instanceof String) || !userSignupService.isValidEmailCode((String) codeObj))
       {
-         return showSignUpPage(response, linkUri);
+         return showSignUpPage(request, response, linkUri);
       }
 
       ModelAndView model = new ModelAndView("signupDetail");
@@ -128,6 +132,8 @@ public class SignupController {
       boolean isCustomTheme = !Tool.isEmptyString(customThemesManager.getSelectedTheme()) &&
          !"default".equals(customThemesManager.getSelectedTheme());
       model.addObject("customTheme", isCustomTheme);
+      model.addObject("shellDark", SessionErrorController.isShellDark(
+         request, customThemesManager, securityEngine, isCustomTheme));
 
       String header = CacheControl.noCache()
          .cachePrivate()

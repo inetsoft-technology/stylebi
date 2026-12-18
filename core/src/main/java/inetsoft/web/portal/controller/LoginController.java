@@ -99,8 +99,8 @@ public class LoginController {
       // theme, which doesn't exist. To avoid this, just check if the global theme is custom.
       boolean customTheme = isCustomTheme(request, customThemesManager);
       model.addObject("customTheme", customTheme);
-      // the user is not known yet: follow the mode the portal last resolved for this browser,
-      // otherwise the default of the organization the login page is served for (the default
+      // the user is not known yet: follow the user's remembered choice, otherwise the
+      // organization default (of the organization the login page is served for: the default
       // organization when not multi-tenant, which is the organization the portal reads)
       String shellDarkOrgID = SUtil.isMultiTenant() ? SUtil.getLoginOrganization(request) :
          Organization.getDefaultOrganizationID();

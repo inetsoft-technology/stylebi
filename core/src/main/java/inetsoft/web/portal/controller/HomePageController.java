@@ -18,7 +18,6 @@
 package inetsoft.web.portal.controller;
 
 import inetsoft.sree.SreeEnv;
-import inetsoft.sree.portal.CustomTheme;
 import inetsoft.sree.portal.CustomThemesManager;
 import inetsoft.sree.security.*;
 import inetsoft.uql.asset.*;
@@ -88,34 +87,24 @@ public class HomePageController {
          .getHeaderValue();
       response.setHeader(HttpHeaders.CACHE_CONTROL, header);
 
-      boolean hasOrgTheme = false;
-
-      if(OrganizationManager.getInstance().getCurrentOrgID() != null) {
-         String orgId = OrganizationManager.getInstance().getCurrentOrgID();
-         SecurityProvider provider = securityEngine.getSecurityProvider();
-
-         if(provider.getOrganization(orgId) != null &&
-            !Tool.isEmptyString(provider.getOrganization(orgId).getTheme()) &&
-            !(Tool.equals("default", provider.getOrganization(orgId).getTheme())) &&
-            // same rule as GlobalStyleController, which does not serve the theme then
-            !CustomTheme.isHiddenFromOrganization(customThemesManager.getCustomThemes(),
-                                                  provider.getOrganization(orgId).getTheme(), orgId))
-         {
-            hasOrgTheme = true;
-         }
-      }
-
       String customLoadingText = SreeEnv.getProperty("portal.customLoadingText").replaceAll("\\s", " ");
-      boolean customTheme = customThemesManager.isCustomThemeApplied() || hasOrgTheme;
+      // the applied theme, or the theme of the thread's organization (when no principal is on the
+      // thread, the OrganizationContextHolder's organization, else the default one)
+      boolean customTheme = ShellDarkMode.isPortalThemed(
+         customThemesManager, securityEngine.getSecurityProvider(),
+         OrganizationManager.getInstance().getCurrentOrgID());
       Principal principal = request.getUserPrincipal() != null ?
          request.getUserPrincipal() : ThreadContext.getContextPrincipal();
       // An embed page is shown inside a customer's own page, which the shell's dark mode must not
       // restyle (its loading splash, overflow and color-scheme would show dark there), so it
       // always renders light. It never shows the shell mode either, so it leaves the cookie that
-      // remembers the mode for the login page and the workspace chooser alone.
+      // remembers the user's choice for the login page and the workspace chooser alone.
       boolean embed = ShellDarkMode.isEmbedUrl(request.getRequestURI(), request.getContextPath());
-      boolean shellDark = !embed && ShellDarkMode.isDark(principal, customTheme);
-      Cookie shellDarkCookie = embed ? null : ShellDarkMode.getCookieUpdate(request, shellDark);
+      ShellDarkMode.Resolution resolution =
+         embed ? null : ShellDarkMode.resolve(principal, customTheme);
+      boolean shellDark = resolution != null && resolution.dark();
+      Cookie shellDarkCookie =
+         resolution == null ? null : ShellDarkMode.getCookieUpdate(request, resolution);
 
       if(shellDarkCookie != null) {
          response.addCookie(shellDarkCookie);

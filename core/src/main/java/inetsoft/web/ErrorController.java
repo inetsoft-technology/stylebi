@@ -18,8 +18,11 @@
 package inetsoft.web;
 
 import inetsoft.sree.portal.CustomThemesManager;
-import inetsoft.util.Catalog;
-import inetsoft.util.Tool;
+import inetsoft.sree.security.SecurityEngine;
+import inetsoft.uql.XPrincipal;
+import inetsoft.util.*;
+import inetsoft.web.portal.ShellDarkMode;
+import inetsoft.web.portal.controller.SessionErrorController;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Controller;
@@ -31,8 +34,9 @@ import java.security.Principal;
 
 @Controller
 public class ErrorController {
-   public ErrorController(CustomThemesManager customThemesManager) {
+   public ErrorController(CustomThemesManager customThemesManager, SecurityEngine securityEngine) {
       this.customThemesManager = customThemesManager;
+      this.securityEngine = securityEngine;
    }
 
    @RequestMapping(
@@ -92,8 +96,25 @@ public class ErrorController {
       boolean isCustomTheme = !Tool.isEmptyString(customThemesManager.getSelectedTheme()) &&
                               !"default".equals(customThemesManager.getSelectedTheme());
       model.addObject("customTheme", isCustomTheme);
+
+      Principal principal = request.getUserPrincipal() != null ?
+         request.getUserPrincipal() : ThreadContext.getContextPrincipal();
+      String orgId = ShellDarkMode.getPrincipalOrgId(principal);
+      boolean themed = isCustomTheme || ShellDarkMode.isPortalThemed(
+         customThemesManager, securityEngine.getSecurityProvider(), orgId);
+
+      // the page's own theme keeps it light for every user, and the login page's theme for a
+      // visitor who isn't signed in, as on signup and /error/**
+      if(principal == null || XPrincipal.isAnonymous(principal)) {
+         themed = themed ||
+            SessionErrorController.isLoginPageThemed(request, customThemesManager);
+      }
+
+      model.addObject("shellDark", ShellDarkMode.isServerPageDark(
+         request, principal, orgId, ShellDarkMode.getLoginPageOrgId(request), themed));
       return model;
    }
 
    private final CustomThemesManager customThemesManager;
+   private final SecurityEngine securityEngine;
 }

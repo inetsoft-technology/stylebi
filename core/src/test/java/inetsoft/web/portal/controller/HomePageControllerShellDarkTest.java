@@ -18,9 +18,9 @@
 package inetsoft.web.portal.controller;
 
 import inetsoft.sree.SreeEnv;
+import inetsoft.sree.UserEnv;
 import inetsoft.sree.portal.CustomThemesManager;
-import inetsoft.sree.security.SecurityEngine;
-import inetsoft.sree.security.SecurityProvider;
+import inetsoft.sree.security.*;
 import inetsoft.test.*;
 import inetsoft.util.DataSpace;
 import inetsoft.util.ThreadContext;
@@ -28,6 +28,10 @@ import inetsoft.web.portal.ShellDarkMode;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.MockedStatic;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.ContextConfiguration;
@@ -37,12 +41,13 @@ import org.springframework.web.servlet.ModelAndView;
 import java.security.Principal;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 /**
  * The portal, viewer and composer page writes the shell-dark class from the server, so dark
- * styles apply before the first paint, and writes nothing at all while the feature is off.
+ * styles apply before the first paint. The cookie remembers the user's own choice only, so a server
+ * whose users have none never writes it.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = BaseTestConfiguration.class,
@@ -52,6 +57,7 @@ import static org.mockito.Mockito.*;
 class HomePageControllerShellDarkTest {
    private CustomThemesManager themes;
    private HomePageController controller;
+   private MockedStatic<UserEnv> userEnv;
    private Principal savedPrincipal;
 
    @BeforeEach
@@ -66,10 +72,12 @@ class HomePageControllerShellDarkTest {
       when(themes.getScriptThemeCssPath(anyBoolean())).thenReturn("../codemirror-eclipse.css");
 
       controller = new HomePageController(dataSpace, securityEngine, themes);
+      userEnv = mockStatic(UserEnv.class);
    }
 
    @AfterEach
    void tearDown() {
+      userEnv.close();
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, null);
       ThreadContext.setContextPrincipal(savedPrincipal);
    }
@@ -85,16 +93,30 @@ class HomePageControllerShellDarkTest {
    }
 
    @Test
-   void onWritesClassAndRemembersMode() {
+   void onWritesClassAndNoCookie() {
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
       MockHttpServletResponse response = new MockHttpServletResponse();
       ModelAndView model = showHomePage(new MockHttpServletRequest(), response);
 
       assertEquals(Boolean.TRUE, model.getModel().get("shellDark"));
-      Cookie cookie = response.getCookie(ShellDarkMode.COOKIE);
-      assertNotNull(cookie);
-      assertEquals("1", cookie.getValue());
       assertEquals("../codemirror-darcula.css", model.getModel().get("scriptThemeCssPath"));
+      assertNull(response.getCookie(ShellDarkMode.COOKIE), "no preference, no cookie");
+   }
+
+   @ParameterizedTest(name = "preference {0}, setting {1}")
+   @CsvSource({ "dark, false", "light, true" })
+   void preferenceRemembered(String preference, String setting) {
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, setting);
+      MockHttpServletRequest request = new MockHttpServletRequest();
+      preference(request, preference);
+      MockHttpServletResponse response = new MockHttpServletResponse();
+      ModelAndView model = showHomePage(request, response);
+
+      assertEquals(ShellDarkMode.DARK.equals(preference), model.getModel().get("shellDark"));
+      Cookie cookie = response.getCookie(ShellDarkMode.COOKIE);
+      assertNotNull(cookie, "the preference is remembered");
+      assertEquals(preference, cookie.getValue(), "cookie value");
+      assertTrue(cookie.getMaxAge() > 0, "cookie max-age");
    }
 
    @Test
@@ -109,24 +131,42 @@ class HomePageControllerShellDarkTest {
       assertNull(response.getCookie(ShellDarkMode.COOKIE));
    }
 
-   @Test
-   void turningOffExpiresRememberedMode() {
+   // a theme decides before the user's choice, so the choice isn't remembered under it
+   @ParameterizedTest
+   @ValueSource(strings = { ShellDarkMode.DARK, ShellDarkMode.LIGHT })
+   void themeExpiresPreferenceCookie(String preference) {
+      when(themes.isCustomThemeApplied()).thenReturn(true);
       MockHttpServletRequest request = new MockHttpServletRequest();
-      request.setCookies(new Cookie(ShellDarkMode.COOKIE, "1"));
+      preference(request, preference);
+      request.setCookies(new Cookie(ShellDarkMode.COOKIE, preference));
       MockHttpServletResponse response = new MockHttpServletResponse();
-      showHomePage(request, response);
+      ModelAndView model = showHomePage(request, response);
 
-      Cookie cookie = response.getCookie(ShellDarkMode.COOKIE);
-      assertNotNull(cookie);
-      assertEquals(0, cookie.getMaxAge());
+      assertEquals(Boolean.FALSE, model.getModel().get("shellDark"));
+      assertExpired(response);
+   }
+
+   // 1 is the value written before the cookie was limited to the user's choice
+   @ParameterizedTest
+   @ValueSource(strings = { "1", ShellDarkMode.DARK })
+   void turningOffExpiresRememberedMode(String value) {
+      MockHttpServletRequest request = new MockHttpServletRequest();
+      request.setCookies(new Cookie(ShellDarkMode.COOKIE, value));
+      MockHttpServletResponse response = new MockHttpServletResponse();
+      ModelAndView model = showHomePage(request, response);
+
+      assertEquals(Boolean.FALSE, model.getModel().get("shellDark"));
+      assertExpired(response);
    }
 
    // An embed page lives inside a customer's own page: it renders light, and it never shows the
-   // shell mode, so it leaves the remembered mode (login page, workspace chooser) alone.
+   // shell mode, so it leaves the remembered mode (login page, workspace chooser) alone. The user
+   // chose dark, which a portal page would remember.
    @Test
    void embedRendersLightAndLeavesTheCookieAlone() {
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
       MockHttpServletRequest request = new MockHttpServletRequest();
+      preference(request, ShellDarkMode.DARK);
       request.setRequestURI("/app/embed/chart/global/Dash/Chart1");
       MockHttpServletResponse response = new MockHttpServletResponse();
       ModelAndView model = controller.showHomePage(request, response, "http://localhost:8080/");
@@ -136,12 +176,14 @@ class HomePageControllerShellDarkTest {
       assertNull(response.getCookie(ShellDarkMode.COOKIE));
    }
 
-   // an embed that resolves light (e.g. another principal) must not expire a dark user's cookie
-   @Test
-   void embedDoesNotExpireRememberedDark() {
+   // an embed that resolves light (e.g. another principal) must not expire a dark user's cookie,
+   // nor the 1 of an earlier version
+   @ParameterizedTest
+   @ValueSource(strings = { ShellDarkMode.DARK, "1" })
+   void embedDoesNotExpireRememberedDark(String value) {
       MockHttpServletRequest request = new MockHttpServletRequest();
       request.setRequestURI("/app/embed/chart/global/Dash/Chart1");
-      request.setCookies(new Cookie(ShellDarkMode.COOKIE, "1"));
+      request.setCookies(new Cookie(ShellDarkMode.COOKIE, value));
       MockHttpServletResponse response = new MockHttpServletResponse();
       controller.showHomePage(request, response, "http://localhost:8080/");
 
@@ -152,12 +194,28 @@ class HomePageControllerShellDarkTest {
    void embedUnderAContextPathRendersLight() {
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
       MockHttpServletRequest request = new MockHttpServletRequest();
+      preference(request, ShellDarkMode.DARK);
       request.setContextPath("/sree");
       request.setRequestURI("/sree/app/embed/chart/global/Dash/Chart1");
       ModelAndView model = controller.showHomePage(request, new MockHttpServletResponse(),
                                                    "http://localhost:8080/sree/");
 
       assertEquals(Boolean.FALSE, model.getModel().get("shellDark"));
+   }
+
+   private void preference(MockHttpServletRequest request, String value) {
+      String org = Organization.getDefaultOrganizationID();
+      request.setUserPrincipal(
+         new SRPrincipal(new IdentityID("alice", org), new IdentityID[0], new String[0], org, 1L));
+      userEnv.when(() -> UserEnv.getProperty(any(Principal.class),
+                                             eq(ShellDarkMode.USER_PREFERENCE)))
+         .thenReturn(value);
+   }
+
+   private static void assertExpired(MockHttpServletResponse response) {
+      Cookie cookie = response.getCookie(ShellDarkMode.COOKIE);
+      assertNotNull(cookie, "portal expiry: the cookie is sent");
+      assertEquals(0, cookie.getMaxAge(), "portal expiry: max-age");
    }
 
    private ModelAndView showHomePage(MockHttpServletRequest request,

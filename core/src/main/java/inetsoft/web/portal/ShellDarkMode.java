@@ -19,12 +19,20 @@ package inetsoft.web.portal;
 
 import inetsoft.sree.PropertiesEngine;
 import inetsoft.sree.SreeEnv;
+import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.portal.CustomTheme;
+import inetsoft.sree.portal.CustomThemesManager;
+import inetsoft.sree.security.*;
 import inetsoft.sree.UserEnv;
+import inetsoft.uql.XPrincipal;
+import inetsoft.util.Tool;
+import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 
 import java.security.Principal;
+import java.util.Arrays;
+import java.util.List;
 
 /**
  * Resolves whether the portal and composer shell (navigation, panels, dialogs, lists, forms) is
@@ -42,9 +50,18 @@ import java.security.Principal;
  *    <li>The {@link #PROPERTY} property, organization scoped with a fallback to the site value.</li>
  * </ol>
  *
+ * <p>The server pages outside the portal (signup, restricted, error) follow the same order for a
+ * known user and the login page otherwise, and are light inside an embed or a frame. See
+ * {@link #isServerPageDark}.</p>
+ *
  * <p>The property defaults to {@code false} and is not exposed in any UI until the portal and the
- * composer are both converted. With it off and no user preference stored, nothing changes: the
- * class and the cookie are never written.</p>
+ * composer are both converted. With it off and no user preference stored, the class is never
+ * written.</p>
+ *
+ * <p>The {@link #COOKIE} cookie keeps the user's own choice only, for the pages shown before the
+ * user is known. It is written when the preference decided the mode, never when a custom theme or
+ * the property did, so those pages read the property at the time of the request. Without a stored
+ * preference no page writes it.</p>
  */
 public final class ShellDarkMode {
    /**
@@ -67,8 +84,10 @@ public final class ShellDarkMode {
    public static final String CSS_CLASS = "shell-dark";
 
    /**
-    * Remembers the last resolved mode so the login page, which cannot read the user's preference,
-    * can match it. A display hint only: it grants nothing and identifies no one.
+    * Remembers the user's own choice, {@link #LIGHT} or {@link #DARK}, so the login page, which
+    * cannot read the user's preference, can match it. It never holds the organization default. Any
+    * other value, such as the {@code 1} of earlier versions, is ignored and expired by the next
+    * portal page. A display hint only: it grants nothing and identifies no one.
     */
    public static final String COOKIE = "inetsoft.shellDark";
 
@@ -83,7 +102,51 @@ public final class ShellDarkMode {
    // embed pages, which always render light (see isEmbedUrl)
    private static final String EMBED_PATH = "/app/embed/";
 
+   private static final String FETCH_DESTINATION_HEADER = "Sec-Fetch-Dest";
+
+   // Sec-Fetch-Dest values of a page that loads inside another page
+   private static final List<String> FRAME_FETCH_DESTINATIONS =
+      List.of("iframe", "frame", "embed", "object", "fencedframe");
+
    private ShellDarkMode() {
+   }
+
+   /**
+    * The mode of a portal, viewer or composer page, with what decided it.
+    */
+   public enum Resolution {
+      /** A custom theme is applied, which is never dark. */
+      THEME(false, false),
+      /** The user chose dark. */
+      USER_DARK(true, true),
+      /** The user chose light. */
+      USER_LIGHT(false, true),
+      /** The user has no choice and the default is dark. */
+      DEFAULT_DARK(true, false),
+      /** The user has no choice and the default is light. */
+      DEFAULT_LIGHT(false, false);
+
+      Resolution(boolean dark, boolean byUser) {
+         this.dark = dark;
+         this.byUser = byUser;
+      }
+
+      /**
+       * @return {@code true} if the shell is drawn dark.
+       */
+      public boolean dark() {
+         return dark;
+      }
+
+      /**
+       * @return {@code true} if the user's preference decided the mode.
+       */
+      public boolean byUser() {
+         return byUser;
+      }
+
+      private final boolean dark;
+      private final boolean byUser;
    }
 
    /**
@@ -95,27 +158,40 @@ public final class ShellDarkMode {
     * @return {@code true} if the shell is drawn dark.
     */
    public static boolean isDark(Principal principal, boolean customThemeApplied) {
+      return resolve(principal, customThemeApplied).dark();
+   }
+
+   /**
+    * Resolves the shell mode for a portal, viewer or composer page, with what decided it.
+    *
+    * @param principal          the current user, or {@code null}.
+    * @param customThemeApplied {@code true} when the page links a custom theme style sheet.
+    *
+    * @return the resolution.
+    */
+   public static Resolution resolve(Principal principal, boolean customThemeApplied) {
       if(customThemeApplied) {
-         return false;
+         return Resolution.THEME;
       }
 
       String preference = getUserPreference(principal);
 
       if(DARK.equals(preference)) {
-         return true;
+         return Resolution.USER_DARK;
       }
 
       if(LIGHT.equals(preference)) {
-         return false;
+         return Resolution.USER_LIGHT;
       }
 
       // read and trimmed the same way as isDefaultDark, so the portal and the login page agree
       String value = SreeEnv.getProperty(PROPERTY, false, true);
-      return value != null && "true".equals(value.trim());
+      return value != null && "true".equals(value.trim()) ?
+         Resolution.DEFAULT_DARK : Resolution.DEFAULT_LIGHT;
    }
 
    /**
-    * Resolves the shell mode for the login page. The user is not known yet, so the last mode
+    * Resolves the shell mode for the login page. The user is not known yet, so the choice
     * remembered in {@link #COOKIE} is used, otherwise the organization default.
     *
     * @param request            the login request.
@@ -134,6 +210,144 @@ public final class ShellDarkMode {
 
       Boolean remembered = readCookie(request);
       return remembered != null ? remembered : isDefaultDark(orgId);
+   }
+
+   /**
+    * Resolves the shell mode for a server page outside the portal: signup, signup detail, restricted
+    * and error. A page known to be inside another page is always light. A known user gets the mode the
+    * portal would use; an unknown user, or the anonymous (guest) user, gets the mode of the login
+    * page, but only on a top-level navigation the browser declares. Without that header the page
+    * may be framed, so it is light: browsers send it only to secure origins, and old ones never.
+    * Nothing is written; in particular these pages never set the {@link #COOKIE} cookie.
+    *
+    * @param request            the page request.
+    * @param principal          the current user, or {@code null}.
+    * @param principalOrgId     the organization of {@code principal}, or {@code null} to use the
+    *                           site value. The thread's principal is never read.
+    * @param loginOrgId         the organization the login page would be served for, or
+    *                           {@code null} to use the site value (see {@link #getLoginPageOrgId}).
+    * @param customThemeApplied {@code true} when the page links a custom theme style sheet.
+    *
+    * @return {@code true} if the page is drawn dark.
+    */
+   public static boolean isServerPageDark(HttpServletRequest request, Principal principal,
+                                          String principalOrgId, String loginOrgId,
+                                          boolean customThemeApplied)
+   {
+      if(customThemeApplied || isEmbedOrFramed(request)) {
+         return false;
+      }
+
+      if(principal != null && !XPrincipal.isAnonymous(principal)) {
+         String preference = getUserPreference(principal);
+
+         if(DARK.equals(preference)) {
+            return true;
+         }
+
+         if(LIGHT.equals(preference)) {
+            return false;
+         }
+
+         return isDefaultDark(principalOrgId);
+      }
+
+      return isTopLevelNavigation(request) && isLoginDark(request, loginOrgId, false);
+   }
+
+   /**
+    * Determines whether a page is known to be shown inside another page: the request, or the
+    * request it was forwarded from, is an embed page, or the browser says it loads into a frame.
+    *
+    * @param request the page request.
+    *
+    * @return {@code true} if the page is embedded or framed. {@code false} is not proof that it is
+    *         not, because the browser may not send the header (see {@link #isTopLevelNavigation}).
+    */
+   public static boolean isEmbedOrFramed(HttpServletRequest request) {
+      String contextPath = request.getContextPath();
+      String forwardUri = (String) request.getAttribute(RequestDispatcher.FORWARD_REQUEST_URI);
+      String errorUri = (String) request.getAttribute(RequestDispatcher.ERROR_REQUEST_URI);
+
+      if(isEmbedUrl(request.getRequestURI(), contextPath) ||
+         isEmbedUrl(forwardUri, contextPath) || isEmbedUrl(errorUri, contextPath))
+      {
+         return true;
+      }
+
+      String destination = request.getHeader(FETCH_DESTINATION_HEADER);
+      return destination != null &&
+         FRAME_FETCH_DESTINATIONS.stream().anyMatch(destination::equalsIgnoreCase);
+   }
+
+   /**
+    * Determines whether the browser declares the request a top-level navigation.
+    *
+    * @param request the page request.
+    *
+    * @return {@code true} if it does, {@code false} if it declares something else or nothing.
+    */
+   public static boolean isTopLevelNavigation(HttpServletRequest request) {
+      return "document".equalsIgnoreCase(request.getHeader(FETCH_DESTINATION_HEADER));
+   }
+
+   /**
+    * Gets the organization the login page is served for, with the same lookup as the login page.
+    *
+    * @param request the page request.
+    *
+    * @return the organization ID, or {@code null} if the server is multi-tenant and the request
+    *         URL names no organization.
+    */
+   public static String getLoginPageOrgId(HttpServletRequest request) {
+      return SUtil.isMultiTenant() ? SUtil.getLoginOrganization(request) :
+         Organization.getDefaultOrganizationID();
+   }
+
+   /**
+    * Gets the current organization of a user, without reading the thread's principal. A
+    * {@code null} user or an empty organization falls back to the organization of the
+    * {@link OrganizationContextHolder}, then to the default one.
+    *
+    * @param principal the user, which must be an {@link XPrincipal}, or {@code null}.
+    *
+    * @return the organization ID as {@link OrganizationManager#getCurrentOrgID(Principal)}
+    *         gives it, not lower-cased: the ID the enterprise portal's theme check uses
+    *         (community's no-argument getCurrentOrgID lower-cases it; its default organization
+    *         ID is already lower case).
+    */
+   public static String getPrincipalOrgId(Principal principal) {
+      return OrganizationManager.getInstance().getCurrentOrgID(principal);
+   }
+
+   /**
+    * Determines whether the portal shows a custom theme to the users of an organization: one is
+    * applied, or the organization has a theme of its own that it can see.
+    *
+    * @param themes   the custom themes manager.
+    * @param provider the security provider that has the organization.
+    * @param orgId    the organization ID, or {@code null} to check the applied theme only.
+    *
+    * @return {@code true} if the portal has a custom theme.
+    */
+   public static boolean isPortalThemed(CustomThemesManager themes, SecurityProvider provider,
+                                        String orgId)
+   {
+      boolean hasOrgTheme = false;
+
+      if(orgId != null) {
+         if(provider.getOrganization(orgId) != null &&
+            !Tool.isEmptyString(provider.getOrganization(orgId).getTheme()) &&
+            !(Tool.equals("default", provider.getOrganization(orgId).getTheme())) &&
+            // same rule as GlobalStyleController, which does not serve the theme then
+            !CustomTheme.isHiddenFromOrganization(themes.getCustomThemes(),
+                                                  provider.getOrganization(orgId).getTheme(), orgId))
+         {
+            hasOrgTheme = true;
+         }
+      }
+
+      return themes.isCustomThemeApplied() || hasOrgTheme;
    }
 
    /**
@@ -164,9 +378,10 @@ public final class ShellDarkMode {
    }
 
    /**
-    * Reads the remembered mode.
+    * Reads the remembered choice of the user.
     *
-    * @return {@code true} or {@code false}, or {@code null} if there is no usable cookie.
+    * @return {@code true} for dark or {@code false} for light, or {@code null} if there is no
+    *         usable cookie.
     */
    static Boolean readCookie(HttpServletRequest request) {
       Cookie[] cookies = request.getCookies();
@@ -177,11 +392,11 @@ public final class ShellDarkMode {
 
       for(Cookie cookie : cookies) {
          if(COOKIE.equals(cookie.getName())) {
-            if("1".equals(cookie.getValue())) {
+            if(DARK.equals(cookie.getValue())) {
                return true;
             }
 
-            if("0".equals(cookie.getValue())) {
+            if(LIGHT.equals(cookie.getValue())) {
                return false;
             }
          }
@@ -236,32 +451,43 @@ public final class ShellDarkMode {
    }
 
    /**
-    * Gets the cookie to send with a page response so the login page can follow the resolved mode.
-    * Nothing is sent while the shell is light and the browser holds no cookie, so a server that
-    * never turns shell dark on never writes one.
+    * Gets the cookie to send with a page response so the login page can follow the user's choice.
+    * Only a mode the user's preference decided is remembered. Under a custom theme or the default
+    * nothing is written, and any cookie the browser holds, whatever its value, is expired. So
+    * without a stored preference no server ever writes one.
     *
-    * @param request the page request.
-    * @param dark    the resolved mode for this page.
+    * @param request    the page request.
+    * @param resolution the resolved mode for this page.
     *
     * @return the cookie to add to the response, or {@code null} if none is needed.
     */
-   public static Cookie getCookieUpdate(HttpServletRequest request, boolean dark) {
-      Boolean remembered = readCookie(request);
-
-      if(remembered == null && !dark) {
-         return null;
+   public static Cookie getCookieUpdate(HttpServletRequest request, Resolution resolution) {
+      if(resolution.byUser()) {
+         Boolean remembered = readCookie(request);
+         return remembered != null && remembered == resolution.dark() ? null :
+            createCookie(request, resolution.dark() ? DARK : LIGHT, COOKIE_MAX_AGE);
       }
 
-      if(remembered != null && remembered == dark) {
-         return null;
-      }
+      return hasCookie(request) ? createCookie(request, "", 0) : null;
+   }
 
-      Cookie cookie = new Cookie(COOKIE, dark ? "1" : "0");
+   private static boolean hasCookie(HttpServletRequest request) {
+      Cookie[] cookies = request.getCookies();
+      return cookies != null &&
+         Arrays.stream(cookies).anyMatch(cookie -> COOKIE.equals(cookie.getName()));
+   }
+
+   /**
+    * Creates the cookie to write or, with a max-age of 0, to expire. A browser removes a cookie
+    * only if the path matches, and accepts {@code SameSite=None} only with {@code Secure}, so both
+    * have the same attributes.
+    */
+   private static Cookie createCookie(HttpServletRequest request, String value, int maxAge) {
+      Cookie cookie = new Cookie(COOKIE, value);
       String contextPath = request.getContextPath();
       cookie.setPath(contextPath == null || contextPath.isEmpty() ? "/" : contextPath);
       cookie.setHttpOnly(true);
-      // a light mode is sent as an expiring cookie, which removes it from the browser
-      cookie.setMaxAge(dark ? COOKIE_MAX_AGE : 0);
+      cookie.setMaxAge(maxAge);
 
       String sameSite = SreeEnv.getProperty("same.site", "Lax");
       cookie.setAttribute("SameSite", sameSite);

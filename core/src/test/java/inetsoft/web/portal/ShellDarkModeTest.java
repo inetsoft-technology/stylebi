@@ -20,17 +20,26 @@ package inetsoft.web.portal;
 import inetsoft.sree.PropertiesEngine;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.UserEnv;
+import inetsoft.sree.internal.SUtil;
+import inetsoft.sree.portal.CustomTheme;
+import inetsoft.sree.portal.CustomThemesManager;
+import inetsoft.sree.security.*;
 import inetsoft.test.*;
+import inetsoft.util.ThreadContext;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.security.Principal;
+import java.util.Set;
 
+import static inetsoft.web.portal.ShellDarkMode.Resolution.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -48,9 +57,12 @@ class ShellDarkModeTest {
 
    private MockedStatic<UserEnv> userEnv;
    private Principal user;
+   private Principal savedPrincipal;
 
    @BeforeEach
    void setUp() {
+      savedPrincipal = ThreadContext.getContextPrincipal();
+      ThreadContext.setContextPrincipal(null);
       user = () -> "alice~;~" + ORG;
       userEnv = mockStatic(UserEnv.class);
       userEnv.when(() -> UserEnv.getProperty(any(Principal.class), eq(ShellDarkMode.USER_PREFERENCE)))
@@ -64,6 +76,7 @@ class ShellDarkModeTest {
       SreeEnv.setProperty(ORG_PROPERTY, null);
       SreeEnv.setProperty("same.site", null);
       SreeEnv.setProperty("secure.cookie", null);
+      ThreadContext.setContextPrincipal(savedPrincipal);
    }
 
    // ---- default: off means off ----
@@ -140,6 +153,33 @@ class ShellDarkModeTest {
       userEnv.verify(() -> UserEnv.getProperty(any(Principal.class), any(String.class)), never());
    }
 
+   // ---- what decided the mode ----
+
+   @Test
+   void resolveOrder() {
+      assertEquals(DEFAULT_LIGHT, ShellDarkMode.resolve(user, false));
+      preference(ShellDarkMode.DARK);
+      assertEquals(USER_DARK, ShellDarkMode.resolve(user, false));
+
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      assertEquals(THEME, ShellDarkMode.resolve(user, true));
+      preference(ShellDarkMode.LIGHT);
+      assertEquals(USER_LIGHT, ShellDarkMode.resolve(user, false));
+      preference(null);
+      assertEquals(DEFAULT_DARK, ShellDarkMode.resolve(user, false));
+      assertEquals(DEFAULT_DARK, ShellDarkMode.resolve(null, false));
+   }
+
+   @Test
+   void resolutionFlags() {
+      for(ShellDarkMode.Resolution resolution : ShellDarkMode.Resolution.values()) {
+         assertEquals(resolution == USER_DARK || resolution == DEFAULT_DARK, resolution.dark(),
+                      resolution.name());
+         assertEquals(resolution == USER_DARK || resolution == USER_LIGHT, resolution.byUser(),
+                      resolution.name());
+      }
+   }
+
    // ---- explicit organization (login page, no principal on the thread) ----
 
    @Test
@@ -169,17 +209,27 @@ class ShellDarkModeTest {
    // ---- cookie ----
 
    @Test
-   void lightWithoutCookieWritesNothing() {
-      assertNull(ShellDarkMode.getCookieUpdate(new MockHttpServletRequest(), false));
+   void cookieWrittenOnlyForPreference() {
+      assertNull(ShellDarkMode.getCookieUpdate(new MockHttpServletRequest(), DEFAULT_DARK));
+      assertEquals("dark", ShellDarkMode.getCookieUpdate(
+         new MockHttpServletRequest(), USER_DARK).getValue());
+      assertEquals("light", ShellDarkMode.getCookieUpdate(
+         new MockHttpServletRequest(), USER_LIGHT).getValue());
+      assertNull(ShellDarkMode.getCookieUpdate(cookie("dark"), USER_DARK));
    }
 
    @Test
-   void darkWithoutCookieRemembersDark() {
-      Cookie cookie = ShellDarkMode.getCookieUpdate(new MockHttpServletRequest(), true);
+   void lightWithoutCookieWritesNothing() {
+      assertNull(ShellDarkMode.getCookieUpdate(new MockHttpServletRequest(), DEFAULT_LIGHT));
+   }
+
+   @Test
+   void preferenceDarkRemembersDark() {
+      Cookie cookie = ShellDarkMode.getCookieUpdate(new MockHttpServletRequest(), USER_DARK);
 
       assertNotNull(cookie);
       assertEquals(ShellDarkMode.COOKIE, cookie.getName());
-      assertEquals("1", cookie.getValue());
+      assertEquals("dark", cookie.getValue());
       assertTrue(cookie.getMaxAge() > 0);
       assertTrue(cookie.isHttpOnly());
       assertEquals("/", cookie.getPath());
@@ -189,16 +239,80 @@ class ShellDarkModeTest {
 
    @Test
    void unchangedModeWritesNothing() {
-      assertNull(ShellDarkMode.getCookieUpdate(request(new Cookie(ShellDarkMode.COOKIE, "1")), true));
+      assertNull(ShellDarkMode.getCookieUpdate(cookie("dark"), USER_DARK));
+      assertNull(ShellDarkMode.getCookieUpdate(cookie("light"), USER_LIGHT));
+   }
+
+   @ParameterizedTest
+   @ValueSource(strings = { "light", "1", "0", "", "x" })
+   void preferenceReplacesAnyOtherCookie(String value) {
+      Cookie cookie = ShellDarkMode.getCookieUpdate(cookie(value), USER_DARK);
+
+      assertNotNull(cookie);
+      assertEquals("dark", cookie.getValue());
+      assertTrue(cookie.getMaxAge() > 0);
    }
 
    @Test
    void lightAfterDarkExpiresCookie() {
-      Cookie cookie =
-         ShellDarkMode.getCookieUpdate(request(new Cookie(ShellDarkMode.COOKIE, "1")), false);
+      Cookie cookie = ShellDarkMode.getCookieUpdate(cookie("dark"), DEFAULT_LIGHT);
 
       assertNotNull(cookie);
       assertEquals(0, cookie.getMaxAge());
+   }
+
+   // a browser drops a deletion whose path differs, or a SameSite=None one that isn't secure, so
+   // the expiring cookie has the attributes of the written one
+   @ParameterizedTest
+   @ValueSource(strings = { "1", "0", "dark", "light", "x", "" })
+   void defaultOrThemeExpiresAnyCookie(String value) {
+      for(String sameSite : new String[] { "Lax", "None" }) {
+         SreeEnv.setProperty("same.site", sameSite);
+
+         for(ShellDarkMode.Resolution resolution :
+            new ShellDarkMode.Resolution[] { DEFAULT_DARK, DEFAULT_LIGHT, THEME })
+         {
+            MockHttpServletRequest request = cookie(value);
+            request.setContextPath("/sree");
+            MockHttpServletRequest userRequest = new MockHttpServletRequest();
+            userRequest.setContextPath("/sree");
+            Cookie written = ShellDarkMode.getCookieUpdate(userRequest, USER_DARK);
+            Cookie expiring = ShellDarkMode.getCookieUpdate(request, resolution);
+            String message = resolution + ", SameSite=" + sameSite;
+
+            assertNotNull(expiring, message);
+            assertEquals(ShellDarkMode.COOKIE, expiring.getName(), message);
+            assertEquals(0, expiring.getMaxAge(), message);
+            assertEquals("/sree", expiring.getPath(), message);
+            assertEquals("None".equals(sameSite), expiring.getSecure(), message);
+            assertEquals(written.getPath(), expiring.getPath(), message);
+            assertEquals(written.getSecure(), expiring.getSecure(), message);
+            assertEquals(written.isHttpOnly(), expiring.isHttpOnly(), message);
+            assertEquals(written.getAttribute("SameSite"), expiring.getAttribute("SameSite"),
+                         message);
+         }
+      }
+   }
+
+   @ParameterizedTest
+   @ValueSource(booleans = { true, false })
+   void noPreferenceNoCookie(boolean dark) {
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, Boolean.toString(dark));
+
+      for(boolean themed : new boolean[] { true, false }) {
+         for(Principal principal : new Principal[] { user, null }) {
+            assertNull(ShellDarkMode.getCookieUpdate(
+               new MockHttpServletRequest(), ShellDarkMode.resolve(principal, themed)));
+         }
+      }
+   }
+
+   @Test
+   void otherCookiesAreLeftAlone() {
+      MockHttpServletRequest request = request(new Cookie("other", "dark"));
+
+      assertNull(ShellDarkMode.getCookieUpdate(request, DEFAULT_LIGHT));
+      assertNull(ShellDarkMode.readCookie(request));
    }
 
    @Test
@@ -206,24 +320,25 @@ class ShellDarkModeTest {
       MockHttpServletRequest request = new MockHttpServletRequest();
       request.setContextPath("/sree");
 
-      assertEquals("/sree", ShellDarkMode.getCookieUpdate(request, true).getPath());
+      assertEquals("/sree", ShellDarkMode.getCookieUpdate(request, USER_DARK).getPath());
    }
 
    @Test
    void cookieIsSecureWhenRequired() {
       MockHttpServletRequest secureRequest = new MockHttpServletRequest();
       secureRequest.setSecure(true);
-      assertTrue(ShellDarkMode.getCookieUpdate(secureRequest, true).getSecure());
+      assertTrue(ShellDarkMode.getCookieUpdate(secureRequest, USER_DARK).getSecure());
 
       SreeEnv.setProperty("same.site", "None");
-      Cookie crossSite = ShellDarkMode.getCookieUpdate(new MockHttpServletRequest(), true);
+      Cookie crossSite = ShellDarkMode.getCookieUpdate(new MockHttpServletRequest(), USER_DARK);
       assertEquals("None", crossSite.getAttribute("SameSite"));
       assertTrue(crossSite.getSecure());
    }
 
-   @Test
-   void malformedCookieIsIgnored() {
-      assertNull(ShellDarkMode.readCookie(request(new Cookie(ShellDarkMode.COOKIE, "yes"))));
+   @ParameterizedTest
+   @ValueSource(strings = { "yes", "1", "0", "" })
+   void malformedCookieIsIgnored(String value) {
+      assertNull(ShellDarkMode.readCookie(cookie(value)));
    }
 
    // ---- embed ----
@@ -253,7 +368,19 @@ class ShellDarkModeTest {
    @Test
    void loginFollowsRememberedDark() {
       assertTrue(ShellDarkMode.isLoginDark(
-         request(new Cookie(ShellDarkMode.COOKIE, "1")), null, false));
+         request(remembered(ShellDarkMode.DARK)), null, false));
+   }
+
+   // the values written before the cookie was limited to the user's choice
+   @Test
+   void legacyCookieIgnoredAtLogin() {
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "false");
+      assertFalse(ShellDarkMode.isLoginDark(cookie("1"), null, false));
+      assertTrue(ShellDarkMode.isLoginDark(cookie("dark"), null, false));
+
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      assertTrue(ShellDarkMode.isLoginDark(cookie("0"), null, false));
+      assertFalse(ShellDarkMode.isLoginDark(cookie("light"), null, false));
    }
 
    @Test
@@ -269,12 +396,349 @@ class ShellDarkModeTest {
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
 
       assertFalse(ShellDarkMode.isLoginDark(
-         request(new Cookie(ShellDarkMode.COOKIE, "1")), null, true));
+         request(remembered(ShellDarkMode.DARK)), null, true));
+   }
+
+   // ---- server pages (signup, signup detail, restricted, error) ----
+
+   @Test
+   void serverPageThemeIsLight() {
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      MockHttpServletRequest request = navigation("document", remembered(ShellDarkMode.DARK));
+
+      assertFalse(ShellDarkMode.isServerPageDark(request, null, null, null, true));
+      assertTrue(ShellDarkMode.isServerPageDark(request, null, null, null, false));
+   }
+
+   @Test
+   void serverPageThemeIsLightForUser() {
+      preference(ShellDarkMode.DARK);
+      MockHttpServletRequest request = new MockHttpServletRequest();
+
+      assertFalse(ShellDarkMode.isServerPageDark(request, user, ORG, null, true));
+      assertTrue(ShellDarkMode.isServerPageDark(request, user, ORG, null, false));
+   }
+
+   @ParameterizedTest
+   @ValueSource(strings = {
+      "jakarta.servlet.forward.request_uri", "jakarta.servlet.error.request_uri"
+   })
+   void serverPageEmbedForwardIsLight(String attribute) {
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+
+      for(String contextPath : new String[] { "", "/sree" }) {
+         MockHttpServletRequest embed = navigation("document");
+         embed.setContextPath(contextPath);
+         embed.setAttribute(attribute, contextPath + "/app/embed/chart/global/Dash/Chart1");
+         MockHttpServletRequest portal = navigation("document");
+         portal.setContextPath(contextPath);
+         portal.setAttribute(attribute, contextPath + "/app/portal");
+
+         assertFalse(isAnonymousPageDark(embed), contextPath);
+         assertTrue(isAnonymousPageDark(portal), contextPath);
+
+         preference(ShellDarkMode.DARK);
+         assertFalse(ShellDarkMode.isServerPageDark(embed, user, ORG, null, false), contextPath);
+         assertTrue(ShellDarkMode.isServerPageDark(portal, user, ORG, null, false), contextPath);
+      }
+   }
+
+   @Test
+   void serverPageEmbedRequestIsLight() {
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      MockHttpServletRequest request = navigation("document");
+      request.setContextPath("/sree");
+
+      request.setRequestURI("/sree/app/embed/chart/global/Dash/Chart1");
+      assertFalse(isAnonymousPageDark(request));
+
+      request.setRequestURI("/sree/signup.html");
+      assertTrue(isAnonymousPageDark(request));
+   }
+
+   @ParameterizedTest
+   @ValueSource(strings = { "iframe", "IFRAME", "frame" })
+   void serverPageFramedIsLight(String destination) {
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+
+      assertFalse(isAnonymousPageDark(navigation(destination)));
+      assertTrue(isAnonymousPageDark(navigation("document")));
+   }
+
+   @Test
+   void serverPageAnonymousNeedsDocument() {
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+
+      assertFalse(isAnonymousPageDark(new MockHttpServletRequest()));
+      assertTrue(isAnonymousPageDark(navigation("document")));
+      assertTrue(isAnonymousPageDark(navigation("Document")));
+      assertFalse(isAnonymousPageDark(navigation("empty")));
+   }
+
+   @ParameterizedTest
+   @ValueSource(strings = { "anonymous~;~host-org", "anonymous" })
+   void serverPageGuestNeedsDocument(String name) {
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      Principal guest = () -> name;
+      Principal named = () -> "alice~;~host-org";
+      MockHttpServletRequest noHeader = new MockHttpServletRequest();
+
+      assertFalse(ShellDarkMode.isServerPageDark(noHeader, guest, "host-org", null, false));
+      assertTrue(ShellDarkMode.isServerPageDark(noHeader, named, "host-org", null, false));
+
+      // the guest follows the login rule, not a preference
+      MockHttpServletRequest dark = navigation("document", remembered(ShellDarkMode.DARK));
+      MockHttpServletRequest light = navigation("document", remembered(ShellDarkMode.LIGHT));
+      assertTrue(ShellDarkMode.isServerPageDark(dark, guest, "host-org", null, false));
+      assertFalse(ShellDarkMode.isServerPageDark(light, guest, "host-org", null, false));
+
+      preference(ShellDarkMode.LIGHT);
+      assertTrue(ShellDarkMode.isServerPageDark(dark, guest, "host-org", null, false));
+      preference(ShellDarkMode.DARK);
+      assertFalse(ShellDarkMode.isServerPageDark(light, guest, "host-org", null, false));
+   }
+
+   @Test
+   void serverPageSecurityOff() {
+      // with security off every user is the anonymous user of the default organization
+      String orgId = Organization.getDefaultOrganizationID();
+      Principal everyone = () -> "anonymous~;~" + orgId;
+      MockHttpServletRequest document = navigation("document");
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+
+      assertFalse(ShellDarkMode.isServerPageDark(
+         new MockHttpServletRequest(), everyone, orgId, orgId, false));
+      assertTrue(ShellDarkMode.isServerPageDark(document, everyone, orgId, orgId, false));
+      assertFalse(ShellDarkMode.isServerPageDark(
+         navigation("document", remembered(ShellDarkMode.LIGHT)), everyone, orgId, orgId,
+         false));
+
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "false");
+      assertFalse(ShellDarkMode.isServerPageDark(document, everyone, orgId, orgId, false));
+      assertTrue(ShellDarkMode.isServerPageDark(
+         navigation("document", remembered(ShellDarkMode.DARK)), everyone, orgId, orgId,
+         false));
+   }
+
+   @Test
+   void serverPageUserFollowsPreference() {
+      MockHttpServletRequest request = new MockHttpServletRequest();
+
+      assertFalse(ShellDarkMode.isServerPageDark(request, user, ORG, null, false));
+      preference(ShellDarkMode.DARK);
+      assertTrue(ShellDarkMode.isServerPageDark(request, user, ORG, null, false));
+
+      preference(null);
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      assertTrue(ShellDarkMode.isServerPageDark(request, user, ORG, null, false));
+      preference(ShellDarkMode.LIGHT);
+      assertFalse(ShellDarkMode.isServerPageDark(request, user, ORG, null, false));
+   }
+
+   @Test
+   void serverPageUserFollowsExplicitOrganization() {
+      // no principal is on the thread, so only the organization passed in can find the value
+      assertNull(ThreadContext.getContextPrincipal());
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "false");
+      MockHttpServletRequest request = new MockHttpServletRequest();
+
+      assertFalse(ShellDarkMode.isServerPageDark(request, user, ORG, null, false));
+
+      SreeEnv.setProperty(ORG_PROPERTY, "true");
+      assertTrue(ShellDarkMode.isServerPageDark(request, user, ORG, null, false));
+      assertFalse(ShellDarkMode.isServerPageDark(request, user, null, ORG, false));
+   }
+
+   @Test
+   void serverPageUserIgnoresCookie() {
+      assertFalse(ShellDarkMode.isServerPageDark(
+         navigation("document", remembered(ShellDarkMode.DARK)), user, ORG, null, false));
+      assertTrue(ShellDarkMode.isServerPageDark(
+         navigation("document", remembered(ShellDarkMode.DARK)), null, ORG, null, false));
+   }
+
+   @Test
+   void serverPageIgnoresLegacyCookie() {
+      MockHttpServletRequest request =
+         navigation("document", remembered("1"));
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      SreeEnv.setProperty(ORG_PROPERTY, "false");
+      assertFalse(ShellDarkMode.isServerPageDark(request, null, null, ORG, false));
+
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "false");
+      SreeEnv.setProperty(ORG_PROPERTY, "true");
+      assertTrue(ShellDarkMode.isServerPageDark(request, null, null, ORG, false));
+   }
+
+   @Test
+   void serverPageUserFramedIsLight() {
+      preference(ShellDarkMode.DARK);
+
+      assertFalse(ShellDarkMode.isServerPageDark(navigation("iframe"), user, ORG, null, false));
+      assertTrue(ShellDarkMode.isServerPageDark(
+         new MockHttpServletRequest(), user, ORG, null, false));
+   }
+
+   @Test
+   void serverPageAnonymousFollowsLogin() {
+      assertTrue(isAnonymousPageDark(navigation("document", remembered(ShellDarkMode.DARK))));
+
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      assertFalse(isAnonymousPageDark(navigation("document", remembered(ShellDarkMode.LIGHT))));
+
+      // no cookie: the default of the login page's organization
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "false");
+      SreeEnv.setProperty(ORG_PROPERTY, "true");
+      assertTrue(ShellDarkMode.isServerPageDark(navigation("document"), null, null, ORG, false));
+      assertFalse(ShellDarkMode.isServerPageDark(navigation("document"), null, ORG, null, false));
+   }
+
+   @ParameterizedTest
+   @ValueSource(strings = { "iframe", "frame", "embed", "object", "fencedframe", "FencedFrame" })
+   void framedDestinationsAreRecognized(String destination) {
+      assertTrue(ShellDarkMode.isEmbedOrFramed(navigation(destination)));
+      assertFalse(ShellDarkMode.isTopLevelNavigation(navigation(destination)));
+   }
+
+   @Test
+   void otherDestinationsAreNotFramed() {
+      assertFalse(ShellDarkMode.isEmbedOrFramed(navigation("document")));
+      assertFalse(ShellDarkMode.isEmbedOrFramed(navigation("empty")));
+      assertFalse(ShellDarkMode.isEmbedOrFramed(new MockHttpServletRequest()));
+   }
+
+   // ---- organization lookups for the server pages ----
+
+   @Test
+   void loginPageOrgIdWhenSingleTenant() {
+      loginPageOrgIds(false, () -> assertEquals(
+         Organization.getDefaultOrganizationID(), ShellDarkMode.getLoginPageOrgId(host("a"))));
+   }
+
+   @Test
+   void loginPageOrgIdFollowsHost() {
+      loginPageOrgIds(true, () -> {
+         assertEquals("a", ShellDarkMode.getLoginPageOrgId(host("a")));
+         assertEquals("b", ShellDarkMode.getLoginPageOrgId(host("b")));
+      });
+   }
+
+   @Test
+   void loginPageOrgIdIgnoresOrgCookie() {
+      loginPageOrgIds(true, () -> {
+         MockHttpServletRequest request = host("www");
+         request.setCookies(new Cookie("X-INETSOFT-ORGID", "b"));
+
+         assertNull(ShellDarkMode.getLoginPageOrgId(request));
+      });
+   }
+
+   @Test
+   void principalOrgIdKeepsItsCase() {
+      // no principal is on the thread, so the organization can only come from the argument
+      assertNull(ThreadContext.getContextPrincipal());
+      Principal principal = new SRPrincipal(
+         new IdentityID("alice", "MixedOrg"), new IdentityID[0], new String[0], "MixedOrg", 1L);
+
+      // the ID the portal's theme check uses on enterprise (community's portal lower-cases), which
+      // an organization lookup matches exactly
+      assertEquals("MixedOrg", ShellDarkMode.getPrincipalOrgId(principal));
+      assertEquals(Organization.getDefaultOrganizationID(), ShellDarkMode.getPrincipalOrgId(null));
+   }
+
+   // ---- the portal's theme rule ----
+
+   @Test
+   void portalThemedByTheAppliedTheme() {
+      CustomThemesManager themes = mock(CustomThemesManager.class);
+      SecurityProvider provider = mock(SecurityProvider.class);
+
+      for(String orgId : new String[] { ORG, null }) {
+         when(themes.isCustomThemeApplied()).thenReturn(false);
+         assertFalse(ShellDarkMode.isPortalThemed(themes, provider, orgId), orgId);
+         when(themes.isCustomThemeApplied()).thenReturn(true);
+         assertTrue(ShellDarkMode.isPortalThemed(themes, provider, orgId), orgId);
+      }
+   }
+
+   @Test
+   void portalThemedByTheOrganizationTheme() {
+      CustomThemesManager themes = mock(CustomThemesManager.class);
+      when(themes.getCustomThemes()).thenReturn(Set.of(themeOf(ORG)));
+      Organization organization = mock(Organization.class);
+      SecurityProvider provider = mock(SecurityProvider.class);
+      when(provider.getOrganization(ORG)).thenReturn(organization);
+
+      try(MockedStatic<SUtil> sUtil = mockStatic(SUtil.class, CALLS_REAL_METHODS)) {
+         sUtil.when(SUtil::isMultiTenant).thenReturn(true);
+
+         for(String none : new String[] { null, "", "default" }) {
+            when(organization.getTheme()).thenReturn(none);
+            assertFalse(ShellDarkMode.isPortalThemed(themes, provider, ORG), none);
+         }
+
+         when(organization.getTheme()).thenReturn("t1");
+         assertTrue(ShellDarkMode.isPortalThemed(themes, provider, ORG));
+         assertFalse(ShellDarkMode.isPortalThemed(themes, provider, "org2"));
+
+         // a theme of another organization is hidden from this one
+         when(themes.getCustomThemes()).thenReturn(Set.of(themeOf("org2")));
+         assertFalse(ShellDarkMode.isPortalThemed(themes, provider, ORG));
+      }
+   }
+
+   private static CustomTheme themeOf(String orgId) {
+      CustomTheme theme = new CustomTheme();
+      theme.setId("t1");
+      theme.setName("t1");
+      theme.setOrgID(orgId);
+      return theme;
+   }
+
+   private static boolean isAnonymousPageDark(MockHttpServletRequest request) {
+      return ShellDarkMode.isServerPageDark(request, null, null, null, false);
+   }
+
+   private static MockHttpServletRequest navigation(String destination, Cookie... cookies) {
+      MockHttpServletRequest request = request(cookies);
+      request.addHeader("Sec-Fetch-Dest", destination);
+      return request;
+   }
+
+   private static MockHttpServletRequest host(String subdomain) {
+      MockHttpServletRequest request = new MockHttpServletRequest();
+      request.setServerName(subdomain + ".example.com");
+      return request;
+   }
+
+   /**
+    * Runs a check on a server that has the organizations "a" and "b".
+    */
+   private static void loginPageOrgIds(boolean multiTenant, Runnable check) {
+      SecurityEngine securityEngine = mock(SecurityEngine.class);
+      when(securityEngine.getOrganizations()).thenReturn(new String[] { "a", "b" });
+
+      try(MockedStatic<SUtil> sUtil = mockStatic(SUtil.class, CALLS_REAL_METHODS);
+          MockedStatic<SecurityEngine> security =
+             mockStatic(SecurityEngine.class, CALLS_REAL_METHODS))
+      {
+         sUtil.when(SUtil::isMultiTenant).thenReturn(multiTenant);
+         security.when(SecurityEngine::getSecurity).thenReturn(securityEngine);
+         check.run();
+      }
    }
 
    private void preference(String value) {
       userEnv.when(() -> UserEnv.getProperty(any(Principal.class), eq(ShellDarkMode.USER_PREFERENCE)))
          .thenReturn(value);
+   }
+
+   private static MockHttpServletRequest cookie(String value) {
+      return request(remembered(value));
+   }
+
+   private static Cookie remembered(String value) {
+      return new Cookie(ShellDarkMode.COOKIE, value);
    }
 
    private static MockHttpServletRequest request(Cookie... cookies) {

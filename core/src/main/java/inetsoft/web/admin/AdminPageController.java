@@ -20,7 +20,9 @@ package inetsoft.web.admin;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.portal.*;
 import inetsoft.sree.security.*;
+import inetsoft.util.ThreadContext;
 import inetsoft.util.Tool;
+import inetsoft.web.portal.ShellDarkMode;
 import inetsoft.web.viewsheet.service.LinkUri;
 import inetsoft.web.viewsheet.service.LinkUriArgumentResolver;
 import jakarta.servlet.http.HttpServletRequest;
@@ -61,10 +63,10 @@ public class AdminPageController {
          .getHeaderValue();
       response.setHeader(HttpHeaders.CACHE_CONTROL, header);
       ModelAndView model;
+      boolean restricted = !securityEngine.checkPermission(
+         principal, ResourceType.EM, "*", ResourceAction.ACCESS);
 
-      if(!securityEngine.checkPermission(
-         principal, ResourceType.EM, "*", ResourceAction.ACCESS))
-      {
+      if(restricted) {
          model = new ModelAndView("restricted");
          PortalThemesManager manager = this.portalThemesManager;
          String redirectUri = LinkUriArgumentResolver.transformUri(request);
@@ -106,8 +108,19 @@ public class AdminPageController {
          }
       }
 
+      boolean customTheme = customThemesManager.isCustomThemeApplied() || hasOrgTheme;
+
+      // the Enterprise Manager has its own dark theme, only the restricted page follows the shell
+      if(restricted) {
+         Principal user = request.getUserPrincipal() != null ?
+            request.getUserPrincipal() : ThreadContext.getContextPrincipal();
+         model.addObject("shellDark", ShellDarkMode.isServerPageDark(
+            request, user, ShellDarkMode.getPrincipalOrgId(user),
+            ShellDarkMode.getLoginPageOrgId(request), customTheme));
+      }
+
       model.addObject("linkUri", linkUri);
-      model.addObject("customTheme", customThemesManager.isCustomThemeApplied() || hasOrgTheme);
+      model.addObject("customTheme", customTheme);
       model.addObject("darkTheme", customThemesManager.isEMDarkTheme() || hasDarkEMTheme);
       model.addObject("scriptThemeCssPath", customThemesManager.getScriptThemeCssPath(false));
       return model;
