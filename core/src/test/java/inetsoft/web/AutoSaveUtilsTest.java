@@ -22,7 +22,10 @@ import inetsoft.sree.security.OrganizationManager;
 import inetsoft.storage.BlobStorage;
 import inetsoft.storage.BlobStorageManager;
 import inetsoft.uql.asset.AssetEntry;
+import inetsoft.report.composition.RuntimeSheet;
 import inetsoft.uql.asset.AssetRepository;
+import java.security.Principal;
+import java.util.Set;
 import org.junit.jupiter.api.*;
 import org.mockito.MockedStatic;
 
@@ -157,5 +160,73 @@ class AutoSaveUtilsTest {
       assertFalse(file.startsWith(AutoSaveUtils.RECYCLE_PREFIX));
       assertTrue(file.startsWith(AssetRepository.GLOBAL_SCOPE + "^" + entry.getType() + "^"));
       assertTrue(file.contains("^dashboard1^"));
+   }
+
+   private static RuntimeSheet liveSheet(AssetEntry entry, Principal user, boolean runtime,
+                                         boolean preview, boolean timeout, boolean beating)
+   {
+      RuntimeSheet rs = mock(RuntimeSheet.class);
+      when(rs.getEntry()).thenReturn(entry);
+      when(rs.getUser()).thenReturn(user);
+      when(rs.isRuntime()).thenReturn(runtime);
+      when(rs.isPreview()).thenReturn(preview);
+      when(rs.isTimeout()).thenReturn(timeout);
+      when(rs.isBeating(anyLong())).thenReturn(beating);
+      when(rs.getID()).thenReturn(String.valueOf(entry == null ? "none" : entry.getPath()));
+      return rs;
+   }
+
+   @Test
+   void liveAutoSaveNames_onlyABeatingEditableSheetIsLive() {
+      Principal user = mock(Principal.class);
+      when(user.getName()).thenReturn("alice");
+      AssetEntry live = new AssetEntry(
+         AssetRepository.TEMPORARY_SCOPE, AssetEntry.Type.VIEWSHEET, "live", null);
+      AssetEntry quiet = new AssetEntry(
+         AssetRepository.TEMPORARY_SCOPE, AssetEntry.Type.VIEWSHEET, "quiet", null);
+      AssetEntry viewer = new AssetEntry(
+         AssetRepository.TEMPORARY_SCOPE, AssetEntry.Type.VIEWSHEET, "viewer", null);
+      AssetEntry preview = new AssetEntry(
+         AssetRepository.TEMPORARY_SCOPE, AssetEntry.Type.VIEWSHEET, "preview", null);
+      AssetEntry timedOut = new AssetEntry(
+         AssetRepository.TEMPORARY_SCOPE, AssetEntry.Type.VIEWSHEET, "timedOut", null);
+
+      Set<String> names = AutoSaveUtils.liveAutoSaveNames(new RuntimeSheet[] {
+         null,
+         liveSheet(live, user, false, false, false, true),
+         // the sheet left behind by a reload: not timed out yet, but its tab stopped beating
+         liveSheet(quiet, user, false, false, false, false),
+         liveSheet(viewer, user, true, false, false, true),
+         liveSheet(preview, user, false, true, false, true),
+         liveSheet(timedOut, user, false, false, true, true),
+         liveSheet(null, user, false, false, false, true)
+      }, Set.of());
+
+      assertEquals(Set.of(AutoSaveUtils.getAutoSavedFile(live, user, false)), names);
+   }
+
+   @Test
+   void liveAutoSaveNames_theRequestingTabsOwnSheetsAreNotHeldBack() {
+      Principal user = mock(Principal.class);
+      when(user.getName()).thenReturn("alice");
+      AssetEntry mine = new AssetEntry(
+         AssetRepository.TEMPORARY_SCOPE, AssetEntry.Type.VIEWSHEET, "mine", null);
+      AssetEntry theirs = new AssetEntry(
+         AssetRepository.TEMPORARY_SCOPE, AssetEntry.Type.VIEWSHEET, "theirs", null);
+
+      // both are still beating: the page that owned "mine" was just reloaded
+      RuntimeSheet[] sheets = {
+         liveSheet(mine, user, false, false, false, true),
+         liveSheet(theirs, user, false, false, false, true)
+      };
+
+      // the id of a sheet is its path in this test
+      assertEquals(
+         Set.of(AutoSaveUtils.getAutoSavedFile(theirs, user, false)),
+         AutoSaveUtils.liveAutoSaveNames(sheets, Set.of("mine")));
+      assertEquals(
+         Set.of(AutoSaveUtils.getAutoSavedFile(mine, user, false),
+                AutoSaveUtils.getAutoSavedFile(theirs, user, false)),
+         AutoSaveUtils.liveAutoSaveNames(sheets, null));
    }
 }

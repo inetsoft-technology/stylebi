@@ -54,6 +54,7 @@ import { VSObjectFormatInfoModel } from "../../common/data/vs-object-format-info
 import { UIContextService } from "../../common/services/ui-context.service";
 import { ComponentTool } from "../../common/util/component-tool";
 import { GuiTool } from "../../common/util/gui-tool";
+import { saveOwnedSheets } from "../services/owned-sheets";
 import { NetTool } from "../../common/util/net-tool";
 import { LocalStorage } from "../../common/util/local-storage.util";
 import { TableStyleUtil } from "../../common/util/table-style-util";
@@ -2934,6 +2935,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
 
    @HostListener("window:beforeunload", ["$event"])
    beforeunloadHandler(event) {
+      // remember the sheets of this tab for the page that replaces it after a reload
+      saveOwnedSheets(this.sheets.map(sheet => sheet.runtimeId).filter(id => !!id));
       // this message may or may not be shown depending on the browser
       let confirmMsg = "_#(js:unsave.changes.message)";
 

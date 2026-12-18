@@ -23,6 +23,8 @@ import inetsoft.web.admin.presentation.AISettingsService;
 
 import java.security.Principal;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -33,6 +35,17 @@ import java.util.List;
 public class SetPrincipalCommand implements ViewsheetCommand {
    public SetPrincipalCommand(SecurityEngine securityEngine, AISettingsService aiSettingsService,
                               Principal principal) throws Exception
+   {
+      this(securityEngine, aiSettingsService, principal, null);
+   }
+
+   /**
+    * @param ownRuntimeIds the runtime sheets that the requesting composer tab had open before a
+    *                      reload; their auto save files are not held back for "another" window.
+    */
+   public SetPrincipalCommand(SecurityEngine securityEngine, AISettingsService aiSettingsService,
+                              Principal principal, Collection<String> ownRuntimeIds)
+      throws Exception
    {
       this.principalKey = principal.getName();
 
@@ -53,12 +66,13 @@ public class SetPrincipalCommand implements ViewsheetCommand {
                                            ResourceAction.ACCESS);
 
          autoSaveFiles = new ArrayList<>();
-         initAutoSaveFiles(principal);
+         initAutoSaveFiles(principal, ownRuntimeIds);
       }
    }
 
-   private void initAutoSaveFiles(Principal principal) {
-      this.autoSaveFiles = AutoSaveUtils.getUserAutoSaveFiles(principal);
+   private void initAutoSaveFiles(Principal principal, Collection<String> ownRuntimeIds) {
+      this.autoSaveFiles = AutoSaveUtils.getUserAutoSaveFiles(
+         principal, ownRuntimeIds == null ? Collections.emptySet() : ownRuntimeIds);
    }
 
    /**

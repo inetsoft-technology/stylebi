@@ -41,7 +41,7 @@ public final class SheetBaseline {
     * The runtime sheet property holding the encoded baseline.
     */
    public static final String PROPERTY = "sheetBaseline";
-   private static final long LIVE_WINDOW = 40000L;
+   public static final long LIVE_WINDOW = 40000L;
 
    /**
     * @param modifiedBy the user name in any of the forms a sheet or an entry holds it. A viewsheet
