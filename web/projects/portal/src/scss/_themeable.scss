@@ -1686,6 +1686,13 @@ wizard-binding-tree .bg-node-selected {
 .viz-modern vs-crosstab td.table-cell .table-cell-content.capsule-room > .w-100 > div {
   overflow: hidden; text-overflow: ellipsis;
 }
+/* ---- TEXT CLIPPING (#84545): any plain text cell (header, row header, data, total) that does not fit on one line ends in an ellipsis,
+   not a hard cut, whether or not it has a sort or drill capsule (the sort-space and capsule-room rules above only cover headers with one).
+   Wrapped cells (.wrap-text), HTML and presenter cells (.default-p, .html-presenter) and hyperlinked cells (.linked-cell) keep their rendering;
+   form editors and images are not this div. The text stays one selectable text node. */
+.viz-modern td.table-cell .table-cell-content > .w-100 > div:not(.wrap-text):not(.default-p):not(.html-presenter):not(.linked-cell) {
+  overflow: hidden; text-overflow: ellipsis;
+}
 .viz-modern.viz-dark vs-crosstab td.table-cell .table-cell__icons:has(> *) {
   background-color: var(--sort-bg, var(--inet-viz-surface-dark));
 }
