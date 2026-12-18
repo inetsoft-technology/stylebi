@@ -106,6 +106,7 @@ export class AssemblyActionFactory {
    }
 
    securityEnabled: boolean = false;
+   hideEditActions: boolean = false;
    stateProvider: ActionStateProvider = null;
 
    constructor(private contextProvider: ContextProvider,
@@ -115,6 +116,16 @@ export class AssemblyActionFactory {
    }
 
    createActions(model: VSObjectModel): AbstractVSActions<VSObjectModel> {
+      const actions = this.createActionsByType(model);
+
+      if(actions) {
+         actions.hideEditActions = this.hideEditActions;
+      }
+
+      return actions;
+   }
+
+   private createActionsByType(model: VSObjectModel): AbstractVSActions<VSObjectModel> {
       if(!model) {
          return null;
       }

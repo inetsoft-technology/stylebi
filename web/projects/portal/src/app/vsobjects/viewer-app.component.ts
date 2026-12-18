@@ -374,6 +374,8 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    @Input() vsObjects: VSObjectModel[] = [];
    @Input() clientId: string;
    @Input() securityEnabled: boolean;
+   // hides chart menu items that open properties dialogs; read once at init
+   @Input() hideEditActions: boolean = false;
    @Input() principal: string;
    @Input() toolbarPermissions: string[];
    @Input() designLastModified: number = -1;
@@ -622,6 +624,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
 
    ngOnInit(): void {
       this.actionFactory.securityEnabled = this.securityEnabled;
+      this.actionFactory.hideEditActions = this.hideEditActions;
       this.vsInfo = new ViewsheetInfo(this.vsObjects, null, false, this.runtimeId, this.getOrgId());
       this.scaleToScreen = !!this.viewDataService?.data?.scaleToScreen;
       this.fitToWidth = !!this.viewDataService?.data?.fitToWidth;
