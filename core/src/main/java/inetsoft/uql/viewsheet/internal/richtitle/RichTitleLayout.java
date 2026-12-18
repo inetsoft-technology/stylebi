@@ -21,6 +21,7 @@ import java.awt.Color;
 import java.awt.Font;
 import java.awt.Insets;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
@@ -119,82 +120,35 @@ public final class RichTitleLayout {
          Integer.compare(a.col, b.col));
 
       int[] auto = new int[nc];
-      boolean[] visible = new boolean[nc];
       boolean shortened = false;
 
+      // each key counts for its stand-in width in every decision that can change the height
       while(true) {
          int[] fillNeed = new int[nc];
          // each lead row's own fill content, which must fit beside the lead
          int[][] fillNeedLead = new int[nr][nc];
-         auto = new int[nc];
 
          for(Item item : items) {
-            if(item.colSpan == 1) {
-               if(rt.getColumns().get(item.col).getWidth() == TitleColumn.Width.FILL) {
-                  fillNeed[item.col] = Math.max(fillNeed[item.col], item.contentW);
+            if(item.colSpan == 1 &&
+               rt.getColumns().get(item.col).getWidth() == TitleColumn.Width.FILL)
+            {
+               fillNeed[item.col] = Math.max(fillNeed[item.col], item.contentW);
 
-                  if(leadRows[item.row]) {
-                     int[] row = fillNeedLead[item.row];
-                     row[item.col] = Math.max(row[item.col], item.contentW);
-                  }
-               }
-               else {
-                  auto[item.col] = Math.max(auto[item.col], item.contentW);
+               if(leadRows[item.row]) {
+                  int[] row = fillNeedLead[item.row];
+                  row[item.col] = Math.max(row[item.col], item.contentW);
                }
             }
          }
 
-         List<Item> spans = new ArrayList<>();
-
-         for(Item item : items) {
-            if(item.colSpan > 1 && item.contentW > 0) {
-               spans.add(item);
-            }
-         }
-
-         spans.sort((a, b) -> Integer.compare(a.colSpan, b.colSpan));
-
-         for(Item item : spans) {
-            int end = item.col + item.colSpan - 1;
-            boolean fill = false;
-            int have = 0;
-            int shown = 0;
-
-            for(int c = item.col; c <= end; c++) {
-               fill |= rt.getColumns().get(c).getWidth() == TitleColumn.Width.FILL;
-
-               if(auto[c] > 0) {
-                  have += auto[c];
-                  shown++;
-               }
-            }
-
-            if(fill) {
-               continue;
-            }
-
-            have += COLUMN_GAP * Math.max(0, shown - 1);
-
-            if(item.contentW > have) {
-               if(auto[end] == 0) {
-                  int gap = shown > 0 ? COLUMN_GAP : 0;
-                  auto[end] = Math.max(1, item.contentW - have - gap);
-               }
-               else {
-                  auto[end] += item.contentW - have;
-               }
-            }
-         }
-
+         auto = autoWidths(rt, items, nc);
          int count = 0;
          int need = 0;
 
          for(int c = 0; c < nc; c++) {
-            visible[c] = rt.getColumns().get(c).getWidth() == TitleColumn.Width.FILL ||
-               auto[c] > 0;
             need += auto[c] + fillNeed[c];
 
-            if(visible[c]) {
+            if(rt.getColumns().get(c).getWidth() == TitleColumn.Width.FILL || auto[c] > 0) {
                count++;
             }
          }
@@ -229,32 +183,7 @@ public final class RichTitleLayout {
          shortened = true;
       }
 
-      int visibleCount = 0;
-      int fillCount = 0;
-      int autoSum = 0;
-      int lastFill = -1;
-
-      for(int c = 0; c < nc; c++) {
-         if(visible[c]) {
-            visibleCount++;
-         }
-
-         if(rt.getColumns().get(c).getWidth() == TitleColumn.Width.FILL) {
-            fillCount++;
-            lastFill = c;
-         }
-         else {
-            autoSum += auto[c];
-         }
-      }
-
-      int gaps = COLUMN_GAP * Math.max(0, visibleCount - 1);
-      int[] colW = columnWidths(rt, auto, Math.max(0, width - autoSum - gaps), fillCount,
-                                lastFill);
-      int[] colX = columnStarts(colW, visible);
-      // a lead row's columns end short of the lead
-      int[] leadW = lead > 0 ? leadWidths(rt, colW, lead) : colW;
-      int[] leadX = lead > 0 ? columnStarts(leadW, visible) : colX;
+      Grid grid = grid(rt, auto, width, lead);
 
       // before any cell wraps; wrapping never moves a baseline down
       for(Item item : items) {
@@ -262,55 +191,30 @@ public final class RichTitleLayout {
       }
 
       for(Item item : items) {
-         int[] cw = leadRows[item.row] ? leadW : colW;
-         int[] cx = leadRows[item.row] ? leadX : colX;
-         int first = -1;
-         int last = -1;
-
-         for(int c = item.col; c < item.col + item.colSpan; c++) {
-            if(visible[c]) {
-               first = first < 0 ? c : first;
-               last = c;
-            }
-         }
-
-         if(first < 0) {
-            first = item.col;
-            last = item.col + item.colSpan - 1;
-         }
-
-         item.x = cx[first];
-         item.width = cx[last] + cw[last] - cx[first];
+         place(item, grid, leadRows);
          int avail = item.width - item.l - item.r;
          List<Line> unwrapped = wrap(rt, items, item, avail, m);
-         widenKeys(item.lines);
 
-         if(unwrapped != null) {
-            widenKeys(unwrapped);
-         }
-
-         boolean blank = false;
-
-         for(Line line : item.lines) {
-            shortened |= RichTitleFit.fit(line, avail, m);
-            blank |= unwrapped != null && line.runs.isEmpty() && !unwrapped.contains(line);
-         }
-
-         // a wrapped line emptied by fitting: the row never grows by a blank line
-         if(blank) {
-            for(Line line : unwrapped) {
-               if(!item.lines.contains(line)) {
-                  shortened |= RichTitleFit.fit(line, avail, m);
-               }
-            }
-
+         // a wrapped line fitting would empty: the row never grows by a blank line
+         if(unwrapped != null && empties(item.lines, unwrapped, avail, m)) {
             item.lines.clear();
             item.lines.addAll(unwrapped);
+            shortened = true;
          }
+      }
 
+      if(widenKeys(items)) {
+         grid = fitKeys(rt, items, width, lead, leadRows);
+      }
+
+      for(Item item : items) {
+         int avail = item.width - item.l - item.r;
+         int room = room(item, width, lead, leadRows);
          int sumH = 0;
 
          for(Line line : item.lines) {
+            shortened |= RichTitleFit.fit(line, avail, m);
+            shortened |= cutKeys(line, room);
             sumH += line.height;
          }
 
@@ -335,7 +239,320 @@ public final class RichTitleLayout {
          item.height = rowY[last] + rowH[last] - rowY[item.row];
       }
 
-      return new Pass(items, colW, rowH, rowY, shortened);
+      return new Pass(items, grid.colW, rowH, rowY, shortened);
+   }
+
+   // each auto column's widest cell, widened for the spans that end in it
+   private static int[] autoWidths(RichTitle rt, List<Item> items, int nc) {
+      int[] auto = new int[nc];
+
+      for(Item item : items) {
+         if(item.colSpan == 1 &&
+            rt.getColumns().get(item.col).getWidth() != TitleColumn.Width.FILL)
+         {
+            auto[item.col] = Math.max(auto[item.col], item.contentW);
+         }
+      }
+
+      List<Item> spans = new ArrayList<>();
+
+      for(Item item : items) {
+         if(item.colSpan > 1 && item.contentW > 0) {
+            spans.add(item);
+         }
+      }
+
+      spans.sort((a, b) -> Integer.compare(a.colSpan, b.colSpan));
+
+      for(Item item : spans) {
+         int end = item.col + item.colSpan - 1;
+         boolean fill = false;
+         int have = 0;
+         int shown = 0;
+
+         for(int c = item.col; c <= end; c++) {
+            fill |= rt.getColumns().get(c).getWidth() == TitleColumn.Width.FILL;
+
+            if(auto[c] > 0) {
+               have += auto[c];
+               shown++;
+            }
+         }
+
+         if(fill) {
+            continue;
+         }
+
+         have += COLUMN_GAP * Math.max(0, shown - 1);
+
+         if(item.contentW > have) {
+            if(auto[end] == 0) {
+               int gap = shown > 0 ? COLUMN_GAP : 0;
+               auto[end] = Math.max(1, item.contentW - have - gap);
+            }
+            else {
+               auto[end] += item.contentW - have;
+            }
+         }
+      }
+
+      return auto;
+   }
+
+   private static Grid grid(RichTitle rt, int[] auto, int width, int lead) {
+      int nc = auto.length;
+      boolean[] visible = new boolean[nc];
+      int visibleCount = 0;
+      int fillCount = 0;
+      int autoSum = 0;
+      int lastFill = -1;
+
+      for(int c = 0; c < nc; c++) {
+         boolean fill = rt.getColumns().get(c).getWidth() == TitleColumn.Width.FILL;
+         visible[c] = fill || auto[c] > 0;
+
+         if(visible[c]) {
+            visibleCount++;
+         }
+
+         if(fill) {
+            fillCount++;
+            lastFill = c;
+         }
+         else {
+            autoSum += auto[c];
+         }
+      }
+
+      int gaps = COLUMN_GAP * Math.max(0, visibleCount - 1);
+      int[] colW = columnWidths(rt, auto, Math.max(0, width - autoSum - gaps), fillCount,
+                                lastFill);
+      int[] colX = columnStarts(colW, visible);
+      // a lead row's columns end short of the lead
+      int[] leadW = lead > 0 ? leadWidths(rt, colW, lead) : colW;
+      int[] leadX = lead > 0 ? columnStarts(leadW, visible) : colX;
+      return new Grid(visible, colW, colX, leadW, leadX);
+   }
+
+   // the cell over its visible columns
+   private static void place(Item item, Grid grid, boolean[] leadRows) {
+      int[] cw = leadRows[item.row] ? grid.leadW : grid.colW;
+      int[] cx = leadRows[item.row] ? grid.leadX : grid.colX;
+      int first = -1;
+      int last = -1;
+
+      for(int c = item.col; c < item.col + item.colSpan; c++) {
+         if(grid.visible[c]) {
+            first = first < 0 ? c : first;
+            last = c;
+         }
+      }
+
+      if(first < 0) {
+         first = item.col;
+         last = item.col + item.colSpan - 1;
+      }
+
+      item.x = cx[first];
+      item.width = cx[last] + cw[last] - cx[first];
+   }
+
+   // true if fitting would empty a line the wrap made
+   private static boolean empties(List<Line> lines, List<Line> unwrapped, int avail,
+                                  TextMeasurer m)
+   {
+      for(Line line : lines) {
+         if(!unwrapped.contains(line)) {
+            Line copy = line.copy();
+            RichTitleFit.fit(copy, avail, m);
+
+            if(copy.runs.isEmpty()) {
+               return true;
+            }
+         }
+      }
+
+      return false;
+   }
+
+   // each key takes its natural width; true if any did
+   private static boolean widenKeys(List<Item> items) {
+      boolean keyed = false;
+
+      for(Item item : items) {
+         boolean own = false;
+
+         for(Line line : item.lines) {
+            boolean keys = false;
+
+            for(Seg seg : line.runs) {
+               if(seg.key != null) {
+                  seg.width = seg.key.width();
+                  keys = true;
+               }
+            }
+
+            if(keys) {
+               line.update();
+               own = true;
+            }
+         }
+
+         if(own) {
+            item.contentW = contentWidth(item);
+            keyed = true;
+         }
+      }
+
+      return keyed;
+   }
+
+   /**
+    * While any line reaches past its room, the keys give way: the rows from the top, and in a
+    * row the key nearest its end first. One that gains nothing keeps its entries and stops. A
+    * key in an auto column shrinks it, so a key gives way to any row's text before it is cut.
+    * @return the columns the keys leave.
+    */
+   private static Grid fitKeys(RichTitle rt, List<Item> items, int width, int lead,
+                               boolean[] leadRows)
+   {
+      int nc = rt.getColumns().size();
+      Grid grid = grid(rt, autoWidths(rt, items, nc), width, lead);
+      place(items, grid, leadRows);
+      int over = overflow(items, width, lead, leadRows);
+
+      for(KeySlot slot : keySlots(items, rt.getRows().size())) {
+         while(over > 0) {
+            KeyLayout was = slot.seg.key;
+            KeyLayout less = narrower(was);
+
+            if(less == null) {
+               break;
+            }
+
+            slot.set(less);
+            Grid next = grid(rt, autoWidths(rt, items, nc), width, lead);
+            place(items, next, leadRows);
+            int now = overflow(items, width, lead, leadRows);
+
+            if(now >= over) {
+               slot.set(was);
+               place(items, grid, leadRows);
+               break;
+            }
+
+            grid = next;
+            over = now;
+         }
+
+         if(over == 0) {
+            break;
+         }
+      }
+
+      return grid;
+   }
+
+   private static void place(List<Item> items, Grid grid, boolean[] leadRows) {
+      for(Item item : items) {
+         place(item, grid, leadRows);
+      }
+   }
+
+   // the key with its last entries hidden until it is narrower, or null if it cannot narrow
+   private static KeyLayout narrower(KeyLayout key) {
+      KeyLayout less = key.copy();
+
+      while(less.giveWay()) {
+         if(less.width() < key.width()) {
+            return less;
+         }
+      }
+
+      return null;
+   }
+
+   // the keys row by row from the top, in a row the one nearest its end first; a cell counts
+   // in its first row
+   private static List<KeySlot> keySlots(List<Item> items, int nr) {
+      List<KeySlot> slots = new ArrayList<>();
+
+      for(int r = 0; r < nr; r++) {
+         List<Item> row = new ArrayList<>();
+
+         for(Item item : items) {
+            if(item.row == r) {
+               row.add(item);
+            }
+         }
+
+         row.sort(Comparator.<Item>comparingInt(item -> item.col + item.colSpan)
+                     .thenComparingInt(item -> item.col).reversed());
+
+         for(Item item : row) {
+            for(int i = item.lines.size() - 1; i >= 0; i--) {
+               Line line = item.lines.get(i);
+
+               for(int j = line.runs.size() - 1; j >= 0; j--) {
+                  if(line.runs.get(j).key != null) {
+                     slots.add(new KeySlot(item, line, line.runs.get(j)));
+                  }
+               }
+            }
+         }
+      }
+
+      return slots;
+   }
+
+   // how far the lines reach past their rooms, in all
+   private static int overflow(List<Item> items, int width, int lead, boolean[] leadRows) {
+      int over = 0;
+
+      for(Item item : items) {
+         int room = room(item, width, lead, leadRows);
+
+         for(Line line : item.lines) {
+            over += Math.max(0, line.width - room);
+         }
+      }
+
+      return over;
+   }
+
+   // the cell's inner width short of the lane's end, or of the lead in a lead row
+   private static int room(Item item, int width, int lead, boolean[] leadRows) {
+      int end = leadRows[item.row] ? width - lead : width;
+      return Math.min(item.x + item.width, end) - item.x - item.l - item.r;
+   }
+
+   // a key at its floor cuts its first label to the room its line leaves; true if one did
+   private static boolean cutKeys(Line line, int room) {
+      boolean cut = false;
+
+      for(int i = line.runs.size() - 1; i >= 0 && line.width > room; i--) {
+         Seg seg = line.runs.get(i);
+
+         if(seg.key != null) {
+            int was = seg.width;
+            seg.key.cut(room - (line.width - seg.width));
+            seg.width = seg.key.width();
+            line.update();
+            cut |= seg.width < was;
+         }
+      }
+
+      return cut;
+   }
+
+   private static int contentWidth(Item item) {
+      int maxW = 0;
+
+      for(Line line : item.lines) {
+         maxW = Math.max(maxW, line.width);
+      }
+
+      return maxW + item.l + item.r;
    }
 
    // a lead row's need: the shared auto widths, its own fill content and the gaps
@@ -504,24 +721,6 @@ public final class RichTitleLayout {
       seg.key = KeyLayout.of(rc, m);
       seg.width = seg.key.standIn();
       seg.setOff = seg.metrics.badgeSetOff;
-   }
-
-   // a key takes its natural width once the cell's width is settled
-   private static void widenKeys(List<Line> lines) {
-      for(Line line : lines) {
-         boolean keyed = false;
-
-         for(Seg seg : line.runs) {
-            if(seg.key != null) {
-               seg.width = seg.key.width();
-               keyed = true;
-            }
-         }
-
-         if(keyed) {
-            line.update();
-         }
-      }
    }
 
    // the pill around the measured text and any leading symbol
@@ -815,7 +1014,10 @@ public final class RichTitleLayout {
    static final class Seg implements Cloneable {
       Seg copy() {
          try {
-            return (Seg) super.clone();
+            Seg seg = (Seg) super.clone();
+            // each copy's key gives way on its own
+            seg.key = key == null ? null : key.copy();
+            return seg;
          }
          catch(CloneNotSupportedException e) {
             throw new IllegalStateException(e);
@@ -906,6 +1108,20 @@ public final class RichTitleLayout {
    }
 
    static final class Line {
+      // a line that owns copies of the segments
+      Line copy() {
+         Line line = new Line();
+
+         for(Seg seg : runs) {
+            line.runs.add(seg.copy());
+         }
+
+         line.minHeight = minHeight;
+         line.minAscent = minAscent;
+         line.update();
+         return line;
+      }
+
       void update() {
          width = 0;
          height = 0;
@@ -961,6 +1177,35 @@ public final class RichTitleLayout {
       // kept from before fitting, so fitting never moves the baseline
       int minHeight;
       int minAscent;
+   }
+
+   // the columns of one layout
+   private static final class Grid {
+      Grid(boolean[] visible, int[] colW, int[] colX, int[] leadW, int[] leadX) {
+         this.visible = visible;
+         this.colW = colW;
+         this.colX = colX;
+         this.leadW = leadW;
+         this.leadX = leadX;
+      }
+
+      final boolean[] visible;
+      final int[] colW;
+      final int[] colX;
+      // a lead row's columns
+      final int[] leadW;
+      final int[] leadX;
+   }
+
+   // a key segment with its line and cell
+   private record KeySlot(Item item, Line line, Seg seg) {
+      // the segment takes the key's width, and its line and cell follow
+      void set(KeyLayout key) {
+         seg.key = key;
+         seg.width = key.width();
+         line.update();
+         item.contentW = contentWidth(item);
+      }
    }
 
    // one layout of the cells

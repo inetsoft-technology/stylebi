@@ -109,9 +109,10 @@ final class KeyLayout {
 
    /**
     * Cuts the first label to fit the room, keeping at least one character before the ellipsis.
+    * Only a key at its floor cuts, and a cut never widens it.
     */
    void cut(int room) {
-      if(shown == 0 || width() <= room) {
+      if(shown != 1 || width() <= room) {
          return;
       }
 
@@ -120,12 +121,15 @@ final class KeyLayout {
       String text = RichTitleFit.cutText(full, font, room - rest, m);
 
       if(text == null && !full.isEmpty()) {
-         text = full.substring(0, 1) + RichTitleLayout.ELLIPSIS;
+         text = full.substring(0, Character.charCount(full.codePointAt(0))) +
+            RichTitleLayout.ELLIPSIS;
       }
 
-      if(text != null) {
+      int w = text == null ? 0 : (int) Math.ceil(m.width(text, font));
+
+      if(text != null && w < labelW[0]) {
          firstLabel = text;
-         labelW[0] = (int) Math.ceil(m.width(text, font));
+         labelW[0] = w;
       }
    }
 
