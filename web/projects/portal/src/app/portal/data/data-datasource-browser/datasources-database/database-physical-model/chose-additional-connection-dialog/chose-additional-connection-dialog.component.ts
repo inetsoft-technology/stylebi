@@ -25,6 +25,7 @@ import { CustomSelectOption, CustomSelectComponent } from "../../../../../../wid
 import { DefaultFocusDirective } from "../../../../../../widget/directive/default-focus.directive";
 import { FormsModule } from "@angular/forms";
 import { ModalHeaderComponent } from "../../../../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../../../../common/util/gui-tool";
 
 const DEFAULT_CONNECTION: string = "(Default Connection)";
 const GET_DATABASE_ADDITIONAL_CONNECTIONS_URI: string = "../api/portal/data/database/additionConnections";
@@ -38,6 +39,10 @@ const EXTENDED_PHYSICAL_DUPLICATE_NAME_CHECK_URI: string = "../api/data/physical
     imports: [ModalHeaderComponent, FormsModule, DefaultFocusDirective, CustomSelectComponent]
 })
 export class ChoseAdditionalConnectionDialog implements OnInit, OnChanges {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
   @Input() database: string;
   @Input() isView: boolean = false;
   @Input() physicalView: string;

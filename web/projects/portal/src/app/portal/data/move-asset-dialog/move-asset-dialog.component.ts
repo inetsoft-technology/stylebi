@@ -32,6 +32,7 @@ import { AssetEntryHelper } from "../../../common/data/asset-entry-helper";
 
 import { FilesBrowserComponent } from "../data-folder-browser/files-browser/files-browser.component";
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 export const FAKE_ROOT_PATH: string = "_fake_root_";
 const DATA_WORKSHEET_ROOT_PATH: string = "_data_worksheet_root_";
@@ -44,6 +45,10 @@ const DATA_WORKSHEET_ROOT_PATH: string = "_data_worksheet_root_";
     imports: [ModalHeaderComponent, FilesBrowserComponent]
 })
 export class MoveAssetDialogComponent implements OnInit, OnChanges {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() originalPaths: string[] = [];
    @Input() parentPath: string = "/";
    @Input() parentScope: number = 1;

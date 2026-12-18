@@ -35,6 +35,7 @@ import { ComponentTool } from "../../../common/util/component-tool";
 import { DefaultFocusDirective } from "../../../widget/directive/default-focus.directive";
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 export interface NameDescResult {
    name: string;
@@ -53,6 +54,10 @@ export interface ValidatorMessageInfo {
     imports: [ModalHeaderComponent, EnterSubmitDirective, FormsModule, DefaultFocusDirective, ReactiveFormsModule]
 })
 export class InputNameDescDialog implements OnChanges, OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() validators: ValidatorFn[] = [
       FormValidators.required
    ];

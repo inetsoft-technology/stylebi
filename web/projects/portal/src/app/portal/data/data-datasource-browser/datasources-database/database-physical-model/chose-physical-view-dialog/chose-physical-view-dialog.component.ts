@@ -22,6 +22,7 @@ import { UntypedFormControl, UntypedFormGroup, Validators, FormsModule, Reactive
 import { DefaultFocusDirective } from "../../../../../../widget/directive/default-focus.directive";
 import { ModalHeaderComponent } from "../../../../../../widget/modal-header/modal-header.component";
 import { CustomSelectOption, CustomSelectComponent } from "../../../../../../widget/custom-select/custom-select.component";
+import { GuiTool } from "../../../../../../common/util/gui-tool";
 const GET_DATABASE_PHYSICAL_VIEW_URI = "../api/data/physicalmodel/views";
 
 @Component({
@@ -30,6 +31,10 @@ const GET_DATABASE_PHYSICAL_VIEW_URI = "../api/data/physicalmodel/views";
     imports: [ModalHeaderComponent, FormsModule, ReactiveFormsModule, DefaultFocusDirective, CustomSelectComponent]
 })
 export class ChosePhysicalViewDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
   @Input() database: string;
   @Output() onCommit: EventEmitter<string> = new EventEmitter<string>();
   @Output() onCancel: EventEmitter<any> = new EventEmitter<any>();

@@ -27,6 +27,7 @@ import { AttributeModel } from "../../../../../model/datasources/database/physic
 import { GetModelEvent } from "../../../../../model/datasources/database/events/get-model-event";
 
 import { ModalHeaderComponent } from "../../../../../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../../../../../common/util/gui-tool";
 
 const TABLES_URI: string = "../api/data/logicalModel/tables/nodes";
 
@@ -37,6 +38,10 @@ const TABLES_URI: string = "../api/data/logicalModel/tables/nodes";
     imports: [ModalHeaderComponent, FormsModule, ReactiveFormsModule, PhysicalTableTreeComponent, NgbDropdown, NgbDropdownToggle, NgbDropdownMenu]
 })
 export class LogicalModelAttributeDialog implements OnInit, AfterViewInit, OnDestroy {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @ViewChild("physicalTree") tree: PhysicalTableTreeComponent;
    @ViewChild("selectFocus") selectFocus: ElementRef;
    @Input() entities: EntityModel[] = [];

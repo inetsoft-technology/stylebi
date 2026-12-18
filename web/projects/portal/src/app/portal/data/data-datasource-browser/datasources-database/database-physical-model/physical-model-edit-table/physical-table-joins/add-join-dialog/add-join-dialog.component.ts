@@ -35,6 +35,7 @@ import { CustomSelectOption, CustomSelectComponent } from "../../../../../../../
 
 import { FormsModule } from "@angular/forms";
 import { ModalHeaderComponent } from "../../../../../../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../../../../../../common/util/gui-tool";
 
 
 const TABLE_COLUMNS_URI: string = "../api/data/physicalmodel/columns";
@@ -49,6 +50,10 @@ const CHECK_JOIN_EXIST_URI: string = "../api/data/physicalmodel/join/exist";
     imports: [ModalHeaderComponent, FormsModule, CustomSelectComponent]
 })
 export class AddJoinDialog implements OnInit, AfterViewInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() database: string;
    @Input() table: PhysicalTableModel;
    @Input() tables: PhysicalTableModel[] = [];

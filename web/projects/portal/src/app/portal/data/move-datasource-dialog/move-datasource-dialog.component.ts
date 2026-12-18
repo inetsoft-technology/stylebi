@@ -33,6 +33,7 @@ import { PortalDataType } from "../data-navigation-tree/portal-data-type";
 
 import { DataSourcesBrowser } from "../data-datasource-browser/data-source-browser/data-sources-browser.component";
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 export const FAKE_ROOT_PATH: string = "_fake_root_";
 const DATA_SOURCE_ROOT_PATH: string = "_data_source_root_";
@@ -48,6 +49,10 @@ const CHECK_MOVE_DUPLICATE_URI: string = "../api/data/datasources/move/checkDupl
     imports: [ModalHeaderComponent, DataSourcesBrowser]
 })
 export class MoveDataSourceDialogComponent implements OnInit, OnChanges {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() originalPaths: string[] = [];
    @Input() parentPath: string = "/";
    @Input() parentScope: number = 1;

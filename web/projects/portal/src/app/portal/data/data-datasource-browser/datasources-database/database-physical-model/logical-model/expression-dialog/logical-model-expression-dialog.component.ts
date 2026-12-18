@@ -31,6 +31,7 @@ import { ScriptPane } from "../../../../../../../widget/dialog/script-pane/scrip
 import { CustomSelectOption, CustomSelectComponent } from "../../../../../../../widget/custom-select/custom-select.component";
 
 import { ModalHeaderComponent } from "../../../../../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../../../../../common/util/gui-tool";
 
 const CHECK_EXPRESSION_URI: string = "../api/data/logicalModel/attribute/expression";
 const FIELDS_URI: string = "../api/data/logicalModel/tables/nodes";
@@ -42,6 +43,10 @@ const FIELDS_URI: string = "../api/data/logicalModel/tables/nodes";
     imports: [ModalHeaderComponent, FormsModule, ReactiveFormsModule, ScriptPane, NotificationsComponent, CustomSelectComponent]
 })
 export class LogicalModelExpressionDialog implements OnInit, OnDestroy {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() entities: EntityModel[];
    @Input() parent: number = 0;
    @Input() databaseName: string;

@@ -35,6 +35,7 @@ import { ModalHeaderComponent } from "../../../../../../../../../widget/modal-he
 import { CustomSelectOption, CustomSelectComponent } from "../../../../../../../../../widget/custom-select/custom-select.component";
 
 import { NumberStepperComponent } from "../../../../../../../../../widget/number-stepper/number-stepper.component";
+import { GuiTool } from "../../../../../../../../../common/util/gui-tool";
 enum SourceType {
    FIELD,
    CONSTANT
@@ -47,6 +48,10 @@ enum SourceType {
     imports: [ModalHeaderComponent, FormsModule, ReactiveFormsModule, NgClass, DateValueEditorComponent, TimeValueEditorComponent, TimeInstantValueEditorComponent, CustomSelectComponent, NumberStepperComponent]
 })
 export class ParameterDialog implements OnInit, AfterViewInit, OnDestroy {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() index: number = -1;
    @Input() parameters: DrillParameterModel[] = [];
    @Input() variables: string[] = [];
