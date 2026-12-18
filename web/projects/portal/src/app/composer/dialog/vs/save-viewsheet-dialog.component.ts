@@ -33,6 +33,7 @@ import { InputTrimDirective } from "../../../widget/directive/input-trim.directi
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
 
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 const SAVE_VIEWSHEET_DIALOG_VALIDATION_URI = "../api/composer/vs/save-viewsheet-dialog-model/";
 const CONFIRM_MESSAGE = {
@@ -49,6 +50,10 @@ const CONFIRM_MESSAGE = {
     imports: [ModalHeaderComponent, EnterSubmitDirective, NgbNav, NgbNavItem, NgbNavLink, NgbNavLinkBase, NgbNavContent, FormsModule, ReactiveFormsModule, InputTrimDirective, DefaultFocusDirective, AssetTreeComponent, ViewsheetOptionsPane, NgbNavOutlet]
 })
 export class SaveViewsheetDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: SaveViewsheetDialogModel;
    @Input() defaultFolder: AssetEntry;
    @Input() runtimeId: string;

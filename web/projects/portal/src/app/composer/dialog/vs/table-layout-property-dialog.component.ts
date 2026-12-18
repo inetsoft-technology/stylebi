@@ -20,6 +20,7 @@ import { TableLayoutPropertyDialogModel, ReportTableLayout } from "../../data/vs
 import { FormsModule } from "@angular/forms";
 
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "table-layout-property-dialog",
@@ -27,6 +28,10 @@ import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.
     imports: [ModalHeaderComponent, FormsModule]
 })
 export class TableLayoutPropertyDialog {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: TableLayoutPropertyDialogModel;
    @Output() onCommit = new EventEmitter<any>();
    @Output() onCancel: EventEmitter<string> = new EventEmitter<string>();

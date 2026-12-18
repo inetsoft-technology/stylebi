@@ -22,6 +22,7 @@ import { ScrollableTableDirective } from "../../../widget/scrollable-table/scrol
 import { ShuffleListComponent } from "../../../widget/shuffle-list/shuffle-list.component";
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "viewsheet-parameters-dialog",
@@ -30,6 +31,10 @@ import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.
     imports: [ModalHeaderComponent, EnterSubmitDirective, ShuffleListComponent, ScrollableTableDirective]
 })
 export class ViewsheetParametersDialog implements OnInit{
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: ViewsheetParametersDialogModel;
    @Output() onCommit: EventEmitter<ViewsheetParametersDialogModel> =
       new EventEmitter<ViewsheetParametersDialogModel>();

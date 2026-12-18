@@ -20,6 +20,7 @@ import { VSSortingDialogModel } from "../../data/vs/vs-sorting-dialog-model";
 import { VSSortingPane } from "./vs-sorting-pane.component";
 
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "vs-sorting-dialog",
@@ -30,6 +31,10 @@ import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.
 ]
 })
 export class VSSortingDialog {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: VSSortingDialogModel;
    @Output() onCommit: EventEmitter<VSSortingDialogModel> =
       new EventEmitter<VSSortingDialogModel>();

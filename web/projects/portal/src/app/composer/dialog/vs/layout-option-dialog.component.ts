@@ -20,6 +20,7 @@ import { UntypedFormControl, UntypedFormGroup, Validators, FormsModule, Reactive
 import { LayoutOptionDialogModel } from "../../data/vs/layout-option-dialog-model";
 import { ViewsheetClientService } from "../../../common/viewsheet-client";
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 
 /**
@@ -37,6 +38,10 @@ export enum Placement {
     imports: [EnterSubmitDirective, FormsModule, ReactiveFormsModule]
 })
 export class LayoutOptionDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: LayoutOptionDialogModel;
    controller: string = "composer/vs/layout-option-dialog-model/";
    form: UntypedFormGroup;
