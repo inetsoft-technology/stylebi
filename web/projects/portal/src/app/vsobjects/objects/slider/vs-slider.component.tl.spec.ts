@@ -40,7 +40,7 @@
  * Key derived values: handlePosition=100, verticalCenter=24.
  */
 
-import { NO_ERRORS_SCHEMA } from "@angular/core";
+import { NO_ERRORS_SCHEMA, SimpleChange } from "@angular/core";
 import { ComponentFixture, TestBed, waitForAsync } from "@angular/core/testing";
 import { Subject } from "rxjs";
 import { GuiTool } from "../../../common/util/gui-tool";
@@ -92,6 +92,40 @@ describe("VSSlider", () => {
             },
          } as any);
          expect(comp.verticalCenter).toBe(50);
+      });
+   });
+
+   // ─── Bug #84524: value label placement ────────────────────────────────────
+   // Varies with component height (via verticalCenter) and handle position;
+   // jsdom has no layout, so the placement is asserted through the classes.
+
+   describe("Bug #84524 – value label placement", () => {
+      const withHeight = (height: number) => createVSSlider({
+         objectFormat: { ...makeVSSliderModel().objectFormat, height },
+      } as any).comp;
+
+      it.each([36, 60, 89])("should place the label beside the handle at height %i", (h) => {
+         expect(withHeight(h).labelBeside).toBe(true);
+      });
+
+      it.each([96, 100, 120])("should keep the label above the handle at height %i", (h) => {
+         expect(withHeight(h).labelBeside).toBe(false);
+      });
+
+      it("should keep the label on the right of the handle in the left half", () => {
+         const comp = withHeight(36);
+         comp.handlePosition = 0;
+         expect(comp.labelOnLeft).toBe(false);
+         comp.handlePosition = 100; // midpoint of the 200px line
+         expect(comp.labelOnLeft).toBe(false);
+      });
+
+      it("should flip the label to the left of the handle in the right half", () => {
+         const comp = withHeight(36);
+         comp.handlePosition = 101;
+         expect(comp.labelOnLeft).toBe(true);
+         comp.handlePosition = 200;
+         expect(comp.labelOnLeft).toBe(true);
       });
    });
 
@@ -404,6 +438,36 @@ describe("VSSlider", () => {
          let tickLabel = fixture.nativeElement.querySelectorAll(".slider-label")[0];
          expect(valueLabel.style["text-decoration"]).toEqual("underline line-through");
          expect(tickLabel.style["text-decoration"]).toEqual("underline line-through");
+      });
+
+      // Bug #84524
+      it("should apply beside / beside-left classes to the value label on a short slider", () => {
+         let model = makeVSSliderModel();
+         model.objectFormat.height = 36;
+         model.currentVisible = true;
+         model.currentLabel = "15";
+         model.value = 90;
+         fixture.componentInstance.model = model;
+         fixture.componentInstance.ngOnChanges({
+            model: new SimpleChange(null, model, false)
+         } as any);
+         fixture.detectChanges();
+
+         const label = fixture.nativeElement.querySelector(".slider-value");
+         expect(label.classList.contains("beside")).toBe(true);
+         expect(label.classList.contains("beside-left")).toBe(true);
+      });
+
+      it("should not apply the beside class on a tall slider", () => {
+         let model = makeVSSliderModel();
+         model.objectFormat.height = 100;
+         model.currentVisible = true;
+         model.currentLabel = "15";
+         fixture.componentInstance.model = model;
+         fixture.detectChanges();
+
+         const label = fixture.nativeElement.querySelector(".slider-value");
+         expect(label.classList.contains("beside")).toBe(false);
       });
 
       // Bug #20993
