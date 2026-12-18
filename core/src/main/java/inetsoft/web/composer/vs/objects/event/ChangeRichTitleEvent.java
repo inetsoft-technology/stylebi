@@ -18,6 +18,7 @@
 package inetsoft.web.composer.vs.objects.event;
 
 import inetsoft.web.composer.vs.richtitle.RichTitleDraft;
+import inetsoft.web.composer.vs.richtitle.RichTitleLegendSymbolEdits;
 
 import java.io.Serializable;
 
@@ -49,6 +50,15 @@ public class ChangeRichTitleEvent extends VSObjectEvent implements Serializable 
       this.hideColorLegend = hideColorLegend;
    }
 
+   public RichTitleLegendSymbolEdits getLegendSymbols() {
+      return legendSymbols;
+   }
+
+   public void setLegendSymbols(RichTitleLegendSymbolEdits legendSymbols) {
+      this.legendSymbols = legendSymbols;
+   }
+
+   private RichTitleLegendSymbolEdits legendSymbols;
    private RichTitleDraft draft;
    private boolean toPlain;
    private boolean hideColorLegend;

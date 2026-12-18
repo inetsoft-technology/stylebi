@@ -33,6 +33,7 @@ import inetsoft.uql.viewsheet.internal.richtitle.TitleRow;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.uql.viewsheet.internal.richtitle.BadgeRun;
+import inetsoft.uql.viewsheet.internal.richtitle.KeyRun;
 import inetsoft.uql.viewsheet.internal.richtitle.Polarity;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFixtures;
@@ -40,6 +41,7 @@ import inetsoft.uql.viewsheet.internal.richtitle.RichTitleRuleFixtures;
 import inetsoft.web.composer.model.vs.TitlePropPaneModel;
 import inetsoft.web.composer.vs.richtitle.RichTitleDraft;
 import inetsoft.web.composer.vs.richtitle.RichTitleDrafts;
+import inetsoft.web.composer.vs.richtitle.RichTitleLegendSymbolEdits;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -312,6 +314,57 @@ class ChartPropertyDialogRichTitleTest {
 
       title.getCells().add(cell);
       return title;
+   }
+
+   @Test
+   void pendingLegendEditsAreWrittenOnOk() throws Exception {
+      ChartVSAssemblyInfo info = chart(true);
+      TitlePropPaneModel m = new TitlePropPaneModel();
+      m.setRichTitle(keyDraft());
+      m.setLegendSymbols(symbolSize(20));
+
+      ChartPropertyDialogService.applyRichTitle(info, m);
+
+      assertEquals(20, info.getChartDescriptor().getLegendsDescriptor()
+                      .getColorLegendDescriptor().getSymbolSize());
+   }
+
+   @Test
+   void noPendingEditsLeaveTheLegendOnOk() throws Exception {
+      ChartVSAssemblyInfo info = chart(true);
+      int size = info.getChartDescriptor().getLegendsDescriptor().getColorLegendDescriptor()
+         .getSymbolSize();
+      TitlePropPaneModel m = new TitlePropPaneModel();
+      m.setRichTitle(keyDraft());
+
+      ChartPropertyDialogService.applyRichTitle(info, m);
+
+      assertEquals(size, info.getChartDescriptor().getLegendsDescriptor()
+                      .getColorLegendDescriptor().getSymbolSize());
+   }
+
+   @Test
+   void aPlainChartSendsNoLegendSymbols() throws Exception {
+      ChartVSAssemblyInfo info = chart(false);
+      TitlePropPaneModel m = new TitlePropPaneModel();
+
+      ChartPropertyDialogService.fillRichTitle(info, m);
+
+      assertNull(m.getLegendSymbols());
+      assertFalse(new ObjectMapper().valueToTree(m).has("legendSymbols"));
+   }
+
+   private static RichTitleLegendSymbolEdits symbolSize(int size) {
+      RichTitleLegendSymbolEdits edits = new RichTitleLegendSymbolEdits();
+      edits.setLegends(java.util.List.of());
+      edits.setSymbolSize(size);
+      return edits;
+   }
+
+   private static RichTitleDraft keyDraft() {
+      RichTitle title = literal("a");
+      title.getCells().get(0).getRuns().add(new KeyRun("k"));
+      return RichTitleDrafts.fromRichTitle(title);
    }
 
    @Test

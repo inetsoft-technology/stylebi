@@ -20,6 +20,7 @@ package inetsoft.web.composer.model.vs;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import inetsoft.web.composer.vs.richtitle.RichTitleDraft;
+import inetsoft.web.composer.vs.richtitle.RichTitleLegendSymbolEdits;
 
 import java.io.Serializable;
 
@@ -86,6 +87,16 @@ public class TitlePropPaneModel implements Serializable {
       this.scriptSetsTitle = scriptSetsTitle;
    }
 
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public RichTitleLegendSymbolEdits getLegendSymbols() {
+      return legendSymbols;
+   }
+
+   public void setLegendSymbols(RichTitleLegendSymbolEdits legendSymbols) {
+      this.legendSymbols = legendSymbols;
+   }
+
+   private RichTitleLegendSymbolEdits legendSymbols;
    private boolean visible;
    private Boolean scriptSetsTitle;
    private String title;

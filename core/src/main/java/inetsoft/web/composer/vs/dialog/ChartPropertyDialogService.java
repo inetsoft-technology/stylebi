@@ -36,6 +36,7 @@ import inetsoft.uql.viewsheet.internal.richtitle.RichTitleLocalization;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleText;
 import inetsoft.web.composer.vs.richtitle.RichTitleDraft;
 import inetsoft.web.composer.vs.richtitle.RichTitleDrafts;
+import inetsoft.web.composer.vs.richtitle.RichTitleLegendSymbols;
 import inetsoft.web.composer.vs.richtitle.RichTitleScriptScan;
 import inetsoft.util.*;
 import inetsoft.web.binding.command.SetVSBindingModelCommand;
@@ -115,6 +116,10 @@ public class ChartPropertyDialogService {
 
          if(Boolean.TRUE.equals(m.getHideColorLegend())) {
             VSChartLegendsVisibilityService.hideColorLegends(info);
+         }
+
+         if(info.getRichTitle().hasKey()) {
+            RichTitleLegendSymbols.apply(info, m.getLegendSymbols());
          }
       }
       else if(stored && !marked && Objects.equals(m.getTitle(), m.getFlatTitle())) {
