@@ -115,6 +115,17 @@ final class LegendKeySwatch implements KeySwatch {
 
    // the root as text, as streaming the graphics drops the viewBox
    private static String write(Element root) throws Exception {
+      // an in-memory DOM, external access cleared in createFactory
+      // nosemgrep: java.lang.security.audit.xxe.transformerfactory-dtds-not-disabled.transformerfactory-dtds-not-disabled
+      Transformer transformer = FACTORY.get().newTransformer();
+      transformer.setOutputProperty(OutputKeys.OMIT_XML_DECLARATION, "yes");
+      transformer.setOutputProperty(OutputKeys.ENCODING, "UTF-8");
+      StringWriter out = new StringWriter();
+      transformer.transform(new DOMSource(root), new StreamResult(out));
+      return out.toString();
+   }
+
+   private static TransformerFactory createFactory() {
       TransformerFactory factory = TransformerFactory.newInstance();
 
       for(String attr : new String[] { XMLConstants.ACCESS_EXTERNAL_DTD,
@@ -128,14 +139,7 @@ final class LegendKeySwatch implements KeySwatch {
          }
       }
 
-      // an in-memory DOM, external access cleared above
-      // nosemgrep: java.lang.security.audit.xxe.transformerfactory-dtds-not-disabled.transformerfactory-dtds-not-disabled
-      Transformer transformer = factory.newTransformer();
-      transformer.setOutputProperty(OutputKeys.OMIT_XML_DECLARATION, "yes");
-      transformer.setOutputProperty(OutputKeys.ENCODING, "UTF-8");
-      StringWriter out = new StringWriter();
-      transformer.transform(new DOMSource(root), new StreamResult(out));
-      return out.toString();
+      return factory;
    }
 
    private static String number(double value) {
@@ -147,4 +151,7 @@ final class LegendKeySwatch implements KeySwatch {
    private final int symbolSize;
    private final String svg;
    private static final Logger LOG = LoggerFactory.getLogger(LegendKeySwatch.class);
+   // one per thread, as a factory is not guaranteed thread-safe
+   private static final ThreadLocal<TransformerFactory> FACTORY =
+      ThreadLocal.withInitial(LegendKeySwatch::createFactory);
 }

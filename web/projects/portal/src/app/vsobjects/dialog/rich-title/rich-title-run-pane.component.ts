@@ -200,6 +200,12 @@ export class RichTitleRunPane {
       return this.run?.type === "key";
    }
 
+   // Inherit's tooltip, as a key inherits the muted ink
+   get inheritTitle(): string {
+      return this.isKey ? "_#(js:Uses the muted text colour.)" :
+         "_#(js:Uses the cell box's text colour if it has one, otherwise the title's text colour.)";
+   }
+
    // what Inherit draws: muted for an info symbol or a key, else the box's or the title's ink
    get inheritedInk(): string | null {
       return this.isInfo || this.isKey ?

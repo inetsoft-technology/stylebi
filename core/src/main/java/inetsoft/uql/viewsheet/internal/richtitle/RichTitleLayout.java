@@ -119,7 +119,7 @@ public final class RichTitleLayout {
       items.sort((a, b) -> a.row != b.row ? Integer.compare(a.row, b.row) :
          Integer.compare(a.col, b.col));
 
-      int[] auto = new int[nc];
+      int[] auto;
       boolean shortened = false;
 
       // each key counts for its stand-in width in every decision that can change the height
@@ -407,12 +407,7 @@ public final class RichTitleLayout {
       return keyed;
    }
 
-   /**
-    * While any line reaches past its room, the keys give way: the rows from the top, and in a
-    * row the key nearest its end first. One that gains nothing keeps its entries and stops. A
-    * key in an auto column shrinks it, so a key gives way to any row's text before it is cut.
-    * @return the columns the keys leave.
-    */
+   // keys give way, top row first, until every line fits
    private static Grid fitKeys(RichTitle rt, List<Item> items, int width, int lead,
                                boolean[] leadRows)
    {

@@ -219,10 +219,13 @@ public class RichTitleDialogService {
       ChartSeriesTable table = ChartSeriesTable.of(graph, info.getVSChartInfo());
       copy.setSeriesColors(table);
       KeyEntries keys = KeyEntries.NONE;
+      // empty only as read from a plot
+      boolean keyEmpty = false;
 
       if(rich.hasKey()) {
          keys = keyTable(graph, info);
          copy.setKeyEntries(keys);
+         keyEmpty = graph != null && keys != KeyEntries.NONE && keys.entries().isEmpty();
       }
 
       ResolvedRichTitle resolved = copy.resolveRichTitle();
@@ -252,7 +255,7 @@ public class RichTitleDialogService {
       model.setSeries(seriesModels(table, entries));
       model.setColorLegendShown(legendShown);
       model.setLegendOffer(legendShown && isLegendOffer(info, rich, table, entries));
-      model.setKeyEmpty(rich.hasKey() && keys.entries().isEmpty());
+      model.setKeyEmpty(keyEmpty);
       // the field's placeholder, so without the author's own sentence
       RichTitle generated = rich.clone();
       generated.setAltTextValue(null);

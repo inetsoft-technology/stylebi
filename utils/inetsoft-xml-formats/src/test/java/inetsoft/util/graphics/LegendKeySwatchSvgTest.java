@@ -62,6 +62,8 @@ class LegendKeySwatchSvgTest {
       assertTrue(svg.contains("viewBox=\"0 0 12 12\""), svg);
       Element root = parse(svg);
       assertEquals("svg", root.getLocalName(), svg);
+      // an <img> draws only a namespaced SVG
+      assertEquals(SVG_NS, root.getNamespaceURI(), svg);
       List<Element> shapes = shapes(root);
       assertEquals(1, shapes.size(), svg);
       assertNotEquals("none", inherited(shapes.get(0), "fill"), svg);
@@ -73,7 +75,9 @@ class LegendKeySwatchSvgTest {
 
       assertNotNull(svg);
       assertTrue(svg.contains("viewBox=\"0 0 30 12\""), svg);
-      assertEquals("svg", parse(svg).getLocalName(), svg);
+      Element root = parse(svg);
+      assertEquals("svg", root.getLocalName(), svg);
+      assertEquals(SVG_NS, root.getNamespaceURI(), svg);
    }
 
    @Test
@@ -164,6 +168,7 @@ class LegendKeySwatchSvgTest {
       return graph;
    }
 
+   private static final String SVG_NS = "http://www.w3.org/2000/svg";
    private static final Object[][] ROWS = {
       { "Year", "Region", "Total" },
       { "2020", "A", 10.0 },

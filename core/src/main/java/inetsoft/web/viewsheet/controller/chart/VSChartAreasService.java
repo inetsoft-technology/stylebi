@@ -239,6 +239,7 @@ public class VSChartAreasService {
             }
 
             boolean lazyTips = chartArea != null && chartArea.isLazyTooltips();
+            boolean rich = info.isTitleVisible() && info.isRichTitleActive();
 
             SetChartAreasCommand command = SetChartAreasCommand.builder()
                .invalid(model.isInvalid())
@@ -268,8 +269,8 @@ public class VSChartAreasService {
                .noData(model.isNoData())
                .tipVersion(lazyTips ? pair.getVersion() : null)
                .lazyTips(lazyTips ? Boolean.TRUE : null)
-               .richTitle(info.isTitleVisible() && info.isRichTitleActive() ?
-                             model.getRichTitle() : null)
+               .richTitle(rich ? model.getRichTitle() : null)
+               .richTitleSpoken(rich ? model.getRichTitleSpoken() : null)
                .build();
             dispatcher.sendCommand(absoluteName, command);
             CoreLifecycleService.sendDataFreshness(box, dispatcher);

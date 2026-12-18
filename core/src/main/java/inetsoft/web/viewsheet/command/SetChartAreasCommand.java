@@ -94,6 +94,11 @@ public abstract class SetChartAreasCommand implements ViewsheetCommand {
    @JsonInclude(JsonInclude.Include.NON_NULL)
    public abstract ResolvedRichTitle richTitle();
 
+   // the sentence a screen reader says for that rich title
+   @Nullable
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public abstract String richTitleSpoken();
+
    public static Builder builder() {
       return new Builder();
    }

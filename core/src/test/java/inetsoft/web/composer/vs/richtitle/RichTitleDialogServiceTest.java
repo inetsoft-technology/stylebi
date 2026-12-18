@@ -1037,11 +1037,40 @@ class RichTitleDialogServiceTest {
    }
 
    @Test
-   void aKeyWithoutAPlotIsEmpty() throws Exception {
+   void aKeyWithoutAPlotIsNotCalledEmpty() throws Exception {
       RuntimeViewsheet rvs = spy(composer.getRuntimeViewsheet());
       ViewsheetSandbox box = spy(box());
       doThrow(new IllegalStateException("no plot")).when(box)
          .getVGraphPair(eq(CHART), anyBoolean(), any());
+      doReturn(Optional.of(box)).when(rvs).getViewsheetSandbox();
+      ViewsheetService engine = mock(ViewsheetService.class);
+      when(engine.getViewsheet(id(), null)).thenReturn(rvs);
+      RichTitleDialogService dialog = new RichTitleDialogService(engine);
+
+      RichTitlePreviewModel model =
+         dialog.preview(id(), CHART, request(draftWith(runNode("key", "k1", ""))), null);
+
+      verify(box).getVGraphPair(eq(CHART), anyBoolean(), any());
+      assertFalse(model.isKeyEmpty(), "a failed plot");
+      assertEquals("Sales", model.getSpoken());
+
+      VGraphPair cancelled = mock(VGraphPair.class);
+      when(cancelled.isCancelled()).thenReturn(true);
+      when(cancelled.getEGraph()).thenReturn(new EGraph());
+      doReturn(cancelled).when(box).getVGraphPair(eq(CHART), anyBoolean(), any());
+
+      model = dialog.preview(id(), CHART, request(draftWith(runNode("key", "k1", ""))), null);
+
+      assertFalse(model.isKeyEmpty(), "a cancelled plot");
+   }
+
+   @Test
+   void aPlotWithoutAColourLegendHasAnEmptyKey() throws Exception {
+      RuntimeViewsheet rvs = spy(composer.getRuntimeViewsheet());
+      ViewsheetSandbox box = spy(box());
+      VGraphPair pair = mock(VGraphPair.class);
+      when(pair.getEGraph()).thenReturn(new EGraph());
+      doReturn(pair).when(box).getVGraphPair(eq(CHART), anyBoolean(), any());
       doReturn(Optional.of(box)).when(rvs).getViewsheetSandbox();
       ViewsheetService engine = mock(ViewsheetService.class);
       when(engine.getViewsheet(id(), null)).thenReturn(rvs);
@@ -1051,7 +1080,6 @@ class RichTitleDialogServiceTest {
 
       verify(box).getVGraphPair(eq(CHART), anyBoolean(), any());
       assertTrue(model.isKeyEmpty());
-      assertEquals("Sales", model.getSpoken());
    }
 
    @Test

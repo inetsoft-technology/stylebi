@@ -1301,6 +1301,14 @@ describe("RichTitleRunPane", () => {
       expect(changed).toBe(1);
    });
 
+   it("a key's Inherit says it draws muted", () => {
+      keyRun();
+      const inherit: HTMLButtonElement =
+         comp.nativeElement.querySelector("rich-title-color-field .rich-title-color-choice");
+      expect(inherit.textContent.trim()).toBe("_#(js:Inherit)");
+      expect(inherit.title).toBe("_#(js:Uses the muted text colour.)");
+   });
+
    it("a key's custom colour seeds its muted ink", () => {
       keyRun();
       look(true, "#cac4d0");
