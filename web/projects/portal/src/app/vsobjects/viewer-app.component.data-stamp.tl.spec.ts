@@ -84,13 +84,12 @@ describe("ViewerAppComponent data stamp (#83868)", () => {
       expect(el.textContent).toContain("\u00b7 MV data");
    });
 
-   // criteria 12, 16, D13: no stamp in classic, hideToolbar, mobile, snapshot, preview, iframe
+   // criteria 12, 16, D13: no stamp in classic, hideToolbar, mobile, snapshot, iframe (a composer preview shows it)
    it.each([
       ["classic look", (c: any) => c.modernVisualization = false],
       ["hideToolbar", (c: any) => c.hideToolbar = true],
       ["mobile device", (c: any) => c.mobileDevice = true],
       ["snapshot", (c: any) => c.snapshot = true],
-      ["preview", (c: any) => c.preview = true],
       ["iframe", (c: any) => c.isIframe = true],
    ])("c12/c16: no stamp for %s", async (_name, setup) => {
       const {fixture, comp} = await render0();

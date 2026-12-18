@@ -118,6 +118,8 @@ main {
   display: flex;
   justify-content: flex-end;
   flex-wrap: nowrap;
+  // keep the last button (Close) off the edge of the pane
+  padding-right: 4px;
 }
 
 .btn-toolbar > .btn-group.pull-right {

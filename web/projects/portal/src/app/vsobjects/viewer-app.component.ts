@@ -3035,11 +3035,11 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
 
    /**
     * The data stamp is shell chrome of the modern look: not for the mobile toolbar, an
-    * embedded (iframe) toolbar, a hidden toolbar, a snapshot or a preview.
+    * embedded (iframe) toolbar, a hidden toolbar or a snapshot.
     */
    get showDataStamp(): boolean {
       return !!this.modernVisualization && !this.mobileDevice && !this.hideToolbar &&
-         !this.isIframe && !this.snapshot && !this.preview &&
+         !this.isIframe && !this.snapshot &&
          this.dataFreshness?.oldestFetchTime != null;
    }
 
