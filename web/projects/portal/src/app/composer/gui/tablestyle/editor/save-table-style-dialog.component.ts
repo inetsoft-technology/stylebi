@@ -32,6 +32,7 @@ import { InputTrimDirective } from "../../../../widget/directive/input-trim.dire
 import { EnterSubmitDirective } from "../../../../widget/directive/enter-submit.directive";
 
 import { ModalHeaderComponent } from "../../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../../common/util/gui-tool";
 
 const CONFIRM_MESSAGE = {
    title: "_#(js:Confirm)",
@@ -46,6 +47,10 @@ const CONFIRM_MESSAGE = {
     imports: [ModalHeaderComponent, EnterSubmitDirective, FormsModule, ReactiveFormsModule, InputTrimDirective, DefaultFocusDirective, AssetTreeComponent]
 })
 export class SaveTableStyleDialog implements OnInit, OnDestroy {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() defaultFolder: AssetEntry;
    @Input() model: SaveTableStyleDialogModel;
    @Output() onCommit: EventEmitter<SaveTableStyleDialogModel> = new EventEmitter<SaveTableStyleDialogModel>();
