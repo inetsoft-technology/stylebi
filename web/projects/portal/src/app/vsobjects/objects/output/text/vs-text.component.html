@@ -66,6 +66,8 @@
                   [class.cursor-pointer]="viewer && (model.hyperlinks && model.hyperlinks.length || model.hasOnClick || model.popComponent)"
                   (click)="clicked($event)"
                   [class.shadowText]="model.shadow"
+                  [class.viz-limit-notice]="limitNotice"
+                  [class.viz-limit-notice-dark]="limitNoticeDark"
                   [innerHTML]="viewer? displayText : htmlText"
                   [style.display]="model.autoSize ? 'block' : 'table-cell'"
                   [style.text-align]="!model.objectFormat.hAlign ? 'left' : model.objectFormat.hAlign"
