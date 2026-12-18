@@ -109,6 +109,20 @@
     }
   </div>
   <div class="modal-footer">
+  @if (vizShell) {
+    @if (!editing) {
+      <button type="button" class="btn btn-default" data-dismiss="modal"
+      (click)="cancel($event)">_#(Cancel)</button>
+    }
+    @if (editing) {
+      <button type="button" class="btn btn-primary"
+      (click)="finishEditing()">_#(Finish Editing)</button>
+    }
+    @if (!editing) {
+      <button type="button" class="btn btn-primary ok_id" (click)="ok($event)"
+      [disabled]="hasEmptyGroup()">_#(OK)</button>
+    }
+  } @else {
     @if (editing) {
       <button type="button" class="btn btn-primary"
       (click)="finishEditing()">_#(Finish Editing)</button>
@@ -121,5 +135,6 @@
       <button type="button" class="btn btn-default" data-dismiss="modal"
       (click)="cancel($event)">_#(Cancel)</button>
     }
-  </div>
+  }
+</div>
 </div>

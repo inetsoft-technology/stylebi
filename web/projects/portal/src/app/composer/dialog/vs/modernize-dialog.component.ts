@@ -26,6 +26,7 @@ import { InputTrimDirective } from "../../../widget/directive/input-trim.directi
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
 import { ModelService } from "../../../widget/services/model.service";
 import { ModernizeDialogModel, ModernizeDialogResult } from "../../data/vs/modernize-dialog-model";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 const CHECK_NAME_URI = "../api/composer/vs/modernize-dialog-model/check-name/";
 
@@ -42,6 +43,10 @@ interface NameCheck {
    imports: [ModalHeaderComponent, ReactiveFormsModule, InputTrimDirective, DefaultFocusDirective]
 })
 export class ModernizeDialogComponent implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: ModernizeDialogModel;
    @Input() runtimeId: string;
    @Input() modified: boolean = false;

@@ -29,6 +29,15 @@
   </date-time-picker>
 </div>
 <div class="modal-footer" blockMouse>
+  @if (vizShell) {
+    <button type="button" class="btn btn-default me-auto" data-dismiss="modal"
+    (click)="clear()">_#(Clear)</button>
+    <button type="button" class="btn btn-default" data-dismiss="modal"
+    (click)="cancel()">_#(Cancel)</button>
+    @if (promptTime) {
+      <button type="submit" class="btn btn-primary" (click)="ok()">_#(OK)</button>
+    }
+  } @else {
   @if (promptTime) {
     <button type="submit" class="btn btn-primary" (click)="ok()">_#(OK)</button>
   }
@@ -36,4 +45,5 @@
   (click)="cancel()">_#(Cancel)</button>
   <button type="button" class="btn btn-default" data-dismiss="modal"
   (click)="clear()">_#(Clear)</button>
+  }
 </div>

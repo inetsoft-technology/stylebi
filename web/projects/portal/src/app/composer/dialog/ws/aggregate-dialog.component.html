@@ -36,6 +36,25 @@
 }
 
 <div class="modal-footer">
+  @if (vizShell) {
+    <div class="row w-100">
+      <div class="col">
+        @if (model) {
+          <button type="button" class="btn btn-default" (click)="toggle()">{{toggleContent}}</button>
+        }
+        <button type="button" class="btn btn-default ms-2"
+        (click)="clear()" [disabled]="clearDisabled()">_#(Clear)</button>
+      </div>
+      <div class="col col-auto">
+        <button type="button" class="btn btn-default" data-dismiss="modal"
+        (click)="cancel()">_#(Cancel)</button>
+        @if (model) {
+          <button type="button" class="btn btn-primary ms-2"
+          (click)="ok()" [disabled]="!valid" #okButton>_#(OK)</button>
+        }
+      </div>
+    </div>
+  } @else {
   <div class="row w-100">
     <div class="col">
       @if (model) {
@@ -53,4 +72,5 @@
       (click)="cancel()">_#(Cancel)</button>
     </div>
   </div>
+  }
 </div>

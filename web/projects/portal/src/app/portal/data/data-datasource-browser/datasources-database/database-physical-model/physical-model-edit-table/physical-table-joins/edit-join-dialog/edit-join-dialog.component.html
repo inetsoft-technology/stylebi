@@ -132,9 +132,17 @@
   </div>
 </div>
 <div class="modal-footer">
+  @if (vizShell) {
+    @if (removeEnabled) {
+      <button type="button" class="btn btn-secondary join-dialog__remove-btn" (click)="remove()">_#(Remove)</button>
+    }
+    <button type="button" class="btn btn-secondary" (click)="cancel()">_#(Cancel)</button>
+    <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="okDisabled">_#(OK)</button>
+  } @else {
   @if (removeEnabled) {
     <button type="button" class="btn btn-secondary join-dialog__remove-btn" (click)="remove()">_#(Remove)</button>
   }
   <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="okDisabled">_#(OK)</button>
   <button type="button" class="btn btn-secondary" (click)="cancel()">_#(Cancel)</button>
+  }
 </div>

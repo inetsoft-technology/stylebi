@@ -29,6 +29,7 @@ import { TabularFile } from "../../common/data/tabular/tabular-file";
 import { Observable } from "rxjs";
 import { TreeComponent } from "../tree/tree.component";
 import { FormsModule } from "@angular/forms";
+import { GuiTool } from "../../common/util/gui-tool";
 
 
 @Component({
@@ -38,6 +39,10 @@ import { FormsModule } from "@angular/forms";
     imports: [TreeComponent, FormsModule]
 })
 export class TabularFileBrowser implements AfterViewInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() path: string;
    @Input() property: string;
    @Input() pattern: string[];

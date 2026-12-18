@@ -92,6 +92,19 @@
   </div>
 }
 <div class="modal-footer">
+  @if (vizShell) {
+    <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancel()">
+      _#(Cancel)
+    </button>
+    <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="!canCommit">
+      @if (choice === 'keep') {
+        _#(composer.vs.modernize.action)
+      }
+      @else {
+        _#(composer.vs.modernize.createCopy)
+      }
+    </button>
+  } @else {
   <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="!canCommit">
     @if (choice === 'keep') {
       _#(composer.vs.modernize.action)
@@ -103,4 +116,5 @@
   <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancel()">
     _#(Cancel)
   </button>
+  }
 </div>

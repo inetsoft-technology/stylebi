@@ -50,6 +50,7 @@ import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.
 import { CustomSelectOption, CustomSelectComponent } from "../../../widget/custom-select/custom-select.component";
 
 import { NumberStepperComponent } from "../../../widget/number-stepper/number-stepper.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 const MODEL_URI = "../api/composer/ws/import-csv-dialog-model/";
 const SUBMIT_URI = "/events/ws/dialog/import-csv-dialog-model";
 const TOUCH_FILE_URI = "../api/composer/ws/import-csv-dialog-model/touch-file/";
@@ -64,6 +65,10 @@ const TOUCH_FILE_URI = "../api/composer/ws/import-csv-dialog-model/touch-file/";
     imports: [ModalHeaderComponent, EnterSubmitDirective, FormsModule, ReactiveFormsModule, NgbProgressbar, PreviewTableComponent, CustomSelectComponent, NumberStepperComponent]
 })
 export class ImportCSVDialog implements OnInit, AfterViewChecked, OnDestroy {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() worksheet: Worksheet;
    @Input() tableName: string;
    @Input() mashUpData: boolean;

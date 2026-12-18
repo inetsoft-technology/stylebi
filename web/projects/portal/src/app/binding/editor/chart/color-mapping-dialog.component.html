@@ -83,6 +83,19 @@
   }
   @if (model) {
     <div class="modal-footer">
+  @if (vizShell) {
+    <div class="col-1 btn-reset">
+      <button type="button" class="btn btn-default" (click)="reset()">_#(Reset)</button>
+    </div>
+    <button type="button" class="btn btn-default" data-dismiss="modal"
+      (click)="close()">_#(Cancel)
+    </button>
+    @if (model) {
+      <button type="button" class="btn btn-primary" (click)="ok()"
+        [disabled]="!isValid">_#(OK)
+      </button>
+    }
+  } @else {
       <div class="col-1 btn-reset">
         <button type="button" class="btn btn-default" (click)="reset()">_#(Reset)</button>
       </div>
@@ -94,6 +107,7 @@
       <button type="button" class="btn btn-default" data-dismiss="modal"
         (click)="close()">_#(Cancel)
       </button>
-    </div>
+  }
+</div>
   }
 </div>

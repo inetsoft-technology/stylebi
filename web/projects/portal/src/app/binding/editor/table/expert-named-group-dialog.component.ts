@@ -35,6 +35,7 @@ import { FormsModule } from "@angular/forms";
 import { LargeFormFieldComponent } from "../../../widget/large-form-field/large-form-field.component";
 
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "expert-named-group-dialog",
@@ -43,6 +44,10 @@ import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.
     imports: [ModalHeaderComponent, LargeFormFieldComponent, ConditionPane, FormsModule, ConditionPipe, JunctionOperatorPipe]
 })
 export class ExpertNamedGroupDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() namedGroupInfo: NamedGroupInfo;
    @Input() provider: ConditionItemPaneProvider;
    @Input() table: string;
