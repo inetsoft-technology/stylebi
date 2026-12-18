@@ -182,4 +182,42 @@ class ResolvedRunJsonTest {
          assertFalse(json.has("moreX"));
       }
    }
+
+   @Test
+   void keySwatchSurvivesJavaSerialization() throws Exception {
+      KeySwatch swatch = new KeySwatch() {
+         @Override
+         public int width(int height) {
+            return height;
+         }
+
+         @Override
+         public void paint(java.awt.Graphics2D g, int x, int y, int height) {
+         }
+
+         @Override
+         public String svg() {
+            return "<svg/>";
+         }
+      };
+      ResolvedRun run = ResolvedRun.key(F10, Color.BLACK, 0, 0, 60, 14, 10,
+         java.util.List.of(new ResolvedKeyEntry("Net", 13, 0, 3, 9, 9, swatch)), null, 0);
+      java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+
+      try(java.io.ObjectOutputStream out = new java.io.ObjectOutputStream(bytes)) {
+         out.writeObject(run);
+      }
+
+      ResolvedRun copy;
+
+      try(java.io.ObjectInputStream in = new java.io.ObjectInputStream(
+         new java.io.ByteArrayInputStream(bytes.toByteArray())))
+      {
+         copy = (ResolvedRun) in.readObject();
+      }
+
+      assertEquals("<svg/>", copy.getEntries().get(0).getSwatch());
+      assertEquals("<svg/>",
+                   mapper.valueToTree(copy).get("entries").get(0).get("swatch").asText());
+   }
 }

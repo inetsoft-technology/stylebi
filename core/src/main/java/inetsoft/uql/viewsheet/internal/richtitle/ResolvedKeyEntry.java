@@ -37,6 +37,7 @@ public final class ResolvedKeyEntry implements Serializable {
       this.swatchWidth = swatchWidth;
       this.swatchHeight = swatchHeight;
       this.swatch = swatch;
+      this.svg = swatch == null ? null : swatch.svg();
    }
 
    public String getLabel() {
@@ -68,7 +69,7 @@ public final class ResolvedKeyEntry implements Serializable {
     */
    @JsonInclude(JsonInclude.Include.NON_NULL)
    public String getSwatch() {
-      return swatch == null ? null : swatch.svg();
+      return svg;
    }
 
    @JsonIgnore
@@ -83,4 +84,6 @@ public final class ResolvedKeyEntry implements Serializable {
    private final int swatchWidth;
    private final int swatchHeight;
    private final transient KeySwatch swatch;
+   // kept as text so it survives serialization
+   private final String svg;
 }
