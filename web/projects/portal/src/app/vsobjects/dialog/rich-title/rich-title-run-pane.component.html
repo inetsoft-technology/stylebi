@@ -352,6 +352,24 @@
       }
     </div>
   }
+  @if (showsLegendSymbols) {
+    <div class="rich-title-group" role="group" aria-labelledby="rich-title-group-symbols">
+      <div class="rich-title-group-heading" id="rich-title-group-symbols">_#(js:Legend symbols)</div>
+      <div class="shell-form-row--field">
+        <label class="form-label" for="rich-title-symbol-size">_#(js:Symbol Size)</label>
+        <number-stepper [id]="'rich-title-symbol-size'" [min]="6" [max]="50"
+          [ngModel]="shownSymbolSize" (ngModelChange)="setSymbolSize($event)"
+          [ngModelOptions]="{standalone: true}"></number-stepper>
+        @if (symbolSizeOutOfRange) {
+          <div class="rich-title-field-note small" role="note">
+            <span class="rich-title-warn-glyph" aria-hidden="true"></span>
+            <span>_#(js:viewer.viewsheet.chart.legend.symbolSize.rangeWarning)</span>
+          </div>
+        }
+      </div>
+      <div class="rich-title-why small mt-1">_#(js:These are the chart legend's own settings, so they change the chart's legend too.)</div>
+    </div>
+  }
   <div class="rich-title-group">
     <div class="rich-title-group-heading" id="rich-title-group-colour" aria-hidden="true">_#(js:Colour)</div>
     <div class="shell-form-row--field">

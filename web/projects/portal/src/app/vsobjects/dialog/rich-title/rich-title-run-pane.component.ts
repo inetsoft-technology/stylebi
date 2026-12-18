@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { NgTemplateOutlet } from "@angular/common";
+import { FormsModule } from "@angular/forms";
 import {
    afterNextRender, Component, ElementRef, EventEmitter, Injector, Input, Output, ViewChild
 } from "@angular/core";
@@ -27,6 +28,7 @@ import { FormattingPane } from "../../../format/objects/formatting-pane.componen
 import { DynamicComboBox } from "../../../widget/dynamic-combo-box/dynamic-combo-box.component";
 import { ScriptPaneTreeModel } from "../../../widget/dialog/script-pane/script-pane-tree-model";
 import { FontPane } from "../../../widget/font-pane/font-pane.component";
+import { NumberStepperComponent } from "../../../widget/number-stepper/number-stepper.component";
 import {
    FormulaEditorDialog
 } from "../../../widget/formula-editor/formula-editor-dialog.component";
@@ -44,7 +46,7 @@ import {
 } from "./rich-title-rule-ops";
 import {
    capMessage, convertRun, coveringCell, insertSeriesDot, isInfoSymbol, isSeriesColor,
-   moveRunToColumn, RICH_TITLE_CAPS, showsSeriesDot, spansFillColumn
+   legendSymbolSizeOutOfRange, moveRunToColumn, RICH_TITLE_CAPS, showsSeriesDot, spansFillColumn
 } from "./rich-title-draft-ops";
 import { BadgeColors, RichTitleBadgeColorField } from "./rich-title-badge-color-field.component";
 import {
@@ -78,8 +80,8 @@ export interface RunColumnOption {
       "rich-title-warning-line.scss", "rich-title-groups.scss", "rich-title-run-pane.component.scss"
    ],
    imports: [
-      DynamicComboBox, FontPane, FormattingPane, NgTemplateOutlet, RichTitleColorField,
-      RichTitleBadgeColorField
+      DynamicComboBox, FontPane, FormattingPane, FormsModule, NgTemplateOutlet,
+      NumberStepperComponent, RichTitleColorField, RichTitleBadgeColorField
    ]
 })
 export class RichTitleRunPane {
@@ -202,6 +204,33 @@ export class RichTitleRunPane {
 
    get isKey(): boolean {
       return this.run?.type === "key";
+   }
+
+   get showsLegendSymbols(): boolean {
+      return this.isKey && !this.keyEmpty && this.legendSymbols?.legends.length > 0;
+   }
+
+   get shownSymbolSize(): number {
+      return this.symbolEdits?.symbolSize ?? this.legendSymbols?.symbolSize;
+   }
+
+   get symbolSizeOutOfRange(): boolean {
+      return legendSymbolSizeOutOfRange(this.shownSymbolSize);
+   }
+
+   setSymbolSize(value: number): void {
+      if(!Number.isFinite(value)) {
+         return;
+      }
+
+      const size = Math.round(value);
+      const edits: RichTitleLegendSymbolEdits = { legends: this.legendSymbols.legends };
+
+      if(size !== this.legendSymbols.symbolSize) {
+         edits.symbolSize = size;
+      }
+
+      this.symbolEditsChange.emit(edits.symbolSize === undefined ? null : edits);
    }
 
    // Inherit's tooltip
