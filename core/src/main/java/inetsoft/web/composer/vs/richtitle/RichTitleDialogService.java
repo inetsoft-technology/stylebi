@@ -242,8 +242,10 @@ public class RichTitleDialogService {
       model.setBackground(RunColor.fixed(getBackground(copy, titleFormat)).toAttribute());
       model.setTitleInk(RunColor.fixed(RichTitleResolver.titleInk(titleFormat)).toAttribute());
       model.setSetHeight(userHeight ? copy.getTitleHeightValue() : 0);
-      model.setTooTall(userHeight && resolved.getContentHeight() + insets.top + insets.bottom >
-         copy.getTitleHeightValue());
+      int need = resolved.getContentHeight() + insets.top + insets.bottom;
+      boolean tooTall = userHeight && need > copy.getTitleHeightValue();
+      model.setTooTall(tooTall);
+      model.setNeedHeight(tooTall && keyTwoLines(resolved) ? need : 0);
       model.setSample(RichTitleSample.isCut(box, objectId));
       model.setPlainValue(RichTitleText.plainValue(rich, titleFormat));
       model.setFlatText(RichTitleText.flatten(rich, titleFormat, tr));
@@ -254,8 +256,10 @@ public class RichTitleDialogService {
       boolean legendShown = isColorLegendShown(info);
       model.setSeries(seriesModels(table, entries));
       model.setColorLegendShown(legendShown);
-      model.setLegendOffer(legendShown && isLegendOffer(info, rich, table, entries, keys,
-                                                          keyWhole(resolved)));
+      boolean cut = userHeight &&
+         keyCut(resolved, copy.getTitleHeightValue() - insets.top - insets.bottom);
+      model.setLegendOffer(legendShown && !cut &&
+                           isLegendOffer(info, rich, table, entries, keys, keyWhole(resolved)));
       model.setKeyEmpty(keyEmpty);
       // the field's placeholder, so without the author's own sentence
       RichTitle generated = rich.clone();
@@ -456,6 +460,56 @@ public class RichTitleDialogService {
       }
 
       return found;
+   }
+
+   // true if some key run resolved on two lines
+   static boolean keyTwoLines(ResolvedRichTitle resolved) {
+      for(ResolvedCell cell : resolved.getCells()) {
+         for(ResolvedLine line : cell.getLines()) {
+            for(ResolvedRun run : line.getRuns()) {
+               if("key".equals(run.getKind()) && run.getKeyLines() == 2) {
+                  return true;
+               }
+            }
+         }
+      }
+
+      return false;
+   }
+
+   /**
+    * @param room the height the title's content has inside its set height.
+    * @return true if the last line of some key run that shows an entry or a "more" text ends
+    *         below the room.
+    */
+   static boolean keyCut(ResolvedRichTitle resolved, int room) {
+      for(ResolvedCell cell : resolved.getCells()) {
+         for(ResolvedLine line : cell.getLines()) {
+            for(ResolvedRun run : line.getRuns()) {
+               if(!"key".equals(run.getKind()) || run.getEntries() == null ||
+                  run.getEntries().isEmpty() && run.getMore() == null)
+               {
+                  continue;
+               }
+
+               int lines = run.getKeyLines();
+
+               if(lines == 2 && run.getMoreTop() == null &&
+                  run.getEntries().stream().noneMatch(e -> e.getTop() > 0))
+               {
+                  lines = 1;
+               }
+
+               int one = run.getHeight() / run.getKeyLines();
+
+               if(cell.getY() + line.getTop() + run.getTop() + one * lines > room) {
+                  return true;
+               }
+            }
+         }
+      }
+
+      return false;
    }
 
    /**

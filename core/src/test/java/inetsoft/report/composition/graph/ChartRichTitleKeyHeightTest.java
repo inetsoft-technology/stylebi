@@ -155,6 +155,77 @@ class ChartRichTitleKeyHeightTest {
    }
 
    @Test
+   void twoLineTitleHeightIsEqualBeforeAndAfterTheRecord() {
+      ChartVSAssemblyInfo two = chart(legendRowTitle(2));
+      ChartVSAssemblyInfo one = chart(legendRowTitle(1));
+      two.setMaxSize(new Dimension(900, 500));
+      one.setMaxSize(new Dimension(900, 500));
+      int[] widths = { 120, 300, 600, 2000 };
+      int height = two.getTitleHeight();
+      int maxHeight = two.getMaxModeTitleHeight();
+      int[] heights = new int[widths.length];
+
+      for(int i = 0; i < widths.length; i++) {
+         heights[i] = two.getTitleHeight(widths[i]);
+      }
+
+      assertSame(KeyEntries.NONE, two.getKeyEntries(), "premise: before the first record");
+      two.setKeyEntries(ChartKeyTable.of(graph(2), 12));
+      int line = keyRun(two.resolveRichTitle(2000)).getHeight() / 2;
+      assertTrue(line > 0, "premise: a key line");
+
+      // before the record, then after each
+      for(int count : new int[] { 0, 2, 30 }) {
+         if(count > 0) {
+            two.setKeyEntries(ChartKeyTable.of(graph(count), 12));
+         }
+         else {
+            two.setKeyEntries(KeyEntries.NONE);
+         }
+
+         assertEquals(height, two.getTitleHeight(), count + " entries");
+         assertEquals(maxHeight, two.getMaxModeTitleHeight(), count + " entries, max mode");
+         assertEquals(one.getTitleHeight() + line, two.getTitleHeight(), count + " entries");
+         assertEquals(one.getMaxModeTitleHeight() + line, two.getMaxModeTitleHeight(),
+                      count + " entries, max mode");
+
+         for(int i = 0; i < widths.length; i++) {
+            assertEquals(heights[i], two.getTitleHeight(widths[i]),
+                         count + " entries at " + widths[i]);
+            assertEquals(one.getTitleHeight(widths[i]) + line, two.getTitleHeight(widths[i]),
+                         count + " entries at " + widths[i]);
+         }
+      }
+   }
+
+   @Test
+   void anExportLaysOutTheSameTwoLines() {
+      ChartVSAssemblyInfo info = chart(legendRowTitle(2));
+      info.setKeyEntries(ChartKeyTable.of(graph(4), 12));
+
+      ResolvedRun screen = keyRun(info.resolveRichTitle(300, false, false));
+      ResolvedRun export = keyRun(info.resolveRichTitle(300, false, true));
+
+      assertEquals(2, screen.getKeyLines());
+      assertEquals(screen.getKeyLines(), export.getKeyLines());
+      assertEquals(screen.getX(), export.getX());
+      assertEquals(screen.getTop(), export.getTop());
+      assertEquals(screen.getMore(), export.getMore());
+      assertEquals(screen.getMoreX(), export.getMoreX());
+      assertEquals(screen.getMoreTop(), export.getMoreTop());
+      assertEquals(screen.getEntries().size(), export.getEntries().size());
+
+      for(int i = 0; i < screen.getEntries().size(); i++) {
+         ResolvedKeyEntry a = screen.getEntries().get(i);
+         ResolvedKeyEntry b = export.getEntries().get(i);
+         assertEquals(a.getLabel(), b.getLabel());
+         assertEquals(a.getSwatchX(), b.getSwatchX());
+         assertEquals(a.getTextX(), b.getTextX());
+         assertEquals(a.getTop(), b.getTop());
+      }
+   }
+
+   @Test
    void recordSkipsTitlesWithoutKeyOrSeries() {
       for(RichTitle title : List.of(plainTitle(), seriesTitle())) {
          ChartVSAssemblyInfo info = chart(title);
@@ -282,6 +353,18 @@ class ChartRichTitleKeyHeightTest {
    private static RichTitle keyTitle() {
       RichTitle title = oneCell(new TextRun("t", "Sales by region"));
       title.getCells().get(0).getRuns().add(new KeyRun("k"));
+      assertTrue(title.hasKey(), "premise: a key");
+      return title;
+   }
+
+   // a text row over a legend-only row of up to maxLines lines
+   private static RichTitle legendRowTitle(int maxLines) {
+      RichTitle title = oneCell(new TextRun("t", "Sales by region"));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      TitleCell cell = new TitleCell(1, 0);
+      cell.setMaxLines(maxLines);
+      cell.getRuns().add(new KeyRun("k"));
+      title.getCells().add(cell);
       assertTrue(title.hasKey(), "premise: a key");
       return title;
    }

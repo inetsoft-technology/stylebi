@@ -90,6 +90,17 @@ public class RichTitlePreviewModel implements Serializable {
    }
 
    /**
+    * @return the height a too tall title with a two-line legend needs, else 0.
+    */
+   public int getNeedHeight() {
+      return needHeight;
+   }
+
+   public void setNeedHeight(int needHeight) {
+      this.needHeight = needHeight;
+   }
+
+   /**
     * @return the author's title height, or 0 when the height is automatic.
     */
    public int getSetHeight() {
@@ -254,6 +265,9 @@ public class RichTitlePreviewModel implements Serializable {
    private String titleInk;
    private boolean tooTall;
    private int setHeight;
+   // written only when set
+   @JsonInclude(JsonInclude.Include.NON_DEFAULT)
+   private int needHeight;
    private boolean sample;
    private String plainValue;
    private String flatText;

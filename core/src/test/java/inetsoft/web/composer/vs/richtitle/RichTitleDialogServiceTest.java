@@ -88,6 +88,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -1222,6 +1223,199 @@ class RichTitleDialogServiceTest {
             ConfigurationContext.getContext().put(key, previous);
          }
       }
+   }
+
+   @Test
+   void aTwoLineLegendNamesTheNeededHeight() throws Exception {
+      RichTitlePreviewModel two = tallPreview(true, 1200);
+      RichTitlePreviewModel one = tallPreview(false, 1200);
+      assertTrue(two.isTooTall());
+      assertEquals(two.getTitle().getContentHeight() + inset(), two.getNeedHeight());
+      assertTrue(two.getNeedHeight() > one.getTitle().getContentHeight() + inset(),
+                 "a second legend line is taller");
+      assertTrue(two.getNeedHeight() > 0);
+   }
+
+   @Test
+   void aOneLineLegendKeepsTheOldNote() throws Exception {
+      RichTitlePreviewModel model = tallPreview(false, 1200);
+
+      assertTrue(model.isTooTall());
+      assertEquals(0, model.getNeedHeight());
+   }
+
+   @Test
+   void keyTwoLinesReadsTheResolvedRuns() throws Exception {
+      assertTrue(RichTitleDialogService.keyTwoLines(resolvedKey(2, null, 0)));
+      assertFalse(RichTitleDialogService.keyTwoLines(resolvedKey(1, null, 0)));
+      assertFalse(RichTitleDialogService.keyTwoLines(
+         new ResolvedRichTitle(60, new int[] { 60 }, new int[] { 14 },
+                               List.of(new ResolvedCell(0, 0, 1, 1, 0, 0, 60, 14)))));
+
+      RichTitleDraft draft = draftWith(runNode("key", "k1", ""));
+      RichTitleDraft.Cell keyCell = new RichTitleDraft.Cell();
+      keyCell.setCol(1);
+      keyCell.setWrap(true);
+      keyCell.setHideWhenNarrow(true);
+      keyCell.getRuns().add(draft.getCells().get(0).getRuns().remove(1));
+      draft.getCells().add(keyCell);
+      RichTitleDraft.Column column = new RichTitleDraft.Column();
+      column.setWidth(TitleColumn.Width.AUTO.name());
+      draft.getColumns().add(column);
+
+      RichTitlePreviewRequest wide = request(draft);
+      wide.setWidth(1200);
+      assertTrue(RichTitleDialogService.keyTwoLines(
+         service.preview(id(), CHART, wide, null).getTitle()), "premise: shown when wide");
+
+      RichTitlePreviewRequest narrow = request(draft);
+      narrow.setWidth(KEY_DROPPED);
+      assertFalse(RichTitleDialogService.keyTwoLines(
+         service.preview(id(), CHART, narrow, null).getTitle()));
+   }
+
+   @Test
+   void keyWholeOnTwoLines() {
+      assertTrue(RichTitleDialogService.keyWhole(resolvedKey(2, null, 0)));
+      assertFalse(RichTitleDialogService.keyWhole(resolvedKey(2, "+2 more", 16)));
+   }
+
+   @Test
+   void keyCutFollowsTheShownLines() {
+      ResolvedRichTitle both = legendRows(2, 150, "Alpha", "Beta", "Gamma", "Delta");
+      assertEquals(20, both.getCells().get(1).getY(), "premise: a text row, a gap, the legend");
+      assertTrue(RichTitleDialogService.keyTwoLines(both));
+      assertTrue(RichTitleDialogService.keyCut(both, 51));
+      assertFalse(RichTitleDialogService.keyCut(both, 52));
+
+      ResolvedRichTitle blank = legendRows(2, 400, "Alpha", "Beta");
+      assertTrue(RichTitleDialogService.keyTwoLines(blank));
+      assertFalse(RichTitleDialogService.keyCut(blank, 36));
+      assertTrue(RichTitleDialogService.keyCut(blank, 35));
+
+      ResolvedRichTitle one = legendRows(1, 400, "Alpha", "Beta");
+      assertFalse(RichTitleDialogService.keyTwoLines(one));
+      assertTrue(RichTitleDialogService.keyCut(one, 35));
+      assertFalse(RichTitleDialogService.keyCut(one, 36));
+   }
+
+   @Test
+   void aCutLegendMakesNoOffer() throws Exception {
+      RichTitleDraft draft = legendRowDraft(true);
+      RichTitlePreviewRequest request = request(draft);
+      request.setWidth(1200);
+      request.setOpenedPlain(false);
+
+      RichTitlePreviewModel open = service.preview(id(), CHART, request, null);
+
+      assertTrue(open.isColorLegendShown(), "premise: the colour legend shows");
+      assertTrue(open.isLegendOffer());
+
+      request.setUserTitleHeight(true);
+      request.setTitleHeight(10);
+      RichTitlePreviewModel set = service.preview(id(), CHART, request, null);
+
+      assertTrue(set.isTooTall(), "premise: the height is set");
+      assertFalse(set.isLegendOffer());
+   }
+
+   // the preview of a legend row under a text, in a height of 10
+   private RichTitlePreviewModel tallPreview(boolean wrap, int width) throws Exception {
+      RichTitlePreviewRequest request = request(legendRowDraft(wrap));
+      request.setWidth(width);
+      request.setOpenedPlain(false);
+      request.setUserTitleHeight(true);
+      request.setTitleHeight(10);
+      return service.preview(id(), CHART, request, null);
+   }
+
+   private int inset() {
+      return info().getRichTitleInsets().top + info().getRichTitleInsets().bottom;
+   }
+
+   // the plain title with its key moved to a row of its own
+   private static RichTitleDraft legendRowDraft(boolean wrap) throws IOException {
+      RichTitleDraft draft = draftWith(runNode("key", "k1", ""));
+      RichTitleDraft.Cell keyCell = new RichTitleDraft.Cell();
+      keyCell.setRow(1);
+      keyCell.setWrap(wrap);
+      keyCell.getRuns().add(draft.getCells().get(0).getRuns().remove(1));
+      draft.getCells().add(keyCell);
+      RichTitleDraft.Row row = new RichTitleDraft.Row();
+      row.setHeight(0);
+      draft.getRows().add(row);
+      return draft;
+   }
+
+   // a title of one key run of the given line count
+   private static ResolvedRichTitle resolvedKey(int lines, String more, int moreTop) {
+      ResolvedRun run = ResolvedRun.key(new Font("Dialog", Font.PLAIN, 10), Color.BLACK, 0, 0, 60,
+                                        14 * lines, 10, List.of(), more, 40,
+                                        more == null ? 0 : moreTop, lines);
+      ResolvedLine line = new ResolvedLine(0, 0, 60, 14 * lines, 10, List.of(run));
+      ResolvedCell cell = new ResolvedCell(0, 0, 1, 1, 0, 0, 60, 14 * lines);
+      cell.getLines().add(line);
+      return new ResolvedRichTitle(60, new int[] { 60 }, new int[] { 14 * lines }, List.of(cell));
+   }
+
+   // a text row over a legend row of up to maxLines lines, laid out with the fake measurer
+   private static ResolvedRichTitle legendRows(int maxLines, int width, String... labels) {
+      Font font = new Font("Dialog", Font.PLAIN, 12);
+      RichTitle title = new RichTitle();
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      TitleCell text = new TitleCell(0, 0);
+      text.getRuns().add(new TextRun("t", "Sales"));
+      TitleCell legend = new TitleCell(1, 0);
+      legend.setMaxLines(maxLines);
+      legend.getRuns().add(new KeyRun("k"));
+      title.getCells().add(text);
+      title.getCells().add(legend);
+      List<KeyEntry> entries = new ArrayList<>();
+
+      for(String label : labels) {
+         entries.add(new KeyEntry(label, square()));
+      }
+
+      KeyEntries keys = new KeyEntries() {
+         @Override
+         public List<KeyEntry> entries() {
+            return entries;
+         }
+
+         @Override
+         public int total() {
+            return entries.size();
+         }
+
+         @Override
+         public int entryGap() {
+            return 12;
+         }
+      };
+      Map<String, RunContent> content = new HashMap<>();
+      content.put("t", new RunContent("Sales", font, Color.BLACK));
+      content.put("k", RunContent.key(font, Color.BLACK, keys, "+{0} more"));
+      return RichTitleLayout.layout(title, content, width, new FakeTextMeasurer());
+   }
+
+   private static KeySwatch square() {
+      return new KeySwatch() {
+         @Override
+         public int width(int height) {
+            return height;
+         }
+
+         @Override
+         public void paint(java.awt.Graphics2D g, int x, int y, int height) {
+         }
+
+         @Override
+         public String svg(int height) {
+            return "<svg/>";
+         }
+      };
    }
 
    // an aggregate with its own colour field
