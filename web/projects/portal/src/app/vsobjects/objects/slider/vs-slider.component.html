@@ -53,9 +53,10 @@
       [class.move-handle]="(selected || inSelectedGroupContainer) && !viewer"
       outOfZone (onMousemove)="mouseMove($event)" #sliderContainer
       (click)="clearLabelSelection()">
-      <div class="wrapper" [style.top.px]="verticalCenter" [style.--slider-wrapper-top.px]="verticalCenter">
+      <div class="wrapper" [style.top.px]="verticalCenter">
         @if (model.currentVisible || isMouseDown) {
           <div class="slider-value" [style.left.px]="handlePosition"
+            [class.beside]="labelBeside" [class.beside-left]="labelBeside && labelOnLeft"
             [style.text-decoration]="model.objectFormat.decoration"
           >{{sliderLabel}}</div>
         }

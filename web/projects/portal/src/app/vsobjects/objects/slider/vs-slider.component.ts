@@ -95,6 +95,7 @@ export class VSSlider extends NavigationComponent<VSSliderModel> implements OnCh
    private unappliedSelection = false;
    private tickSize: number;
    verticalCenter: number;
+   labelBeside = false;
    _model: VSSliderModel;
    handleSelected: boolean = false;
    private resizeObserver: ResizeObserver;
@@ -127,8 +128,16 @@ export class VSSlider extends NavigationComponent<VSSliderModel> implements OnCh
          this.model.objectFormat.height - LABEL_BOTTOM_OFFSET
       ));
 
+      // Not enough room above the handle for the value label: put it beside the handle.
+      // 48 = handle half height (16.5) + label up to ~26px + gap.
+      this.labelBeside = this.verticalCenter < 48;
+
       // calculate the tick size
       this.tickSize = GuiTool.measureText("|", this.getFont());
+   }
+
+   get labelOnLeft(): boolean {
+      return this.handlePosition > this.getLineWidth() / 2;
    }
 
    get model(): VSSliderModel {
