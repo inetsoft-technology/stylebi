@@ -11,8 +11,8 @@ This is the single place dark-mode decisions are recorded. See "Relationship to 
 
 1. **Dashboards are dark because they were stamped dark.** Each assembly carries a mark
    (`MODERN_LIGHT` or `MODERN_DARK`), and rendering and export read that mark.
-2. **The portal shell follows the viewer's preference** (user, then org, then site). It does not
-   depend on any dashboard's stamp.
+2. **The portal shell follows the viewer's preference** (user, then org, then site, unless the org
+   locks it). It does not depend on any dashboard's stamp.
 3. **A viewer's preference never recolors dashboard content.** A dashboard is always drawn in the
    mode it was designed for, and has to look right inside either shell.
 
@@ -22,7 +22,7 @@ This is the single place dark-mode decisions are recorded. See "Relationship to 
 |---|---|---|
 | What it is | Navigation, panels, dialogs, lists, forms | Charts, tables, KPIs, selection, calendar, titles |
 | Selected by | A `shell-dark` class on `<html>`, written by the server | The assembly's `VizMark` |
-| Controlled at | Org and site; a user preference is honored but has no UI yet | Author, per dashboard (switch-mark, Modernize, Revert) |
+| Controlled at | Org and site; a user preference in Preferences (PR21); an admin lock | Author, per dashboard (switch-mark, Modernize, Revert) |
 | Org/site setting | `portal.shellDark` (hidden, default off) | `viewsheet.darkMode` decides only what **new** assemblies are stamped with |
 
 ## How it works today (dashboards)
@@ -166,10 +166,19 @@ How it works (Feature #80673):
   chips and states popover (PR19a, approved by the owner on 2026-12-17: see "PR19a's fixes" below);
   everything else in a light shell is unchanged.
 - **Resolved on the server** by `ShellDarkMode.resolve()`, called from `HomePageController`: a custom
-  theme is never dark; then the user's `UserEnv` `shellAppearance` (`light` / `dark`; honored, but no
-  UI writes it yet); then `portal.shellDark`, org scoped with the site value as fallback, default
-  false. The Look and Feel control, the admin lock and a Preferences Appearance choice are deferred
-  to release.
+  theme is never dark; then the admin lock, `portal.shellDark.locked` (org scoped with the site value
+  as fallback, default false), which gives everyone the default and ignores a stored choice but keeps
+  it for when the lock is lifted; then the user's `UserEnv` `shellAppearance` (`light` / `dark`);
+  then `portal.shellDark`, org scoped with the site value as fallback, default false. The user
+  chooses in Preferences, Appearance (PR21): Default (Dark) or Default (Light), naming the org
+  default, then Light and Dark; Default removes the stored choice. Under the lock the row shows the
+  enforced mode, disabled, with "Set by your administrator for everyone."; on a custom theme it is
+  hidden. It is offered only to a named user, never the guest, and until release only where the org
+  default is dark or the user already has a choice stored (`ShellDarkMode.isAppearanceOffered`). The
+  dialog sends a choice only when the user changed it, and the server takes a missing value as no
+  change, so no client drops a stored choice. OK reloads the portal when the resolved mode changes,
+  and only then: the class is rendered into each page and framed viewer. The Look and Feel control
+  and the lock's EM control are deferred to release (PR22).
 - **Before first paint:** one server-rendered index serves the portal, viewer, composer, wizard and
   embed routes, and the class is in that HTML, so a dark user never sees a light frame. Embed routes
   (`/app/embed/**`) are the exception: they are shown inside a customer's own page, which shell dark
@@ -182,8 +191,9 @@ How it works (Feature #80673):
   setting off takes effect at once. On a multi-tenant host that names no organization, the dark
   decision reads the site key, and the theme check the default organization for a visitor who isn't
   signed in (on `/`, a signed-in user's own). Old `1` and `0` values are ignored, and expired or
-  replaced at the next portal load. Nothing in production writes the preference yet (no UI before
-  PR21), so today no server sets the cookie; the portal only expires an old one.
+  replaced at the next portal load. The Preferences Appearance row writes the preference (PR21), and
+  its OK sets or expires the cookie as a portal load would. A locked mode is never remembered: under
+  the lock the portal expires the cookie, and the login page and `/` read the lock before the cookie.
   The signup, signup detail, restricted and error pages follow the shell. A named user resolves
   like the portal. An unknown user or the guest resolves like the login page, but only on a
   top-level navigation the browser declares (`Sec-Fetch-Dest: document`). A custom theme, an embed
@@ -451,8 +461,8 @@ isn't released until PR21-PR22.
 - Known limit: The workspace chooser, also for a signed-in user, and the signup and error pages for
   a visitor who isn't signed in behave the same way.
 - Follow-ups: each PR's Known limits in its body, and the light-only rows of Draft 1 (unfiled).
-- Still owed: PR21, the Preferences Appearance; PR22, the EM control, the lock, the release note
-  and the before-release check.
+- Still owed: PR22, the EM control (for the setting and the lock), the release note and the
+  before-release check.
 - Build order: PR19b, then PR19a. The letters are names, not sequence. PR20 (the server pages and
   the cookie) follows PR19a; PR21 and PR22 remain.
 
@@ -475,6 +485,9 @@ Hidden site-level setting, default off, until **both the portal and the composer
 Developers and QA enable it per org. Nothing is exposed in the Look and Feel page or Preferences
 until then, and no release ships with it enabled for users. Reason: a partial conversion can leave
 light text on a hard-coded white surface, which is unreadable and worse than a plain light screen.
+The Preferences Appearance row and the lock exist since PR21, but until PR22 the row is offered only
+where the org default is dark or the user already has a choice stored, and the lock is a hidden
+property.
 
 Build order:
 
@@ -531,8 +544,7 @@ with no recorded results found.
 
 ## Other gaps found
 
-- No user-level UI exists. The server honors `UserEnv` `shellAppearance`, but nothing writes it yet.
-  `inetsoft.portal.themeId` is read by the enterprise theme resolver, but nothing in the repository
+- `inetsoft.portal.themeId` is read by the enterprise theme resolver, but nothing in the repository
   sets it, and it selects custom CSS themes rather than dark.
 - Closed in PR20: the signup, signup detail, restricted and error pages rendering light after a dark
   login, and the stale cookie that kept the login page and `/` dark after the setting was turned off.
