@@ -125,7 +125,12 @@ public class VariableInputDialogService extends WorksheetControllerService {
       for(Assembly assembly : assemblies) {
          AssetEventUtil.refreshTableLastModified(ws, assembly.getName(), true);
 
-         if(assembly instanceof TabularTableAssembly) {
+         // Opening a worksheet shows the saved columns of the tables (their metadata) and does
+         // not query the data sources: running the query of every table one after another took
+         // minutes when a source was slow or failing, with a blank worksheet until the last one
+         // was done. The columns are loaded when the parameters are changed later on (not
+         // initial), or when a table is refreshed.
+         if(assembly instanceof TabularTableAssembly && !event.initial()) {
             refreshTabularColumnSelection((TabularTableAssembly) assembly, box);
          }
 
