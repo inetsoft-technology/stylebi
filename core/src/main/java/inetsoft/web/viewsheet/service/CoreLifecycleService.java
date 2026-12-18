@@ -1740,10 +1740,13 @@ public class CoreLifecycleService {
       // The design value, as the viewer's "Hide Title" action sets it, because the runtime value
       // is reset by resetRuntimeValues(). Applied here, before the model is built, so the plot is
       // laid out without the title strip. Never saved: this is the runtime copy.
-      if(embedAssemblyInfo != null && embedAssemblyInfo.isHideChartTitle() &&
-         info instanceof ChartVSAssemblyInfo)
-      {
-         ((ChartVSAssemblyInfo) info).setTitleVisibleValue(false);
+      if(embedAssemblyInfo != null && embedAssemblyInfo.isHideChartTitle()) {
+         if(info instanceof ChartVSAssemblyInfo) {
+            ((ChartVSAssemblyInfo) info).setTitleVisibleValue(false);
+         }
+         else if(info instanceof TableDataVSAssemblyInfo) {
+            ((TableDataVSAssemblyInfo) info).setTitleVisibleValue(false);
+         }
       }
 
       Dimension assemblySize = embedAssemblyInfo == null ? null : embedAssemblyInfo.getAssemblySize();

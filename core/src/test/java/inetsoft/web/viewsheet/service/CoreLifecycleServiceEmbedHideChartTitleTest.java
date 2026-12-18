@@ -29,8 +29,10 @@ import inetsoft.test.SreeHome;
 import inetsoft.uql.asset.internal.AssemblyInfo;
 import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.viewsheet.VSAssembly;
+import inetsoft.uql.viewsheet.internal.CalcTableVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.CrosstabVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.TableVSAssemblyInfo;
 import inetsoft.web.binding.service.DataRefModelFactoryService;
 import inetsoft.web.composer.vs.controller.VSLayoutService;
 import inetsoft.web.embed.EmbedAssemblyInfo;
@@ -51,7 +53,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * Bug #84288: the chat chart card shows the chart's auto-generated in-chart title next to its own
+ * Bug #84288 / #84538: the chat chart, table and crosstab card shows the chart's auto-generated in-chart title next to its own
  * card header. The embed opens the saved sheet in the browser's own runtime, so the title is
  * hidden on that runtime copy only, through the design value (the runtime value is reset by
  * resetRuntimeValues()), and is requested by a dedicated open-event field, not by a parameter
@@ -148,16 +150,61 @@ class CoreLifecycleServiceEmbedHideChartTitleTest {
    }
 
    @Test
-   void leavesATableTitleAloneEvenWhenTheFlagIsSet() throws Exception {
+   void hidesTheCrosstabTitleAndKeepsItHiddenAcrossRuntimeReset() throws Exception {
       RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
       when(rvs.getEmbedAssemblyInfo("xtab1"))
          .thenReturn(embedInfo("xtab1", new Dimension(540, 300), true));
       CrosstabVSAssemblyInfo info = new CrosstabVSAssemblyInfo();
-      boolean before = info.isTitleVisible();
+      assertTrue(info.isTitleVisible(), "a fresh crosstab shows its title");
 
       apply(rvs, assembly("xtab1", info));
 
-      assertEquals(before, info.isTitleVisible());
+      assertFalse(info.isTitleVisible());
+      assertFalse(info.getTitleVisibleValue(), "the design value is set, not the runtime value");
+      info.resetRuntimeValues();
+      assertFalse(info.isTitleVisible());
+      assertEquals(new Dimension(540, 300), info.getPixelSize(), "sizing still applies");
+   }
+
+   @Test
+   void hidesTheTableAndCalcTableTitle() throws Exception {
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getEmbedAssemblyInfo("table1"))
+         .thenReturn(embedInfo("table1", null, true));
+      when(rvs.getEmbedAssemblyInfo("calc1"))
+         .thenReturn(embedInfo("calc1", null, true));
+      TableVSAssemblyInfo table = new TableVSAssemblyInfo();
+      CalcTableVSAssemblyInfo calc = new CalcTableVSAssemblyInfo();
+
+      apply(rvs, assembly("table1", table));
+      apply(rvs, assembly("calc1", calc));
+
+      assertFalse(table.isTitleVisible());
+      assertFalse(calc.isTitleVisible());
+   }
+
+   @Test
+   void keepsATableTitleWhenNoHideWasRequested() throws Exception {
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getEmbedAssemblyInfo("xtab1"))
+         .thenReturn(embedInfo("xtab1", new Dimension(540, 300), false));
+      CrosstabVSAssemblyInfo info = new CrosstabVSAssemblyInfo();
+
+      apply(rvs, assembly("xtab1", info));
+
+      assertTrue(info.isTitleVisible());
+   }
+
+   @Test
+   void doesNotHideASiblingTableOutsideTheEmbedTarget() throws Exception {
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getEmbedAssemblyInfo("xtab1"))
+         .thenReturn(embedInfo("xtab1", new Dimension(540, 300), true));
+      CrosstabVSAssemblyInfo other = new CrosstabVSAssemblyInfo();
+
+      apply(rvs, assembly("xtab2", other));
+
+      assertTrue(other.isTitleVisible());
    }
 
    @Test

@@ -106,6 +106,24 @@ declare const window: any;
 export class EmbedTableComponent extends CommandProcessor implements OnInit, OnDestroy, AfterViewInit {
    @Input() url: string;
 
+   /**
+    * Opens the assembly without its title (the host page already shows a title of its own).
+    * Applied to this element's runtime copy only; the saved viewsheet keeps its title. A custom
+    * element sets it from the "hide-chart-title" attribute, which arrives as the string "true".
+    * Deliberately not a url query parameter: any open parameter turns the open into a
+    * viewer-mode open.
+    */
+   @Input()
+   set hideChartTitle(value: boolean | string) {
+      this._hideChartTitle = value === true || value === "true";
+   }
+
+   get hideChartTitle(): boolean {
+      return this._hideChartTitle;
+   }
+
+   private _hideChartTitle = false;
+
    // Settable by the embedding page (e.g. wiz sets el.wizMaximized = false when the user closes
    // its own fullscreen overlay by some means other than this component's own toolbar icon, such
    // as clicking a backdrop) so the "wiz-fullscreen" toolbar action's icon/label stay correct.
@@ -527,6 +545,7 @@ export class EmbedTableComponent extends CommandProcessor implements OnInit, OnD
       event.embed = true;
       event.embedAssemblyName = this.assemblyName;
       event.embedAssemblySize = this.assemblySize;
+      event.embedHideChartTitle = this._hideChartTitle;
       event.disableParameterSheet = true;
 
       for(let param in this.queryParams) {
