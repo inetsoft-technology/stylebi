@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 :host {
+  position: relative;
   display: block;
   height: 100%;
   width: 100%;
@@ -73,4 +74,17 @@ ws-details-pane {
   border-radius: var(--inet-radius-lg);
   z-index: 4;
   flex-direction: column;
+}
+
+.ws-pane-main {
+  height: calc(100% - 38px);
+}
+
+.status-bar-component {
+  height: 100%;
+}
+
+.console-count-badge {
+  color: var(--inet-text-muted-color);
+  background-color: var(--inet-shell-surface-hover);
 }

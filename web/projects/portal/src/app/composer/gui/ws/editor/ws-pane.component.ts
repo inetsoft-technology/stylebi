@@ -77,6 +77,8 @@ import { SQLBoundTableAssembly } from "../../../data/ws/sql-bound-table-assembly
 import { TableAssemblyFactory } from "../../../data/ws/table-assembly-factory";
 import { TabularTableAssembly } from "../../../data/ws/tabular-table-assembly";
 import { Worksheet } from "../../../data/ws/worksheet";
+import { StatusBar } from "../../../../status-bar/status-bar.component";
+import { Status } from "../../../../status-bar/status";
 import { WSAssembly } from "../../../data/ws/ws-assembly";
 import { WSGroupingAssembly } from "../../../data/ws/ws-grouping-assembly";
 import { WSTableAssembly } from "../../../data/ws/ws-table-assembly";
@@ -171,9 +173,10 @@ const TABLE_DATA_COUNT_MILLISECOND_DELAY = 500;
         },
         WsChangeService
     ],
-    imports: [SplitPane, WSAssemblyGraphPaneComponent, WSCompositeTableFocusPaneComponent, WSDetailsPaneComponent, VSLoadingDisplay, NotificationsComponent, ConcatenateTablesDialog, VariableInputDialog]
+    imports: [SplitPane, WSAssemblyGraphPaneComponent, WSCompositeTableFocusPaneComponent, WSDetailsPaneComponent, VSLoadingDisplay, NotificationsComponent, ConcatenateTablesDialog, VariableInputDialog, StatusBar]
 })
 export class WSPaneComponent extends CommandProcessor implements OnDestroy, OnInit, OnChanges {
+   private _status: Status;
    _worksheet: Worksheet;
    /** The worksheet currently in view */
    @Input() set worksheet(worksheet: Worksheet) {
@@ -213,6 +216,10 @@ export class WSPaneComponent extends CommandProcessor implements OnDestroy, OnIn
    @Output() onWorksheetCancel = new EventEmitter<[Worksheet, number]>();
    @Output() onSaveWorksheetFinish = new EventEmitter<Worksheet>();
    @Output() onSheetModified = new EventEmitter<SheetModifiedChoice>();
+   /** Emitted when the user asks to move this sheet into a new composer window. */
+   @Output() onMoveToNewWindow = new EventEmitter<Worksheet>();
+   /** Emitted when the user asks to close this sheet from the status bar. */
+   @Output() onCloseSheetRequest = new EventEmitter<Worksheet>();
 
    /** WS dialogs */
    @ViewChild("concatenateTablesDialog") concatenateTablesDialog: TemplateRef<any>;
@@ -220,6 +227,7 @@ export class WSPaneComponent extends CommandProcessor implements OnDestroy, OnIn
 
    /** Notifications */
    @ViewChild("notifications") notifications: NotificationsComponent;
+   @ViewChild("detailsPane") detailsPane: WSDetailsPaneComponent;
 
    /** Column source selection */
    selectingColumnSource = false;
@@ -242,6 +250,32 @@ export class WSPaneComponent extends CommandProcessor implements OnDestroy, OnIn
    private firstTime: boolean = true;
    consoleMessageMap: {[assemblyName: string]: ConsoleMessage[]} = {};
    private showColumnName: boolean = false;
+
+   /** The left side of the status bar: the path of the worksheet. */
+   get status(): Status {
+      const text = this.worksheet?.label || this.worksheet?.id || "";
+
+      if(!this._status || this._status.text !== text) {
+         this._status = new Status(text);
+      }
+
+      return this._status;
+   }
+
+   /** The number of console messages of the table in the details pane. */
+   getConsoleCount(): number {
+      const name = this.worksheet?.focusedTable?.name;
+      return (name && this.consoleMessageMap[name]?.length) || 0;
+   }
+
+   openConsoleDialog(): void {
+      this.detailsPane?.openConsoleDialog();
+   }
+
+   /** Only a saved worksheet can be moved to another window. */
+   canMoveToNewWindow(): boolean {
+      return !!this.worksheet && !this.worksheet.newSheet && !!this.worksheet.id;
+   }
 
    get sqlEnabled(): boolean {
       return this.composerToolbarService.sqlEnabled;

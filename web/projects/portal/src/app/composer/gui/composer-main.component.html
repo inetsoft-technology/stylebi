@@ -163,6 +163,8 @@
                  [worksheet]="asWorksheet(_tab)" [pasteEnabled]="showPaste"
                  [active]="isActive(_tab)"
                  (onCopy)="copySheet($event)" (onCut)="cutSheet($event)"
+                 (onMoveToNewWindow)="onSheetMoveRequested($event)"
+                 (onCloseSheetRequest)="onSheetCloseRequested($event)"
                  (onPaste)="pasteObjects($event[0], $event[1])"
                  (onPasteWithCutFinish)="pasteWithCutFinish($event[0], $event[1])"
                  (onUpdateWorksheet)="updateSheet($event)"
@@ -187,6 +189,8 @@
                  [active]="isActive(_tab)" [deployed]="deployed"
                  [worksheetPermission]="worksheetPermission"
                  (onPreviewViewsheet)="previewViewsheet($event)"
+                 (onMoveToNewWindow)="onSheetMoveRequested($event)"
+                 (onCloseSheetRequest)="onSheetCloseRequested($event)"
                  (onOpenViewsheetOptions)="openViewsheetOptionDialog($event)"
                  (onCut)="cutAssembly($event)" (onCopy)="copyAssembly($event)"
                  (onPaste)="pasteObjects($event[0], $event[1])" (onRemove)="removeAssembly($event)"
@@ -262,7 +266,7 @@
              </composer-empty-editor>
            </div>
            <div class="sheet-tab-selector-container" id="sheet-tabs">
-             <sheet-tab-selector
+             <sheet-tab-selector #tabSelector
                [tabs]="openedTabs" (onTabSelected)="onTabSelected($event)"
                (onTabClosed)="onTabClosed($event)"
                (onTabMoved)="onTabMoved($event)">

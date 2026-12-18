@@ -270,6 +270,10 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
    @Output() onTransformFinished: EventEmitter<Viewsheet> = new EventEmitter<Viewsheet>();
    @Output() onDependencyChanged: EventEmitter<[Viewsheet, boolean]> = new EventEmitter<[Viewsheet, boolean]>();
    @Output() onOpenSheet = new EventEmitter<OpenSheetEvent>();
+   /** Emitted when the user asks to move this sheet into a new composer window. */
+   @Output() onMoveToNewWindow = new EventEmitter<Viewsheet>();
+   /** Emitted when the user asks to close this sheet from the status bar. */
+   @Output() onCloseSheetRequest = new EventEmitter<Viewsheet>();
    @Output() onOpenVSOnPortal = new EventEmitter<string>();
    @Output() onGrayedOutFields: EventEmitter<DataRef[]> = new EventEmitter<DataRef[]>();
    @Output() onOpenScript = new EventEmitter<Viewsheet>();
@@ -2726,6 +2730,11 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
       else {
          this.maxModeAssembly = null;
       }
+   }
+
+   /** Only a saved, non-preview viewsheet can be moved to another window. */
+   canMoveToNewWindow(): boolean {
+      return !!this.vs && !this.vs.newSheet && !!this.vs.id && !this.vs.preview;
    }
 
    openConsoleDialog(): void {

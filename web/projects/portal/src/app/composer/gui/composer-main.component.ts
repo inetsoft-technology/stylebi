@@ -286,6 +286,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    @Output() closed = new EventEmitter<string>();
    @ViewChild(SplitPane) splitPane: SplitPane;
    @ViewChild("toolPane") toolPane: ElementRef;
+   @ViewChild("tabSelector") tabSelector: SheetTabSelectorComponent;
    @ViewChild("editorPane") editorPane: ElementRef;
    @ViewChild("toolbar", { static: true }) toolbar: ComposerToolbarComponent;
    @ViewChild("componentsPane") componentsPane: ComponentsPane;
@@ -1334,6 +1335,24 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
             sheet.closeOnServer = false;
             this.onSheetClosed(sheet, true);
          }
+      }
+   }
+
+   /** Status bar request to move a sheet into a new window. */
+   onSheetMoveRequested(sheet: Sheet): void {
+      const tab = this.openedTabs.find(t => t.asset === sheet);
+
+      if(tab) {
+         this.onTabMoved(tab);
+      }
+   }
+
+   /** Status bar request to close a sheet; goes through the same checks as the tab close. */
+   onSheetCloseRequested(sheet: Sheet): void {
+      const tab = this.openedTabs.find(t => t.asset === sheet);
+
+      if(tab) {
+         this.tabSelector.closeTab(tab);
       }
    }
 

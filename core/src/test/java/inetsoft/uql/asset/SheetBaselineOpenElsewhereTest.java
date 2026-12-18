@@ -67,6 +67,13 @@ class SheetBaselineOpenElsewhereTest {
    }
 
    @Test
+   void viewerRuntimeDoesNotCount() {
+      RuntimeSheet viewer = sheet(entry, false, false, true);
+      when(viewer.isRuntime()).thenReturn(true);
+      assertFalse(check(viewer));
+   }
+
+   @Test
    void noUserOrNothingOpenIsFalse() {
       assertFalse(check());
       assertFalse(SheetBaseline.isOpenElsewhere(service, entry, null));
