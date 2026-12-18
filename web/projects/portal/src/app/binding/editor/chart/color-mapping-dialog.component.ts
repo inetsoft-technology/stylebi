@@ -31,6 +31,7 @@ import { NgStyle } from "@angular/common";
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
 import { BlockMouseDirective } from "../../../widget/mouse-event/block-mouse.directive";
 import { CustomSelectOption, CustomSelectComponent } from "../../../widget/custom-select/custom-select.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "color-mapping-dialog",
@@ -39,6 +40,11 @@ import { CustomSelectOption, CustomSelectComponent } from "../../../widget/custo
     imports: [BlockMouseDirective, ModalHeaderComponent, FormsModule, NgStyle, ColorEditor, CustomSelectComponent]
 })
 export class ColorMappingDialog implements OnInit {
+   // Modern visualization only: colour popups use the Format panel look (#84141)
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: ColorMappingDialogModel;
    @Input() field: AestheticInfo;
    controller: string = "../api/composer/vs/color-mapping-dialog-model";

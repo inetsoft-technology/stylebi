@@ -27,7 +27,7 @@
         </label>
       </div>
       <div class="col-auto ps-1" [class.disable-actions-fade]="!enabled">
-        <color-editor data-test="shadowColorPicker"
+        <color-editor [framed]="vizShell" data-test="shadowColorPicker"
                       [color]="model.color" (colorChange)="changeColor($event)"
                       [enabled]="enabled"
                       [palette]="shadowColors"></color-editor>

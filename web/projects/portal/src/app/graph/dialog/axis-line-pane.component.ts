@@ -24,6 +24,7 @@ import { ColorEditor } from "../../widget/color-picker/color-editor.component";
 import { NgClass } from "@angular/common";
 
 import { NumberStepperComponent } from "../../widget/number-stepper/number-stepper.component";
+import { GuiTool } from "../../common/util/gui-tool";
 @Component({
     selector: "axis-line-pane",
     templateUrl: "axis-line-pane.component.html",
@@ -31,6 +32,11 @@ import { NumberStepperComponent } from "../../widget/number-stepper/number-stepp
     imports: [FormsModule, ReactiveFormsModule, ColorEditor, NgClass, NumberStepperComponent]
 })
 export class AxisLinePane implements OnInit {
+   // Modern visualization only: colour popups use the Format panel look (#84141)
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    private static readonly DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
    @Input() linear: boolean;
    @Input() outer: boolean;

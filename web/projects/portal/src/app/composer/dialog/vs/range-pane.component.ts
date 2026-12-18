@@ -25,6 +25,7 @@ import { ExpandStringDirective } from "../../../widget/expand-string/expand-stri
 
 import { ColorEditor } from "../../../widget/color-picker/color-editor.component";
 import { FormsModule } from "@angular/forms";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "range-pane",
@@ -37,6 +38,11 @@ import { FormsModule } from "@angular/forms";
 ]
 })
 export class RangePane implements OnChanges {
+   // Modern visualization only: colour popups use the Format panel look (#84141)
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: RangePaneModel;
    @Input() variables: string[];
    @Input() vsId: string = null;

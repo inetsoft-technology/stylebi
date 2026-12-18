@@ -125,6 +125,27 @@ describe("Color Picker popupAnchor [#84086]", () => {
 
       expect(directive().dropdownPlacement).toBe("mouse");
    });
+
+   // #84141: framed with no popupAnchor opens under the picker's own trigger
+   it("anchors a framed picker to its own trigger in the Modern look", () => {
+      document.body.classList.toggle("viz-shell", true);
+      fixture = TestBed.createComponent(ColorPicker);
+      fixture.componentInstance.framed = true;
+      fixture.detectChanges();
+      const dir = directive();
+
+      expect(dir.dropdownPlacement).toBe("bottom");
+      expect(dir.anchorElement).toBe(fixture.nativeElement.querySelector("button"));
+   });
+
+   it("keeps the mouse placement for a framed picker in the classic look", () => {
+      document.body.classList.toggle("viz-shell", false);
+      fixture = TestBed.createComponent(ColorPicker);
+      fixture.componentInstance.framed = true;
+      fixture.detectChanges();
+
+      expect(directive().dropdownPlacement).toBe("mouse");
+   });
 });
 
 // #84401: in the Modern look a labelled picker is one outlined button (swatch, label, caret);

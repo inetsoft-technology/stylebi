@@ -28,6 +28,7 @@ import { StyleDropdown } from "../../../widget/format/style-dropdown.component";
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
 
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 const INIT_VIEWSHEET_FORMAT_URI = "../annotation/resetViewsheetFormat";
 const INIT_ASSEMBLY_FORMAT_URI = "../annotation/resetAssemblyFormat";
@@ -48,6 +49,11 @@ const INIT_DATA_FORMAT_URI = "../annotation/resetDataFormat";
 ]
 })
 export class AnnotationFormatDialog implements OnInit {
+   // Modern visualization only: colour popups use the Format panel look (#84141)
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: AnnotationFormatDialogModel;
    @Input() annotationType: Annotation.Type;
    @Input() forChart: boolean = false;

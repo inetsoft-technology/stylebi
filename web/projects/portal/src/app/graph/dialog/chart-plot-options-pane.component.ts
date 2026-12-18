@@ -24,6 +24,7 @@ import { ColorDropdown } from "../../widget/color-picker/color-dropdown.componen
 import { CustomSelectOption, CustomSelectComponent } from "../../widget/custom-select/custom-select.component";
 
 import { NumberStepperComponent } from "../../widget/number-stepper/number-stepper.component";
+import { GuiTool } from "../../common/util/gui-tool";
 @Component({
     selector: "chart-plot-options-pane",
     templateUrl: "chart-plot-options-pane.component.html",
@@ -32,6 +33,11 @@ import { NumberStepperComponent } from "../../widget/number-stepper/number-stepp
 })
 
 export class ChartPlotOptionsPaneComponent implements OnInit {
+   // Modern visualization only: colour popups use the Format panel look (#84141)
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: ChartPlotOptionsPaneModel;
    @Input() form: UntypedFormGroup;
    alphaInvalid: boolean = false;

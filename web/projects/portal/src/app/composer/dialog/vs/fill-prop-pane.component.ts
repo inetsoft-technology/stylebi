@@ -26,6 +26,7 @@ import { NgIf } from "@angular/common";
 import { AlphaDropdown } from "../../../widget/format/alpha-dropdown.component";
 import { ColorEditor } from "../../../widget/color-picker/color-editor.component";
 import { FormsModule } from "@angular/forms";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "fill-prop-pane",
@@ -39,6 +40,11 @@ import { FormsModule } from "@angular/forms";
     ]
 })
 export class FillPropPane implements OnInit {
+   // Modern visualization only: colour popups use the Format panel look (#84141)
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: FillPropPaneModel;
    @Input() variables: string[];
    @Input() vsId: string = null;

@@ -101,7 +101,7 @@
   <fieldset [disabled]="!model.lineColorEnabled || !model.showAxisLine && !model.showTicks">
     <div class="shell-form-row--field row">
       <div class="col-auto">
-        <color-editor [(color)]="model.lineColor" label="_#(viewsheet.axisProdlg)(P)" data-test="axis-line-color"></color-editor>
+        <color-editor [framed]="vizShell" [(color)]="model.lineColor" label="_#(viewsheet.axisProdlg)(P)" data-test="axis-line-color"></color-editor>
       </div>
     </div>
   </fieldset>

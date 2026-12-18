@@ -35,7 +35,7 @@
          </label>
       </div>
       <div class="col-auto ps-1" [class.disable-actions-fade]="model.color != 'Static'">
-        <color-editor data-test = "fillColorPicker"
+        <color-editor [framed]="vizShell" data-test = "fillColorPicker"
                       [gradient]="model.gradientColor.apply" [(color)]="model.colorValue"
                       [(gradientModel)]="model.gradientColor"
                       [palette]="fillColors"></color-editor>
