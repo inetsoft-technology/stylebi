@@ -50,15 +50,8 @@
     </div>
   }
   <div class="modal-footer">
-    @if (vizShell) {
-      <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="form.invalid || !minmaxValid || !incrementValid">_#(OK)</button>
-      <button type="button" class="btn btn-default" data-dismiss="modal" (click)="close()">_#(Cancel)</button>
-      <apply-button (onApply)="apply($event)"
-      [disabled]="!form.valid || !minmaxValid || !incrementValid"></apply-button>
-    } @else {
-      <apply-button (onApply)="apply($event)"
-      [disabled]="!form.valid || !minmaxValid || !incrementValid"></apply-button>
-      <button type="button" class="btn btn-default" data-dismiss="modal" (click)="close()">_#(Cancel)</button>
-      <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="form.invalid || !minmaxValid || !incrementValid">_#(OK)</button>
-    }
+    <apply-button (onApply)="apply($event)"
+    [disabled]="!form.valid || !minmaxValid || !incrementValid"></apply-button>
+    <button type="button" class="btn btn-default" data-dismiss="modal" (click)="close()">_#(Cancel)</button>
+    <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="form.invalid || !minmaxValid || !incrementValid">_#(OK)</button>
   </div>

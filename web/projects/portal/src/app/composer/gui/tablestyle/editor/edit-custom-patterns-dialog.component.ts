@@ -23,6 +23,7 @@ import { FormsModule } from "@angular/forms";
 import { NgbNav, NgbNavItem, NgbNavLink, NgbNavLinkBase, NgbNavContent, NgbNavOutlet } from "@ng-bootstrap/ng-bootstrap";
 import { ModalHeaderComponent } from "../../../../widget/modal-header/modal-header.component";
 import { CustomSelectComponent } from "../../../../widget/custom-select/custom-select.component";
+import { GuiTool } from "../../../../common/util/gui-tool";
 
 @Component({
     selector: "edit-custom-patterns-dialog",
@@ -40,6 +41,10 @@ import { CustomSelectComponent } from "../../../../widget/custom-select/custom-s
 ]
 })
 export class EditCustomPatternsDialog {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() specModel: SpecificationModel;
    @Output() onCancel = new EventEmitter<string>();
    @Output() onCommit = new EventEmitter();

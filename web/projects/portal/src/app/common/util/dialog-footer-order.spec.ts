@@ -92,6 +92,11 @@ const FOOTERS: string[] = [
    "composer/dialog/ws/variable-table-list-dialog.component.html",
    "composer/dialog/ws/vpm-principal-dialog.component.html",
    "composer/dialog/ws/worksheet-property-dialog.component.html",
+   "composer/gui/tablestyle/editor/edit-custom-patterns-dialog.component.html",
+   "composer/gui/tablestyle/editor/save-table-style-dialog.component.html",
+   "graph/dialog/axis-property-dialog.component.html",
+   "graph/dialog/legend-format-dialog.component.html",
+   "graph/dialog/title-format-dialog.component.html",
 ];
 
 type Kind = "ok" | "cancel" | "apply";
