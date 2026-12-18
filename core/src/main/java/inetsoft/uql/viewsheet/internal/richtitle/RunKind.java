@@ -21,5 +21,5 @@ package inetsoft.uql.viewsheet.internal.richtitle;
  * What a run's content draws.
  */
 public enum RunKind {
-   TEXT, SYMBOL, BADGE
+   TEXT, SYMBOL, BADGE, KEY
 }

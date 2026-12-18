@@ -177,6 +177,19 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
    }
 
    /**
+    * @return true if some run is a key.
+    */
+   public boolean hasKey() {
+      for(TitleRun run : getRuns()) {
+         if(run instanceof KeyRun) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   /**
     * @return true if any run has a rule with a condition.
     */
    public boolean hasRules() {
