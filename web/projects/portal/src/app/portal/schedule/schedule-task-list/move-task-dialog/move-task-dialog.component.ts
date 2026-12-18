@@ -31,6 +31,7 @@ import { AssetType } from "../../../../../../../shared/data/asset-type";
 
 import { TaskFolderBrowserComponent } from "./task-folder-browser/task-folder-browser.component";
 import { ModalHeaderComponent } from "../../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../../common/util/gui-tool";
 
 const ROOT_LABEL: string = "_#(js:Tasks)";
 const GET_TASK_FOLDER_URI: string = "../api/portal/schedule/task-folder-browser";
@@ -46,6 +47,10 @@ export const FAKE_ROOT_PATH: string = "_fake_root_";
     imports: [ModalHeaderComponent, TaskFolderBrowserComponent]
 })
 export class MoveTaskDialogComponent implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() originalPaths: string[] = [];
    @Input() parentPath: string = "/";
    @Input() parentScope: number = 1;

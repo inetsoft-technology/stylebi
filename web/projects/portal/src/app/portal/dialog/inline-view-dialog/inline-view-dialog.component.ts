@@ -30,6 +30,7 @@ import { FormValidators } from "../../../../../../shared/util/form-validators";
 import { DataModelScriptPane } from "../../data/data-datasource-browser/datasources-database/database-physical-model/data-model-script-pane/data-model-script-pane.component";
 
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 const SQL_TABLE_COLUMNS_URI: string = "../api/data/physicalmodel/views/columns";
 
@@ -39,6 +40,10 @@ const SQL_TABLE_COLUMNS_URI: string = "../api/data/physicalmodel/views/columns";
     imports: [ModalHeaderComponent, FormsModule, ReactiveFormsModule, DataModelScriptPane]
 })
 export class InlineViewDialog implements OnInit, AfterViewInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: InlineViewDialogModel;
    @Input() databaseName: string;
    @Input() additional: string;

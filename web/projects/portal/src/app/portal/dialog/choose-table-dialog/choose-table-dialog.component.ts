@@ -28,6 +28,7 @@ import { Observable } from "rxjs";
 import { DatabaseTreeNodeType } from "../../data/model/datasources/database/database-tree-node-type";
 import { LoadingIndicatorPaneComponent } from "../../data/data-datasource-browser/datasources-database/common-components/loading-indicator-pane/loading-indicator-pane.component";
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 const VPM_URI: string = "../api/data/vpm/";
 const PHYSICAL_TREE_NODES_URI: string = "../api/data/physicalmodel/tree/nodes";
@@ -41,6 +42,10 @@ const PHYSICAL_TABLE_PATH_URI: string = VPM_URI + "physicalModel/tablePath/";
     imports: [ModalHeaderComponent, TreeComponent, LoadingIndicatorPaneComponent]
 })
 export class ChooseTableDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() databaseName: string;
    @Input() conditionType: ConditionTypes;
    @Input() tableName: string;

@@ -102,10 +102,19 @@
   </div>
 </div>
 <div class="modal-footer">
-  <button defaultFocus type="button" class="btn btn-primary" (click)="ok()">
-    _#(OK)
-  </button>
-  <button type="button" class="btn btn-secondary" data-dismiss="modal" (click)="cancel()">
-    _#(Cancel)
-  </button>
+  @if (vizShell) {
+    <button type="button" class="btn btn-secondary" data-dismiss="modal" (click)="cancel()">
+      _#(Cancel)
+    </button>
+    <button defaultFocus type="button" class="btn btn-primary" (click)="ok()">
+      _#(OK)
+    </button>
+  } @else {
+    <button defaultFocus type="button" class="btn btn-primary" (click)="ok()">
+      _#(OK)
+    </button>
+    <button type="button" class="btn btn-secondary" data-dismiss="modal" (click)="cancel()">
+      _#(Cancel)
+    </button>
+  }
 </div>

@@ -29,6 +29,7 @@ import { EnterSubmitDirective } from "../../../../widget/directive/enter-submit.
 import { HelpLinkDirective } from "../../../../widget/help-link/help-link.directive";
 import { EnterClickDirective } from "../../../../widget/directive/enter-click.directive";
 import { ModalHeaderComponent } from "../../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../../common/util/gui-tool";
 
 @Component({
     selector: "execute-as-dialog",
@@ -37,6 +38,10 @@ import { ModalHeaderComponent } from "../../../../widget/modal-header/modal-head
     imports: [EnterClickDirective, HelpLinkDirective, EnterSubmitDirective, IdentityTreeComponent, FormsModule, ModalHeaderComponent]
 })
 export class ExecuteAsDialog {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() type: number;
    @Output() onCommit: EventEmitter<{name: string, type: number, alias?: string}> =
       new EventEmitter<{name: string, type: number}>();

@@ -27,6 +27,7 @@ import { HttpClient, HttpParams } from "@angular/common/http";
 import { TreeComponent } from "../../../widget/tree/tree.component";
 import { NgIf } from "@angular/common";
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 const TASK_FOLDER_CHECK_DUPLICATE_URI = "../api/portal/schedule/folder/check-duplicate";
 
@@ -38,6 +39,10 @@ const TASK_FOLDER_CHECK_DUPLICATE_URI = "../api/portal/schedule/folder/check-dup
     imports: [EnterSubmitDirective, FormsModule, ReactiveFormsModule, NgIf, TreeComponent]
 })
 export class CreateTaskFolderDialogComponent implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() rootNode: TreeNodeModel;
    @Input() selectedNodes: TreeNodeModel[];
    @Output() onCommit = new EventEmitter<any>();
