@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;
+import java.awt.Insets;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -35,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @Tag("core")
 class RichTitleKeyFitTest {
    private static final Font F12 = new Font("Dialog", Font.PLAIN, 12);
+   private static final Font F20 = new Font("Dialog", Font.PLAIN, 20);
    private static final TextMeasurer M = new FakeTextMeasurer();
    private static final String MORE = "+{0} more";
    private static final Color PILL = new Color(0xe0f5f3);
@@ -344,6 +346,464 @@ class RichTitleKeyFitTest {
       assertEquals("x", one.entries().get(0).getLabel());
    }
 
+   @Test
+   void legendOnlyWrapCellIsTwoLinesTall() {
+      Title t = wrapLegend(TitleColumn.Align.START, 0, squares(GREEK));
+      ResolvedRun key = keyRun(t.layout(150));
+      assertEquals(2, key.getKeyLines());
+      assertEquals(List.of("Alpha", "Beta", "Gamma"), labelsOn(key, 0));
+      assertEquals(List.of(0, 55, 104), swatchXsOn(key, 0));
+      assertEquals(List.of("Delta"), labelsOn(key, 16));
+      assertEquals(List.of(0), swatchXsOn(key, 16));
+      assertNull(key.getMore());
+      assertEquals(32, key.getHeight());
+
+      t.cellAt(0, 0).setMaxLines(1);
+      key = keyRun(t.layout(150));
+      assertEquals(1, key.getKeyLines());
+      assertEquals(List.of("Alpha", "Beta"), labels(key));
+      assertEquals("+2 more", key.getMore());
+      assertEquals(146, key.getWidth());
+      assertEquals(16, key.getHeight());
+   }
+
+   @Test
+   void fillFirstAtLane100() {
+      ResolvedRun key = keyRun(wrapLegend(TitleColumn.Align.START, 0, squares(GREEK)).layout(100));
+      assertEquals(List.of("Alpha", "Beta"), labelsOn(key, 0));
+      assertEquals(92, lineEnd(key, 0));
+      assertEquals(List.of("Gamma", "Delta"), labelsOn(key, 16));
+      assertEquals(98, lineEnd(key, 16));
+      assertNull(key.getMore());
+      assertEquals(98, key.getWidth());
+   }
+
+   @Test
+   void twoLinesTallWhateverTheEntries() {
+      List<KeyEntries> all = List.of(KeyEntries.NONE, squares("Alpha"), squares("Alpha", "Beta"),
+                                     squares(GREEK), ofTotal(40, many(30)));
+
+      for(int w = 60; w <= 600; w += 10) {
+         for(KeyEntries keys : all) {
+            String at = "width " + w + ", " + keys.entries().size() + " entries";
+            Title t = wrapLegend(TitleColumn.Align.START, 0, keys);
+            ResolvedRichTitle two = t.layout(w);
+            t.cellAt(0, 0).setMaxLines(1);
+            ResolvedRichTitle one = t.layout(w);
+            assertEquals(32, two.getContentHeight(), at);
+            assertEquals(one.getContentHeight() + 16, two.getContentHeight(), at);
+            assertEquals(2, keyRun(two).getKeyLines(), at);
+         }
+      }
+   }
+
+   @Test
+   void wrapOffKeepsOneLine() {
+      Title t = wrapLegend(TitleColumn.Align.START, 0, squares(GREEK));
+      t.cellAt(0, 0).setMaxLines(1);
+      ResolvedRichTitle rt = t.layout(150);
+      ResolvedRun key = keyRun(rt);
+      assertEquals(16, rt.getContentHeight());
+      assertEquals(16, key.getHeight());
+      assertEquals(1, key.getKeyLines());
+      assertEquals(List.of("Alpha", "Beta"), labelsOn(key, 0));
+      assertEquals(2, key.getEntries().size());
+      assertEquals("+2 more", key.getMore());
+      assertEquals(104, key.getMoreX());
+      assertNull(key.getMoreTop());
+      assertEquals(146, key.getWidth());
+   }
+
+   @Test
+   void mixedWrapCellKeepsTheLegendOnOneLine() {
+      for(String lead : List.of("text", "symbol", "badge")) {
+         for(int w = 60; w <= 400; w += 10) {
+            Title t = new Title();
+            t.col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+            t.row();
+            TitleCell cell = t.cell(0, 0);
+            cell.setMaxLines(2);
+
+            if("text".equals(lead)) {
+               t.text(cell, "Revenue");
+            }
+            else if("symbol".equals(lead)) {
+               t.symbol(cell, SymbolShape.UP);
+            }
+            else {
+               t.badge(cell, "12.4%");
+            }
+
+            t.key(cell, squares(GREEK));
+            String at = lead + ", width " + w;
+            ResolvedRun key = keyRun(t.layout(w));
+            assertEquals(1, key.getKeyLines(), at);
+            assertEquals(16, key.getHeight(), at);
+            assertTrue(key.getEntries().stream().allMatch(e -> e.getTop() == 0), at);
+            assertNull(key.getMoreTop(), at);
+         }
+      }
+   }
+
+   @Test
+   void wrapsInAnAutoColumnToo() {
+      for(TitleColumn.Align align : List.of(TitleColumn.Align.END, TitleColumn.Align.START)) {
+         ResolvedRichTitle rt =
+            wrapLegend(TitleColumn.Width.AUTO, align, 0, squares(GREEK)).layout(150);
+         ResolvedRun key = keyRun(rt);
+         String at = align.toString();
+         assertEquals(147, rt.getColumnWidths()[0], at);
+         assertEquals(List.of("Alpha", "Beta", "Gamma"), labelsOn(key, 0), at);
+         assertEquals(List.of("Delta"), labelsOn(key, 16), at);
+         assertEquals(List.of(align == TitleColumn.Align.END ? 104 : 0), swatchXsOn(key, 16), at);
+         assertEquals(32, key.getHeight(), at);
+      }
+   }
+
+   @Test
+   void baselineRowAlignsLineOne() {
+      Title t = new Title();
+      t.col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      t.col(TitleColumn.Width.AUTO, TitleColumn.Align.END);
+      t.row();
+      t.text(t.cell(0, 0), "Revenue", F20);
+      TitleCell legend = t.cell(0, 1);
+      legend.setMaxLines(2);
+      t.key(legend, squares(GREEK));
+
+      ResolvedRichTitle rt = t.layout(400);
+      ResolvedLine textLine = at(rt, 0, 0).getLines().get(0);
+      ResolvedRun text = textLine.getRuns().get(0);
+      ResolvedLine keyLine = at(rt, 0, 1).getLines().get(0);
+      ResolvedRun key = keyLine.getRuns().get(0);
+      assertEquals(2, key.getKeyLines());
+      assertEquals(8, keyLine.getTop());
+      assertTrue(key.getEntries().stream().allMatch(e -> e.getTop() == 0));
+      assertEquals(textLine.getTop() + text.getTop() + text.getAscent(),
+                   keyLine.getTop() + key.getTop() + key.getAscent());
+      assertEquals(40, rt.getRowHeights()[0]);
+   }
+
+   @Test
+   void endColumnBreaksBeforeTheTitleIsCut() {
+      Title t = revenueAndLegend();
+      ResolvedRichTitle rt = t.layout(250);
+      ResolvedRun key = keyAt(rt, 0, 1);
+      assertEquals("Revenue", textAt(rt, 0, 0));
+      assertEquals(List.of("Alpha", "Beta", "Gamma"), labelsOn(key, 0));
+      assertEquals(List.of("Delta"), labelsOn(key, 16));
+      assertEquals(List.of(104), swatchXsOn(key, 16));
+      assertEquals(147, rt.getColumnWidths()[1]);
+      assertNull(key.getMore());
+
+      t.cellAt(0, 1).setMaxLines(1);
+      rt = t.layout(250);
+      key = keyAt(rt, 0, 1);
+      assertEquals("Revenue", textAt(rt, 0, 0));
+      assertEquals(List.of("Alpha", "Beta"), labels(key));
+      assertEquals("+2 more", key.getMore());
+   }
+
+   @Test
+   void theTitleIsCutOnlyAtTheLegendsFloor() {
+      Title t = revenueAndLegend();
+      boolean cut = false;
+
+      for(int w = 40; w <= 260; w++) {
+         ResolvedRichTitle rt = t.layout(w);
+         ResolvedRun key = keyAt(rt, 0, 1);
+         String at = "width " + w;
+
+         if("Revenue".equals(textAt(rt, 0, 0))) {
+            continue;
+         }
+
+         // 42 for the title, 16 for the gap and 43 for the legend's floor
+         assertTrue(w < 101, at);
+         cut = true;
+         assertEquals(1, key.getEntries().size(), at);
+         assertEquals(0, key.getEntries().get(0).getTop(), at);
+         assertEquals("+3 more", key.getMore(), at);
+         assertEquals(16, key.getMoreTop(), at);
+      }
+
+      assertTrue(cut);
+   }
+
+   @Test
+   void firstLabelTooLongForLineOne() {
+      ResolvedRun key = keyRun(wrapLegend(TitleColumn.Align.START, 0,
+                                          squares("North America", "EU", "UK", "JP")).layout(90));
+      assertEquals(List.of("North Ameri" + ELLIPSIS), labelsOn(key, 0));
+      assertEquals(85, lineEnd(key, 0));
+      assertEquals(List.of("EU"), labelsOn(key, 16));
+      assertEquals("+2 more", key.getMore());
+      assertEquals(16, key.getMoreTop());
+      assertEquals(37, key.getMoreX());
+      assertEquals(85, key.getWidth());
+   }
+
+   @Test
+   void aLaterEntryWiderThanALineGivesWay() {
+      ResolvedRun key = keyRun(wrapLegend(TitleColumn.Align.START, 0,
+                                          squares("EU", "North America", "UK")).layout(90));
+      assertEquals(List.of("EU"), labelsOn(key, 0));
+      assertEquals(1, key.getEntries().size());
+      assertEquals("+2 more", key.getMore());
+      assertEquals(16, key.getMoreTop());
+      assertEquals(0, key.getMoreX());
+   }
+
+   @Test
+   void lineTwosFloorClips() {
+      ResolvedRun key = keyRun(wrapLegend(TitleColumn.Align.START, 0, squares(GREEK)).layout(40));
+      assertEquals(List.of("Alp" + ELLIPSIS), labelsOn(key, 0));
+      assertEquals(1, key.getEntries().size());
+      assertEquals("+3 more", key.getMore());
+      assertEquals(16, key.getMoreTop());
+      assertEquals(32, key.getHeight());
+   }
+
+   @Test
+   void pastTheCapAtLane600() {
+      KeyEntries keys = ofTotal(35, squares(Collections.nCopies(30, "A").toArray(new String[0])));
+      ResolvedRun key = keyRun(wrapLegend(TitleColumn.Align.START, 0, keys).layout(600));
+      assertEquals(19, entriesOn(key, 0).size());
+      assertEquals(11, entriesOn(key, 16).size());
+      assertEquals("+5 more", key.getMore());
+      assertEquals(16, key.getMoreTop());
+      assertEquals(341, key.getMoreX());
+      assertEquals(577, key.getWidth());
+   }
+
+   @Test
+   void fixedRowTooShortKeepsOneLine() {
+      ResolvedRun key = keyRun(wrapLegend(TitleColumn.Align.START, 20, squares(GREEK)).layout(400));
+      assertEquals(1, key.getKeyLines());
+      assertEquals(16, key.getHeight());
+      assertTrue(key.getEntries().stream().allMatch(e -> e.getTop() == 0));
+
+      key = keyRun(wrapLegend(TitleColumn.Align.START, 32, squares(GREEK)).layout(400));
+      assertEquals(2, key.getKeyLines());
+      assertEquals(32, key.getHeight());
+
+      // 14 + 4 + 14 holds two lines, 14 + 4 + 13 doesn't
+      key = keyRun(spanLegend(14, 14).layout(400));
+      assertEquals(2, key.getKeyLines());
+      assertEquals(32, key.getHeight());
+
+      key = keyRun(spanLegend(14, 13).layout(400));
+      assertEquals(1, key.getKeyLines());
+      assertEquals(16, key.getHeight());
+   }
+
+   @Test
+   void fixedRowCountsThePadding() {
+      Title t = wrapLegend(TitleColumn.Align.START, 32, squares(GREEK));
+      t.cellAt(0, 0).setBox(padded());
+      ResolvedRun key = keyRun(t.layout(400));
+      assertEquals(1, key.getKeyLines());
+      assertEquals(16, key.getHeight());
+
+      t = wrapLegend(TitleColumn.Align.START, 38, squares(GREEK));
+      t.cellAt(0, 0).setBox(padded());
+      key = keyRun(t.layout(400));
+      assertEquals(2, key.getKeyLines());
+      assertEquals(32, key.getHeight());
+   }
+
+   @Test
+   void paddingKeepsTheSplit() {
+      for(KeyEntries keys : List.of(KeyEntries.NONE, squares(GREEK), many(30))) {
+         Title t = wrapLegend(TitleColumn.Align.START, 0, keys);
+         t.cellAt(0, 0).setBox(padded());
+         ResolvedRichTitle rt = t.layout(166);
+         assertEquals(38, rt.getContentHeight(), keys.entries().size() + " entries");
+      }
+
+      Title t = wrapLegend(TitleColumn.Align.START, 0, squares(GREEK));
+      t.cellAt(0, 0).setBox(padded());
+      ResolvedRun key = keyRun(t.layout(166));
+      assertEquals(List.of("Alpha", "Beta", "Gamma"), labelsOn(key, 0));
+      assertEquals(List.of("Delta"), labelsOn(key, 16));
+      assertNull(key.getMore());
+   }
+
+   @Test
+   void huggingBoxCoversBothLines() {
+      Title t = wrapLegend(TitleColumn.Align.START, 0, squares(GREEK));
+      CellBox box = padded();
+      box.setFill(false);
+      t.cellAt(0, 0).setBox(box);
+      ResolvedRichTitle rt = t.layout(400);
+      ResolvedRun key = keyRun(rt);
+      assertEquals(2, key.getKeyLines());
+      assertTrue(key.getEntries().stream().allMatch(e -> e.getTop() == 0));
+      assertNull(key.getMore());
+      assertEquals(38, at(rt, 0, 0).getBoxHeight());
+   }
+
+   @Test
+   void hideWhenNarrowDropsAtTheSameWidth() {
+      for(int lines : new int[] { 1, 2 }) {
+         Title t = wrapLegend(TitleColumn.Align.START, 0, squares(GREEK));
+         TitleCell cell = t.cellAt(0, 0);
+         cell.setMaxLines(lines);
+         cell.setHideWhenNarrow(true);
+         assertEquals(1, t.layout(61).getCells().size(), "lines " + lines);
+         assertEquals(0, t.layout(60).getCells().size(), "lines " + lines);
+      }
+
+      for(int lead : new int[] { 0, 40 }) {
+         boolean shown = false;
+         boolean hidden = false;
+
+         for(int w = 150; w <= 450; w += 10) {
+            ResolvedRichTitle none = hideRow(KeyEntries.NONE, 2).layout(w, lead, 20);
+            boolean badge = at(none, 0, 1) != null;
+            shown |= badge;
+            hidden |= !badge;
+
+            for(KeyEntries keys : List.of(KeyEntries.NONE, squares("A", "B"), many(30))) {
+               ResolvedRichTitle one = hideRow(keys).layout(w, lead, 20);
+               ResolvedRichTitle two = hideRow(keys, 2).layout(w, lead, 20);
+               String at = "lead " + lead + ", width " + w + ", " + keys.entries().size();
+               assertEquals(at(one, 0, 1) != null, at(two, 0, 1) != null, at);
+               assertEquals(badge, at(two, 0, 1) != null, at);
+               assertEquals(none.getContentHeight(), two.getContentHeight(), at);
+               assertEquals(2, keyAt(two, 0, 2).getKeyLines(), at);
+            }
+         }
+
+         assertTrue(shown && hidden, "lead " + lead);
+      }
+   }
+
+   @Test
+   void lineTwoFollowsTheColumnAlign() {
+      Map<TitleColumn.Align, List<Integer>> expected = Map.of(
+         TitleColumn.Align.START, List.of(0, 0),
+         TitleColumn.Align.CENTER, List.of(1, 53),
+         TitleColumn.Align.END, List.of(3, 107));
+
+      for(Map.Entry<TitleColumn.Align, List<Integer>> e : expected.entrySet()) {
+         ResolvedRichTitle rt = wrapLegend(e.getKey(), 0, squares(GREEK)).layout(150);
+         ResolvedLine line = at(rt, 0, 0).getLines().get(0);
+         ResolvedRun key = line.getRuns().get(0);
+         int x = line.getX() + key.getX();
+         assertEquals(e.getValue(), List.of(x + entriesOn(key, 0).get(0).getSwatchX(),
+                                            x + entriesOn(key, 16).get(0).getSwatchX()),
+                      e.getKey().toString());
+      }
+   }
+
+   @Test
+   void twoLegendsInOneCellBothTakeTwoLines() {
+      Title t = wrapLegend(TitleColumn.Align.START, 0, squares(GREEK),
+                           squares("North", "South", "East", "West"));
+
+      for(int w = 40; w <= 500; w += 20) {
+         ResolvedRichTitle rt = t.layout(w);
+         String at = "width " + w;
+         assertEquals(1, at(rt, 0, 0).getLines().size(), at);
+         List<ResolvedRun> keys = keyRuns(rt);
+         assertEquals(2, keys.size(), at);
+
+         for(ResolvedRun key : keys) {
+            assertEquals(32, key.getHeight(), at);
+            assertEquals(2, key.getKeyLines(), at);
+         }
+
+         assertEquals(32, rt.getContentHeight(), at);
+      }
+   }
+
+   @Test
+   void aLeadRowKeepsTwoLines() {
+      for(int w = 150; w <= 450; w += 10) {
+         ResolvedRichTitle none = leadLegend(KeyEntries.NONE).layout(w, 40, 20);
+         assertEquals(2, keyRun(none).getKeyLines(), "width " + w);
+         assertEquals(40, none.getLead(), "width " + w);
+
+         for(KeyEntries keys : List.of(squares("A", "B"), many(30))) {
+            ResolvedRichTitle rt = leadLegend(keys).layout(w, 40, 20);
+            String at = "width " + w + ", " + keys.entries().size() + " entries";
+            assertEquals(none.getContentHeight(), rt.getContentHeight(), at);
+            assertEquals(none.getLead(), rt.getLead(), at);
+            assertEquals(2, keyRun(rt).getKeyLines(), at);
+         }
+      }
+   }
+
+   // one column and one baseline row (0 for auto) with a cell of up to two lines, a key for
+   // each entries argument
+   private static Title wrapLegend(TitleColumn.Width width, TitleColumn.Align align,
+                                   int rowHeight, KeyEntries... keys)
+   {
+      Title t = new Title();
+      t.col(width, align);
+      t.row(rowHeight);
+      TitleCell cell = t.cell(0, 0);
+      cell.setMaxLines(2);
+
+      for(KeyEntries k : keys) {
+         t.key(cell, k);
+      }
+
+      return t;
+   }
+
+   private static Title wrapLegend(TitleColumn.Align align, int rowHeight, KeyEntries... keys) {
+      return wrapLegend(TitleColumn.Width.FILL, align, rowHeight, keys);
+   }
+
+   // a fill text and an end column legend of up to two lines
+   private static Title revenueAndLegend() {
+      Title t = new Title();
+      t.col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      t.col(TitleColumn.Width.AUTO, TitleColumn.Align.END);
+      t.row();
+      t.text(t.cell(0, 0), "Revenue");
+      TitleCell legend = t.cell(0, 1);
+      legend.setMaxLines(2);
+      t.key(legend, squares(GREEK));
+      return t;
+   }
+
+   // a legend of up to two lines over two fixed rows
+   private static Title spanLegend(int first, int second) {
+      Title t = new Title();
+      t.col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      t.row(first);
+      t.row(second);
+      TitleCell cell = t.cell(0, 0);
+      cell.setRowSpan(2);
+      cell.setMaxLines(2);
+      t.key(cell, squares(GREEK));
+      return t;
+   }
+
+   // a legend of up to two lines over a text row
+   private static Title leadLegend(KeyEntries keys) {
+      Title t = wrapLegend(TitleColumn.Align.START, 0, keys);
+      t.row();
+      t.text(t.cell(1, 0), "Revenue");
+      return t;
+   }
+
+   // the hideRow title with its key cell's line count
+   private static Title hideRow(KeyEntries keys, int keyLines) {
+      Title t = hideRow(keys);
+      t.cellAt(0, 2).setMaxLines(keyLines);
+      return t;
+   }
+
+   private static CellBox padded() {
+      CellBox box = new CellBox();
+      box.setPadding(new Insets(3, 8, 3, 8));
+      return box;
+   }
+
    // a fill text and an end column key in one row
    private static Title quarterlyAndKey() {
       Title t = new Title();
@@ -463,6 +923,29 @@ class RichTitleKeyFitTest {
          .collect(Collectors.toList());
    }
 
+   // the key's entries on the line whose top is given
+   private static List<ResolvedKeyEntry> entriesOn(ResolvedRun key, int top) {
+      return key.getEntries().stream().filter(e -> e.getTop() == top)
+         .collect(Collectors.toList());
+   }
+
+   private static List<String> labelsOn(ResolvedRun key, int top) {
+      return entriesOn(key, top).stream().map(ResolvedKeyEntry::getLabel)
+         .collect(Collectors.toList());
+   }
+
+   private static List<Integer> swatchXsOn(ResolvedRun key, int top) {
+      return entriesOn(key, top).stream().map(ResolvedKeyEntry::getSwatchX)
+         .collect(Collectors.toList());
+   }
+
+   // where the last label on the line ends
+   private static int lineEnd(ResolvedRun key, int top) {
+      return entriesOn(key, top).stream()
+         .mapToInt(e -> e.getTextX() + (int) Math.ceil(M.width(e.getLabel(), F12)))
+         .max().orElse(0);
+   }
+
    private static List<String> texts(ResolvedLine line) {
       return line.getRuns().stream().map(ResolvedRun::getText).collect(Collectors.toList());
    }
@@ -526,6 +1009,26 @@ class RichTitleKeyFitTest {
       return squares(labels);
    }
 
+   // the recorded entries of a legend with total entries
+   private static KeyEntries ofTotal(int total, KeyEntries recorded) {
+      return new KeyEntries() {
+         @Override
+         public List<KeyEntry> entries() {
+            return recorded.entries();
+         }
+
+         @Override
+         public int total() {
+            return total;
+         }
+
+         @Override
+         public int entryGap() {
+            return recorded.entryGap();
+         }
+      };
+   }
+
    // a title built cell by cell, its runs in F12
    private static final class Title {
       void col(TitleColumn.Width w, TitleColumn.Align a) {
@@ -536,16 +1039,36 @@ class RichTitleKeyFitTest {
          title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
       }
 
+      // a baseline row of the given height, 0 for auto
+      void row(int height) {
+         title.getRows().add(new TitleRow(height, TitleRow.VAlign.BASELINE));
+      }
+
       TitleCell cell(int r, int c) {
          TitleCell cell = new TitleCell(r, c);
          title.getCells().add(cell);
          return cell;
       }
 
+      TitleCell cellAt(int r, int c) {
+         return title.getCells().stream().filter(x -> x.getRow() == r && x.getCol() == c)
+            .findFirst().orElseThrow();
+      }
+
       void text(TitleCell cell, String text) {
+         text(cell, text, F12);
+      }
+
+      void text(TitleCell cell, String text, Font font) {
          String id = id();
          cell.getRuns().add(new TextRun(id, text));
-         content.put(id, new RunContent(text, F12, Color.BLACK));
+         content.put(id, new RunContent(text, font, Color.BLACK));
+      }
+
+      void symbol(TitleCell cell, SymbolShape shape) {
+         String id = id();
+         cell.getRuns().add(new SymbolRun(id, shape));
+         content.put(id, RunContent.symbol(shape, F12, Color.BLACK));
       }
 
       void value(TitleCell cell, String text, String compact, float floor) {

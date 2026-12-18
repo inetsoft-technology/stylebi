@@ -194,6 +194,13 @@ public final class RichTitleLayout {
       for(Item item : items) {
          place(item, grid, leadRows);
          int avail = item.width - item.l - item.r;
+
+         // a legend-only wrapping cell takes its two lines from its keys, not the text wrap
+         if(item.keyWrap) {
+            fitKeyLines(rt, items, item, m);
+            continue;
+         }
+
          List<Line> unwrapped = wrap(rt, items, item, avail, m);
 
          // a wrapped line fitting would empty: the row never grows by a blank line
@@ -636,6 +643,7 @@ public final class RichTitleLayout {
       item.l = p.left;
       item.b = p.bottom;
       item.r = p.right;
+      item.keyWrap = keyWrap(cell);
       Line line = null;
       boolean pendingBreak = false;
 
@@ -675,7 +683,7 @@ public final class RichTitleLayout {
             badge(seg, rc, m);
          }
          else if(seg.kind == RunKind.KEY) {
-            key(seg, rc, m);
+            key(seg, rc, m, item.keyWrap ? 2 : 1);
          }
 
          line.runs.add(seg);
@@ -719,11 +727,65 @@ public final class RichTitleLayout {
    }
 
    // a key counts for its stand-in width until its room is known
-   private static void key(Seg seg, RunContent rc, TextMeasurer m) {
+   private static void key(Seg seg, RunContent rc, TextMeasurer m, int lines) {
       seg.metrics = new Metrics(seg.font, m);
-      seg.key = KeyLayout.of(rc, m);
+      seg.key = KeyLayout.of(rc, m, lines);
+      seg.keyContent = rc;
       seg.width = seg.key.standIn();
       seg.setOff = seg.metrics.badgeSetOff;
+
+      // as tall as its lines; the ascent stays line one's
+      if(lines == 2) {
+         seg.height = 2 * seg.key.lineHeight();
+      }
+   }
+
+   // a wrapping cell whose saved runs are all keys
+   private static boolean keyWrap(TitleCell cell) {
+      if(cell.getMaxLines() < 2 || cell.getRuns().isEmpty()) {
+         return false;
+      }
+
+      for(TitleRun run : cell.getRuns()) {
+         if(!(run instanceof KeyRun)) {
+            return false;
+         }
+      }
+
+      return true;
+   }
+
+   // a fixed row too short for the keys' two lines keeps them on one
+   private static void fitKeyLines(RichTitle rt, List<Item> items, Item item, TextMeasurer m) {
+      int sumH = 0;
+
+      for(Line line : item.lines) {
+         sumH += line.height;
+      }
+
+      int shift = baselineShift(rt, items, item, item.lines.get(0));
+
+      if(shift + item.t + item.b + sumH <= holds(rt, item)) {
+         return;
+      }
+
+      sumH = 0;
+
+      for(Line line : item.lines) {
+         for(Seg seg : line.runs) {
+            if(seg.key != null) {
+               seg.key = KeyLayout.of(seg.keyContent, m, 1);
+               seg.width = seg.key.standIn();
+               seg.height = seg.key.lineHeight();
+            }
+         }
+
+         line.update();
+         sumH += line.height;
+      }
+
+      item.contentW = contentWidth(item);
+      item.contentH = sumH + item.t + item.b;
    }
 
    // the pill around the measured text and any leading symbol
@@ -769,24 +831,7 @@ public final class RichTitleLayout {
          return null;
       }
 
-      // a baseline row pushes the cell down to the row's baseline
-      int shift = 0;
-
-      if(item.rowSpan == 1 && !ownV(item) &&
-         rt.getRows().get(item.row).getVAlign() == TitleRow.VAlign.BASELINE)
-      {
-         int base = item.t + lines.get(0).ascent;
-         int rowBase = base;
-
-         // the other cells before they wrap: never above the row's real baseline
-         for(Item other : items) {
-            if(other != item && other.row == item.row && other.rowSpan == 1 && !ownV(other)) {
-               rowBase = Math.max(rowBase, other.firstBase);
-            }
-         }
-
-         shift = rowBase - base;
-      }
+      int shift = baselineShift(rt, items, item, lines.get(0));
 
       // a fixed row never grows: too short, the cell keeps its lines
       if(shift + item.t + item.b + sumH > holds(rt, item)) {
@@ -797,6 +842,27 @@ public final class RichTitleLayout {
       item.lines.clear();
       item.lines.addAll(lines);
       return unwrapped;
+   }
+
+   // how far a baseline row pushes the cell down to the row's baseline, given its first line
+   private static int baselineShift(RichTitle rt, List<Item> items, Item item, Line first) {
+      if(item.rowSpan != 1 || ownV(item) ||
+         rt.getRows().get(item.row).getVAlign() != TitleRow.VAlign.BASELINE)
+      {
+         return 0;
+      }
+
+      int base = item.t + first.ascent;
+      int rowBase = base;
+
+      // the other cells before they wrap: never above the row's real baseline
+      for(Item other : items) {
+         if(other != item && other.row == item.row && other.rowSpan == 1 && !ownV(other)) {
+            rowBase = Math.max(rowBase, other.firstBase);
+         }
+      }
+
+      return rowBase - base;
    }
 
    private static boolean inFill(RichTitle rt, Item item) {
@@ -939,7 +1005,7 @@ public final class RichTitleLayout {
 
          for(Seg seg : line.runs) {
             rx += seg.gap;
-            runs.add(seg.resolve(rx, line.ascent));
+            runs.add(seg.resolve(rx, line.ascent, align));
             rx += seg.width;
          }
 
@@ -1046,7 +1112,8 @@ public final class RichTitleLayout {
          space = spaceBefore ? (int) Math.ceil(m.width(" ", font)) : 0;
       }
 
-      ResolvedRun resolve(int x, int lineAscent) {
+      // a key's lines align inside its box by the given align
+      ResolvedRun resolve(int x, int lineAscent, TitleColumn.Align align) {
          if(kind == RunKind.SYMBOL) {
             if(shape == SymbolShape.INFO) {
                return ResolvedRun.info(shape, font, color, x, lineAscent - metrics.lift(shape),
@@ -1069,7 +1136,8 @@ public final class RichTitleLayout {
 
          if(kind == RunKind.KEY) {
             return ResolvedRun.key(font, color, x, lineAscent - ascent, width, height, ascent,
-                                   key.entries(), key.moreText(), key.moreX());
+                                   key.entries(align), key.moreText(), key.moreX(align),
+                                   key.moreTop(), key.lines());
          }
 
          return new ResolvedRun(text, font, color, x, lineAscent - ascent, width, height,
@@ -1095,6 +1163,8 @@ public final class RichTitleLayout {
       Color fill;
       // a key's entries, null for any other segment
       KeyLayout key;
+      // a key's content, to lay it out again on one line
+      RunContent keyContent;
       int textX;
       int textHeight;
       int textAscent;
@@ -1258,6 +1328,8 @@ public final class RichTitleLayout {
       int l;
       int b;
       int r;
+      // wraps and holds only keys, so its keys set its lines, not the text wrap
+      boolean keyWrap;
       final List<Line> lines = new ArrayList<>();
       int contentW;
       int contentH;
