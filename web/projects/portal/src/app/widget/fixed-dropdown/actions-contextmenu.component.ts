@@ -278,6 +278,8 @@ export class ActionsContextmenuComponent implements OnDestroy {
       case " ":
          if(entries[this.keyboardIndex]?.def.enabled()) {
             const entry = entries[this.keyboardIndex];
+            // before the item runs and the menu closes, while the trigger's strip is still shown
+            this.returnFocus?.focus?.();
 
             if(entry.link) {
                this.keyboardAnchors()[this.keyboardIndex]?.click();
@@ -285,17 +287,23 @@ export class ActionsContextmenuComponent implements OnDestroy {
             else {
                this.onClick(entry.def);
             }
-
-            this.returnFocus?.focus?.();
          }
 
          break;
       case "Escape":
+         // Focus the trigger before closing: while the menu is open the trigger is aria-expanded
+         // and its hover-only strip is kept revealed, and a hidden button cannot take focus.
+         // The Escape key-up that follows must not also dismiss the strip the trigger sits in
+         // (MiniToolbarComponent.onKeyUp reads and clears this; the timer is a backstop).
+         const trigger = this.returnFocus;
+         trigger?.focus?.();
+
+         if(trigger && document.activeElement === trigger) {
+            trigger.setAttribute?.(ESCAPE_RETURNED_ATTR, "true");
+            setTimeout(() => trigger.removeAttribute?.(ESCAPE_RETURNED_ATTR), 1000);
+         }
+
          this.closeSelf();
-         // the Escape key-up that follows must not also dismiss the strip the trigger sits in
-         // (MiniToolbarComponent.onKeyUp reads and clears this)
-         this.returnFocus?.setAttribute?.(ESCAPE_RETURNED_ATTR, "true");
-         this.returnFocus?.focus?.();
          break;
       case "Tab":
          // closes and moves on: the next Tab stop after the trigger, as a Tab from it would

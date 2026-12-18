@@ -136,6 +136,33 @@ describe("VSUtil.showDropdownMenus keyboard operation (#84579)", () => {
       expect(items.every(i => !(i.action as any).mock.calls.length)).toBe(true);
    });
 
+   it("[1] Escape and Enter focus the trigger while it still reports aria-expanded (its hover strip is revealed)", async () => {
+      for(const key of ["Escape", "Enter"]) {
+         open("click", 0, true);
+         await wait();
+         const seen: string[] = [];
+         const focus = trigger.focus.bind(trigger);
+         trigger.focus = () => {
+            seen.push(trigger.getAttribute("aria-expanded"));
+            focus();
+         };
+         press(key);
+         await wait();
+         expect(seen[0]).toBe("true");
+         expect(document.activeElement).toBe(trigger);
+         expect(menu()).toBeNull();
+         delete (<any> trigger).focus;
+      }
+   });
+
+   it("[1] disabled items carry aria-disabled in a keyboard menu only", async () => {
+      items[0].enabled = () => false;
+      open("click", 0, true);
+      await wait();
+      expect(anchors()[0].getAttribute("aria-disabled")).toBe("true");
+      expect(anchors()[1].getAttribute("aria-disabled")).toBeNull();
+   });
+
    it("[5] a mouse click keeps the menu as before: no roles, no tabindex, no focus move", async () => {
       open("click", 1, true);
       await wait();
