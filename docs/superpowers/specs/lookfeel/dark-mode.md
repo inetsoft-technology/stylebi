@@ -165,7 +165,7 @@ How it works (Feature #80673):
   2026-12-16: see "Control edges" below), and the dark mark's ink on a dark-marked dashboard's state
   chips and states popover (PR19a, approved by the owner on 2026-12-17: see "PR19a's fixes" below);
   everything else in a light shell is unchanged.
-- **Resolved on the server** by `ShellDarkMode.isDark()`, called from `HomePageController`: a custom
+- **Resolved on the server** by `ShellDarkMode.resolve()`, called from `HomePageController`: a custom
   theme is never dark; then the user's `UserEnv` `shellAppearance` (`light` / `dark`; honored, but no
   UI writes it yet); then `portal.shellDark`, org scoped with the site value as fallback, default
   false. The Look and Feel control, the admin lock and a Preferences Appearance choice are deferred
@@ -178,10 +178,12 @@ How it works (Feature #80673):
   page and the workspace chooser (`/`) use the `inetsoft.shellDark` cookie, which remembers only the
   user's own choice (`dark` or `light`, HttpOnly, one year), written only when the preference
   decided. Otherwise they read the organization default live, for the organization the host or path
-  names, else the site default, so turning the setting off takes effect at once. On a host that
-  names no organization, the dark decision reads the site key and the theme check the default
-  organization. Old `1` and `0` values are ignored, and expired at the next portal load. Nothing in
-  production writes the preference yet (no UI before PR21), so today no server writes the cookie.
+  names (the default organization on a single-tenant server), else the site default, so turning the
+  setting off takes effect at once. On a multi-tenant host that names no organization, the dark
+  decision reads the site key, and the theme check the default organization for a visitor who isn't
+  signed in (on `/`, a signed-in user's own). Old `1` and `0` values are ignored, and expired or
+  replaced at the next portal load. Nothing in production writes the preference yet (no UI before
+  PR21), so today no server sets the cookie; the portal only expires an old one.
   The signup, signup detail, restricted and error pages follow the shell. A named user resolves
   like the portal. An unknown user or the guest resolves like the login page, but only on a
   top-level navigation the browser declares (`Sec-Fetch-Dest: document`). A custom theme, an embed
