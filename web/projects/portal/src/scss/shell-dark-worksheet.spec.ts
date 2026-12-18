@@ -263,7 +263,15 @@ describe("worksheet endpoint discs and concatenation icon (E1, E2, C2, G)", () =
    });
 
    it("leaves the secondary colour alone", () => {
-      expect(shellDark).not.toMatch(/--inet-secondary-color\s*:/);
+      // only classic content re-declares it (PR19a, K), to main's classic teal; the worksheet is not content
+      const kHead = ":where(:root:not(.custom-theme)).shell-dark body.viz-classic :is(#{$dashboard-content}, #{$annotation-tooltip}";
+      const kAt = shellDark.indexOf(kHead);
+      expect(kAt, "K in _shell-dark.scss").toBeGreaterThanOrEqual(0);
+      const kEnd = shellDark.slice(kAt).search(/\r?\n\}\r?\n/);
+      expect(kEnd, "the end of K").toBeGreaterThan(0);
+      const kBlock = shellDark.slice(kAt, kAt + kEnd);
+      expect([...kBlock.matchAll(/--inet-secondary-color\s*:[^;]*;/g)].map(m => m[0])).toEqual(["--inet-secondary-color: #105e5a;"]);
+      expect(shellDark.replace(kBlock, "")).not.toMatch(/--inet-secondary-color\s*:/);
       expect(variables).toContain("--inet-secondary-color: #{$secondary};");
    });
 

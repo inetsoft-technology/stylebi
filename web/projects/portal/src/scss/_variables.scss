@@ -1084,6 +1084,9 @@ body.viz-classic .viz-modern {
 // them at its dark surface and border.
 :where(:root:not(.custom-theme)).shell-dark body.viz-classic {
   --inet-vs-toolbar-bg-color: var(--inet-toolbar-bg-color);
+  // the classic home tile keeps its orange fill: the main-palette block below declares it and is off
+  // in the dark shell, so the tile fell back to :root's transparent
+  --inet-navbar-home-bg-color: var(--inet-primary-color);
 }
 
 :where(:root:not(.custom-theme)).shell-dark body.viz-classic .viewer-toolbar {

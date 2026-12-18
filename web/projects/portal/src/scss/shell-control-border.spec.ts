@@ -943,19 +943,21 @@ describe("the control-border token in both shells (PR19b)", () => {
       const input = "--inet-input-border-color";
       const edge = "--inet-control-edge-color";
       const keptL = { L: DIV_L, D: DIV_L, LC: DIV_C, DC: DIV_L };
+      // classic content keeps the classic palette in the dark shell (PR19a, K): dark classic is light classic's
+      const keptC = { ...keptL, DC: DIV_C };
       const fails = [
          // resolution.md 1, --inet-input-border-color
          ...check("chrome input token", token("chrome", input),
             { L: EDGE_L, D: EDGE_D, LC: DIV_C, DC: EDGE_D, ...INPUT_THEMED }),
          ...check("light/dark content", token("content", input),
-            { ...keptL, ...themedAs(["red", "blue", DIV_L], [DIV_L, DIV_L, DIV_L]) }),
-         ...check("dark-marked content", token("content-marked", input), keptL),
-         ...check("annotation tooltip", token("tooltip", input), keptL),
-         ...check("combo list, unmarked", token("combo", input), keptL),
+            { ...keptC, ...themedAs(["red", "blue", DIV_L], [DIV_L, DIV_L, DIV_L]) }),
+         ...check("dark-marked content", token("content-marked", input), keptC),
+         ...check("annotation tooltip", token("tooltip", input), keptC),
+         ...check("combo list, unmarked", token("combo", input), keptC),
          ...check("combo list, dark-marked", token("combo-dark", input), { L: DIV_L, D: DIV_D, LC: DIV_C, DC: DIV_D }),
          ...check("datepicker, dark-marked", token("dp-dark", input), { L: DIV_L, D: DIV_D, LC: DIV_C, DC: DIV_D }),
-         ...check("datepicker, unmarked", token("dp", input), keptL),
-         ...check("in-content datepicker", token("dp-in-content", input), keptL),
+         ...check("datepicker, unmarked", token("dp", input), keptC),
+         ...check("in-content datepicker", token("dp-in-content", input), keptC),
          ...check("$content-preview-light", token("preview", input), keptL),
          ...check("body popup from content", token("popup", input), { L: EDGE_L, D: EDGE_D, LC: DIV_C, DC: EDGE_D }),
          // resolution.md 2, --inet-control-edge-color
@@ -973,9 +975,10 @@ describe("the control-border token in both shells (PR19b)", () => {
          // resolution.md 3b, moved global readers
          ...check(".form-select", border("select"),
             { L: EDGE_L, D: EDGE_D, LC: DIV_L, DC: EDGE_D, ...themedAs([DIV_L, DIV_L, DIV_L], ["red", "blue", DIV_D]) }),
+         // dark content takes the light literal back (PR19a fix round 1), so dark classic is light classic's
          ...check(".form-select in content", border("c-select"), { L: DIV_L, D: DIV_L, LC: DIV_L, DC: DIV_L }),
          ...check("switch track", border("switch"), { L: EDGE_L, D: EDGE_D, LC: DIV_C, DC: EDGE_D, ...DIVIDER_THEMED }),
-         ...check("switch track in content", border("c-switch"), keptL),
+         ...check("switch track in content", border("c-switch"), keptC),
       ];
       expectNone(fails);
    }, 60000);
@@ -1009,7 +1012,8 @@ describe("the control-border token in both shells (PR19b)", () => {
       const content = (id: string, what: string, read: (id: string) => (p: Page) => Value, want: Cells) =>
          check(`${what} in content`, read(`c-${id}`), want);
       const ring = (v: Cells): Cells => Object.fromEntries(Object.entries(v).map(([k, c]) => [k, c == null ? c : `inset 0 0 0 1px ${c}`]));
-      const DIVIDER_CONTENT: Cells = { L: DIV_L, D: DIV_L, LC: DIV_C, DC: DIV_L };
+      // dark classic content keeps light classic's (PR19a, K)
+      const DIVIDER_CONTENT: Cells = { L: DIV_L, D: DIV_L, LC: DIV_C, DC: DIV_C };
       const fails = [
          ...check("ring", shadow("ring"), {
             L: `inset 0 0 0 1px ${EDGE_L}`, D: `inset 0 0 0 1px ${EDGE_D}`, DC: `inset 0 0 0 1px ${EDGE_D}`,
@@ -1024,7 +1028,7 @@ describe("the control-border token in both shells (PR19b)", () => {
             { L: EDGE_L, D: EDGE_D, DC: EDGE_D, LC: "#105E5A", ...DIVIDER_THEMED }),
          ...check("field-group default", border("A-def"),
             { L: EDGE_L, D: EDGE_D, DC: EDGE_D, LC: "#105E5A", ...DIVIDER_THEMED }),
-         ...content("A-sec", "field-group secondary", border, { ...DIVIDER_CONTENT, LC: "#105E5A" }),
+         ...content("A-sec", "field-group secondary", border, { ...DIVIDER_CONTENT, LC: "#105E5A", DC: "#105E5A" }),
          ...content("A-def", "field-group default", border, { ...DIVIDER_CONTENT, LC: "#105E5A" }),
          ...check("ws header input", border("wsh"),
             { L: EDGE_L, D: ON_FILL_D, DC: ON_FILL_D, LC: DIV_C, ...DIVIDER_THEMED }),
@@ -1172,8 +1176,8 @@ describe("the control-border token in both shells (PR19b)", () => {
                check(`${id} ${s}`, border(`${id}-${s}`), { L: EDGE_L, D: EDGE_D, DC: EDGE_D })),
             ...check(`A-sec ${s}`, border(`A-sec-${s}`), { LC: "#0A3D3B" }),
             ...check(`A-def ${s}`, border(`A-def-${s}`), { LC: "#105E5A" }),
-            ...check(`content A-sec ${s}`, border(`c-A-sec-${s}`), { L: DIV_L, D: DIV_L, LC: "#0A3D3B", DC: DIV_L }),
-            ...check(`content A-def ${s}`, border(`c-A-def-${s}`), { L: "transparent", D: "transparent", LC: "#105E5A", DC: "transparent" }),
+            ...check(`content A-sec ${s}`, border(`c-A-sec-${s}`), { L: DIV_L, D: DIV_L, LC: "#0A3D3B", DC: "#0A3D3B" }),
+            ...check(`content A-def ${s}`, border(`c-A-def-${s}`), { L: "transparent", D: "transparent", LC: "#105E5A", DC: "#105E5A" }),
             // themed pages have no control edge either: the states' own tokens, in every theme
             ...["A-sec", "B-sec", "N-sec"].flatMap(id => check(`${id} ${s}`, border(`${id}-${s}`), DIVIDER_THEMED)),
             ...["A-def", "C-def", "D-def", "N-def", "lone-default"].flatMap(id =>
@@ -1201,8 +1205,10 @@ describe("the control-border token in both shells (PR19b)", () => {
          ...check("N-def", border("N-def"), { L: DIV_L, D: DIV_D, LC: "#105E5A" }),
          ...check("Deep-sec", border("Deep-sec"), { L: DIV_L, D: DIV_D }),
          ...check("lone default", border("lone-default"), { L: DIV_L, D: DIV_D, LC: "#105E5A" }),
-         ...check("content A-sec", border("c-A-sec"), { L: DIV_L, D: DIV_L, LC: "#105E5A", DC: DIV_L }),
-         ...check("content A-def", border("c-A-def"), { L: DIV_L, D: DIV_L, LC: "#105E5A", DC: DIV_L }),
+         // dark classic content: light classic's (PR19a, K), except the default button at rest, which a dark
+         // rule draws with the input token (as before K, when it drew the modern divider)
+         ...check("content A-sec", border("c-A-sec"), { L: DIV_L, D: DIV_L, LC: "#105E5A", DC: "#105E5A" }),
+         ...check("content A-def", border("c-A-def"), { L: DIV_L, D: DIV_L, LC: "#105E5A", DC: DIV_C }),
          // light classic: the secondary token and the classic default rule (B:1034)
          ...check("classic B-sec", border("B-sec"), { LC: "#105E5A" }),
          ...check("classic D-def", border("D-def"), { LC: "#105E5A" }),
@@ -1240,11 +1246,20 @@ describe("the control-border token in both shells (PR19b)", () => {
       // dark themed pages: the add-on rule reads the theme's own input token, as before
       const addonThemed = themedAs([DIV_L, "blue", DIV_L], ["red", "blue", DIV_D]);
       const divider = { L: DIV_L, D: DIV_D, DC: DIV_D, LC: "#105E5A" };
-      const content = { L: DIV_L, D: DIV_L, DC: DIV_L, LC: "#105E5A" };
+      // dark classic content: the Apply half reads the input token and the collapse half the default border
+      // token, both light classic content's value (PR19a, K); light classic draws the classic button's own
+      // border, from a rule gated off the dark shell
+      const content = { L: DIV_L, D: DIV_L, DC: DIV_C, LC: "#105E5A" };
       expectNone(["", "-disabled"].flatMap(s => [
          ...check(`apply${s}`, border(`apply${s}`), { ...divider, ...DIVIDER_THEMED }),
          ...check(`collapse${s}`, border(`collapse${s}`), { ...divider, ...addonThemed }),
+         ...check(`content apply${s}`, border(`c-apply${s}`), content),
          ...check(`content collapse${s}`, border(`c-collapse${s}`), content),
+         // the two halves of one split button always match, in every page (PR19a fix round 2)
+         ...(Object.keys(SCOPES) as ScopeKey[]).flatMap(key => {
+            const [apply, collapse] = [border(`c-apply${s}`)(page(key)), border(`c-collapse${s}`)(page(key))];
+            return apply === collapse ? [] : [`content split button${s} [${key}]: apply ${apply}, collapse ${collapse}`];
+         }),
          ...check(`browse${s}`, border(`browse${s}`), { L: EDGE_L, D: EDGE_D, DC: EDGE_D, LC: "#105E5A", ...addonThemed }),
       ]));
    });
@@ -1282,7 +1297,7 @@ describe("the control-border token in both shells (PR19b)", () => {
          ...check(".btn.form-control rest", border("btnfc"), { L: EDGE_L, D: EDGE_D, LC: DIV_C, DC: EDGE_D, T1L: "red" }),
          ...check(".btn.form-control hover", border("btnfc-hover"),
             { L: EDGE_L, D: EDGE_D, DC: EDGE_D, LC: DIV_C, ...DIVIDER_THEMED }),
-         ...check(".btn.form-control hover in content", border("c-btnfc-hover"), { L: DIV_L, D: DIV_L, LC: DIV_C, DC: DIV_L }),
+         ...check(".btn.form-control hover in content", border("c-btnfc-hover"), { L: DIV_L, D: DIV_L, LC: DIV_C, DC: DIV_C }),
          ...check(".btn.form-control focus", border("btnfc-focus"), { L: PRIMARY, D: PRIMARY, LC: "#ED711C" }),
          ...check(".btn.form-control active", border("btnfc-active"), { L: PRIMARY, D: PRIMARY }),
          ...check(".btn.form-control selected", border("btnfc-selected"), { L: EDGE_L, D: EDGE_D }),

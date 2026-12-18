@@ -53,7 +53,8 @@ function css(): string {
 const RESTORE_HEAD = ":root.shell-dark :is(.vs-pane, .viewer-root, .wizard-preview-container " +
    ".assembly-container, .object-view .vs-object-container, .hidden__annotation-tooltip, " +
    ".vs-annotation__tooltip, .vs-combo-box__list:not(.viz-dark), .dropdown-datepicker:not(.viz-dark), " +
-   "table-style-preview-pane .table-container)";
+   "table-style-preview-pane .table-container, " +
+   ".vs-wizard-pane :where(.wizard-object-container:not(.viz-dark)) > .object-border > *)";
 
 // the dark card of a dark-default org (Task 2b)
 const DARK_CARD = ":root.shell-dark body.viz-shell-dark table-style-preview-pane .table-container";
@@ -129,7 +130,7 @@ describe("the Table Style preview restores the light content tokens (PR16 Task 1
 
    it("restores the light tokens in the preview, dark shell only", () => {
       expect(shellDark).toContain(":root.shell-dark :is(#{$dashboard-content}, #{$annotation-tooltip}, " +
-         "#{$content-popup-light}, #{$content-preview-light})");
+         "#{$content-popup-light}, #{$content-preview-light}, #{$wizard-content-light})");
 
       const text = css();
       expect(text).toContain(RESTORE_HEAD);
@@ -171,7 +172,7 @@ describe("the Table Style preview restores the light content tokens (PR16 Task 1
       expect(scssString(variables, "outside-content")).not.toContain("content-preview-light");
 
       const vizLegacy = shellDark.match(
-         /^:root\.shell-dark :is\(#\{\$dashboard-content\}, #\{\$content-popup-light\}\):not\(.*$/m);
+         /^:root\.shell-dark :is\(#\{\$dashboard-content\}, #\{\$content-popup-light\}, #\{\$wizard-content-light\}\):not\(.*$/m);
       expect(vizLegacy, "no viz-legacy head").not.toBeNull();
       expect(vizLegacy[0]).not.toContain("content-preview-light");
 
