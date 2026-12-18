@@ -3120,6 +3120,15 @@ public final class VSEventUtil {
                   "viewer.viewsheet.common.maxRows.warning", source, limitRow);
                limitKind = ViewsheetSandbox.LimitInfo.DATA;
                limitRows = limitRow;
+
+               // a freehand table has its own Max Rows too, which the message above does not
+               // look at; name it as the table setting when it is the cap that cut the rows
+               if(info instanceof CalcTableVSAssemblyInfo &&
+                  ((CalcTableVSAssemblyInfo) info).getMaxRows() > 0 &&
+                  ((CalcTableVSAssemblyInfo) info).getMaxRows() == limitRow)
+               {
+                  limitKind = ViewsheetSandbox.LimitInfo.TABLE;
+               }
                // display detail assembly name in the log to provide more detail information for user.
                logMsg = catalog.getString(
                   "viewer.viewsheet.common.maxRows.log", objFullNameName, limitRow);
