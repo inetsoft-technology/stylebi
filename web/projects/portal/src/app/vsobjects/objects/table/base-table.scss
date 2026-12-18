@@ -135,6 +135,59 @@
   color: var(--inet-viz-text-dark);
 }
 
+// Modern look only (#84578). The row-cap note: in the title lane, right-aligned, when the title is
+// shown, else a small chip in the bottom-right corner of the card. It takes no grid space and no
+// pointer events. It always has a solid background, so it stays legible over a long title or over
+// the last row's cells (it covers them, it does not print over them), and it ellipsizes before it
+// cuts a letter in half.
+.table-limit-note {
+  position: absolute;
+  right: 8px;
+  bottom: 4px;
+  box-sizing: border-box;
+  max-width: calc(100% - 16px);
+  padding: 1px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--inet-warning-color-dark);
+  background: var(--inet-warning-color-light);
+  pointer-events: none;
+  z-index: 2;
+
+  &.in-title {
+    top: 0;
+    bottom: auto;
+    right: 0;
+    // leave the left 30% of the lane to the title, so a short or long title is never fully hidden
+    max-width: 70%;
+    padding: 0 8px;
+    border-radius: 0;
+    // the height is set inline to the title height; centre the single line in it
+    line-height: normal;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+
+    // flex items do not take text-overflow: ellipsis, so the text is a block inside
+    > .table-limit-note__text {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+}
+
+:host-context(.viz-dark) .table-limit-note {
+  // the dark shell's --inet-warning-color-dark value ($dark-warning-text) on a dark warning
+  // surface; a dark dashboard can sit in the light shell, where those tokens are the light-surface ones
+  color: #EAC27D;
+  background: #3b3322;
+}
+
 .annotation-hidden-container {
   display: none;
   position: absolute;
