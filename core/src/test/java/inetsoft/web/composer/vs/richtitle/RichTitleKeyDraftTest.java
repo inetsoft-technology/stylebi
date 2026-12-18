@@ -129,6 +129,44 @@ class RichTitleKeyDraftTest {
    }
 
    @Test
+   void keyGivingWayMakesNoOffer() {
+      ChartVSAssemblyInfo chart = new ChartVSAssemblyInfo();
+      chart.setVSChartInfo(new VSChartInfo());
+      colorLegends(chart).forEach(l -> l.setVisible(true));
+      RichTitle key = titleWith(new KeyRun("r1"));
+
+      assertFalse(RichTitleDialogService.isLegendOffer(chart, key, null, List.of(),
+                                                       keyEntries("East", "West"), false));
+   }
+
+   @Test
+   void wholeKeyOffers() {
+      ChartVSAssemblyInfo chart = new ChartVSAssemblyInfo();
+      chart.setVSChartInfo(new VSChartInfo());
+      colorLegends(chart).forEach(l -> l.setVisible(true));
+      RichTitle key = titleWith(new KeyRun("r1"));
+
+      assertTrue(RichTitleDialogService.isLegendOffer(chart, key, null, List.of(),
+                                                      keyEntries("East", "West"), true));
+   }
+
+   @Test
+   void textRunsStillOfferBesideAKeyThatGivesWay() {
+      ChartVSAssemblyInfo chart = new ChartVSAssemblyInfo();
+      chart.setVSChartInfo(new VSChartInfo());
+      colorLegends(chart).forEach(l -> l.setVisible(true));
+      RichTitle title = titleWith(new KeyRun("r1"));
+      TextRun east = new TextRun("r2", "East");
+      east.setForeground(RunColor.series(SeriesKey.value("Sum(Sales)", "Region", "East")));
+      title.getCells().get(1).getRuns().add(east);
+      var entry = new inetsoft.report.composition.graph.ChartSeriesTable.Entry(
+         SeriesKey.value("Sum(Sales)", "Region", "East"), "East", null, false);
+
+      assertTrue(RichTitleDialogService.isLegendOffer(chart, title, null, List.of(entry),
+                                                      keyEntries("East", "West"), false));
+   }
+
+   @Test
    void legendOfferWithKey() {
       ChartVSAssemblyInfo chart = new ChartVSAssemblyInfo();
       chart.setVSChartInfo(new VSChartInfo());
@@ -138,14 +176,14 @@ class RichTitleKeyDraftTest {
       RichTitle plain = titleWith(new TextRun("r1", "East"));
       KeyEntries entries = keyEntries("East", "West");
 
-      assertTrue(RichTitleDialogService.isLegendOffer(chart, key, null, List.of(), entries),
+      assertTrue(RichTitleDialogService.isLegendOffer(chart, key, null, List.of(), entries, true),
                  "the key shows the colour legend's entries");
-      assertFalse(RichTitleDialogService.isLegendOffer(chart, plain, null, List.of(), entries),
+      assertFalse(RichTitleDialogService.isLegendOffer(chart, plain, null, List.of(), entries, true),
                   "premise: nothing else names a series");
 
       legends.forEach(l -> l.setVisible(false));
 
-      assertFalse(RichTitleDialogService.isLegendOffer(chart, key, null, List.of(), entries),
+      assertFalse(RichTitleDialogService.isLegendOffer(chart, key, null, List.of(), entries, true),
                   "the colour legend is hidden");
    }
 
@@ -157,13 +195,13 @@ class RichTitleKeyDraftTest {
       RichTitle key = titleWith(new KeyRun("r1"));
 
       assertTrue(RichTitleDialogService.isLegendOffer(chart, key, null, List.of(),
-                                                      keyEntries("East")),
+                                                      keyEntries("East"), true),
                  "premise: offered with an entry");
       assertFalse(RichTitleDialogService.isLegendOffer(chart, key, null, List.of(),
-                                                       keyEntries()),
+                                                       keyEntries(), true),
                   "a chart with no colour field has no entries");
       assertFalse(RichTitleDialogService.isLegendOffer(chart, key, null, List.of(),
-                                                       KeyEntries.NONE),
+                                                       KeyEntries.NONE, true),
                   "no entries read");
    }
 

@@ -254,7 +254,8 @@ public class RichTitleDialogService {
       boolean legendShown = isColorLegendShown(info);
       model.setSeries(seriesModels(table, entries));
       model.setColorLegendShown(legendShown);
-      model.setLegendOffer(legendShown && isLegendOffer(info, rich, table, entries, keys));
+      model.setLegendOffer(legendShown && isLegendOffer(info, rich, table, entries, keys,
+                                                          keyWhole(resolved)));
       model.setKeyEmpty(keyEmpty);
       // the field's placeholder, so without the author's own sentence
       RichTitle generated = rich.clone();
@@ -436,15 +437,31 @@ public class RichTitleDialogService {
       return table == null ? key : table.storedKey(key);
    }
 
+   // false if a resolved key run gave way to a "more" text
+   static boolean keyWhole(ResolvedRichTitle resolved) {
+      for(ResolvedCell cell : resolved.getCells()) {
+         for(ResolvedLine line : cell.getLines()) {
+            for(ResolvedRun run : line.getRuns()) {
+               if("key".equals(run.getKind()) && run.getMore() != null) {
+                  return false;
+               }
+            }
+         }
+      }
+
+      return true;
+   }
+
    /**
     * @param keys the key's entries, read from the plot.
-    * @return true if a colour legend shows and the title has a key with entries, or if some
+    * @param keyWhole false if the previewed key gives way to a "more" text.
+    * @return true if a colour legend shows and the title has a key with whole entries, or if some
     *         series is in a shown colour legend and a shown text run names each such series; a
     *         symbol or a badge names none.
     */
    static boolean isLegendOffer(ChartVSAssemblyInfo info, RichTitle rich,
                                 ChartSeriesTable table, List<ChartSeriesTable.Entry> entries,
-                                KeyEntries keys)
+                                KeyEntries keys, boolean keyWhole)
    {
       VSChartInfo cinfo = info.getVSChartInfo();
       LegendsDescriptor legends = getLegends(info);
@@ -454,7 +471,7 @@ public class RichTitleDialogService {
       }
 
       // a key with no entries names no colour
-      if(rich.hasKey() && !keys.entries().isEmpty() && isColorLegendShown(info)) {
+      if(rich.hasKey() && keyWhole && !keys.entries().isEmpty() && isColorLegendShown(info)) {
          return true;
       }
 

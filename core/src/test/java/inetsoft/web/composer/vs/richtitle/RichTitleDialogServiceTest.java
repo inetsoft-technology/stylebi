@@ -1016,6 +1016,30 @@ class RichTitleDialogServiceTest {
       assertTrue(named.isLegendOffer(), "a series the legend hides needs no name");
    }
 
+   private static inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle resolvedWith(
+      String more)
+   {
+      var run = inetsoft.uql.viewsheet.internal.richtitle.ResolvedRun.key(
+         new java.awt.Font("Dialog", 0, 10), java.awt.Color.BLACK, 0, 0, 60, 14, 10,
+         List.of(), more, 40);
+      var line = new inetsoft.uql.viewsheet.internal.richtitle.ResolvedLine(
+         0, 0, 60, 14, 10, List.of(run));
+      var cell = new inetsoft.uql.viewsheet.internal.richtitle.ResolvedCell(0, 0, 1, 1, 0, 0, 60, 14);
+      cell.getLines().add(line);
+      return new inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle(
+         60, new int[] { 60 }, new int[] { 14 }, List.of(cell));
+   }
+
+   @Test
+   void aKeyThatGaveWayIsNotWhole() {
+      assertFalse(RichTitleDialogService.keyWhole(resolvedWith("+2 more")));
+   }
+
+   @Test
+   void aKeyWithNoMoreIsWhole() {
+      assertTrue(RichTitleDialogService.keyWhole(resolvedWith(null)));
+   }
+
    @Test
    void aKeyPreviewsTheFreshLegendEntries() throws Exception {
       List<RichTitleSeriesModel> series = preview(RichTitleDrafts.fromPlain("Sales")).getSeries();
@@ -1191,7 +1215,7 @@ class RichTitleDialogServiceTest {
                                           ChartSeriesTable table,
                                           List<ChartSeriesTable.Entry> entries)
    {
-      return RichTitleDialogService.isLegendOffer(chart, rich, table, entries, KeyEntries.NONE);
+      return RichTitleDialogService.isLegendOffer(chart, rich, table, entries, KeyEntries.NONE, true);
    }
 
    private RichTitlePreviewModel preview(RichTitleDraft draft) throws Exception {
