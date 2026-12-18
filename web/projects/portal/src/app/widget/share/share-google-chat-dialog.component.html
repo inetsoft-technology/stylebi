@@ -16,7 +16,7 @@
   ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   -->
 <modal-header [title]="'_#(em.settings.share.googleChat)'" (onCancel)="cancel()"></modal-header>
-<div class="modal-body" [enterSubmit]="formValid" (onEnter)="okButton.click()">
+<div class="modal-body" [enterSubmit]="formValid" (onEnter)="ok()">
   @if (vizShell) {
     <form [formGroup]="form">
       <textarea class="form-control share-message" formControlName="message"
@@ -34,10 +34,16 @@
   }
 </div>
 <div class="modal-footer">
-  @if (vizShell && okReason) {
-    <span class="dialog-footer-reason" id="share-google-chat-reason">{{ okReason }}</span>
+  @if (vizShell) {
+    @if (vizShell && okReason) {
+      <span class="dialog-footer-reason" id="share-google-chat-reason">{{ okReason }}</span>
+    }
+    <button type="button" class="btn btn-default" data-dismiss="modal" [disabled]="loading" (click)="cancel()">_#(Cancel)</button>
+    <button #okButton type="button" class="btn btn-primary" [disabled]="!formValid() || loading"
+      [attr.aria-describedby]="vizShell && okReason ? 'share-google-chat-reason' : null" (click)="ok()">_#(OK)</button>
+  } @else {
+    <button #okButton type="button" class="btn btn-primary" [disabled]="!formValid() || loading"
+      [attr.aria-describedby]="vizShell && okReason ? 'share-google-chat-reason' : null" (click)="ok()">_#(OK)</button>
+    <button type="button" class="btn btn-default" data-dismiss="modal" [disabled]="loading" (click)="cancel()">_#(Cancel)</button>
   }
-  <button #okButton type="button" class="btn btn-primary" [disabled]="!formValid() || loading"
-    [attr.aria-describedby]="vizShell && okReason ? 'share-google-chat-reason' : null" (click)="ok()">_#(OK)</button>
-  <button type="button" class="btn btn-default" data-dismiss="modal" [disabled]="loading" (click)="cancel()">_#(Cancel)</button>
 </div>

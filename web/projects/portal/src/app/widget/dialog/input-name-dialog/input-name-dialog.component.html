@@ -47,14 +47,24 @@
   }
 </div>
 <div class="modal-footer">
-  @if (vizShell && reasonMessage) {
-    <span class="dialog-footer-reason" id="input-name-reason" aria-live="polite">{{errorMessage}}</span>
+  @if (vizShell) {
+    @if (vizShell && reasonMessage) {
+      <span class="dialog-footer-reason" id="input-name-reason" aria-live="polite">{{errorMessage}}</span>
+    }
+    <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancel()">
+      _#(Cancel)
+    </button>
+    <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="control.errors"
+      [attr.aria-describedby]="vizShell && reasonMessage ? 'input-name-reason' : null">
+      _#(OK)
+    </button>
+  } @else {
+    <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="control.errors"
+      [attr.aria-describedby]="vizShell && reasonMessage ? 'input-name-reason' : null">
+      _#(OK)
+    </button>
+    <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancel()">
+      _#(Cancel)
+    </button>
   }
-  <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="control.errors"
-    [attr.aria-describedby]="vizShell && reasonMessage ? 'input-name-reason' : null">
-    _#(OK)
-  </button>
-  <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancel()">
-    _#(Cancel)
-  </button>
 </div>

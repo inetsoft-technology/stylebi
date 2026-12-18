@@ -24,6 +24,7 @@ import { CustomSelectOption, CustomSelectComponent } from "../custom-select/cust
 
 import { FormsModule } from "@angular/forms";
 import { ModalHeaderComponent } from "../modal-header/modal-header.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 @Component({
     selector: "subquery-dialog",
@@ -31,6 +32,10 @@ import { ModalHeaderComponent } from "../modal-header/modal-header.component";
     imports: [ModalHeaderComponent, FormsModule, CustomSelectComponent]
 })
 export class SubqueryDialog implements OnInit, OnChanges {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() subqueryTables: SubqueryTable[];
    @Input() value: SubqueryValue;
    @Input() showOriginalName: boolean = false;

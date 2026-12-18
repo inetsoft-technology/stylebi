@@ -23,6 +23,7 @@ import { ComponentTool } from "../../../common/util/component-tool";
 import { TipCustomizeDialogModel } from "./tip-customize-dialog-model";
 
 import { ModalHeaderComponent } from "../../modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "tip-customize-dialog",
@@ -30,6 +31,10 @@ import { ModalHeaderComponent } from "../../modal-header/modal-header.component"
     imports: [ModalHeaderComponent, FormsModule, ReactiveFormsModule, NgbAlert]
 })
 export class TipCustomizeDialog implements OnChanges {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: TipCustomizeDialogModel;
    @Input() tooltipOnly: boolean = false;
    @Output() confirm = new EventEmitter<TipCustomizeDialogModel>();

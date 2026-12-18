@@ -25,6 +25,7 @@ import { FormsModule } from "@angular/forms";
 import { EnterSubmitDirective } from "../../directive/enter-submit.directive";
 import { ModalHeaderComponent } from "../../modal-header/modal-header.component";
 import { CustomSelectOption, CustomSelectComponent } from "../../custom-select/custom-select.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "sql-query-join-dialog",
@@ -32,6 +33,10 @@ import { CustomSelectOption, CustomSelectComponent } from "../../custom-select/c
     imports: [ModalHeaderComponent, EnterSubmitDirective, FormsModule, CustomSelectComponent]
 })
 export class SQLQueryJoinDialog implements OnInit, OnChanges, OnDestroy {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() joins: JoinItem[];
    @Input() join: JoinItem;
    @Input() supportsFullOuterJoin: boolean;

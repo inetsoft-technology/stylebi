@@ -24,10 +24,16 @@
   }
 </div>
 <div class="modal-footer">
-  @if (vizShell && okReason) {
-    <span class="dialog-footer-reason" id="share-email-reason">{{ okReason }}</span>
+  @if (vizShell) {
+    @if (vizShell && okReason) {
+      <span class="dialog-footer-reason" id="share-email-reason">{{ okReason }}</span>
+    }
+    <button type="button" class="btn btn-default" data-dismiss="modal" [disabled]="loading" (click)="cancel()">_#(Cancel)</button>
+    <button type="button" class="btn btn-primary" [disabled]="!formValid() || loading"
+      [attr.aria-describedby]="vizShell && okReason ? 'share-email-reason' : null" (click)="ok()">_#(OK)</button>
+  } @else {
+    <button type="button" class="btn btn-primary" [disabled]="!formValid() || loading"
+      [attr.aria-describedby]="vizShell && okReason ? 'share-email-reason' : null" (click)="ok()">_#(OK)</button>
+    <button type="button" class="btn btn-default" data-dismiss="modal" [disabled]="loading" (click)="cancel()">_#(Cancel)</button>
   }
-  <button type="button" class="btn btn-primary" [disabled]="!formValid() || loading"
-    [attr.aria-describedby]="vizShell && okReason ? 'share-email-reason' : null" (click)="ok()">_#(OK)</button>
-  <button type="button" class="btn btn-default" data-dismiss="modal" [disabled]="loading" (click)="cancel()">_#(Cancel)</button>
 </div>

@@ -26,6 +26,7 @@ import { NgClass } from "@angular/common";
 import { ModalHeaderComponent } from "../../modal-header/modal-header.component";
 
 import { CustomSelectComponent, CustomSelectOption } from "../../custom-select/custom-select.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 @Component({
     selector: "new-aggr-dialog",
     templateUrl: "./new-aggr-dialog.component.html",
@@ -34,6 +35,10 @@ import { CustomSelectComponent, CustomSelectOption } from "../../custom-select/c
     imports: [ModalHeaderComponent, FormsModule, ReactiveFormsModule, NgClass, CustomSelectComponent]
 })
 export class NewAggrDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: NewAggrDialogModel;
    controller: string = "../api/composer/vs/new-aggr-dialog-model/1";
    form: UntypedFormGroup;

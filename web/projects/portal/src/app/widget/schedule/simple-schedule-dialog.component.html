@@ -412,12 +412,18 @@
                 </form>
               </div>
               <div class="modal-footer">
-                @if (vizShell && okReason) {
-                  <span class="dialog-footer-reason" id="schedule-step2-reason">{{ okReason }}</span>
+                @if (vizShell) {
+                  @if (vizShell && okReason) {
+                    <span class="dialog-footer-reason" id="schedule-step2-reason">{{ okReason }}</span>
+                  }
+                  <button type="button" class="btn btn-default" (click)="cancel()">_#(Cancel)</button>
+                  <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="okDisabled()" #okButton
+                    [attr.aria-describedby]="vizShell && okReason ? 'schedule-step2-reason' : null">_#(Finish)</button>
+                } @else {
+                  <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="okDisabled()" #okButton
+                    [attr.aria-describedby]="vizShell && okReason ? 'schedule-step2-reason' : null">_#(Finish)</button>
+                  <button type="button" class="btn btn-default" (click)="cancel()">_#(Cancel)</button>
                 }
-                <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="okDisabled()" #okButton
-                  [attr.aria-describedby]="vizShell && okReason ? 'schedule-step2-reason' : null">_#(Finish)</button>
-                <button type="button" class="btn btn-default" (click)="cancel()">_#(Cancel)</button>
               </div>
 
               <ng-template #emailAddrDialogModel let-close="close" let-dismiss="dismiss">

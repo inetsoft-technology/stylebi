@@ -39,6 +39,7 @@ import { SimpleConditionPane } from "./simple-condition-pane.component";
 import { ConditionPane as ConditionPane_1 } from "./condition-pane.component";
 
 import { ModalHeaderComponent } from "../modal-header/modal-header.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 @Component({
     selector: "condition-dialog",
@@ -50,6 +51,10 @@ import { ModalHeaderComponent } from "../modal-header/modal-header.component";
 ]
 })
 export class ConditionDialog extends BaseResizeableDialogComponent implements AfterViewInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() simplePane: boolean = false;
    @Input() provider: ConditionItemPaneProvider;
    @Input() subqueryTables: SubqueryTable[];

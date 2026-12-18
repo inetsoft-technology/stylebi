@@ -142,6 +142,23 @@ const FOOTERS: string[] = [
    "vsobjects/dialog/table-view-property-dialog.component.html",
    "vsobjects/objects/table/table-cell-resize-dialog/table-cell-resize-dialog.component.html",
    "widget/color-picker/color-editor-dialog.component.html",
+   "widget/condition/condition-dialog.component.html",
+   "widget/condition/subquery-dialog.component.html",
+   "widget/dialog/auto-drill-dialog/auto-drill-dialog.component.html",
+   "widget/dialog/computation-combo-box/computation-dialog.component.html",
+   "widget/dialog/input-name-dialog/input-name-dialog.component.html",
+   "widget/dialog/new-aggr-dialog/new-aggr-dialog.component.html",
+   "widget/dialog/sql-query-dialog/sql-query-join-dialog.component.html",
+   "widget/dialog/tip-customize-dialog/tip-customize-dialog.component.html",
+   "widget/dialog/variable-list-dialog/variable-list-dialog.component.html",
+   "widget/formula-editor/formula-editor-dialog.component.html",
+   "widget/highlight/add-highlight-dialog.component.html",
+   "widget/presenter/edit-image-dialog.component.html",
+   "widget/presenter/presenter-property-dialog.component.html",
+   "widget/schedule/simple-schedule-dialog.component.html",
+   "widget/share/share-email-dialog.component.html",
+   "widget/share/share-google-chat-dialog.component.html",
+   "widget/share/share-slack-dialog.component.html",
 ];
 
 type Kind = "ok" | "cancel" | "apply";

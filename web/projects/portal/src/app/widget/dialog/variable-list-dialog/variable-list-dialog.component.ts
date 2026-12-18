@@ -22,6 +22,7 @@ import { VariableListDialogModel } from "./variable-list-dialog-model";
 import { VariableListTuple, VariableListEditor } from "./variable-list-editor/variable-list-editor.component";
 
 import { ModalHeaderComponent } from "../../modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "variable-list-dialog",
@@ -32,6 +33,10 @@ import { ModalHeaderComponent } from "../../modal-header/modal-header.component"
 ]
 })
 export class VariableListDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: VariableListDialogModel;
    variableList: VariableListTuple[] = [];
    @Output() onCommit = new EventEmitter<VariableListDialogModel>();
