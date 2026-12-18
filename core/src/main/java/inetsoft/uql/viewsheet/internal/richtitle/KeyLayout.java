@@ -45,11 +45,26 @@ final class KeyLayout {
       layout.pattern = key.getMore();
       int n = layout.entries.size();
       layout.swatchW = new int[n];
+      layout.swatchH = new int[n];
+      layout.labelGap = new int[n];
+      layout.lineH = (int) Math.ceil(m.height(layout.font));
       layout.labelW = new int[n];
 
       for(int i = 0; i < n; i++) {
          KeyEntry entry = layout.entries.get(i);
-         layout.swatchW[i] = entry.swatch() == null ? 0 : entry.swatch().width(layout.metrics.size);
+         KeySwatch swatch = entry.swatch();
+
+         if(swatch == null) {
+            layout.labelGap[i] = layout.metrics.symbolGap;
+         }
+         else {
+            // never taller than the line
+            layout.swatchH[i] = Math.min(Math.max(1, swatch.height(layout.metrics.size)),
+                                         layout.lineH);
+            layout.swatchW[i] = swatch.width(layout.swatchH[i]);
+            layout.labelGap[i] = swatch.labelGap(layout.metrics.symbolGap);
+         }
+
          layout.labelW[i] = (int) Math.ceil(m.width(entry.label(), layout.font));
       }
 
@@ -68,6 +83,9 @@ final class KeyLayout {
       copy.gap = gap;
       copy.pattern = pattern;
       copy.swatchW = swatchW;
+      copy.swatchH = swatchH;
+      copy.labelGap = labelGap;
+      copy.lineH = lineH;
       copy.labelW = labelW.clone();
       copy.shown = shown;
       copy.firstLabel = firstLabel;
@@ -157,15 +175,17 @@ final class KeyLayout {
     */
    List<ResolvedKeyEntry> entries() {
       List<ResolvedKeyEntry> list = new ArrayList<>();
-      int top = (int) Math.ceil(m.ascent(font)) - metrics.lift(null);
+      int ascent = (int) Math.ceil(m.ascent(font));
       int x = 0;
 
       for(int i = 0; i < shown; i++) {
          KeyEntry entry = entries.get(i);
          String label = i == 0 ? firstLabel : entry.label();
-         int textX = x + swatchW[i] + metrics.symbolGap;
-         list.add(new ResolvedKeyEntry(label, textX, x, top, swatchW[i], metrics.size,
-                                       entry.swatch()));
+         int textX = x + swatchW[i] + labelGap[i];
+         int h = swatchH[i] == 0 ? metrics.size : swatchH[i];
+         int top = Math.max(0, Math.min(ascent - Math.round(m.capHeight(font) / 2 + h / 2f),
+                                        lineH - h));
+         list.add(new ResolvedKeyEntry(label, textX, x, top, swatchW[i], h, entry.swatch()));
          x = textX + labelW[i] + gap;
       }
 
@@ -177,7 +197,7 @@ final class KeyLayout {
       int x = 0;
 
       for(int i = 0; i < n; i++) {
-         x += swatchW[i] + metrics.symbolGap + labelW[i] + (i < n - 1 ? gap : 0);
+         x += swatchW[i] + labelGap[i] + labelW[i] + (i < n - 1 ? gap : 0);
       }
 
       return x;
@@ -203,6 +223,9 @@ final class KeyLayout {
    private int gap;
    private String pattern;
    private int[] swatchW;
+   private int[] swatchH;
+   private int[] labelGap;
+   private int lineH;
    private int[] labelW;
    private int shown;
    private String firstLabel;

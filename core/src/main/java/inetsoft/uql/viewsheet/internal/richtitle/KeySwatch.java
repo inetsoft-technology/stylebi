@@ -29,6 +29,22 @@ public interface KeySwatch {
    int width(int height);
 
    /**
+    * @param base the key's own swatch size.
+    * @return the height of the swatch when the key's base swatch size is base.
+    */
+   default int height(int base) {
+      return base;
+   }
+
+   /**
+    * @param base the key's own gap after a swatch.
+    * @return the gap between the swatch and its label.
+    */
+   default int labelGap(int base) {
+      return base;
+   }
+
+   /**
     * Draws the swatch in a box whose top left is (x, y).
     */
    void paint(Graphics2D g, int x, int y, int height);

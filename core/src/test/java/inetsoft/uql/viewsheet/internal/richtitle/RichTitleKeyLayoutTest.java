@@ -109,6 +109,96 @@ class RichTitleKeyLayoutTest {
       return rt.getCells().get(0).getLines().get(0).getRuns().get(0);
    }
 
+   private static KeySwatch scaled(java.util.function.IntUnaryOperator height, int gap) {
+      return new KeySwatch() {
+         @Override
+         public int width(int h) {
+            return h;
+         }
+
+         @Override
+         public int height(int base) {
+            return height.applyAsInt(base);
+         }
+
+         @Override
+         public int labelGap(int base) {
+            return gap;
+         }
+
+         @Override
+         public void paint(Graphics2D g, int x, int y, int height) {
+         }
+
+         @Override
+         public String svg(int height) {
+            return "<svg/>";
+         }
+      };
+   }
+
+   private static KeyEntries one(KeySwatch swatch) {
+      return keys(1, new KeyEntry("A", swatch));
+   }
+
+   private static final Font F11 = new Font("Dialog", Font.PLAIN, 11);
+
+   private static ResolvedRun lay11(KeyEntries keys) {
+      RichTitle title = new RichTitle();
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      TitleCell cell = new TitleCell(0, 0);
+      cell.getRuns().add(new KeyRun("k"));
+      title.getCells().add(cell);
+      Map<String, RunContent> content = new HashMap<>();
+      content.put("k", RunContent.key(F11, Color.BLACK, keys, MORE));
+      return RichTitleLayout.layout(title, content, 400, M).getCells().get(0).getLines().get(0)
+         .getRuns().get(0);
+   }
+
+   @Test
+   void scaledSwatchKeepsLineAndCentre() {
+      ResolvedKeyEntry e = lay11(one(scaled(b -> Math.round(b * 15f / 12), 5))).getEntries().get(0);
+      assertEquals(10, e.getSwatchHeight());
+      assertEquals(10, e.getSwatchWidth());
+      assertEquals(e.getSwatchX() + 10 + 5, e.getTextX());
+      assertEquals((int) Math.ceil(M.ascent(F11)) -
+                      Math.round(M.capHeight(F11) / 2 + 10 / 2f), e.getSwatchTop());
+   }
+
+   @Test
+   void hugeSwatchIsClampedToTheLine() {
+      ResolvedRun run = lay11(one(scaled(b -> Math.round(b * 50f / 12), 5)));
+      ResolvedKeyEntry e = run.getEntries().get(0);
+      int line = (int) Math.ceil(M.height(F11));
+      assertEquals(line, e.getSwatchHeight());
+      assertTrue(e.getSwatchTop() >= 0);
+      assertTrue(e.getSwatchTop() + e.getSwatchHeight() <= line);
+      assertEquals(lay11(one(square())).getHeight(), run.getHeight());
+   }
+
+   @Test
+   void defaultSwatchUnchanged() {
+      ResolvedKeyEntry e = lay11(one(square())).getEntries().get(0);
+      assertEquals(8, e.getSwatchHeight());
+      assertEquals(e.getSwatchX() + 8 + Math.round(0.3f * 11), e.getTextX());
+      assertEquals((int) Math.ceil(M.ascent(F11)) -
+                      Math.round(M.capHeight(F11) / 2 + 8 / 2f), e.getSwatchTop());
+   }
+
+   @Test
+   void noSwatchKeepsTheFontGap() {
+      ResolvedKeyEntry e = lay11(one(null)).getEntries().get(0);
+      assertEquals(e.getSwatchX() + Math.round(0.3f * 11), e.getTextX());
+   }
+
+   @Test
+   void standInIgnoresTheSwatch() {
+      KeyLayout a = layout(one(scaled(b -> Math.round(b * 50f / 12), 5)));
+      KeyLayout b = layout(one(square()));
+      assertEquals(b.standIn(), a.standIn());
+   }
+
    @Test
    void entriesLayOutLeftToRight() {
       ResolvedRun run = lay(squares("A", "B", "C"));

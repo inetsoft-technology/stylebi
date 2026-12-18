@@ -378,6 +378,13 @@ public abstract class LegendItem extends BoundedContainer {
    }
 
    /**
+    * Get the gap between the symbol and the label.
+    */
+   public int getKeyLabelGap() {
+      return GAP;
+   }
+
+   /**
     * Get the symbol size for this legend item.
     */
    public int getKeySymbolSize() {

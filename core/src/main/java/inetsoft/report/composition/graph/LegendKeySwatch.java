@@ -59,6 +59,16 @@ final class LegendKeySwatch implements KeySwatch {
    }
 
    @Override
+   public int height(int base) {
+      return Math.max(1, Math.round(base * symbolSize / (float) LegendItem.DEFAULT_SYMBOL_SIZE));
+   }
+
+   @Override
+   public int labelGap(int base) {
+      return item.getKeyLabelGap();
+   }
+
+   @Override
    public void paint(Graphics2D g, int x, int y, int height) {
       Graphics2D g2 = (Graphics2D) g.create();
 
