@@ -228,8 +228,20 @@ public class RichTitleDialogService {
       RichTitleLegendSymbolsModel legendSymbols = null;
 
       if(rich.hasKey()) {
-         List<ChartKeyLegends.Source> sources = ChartKeyLegends.of(graph);
-         legendSymbols = RichTitleLegendSymbols.model(info, sources);
+         List<ChartKeyLegends.Source> sources = List.of();
+
+         try {
+            sources = legendSources(graph);
+            legendSymbols = RichTitleLegendSymbols.model(info, sources);
+         }
+         // no legend settings, the preview still answers
+         catch(RuntimeException ex) {
+            LOG.warn("Rich title preview could not read the legends of {}",
+                     info.getAbsoluteName(), ex);
+            sources = List.of();
+            legendSymbols = null;
+         }
+
          keys = keyTable(graph, info, RichTitleLegendSymbols.previewSpecs(
             sources, request == null ? null : request.getLegendSymbols()));
          copy.setKeyEntries(keys);
@@ -391,6 +403,10 @@ public class RichTitleDialogService {
       }
 
       return pair == null || pair.isCancelled() ? null : pair.getEGraph();
+   }
+
+   List<ChartKeyLegends.Source> legendSources(EGraph graph) {
+      return ChartKeyLegends.of(graph);
    }
 
    /**

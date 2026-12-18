@@ -1164,37 +1164,21 @@ class RichTitleDialogServiceTest {
       assertFalse(service.preview(id(), CHART, big, null).isLegendOffer());
    }
 
-   // the least chart width at which the key is whole and offered
-   private int narrowestOffer(RichTitleDraft draft, RichTitleLegendSymbolEdits edits)
-      throws Exception
-   {
-      int low = 1;
-      int high = 4000;
-      assertTrue(offered(draft, edits, high), "premise: the key is whole at a wide chart");
-
-      while(low < high) {
-         int mid = (low + high) / 2;
-
-         if(offered(draft, edits, mid)) {
-            high = mid;
-         }
-         else {
-            low = mid + 1;
-         }
-      }
-
-      return low;
-   }
-
-   private boolean offered(RichTitleDraft draft, RichTitleLegendSymbolEdits edits, int width)
-      throws Exception
-   {
-      RichTitlePreviewRequest request = request(draft, edits);
-      request.setWidth(width);
-      return service.preview(id(), CHART, request, null).isLegendOffer();
-   }
    @Test
-   void aTitleWithoutAKeyHasNoLegendSymbols()throws Exception {
+   void aFailingLegendNameStepStillAnswers() throws Exception {
+      RichTitleDialogService failing = spy(service);
+      doThrow(new IllegalStateException("no legends")).when(failing).legendSources(any());
+
+      RichTitlePreviewModel model = failing.preview(id(), CHART,
+         request(draftWith(runNode("key", "k1", ""))), null);
+
+      assertNotNull(model);
+      assertNull(model.getLegendSymbols());
+      assertFalse(model.getSeries().isEmpty());
+   }
+
+   @Test
+   void aTitleWithoutAKeyHasNoLegendSymbols() throws Exception {
       RichTitlePreviewModel model = preview(RichTitleDrafts.fromPlain("Sales"));
 
       assertNull(model.getLegendSymbols());
@@ -1233,6 +1217,35 @@ class RichTitleDialogServiceTest {
       }
    }
 
+   // the least chart width at which the key is whole and offered
+   private int narrowestOffer(RichTitleDraft draft, RichTitleLegendSymbolEdits edits)
+      throws Exception
+   {
+      int low = 1;
+      int high = 4000;
+      assertTrue(offered(draft, edits, high), "premise: the key is whole at a wide chart");
+
+      while(low < high) {
+         int mid = (low + high) / 2;
+
+         if(offered(draft, edits, mid)) {
+            high = mid;
+         }
+         else {
+            low = mid + 1;
+         }
+      }
+
+      return low;
+   }
+
+   private boolean offered(RichTitleDraft draft, RichTitleLegendSymbolEdits edits, int width)
+      throws Exception
+   {
+      RichTitlePreviewRequest request = request(draft, edits);
+      request.setWidth(width);
+      return service.preview(id(), CHART, request, null).isLegendOffer();
+   }
    private static List<ResolvedKeyEntry> firstEntries(RichTitlePreviewModel model) {
       return resolvedRuns(model).stream().filter(r -> r.getEntries() != null).findFirst()
          .orElseThrow().getEntries();
