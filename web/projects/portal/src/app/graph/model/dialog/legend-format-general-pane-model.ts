@@ -33,5 +33,7 @@ export interface LegendFormatGeneralPaneModel {
    roundCorners: boolean;
    symbolRoundCorners: boolean;
    symbolRoundCornersVisible: boolean;
+   symbolDot: boolean;
+   symbolDotVisible: boolean;
    padding: PaddingPaneModel;
 }
