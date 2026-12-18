@@ -137,12 +137,15 @@
 
 // Modern look only (#84578). The row-cap note: in the title lane, right-aligned, when the title is
 // shown, else a small chip in the bottom-right corner of the card. It takes no grid space and no
-// pointer events.
+// pointer events. It always has a solid background, so it stays legible over a long title or over
+// the last row's cells (it covers them, it does not print over them), and it ellipsizes before it
+// cuts a letter in half.
 .table-limit-note {
   position: absolute;
   right: 8px;
   bottom: 4px;
-  max-width: 60%;
+  box-sizing: border-box;
+  max-width: calc(100% - 16px);
   padding: 1px 8px;
   border-radius: 4px;
   font-size: 12px;
@@ -158,18 +161,30 @@
   &.in-title {
     top: 0;
     bottom: auto;
+    right: 0;
+    max-width: 100%;
+    padding: 0 8px;
+    border-radius: 0;
+    // the height is set inline to the title height; centre the single line in it
+    line-height: normal;
     display: flex;
     align-items: center;
-    padding: 0 8px;
-    background: transparent;
+    justify-content: flex-end;
+
+    // flex items do not take text-overflow: ellipsis, so the text is a block inside
+    > .table-limit-note__text {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
   }
 }
 
 :host-context(.viz-dark) .table-limit-note {
-  // the dark shell's --inet-warning-color-dark value ($dark-warning-text); a dark dashboard can sit
-  // in the light shell, where that token is the light-surface brown
+  // the dark shell's --inet-warning-color-dark value ($dark-warning-text) on a dark warning
+  // surface; a dark dashboard can sit in the light shell, where those tokens are the light-surface ones
   color: #EAC27D;
-  background: transparent;
+  background: #3b3322;
 }
 
 .annotation-hidden-container {
