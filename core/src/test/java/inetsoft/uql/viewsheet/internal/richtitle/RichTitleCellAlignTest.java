@@ -1159,6 +1159,44 @@ class RichTitleCellAlignTest {
       assertTrue(line.getRuns().get(0).getText().endsWith(RichTitleLayout.ELLIPSIS));
       assertTrue(line.getWidth() <= 100);
       assertEquals(100 - line.getWidth(), line.getX());
+
+      // a cut line that is narrower than the cell leaves a gap the own End closes
+      ResolvedLine wide = line(layout(102), 0, 0);
+      assertTrue(wide.getRuns().get(0).getText().endsWith(RichTitleLayout.ELLIPSIS));
+      assertEquals(100, wide.getWidth());
+      assertEquals(2, wide.getX());
+   }
+
+   @Test
+   void aRunWhoseWidthChangesIsCentredAgainThroughTheCache() {
+      col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      row();
+      TitleCell cell = text(0, 0, "Total", F10);
+      cell.setAlign(TitleColumn.Align.CENTER);
+      String id = cell.getRuns().get(0).getId();
+      ResolvedTitleCache cache = new ResolvedTitleCache();
+      int[] runs = { 0 };
+      int[] widths = new int[2];
+      int[] xs = new int[2];
+      Font[] fonts = { F10, F20 };
+
+      for(int i = 0; i < 2; i++) {
+         content.put(id, new RunContent("Total", fonts[i], Color.BLACK));
+         ResolvedRichTitle rt = cache.get(title, content, null, 200, 0, 0, false, 0, () -> {
+            runs[0]++;
+            return layout(200);
+         });
+         ResolvedLine line = line(rt, 0, 0);
+         widths[i] = line.getWidth();
+         xs[i] = line.getX();
+      }
+
+      assertEquals(2, runs[0]);
+      assertNotEquals(widths[0], widths[1], "premise");
+
+      for(int i = 0; i < 2; i++) {
+         assertEquals((200 - widths[i]) / 2, xs[i], "font " + i);
+      }
    }
 
    @Test

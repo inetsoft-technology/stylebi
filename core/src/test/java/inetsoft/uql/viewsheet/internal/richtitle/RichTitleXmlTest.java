@@ -37,6 +37,8 @@ import java.awt.*;
 import java.io.*;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -1264,6 +1266,39 @@ class RichTitleXmlTest {
       }
 
       assertEquals(2, runs[0]);
+   }
+
+   @Test
+   void cellAlignmentChangesOnlyTheCellStartTag() throws Exception {
+      RichTitle plain = pattern("B");
+      String expected = write(plain);
+      TitleColumn.Align[] horizontal = {
+         TitleColumn.Align.CENTER, null, TitleColumn.Align.END };
+      TitleCell.VAlign[] vertical = { null, TitleCell.VAlign.CENTER, TitleCell.VAlign.END };
+
+      for(int i = 0; i < horizontal.length; i++) {
+         RichTitle title = pattern("B");
+         findCell(title, 0, 0).setAlign(horizontal[i]);
+         findCell(title, 0, 0).setVAlign(vertical[i]);
+         String xml = write(title);
+
+         assertNotEquals(expected, xml, "premise " + i);
+         assertEquals(expected, withoutCellAlignment(xml), "case " + i);
+      }
+   }
+
+   // drops the alignment attributes from the <cell start tags only
+   private static String withoutCellAlignment(String xml) {
+      Matcher matcher = Pattern.compile("<cell [^>]*>").matcher(xml);
+      StringBuilder result = new StringBuilder();
+
+      while(matcher.find()) {
+         String tag = matcher.group().replaceAll(" (?:align|vAlign)=\"[a-z]+\"", "");
+         matcher.appendReplacement(result, Matcher.quoteReplacement(tag));
+      }
+
+      matcher.appendTail(result);
+      return result.toString();
    }
 
    private static String cellXml(String attr, String value) {

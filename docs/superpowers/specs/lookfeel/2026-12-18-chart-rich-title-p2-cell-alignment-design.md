@@ -100,7 +100,7 @@ Nothing changes. `vs-rich-title` and `RichTitlePainter` (every export and print)
 
 ### 4.4 Dialog (A1)
 
-- **Server draft** (`RichTitleDraft.CellDraft`, `RichTitleDrafts`): `align` and `vAlign` as enum names, null for Auto
+- **Server draft** (`RichTitleDraft.Cell`, `RichTitleDrafts`): `align` and `vAlign` as enum names, null for Auto
   (`@JsonProperty("vAlign")` as on the row draft); unknown values read as Auto.
 - **Client draft** (`RichTitleCellDraft`): `align?` and `vAlign?`, null or absent for Auto. A new cell has neither;
   a cell keeps them through column, row and run moves (the draft ops copy cells whole).
