@@ -27,6 +27,7 @@ import { Viewsheet } from "../data/vs/viewsheet";
 import { Worksheet } from "../data/ws/worksheet";
 import { SheetTabSelectorComponent } from "./tab-selector/sheet-tab-selector.component";
 import { renderComponent } from "./composer-main.spec-helpers";
+import { readOwnedSheets } from "../services/owned-sheets";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -147,5 +148,25 @@ describe("ComposerMainComponent — status bar requests", () => {
       comp.onSheetCloseRequested(vs);
 
       expect(comp.tabSelector.closeTab).toHaveBeenCalledWith(tab);
+   });
+});
+
+describe("ComposerMainComponent — sheets of a reloaded tab", () => {
+   afterEach(() => window.sessionStorage.clear());
+
+   it("should remember the runtime ids of its sheets when the page goes away", async () => {
+      const { comp } = await renderComponent();
+      const vs = new Viewsheet(null as any);
+      vs.runtimeId = "rt-1";
+      const ws = new Worksheet();
+      ws.runtimeId = "rt-2";
+      const unsaved = new Viewsheet(null as any);
+      comp.sheets = [vs, ws, unsaved];
+      // a modified sheet keeps the page open for the confirmation; the ids are saved either way
+      vi.spyOn(vs, "isModified").mockReturnValue(true);
+
+      comp.beforeunloadHandler({});
+
+      expect(readOwnedSheets()).toEqual(["rt-1", "rt-2"]);
    });
 });

@@ -23,9 +23,11 @@ import inetsoft.web.viewsheet.command.SetPrincipalCommand;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
 
 import java.security.Principal;
+import java.util.List;
 
 @Controller
 public class PrincipalController {
@@ -37,12 +39,16 @@ public class PrincipalController {
 
    @GetMapping("/api/viewsheet/get-principal")
    @ResponseBody
-   public SetPrincipalCommand getPrincipal(Principal principal) throws Exception {
+   public SetPrincipalCommand getPrincipal(
+      Principal principal,
+      @RequestParam(value = "ownRuntimeIds", required = false) List<String> ownRuntimeIds)
+      throws Exception
+   {
       if(securityEngine == null) {
          return null;
       }
 
-      return new SetPrincipalCommand(securityEngine, aiSettingsService, principal);
+      return new SetPrincipalCommand(securityEngine, aiSettingsService, principal, ownRuntimeIds);
    }
 
    private final SecurityEngine securityEngine;

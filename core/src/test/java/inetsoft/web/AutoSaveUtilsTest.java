@@ -172,6 +172,7 @@ class AutoSaveUtilsTest {
       when(rs.isPreview()).thenReturn(preview);
       when(rs.isTimeout()).thenReturn(timeout);
       when(rs.isBeating(anyLong())).thenReturn(beating);
+      when(rs.getID()).thenReturn(String.valueOf(entry == null ? "none" : entry.getPath()));
       return rs;
    }
 
@@ -199,8 +200,33 @@ class AutoSaveUtilsTest {
          liveSheet(preview, user, false, true, false, true),
          liveSheet(timedOut, user, false, false, true, true),
          liveSheet(null, user, false, false, false, true)
-      });
+      }, Set.of());
 
       assertEquals(Set.of(AutoSaveUtils.getAutoSavedFile(live, user, false)), names);
+   }
+
+   @Test
+   void liveAutoSaveNames_theRequestingTabsOwnSheetsAreNotHeldBack() {
+      Principal user = mock(Principal.class);
+      when(user.getName()).thenReturn("alice");
+      AssetEntry mine = new AssetEntry(
+         AssetRepository.TEMPORARY_SCOPE, AssetEntry.Type.VIEWSHEET, "mine", null);
+      AssetEntry theirs = new AssetEntry(
+         AssetRepository.TEMPORARY_SCOPE, AssetEntry.Type.VIEWSHEET, "theirs", null);
+
+      // both are still beating: the page that owned "mine" was just reloaded
+      RuntimeSheet[] sheets = {
+         liveSheet(mine, user, false, false, false, true),
+         liveSheet(theirs, user, false, false, false, true)
+      };
+
+      // the id of a sheet is its path in this test
+      assertEquals(
+         Set.of(AutoSaveUtils.getAutoSavedFile(theirs, user, false)),
+         AutoSaveUtils.liveAutoSaveNames(sheets, Set.of("mine")));
+      assertEquals(
+         Set.of(AutoSaveUtils.getAutoSavedFile(mine, user, false),
+                AutoSaveUtils.getAutoSavedFile(theirs, user, false)),
+         AutoSaveUtils.liveAutoSaveNames(sheets, null));
    }
 }

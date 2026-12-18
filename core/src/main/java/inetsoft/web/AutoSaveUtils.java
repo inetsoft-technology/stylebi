@@ -111,12 +111,27 @@ public final class AutoSaveUtils {
    }
 
    public static List<String> getUserAutoSaveFiles(Principal principal) {
+      return getUserAutoSaveFiles(principal, Collections.emptySet());
+   }
+
+   /**
+    * Gets the auto save files of the user that can be offered for restore.
+    *
+    * @param principal     the user.
+    * @param ownRuntimeIds the runtime sheets that the requesting composer tab had open before it
+    *                      was reloaded. The tab is the one asking, so those sheets are not
+    *                      open in "another" window, even though their runtime sheets are still
+    *                      beating until the server sees the old page go.
+    */
+   public static List<String> getUserAutoSaveFiles(Principal principal,
+                                                   Collection<String> ownRuntimeIds)
+   {
       List<String> autoSaveFiles = new ArrayList<>();
       String userName = getUserName(principal);
       List<String> list = getAutoSavedFiles(principal, false);
       String ipAddress = getIPAddress(principal);
       String ipString = Tool.replaceAll(ipAddress, ":", "_") + "~";
-      Set<String> live = getLiveAutoSaveFiles(principal);
+      Set<String> live = getLiveAutoSaveFiles(principal, ownRuntimeIds);
 
       if(list != null) {
          for(String file : list) {
@@ -207,15 +222,15 @@ public final class AutoSaveUtils {
     * file must still be offered for restore.
     * <p>
     * A runtime sheet only counts as live while its tab is still sending heartbeats (see
-    * {@link SheetBaseline#LIVE_WINDOW}). The heartbeat timeout of the runtime sheet itself is
-    * minutes long, so a sheet that is merely waiting for it, such as the one left behind by a
-    * reload of the requesting tab, must not hide its own auto save file from the restore prompt.
+    * {@link SheetBaseline#LIVE_WINDOW}), which drops the sheets left behind by a crashed tab. A
+    * reloaded tab is different: its old sheets keep beating for a few seconds, so the tab says
+    * which sheets are its own and those never hide their auto save file from its restore prompt.
     * <p>
     * When the files are recycled (the user declined the restore) the requesting tab has registered
     * itself, so a sheet that is still beating is kept even after a reload. That only leaves a
     * file for the next restore prompt; it never destroys one.
     */
-   private static Set<String> getLiveAutoSaveFiles(Principal user) {
+   private static Set<String> getLiveAutoSaveFiles(Principal user, Collection<String> ownRuntimeIds) {
       Set<String> names = new HashSet<>();
 
       try {
@@ -231,7 +246,7 @@ public final class AutoSaveUtils {
          }
 
          names.addAll(liveAutoSaveNames(
-            WorksheetEngine.getWorksheetService().getRuntimeSheets(user)));
+            WorksheetEngine.getWorksheetService().getRuntimeSheets(user), ownRuntimeIds));
       }
       catch(Exception ex) {
          // no spring context or engine, treat every auto save file as a leftover
@@ -243,14 +258,16 @@ public final class AutoSaveUtils {
 
    /**
     * Gets the auto save file names of the editable runtime sheets that are still open in a live
-    * composer tab: not a viewer or preview sheet, not timed out, and with a recent heartbeat.
+    * composer tab: not a viewer or preview sheet, not timed out, with a recent heartbeat, and not
+    * one of the sheets of the requesting tab itself.
     */
-   static Set<String> liveAutoSaveNames(RuntimeSheet[] sheets) {
+   static Set<String> liveAutoSaveNames(RuntimeSheet[] sheets, Collection<String> ownRuntimeIds) {
       Set<String> names = new HashSet<>();
 
       for(RuntimeSheet rs : sheets) {
          if(rs == null || rs.isRuntime() || rs.isPreview() || rs.isTimeout() ||
-            !rs.isBeating(SheetBaseline.LIVE_WINDOW) || rs.getEntry() == null)
+            !rs.isBeating(SheetBaseline.LIVE_WINDOW) || rs.getEntry() == null ||
+            ownRuntimeIds != null && ownRuntimeIds.contains(rs.getID()))
          {
             continue;
          }
@@ -266,7 +283,7 @@ public final class AutoSaveUtils {
       List<String> list = getAutoSavedFiles(user, false);
       String ipAddress = getIPAddress(user);
       String ipString = Tool.replaceAll(ipAddress, ":", "_") + "~";
-      Set<String> live = getLiveAutoSaveFiles(user);
+      Set<String> live = getLiveAutoSaveFiles(user, Collections.emptySet());
 
       if(list != null) {
          for(String file : list) {

@@ -15,7 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { HttpClient } from "@angular/common/http";
+import { HttpClient, HttpParams } from "@angular/common/http";
 import { inject } from "@angular/core";
 import { ActivatedRouteSnapshot, ResolveFn, Router, RouterStateSnapshot } from "@angular/router";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
@@ -23,6 +23,7 @@ import { Observable, throwError } from "rxjs";
 import { catchError, map } from "rxjs/operators";
 import { ComponentTool } from "../../common/util/component-tool";
 import { SetPrincipalCommand } from "../../vsobjects/command/set-principal-command";
+import { readOwnedSheets } from "./owned-sheets";
 
 const NO_PERMISSION_ERROR = "_#(js:composer.authorization.permissionDenied)";
 
@@ -31,7 +32,11 @@ export const composerResolver: ResolveFn<SetPrincipalCommand> = (route: Activate
    const modalService = inject(NgbModal);
    const router = inject(Router);
 
-   return http.get<SetPrincipalCommand>("../api/viewsheet/get-principal").pipe(
+   // the sheets this tab had open before a reload are its own, not those of another window
+   let params = new HttpParams();
+   readOwnedSheets().forEach(id => params = params.append("ownRuntimeIds", id));
+
+   return http.get<SetPrincipalCommand>("../api/viewsheet/get-principal", {params}).pipe(
       catchError((error) =>  {
          return throwError(error);
       })
