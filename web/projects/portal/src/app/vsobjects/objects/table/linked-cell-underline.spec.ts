@@ -42,28 +42,31 @@ describe("linked table cell underline (#84549)", () => {
       expect(block(scss, "\n.linked-cell {")).toContain("text-decoration: underline");
    });
 
-   it("drops the underline at rest only under the modern mark, only on a hover-capable pointer", () => {
+   it("dims the underline to dotted at rest only under the modern mark, only on a hover-capable pointer", () => {
       const media = scss.indexOf("@media (hover: hover) and (pointer: fine) {");
       expect(media).toBeGreaterThan(scss.indexOf("\n.linked-cell {"));
       const rest = block(scss.substring(media), ":host-context(.viz-modern) .linked-cell {");
-      expect(rest).toContain("text-decoration: none");
+      expect(rest).toContain("text-decoration: underline dotted");
+      expect(rest).toContain("color-mix(in srgb, currentColor 70%, transparent)");
    });
 
-   it("shows the underline on hover and focus, in the text colour", () => {
+   it("shows the full solid underline on hover and focus, in the text colour", () => {
       const rule = block(scss, ".table-cell-relative-container:hover .linked-cell");
       expect(rule).toContain(".table-cell-relative-container:focus-within .linked-cell");
-      expect(rule).toContain("text-decoration: underline");
-      expect(rule).not.toMatch(/text-decoration-color|rgba?\(|#[0-9a-f]{3,6}/i);
+      expect(rule).toContain("text-decoration: underline;");
+      expect(rule).toContain("text-decoration-color: currentColor");
+      expect(rule).not.toMatch(/rgba?\(|#[0-9a-f]{3,6}/i);
    });
 
    it("quiets the cell's own td.hyperlink the same way, shared by table, crosstab and freehand table", () => {
       const media = baseScss.indexOf("@media (hover: hover) and (pointer: fine) {");
       expect(media).toBeGreaterThanOrEqual(0);
       const rest = block(baseScss.substring(media), ":host-context(.viz-modern) .table-cell.hyperlink {");
-      expect(rest).toContain("text-decoration: none");
+      expect(rest).toContain("text-decoration: underline dotted");
       const cue = block(baseScss.substring(media), ":host-context(.viz-modern) .table-cell.hyperlink:hover");
       expect(cue).toContain(".table-cell.hyperlink:focus-within");
-      expect(cue).toContain("text-decoration: underline");
+      expect(cue).toContain("text-decoration: underline;");
+      expect(cue).toContain("text-decoration-color: currentColor");
 
       for(const file of ["vs-table.component.ts", "vs-crosstab.component.ts",
          "vs-calctable.component.ts"])
