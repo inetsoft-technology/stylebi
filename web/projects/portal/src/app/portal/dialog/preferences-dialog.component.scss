@@ -39,18 +39,21 @@
 }
 
 // The locked field's label at text contrast: over the modern label rule (0,5,4) and the disabled-label rules
-// ((0,2,1) light classic, (0,2,1) dark) by weight: (0,7,1) with the attributes.
+// (light classic (0,2,1); dark _shell-dark.scss:436-437, (0,3,1) and (0,2,1)) by weight: (0,7,1) with the attributes.
 .shell-appearance .form-floating > .shell-appearance-locked ~ label {
    color: var(--inet-text-color);
 }
 
 // Classic (body:not(.viz-shell)) draws the label on the top edge with a chip of the dialog colour, which on the
 // filled field would notch the fill. The chip keeps the dialog colour above the edge and takes the fill from the
-// edge down (the edge's top sits at 58% of the chip at 1x and 2x), so it only parts the edge, as the Email
-// field's chip does. Modern draws no chip (content: none). (0,7,2) over the chip rule (0,2,2).
+// edge down, so it only parts the edge, as the Email field's chip does. The edge's top is $form-floating-label-y
+// (.5rem) below the chip's top on screen: the label's margin-top (-$form-floating-label-y), its translateY(-.5rem)
+// and the chip's inset ($form-floating-label-y) under the label's scale(.85) (_bootstrap-override.scss:196, :202),
+// so .5rem / .85 in the chip's own coordinates, whatever the label's font size. Modern draws no chip
+// (content: none). (0,7,2) over the chip rule (0,2,2).
 .shell-appearance .form-floating > .shell-appearance-locked ~ label::after {
-   background: linear-gradient(to bottom, var(--inet-float-label-bg-color) 58%,
-      var(--inet-shell-border-default) 58%);
+   background: linear-gradient(to bottom, var(--inet-float-label-bg-color) calc(.5rem / .85),
+      var(--inet-shell-border-default) 0);
 }
 
 // The reload line: full text colour, its height kept at rest so OK does not move when it appears.
