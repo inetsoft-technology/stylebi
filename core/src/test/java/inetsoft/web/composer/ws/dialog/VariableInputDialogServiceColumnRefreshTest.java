@@ -25,16 +25,19 @@ import inetsoft.uql.schema.UserVariable;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+import java.util.*;
+
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 /**
  * The columns of a table with variables are loaded when a worksheet is opened only if the table
- * has no saved columns; otherwise the load is left until after the worksheet is shown.
+ * has no saved columns; otherwise the load is left until after the worksheet is shown, and the
+ * check then queries only those tables.
  */
 @Tag("core")
 class VariableInputDialogServiceColumnRefreshTest {
-   private static TabularTableAssembly table(boolean variables, String... columns) {
+   private static TabularTableAssembly table(String name, boolean variables, String... columns) {
       TabularTableAssembly assembly = mock(TabularTableAssembly.class);
       ColumnSelection selection = new ColumnSelection();
 
@@ -42,35 +45,135 @@ class VariableInputDialogServiceColumnRefreshTest {
          selection.addAttribute(new ColumnRef(new AttributeRef(null, column)));
       }
 
+      when(assembly.getName()).thenReturn(name);
       when(assembly.getColumnSelection()).thenReturn(selection);
       when(assembly.getAllVariables()).thenReturn(
          variables ? new UserVariable[] { new UserVariable("site") } : new UserVariable[0]);
       return assembly;
    }
 
-   @Test
-   void savedColumnsAreNotLoadedOnFirstOpen() {
-      assertTrue(VariableInputDialogService.isColumnRefreshDeferred(table(true, "a", "b"), true));
+   private static TabularTableAssembly table(boolean variables, String... columns) {
+      return table("t", variables, columns);
+   }
+
+   private static void addColumn(TabularTableAssembly table, String name) {
+      table.getColumnSelection().addAttribute(new ColumnRef(new AttributeRef(null, name)));
    }
 
    @Test
-   void tableWithoutSavedColumnsStillLoadsOnFirstOpen() {
-      assertFalse(VariableInputDialogService.isColumnRefreshDeferred(table(true), true));
+   void savedColumnsAreNotLoadedOnFirstOpen() throws Exception {
+      TabularTableAssembly saved = table("saved", true, "a", "b");
+      List<String> loaded = new ArrayList<>();
+      Set<String> deferred = new LinkedHashSet<>();
+
+      VariableInputDialogService.loadOrDefer(saved, true, t -> loaded.add(t.getName()), deferred);
+
+      assertTrue(loaded.isEmpty());
+      assertEquals(Set.of("saved"), deferred);
    }
 
    @Test
-   void laterParameterChangesAlwaysLoad() {
-      assertFalse(VariableInputDialogService.isColumnRefreshDeferred(table(true, "a", "b"), false));
+   void tableWithoutSavedColumnsStillLoadsOnFirstOpen() throws Exception {
+      TabularTableAssembly empty = table("empty", true);
+      List<String> loaded = new ArrayList<>();
+      Set<String> deferred = new LinkedHashSet<>();
+
+      VariableInputDialogService.loadOrDefer(empty, true, t -> loaded.add(t.getName()), deferred);
+
+      assertEquals(List.of("empty"), loaded);
+      assertTrue(deferred.isEmpty());
    }
 
    @Test
-   void tableWithoutVariablesIsNotAffected() {
-      assertFalse(VariableInputDialogService.isColumnRefreshDeferred(table(false, "a"), true));
+   void laterParameterChangesAlwaysLoad() throws Exception {
+      TabularTableAssembly saved = table("saved", true, "a", "b");
+      List<String> loaded = new ArrayList<>();
+      Set<String> deferred = new LinkedHashSet<>();
+
+      VariableInputDialogService.loadOrDefer(saved, false, t -> loaded.add(t.getName()), deferred);
+
+      assertEquals(List.of("saved"), loaded);
+      assertTrue(deferred.isEmpty());
    }
 
    @Test
-   void columnNamesFollowTheSelection() {
-      assertEquals(java.util.List.of("a", "b"),
-                   VariableInputDialogService.columnNames(table(true, "a", "b")));
+   void tableWithoutVariablesIsLoadedAsBefore() throws Exception {
+      TabularTableAssembly plain = table("plain", false, "a");
+      List<String> loaded = new ArrayList<>();
+      Set<String> deferred = new LinkedHashSet<>();
+
+      VariableInputDialogService.loadOrDefer(plain, true, t -> loaded.add(t.getName()), deferred);
+
+      assertEquals(List.of("plain"), loaded);
+      assertTrue(deferred.isEmpty());
+   }
+
+   @Test
+   void checkReportsOnlyTablesWhoseColumnsChanged() {
+      TabularTableAssembly same = table("same", true, "a");
+      TabularTableAssembly grows = table("grows", true, "a");
+      List<TabularTableAssembly> changed = new ArrayList<>();
+
+      List<String> unchecked = VariableInputDialogService.checkSavedColumns(
+         List.of(same, grows), t -> { if(t == grows) addColumn(t, "b"); }, () -> 0L, 1000L,
+         changed);
+
+      assertTrue(unchecked.isEmpty());
+      assertEquals(List.of(grows), changed);
+   }
+
+   @Test
+   void checkDetectsATypeChange() {
+      TabularTableAssembly typed = table("typed", true, "a");
+      List<TabularTableAssembly> changed = new ArrayList<>();
+
+      VariableInputDialogService.checkSavedColumns(
+         List.of(typed), t -> ((ColumnRef) t.getColumnSelection().getAttribute(0))
+            .setDataType("integer"), () -> 0L, 1000L, changed);
+
+      assertEquals(List.of(typed), changed);
+   }
+
+   @Test
+   void failedTableKeepsItsColumnsAndTheCheckContinues() {
+      TabularTableAssembly bad = table("bad", true, "a");
+      TabularTableAssembly good = table("good", true, "a");
+      List<TabularTableAssembly> changed = new ArrayList<>();
+
+      List<String> unchecked = VariableInputDialogService.checkSavedColumns(
+         List.of(bad, good), t -> {
+            if(t == bad) {
+               throw new RuntimeException("source down");
+            }
+
+            addColumn(t, "b");
+         }, () -> 0L, 1000L, changed);
+
+      assertTrue(unchecked.isEmpty());
+      assertEquals(List.of(good), changed);
+   }
+
+   @Test
+   void checkStopsAtTheTimeLimitAndNamesTheTablesLeft() {
+      TabularTableAssembly t1 = table("t1", true, "a");
+      TabularTableAssembly t2 = table("t2", true, "a");
+      TabularTableAssembly t3 = table("t3", true, "a");
+      long[] now = { 0L };
+      List<String> loaded = new ArrayList<>();
+
+      List<String> unchecked = VariableInputDialogService.checkSavedColumns(
+         List.of(t1, t2, t3), t -> { loaded.add(t.getName()); now[0] += 600L; }, () -> now[0],
+         1000L, new ArrayList<>());
+
+      // t1 ends at 600, t2 starts within the limit and ends at 1200, so t3 is not checked
+      assertEquals(List.of("t1", "t2"), loaded);
+      assertEquals(List.of("t3"), unchecked);
+   }
+
+   @Test
+   void signatureFollowsTheSelection() {
+      assertEquals(2, VariableInputDialogService.columnSignature(table(true, "a", "b")).size());
+      assertNotEquals(VariableInputDialogService.columnSignature(table(true, "a")),
+                      VariableInputDialogService.columnSignature(table(true, "b")));
    }
 }

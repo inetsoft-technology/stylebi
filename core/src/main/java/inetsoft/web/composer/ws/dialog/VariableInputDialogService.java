@@ -23,25 +23,32 @@ import inetsoft.cluster.*;
 import inetsoft.report.composition.*;
 import inetsoft.report.composition.event.AssetEventUtil;
 import inetsoft.report.composition.execution.AssetQuerySandbox;
+import inetsoft.sree.SreeEnv;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.VariableTable;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.WSExecution;
+import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.service.DataSourceRegistry;
+import inetsoft.util.Catalog;
 import inetsoft.util.CoreTool;
 import inetsoft.web.composer.ws.WorksheetControllerService;
 import inetsoft.web.composer.ws.assembly.VariableAssemblyModelInfo;
 import inetsoft.web.composer.ws.assembly.WorksheetEventUtil;
 import inetsoft.web.composer.ws.command.WSCollectVariablesCommand;
 import inetsoft.web.composer.ws.event.WSCollectVariablesOverEvent;
+import inetsoft.web.viewsheet.command.MessageCommand;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import java.security.Principal;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.function.LongSupplier;
 
 @Service
 @ClusterProxy
@@ -124,6 +131,7 @@ public class VariableInputDialogService extends WorksheetControllerService {
       }
 
       box.reset();
+      Set<String> deferred = new LinkedHashSet<>();
 
       for(Assembly assembly : assemblies) {
          AssetEventUtil.refreshTableLastModified(ws, assembly.getName(), true);
@@ -134,10 +142,9 @@ public class VariableInputDialogService extends WorksheetControllerService {
          // the last one was done. A table without saved columns still loads them here. The
          // saved columns of the other tables are checked against the source right after the
          // worksheet is shown, see refreshSavedColumns.
-         if(assembly instanceof TabularTableAssembly &&
-            !isColumnRefreshDeferred((TabularTableAssembly) assembly, event.initial()))
-         {
-            refreshTabularColumnSelection((TabularTableAssembly) assembly, box);
+         if(assembly instanceof TabularTableAssembly) {
+            loadOrDefer((TabularTableAssembly) assembly, event.initial(),
+                        table -> refreshTabularColumnSelection(table, box), deferred);
          }
 
          WorksheetEventUtil.loadTableData(rws, assembly.getName(), false, false);
@@ -157,6 +164,8 @@ public class VariableInputDialogService extends WorksheetControllerService {
       WorksheetEventUtil.refreshDateRange(ws);
 
       if(event.initial()) {
+         // the tables to check after the worksheet is shown; the ones loaded above are current
+         rws.setProperty(PENDING_COLUMN_CHECK, deferred);
          WorksheetEventUtil.refreshWorksheet(
             rws, engine, false, false, commandDispatcher, principal);
       }
@@ -177,22 +186,93 @@ public class VariableInputDialogService extends WorksheetControllerService {
       return columns != null && !columns.isEmpty();
    }
 
-   static List<String> columnNames(TabularTableAssembly assembly) {
-      List<String> names = new ArrayList<>();
-      ColumnSelection columns = assembly.getColumnSelection();
-
-      for(int i = 0; columns != null && i < columns.getAttributeCount(); i++) {
-         names.add(columns.getAttribute(i).getName());
+   /**
+    * Load the columns of a table now, or record it in <tt>deferred</tt> to be checked after the
+    * worksheet is shown (see {@link #isColumnRefreshDeferred}).
+    */
+   static void loadOrDefer(TabularTableAssembly assembly, boolean initial, ColumnLoader loader,
+                           Set<String> deferred) throws Exception
+   {
+      if(isColumnRefreshDeferred(assembly, initial)) {
+         deferred.add(assembly.getName());
       }
-
-      return names;
+      else {
+         loader.load(assembly);
+      }
    }
 
    /**
-    * Load the columns of the tables whose load was left out when the worksheet was opened, and
-    * update a table whose columns changed. It runs after the worksheet is shown, so a slow or
-    * failing source does not hold up opening it. A table that fails keeps its saved columns, and
-    * the tables after the time limit are not checked.
+    * The name, data type and alias of each column of a table, used to tell whether the columns
+    * changed.
+    */
+   static List<String> columnSignature(TabularTableAssembly assembly) {
+      List<String> signature = new ArrayList<>();
+      ColumnSelection columns = assembly.getColumnSelection();
+
+      for(int i = 0; columns != null && i < columns.getAttributeCount(); i++) {
+         DataRef ref = columns.getAttribute(i);
+         String type = ref.getDataType();
+         String alias = ref instanceof ColumnRef ? ((ColumnRef) ref).getAlias() : null;
+         signature.add(ref.getName() + "|" + type + "|" + (alias == null ? "" : alias));
+      }
+
+      return signature;
+   }
+
+   /**
+    * Load the columns of the given tables, one after another, until the time limit.
+    * @param changed receives the tables whose columns changed.
+    * @return the names of the tables that were not checked because of the time limit.
+    */
+   static List<String> checkSavedColumns(List<TabularTableAssembly> tables, ColumnLoader loader,
+                                         LongSupplier clock, long limit,
+                                         List<TabularTableAssembly> changed)
+   {
+      long deadline = clock.getAsLong() + limit;
+      List<String> unchecked = new ArrayList<>();
+
+      for(TabularTableAssembly table : tables) {
+         if(!unchecked.isEmpty() || clock.getAsLong() > deadline) {
+            unchecked.add(table.getName());
+            continue;
+         }
+
+         List<String> before = columnSignature(table);
+
+         try {
+            loader.load(table);
+         }
+         catch(Exception ex) {
+            LOG.warn("Failed to load the columns of '{}', the saved columns are used",
+                     table.getName(), ex);
+            continue;
+         }
+
+         if(!before.equals(columnSignature(table))) {
+            changed.add(table);
+         }
+      }
+
+      if(!unchecked.isEmpty()) {
+         LOG.warn("Stopped checking the columns of the tables after {} ms, the saved columns " +
+                  "of {} are used as they are", limit, unchecked);
+      }
+
+      return unchecked;
+   }
+
+   @FunctionalInterface
+   interface ColumnLoader {
+      void load(TabularTableAssembly assembly) throws Exception;
+   }
+
+   /**
+    * Check the saved columns of the tables whose load was left out when the worksheet was
+    * opened (the tables the open event loaded are not queried again), and update a table whose
+    * columns changed, with the tables that depend on it. It runs after the worksheet is shown,
+    * so a slow or failing source does not hold up opening it. A table that fails keeps its saved
+    * columns, and the user is told when the time limit left tables unchecked. Edits to the
+    * worksheet wait for the check to finish.
     */
    @ClusterWriteMethod
    @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
@@ -201,48 +281,56 @@ public class VariableInputDialogService extends WorksheetControllerService {
    {
       RuntimeWorksheet rws = getRuntimeWorksheet(runtimeId, principal);
       AssetQuerySandbox box = rws.getAssetQuerySandbox();
-      long deadline = System.currentTimeMillis() + REFRESH_TIME_LIMIT;
-      boolean changed = false;
+      Object pending = rws.getProperty(PENDING_COLUMN_CHECK);
+      rws.setProperty(PENDING_COLUMN_CHECK, null);
+
+      if(!(pending instanceof Set)) {
+         return null;
+      }
+
+      List<TabularTableAssembly> tables = new ArrayList<>();
 
       for(Assembly assembly : rws.getWorksheet().getAssemblies()) {
-         if(!(assembly instanceof TabularTableAssembly tabular) ||
-            !isColumnRefreshDeferred(tabular, true))
+         if(assembly instanceof TabularTableAssembly &&
+            ((Set<?>) pending).contains(assembly.getName()))
          {
-            continue;
-         }
-
-         if(System.currentTimeMillis() > deadline) {
-            LOG.warn("Stopped checking the columns of the tables after {} ms, the saved " +
-                     "columns of '{}' and the tables after it are used as they are",
-                     REFRESH_TIME_LIMIT, tabular.getName());
-            break;
-         }
-
-         List<String> before = columnNames(tabular);
-
-         try {
-            refreshTabularColumnSelection(tabular, box);
-         }
-         catch(Exception ex) {
-            LOG.warn("Failed to load the columns of '{}', the saved columns are used",
-                     tabular.getName(), ex);
-            continue;
-         }
-
-         if(!before.equals(columnNames(tabular))) {
-            changed = true;
-            WorksheetEventUtil.refreshColumnSelection(rws, tabular.getName(), true,
-                                                      commandDispatcher);
-            WorksheetEventUtil.refreshAssembly(
-               rws, tabular.getName(), false, commandDispatcher, principal);
+            tables.add((TabularTableAssembly) assembly);
          }
       }
 
-      if(changed) {
+      List<TabularTableAssembly> changed = new ArrayList<>();
+      List<String> unchecked = checkSavedColumns(
+         tables, table -> refreshTabularColumnSelection(table, box), System::currentTimeMillis,
+         getCheckTimeLimit(), changed);
+
+      for(TabularTableAssembly table : changed) {
+         WorksheetEventUtil.refreshColumnSelection(rws, table.getName(), true, commandDispatcher);
+         WorksheetEventUtil.refreshAssembly(
+            rws, table.getName(), true, commandDispatcher, principal);
+      }
+
+      if(!changed.isEmpty()) {
          WorksheetEventUtil.layout(rws, commandDispatcher);
       }
 
+      if(!unchecked.isEmpty()) {
+         MessageCommand message = new MessageCommand();
+         message.setMessage(Catalog.getCatalog().getString(
+            "common.worksheet.columnsNotChecked", unchecked.size()));
+         message.setType(MessageCommand.Type.INFO);
+         commandDispatcher.sendCommand(message);
+      }
+
       return null;
+   }
+
+   private static long getCheckTimeLimit() {
+      try {
+         return Long.parseLong(SreeEnv.getProperty(CHECK_TIME_LIMIT_PROPERTY, "60000"));
+      }
+      catch(NumberFormatException ex) {
+         return 60000L;
+      }
    }
 
    private void refreshTabularColumnSelection(TabularTableAssembly assembly,
@@ -262,6 +350,7 @@ public class VariableInputDialogService extends WorksheetControllerService {
       }
    }
 
-   private static final long REFRESH_TIME_LIMIT = 60000L;
+   private static final String PENDING_COLUMN_CHECK = "ws.savedColumns.pendingCheck";
+   private static final String CHECK_TIME_LIMIT_PROPERTY = "worksheet.savedColumns.check.limit";
    private static final Logger LOG = LoggerFactory.getLogger(VariableInputDialogService.class);
 }
