@@ -169,7 +169,7 @@ modern legend item gap for the chart's density (`VSChartChromeDefaults.legendIte
   chart with no colour legend. This replaces the earlier call "a chart with no colour legend: the key takes no space"
   (the owner chose this over collapsing like the legend, which costs a second plot build whenever a chart switches
   between entries and none, and over guessing from the binding, which script-made graphs such as 12/14/18 defeat). The
-  dialog says why the key is empty (§4.8). For contrast, the chart's own legend collapses for free because it is sized
+  dialog says why the title's legend is empty (§4.8). For contrast, the chart's own legend collapses for free because it is sized
   inside the plot's layout (`VGraph.layout0`), at the same moment as the plot.
 - Before the first record (first open, after a restart or failover), the key lays out with no entries but at its full
   line height, so the height computed before the plot equals the height after it, and `ViewsheetSandbox.getVGraphPair`
@@ -233,14 +233,14 @@ modern legend item gap for the chart's density (`VSChartChromeDefaults.legendIte
 
 ### 4.8 The dialog
 
-- **"+ Key"** beside + Text, + Symbol and + Badge, disabled when the title has a key (its tooltip says why).
+- **"+ Legend"** beside + Text, + Symbol and + Badge, disabled when the title has a key (its tooltip says why).
   - Nothing selected: a new row at the bottom with one cell at column 1 spanning every column, so the key has the full
     lane and starts at the left (about 42 of 58 survey cards).
   - A row selected: that row's first empty column (the F2 rule); if none, today's fallback.
   - A run or cell selected: as + Badge places a run.
 - **Run pane for a key**: Font, Colour (inherit, tone, fixed; no series), Place in title (column, Start a new line).
   No value, format, driver, highlight, Hide when missing, Shrink when narrow or Space before. A note under it when the
-  chart's plot has no colour legend: "This chart has no colour legend, so the key is empty." (one catalog key).
+  chart's plot has no colour legend: "This chart has no colour legend, so the title's legend is empty." (one catalog key).
 - **Preview** shows the key with the current data (fresh entries, §4.2).
 - **Caps** (D15): the key counts as one run toward a cell's 12; one key per title.
 - **"Hide legend" offer** (D19, s6 Q2, C16): the offer also applies when the title has a key and the colour legend is
@@ -262,7 +262,7 @@ modern legend item gap for the chart's density (`VSChartChromeDefaults.legendIte
 
 ### 4.10 Claude's calls the owner accepted (K5)
 
-Which legend (§4.2), one key per title, + Key placement, the look (title format, muted, swatch follows the font, line
+Which legend (§4.2), one key per title, + Legend placement, the look (title format, muted, swatch follows the font, line
 swatch about two characters wide), entries stay whole, no tooltip on "+N more", the wrap rule beside a key, a chart
 with no colour legend (replaced by H1: the key keeps its line, empty), the "Hide legend" offer, the new XML element on old servers, display only in v1,
 "Legend: A, B, C" spoken, the key out of the flattened text.
@@ -309,7 +309,7 @@ Core (`./mvnw -o test -pl core -Dtest=<Class>`, each new or changed class alone 
 - Plain-title byte checks (Phase 2 handoff §8) plus a rich title without a key: identical XML, model JSON and export
   bytes. `VSChartLegendsHideColorLegendsTest`, the s6 series and D19 tests stay green.
 Web (`npx ng test portal --include=...`; TL with `portal:test-tl --include`, never the full TL suite):
-draft ops (+ Key placement, one-key cap, cell cap counting), the run pane for a key (fields shown and hidden, the note),
+draft ops (+ Legend placement, one-key cap, cell cap counting), the run pane for a key (fields shown and hidden, the note),
 `vs-rich-title` (img per entry with a data URL, labels at server x, more text, aria-hidden), the D19 offer with a key.
 Then the full portal suite.
 
@@ -338,7 +338,7 @@ height hole (owner: H1, §4.4), cell alignment (owner: H2, out), and which legen
   build's first 0.3 em was replaced by owner D1 on 2026-12-18) and the chart's modern legend item gap between
   entries, supplied by the host (§4.3, §4.5).
 - A key gives way before a value run shrinks, not only before a label is cut (§4.5).
-- "+ Key" with nothing selected adds a new bottom row whose cell spans every column (§4.8).
+- "+ Legend" with nothing selected adds a new bottom row whose cell spans every column (§4.8).
 - The swatch SVG is shown as an image (`data:` URL), never inserted as markup (§4.6).
 
 ## 9. Left to the builder

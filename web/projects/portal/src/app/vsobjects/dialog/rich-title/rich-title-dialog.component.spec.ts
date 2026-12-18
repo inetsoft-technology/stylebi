@@ -1103,17 +1103,17 @@ describe("RichTitleDialog", () => {
       draft.runIdMark = 7;
       create(true, draft);
       settle();
-      const add = button("_#(js:+ Key)");
+      const add = button("_#(js:+ Legend)");
       expect(add.disabled).toBe(true);
       // a disabled button gets no pointer events, so its wrapper carries the reason
       expect(add.parentElement.tagName).toBe("SPAN");
-      expect(add.parentElement.title).toBe("_#(js:This title already has a key.)");
+      expect(add.parentElement.title).toBe("_#(js:This title already has a legend.)");
       dialog.selectRun(dialog.draft.cells[0], dialog.draft.cells[0].runs[0]);
       comp.detectChanges();
       expect(button("_#(js:+ Text)").disabled).toBe(false);
-      expect(button("_#(js:+ Key)").disabled).toBe(true);
-      expect(button("_#(js:+ Key)").parentElement.title)
-         .toBe("_#(js:This title already has a key.)");
+      expect(button("_#(js:+ Legend)").disabled).toBe(true);
+      expect(button("_#(js:+ Legend)").parentElement.title)
+         .toBe("_#(js:This title already has a legend.)");
    });
 
    it("keyButtonEnabledWithNothingSelected", () => {
@@ -1121,7 +1121,7 @@ describe("RichTitleDialog", () => {
       settle();
       expect(dialog.selected).toBeNull();
       expect(button("_#(js:+ Text)").disabled).toBe(true);
-      const add = button("_#(js:+ Key)");
+      const add = button("_#(js:+ Legend)");
       expect(add.disabled).toBe(false);
       expect(add.parentElement.hasAttribute("title")).toBe(false);
       add.click();
@@ -1133,7 +1133,7 @@ describe("RichTitleDialog", () => {
       expect(sel.cell.col).toBe(0);
       expect(sel.cell.colSpan).toBe(2);
       expect(input.rows.length).toBe(2);
-      expect(button("_#(js:+ Key)").disabled).toBe(true);
+      expect(button("_#(js:+ Legend)").disabled).toBe(true);
       vi.advanceTimersByTime(400);
       const reqs = pending();
       expect(reqs.length).toBe(1);
@@ -1152,32 +1152,32 @@ describe("RichTitleDialog", () => {
 
       create(true, draft);
       settle();
-      expect(button("_#(js:+ Key)").disabled).toBe(true);
-      expect(button("_#(js:+ Key)").parentElement.title)
+      expect(button("_#(js:+ Legend)").disabled).toBe(true);
+      expect(button("_#(js:+ Legend)").parentElement.title)
          .toBe("_#(js:A title can have at most 6 rows.)");
       dialog.selectRun(dialog.draft.cells[0], dialog.draft.cells[0].runs[0]);
       comp.detectChanges();
-      expect(button("_#(js:+ Key)").disabled).toBe(true);
-      expect(button("_#(js:+ Key)").parentElement.title)
+      expect(button("_#(js:+ Legend)").disabled).toBe(true);
+      expect(button("_#(js:+ Legend)").parentElement.title)
          .toBe("_#(js:A cell can have at most 12 runs.)");
       dialog.selectRow(2);
       comp.detectChanges();
-      expect(button("_#(js:+ Key)").disabled).toBe(false);
-      expect(button("_#(js:+ Key)").parentElement.hasAttribute("title")).toBe(false);
+      expect(button("_#(js:+ Legend)").disabled).toBe(false);
+      expect(button("_#(js:+ Legend)").parentElement.hasAttribute("title")).toBe(false);
    });
 
    it("aKeyHasNoHighlightRegionAndGetsTheEmptyNote", () => {
       create();
       settle();
       document.body.appendChild(comp.nativeElement);
-      button("_#(js:+ Key)").click();
+      button("_#(js:+ Legend)").click();
       comp.detectChanges();
       expect(comp.nativeElement.querySelector("rich-title-run-pane")).not.toBeNull();
       expect(comp.nativeElement.querySelector("rich-title-highlight-pane")).toBeNull();
       expect(comp.nativeElement.querySelector("rich-title-cell-pane")).not.toBeNull();
       expect(document.activeElement)
          .toBe(comp.nativeElement.querySelector("rich-title-run-pane #rich-title-font-mode"));
-      const note = "_#(js:This chart has no colour legend, so the key is empty.)";
+      const note = "_#(js:This chart has no colour legend, so the title's legend is empty.)";
       expect(text()).not.toContain(note);
       settle(previewModel(1, { keyEmpty: true }));
       expect(text()).toContain(note);

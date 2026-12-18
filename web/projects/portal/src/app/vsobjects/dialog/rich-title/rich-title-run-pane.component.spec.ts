@@ -1317,7 +1317,7 @@ describe("RichTitleRunPane", () => {
    });
 
    it("keyEmptyNoteShows", () => {
-      const note = "_#(js:This chart has no colour legend, so the key is empty.)";
+      const note = "_#(js:This chart has no colour legend, so the title's legend is empty.)";
       keyRun();
       expect(comp.nativeElement.textContent).not.toContain(note);
       pane.keyEmpty = true;

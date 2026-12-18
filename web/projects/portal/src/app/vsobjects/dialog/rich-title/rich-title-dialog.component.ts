@@ -389,7 +389,7 @@ export class RichTitleDialog implements OnInit, OnDestroy {
 
    get keyCapMessage(): string {
       if(hasKey(this.draft)) {
-         return "_#(js:This title already has a key.)";
+         return "_#(js:This title already has a legend.)";
       }
 
       if(this.selected) {
