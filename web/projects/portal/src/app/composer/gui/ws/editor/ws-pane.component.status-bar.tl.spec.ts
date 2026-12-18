@@ -57,4 +57,21 @@ describe("WSPaneComponent — status bar", () => {
       expect(el.querySelector("status-bar .move-to-new-window-button")).not.toBeNull();
       expect(el.querySelector("status-bar .close-sheet-button")).not.toBeNull();
    });
+
+   it("should count the console messages of the focused table and open the details pane dialog",
+      async () => {
+         const { comp } = await renderComponent();
+         const focused = vi.spyOn(comp.worksheet, "focusedTable", "get").mockReturnValue(<any> { name: "T1" });
+         comp.consoleMessageMap["T1"] = [{ message: "a", type: "INFO" }, { message: "b", type: "INFO" }];
+         comp.consoleMessageMap["T2"] = [{ message: "c", type: "INFO" }];
+         const open = vi.fn();
+         comp.detailsPane = <any> { openConsoleDialog: open };
+
+         expect(comp.getConsoleCount()).toBe(2);
+         comp.openConsoleDialog();
+         expect(open).toHaveBeenCalled();
+
+         focused.mockReturnValue(null);
+         expect(comp.getConsoleCount()).toBe(0);
+      });
 });

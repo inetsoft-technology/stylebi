@@ -83,3 +83,8 @@ ws-details-pane {
 .status-bar-component {
   height: 100%;
 }
+
+.console-count-badge {
+  color: var(--inet-text-muted-color);
+  background-color: var(--inet-shell-surface-hover);
+}

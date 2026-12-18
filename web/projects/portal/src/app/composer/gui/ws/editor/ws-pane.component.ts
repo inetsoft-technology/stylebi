@@ -227,6 +227,7 @@ export class WSPaneComponent extends CommandProcessor implements OnDestroy, OnIn
 
    /** Notifications */
    @ViewChild("notifications") notifications: NotificationsComponent;
+   @ViewChild("detailsPane") detailsPane: WSDetailsPaneComponent;
 
    /** Column source selection */
    selectingColumnSource = false;
@@ -259,6 +260,16 @@ export class WSPaneComponent extends CommandProcessor implements OnDestroy, OnIn
       }
 
       return this._status;
+   }
+
+   /** The number of console messages of the table in the details pane. */
+   getConsoleCount(): number {
+      const name = this.worksheet?.focusedTable?.name;
+      return (name && this.consoleMessageMap[name]?.length) || 0;
+   }
+
+   openConsoleDialog(): void {
+      this.detailsPane?.openConsoleDialog();
    }
 
    /** Only a saved worksheet can be moved to another window. */
