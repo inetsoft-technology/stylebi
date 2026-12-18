@@ -1324,9 +1324,20 @@ export class VSTable extends BaseTable<VSTableModel> implements OnInit, OnDestro
       }
    }
 
-   /** aria-sort is only valid on a header role. */
-   sortHeaderRole(cell: BaseTableCellModel): string {
-      return this.headerAriaSort(cell) ? "columnheader" : null;
+   /**
+    * Modern look only (#84551): a cell of the table is a column header (header rows), a row
+    * header (header columns) or a data cell.
+    */
+   cellRole(cell: BaseTableCellModel): string {
+      if(!this.a11yControls) {
+         return null;
+      }
+
+      if(cell.row < (this.model.headerRowCount || 0)) {
+         return "columnheader";
+      }
+
+      return cell.col < (this.model.headerColCount || 0) ? "rowheader" : "cell";
    }
 
    /** A multi-column sort exposes the position of this column in the order. */

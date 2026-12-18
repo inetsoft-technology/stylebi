@@ -1380,7 +1380,11 @@ export class VSCrosstab extends BaseTable<VSCrosstabModel> implements OnInit, On
          "rowheader" : "columnheader";
    }
 
-   sortDimensionEnable(cell: BaseTableCellModel): boolean {
+   protected summaryText(rows: number, cols: number): string {
+      return this.formatSummary("_#(js:Crosstab, {0}, {1})", rows, cols);
+   }
+
+      sortDimensionEnable(cell: BaseTableCellModel): boolean {
       return this.sortEnable(cell) &&
          (this.model.sortOnHeader || (!this.isAggregate(cell.field) && this.model.sortDimension));
    }

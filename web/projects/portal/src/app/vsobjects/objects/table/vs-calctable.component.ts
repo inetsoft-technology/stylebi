@@ -114,6 +114,10 @@ export class VSCalcTable extends BaseTable<VSCalcTableModel> implements OnDestro
    @ViewChild("leftBottomDiv") leftBottomDiv: ElementRef;
    rightBorderMin: number = 0;
 
+   protected summaryText(rows: number, cols: number): string {
+      return this.formatSummary("_#(js:Freehand table, {0}, {1})", rows, cols);
+   }
+
    get colResize(): ElementRef {
       return this.colResize0;
    }
