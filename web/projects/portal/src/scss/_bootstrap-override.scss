@@ -944,6 +944,38 @@ a:not([href]) {
 
     .viz-shell .modal-footer:has(> apply-button):has(> .spacer) > button:first-of-type {
       margin-right: auto;
+
+// Add/Edit Target dialog (Line, Band and Statistics tabs), modern look (#84561): a field's error is one
+// line that hangs in the 16px gap under the field, so it never pushes the rows below it down. The element
+// is always present (an empty live region), so its text is announced when it appears. --end right-aligns
+// it for the Alpha field, whose message is wider than its column.
+.viz-shell .target-field {
+  position: relative;
+
+  > .target-field-msg {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    z-index: 1;
+    margin-top: 1px;
+    max-width: 100%;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 15px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--inet-dark-danger-text-color, var(--inet-danger-color));
+
+    &:empty {
+      display: none;
+    }
+
+    &.target-field-msg--end {
+      left: auto;
+      right: 0;
+      max-width: none;
+      overflow: visible;
     }
   }
 }

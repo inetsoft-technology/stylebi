@@ -52,6 +52,7 @@ export class NumberStepperComponent implements ControlValueAccessor, OnDestroy {
    @Input() ariaLabel: string = null;
    @Input() inputmode: "numeric" | "decimal" = "numeric";
    @Input() invalid: boolean = false;
+   @Input() ariaDescribedby: string = null;
    @Input()
    set disabled(value: boolean) {
       this.explicitlyDisabled = value;

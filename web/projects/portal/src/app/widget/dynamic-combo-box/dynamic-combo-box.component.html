@@ -57,10 +57,13 @@
           [class.custom-select]="!editable && values && values.length > 0"
           [class.disabled]="disable"
           [readonly]="!editable" [disabled]="disable" [attr.title]="tooltip"
+          [attr.aria-invalid]="invalid ? 'true' : null"
+          [attr.aria-describedby]="ariaDescribedby"
           [attr.aria-labelledby]="ariaLabelledby">
       }
       @if (mode == ValueMode.NUMBER) {
         <input class="form-control"
+          [class.is-invalid]="invalid"
           [class.disabled]="disable"
           [placeholder]="promptString" #numberInput
           type='number' [ngModel]="value" (change)="onChanged($event)"
@@ -68,6 +71,8 @@
           dropdownPlacement="bottom"
           (ngModelChange)="onValueTyping.emit($event)"
           [readonly]="!editable" [disabled]="disable" [attr.title]="value"
+          [attr.aria-invalid]="invalid ? 'true' : null"
+          [attr.aria-describedby]="ariaDescribedby"
           [attr.aria-labelledby]="ariaLabelledby">
       }
       <ng-template #valueDropdownMenu>

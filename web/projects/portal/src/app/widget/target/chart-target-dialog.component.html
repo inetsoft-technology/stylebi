@@ -57,9 +57,13 @@
 }
 <div class="modal-footer">
   @if (vizShell) {
+    @if (reasonMessage) {
+      <span class="dialog-footer-reason" id="target-dialog-reason" aria-live="polite">{{reasonMessage}}</span>
+    }
     <button type="button" class="btn btn-default" data-dismiss="modal"
     (click)="cancelChanges()">_#(Cancel)</button>
     <button type="submit" class="btn btn-primary" [disabled]="!isValid()"
+    [attr.aria-describedby]="reasonMessage ? 'target-dialog-reason' : null"
     (click)="saveChanges()">_#(OK)</button>
   } @else {
     <button type="submit" class="btn btn-primary" [disabled]="!isValid()"

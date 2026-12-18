@@ -76,6 +76,7 @@ export class DynamicComboBox implements OnInit, OnChanges, OnDestroy {
    @Input() label: string;
    // id of the visible label that names the value field
    @Input() ariaLabelledby: string = null;
+   @Input() ariaDescribedby: string = null;
    @Input() isCondition: boolean = false;
    @Input() enableFormulaLabel: boolean = false;
    @Input() asTree: boolean = false;

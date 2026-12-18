@@ -30,9 +30,11 @@
       </div>
     </div>
     <div class="row shell-form-row--field">
-      <div class="col form-floating" data-test="targetLineValue" [ngClass]="{'has-error' : !model.value}">
+      <div class="col form-floating target-field" data-test="targetLineValue"
+           [ngClass]="{'has-error' : vizShell ? valueError : !model.value}" (focusout)="valueTouched = true">
         @if (!isDateField()) {
           <value-input-field [value]="model.value" [hideDcombox]="hideDcombox"
+            [invalid]="vizShell && valueError" [ariaDescribedby]="vizShell && valueError ? 'target-value-msg' : null"
             [variables]="variables" [formulaSupported]="isFormulaSupported()"
             (valueChange)="onValueChange($event)" [vsId]="vsId"
             (enableFormulaLabelOnValueInput)="enableFromFormulaLabel($event)">
@@ -40,19 +42,33 @@
         }
         @if (isDateField()) {
           <date-input-field #dateField [value]="model.value"
+            [invalid]="vizShell && valueError" [ariaDescribedby]="vizShell && valueError ? 'target-value-msg' : null"
             [vsId]="vsId" [timeField]="isTimeField()" [todaySupported]="isGantt()"
             [variables]="variables" [formulaSupported]="isFormulaSupported()"
             [hideDcombox]="hideDcombox" (valueChange)="onValueChange($event)">
           </date-input-field>
         }
         <label>_#(Value)</label>
-        @if (!model.value && isDateField()) {
-          <div class="shell-alert shell-alert--danger mb-0">
-          _#(designer.chartProp.specifyTargetVal)</div>
-        }
-        @if (!model.value && !isDateField()) {
-          <div class="shell-alert shell-alert--danger mb-0">
-          _#(common.invalidNumber)</div>
+        @if (vizShell) {
+          <!-- Modern look: one line in the field's own row, announced; empty until the field is touched. -->
+          <div id="target-value-msg" class="target-field-msg" aria-live="polite">
+            @if (valueError) {
+              @if (isDateField()) {
+                _#(designer.chartProp.specifyTargetVal)
+              } @else {
+                _#(common.invalidNumber)
+              }
+            }
+          </div>
+        } @else {
+          @if (!model.value && isDateField()) {
+            <div class="shell-alert shell-alert--danger mb-0">
+            _#(designer.chartProp.specifyTargetVal)</div>
+          }
+          @if (!model.value && !isDateField()) {
+            <div class="shell-alert shell-alert--danger mb-0">
+            _#(common.invalidNumber)</div>
+          }
         }
       </div>
       <div class="col-auto ps-0">
@@ -104,17 +120,26 @@
             <color-editor [framed]="vizShell" class="col fill-below" [(color)]="model.fillBelowColor.color"
               [palette]="fillPalette"
             label="_#(Below)" [enabled]="model.supportFill"></color-editor>
-            <div class="form-floating">
+            <div class="form-floating target-field">
               <alpha-dropdown [(alpha)]="model.alpha" (alphaInvalid)="changeAlphaWarning($event)"
+                [invalid]="vizShell && alphaInvalid"
+                [ariaDescribedby]="vizShell && alphaInvalid ? 'target-alpha-msg' : null"
                 [disabled]="!alphaEnabled">
             </alpha-dropdown>
             <label>_#(Alpha)</label>
+            @if (vizShell) {
+              <div id="target-alpha-msg" class="target-field-msg target-field-msg--end" aria-live="polite">
+                @if (alphaInvalid) {
+                  _#(viewer.flash.format.invalidTransparencyError)
+                }
+              </div>
+            }
           </div>
         </div>
       </fieldset>
     </div>
   </div>
-  @if (alphaInvalid) {
+  @if (alphaInvalid && !vizShell) {
     <div class="col shell-alert shell-alert--danger">
       _#(viewer.flash.format.invalidTransparencyError)
     </div>

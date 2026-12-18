@@ -23,6 +23,7 @@ import { FormsModule, ReactiveFormsModule } from "@angular/forms";
 import { By } from "@angular/platform-browser";
 import { NgbModal, NgbModule } from "@ng-bootstrap/ng-bootstrap";
 import { GraphTypes } from "../../common/graph-types";
+import { GuiTool } from "../../common/util/gui-tool";
 import { DropDownTestModule } from "../../common/test/test-module";
 import { ColorComponentEditor } from "../color-picker/color-component-editor.component";
 import { ColorEditorDialog } from "../color-picker/color-editor-dialog.component";
@@ -223,6 +224,46 @@ describe("LinePanel Unit Tests", () => {
       fixture.detectChanges();
       warning = document.querySelector(".shell-alert--danger");
       expect(warning).toBe(null);
+   });
+
+   // #84561 modern look: no error on open, a one-line announced error once Value is touched
+   describe("modern look", () => {
+      beforeEach(() => {
+         vi.spyOn(GuiTool, "isVizShell").mockReturnValue(true);
+      });
+
+      afterEach(() => vi.restoreAllMocks());
+
+      it("shows no error on open and wires it up once Value is touched", () => {
+         fixture.detectChanges();
+         const msg = fixture.nativeElement.querySelector("#target-value-msg") as HTMLElement;
+         expect(msg.getAttribute("aria-live")).toBe("polite");
+         expect(msg.textContent.trim()).toBe("");
+         expect(fixture.nativeElement.querySelector(".shell-alert--danger")).toBeNull();
+         expect(fixture.nativeElement.querySelector("[aria-invalid='true']")).toBeNull();
+
+         linePanel.onValueChange("");
+         fixture.detectChanges();
+         expect(msg.textContent).toContain("_#(common.invalidNumber)");
+         const input = fixture.nativeElement.querySelector("[data-test='targetLineValue'] input");
+         expect(input.getAttribute("aria-invalid")).toBe("true");
+         expect(input.getAttribute("aria-describedby")).toBe("target-value-msg");
+         expect(input.classList).toContain("is-invalid");
+
+         linePanel.onValueChange("11");
+         fixture.detectChanges();
+         expect(msg.textContent.trim()).toBe("");
+         expect(input.getAttribute("aria-invalid")).toBeNull();
+      });
+
+      it("shows the error when focus leaves an empty Value", () => {
+         fixture.detectChanges();
+         fixture.nativeElement.querySelector("[data-test='targetLineValue']")
+            .dispatchEvent(new Event("focusout", {bubbles: true}));
+         fixture.detectChanges();
+         expect(fixture.nativeElement.querySelector("#target-value-msg").textContent)
+            .toContain("_#(common.invalidNumber)");
+      });
    });
 
    //Bug #19596, Bug #19654 alpha should be enable for 3Dbar

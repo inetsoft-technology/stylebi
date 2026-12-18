@@ -34,6 +34,8 @@ export class ValueInputField implements OnInit, OnChanges {
    @Input() formulaSupported: boolean = false;
    @Input() vsId: string = null;
    @Input() hideDcombox: boolean = false;
+   @Input() invalid: boolean = false;
+   @Input() ariaDescribedby: string = null;
    @Output() valueChange: EventEmitter<any> = new EventEmitter<any>();
    @Output() enableFormulaLabelOnValueInput: EventEmitter<boolean> = new EventEmitter<boolean>();
 

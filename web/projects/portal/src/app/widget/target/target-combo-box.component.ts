@@ -44,6 +44,8 @@ export class TargetComboBox {
    @Output() valueChange: EventEmitter<any> = new EventEmitter<any>();
    @Input() values: any[];
    @Input() editable: boolean = false;
+   @Input() invalid: boolean = false;
+   @Input() ariaDescribedby: string = null;
    @Input() promptString: string;
    @Input() grayedOutValues: string[] = [];
    @Input() label: string;

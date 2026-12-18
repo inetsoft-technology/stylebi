@@ -62,6 +62,8 @@ export class LinePanel {
    @Input() chartType: number;
    valueType: ComboMode = ComboMode.VALUE;
    alphaInvalid: boolean = false;
+   // modern look: the Value error waits until the field has been touched
+   valueTouched: boolean = false;
    enableFormulaLabelLinePanel: boolean = false;
    @ViewChild("dateField") dateField: DateInputField;
    fillPalette = DefaultPalette.bgWithTransparent;
@@ -101,8 +103,13 @@ export class LinePanel {
       return this.model.measure && this.model.measure.timeField;
    }
 
+   get valueError(): boolean {
+      return this.valueTouched && !this.model.value;
+   }
+
    onValueChange(nvalue: any) {
       this.model.value = nvalue;
+      this.valueTouched = true;
    }
 
    onLabelChange(label: any) {
