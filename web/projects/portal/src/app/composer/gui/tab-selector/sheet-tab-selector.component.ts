@@ -31,6 +31,10 @@ import { ModelService } from "../../../widget/services/model.service";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { ComposerTabModel } from "../composer-tab-model";
 import { LibraryAsset } from "../../data/library-asset";
+import { FixedDropdownService } from "../../../widget/fixed-dropdown/fixed-dropdown.service";
+import { DropdownOptions } from "../../../widget/fixed-dropdown/dropdown-options";
+import { ActionsContextmenuComponent } from "../../../widget/fixed-dropdown/actions-contextmenu.component";
+import { AssemblyActionGroup } from "../../../common/action/assembly-action-group";
 
 
 /**
@@ -48,7 +52,42 @@ export class SheetTabSelectorComponent {
    @Output() onTabSelected: EventEmitter<ComposerTabModel> = new EventEmitter<ComposerTabModel>();
    @Output() onTabClosed: EventEmitter<ComposerTabModel> = new EventEmitter<ComposerTabModel>();
 
-   constructor(private modelService: ModelService, private modalService: NgbModal) {
+   /** Emitted when the user asks to move the sheet of a tab into a new composer window. */
+   @Output() onTabMoved: EventEmitter<ComposerTabModel> = new EventEmitter<ComposerTabModel>();
+
+   constructor(private modelService: ModelService, private modalService: NgbModal,
+               private dropdownService: FixedDropdownService)
+   {
+   }
+
+   /** Only a saved viewsheet or worksheet can be moved to another window. */
+   canMove(tab: ComposerTabModel): boolean {
+      const sheet = <Sheet> tab?.asset;
+      return (tab?.type === "viewsheet" || tab?.type === "worksheet") && !!sheet &&
+         !sheet.newSheet && !!sheet.id && !(sheet instanceof Viewsheet && sheet.preview);
+   }
+
+   openContextMenu(event: MouseEvent, tab: ComposerTabModel): void {
+      if(!this.canMove(tab)) {
+         return;
+      }
+
+      event.preventDefault();
+      const options: DropdownOptions = {
+         position: {x: event.clientX, y: event.clientY},
+         contextmenu: true,
+      };
+      const contextmenu: ActionsContextmenuComponent =
+         this.dropdownService.open(ActionsContextmenuComponent, options).componentInstance;
+      contextmenu.sourceEvent = event;
+      contextmenu.actions = [new AssemblyActionGroup([{
+         id: () => "composer-tab move-to-new-window",
+         label: () => "_#(js:Move to New Window)",
+         icon: () => "",
+         enabled: () => true,
+         visible: () => true,
+         action: () => this.onTabMoved.emit(tab)
+      }])];
    }
 
    isSelected(tab: ComposerTabModel): boolean {

@@ -54,6 +54,7 @@ import { VSObjectFormatInfoModel } from "../../common/data/vs-object-format-info
 import { UIContextService } from "../../common/services/ui-context.service";
 import { ComponentTool } from "../../common/util/component-tool";
 import { GuiTool } from "../../common/util/gui-tool";
+import { NetTool } from "../../common/util/net-tool";
 import { LocalStorage } from "../../common/util/local-storage.util";
 import { TableStyleUtil } from "../../common/util/table-style-util";
 import { ViewsheetClientService } from "../../common/viewsheet-client";
@@ -1305,6 +1306,43 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
 
       this.clipboardService.sheetClosed(sheet.runtimeId);
       this.uiContextService.sheetClose(sheet.runtimeId);
+   }
+
+   /**
+    * Move a sheet into a new composer window. A viewsheet keeps its runtime sheet, so unsaved
+    * changes go along; a worksheet is opened fresh in the new window, so it has to be saved.
+    */
+   onTabMoved(tab: ComposerTabModel): void {
+      const sheet = <Sheet> tab.asset;
+
+      if(tab.type === "worksheet") {
+         if(sheet.isModified()) {
+            ComponentTool.showMessageDialog(this.modalService, "_#(js:Warning)",
+                                            "_#(js:composer.saveBeforeMove)");
+            return;
+         }
+
+         if(this.openComposerWindow(new HttpParams().set("wsId", sheet.id))) {
+            this.onSheetClosed(sheet, true);
+         }
+      }
+      else if(tab.type === "viewsheet" && sheet.runtimeId) {
+         const params = new HttpParams().set("vsId", sheet.id).set("runtimeId", sheet.runtimeId);
+
+         if(this.openComposerWindow(params)) {
+            // the runtime sheet now belongs to the new window
+            sheet.closeOnServer = false;
+            this.onSheetClosed(sheet, true);
+         }
+      }
+   }
+
+   private openComposerWindow(params: HttpParams): boolean {
+      let url = GuiTool.appendParams("composer", params);
+      url += (url.indexOf("?") < 0 ? "?" : "&") + NetTool.xsrfToken();
+
+      // null when a pop-up blocker stopped the window
+      return window.open(url, "_blank") != null;
    }
 
    onSheetReload(sheet: Sheet, forceClose: boolean = false) {

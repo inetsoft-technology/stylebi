@@ -264,7 +264,8 @@
            <div class="sheet-tab-selector-container" id="sheet-tabs">
              <sheet-tab-selector
                [tabs]="openedTabs" (onTabSelected)="onTabSelected($event)"
-               (onTabClosed)="onTabClosed($event)">
+               (onTabClosed)="onTabClosed($event)"
+               (onTabMoved)="onTabMoved($event)">
              </sheet-tab-selector>
            </div>
          </div>

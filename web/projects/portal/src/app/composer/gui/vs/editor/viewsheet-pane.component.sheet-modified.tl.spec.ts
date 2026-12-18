@@ -92,3 +92,17 @@ describe("VSPane — open in another window", () => {
       expect(mocks.vsClient.sendEvent).toHaveBeenCalledWith("/events/open", expect.anything());
    });
 });
+
+describe("VSPane — sheet moved from another window", () => {
+   it("should attach to its runtime sheet without the autosave and elsewhere checks", async () => {
+      const mocks = makeMocks();
+      const { comp } = await renderComponent(mocks);
+      comp.vs.closeOnServer = false;
+      mocks.modelService.sendModel.mockClear();
+
+      comp.openExistingViewsheet(<any> { entryId: "e1", runtimeViewsheetId: "rt-1" });
+
+      expect(mocks.modelService.sendModel).not.toHaveBeenCalled();
+      expect(mocks.vsClient.sendEvent).toHaveBeenCalledWith("/events/open", expect.anything());
+   });
+});
