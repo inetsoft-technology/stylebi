@@ -19,7 +19,8 @@
   <div
     class="dropdown-pane contextmenu-container"
     [attr.role]="keyboardNav ? 'menu' : null"
-    [class.contextmenu-grouped]="groupDividers">
+    [class.contextmenu-grouped]="groupDividers"
+    [class.contextmenu-focus-ring]="focusRing">
     @for (group of visibleActions; track group; let _first = $first; let i = $index) {
       @if (!_first) {
         <div class="dropdown-divider"></div>

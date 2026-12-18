@@ -43,6 +43,7 @@ import { DropdownOptions } from "../../widget/fixed-dropdown/dropdown-options";
 import { ActionsContextmenuComponent } from "../../widget/fixed-dropdown/actions-contextmenu.component";
 import { AssemblyActionGroup } from "../../common/action/assembly-action-group";
 import { FixedDropdownService } from "../../widget/fixed-dropdown/fixed-dropdown.service";
+import { DropdownRef } from "../../widget/fixed-dropdown/fixed-dropdown-ref";
 import { AssemblyAction } from "../../common/action/assembly-action";
 import { GraphTypes } from "../../common/graph-types";
 
@@ -562,18 +563,29 @@ export namespace VSUtil {
    export function showDropdownMenus(event: MouseEvent, actions: AssemblyActionGroup[],
                                      dropdownService: FixedDropdownService,
                                      inVisibleActions?: string[],
-                                     groupDividers: boolean = false)
+                                     groupDividers: boolean = false,
+                                     keyboardNav: boolean = false)
    {
+      const trigger = keyboardNav ? getMenuTrigger(event) : null;
+      const fromKeyboard = !!trigger && isKeyboardClick(event);
+      // a click from the keyboard has no pointer position (clientX/clientY are 0): the menu opens
+      // under its button instead
+      const anchor = fromKeyboard ? trigger.getBoundingClientRect() : null;
       let options: DropdownOptions = {
          // add 1 to avoid mini-toolbar getting a mouse out on openning ... menu
-         position: {x: event.clientX + 1, y: event.clientY},
+         position: anchor ? {x: anchor.left, y: anchor.bottom + 2} :
+            {x: event.clientX + 1, y: event.clientY},
          contextmenu: true
       };
 
-      let contextmenu: ActionsContextmenuComponent =
-         dropdownService.open(ActionsContextmenuComponent, options).componentInstance;
+      const dropdownRef = dropdownService.open(ActionsContextmenuComponent, options);
+      const contextmenu: ActionsContextmenuComponent = dropdownRef.componentInstance;
       contextmenu.sourceEvent = event;
       contextmenu.groupDividers = groupDividers;
+
+      if(trigger) {
+         operateMenuFromKeyboard(dropdownRef, contextmenu, trigger, fromKeyboard);
+      }
 
       if(inVisibleActions) {
          contextmenu.actionVisible = (action: AssemblyAction) => {
@@ -588,6 +600,46 @@ export namespace VSUtil {
       }
 
       contextmenu.actions = actions;
+   }
+
+   /**
+    * The toolbar button (kebab or "more") that opened a viewer component's menu, or null when the
+    * event did not come from one.
+    */
+   function getMenuTrigger(event: MouseEvent): HTMLElement | null {
+      const target = <Element> event?.target;
+      const button = target?.closest?.("button");
+      return button instanceof HTMLElement ? button : null;
+   }
+
+   /** A click that came from a key press or an assistive technology: no pointer, detail 0. */
+   function isKeyboardClick(event: MouseEvent): boolean {
+      return event.type === "click" && event.detail === 0;
+   }
+
+   /**
+    * Modern viewer menus: the trigger carries aria-expanded while the menu is open, and a menu
+    * opened by a key press (or an assistive technology, a click with no pointer: detail 0) takes
+    * focus, moves with the arrow keys and gives focus back to the trigger. A menu opened with the
+    * mouse keeps its markup and key handling.
+    */
+   function operateMenuFromKeyboard(dropdownRef: DropdownRef,
+                                    contextmenu: ActionsContextmenuComponent,
+                                    trigger: HTMLElement, fromKeyboard: boolean): void
+   {
+      trigger.setAttribute("aria-expanded", "true");
+      dropdownRef.afterClosed.subscribe(() => trigger.setAttribute("aria-expanded", "false"));
+
+      if(!fromKeyboard) {
+         return;
+      }
+
+      contextmenu.keyboardNav = true;
+      contextmenu.focusRing = true;
+      contextmenu.returnFocus = trigger;
+      contextmenu.onClose.subscribe(() => dropdownRef.close());
+      // after the dropdown has been placed
+      dropdownRef.dropdownInstance.onOpen.subscribe(() => contextmenu.focusFirst());
    }
 
    // calendar row height (px) × body rows, matching CalendarVSAssemblyInfo.java

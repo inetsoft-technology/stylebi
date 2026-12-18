@@ -263,11 +263,12 @@ export class VSTable extends BaseTable<VSTableModel> implements OnInit, OnDestro
                this.openCellSizeDialog(this.modalService);
                break;
             case "menu actions":
-               VSUtil.showDropdownMenus(event.event, this.actions.menuActions, this.dropdownService);
+               VSUtil.showDropdownMenus(event.event, this.actions.menuActions, this.dropdownService,
+                  undefined, false, this.model.vizModern);
                break;
             case "more actions":
                VSUtil.showDropdownMenus(event.event, this.actions.getMoreActions(),
-                  this.dropdownService, [], this.model.vizModern);
+                  this.dropdownService, [], this.model.vizModern, this.model.vizModern);
                break;
             case "table show-format-pane":
                this.onOpenFormatPane.emit(this.model);

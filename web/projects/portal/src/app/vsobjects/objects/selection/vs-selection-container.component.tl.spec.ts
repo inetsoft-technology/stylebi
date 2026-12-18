@@ -369,7 +369,8 @@ describe("VSSelectionContainer - actions setter", () => {
          comp.actions = actions as any;
          actions.onAssemblyActionEvent.next({ id: "menu actions", event: "menu-event" });
 
-         expect(dropdownSpy).toHaveBeenCalledWith("menu-event", actions.menuActions, dropdownService);
+         expect(dropdownSpy).toHaveBeenCalledWith("menu-event", actions.menuActions, dropdownService,
+            undefined, false, comp.model.vizModern);
       } finally {
          dropdownSpy.mockRestore();
       }
@@ -420,6 +421,7 @@ describe("VSSelectionContainer - actions setter", () => {
             [{ id: "more-action" }],
             dropdownService,
             undefined,
+            comp.model.vizModern,
             comp.model.vizModern,
          );
       } finally {

@@ -312,11 +312,11 @@ export class VSRangeSlider extends NavigationComponent<VSRangeSliderModel>
                break;
             case "menu actions":
                VSUtil.showDropdownMenus(event.event, this._actions ? this._actions.menuActions : [],
-                  this.dropdownService);
+                  this.dropdownService, undefined, false, this.model.vizModern);
                break;
             case "more actions":
                VSUtil.showDropdownMenus(event.event, this._actions ? this._actions.getMoreActions() : [],
-                  this.dropdownService);
+                  this.dropdownService, undefined, false, this.model.vizModern);
                break;
             }
          });

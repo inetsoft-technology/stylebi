@@ -181,7 +181,8 @@ export class VSCalcTable extends BaseTable<VSCalcTableModel> implements OnDestro
                this.closeMaxMode();
                break;
             case "menu actions":
-               VSUtil.showDropdownMenus(event.event, this.actions.menuActions, this.dropdownService);
+               VSUtil.showDropdownMenus(event.event, this.actions.menuActions, this.dropdownService,
+                  undefined, false, this.model.vizModern);
                break;
             case "table cell size":
                this.openCellSizeDialog(this.modalService);
@@ -191,7 +192,7 @@ export class VSCalcTable extends BaseTable<VSCalcTableModel> implements OnDestro
                break;
             case "more actions":
                VSUtil.showDropdownMenus(event.event, this.actions.getMoreActions(),
-                  this.dropdownService, [], this.model.vizModern);
+                  this.dropdownService, [], this.model.vizModern, this.model.vizModern);
                break;
             }
          });

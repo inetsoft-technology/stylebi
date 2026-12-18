@@ -545,11 +545,11 @@ export class VSChart extends AbstractVSObject<VSChartModel>
                break;
             case "menu actions":
                VSUtil.showDropdownMenus(event.event, this.getMenuActions(),
-                  this.dropdownService, []);
+                  this.dropdownService, [], false, this.model.vizModern);
                break;
             case "more actions":
                VSUtil.showDropdownMenus(event.event, this.getMoreActions(),
-                  this.dropdownService, [], this.model.vizModern);
+                  this.dropdownService, [], this.model.vizModern, this.model.vizModern);
                break;
             default:
                propertiesHandler.handleEvent(event, this.variableValues(this.getAssemblyName()), (<any> this.vsInfo).id);

@@ -29,6 +29,7 @@ import { PopComponentService } from "../data-tip/pop-component.service";
 import { VSDataTipDirective } from "../data-tip/vs-data-tip.directive";
 import { NavigationKeys } from "../navigation-keys";
 import { MiniToolbar } from "./mini-toolbar.component";
+import { ESCAPE_RETURNED_ATTR } from "../../../widget/fixed-dropdown/actions-contextmenu.component";
 import { MiniToolbarService } from "./mini-toolbar.service";
 import { StripGlyphTone } from "./strip-glyph-tone";
 
@@ -318,6 +319,26 @@ describe("MiniToolbar focus indices", () => {
 
       expect(event.stopPropagation).toHaveBeenCalledTimes(1);
       expect(action.action).toHaveBeenCalledWith(event);
+   });
+});
+
+// #84579: the kebab and the "more" button announce the menu they open, for a modern assembly only
+describe("MiniToolbar.isMenuTrigger (#84579)", () => {
+   it("is true for the kebab and the menu button of a modern assembly", () => {
+      const comp = makeToolbar();
+      comp.actions = { getModel: () => ({ vizModern: true }) } as any;
+
+      expect(comp.isMenuTrigger(makeAction("more actions"))).toBe(true);
+      expect(comp.isMenuTrigger(makeAction("menu actions"))).toBe(true);
+      expect(comp.isMenuTrigger(makeAction("chart show-data"))).toBe(false);
+   });
+
+   it("is false for a classic assembly, so its markup stays as on main", () => {
+      const comp = makeToolbar();
+      comp.actions = { getModel: () => ({ vizModern: false }) } as any;
+
+      expect(comp.isMenuTrigger(makeAction("more actions"))).toBe(false);
+      expect(comp.isMenuTrigger(makeAction("menu actions"))).toBe(false);
    });
 });
 
@@ -967,6 +988,26 @@ describe("MiniToolbar.onKeyUp", () => {
 
       comp.onKeyUp();
 
+      expect(hideMiniToolbar).toHaveBeenCalledWith("Chart1", true);
+   });
+
+   // #84579: an Escape in a keyboard-operated menu gives focus back to the button it was opened
+   // from and marks it; the key-up that follows must not dismiss the strip, once
+   it("keeps a strip whose button an Escape in its menu gave focus back to (#84579)", () => {
+      const comp = makeToolbar();
+      const element = makeElement("visible");
+      const hideMiniToolbar = wire(comp, element);
+      const button = element.nativeElement.querySelector(".mini-toolbar-kebab") as HTMLElement;
+      button.setAttribute(ESCAPE_RETURNED_ATTR, "true");
+      button.focus();
+
+      comp.onKeyUp();
+
+      expect(hideMiniToolbar).not.toHaveBeenCalled();
+      expect(button.hasAttribute(ESCAPE_RETURNED_ATTR)).toBe(false);
+
+      // the mark is consumed: the next Escape dismisses the strip as before
+      comp.onKeyUp();
       expect(hideMiniToolbar).toHaveBeenCalledWith("Chart1", true);
    });
 

@@ -71,3 +71,20 @@ span.bare-arrow-right-icon {
 .dropdown-item * {
   pointer-events: none;
 }
+
+// A viewer component menu operated from the keyboard (role="menu" is set only then) on a modern
+// assembly: the focused item, which the fill alone marks at about 1.4:1 on the pane, also gets the
+// solid focus ring (4.5:1 and more on the pane, 3.2:1 on the fill). Inset, so the pane's edge cannot
+// clip it. The class is set by VSUtil.showDropdownMenus from the assembly's own mark, so a classic
+// assembly and every other menu (the axis link menu included) keep the main look.
+.contextmenu-container.contextmenu-focus-ring[role="menu"] .dropdown-item.selected {
+  // the ring tokens exist under .viz-shell only; a modern assembly in an organization with Modern
+  // visualization off has no shell tokens, so it falls back to the primary colour at 2px
+  box-shadow: inset 0 0 0 calc(var(--inet-focus-ring-width, 1px) * 2)
+    var(--inet-focus-ring-color, var(--inet-primary-color));
+
+  @media (forced-colors: active) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
