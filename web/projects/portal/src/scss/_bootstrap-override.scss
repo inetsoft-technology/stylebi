@@ -957,7 +957,7 @@ a:not([href]) {
     top: 100%;
     left: 0;
     z-index: 1;
-    margin-top: 1px;
+    margin-top: 2px;
     max-width: 100%;
     font-size: 12px;
     font-weight: 400;
@@ -978,6 +978,18 @@ a:not([href]) {
       overflow: visible;
     }
   }
+
+  // a .col field sits inside the column padding; start the message at the input's own edge
+  &.col > .target-field-msg:not(.target-field-msg--end) {
+    left: calc(var(--bs-gutter-x, 1.5rem) * .5);
+    max-width: calc(100% - var(--bs-gutter-x, 1.5rem));
+  }
+}
+
+// The row that holds such a field always keeps 24px under it (the 16px default plus 8px), so the message
+// has clear space above the next row's caption and nothing moves when it appears.
+.viz-shell .modal-body .shell-form-row--field:has(.target-field-msg) {
+  margin-bottom: 24px;
 }
 
 // A dialog footer button that uses btn-secondary (Cancel in the Data portal and Schedule dialogs, among

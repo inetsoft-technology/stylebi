@@ -53,11 +53,7 @@
           <!-- Modern look: one line in the field's own row, announced; empty until the field is touched. -->
           <div id="target-value-msg" class="target-field-msg" aria-live="polite">
             @if (valueError) {
-              @if (isDateField()) {
-                _#(designer.chartProp.specifyTargetVal)
-              } @else {
-                _#(common.invalidNumber)
-              }
+              _#(designer.chartProp.specifyTargetVal)
             }
           </div>
         } @else {

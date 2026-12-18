@@ -244,7 +244,7 @@ describe("LinePanel Unit Tests", () => {
 
          linePanel.onValueChange("");
          fixture.detectChanges();
-         expect(msg.textContent).toContain("_#(common.invalidNumber)");
+         expect(msg.textContent).toContain("_#(designer.chartProp.specifyTargetVal)");
          const input = fixture.nativeElement.querySelector("[data-test='targetLineValue'] input");
          expect(input.getAttribute("aria-invalid")).toBe("true");
          expect(input.getAttribute("aria-describedby")).toBe("target-value-msg");
@@ -262,7 +262,7 @@ describe("LinePanel Unit Tests", () => {
             .dispatchEvent(new Event("focusout", {bubbles: true}));
          fixture.detectChanges();
          expect(fixture.nativeElement.querySelector("#target-value-msg").textContent)
-            .toContain("_#(common.invalidNumber)");
+            .toContain("_#(designer.chartProp.specifyTargetVal)");
       });
    });
 
