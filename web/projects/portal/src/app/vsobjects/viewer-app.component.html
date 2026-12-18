@@ -517,6 +517,11 @@
       <div class="p-1 base-font-size status-normal">
         <span class="status-link" (click)="openViewsheetOptionDialog()">_#(Set Scale Options)</span>
       </div>
+      <div class="p-1 ms-3 base-font-size status-normal">
+        <span class="status-link preview-close-link" role="button" tabindex="0"
+              (click)="closeClicked.emit(false)"
+              (keydown.enter)="closeClicked.emit(false)">_#(Close)</span>
+      </div>
     </div>
   </status-bar>
   <vs-loading-display *ngIf="!hideLoadingDisplay && !globalLoadingIndicator && (viewsheetLoading || exporting)"
