@@ -92,6 +92,38 @@
                     style="white-space: pre">{{run.text}}</span>
                 </span>
               }
+              @case ("key") {
+                <span class="rich-title-key" aria-hidden="true">
+                  @for (entry of run.entries; track $index) {
+                    @if (entry.swatch) {
+                      <img class="rich-title-key-swatch" alt=""
+                        [src]="swatchUrl(entry.swatch)"
+                        [style.left.px]="run.x + entry.swatchX"
+                        [style.top.px]="run.top + entry.swatchTop"
+                        [style.width.px]="entry.swatchWidth"
+                        [style.height.px]="entry.swatchHeight">
+                    }
+                    <span class="rich-title-run rich-title-key-label"
+                      [style.left.px]="run.x + entry.textX"
+                      [style.top.px]="run.top"
+                      [style.height.px]="run.height"
+                      [style.--rich-title-font]="run.cssFont"
+                      [style.--rich-title-ascent.px]="run.ascent"
+                      [style.color]="run.color"
+                      style="white-space: pre">{{entry.label}}</span>
+                  }
+                  @if (run.more) {
+                    <span class="rich-title-run rich-title-key-more"
+                      [style.left.px]="run.x + run.moreX"
+                      [style.top.px]="run.top"
+                      [style.height.px]="run.height"
+                      [style.--rich-title-font]="run.cssFont"
+                      [style.--rich-title-ascent.px]="run.ascent"
+                      [style.color]="run.color"
+                      style="white-space: pre">{{run.more}}</span>
+                  }
+                </span>
+              }
               @default {
                 <span class="rich-title-run" aria-hidden="true"
                   [style.left.px]="run.x"

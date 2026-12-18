@@ -16,7 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { NgTemplateOutlet } from "@angular/common";
-import { ChangeDetectionStrategy, Component, Input } from "@angular/core";
+import { ChangeDetectionStrategy, Component, inject, Input } from "@angular/core";
+import { DomSanitizer, SafeUrl } from "@angular/platform-browser";
 import { TooltipDirective } from "../../../widget/tooltip/tooltip.directive";
 import { RichTitleLineModel, RichTitleModel, RichTitleRunModel } from "../../model/rich-title-model";
 import { infoButtonBox } from "./rich-title-info";
@@ -32,6 +33,20 @@ export class VSRichTitle {
    @Input() model: RichTitleModel;
    @Input() spoken: string;
    @Input() interactive = false;
+   private sanitizer = inject(DomSanitizer);
+   private swatchUrls = new Map<string, SafeUrl>();
+
+   swatchUrl(svg: string): SafeUrl {
+      let url = this.swatchUrls.get(svg);
+
+      if(!url) {
+         url = this.sanitizer.bypassSecurityTrustUrl(
+            "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg));
+         this.swatchUrls.set(svg, url);
+      }
+
+      return url;
+   }
 
    infoName(run: RichTitleRunModel): string {
       return run.label ? "_#(js:About) " + run.label : "_#(js:Info)";

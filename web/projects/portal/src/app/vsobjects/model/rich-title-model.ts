@@ -26,11 +26,24 @@ export interface RichTitleRunModel {
    cssFont: string;
    color: string;
    decoration?: string;
-   kind?: "symbol" | "badge";
+   kind?: "symbol" | "badge" | "key";
    path?: string;
    badge?: RichTitleBadgeModel;
    tooltip?: string;
    label?: string;
+   entries?: RichTitleKeyEntryModel[];
+   more?: string;
+   moreX?: number;
+}
+
+export interface RichTitleKeyEntryModel {
+   label: string;
+   textX: number;
+   swatchX: number;
+   swatchTop: number;
+   swatchWidth: number;
+   swatchHeight: number;
+   swatch?: string;
 }
 
 export interface RichTitleBadgeModel {
