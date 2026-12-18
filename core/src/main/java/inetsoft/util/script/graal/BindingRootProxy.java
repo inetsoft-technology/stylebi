@@ -41,6 +41,8 @@ public class BindingRootProxy implements ProxyObject {
    private ScriptScope builtinScope;
    private Map<String, Object> assigned;
    private LocalsSource locals;
+   private Predicate<String> engineGlobals = name -> false;
+   private boolean dynamicLookup;
 
    public BindingRootProxy(ScriptScope global, Supplier<ScriptScope> execScopeSupplier) {
       this(global, execScopeSupplier, null, null);
@@ -66,6 +68,89 @@ public class BindingRootProxy implements ProxyObject {
     */
    public void setBuiltinScope(ScriptScope builtinScope) {
       this.builtinScope = builtinScope;
+   }
+
+   /**
+    * The names the engine itself defines as globals (JS builtins, put() names): the var stores
+    * of a script are never probed for them, see {@link #findInChain}.
+    */
+   public void setEngineGlobals(Predicate<String> engineGlobals) {
+      this.engineGlobals = engineGlobals;
+   }
+
+   /**
+    * The var store of the script executing now, if {@code name} is declared in it and is not
+    * a global the engine defines. A var a script declared lives in the store of its scope, and a
+    * function an earlier script declared (e.g. in the sheet's onInit script) reads it through
+    * the end of the store chain of its own scope (see GraalJavaScriptEngine.installLocals), after
+    * the vars of the scope it was declared in: the dynamic scope Rhino resolved free names in,
+    * where such a var was a property of the executing scope.
+    */
+   private Value dynamicStore(String name) {
+      if(dynamicLookup || locals == null || engineGlobals.test(name)) {
+         return null;
+      }
+
+      dynamicLookup = true;
+
+      try {
+         // the common case first: almost every name a function reads is not a var of the
+         // calling script, so the guards below are skipped
+         if(!(locals.view() instanceof Value store) || !store.hasMember(name)) {
+            return null;
+         }
+
+         // a name that already has a value (a member of the scope chain or of the executing
+         // scope, or a global the declaring script defined, even null, 0, false or '') is the
+         // function's own: the calling script's var must not shadow it. The var of the calling
+         // script only fills in for the hoisted placeholder (a global that is still undefined).
+         if(inChain(name) || hasValuedGlobal(name)) {
+            return null;
+         }
+
+         ScriptScope exec = execScopeSupplier.get();
+         return exec != null && exec.hasMember(name) ? null : store;
+      }
+      finally {
+         dynamicLookup = false;
+      }
+   }
+
+   /** Whether the JS global {@code name} exists and is not undefined (null counts as a value). */
+   private boolean hasValuedGlobal(String name) {
+      if(context == null) {
+         return false;
+      }
+
+      Value bindings = context.getBindings("js");
+
+      if(!bindings.hasMember(name)) {
+         return false;
+      }
+
+      // isNull() is true for both null and undefined; only undefined is a placeholder
+      Value value = bindings.getMember(name);
+      return !value.isNull() || !"undefined".equals(value.toString());
+   }
+
+   public boolean dynamicHas(String name) {
+      return dynamicStore(name) != null;
+   }
+
+   public Object dynamicGet(String name) {
+      Value store = dynamicStore(name);
+      return store == null ? null : store.getMember(name);
+   }
+
+   public boolean dynamicSet(String name, Value value) {
+      Value store = dynamicStore(name);
+
+      if(store == null) {
+         return false;
+      }
+
+      store.putMember(name, value);
+      return true;
    }
 
    /**
