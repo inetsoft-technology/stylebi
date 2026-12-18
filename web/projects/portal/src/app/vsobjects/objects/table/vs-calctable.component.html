@@ -435,6 +435,9 @@
       </table>
     </div>
   </div>
+  @if (showEmptyState) {
+    <div class="table-empty-state" [style.top.px]="emptyStateTop">_#(No Data)</div>
+  }
   <div [style.width.px]="scrollbarWidth" class="horizontal-scrollbar-wrapper-container">
     <div class="horizontal-scroll-wrapper horizontal-scrollbar-offset"
       [style.width.px]="horizontalScrollbarWidth"

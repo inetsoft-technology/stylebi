@@ -116,6 +116,25 @@
   position: absolute;
 }
 
+// Modern look only (the template renders it only for a marked assembly). A quiet line under the
+// header rows of a table, crosstab or freehand table whose result has no data row. It takes no
+// pointer events, so the header cells under and around it keep working.
+.table-empty-state {
+  position: absolute;
+  left: 0;
+  right: 0;
+  padding: 16px 12px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--inet-text-muted-color);
+  pointer-events: none;
+}
+
+:host-context(.viz-dark) .table-empty-state {
+  // the subtle dark text step is 4.1:1 on the dark card, below the 4.5:1 line for text
+  color: var(--inet-viz-text-dark);
+}
+
 .annotation-hidden-container {
   display: none;
   position: absolute;

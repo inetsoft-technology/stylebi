@@ -218,6 +218,21 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
       return this.tableWrapperHeight - this.getHeaderHeight();
    }
 
+   /**
+    * Modern look only: a quiet line under the headers when the viewer has finished loading and the
+    * result holds no data row. Never while a load is pending or running, and never when rows exist.
+    */
+   get showEmptyState(): boolean {
+      return !!this.model && !!this.model.vizModern && this.viewer && !this.isBinding &&
+         this.dataLoaded && this.loading == 0 && !this.loadPending && !this.isLoading &&
+         this.model.rowCount - this.model.headerRowCount <= 0;
+   }
+
+   /** Top of the empty-state line inside the content rect: just under the header rows. */
+   get emptyStateTop(): number {
+      return this.tableWrapperTop + this.getHeaderHeight();
+   }
+
    get tableWrapperTop(): number {
       let top = 0;
 
@@ -284,6 +299,8 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
    // the number of loading commands pending
    private loading: number = 0;
    private loadPending: boolean = false;
+   // true once a load command has been applied, so an empty state is never drawn before the data
+   private dataLoaded: boolean = false;
    private oheight: number = null;
    public displayColWidths: number[] = [];
 
@@ -1157,6 +1174,7 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
       }
 
       this.model.runtimeDataRowCount = command.runtimeDataRowCount;
+      this.dataLoaded = true;
       this.scrollbarWidth = GuiTool.measureScrollbars();
 
       if(this.loadedRows.start == 0) {
