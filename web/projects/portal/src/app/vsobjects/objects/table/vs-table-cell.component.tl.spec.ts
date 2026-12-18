@@ -26,6 +26,7 @@
  */
 
 import { Subject } from "rxjs";
+import { Tool } from "../../../../../../shared/util/tool";
 import { ColumnOptionType } from "../../model/column-option-type";
 import { TableDataPathTypes } from "../../../common/data/table-data-path-types";
 import { VSTableCell, CellType } from "./vs-table-cell.component";
@@ -573,5 +574,95 @@ describe("VSTableCell capsule room (modern look)", () => {
    it("adds nothing without the modern mark, without a drill chip or in a drill-down-less cell", () => {
       expect(drillCell({ vizModern: false }, 100).capsuleRoom).toBeNull();
       expect(drillCell({}, 100, "always", null).capsuleRoom).toBeNull();
+   });
+});
+
+// #84551: keyboard and screen-reader access to the drill chip and to a hyperlinked cell, modern look only
+describe("VSTableCell keyboard access (#84551)", () => {
+   // the server resolves _#(js:...) tokens and turns {0} into %s$0; the test does both by hand
+   beforeEach(() => {
+      vi.spyOn(Tool, "formatCatalogString").mockImplementation(
+         (format: string, args: any[]) => format.replace(/^_#\(js:(.*)\)$/, "$1")
+            .replace(/\{(\d)\}/g, (_m, i) => String(args[Number(i)])));
+   });
+
+   const el = {};
+   const key = () => ({ target: el, currentTarget: el, preventDefault: vi.fn(), stopPropagation: vi.fn() } as any);
+
+   function drill(vizModern: boolean, drillOp: string = "+") {
+      return createComponent({
+         cell: { cellData: "2022", cellLabel: "2022", drillOp },
+         table: { vizModern },
+      }).comp;
+   }
+
+   it("names the chip Expand or Collapse with the cell's value", () => {
+      expect(drill(true, "+").drillLabel).toBe("Expand 2022");
+      expect(drill(true, "-").drillLabel).toBe("Collapse 2022");
+   });
+
+   it("adds no name, role or key handling outside the modern look", () => {
+      const comp = drill(false);
+      const emit = vi.spyOn(comp.drillClicked, "emit");
+      const event = key();
+
+      expect(comp.a11yControls).toBe(false);
+      expect(comp.drillLabel).toBeNull();
+      comp.onDrillKey(event);
+      expect(emit).not.toHaveBeenCalled();
+      expect(event.preventDefault).not.toHaveBeenCalled();
+   });
+
+   it("drills on Enter and Space exactly as the click does, without scrolling the page", () => {
+      const comp = drill(true);
+      const emit = vi.spyOn(comp.drillClicked, "emit");
+      const event = key();
+
+      comp.onDrillKey(event);
+
+      expect(emit).toHaveBeenCalledTimes(1);
+      expect(event.preventDefault).toHaveBeenCalled();
+   });
+
+   function link(vizModern: boolean, viewer: boolean = true) {
+      const t = createComponent({
+         cell: { cellLabel: "Acme", cellData: "Acme", hyperlinks: [{ href: "/detail" } as any] },
+         table: { vizModern },
+         context: { viewer },
+      });
+      t.comp.numLinks = 1;
+      t.comp.isEmbedded = false;
+      t.comp.selected = false;
+      t.comp.editing = false;
+      t.elementRef.nativeElement.getBoundingClientRect =
+         vi.fn(() => ({ left: 10, bottom: 40, right: 100 }));
+      return t.comp;
+   }
+
+   it("makes a hyperlinked cell a named link in the viewer, modern look only", () => {
+      expect(link(true).linkFocusable).toBe(true);
+      expect(link(true).linkLabel).toBe("Acme");
+      expect(link(false).linkFocusable).toBe(false);
+      expect(link(true, false).linkFocusable).toBe(false);
+   });
+
+   it("opens the link on Enter, anchored under the cell", () => {
+      const comp = link(true);
+      const emit = vi.spyOn(comp.onLinkClicked, "emit");
+      const event = key();
+
+      comp.onLinkKey(event);
+
+      expect(event.preventDefault).toHaveBeenCalled();
+      expect(emit).toHaveBeenCalledWith({
+         hyperlinks: comp.cell.hyperlinks, xPos: 10, yPos: 40, numLinks: 1
+      });
+   });
+
+   it("ignores Enter on a cell that is not a focusable link", () => {
+      const comp = link(false);
+      const emit = vi.spyOn(comp.onLinkClicked, "emit");
+      comp.onLinkKey(key());
+      expect(emit).not.toHaveBeenCalled();
    });
 });

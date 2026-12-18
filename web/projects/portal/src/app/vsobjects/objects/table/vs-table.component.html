@@ -179,6 +179,8 @@
                       [cellAnnotations]="model.leftTopAnnotations"
                       [class.selected-table-cell]="isSelected(_cell, true)"
                       [class.hyperlink]="isHyperlink(_cell)"
+                      [attr.role]="sortHeaderRole(_cell)"
+                      [attr.aria-sort]="headerAriaSort(_cell)"
                       [style.min-width.px]="tableCellDisplayWidth(j)"
                       [style.max-width.px]="tableCellDisplayWidth(j)"
                       [style.border-top]="_cell.vsFormatModel.border.top"
@@ -205,8 +207,14 @@
                             [class.sort-ascending-icon]="isSorted(_cell.col, 'asc')"
                             [class.sort-descending-icon]="isSorted(_cell.col, 'desc')"
                             [class.sort-icon]="isSorted(_cell.col, 'none')"
-                            class="sort-button vs-header-cell-button-sort hover-bg-secondary" aria-hidden="true"
+                            class="sort-button vs-header-cell-button-sort hover-bg-secondary"
+                            [attr.aria-hidden]="a11yControls ? null : 'true'"
+                            [attr.role]="a11yControls ? 'button' : null"
+                            [attr.tabindex]="a11yControls ? 0 : null"
+                            [attr.aria-label]="sortButtonLabel(_cell)"
+                            [attr.aria-description]="sortOrderDescription(_cell)"
                             title="_#(viewer.viewsheet.table.sortColumn)"
+                            (keydown)="handleControlKey($event, () => sortColumn($any($event), _cell))"
                             (click)="sortColumn($event, _cell)">
                             @if (displaySortNumber(_cell) > 0) {
                               <label class="sort-number">{{displaySortNumber(_cell)}}</label>

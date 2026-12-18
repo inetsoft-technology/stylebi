@@ -782,6 +782,59 @@ export class VSTableCell implements OnInit, OnChanges, OnDestroy {
       return { rest: narrow ? 2 : full, hover: full };
    }
 
+   /** Modern look only (#84551): the drill chip is a keyboard-reachable, named control. */
+   get a11yControls(): boolean {
+      return !!this.table?.vizModern;
+   }
+
+   /** "Expand <value>" or "Collapse <value>" (a drill-down opens the level below). */
+   get drillLabel(): string {
+      if(!this.a11yControls) {
+         return null;
+      }
+
+      const value = String(this.cell?.cellLabel ?? this.cell?.cellData ?? "").trim();
+      return Tool.formatCatalogString(
+         this.cell.drillOp === "+" ? "_#(js:Expand {0})" : "_#(js:Collapse {0})", [value]);
+   }
+
+   onDrillKey(event: Event): void {
+      if(!this.a11yControls) {
+         return;
+      }
+
+      // the same action as the click; Space must not scroll the page
+      event.preventDefault();
+      this.drillClicked.emit();
+   }
+
+   /** Modern look only (#84551): a hyperlinked cell is a keyboard-reachable link. */
+   get linkFocusable(): boolean {
+      return this.a11yControls && this.isShowLinkedHeader && (this.viewer || this.preview);
+   }
+
+   /** The link's name is the cell's text. */
+   get linkLabel(): string {
+      return String(this.cell?.cellLabel ?? this.cell?.cellData ?? "").trim();
+   }
+
+   /** Enter opens the link as a click does; a multi-link cell shows its menu under the cell. */
+   onLinkKey(event: Event): void {
+      // Enter on a nested control (the drill chip) is that control's, not the link's
+      if(!this.linkFocusable || event.target !== event.currentTarget) {
+         return;
+      }
+
+      event.preventDefault();
+      const rect = this.nativeElement.getBoundingClientRect();
+      this.onLinkClicked.emit({
+         hyperlinks: this.cell.hyperlinks,
+         xPos: rect.left,
+         yPos: rect.bottom,
+         numLinks: this.numLinks
+      });
+   }
+
    get drillVisible(): boolean {
       if(this.cell.cellData == "" && this.table.cubeType != null) {
          return false;

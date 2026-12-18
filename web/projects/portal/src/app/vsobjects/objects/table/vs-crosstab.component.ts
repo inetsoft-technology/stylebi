@@ -1347,6 +1347,39 @@ export class VSCrosstab extends BaseTable<VSCrosstabModel> implements OnInit, On
          this.model.timeSeriesNames.indexOf(cell.field) < 0;
    }
 
+   /**
+    * Modern look only (#84551): the header's sort state for assistive technology. `sortable` is
+    * the template's own condition for drawing this header's sort button (it differs by quadrant).
+    * Null (no attribute) when the header has no sort button, and outside the modern look. A value sort
+    * is exposed as ascending or descending too.
+    */
+   headerAriaSort(cell: BaseTableCellModel, sortable: boolean): string {
+      if(!this.a11yControls || !sortable) {
+         return null;
+      }
+
+      switch(this.model.sortTypeMap[cell.field]) {
+      case XConstants.SORT_ASC:
+      case XConstants.SORT_VALUE_ASC:
+         return "ascending";
+      case XConstants.SORT_DESC:
+      case XConstants.SORT_VALUE_DESC:
+         return "descending";
+      default:
+         return "none";
+      }
+   }
+
+   /** aria-sort is only valid on a header role; a header left of the data is a row header. */
+   sortHeaderRole(cell: BaseTableCellModel, sortable: boolean): string {
+      if(!this.headerAriaSort(cell, sortable)) {
+         return null;
+      }
+
+      return cell.col < this.model.headerColCount && cell.row >= this.model.headerRowCount ?
+         "rowheader" : "columnheader";
+   }
+
    sortDimensionEnable(cell: BaseTableCellModel): boolean {
       return this.sortEnable(cell) &&
          (this.model.sortOnHeader || (!this.isAggregate(cell.field) && this.model.sortDimension));

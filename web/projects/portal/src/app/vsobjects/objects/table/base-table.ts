@@ -228,6 +228,41 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
          this.model.sourceType != -1 && this.emptyResult;
    }
 
+   /**
+    * Modern look only (#84551): the sort and drill capsules are real controls (role=button,
+    * tabindex 0, a name, Enter and Space). Classic, Modern visualization off and unmarked
+    * dashboards keep today's markup, where they are decorative (aria-hidden) and mouse-only.
+    */
+   get a11yControls(): boolean {
+      return !!this.model?.vizModern;
+   }
+
+   /** The header cell's text, for the accessible names of its controls. */
+   headerCellText(cell: BaseTableCellModel): string {
+      const text = cell?.cellLabel ?? cell?.cellData ?? cell?.field ?? "";
+      return String(text).trim();
+   }
+
+   /** "Sort by <column>"; null outside the modern look. */
+   sortButtonLabel(cell: BaseTableCellModel): string {
+      return this.a11yControls ?
+         Tool.formatCatalogString("_#(js:Sort by {0})", [this.headerCellText(cell)]) : null;
+   }
+
+   /**
+    * Keyboard activation of a header control: Enter and Space do exactly what a click does.
+    * Space must not scroll the page.
+    */
+   handleControlKey(event: KeyboardEvent, activate: () => void): void {
+      // Shift or Ctrl plus Enter reaches the multi-column sort, as the modified click does
+      if(!this.a11yControls || event.altKey || event.key !== "Enter" && event.key !== " ") {
+         return;
+      }
+
+      event.preventDefault();
+      activate();
+   }
+
    /** Top of the empty-state line inside the content rect: just under the header rows. */
    get emptyStateTop(): number {
       return this.tableWrapperTop + this.getHeaderHeight();
