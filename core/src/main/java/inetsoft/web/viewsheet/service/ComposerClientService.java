@@ -25,6 +25,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.stereotype.Service;
 
+import java.util.Comparator;
 import java.util.Map;
 
 @Service
@@ -37,6 +38,7 @@ public class ComposerClientService {
    @PostConstruct
    public void init() {
       composerClients = cluster.getReplicatedMap(getClass().getName() + ".sessions");
+      focusTimes = cluster.getReplicatedMap(getClass().getName() + ".focus");
    }
 
    public void removeFromSessionList(StompHeaderAccessor headers) {
@@ -44,14 +46,20 @@ public class ComposerClientService {
 
       if(simpSessionId != null) {
          composerClients.remove(simpSessionId);
+         focusTimes.remove(simpSessionId);
       }
    }
 
+   /**
+    * Gets the composer window of the HTTP session that commands should go to: the one that
+    * was focused last. A window that has just connected counts as focused, so with a single
+    * window, or none focused since, this is the newest one.
+    */
    public String getFirstSimpSessionId(String httpSessionId) {
       return composerClients.entrySet().stream()
          .filter(e -> httpSessionId.equals(e.getValue()))
          .map(Map.Entry::getKey)
-         .findFirst()
+         .max(Comparator.comparingLong(this::getFocusTime))
          .orElse(null);
    }
 
@@ -69,10 +77,27 @@ public class ComposerClientService {
 
    public void setSessionID(String httpSessionId, String simpSessionId) {
       composerClients.put(simpSessionId, httpSessionId);
+      setFocused(simpSessionId);
+   }
+
+   /**
+    * Records that the composer window was just focused by the user.
+    */
+   public void setFocused(String simpSessionId) {
+      if(simpSessionId != null && composerClients.containsKey(simpSessionId)) {
+         focusTimes.put(simpSessionId, System.currentTimeMillis());
+      }
+   }
+
+   private long getFocusTime(String simpSessionId) {
+      Long time = focusTimes.get(simpSessionId);
+      return time == null ? 0L : time;
    }
 
    public static final String COMMANDS_TOPIC = "/composer-client";
    // key = simpSessionId, value = httpSessionId (cluster-wide replicated map)
    private DistributedMap<String, String> composerClients;
+   // key = simpSessionId, value = time the window was last focused
+   private DistributedMap<String, Long> focusTimes;
    private final Cluster cluster;
 }
