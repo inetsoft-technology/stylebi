@@ -90,9 +90,12 @@ group is left out (as for a chart with no colour legend).
 
 ### 4.4 Preview
 
-- The preview request carries the unsaved edits. The preview builds the key's entries from copies of the plot's key
-  frames whose `LegendSpec` carries the edits (`VisualFrame.clone` copies the spec); the cached plot is never changed
-  and no plot is rebuilt. Entries without an edit are built as today.
+- The preview request carries the unsaved edits. The preview builds the key's entries from the plot's own frames, as
+  today, and gives each new legend item of an edited legend a copy of its frame's `LegendSpec` carrying the edits
+  (`LegendItem` paints its symbol from that copy instead of the frame's spec). The items are new for each preview, so
+  the cached plot is never changed and no plot is rebuilt. Entries without an edit are built as today. (Copying the
+  frames instead fails: a legend finds its graph element by frame identity, `Legend.findElement`, and uses it for
+  alpha, item order and a merged legend's colours.)
 - Height (H1, legend design §4.4): the swatch height is 0.75 em x Symbol Size / 12 clamped to the line (D1 b), so
   Symbol Size never changes the title's height. It changes the stand-in width (swatch plus eight "0"), which is a
   setting, not data.
@@ -148,6 +151,8 @@ a multi-style chart and a colour + shape chart, and a dashboard 08 copy with Dot
 - The legends are found from the plot's key frames with Legend Properties' own descriptor lookup (§4.1), not from a
   binding rule, so the pane edits exactly what the swatches are drawn from.
 - The dialog carries the legends it found to the OK, so applying needs no plot.
+- The preview paints an edited legend's swatches through a spec override on its own new legend items (§4.4); the chart
+  engine gains that one hook on `LegendItem`, which changes no drawn output when unset.
 - Both descriptors (design and runtime) are written, as "Hide legend" does.
 - A Dot picked on a key whose legends offer Dot only in part goes only to those; the others keep their shape.
 - On a line-only legend the Symbol Size field still shows (it is the legend's setting); the title's line swatch does
