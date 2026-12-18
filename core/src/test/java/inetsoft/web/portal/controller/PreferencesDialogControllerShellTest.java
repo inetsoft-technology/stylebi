@@ -217,6 +217,27 @@ class PreferencesDialogControllerShellTest {
       assertExpired(response);
    }
 
+   // the organization's own lock wins over the site's, both ways
+   @Test
+   void organizationLockWins() {
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, "false");
+      SreeEnv.setProperty(ORG_LOCK_PROPERTY, "true");
+      PreferencesDialogModel result =
+         post(alice, body("dark"), new MockHttpServletRequest(), new MockHttpServletResponse());
+
+      assertNoAppearanceWrite();
+      assertEquals(Boolean.TRUE, result.getShellDark(), "the locked default");
+
+      SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, "true");
+      SreeEnv.setProperty(ORG_LOCK_PROPERTY, "false");
+      result = post(alice, body("dark"), new MockHttpServletRequest(), new MockHttpServletResponse());
+
+      userEnv.verify(() -> UserEnv.setProperty(alice, ShellDarkMode.USER_PREFERENCE, "dark"));
+      assertEquals(ShellDarkMode.DARK, stored);
+      assertEquals(Boolean.TRUE, result.getShellDark());
+   }
+
    @Test
    void guestCannotWrite() throws Exception {
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");

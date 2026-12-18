@@ -117,7 +117,8 @@ public class PreferencesDialogController {
          model.setShellAppearanceVisible(true);
          model.setShellAppearanceLocked(ShellDarkMode.isLocked(offer.orgId()));
          model.setShellDefaultDark(ShellDarkMode.isDefaultDark(offer.orgId()));
-         model.setShellAppearance(getStoredShellAppearance(principal));
+         String choice = ShellDarkMode.getUserChoice(principal);
+         model.setShellAppearance(choice == null ? SHELL_APPEARANCE_DEFAULT : choice);
       }
 
       return model;
@@ -193,17 +194,6 @@ public class PreferencesDialogController {
          customThemesManager, securityEngine.getSecurityProvider(), orgId);
       return new ShellAppearanceOffer(
          orgId, themed, ShellDarkMode.isAppearanceOffered(principal, orgId, themed));
-   }
-
-   /**
-    * Gets the stored shell appearance: {@code light} or {@code dark} only when exactly that is
-    * stored, otherwise {@code default}.
-    */
-   private static String getStoredShellAppearance(Principal principal) {
-      Object value = UserEnv.getProperty(principal, ShellDarkMode.USER_PREFERENCE);
-      String stored = value == null ? null : value.toString();
-      return ShellDarkMode.LIGHT.equals(stored) || ShellDarkMode.DARK.equals(stored) ?
-         stored : SHELL_APPEARANCE_DEFAULT;
    }
 
    private record ShellAppearanceOffer(String orgId, boolean themed, boolean offered) {

@@ -435,13 +435,19 @@ public final class ShellDarkMode {
     */
    public static boolean isAppearanceOffered(Principal principal, String orgId, boolean themed) {
       return principal != null && !XPrincipal.isAnonymous(principal) && !themed &&
-         (isDefaultDark(orgId) || hasUserChoice(principal));
+         (isDefaultDark(orgId) || getUserChoice(principal) != null);
    }
 
-   // a stored light or dark; any other value is no choice
-   private static boolean hasUserChoice(Principal principal) {
+   /**
+    * Gets the user's stored choice. Any other stored value is no choice.
+    *
+    * @param principal the user, or {@code null}.
+    *
+    * @return {@link #LIGHT} or {@link #DARK} when exactly that is stored, otherwise {@code null}.
+    */
+   public static String getUserChoice(Principal principal) {
       String preference = getUserPreference(principal);
-      return DARK.equals(preference) || LIGHT.equals(preference);
+      return DARK.equals(preference) || LIGHT.equals(preference) ? preference : null;
    }
 
    private static boolean isOrgTrue(String orgId, String property) {

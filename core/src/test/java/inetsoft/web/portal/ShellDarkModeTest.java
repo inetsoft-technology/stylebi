@@ -341,6 +341,22 @@ class ShellDarkModeTest {
       assertFalse(ShellDarkMode.isAppearanceOffered(user, ORG, false));
    }
 
+   // the one reader of the stored choice: exactly light or dark, anything else is none
+   @Test
+   void userChoice() {
+      assertNull(ShellDarkMode.getUserChoice(user), "none");
+      assertNull(ShellDarkMode.getUserChoice(null), "no user");
+      preference(ShellDarkMode.LIGHT);
+      assertEquals(ShellDarkMode.LIGHT, ShellDarkMode.getUserChoice(user));
+      preference(ShellDarkMode.DARK);
+      assertEquals(ShellDarkMode.DARK, ShellDarkMode.getUserChoice(user));
+
+      for(String garbage : new String[] { "DARK", "x", "", " dark" }) {
+         preference(garbage);
+         assertNull(ShellDarkMode.getUserChoice(user), garbage);
+      }
+   }
+
    // ---- explicit organization (login page, no principal on the thread) ----
 
    @Test
