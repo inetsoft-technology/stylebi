@@ -32,6 +32,14 @@ line positions, so they don't change. The dialog maps the fields through the ser
 - Catalog: new strings go into `core/src/main/resources/inetsoft/util/srinter.properties` and the four
   `community-examples/localize/srinter_{en_US,fr_FR,ja_JP,zh_CN}.properties`; keys escape spaces as `\ `, non-ASCII as
   lower-case `\uXXXX`, in alphabetical position like their neighbours.
+- **Named tests are fixed.** The checks this plan names come from the Review Focus and from the blind checklist
+  `E:/Temp/rich-title-p2-followups-2026-12-18/verify-84611.md` (ids E*, C*, X*; it holds the exact grids and values).
+  Never change, delete or weaken an assertion of a named test or of an existing test. If an expected value looks
+  wrong, stop and report it with evidence (the computation, the code line); the controller rules and records it.
+- Shared files with sibling branches (`RichTitleLayout.java`, `rich-title-cell-pane.component.ts`,
+  `rich-title-draft.ts`, `srinter.properties`): before editing one, read
+  `git -C <wt> diff origin/epic-74519...feature-84613 -- <path>` (and `feature-84623`, `feature-84612` for the draft and
+  catalog); don't add a second version of a field or helper a sibling already added.
 
 ## Review Focus
 
@@ -67,6 +75,13 @@ line positions, so they don't change. The dialog maps the fields through the ser
   - `equalsAndHashCodeSeeCellAlignment`: `pattern("B")` with `findCell(t, 0, 1).setAlign(END)` is not equal to the
     base and has a different hash; same for `setVAlign(CENTER)`.
   - `cloneKeepsCellAlignment`: the clone of a cell with both set has both and equals the original.
+  - `everyCellAlignmentCombinationRoundTrips` (E2): all 16 of {Auto, Start, Center, End} × {Auto, Start, Center, End}:
+    `parse(write(t))` equals `t` and `write(parse(write(t)))` equals `write(t)`; also a cell outside the grid (row 5)
+    with both set round-trips (X9).
+  - `cellAlignmentParsesCaseInsensitivelyAndDropsUnknownValues` (E3, X6): `CENTER`, `Center`, `center` load equal;
+    `left`, `middle`, `""` load as Auto and the rewritten XML has no `align`/`vAlign` on that cell.
+  - `theTitleCacheResolvesAgainAfterAnAlignmentChange` (E5): `new ResolvedTitleCache().get(a, ...)` then `get(b, ...)`
+    with `b` = a clone of `a` plus one cell's align CENTER: the supplier runs twice.
 - [ ] **Step 2: Run** `RichTitleXmlTest` — expected: compile failure (no `setAlign` on `TitleCell`).
 - [ ] **Step 3: Implement** the fields, accessors, `equals`/`hashCode` (add both to the existing lists), and in
   `RichTitle` write/parse with the existing `lower(...)` and `parseEnum(..., null)`; `parseEnum(TitleCell.VAlign.class,
@@ -93,9 +108,10 @@ Changes:
 - A private `boolean ownV(Item item)` = `item.cell.getVAlign() != null`.
 - `layoutRows`: skip `ownV` items when collecting `base[]`, when setting the Baseline shift, and in the final row
   Center/End loop. Row sizing is unchanged (an `ownV` item adds `0 + contentH`).
-- `pass`, right after each item's `y`/`height` are set: for an `ownV` item, `shift` = 0 (START),
-  `(item.height - item.contentH) / 2` (CENTER), `item.height - item.contentH` (END) — same integer arithmetic as the row
-  rule, no clamp.
+- `pass`, right after each item's `y`/`height` are set: for an `ownV` item, with `h` = the span's visible height
+  (from `rowY[item.row]` to the bottom of the last spanned row whose height is above 0; equal to `item.height` unless
+  the span ends in empty rows, X13), `shift` = 0 (START), `(h - item.contentH) / 2` (CENTER), `h - item.contentH`
+  (END) — same integer arithmetic as the row rule, no clamp. `item.height` itself stays as today.
 - `wrap`: for an `ownV` item the baseline `shift` is 0; the `other` loop also skips `ownV` cells.
 
 Expected values below use `FakeTextMeasurer` (width = chars × size / 2, height = size + 4, ascent = size), fonts
@@ -132,13 +148,25 @@ F10/F20 = Dialog 10/20, `RichTitleLayout.layout(title, content, width, M)`.
   - `theTitleHeightIgnoresTheLegendEntriesWhenAligned`: (a) FILL START, rows ×2, (0,0) "Title" F20, (1,0) key CENTER;
     (b) FILL START + AUTO END, rows ×2, (0,0) "Title" F20, (1,0) "Sub" F10, (0,1) rowSpan 2 key with vAlign CENTER;
     for each, `getContentHeight()` is equal with 0, 2 and 30 entries at widths 200 and 300.
+  - The blind checklist's layout checks, one test each (or a parameterized loop), with its grids and exact values:
+    E8, E9, E10, E11, E12, E13, E14, E15, E16, E17, E18, E19, E20, E21, E22, E23, E24 (with C17), E25 (with C17), E26,
+    E27, E28, E29, E30 (row heights, content height, every cell's y/height/line count and every line top equal across
+    0/2/30 entries at 120/300/600/2000), X1, X2, X3, X4, X5, X10, X11, X12, X13 (own Center top 4, Bottom 8), X17,
+    X19 with C15, C16, C5 (`ObjectMapper.valueToTree` field names equal with and without alignment), C12 (a fill box
+    covers the whole cell under any own H/V), X22 (dark gives the same geometry). Grids it borrows from
+    `RichTitleLayoutTest` (`kpiGrid`, `hugGrid`) are copied into the new class.
+  - In `RichTitleWrapTest` (it owns `besideQ3`), new tests only: X14, X15, X16.
+  - In `core/src/test/java/inetsoft/report/composition/graph/ChartRichTitleKeyHeightTest.java`, new test only: E31
+    (`titleHeightIsEqualBeforeAndAfterTheRecord` repeated for a key cell with own H Center, and for a key cell with own
+    V Center spanning two rows under a subtitle).
 - [ ] **Step 2: Run** `RichTitleCellAlignTest` — expected: the aligned cases fail (column/row rule still applied).
 - [ ] **Step 3: Implement** the changes listed above.
 - [ ] **Step 4: Run** alone, then with the unchanged suites:
-  `RichTitleCellAlignTest`, then
-  `RichTitleCellAlignTest,RichTitleLayoutTest,RichTitleWrapTest,RichTitleFitTest,RichTitleLeadTest,RichTitleHideTest,RichTitleShortenedTest,RichTitleKeyLayoutTest,RichTitleKeyFitTest,RichTitlePainterTest,RichTitleFootnoteTest`
+  `RichTitleCellAlignTest`, then `ChartRichTitleKeyHeightTest`, then
+  `RichTitleCellAlignTest,RichTitleLayoutTest,RichTitleWrapTest,RichTitleFitTest,RichTitleLeadTest,RichTitleHideTest,RichTitleShortenedTest,RichTitleKeyLayoutTest,RichTitleKeyFitTest,RichTitlePainterTest,RichTitleFootnoteTest,ChartRichTitleKeyHeightTest`
   — expected: all pass.
-- [ ] **Step 5: Commit** `RichTitleLayout.java`, `RichTitleCellAlignTest.java` —
+- [ ] **Step 5: Commit** `RichTitleLayout.java`, `RichTitleCellAlignTest.java`, `RichTitleWrapTest.java`,
+  `ChartRichTitleKeyHeightTest.java` —
   `Feature #84611, L&F: lay out a rich title cell by its own alignment`.
 
 ### Task 3: Server draft
@@ -160,6 +188,10 @@ F10/F20 = Dialog 10/20, `RichTitleLayout.layout(title, content, width, M)`.
   - `aDraftWithoutCellAlignmentConverts`: remove `align`/`vAlign` from every cell of a gallery pattern's JSON tree →
     converts, every cell's `getAlign()`/`getVAlign()` null, equal to the pattern.
   - `anUnknownCellAlignmentIsAuto`: `"align":"LEFT"`, `"vAlign":"BASELINE"` → both null.
+  - `everyCellAlignmentCombinationRoundTripsThroughTheDraft` (E6): the 16 combinations; unset is null in the draft,
+    never `"START"`/`"BASELINE"`.
+  - `theCellJsonKeyIsVAlign` (E7): the JSON of a cell with vAlign CENTER has key `vAlign` and no key `valign`; reading
+    `{"vAlign":"CENTER"}` gives CENTER.
 - [ ] **Step 2: Run** `RichTitleDraftsTest` — expected: fail (fields missing).
 - [ ] **Step 3: Implement**: `fromCell` writes `name()` or null; `toCell` uses `parseEnum(TitleColumn.Align.class,
   c.getAlign(), null)` and `parseEnum(TitleCell.VAlign.class, c.getVAlign(), null)`.
@@ -190,7 +222,8 @@ Pane: after Column span, two `shell-form-row--field` + `form-floating` selects l
 carries its hint as `title`. Labels:
 - `autoAlign` = `` `_#(js:Auto) (${x})` `` with x the cell's column's align word (START `_#(js:richTitle.align.start)`,
   CENTER `_#(js:Center)`, END `_#(js:richTitle.align.end)`); a missing column → Start.
-- `autoVAlign` = `` `_#(js:Auto) (${y})` `` with y = `_#(js:Top)` when `cell.rowSpan > 1`, else the row's vAlign word
+- `autoVAlign` = `` `_#(js:Auto) (${y})` `` with y = `_#(js:Top)` when the span clamped to the grid,
+  `Math.min(cell.rowSpan, draft.rows.length - cell.row)`, is above 1 (X10), else the row's vAlign word
   (BASELINE `_#(js:Baseline)`, START `_#(js:Top)`, CENTER `_#(js:Center)`, END `_#(js:Bottom)`); a missing row →
   Baseline.
 - `alignHint` = `"_#(js:Auto follows the column. A cell spanning columns follows its first column.)"`
@@ -219,9 +252,44 @@ Catalog entries (`Vertical alignment` already exists in all five; add the rest):
   - In `rich-title-draft-ops.spec.ts`, "a cell keeps its alignment through row and column deletes": a cell at (1,1)
     with `align: "END", vAlign: "CENTER"`; `deleteRow(draft, 0)` then `deleteColumn(draft, 0)` → the same object at
     (0,0) still has both.
+  - The blind checklist's dialog checks: E33 (each label's `for` is its select's id; 4 options each), E34 (cell (0,2)
+    → `Auto (_#(js:richTitle.align.end))`; rows START/CENTER/END → Top/Center/Bottom; a cell spanning columns 0-1 →
+    column 0's word), E35 (row span 2 → Top, back to 1 → the row's word; `deleteRow` that drops the span → the row's
+    word; a cell with its own value keeps it through all of these), X10 (a cell in the last row with `rowSpan` 3 →
+    the row's word, not Top), X18 in `rich-title-draft-ops.spec.ts` (moving a centred cell's only run to an empty
+    column leaves the new cell Auto; moving a run into an existing cell keeps that cell's values; `deleteColumn`
+    shifting (0,2) with END to column 1 keeps END), X24 in `rich-title-dialog.component.spec.ts` (with the column editor
+    and a run's Cell pane both shown, every select id in the dialog is unique), X7 (cells made by `draftFromPlain`, by
+    `addText` into an empty grid position and by `addKey` have neither field, and the pane shows Auto for them).
 - [ ] **Step 2: Run** the rich-title folder (Global Constraints) — expected: the new pane tests fail.
 - [ ] **Step 3: Implement** the draft fields, pane getters/setters/hints, template, and the catalog lines.
 - [ ] **Step 4: Run** the rich-title folder and `--include="**/vsobjects/objects/title/*.spec.ts"` — expected: all
   pass; then `npx ng lint portal` — 0 errors.
-- [ ] **Step 5: Commit** the draft, pane, specs and five catalogs —
+- [ ] **Step 5: Commit** the draft, pane, the three specs and five catalogs —
   `Feature #84611, L&F: Horizontal and Vertical alignment in the rich title Cell pane`.
+
+## Review checks (task reviews and the final whole-branch review)
+
+- C4: `git -C <wt> diff origin/epic-74519 -- core/src/test web/projects/portal/src/app/vsobjects` adds tests only; no
+  existing `assert*`/`expect` line changed or removed. A changed expected value of a named test with no ruling in
+  `notes-84611.md` is a finding.
+- C6: `vs-rich-title.component.*` and `RichTitlePainter.java` are not in the diff.
+- C8: no `inetsoft.graph.*` or `inetsoft.report.composition.graph.*` import added under `richtitle/`; `KeyEntries`,
+  `ChartKeyTable`, `LegendsDescriptor`, `LegendGroup`, `VGraph` untouched.
+- C14: `getAlign()`/`getVAlign()` of a `TitleCell` are read only in `RichTitleLayout`, `RichTitle` (XML) and
+  `RichTitleDrafts`.
+- E38: every new `_#(js:...)` literal in the changed `.ts`/`.html` is in all five catalogs.
+
+## Live checks (private server :18391, handoff §6; the controller runs them after the final review)
+
+From design §6 and the blind checklist (values there): E39 (15 c6 rebuilt: legend ink centre within 1 px of the title
+content centre, viewer and PNG/PDF/Excel/PowerPoint/HTML, at 480 and 720 px), E40 (15 c8 rebuilt: legend line centre
+within 1 px of rows 0-1's centre; content height equals Auto's), E32 (the legend doesn't move when the plot's left edge
+moves), E36 (Auto after OK writes no attribute), E37 (a value survives reopen and Chart Properties > OK; the preview
+updates before OK), X8 (Cancel, Esc, the close button, and Chart Properties Cancel save nothing), X23 (undo removes,
+redo restores), X22 (composer and viewer rects equal), X11 (a too-short fixed row clips the same in viewer and PNG),
+C19 (an info symbol in a centred cell: its button sits on the symbol, tooltip on hover and focus), C13 (the hover strip
+unchanged), X5 (CJK, only if a CJK font is in `config/fonts`), C1 and C2 (a classic chart, a plain-title chart and the
+`Rich Title Demo` folder: exported XML has no `richTitle` byte differences after open and save), C3 (5 demo dashboards
+at two widths: `.rich-title-cell`/`.rich-title-line` rects and the model's `richTitle` JSON equal with the base core
+jar and the branch's core jar, swapped in the private Maven repo between two runs).
