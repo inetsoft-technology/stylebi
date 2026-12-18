@@ -415,8 +415,14 @@ public class DataSetService {
          entry.setAlias(Catalog.getCatalog(principal).getString("Worksheet"));
       }
 
+      // a managed folder shows its label, like the data tree does; path and id are unchanged
+      String managedLabel = entry.getScope() == AssetRepository.GLOBAL_SCOPE ?
+         ManagedFolderPolicy.get().getFolderLabel(entry.getPath()) : null;
+      String name = managedLabel != null ? Catalog.getCatalog(principal).getString(managedLabel) :
+         entry.getAlias() == null ? entry.getName() : entry.getAlias();
+
       return WorksheetBrowserInfo.builder()
-         .name(entry.getAlias() == null ? entry.getName() : entry.getAlias())
+         .name(name)
          .path(entry.getPath())
          .type(AssetEntry.Type.FOLDER)
          .scope(entry.getScope())
