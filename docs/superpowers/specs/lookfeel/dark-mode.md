@@ -175,10 +175,18 @@ How it works (Feature #80673):
   (`/app/embed/**`) are the exception: they are shown inside a customer's own page, which shell dark
   must not restyle, so they always render light, as does the login page shown for one, and they
   leave the cookie alone. The login
-  page and the workspace chooser (`/`) use the `inetsoft.shellDark` cookie, which remembers the last
-  mode the portal resolved (HttpOnly, one year, expired when the mode goes light), otherwise the
-  organization default. The cookie is per browser, not per organization: in a multi-tenant server
-  one organization's login page follows the mode another organization last resolved in that browser.
+  page and the workspace chooser (`/`) use the `inetsoft.shellDark` cookie, which remembers only the
+  user's own choice (`dark` or `light`, HttpOnly, one year), written only when the preference
+  decided. Otherwise they read the organization default live, for the organization the host or path
+  names, else the site default, so turning the setting off takes effect at once. On a host that
+  names no organization, the dark decision reads the site key and the theme check the default
+  organization. Old `1` and `0` values are ignored, and expired at the next portal load. Nothing in
+  production writes the preference yet (no UI before PR21), so today no server writes the cookie.
+  The signup, signup detail, restricted and error pages follow the shell. A named user resolves
+  like the portal. An unknown user or the guest resolves like the login page, but only on a
+  top-level navigation the browser declares (`Sec-Fetch-Dest: document`). A custom theme, an embed
+  (including a forward from one) and a framed request render light. These pages never write the
+  cookie.
 - **Dark neutrals:** one block overriding the shell tokens and the Bootstrap values the bridge does
   not cover, from `visualization-palette-swatches.html`: canvas `#1C1B1F`, surface `#252428`, subtle
   `#2D2B30`, border `#49454F`. Component literals take dark-only roles,
@@ -400,8 +408,9 @@ before its rebase onto `ebed3d1230`, and merged the result over PR19's r7 data; 
 data alone and counts 499 / 34 after, which includes the wizard paper's 20 rows / 6 distinct, not
 counted. PR19 fixed the classic viewer toolbar and the classic wizard mini-toolbar in the dark shell;
 classic mini-toolbars in dashboard content keep their light look. The fixed surfaces were
-re-captured at PR19's head. The error page card is PR20's, listed and not counted. The feature
-is still behind `portal.shellDark` and isn't released until PR20-PR22.
+re-captured at PR19's head. The error page card is closed in PR20: the error page takes the class,
+and the card needs no rule (see the list below). The feature is still behind `portal.shellDark` and
+isn't released until PR21-PR22.
 
 - Parity: the viewer renders the same in both shells.
 - Pass exceptions: decision 4 (#81984's grey text on a selected row, 3.91, accepted: decision 4;
@@ -424,18 +433,25 @@ is still behind `portal.shellDark` and isn't released until PR20-PR22.
 - Accepted by PR19a: the drag ghost over a dark-marked dashboard, "accepted: the drag ghost is a
   transient, pointer-following preview whose label meets 4.5:1 (4.61 over white); its edge identifies
   no control or state, and the drop target's outline carries the placement feedback".
+- Closed in PR20, the error page card: the card edge `#454448` on `#1C1B1F` 1.77 and the card fill
+  `#252428` on `#1C1B1F` 1.11, "accepted: the card is a container, not a control; its edge/fill
+  identifies no control or state". The title keeps the body text colour (`#CAC4D0`, 9.05), as in
+  light.
 - Owner-pending: the server's default calendar title colour (a Draft 1 row), the calendar month title
   above: "accepted: product default saved with each dashboard; fixed at the source (Draft 1),
   owner-pending". Also in Draft 1, owner-pending: a dark-marked dashboard keeps the default black text
   and icons (the calendar arrows 1.57, calc table cells 1.53-1.58).
 - Known limit: The viewer's Format panel renders as dashboard content in the dark shell (light panel);
   not in this feature, see feature request #84347.
+- Known limit: On a multi-tenant server reached by a host or path that names no organisation, the
+  login page follows the site default, not the user's organisation.
+- Known limit: The workspace chooser, also for a signed-in user, and the signup and error pages for
+  a visitor who isn't signed in behave the same way.
 - Follow-ups: each PR's Known limits in its body, and the light-only rows of Draft 1 (unfiled).
-- Still owed: PR20, the light error, signup and restricted pages and the stale cookie; PR21, the
-  Preferences Appearance; PR22, the EM control, the lock, the release note and the before-release
-  check.
-- Build order: PR19b, then PR19a. The letters are names, not sequence. PR19a is the last PR of
-  phase 2.
+- Still owed: PR21, the Preferences Appearance; PR22, the EM control, the lock, the release note
+  and the before-release check.
+- Build order: PR19b, then PR19a. The letters are names, not sequence. PR20 (the server pages and
+  the cookie) follows PR19a; PR21 and PR22 remain.
 
 **PR7 palette** (Feature #80673; decisions and reasoning in
 [2026-11-20-shell-palette-pr7-decisions.md](2026-11-20-shell-palette-pr7-decisions.md)):
@@ -515,10 +531,8 @@ with no recorded results found.
 - No user-level UI exists. The server honors `UserEnv` `shellAppearance`, but nothing writes it yet.
   `inetsoft.portal.themeId` is read by the enterprise theme resolver, but nothing in the repository
   sets it, and it selects custom CSS themes rather than dark.
-- The login page and the workspace chooser follow the shell mode. The signup, signup detail,
-  restricted and error pages do not yet: they render light after a dark login.
-- After `portal.shellDark` is turned off, a browser that still has the `inetsoft.shellDark` cookie sees
-  a dark login page and a dark workspace chooser (`/`) until its next portal load clears the cookie.
+- Closed in PR20: the signup, signup detail, restricted and error pages rendering light after a dark
+  login, and the stale cookie that kept the login page and `/` dark after the setting was turned off.
 
 ## Relationship to older docs
 
