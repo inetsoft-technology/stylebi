@@ -37,6 +37,7 @@ export class TargetLabelPane {
    @ViewChild(FixedDropdownDirective) dropdown: FixedDropdownDirective;
    @Output() labelChange: EventEmitter<any> = new EventEmitter<any>();
 
+   open: boolean = false;
    hints: string[] = ["_#(js:designer.chartProp.targetLabelHint)",
                       "{0} " + "_#(js:Target Value)",
                       "{1} " + "_#(js:Target Formula)",
@@ -76,6 +77,8 @@ export class TargetLabelPane {
    }
 
    onLabelChange(isOpen: boolean) {
+      this.open = isOpen;
+
       let valid: boolean = this.labelIsValid(this.label);
 
       if(!isOpen && valid) {

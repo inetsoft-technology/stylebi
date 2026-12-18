@@ -1,0 +1,88 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * Bug #84564: the label edit control of Add/Edit Target is a real, named button that opens the
+ * editor from the keyboard; the editor textarea and Apply are named.
+ */
+
+import { ComponentFixture, TestBed } from "@angular/core/testing";
+import { TargetLabelPane } from "./target-label-pane.component";
+
+const tick = (ms: number = 0) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+describe("TargetLabelPane keyboard and names (Bug #84564)", () => {
+   let fixture: ComponentFixture<TargetLabelPane>;
+   const trigger = (): HTMLButtonElement => fixture.nativeElement.querySelector("button");
+   const isOpen = () => document.body.querySelector(".popup-editor__container") != null;
+
+   beforeEach(async () => {
+      TestBed.configureTestingModule({ imports: [TargetLabelPane] });
+      fixture = TestBed.createComponent(TargetLabelPane);
+      document.body.appendChild(fixture.nativeElement);
+      fixture.detectChanges();
+   });
+
+   afterEach(() => {
+      fixture.destroy();
+      document.body.querySelectorAll("fixed-dropdown").forEach((e) => e.remove());
+   });
+
+   it("#84564-1 the trigger is a named button with aria-haspopup and bound aria-expanded", async () => {
+      const btn = trigger();
+      expect(btn.tagName).toBe("BUTTON");
+      expect(btn.getAttribute("type")).toBe("button");
+      expect(btn.getAttribute("aria-label")).toBeTruthy();
+      expect(btn.getAttribute("aria-haspopup")).toBe("dialog");
+      expect(btn.getAttribute("aria-expanded")).toBe("false");
+      btn.focus();
+      expect(document.activeElement).toBe(btn);
+      btn.click();
+      fixture.detectChanges();
+      await tick(10);
+      fixture.detectChanges();
+      expect(isOpen()).toBe(true);
+      expect(btn.getAttribute("aria-expanded")).toBe("true");
+   });
+
+   it("#84564-2 the textarea and Apply are named", async () => {
+      trigger().click();
+      fixture.detectChanges();
+      await tick(10);
+      fixture.detectChanges();
+      expect(document.body.querySelector("textarea").getAttribute("aria-label")).toBeTruthy();
+      expect(document.body.querySelector(".popup-editor__button")
+         .getAttribute("aria-label")).toBeTruthy();
+   });
+
+   it("#84564-3 Esc closes the editor and focus returns to the button", async () => {
+      const btn = trigger();
+      btn.click();
+      fixture.detectChanges();
+      await tick(10);
+      fixture.detectChanges();
+      (document.activeElement as HTMLElement)?.blur?.();
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      document.dispatchEvent(new KeyboardEvent("keyup", { key: "Escape", bubbles: true }));
+      await tick();
+      fixture.detectChanges();
+      expect(isOpen()).toBe(false);
+      expect(document.activeElement).toBe(btn);
+      expect(btn.getAttribute("aria-expanded")).toBe("false");
+   });
+});
