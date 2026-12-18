@@ -249,8 +249,9 @@ Rules (spec §4.1-4.5):
 @Test void endColumnBreaksBeforeTheTitleIsCut()      // FILL START "Revenue" + AUTO END legend-only Wrap, lane 250:
                                                      //   [Alpha, Beta, Gamma] / [Delta] with Delta at x 104 in the 147 column,
                                                      //   "Revenue" uncut, no more; maxLines 1: Alpha, Beta, "+2 more"
-@Test void theTitleIsCutOnlyAtTheLegendsFloor()      // same title, lanes 120..260: whenever "Revenue" is cut, the key
-                                                     //   shows its floor: one entry on line 1, only "+3 more" on line 2
+@Test void theTitleIsCutOnlyAtTheLegendsFloor()      // same title, lanes 40..260: whenever "Revenue" is cut or dropped,
+                                                     //   the key shows its floor: one entry on line 1, only "+3 more" on
+                                                     //   line 2; premise: some lane below 101 cuts it, none at 101+
 @Test void firstLabelTooLongForLineOne()             // ["North America", "EU", "UK", "JP"], lane 90 (owner P1):
                                                      //   line 1 "North Ameri…" (85), line 2 "EU" then "+2 more"
 @Test void aLaterEntryWiderThanALineGivesWay()       // ["EU", "North America", "UK"], lane 90: line 1 "EU", line 2 "+2 more"
@@ -269,8 +270,8 @@ Rules (spec §4.1-4.5):
                                                      //   START 0/0, CENTER 1/53, END 3/107
 @Test void twoLegendsInOneCellBothTakeTwoLines()     // two KeyRuns in the cell: both runs height 32
 @Test void aLeadRowKeepsTwoLines()                   // RichTitleLayout.layout(t, c, w, M, false, 40, 20), legend in row 0,
-                                                     //   lanes 150..450: content
-                                                     //   height and the lead rows equal for NONE, 2 and 30 entries
+                                                     //   lanes 150..450: getContentHeight() and getLead() equal for NONE,
+                                                     //   2 and 30 entries
 ```
 
   Each assertion reads the `ResolvedRichTitle` (row heights, `ResolvedRun.getHeight()`, `getKeyLines()`, entry tops
