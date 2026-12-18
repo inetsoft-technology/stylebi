@@ -38,6 +38,8 @@ import { NgbModal, NgbTooltip } from "@ng-bootstrap/ng-bootstrap";
 import { Observable, Subscription } from "rxjs";
 import { DownloadService } from "../../../../../../shared/download/download.service";
 import { Tool } from "../../../../../../shared/util/tool";
+import { controlName } from "./table-a11y-names";
+import { rovingFocusIn, rovingKeydown, syncRovingStops } from "./table-roving-focus";
 import { AssemblyActionGroup } from "../../../common/action/assembly-action-group";
 import { FormatInfoModel } from "../../../common/data/format-info-model";
 import { HyperlinkModel } from "../../../common/data/hyperlink-model";
@@ -237,6 +239,25 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
       return !!this.model?.vizModern;
    }
 
+   /** Keeps one Tab stop per kind of control (links, drill chips, sort buttons). */
+   ngAfterViewChecked(): void {
+      if(this.a11yControls) {
+         syncRovingStops(this.tableContainer?.nativeElement);
+      }
+   }
+
+   onRovingKeydown(event: KeyboardEvent): void {
+      if(this.a11yControls) {
+         rovingKeydown(this.tableContainer?.nativeElement, event);
+      }
+   }
+
+   onRovingFocusin(event: FocusEvent): void {
+      if(this.a11yControls) {
+         rovingFocusIn(this.tableContainer?.nativeElement, event.target);
+      }
+   }
+
    /** The header cell's text, for the accessible names of its controls. */
    headerCellText(cell: BaseTableCellModel): string {
       const text = cell?.cellLabel ?? cell?.cellData ?? cell?.field ?? "";
@@ -246,7 +267,8 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
    /** "Sort by <column>"; null outside the modern look. */
    sortButtonLabel(cell: BaseTableCellModel): string {
       return this.a11yControls ?
-         Tool.formatCatalogString("_#(js:Sort by {0})", [this.headerCellText(cell)]) : null;
+         controlName("_#(js:Sort by {0})", "_#(js:Sort by {0}, {1})", this.model, cell,
+                     this.headerCellText(cell)) : null;
    }
 
    /**
@@ -1693,7 +1715,8 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
          let xPos = dropdownItems.xPos;
          let yPos = dropdownItems.yPos;
          this.hyperlinkService.createActionsContextmenu(this.dropdownService,
-            clickDropdownActions, dropdownItems, xPos, yPos, this.isForceTab());
+            clickDropdownActions, dropdownItems, xPos, yPos, this.isForceTab(),
+            dropdownItems.keyboardMenu || null);
       }
    }
 

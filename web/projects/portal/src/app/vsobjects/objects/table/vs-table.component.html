@@ -29,6 +29,8 @@
     VSPopComponent [popComponentName]="getAssemblyName()" [popContainerName]="model.container"
     [popZIndex]="model.objectFormat.zIndex"
     class="table-container vs-object"
+    (keydown)="onRovingKeydown($event)"
+    (focusin)="onRovingFocusin($event)"
     [class.mobile]="mobileDevice"
     [class.at-bottom]="atBottom"
     [class.show-hints]="showHints"
@@ -210,14 +212,15 @@
                             class="sort-button vs-header-cell-button-sort hover-bg-secondary"
                             [attr.aria-hidden]="a11yControls ? null : 'true'"
                             [attr.role]="a11yControls ? 'button' : null"
-                            [attr.tabindex]="a11yControls ? 0 : null"
+                            [attr.data-roving]="a11yControls ? 'sort' : null"
+                            [attr.tabindex]="a11yControls ? -1 : null"
                             [attr.aria-label]="sortButtonLabel(_cell)"
                             [attr.aria-description]="sortOrderDescription(_cell)"
                             title="_#(viewer.viewsheet.table.sortColumn)"
                             (keydown)="handleControlKey($event, () => sortColumn($any($event), _cell))"
                             (click)="sortColumn($event, _cell)">
                             @if (displaySortNumber(_cell) > 0) {
-                              <label class="sort-number">{{displaySortNumber(_cell)}}</label>
+                              <label class="sort-number" [attr.aria-hidden]="a11yControls ? 'true' : null">{{displaySortNumber(_cell)}}</label>
                             }
                           </i>
                         }

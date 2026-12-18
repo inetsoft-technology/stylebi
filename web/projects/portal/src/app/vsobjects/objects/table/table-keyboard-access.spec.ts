@@ -144,7 +144,8 @@ describe("keyboard access markup and styles (#84551)", () => {
       for(const html of [table, crosstab]) {
          expect(html).toContain("[attr.aria-hidden]=\"a11yControls ? null : 'true'\"");
          expect(html).toContain("[attr.role]=\"a11yControls ? 'button' : null\"");
-         expect(html).toContain("[attr.tabindex]=\"a11yControls ? 0 : null\"");
+         expect(html).toContain("[attr.tabindex]=\"a11yControls ? -1 : null\"");
+         expect(html).toContain("[attr.data-roving]=\"a11yControls ? 'sort' : null\"");
          expect(html).not.toContain("aria-hidden=\"true\"");
       }
 
@@ -156,12 +157,14 @@ describe("keyboard access markup and styles (#84551)", () => {
       expect(cell).toContain("[attr.role]=\"a11yControls ? 'button' : null\"");
       expect(cell).toContain("[attr.aria-label]=\"drillLabel\"");
       expect(cell).toContain("[attr.role]=\"linkFocusable ? 'link' : null\"");
-      expect(cell).toContain("[attr.tabindex]=\"linkFocusable ? 0 : null\"");
+      expect(cell).toContain("[attr.tabindex]=\"linkFocusable ? -1 : null\"");
+      expect(cell).toContain("[attr.data-roving]=\"linkFocusable ? 'link' : null\"");
+      expect(cell).toContain("[attr.data-roving]=\"a11yControls ? 'drill' : null\"");
    });
 
    it("shows the capsule on keyboard focus of its cell, not only on hover", () => {
       expect(themeable).toContain(
-         ".viz-modern vs-crosstab td.table-cell:focus-within .table-cell__icons:has(> *) { opacity: 1; }");
+         ".viz-modern vs-crosstab td.table-cell:focus-within .table-cell__icons:has(> *) { opacity: 1; pointer-events: auto; }");
       expect(themeable).toContain(
          ".viz-modern td.table-cell:focus-within i.sort-button.vs-header-cell-button-sort:not(.col-sorted)");
       // a visibility:hidden control cannot take focus
@@ -187,6 +190,6 @@ describe("keyboard access markup and styles (#84551)", () => {
       const rule = themeable.indexOf(".table-cell__drill-icon[role=\"button\"] { display: block; }");
       const media = themeable.indexOf("@media (hover: hover) {", rule);
       expect(rule).toBeGreaterThan(0);
-      expect(themeable.substring(media, media + 200)).toContain("{ opacity: 0; }");
+      expect(themeable.substring(media, media + 200)).toContain("{ opacity: 0; pointer-events: none; }");
    });
 });

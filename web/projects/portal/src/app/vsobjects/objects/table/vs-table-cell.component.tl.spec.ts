@@ -587,7 +587,7 @@ describe("VSTableCell keyboard access (#84551)", () => {
    });
 
    const el = {};
-   const key = () => ({ target: el, currentTarget: el, preventDefault: vi.fn(), stopPropagation: vi.fn() } as any);
+   const key = (k: string = "Enter") => ({ key: k, target: el, currentTarget: el, preventDefault: vi.fn(), stopPropagation: vi.fn() } as any);
 
    function drill(vizModern: boolean, drillOp: string = "+") {
       return createComponent({
@@ -655,8 +655,52 @@ describe("VSTableCell keyboard access (#84551)", () => {
 
       expect(event.preventDefault).toHaveBeenCalled();
       expect(emit).toHaveBeenCalledWith({
-         hyperlinks: comp.cell.hyperlinks, xPos: 10, yPos: 40, numLinks: 1
+         hyperlinks: comp.cell.hyperlinks, xPos: 10, yPos: 40, numLinks: 1,
+         keyboardMenu: { returnFocus: el }
       });
+   });
+
+   it("opens the link on Space too, and not on other keys or with a modifier", () => {
+      const comp = link(true);
+      const emit = vi.spyOn(comp.onLinkClicked, "emit");
+
+      comp.onLinkKey(key(" "));
+      expect(emit).toHaveBeenCalledTimes(1);
+
+      comp.onLinkKey(key("a"));
+      comp.onLinkKey({ ...key(), shiftKey: true } as any);
+      expect(emit).toHaveBeenCalledTimes(1);
+   });
+
+   it("does not run the link when Enter or Space is pressed on the drill chip inside it", () => {
+      const comp = link(true);
+      const emitLink = vi.spyOn(comp.onLinkClicked, "emit");
+      const emitDrill = vi.spyOn(comp.drillClicked, "emit");
+      const chip = {};
+      const link$ = {};
+      // the keydown reaches the link container from the chip: target is the chip, currentTarget the link
+      const bubbled = { ...key(), target: chip, currentTarget: link$ } as any;
+
+      comp.onDrillKey(key());
+      comp.onLinkKey(bubbled);
+      comp.onLinkKey({ ...bubbled, key: " " });
+
+      expect(emitDrill).toHaveBeenCalledTimes(1);
+      expect(emitLink).not.toHaveBeenCalled();
+   });
+
+   it("adds the field or row/column to the name of a crosstab header chip", () => {
+      const row = createComponent({
+         cell: { cellData: "2022", cellLabel: "2022", drillOp: "+", field: "Year", row: 2, col: 0 },
+         table: { vizModern: true, headerRowCount: 1, headerColCount: 1 },
+      }).comp;
+      const col = createComponent({
+         cell: { cellData: "2022", cellLabel: "2022", drillOp: "+", field: "2022", row: 0, col: 3 },
+         table: { vizModern: true, headerRowCount: 1, headerColCount: 1 },
+      }).comp;
+
+      expect(row.drillLabel).toBe("Expand 2022, Year");
+      expect(col.drillLabel).toBe("Expand 2022, column");
    });
 
    it("ignores Enter on a cell that is not a focusable link", () => {
