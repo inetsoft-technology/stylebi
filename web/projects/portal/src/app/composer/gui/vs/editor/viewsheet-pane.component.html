@@ -168,6 +168,14 @@
         <button type="button" class="btn btn-sm btn-default rounded-pill me-1 text-nowrap" (click)="openConsoleDialog()">
           _#(Console) <span class="badge console-count-badge ms-2" [class.console-blink]="newInfoConsoleMessages && hideNotifications">{{consoleMessages ? consoleMessages.length : 0}}</span>
         </button>
+        <button type="button" class="btn btn-sm btn-default rounded-pill me-1 text-nowrap move-to-new-window-button"
+                [disabled]="!canMoveToNewWindow()" (click)="onMoveToNewWindow.emit(vs)">
+          _#(Move to New Window)
+        </button>
+        <button type="button" class="btn btn-sm btn-default rounded-pill me-1 text-nowrap close-sheet-button"
+                (click)="onCloseSheetRequest.emit(vs)">
+          _#(Close)
+        </button>
         @if (layoutToolbarVisible) {
           <form class="shell-inline-form layout-dropdown-group">
             <label class="me-sm-2" for="layoutDropdown">_#(Layout):</label>

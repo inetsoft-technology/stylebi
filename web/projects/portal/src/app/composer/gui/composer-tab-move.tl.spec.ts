@@ -121,3 +121,31 @@ describe("SheetTabSelectorComponent — canMove", () => {
       expect(comp.canMove(new ComposerTabModel("viewsheet", vs))).toBe(false);
    });
 });
+
+describe("ComposerMainComponent — status bar requests", () => {
+   it("should move the sheet of the tab that matches the status bar request", async () => {
+      const { comp } = await renderComponent();
+      const vs = new Viewsheet(null as any);
+      const tab = new ComposerTabModel("viewsheet", vs);
+      comp.openedTabs = [tab];
+      const moved = vi.spyOn(comp, "onTabMoved").mockImplementation(() => {});
+
+      comp.onSheetMoveRequested(vs);
+      comp.onSheetMoveRequested(new Viewsheet(null as any));
+
+      expect(moved).toHaveBeenCalledTimes(1);
+      expect(moved).toHaveBeenCalledWith(tab);
+   });
+
+   it("should close through the tab selector so the usual checks run", async () => {
+      const { comp } = await renderComponent();
+      const vs = new Viewsheet(null as any);
+      const tab = new ComposerTabModel("viewsheet", vs);
+      comp.openedTabs = [tab];
+      comp.tabSelector = <any> { closeTab: vi.fn() };
+
+      comp.onSheetCloseRequested(vs);
+
+      expect(comp.tabSelector.closeTab).toHaveBeenCalledWith(tab);
+   });
+});
