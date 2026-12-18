@@ -289,6 +289,14 @@ public final class VSChartChromeDefaults {
       return ctx.modern && current;
    }
 
+   /**
+    * Resolve whether colour legend swatches are drawn as dots: only a modern chart honours the
+    * descriptor's value.
+    */
+   public static boolean resolveSymbolDot(boolean current, VizContext ctx) {
+      return ctx.modern && current;
+   }
+
    // modern warm-neutral chrome. Warmer/subtler than the legacy GDefaults #EEEEEE, and equal to
    // VSTableStructureDefaults.gridlineColor().
    private static final Color AXIS_LINE = new Color(0x85827A);

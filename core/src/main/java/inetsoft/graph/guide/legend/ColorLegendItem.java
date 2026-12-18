@@ -17,12 +17,14 @@
  */
 package inetsoft.graph.guide.legend;
 
+import inetsoft.graph.LegendSpec;
 import inetsoft.graph.aesthetic.ColorFrame;
 import inetsoft.graph.aesthetic.GShape;
 import inetsoft.graph.aesthetic.VisualFrame;
 import inetsoft.graph.internal.GTool;
 
 import java.awt.*;
+import java.awt.geom.Ellipse2D;
 import java.awt.geom.RectangularShape;
 
 /**
@@ -76,9 +78,10 @@ public class ColorLegendItem extends LegendItem {
          return;
       }
 
-      RectangularShape rect = createSymbolRect(x, y, size, size);
+      LegendSpec spec = frame.getLegendSpec();
+      RectangularShape rect = createSwatch(x, y, size);
 
-      if(frame.getLegendSpec().isSymbolRoundCorners()) {
+      if(spec.isSymbolRoundCorners() || spec.isSymbolDot()) {
          g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
       }
 
@@ -93,6 +96,17 @@ public class ColorLegendItem extends LegendItem {
       }
 
       g2.dispose();
+   }
+
+   /**
+    * Create the swatch shape, a circle for Dot and the symbol rect otherwise.
+    */
+   RectangularShape createSwatch(double x, double y, int size) {
+      if(getVisualFrame().getLegendSpec().isSymbolDot()) {
+         return new Ellipse2D.Double(x, y, size, size);
+      }
+
+      return createSymbolRect(x, y, size, size);
    }
 
    /**

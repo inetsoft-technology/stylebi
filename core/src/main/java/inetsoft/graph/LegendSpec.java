@@ -228,6 +228,14 @@ public class LegendSpec implements Cloneable, Serializable {
       this.symbolRoundCorners = symbolRoundCorners;
    }
 
+   public boolean isSymbolDot() {
+      return symbolDot;
+   }
+
+   public void setSymbolDot(boolean symbolDot) {
+      this.symbolDot = symbolDot;
+   }
+
    /**
     * Whether the title row's own fill is painted once, by the row, and not again by the label.
     */
@@ -446,7 +454,8 @@ public class LegendSpec implements Cloneable, Serializable {
       return visible == that.visible && border == that.border &&
          titleVisible == that.titleVisible && partial == that.partial && topY == that.topY &&
          gap == that.gap && symbolSize == that.symbolSize && roundCorners == that.roundCorners &&
-         symbolRoundCorners == that.symbolRoundCorners && titleFillOnce == that.titleFillOnce &&
+         symbolRoundCorners == that.symbolRoundCorners && symbolDot == that.symbolDot &&
+         titleFillOnce == that.titleFillOnce &&
          Objects.equals(symbolFallbackColor, that.symbolFallbackColor) &&
          Objects.equals(symbolBorderColor, that.symbolBorderColor) &&
          Objects.equals(borderColor, that.borderColor) &&
@@ -462,7 +471,7 @@ public class LegendSpec implements Cloneable, Serializable {
       return Objects.hash(visible, border, borderColor, bg, title, titleVisible, titleSpec,
                           textFrame, textSpec, partial, position, epos, preferredSize, topY, gap,
                           padding, hiddenItems, symbolSize, roundCorners, symbolRoundCorners,
-                          symbolFallbackColor, symbolBorderColor, titleFillOnce);
+                          symbolDot, symbolFallbackColor, symbolBorderColor, titleFillOnce);
    }
 
    private int border = GraphConstants.THIN_LINE;
@@ -484,6 +493,7 @@ public class LegendSpec implements Cloneable, Serializable {
    private int symbolSize = LegendItem.DEFAULT_SYMBOL_SIZE;
    private boolean roundCorners = false;
    private boolean symbolRoundCorners = false;
+   private boolean symbolDot = false;
    private boolean titleFillOnce = false;
    // not part of equals or hashCode
    private boolean authorHidden = false;

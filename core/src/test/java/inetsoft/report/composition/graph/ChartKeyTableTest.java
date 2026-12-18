@@ -346,6 +346,131 @@ class ChartKeyTableTest {
    }
 
    @Test
+   void aDotLegendGivesDotSwatches() {
+      EGraph dot = bar(true, VizMark.MODERN_LIGHT, true);
+      assertTrue(dot.getKeyFrames()[0].getLegendSpec().isSymbolDot());
+      ChartKeyTable table = ChartKeyTable.of(dot, 12);
+      assertFalse(table.entries().isEmpty());
+
+      for(KeyEntry entry : table.entries()) {
+         for(int height : new int[] { 8, 12, 24 }) {
+            assertDots(entry.swatch(), height, entry.label());
+         }
+      }
+
+      // core tests have no SVG support; the painted mask stands for the svg
+      KeySwatch swatch = table.entries().get(0).swatch();
+      assertEquals(8, swatch.height(8));
+      assertEquals(8, swatch.width(8));
+   }
+
+   @Test
+   void aDotKeySwatchMatchesItsLegendItem() {
+      EGraph graph = bar(true, VizMark.MODERN_LIGHT, true);
+      KeySwatch swatch = ChartKeyTable.of(graph, 12).entries().get(0).swatch();
+      LegendItem item = Legend.createLegend(graph.getKeyFrames()[0], graph).getRowItems().get(0);
+      BufferedImage key = swatchImage(swatch, 12);
+      BufferedImage legend = new BufferedImage(key.getWidth(), key.getHeight(),
+                                               BufferedImage.TYPE_INT_ARGB);
+      Graphics2D g = legend.createGraphics();
+
+      try {
+         item.paintKeySymbol(g, 2, 2);
+      }
+      finally {
+         g.dispose();
+      }
+
+      for(int x = 0; x < key.getWidth(); x++) {
+         for(int y = 0; y < key.getHeight(); y++) {
+            assertEquals(alpha(legend, x, y), alpha(key, x, y), 16, "alpha at " + x + "," + y);
+         }
+      }
+
+      assertEquals(legend.getRGB(8, 8), key.getRGB(8, 8));
+   }
+
+   @Test
+   void aDotSwatchFollowsSymbolSize() {
+      KeySwatch at15 = firstSwatch(dotBarAtSymbolSize(15));
+      assertEquals(10, at15.height(8));
+      assertEquals(15, at15.width(15));
+      assertEquals(5, at15.labelGap(3));
+      assertEquals(8, firstSwatch(dotBarAtSymbolSize(12)).height(8));
+      assertEquals(9, firstSwatch(dotBarAtSymbolSize(13)).height(8));
+      KeySwatch at6 = firstSwatch(dotBarAtSymbolSize(6));
+      assertEquals(4, at6.height(8));
+      assertEquals(4, at6.width(4));
+      BufferedImage image = swatchImage(at6, 4);
+      assertTrue(alpha(image, 2, 2) < alpha(image, 4, 4));
+   }
+
+   @Test
+   void anAuthorHiddenDotLegendKeysDots() {
+      EGraph hidden = bar(false, VizMark.MODERN_LIGHT, true);
+      assertEquals(0, hidden.getVisualFrames().length, "premise: no colour legend shows");
+
+      for(KeyEntry entry : ChartKeyTable.of(hidden, 12).entries()) {
+         assertDots(entry.swatch(), 12, entry.label());
+      }
+   }
+
+   @Test
+   void aClassicChartIgnoresDot() {
+      EGraph dot = bar(true, null, true);
+      assertFalse(dot.getKeyFrames()[0].getLegendSpec().isSymbolDot());
+      // core tests have no SVG support; the painted mask stands for the svg
+      assertArrayEquals(
+         swatchImage(firstSwatch(bar(true, null, false)), 8).getRGB(0, 0, 28, 12, null, 0, 28),
+         swatchImage(firstSwatch(dot), 8).getRGB(0, 0, 28, 12, null, 0, 28));
+   }
+
+   @Test
+   void mergedLegendsIgnoreDot() {
+      EGraph plainLine = mergedLine(VizMark.MODERN_LIGHT, false);
+      EGraph dotLine = mergedLine(VizMark.MODERN_LIGHT, true);
+      assertEquals(30, firstSwatch(dotLine).width(12));
+      assertEquals(profile(swatchImage(firstSwatch(plainLine), 8), 8)[2],
+                   profile(swatchImage(firstSwatch(dotLine), 8), 8)[2]);
+
+      EGraph plainShape = mergedShape(VizMark.MODERN_LIGHT, false);
+      EGraph dotShape = mergedShape(VizMark.MODERN_LIGHT, true);
+      assertEquals(12, firstSwatch(dotShape).width(12));
+      BufferedImage plain = swatchImage(firstSwatch(plainShape), 12);
+      BufferedImage dot = swatchImage(firstSwatch(dotShape), 12);
+
+      for(int x = 0; x < plain.getWidth(); x++) {
+         for(int y = 0; y < plain.getHeight(); y++) {
+            assertEquals(plain.getRGB(x, y), dot.getRGB(x, y));
+         }
+      }
+   }
+
+   @Test
+   void multiStyleDotsOnlyItsOwnLegend() {
+      EGraph graph = multiStyle(VizMark.MODERN_LIGHT, true);
+      assertEquals(2, graph.getKeyFrames().length, "premise: two colour legends");
+      Set<String> region = Set.of("A", "B", "C");
+      int dots = 0;
+      int squares = 0;
+
+      for(KeyEntry entry : ChartKeyTable.of(graph, 12).entries()) {
+         BufferedImage image = swatchImage(entry.swatch(), 12);
+
+         if(region.contains(entry.label())) {
+            assertTrue(alpha(image, 2, 2) <= 64, "dot " + entry.label());
+            dots++;
+         }
+         else {
+            assertTrue(alpha(image, 2, 2) > 64, "square " + entry.label());
+            squares++;
+         }
+      }
+
+      assertEquals(3, dots);
+      assertEquals(3, squares);
+   }
+   @Test
    void aColourSwatchScalesWithItsHeight() {
       KeySwatch swatch = ChartKeyTable.of(bar(true), 12).entries().get(0).swatch();
 
@@ -490,21 +615,90 @@ class ChartKeyTableTest {
    }
 
    private static EGraph bar(boolean colorShown) {
-      return chart(GraphTypes.CHART_BAR, ROWS, info -> info.setColorField(color("Region")),
-                   desc -> desc.getLegendsDescriptor().getColorLegendDescriptor()
-                      .setVisible(colorShown));
+      return bar(colorShown, null, false);
    }
+
+   private static EGraph bar(boolean colorShown, VizMark mark, boolean dot) {
+      return chart(GraphTypes.CHART_BAR, mark, ROWS, info -> info.setColorField(color("Region")),
+                   desc -> {
+                      desc.getLegendsDescriptor().getColorLegendDescriptor()
+                         .setVisible(colorShown);
+                      desc.getLegendsDescriptor().getColorLegendDescriptor().setSymbolDot(dot);
+                   });
+   }
+
+   private static EGraph dotBarAtSymbolSize(int size) {
+      return chart(GraphTypes.CHART_BAR, VizMark.MODERN_LIGHT, ROWS,
+                   info -> info.setColorField(color("Region")),
+                   desc -> {
+                      desc.getLegendsDescriptor().getColorLegendDescriptor().setSymbolSize(size);
+                      desc.getLegendsDescriptor().getColorLegendDescriptor().setSymbolDot(true);
+                   });
+   }
+
+   private static EGraph mergedLine(VizMark mark, boolean dot) {
+      return chart(GraphTypes.CHART_LINE, mark, ROWS, info -> {
+         info.setColorField(color("Region"));
+         info.setShapeField(aesthetic("Region", new CategoricalLineFrameWrapper()));
+      }, desc -> desc.getLegendsDescriptor().getColorLegendDescriptor().setSymbolDot(dot));
+   }
+
+   private static EGraph mergedShape(VizMark mark, boolean dot) {
+      return chart(GraphTypes.CHART_POINT, mark, ROWS, info -> {
+         info.setColorField(color("Region"));
+         info.setShapeField(aesthetic("Region", new CategoricalShapeFrameWrapper()));
+      }, desc -> desc.getLegendsDescriptor().getColorLegendDescriptor().setSymbolDot(dot));
+   }
+
+   // the number of painted rows, the width of the first and of the centre row
+   private static int[] profile(BufferedImage image, int height) {
+      int rows = 0;
+      int top = 0;
+
+      for(int y = 0; y < image.getHeight(); y++) {
+         if(paintedWidth(image, y) > 0) {
+            top = rows == 0 ? paintedWidth(image, y) : top;
+            rows++;
+         }
+      }
+
+      return new int[] { rows, top, paintedWidth(image, 2 + height / 2) };
+   }
+
+   private static int alpha(BufferedImage image, int x, int y) {
+      return image.getRGB(x, y) >>> 24;
+   }
+
+   private static void assertDots(KeySwatch swatch, int height, String message) {
+      BufferedImage image = swatchImage(swatch, height);
+      int[] profile = profile(image, height);
+      assertEquals(height, profile[0], message + " rows at " + height);
+      assertEquals(height, profile[2], message + " centre row at " + height);
+      assertTrue(profile[1] <= 0.6 * height, message + " top row " + profile[1] + " at " + height);
+      assertTrue(alpha(image, 2, 2) <= 64, message + " corner at " + height);
+   }
+
+   
 
    // Total as a bar coloured by Region, Profit as a line coloured by Tier
    private static EGraph multiStyle() {
+      return multiStyle(null, false);
+   }
+
+   private static EGraph multiStyle(VizMark mark, boolean regionDot) {
       VSChartAggregateRef total = measure("Total");
       total.setChartType(GraphTypes.CHART_BAR);
       total.setRTChartType(GraphTypes.CHART_BAR);
-      total.setColorField(color("Region"));
+      VSAestheticRef region = color("Region");
+      region.getLegendDescriptor().setSymbolDot(regionDot);
+      region.getLegendDescriptor().setSymbolRoundCorners(false);
+      total.setColorField(region);
       VSChartAggregateRef profit = measure("Profit");
       profit.setChartType(GraphTypes.CHART_LINE);
       profit.setRTChartType(GraphTypes.CHART_LINE);
-      profit.setColorField(color("Tier"));
+      VSAestheticRef tier = color("Tier");
+      tier.getLegendDescriptor().setSymbolRoundCorners(false);
+      profit.setColorField(tier);
       VSChartDimensionRef year = new VSChartDimensionRef(new BaseField("Year"));
       VSChartInfo cinfo = new DefaultVSChartInfo();
       cinfo.setMultiStyles(true);
@@ -513,11 +707,17 @@ class ChartKeyTableTest {
       cinfo.addYField(profit);
       cinfo.setRTXFields(new ChartRef[] { year });
       cinfo.setRTYFields(new ChartRef[] { total, profit });
-      return generate(cinfo, null, new ChartDescriptor(), ROWS);
+      return generate(cinfo, mark, new ChartDescriptor(), ROWS);
    }
 
    private static EGraph chart(int type, Object[][] rows, Consumer<VSChartInfo> bind,
                                Consumer<ChartDescriptor> describe)
+   {
+      return chart(type, null, rows, bind, describe);
+   }
+
+   private static EGraph chart(int type, VizMark mark, Object[][] rows,
+                               Consumer<VSChartInfo> bind, Consumer<ChartDescriptor> describe)
    {
       VSChartInfo cinfo = new DefaultVSChartInfo();
       cinfo.setMultiStyles(false);
@@ -529,7 +729,7 @@ class ChartKeyTableTest {
       cinfo.updateChartType(false);
       ChartDescriptor desc = new ChartDescriptor();
       describe.accept(desc);
-      return generate(cinfo, null, desc, rows);
+      return generate(cinfo, mark, desc, rows);
    }
 
    private static EGraph generate(VSChartInfo cinfo, VizMark mark, ChartDescriptor desc,

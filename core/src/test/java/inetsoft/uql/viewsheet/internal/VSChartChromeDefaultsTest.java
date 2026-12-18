@@ -49,6 +49,17 @@ class VSChartChromeDefaultsTest {
    }
 
    @Test
+   void symbolDotOnlyForAModernChart() {
+      VizContext modern = VizContext.of(VizMark.MODERN_LIGHT);
+      assertFalse(VSChartChromeDefaults.resolveSymbolDot(true, VizContext.of((VizMark) null)));
+      assertFalse(VSChartChromeDefaults.resolveSymbolDot(false, VizContext.of((VizMark) null)));
+      assertTrue(VSChartChromeDefaults.resolveSymbolDot(true, modern));
+      assertFalse(VSChartChromeDefaults.resolveSymbolDot(false, modern));
+      assertFalse(VSChartChromeDefaults.resolveSymbolDot(true, VizContext.LEGACY));
+      assertTrue(VSChartChromeDefaults.resolveSymbolDot(true, VizContext.of(VizMark.MODERN_DARK)));
+   }
+
+   @Test
    void lightModernValuesUnchanged() {
       SreeEnv.setProperty("viewsheet.modernVisualization", "true");
       assertEquals(0xD6D2C8, rgb(VSChartChromeDefaults.gridlineColor(VizContext.ofGate())));
