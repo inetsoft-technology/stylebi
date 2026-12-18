@@ -16,7 +16,7 @@
   ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   -->
 <modal-header [title]="'_#(em.settings.share.slack)'" (onCancel)="cancel()"></modal-header>
-<div class="modal-body" [enterSubmit]="formValid" (onEnter)="ok()">
+<div class="modal-body" [enterSubmit]="formValid" (onEnter)="!loading && ok()">
   @if (vizShell) {
     <form [formGroup]="form">
       <textarea class="form-control share-message" formControlName="message"
