@@ -38,6 +38,7 @@ import { NgbTypeahead } from "@ng-bootstrap/ng-bootstrap";
 import { LoadingIndicatorPaneComponent } from "../common-components/loading-indicator-pane/loading-indicator-pane.component";
 import { BlockMouseDirective } from "../../../../../widget/mouse-event/block-mouse.directive";
 import { ModalHeaderComponent } from "../../../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../../../common/util/gui-tool";
 
 interface UploadFilesResponse {
    identifier: string;
@@ -55,6 +56,10 @@ interface MavenSearchResponse {
     imports: [ModalHeaderComponent, BlockMouseDirective, LoadingIndicatorPaneComponent, FormsModule, ReactiveFormsModule, NgbTypeahead, DataNotificationsComponent]
 })
 export class DriverWizardComponent implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() plugins: string[] = [];
    @Output() onCommit = new EventEmitter<string>();
    @Output() onCancel = new EventEmitter<string>();

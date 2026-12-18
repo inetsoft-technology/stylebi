@@ -49,6 +49,7 @@ import {
 } from "../../../../../../model/datasources/database/query/query-field-model";
 
 import { ModalHeaderComponent } from "../../../../../../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../../../../../../common/util/gui-tool";
 
 enum LinkType {
    WEB_LINK = 1,
@@ -65,6 +66,10 @@ const GET_VIEWSHEET_AUTO_DRILL_PARAMETERS: string = "../api/data/logicalModel/vs
     imports: [ModalHeaderComponent, FormsModule, ReactiveFormsModule, NgbDropdown, NgbDropdownToggle, NgbDropdownMenu, RepositoryTreeComponent]
 })
 export class AutoDrillDialog implements OnInit, AfterViewInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() entities: EntityModel[];
    @Input() fields: QueryFieldModel[];
    @Input() portal: boolean = true;

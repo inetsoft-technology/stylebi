@@ -21,6 +21,7 @@ import { NotificationsComponent } from "../../../../../widget/notifications/noti
 import { DataNotificationsComponent } from "../../../data-notifications.component";
 import { DatasourcesDatasourceEditorComponent } from "../datasources-datasource-editor/datasources-datasource-editor.component";
 import { ModalHeaderComponent } from "../../../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../../../common/util/gui-tool";
 
 @Component({
     selector: "datasources-datasource-dialog",
@@ -29,6 +30,10 @@ import { ModalHeaderComponent } from "../../../../../widget/modal-header/modal-h
     imports: [ModalHeaderComponent, DatasourcesDatasourceEditorComponent, DataNotificationsComponent]
 })
 export class DatasourcesDatasourceDialogComponent implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() title: string = "_#(js:Additional Connections)";
    @Input() datasource: DataSourceDefinitionModel;
    @Input() usedNames: string[];

@@ -31,6 +31,7 @@ import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { NotificationsComponent } from "../../../../widget/notifications/notifications.component";
 import { DatasourcesDatabaseComponent } from "./datasources-database.component";
 import { ModalHeaderComponent } from "../../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../../common/util/gui-tool";
 
 @Component({
     selector: "additional-datasource-dialog",
@@ -39,6 +40,10 @@ import { ModalHeaderComponent } from "../../../../widget/modal-header/modal-head
     imports: [ModalHeaderComponent, DatasourcesDatabaseComponent, NotificationsComponent]
 })
 export class AdditionalDatasourceDialog {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() additionalDataSource: DatabaseDefinitionModel;
    @Input() title: string;
    @Input() primaryDatabasePath: string;

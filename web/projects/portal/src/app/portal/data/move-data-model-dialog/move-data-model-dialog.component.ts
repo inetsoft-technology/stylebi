@@ -28,6 +28,7 @@ import { DefaultFocusDirective } from "../../../widget/directive/default-focus.d
 
 import { DataModelFolderBrowserComponent } from "../data-datasource-browser/datasources-database/database-data-model-browser/data-models-browser/data-model-folder-browser.component";
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 const DATA_MODEL_ROOT_PATH: string = "_data_model_root_";
 const ROOT_LABEL: string = "_#(js:Data Model)";
@@ -41,6 +42,10 @@ const GET_DATA_MODEL_URI: string = "../api/data/database/dataModel/folder/browse
     imports: [ModalHeaderComponent, DataModelFolderBrowserComponent, DefaultFocusDirective]
 })
 export class MoveDataModelDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
   @Input() database: string;
   @Output() onCommit = new EventEmitter<string>();
   @Output() onCancel = new EventEmitter<string>();

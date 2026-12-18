@@ -36,14 +36,27 @@
    <notifications #notifications class="notifications-additional-dialog" [timeout]="10000"></notifications>
 </div>
 <div class="modal-footer">
-   <button type="button" class="btn btn-primary"
-           [disabled]="datasourceWizard?.databaseForm?.invalid"
-           (click)="ok()">
-      _#(OK)
-   </button>
-   <button type="button" class="btn btn-secondary"
-           data-dismiss="modal"
-           (click)="cancel()">
-      _#(Cancel)
-   </button>
+   @if (vizShell) {
+     <button type="button" class="btn btn-secondary"
+             data-dismiss="modal"
+             (click)="cancel()">
+        _#(Cancel)
+     </button>
+     <button type="button" class="btn btn-primary"
+             [disabled]="datasourceWizard?.databaseForm?.invalid"
+             (click)="ok()">
+        _#(OK)
+     </button>
+   } @else {
+     <button type="button" class="btn btn-primary"
+             [disabled]="datasourceWizard?.databaseForm?.invalid"
+             (click)="ok()">
+        _#(OK)
+     </button>
+     <button type="button" class="btn btn-secondary"
+             data-dismiss="modal"
+             (click)="cancel()">
+        _#(Cancel)
+     </button>
+   }
 </div>

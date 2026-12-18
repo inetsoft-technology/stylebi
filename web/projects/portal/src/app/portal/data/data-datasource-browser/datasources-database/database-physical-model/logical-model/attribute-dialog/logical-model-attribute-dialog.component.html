@@ -69,8 +69,15 @@
   </form>
 </div>
 <div class="modal-footer">
-  <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="!!form.errors" >_#(OK)
-  </button>
-  <button type="button" class="btn btn-secondary" data-dismiss="modal" (click)="cancel()">_#(Cancel)
-  </button>
+  @if (vizShell) {
+    <button type="button" class="btn btn-secondary" data-dismiss="modal" (click)="cancel()">_#(Cancel)
+    </button>
+    <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="!!form.errors" >_#(OK)
+    </button>
+  } @else {
+    <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="!!form.errors" >_#(OK)
+    </button>
+    <button type="button" class="btn btn-secondary" data-dismiss="modal" (click)="cancel()">_#(Cancel)
+    </button>
+  }
 </div>

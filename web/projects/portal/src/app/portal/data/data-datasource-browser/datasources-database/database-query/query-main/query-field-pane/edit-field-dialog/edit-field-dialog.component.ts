@@ -37,6 +37,10 @@ const QUERY_EXPRESSION_CHECK_URI = "../api/data/datasource/query/expression/chec
     imports: [ModalHeaderComponent, TreeComponent, FormsModule]
 })
 export class EditFieldDialogComponent implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() title: string;
    @Input() runtimeId: string;
    @Input() expression: string;

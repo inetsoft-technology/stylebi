@@ -22,6 +22,7 @@ import { ComponentTool } from "../../../../../../../../common/util/component-too
 import { GraphNodeModel } from "../../../../../../model/datasources/database/physical-model/graph/graph-node-model";
 import { FormsModule } from "@angular/forms";
 import { ModalHeaderComponent } from "../../../../../../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../../../../../../common/util/gui-tool";
 
 const CHECK_TABLE_ALIAS_URI = "../api/data/datasource/query/table/alias/check";
 
@@ -32,6 +33,10 @@ const CHECK_TABLE_ALIAS_URI = "../api/data/datasource/query/table/alias/check";
     imports: [ModalHeaderComponent, FormsModule]
 })
 export class QueryTablePropertiesDialogComponent {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() newAlias: string;
    @Input() runtimeId: string;
    @Input() tableAliasCheck: (graphNode: GraphNodeModel, alias: string) => boolean =

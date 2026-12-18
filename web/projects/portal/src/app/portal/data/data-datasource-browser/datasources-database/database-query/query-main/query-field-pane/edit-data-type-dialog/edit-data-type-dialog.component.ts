@@ -21,6 +21,7 @@ import { CustomSelectOption, CustomSelectComponent } from "../../../../../../../
 
 import { FormsModule } from "@angular/forms";
 import { ModalHeaderComponent } from "../../../../../../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../../../../../../common/util/gui-tool";
 
 @Component({
     selector: "edit-data-type-dialog",
@@ -29,6 +30,10 @@ import { ModalHeaderComponent } from "../../../../../../../../widget/modal-heade
     imports: [ModalHeaderComponent, FormsModule, CustomSelectComponent]
 })
 export class EditDataTypeDialogComponent {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() columnName: string;
    @Input() dataType: string;
    @Output() onCommit: EventEmitter<string> = new EventEmitter<string>();
