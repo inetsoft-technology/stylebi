@@ -115,6 +115,16 @@ const FOOTERS: string[] = [
    "portal/data/move-asset-dialog/move-asset-dialog.component.html",
    "portal/data/move-data-model-dialog/move-data-model-dialog.component.html",
    "portal/data/move-datasource-dialog/move-datasource-dialog.component.html",
+   "portal/dialog/auto-join-tables-dialog/auto-join-tables-dialog.component.html",
+   "portal/dialog/choose-table-dialog/choose-table-dialog.component.html",
+   "portal/dialog/inline-view-dialog/inline-view-dialog.component.html",
+   "portal/dialog/physical-table-aliases-dialog/physical-table-aliases-dialog.component.html",
+   "portal/dialog/vpm-condition-dialog/vpm-condition-dialog.component.html",
+   "portal/schedule/schedule-task-editor/add-parameter-dialog/add-parameter-dialog.component.html",
+   "portal/schedule/schedule-task-editor/execute-as-dialog/execute-as-dialog.component.html",
+   "portal/schedule/schedule-task-list/create-task-folder-dialog.component.html",
+   "portal/schedule/schedule-task-list/edit-task-folder-dialog/edit-task-folder-dialog.component.html",
+   "portal/schedule/schedule-task-list/move-task-dialog/move-task-dialog.component.html",
 ];
 
 type Kind = "ok" | "cancel" | "apply";

@@ -26,6 +26,7 @@ import { ExistsDirective } from "../../../widget/directive/exists-validator.dire
 
 import { FormsModule } from "@angular/forms";
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 const TABLE_ALIASES_URI: string = "../api/data/physicalmodel/aliases/";
 
@@ -36,6 +37,10 @@ const TABLE_ALIASES_URI: string = "../api/data/physicalmodel/aliases/";
     imports: [ModalHeaderComponent, FormsModule, ExistsDirective, DefaultFocusDirective]
 })
 export class PhysicalTableAliasesDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() physicalModel: PhysicalModelDefinition;
    @Input() isDuplicateTableName: (name: string) => boolean;
    @Output() onCommit: EventEmitter<PhysicalTableModel> = new EventEmitter<PhysicalTableModel>();

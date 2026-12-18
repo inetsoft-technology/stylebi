@@ -25,6 +25,7 @@ import { isValidConditionList } from "../../data/model/datasources/database/vpm/
 import { ComponentTool } from "../../../common/util/component-tool";
 import { VPMConditionPane } from "./vpm-condition-pane/vpm-condition-pane.component";
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "vpm-condition-dialog",
@@ -32,6 +33,10 @@ import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.
     imports: [ModalHeaderComponent, VPMConditionPane]
 })
 export class VPMConditionDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: VPMConditionDialogModel;
    @Input() runtimeId: string; // runtime query id
    @Input() isWSQuery: boolean = false; // whether is ws sql bound table

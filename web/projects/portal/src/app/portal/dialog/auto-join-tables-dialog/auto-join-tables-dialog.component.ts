@@ -35,6 +35,7 @@ import {
 
 import { FormsModule } from "@angular/forms";
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 const AUTO_JOIN_URI: string = "../api/data/physicalmodel/autoJoin/";
 const ADD_AUTO_JOIN_URI: string = "../api/data/physicalmodel/add/autoJoin";
@@ -47,6 +48,10 @@ const ADD_AUTO_JOIN_URI: string = "../api/data/physicalmodel/add/autoJoin";
     imports: [ModalHeaderComponent, FormsModule]
 })
 export class AutoJoinTablesDialog implements OnInit, AfterViewInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() physicalModel: PhysicalModelDefinition;
    @Input() databaseName: string;
    @Output() onCommit: EventEmitter<string> = new EventEmitter<string>();

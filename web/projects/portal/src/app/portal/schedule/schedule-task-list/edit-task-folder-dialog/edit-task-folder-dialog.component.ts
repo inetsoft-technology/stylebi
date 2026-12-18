@@ -34,6 +34,7 @@ import { Tool } from "../../../../../../../shared/util/tool";
 import { CheckDuplicateResponse } from "../../../data/commands/check-duplicate-response";
 import { FormValidators } from "../../../../../../../shared/util/form-validators";
 import { ModalHeaderComponent } from "../../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../../common/util/gui-tool";
 
 
 const TASK_FOLDER_CHECK_DUPLICATE_URI: string = "../api/portal/schedule/rename/checkDuplicate";
@@ -45,6 +46,10 @@ const TASK_FOLDER_CHECK_DUPLICATE_URI: string = "../api/portal/schedule/rename/c
     imports: [FormsModule, ReactiveFormsModule, ModalHeaderComponent]
 })
 export class EditTaskFolderDialog implements OnInit, OnChanges, AfterViewInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
   @Input() model: EditTaskFolderDialogModel;
   @Output() onCommit = new EventEmitter<EditTaskFolderDialogModel>();
   @Output() onCancel = new EventEmitter<string>();
