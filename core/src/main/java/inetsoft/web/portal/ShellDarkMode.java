@@ -46,6 +46,8 @@ import java.util.List;
  * <ol>
  *    <li>A custom theme is applied: never dark. A custom theme is a full shell palette, and mixing it
  *        with the dark tokens gives unpredictable contrast.</li>
+ *    <li>The admin lock ({@link #LOCK_PROPERTY}): when it is on, the {@link #PROPERTY} default
+ *        applies to everyone and the user's preference is ignored, but kept.</li>
  *    <li>The user's preference ({@link #USER_PREFERENCE}, {@code light} or {@code dark}).</li>
  *    <li>The {@link #PROPERTY} property, organization scoped with a fallback to the site value.</li>
  * </ol>
@@ -54,20 +56,27 @@ import java.util.List;
  * known user and the login page otherwise, and are light inside an embed or a frame. See
  * {@link #isServerPageDark}.</p>
  *
- * <p>The property defaults to {@code false} and is not exposed in any UI until the portal and the
- * composer are both converted. With it off and no user preference stored, the class is never
- * written.</p>
+ * <p>The property and the lock default to {@code false} and are not exposed in any UI until the
+ * portal and the composer are both converted. With the property off and no user preference
+ * stored, the class is never written.</p>
  *
  * <p>The {@link #COOKIE} cookie keeps the user's own choice only, for the pages shown before the
- * user is known. It is written when the preference decided the mode, never when a custom theme or
- * the property did, so those pages read the property at the time of the request. Without a stored
- * preference no page writes it.</p>
+ * user is known. It is written when the preference decided the mode, never when a custom theme, the
+ * lock or the property did, so those pages read the lock and the property at the time of the
+ * request. Without a stored preference no page writes it.</p>
  */
 public final class ShellDarkMode {
    /**
     * Organization-scoped property with site fallback. The default for users who have not chosen.
     */
    public static final String PROPERTY = "portal.shellDark";
+
+   /**
+    * Organization-scoped property with site fallback, default {@code false}. When it is
+    * {@code true}, everyone gets the {@link #PROPERTY} default: a stored preference and the
+    * {@link #COOKIE} cookie are ignored, but the preference is kept for when the lock is lifted.
+    */
+   public static final String LOCK_PROPERTY = "portal.shellDark.locked";
 
    /**
     * {@link UserEnv} key holding the user's choice, {@link #LIGHT} or {@link #DARK}. Absent means
@@ -85,9 +94,11 @@ public final class ShellDarkMode {
 
    /**
     * Remembers the user's own choice, {@link #LIGHT} or {@link #DARK}, so the login page, which
-    * cannot read the user's preference, can match it. It never holds the organization default. Any
-    * other value, such as the {@code 1} of earlier versions, is ignored and expired by the next
-    * portal page. A display hint only: it grants nothing and identifies no one.
+    * cannot read the user's preference, can match it. It never holds the organization default, and
+    * a locked mode is never remembered: under the lock the next portal page expires it, and the
+    * login page reads the lock before it. Any other value, such as the {@code 1} of earlier
+    * versions, is ignored and expired by the next portal page. A display hint only: it grants
+    * nothing and identifies no one.
     */
    public static final String COOKIE = "inetsoft.shellDark";
 
@@ -124,7 +135,11 @@ public final class ShellDarkMode {
       /** The user has no choice and the default is dark. */
       DEFAULT_DARK(true, false),
       /** The user has no choice and the default is light. */
-      DEFAULT_LIGHT(false, false);
+      DEFAULT_LIGHT(false, false),
+      /** The admin locked the mode and the default is dark. */
+      LOCKED_DARK(true, false),
+      /** The admin locked the mode and the default is light. */
+      LOCKED_LIGHT(false, false);
 
       Resolution(boolean dark, boolean byUser) {
          this.dark = dark;
@@ -143,6 +158,13 @@ public final class ShellDarkMode {
        */
       public boolean byUser() {
          return byUser;
+      }
+
+      /**
+       * @return {@code true} if the admin lock decided the mode.
+       */
+      public boolean locked() {
+         return this == LOCKED_DARK || this == LOCKED_LIGHT;
       }
 
       private final boolean dark;
@@ -174,6 +196,10 @@ public final class ShellDarkMode {
          return Resolution.THEME;
       }
 
+      if(isScopedTrue(LOCK_PROPERTY)) {
+         return isScopedTrue(PROPERTY) ? Resolution.LOCKED_DARK : Resolution.LOCKED_LIGHT;
+      }
+
       String preference = getUserPreference(principal);
 
       if(DARK.equals(preference)) {
@@ -184,15 +210,22 @@ public final class ShellDarkMode {
          return Resolution.USER_LIGHT;
       }
 
-      // read and trimmed the same way as isDefaultDark, so the portal and the login page agree
-      String value = SreeEnv.getProperty(PROPERTY, false, true);
-      return value != null && "true".equals(value.trim()) ?
-         Resolution.DEFAULT_DARK : Resolution.DEFAULT_LIGHT;
+      return isScopedTrue(PROPERTY) ? Resolution.DEFAULT_DARK : Resolution.DEFAULT_LIGHT;
+   }
+
+   /**
+    * Reads a property of the current organization, with a fallback to the site value. Read and
+    * trimmed the same way as {@link #isOrgTrue}, so the portal and the login page agree.
+    */
+   private static boolean isScopedTrue(String property) {
+      String value = SreeEnv.getProperty(property, false, true);
+      return value != null && "true".equals(value.trim());
    }
 
    /**
     * Resolves the shell mode for the login page. The user is not known yet, so the choice
-    * remembered in {@link #COOKIE} is used, otherwise the organization default.
+    * remembered in {@link #COOKIE} is used, otherwise the organization default. Under the admin
+    * lock the organization default is used and the cookie is not read.
     *
     * @param request            the login request.
     * @param orgId              the organization the login page is served for, or {@code null} to
@@ -206,6 +239,10 @@ public final class ShellDarkMode {
    {
       if(customThemeApplied) {
          return false;
+      }
+
+      if(isLocked(orgId)) {
+         return isDefaultDark(orgId);
       }
 
       Boolean remembered = readCookie(request);
@@ -239,6 +276,10 @@ public final class ShellDarkMode {
       }
 
       if(principal != null && !XPrincipal.isAnonymous(principal)) {
+         if(isLocked(principalOrgId)) {
+            return isDefaultDark(principalOrgId);
+         }
+
          String preference = getUserPreference(principal);
 
          if(DARK.equals(preference)) {
@@ -353,18 +394,66 @@ public final class ShellDarkMode {
    /**
     * Gets the default for an explicit organization, falling back to the site value. Used where no
     * principal is on the thread, so the organization-scoped lookup cannot find the organization.
+    *
+    * @param orgId the organization ID, or {@code null} to use the site value.
+    *
+    * @return {@code true} if the default is dark.
     */
-   static boolean isDefaultDark(String orgId) {
+   public static boolean isDefaultDark(String orgId) {
+      return isOrgTrue(orgId, PROPERTY);
+   }
+
+   /**
+    * Determines whether the admin lock ({@link #LOCK_PROPERTY}) is on for an explicit organization,
+    * falling back to the site value, read the same way as {@link #isDefaultDark}.
+    *
+    * @param orgId the organization ID, or {@code null} to use the site value.
+    *
+    * @return {@code true} if everyone in the organization gets its default.
+    */
+   public static boolean isLocked(String orgId) {
+      return isOrgTrue(orgId, LOCK_PROPERTY);
+   }
+
+   /**
+    * Determines whether the Preferences dialog offers the user the Appearance choice: a named
+    * user (never the guest, whose choice would be every visitor's with security off), the portal
+    * has no custom theme (where the shell is never dark), and either the organization default is
+    * dark or the user already has a choice stored.
+    *
+    * <p>The last clause is the rollout gate: until the feature is released, a site that never
+    * turned shell dark on sees no change, while a user who chose a mode when it was on can still
+    * change it back. The release removes it.</p>
+    *
+    * @param principal the current user, or {@code null}.
+    * @param orgId     the organization of {@code principal} (see {@link #getPrincipalOrgId}).
+    * @param themed    {@code true} when the portal has a custom theme (see
+    *                  {@link #isPortalThemed}).
+    *
+    * @return {@code true} if the choice is offered.
+    */
+   public static boolean isAppearanceOffered(Principal principal, String orgId, boolean themed) {
+      return principal != null && !XPrincipal.isAnonymous(principal) && !themed &&
+         (isDefaultDark(orgId) || hasUserChoice(principal));
+   }
+
+   // a stored light or dark; any other value is no choice
+   private static boolean hasUserChoice(Principal principal) {
+      String preference = getUserPreference(principal);
+      return DARK.equals(preference) || LIGHT.equals(preference);
+   }
+
+   private static boolean isOrgTrue(String orgId, String property) {
       if(orgId != null) {
          String orgValue = SreeEnv.getProperty(
-            PropertiesEngine.getOrgPropertyPrefix(orgId) + PROPERTY, false, false);
+            PropertiesEngine.getOrgPropertyPrefix(orgId) + property, false, false);
 
          if(orgValue != null) {
             return "true".equals(orgValue.trim());
          }
       }
 
-      String siteValue = SreeEnv.getProperty(PROPERTY, false, false);
+      String siteValue = SreeEnv.getProperty(property, false, false);
       return siteValue != null && "true".equals(siteValue.trim());
    }
 
@@ -452,9 +541,9 @@ public final class ShellDarkMode {
 
    /**
     * Gets the cookie to send with a page response so the login page can follow the user's choice.
-    * Only a mode the user's preference decided is remembered. Under a custom theme or the default
-    * nothing is written, and any cookie the browser holds, whatever its value, is expired. So
-    * without a stored preference no server ever writes one.
+    * Only a mode the user's preference decided is remembered. Under a custom theme, the lock or the
+    * default nothing is written, and any cookie the browser holds, whatever its value, is
+    * expired. So without a stored preference no server ever writes one.
     *
     * @param request    the page request.
     * @param resolution the resolved mode for this page.
