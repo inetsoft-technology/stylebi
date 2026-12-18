@@ -47,6 +47,18 @@ public class SetPrincipalCommand implements ViewsheetCommand {
                               Principal principal, Collection<String> ownRuntimeIds)
       throws Exception
    {
+      this(securityEngine, aiSettingsService, principal, ownRuntimeIds, null);
+   }
+
+   /**
+    * @param httpSessionId the HTTP session of the request, used to find out whether the user has
+    *                      a composer open in another window.
+    */
+   public SetPrincipalCommand(SecurityEngine securityEngine, AISettingsService aiSettingsService,
+                              Principal principal, Collection<String> ownRuntimeIds,
+                              String httpSessionId)
+      throws Exception
+   {
       this.principalKey = principal.getName();
 
       if(securityEngine != null) {
@@ -66,13 +78,16 @@ public class SetPrincipalCommand implements ViewsheetCommand {
                                            ResourceAction.ACCESS);
 
          autoSaveFiles = new ArrayList<>();
-         initAutoSaveFiles(principal, ownRuntimeIds);
+         initAutoSaveFiles(principal, ownRuntimeIds, httpSessionId);
       }
    }
 
-   private void initAutoSaveFiles(Principal principal, Collection<String> ownRuntimeIds) {
+   private void initAutoSaveFiles(Principal principal, Collection<String> ownRuntimeIds,
+                                  String httpSessionId)
+   {
       this.autoSaveFiles = AutoSaveUtils.getUserAutoSaveFiles(
-         principal, ownRuntimeIds == null ? Collections.emptySet() : ownRuntimeIds);
+         principal, ownRuntimeIds == null ? Collections.emptySet() : ownRuntimeIds,
+         httpSessionId);
    }
 
    /**

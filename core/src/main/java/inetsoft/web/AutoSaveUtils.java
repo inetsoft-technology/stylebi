@@ -27,7 +27,6 @@ import inetsoft.storage.BlobStorageManager;
 import inetsoft.storage.BlobTransaction;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
-import inetsoft.uql.XPrincipal;
 import inetsoft.util.*;
 import inetsoft.util.migrate.MigrateViewsheetTask;
 import inetsoft.util.migrate.MigrateWorksheetTask;
@@ -126,12 +125,28 @@ public final class AutoSaveUtils {
    public static List<String> getUserAutoSaveFiles(Principal principal,
                                                    Collection<String> ownRuntimeIds)
    {
+      return getUserAutoSaveFiles(principal, ownRuntimeIds, null);
+   }
+
+   /**
+    * Gets the auto save files of the user that can be offered for restore.
+    *
+    * @param principal     the user.
+    * @param ownRuntimeIds see {@link #getUserAutoSaveFiles(Principal, Collection)}.
+    * @param httpSessionId the HTTP session id of the request, which is how the composer
+    *                      clients of a user are registered. Without it no sheet can be
+    *                      known to be open in another window.
+    */
+   public static List<String> getUserAutoSaveFiles(Principal principal,
+                                                   Collection<String> ownRuntimeIds,
+                                                   String httpSessionId)
+   {
       List<String> autoSaveFiles = new ArrayList<>();
       String userName = getUserName(principal);
       List<String> list = getAutoSavedFiles(principal, false);
       String ipAddress = getIPAddress(principal);
       String ipString = Tool.replaceAll(ipAddress, ":", "_") + "~";
-      Set<String> live = getLiveAutoSaveFiles(principal, ownRuntimeIds);
+      Set<String> live = getLiveAutoSaveFiles(principal, ownRuntimeIds, httpSessionId);
 
       if(list != null) {
          for(String file : list) {
@@ -230,18 +245,22 @@ public final class AutoSaveUtils {
     * itself, so a sheet that is still beating is kept even after a reload. That only leaves a
     * file for the next restore prompt; it never destroys one.
     */
-   private static Set<String> getLiveAutoSaveFiles(Principal user, Collection<String> ownRuntimeIds) {
+   private static Set<String> getLiveAutoSaveFiles(Principal user, Collection<String> ownRuntimeIds,
+                                                   String httpSessionId)
+   {
       Set<String> names = new HashSet<>();
 
       try {
-         if(!(user instanceof XPrincipal) || ((XPrincipal) user).getSessionID() == null) {
+         // the composer clients are registered by HTTP session id, not by the XPrincipal
+         // session id, which is a different identifier
+         if(httpSessionId == null) {
             return names;
          }
 
          ComposerClientService composerClients = ConfigurationContext.getContext()
             .getSpringBean(ComposerClientService.class);
 
-         if(composerClients.getFirstSimpSessionId(((XPrincipal) user).getSessionID()) == null) {
+         if(composerClients.getFirstSimpSessionId(httpSessionId) == null) {
             return names;
          }
 
@@ -279,11 +298,15 @@ public final class AutoSaveUtils {
    }
 
    public static void recycleUserAutoSave(Principal user) {
+      recycleUserAutoSave(user, null);
+   }
+
+   public static void recycleUserAutoSave(Principal user, String httpSessionId) {
       String userName = getUserName(user);
       List<String> list = getAutoSavedFiles(user, false);
       String ipAddress = getIPAddress(user);
       String ipString = Tool.replaceAll(ipAddress, ":", "_") + "~";
-      Set<String> live = getLiveAutoSaveFiles(user, Collections.emptySet());
+      Set<String> live = getLiveAutoSaveFiles(user, Collections.emptySet(), httpSessionId);
 
       if(list != null) {
          for(String file : list) {
