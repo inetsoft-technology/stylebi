@@ -640,7 +640,8 @@ class ShellDarkModeTest {
       Principal principal = new SRPrincipal(
          new IdentityID("alice", "MixedOrg"), new IdentityID[0], new String[0], "MixedOrg", 1L);
 
-      // the ID the portal's theme check uses, which an organization lookup matches exactly
+      // the ID the portal's theme check uses on enterprise (community's portal lower-cases), which
+      // an organization lookup matches exactly
       assertEquals("MixedOrg", ShellDarkMode.getPrincipalOrgId(principal));
       assertEquals(Organization.getDefaultOrganizationID(), ShellDarkMode.getPrincipalOrgId(null));
    }

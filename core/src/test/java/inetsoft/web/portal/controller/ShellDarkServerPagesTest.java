@@ -212,8 +212,7 @@ class ShellDarkServerPagesTest {
       request.setServerName(ORG + ".example.com");
       assertModel(false, true, show(page, request));
 
-      when(themes.getSelectedTheme()).thenAnswer(
-         i -> ORG.equals(OrganizationContextHolder.getCurrentOrgId()) ? "corporate" : "default");
+      loginTheme("corporate");
       assertModel(false, false, show(page, request));
    }
 
@@ -343,7 +342,8 @@ class ShellDarkServerPagesTest {
       assertModel(true, false, show(page, request(NO_HEADER, user)));
    }
 
-   // the organization is found by the ID the portal uses, which keeps its case
+   // the organization is found by the ID the portal uses, which keeps its case (enterprise;
+   // community's portal lower-cases)
    @ParameterizedTest
    @EnumSource(PublicPage.class)
    void userOfAMixedCaseThemedOrganizationIsLight(PublicPage page) {
@@ -484,7 +484,8 @@ class ShellDarkServerPagesTest {
       assertCommonErrorIsLightWithThePageTheme(request("document", null));
    }
 
-   // the organization is found by the ID the portal uses, which keeps its case
+   // the organization is found by the ID the portal uses, which keeps its case (enterprise;
+   // community's portal lower-cases)
    @Test
    void commonErrorUserOfAMixedCaseThemedOrganizationIsLight() {
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");

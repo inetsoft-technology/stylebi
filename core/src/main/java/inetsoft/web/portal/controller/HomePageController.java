@@ -88,8 +88,8 @@ public class HomePageController {
       response.setHeader(HttpHeaders.CACHE_CONTROL, header);
 
       String customLoadingText = SreeEnv.getProperty("portal.customLoadingText").replaceAll("\\s", " ");
-      // the applied theme, or the theme of the thread's organization (the default one when no
-      // principal is on the thread)
+      // the applied theme, or the theme of the thread's organization (when no principal is on the
+      // thread, the OrganizationContextHolder's organization, else the default one)
       boolean customTheme = ShellDarkMode.isPortalThemed(
          customThemesManager, securityEngine.getSecurityProvider(),
          OrganizationManager.getInstance().getCurrentOrgID());

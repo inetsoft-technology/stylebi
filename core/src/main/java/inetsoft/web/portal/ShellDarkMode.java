@@ -311,7 +311,10 @@ public final class ShellDarkMode {
     *
     * @param principal the user, which must be an {@link XPrincipal}, or {@code null}.
     *
-    * @return the organization ID, the same as the portal's theme check uses.
+    * @return the organization ID as {@link OrganizationManager#getCurrentOrgID(Principal)}
+    *         gives it, not lower-cased: the ID the enterprise portal's theme check uses
+    *         (community's no-argument getCurrentOrgID lower-cases it; its default organization
+    *         ID is already lower case).
     */
    public static String getPrincipalOrgId(Principal principal) {
       return OrganizationManager.getInstance().getCurrentOrgID(principal);

@@ -124,8 +124,10 @@ public class SessionErrorController {
    }
 
    /**
-    * Checks the login page's theme for a request: the theme selected for the organization of the
-    * login page on a multi-tenant host, otherwise the selected theme.
+    * Checks the login page's theme for a request, as {@link LoginController#isCustomTheme} does:
+    * on a multi-tenant host, the theme selected for the organization the host or path names,
+    * pinned only when no principal is on the thread and no organization is current; otherwise the
+    * theme selected for the current organization.
     *
     * @param request             the page request.
     * @param customThemesManager the custom themes manager.
