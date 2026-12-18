@@ -32,6 +32,7 @@ describe("TargetLabelPane keyboard and names (Bug #84564)", () => {
    const isOpen = () => document.body.querySelector(".popup-editor__container") != null;
 
    beforeEach(async () => {
+      document.body.classList.add("viz-shell");
       TestBed.configureTestingModule({ imports: [TargetLabelPane] });
       fixture = TestBed.createComponent(TargetLabelPane);
       document.body.appendChild(fixture.nativeElement);
@@ -39,6 +40,7 @@ describe("TargetLabelPane keyboard and names (Bug #84564)", () => {
    });
 
    afterEach(() => {
+      document.body.classList.remove("viz-shell");
       fixture.destroy();
       document.body.querySelectorAll("fixed-dropdown").forEach((e) => e.remove());
    });
@@ -84,5 +86,23 @@ describe("TargetLabelPane keyboard and names (Bug #84564)", () => {
       expect(isOpen()).toBe(false);
       expect(document.activeElement).toBe(btn);
       expect(btn.getAttribute("aria-expanded")).toBe("false");
+   });
+
+   it("#84564-4 Classic keeps the old div trigger without the new attributes", async () => {
+      fixture.destroy();
+      document.body.classList.remove("viz-shell");
+      fixture = TestBed.createComponent(TargetLabelPane);
+      document.body.appendChild(fixture.nativeElement);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector("button")).toBeNull();
+      const old = fixture.nativeElement.querySelector("div > div.btn.btn-light.btn-sm");
+      expect(old).not.toBeNull();
+      expect(old.getAttribute("aria-haspopup")).toBeNull();
+      old.click();
+      fixture.detectChanges();
+      await tick(10);
+      fixture.detectChanges();
+      expect(isOpen()).toBe(true);
+      expect(document.body.querySelector("textarea").hasAttribute("aria-label")).toBe(false);
    });
 });

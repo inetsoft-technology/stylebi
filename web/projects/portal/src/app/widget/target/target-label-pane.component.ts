@@ -23,6 +23,7 @@ import {
 import { FixedDropdownDirective } from "../fixed-dropdown/fixed-dropdown.directive";
 import { Tool } from "../../../../../shared/util/tool";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
+import { GuiTool } from "../../common/util/gui-tool";
 import { ComponentTool } from "../../common/util/component-tool";
 
 import { FormsModule } from "@angular/forms";
@@ -38,6 +39,11 @@ export class TargetLabelPane {
    @Output() labelChange: EventEmitter<any> = new EventEmitter<any>();
 
    open: boolean = false;
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    hints: string[] = ["_#(js:designer.chartProp.targetLabelHint)",
                       "{0} " + "_#(js:Target Value)",
                       "{1} " + "_#(js:Target Formula)",
