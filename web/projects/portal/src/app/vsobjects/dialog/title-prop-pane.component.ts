@@ -25,6 +25,7 @@ import { DynamicComboBox } from "../../widget/dynamic-combo-box/dynamic-combo-bo
 @Component({
     selector: "title-prop-pane",
     templateUrl: "title-prop-pane.component.html",
+    styleUrls: ["title-prop-pane.component.scss"],
     imports: [
     DynamicComboBox,
     FormsModule
