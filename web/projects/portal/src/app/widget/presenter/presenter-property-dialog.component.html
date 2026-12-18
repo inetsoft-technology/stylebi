@@ -49,9 +49,12 @@
             }
             @case ('ColorPropertyEditor') {
               <div class="d-flex align-items-center gap-2">
-                <color-editor class="flex-grow-0" [(color)]="descriptor.value"
-                  [enabled]="isColorEnable()">
-                </color-editor>
+                <span #colorField class="d-inline-flex flex-grow-0">
+                  <color-editor class="flex-grow-0" [(color)]="descriptor.value"
+                    [enabled]="isColorEnable()"
+                    [popupAnchor]="vizShell ? colorField : null" [framed]="vizShell">
+                  </color-editor>
+                </span>
                 @if (isDefaultColorInUse(descriptor)) {
                   <span class="default-color-hint text-muted">_#(Default)</span>
                 }

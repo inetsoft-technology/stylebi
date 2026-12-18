@@ -49,15 +49,21 @@
         <legend>_#(Attributes)</legend>
         <div class="row shell-form-row--field">
           <div class="col">
-            <color-editor data-test="highlightColorEditor"
-              [(color)]="foreground"
-              [enabled]="!!selectedHighlight"
-            [label]="model.chartAssembly ? '_#(Color)' : '_#(Foreground)'"></color-editor>
+            <div #foregroundField>
+              <color-editor data-test="highlightColorEditor"
+                [(color)]="foreground"
+                [popupAnchor]="vizShell ? foregroundField : null" [framed]="vizShell"
+                [enabled]="!!selectedHighlight"
+              [label]="model.chartAssembly ? '_#(Color)' : '_#(Foreground)'"></color-editor>
+            </div>
           </div>
           @if (!model.chartAssembly) {
             <div class="col">
-              <color-editor [(color)]="background"  [enabled]="!!selectedHighlight"
-              label="_#(Background)"></color-editor>
+              <div #backgroundField>
+                <color-editor [(color)]="background"  [enabled]="!!selectedHighlight"
+                [popupAnchor]="vizShell ? backgroundField : null" [framed]="vizShell"
+                label="_#(Background)"></color-editor>
+              </div>
             </div>
           }
         </div>
@@ -76,9 +82,10 @@
         <div class="row shell-form-row--field">
           @if (!model.chartAssembly || model.showFont) {
             <div class="col">
-              <div class="form-floating w-100">
-                <dropdown-view #fontDropdown [label]="getFontText()" [disabled]="!selectedHighlight || model.imageObj">
-                  <font-pane [fontModel]="font" (onApply)="fontDropdown.close()">
+              <div class="form-floating w-100" #fontField>
+                <dropdown-view #fontDropdown [label]="getFontText()" [disabled]="!selectedHighlight || model.imageObj"
+                  [placement]="vizShell ? 'bottom' : 'mouse'" [anchorElement]="fontField">
+                  <font-pane [fontModel]="font" [footer]="true" (onApply)="fontDropdown.close()">
                   </font-pane>
                 </dropdown-view>
                 <label>_#(Font)</label>

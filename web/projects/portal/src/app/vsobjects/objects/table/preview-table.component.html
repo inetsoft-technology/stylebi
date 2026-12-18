@@ -202,7 +202,7 @@
 }
 <ng-template #formatDropdown>
   <div class="dropdown-pane">
-    <formatting-pane [dynamic]="false" [formatModel]="formatModel"
+    <formatting-pane [footer]="true" [dynamic]="false" [formatModel]="formatModel"
     (onApply)="apply($event)"></formatting-pane>
   </div>
 </ng-template>
