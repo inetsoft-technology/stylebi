@@ -23,6 +23,7 @@ import {
    TemplateRef,
    ViewChild
 } from "@angular/core";
+import { HttpResponse } from "@angular/common/http";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { update } from "lodash";
 import { ModelService } from "../../widget/services/model.service";
@@ -55,6 +56,8 @@ export class PreferencesDialog implements OnInit {
    model: PreferencesDialogModel;
    emailControl: UntypedFormControl;
    isButtonEnabled: boolean = false;
+   // the Appearance as loaded, so OK sends a choice only when the user changed it
+   initialAppearance: "default" | "light" | "dark" | null = null;
 
    constructor(private modalService: NgbModal,
                private modelService: ModelService)
@@ -65,6 +68,7 @@ export class PreferencesDialog implements OnInit {
       this.modelService.getModel(PREFERENCES_DIALOG_MODEL_URI).subscribe(
          (data) => {
             this.model = <PreferencesDialogModel>data;
+            this.initialAppearance = this.model.shellAppearance ?? null;
 
             if(this.model.disable) {
                this.emailControl.disable();
@@ -84,9 +88,24 @@ export class PreferencesDialog implements OnInit {
    }
 
    okClicked(): void {
-      this.modelService.sendModel(PREFERENCES_DIALOG_MODEL_URI, this.model).subscribe(
-         (data) => {
+      // null means "no change" to the server, so an untouched, locked or hidden row keeps the stored choice
+      const model: PreferencesDialogModel = {
+         ...this.model,
+         shellAppearance: this.appearanceChanged() ? this.model.shellAppearance : null
+      };
+
+      this.modelService.sendModel<PreferencesDialogModel>(PREFERENCES_DIALOG_MODEL_URI, model).subscribe(
+         (response: HttpResponse<PreferencesDialogModel>) => {
             this.onCommit.emit("ok");
+            const shellDark = response?.body?.shellDark;
+
+            // the server renders the shell class on <html> and on every framed viewer page, so only a
+            // reload shows the new mode everywhere (the response echoes the other fields as sent)
+            if(this.model.shellAppearanceVisible && typeof shellDark === "boolean" &&
+               shellDark !== PreferencesDialog.isShellDark())
+            {
+               this.reloadPortal();
+            }
          },
          (error) => {
             if(!!error && error.message) {
@@ -130,4 +149,48 @@ export class PreferencesDialog implements OnInit {
    }
 
    protected readonly update = update;
+
+   /**
+    * Whether OK will reload the portal: the row is offered and not locked, and the pending choice
+    * resolves to a mode other than the one the page shows.
+    */
+   appearanceWillReload(): boolean {
+      if(!this.model?.shellAppearanceVisible || this.model.shellAppearanceLocked) {
+         return false;
+      }
+
+      const pending = this.model.shellAppearance;
+
+      if(pending !== "default" && pending !== "light" && pending !== "dark") {
+         return false;
+      }
+
+      const dark = pending === "dark" || pending === "default" && !!this.model.shellDefaultDark;
+      return dark !== PreferencesDialog.isShellDark();
+   }
+
+   /**
+    * Reloads the portal in the saved mode. A URL that opened this dialog (?openDialog=preferences)
+    * is replaced by the same URL without that parameter, so the reload does not reopen the dialog.
+    */
+   protected reloadPortal(): void {
+      const url = new URL(window.location.href);
+
+      if(url.searchParams.has("openDialog")) {
+         url.searchParams.delete("openDialog");
+         window.location.replace(url.toString());
+      }
+      else {
+         window.location.reload();
+      }
+   }
+
+   private appearanceChanged(): boolean {
+      return !!this.model.shellAppearanceVisible && !this.model.shellAppearanceLocked &&
+         this.model.shellAppearance != null && this.model.shellAppearance !== this.initialAppearance;
+   }
+
+   private static isShellDark(): boolean {
+      return document.documentElement.classList.contains("shell-dark");
+   }
 }

@@ -20,4 +20,13 @@ export interface PreferencesDialogModel {
    changePasswordAvailable: boolean;
    historyBarEnabled: boolean;
    disable?: boolean;
+   // the shell Appearance (shell dark, Feature #80673): offered, locked by the organisation, and the
+   // organisation default; absent from an older server, which offers nothing
+   shellAppearanceVisible?: boolean;
+   shellAppearanceLocked?: boolean;
+   shellDefaultDark?: boolean;
+   // the stored choice when offered; null sends "no change"
+   shellAppearance?: "default" | "light" | "dark" | null;
+   // the POST response only: the mode the server resolved after the save, null when not offered
+   shellDark?: boolean | null;
 }

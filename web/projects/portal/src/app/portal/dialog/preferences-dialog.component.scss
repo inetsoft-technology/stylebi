@@ -22,3 +22,37 @@
 .prefernces-pane {
    margin-top: 20px;
 }
+
+// The Appearance row (shell dark, Feature #80673). Under the organisation's lock the select is disabled:
+// the lock is the fill, the hidden caret and the lock line, never a dimmed value.
+// Light: the fill is the colour the light shell already gives a disabled select (Bootstrap's
+// .form-select:disabled bakes in $inet-gray1, the light border-default); the token gives the dark shell
+// its own (#49454F). (0,4,0) with the encapsulation attribute: over .form-select:disabled (0,2,0) and the
+// dark shell's :where(.shell-dark) .form-select:disabled (0,2,0).
+.form-select.shell-appearance-locked:disabled {
+   background-color: var(--inet-shell-border-default);
+   background-image: none;
+   color: var(--inet-text-color);
+   opacity: 1;
+   cursor: default;
+}
+
+// The locked field's label at text contrast on the fill: over the modern label rule (0,5,4) and the
+// disabled-label rules ((0,2,1) light classic, (0,2,1) dark) by weight: (0,7,1) with the attributes.
+.shell-appearance .form-floating > .shell-appearance-locked ~ label {
+   color: var(--inet-text-color);
+}
+
+// The reload line: full text colour, its height kept at rest so OK does not move when it appears.
+.shell-appearance-reload {
+   min-height: 1.5em;
+   line-height: 1.5;
+   color: var(--inet-text-color);
+}
+
+.shell-appearance-glyph {
+   margin-right: var(--inet-space-2);
+   font-size: 1.15em;
+   vertical-align: -0.15em;
+   color: inherit;
+}
