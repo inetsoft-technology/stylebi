@@ -41,9 +41,9 @@ public class ChartRefComparator implements Comparator<ChartRef> {
    }
 
    // dimension before measure
-   // date before no-date
    // date sort according to level
-   // unranked string dim before ranked string dim
+   // unranked dim before ranked dim, date or not
+   // date before no-date
    // string dim according to cardinality
    @Override
    public int compare(ChartRef a, ChartRef b) {
@@ -66,25 +66,26 @@ public class ChartRefComparator implements Comparator<ChartRef> {
             return compareLevel(a, b);
          }
 
+         // A viewsheet top-N is applied within each value of the dimensions grouped before the
+         // ranked one, so a ranked dimension, date or not, goes inside the unranked ones to rank
+         // per group. A ranked date placed outermost would rank over the whole result, and a
+         // ranked string's capped cardinality (N) is small and would also sort it outermost.
+         // This relies on ChartDescriptor.rankPerGroup being true (the default, never changed by
+         // external-service auto-binding): when false, ChartVSAQuery's VComparator moves ranked
+         // dimensions to the front of the grouping and ranks globally.
+         boolean rankeda = ranked.contains(a.getFullName());
+         boolean rankedb = ranked.contains(b.getFullName());
+
+         if(rankeda != rankedb) {
+            return rankeda ? 1 : -1;
+         }
+
          if(datea && !dateb) {
             return -1;
          }
 
          if(!datea && dateb) {
             return 1;
-         }
-
-         // A viewsheet top-N is applied within each value of the dimensions grouped before the
-         // ranked one, so a ranked dimension goes inside the unranked ones to rank per group.
-         // Its capped cardinality (N) is small and would otherwise sort it outermost, turning a
-         // per-group top-N into a global one. This relies on ChartDescriptor.rankPerGroup being
-         // true (the default, never changed by external-service auto-binding): when false, ChartVSAQuery's
-         // VComparator moves ranked dimensions to the front of the grouping and ranks globally.
-         boolean rankeda = ranked.contains(a.getFullName());
-         boolean rankedb = ranked.contains(b.getFullName());
-
-         if(rankeda != rankedb) {
-            return rankeda ? 1 : -1;
          }
 
          return compareCardinality(a, b);

@@ -21,6 +21,7 @@ import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
 import inetsoft.uql.asset.AssetEntry;
+import inetsoft.uql.asset.DateRangeRef;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.erm.DataRef;
@@ -193,30 +194,115 @@ class ChartTypeFilterRankedOrderTest {
    }
 
    @Test
-   void rankedDateDimensionKeepsOuterPlacementWithoutPenalty() {
-      AssetEntry category = entry("CATEGORY", 8);
+   void rankedDateDimensionSortsInsideGroupDimension() {
+      // top 3 months in each region: the ranked month goes inside the region
+      AssetEntry region = entry("REGION", 4);
+      AssetEntry date = rankedDateEntry("ORDER_DATE", "3");
+      ChartTypeFilter filter = new ChartTypeFilter(new AssetEntry[] { region, date },
+                                                   new VSChartInfo(), new ArrayList<>(), true);
+      List<ChartRef> refs = List.of(dateDimension("ORDER_DATE"), dimension("REGION"));
+
+      assertEquals(List.of("REGION", "ORDER_DATE"),
+         names(filter.getSortRefs(IntArrayList.of(0, 1), refs)),
+         "a ranked date dimension ranks per group, so it goes inside the unranked region");
+   }
+
+   @Test
+   void unrankedDateDimensionStaysOutermost() {
+      AssetEntry region = entry("REGION", 4);
       AssetEntry date = entry("ORDER_DATE", 0);
       date.setProperty("dtype", XSchema.DATE);
-      date.setProperty("topN", "3");
-      AssetEntry[] entries = { category, date };
+      ChartTypeFilter filter = new ChartTypeFilter(new AssetEntry[] { region, date },
+                                                   new VSChartInfo(), new ArrayList<>(), true);
+      List<ChartRef> refs = List.of(dimension("REGION"), dateDimension("ORDER_DATE"));
+
+      assertEquals(List.of("ORDER_DATE", "REGION"),
+         names(filter.getSortRefs(IntArrayList.of(0, 1), refs)));
+   }
+
+   @Test
+   void rankedDateDimensionOutsideGroupIsLiftedBelowPerGroupPlacement() {
+      AssetEntry[] entries = { entry("CATEGORY", 8), rankedDateEntry("ORDER_DATE", "3") };
       Map<ChartInfo, Integer> base = new IdentityHashMap<>();
       ChartTypeFilter filter = scoredFilter(entries, base);
-      List<ChartRef> refs = List.of(dimension("CATEGORY"), dateDimension("ORDER_DATE"));
 
-      assertEquals(List.of("ORDER_DATE", "CATEGORY"),
-         names(filter.getSortRefs(IntArrayList.of(0, 1), refs)),
-         "a ranked date dimension stays outermost (existing date handling)");
+      VSChartInfo outer = new VSChartInfo();
+      outer.addXField(dateDimension("ORDER_DATE"));
+      outer.addXField(dimension("CATEGORY"));
+      outer.addYField(aggregate("SALES"));
+      base.put(outer, 20);
 
+      VSChartInfo inner = new VSChartInfo();
+      inner.addXField(dimension("CATEGORY"));
+      inner.addXField(dateDimension("ORDER_DATE"));
+      inner.addYField(aggregate("SALES"));
+      base.put(inner, 20);
+
+      assertTrue(filter.ranksOutsideGroup(outer),
+         "a ranked date before an unranked dimension ranks over the whole result");
+      assertFalse(filter.ranksOutsideGroup(inner));
+
+      filter.getClassyInfo(outer);
+      filter.getClassyInfo(inner);
+      assertTrue(filter.getScores().get(inner.hashCode()) > filter.getScores().get(outer.hashCode()),
+         "the per-group placement outranks the global one");
+   }
+
+   @Test
+   void rankedDateOnXBeforeUnrankedColorIsOutsideGroup() {
+      AssetEntry[] entries = { entry("CATEGORY", 8), rankedDateEntry("ORDER_DATE", "3") };
+      ChartTypeFilter filter = new ChartTypeFilter(entries, new VSChartInfo(), new ArrayList<>(),
+                                                   true);
       VSChartInfo info = new VSChartInfo();
       info.addXField(dateDimension("ORDER_DATE"));
-      info.addXField(dimension("CATEGORY"));
       info.addYField(aggregate("SALES"));
-      base.put(info, 20);
+      info.setColorField(aesthetic(dimension("CATEGORY")));
+
+      assertTrue(filter.ranksOutsideGroup(info), "ranked date on x, unranked category on color");
+   }
+
+   @Test
+   void rankedDateWithoutOtherDimensionIsNotOutsideAnyGroup() {
+      AssetEntry[] entries = { rankedDateEntry("ORDER_DATE", "3") };
+      ChartTypeFilter filter = new ChartTypeFilter(entries, new VSChartInfo(), new ArrayList<>(),
+                                                   true);
+      VSChartInfo info = new VSChartInfo();
+      info.addXField(dateDimension("ORDER_DATE"));
+      info.addYField(aggregate("SALES"));
 
       assertFalse(filter.ranksOutsideGroup(info));
-      filter.getClassyInfo(info);
-      assertEquals(20, filter.getScores().get(info.hashCode()),
-         "a ranked date dimension neither penalizes nor lifts the placement");
+   }
+
+   @Test
+   void noOpDateRankingDoesNotChangeLayout() {
+      // top 20 of 12 months cuts nothing: the date is not treated as ranked
+      AssetEntry region = entry("REGION", 4);
+      AssetEntry date = rankedDateEntry("ORDER_DATE", "20");
+      date.setProperty("cardinality", "12");
+      assertFalse(ChartRecommenderUtil.isRankedEntry(date));
+      ChartTypeFilter filter = new ChartTypeFilter(new AssetEntry[] { region, date },
+                                                   new VSChartInfo(), new ArrayList<>(), true);
+      List<ChartRef> refs = List.of(dimension("REGION"), dateDimension("ORDER_DATE"));
+
+      assertEquals(List.of("ORDER_DATE", "REGION"),
+         names(filter.getSortRefs(IntArrayList.of(0, 1), refs)));
+   }
+
+   @Test
+   void twoDateDimensionsKeepLevelOrderWhenOuterIsRanked() {
+      AssetEntry year = rankedDateEntry("YEAR_DATE", "2");
+      AssetEntry month = entry("MONTH_DATE", 0);
+      month.setProperty("dtype", XSchema.DATE);
+      ChartTypeFilter filter = new ChartTypeFilter(new AssetEntry[] { year, month },
+                                                   new VSChartInfo(), new ArrayList<>(), true);
+      VSChartDimensionRef yearRef = dateDimension("YEAR_DATE");
+      yearRef.setDateLevelValue(String.valueOf(DateRangeRef.YEAR_INTERVAL));
+      VSChartDimensionRef monthRef = dateDimension("MONTH_DATE");
+      monthRef.setDateLevelValue(String.valueOf(DateRangeRef.MONTH_INTERVAL));
+
+      assertEquals(List.of("YEAR_DATE", "MONTH_DATE"),
+         names(filter.getSortRefs(IntArrayList.of(0, 1), List.of(monthRef, yearRef))),
+         "the date hierarchy order is not broken by a ranking");
    }
 
    private static ChartTypeFilter scoredFilter(AssetEntry[] entries, Map<ChartInfo, Integer> base) {
@@ -238,6 +324,13 @@ class ChartTypeFilterRankedOrderTest {
       }
 
       return info;
+   }
+
+   private static AssetEntry rankedDateEntry(String name, String topN) {
+      AssetEntry date = entry(name, 0);
+      date.setProperty("dtype", XSchema.DATE);
+      date.setProperty("topN", topN);
+      return date;
    }
 
    private static VSChartDimensionRef dateDimension(String field) {
