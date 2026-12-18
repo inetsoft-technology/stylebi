@@ -604,6 +604,23 @@ public class EGraph implements Cloneable, Serializable {
     */
    @TernMethod(url = "#cshid=EGraphGetVisualFrames")
    public VisualFrame[] getVisualFrames() {
+      return getLegendFrames(false);
+   }
+
+   /**
+    * Get the frames getVisualFrames() returns, as if the author had not hidden a color legend
+    * (VisualFrame.isKeyVisible()). Same merging and order; no frame is changed.
+    */
+   public VisualFrame[] getKeyFrames() {
+      return getLegendFrames(true);
+   }
+
+   /**
+    * Choose the legend frames.
+    * @param forKey true to choose by isKeyVisible() and leave each frame's legend frame as is,
+    *               false to choose by isVisible() and link merged frames to their legend frame.
+    */
+   private VisualFrame[] getLegendFrames(boolean forKey) {
       // vector[frame, shared color frame] -> frame
       Map<Object, VisualFrame> vmap = new HashMap<>();
       Set<String> otherIds = new HashSet<>(); // non-color-frame
@@ -624,11 +641,16 @@ public class EGraph implements Cloneable, Serializable {
                continue;
             }
 
-            frames[j].setLegendFrame(null);
-            frames[j] = getGuideFrame(frames[j]);
+            if(!forKey) {
+               frames[j].setLegendFrame(null);
+            }
+
+            frames[j] = getGuideFrame(frames[j], forKey);
             frameElemIdx.put(System.identityHashCode(frames[j]), i);
 
-            if(frames[j] == null || !frames[j].isVisible() || !elem.supportsFrame(frames[j])) {
+            if(frames[j] == null || !(forKey ? frames[j].isKeyVisible() : frames[j].isVisible()) ||
+               !elem.supportsFrame(frames[j]))
+            {
                continue;
             }
 
@@ -636,7 +658,7 @@ public class EGraph implements Cloneable, Serializable {
                ColorFrame shared = elem.getSharedColorFrame(frames[j]);
 
                if(shared != null) {
-                  sharedColors.add(getGuideFrame(shared));
+                  sharedColors.add(getGuideFrame(shared, forKey));
                }
 
                if(!(frames[j] instanceof ColorFrame)) {
@@ -682,11 +704,11 @@ public class EGraph implements Cloneable, Serializable {
 
             // @by jerry, fixed bug1354875598523, can be shared only when
             // the dataId equal
-            if(sharedColor != null && key.size() > 1) {
+            if(!forKey && sharedColor != null && key.size() > 1) {
                sharedColor.setLegendFrame(frame);
             }
          }
-         else {
+         else if(!forKey) {
             frame.setLegendFrame(legend);
          }
       }
@@ -766,9 +788,20 @@ public class EGraph implements Cloneable, Serializable {
       };
    }
 
-   private VisualFrame getGuideFrame(VisualFrame frame) {
+   /**
+    * Get the frame a composite frame shows its legend with.
+    * @param forKey true to take the guide the author hid when no part is visible.
+    */
+   private VisualFrame getGuideFrame(VisualFrame frame, boolean forKey) {
       while(frame instanceof CompositeVisualFrame) {
-         frame = ((CompositeVisualFrame) frame).getGuideFrame();
+         CompositeVisualFrame composite = (CompositeVisualFrame) frame;
+         frame = composite.getGuideFrame();
+
+         for(int i = 0; forKey && frame == null && i < composite.getFrameCount(); i++) {
+            if(composite.getFrame(i).isKeyVisible()) {
+               frame = composite.getFrame(i);
+            }
+         }
       }
 
       return frame;

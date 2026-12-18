@@ -374,6 +374,30 @@ public abstract class VisualFrame implements Cloneable, Serializable {
    }
 
    /**
+    * Check if the frame would be shown as a legend if the author had not hidden it. This is
+    * isVisible(), or the legend is hidden only by the author and would show otherwise.
+    */
+   public boolean isKeyVisible() {
+      if(isVisible()) {
+         return true;
+      }
+
+      if(!legendSpec.isAuthorHidden()) {
+         return false;
+      }
+
+      try {
+         // as isVisible() with the legend shown
+         return isMultiItem(null) || getField() != null;
+      }
+      catch(Exception ex) {
+         LOG.warn("Failed to determine if frame is visible", ex);
+      }
+
+      return true;
+   }
+
+   /**
     * Check if this frame has been initialized and is ready to be used.
     */
    @TernMethod

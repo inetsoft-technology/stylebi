@@ -343,6 +343,29 @@ public abstract class LegendItem extends BoundedContainer {
    protected abstract void paintSymbol(Graphics2D g, double x, double y);
 
    /**
+    * Paint the symbol at the specified location, as a key swatch.
+    * @param x is the symbol position x.
+    * @param y is the symbol position y.
+    */
+   public void paintKeySymbol(Graphics2D g, double x, double y) {
+      paintSymbol(g, x, y);
+   }
+
+   /**
+    * Get the width the symbol takes, the line width for a line frame.
+    */
+   public double getKeySymbolWidth() {
+      return frame instanceof LineFrame ? LINESYMBOL_WIDTH : getSymbolSize();
+   }
+
+   /**
+    * Get the symbol size for this legend item.
+    */
+   public int getKeySymbolSize() {
+      return getSymbolSize();
+   }
+
+   /**
     * Build the swatch rect honoring LegendSpec.isSymbolRoundCorners().
     */
    protected RectangularShape createSymbolRect(double x, double y, double w, double h) {

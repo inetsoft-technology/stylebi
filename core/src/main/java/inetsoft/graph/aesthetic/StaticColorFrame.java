@@ -147,6 +147,15 @@ public class StaticColorFrame extends ColorFrame {
    }
 
    /**
+    * Static frame never shows legend.
+    * @return false
+    */
+   @Override
+   public boolean isKeyVisible() {
+      return false;
+   }
+
+   /**
     * Get the color for the specified cell.
     * @param data the specified dataset.
     * @param col the specified column name.

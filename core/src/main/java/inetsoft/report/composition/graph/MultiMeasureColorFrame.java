@@ -52,6 +52,12 @@ public class MultiMeasureColorFrame extends CategoricalColorFrame {
    }
 
    @Override
+   public boolean isKeyVisible() {
+      // a forced legend shows whatever its item count
+      return super.isKeyVisible() || force && getLegendSpec().isAuthorHidden();
+   }
+
+   @Override
    public Color getColor(DataSet data, String col, int row) {
       col = getField() == null ? GraphUtil.getOriginalCol(col) : col;
       return super.getColor(data, col, row);

@@ -1996,8 +1996,11 @@ public abstract class GraphGenerator {
          // frame stays, it still keys the tooltip and the selection. the milestones keep theirs
          boolean criticalBars = elem instanceof IntervalElement bars &&
             bars.getCriticalColumns() != null;
-         legend.setVisible(!isSparkline() && !donutTotal && !criticalBars &&
-                           (maxMode ? colorDesc.isMaxModeVisible() : colorDesc.isVisible()));
+         boolean engineShows = !isSparkline() && !donutTotal && !criticalBars;
+         boolean authorShows = maxMode ? colorDesc.isMaxModeVisible() : colorDesc.isVisible();
+         legend.setVisible(engineShows && authorShows);
+         // kept apart from the engine's own hides
+         legend.setAuthorHidden(engineShows && !authorShows);
          legend.setGap(VSChartChromeDefaults.resolveLegendGap(
             legends.getGap(), legends.hasGapValue(), vizContext, legends.getLayout()));
          legend.setPadding(VSChartChromeDefaults.resolveLegendPadding(
@@ -2023,6 +2026,7 @@ public abstract class GraphGenerator {
                gspec.setSymbolSize(legend.getSymbolSize());
                gspec.setSymbolRoundCorners(legend.isSymbolRoundCorners());
                gspec.setTitleFillOnce(legend.isTitleFillOnce());
+               gspec.setAuthorHidden(legend.isAuthorHidden());
             }
          }
 
