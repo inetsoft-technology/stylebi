@@ -482,8 +482,16 @@ export class PortalAppComponent implements OnInit, OnDestroy {
             window.open("composer", "_blank");
          }
          else {
-            ComponentTool.showMessageDialog(this.modalService, "_#(js:Confirm)",
-               "_#(js:composer.tabAlreadyOpened)");
+            // opt-in: a second composer window, e.g. to build a sheet from an old one
+            ComponentTool.showMessageDialog(
+               this.modalService, "_#(js:Confirm)", "_#(js:composer.tabAlreadyOpenedNew)",
+               {"newWindow": "_#(js:Open New Window)", "ok": "_#(js:OK)"})
+               .then((choice: string) => {
+                  if(choice === "newWindow") {
+                     window.open("composer", "_blank");
+                  }
+               })
+               .catch(() => { });
          }
       });
    }
