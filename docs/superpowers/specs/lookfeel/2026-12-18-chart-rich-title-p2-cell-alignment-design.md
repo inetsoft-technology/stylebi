@@ -79,9 +79,11 @@ Vertical (A2):
 - **A cell with its own vertical alignment** takes no part in the row's baseline: `layoutRows` skips it when it finds
   the row's baseline and when it shifts the baseline cells, and the row-level Center/Bottom shift skips it. It still
   sizes the rows as today (a one-row cell grows an auto row to its content; a spanning cell grows its last auto row).
-- Once the rows are placed (`pass` sets `item.y` and `item.height`, the height the cell spans, gaps included), its
-  shift is 0 for Top, `(height − contentH) / 2` for Center and `height − contentH` for Bottom, rounded down as the row
-  rule is. Content taller than a fixed-height row moves past the cell's edges as with a row's Center or Bottom today;
+- Once the rows are placed (`pass` sets `item.y` and `item.height`), its shift is 0 for Top, `(h − contentH) / 2` for
+  Center and `h − contentH` for Bottom, with the row rule's integer arithmetic. `h` is the height that shows: from the
+  cell's first row down to the last row it spans that is taller than 0, gaps between included. It equals
+  `item.height` except when the span ends in empty rows, where `item.height` also counts a gap below the last row that
+  shows (kept as today, so titles without alignment don't change). Content taller than a fixed-height row moves past the cell's edges as with a row's Center or Bottom today;
   the cell clips it.
 - `wrap` (C6, fixed rows never grow): for a cell with its own vertical alignment the baseline push it adds before
   testing whether the rows hold two lines is 0, and the other cells' baselines it reads skip cells with their own
@@ -107,7 +109,7 @@ Nothing changes. `vs-rich-title` and `RichTitlePainter` (every export and print)
   - "Horizontal alignment": `Auto (<value>)`, Start, Center, End. `<value>` is the cell's first column's alignment
     (Start / Center / End).
   - "Vertical alignment": `Auto (<value>)`, Top, Center, Bottom. `<value>` is the row's (Baseline / Top / Center /
-    Bottom) for a one-row cell, and Top for a cell spanning more than one row.
+    Bottom) for a one-row cell, and Top for a cell spanning more than one row once its span is clamped to the grid.
   - The Auto label follows the column, row and span as they change. Choosing Auto writes null.
   - Tooltips: "Auto follows the column. A cell spanning columns follows its first column." and "Auto follows the row;
     a cell spanning rows sits at the top. Top, Center and Bottom place the cell in the rows it spans, apart from the
