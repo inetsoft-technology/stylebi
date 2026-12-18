@@ -497,3 +497,49 @@ describe("VSTableCell", () => {
       });
    });
 });
+
+describe("VSTableCell selection outline (modern look)", () => {
+   const range = new Map<number, number[]>([[1, [1, 2]], [2, [1, 2]]]);
+
+   function selected(row: number, col: number, table: Partial<BaseTableModel> = {}) {
+      const { comp } = createComponent({
+         cell: { row, col },
+         table: { vizModern: true, selectedData: range, lastSelected: {row: 2, column: 2},
+                  ...table },
+      });
+      comp.selected = true;
+      return comp;
+   }
+
+   it("marks only the outer sides of a range and the last cell as active", () => {
+      const tl = selected(1, 1);
+      expect([tl.selEdgeTop, tl.selEdgeRight, tl.selEdgeBottom, tl.selEdgeLeft])
+         .toEqual([true, false, false, true]);
+      expect(tl.selActive).toBe(false);
+
+      const br = selected(2, 2);
+      expect([br.selEdgeTop, br.selEdgeRight, br.selEdgeBottom, br.selEdgeLeft])
+         .toEqual([false, true, true, false]);
+      expect(br.selActive).toBe(true);
+   });
+
+   it("adds nothing without the modern mark or when the cell is not selected", () => {
+      const classic = selected(1, 1, { vizModern: false });
+      expect(classic.selEdgeTop || classic.selEdgeLeft || classic.selActive).toBe(false);
+
+      const unselected = selected(1, 1);
+      unselected.selected = false;
+      expect(unselected.selEdgeTop).toBe(false);
+   });
+
+   it("uses the header map for header cells", () => {
+      const { comp } = createComponent({
+         cell: { row: 0, col: 0 },
+         table: { vizModern: true, selectedHeaders: new Map([[0, [0]]]), selectedData: range },
+      });
+      comp.selected = true;
+      comp.isHeader = true;
+      expect(comp.selEdgeTop && comp.selEdgeRight && comp.selEdgeBottom && comp.selEdgeLeft)
+         .toBe(true);
+   });
+});

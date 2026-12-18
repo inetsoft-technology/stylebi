@@ -504,6 +504,35 @@ legend + .shell-form-row--checkbox {
   @extend .selected-cell;
 }
 
+// Modern table, crosstab and freehand table: the selected cells read as one outlined shape. Each
+// cell draws only the sides facing an unselected cell (classes set by vs-table-cell), solid, with a
+// light fill; the cell the range was last extended to keeps no fill, so it stays identifiable.
+.viz-modern .selected-table-cell .table-cell-relative-container:before {
+  border-style: solid !important;
+  border-width: 0 !important;
+  background: color-mix(in srgb, var(--inet-viz-assembly-outline) 14%, transparent);
+}
+
+.viz-modern .selected-table-cell.sel-active .table-cell-relative-container:before {
+  background: transparent;
+}
+
+.viz-modern .selected-table-cell.sel-edge-t .table-cell-relative-container:before {
+  border-top-width: 2px !important;
+}
+
+.viz-modern .selected-table-cell.sel-edge-r .table-cell-relative-container:before {
+  border-right-width: 2px !important;
+}
+
+.viz-modern .selected-table-cell.sel-edge-b .table-cell-relative-container:before {
+  border-bottom-width: 2px !important;
+}
+
+.viz-modern .selected-table-cell.sel-edge-l .table-cell-relative-container:before {
+  border-left-width: 2px !important;
+}
+
 /********************************** Disabled Effect *******************************************/
 .disabled-grayout, .grayout {
   opacity: 0.5;
