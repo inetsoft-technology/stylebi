@@ -104,7 +104,7 @@ public class VSChartDataHandler {
     *
     * @return data set contains distinct values, null otherwise.
     */
-   private static DataSet getDistinctValues(ViewsheetSandbox box, DataVSAssembly chart,
+   static DataSet getDistinctValues(ViewsheetSandbox box, DataVSAssembly chart,
                                            VSDimensionRef dim)
       throws Exception
    {

@@ -83,15 +83,6 @@ public class VSChartHandler extends ChartHandler {
       ainfo.setName(name);
       VSChartInfo cinfo = ainfo.getVSChartInfo();
       nassembly.setBrushSelection(null);
-
-      // A geo column that was just set has no runtime counterpart yet (the runtime columns are
-      // built before the column is added), so it would be missing from this data when it is not
-      // on the chart. Auto detect then found nothing and fell back to World / City, which left the
-      // field unmapped. Rebuild the runtime columns when one is missing.
-      if(hasMissingRTGeoColumn(cinfo)) {
-         updateGeoColumns(box0, assembly.getViewsheet(), assembly, cinfo);
-      }
-
       ColumnSelection rcols = cinfo.getRTGeoColumns();
 
       for(int i = 0; i < rcols.getAttributeCount(); i++) {
@@ -102,8 +93,6 @@ public class VSChartHandler extends ChartHandler {
          }
 
          DataRef dref = getRTFieldByName(cinfo, ref.getName());
-         LOG.warn("GEO-DEBUG getChartData geo ref={} rtFieldFound={} xBefore={}", ref.getName(),
-                  dref != null, cinfo.getXFieldCount());
 
          if(dref == null) {
             cinfo.addXField((VSChartGeoRef) ref);
@@ -134,28 +123,7 @@ public class VSChartHandler extends ChartHandler {
          }
 
          clearNamedGroups(cinfo);
-         VSDataSet geoDebugData = (VSDataSet) query.getData();
-
-         StringBuilder gsb = new StringBuilder("GEO-DEBUG getChartData result xFields=[");
-
-         for(int i = 0; i < cinfo.getXFieldCount(); i++) {
-            gsb.append(cinfo.getXField(i).getFullName()).append(',');
-         }
-
-         gsb.append("] rtFields=[");
-
-         for(DataRef f : cinfo.getRTFields()) {
-            gsb.append(f.getName()).append(',');
-         }
-
-         gsb.append("] headers=[");
-
-         for(int i = 0; geoDebugData != null && i < geoDebugData.getColCount(); i++) {
-            gsb.append(geoDebugData.getHeader(i)).append(',');
-         }
-
-         LOG.warn(gsb.append(']').toString());
-         return geoDebugData;
+         return (VSDataSet) query.getData();
       }
       catch(MVExecutionException ex) {
          LOG.debug("Failed to get chart data from MV.");
@@ -167,21 +135,48 @@ public class VSChartHandler extends ChartHandler {
    }
 
    /**
-    * Check if a design geo column has no runtime column yet.
+    * Get the data used to detect and check the mapping of a geo column. The chart data only has
+    * the column when the chart uses it (a map, or a field on the shelf), so a geo column that was
+    * just set on another kind of chart would be missing and could not be detected or checked.
+    * In that case read the distinct values of the column from the base table.
     */
-   private boolean hasMissingRTGeoColumn(VSChartInfo cinfo) {
-      ColumnSelection gcols = cinfo.getGeoColumns();
-      ColumnSelection rcols = cinfo.getRTGeoColumns();
+   public DataSet getGeoColumnData(ViewsheetSandbox box, ChartVSAssembly chart, String refName,
+                                   boolean shrink) throws Exception
+   {
+      DataSet data = getChartData(box, chart, shrink);
 
-      for(int i = 0; i < gcols.getAttributeCount(); i++) {
-         DataRef gcol = gcols.getAttribute(i);
-
-         if(gcol instanceof VSChartGeoRef && rcols.getAttribute(gcol.getName()) == null) {
-            return true;
-         }
+      if(data != null && GraphUtil.indexOfHeader(data, refName) >= 0) {
+         return data;
       }
 
-      return false;
+      VSChartInfo cinfo = ((ChartVSAssemblyInfo) chart.getVSAssemblyInfo()).getVSChartInfo();
+      DataRef ref = cinfo.getRTGeoColumns().getAttribute(refName);
+
+      if(!(ref instanceof VSChartGeoRef)) {
+         return data;
+      }
+
+      try {
+         DataSet values = VSChartDataHandler.getDistinctValues(
+            box, chart, (VSDimensionRef) ((VSChartGeoRef) ref).clone());
+
+         if(values == null || values.getColCount() == 0) {
+            return data;
+         }
+
+         Object[][] rows = new Object[values.getRowCount() + 1][];
+         rows[0] = new Object[] { refName };
+
+         for(int i = 0; i < values.getRowCount(); i++) {
+            rows[i + 1] = new Object[] { values.getData(0, i) };
+         }
+
+         return new inetsoft.graph.data.DefaultDataSet(rows);
+      }
+      catch(Exception ex) {
+         LOG.debug("Failed to get the distinct values of the geo column: {}", refName, ex);
+         return data;
+      }
    }
 
    /**

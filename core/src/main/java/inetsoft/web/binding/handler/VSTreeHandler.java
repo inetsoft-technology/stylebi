@@ -210,7 +210,7 @@ public class VSTreeHandler {
       ColumnSelection cols = cinfo2.getGeoColumns();
 
       if(cols.getAttributeCount() > 0) {
-         DataSet data = chartHandler.getChartData(box.get(), chart);
+         DataSet chartData = chartHandler.getChartData(box.get(), chart);
          chartHandler.updateGeoColumns(box.get(), vs, chart, cinfo2);
          ColumnSelection rcols = cinfo2.getRTGeoColumns();
 
@@ -219,7 +219,13 @@ public class VSTreeHandler {
             DataRef col = rcols.getAttribute(refName);
             boolean allMapped = true;
 
+            DataSet data = chartData;
+
             if(col instanceof VSChartGeoRef && data != null) {
+               if(GraphUtil.indexOfHeader(data, refName) < 0) {
+                  data = chartHandler.getGeoColumnData(box.get(), chart, refName, true);
+               }
+
                VSChartGeoRef geoCol = (VSChartGeoRef) col;
                int index = GraphUtil.indexOfHeader(data, refName);
                FeatureMapping mapping =

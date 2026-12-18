@@ -58,7 +58,7 @@ public class VSMapHandler {
       ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
       VSChartInfo cinfo = info.getVSChartInfo();
       chartHandler.updateGeoColumns(box.get(), vs, chart, cinfo);
-      DataSet source = chartHandler.getChartData(box.get(), chart);
+      DataSet source = chartHandler.getGeoColumnData(box.get(), chart, refName, true);
       int index = GraphUtil.indexOfHeader(source, refName);
 
       return MapHelper.isAllMapped(source, index, mapping, cinfo);
@@ -102,7 +102,7 @@ public class VSMapHandler {
          GeographicOption option = ref.getGeographicOption();
          int layer = option.getLayer();
          FeatureMapping mapping = option.getMapping();
-         DataSet source = chartHandler.getChartData(box.get(), chart);
+         DataSet source = chartHandler.getGeoColumnData(box.get(), chart, refName, true);
          int index = GraphUtil.indexOfHeader(source, refName);
          SourceInfo sourceInfo = info.getSourceInfo();
          FeatureMapping amapping = MapHelper.getAutoMapping(vs, sourceInfo,
@@ -152,7 +152,7 @@ public class VSMapHandler {
       String chartName = info.getAbsoluteName();
       GeographicOption option = ref == null ? null : ref.getGeographicOption();
       SourceInfo sourceInfo = info.getSourceInfo();
-      DataSet source = chartHandler.getChartData(box.get(), chart);
+      DataSet source = chartHandler.getGeoColumnData(box.get(), chart, refName, true);
       int index = GraphUtil.indexOfHeader(source, refName);
       int layer = option != null && VSUtil.isDynamicValue(option.getLayerValue()) ?
          -1 : MapHelper.getAutoLayer(source, index, type);
@@ -194,7 +194,7 @@ public class VSMapHandler {
       VSChartInfo cinfo = info.getVSChartInfo();
       String refName = ref.getName();
       FeatureMapping mapping = ref.getGeographicOption().getMapping();
-      DataSet source = chartHandler.getChartData(box.get(), chart);
+      DataSet source = chartHandler.getGeoColumnData(box.get(), chart, refName, true);
       int index = GraphUtil.indexOfHeader(source, refName);
       MapHelper.updateFeatureMapping(source, index, mapping);
       String type = mapping.getType();
@@ -255,7 +255,7 @@ public class VSMapHandler {
       String type = mapping.getType();
       Map<String, String> mappings = mapping.getMappings();
       chartHandler.updateGeoColumns(box.get(), vs, chart, cinfo);
-      DataSet source = chartHandler.getChartData(box.get(), chart);
+      DataSet source = chartHandler.getGeoColumnData(box.get(), chart, refName, true);
       int index = GraphUtil.indexOfHeader(source, refName);
       MapFeature[] likelyFeatures = MapHelper.getLikelyFeatures(source, index,
          row, type, layer, algorithm, mappings, cinfo);
