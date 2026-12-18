@@ -63,7 +63,7 @@
             <div class="shell-form-group row one-col-form-flex shell-appearance">
               @if (model.shellAppearanceLocked) {
                 <div class="form-floating">
-                  <select class="form-select shell-appearance-locked" id="shellAppearance" disabled
+                  <select class="form-control shell-appearance-locked" id="shellAppearance" disabled
                     aria-describedby="shellAppearanceLocked">
                     @if (model.shellDefaultDark) {
                       <option>_#(Dark)</option>
@@ -79,7 +79,7 @@
                 </div>
               } @else {
                 <div class="form-floating">
-                  <select class="form-select" id="shellAppearance" [(ngModel)]="model.shellAppearance"
+                  <select class="form-control" id="shellAppearance" [(ngModel)]="model.shellAppearance"
                     (ngModelChange)="updateOkState()" aria-describedby="shellAppearanceHelp">
                     <option value="default">
                       @if (model.shellDefaultDark) {

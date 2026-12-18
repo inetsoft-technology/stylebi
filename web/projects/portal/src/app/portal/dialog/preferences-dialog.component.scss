@@ -23,13 +23,14 @@
    margin-top: 20px;
 }
 
-// The Appearance row (shell dark, Feature #80673). Under the organisation's lock the select is disabled:
-// the lock is the fill, the hidden caret and the lock line, never a dimmed value.
-// Light: the fill is the colour the light shell already gives a disabled select (Bootstrap's
-// .form-select:disabled bakes in $inet-gray1, the light border-default); the token gives the dark shell
-// its own (#49454F). (0,4,0) with the encapsulation attribute: over .form-select:disabled (0,2,0) and the
-// dark shell's :where(.shell-dark) .form-select:disabled (0,2,0).
-.form-select.shell-appearance-locked:disabled {
+// The Appearance row (shell dark, Feature #80673). The select is a floating .form-control, as the app's other
+// floating selects are, so it takes the Email field's height, fill and edge. Under the organisation's lock it
+// is disabled: the lock is the fill, the hidden caret and the lock line, never a dimmed value.
+// The fill is the border-default token (light #D9D5CC, dark #49454F), the field keeps its own input edge.
+// (0,4,0) with the encapsulation attribute: over .form-control:disabled (0,2,0: the disabled fill, and the
+// 0.5 opacity in _bootstrap-override.scss), the dark shell's :where(.shell-dark) .form-control:disabled (0,2,0)
+// and the global select caret, select:not([multiple]) (0,1,1, internal/_html-override.scss).
+.form-control.shell-appearance-locked:disabled {
    background-color: var(--inet-shell-border-default);
    background-image: none;
    color: var(--inet-text-color);
@@ -37,10 +38,19 @@
    cursor: default;
 }
 
-// The locked field's label at text contrast on the fill: over the modern label rule (0,5,4) and the
-// disabled-label rules ((0,2,1) light classic, (0,2,1) dark) by weight: (0,7,1) with the attributes.
+// The locked field's label at text contrast: over the modern label rule (0,5,4) and the disabled-label rules
+// ((0,2,1) light classic, (0,2,1) dark) by weight: (0,7,1) with the attributes.
 .shell-appearance .form-floating > .shell-appearance-locked ~ label {
    color: var(--inet-text-color);
+}
+
+// Classic (body:not(.viz-shell)) draws the label on the top edge with a chip of the dialog colour, which on the
+// filled field would notch the fill. The chip keeps the dialog colour above the edge and takes the fill from the
+// edge down (the edge's top sits at 58% of the chip at 1x and 2x), so it only parts the edge, as the Email
+// field's chip does. Modern draws no chip (content: none). (0,7,2) over the chip rule (0,2,2).
+.shell-appearance .form-floating > .shell-appearance-locked ~ label::after {
+   background: linear-gradient(to bottom, var(--inet-float-label-bg-color) 58%,
+      var(--inet-shell-border-default) 58%);
 }
 
 // The reload line: full text colour, its height kept at rest so OK does not move when it appears.

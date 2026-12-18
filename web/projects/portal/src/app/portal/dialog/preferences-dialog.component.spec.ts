@@ -150,6 +150,9 @@ describe("PreferencesDialog: Appearance", () => {
       expect(options.map(o => o.value)).toEqual(["default", "light", "dark"]);
       expect(select.selectedIndex).toBe(0);
       expect(select.disabled).toBe(false);
+      // a floating form-control, the height of the Email field above it
+      expect(select.classList).toContain("form-control");
+      expect(select.classList).not.toContain("form-select");
       expect(text(select.parentElement.querySelector("label"))).toBe("_#(Appearance)");
 
       const light = await open(offered({ shellDefaultDark: false, shellAppearance: "dark" }));
@@ -166,6 +169,8 @@ describe("PreferencesDialog: Appearance", () => {
       expect(el.querySelectorAll("select").length).toBe(1);
       expect(select.disabled).toBe(true);
       expect(select.classList).toContain("shell-appearance-locked");
+      expect(select.classList).toContain("form-control");
+      expect(select.classList).not.toContain("form-select");
       expect(select.options.length).toBe(1);
       expect(text(select.options[0])).toBe("_#(Light)");
 
