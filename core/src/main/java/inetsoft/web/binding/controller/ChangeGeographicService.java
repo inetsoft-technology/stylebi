@@ -178,7 +178,9 @@ public class ChangeGeographicService {
          if(isDim) {
             chartHandler.updateAllGeoColumns(box.get(), vs, chart);
             DataSet source = chartHandler.getChartData(box.get(), chart, true);
+            geoDebug("before autoDetect", cinfo, refName, source);
             chartHandler.autoDetect(vs, nsinfo, cinfo, refName, source);
+            geoDebug("after autoDetect", cinfo, refName, source);
          }
          else if(!MapHelper.isValidType(cinfo.getMapType())) {
             cinfo.setMeasureMapType("World");
@@ -263,6 +265,61 @@ public class ChangeGeographicService {
 
       dispatcher.sendCommand(new RefreshWizardTreeTriggerCommand());
       return null;
+   }
+
+   // TEMPORARY debug for the Set Geographic detection (remove before merging to the epic)
+   private void geoDebug(String stage, VSChartInfo cinfo, String refName, DataSet source) {
+      try {
+         StringBuilder sb = new StringBuilder("GEO-DEBUG ").append(stage).append(" ref=")
+            .append(refName).append(" geoCols=[");
+
+         for(int i = 0; i < cinfo.getGeoColumns().getAttributeCount(); i++) {
+            sb.append(cinfo.getGeoColumns().getAttribute(i).getName()).append(',');
+         }
+
+         sb.append("] rtGeoCols=[");
+
+         for(int i = 0; i < cinfo.getRTGeoColumns().getAttributeCount(); i++) {
+            sb.append(cinfo.getRTGeoColumns().getAttribute(i).getName()).append(',');
+         }
+
+         sb.append("] mapType=").append(cinfo.getMapType());
+         sb.append(" source=").append(source == null ? "null" : "rows=" + source.getRowCount());
+
+         if(source != null) {
+            sb.append(" headers=[");
+
+            for(int i = 0; i < source.getColCount(); i++) {
+               sb.append(source.getHeader(i)).append(',');
+            }
+
+            int idx = inetsoft.report.composition.graph.GraphUtil.indexOfHeader(source, refName);
+            sb.append("] index=").append(idx);
+
+            if(idx >= 0) {
+               sb.append(" values=[");
+
+               for(int i = 0; i < Math.min(8, source.getRowCount()); i++) {
+                  sb.append(source.getData(idx, i)).append(',');
+               }
+
+               sb.append(']');
+            }
+         }
+
+         DataRef gcol = cinfo.getGeoColumns().getAttribute(refName);
+
+         if(gcol instanceof VSChartGeoRef) {
+            inetsoft.uql.viewsheet.graph.GeographicOption opt = ((VSChartGeoRef) gcol).getGeographicOption();
+            sb.append(" layer=").append(opt.getLayer()).append(" mappingType=")
+               .append(opt.getMapping() == null ? "null" : opt.getMapping().getType());
+         }
+
+         LOG.warn(sb.toString());
+      }
+      catch(Exception ex) {
+         LOG.warn("GEO-DEBUG failed", ex);
+      }
    }
 
    /**
