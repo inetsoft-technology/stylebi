@@ -28,6 +28,7 @@
     .loading-btns-container {
       /* keep space of cancel button so it doesn't move loading icon when shown */
       height: 2rem;
+      margin-top: 1rem;
       display: flex;
       justify-content: space-between;
 
