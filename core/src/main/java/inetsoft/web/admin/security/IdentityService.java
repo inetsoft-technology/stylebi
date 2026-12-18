@@ -239,6 +239,8 @@ public class IdentityService {
             IdentityInfoRecord identityInfoRecord =
                SUtil.getIdentityInfoRecord(
                   identityId, type, IdentityInfoRecord.ACTION_TYPE_DELETE, null, state);
+            IdentityLifecycleSupport.PendingDelete lifecycle = null;
+            Exception failure = null;
 
             try {
                objectName.append(identityId != null ? identityId.getName() : null).append(" ");
@@ -256,6 +258,9 @@ public class IdentityService {
                   warnings.add(catalog.getString("em.security.delself"));
                   continue;
                }
+
+               lifecycle = IdentityLifecycleSupport.beginDelete(
+                  lifecycleObserver(), provider, identityId, type);
 
                if(type == Identity.USER) {
                   logoutSession(identityId);
@@ -282,11 +287,16 @@ public class IdentityService {
                }
             }
             catch(Exception ex) {
+               failure = ex;
                actionRecord.setActionStatus(ActionRecord.ACTION_STATUS_FAILURE);
                LOG.warn("Failed to delete identity: {}", identityId, ex);
                warnings.add("Failed to delete identity " + identityId + ".");
             }
             finally {
+               // decided from the provider, not from the exception: the loop swallows every one
+               IdentityLifecycleSupport.settleDelete(
+                  lifecycleObserver(), provider, lifecycle, false, failure);
+
                if(identityInfoRecord != null &&
                   !actionRecord.getActionStatus().equals(ActionRecord.ACTION_STATUS_FAILURE))
                {
@@ -700,23 +710,40 @@ public class IdentityService {
          }
          else if(!identityId.equals(oID)) {
             String orgId = identityId.orgID;
-            // recorded before the user is saved, so that every dashboard create refused once the
-            // old name is gone finds the record (Bug #78101)
-            OrganizationManager.runInOrgScope(getUserDashboardsOrgID(oID), () -> {
-               dmanager.runLocked(() -> dmanager.addRenamedUser(oID, identityId));
-               return null;
-            });
+            IdentityLifecycleObserver observer = lifecycleObserver();
+            IdentityLifecycleObserver.Handle lifecycle =
+               IdentityLifecycleSupport.beginUserRename(observer, oID, identityId);
+            Exception failure = null;
 
-            renameIdentity(eprovider, identityId, type, () -> eprovider.setUser(oID, (User) identity),
-               () -> {
-                  smanager.identityRenamed(oID, identity);
-                  //rep.renameUser(oID, identityId);
-                  renameUserDashboards(oid, nid, dashboards);
-                  updateUserAutoSaveFiles(oID, identityId);
-                  // update user identityId inside of permissions. The provider's change listener
-                  // renames the grantees too, but not the permissions keyed by the user's resources
-                  updateIdentityPermissions(type, oID, identityId, orgId, orgId, true);
+            try {
+               // recorded before the user is saved, so that every dashboard create refused once
+               // the old name is gone finds the record (Bug #78101)
+               OrganizationManager.runInOrgScope(getUserDashboardsOrgID(oID), () -> {
+                  dmanager.runLocked(() -> dmanager.addRenamedUser(oID, identityId));
+                  return null;
                });
+
+               renameIdentity(eprovider, identityId, type,
+                  () -> eprovider.setUser(oID, (User) identity),
+                  () -> {
+                     smanager.identityRenamed(oID, identity);
+                     //rep.renameUser(oID, identityId);
+                     renameUserDashboards(oid, nid, dashboards);
+                     updateUserAutoSaveFiles(oID, identityId);
+                     // update user identityId inside of permissions. The provider's change
+                     // listener renames the grantees too, but not the permissions keyed by the
+                     // user's resources
+                     updateIdentityPermissions(type, oID, identityId, orgId, orgId, true);
+                  });
+            }
+            catch(Exception ex) {
+               failure = ex;
+               throw ex;
+            }
+            finally {
+               IdentityLifecycleSupport.settleUserRename(
+                  observer, eprovider, lifecycle, oID, identityId, failure);
+            }
          }
          else {
             eprovider.setUser(oID, (User) identity);
@@ -1486,7 +1513,26 @@ public class IdentityService {
                continue;
             }
 
-            if(removeDroppedMember(eprovider, oldID, Identity.USER, oldOrgID)) {
+            // an id change reports its dropped users with the id change, not one by one
+            IdentityLifecycleObserver observer = lifecycleObserver();
+            IdentityLifecycleSupport.PendingDelete lifecycle = orgIdChange ? null :
+               IdentityLifecycleSupport.beginDelete(observer, eprovider, oldID, Identity.USER);
+            boolean removed = false;
+            RuntimeException failure = null;
+
+            try {
+               removed = removeDroppedMember(eprovider, oldID, Identity.USER, oldOrgID);
+            }
+            catch(RuntimeException ex) {
+               failure = ex;
+               throw ex;
+            }
+            finally {
+               IdentityLifecycleSupport.settleDelete(
+                  observer, eprovider, lifecycle, removed, failure);
+            }
+
+            if(removed) {
                droppedUsers.add(oldID);
             }
          }
@@ -3767,6 +3813,8 @@ public class IdentityService {
       boolean completed = false;
       // Bug #79875, recorded before the first write of an id change, see OrgOperationJournal
       OrgOperationJournal.Entry[] journalEntry = { null };
+      IdentityLifecycleObserver observer = lifecycleObserver();
+      IdentityLifecycleObserver.Handle[] lifecycle = { null };
 
       try {
          if(guarded) {
@@ -3783,6 +3831,11 @@ public class IdentityService {
                   OrgOperationJournal.Type.RENAME, fromOrgID, model.id(), toJson(model),
                   getRenameTargets(fromOrg, model.id()), eprovider.getProviderName(),
                   toJson(new RenameDecision(names, principal != null ? principal.getName() : null)));
+               lifecycle[0] = IdentityLifecycleSupport.begin(
+                  observer, IdentityLifecycleSupport.organizationRenameIntent(
+                     eprovider, fromOrgID, model.id(), journalEntry[0].getOpId(), names,
+                     principal != null ?
+                        IdentityID.getIdentityIDFromKey(principal.getName()) : null));
             }
          });
          completed = true;
@@ -3794,6 +3847,8 @@ public class IdentityService {
             // completes it
             if(completed) {
                OrgOperationJournal.getInstance().complete(journalEntry[0].getOpId());
+               IdentityLifecycleSupport.commitOrganizationRename(
+                  observer, eprovider, lifecycle[0], model.id());
             }
             else {
                OrgOperationJournal.getInstance().markFailed(journalEntry[0].getOpId());
@@ -3899,6 +3954,12 @@ public class IdentityService {
                   principal != null ? principal.getName() : null);
       }
 
+      // announced again for every run: the event id is derived from the journal id, so an
+      // observer that holds the record of the change keeps it
+      IdentityLifecycleObserver observer = lifecycleObserver();
+      IdentityLifecycleObserver.Handle lifecycle = IdentityLifecycleSupport.begin(
+         observer, IdentityLifecycleSupport.resumedOrganizationRenameIntent(
+            fromId, toId, entry.getOpId()));
       Organization fromOrg = eprovider.getOrganization(fromId);
       LOG.info("Resuming the id change of organization {} to {} ({}): old organization {}, new " +
                "organization {}, before: {}", fromId, toId, entry.getOpId(),
@@ -3931,6 +3992,10 @@ public class IdentityService {
       if(currentOrgId != null && !Tool.equals(currentOrgId, fromId)) {
          OrganizationManager.getInstance().setCurrentOrgID(currentOrgId);
       }
+
+      // both branches are covered, even when the run completed: that does not imply that the
+      // old organization is gone
+      IdentityLifecycleSupport.commitOrganizationRename(observer, eprovider, lifecycle, toId);
 
       LOG.info("Resumed the id change of organization {} to {} ({}): new organization {}, " +
                "after: {}", fromId, toId, entry.getOpId(),
@@ -5830,6 +5895,13 @@ public class IdentityService {
    private final SecurityEngine securityEngine;
    private final SecurityProvider securityProvider;
    private final IdentityThemeService themeService;
+   /**
+    * Gets the observer that is told about the removals and renames of users and organizations.
+    */
+   IdentityLifecycleObserver lifecycleObserver() {
+      return IdentityLifecycleObserver.get();
+   }
+
    private final Logger LOG = LoggerFactory.getLogger(IdentityService.class);
    // the organization of a global identity in a permission grant, as Permission stores it
    private static final String GLOBAL_ORG_KEY = "__GLOBAL__";
