@@ -25,28 +25,6 @@ inetsoft-viewer, #inetsoft-viewer-overlay {
     }
   }
 
-  slider, vs-slider {
-    .slider-track {
-      background-image: url('assets/default/slider/slider_track_skin.png') !important;
-    }
-
-    .slider-tracked {
-      background-image: url('assets/default/slider/slider_tracked_skin.png') !important;
-    }
-
-    .slider .slider-handle {
-      background-image: url('assets/default/slider/slider_thumb_up_skin.png') !important;
-    }
-
-    .slider .slider-handle:hover {
-      background-image: url('assets/default/slider/slider_thumb_down_skin.png') !important;
-    }
-
-    .slider .slider-handle:active {
-      background-image: url('assets/default/slider/slider_thumb_down_skin.png') !important;
-    }
-  }
-
   vs-range-slider {
     .vs-range-slider .range-slider {
       background-image: url('assets/default/timeslider/track.png') !important;
