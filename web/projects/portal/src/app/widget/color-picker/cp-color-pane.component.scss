@@ -19,6 +19,14 @@
   padding: 0.5rem !important;
   margin: 2px;
   box-shadow: 0 2px 2px 0 rgba(0, 0, 0, 0.5);
+  // The shadow is offset 2 px down, so on a white dialog it leaves the top edge undrawn: the
+  // popup needs an edge of its own on all four sides.
+  border: 1px solid var(--inet-default-border-color);
+}
+
+// A palette inside a .dropdown-pane (the shelf pickers) takes the pane's edge, not a second one.
+:host-context(.dropdown-pane) .color-picker-palette {
+  border: 0;
 }
 
 // Dark shell (PR18): the palette opens under body with no .dropdown-pane, and in the dark shell its
