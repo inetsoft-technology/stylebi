@@ -142,8 +142,18 @@ public class ComposerViewsheetService {
             rvs.setProperty("mvconfirmed", "true");
          }
 
-         vsService.setViewsheet(rvs.getViewsheet(), entry, principal, true,
-                                !event.isUpdateDepend());
+         // do not overwrite a version that was saved after this tab opened the sheet
+         SheetBaseline.expect(rvs, event.isOverwrite());
+
+         try {
+            vsService.setViewsheet(rvs.getViewsheet(), entry, principal, true,
+                                   !event.isUpdateDepend());
+         }
+         finally {
+            SheetBaseline.clear();
+         }
+
+         SheetBaseline.refresh(rvs, entry);
 
          if(event.isUpdateDepend()) {
             vsService.renameDep(rvs.getID());
