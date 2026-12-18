@@ -320,8 +320,12 @@ public class GraalJavaScriptEngine implements AutoCloseable {
          return;
       }
 
-      Value fns = context.eval(Source.newBuilder("js",
-         "(function(g){var none=Object.freeze(Object.create(null));" +
+      Value factory = context.eval(Source.newBuilder("js",
+         "(function(g,dh,dg,ds){var dyn=new Proxy({},{has:function(t,n){return typeof n==='string'&&dh(n);},"+
+         "get:function(t,n,r){return typeof n==='string'?dg(n):void 0;},"+
+         "set:function(t,n,v,r){if(typeof n==='string'&&ds(n,v)){return true;}"+
+         "return Reflect.defineProperty(r,n,{value:v,writable:true,enumerable:true,configurable:true});}});"+
+         "var none=Object.freeze(Object.create(dyn));" +
          "var own=Object.prototype.hasOwnProperty;" +
          "Object.defineProperty(g,'" + NO_LOCALS_VAR +
          "',{value:none,writable:false,enumerable:false,configurable:false});" +
@@ -331,9 +335,17 @@ public class GraalJavaScriptEngine implements AutoCloseable {
          "return o;}," +
          "writable:false,enumerable:false,configurable:false});" +
          "var sp=Object.setPrototypeOf;" +
-         "return [none,function(p){return Object.create(p===undefined?null:p);}," +
-         "function(o,p){sp(o,p===undefined?null:p);}];" +
-         "})(globalThis)", "<locals>").buildLiteral());
+         "return [none,function(p){return Object.create(p===undefined?dyn:p);}," +
+         "function(o,p){sp(o,p===undefined?dyn:p);}];" +
+         "})", "<locals>").buildLiteral());
+      Value fns = factory.execute(
+         context.eval("js", "globalThis"),
+         (org.graalvm.polyglot.proxy.ProxyExecutable) args ->
+            scopeProxy != null && scopeProxy.dynamicHas(args[0].asString()),
+         (org.graalvm.polyglot.proxy.ProxyExecutable) args ->
+            scopeProxy == null ? null : scopeProxy.dynamicGet(args[0].asString()),
+         (org.graalvm.polyglot.proxy.ProxyExecutable) args ->
+            scopeProxy != null && scopeProxy.dynamicSet(args[0].asString(), args[1]));
       newLocals = fns.getArrayElement(1);
       setLocalsParent = fns.getArrayElement(2);
       noLocals = fns.getArrayElement(0);
@@ -3192,6 +3204,7 @@ public class GraalJavaScriptEngine implements AutoCloseable {
                                            inetsoft.util.script.FormulaContext::getExecScriptScope,
                                            classFilter, context);
          scopeProxy.setBuiltinScope(calcScope);
+         scopeProxy.setEngineGlobals(hostGlobalNames::contains);
          context.getBindings("js").putMember("__scope__", scopeProxy);
       }
    }
