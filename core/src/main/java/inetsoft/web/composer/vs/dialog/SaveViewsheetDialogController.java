@@ -25,6 +25,7 @@ import inetsoft.web.viewsheet.LoadingMask;
 import inetsoft.web.viewsheet.command.CloseSheetCommand;
 import inetsoft.web.viewsheet.model.RuntimeViewsheetRef;
 import inetsoft.web.viewsheet.service.*;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.handler.annotation.Payload;
@@ -89,8 +90,8 @@ public class SaveViewsheetDialogController {
 
    @GetMapping("/api/composer/viewsheet/recycleAutoSave")
    @ResponseBody
-   public void recycleAutoSave(Principal user) {
-      AutoSaveUtils.recycleUserAutoSave(user);
+   public void recycleAutoSave(Principal user, HttpServletRequest request) {
+      AutoSaveUtils.recycleUserAutoSave(user, request.getSession().getId());
    }
 
    private final RuntimeViewsheetRef runtimeViewsheetRef;

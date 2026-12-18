@@ -20,6 +20,7 @@ package inetsoft.web.viewsheet.controller;
 import inetsoft.sree.security.SecurityEngine;
 import inetsoft.web.admin.presentation.AISettingsService;
 import inetsoft.web.viewsheet.command.SetPrincipalCommand;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -40,7 +41,7 @@ public class PrincipalController {
    @GetMapping("/api/viewsheet/get-principal")
    @ResponseBody
    public SetPrincipalCommand getPrincipal(
-      Principal principal,
+      Principal principal, HttpServletRequest request,
       @RequestParam(value = "ownRuntimeIds", required = false) List<String> ownRuntimeIds)
       throws Exception
    {
@@ -48,7 +49,8 @@ public class PrincipalController {
          return null;
       }
 
-      return new SetPrincipalCommand(securityEngine, aiSettingsService, principal, ownRuntimeIds);
+      return new SetPrincipalCommand(securityEngine, aiSettingsService, principal, ownRuntimeIds,
+                                     request.getSession().getId());
    }
 
    private final SecurityEngine securityEngine;
