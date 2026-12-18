@@ -152,6 +152,42 @@ describe("rich title launcher", () => {
       expect(instance.hideColorLegend).toBe(false);
    });
 
+   it("argsLegendSymbolsSeedTheDialog", () => {
+      const seed: RichTitleDialogModel = { draft: draft(), rich: true };
+      const legendSymbols = {
+         legends: [{ type: "color", field: "R", targets: ["C"], node: false, dimension: true }],
+         symbolSize: 20
+      };
+      openRichTitleDialog({ modelService, dialogService },
+                          { runtimeId: "rt1", objectId: "Chart1", variableValues: [], seed,
+                            legendSymbols }, vi.fn());
+      expect(instance.legendSymbols).toBe(legendSymbols);
+
+      instance = { onCommit: new EventEmitter<any>(), onCancel: new EventEmitter<void>() };
+      modal.componentInstance = instance;
+      openRichTitleDialog({ modelService, dialogService },
+                          { runtimeId: "rt1", objectId: "Chart1", variableValues: [], seed },
+                          vi.fn());
+      expect(instance.legendSymbols).toBeNull();
+   });
+
+   it("sendRichTitleSendsLegendSymbols", () => {
+      const client: any = { sendEvent: vi.fn() };
+      const legendSymbols = {
+         legends: [{ type: "color", field: "R", targets: ["C"], node: false, dimension: true }],
+         symbolSize: 20
+      };
+      sendRichTitle(client, "Chart1", { draft: draft(), toPlain: false, plainValue: null,
+                                        flatText: null, legendSymbols });
+      expect(JSON.parse(JSON.stringify(client.sendEvent.mock.calls[0][1])).legendSymbols)
+         .toEqual(legendSymbols);
+
+      sendRichTitle(client, "Chart1",
+                    { draft: draft(), toPlain: false, plainValue: null, flatText: null });
+      expect("legendSymbols" in JSON.parse(JSON.stringify(client.sendEvent.mock.calls[1][1])))
+         .toBe(false);
+   });
+
    it("leaves the object id off a seeded window, whose host dialog owns the change", () => {
       const seed: RichTitleDialogModel = { draft: draft(), rich: true };
       openRichTitleDialog({ modelService, dialogService },

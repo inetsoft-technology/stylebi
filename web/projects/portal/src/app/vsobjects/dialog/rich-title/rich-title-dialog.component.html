@@ -54,6 +54,9 @@
         type="button" class="btn btn-link btn-sm p-0 align-baseline" id="rich-title-hide-legend"
         (click)="setHideColorLegend(true)">_#(js:Hide legend)</button></div>
     }
+    @if (okBlocked) {
+      <div class="rich-title-preview-note">_#(js:viewer.viewsheet.chart.legend.symbolSize.rangeWarning)</div>
+    }
     @if (scriptNote) {
       <div class="rich-title-preview-note">_#(js:This chart's script sets the title, but the title run is gone or is a symbol, so the script's text isn't shown.)</div>
     }
@@ -177,7 +180,8 @@
           [scriptTreeModel]="scriptTreeModel" [tones]="tones" [dark]="dark"
           [series]="preview?.series" [findings]="previewOf(sel.run)?.findings || []"
           [textValues]="textValues" [objectId]="objectId" [titleInk]="preview?.titleInk"
-          [keyEmpty]="!!preview?.keyEmpty"
+          [keyEmpty]="!!preview?.keyEmpty" [legendSymbols]="preview?.legendSymbols ?? null"
+          [symbolEdits]="legendSymbols" (symbolEditsChange)="setLegendSymbols($event)"
           (selectRun)="selectFromPane($event)" (changed)="paneChanged()">
         </rich-title-run-pane>
         @if (!isInfo(sel.run) && sel.run.type !== 'key') {
@@ -211,5 +215,5 @@
       (click)="convertToPlain()">_#(js:Convert to plain title...)</button>
   }
   <button type="button" class="btn btn-default" (click)="cancel()">_#(js:Cancel)</button>
-  <button type="button" class="btn btn-primary" (click)="ok()">_#(js:OK)</button>
+  <button type="button" class="btn btn-primary" [disabled]="okBlocked" (click)="ok()">_#(js:OK)</button>
 </div>

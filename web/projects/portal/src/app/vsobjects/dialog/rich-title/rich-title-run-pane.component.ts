@@ -31,7 +31,8 @@ import {
    FormulaEditorDialog
 } from "../../../widget/formula-editor/formula-editor-dialog.component";
 import {
-   RichTitleCellDraft, RichTitleDraft, RichTitleFinding, RichTitlePolarity, RichTitleRunDraft,
+   RichTitleCellDraft, RichTitleDraft, RichTitleFinding, RichTitleLegendSymbolEdits,
+   RichTitleLegendSymbols, RichTitlePolarity, RichTitleRunDraft,
    RichTitleRunType, RichTitleSeriesOption, RichTitleShape, RichTitleTextValue, RichTitleTone
 } from "./rich-title-draft";
 import {
@@ -114,6 +115,9 @@ export class RichTitleRunPane {
    @Input() objectId: string;
    // the chart's plot gives the key no entries
    @Input() keyEmpty: boolean = false;
+   @Input() legendSymbols: RichTitleLegendSymbols | null = null;
+   @Input() symbolEdits: RichTitleLegendSymbolEdits | null = null;
+   @Output() symbolEditsChange = new EventEmitter<RichTitleLegendSymbolEdits | null>();
    @Output() changed = new EventEmitter<void>();
    @Output() selectRun = new EventEmitter<{ run: RichTitleRunDraft, focus: boolean }>();
    readonly findingText = findingText;
