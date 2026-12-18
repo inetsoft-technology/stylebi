@@ -203,6 +203,15 @@ public class PortalController {
       return simpSessionId != null;
    }
 
+   /**
+    * Clears stale composer registrations of the current HTTP session. Called by the portal when
+    * the server reports a composer as open but no composer tab answers.
+    */
+   @PostMapping("/api/portal/clear-composer-open")
+   public void clearComposerOpen(HttpServletRequest request) {
+      composerClientService.removeAll(request.getSession().getId());
+   }
+
    @GetMapping("/api/portal/get-current-user")
    public CurrentUserModel getCurrentUser(Principal principal) {
       if(securityEngine == null) {

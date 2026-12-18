@@ -444,7 +444,15 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       this.setKeydownListener();
 
       const bc = new BroadcastChannel("composer");
-      bc.onmessage = (evt) => this.handleMessageEvent(evt);
+      bc.onmessage = (evt) => {
+         if(evt.data === "composer-ping") {
+            // liveness probe from the portal; see OpenComposerService.composerOpen
+            bc.postMessage("composer-pong");
+         }
+         else {
+            this.handleMessageEvent(evt);
+         }
+      };
 
       // if we passed in a sheet assetId as a query parameter, open it here
       if(this.initialSheet) {

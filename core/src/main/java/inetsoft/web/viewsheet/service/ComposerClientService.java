@@ -55,6 +55,18 @@ public class ComposerClientService {
          .orElse(null);
    }
 
+   /**
+    * Removes every composer registration of an HTTP session. Used when the browser reports that
+    * no composer tab answers, i.e. the registrations are stale (lost disconnect event).
+    */
+   public void removeAll(String httpSessionId) {
+      composerClients.entrySet().stream()
+         .filter(e -> httpSessionId.equals(e.getValue()))
+         .map(Map.Entry::getKey)
+         .toList()
+         .forEach(composerClients::remove);
+   }
+
    public void setSessionID(String httpSessionId, String simpSessionId) {
       composerClients.put(simpSessionId, httpSessionId);
    }
