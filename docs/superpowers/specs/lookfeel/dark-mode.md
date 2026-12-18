@@ -11,8 +11,8 @@ This is the single place dark-mode decisions are recorded. See "Relationship to 
 
 1. **Dashboards are dark because they were stamped dark.** Each assembly carries a mark
    (`MODERN_LIGHT` or `MODERN_DARK`), and rendering and export read that mark.
-2. **The portal shell follows the viewer's preference** (user, then org, then site, unless the org
-   locks it). It does not depend on any dashboard's stamp.
+2. **The portal shell follows the viewer's preference** (user, then org, then site, unless an
+   admin locks it). It does not depend on any dashboard's stamp.
 3. **A viewer's preference never recolors dashboard content.** A dashboard is always drawn in the
    mode it was designed for, and has to look right inside either shell.
 
@@ -165,20 +165,20 @@ How it works (Feature #80673):
   2026-12-16: see "Control edges" below), and the dark mark's ink on a dark-marked dashboard's state
   chips and states popover (PR19a, approved by the owner on 2026-12-17: see "PR19a's fixes" below);
   everything else in a light shell is unchanged.
-- **Resolved on the server** by `ShellDarkMode.resolve()`, called from `HomePageController`: a custom
-  theme is never dark; then the admin lock, `portal.shellDark.locked` (org scoped with the site value
-  as fallback, default false), which gives everyone the default and ignores a stored choice but keeps
-  it for when the lock is lifted; then the user's `UserEnv` `shellAppearance` (`light` / `dark`);
-  then `portal.shellDark`, org scoped with the site value as fallback, default false. The user
-  chooses in Preferences, Appearance (PR21): Default (Dark) or Default (Light), naming the org
-  default, then Light and Dark; Default removes the stored choice. Under the lock the row shows the
-  enforced mode, disabled, with "Set by your administrator for everyone."; on a custom theme it is
-  hidden. It is offered only to a named user, never the guest, and until release only where the org
-  default is dark or the user already has a choice stored (`ShellDarkMode.isAppearanceOffered`). The
-  dialog sends a choice only when the user changed it, and the server takes a missing value as no
-  change, so no client drops a stored choice. OK reloads the portal when the resolved mode changes,
-  and only then: the class is rendered into each page and framed viewer. The Look and Feel control
-  and the lock's EM control are deferred to release (PR22).
+- **Resolved on the server** by `ShellDarkMode.resolve()`, called from `HomePageController` and the
+  Preferences POST: a custom theme is never dark; then the admin lock, `portal.shellDark.locked` (org
+  scoped with the site value as fallback, default false), which gives everyone the org default
+  (below) and ignores a stored choice but keeps it for when the lock is lifted; then the user's
+  `UserEnv` `shellAppearance` (`light` / `dark`); then `portal.shellDark`, org scoped with the site
+  value as fallback, default false. The user chooses in Preferences, Appearance (PR21): Default
+  (Dark) or Default (Light), naming the org default, then Light and Dark; Default removes the stored
+  choice. Under the lock the row shows the enforced mode, disabled, with "Set by your administrator
+  for everyone."; on a custom theme it is hidden. It is offered only to a named user, never the
+  guest, and until release only where the org default is dark or the user already has a choice stored
+  (`ShellDarkMode.isAppearanceOffered`). The dialog sends a choice only when the user changed it, and
+  the server takes a missing value as no change, so no client drops a stored choice. OK reloads the
+  portal when the resolved mode changes, and only then: the class is rendered into each page and
+  framed viewer. The Look and Feel control and the lock's EM control are deferred to release (PR22).
 - **Before first paint:** one server-rendered index serves the portal, viewer, composer, wizard and
   embed routes, and the class is in that HTML, so a dark user never sees a light frame. Embed routes
   (`/app/embed/**`) are the exception: they are shown inside a customer's own page, which shell dark
@@ -461,10 +461,11 @@ isn't released until PR21-PR22.
 - Known limit: The workspace chooser, also for a signed-in user, and the signup and error pages for
   a visitor who isn't signed in behave the same way.
 - Follow-ups: each PR's Known limits in its body, and the light-only rows of Draft 1 (unfiled).
-- Still owed: PR22, the EM control (for the setting and the lock), the release note and the
-  before-release check.
+- Still owed: PR22, the EM control (for the setting and the lock), the rollout gate's removal, the
+  release note and the before-release check.
 - Build order: PR19b, then PR19a. The letters are names, not sequence. PR20 (the server pages and
-  the cookie) follows PR19a; PR21 and PR22 remain.
+  the cookie) follows PR19a, and PR21 (the Preferences Appearance and the lock) follows PR20; PR22
+  remains.
 
 **PR7 palette** (Feature #80673; decisions and reasoning in
 [2026-11-20-shell-palette-pr7-decisions.md](2026-11-20-shell-palette-pr7-decisions.md)):
@@ -485,9 +486,9 @@ Hidden site-level setting, default off, until **both the portal and the composer
 Developers and QA enable it per org. Nothing is exposed in the Look and Feel page or Preferences
 until then, and no release ships with it enabled for users. Reason: a partial conversion can leave
 light text on a hard-coded white surface, which is unreadable and worse than a plain light screen.
-The Preferences Appearance row and the lock exist since PR21, but until PR22 the row is offered only
-where the org default is dark or the user already has a choice stored, and the lock is a hidden
-property.
+One exception since PR21: the Preferences Appearance row is offered where the org default is dark
+or the user already has a choice stored, and nowhere else, until PR22 removes that gate; the lock
+is a hidden property, like the setting.
 
 Build order:
 
