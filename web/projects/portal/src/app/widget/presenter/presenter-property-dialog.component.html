@@ -31,7 +31,7 @@
         <div class="descriptor-div" [class.col-9]="!vizShell">
           @switch (descriptor.editor) {
             @case ('LinePropertyEditor') {
-              <style-dropdown [(style)]="descriptor.value" [isPresenter]="true"></style-dropdown>
+              <style-dropdown [ariaLabel]="descriptor.displayName" [(style)]="descriptor.value" [isPresenter]="true"></style-dropdown>
             }
             @case ('AsCheckboxPropertyEditor') {
               <input [disabled]="isImageOptionDisable(descriptor.name)" type="checkbox" class="form-check-input" [(ngModel)]="descriptor.value">

@@ -19,20 +19,25 @@ import { Component, Input, Output, OnInit, EventEmitter, ViewChild, ElementRef
        } from "@angular/core";
 import { StyleConstants } from "../../common/util/style-constants";
 import { ChartConfig } from "../../common/util/chart-config";
+import { GuiTool } from "../../common/util/gui-tool";
 import { FixedDropdownDirective } from "../fixed-dropdown/fixed-dropdown.directive";
+import { ListboxNavDirective } from "../listbox-nav/listbox-nav.directive";
+import { LINE_STYLE_NAMES, lineStyleTriggerName } from "./line-style-names";
 
 
 @Component({
     selector: "grid-line-dropdown",
     templateUrl: "grid-line-dropdown.component.html",
     styleUrls: ["grid-line-dropdown.component.scss"],
-    imports: [FixedDropdownDirective]
+    imports: [FixedDropdownDirective, ListboxNavDirective]
 })
 export class GridLineDropdown implements OnInit {
    @Input() lineStyle: number;
    @Input() color: string;
    @Input() disabled: boolean = false;
    @Input() supportDefault: boolean = false;
+   // the field label: the picker's accessible name (modern look, Bug #84563)
+   @Input() ariaLabel: string;
    @Output() lineStyleChange: EventEmitter<number> = new EventEmitter<number>();
    @ViewChild("dropdownBody") dropdownBody: ElementRef<HTMLButtonElement>;
    @ViewChild(FixedDropdownDirective) dropdown: FixedDropdownDirective;
@@ -66,6 +71,19 @@ export class GridLineDropdown implements OnInit {
 
    getLineStyleName(val: number) {
       return ChartConfig.getLineStyleName(val);
+   }
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   getStyleName(val: number): string {
+      const name = this.getLineStyleName(val);
+      return LINE_STYLE_NAMES[name] ?? name;
+   }
+
+   get triggerLabel(): string {
+      return lineStyleTriggerName(this.ariaLabel, this.getStyleName(this.lineStyle));
    }
 
    isNoneLineStyle(val: number): boolean {
