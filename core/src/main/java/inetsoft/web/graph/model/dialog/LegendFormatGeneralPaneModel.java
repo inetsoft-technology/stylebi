@@ -161,6 +161,22 @@ public class LegendFormatGeneralPaneModel implements Serializable {
       this.symbolRoundCornersVisible = symbolRoundCornersVisible;
    }
 
+   public boolean isSymbolDot() {
+      return symbolDot;
+   }
+
+   public void setSymbolDot(boolean symbolDot) {
+      this.symbolDot = symbolDot;
+   }
+
+   public boolean isSymbolDotVisible() {
+      return symbolDotVisible;
+   }
+
+   public void setSymbolDotVisible(boolean symbolDotVisible) {
+      this.symbolDotVisible = symbolDotVisible;
+   }
+
    // title dvalue
    private String title;
    // title rvalue
@@ -179,4 +195,6 @@ public class LegendFormatGeneralPaneModel implements Serializable {
    private boolean roundCorners;
    private boolean symbolRoundCorners;
    private boolean symbolRoundCornersVisible;
+   private boolean symbolDot;
+   private boolean symbolDotVisible;
 }

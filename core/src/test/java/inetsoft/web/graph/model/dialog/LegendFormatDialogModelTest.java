@@ -402,6 +402,184 @@ public class LegendFormatDialogModelTest {
    }
 
    @Test
+   public void symbolShapeAndDotVisibility() {
+      VizContext modern = VizContext.of(VizMark.MODERN_LIGHT);
+
+      assertTrue(LegendFormatDialogModel.isSymbolShapeVisible("Color", true, modern));
+      assertTrue(LegendFormatDialogModel.isSymbolShapeVisible("Size", false, modern));
+      assertTrue(LegendFormatDialogModel.isSymbolShapeVisible("Texture", false, modern));
+      assertFalse(LegendFormatDialogModel.isSymbolShapeVisible("Color", false, modern));
+      assertFalse(LegendFormatDialogModel.isSymbolShapeVisible("Shape", true, modern));
+      assertFalse(LegendFormatDialogModel.isSymbolShapeVisible("Line", true, modern));
+      assertFalse(LegendFormatDialogModel.isSymbolShapeVisible("Color", true, VizContext.LEGACY));
+      assertFalse(LegendFormatDialogModel.isSymbolShapeVisible("Size", false, VizContext.LEGACY));
+      assertFalse(LegendFormatDialogModel.isSymbolShapeVisible(
+         "Texture", false, VizContext.LEGACY));
+
+      assertTrue(LegendFormatDialogModel.isSymbolDotVisible("Color", true, modern));
+      assertFalse(LegendFormatDialogModel.isSymbolDotVisible("Size", false, modern));
+      assertFalse(LegendFormatDialogModel.isSymbolDotVisible("Size", true, modern));
+      assertFalse(LegendFormatDialogModel.isSymbolDotVisible("Texture", false, modern));
+      assertFalse(LegendFormatDialogModel.isSymbolDotVisible("Shape", true, modern));
+      assertFalse(LegendFormatDialogModel.isSymbolDotVisible("Line", true, modern));
+      assertFalse(LegendFormatDialogModel.isSymbolDotVisible("Color", false, modern));
+      assertFalse(LegendFormatDialogModel.isSymbolDotVisible("Color", true, VizContext.LEGACY));
+   }
+
+   @Test
+   public void theDialogShowsDotOnlyForAModernColourDimensionLegend() {
+      LegendsDescriptor legends = new LegendsDescriptor();
+      LegendDescriptor legend = new LegendDescriptor();
+      ChartInfo cinfo = new VSChartInfo();
+      VizContext modern = VizContext.of(VizMark.MODERN_LIGHT);
+      String[] aesthetics = { "Color", "Size", "Texture", "Shape", "Line" };
+
+      for(String aesthetic : aesthetics) {
+         for(boolean dimension : new boolean[] { true, false }) {
+            for(VizContext ctx : new VizContext[] { modern, VizContext.LEGACY }) {
+               assertEquals(LegendFormatDialogModel.isSymbolDotVisible(aesthetic, dimension, ctx),
+                            paneFor(cinfo, legends, legend, aesthetic, dimension, ctx)
+                               .isSymbolDotVisible(), aesthetic + " " + dimension);
+            }
+         }
+      }
+
+      assertFalse(paneFor(cinfo, legends, legend, "Color", true, modern).isSymbolDot());
+      legend.setSymbolDot(true);
+      assertTrue(paneFor(cinfo, legends, legend, "Color", true, modern).isSymbolDot());
+   }
+
+   private static LegendFormatGeneralPaneModel paneFor(ChartInfo info, LegendsDescriptor legends,
+                                                       LegendDescriptor legend, String aesthetic,
+                                                       boolean dimension, VizContext ctx)
+   {
+      inetsoft.report.composition.region.ChartArea area =
+         org.mockito.Mockito.mock(inetsoft.report.composition.region.ChartArea.class);
+      inetsoft.report.composition.region.LegendsArea legendsArea =
+         org.mockito.Mockito.mock(inetsoft.report.composition.region.LegendsArea.class);
+      org.mockito.Mockito.when(area.getLegendsArea()).thenReturn(legendsArea);
+      org.mockito.Mockito.when(legendsArea.getLegendAreas())
+         .thenReturn(new inetsoft.report.composition.region.LegendArea[0]);
+      return new LegendFormatDialogModel(info, legends, legend, area,
+                                         new java.util.ArrayList<>(), aesthetic, null, "T",
+                                         dimension, false, false, ctx)
+         .getLegendFormatGeneralPaneModel();
+   }
+
+   @Test
+   public void symbolDotIsWrittenToEditedLegendOnly() {
+      LegendFormatDialogModel dialog = new LegendFormatDialogModel();
+      LegendFormatGeneralPaneModel pane = new LegendFormatGeneralPaneModel();
+      pane.setPosition("");
+      pane.setFillColor("#ffffff");
+      pane.setSymbolDot(true);
+      dialog.setLegendFormatGeneralPaneModel(pane);
+      dialog.setLegendScalePaneModel(new LegendScalePaneModel());
+      AliasPaneModel aliasPaneModel = new AliasPaneModel();
+      aliasPaneModel.setAliasList(new ModelAlias[0]);
+      dialog.setAliasPaneModel(aliasPaneModel);
+
+      LegendsDescriptor legendsDesc = new LegendsDescriptor();
+      LegendDescriptor edited = new LegendDescriptor();
+      LegendDescriptor unrelated = new LegendDescriptor();
+      legendsDesc.setColorLegendDescriptor(edited);
+      legendsDesc.setSizeLegendDescriptor(unrelated);
+
+      dialog.updateLegendFormatDialogModel(new VSChartInfo(), legendsDesc, edited, null,
+                                          VizContext.ofGate());
+
+      assertTrue(edited.isSymbolDot(), "the edited legend should reflect the dialog value");
+      assertFalse(unrelated.isSymbolDot(), "another legend on the same chart must not be affected");
+   }
+
+   @Test
+   public void anUnchangedOkKeepsTheSymbolSettings() {
+      VizContext modern = VizContext.of(VizMark.MODERN_LIGHT);
+      Object[][] cases = {
+         { "Square", false, false, "Color", true, modern },
+         { "Rounded", true, false, "Color", true, modern },
+         { "Dot", true, true, "Color", true, modern },
+         { "Dot on a classic chart", true, true, "Color", true, VizContext.LEGACY },
+         { "Dot on a Size legend", true, true, "Size", false, modern }
+      };
+
+      for(Object[] c : cases) {
+         LegendDescriptor legend = new LegendDescriptor();
+         legend.setSymbolRoundCorners((Boolean) c[1]);
+         legend.setSymbolDot((Boolean) c[2]);
+         LegendsDescriptor legends = new LegendsDescriptor();
+         legends.setColorLegendDescriptor(legend);
+         String before = xmlOf(legend);
+         VSChartInfo info = new VSChartInfo();
+         LegendFormatGeneralPaneModel pane =
+            paneFor(info, legends, legend, (String) c[3], (Boolean) c[4], (VizContext) c[5]);
+         LegendFormatDialogModel dialog = new LegendFormatDialogModel();
+         dialog.setLegendFormatGeneralPaneModel(pane);
+         dialog.setLegendScalePaneModel(new LegendScalePaneModel());
+         AliasPaneModel alias = new AliasPaneModel();
+         alias.setAliasList(new ModelAlias[0]);
+         dialog.setAliasPaneModel(alias);
+
+         dialog.updateLegendFormatDialogModel(info, legends, legend, null, (VizContext) c[5]);
+
+         assertEquals(c[1], legend.isSymbolRoundCorners(), c[0] + " corners");
+         assertEquals(c[2], legend.isSymbolDot(), c[0] + " dot");
+         assertEquals(symbolAttributes(before), symbolAttributes(xmlOf(legend)), (String) c[0]);
+      }
+   }
+
+   @Test
+   public void dotThenSquareWritesWhatANeverDotLegendWrites() {
+      LegendDescriptor was = new LegendDescriptor();
+      was.setSymbolRoundCorners(true);
+      was.setSymbolDot(true);
+      LegendDescriptor never = new LegendDescriptor();
+      never.setSymbolRoundCorners(false);
+
+      for(LegendDescriptor legend : new LegendDescriptor[] { was, never }) {
+         LegendFormatGeneralPaneModel pane = new LegendFormatGeneralPaneModel();
+         pane.setPosition("");
+         pane.setFillColor("#ffffff");
+         pane.setSymbolRoundCorners(false);
+         pane.setSymbolDot(false);
+         LegendFormatDialogModel dialog = new LegendFormatDialogModel();
+         dialog.setLegendFormatGeneralPaneModel(pane);
+         dialog.setLegendScalePaneModel(new LegendScalePaneModel());
+         AliasPaneModel alias = new AliasPaneModel();
+         alias.setAliasList(new ModelAlias[0]);
+         dialog.setAliasPaneModel(alias);
+         LegendsDescriptor legends = new LegendsDescriptor();
+         legends.setColorLegendDescriptor(legend);
+
+         dialog.updateLegendFormatDialogModel(new VSChartInfo(), legends, legend, null,
+                                              VizContext.ofGate());
+      }
+
+      assertEquals(symbolAttributes(xmlOf(never)), symbolAttributes(xmlOf(was)));
+      assertFalse(xmlOf(was).contains("symbolDot"));
+   }
+
+   private static String xmlOf(LegendDescriptor legend) {
+      java.io.StringWriter buf = new java.io.StringWriter();
+      java.io.PrintWriter writer = new java.io.PrintWriter(buf);
+      legend.writeXML(writer);
+      writer.flush();
+      return buf.toString();
+   }
+
+   private static String symbolAttributes(String xml) {
+      java.util.regex.Matcher m =
+         java.util.regex.Pattern.compile("symbol(RoundCorners|Dot)=\"[^\"]*\"").matcher(xml);
+      StringBuilder out = new StringBuilder();
+
+      while(m.find()) {
+         out.append(m.group()).append(' ');
+      }
+
+      return out.toString();
+   }
+
+   @Test
    public void equalsContentDiscriminatesSymbolRoundCorners() {
       LegendDescriptor a = new LegendDescriptor();
       LegendDescriptor b = new LegendDescriptor();
