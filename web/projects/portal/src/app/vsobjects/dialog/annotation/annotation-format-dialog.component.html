@@ -33,7 +33,7 @@
             </div>
           </div>
           <div class="col-auto ps-1">
-            <color-editor [(color)]="model.boxBorderColor"></color-editor>
+            <color-editor [framed]="vizShell" [(color)]="model.boxBorderColor"></color-editor>
           </div>
         </div>
         <div class="row shell-form-row--field">
@@ -45,7 +45,7 @@
             </div>
           </div>
           <div class="col">
-            <color-editor [(color)]="model.boxFillColor" label="_#(Fill Color)"></color-editor>
+            <color-editor [framed]="vizShell" [(color)]="model.boxFillColor" label="_#(Fill Color)"></color-editor>
           </div>
           <div class="col">
             <div class="form-floating">
@@ -91,7 +91,7 @@
               </div>
             </div>
             <div class="col-auto ps-0">
-              <color-editor [(color)]="model.lineColor"></color-editor>
+              <color-editor [framed]="vizShell" [(color)]="model.lineColor"></color-editor>
             </div>
           </div>
         </fieldset>

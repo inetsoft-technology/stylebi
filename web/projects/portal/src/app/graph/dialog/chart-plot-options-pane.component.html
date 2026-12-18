@@ -20,25 +20,25 @@
     <legend>_#(Plot)</legend>
     <div class="shell-form-row--field row">
       <div class="col">
-        <color-dropdown [(color)]="model.backgroundColor" label="_#(Background)"
+        <color-dropdown [framed]="vizShell" [(color)]="model.backgroundColor" label="_#(Background)"
           [enabled]="model.backgroundEnabled"
         [isBg]="true" [transEnabled]="true"></color-dropdown>
       </div>
       @if (model.mapEmptyColorVisible) {
         <div class="col">
-          <color-dropdown [(color)]="model.mapEmptyColor" label="_#(Map Default Color)"
+          <color-dropdown [framed]="vizShell" [(color)]="model.mapEmptyColor" label="_#(Map Default Color)"
           [isBg]="true" [transEnabled]="true"></color-dropdown>
         </div>
       }
       @if (model.borderColorVisible) {
         <div class="col">
-          <color-dropdown [(color)]="model.borderColor" label="_#(Border Color)"
+          <color-dropdown [framed]="vizShell" [(color)]="model.borderColor" label="_#(Border Color)"
           [isBg]="false" [transEnabled]="true"></color-dropdown>
         </div>
       }
       @if (model.paretoLineColorVisible) {
         <div class="col">
-          <color-dropdown [(color)]="model.paretoLineColor" label="_#(Pareto Line Color)"
+          <color-dropdown [framed]="vizShell" [(color)]="model.paretoLineColor" label="_#(Pareto Line Color)"
           [isBg]="false" [transEnabled]="true"></color-dropdown>
         </div>
       }
@@ -66,7 +66,7 @@
             <div class="d-flex flex-column">
                <label class="form-label">_#(X)</label>
                <div class="banding-color-wrap">
-                  <color-dropdown [(color)]="model.bandingXColor"
+                  <color-dropdown [framed]="vizShell" [(color)]="model.bandingXColor"
                                   [isBg]="true" [transEnabled]="true"
                                   [enabled]="model.hasXDimension"></color-dropdown>
                </div>
@@ -85,7 +85,7 @@
             <div class="d-flex flex-column">
                <label class="form-label">_#(Y)</label>
                <div class="banding-color-wrap">
-                  <color-dropdown [(color)]="model.bandingYColor"
+                  <color-dropdown [framed]="vizShell" [(color)]="model.bandingYColor"
                                   [isBg]="true" [transEnabled]="true"
                                   [enabled]="model.hasYDimension"></color-dropdown>
                </div>

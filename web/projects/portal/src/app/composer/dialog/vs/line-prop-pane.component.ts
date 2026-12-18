@@ -21,6 +21,7 @@ import { ComboMode } from "../../../widget/dynamic-combo-box/dynamic-combo-box-m
 import { DynamicComboBox } from "../../../widget/dynamic-combo-box/dynamic-combo-box.component";
 import { StyleDropdown } from "../../../widget/format/style-dropdown.component";
 import { ColorEditor } from "../../../widget/color-picker/color-editor.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "line-prop-pane",
@@ -32,6 +33,11 @@ import { ColorEditor } from "../../../widget/color-picker/color-editor.component
     ]
 })
 export class LinePropPane {
+   // Modern visualization only: colour popups use the Format panel look (#84141)
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: LinePropPaneModel;
    @Input() variables: string[];
    @Input() vsId: string = null;

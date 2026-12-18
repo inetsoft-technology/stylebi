@@ -32,7 +32,7 @@
         </div>
       </div>
       <div class="col-auto">
-        <color-editor [enabled]="model.gradient && gradientSupported" [(color)]="model.rangeColorValues[5]"
+        <color-editor [framed]="vizShell" [enabled]="model.gradient && gradientSupported" [(color)]="model.rangeColorValues[5]"
           [palette]="palette">
       </color-editor>
     </div>
@@ -48,7 +48,7 @@
           </dynamic-combo-box>
         </div>
         <div class="col-auto">
-          <color-editor [attr.data-test]="'range' + getIndex(rangeValue.index) + 'ToValueColorPicker'"
+          <color-editor [framed]="vizShell" [attr.data-test]="'range' + getIndex(rangeValue.index) + 'ToValueColorPicker'"
             [(color)]="rangeValue.color" [palette]="palette">
         </color-editor>
       </div>

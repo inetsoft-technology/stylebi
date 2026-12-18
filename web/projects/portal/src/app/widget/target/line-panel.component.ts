@@ -32,6 +32,7 @@ import { ValueInputField } from "./value-input-field.component";
 import { FormsModule } from "@angular/forms";
 import { NgClass } from "@angular/common";
 import { CustomSelectOption, CustomSelectComponent } from "../custom-select/custom-select.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 @Component({
     selector: "line-panel",
@@ -48,6 +49,11 @@ import { CustomSelectOption, CustomSelectComponent } from "../custom-select/cust
     AlphaDropdown, CustomSelectComponent]
 })
 export class LinePanel {
+   // Modern visualization only: colour popups use the Format panel look (#84141)
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: TargetInfo;
    @Input() availableFields: MeasureInfo[];
    @Input() variables: string[] = [];

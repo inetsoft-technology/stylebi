@@ -25,6 +25,7 @@ import { GridLineDropdown } from "../../../widget/format/grid-line-dropdown.comp
 import { CustomSelectOption, CustomSelectComponent } from "../../../widget/custom-select/custom-select.component";
 
 import { NumberStepperComponent } from "../../../widget/number-stepper/number-stepper.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 @Component({
     selector: "chart-line-pane",
     templateUrl: "chart-line-pane.component.html",
@@ -32,6 +33,11 @@ import { NumberStepperComponent } from "../../../widget/number-stepper/number-st
     imports: [FormsModule, ReactiveFormsModule, GridLineDropdown, ColorEditor, MultiSelect, CustomSelectComponent, NumberStepperComponent]
 })
 export class ChartLinePane implements OnInit {
+   // Modern visualization only: colour popups use the Format panel look (#84141)
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: ChartLinePaneModel;
    @Input() form: UntypedFormGroup;
    trendlineOptions: {value, label}[] = [

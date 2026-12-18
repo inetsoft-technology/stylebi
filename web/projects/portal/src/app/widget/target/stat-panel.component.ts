@@ -31,6 +31,7 @@ import { ComputationComboBox } from "../dialog/computation-combo-box/computation
 import { NgFor, NgIf } from "@angular/common";
 import { FormsModule } from "@angular/forms";
 import { CustomSelectOption, CustomSelectComponent } from "../custom-select/custom-select.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 @Component({
     selector: "stat-panel",
@@ -39,6 +40,11 @@ import { CustomSelectOption, CustomSelectComponent } from "../custom-select/cust
     imports: [FormsModule, NgFor, NgIf, ComputationComboBox, LabelInputField, TargetLabelPane, GridLineDropdown, ColorEditor, BCategoricalColorPane, AlphaDropdown, CustomSelectComponent]
 })
 export class StatPanel implements OnInit {
+   // Modern visualization only: colour popups use the Format panel look (#84141)
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: TargetInfo;
    @Input() availableFields: MeasureInfo[];
    @Input() variables: string[] = [];

@@ -32,7 +32,7 @@
         [autoClose]="false" [closeOnOutsideClick]="true" (openChange)="handleOpenChange($event)"
         [dropdownPlacement]="anchored ? 'bottom' : 'mouse'" [dropdownOffset]="anchored ? 4 : 0"
         [flip]="anchored" [closeOnAncestorScroll]="anchored"
-        [anchorElement]="anchored ? popupAnchor : null">
+        [anchorElement]="anchored ? (popupAnchor || trigger) : null">
         <span class="color-picker-swatch" [class.color-picker__swatch]="vizShell" [class.bd-gray]="!vizShell" [class.transparent-swatch]="!colorString"
           [style.background-color]="colorString">
           <span class="visually-hidden">{{color}}</span>

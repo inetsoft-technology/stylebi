@@ -72,7 +72,7 @@
       </div>
     </div>
     <div class="col-auto ps-0">
-      <color-editor [(color)]="model.lineColor.color"></color-editor>
+      <color-editor [framed]="vizShell" [(color)]="model.lineColor.color"></color-editor>
     </div>
   </div>
   <fieldset>
@@ -87,12 +87,12 @@
         }
       </div>
       <div class="col-3">
-        <color-editor class="col fill-above" [(color)]="model.fillAboveColor.color"
+        <color-editor [framed]="vizShell" class="col fill-above" [(color)]="model.fillAboveColor.color"
                       [palette]="fillPalette"
                       label="_#(Above)" [enabled]="model.supportFill"></color-editor>
       </div>
       <div class="col-3">
-        <color-editor class="col fill-below" [(color)]="model.fillBelowColor.color"
+        <color-editor [framed]="vizShell" class="col fill-below" [(color)]="model.fillBelowColor.color"
                       [palette]="fillPalette"
                       label="_#(Below)" [enabled]="model.supportFill"></color-editor>
       </div>

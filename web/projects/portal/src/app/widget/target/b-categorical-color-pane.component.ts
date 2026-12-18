@@ -33,6 +33,7 @@ import { GraphPaletteDialog } from "./graph-palette-dialog.component";
 import { ColorEditor } from "../color-picker/color-editor.component";
 import { ChartPaletteService } from "../color-picker/chart-palette.service";
 import { ColorPalette } from "../color-picker/color-classes";
+import { GuiTool } from "../../common/util/gui-tool";
 
 
 @Component({
@@ -42,6 +43,11 @@ import { ColorPalette } from "../color-picker/color-classes";
     imports: [NgbDropdown, NgbDropdownToggle, NgbDropdownMenu, ColorEditor, GraphPaletteDialog]
 })
 export class BCategoricalColorPane implements OnInit {
+   // Modern visualization only: colour popups use the Format panel look (#84141)
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @ViewChild("paletteDialog") paletteDialog: TemplateRef<any>;
    @Input() colorModel: CategoricalColorModel;
    @Input() assetId: string = null;

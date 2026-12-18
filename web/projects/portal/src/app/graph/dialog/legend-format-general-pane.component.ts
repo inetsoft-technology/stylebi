@@ -31,6 +31,7 @@ import { DynamicComboBox } from "../../widget/dynamic-combo-box/dynamic-combo-bo
 import { CustomSelectOption, CustomSelectComponent } from "../../widget/custom-select/custom-select.component";
 
 import { NumberStepperComponent } from "../../widget/number-stepper/number-stepper.component";
+import { GuiTool } from "../../common/util/gui-tool";
 @Component({
     selector: "legend-format-general-pane",
     templateUrl: "legend-format-general-pane.component.html",
@@ -43,6 +44,11 @@ import { NumberStepperComponent } from "../../widget/number-stepper/number-stepp
     NgClass, CustomSelectComponent, NumberStepperComponent]
 })
 export class LegendFormatGeneralPane implements OnInit, OnDestroy {
+   // Modern visualization only: colour popups use the Format panel look (#84141)
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    public mode: ValueMode = ValueMode.TEXT;
    @Input() variableValues: string[] = [];
    @Input() model: LegendFormatGeneralPaneModel;

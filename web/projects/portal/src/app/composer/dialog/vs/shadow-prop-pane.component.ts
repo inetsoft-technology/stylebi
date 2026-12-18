@@ -22,6 +22,7 @@ import { ShapeShadowUtil } from "../../../common/util/shape-shadow-util";
 import { DefaultPalette } from "../../../widget/color-picker/default-palette";
 import { ColorEditor } from "../../../widget/color-picker/color-editor.component";
 import { AlphaDropdown } from "../../../widget/format/alpha-dropdown.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 /** Upper bound for the distance and blur fields, in pixels. */
 const MAX_LENGTH = 50;
@@ -36,6 +37,11 @@ const MAX_LENGTH = 50;
     ]
 })
 export class ShadowPropPane implements OnInit {
+   // Modern visualization only: colour popups use the Format panel look (#84141)
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: ShadowPropPaneModel;
    shadowColors = DefaultPalette.picker;
    alphaInvalid: boolean = false;

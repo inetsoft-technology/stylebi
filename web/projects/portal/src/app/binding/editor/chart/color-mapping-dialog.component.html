@@ -28,7 +28,7 @@
           @for (colorMap of currentColorMaps; track $index; let _j = $index) {
             <div class="row shell-form-row--field align-items-center">
               <div class="col-auto pe-0">
-                <color-editor [(color)]="colorMap.color" [palette]="palette"></color-editor>
+                <color-editor [framed]="vizShell" [(color)]="colorMap.color" [palette]="palette"></color-editor>
               </div>
               <div class="col">
                 @if (truncatedDimensionData?.length > 0 && !colorMap.manualInput) {

@@ -43,7 +43,8 @@ export class ColorPicker {
    @Input() isTableStyle: boolean = false;
    // opt-in (Bug #84086, Format panel popups, Modern visualization only): the popup opens under
    // this element (4 px below it, flips above when it does not fit, closes when an ancestor
-   // scrolls) instead of at the mouse position; framed gives it the card look
+   // scrolls) instead of at the mouse position; framed gives it the card look. A framed picker
+   // with no popupAnchor opens under its own trigger (Bug #84141).
    @Input() popupAnchor: Element = null;
    @Input() framed: boolean = false;
    @Output() colorChanged: EventEmitter<string> = new EventEmitter<string>();
@@ -58,7 +59,7 @@ export class ColorPicker {
    }
 
    get anchored(): boolean {
-      return !!this.popupAnchor && this.vizShell;
+      return (!!this.popupAnchor || this.framed) && this.vizShell;
    }
 
    selectColor(value: string): void {

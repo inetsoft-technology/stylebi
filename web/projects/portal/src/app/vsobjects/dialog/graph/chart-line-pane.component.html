@@ -29,7 +29,7 @@
               </grid-line-dropdown>
               <label>_#(X Grid)</label>
             </div>
-            <color-editor class="color-item" [(color)]="model.xGridLineColor" data-test="x-grid-line-color"></color-editor>
+            <color-editor [framed]="vizShell" class="color-item" [(color)]="model.xGridLineColor" data-test="x-grid-line-color"></color-editor>
           </div>
         }
         <div class="col line-combo-container">
@@ -40,7 +40,7 @@
             </grid-line-dropdown>
             <label>_#(Y Grid)</label>
           </div>
-          <color-editor class="color-item" [(color)]="model.yGridLineColor" data-test="y-grid-line-color"></color-editor>
+          <color-editor [framed]="vizShell" class="color-item" [(color)]="model.yGridLineColor" data-test="y-grid-line-color"></color-editor>
         </div>
       </div>
     }
@@ -54,7 +54,7 @@
             </grid-line-dropdown>
             <label>_#(Quadrant Grid)</label>
           </div>
-          <color-editor class="color-item" [(color)]="model.quadrantGridLineColor" data-test="quadrant-grid-line-color">
+          <color-editor [framed]="vizShell" class="color-item" [(color)]="model.quadrantGridLineColor" data-test="quadrant-grid-line-color">
           </color-editor>
         </div>
         <div class="col line-combo-container">
@@ -65,7 +65,7 @@
             </grid-line-dropdown>
             <label>_#(Diagonal Line)</label>
           </div>
-          <color-editor class="color-item" [(color)]="model.diagonalLineColor" data-test="diagonal-line-color"></color-editor>
+          <color-editor [framed]="vizShell" class="color-item" [(color)]="model.diagonalLineColor" data-test="diagonal-line-color"></color-editor>
         </div>
       </div>
     }
@@ -81,7 +81,7 @@
             </label>
           </div>
         </div>
-        <color-editor class="col-auto color-item" [(color)]="model.facetGridColor"
+        <color-editor [framed]="vizShell" class="col-auto color-item" [(color)]="model.facetGridColor"
         [enabled]="model.facetGrid && model.facetGridEnabled"></color-editor>
       </div>
     }
@@ -110,7 +110,7 @@
             </grid-line-dropdown>
             <label>_#(Trend Line Style)</label>
           </div>
-          <color-editor class="color-item" [(color)]="model.trendLineColor"
+          <color-editor [framed]="vizShell" class="color-item" [(color)]="model.trendLineColor"
                         [enabled]="!noTrendlineSelected && !model.trendPerColor"
                         data-test="trend-line-style-color">
           </color-editor>
