@@ -1331,6 +1331,47 @@ describe("RichTitleRunPane", () => {
       expect(colourButton("_#(js:Muted)").getAttribute("aria-pressed")).toBe("false");
    });
 
+   function infoRun(): void {
+      symbolRun();
+      pane.run.shape = "INFO";
+      comp.detectChanges();
+   }
+
+   it("an info symbol shows no Inherit chip and Muted selected", () => {
+      infoRun();
+      expect(colourButton("_#(js:Inherit)")).toBeUndefined();
+      const muted = colourButton("_#(js:Muted)");
+      expect(muted.classList.contains("active")).toBe(true);
+      expect(muted.getAttribute("aria-pressed")).toBe("true");
+   });
+
+   it("choosing Muted on an info symbol leaves it without a colour", () => {
+      infoRun();
+      pane.run.foreground = "tone:good";
+      comp.detectChanges();
+      colourButton("_#(js:Muted)").click();
+      comp.detectChanges();
+      expect(pane.run.foreground).toBeNull();
+   });
+
+   it("an info symbol keeps the Series choice", () => {
+      infoRun();
+      pane.series = [{
+         key: "f=Region;v=East", label: "East", color: "#aa0000", fixed: true, measure: false,
+         field: "Region", aggregate: null
+      }];
+      comp.detectChanges();
+      expect(colourButton("_#(js:Series)")).toBeDefined();
+   });
+
+   it("a dot symbol with no colour still shows Inherit selected", () => {
+      symbolRun();
+      pane.run.shape = "DOT";
+      comp.detectChanges();
+      expect(colourButton("_#(js:Inherit)").getAttribute("aria-pressed")).toBe("true");
+      expect(colourButton("_#(js:Muted)").getAttribute("aria-pressed")).toBe("false");
+   });
+
    it("a key's custom colour seeds its muted ink", () => {
       keyRun();
       look(true, "#cac4d0");
