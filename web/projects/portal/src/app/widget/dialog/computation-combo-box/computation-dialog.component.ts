@@ -23,6 +23,7 @@ import { Tool } from "../../../../../../shared/util/tool";
 import { DynamicComboBox } from "../../dynamic-combo-box/dynamic-combo-box.component";
 import { FormsModule } from "@angular/forms";
 import { ModalHeaderComponent } from "../../modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "computation-dialog",
@@ -34,6 +35,10 @@ import { ModalHeaderComponent } from "../../modal-header/modal-header.component"
 ]
 })
 export class ComputationDialog implements OnInit, OnChanges {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: StrategyInfo;
    @Input() selectedIndex: number;
    @Input() variables: string[] = [];

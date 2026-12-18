@@ -21,6 +21,7 @@ import { VSAutoDrillDialogModel } from "../../../vsobjects/model/vs-auto-drill-d
 import { SortInfo } from "../../../vsobjects/objects/table/sort-info";
 
 import { BlockMouseDirective } from "../../mouse-event/block-mouse.directive";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "auto-drill-dialog",
@@ -29,6 +30,10 @@ import { BlockMouseDirective } from "../../mouse-event/block-mouse.directive";
     imports: [BlockMouseDirective]
 })
 export class AutoDrillDialog {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: VSAutoDrillDialogModel;
    @Output() onCancel: EventEmitter<string> = new EventEmitter<string>();
    @Output() onCommit: EventEmitter<any> = new EventEmitter<any>();

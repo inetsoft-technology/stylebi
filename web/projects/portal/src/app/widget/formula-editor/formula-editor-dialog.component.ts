@@ -93,6 +93,10 @@ const DATE_TIME_PARTS: any[] = [
 export class FormulaEditorDialog extends BaseResizeableDialogComponent implements
    OnInit, OnDestroy, AfterViewInit
 {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() expression: string;
    @Input() formulaType: any;
    @Input() formulaName: string;

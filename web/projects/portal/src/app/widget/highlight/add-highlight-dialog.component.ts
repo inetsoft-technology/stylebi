@@ -23,6 +23,7 @@ import { InputTrimDirective } from "../directive/input-trim.directive";
 import { EnterSubmitDirective } from "../directive/enter-submit.directive";
 
 import { ModalHeaderComponent } from "../modal-header/modal-header.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 const DEFAULT_HIGHLIGHT_PREFIX = "highlight";
 
@@ -33,6 +34,10 @@ const DEFAULT_HIGHLIGHT_PREFIX = "highlight";
     imports: [ModalHeaderComponent, EnterSubmitDirective, FormsModule, ReactiveFormsModule, InputTrimDirective]
 })
 export class AddHighlightDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() highlights: HighlightModel[] = [];
    @Input() renameIndex: number = -1;
    form: UntypedFormGroup;

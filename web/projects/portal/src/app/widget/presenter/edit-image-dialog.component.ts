@@ -21,6 +21,7 @@ import {
 import { UntypedFormGroup } from "@angular/forms";
 import { ImagePreviewPaneModel } from "../image-editor/image-preview-pane-model";
 import { ImagePreviewPane } from "../image-editor/image-preview-pane.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 
 @Component({
@@ -29,6 +30,10 @@ import { ImagePreviewPane } from "../image-editor/image-preview-pane.component";
     imports: [ImagePreviewPane]
 })
 export class EditImageDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: ImagePreviewPaneModel;
    @Input() runtimeId: string;
    @Input() animateGif: boolean = true;
