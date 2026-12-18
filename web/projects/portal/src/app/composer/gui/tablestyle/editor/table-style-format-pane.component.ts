@@ -22,6 +22,7 @@ import { BodyRegionFormat } from "../../../data/tablestyle/body-region-format";
 import { FontService } from "../../../../widget/services/font.service";
 import { BorderFormat } from "../../../data/tablestyle/border-format";
 import { FormatTool } from "../../../../common/util/format-tool";
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { StyleBorderPaneComponent } from "./style-border-pane.component";
 import { ColorDropdown } from "../../../../widget/color-picker/color-dropdown.component";
 import { BindingAlignmentPane } from "../../../../format/objects/binding-alignment-pane.component";
@@ -46,6 +47,11 @@ export class TableStyleFormatPaneComponent implements OnInit {
    alignments: Array<{ label: string, value: number }> = [];
 
    constructor(private fontService: FontService) {
+   }
+
+   // Modern visualization only: popups use the Format panel look and open under their field (#84141)
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
    }
 
    ngOnInit() {

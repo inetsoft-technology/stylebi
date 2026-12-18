@@ -21,9 +21,10 @@
     <div class="style-bordered-box bd-gray tree-container">
       <div class="row shell-form-row--field justify-content-end">
         <div class="form-floating col-5 justify-content-end">
-          <div class="form-floating input-width">
-            <dropdown-view #fontDropdown [label]="getFontText(regionFormatInfo?.font)">
-              <font-pane [fontModel]="regionFormatInfo?.font" [fonts]="fonts"
+          <div class="form-floating input-width" #fontField>
+            <dropdown-view #fontDropdown [label]="getFontText(regionFormatInfo?.font)"
+              [placement]="vizShell ? 'bottom' : 'mouse'" [anchorElement]="fontField">
+              <font-pane [fontModel]="regionFormatInfo?.font" [fonts]="fonts" [footer]="true"
                 (onFontChange)="onChangeFormat.emit()"
                 (onApply)="fontDropdown.close()">
               </font-pane>
@@ -32,9 +33,10 @@
           <label><span>_#(Font)</span></label>
         </div>
         <div class="form-floating col-5">
-          <div class="form-floating input-width">
-            <dropdown-view #alignmentDropdown [label]="getAlignmentLabel(regionFormatInfo.alignment)"  data-test="alignment-dropdown">
-              <binding-alignment-pane [alignmentInfo]="regionFormatInfo.alignment"
+          <div class="form-floating input-width" #alignmentField>
+            <dropdown-view #alignmentDropdown [label]="getAlignmentLabel(regionFormatInfo.alignment)"  data-test="alignment-dropdown"
+              [placement]="vizShell ? 'bottom' : 'mouse'" [anchorElement]="alignmentField">
+              <binding-alignment-pane [alignmentInfo]="regionFormatInfo.alignment" [footer]="true"
                 [enableHAlign]="true"
                 [enableVAlign]="true"
                 (onAlignmentChange)="onChangeFormat.emit()"
@@ -47,22 +49,22 @@
       </div>
       <div class="row shell-form-row--field justify-content-end">
         <div class="form-floating col-5">
-          <div class="input-width">
+          <div class="input-width" #f1>
             <color-dropdown [color]="regionFormatInfo?.foreground" [chart]="false" label="_#(Foreground)"
-              [transEnabled]="true" [enabled]="true" [isTableStyle]="true"
+              [transEnabled]="true" [enabled]="true" [isTableStyle]="true" [popupAnchor]="vizShell ? f1 : null" [framed]="vizShell"
               (colorChange)="changeRegionFormat($event, 'foreground')">
           </color-dropdown>
         </div>
       </div>
       @if (!isGroupTotal) {
         <div class="form-floating col-5">
-          <div class="input-group input-width">
+          <div class="input-group input-width" #f2>
             <style-border-pane class="w-100" [borderStyle]="regionFormatInfo?.rowBorder"
               (borderChange)="changeRegionFormat($event, 'rowBorder')">
             </style-border-pane>
             <color-dropdown [color]="regionFormatInfo?.rowBorderColor"
               [chart]="false" data-test="background-color-dropdown"
-              [transEnabled]="true" [enabled]="true"
+              [transEnabled]="true" [enabled]="true" [popupAnchor]="vizShell ? f2 : null" [framed]="vizShell"
               (colorChange)="changeRegionFormat($event, 'rowBorderColor')">
           </color-dropdown>
         </div>
@@ -71,9 +73,9 @@
     }
     @if (isGroupTotal) {
       <div class="form-floating col-5">
-        <div class="input-width">
+        <div class="input-width" #f3>
           <color-dropdown [color]="regionFormatInfo?.background" label="_#(Background)" [chart]="false"
-            [isBg]="true" [transEnabled]="true" [enabled]="true" [isTableStyle]="true"
+            [isBg]="true" [transEnabled]="true" [enabled]="true" [isTableStyle]="true" [popupAnchor]="vizShell ? f3 : null" [framed]="vizShell"
             (colorChange)="changeRegionFormat($event, 'background')">
         </color-dropdown>
       </div>
@@ -84,21 +86,21 @@
   <div class="row shell-form-row--field justify-content-end"
     >
     <div class="form-floating col-5">
-      <div class="input-width">
+      <div class="input-width" #f4>
         <color-dropdown [color]="regionFormatInfo?.background" label="_#(Background)" [chart]="false"
-          [isBg]="true" [transEnabled]="true" [enabled]="true" [isTableStyle]="true"
+          [isBg]="true" [transEnabled]="true" [enabled]="true" [isTableStyle]="true" [popupAnchor]="vizShell ? f4 : null" [framed]="vizShell"
           (colorChange)="changeRegionFormat($event, 'background')">
       </color-dropdown>
     </div>
   </div>
   <div class="form-floating col-5">
-    <div class="input-group input-width">
+    <div class="input-group input-width" #f5>
       <style-border-pane class="w-100" [borderStyle]="regionFormatInfo?.colBorder"
         (borderChange)="changeRegionFormat($event, 'colBorder')">
       </style-border-pane>
       <color-dropdown [color]="regionFormatInfo?.colBorderColor"
         [chart]="false" data-test="background-color-dropdown"
-        [transEnabled]="true" [enabled]="true"
+        [transEnabled]="true" [enabled]="true" [popupAnchor]="vizShell ? f5 : null" [framed]="vizShell"
         (colorChange)="changeRegionFormat($event, 'colBorderColor')">
     </color-dropdown>
   </div>
@@ -112,13 +114,13 @@
   <div class="style-bordered-box bd-gray tree-container">
     <div class="row shell-form-row--field justify-content-center">
       <div class="form-floating col-5">
-        <div class="input-group input-width">
+        <div class="input-group input-width" #f6>
           <style-border-pane class="w-100" [borderStyle]="borderFormatInfo.border"
             (borderChange)="changeRegionFormat($event, 'border')">
           </style-border-pane>
           <color-dropdown [color]="borderFormatInfo?.borderColor" [chart]="false"
             data-test="background-color-dropdown"
-            [transEnabled]="true" [enabled]="true"
+            [transEnabled]="true" [enabled]="true" [popupAnchor]="vizShell ? f6 : null" [framed]="vizShell"
             (colorChange)="changeRegionFormat($event, 'color')">
         </color-dropdown>
       </div>
