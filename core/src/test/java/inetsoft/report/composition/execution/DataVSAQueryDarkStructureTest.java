@@ -164,4 +164,22 @@ class DataVSAQueryDarkStructureTest {
                     "group-total specs precede the zebra stripe so they win on total cells");
       }
    }
+
+   @Test
+   void bandBorderColorsTakeTheSeparatorSoNoRuleIsLeftWhite() {
+      for(boolean dark : new boolean[] { false, true }) {
+         SreeEnv.setProperty("viewsheet.modernVisualization", "true");
+         SreeEnv.setProperty("viewsheet.darkMode", dark ? "true" : "false");
+         XTableStyle style = styleWithZebra();
+         VizContext ctx = VizContext.ofGate();
+         DataVSAQuery.applyModernTableStructure(style, ctx, XTableUtil.getDefaultTableLens());
+         Color separator = VSTableStructureDefaults.headerSeparator(ctx);
+
+         for(String key : new String[] { "header-row.bcolor", "header-col.bcolor",
+                                         "trailer-row.bcolor", "trailer-col.bcolor" })
+         {
+            assertEquals(separator, style.get(key), key + (dark ? " dark" : " light"));
+         }
+      }
+   }
 }

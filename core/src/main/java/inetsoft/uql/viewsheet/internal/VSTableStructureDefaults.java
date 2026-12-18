@@ -99,23 +99,29 @@ public final class VSTableStructureDefaults {
       return ctx.dark ? ZEBRA_DARK : ZEBRA;
    }
 
-   // modern warm-neutral structure palette (light mode)
+   // modern warm-neutral structure palette (light mode). One family: the header band is the anchor,
+   // and the subtotal and grand-total bands, and the zebra tint, are further steps along the same
+   // hue vector (header 1.0, subtotal 1.3, total 1.6 of the card-to-header step; zebra 0.65), so the
+   // surfaces differ in strength, not in hue. The header text is 4.5:1 or better on the header and
+   // the total band
    private static final Color GRIDLINE = new Color(0xD6D2C8);
    private static final Color HEADER_SEPARATOR = new Color(0xC7C4BB);
    private static final Color HEADER_BG = new Color(0xDEDCD7);
-   private static final Color HEADER_FG = new Color(0x6A685F);
-   private static final Color TOTAL_BG = new Color(0xD6D2C9);
-   private static final Color SUBTOTAL_BG = new Color(0xDBD7CF);
+   private static final Color HEADER_FG = new Color(0x55534B);
+   private static final Color TOTAL_BG = new Color(0xD6D3CC);
+   private static final Color SUBTOTAL_BG = new Color(0xDAD8D2);
 
-   // dark structure palette; total/subtotal bands lifted above the header for total hierarchy
+   // dark structure palette; the fills are neutral steps above the dark card (header +8, subtotal
+   // +12, total +16 per channel) so they carry no hue of their own; the rules and text keep the
+   // shared dark chrome values the chart uses
    private static final Color GRIDLINE_DARK = new Color(0x4A484F);
    private static final Color HEADER_SEPARATOR_DARK = new Color(0x544F5A);
-   private static final Color HEADER_BG_DARK = new Color(0x38363C);
+   private static final Color HEADER_BG_DARK = new Color(0x38383A);
    private static final Color HEADER_FG_DARK = new Color(0xCAC4D0);
-   private static final Color TOTAL_BG_DARK = new Color(0x403E46);
-   private static final Color SUBTOTAL_BG_DARK = new Color(0x3B3940);
+   private static final Color TOTAL_BG_DARK = new Color(0x404042);
+   private static final Color SUBTOTAL_BG_DARK = new Color(0x3C3C3E);
    // dark data-cell text = strong light neutral; zebra = translucent tint over the card
    private static final Color BODY_FG_DARK = new Color(0xE6E0E9);
-   private static final Color ZEBRA = new Color(0xAA, 0xAA, 0xAA, 38);
+   private static final Color ZEBRA = new Color(0x88, 0x7C, 0x64, 23);
    private static final Color ZEBRA_DARK = new Color(0xAA, 0xAA, 0xAA, 13);
 }

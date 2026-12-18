@@ -249,6 +249,12 @@ public abstract class DataVSAQuery extends VSAQuery {
       style.put("bottom-border.color", gridline);
       style.put("left-border.color", gridline);
       style.put("right-border.color", gridline);
+      // the rules between a band and the body are the border colors (bcolor) of the band; the shipped
+      // style leaves them white, which is a harder line than the grid, so they take the separator
+      style.put("header-row.bcolor", separator);
+      style.put("header-col.bcolor", separator);
+      style.put("trailer-row.bcolor", separator);
+      style.put("trailer-col.bcolor", separator);
       style.put("header-row.background", VSTableStructureDefaults.headerBackground(ctx));
       style.put("header-row.foreground", VSTableStructureDefaults.headerForeground(ctx));
       style.put("header-col.background", VSTableStructureDefaults.headerBackground(ctx));
