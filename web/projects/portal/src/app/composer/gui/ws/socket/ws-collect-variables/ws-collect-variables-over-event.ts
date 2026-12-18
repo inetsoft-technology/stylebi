@@ -25,7 +25,6 @@ export class WSCollectVariablesOverEvent {
    private userSelected: boolean[];
    private initial: boolean;
    private refreshColumns: boolean;
-   private checkSavedColumnsOnly: boolean;
 
    constructor(model?: VariableInputDialogModel) {
       if(model) {
@@ -55,10 +54,6 @@ export class WSCollectVariablesOverEvent {
 
    public setNames(names: string[]) {
       this.names = names;
-   }
-
-   public setCheckSavedColumnsOnly(checkSavedColumnsOnly: boolean) {
-      this.checkSavedColumnsOnly = checkSavedColumnsOnly;
    }
 
    public setInitial(initial: boolean) {

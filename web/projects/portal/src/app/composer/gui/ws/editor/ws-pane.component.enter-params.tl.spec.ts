@@ -25,6 +25,7 @@ import { describe, expect, it, vi } from "vitest";
 import { renderComponent, makeMocks } from "./ws-pane.component.test-helpers";
 
 const URI_VARIABLE_INPUT = "/events/ws/dialog/variable-input-dialog";
+const URI_CHECK_SAVED_COLUMNS = "/events/ws/dialog/variable-input-dialog/check-columns";
 
 async function enterParams(init: boolean) {
    const mocks = makeMocks();
@@ -37,26 +38,22 @@ async function enterParams(init: boolean) {
    comp.enterParams([] as any);
    await vi.waitFor(() => expect(mocks.wsClient.sendEvent).toHaveBeenCalled());
    await Promise.resolve();
-   return mocks.wsClient.sendEvent.mock.calls.filter(c => c[0] === URI_VARIABLE_INPUT)
-      .map(c => c[1]);
+   return mocks.wsClient.sendEvent.mock.calls.filter(c => c[0] === URI_VARIABLE_INPUT ||
+                                                    c[0] === URI_CHECK_SAVED_COLUMNS);
 }
 
 describe("WSPaneComponent enterParams saved-columns check", () => {
-   it("sends the open event and then a check-only event on the first open", async () => {
-      const events = await enterParams(false);
+   it("sends the open event and then the check on its own endpoint on the first open", async () => {
+      const calls = await enterParams(false);
 
-      expect(events.length).toBe(2);
-      expect(events[0].initial).toBe(true);
-      expect(events[0].checkSavedColumnsOnly).toBeFalsy();
-      expect(events[1].initial).toBe(false);
-      expect(events[1].checkSavedColumnsOnly).toBe(true);
+      expect(calls.map(c => c[0])).toEqual([URI_VARIABLE_INPUT, URI_CHECK_SAVED_COLUMNS]);
+      expect(calls[0][1].initial).toBe(true);
    });
 
    it("sends only the normal event when the worksheet is already open", async () => {
-      const events = await enterParams(true);
+      const calls = await enterParams(true);
 
-      expect(events.length).toBe(1);
-      expect(events[0].initial).toBe(false);
-      expect(events[0].checkSavedColumnsOnly).toBeFalsy();
+      expect(calls.map(c => c[0])).toEqual([URI_VARIABLE_INPUT]);
+      expect(calls[0][1].initial).toBe(false);
    });
 });

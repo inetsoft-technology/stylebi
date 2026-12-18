@@ -17,11 +17,15 @@
  */
 package inetsoft.web.composer.ws.dialog;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import inetsoft.report.composition.RuntimeSheet;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.asset.ColumnRef;
 import inetsoft.uql.asset.TabularTableAssembly;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.schema.UserVariable;
+import inetsoft.web.json.ThirdPartySupportModule;
+import inetsoft.web.json.TypedPropertyMapWrapper;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -175,5 +179,127 @@ class VariableInputDialogServiceColumnRefreshTest {
       assertEquals(2, VariableInputDialogService.columnSignature(table(true, "a", "b")).size());
       assertNotEquals(VariableInputDialogService.columnSignature(table(true, "a")),
                       VariableInputDialogService.columnSignature(table(true, "b")));
+   }
+
+   @Test
+   void tableWhoseLoadLeavesNoColumnsIsStillNotDeferred() throws Exception {
+      TabularTableAssembly empty = table("empty", true);
+      Set<String> deferred = new LinkedHashSet<>();
+
+      VariableInputDialogService.loadOrDefer(empty, true, t -> { }, deferred);
+
+      assertTrue(deferred.isEmpty());
+   }
+
+   @Test
+   void signatureChangesWithTheAlias() {
+      TabularTableAssembly plain = table(true, "a");
+      TabularTableAssembly aliased = table(true, "a");
+      ((ColumnRef) aliased.getColumnSelection().getAttribute(0)).setAlias("A1");
+
+      assertNotEquals(VariableInputDialogService.columnSignature(plain),
+                      VariableInputDialogService.columnSignature(aliased));
+   }
+
+   @Test
+   void pendingNamesSurviveTheSheetPropertySerialization() throws Exception {
+      Set<String> names = new LinkedHashSet<>(List.of("Orders, 2024", "t 2", "it's"));
+      ObjectMapper mapper = new ObjectMapper();
+      mapper.registerModule(new ThirdPartySupportModule());
+      Map<String, Object> props = new HashMap<>();
+      props.put("k", VariableInputDialogService.encodePending(names));
+
+      String json = mapper.writeValueAsString(new TypedPropertyMapWrapper(props));
+      TypedPropertyMapWrapper back = mapper.readValue(json, TypedPropertyMapWrapper.class);
+
+      assertEquals(names, VariableInputDialogService.decodePending(back.getValues().get("k")));
+   }
+
+   @Test
+   void pendingNamesAreTakenOnce() {
+      Map<String, Object> props = new HashMap<>();
+      RuntimeSheet rws = mock(RuntimeSheet.class);
+      when(rws.getProperty(anyString())).thenAnswer(i -> props.get(i.<String>getArgument(0)));
+      doAnswer(i -> {
+         if(i.getArgument(1) == null) {
+            props.remove(i.<String>getArgument(0));
+         }
+         else {
+            props.put(i.getArgument(0), i.getArgument(1));
+         }
+
+         return null;
+      }).when(rws).setProperty(anyString(), any());
+
+      VariableInputDialogService.storePending(rws, new LinkedHashSet<>(List.of("a", "b")));
+
+      assertEquals(Set.of("a", "b"), VariableInputDialogService.takePending(rws));
+      assertTrue(VariableInputDialogService.takePending(rws).isEmpty());
+   }
+
+   @Test
+   void nothingIsPendingWhenTheValueIsMissingOrEmpty() {
+      assertTrue(VariableInputDialogService.decodePending(null).isEmpty());
+      assertTrue(VariableInputDialogService.decodePending("").isEmpty());
+   }
+
+   @Test
+   void onlyThePendingTablesAreChecked() {
+      TabularTableAssembly pending = table("pending", true, "a");
+      TabularTableAssembly loadedByOpen = table("loaded", true, "a");
+
+      List<TabularTableAssembly> tables = VariableInputDialogService.pendingTables(
+         new inetsoft.uql.asset.Assembly[] { pending, loadedByOpen }, Set.of("pending"));
+
+      assertEquals(List.of(pending), tables);
+   }
+
+   @Test
+   void changedTablesAreRefreshedWithTheirDependents() {
+      TabularTableAssembly same = table("same", true, "a");
+      TabularTableAssembly grows = table("grows", true, "a");
+      List<String> refreshed = new ArrayList<>();
+      List<Boolean> recursive = new ArrayList<>();
+
+      VariableInputDialogService.CheckResult result = VariableInputDialogService.runColumnCheck(
+         List.of(same, grows), t -> { if(t == grows) addColumn(t, "b"); },
+         (t, r) -> { refreshed.add(t.getName()); recursive.add(r); }, () -> 0L, 1000L);
+
+      assertEquals(List.of("grows"), refreshed);
+      assertEquals(List.of(true), recursive);
+      assertEquals(1, result.changed());
+      assertTrue(result.unchecked().isEmpty());
+   }
+
+   @Test
+   void aTableThatFailsToRefreshDoesNotStopTheOthers() {
+      TabularTableAssembly bad = table("bad", true, "a");
+      TabularTableAssembly good = table("good", true, "a");
+      List<String> refreshed = new ArrayList<>();
+
+      VariableInputDialogService.CheckResult result = VariableInputDialogService.runColumnCheck(
+         List.of(bad, good), t -> addColumn(t, "b"),
+         (t, r) -> {
+            refreshed.add(t.getName());
+
+            if(t == bad) {
+               throw new RuntimeException("dependent is invalid");
+            }
+         }, () -> 0L, 1000L);
+
+      assertEquals(List.of("bad", "good"), refreshed);
+      assertEquals(2, result.changed());
+   }
+
+   @Test
+   void uncheckedTablesAreReported() {
+      TabularTableAssembly t1 = table("t1", true, "a");
+      TabularTableAssembly t2 = table("t2", true, "a");
+      long[] now = { 0L };
+
+      VariableInputDialogService.CheckResult result = VariableInputDialogService.runColumnCheck(
+         List.of(t1, t2), t -> now[0] += 2000L, (t, r) -> { }, () -> now[0], 1000L);
+
+      assertEquals(List.of("t2"), result.unchecked());
    }
 }

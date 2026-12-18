@@ -148,6 +148,7 @@ const URI_INSERT_COLUMNS = "/events/composer/worksheet/insert-columns";
 const URI_REPLACE_COLUMNS_VALIDATOR = "../api/composer/worksheet/replace-columns/";
 const URI_REPLACE_COLUMNS = "/events/composer/worksheet/replace-columns";
 const URI_VARIABLE_INPUT = "/events/ws/dialog/variable-input-dialog";
+const URI_CHECK_SAVED_COLUMNS = "/events/ws/dialog/variable-input-dialog/check-columns";
 const URI_LOAD_TABLE_DATA_COUNT = "/events/composer/worksheet/table-data-count";
 const URI_MIRROR_AUTO_UPDATE = "/events/composer/worksheet/mirror-auto-update";
 const URI_CANCEL_LOADING = "/events/composer/worksheet/cancel-loading";
@@ -385,10 +386,7 @@ export class WSPaneComponent extends CommandProcessor implements OnDestroy, OnIn
                // the worksheet is first shown with the saved columns, which are then checked
                // against the sources (events of a worksheet are handled in order)
                if(initial) {
-                  const check = new WSCollectVariablesOverEvent(model);
-                  check.setInitial(false);
-                  check.setCheckSavedColumnsOnly(true);
-                  this.worksheetClient.sendEvent(URI_VARIABLE_INPUT, check);
+                  this.worksheetClient.sendEvent(URI_CHECK_SAVED_COLUMNS, {});
                }
             },
             () => {
