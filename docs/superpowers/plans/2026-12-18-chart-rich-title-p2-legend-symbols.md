@@ -329,6 +329,11 @@ void withoutOverridesTheTableIsAsBefore() {
   `setLegendSymbols(edits: RichTitleLegendSymbolEdits | null): void` (stores, then `edited()`); the preview request
   carries `legendSymbols` when non-null; `RichTitleDialogResult.legendSymbols?` set on OK when non-null and the draft
   has a key run (`hasKey`).
+- Produces (dialog, owner PQ4 "Block OK"): `get okBlocked(): boolean`: the draft has a key run, `preview?.legendSymbols`
+  exists, and the shown size (`legendSymbols?.symbolSize ?? preview.legendSymbols.symbolSize`) is outside 6..50. Both
+  OK buttons in the footer get `[disabled]="okBlocked"`; `ok()` emits nothing while it is true, checked again inside the
+  callback that waits for a pending preview. While it is true a `rich-title-preview-note` shows
+  `_#(js:viewer.viewsheet.chart.legend.symbolSize.rangeWarning)`. Convert to plain is not blocked.
 - Produces: `RichTitleLauncherArgs.legendSymbols?`; `ChangeRichTitleEvent` 5th constructor parameter
   `legendSymbols: RichTitleLegendSymbolEdits | null = null`; `TitlePropPaneModel.legendSymbols?`.
 
@@ -338,7 +343,10 @@ void withoutOverridesTheTableIsAsBefore() {
     false); `hostSeededEditsArePreviewed` (input set before `ngOnInit` → first request has them);
     `okWithoutAKeyRunHasNoLegendSymbols` (edit, delete the key run, OK → no `legendSymbols`); `cancelSendsNoLegendEdits`
     (`cancel()` emits `onCancel` only); `theHideLegendUndoKeepsTheLegendEdit` and `aLegendEditKeepsTheHideLegend`
-    (the two pending settings are independent).
+    (the two pending settings are independent); `aStoredSizeOutOfRangeBlocksOk` (preview `legendSymbols.symbolSize`
+    60: both OK buttons disabled, `ok()` emits nothing, the range note shows); `aValidEditUnblocksOk`
+    (`setLegendSymbols` with 50 → enabled, OK emits); `okPressedBeforeThePreviewStaysBlocked` (OK before the first
+    answer, the answer carries 60 → nothing emitted); `withoutAKeyRunNothingBlocks`; `convertToPlainIsNotBlocked`.
   - Launcher: `argsLegendSymbolsSeedTheDialog`; `sendRichTitleSendsLegendSymbols` (event JSON has them; `null` when
     the result has none).
   - Chart General pane: `aResultsLegendEditsArePending` (`tp.legendSymbols` set); `pendingLegendEditsReachTheLauncherAgain`
@@ -367,7 +375,8 @@ void withoutOverridesTheTableIsAsBefore() {
   `@Output() symbolEditsChange = new EventEmitter<RichTitleLegendSymbolEdits>()`;
   `get showsLegendSymbols(): boolean` (`isKey && !keyEmpty && legendSymbols?.legends.length > 0`);
   `get shownSymbolSize(): number` (the edit, else the stored size); `setSymbolSize(value: number): void` (ignores a
-  non-finite value, rounds to an integer, emits); `get symbolSizeOutOfRange(): boolean` (`shownSymbolSize` outside
+  non-finite value, rounds to an integer, emits; a value equal to the stored size emits the edit without `symbolSize`,
+  or `null` when nothing else is edited: owner PQ7, ending on the shown value is no edit); `get symbolSizeOutOfRange(): boolean` (`shownSymbolSize` outside
   6..50, which only a stored value can be, since the stepper clamps what is typed).
 
 Exact copy: heading `_#(js:Legend symbols)`; stepper label `_#(js:Symbol Size)` (existing key); range warning
@@ -387,6 +396,8 @@ Exact copy: heading `_#(js:Legend symbols)`; stepper label `_#(js:Symbol Size)` 
     sends 13, "" sends nothing and the field keeps its value).
   - `aStoredSizeOutOfRangeWarns` (stored 60: the field shows 60 with the range warning, nothing is emitted; editing to
     a valid size removes the warning).
+  - `anEditBackToTheStoredValueIsNoEdit` (stored 10: set 15, then 10 → the last emit is `null`; with a pending Shape
+    edit too (Task 7), the emit keeps the Shape and has no `symbolSize`).
   - `theGroupSitsBetweenContentAndColour` (the pane's group headings in DOM order: Content, Legend symbols, Colour,
     Place in title).
   - `theFieldsHaveAccessibleNames` (the stepper's input is labelled "Symbol Size" through `<label for>`; the group has
