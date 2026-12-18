@@ -1246,8 +1246,9 @@ describe("the control-border token in both shells (PR19b)", () => {
       // dark themed pages: the add-on rule reads the theme's own input token, as before
       const addonThemed = themedAs([DIV_L, "blue", DIV_L], ["red", "blue", DIV_D]);
       const divider = { L: DIV_L, D: DIV_D, DC: DIV_D, LC: "#105E5A" };
-      // dark classic content: both halves read the input token, light classic content's value (PR19a, K); light
-      // classic draws the classic button's own border, from a rule gated off the dark shell
+      // dark classic content: the Apply half reads the input token and the collapse half the default border
+      // token, both light classic content's value (PR19a, K); light classic draws the classic button's own
+      // border, from a rule gated off the dark shell
       const content = { L: DIV_L, D: DIV_L, DC: DIV_C, LC: "#105E5A" };
       expectNone(["", "-disabled"].flatMap(s => [
          ...check(`apply${s}`, border(`apply${s}`), { ...divider, ...DIVIDER_THEMED }),

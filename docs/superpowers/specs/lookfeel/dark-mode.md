@@ -288,8 +288,7 @@ How it works (Feature #80673):
       transient states; the outer edge stays 3:1 or better (3.64 on a dialog, 3.30 on the subtle
       surface), and focus adds the ring.
     - PR19's rows, unchanged.
-- **PR19a's fixes** (approved by the owner on 2026-12-17; the failures PR19 routed out; rules cited at
-  `522995fd4e`):
+- **PR19a's fixes** (approved by the owner on 2026-12-17; the failures PR19 routed out):
   - **The wizard grid** (dark only): a VS wizard object that is not dark-marked (classic, or light-marked
     modern) is dashboard content. `$wizard-content-light` (`_shell-dark.scss:40`) joins the content
     restore (`:679`), the legacy viz-state rule (`:771`) and the rules whose dark value is not a token
@@ -316,7 +315,13 @@ How it works (Feature #80673):
     every content root, so classic content drew the modern palette (88 base tokens differed). K
     (`_shell-dark.scss:862`, (0,4,1), after the restore's (0,4,0)) re-declares light classic's own
     values there: 125 declarations, tokens only, off on themed pages. Classic content now matches the
-    light shell (0 px at 1x and 2x, viewer and canvas).
+    light shell in the measured viewer and canvas frames (0 px at 1x and 2x), with two recorded residues:
+    - the content restore's Bootstrap bridge sets `--bs-border-radius` to 3px, where light classic
+      content keeps `.25rem` (`_variables.scss:1059-1063`, Bug #83155). K leaves it out on purpose:
+      pinning it would override the shell radii on light-marked wizard objects in classic organizations;
+    - a field-group default button and the Apply split button in content draw `#E0E0E0` in dark classic,
+      where light classic draws `#105E5A` from a classic button rule gated off the dark shell
+      (pre-existing, unchanged by K, out of scope).
     - Weight: the legacy viz-state rule (`:771`, (0,6,0)) declares the 15 `--inet-viz-*` state tokens on
       every content root with no viz scope, every classic one included, so K can't declare them; there
       they derive from K's bases. K-viz (`:1011`, (0,6,1), after `:771`) pins the five whose light-classic
@@ -383,14 +388,15 @@ The composer (phase 2) is converted, PR8-PR18, by module:
 
 Phase 2: end-of-phase check run on `8e7cb7df81` (swept on `d03d73207e`, re-captured over
 `8e7cb7df81`); 23 failures open (16 in PR19a, 7 owner-pending with the AI vendor), 524 rows at
-1x and 2x. PR19a closed its 16: it fixed the state chip funnel and popover close glyph (4 distinct,
+1x and 2x. PR19a resolved its 16: it fixed the state chip funnel and popover close glyph (4 distinct,
 86 rows) and the classic wizard chart title (1 distinct, 2 rows), accepted the drag ghost over a
 dark-marked dashboard (2 distinct, 4 rows), and left the calendar month title (9 distinct, 392 rows)
 owner-pending (see "PR19a's fixes" above and the list below). After PR19a, 18 are left, 436 rows (by
 hand), and none is PR19a's: the calendar month title (owner-pending, Draft 1), the AI Assistant chat
 body (7 distinct, 40 rows, with the vendor; the app's own panel frame and title strip are dark) and
-the accepted drag ghost. PR19a's count re-ran PR19's sweep at its head over the surfaces it changed
-and merged the result over PR19's r7 data. PR19's judge reproduces 579 rows / 32 distinct on the r7
+the accepted drag ghost. PR19a's count re-ran PR19's sweep over the surfaces it changed, measured
+before its rebase onto `ebed3d1230`, and merged the result over PR19's r7 data; the post-rebase gates
+(lid, lid-expect-19a, the 14 changed specs) pass unchanged. PR19's judge reproduces 579 rows / 32 distinct on the r7
 data alone and counts 499 / 34 after, which includes the wizard paper's 20 rows / 6 distinct, not
 counted. PR19 fixed the classic viewer toolbar and the classic wizard mini-toolbar in the dark shell;
 classic mini-toolbars in dashboard content keep their light look. The fixed surfaces were
