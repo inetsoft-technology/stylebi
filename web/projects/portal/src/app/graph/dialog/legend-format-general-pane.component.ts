@@ -29,7 +29,12 @@ import { StyleDropdown } from "../../widget/format/style-dropdown.component";
 import { NgClass } from "@angular/common";
 import { DynamicComboBox } from "../../widget/dynamic-combo-box/dynamic-combo-box.component";
 import { CustomSelectOption, CustomSelectComponent } from "../../widget/custom-select/custom-select.component";
-
+import {
+   getLegendSymbolShape,
+   LegendSymbolShape,
+   legendSymbolShapeOptions,
+   setLegendSymbolShape
+} from "./legend-symbol-shape";
 import { NumberStepperComponent } from "../../widget/number-stepper/number-stepper.component";
 import { GuiTool } from "../../common/util/gui-tool";
 @Component({
@@ -162,6 +167,18 @@ export class LegendFormatGeneralPane implements OnInit, OnDestroy {
       // top to bottom for a left or right column; an in-place legend has its own position
       return this.model.alignment != null &&
          ["Top", "Bottom", "Left", "Right"].includes(this.model.position);
+   }
+
+   get symbolShapeOptions(): CustomSelectOption<LegendSymbolShape>[] {
+      return legendSymbolShapeOptions(this.model.symbolDotVisible);
+   }
+
+   get symbolShape(): LegendSymbolShape {
+      return getLegendSymbolShape(this.model);
+   }
+
+   set symbolShape(shape: LegendSymbolShape) {
+      setLegendSymbolShape(this.model, shape);
    }
 
    initForm(): void {

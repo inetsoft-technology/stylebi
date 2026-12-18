@@ -278,6 +278,14 @@ public class LegendDescriptor implements AssetObject, ContentObject {
       this.symbolRoundCorners = symbolRoundCorners;
    }
 
+   public boolean isSymbolDot() {
+      return symbolDot;
+   }
+
+   public void setSymbolDot(boolean symbolDot) {
+      this.symbolDot = symbolDot;
+   }
+
    /**
     * Get the preferred size for legends if set by the user, if the width/height
     * is between 0-1, will treat it as proportion, otherwise treat it as really
@@ -559,7 +567,8 @@ public class LegendDescriptor implements AssetObject, ContentObject {
          notShowNull == des.notShowNull &&
          titleVisible == des.titleVisible && userTitleVisible == des.userTitleVisible &&
          maxModeVisible == des.maxModeVisible &&
-         symbolSize == des.symbolSize && symbolRoundCorners == des.symbolRoundCorners;
+         symbolSize == des.symbolSize && symbolRoundCorners == des.symbolRoundCorners &&
+         symbolDot == des.symbolDot;
    }
 
    /**
@@ -606,6 +615,10 @@ public class LegendDescriptor implements AssetObject, ContentObject {
       writer.print(" includeZero=\"" + includeZero + "\" ");
       writer.print(" symbolSize=\"" + symbolSize + "\" ");
       writer.print(" symbolRoundCorners=\"" + symbolRoundCorners + "\" ");
+
+      if(symbolDot) {
+         writer.print(" symbolDot=\"true\" ");
+      }
    }
 
    /**
@@ -771,6 +784,7 @@ public class LegendDescriptor implements AssetObject, ContentObject {
       val = Tool.getAttribute(tag, "symbolRoundCorners");
       // absent on legacy XML — default off so old charts render unchanged
       symbolRoundCorners = "true".equals(val);
+      symbolDot = "true".equals(Tool.getAttribute(tag, "symbolDot"));
    }
 
    /**
@@ -1033,6 +1047,18 @@ public class LegendDescriptor implements AssetObject, ContentObject {
          }
       }
 
+      @Override
+      public boolean isSymbolDot() {
+         return legends[legends.length - 1].isSymbolDot();
+      }
+
+      @Override
+      public void setSymbolDot(boolean symbolDot) {
+         for(LegendDescriptor legend : legends) {
+            legend.setSymbolDot(symbolDot);
+         }
+      }
+
       private LegendDescriptor[] legends;
    }
 
@@ -1062,6 +1088,7 @@ public class LegendDescriptor implements AssetObject, ContentObject {
    private boolean includeZero = false;
    private int symbolSize = LegendItem.DEFAULT_SYMBOL_SIZE;
    private boolean symbolRoundCorners = true;
+   private boolean symbolDot = false;
 
    private static final Logger LOG = LoggerFactory.getLogger(LegendDescriptor.class);
 }

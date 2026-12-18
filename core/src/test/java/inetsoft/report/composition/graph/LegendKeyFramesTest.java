@@ -245,6 +245,24 @@ class LegendKeyFramesTest {
    }
 
    @Test
+   void aHighlightedBarKeepsItsDots() {
+      EGraph graph = highlightedBar(true, VizMark.MODERN_LIGHT, true).graph();
+      assertInstanceOf(CompositeColorFrame.class, graph.getElement(0).getColorFrame(),
+                       "premise: a highlight composite");
+      assertTrue(graph.getKeyFrames()[0].getLegendSpec().isSymbolDot());
+
+      EGraph classic = highlightedBar(true, null, true).graph();
+      assertFalse(classic.getKeyFrames()[0].getLegendSpec().isSymbolDot());
+   }
+
+   @Test
+   void aHiddenHighlightedBarKeepsItsDots() {
+      EGraph graph = highlightedBar(false, VizMark.MODERN_LIGHT, true).graph();
+      assertEquals(0, graph.getVisualFrames().length, "premise: no colour legend shows");
+      assertTrue(graph.getKeyFrames()[0].getLegendSpec().isSymbolDot());
+   }
+
+   @Test
    void aHighlightedShowPointsDuplicateIsNotKeyed() {
       EGraph graph = highlightedLinePoints(false).graph();
       VisualFrame line = colorOf(graph, LineElement.class);
@@ -384,10 +402,17 @@ class LegendKeyFramesTest {
    }
 
    private static Chart highlightedBar(boolean colorShown) {
-      return chart(GraphTypes.CHART_BAR, null, info -> {
+      return highlightedBar(colorShown, null, false);
+   }
+
+   private static Chart highlightedBar(boolean colorShown, VizMark mark, boolean dot) {
+      return chart(GraphTypes.CHART_BAR, mark, info -> {
          info.setColorField(color("Region"));
          highlight(info);
-      }, desc -> showColor(desc, colorShown));
+      }, desc -> {
+         showColor(desc, colorShown);
+         desc.getLegendsDescriptor().getColorLegendDescriptor().setSymbolDot(dot);
+      });
    }
 
    private static Chart highlightedLinePoints(boolean colorShown) {

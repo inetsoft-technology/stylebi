@@ -2025,6 +2025,7 @@ public abstract class GraphGenerator {
                // is actually applied to the rendered legend.
                gspec.setSymbolSize(legend.getSymbolSize());
                gspec.setSymbolRoundCorners(legend.isSymbolRoundCorners());
+               gspec.setSymbolDot(legend.isSymbolDot());
                gspec.setTitleFillOnce(legend.isTitleFillOnce());
                gspec.setAuthorHidden(legend.isAuthorHidden());
             }
@@ -8267,6 +8268,7 @@ public abstract class GraphGenerator {
       legend.setSymbolSize(desc.getSymbolSize());
       legend.setSymbolRoundCorners(VSChartChromeDefaults.resolveSymbolRoundCorners(
          desc.isSymbolRoundCorners(), vizContext));
+      legend.setSymbolDot(VSChartChromeDefaults.resolveSymbolDot(desc.isSymbolDot(), vizContext));
 
       if(desc.isNotShowNull()) {
          frame.setScaleOption(Scale.NO_NULL);

@@ -63,6 +63,8 @@ let createModel: () => LegendFormatGeneralPaneModel = () => {
       roundCorners: false,
       symbolRoundCorners: false,
       symbolRoundCornersVisible: true,
+      symbolDot: false,
+      symbolDotVisible: true,
       padding: { top: 0, left: 4, bottom: 1, right: 4, followsDefault: true }
    };
 };
@@ -203,6 +205,55 @@ describe("LegendFormatGeneralPane Unit Tests", () => {
       fixture.detectChanges();
 
       expect(model.alignment).toBe("End");
+   });
+
+   it("shows the Shape select in place of the round-corner check box", async () => {
+      const fixture = await render(createModel());
+      const select = fixture.nativeElement.querySelector('[data-test="legend-symbol-shape"]');
+
+      expect(select).toBeTruthy();
+      expect(fixture.nativeElement.querySelector("#symbolRoundCorners")).toBeNull();
+      expect(select.closest(".form-floating").querySelector("label").textContent.trim())
+         .toBe("_#(Shape)");
+   });
+
+   it("offers Dot on a colour legend", async () => {
+      const model = createModel();
+      let fixture = await render(model);
+      let select = fixture.debugElement.query(By.css('[data-test="legend-symbol-shape"]'))
+         .componentInstance;
+      expect(select.options.length).toBe(3);
+
+      const noDot = createModel();
+      noDot.symbolDotVisible = false;
+      fixture = await render(noDot);
+      select = fixture.debugElement.query(By.css('[data-test="legend-symbol-shape"]'))
+         .componentInstance;
+      expect(select.options.length).toBe(2);
+   });
+
+   it("hides the select where the model hides it", async () => {
+      const model = createModel();
+      model.symbolRoundCornersVisible = false;
+      const fixture = await render(model);
+
+      expect(fixture.nativeElement.querySelector('[data-test="legend-symbol-shape"]')).toBeNull();
+   });
+
+   it("writes a pick back to the two flags", async () => {
+      const model = createModel();
+      const fixture = await render(model);
+      const select = fixture.debugElement.query(By.css('[data-test="legend-symbol-shape"]'))
+         .componentInstance;
+
+      select.selectOption(select.options[2]);
+      fixture.detectChanges();
+      expect(model.symbolDot).toBe(true);
+
+      select.selectOption(select.options[0]);
+      fixture.detectChanges();
+      expect(model.symbolDot).toBe(false);
+      expect(model.symbolRoundCorners).toBe(false);
    });
 
    it("captions the legend padding 'Row Spacing' and 'Side Indent'", async () => {

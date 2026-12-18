@@ -50,6 +50,8 @@ const createModel = (): LegendFormatDialogModel => ({
       roundCorners: false,
       symbolRoundCorners: false,
       symbolRoundCornersVisible: true,
+      symbolDot: false,
+      symbolDotVisible: false,
       padding: {top: 0, left: 4, bottom: 1, right: 4, followsDefault: true}
    },
    dimension: false,
