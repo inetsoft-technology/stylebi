@@ -805,6 +805,83 @@ class RichTitleKeyFitTest {
       }
    }
 
+   @Test
+   void twoLineLegendWithItsOwnAlignAndVAlign() {
+      // two 24 tall text rows and a 4 gap hold 52; the legend's 32 leaves 20 of slack
+      ResolvedRichTitle rt = ownLegend(squares(GREEK)).layout(260);
+      ResolvedCell cell = at(rt, 0, 1);
+      ResolvedLine line = cell.getLines().get(0);
+      ResolvedRun key = line.getRuns().get(0);
+      assertEquals(2, key.getKeyLines());
+      assertEquals(32, key.getHeight());
+      assertEquals(147, rt.getColumnWidths()[1]);
+      assertEquals(List.of("Alpha", "Beta", "Gamma"), labelsOn(key, 0));
+      assertEquals(List.of("Delta"), labelsOn(key, 16));
+      assertEquals(16, entriesOn(key, 16).get(0).getTop());
+      assertNull(key.getMore());
+
+      // (52 - 32) / 2
+      assertEquals(10, line.getTop());
+      assertEquals(10 + 16, line.getTop() + entriesOn(key, 16).get(0).getTop());
+      assertEquals(52, cell.getHeight());
+
+      // line one is 147 wide and line two 43, centred in 147 though the column is end aligned
+      int x = line.getX() + key.getX();
+      assertEquals(0, x + entriesOn(key, 0).get(0).getSwatchX());
+      assertEquals((147 - 43) / 2, x + entriesOn(key, 16).get(0).getSwatchX());
+
+      int height = rt.getContentHeight();
+      assertEquals(52, height);
+
+      for(KeyEntries keys : List.of(KeyEntries.NONE, squares("Alpha", "Beta"))) {
+         ResolvedRichTitle other = ownLegend(keys).layout(260);
+         assertEquals(height, other.getContentHeight(), keys.entries().size() + " entries");
+         assertEquals(10, at(other, 0, 1).getLines().get(0).getTop(),
+                      keys.entries().size() + " entries");
+      }
+   }
+
+   @Test
+   void aLegendWithItsOwnVAlignIgnoresTheRowBaselineInAFixedRow() {
+      // on the baseline the legend sits 8 px down, and 8 + 32 > 32
+      for(boolean own : new boolean[] { true, false }) {
+         Title t = new Title();
+         t.col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+         t.col(TitleColumn.Width.AUTO, TitleColumn.Align.END);
+         t.row(32);
+         t.text(t.cell(0, 0), "Revenue", F20);
+         TitleCell legend = t.cell(0, 1);
+         legend.setMaxLines(2);
+         t.key(legend, squares(GREEK));
+
+         if(own) {
+            legend.setVAlign(TitleCell.VAlign.START);
+         }
+
+         ResolvedRun key = keyRun(t.layout(600));
+         assertEquals(own ? 2 : 1, key.getKeyLines(), "own vAlign " + own);
+         assertEquals(own ? 32 : 16, key.getHeight(), "own vAlign " + own);
+      }
+   }
+
+   // two fill start text rows with an end column legend of up to two lines across both
+   private static Title ownLegend(KeyEntries keys) {
+      Title t = new Title();
+      t.col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      t.col(TitleColumn.Width.AUTO, TitleColumn.Align.END);
+      t.row();
+      t.row();
+      t.text(t.cell(0, 0), "Revenue", F20);
+      t.text(t.cell(1, 0), "Sales", F20);
+      TitleCell legend = t.cell(0, 1);
+      legend.setRowSpan(2);
+      legend.setMaxLines(2);
+      legend.setAlign(TitleColumn.Align.CENTER);
+      legend.setVAlign(TitleCell.VAlign.CENTER);
+      t.key(legend, keys);
+      return t;
+   }
+
    // one column and one baseline row (0 for auto) with a cell of up to two lines, a key for
    // each entries argument
    private static Title wrapLegend(TitleColumn.Width width, TitleColumn.Align align,
