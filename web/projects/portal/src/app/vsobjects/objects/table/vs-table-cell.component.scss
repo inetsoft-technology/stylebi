@@ -159,6 +159,24 @@ textarea:focus, input:focus {
   text-decoration: underline;
 }
 
+// Modern visualization (.viz-modern, a modern-marked table, crosstab or freehand table): a linked
+// cell is quiet at rest and shows the link cue, an underline in the cell's own text colour, on
+// hover and focus. Only where the pointer can hover; on touch nothing else says the cell is a
+// link, so the base underline stays. An underline the author set in the cell format sits on
+// .table-cell-content and still paints through this rule. Classic and unmarked tables keep the
+// permanent underline above. (A cell is not keyboard-focusable today: the focus-within selector
+// only keeps the cue ready for the keyboard-access work.)
+@media (hover: hover) and (pointer: fine) {
+  :host-context(.viz-modern) .linked-cell {
+    text-decoration: none;
+  }
+
+  :host-context(.viz-modern) .table-cell-relative-container:hover .linked-cell,
+  :host-context(.viz-modern) .table-cell-relative-container:focus-within .linked-cell {
+    text-decoration: underline;
+  }
+}
+
 .wrap-text {
   word-break: break-word;
 }
