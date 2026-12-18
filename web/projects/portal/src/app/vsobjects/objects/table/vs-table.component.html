@@ -29,6 +29,11 @@
     VSPopComponent [popComponentName]="getAssemblyName()" [popContainerName]="model.container"
     [popZIndex]="model.objectFormat.zIndex"
     class="table-container vs-object"
+    [attr.role]="a11yControls ? 'table' : null"
+    [attr.aria-label]="tableAriaLabel"
+    [attr.aria-rowcount]="a11yControls ? model.rowCount : null"
+    [attr.aria-colcount]="a11yControls ? model.colCount : null"
+    [attr.aria-describedby]="a11yControls ? summaryId : null"
     (keydown)="onRovingKeydown($event)"
     (focusin)="onRovingFocusin($event)"
     [class.mobile]="mobileDevice"
@@ -47,6 +52,9 @@
     (drop)="dropEmptyTable($event)"
     (onClick)="showPagingControl()">
     <div #loadingMessage class="loading-message" [attr.role]="model?.vizModern ? 'status' : null">_#(Loading data)...</div>
+    @if (a11yControls) {
+      <span class="visually-hidden" [attr.aria-hidden]="true" [id]="summaryId">{{tableSummary}}</span>
+    }
     @if (isBinding && (!tableData || !tableData.length)) {
       <div class="drag-message">
       _#(viewer.dragColumns)</div>
@@ -153,14 +161,20 @@
           [class.disable-actions-fade]="!model.enabled"
           [style.left.px]="-scrollX"
           [style.z-index]="1">
-          <table>
+          <table [attr.role]="a11yControls ? 'presentation' : null">
             <tbody>
               @for (_header of tableHeaders; track $index; let i = $index) {
-                <tr
+                <tr [attr.role]="a11yControls ? 'row' : null"
+                  [attr.aria-rowindex]="rowAriaIndex(_header)"
                   [class.hidden-row]="getRowHeight(i) <= 0"
                   [style.height.px]="getHeaderRowHeight(i)">
                   @for (_cell of _header; track $index; let j = $index) {
                     <td vs-table-cell
+                      [attr.role]="cellRole(_cell)"
+                      [attr.aria-rowindex]="a11yControls ? _cell.row + 1 : null"
+                      [attr.aria-colindex]="a11yControls ? _cell.col + 1 : null"
+                      [attr.aria-rowspan]="a11yControls && _cell.rowSpan > 1 ? _cell.rowSpan : null"
+                      [attr.aria-colspan]="a11yControls && _cell.colSpan > 1 ? _cell.colSpan : null"
                       class="table-cell"
                       [cell]="_cell"
                       [table]="model"
@@ -181,7 +195,6 @@
                       [cellAnnotations]="model.leftTopAnnotations"
                       [class.selected-table-cell]="isSelected(_cell, true)"
                       [class.hyperlink]="isHyperlink(_cell)"
-                      [attr.role]="sortHeaderRole(_cell)"
                       [attr.aria-sort]="headerAriaSort(_cell)"
                       [style.min-width.px]="tableCellDisplayWidth(j)"
                       [style.max-width.px]="tableCellDisplayWidth(j)"
@@ -245,17 +258,23 @@
           (onSelectionBox)="selectCells($event)"
           (mousedown)="onDown($event)"
           [style.top.px]="headerHeight">
-          <table #dataTable class="vstable-data"
+          <table [attr.role]="a11yControls ? 'presentation' : null" #dataTable class="vstable-data"
             [style.left.px]="-scrollX"
             [class.table-focus-row]="rowHoverable()"
             [class.cursor-pointer]="rowHoverable() && viewer">
             <tbody>
               @for (_row of tableData; track $index; let i = $index; let firstRow = $first) {
-                <tr
+                <tr [attr.role]="a11yControls ? 'row' : null"
+                  [attr.aria-rowindex]="rowAriaIndex(_row)"
                   [class.hidden-row]="getRowHeight(indexToRow(i)) <= 0"
                   [style.height.px]="getRowHeight(indexToRow(i))">
                   @for (_cell of _row; track $index; let j = $index) {
                     <td vs-table-cell
+                      [attr.role]="cellRole(_cell)"
+                      [attr.aria-rowindex]="a11yControls ? _cell.row + 1 : null"
+                      [attr.aria-colindex]="a11yControls ? _cell.col + 1 : null"
+                      [attr.aria-rowspan]="a11yControls && _cell.rowSpan > 1 ? _cell.rowSpan : null"
+                      [attr.aria-colspan]="a11yControls && _cell.colSpan > 1 ? _cell.colSpan : null"
                       class="table-cell"
                       valign="top"
                       [cell]="_cell"

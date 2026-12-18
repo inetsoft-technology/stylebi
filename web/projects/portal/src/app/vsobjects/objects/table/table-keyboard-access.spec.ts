@@ -61,11 +61,9 @@ describe("sort capsule access (#84551)", () => {
       expect(call(VSTable.prototype.headerAriaSort, t, { col: 2 })).toBe("descending");
    });
 
-   it("gives a sortable header a columnheader role, and nothing outside the modern look", () => {
-      expect(call(VSTable.prototype.sortHeaderRole, table(), { col: 1 })).toBe("columnheader");
+   it("exposes no aria-sort outside the modern look", () => {
       const classic = table({ a11yControls: false });
       expect(call(VSTable.prototype.headerAriaSort, classic, { col: 1 })).toBeNull();
-      expect(call(VSTable.prototype.sortHeaderRole, classic, { col: 1 })).toBeNull();
    });
 
    it("exposes the position of a column in a multi-column sort", () => {
@@ -191,5 +189,19 @@ describe("keyboard access markup and styles (#84551)", () => {
       const media = themeable.indexOf("@media (hover: hover) {", rule);
       expect(rule).toBeGreaterThan(0);
       expect(themeable.substring(media, media + 200)).toContain("{ opacity: 0; pointer-events: none; }");
+   });
+});
+
+describe("cell roles of a plain table (#84551)", () => {
+   const role = (modern: boolean, row: number, col: number) =>
+      call(VSTable.prototype.cellRole, { a11yControls: modern,
+           model: { headerRowCount: 1, headerColCount: 1 } }, { row, col });
+
+   it("calls header rows column headers, header columns row headers, the rest cells", () => {
+      expect(role(true, 0, 0)).toBe("columnheader");
+      expect(role(true, 0, 3)).toBe("columnheader");
+      expect(role(true, 4, 0)).toBe("rowheader");
+      expect(role(true, 4, 3)).toBe("cell");
+      expect(role(false, 0, 0)).toBeNull();
    });
 });

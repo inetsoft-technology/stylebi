@@ -26,6 +26,9 @@
   <div
     #tableContainer
     class="table-container vs-object"
+    [attr.role]="a11yControls ? 'group' : null"
+    [attr.aria-label]="tableAriaLabel"
+    [attr.aria-describedby]="a11yControls ? summaryId : null"
     (keydown)="onRovingKeydown($event)"
     (focusin)="onRovingFocusin($event)"
     [class.at-bottom]="atBottom"
@@ -592,6 +595,9 @@
       </div>
     </div>
     <div #loadingMessage class="loading-message" [attr.role]="model?.vizModern ? 'status' : null">_#(Loading data)...</div>
+    @if (a11yControls) {
+      <span class="visually-hidden" [attr.aria-hidden]="true" [id]="summaryId">{{tableSummary}}</span>
+    }
     @if (enableAnnotation) {
       <div class="annotation-hidden-container">
         <vs-hidden-annotation [annotations]="model.assemblyAnnotationModels"></vs-hidden-annotation>

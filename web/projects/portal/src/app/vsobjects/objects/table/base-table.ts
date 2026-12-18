@@ -239,6 +239,44 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
       return !!this.model?.vizModern;
    }
 
+   /** Modern look only (#84551): the table's accessible name is its title, when one is shown. */
+   get tableAriaLabel(): string {
+      return this.a11yControls && this.model.titleVisible && this.model.title ?
+         this.model.title : null;
+   }
+
+   /** Id of the visually hidden size summary the table is described by. */
+   get summaryId(): string {
+      return "table-summary-" + String(this.model?.absoluteName ?? "").replace(/[^\w-]/g, "_");
+   }
+
+   /** Rows and columns of the result, header rows and columns not counted. */
+   get tableSummary(): string {
+      const rows = Math.max(0, this.model.rowCount - (this.model.headerRowCount || 0));
+      const cols = Math.max(0, this.model.colCount - (this.model.headerColCount || 0));
+      return this.summaryText(rows, cols);
+   }
+
+   protected summaryText(rows: number, cols: number): string {
+      return this.formatSummary("_#(js:Table, {0}, {1})", rows, cols);
+   }
+
+   /** "<kind>, 3 rows, 1 column", "no rows" for an empty result. */
+   protected formatSummary(format: string, rows: number, cols: number): string {
+      const rowText = rows === 0 ? Tool.formatCatalogString("_#(js:no rows)", []) :
+         rows === 1 ? Tool.formatCatalogString("_#(js:1 row)", []) :
+         Tool.formatCatalogString("_#(js:{0} rows)", [rows]);
+      const colText = cols === 0 ? Tool.formatCatalogString("_#(js:no columns)", []) :
+         cols === 1 ? Tool.formatCatalogString("_#(js:1 column)", []) :
+         Tool.formatCatalogString("_#(js:{0} columns)", [cols]);
+      return Tool.formatCatalogString(format, [rowText, colText]);
+   }
+
+   /** aria-rowindex of a row of cells: the position of its first cell. */
+   rowAriaIndex(row: BaseTableCellModel[]): number {
+      return this.a11yControls && row?.length ? row[0].row + 1 : null;
+   }
+
    /** Keeps one Tab stop per kind of control (links, drill chips, sort buttons). */
    ngAfterViewChecked(): void {
       if(this.a11yControls) {
