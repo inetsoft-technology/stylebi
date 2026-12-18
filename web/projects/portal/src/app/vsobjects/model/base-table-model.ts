@@ -38,6 +38,9 @@ export interface BaseTableModel extends VSObjectModel {
    wrapped: boolean; //whether there is any word wrap in data cells
    metadata: boolean;
    limitMessage?: string;
+   // where the limit behind limitMessage was set: "table", "data" or "system"
+   limitKind?: string;
+   limitRows?: number;
    title: string;
    titleFormat: VSFormatModel;
    titleVisible: boolean;

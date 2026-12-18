@@ -575,7 +575,7 @@
       }
       @if (showLimitNote) {
         <div class="table-limit-note" [class.in-title]="limitNoteInTitle"
-          [style.height.px]="limitNoteHeight" role="status"><span class="table-limit-note__text">_#(Row limit reached. Not all rows are shown.)</span></div>
+          [style.height.px]="limitNoteHeight" role="status"><span class="table-limit-note__text">{{limitNoteText}}</span></div>
       }
       <div [style.width.px]="scrollbarWidth" class="horizontal-scrollbar-wrapper-container">
         <div class="horizontal-scroll-wrapper horizontal-scrollbar-offset"

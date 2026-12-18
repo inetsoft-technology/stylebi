@@ -50,6 +50,16 @@ public abstract class LoadTableDataCommand implements ViewsheetCommand {
    public abstract boolean formChanged();
    @Nullable
    public abstract String limitMessage();
+
+   /**
+    * Where the limit behind limitMessage was set: "table" (the table's Max Rows), "data" (the data
+    * layer) or "system"; null when there is no limit message.
+    */
+   @Nullable
+   public abstract String limitKind();
+
+   /** The number of rows the limit behind limitMessage allows, or 0 when it is not known. */
+   public abstract int limitRows();
    public abstract BaseTableCellModel[][] tableCells();
 
    //if assembly is Table, and start != 0, then should send table header to web when load
