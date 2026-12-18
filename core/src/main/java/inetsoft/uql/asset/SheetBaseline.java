@@ -126,6 +126,8 @@ public final class SheetBaseline {
     * Check if the user has the sheet open in a live runtime sheet already, that is, in
     * another composer window. A runtime sheet without a recent heartbeat does not count: it
     * is left behind by a reload or a closed tab until it times out.
+    * A runtime sheet opened for viewing, such as a dashboard in the portal viewer, is not a
+    * composer window and does not count.
     *
     * @param service the service holding the runtime sheets.
     * @param entry   the sheet that is about to be opened.
@@ -139,7 +141,7 @@ public final class SheetBaseline {
       }
 
       for(RuntimeSheet rs : service.getRuntimeSheets(user)) {
-         if(rs != null && !rs.isPreview() && entry.equals(rs.getEntry()) &&
+         if(rs != null && !rs.isPreview() && !rs.isRuntime() && entry.equals(rs.getEntry()) &&
             !rs.isTimeout() && rs.isBeating(LIVE_WINDOW))
          {
             return true;
