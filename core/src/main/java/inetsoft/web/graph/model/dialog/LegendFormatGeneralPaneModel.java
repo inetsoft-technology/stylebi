@@ -194,6 +194,7 @@ public class LegendFormatGeneralPaneModel implements Serializable {
    private PaddingPaneModel padding;
    private boolean roundCorners;
    private boolean symbolRoundCorners;
+   // whether the Shape select shows; symbolDotVisible adds its Dot option
    private boolean symbolRoundCornersVisible;
    private boolean symbolDot;
    private boolean symbolDotVisible;
