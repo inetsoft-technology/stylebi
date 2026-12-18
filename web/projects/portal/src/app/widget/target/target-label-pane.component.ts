@@ -23,6 +23,7 @@ import {
 import { FixedDropdownDirective } from "../fixed-dropdown/fixed-dropdown.directive";
 import { Tool } from "../../../../../shared/util/tool";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
+import { GuiTool } from "../../common/util/gui-tool";
 import { ComponentTool } from "../../common/util/component-tool";
 
 import { FormsModule } from "@angular/forms";
@@ -37,6 +38,12 @@ export class TargetLabelPane {
    @ViewChild(FixedDropdownDirective) dropdown: FixedDropdownDirective;
    @Output() labelChange: EventEmitter<any> = new EventEmitter<any>();
 
+   open: boolean = false;
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    hints: string[] = ["_#(js:designer.chartProp.targetLabelHint)",
                       "{0} " + "_#(js:Target Value)",
                       "{1} " + "_#(js:Target Formula)",
@@ -44,6 +51,16 @@ export class TargetLabelPane {
 
    constructor(private elem: ElementRef, private renderer: Renderer2,
                private modalService: NgbModal) {
+   }
+
+   // While the editor is open, the Esc that closes it is not the dialog's: the modal window
+   // dismisses itself on an Esc keydown that is not default-prevented (the trigger keeps focus,
+   // and it sits inside the dialog). The dropdown still closes on the Esc keyup. Modern look
+   // only: the button that has this listener exists only there.
+   onTriggerEsc(event: KeyboardEvent): void {
+      if(this.open) {
+         event.preventDefault();
+      }
    }
 
    labelIsValid(s: string): boolean {
@@ -76,6 +93,8 @@ export class TargetLabelPane {
    }
 
    onLabelChange(isOpen: boolean) {
+      this.open = isOpen;
+
       let valid: boolean = this.labelIsValid(this.label);
 
       if(!isOpen && valid) {

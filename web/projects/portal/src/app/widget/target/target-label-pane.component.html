@@ -16,22 +16,35 @@
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
 
-<div [fixedDropdown]="dropdownMenu" [autoClose]="false" (openChange)="onLabelChange($event)">
-  <div class="btn btn-light btn-sm">
-    <i class="edit-icon icon-size-medium" aria-hidden="true" title="_#(Edit)"></i>
+@if (vizShell) {
+  <div>
+    <button type="button" class="btn btn-light btn-sm" [fixedDropdown]="dropdownMenu"
+            [autoClose]="false" [returnFocusOnEsc]="true" (openChange)="onLabelChange($event)"
+            aria-haspopup="dialog" [attr.aria-expanded]="open"
+            (keydown.escape)="onTriggerEsc($event)"
+            aria-label="_#(Edit label)" title="_#(Edit)">
+      <i class="edit-icon icon-size-medium" aria-hidden="true"></i>
+    </button>
   </div>
-</div>
+}
+@else {
+  <div [fixedDropdown]="dropdownMenu" [autoClose]="false" (openChange)="onLabelChange($event)">
+    <div class="btn btn-light btn-sm">
+      <i class="edit-icon icon-size-medium" aria-hidden="true" title="_#(Edit)"></i>
+    </div>
+  </div>
+}
 
 <ng-template #dropdownMenu>
   <div class="dropdown-pane">
     <div class="popup-editor__container">
       <div class="popup-editor__button-group">
-        <button class="popup-editor__button btn" title="_#(Apply)"
+        <button class="popup-editor__button btn" title="_#(Apply)" [attr.aria-label]="vizShell ? '_#(Apply)' : null"
           (click)="onLabelChange(false)">
           <i class="submit-icon icon-size-small" aria-hidden="true"></i>
         </button>
       </div>
-      <textarea class="form-control" rows="8" cols="50" [(ngModel)]="label"></textarea>
+      <textarea class="form-control" [attr.aria-label]="vizShell ? '_#(Label)' : null" rows="8" cols="50" [(ngModel)]="label"></textarea>
       @for (hint of hints; track hint; let i = $index) {
         <div>
           {{hints[i]}}
