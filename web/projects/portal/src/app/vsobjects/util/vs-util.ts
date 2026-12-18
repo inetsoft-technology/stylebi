@@ -278,6 +278,8 @@ export namespace VSUtil {
       newModel.dataRowHeight = oldModel.dataRowHeight;
       newModel.wrapped = oldModel.wrapped;
       newModel.limitMessage = oldModel.limitMessage;
+      newModel.limitKind = oldModel.limitKind;
+      newModel.limitRows = oldModel.limitRows;
 
       // colCount is always 0 when vsobj is refreshed since the colCount is only
       // set in the load table data command

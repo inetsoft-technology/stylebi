@@ -21,6 +21,7 @@
  * is on and the row cap cut the result (the server sets limitMessage). Shared by the three tables.
  */
 
+import { Tool } from "../../../../../../shared/util/tool";
 import { createTableComponent } from "./vs-table.component.test-helpers";
 
 afterEach(() => vi.restoreAllMocks());
@@ -58,5 +59,42 @@ describe("BaseTable.showLimitNote", () => {
 
       expect(comp.limitNoteInTitle).toBe(false);
       expect(comp.limitNoteHeight).toBeNull();
+   });
+});
+
+describe("BaseTable.limitNoteText", () => {
+   // the build swaps the _#(js:...) wrapper for the translated text; here it is unwrapped by hand
+   beforeEach(() => {
+      vi.spyOn(Tool, "formatCatalogString").mockImplementation(
+         (fmt: string, args: any[]) => fmt.replace(/^_#\(js:(.*)\)$/, "$1")
+            .replace(/\{(\d+)\}/g, (_m, i) => String(args[+i])));
+   });
+
+   it("says how many rows and that the table setting set the limit", () => {
+      expect(limited({ limitKind: "table", limitRows: 5 }).comp.limitNoteText)
+         .toBe("Showing first 5 rows. Limit set in the table setting.");
+   });
+
+   it("says the data layer set the limit", () => {
+      expect(limited({ limitKind: "data", limitRows: 100 }).comp.limitNoteText)
+         .toBe("Showing first 100 rows. Limit set at the data layer.");
+   });
+
+   it("says the system set the limit", () => {
+      expect(limited({ limitKind: "system", limitRows: 2000 }).comp.limitNoteText)
+         .toBe("Showing first 2000 rows. Limit set by the system.");
+   });
+
+   it("uses the singular for one row", () => {
+      expect(limited({ limitKind: "table", limitRows: 1 }).comp.limitNoteText)
+         .toBe("Showing first row. Limit set in the table setting.");
+   });
+
+   it("falls back to the general sentence without a kind or a row count", () => {
+      expect(limited().comp.limitNoteText).toBe("Row limit reached. Not all rows are shown.");
+      expect(limited({ limitKind: "table", limitRows: 0 }).comp.limitNoteText)
+         .toBe("Row limit reached. Not all rows are shown.");
+      expect(limited({ limitKind: "other", limitRows: 5 }).comp.limitNoteText)
+         .toBe("Row limit reached. Not all rows are shown.");
    });
 });

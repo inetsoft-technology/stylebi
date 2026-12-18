@@ -3073,6 +3073,8 @@ public final class VSEventUtil {
          String objFullNameName = vsName + "." + vsobj;
          String warningMsg = null;
          String logMsg = null;
+         String limitKind = null;
+         int limitRows = 0;
          MDC.put(LogContext.ASSEMBLY.name(), assembly.getName());
 
          // 1. current query has maxrow.
@@ -3101,10 +3103,14 @@ public final class VSEventUtil {
 
             if(!Tool.isEmptyString(tableOutputLimit) && tmax > 0 && limitRow == tmax) {
                warningMsg = logMsg = catalog.getString("table.output.maxrow.limited", tmax);
+               limitKind = ViewsheetSandbox.LimitInfo.SYSTEM;
+               limitRows = tmax;
             }
             else if(vsTableMaxRow > -1 && vsTableMaxRow == limitRow) {
                warningMsg = logMsg = catalog.getString(
                   "viewer.viewsheet.table.maxRows.warning", vsobj, vsTableMaxRow);
+               limitKind = ViewsheetSandbox.LimitInfo.TABLE;
+               limitRows = vsTableMaxRow;
             }
             else {
                // for the prompt user message, only display the binding source in the message,
@@ -3112,6 +3118,17 @@ public final class VSEventUtil {
                // to avoid prompt too many messages.
                warningMsg = catalog.getString(
                   "viewer.viewsheet.common.maxRows.warning", source, limitRow);
+               limitKind = ViewsheetSandbox.LimitInfo.DATA;
+               limitRows = limitRow;
+
+               // a freehand table has its own Max Rows too, which the message above does not
+               // look at; name it as the table setting when it is the cap that cut the rows
+               if(info instanceof CalcTableVSAssemblyInfo &&
+                  ((CalcTableVSAssemblyInfo) info).getMaxRows() > 0 &&
+                  ((CalcTableVSAssemblyInfo) info).getMaxRows() == limitRow)
+               {
+                  limitKind = ViewsheetSandbox.LimitInfo.TABLE;
+               }
                // display detail assembly name in the log to provide more detail information for user.
                logMsg = catalog.getString(
                   "viewer.viewsheet.common.maxRows.log", objFullNameName, limitRow);
@@ -3128,6 +3145,8 @@ public final class VSEventUtil {
 
             warningMsg = catalog.getString(
                "viewer.viewsheet.common.maxRows.base.warning", source, hintMax);
+            limitKind = ViewsheetSandbox.LimitInfo.DATA;
+            limitRows = (int) hintMax;
             logMsg = catalog.getString(
                "viewer.viewsheet.common.maxRows.base.log", source, hintMax, objFullNameName);
          }
@@ -3135,6 +3154,14 @@ public final class VSEventUtil {
          else if(subMaxRow != null) {
             warningMsg = catalog.getString(
                "viewer.viewsheet.common.maxRows.sub.message", source, subMaxRow, vsobj);
+            limitKind = ViewsheetSandbox.LimitInfo.DATA;
+
+            try {
+               limitRows = Integer.parseInt(String.valueOf(subMaxRow));
+            }
+            catch(NumberFormatException ignore) {
+               // the sub query limit is only shown as a number when it is one
+            }
             logMsg = catalog.getString(
                "viewer.viewsheet.common.maxRows.sub.message", source, subMaxRow, objFullNameName);
          }
@@ -3154,6 +3181,7 @@ public final class VSEventUtil {
 
          if(warningMsg != null) {
             box.setLimitMessage(vsobj, warningMsg);
+            box.setLimitInfo(vsobj, limitKind, limitRows);
          }
 
          return warningMsg;

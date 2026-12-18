@@ -259,9 +259,20 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
 
          int end = Math.min(count, start + rowCount);
          String limitMessage = "";
+         String limitKind = null;
+         int limitRows = 0;
 
          if(!more && (rvs.isPreview() || rvs.isViewer())) {
             limitMessage = VSEventUtil.addWarningText(lens, box.get(), name, true);
+
+            if(!Tool.isEmptyString(limitMessage)) {
+               ViewsheetSandbox.LimitInfo limitInfo = box.get().getLimitInfo(name);
+
+               if(limitInfo != null) {
+                  limitKind = limitInfo.getKind();
+                  limitRows = limitInfo.getRows();
+               }
+            }
          }
 
          // this looks backwards but it's not
@@ -329,6 +340,8 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
                .end(end)
                .formChanged(formLens != null && formLens.isChanged())
                .limitMessage(limitMessage)
+               .limitKind(limitKind)
+               .limitRows(limitRows)
                .runtimeRowHeaderCount(runtimeRowHeaderCount)
                .runtimeColHeaderCount(runtimeColHeaderCount)
                .runtimeDataRowCount(tableRowCount - runtimeRowHeaderCount)

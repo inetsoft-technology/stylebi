@@ -62,5 +62,7 @@ export interface LoadTableDataCommand extends ViewsheetCommand {
    wrapped: boolean;
    formChanged: boolean;
    limitMessage: string;
+   limitKind?: string;
+   limitRows?: number;
    rowHyperlinks: HyperlinkModel[];
 }

@@ -10135,6 +10135,55 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    }
 
    /**
+    * Record which limit cut an assembly's rows and its row count, next to its limit message.
+    * Passing a null kind removes the entry.
+    */
+   public void setLimitInfo(String assembly, String kind, int rows) {
+      if(limitInfos == null) {
+         limitInfos = new ConcurrentHashMap<>();
+      }
+
+      if(kind == null) {
+         limitInfos.remove(assembly);
+      }
+      else {
+         limitInfos.put(assembly, new LimitInfo(kind, rows));
+      }
+   }
+
+   public LimitInfo getLimitInfo(String assembly) {
+      return limitInfos == null ? null : limitInfos.get(assembly);
+   }
+
+   /**
+    * The limit behind a limit message: where it was set and how many rows it allows.
+    */
+   public static final class LimitInfo {
+      /** Set in the table's own Max Rows property. */
+      public static final String TABLE = "table";
+      /** Set at the data layer: a worksheet table, a mirror, a query or a source. */
+      public static final String DATA = "data";
+      /** Set by the system (table.output.maxrow). */
+      public static final String SYSTEM = "system";
+
+      public LimitInfo(String kind, int rows) {
+         this.kind = kind;
+         this.rows = rows;
+      }
+
+      public String getKind() {
+         return kind;
+      }
+
+      public int getRows() {
+         return rows;
+      }
+
+      private final String kind;
+      private final int rows;
+   }
+
+   /**
     * Get the current opened bookmark info.
     */
    public VSBookmarkInfo getOpenedBookmark() {
@@ -10318,6 +10367,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       new UpgradableReadWriteLock(JavaScriptEngine::isScriptThread);
    private Object pviewsheet = new PViewsheetScriptable();
    private Map<String, String> limitMessages; //record the asselby limit message.
+   private Map<String, LimitInfo> limitInfos; //record which limit cut the assembly's rows.
    private VSBookmarkInfo openedBookmark; // the current opened bookmark
    private boolean onLoadExeced = false;
    private Exception exportScriptError; // onLoad failure from prepareForExport()

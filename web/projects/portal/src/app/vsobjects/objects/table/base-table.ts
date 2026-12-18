@@ -240,6 +240,33 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
          !!this.model.limitMessage;
    }
 
+   /**
+    * The note text. When the server says how many rows the limit allows and where it was set, it
+    * reads "Showing first N rows. Limit set at ..."; otherwise it is the general sentence.
+    */
+   get limitNoteText(): string {
+      const rows = this.model?.limitRows;
+      const kind = this.model?.limitKind;
+
+      if(rows > 0 && kind == "table") {
+         return rows === 1 ? Tool.formatCatalogString("_#(js:Showing first row. Limit set in the table setting.)", []) :
+            Tool.formatCatalogString(
+               "_#(js:Showing first {0} rows. Limit set in the table setting.)", [rows]);
+      }
+      else if(rows > 0 && kind == "data") {
+         return rows === 1 ? Tool.formatCatalogString("_#(js:Showing first row. Limit set at the data layer.)", []) :
+            Tool.formatCatalogString(
+               "_#(js:Showing first {0} rows. Limit set at the data layer.)", [rows]);
+      }
+      else if(rows > 0 && kind == "system") {
+         return rows === 1 ? Tool.formatCatalogString("_#(js:Showing first row. Limit set by the system.)", []) :
+            Tool.formatCatalogString(
+               "_#(js:Showing first {0} rows. Limit set by the system.)", [rows]);
+      }
+
+      return Tool.formatCatalogString("_#(js:Row limit reached. Not all rows are shown.)", []);
+   }
+
    /** The limit note sits in the title lane when the title is shown, else in the corner. */
    get limitNoteInTitle(): boolean {
       return !!this.model?.titleVisible && !!this.model?.titleFormat;
@@ -1223,6 +1250,8 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
       this.model.scrollHeight = command.scrollHeight;
       this.model.wrapped = command.wrapped;
       this.model.limitMessage = command.limitMessage;
+      this.model.limitKind = command.limitKind;
+      this.model.limitRows = command.limitRows;
       this.updateLayout(false);
       this.updateDisplayColumnWidth();
 
