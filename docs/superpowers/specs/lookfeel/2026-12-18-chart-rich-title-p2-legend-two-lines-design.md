@@ -24,6 +24,8 @@ data than the mockup showed. This item lets the author give a legend two fixed l
 | E3 | The warning when two lines don't fit the set height | "B: say the needed height" in the existing preview note |
 | E4 | The Hide when narrow tooltip | "A: when the title has a legend", one added sentence |
 | E5 | The drop width of a two-line legend | "A: same stand-in": the one-line stand-in width, two lines tall |
+| P1 | A first label too long for line 1 (from the blind plan check) | "A: line 2 keeps what fits": line 1 the first entry cut with "…", line 2 the entries that fit and "+N more" |
+| P2 | The "Hide legend" offer while a set title height cuts off a legend line | "A: withhold when names are cut", one line or two; a blank line 2 doesn't count |
 
 This reopens K1 ("one line") and H1 ("a key keeps its one line") in part, and the legend design's §3 non-goal
 "Wrapping the key to a second line". H1 itself still binds, extended: a two-line legend is two stand-in lines tall at
@@ -36,7 +38,8 @@ its stand-in width in every height decision.
 - Entries break the way the chart legend breaks its rows (`Legend.breakRows`); "+N more" ends line 2; line 2 is blank
   when every entry fits line 1.
 - The title height stays the author's choice: it never depends on the entries, so the chart still lays out once.
-- The screen and every export show the same two lines, the same entries and the same "+N more".
+- The screen and every export show the same two lines, the same entries and the same "+N more" (as today, a title
+  with an info symbol lays out without it in exports, so its rooms can differ there; that is not new).
 - The dialog stops promising what doesn't happen: Wrap is offered on a legend-only cell because it now works there;
   the Hide when narrow tooltip says how a legend counts; the too-tall note says what height fits.
 
@@ -88,6 +91,10 @@ set height, the new too-tall note (73 px).
   gives way to "+N more", and only then is a label cut (K3).
 - Floor: line 1 the first entry, line 2 "+N more" alone. Below it the first label is cut with "…" (as today), then the
   browser clips.
+- A first entry too wide for line 1 (P1): line 1 holds it alone, cut with "…"; line 2 still takes the entries that fit
+  and "+N more", since hiding them gains no room. The one-line rule "an entry is never cut while a later entry shows"
+  is about one line. A later entry wider than a whole line gives way (line 2 can't skip it), so only the first label
+  is ever cut.
 
 ### 4.4 Alignment
 
@@ -107,8 +114,11 @@ in 07 Chart4's mockup; in a start column both lines start at the left.
 
 ### 4.6 Text, speech, the "Hide legend" offer
 
-Unchanged. The screen reader reads every entry once ("Legend: A, B, C"). The offer still needs the previewed legend to
-show every entry, now on either line.
+The screen reader reads every entry once ("Legend: A, B, C"), unchanged. The offer still needs the previewed legend to
+show every entry, now on either line. New (P2): with a set title height, the offer is withheld when the set height
+cuts off any legend line that shows an entry or "+N more", for a one-line or a two-line legend. A line is cut when its
+bottom, plus the title's top and bottom insets, is below the set height (the sum the too-tall note compares). A blank
+line 2 being cut doesn't count.
 
 ### 4.7 The dialog
 
@@ -165,4 +175,8 @@ both forms, `vs-rich-title` (labels and "+N more" at their line tops; a one-line
 Copies in a folder of my own of 07 Chart4, 07 Chart12 and 13 C13 with Wrap on their legend cells, plus "ex legend":
 the break and "+N more" on line 2; a blank line 2 when the entries fit; the too-tall note; both tooltips; the title
 height unchanged when a selection removes series; viewer and PNG, PDF, Excel, PowerPoint and HTML exports match; a
-title without Wrap on its legend cell keeps its XML and layout.
+title without Wrap on its legend cell keeps its XML and layout. Added from the blind plan check: no second plot
+build on first open; a set height cutting line 2 alike in the viewer and exports, and no offer then (P2); line-2
+tops in the viewer DOM one line below line 1, not clipped; 09 x3 and 10 ChStuck copies on two lines; CJK aliases;
+"ex legend" (unedited save byte-identical, note 40/73, drop at lane 118/117); a grep of the stored assets for
+`maxLines="2"` on legend-only cells; Cancel and one undo step; a no-Wrap legend chart's PNG unchanged.

@@ -31,6 +31,14 @@ it amends `2026-12-17-chart-rich-title-p2-legend-key-design.md`).
 - Fake measurer numbers used below (`FakeTextMeasurer`, `Dialog` 12 pt, `F12`): a character is 6 px wide, a line
   16 px tall, ascent 12, cap height 8.4; a square swatch is 9 x 9, its label gap 4, the entry gap 12. So an
   entry is 13 + 6 x label length: "Alpha" 43, "Beta" 37, "Gamma" 43, "Delta" 43, "+N more" 42.
+- Never change, delete or weaken an assertion in a test this plan names, or in an existing test. If one looks wrong,
+  stop and report it with evidence; the controller rules and records the ruling.
+- Shared files with sibling branches (`feature-84611`, `feature-84623`): before editing `RichTitleLayout.java`,
+  `rich-title-cell-pane.component.ts`, `RichTitleDialogService.java`, `RichTitlePreviewModel.java`,
+  `RichTitleDialogServiceTest.java`, `rich-title-dialog.component.ts`, `rich-title-draft.ts` or `srinter.properties`,
+  read `git -C <wt> diff origin/epic-74519...feature-<id> -- <path>` and don't add a second version of anything there.
+- Strings with quote marks in TypeScript follow `rich-title-checks.ts:292`: a double-quoted `"_#(js:...)"` with `\"`
+  inside; the catalog key and value hold plain `"`.
 - Exact user-facing strings (copy verbatim):
   - S1, Wrap tooltip on a legend-only cell: `The legend takes two lines: entries that don't fit line 1 go to line 2, and "+N more" ends line 2. The row is always two lines tall. A fixed-height row too short for two lines keeps one.`
   - S2, Wrap disabled reason (replaces `Only cells in a Fill column wrap.`): `Only a cell in a Fill column, or one that holds only a legend, wraps.`
@@ -152,6 +160,12 @@ swatch top. "+N more" sits on line 2 after its last entry plus the gap, or at th
    assertEquals(3, k.entries(TitleColumn.Align.CENTER).get(0).getSwatchX());
    assertEquals(0, k.entries(TitleColumn.Align.END).get(2).getSwatchX());
 }
+@Test void entriesGiveWayOnLineTwoOnly() {           // GREEK4 + Epsilon (55) + Zeta (37), fill(150)
+   // line 1 [Alpha, Beta, Gamma] 147; line 2 Delta, "+2 more" at x 55 (Delta, Epsilon, "+1 more" = 164 > 150)
+}
+@Test void pastTheCapFillsBothLines() {              // 35 total, 30 recorded one-char labels (19 px each), fill(600)
+   // line 1: 19 entries (577); line 2: 11 entries (329), then "+5 more"
+}
 @Test void oneLineIsUnchanged() {                    // today's numbers, lines() 1, every top 0
    KeyLayout k = layout(GREEK4);
    assertEquals(1, k.lines()); assertEquals(0, k.moreTop());
@@ -219,22 +233,44 @@ Rules (spec §4.1-4.5):
   one `KeyRun` per entries argument, `F12`, `MORE`):
 
 ```java
-@Test void legendOnlyWrapCellIsTwoLinesTall()        // run height 32, line 1 [Alpha, Beta], line 2 [Gamma, Delta] at width 130
-@Test void twoLinesTallWhateverTheEntries()          // row height 32 for NONE, 1 entry, 4, and 30 recorded of 40, at 130 and 4000
+@Test void legendOnlyWrapCellIsTwoLinesTall()        // FILL START, lane 150: line 1 [Alpha, Beta, Gamma] swatch x 0/55/104,
+                                                     //   line 2 [Delta] swatch x 0, label top 16; no more; run height 32.
+                                                     //   maxLines 1: Alpha, Beta, "+2 more" (146), height 16
+@Test void fillFirstAtLane100()                      // line 1 [Alpha, Beta] (92), line 2 [Gamma, Delta] (98)
+@Test void twoLinesTallWhateverTheEntries()          // lanes 60..600 step 10 x entries NONE, 1, 2, 4, 30-of-40:
+                                                     //   content height 32 every time = the maxLines-1 title's + 16
 @Test void wrapOffKeepsOneLine()                     // maxLines 1: height 16, today's give-way ("+N more" on one line)
-@Test void mixedWrapCellKeepsTheLegendOnOneLine()    // text "Revenue" + key, Fill, width 70: two cell lines, key run height 16
-@Test void wrapsInAnAutoColumnToo()                  // AUTO END column, legend-only Wrap: height 32
-@Test void endColumnBreaksBeforeTheTitleIsCut()      // FILL START "Quarterly revenue" + AUTO END legend-only Wrap, width 260:
-                                                     //   title text uncut, key shows all 4 entries (92 / 98, more null);
-                                                     //   with maxLines 1 the key shows 1 + "+3 more"
-@Test void fixedRowTooShortKeepsOneLine()            // row height 20: run height 16, one line; row height 32: run height 32
+@Test void mixedWrapCellKeepsTheLegendOnOneLine()    // text + key, symbol + key, badge + key, Fill, lanes 60..400:
+                                                     //   every key run getKeyLines() 1, all its entries on one line
+@Test void wrapsInAnAutoColumnToo()                  // AUTO END and AUTO START, lane 150: the lane-150 split, column width 147
+@Test void baselineRowAlignsLineOne()                // lane 400, FILL text "Revenue" in F20 + AUTO legend-only Wrap F12,
+                                                     //   BASELINE row: legend line-1 baseline = text baseline (shift 8);
+                                                     //   row height 40 (shift + 32)
+@Test void endColumnBreaksBeforeTheTitleIsCut()      // FILL START "Revenue" + AUTO END legend-only Wrap, lane 250:
+                                                     //   [Alpha, Beta, Gamma] / [Delta] with Delta at x 104 in the 147 column,
+                                                     //   "Revenue" uncut, no more; maxLines 1: Alpha, Beta, "+2 more"
+@Test void theTitleIsCutOnlyAtTheLegendsFloor()      // same title, lanes 120..260: whenever "Revenue" is cut, the key
+                                                     //   shows its floor: one entry on line 1, only "+3 more" on line 2
+@Test void firstLabelTooLongForLineOne()             // ["North America", "EU", "UK", "JP"], lane 90 (owner P1):
+                                                     //   line 1 "North Ameri…" (85), line 2 "EU" then "+2 more"
+@Test void aLaterEntryWiderThanALineGivesWay()       // ["EU", "North America", "UK"], lane 90: line 1 "EU", line 2 "+2 more"
+@Test void lineTwosFloorClips()                      // GREEK4, lane 40: line 1 "Alp…", line 2 "+3 more"; height 32
+@Test void pastTheCapAtLane600()                     // 35 total, 30 recorded: 19 / 11 + "+5 more"
+@Test void fixedRowTooShortKeepsOneLine()            // row height 20: one line, run height 16; 32: two lines; a span over
+                                                     //   fixed rows 14 + 14 (+ the 4 gap): two lines
 @Test void fixedRowCountsThePadding()                // box padding 3/8/3/8, row height 32: one line; row height 38: two lines
+@Test void paddingKeepsTheSplit()                    // padding 3/8/3/8, lane 166: the lane-150 split; content 38 for NONE, 4, 30
 @Test void huggingBoxCoversBothLines()               // box padding 3/8/3/8, fill false, entries fit line 1: box height 38
-@Test void hideWhenNarrowDropsAtTheSameWidth()       // a Hide when narrow text cell beside the legend cell: for every width
-                                                     //   40..400 the cell count is equal with maxLines 1 and 2
-@Test void lineTwoFollowsTheColumnAlign()            // END column width 130: line 1 entries shifted by 6, line 2 by 0
+@Test void hideWhenNarrowDropsAtTheSameWidth()       // A: a lone legend-only Wrap + Hide when narrow cell in FILL: shown at
+                                                     //   lane 61, dropped at 60, as with maxLines 1. B: the file's hideRow-style
+                                                     //   title with the key cell at maxLines 2: for lanes 150..450, lead 0 and 40,
+                                                     //   the drops equal maxLines 1's; the height equal for NONE, 2, 30
+@Test void lineTwoFollowsTheColumnAlign()            // FILL, lane 150, first swatch x in the cell (line x + run x + swatch x):
+                                                     //   START 0/0, CENTER 1/53, END 3/107
 @Test void twoLegendsInOneCellBothTakeTwoLines()     // two KeyRuns in the cell: both runs height 32
-@Test void aLeadRowKeepsTwoLines()                   // layout(..., lead 40, reach 100): run height 32
+@Test void aLeadRowKeepsTwoLines()                   // RichTitleLayout.layout(t, c, w, M, false, 40, 20), legend in row 0,
+                                                     //   lanes 150..450: content
+                                                     //   height and the lead rows equal for NONE, 2 and 30 entries
 ```
 
   Each assertion reads the `ResolvedRichTitle` (row heights, `ResolvedRun.getHeight()`, `getKeyLines()`, entry tops
@@ -244,8 +280,8 @@ Rules (spec §4.1-4.5):
 
 - [ ] **Step 3: Implement** the rules above in `RichTitleLayout`.
 
-- [ ] **Step 4: Run** `./mvnw -o -q test -pl core -Dtest=RichTitleKeyFitTest,RichTitleLayoutTest,RichTitleKeyLayoutTest,RichTitleLeadTest,ResolvedRunJsonTest`
-  → all pass; then `RichTitleKeyFitTest` alone.
+- [ ] **Step 4: Run** `./mvnw -o -q test -pl core -Dtest=RichTitleKeyFitTest,RichTitleLayoutTest,RichTitleKeyLayoutTest,RichTitleLeadTest,ResolvedRunJsonTest,RichTitleWrapTest,RichTitleFitTest,RichTitleHideTest,RichTitleShortenedTest`
+  → all pass with no existing assertion edited; then `RichTitleKeyFitTest` alone.
 
 - [ ] **Step 5: Commit** `Feature #84613, a legend-only Wrap cell gives its legend two fixed lines`.
 
@@ -283,6 +319,11 @@ Rules (spec §4.1-4.5):
 - Produces: `RichTitlePreviewModel.getNeedHeight()/setNeedHeight(int)`: 0 unless the preview is too tall and holds a
   two-line legend, then content height + insets top + bottom. `static boolean keyTwoLines(ResolvedRichTitle)` in
   `RichTitleDialogService` (true if any key run has `getKeyLines() == 2`). Task 6 reads `needHeight` as JSON.
+  `static boolean keyCut(ResolvedRichTitle resolved, int room)` (owner P2): true if any key run's last line that
+  shows an entry or "+N more" ends below `room` (the line's bottom = cell y + line top + run top + one key line
+  height x the shown line count; a two-line key whose line 2 is blank counts one line). `preview0` passes
+  `room = titleHeightValue - insets.top - insets.bottom` and sets the offer only when
+  `!(userHeight && keyCut(resolved, room))`, in addition to today's rule.
 
 - [ ] **Step 1: Write the failing tests**
   - `ChartRichTitleKeyHeightTest.twoLineTitleHeightIsEqualBeforeAndAfterTheRecord`: the existing test's flow with
@@ -293,12 +334,25 @@ Rules (spec §4.1-4.5):
     chart's `getRichTitleInsets()` top and bottom, and is greater than the same preview's content height with
     `wrap` false.
     `aOneLineLegendKeepsTheOldNote`: same with `wrap` false → too tall, `getNeedHeight()` 0.
-    `keyTwoLinesReadsTheResolvedRuns`: `keyTwoLines` true for a two-line key run, false for a one-line one and for
-    none.
+    `keyTwoLinesReadsTheResolvedRuns`: `keyTwoLines` true for a two-line key run, false for a one-line one, for
+    none, and for a two-line legend cell dropped by Hide when narrow.
+    `keyWholeOnTwoLines`: `keyWhole` true for a two-line legend showing every entry, false with "+N more" on line 2.
+    `keyCutFollowsTheShownLines` (layouts with `FakeTextMeasurer`, F12, a text row 16 + gap 4 above the legend row):
+    a two-line legend with entries on both lines is cut at room 51 and not at 52; with line 2 blank it is not cut at
+    room 36; a one-line legend is cut at room 35 and not at 36.
+    `aCutLegendMakesNoOffer`: a preview whose colour legend is shown and whose title is a text row plus a legend-only
+    Wrap row with every entry: `legendOffer` true without a set height and false with a set height of 10.
+    `anExportLaysOutTheSameTwoLines` (`ChartRichTitleKeyHeightTest`): with 4 recorded entries,
+    `resolveRichTitle(300, false, true)` and `resolveRichTitle(300, false, false)` give the same key entries, x, tops,
+    more text and more x.
+  - `ChartRichTitleKeyHeightTest.twoLineTitleHeightIsEqualBeforeAndAfterTheRecord` also checks
+    `getMaxModeTitleHeight()` (with a max size set) before and after the records, and that each height equals the
+    `maxLines` 1 title's plus one legend line.
 - [ ] **Step 2: Run** `./mvnw -o -q test -pl core -Dtest=ChartRichTitleKeyHeightTest,RichTitleDialogServiceTest` →
   fail.
 - [ ] **Step 3: Implement**: in `preview0`, `int need = resolved.getContentHeight() + insets.top + insets.bottom`;
-  `setTooTall(userHeight && need > titleHeight)`; `setNeedHeight(tooTall && keyTwoLines(resolved) ? need : 0)`.
+  `setTooTall(userHeight && need > titleHeight)`; `setNeedHeight(tooTall && keyTwoLines(resolved) ? need : 0)`;
+  the offer also needs `!(userHeight && keyCut(resolved, titleHeight - insets.top - insets.bottom))`.
 - [ ] **Step 4: Run** both classes, then each alone → pass.
 - [ ] **Step 5: Commit** `Feature #84613, the preview names the height a two-line legend needs`.
 
@@ -345,7 +399,10 @@ Rules (spec §4.1-4.5):
   - cell pane: `wrapIsOfferedOnALegendOnlyCellOutsideFill` (AUTO column, one key run → checkbox enabled, title S1);
     `aMixedCellOutsideFillStillCannotWrap` (key + text, AUTO → disabled, reason S2);
     `aTextCellInFillKeepsTodaysHint`; `hideHintNamesTheLegendWhenTheTitleHasOne` (S3 on a text cell's checkbox and
-    label when another cell holds a key); `hideHintIsUnchangedWithoutALegend`. Update the three existing
+    label when another cell holds a key; the rendered `title` ends with `before any cell drops.`);
+    `hideHintIsUnchangedWithoutALegend`; `hideHintFollowsTheDraft` (push a key run into another cell, detect
+    changes → S3; remove it → today's text); `aLegendOnlyCellTurnedMixedDisablesWrapAndKeepsIt` (AUTO column,
+    `wrap` true, push a text run → disabled with S2, `cell.wrap` still true; remove it → enabled again). Update the three existing
     expectations of `Only cells in a Fill column wrap.` (spec lines 261, 262, 284) to S2.
   - dialog: `aTwoLineLegendNoteNamesTheNeededHeight`: `previewModel(1, { tooTall: true, needHeight: 73 })` →
     `Tool.formatCatalogString` called with `("_#(js:richTitle.tooTallLegend)", [60, 73])`;
@@ -368,3 +425,8 @@ Rules (spec §4.1-4.5):
   `./mvnw -o -q test -pl core -Dtest=ChartKeyTableTest,RichTitleKeyLayoutTest,RichTitleDialogServiceTest,RichTitleKeyDraftTest,LegendKeyFramesTest,RichTitlePainterTest,RichTitleKeyFitTest,RichTitleResolverKeyTest,ChartRichTitleKeyHeightTest,RichTitleLayoutTest,ResolvedRunJsonTest,RichTitleLeadTest`
   → all pass. Then `-Dtest='RichTitle*Test'` → only failures that also fail on `c6392ad1b7`.
 - [ ] Portal: both includes above → pass.
+- [ ] The test diff against `origin/epic-74519` changes no existing assertion (or each change has a recorded ruling).
+
+### After the build: live checks (controller, private server 18395)
+
+The list in the spec's §7, which includes the checks kept from the blind plan check (round notes, "Reconcile").
