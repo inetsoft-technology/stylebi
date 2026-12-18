@@ -454,7 +454,7 @@
   </div>
   </div>
 </div>
-<div #loadingMessage class="loading-message">_#(Loading data)...</div>
+<div #loadingMessage class="loading-message" [attr.role]="model?.vizModern ? 'status' : null">_#(Loading data)...</div>
 @if (enableAnnotation) {
   <div class="annotation-hidden-container">
     <vs-hidden-annotation [annotations]="model.assemblyAnnotationModels"></vs-hidden-annotation>

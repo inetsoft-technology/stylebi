@@ -44,7 +44,7 @@
     outOfZone (onDragover)="dropOverEmptyTable($event, null)"
     (drop)="dropEmptyTable($event)"
     (onClick)="showPagingControl()">
-    <div #loadingMessage class="loading-message">_#(Loading data)...</div>
+    <div #loadingMessage class="loading-message" [attr.role]="model?.vizModern ? 'status' : null">_#(Loading data)...</div>
     @if (isBinding && (!tableData || !tableData.length)) {
       <div class="drag-message">
       _#(viewer.dragColumns)</div>
