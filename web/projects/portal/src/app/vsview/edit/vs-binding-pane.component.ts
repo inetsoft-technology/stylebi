@@ -504,7 +504,9 @@ export class VSBindingPane extends CommandProcessor implements OnInit, OnDestroy
    // (Cancel, the X, Escape) clears the field again instead of leaving an unmapped geo field.
    private clearGeographic(bindingModel: ChartBindingModel, refName: string, isDim: boolean): void {
       this.clientService.sendEvent("/events/vs/chart/changeGeographic",
-         ChangeGeographicEvent.clear(this.assemblyName, refName, isDim, bindingModel));
+         ChangeGeographicEvent.clear(this.assemblyName, refName, isDim, bindingModel,
+            // the model the server sends with the open command carries no source
+            this.bindingModel?.source?.source ?? bindingModel?.source?.source));
    }
 
    public processRefreshVSObjectCommand(command: RefreshVSObjectCommand): void {

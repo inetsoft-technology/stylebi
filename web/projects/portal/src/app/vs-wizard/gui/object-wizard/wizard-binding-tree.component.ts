@@ -494,7 +494,9 @@ export class WizardBindingTree extends CommandProcessor implements OnInit, OnDes
    // (Cancel, the X, Escape) clears the field again instead of leaving an unmapped geo field.
    private clearGeographic(bindingModel: ChartBindingModel, refName: string, isDim: boolean): void {
       this.viewsheetClient.sendEvent("/events/vs/chart/changeGeographic",
-         ChangeGeographicEvent.clear(this.treeInfo.tempAssemblyName, refName, isDim, bindingModel));
+         ChangeGeographicEvent.clear(this.treeInfo.tempAssemblyName, refName, isDim, bindingModel,
+            // the model the server sends with the open command carries no source
+            this.treeInfo.tempBinding?.source?.source ?? bindingModel?.source?.source));
    }
 
    /**
