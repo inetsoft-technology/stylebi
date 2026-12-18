@@ -416,21 +416,35 @@ final class RichTitleFit {
 
    // the longest prefix with a visible character, then the ellipsis; false if none fits
    private static boolean cut(Seg label, int room, TextMeasurer m) {
+      String text = cutText(label.text, label.font, room, m);
+
+      if(text == null) {
+         return false;
+      }
+
+      label.text = text;
+      label.width = (int) Math.ceil(m.width(text, label.font));
+      return true;
+   }
+
+   /**
+    * @return the longest prefix of the text with a visible character, then the ellipsis, that
+    *         fits the room, or null if none does.
+    */
+   static String cutText(String full, Font font, int room, TextMeasurer m) {
       String text = null;
-      int width = 0;
       int lo = 0;
-      int hi = label.text.length() - 1;
+      int hi = full.length() - 1;
 
       // width grows with the prefix
       while(lo <= hi) {
          int n = (lo + hi) >>> 1;
-         String prefix = label.text.substring(0, n).stripTrailing();
+         String prefix = full.substring(0, n).stripTrailing();
          String candidate = prefix + RichTitleLayout.ELLIPSIS;
-         int w = (int) Math.ceil(m.width(candidate, label.font));
+         int w = (int) Math.ceil(m.width(candidate, font));
 
          if(w <= room) {
             text = prefix.isEmpty() ? null : candidate;
-            width = w;
             lo = n + 1;
          }
          else {
@@ -438,13 +452,7 @@ final class RichTitleFit {
          }
       }
 
-      if(text == null) {
-         return false;
-      }
-
-      label.text = text;
-      label.width = width;
-      return true;
+      return text;
    }
 
    // the text at the value's largest size that fits; false leaves it at the smallest

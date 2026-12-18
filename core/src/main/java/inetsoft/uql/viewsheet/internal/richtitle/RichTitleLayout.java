@@ -283,6 +283,12 @@ public final class RichTitleLayout {
          item.width = cx[last] + cw[last] - cx[first];
          int avail = item.width - item.l - item.r;
          List<Line> unwrapped = wrap(rt, items, item, avail, m);
+         widenKeys(item.lines);
+
+         if(unwrapped != null) {
+            widenKeys(unwrapped);
+         }
+
          boolean blank = false;
 
          for(Line line : item.lines) {
@@ -448,6 +454,9 @@ public final class RichTitleLayout {
          else if(seg.kind == RunKind.BADGE) {
             badge(seg, rc, m);
          }
+         else if(seg.kind == RunKind.KEY) {
+            key(seg, rc, m);
+         }
 
          line.runs.add(seg);
       }
@@ -487,6 +496,32 @@ public final class RichTitleLayout {
       seg.shape = rc.getShape();
       seg.width = seg.metrics.size;
       seg.setOff = seg.metrics.symbolSetOff;
+   }
+
+   // a key counts for its stand-in width until its room is known
+   private static void key(Seg seg, RunContent rc, TextMeasurer m) {
+      seg.metrics = new Metrics(seg.font, m);
+      seg.key = KeyLayout.of(rc, m);
+      seg.width = seg.key.standIn();
+      seg.setOff = seg.metrics.badgeSetOff;
+   }
+
+   // a key takes its natural width once the cell's width is settled
+   private static void widenKeys(List<Line> lines) {
+      for(Line line : lines) {
+         boolean keyed = false;
+
+         for(Seg seg : line.runs) {
+            if(seg.key != null) {
+               seg.width = seg.key.width();
+               keyed = true;
+            }
+         }
+
+         if(keyed) {
+            line.update();
+         }
+      }
    }
 
    // the pill around the measured text and any leading symbol
@@ -747,7 +782,7 @@ public final class RichTitleLayout {
    }
 
    // symbol and badge sizes of one font
-   private static final class Metrics {
+   static final class Metrics {
       Metrics(Font font, TextMeasurer m) {
          float em = font.getSize2D();
          size = Math.max(1, Math.round(0.75f * em));
@@ -825,6 +860,11 @@ public final class RichTitleLayout {
                                      textAscent, badge);
          }
 
+         if(kind == RunKind.KEY) {
+            return ResolvedRun.key(font, color, x, lineAscent - ascent, width, height, ascent,
+                                   key.entries(), key.moreText(), key.moreX());
+         }
+
          return new ResolvedRun(text, font, color, x, lineAscent - ascent, width, height,
                                 ascent);
       }
@@ -846,6 +886,8 @@ public final class RichTitleLayout {
       String tooltip;
       String label;
       Color fill;
+      // a key's entries, null for any other segment
+      KeyLayout key;
       int textX;
       int textHeight;
       int textAscent;

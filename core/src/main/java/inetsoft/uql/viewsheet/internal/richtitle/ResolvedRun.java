@@ -25,6 +25,7 @@ import inetsoft.report.StyleFont;
 import java.awt.Color;
 import java.awt.Font;
 import java.io.Serializable;
+import java.util.List;
 
 /**
  * A positioned run of text, a symbol box or a badge pill; x and top are relative to its
@@ -91,7 +92,22 @@ public final class ResolvedRun implements Serializable {
    }
 
    /**
-    * @return "symbol" or "badge", or null for text.
+    * A key; x, tops and the more text's x are in its own box.
+    */
+   public static ResolvedRun key(Font font, Color color, int x, int top, int width, int height,
+                                 int ascent, List<ResolvedKeyEntry> entries, String more,
+                                 int moreX)
+   {
+      ResolvedRun run = new ResolvedRun(RunKind.KEY, "", font, color, x, top, width, height,
+                                        ascent, null, null, null, null);
+      run.entries = entries;
+      run.more = more;
+      run.moreX = more == null ? null : moreX;
+      return run;
+   }
+
+   /**
+    * @return "symbol", "badge" or "key", or null for text.
     */
    @JsonInclude(JsonInclude.Include.NON_NULL)
    public String getKind() {
@@ -100,6 +116,8 @@ public final class ResolvedRun implements Serializable {
          return "symbol";
       case BADGE:
          return "badge";
+      case KEY:
+         return "key";
       default:
          return null;
       }
@@ -206,6 +224,30 @@ public final class ResolvedRun implements Serializable {
       return label;
    }
 
+   /**
+    * @return a key's entries, or null.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public List<ResolvedKeyEntry> getEntries() {
+      return entries;
+   }
+
+   /**
+    * @return a key's "+N more" text, or null.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public String getMore() {
+      return more;
+   }
+
+   /**
+    * @return where a key's "+N more" starts, or null.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public Integer getMoreX() {
+      return moreX;
+   }
+
    private final RunKind kind;
    private final String text;
    private final Font font;
@@ -219,4 +261,7 @@ public final class ResolvedRun implements Serializable {
    private final ResolvedBadge badge;
    private final String tooltip;
    private final String label;
+   private List<ResolvedKeyEntry> entries;
+   private String more;
+   private Integer moreX;
 }
