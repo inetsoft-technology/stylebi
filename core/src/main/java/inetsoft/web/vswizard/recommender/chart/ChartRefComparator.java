@@ -40,11 +40,12 @@ public class ChartRefComparator implements Comparator<ChartRef> {
       this.ranked = ranked != null ? ranked : Collections.emptySet();
    }
 
+   // A lexicographic order, so it is transitive for any mix of dimensions:
    // dimension before measure
-   // date sort according to level
    // unranked dim before ranked dim, date or not
    // date before no-date
-   // string dim according to cardinality
+   // two dates sort according to level
+   // two non-date dims sort according to cardinality
    @Override
    public int compare(ChartRef a, ChartRef b) {
       boolean am = a instanceof VSChartAggregateRef;
@@ -62,10 +63,6 @@ public class ChartRefComparator implements Comparator<ChartRef> {
          return -1;
       }
       else if(!am && !bm) {
-         if(datea && dateb) {
-            return compareLevel(a, b);
-         }
-
          // A viewsheet top-N is applied within each value of the dimensions grouped before the
          // ranked one, so a ranked dimension, date or not, goes inside the unranked ones to rank
          // per group. A ranked date placed outermost would rank over the whole result, and a
@@ -86,6 +83,10 @@ public class ChartRefComparator implements Comparator<ChartRef> {
 
          if(!datea && dateb) {
             return 1;
+         }
+
+         if(datea) {
+            return compareLevel(a, b);
          }
 
          return compareCardinality(a, b);

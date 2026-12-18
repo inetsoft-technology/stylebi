@@ -37,6 +37,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.util.*;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -289,20 +290,87 @@ class ChartTypeFilterRankedOrderTest {
    }
 
    @Test
-   void twoDateDimensionsKeepLevelOrderWhenOuterIsRanked() {
-      AssetEntry year = rankedDateEntry("YEAR_DATE", "2");
-      AssetEntry month = entry("MONTH_DATE", 0);
-      month.setProperty("dtype", XSchema.DATE);
-      ChartTypeFilter filter = new ChartTypeFilter(new AssetEntry[] { year, month },
-                                                   new VSChartInfo(), new ArrayList<>(), true);
-      VSChartDimensionRef yearRef = dateDimension("YEAR_DATE");
-      yearRef.setDateLevelValue(String.valueOf(DateRangeRef.YEAR_INTERVAL));
-      VSChartDimensionRef monthRef = dateDimension("MONTH_DATE");
-      monthRef.setDateLevelValue(String.valueOf(DateRangeRef.MONTH_INTERVAL));
+   void twoRankedDateDimensionsKeepLevelOrder() {
+      ChartTypeFilter filter = new ChartTypeFilter(
+         new AssetEntry[] { rankedDateEntry("YEAR_DATE", "2"), rankedDateEntry("MONTH_DATE", "3") },
+         new VSChartInfo(), new ArrayList<>(), true);
+      List<ChartRef> refs = List.of(levelDate("MONTH_DATE", DateRangeRef.MONTH_INTERVAL),
+                                    levelDate("YEAR_DATE", DateRangeRef.YEAR_INTERVAL));
 
       assertEquals(List.of("YEAR_DATE", "MONTH_DATE"),
-         names(filter.getSortRefs(IntArrayList.of(0, 1), List.of(monthRef, yearRef))),
-         "the date hierarchy order is not broken by a ranking");
+         names(filter.getSortRefs(IntArrayList.of(0, 1), refs)),
+         "the date hierarchy order is kept between two ranked dates");
+   }
+
+   @Test
+   void rankedDateGoesInsideUnrankedDate() {
+      // ranked ordering comes first, then the date level, so one total order covers any mix
+      ChartTypeFilter filter = new ChartTypeFilter(
+         new AssetEntry[] { rankedDateEntry("YEAR_DATE", "2"), entry("MONTH_DATE", 0) },
+         new VSChartInfo(), new ArrayList<>(), true);
+      List<ChartRef> refs = List.of(levelDate("YEAR_DATE", DateRangeRef.YEAR_INTERVAL),
+                                    levelDate("MONTH_DATE", DateRangeRef.MONTH_INTERVAL));
+
+      assertEquals(List.of("MONTH_DATE", "YEAR_DATE"),
+         names(filter.getSortRefs(IntArrayList.of(0, 1), refs)));
+   }
+
+   @Test
+   void mixedDimensionsSortToTheSameOrderForEveryInputOrder() {
+      // ranked year (Y), unranked month (M) and unranked string (R) used to form a cycle
+      // (Y < M by level, M < R as a date, R < Y as unranked), so the result depended on the
+      // input order
+      VSChartDimensionRef yr = levelDate("YR", DateRangeRef.YEAR_INTERVAL);
+      VSChartDimensionRef mr = levelDate("MR", DateRangeRef.MONTH_INTERVAL);
+      VSChartDimensionRef mu = levelDate("MU", DateRangeRef.MONTH_INTERVAL);
+      VSChartDimensionRef du = levelDate("DU", DateRangeRef.DAY_INTERVAL);
+      VSChartDimensionRef r = dimension("R");
+      VSChartDimensionRef t = dimension("T");
+      VSChartDimensionRef str = dimension("S");
+      // the recommender keys both maps by the full name, which carries the date level
+      Map<String, Integer> cardinalities =
+         Map.of(r.getFullName(), 5, t.getFullName(), 9, str.getFullName(), 3);
+      Set<String> rankedNames = Set.of(yr.getFullName(), mr.getFullName(), str.getFullName());
+      ChartRefComparator comparator = new ChartRefComparator(cardinalities, rankedNames);
+      List<ChartRef> refs = List.of(yr, mr, mu, du, r, t, str, aggregate("SALES"));
+      List<String> expected =
+         List.of("MU", "DU", "R", "T", "YR", "MR", "S", "SALES");
+      int[] count = { 0 };
+
+      permute(new ArrayList<>(refs), 0, permutation -> {
+         List<ChartRef> sorted = new ArrayList<>(permutation);
+         sorted.sort(comparator);
+         count[0]++;
+         assertEquals(expected, names(sorted), "input order " + names(permutation));
+      });
+
+      assertEquals(40320, count[0]);
+
+      List<ChartRef> cycle = new ArrayList<>(List.of(yr, mu, r));
+      permute(cycle, 0, permutation -> {
+         List<ChartRef> sorted = new ArrayList<>(permutation);
+         sorted.sort(comparator);
+         assertEquals(List.of("MU", "R", "YR"), names(sorted), "input order " + names(permutation));
+      });
+   }
+
+   private static void permute(List<ChartRef> refs, int index, Consumer<List<ChartRef>> action) {
+      if(index == refs.size()) {
+         action.accept(refs);
+         return;
+      }
+
+      for(int i = index; i < refs.size(); i++) {
+         Collections.swap(refs, index, i);
+         permute(refs, index + 1, action);
+         Collections.swap(refs, index, i);
+      }
+   }
+
+   private static VSChartDimensionRef levelDate(String field, int level) {
+      VSChartDimensionRef dim = dateDimension(field);
+      dim.setDateLevelValue(String.valueOf(level));
+      return dim;
    }
 
    private static ChartTypeFilter scoredFilter(AssetEntry[] entries, Map<ChartInfo, Integer> base) {
