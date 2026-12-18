@@ -32,6 +32,7 @@ import { LargeFormFieldComponent } from "../../../widget/large-form-field/large-
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
 
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 const SHOW_HIDE_DIALOG_MODEL_URI: string = "../api/composer/ws/dialog/show-hide-columns-dialog-model/";
 const CONTROLLER_SET_COLUMN_VISIBILITY = "/events/composer/worksheet/set-column-visibility";
@@ -48,6 +49,10 @@ export interface SearchResult {
     imports: [ModalHeaderComponent, EnterSubmitDirective, LargeFormFieldComponent, CdkVirtualScrollViewport, CdkFixedSizeVirtualScroll, CdkVirtualForOf, TooltipDirective, VSLoadingDisplay]
 })
 export class ShowHideColumnsDialogComponent implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() table: AbstractTableAssembly;
    @Input() runtimeId: string;
    @Input() showColumnName: boolean;

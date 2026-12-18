@@ -40,6 +40,7 @@ import { Condition } from "../../../common/data/condition/condition";
 import { InputTrimDirective } from "../../../widget/directive/input-trim.directive";
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "grouping-condition-dialog",
@@ -54,6 +55,10 @@ import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.
 ]
 })
 export class GroupingConditionDialog extends BaseResizeableDialogComponent implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: GroupingDialogModel;
    @Input() runtimeId: string;
    @Input() conditionName: string;

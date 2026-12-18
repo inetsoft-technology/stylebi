@@ -21,6 +21,7 @@ import { TabularDataSourceTypeModel } from "../../../../../../shared/util/model/
 
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 export enum WSObjectType {
    EMBEDDED_TABLE,
@@ -39,6 +40,10 @@ export enum WSObjectType {
     imports: [ModalHeaderComponent, EnterSubmitDirective]
 })
 export class NewWorksheetDialog {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() tabularDataSourceTypes: TabularDataSourceTypeModel[];
    @Input() databaseDataSources: DatabaseDataSource[];
    @Input() sqlEnabled: boolean;

@@ -24,6 +24,7 @@ import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.dir
 import { NgClass } from "@angular/common";
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
 import { CustomSelectOption, CustomSelectComponent } from "../../../widget/custom-select/custom-select.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 const SOCKET_URI: string = "/events/composer/worksheet/concatenation-type-dialog";
 
@@ -33,6 +34,10 @@ const SOCKET_URI: string = "/events/composer/worksheet/concatenation-type-dialog
     imports: [ModalHeaderComponent, EnterSubmitDirective, FormsModule, NgClass, CustomSelectComponent]
 })
 export class ConcatenationTypeDialog {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: ConcatenationTypeDialogModel;
    @Output() onCommit: EventEmitter<any> = new EventEmitter<any>();
    @Output() onCancel: EventEmitter<string> = new EventEmitter<string>();

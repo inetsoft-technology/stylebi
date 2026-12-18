@@ -62,6 +62,10 @@ import { CustomSelectOption, CustomSelectComponent } from "../../../widget/custo
     imports: [ModalHeaderComponent, EnterSubmitDirective, FormsModule, ReactiveFormsModule, InputTrimDirective, TreeDropdownComponent, LargeFormFieldComponent, GroupingConditionDialog, ConditionPipe, JunctionOperatorPipe, CustomSelectComponent]
 })
 export class GroupingDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() groupingName: string;
    @Input() worksheet: Worksheet;
    @Output() onCommit: EventEmitter<any> = new EventEmitter<any>();

@@ -27,6 +27,7 @@ import { InputTrimDirective } from "../../../widget/directive/input-trim.directi
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
 
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "date-range-option-dialog",
@@ -34,6 +35,10 @@ import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.
     imports: [ModalHeaderComponent, EnterSubmitDirective, FormsModule, ReactiveFormsModule, InputTrimDirective]
 })
 export class DateRangeOptionDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: ValueRangeDialogModel;
    @Input() submitCallback: (model: ValueRangeDialogModel) => Promise<boolean> =
       () => Promise.resolve(true);

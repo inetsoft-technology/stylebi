@@ -42,6 +42,7 @@ import { SimpleConditionPane } from "../../../widget/condition/simple-condition-
 import { FormsModule } from "@angular/forms";
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 const CHECK_CONDITION_TRAP_URI = "../api/composer/worksheet/check-condition-trap/";
 
@@ -51,6 +52,10 @@ const CHECK_CONDITION_TRAP_URI = "../api/composer/worksheet/check-condition-trap
     imports: [ModalHeaderComponent, EnterSubmitDirective, NgbNav, NgbNavItem, NgbNavLink, NgbNavLinkBase, NgbNavContent, FormsModule, SimpleConditionPane, AdvancedConditionPane, MVConditionPane, NgbNavOutlet]
 })
 export class AssemblyConditionDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() assemblyName: string;
    @Input() worksheet: Worksheet;
    @Output() onCommit = new EventEmitter<AssemblyConditionDialogModel>();

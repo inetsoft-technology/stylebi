@@ -24,6 +24,7 @@ import { NgClass } from "@angular/common";
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
 
 import { NumberStepperComponent } from "../../../widget/number-stepper/number-stepper.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 let LEVEL: number = 1;
 const UNPIVOT_SOCKET_URI = "/events/ws/dialog/table-unpivot-dialog";
 const UNPIVOT_LEVEL_SOCKET_URI = "/events/ws/dialog/table-unpivot-rowHeaders";
@@ -34,6 +35,10 @@ const UNPIVOT_LEVEL_SOCKET_URI = "/events/ws/dialog/table-unpivot-rowHeaders";
     imports: [ModalHeaderComponent, EnterSubmitDirective, FormsModule, ReactiveFormsModule, NgClass, NumberStepperComponent]
 })
 export class TableUnpivotDialog implements OnInit, OnDestroy {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() set level(data: number) {
       if(data >= 0) {
          this._level = data;
