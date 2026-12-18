@@ -592,7 +592,8 @@ describe("VSTableCell keyboard access (#84551)", () => {
    function drill(vizModern: boolean, drillOp: string = "+") {
       return createComponent({
          cell: { cellData: "2022", cellLabel: "2022", drillOp },
-         table: { vizModern },
+         // a plain table: no header columns, so no row/column suffix
+         table: { vizModern, headerColCount: 0 },
       }).comp;
    }
 
