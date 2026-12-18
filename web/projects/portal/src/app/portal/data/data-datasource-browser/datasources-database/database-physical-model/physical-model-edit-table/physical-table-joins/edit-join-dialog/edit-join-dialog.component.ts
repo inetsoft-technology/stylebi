@@ -32,6 +32,7 @@ import { ModalHeaderComponent } from "../../../../../../../../widget/modal-heade
 
 import { CustomSelectComponent, CustomSelectOption } from "../../../../../../../../widget/custom-select/custom-select.component";
 import { NumberStepperComponent } from "../../../../../../../../widget/number-stepper/number-stepper.component";
+import { GuiTool } from "../../../../../../../../common/util/gui-tool";
 @Component({
     selector: "edit-join-dialog",
     templateUrl: "edit-join-dialog.component.html",
@@ -40,6 +41,10 @@ import { NumberStepperComponent } from "../../../../../../../../widget/number-st
     imports: [ModalHeaderComponent, FormsModule, DefaultFocusDirective, MinNumberDirective, MaxNumberDirective, CustomSelectComponent, NumberStepperComponent]
 })
 export class EditJoinDialog {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() removeEnabled: boolean = true;
    @Input() dataType: string = DataType.PHYSICAL;
 

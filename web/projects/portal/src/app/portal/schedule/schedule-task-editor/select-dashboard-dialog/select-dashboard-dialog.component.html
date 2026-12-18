@@ -31,9 +31,17 @@
   </fieldset>
 </div>
 <div class="modal-footer">
+  @if (vizShell) {
+    <button type="button" class="btn btn-secondary me-auto" (click)="clear()"
+            [disabled]="!path">_#(Clear)</button>
+    <button type="button" class="btn btn-default"
+            (click)="cancelChanges()">_#(Cancel)</button>
+    <button type="button" class="btn btn-primary" (click)="saveChanges()" #okButton>_#(OK)</button>
+  } @else {
   <button type="button" class="btn btn-secondary" (click)="clear()"
           [disabled]="!path">_#(Clear)</button>
   <button type="button" class="btn btn-primary" (click)="saveChanges()" #okButton>_#(OK)</button>
   <button type="button" class="btn btn-default"
           (click)="cancelChanges()">_#(Cancel)</button>
+  }
 </div>

@@ -61,17 +61,17 @@
     </div>
   }
   <div class="modal-footer">
-    @if (vizShell) {
-      @if (model) {
-        <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="!form.valid">_#(OK)</button>
-      }
-      <button type="button" class="btn btn-default" data-dismiss="modal" (click)="close()">_#(Cancel)</button>
-      <apply-button (onApply)="apply($event)" [disabled]="!form.valid"></apply-button>
-    } @else {
-      <apply-button (onApply)="apply($event)" [disabled]="!form.valid"></apply-button>
-      <button type="button" class="btn btn-default" data-dismiss="modal" (click)="close()">_#(Cancel)</button>
-      @if (model) {
-        <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="!form.valid">_#(OK)</button>
-      }
+  @if (vizShell) {
+    <apply-button (onApply)="apply($event)" [disabled]="!form.valid"></apply-button>
+    <button type="button" class="btn btn-default" data-dismiss="modal" (click)="close()">_#(Cancel)</button>
+    @if (model) {
+      <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="!form.valid">_#(OK)</button>
     }
-  </div>
+  } @else {
+      <apply-button (onApply)="apply($event)" [disabled]="!form.valid"></apply-button>
+      <button type="button" class="btn btn-default" data-dismiss="modal" (click)="close()">_#(Cancel)</button>
+      @if (model) {
+        <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="!form.valid">_#(OK)</button>
+      }
+  }
+</div>

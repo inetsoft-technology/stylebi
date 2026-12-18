@@ -210,11 +210,6 @@
     <button type="button" class="btn btn-default me-auto"
       (click)="convertToPlain()">_#(js:Convert to plain title...)</button>
   }
-  @if (vizShell) {
-    <button type="button" class="btn btn-primary" (click)="ok()">_#(js:OK)</button>
-    <button type="button" class="btn btn-default" (click)="cancel()">_#(js:Cancel)</button>
-  } @else {
-    <button type="button" class="btn btn-default" (click)="cancel()">_#(js:Cancel)</button>
-    <button type="button" class="btn btn-primary" (click)="ok()">_#(js:OK)</button>
-  }
+  <button type="button" class="btn btn-default" (click)="cancel()">_#(js:Cancel)</button>
+  <button type="button" class="btn btn-primary" (click)="ok()">_#(js:OK)</button>
 </div>

@@ -109,11 +109,11 @@
   }
   <button type="button" class="btn btn-default" (click)="clear()" [disabled]="clearDisabled()">_#(Clear)</button>
   @if (vizShell) {
-    <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="isApplyBtnDisabled()" #okButton>_#(OK)</button>
-    <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancel()">_#(Cancel)</button>
     @if (applyVisible) {
       <apply-button (onApply)="apply($event)" [disabled]="isApplyBtnDisabled()"></apply-button>
     }
+    <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancel()">_#(Cancel)</button>
+    <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="isApplyBtnDisabled()" #okButton>_#(OK)</button>
   } @else {
     @if (applyVisible) {
       <apply-button (onApply)="apply($event)" [disabled]="isApplyBtnDisabled()"></apply-button>

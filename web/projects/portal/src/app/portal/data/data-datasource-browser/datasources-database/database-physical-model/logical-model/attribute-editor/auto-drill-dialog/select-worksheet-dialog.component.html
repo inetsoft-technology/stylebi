@@ -76,7 +76,13 @@
   }
 </div>
 <div class="modal-footer">
+  @if (vizShell) {
+    <button type="button" class="btn btn-default me-auto" (click)="clear()">_#(Clear)</button>
+    <button type="button" class="btn btn-secondary" data-dismiss="modal" (click)="cancel()">_#(Cancel)</button>
+    <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="okDisabled()">_#(OK)</button>
+  } @else {
   <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="okDisabled()">_#(OK)</button>
   <button type="button" class="btn btn-secondary" data-dismiss="modal" (click)="cancel()">_#(Cancel)</button>
   <button type="button" class="btn btn-default" (click)="clear()">_#(Clear)</button>
+  }
 </div>

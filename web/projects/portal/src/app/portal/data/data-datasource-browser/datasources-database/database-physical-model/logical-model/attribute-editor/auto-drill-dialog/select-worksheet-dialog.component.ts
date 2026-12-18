@@ -39,6 +39,7 @@ import { FixedDropdownDirective } from "../../../../../../../../widget/fixed-dro
 import { AssetTreeComponent } from "../../../../../../../../widget/asset-tree/asset-tree.component";
 import { EnterSubmitDirective } from "../../../../../../../../widget/directive/enter-submit.directive";
 import { ModalHeaderComponent } from "../../../../../../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../../../../../../common/util/gui-tool";
 
 const LOAD_PARMS_URL = "../api/portal/data/autodrill/worksheet/params";
 
@@ -49,6 +50,10 @@ const LOAD_PARMS_URL = "../api/portal/data/autodrill/worksheet/params";
     imports: [ModalHeaderComponent, EnterSubmitDirective, AssetTreeComponent, FixedDropdownDirective, SelectAttributePaneComponent, SelectQueryFieldPaneComponent]
 })
 export class SelectWorksheetDialog implements OnDestroy {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() entities: EntityModel[];
    @Input() fields: QueryFieldModel[];
    @Output() onCommit = new EventEmitter<DrillSubQueryModel>();

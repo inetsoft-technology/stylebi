@@ -20,6 +20,7 @@ import { DateTypeFormatter } from "../../../../../shared/util/date-type-formatte
 import { DateTimeChangeType } from "../../widget/date-type-editor/date-time-change-type";
 
 import { DateTimePickerComponent } from "../date-type-editor/date-time-picker.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 @Component({
     selector: "date-time-value-dialog",
@@ -28,6 +29,10 @@ import { DateTimePickerComponent } from "../date-type-editor/date-time-picker.co
     imports: [DateTimePickerComponent]
 })
 export class DateTimeValueDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() promptTime: boolean;
    @Input() promptDate: boolean = true;
    @Input() format: string = DateTypeFormatter.ISO_8601_DATE_FORMAT;

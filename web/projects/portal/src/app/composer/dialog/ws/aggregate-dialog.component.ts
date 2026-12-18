@@ -35,6 +35,7 @@ import { CrosstabPane } from "./crosstab-pane.component";
 import { AggregatePane } from "./aggregate-pane.component";
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 export interface LabelDGroup {
    label: string;
@@ -94,6 +95,10 @@ const CHECK_MODEL_TRAP_REST_URI: string = "../api/composer/worksheet/check-model
     imports: [ModalHeaderComponent, EnterSubmitDirective, forwardRef(() => AggregatePane), forwardRef(() => CrosstabPane)]
 })
 export class AggregateDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() runtimeId: string;
    @Input() tableName: string;
    @Output() onCommit = new EventEmitter<any>();

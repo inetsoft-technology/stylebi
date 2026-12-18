@@ -101,9 +101,17 @@
 }
 
 <div class="modal-footer">
+  @if (vizShell) {
+    <button type="button" class="btn btn-default reset-button me-auto" (click)="reset()">_#(Reset)</button>
+    <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancel()">_#(Cancel)</button>
+    <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="!form.valid ||
+        alphaInvalid"
+    #okButton>_#(OK)</button>
+  } @else {
   <button type="button" class="btn btn-default reset-button" (click)="reset()">_#(Reset)</button>
   <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="!form.valid ||
       alphaInvalid"
   #okButton>_#(OK)</button>
   <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancel()">_#(Cancel)</button>
+  }
 </div>
