@@ -222,4 +222,145 @@ class RichTitlePainterTest {
       assertEquals(60, img.getHeight());
       assertEquals(0, img.getRGB(0, 0) >>> 24);
    }
+
+   private static final String MORE = "+{0} more";
+
+   private static final class Swatch implements KeySwatch {
+      Swatch(List<int[]> log, int w) {
+         this.log = log;
+         this.w = w;
+      }
+
+      @Override
+      public int width(int height) {
+         return w;
+      }
+
+      @Override
+      public void paint(Graphics2D g, int x, int y, int height) {
+         log.add(new int[] { x, y, height });
+      }
+
+      @Override
+      public String svg() {
+         return "<svg/>";
+      }
+
+      private final List<int[]> log;
+      private final int w;
+   }
+
+   private static KeyEntries keys(KeySwatch swatch, int total, String... labels) {
+      List<KeyEntry> entries = new ArrayList<>();
+
+      for(String label : labels) {
+         entries.add(new KeyEntry(label, swatch));
+      }
+
+      return new KeyEntries() {
+         @Override
+         public List<KeyEntry> entries() {
+            return entries;
+         }
+
+         @Override
+         public int total() {
+            return total;
+         }
+
+         @Override
+         public int entryGap() {
+            return 12;
+         }
+      };
+   }
+
+   private ResolvedRichTitle keyTitle(KeyEntries keys) {
+      col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      row();
+      TitleCell cell = new TitleCell(0, 0);
+      title.getCells().add(cell);
+      cell.getRuns().add(new KeyRun("k1"));
+      content.put("k1", RunContent.key(F20, Color.BLACK, keys, MORE));
+      return RichTitleLayout.layout(title, content, 400, M);
+   }
+
+   private static ResolvedRun keyRun(ResolvedRichTitle rt) {
+      ResolvedCell cell = rt.getCells().get(0);
+      return cell.getLines().get(0).getRuns().get(0);
+   }
+
+   private static boolean dark(BufferedImage img, int x, int y, int w, int h) {
+      for(int i = x; i < x + w; i++) {
+         for(int j = y; j < y + h; j++) {
+            if(i >= 0 && j >= 0 && i < img.getWidth() && j < img.getHeight() &&
+               (img.getRGB(i, j) >>> 24) > 0x80)
+            {
+               return true;
+            }
+         }
+      }
+
+      return false;
+   }
+
+   @Test
+   void keySwatchesPaintAtTheirBoxes() {
+      List<int[]> log = new ArrayList<>();
+      ResolvedRichTitle rt = keyTitle(keys(new Swatch(log, 10), 2, "Alpha", "Beta"));
+      ResolvedCell cell = rt.getCells().get(0);
+      ResolvedLine line = cell.getLines().get(0);
+      ResolvedRun run = keyRun(rt);
+      BufferedImage img = new BufferedImage(400, 100, BufferedImage.TYPE_INT_ARGB);
+      Graphics2D g = img.createGraphics();
+      new RichTitlePainter(rt).paint(g, 10, 20, 400, 80);
+      g.dispose();
+
+      assertEquals(2, run.getEntries().size());
+      assertEquals(2, log.size());
+
+      for(int i = 0; i < 2; i++) {
+         ResolvedKeyEntry e = run.getEntries().get(i);
+         int[] at = log.get(i);
+         assertEquals(10 + cell.getX() + line.getX() + run.getX() + e.getSwatchX(), at[0]);
+         assertEquals(20 + rt.getOffsetY() + cell.getY() + line.getTop() + run.getTop() +
+                      e.getSwatchTop(), at[1]);
+         assertEquals(e.getSwatchHeight(), at[2]);
+      }
+   }
+
+   @Test
+   void keyLabelsAndMoreAreDrawn() {
+      ResolvedRichTitle rt = keyTitle(keys(new Swatch(new ArrayList<>(), 10), 3, "Alpha", "Beta"));
+      ResolvedRun run = keyRun(rt);
+      assertEquals("+1 more", run.getMore());
+      BufferedImage img = new BufferedImage(400, 100, BufferedImage.TYPE_INT_ARGB);
+      Graphics2D g = img.createGraphics();
+      new RichTitlePainter(rt).paint(g, 0, 0, 400, 100);
+      g.dispose();
+      int base = rt.getOffsetY() + rt.getCells().get(0).getLines().get(0).getTop() +
+         run.getTop() + run.getAscent();
+
+      for(ResolvedKeyEntry e : run.getEntries()) {
+         assertTrue(dark(img, run.getX() + e.getTextX(), base - run.getAscent(), 8,
+                         run.getAscent()), e.getLabel());
+      }
+
+      assertTrue(dark(img, run.getX() + run.getMoreX(), base - run.getAscent(), 8,
+                      run.getAscent()));
+      assertFalse(dark(img, run.getX() + run.getMoreX() + 200, 0, 100, 100));
+   }
+
+   @Test
+   void keyWithoutSwatchStillDrawsLabels() {
+      ResolvedRichTitle rt = keyTitle(keys(null, 1, "Alpha"));
+      ResolvedRun run = keyRun(rt);
+      assertNull(run.getEntries().get(0).getKeySwatch());
+      BufferedImage img = new BufferedImage(400, 100, BufferedImage.TYPE_INT_ARGB);
+      Graphics2D g = img.createGraphics();
+      new RichTitlePainter(rt).paint(g, 0, 0, 400, 100);
+      g.dispose();
+      assertTrue(dark(img, run.getX() + run.getEntries().get(0).getTextX(),
+                      run.getTop(), 8, run.getHeight()));
+   }
 }
