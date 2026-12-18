@@ -34,7 +34,10 @@
         [class.cursor-pointer]="isShowLinkedHeader && (viewer || preview)"
         [class.cell-padding-defined]="!!cell.vsFormatModel?.padding"
         [class.sort-space]="sortSpace === 'always'"
-        [class.sort-space-hover]="sortSpace === 'hover'">
+        [class.sort-space-hover]="sortSpace === 'hover'"
+        [class.capsule-room]="!!capsuleRoom"
+        [style.--capsule-room-rest.px]="capsuleRoom?.rest"
+        [style.--capsule-room-hover.px]="capsuleRoom?.hover">
         <div class="w-100"
           [class.cell-editor]="selected && !cell.drillOp && !numLinks"
           [class.highlightable]="selected && (viewer || preview)"

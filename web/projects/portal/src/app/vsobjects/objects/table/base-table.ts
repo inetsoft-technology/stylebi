@@ -83,7 +83,7 @@ import {
    TableCellResizeDialogComponent,
    TableCellResizeDialogResult
 } from "./table-cell-resize-dialog/table-cell-resize-dialog.component";
-import { VSTableCell } from "./vs-table-cell.component";
+import { NARROW_HEADER_ICON_WIDTH, VSTableCell } from "./vs-table-cell.component";
 import { PopComponentService } from "../data-tip/pop-component.service";
 import { RefreshColWidthsCommand } from "../../command/refresh-col-widths-command";
 import { PagingControlService } from "../../../common/services/paging-control.service";
@@ -2476,7 +2476,7 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
    }
 
    /** Header columns narrower than this show the sort icon only on hover or when sorted. */
-   static readonly NARROW_SORT_WIDTH = 100;
+   static readonly NARROW_SORT_WIDTH = NARROW_HEADER_ICON_WIDTH;
 
    isNarrowSort(width: number): boolean {
       return width < BaseTable.NARROW_SORT_WIDTH;

@@ -543,3 +543,35 @@ describe("VSTableCell selection outline (modern look)", () => {
          .toBe(true);
    });
 });
+
+describe("VSTableCell capsule room (modern look)", () => {
+   function drillCell(table: Partial<BaseTableModel>, width: number, sortSpace: string = "none",
+                      drillOp: string = "+")
+   {
+      const { comp } = createComponent({
+         cell: { cellData: "2022", drillOp },
+         table: { cubeType: null, vizModern: true, ...table },
+      });
+      comp.width = width;
+      comp.sortSpace = sortSpace;
+      return comp;
+   }
+
+   it("keeps 28px at rest in a wide column for the drill chip alone", () => {
+      expect(drillCell({}, 100).capsuleRoom).toEqual({ rest: 28, hover: 28 });
+   });
+
+   it("keeps 50px for the drill chip and the sort arrow", () => {
+      expect(drillCell({}, 120, "always").capsuleRoom).toEqual({ rest: 50, hover: 50 });
+   });
+
+   it("takes the room only on hover in a narrow column", () => {
+      expect(drillCell({}, 99).capsuleRoom).toEqual({ rest: 2, hover: 28 });
+      expect(drillCell({}, 80, "hover").capsuleRoom).toEqual({ rest: 2, hover: 50 });
+   });
+
+   it("adds nothing without the modern mark, without a drill chip or in a drill-down-less cell", () => {
+      expect(drillCell({ vizModern: false }, 100).capsuleRoom).toBeNull();
+      expect(drillCell({}, 100, "always", null).capsuleRoom).toBeNull();
+   });
+});
