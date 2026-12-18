@@ -87,6 +87,74 @@ class ChartRichTitleKeyHeightTest {
    }
 
    @Test
+   void titleHeightIsEqualBeforeAndAfterTheRecordWithACentredKey() {
+      assertTitleHeightIgnoresTheRecord(centredKeyTitle());
+   }
+
+   @Test
+   void titleHeightIsEqualBeforeAndAfterTheRecordWithAKeyCentredOverTwoRows() {
+      assertTitleHeightIgnoresTheRecord(keyBesideTwoRowsTitle());
+   }
+
+   private static void assertTitleHeightIgnoresTheRecord(RichTitle title) {
+      ChartVSAssemblyInfo info = chart(title);
+      int[] widths = { 120, 300, 600, 2000 };
+      int height = info.getTitleHeight();
+      int[] heights = new int[widths.length];
+
+      for(int i = 0; i < widths.length; i++) {
+         heights[i] = info.getTitleHeight(widths[i]);
+      }
+
+      assertSame(KeyEntries.NONE, info.getKeyEntries(), "premise: before the first record");
+
+      for(int count : new int[] { 2, 30 }) {
+         info.setKeyEntries(ChartKeyTable.of(graph(count), 12));
+
+         assertEquals(height, info.getTitleHeight(), count + " entries");
+
+         for(int i = 0; i < widths.length; i++) {
+            assertEquals(heights[i], info.getTitleHeight(widths[i]),
+                         count + " entries at " + widths[i]);
+         }
+
+         ResolvedRun key = keyRun(info.resolveRichTitle(2000));
+         assertEquals(count, key.getEntries().size() +
+                      (key.getMore() == null ? 0 : more(key.getMore())), count + " entries");
+         assertEquals("V1", key.getEntries().get(0).getLabel());
+      }
+   }
+
+   // a title over the key, centred in a row of its own
+   private static RichTitle centredKeyTitle() {
+      RichTitle title = oneCell(new TextRun("t", "Sales by region"));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      TitleCell key = new TitleCell(1, 0);
+      key.getRuns().add(new KeyRun("k"));
+      key.setAlign(TitleColumn.Align.CENTER);
+      title.getCells().add(key);
+      assertTrue(title.hasKey(), "premise: a key");
+      return title;
+   }
+
+   // a title over a subtitle, the key in an end column centred over both
+   private static RichTitle keyBesideTwoRowsTitle() {
+      RichTitle title = oneCell(new TextRun("t", "Sales by region"));
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.AUTO, TitleColumn.Align.END));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      TitleCell subtitle = new TitleCell(1, 0);
+      subtitle.getRuns().add(new TextRun("s", "Last 12 months"));
+      title.getCells().add(subtitle);
+      TitleCell key = new TitleCell(0, 1);
+      key.setRowSpan(2);
+      key.setVAlign(TitleCell.VAlign.CENTER);
+      key.getRuns().add(new KeyRun("k"));
+      title.getCells().add(key);
+      assertTrue(title.hasKey(), "premise: a key");
+      return title;
+   }
+
+   @Test
    void recordSkipsTitlesWithoutKeyOrSeries() {
       for(RichTitle title : List.of(plainTitle(), seriesTitle())) {
          ChartVSAssemblyInfo info = chart(title);

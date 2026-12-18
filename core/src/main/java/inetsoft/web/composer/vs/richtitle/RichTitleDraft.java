@@ -211,8 +211,28 @@ public class RichTitleDraft implements Serializable {
          this.runs = runs;
       }
 
+      public String getAlign() {
+         return align;
+      }
+
+      public void setAlign(String align) {
+         this.align = align;
+      }
+
+      @JsonProperty("vAlign")
+      public String getVAlign() {
+         return vAlign;
+      }
+
+      @JsonProperty("vAlign")
+      public void setVAlign(String vAlign) {
+         this.vAlign = vAlign;
+      }
+
       private int row;
       private int col;
+      private String align;
+      private String vAlign;
       private int rowSpan = 1;
       private int colSpan = 1;
       private boolean hideWhenNarrow;

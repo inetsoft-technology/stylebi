@@ -36,6 +36,9 @@ import org.w3c.dom.Element;
 import java.awt.*;
 import java.io.*;
 import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -1134,6 +1137,172 @@ class RichTitleXmlTest {
       TextRun run = new TextRun("r1", "x");
       run.setForeground(RunColor.series(SeriesKey.measure("Sum(Sales)")));
       assertTrue(titleOf(run).hasSeries());
+   }
+
+   @Test
+   void cellAlignmentRoundTripsAndIsOmittedWhenUnset() throws Exception {
+      RichTitle title = titleOf(new TextRun("r1", "x"));
+      TitleCell cell = findCell(title, 0, 0);
+      cell.setAlign(TitleColumn.Align.CENTER);
+      cell.setVAlign(TitleCell.VAlign.END);
+      String xml = write(title);
+
+      assertTrue(xml.contains("<cell row=\"0\" col=\"0\" align=\"center\" vAlign=\"end\">"), xml);
+      RichTitle parsed = parse(xml);
+      assertEquals(title, parsed);
+      assertEquals(TitleColumn.Align.CENTER, findCell(parsed, 0, 0).getAlign());
+      assertEquals(TitleCell.VAlign.END, findCell(parsed, 0, 0).getVAlign());
+
+      cell.setAlign(null);
+      cell.setVAlign(null);
+      assertTrue(write(title).contains("<cell row=\"0\" col=\"0\">"));
+   }
+
+   @Test
+   void cellAlignmentLoadsUnknownAndBaselineAsAuto() throws Exception {
+      for(String value : new String[] { "baseline", "x", "" }) {
+         assertNull(findCell(parse(cellXml("vAlign", value)), 0, 0).getVAlign(), value);
+      }
+
+      for(String value : new String[] { "x", "" }) {
+         assertNull(findCell(parse(cellXml("align", value)), 0, 0).getAlign(), value);
+      }
+
+      assertEquals(TitleColumn.Align.CENTER,
+                   findCell(parse(cellXml("align", "CENTER")), 0, 0).getAlign());
+      assertEquals(TitleCell.VAlign.CENTER,
+                   findCell(parse(cellXml("vAlign", "CENTER")), 0, 0).getVAlign());
+   }
+
+   @Test
+   void equalsAndHashCodeSeeCellAlignment() throws Exception {
+      RichTitle base = pattern("B");
+      RichTitle horizontal = pattern("B");
+      findCell(horizontal, 0, 1).setAlign(TitleColumn.Align.END);
+      RichTitle vertical = pattern("B");
+      findCell(vertical, 0, 1).setVAlign(TitleCell.VAlign.CENTER);
+
+      assertNotEquals(base, horizontal);
+      assertNotEquals(base.hashCode(), horizontal.hashCode());
+      assertNotEquals(base, vertical);
+      assertNotEquals(base.hashCode(), vertical.hashCode());
+   }
+
+   @Test
+   void cloneKeepsCellAlignment() {
+      TitleCell cell = new TitleCell(0, 0);
+      cell.setAlign(TitleColumn.Align.START);
+      cell.setVAlign(TitleCell.VAlign.CENTER);
+      TitleCell copy = cell.clone();
+
+      assertEquals(TitleColumn.Align.START, copy.getAlign());
+      assertEquals(TitleCell.VAlign.CENTER, copy.getVAlign());
+      assertEquals(cell, copy);
+   }
+
+   @Test
+   void everyCellAlignmentCombinationRoundTrips() throws Exception {
+      TitleColumn.Align[] horizontal = {
+         null, TitleColumn.Align.START, TitleColumn.Align.CENTER, TitleColumn.Align.END };
+      TitleCell.VAlign[] vertical = {
+         null, TitleCell.VAlign.START, TitleCell.VAlign.CENTER, TitleCell.VAlign.END };
+
+      for(TitleColumn.Align h : horizontal) {
+         for(TitleCell.VAlign v : vertical) {
+            RichTitle title = pattern("B");
+            findCell(title, 0, 0).setAlign(h);
+            findCell(title, 0, 0).setVAlign(v);
+            String first = write(title);
+            RichTitle parsed = parse(first);
+
+            assertEquals(title, parsed, h + "/" + v);
+            assertEquals(first, write(parsed), h + "/" + v);
+         }
+      }
+
+      RichTitle title = pattern("B");
+      TitleCell outside = new TitleCell(5, 0);
+      outside.setAlign(TitleColumn.Align.END);
+      outside.setVAlign(TitleCell.VAlign.START);
+      title.getCells().add(outside);
+      RichTitle parsed = parse(write(title));
+
+      assertEquals(title, parsed);
+      assertEquals(TitleColumn.Align.END, findCell(parsed, 5, 0).getAlign());
+      assertEquals(TitleCell.VAlign.START, findCell(parsed, 5, 0).getVAlign());
+   }
+
+   @Test
+   void cellAlignmentParsesCaseInsensitivelyAndDropsUnknownValues() throws Exception {
+      RichTitle upper = parse(cellXml("align", "CENTER"));
+      assertEquals(upper, parse(cellXml("align", "Center")));
+      assertEquals(upper, parse(cellXml("align", "center")));
+      RichTitle vUpper = parse(cellXml("vAlign", "CENTER"));
+      assertEquals(vUpper, parse(cellXml("vAlign", "Center")));
+      assertEquals(vUpper, parse(cellXml("vAlign", "center")));
+
+      for(String value : new String[] { "left", "middle", "" }) {
+         String xml = write(parse(cellXml("align", value)));
+         assertFalse(xml.contains("align=\"" + value + "\""), xml);
+         assertFalse(xml.contains(" align="), xml);
+         xml = write(parse(cellXml("vAlign", value)));
+         assertFalse(xml.contains("vAlign="), xml);
+      }
+   }
+
+   @Test
+   void theTitleCacheResolvesAgainAfterAnAlignmentChange() throws Exception {
+      RichTitle a = pattern("B");
+      RichTitle b = a.clone();
+      findCell(b, 0, 0).setAlign(TitleColumn.Align.CENTER);
+      ResolvedTitleCache cache = new ResolvedTitleCache();
+      int[] runs = { 0 };
+
+      for(RichTitle title : new RichTitle[] { a, b }) {
+         cache.get(title, Map.of(), null, 300, 0, 0, false, 0, () -> {
+            runs[0]++;
+            return new ResolvedRichTitle(60, new int[] { 60 }, new int[] { 14 }, List.of());
+         });
+      }
+
+      assertEquals(2, runs[0]);
+   }
+
+   @Test
+   void cellAlignmentChangesOnlyTheCellStartTag() throws Exception {
+      RichTitle plain = pattern("B");
+      String expected = write(plain);
+      TitleColumn.Align[] horizontal = {
+         TitleColumn.Align.CENTER, null, TitleColumn.Align.END };
+      TitleCell.VAlign[] vertical = { null, TitleCell.VAlign.CENTER, TitleCell.VAlign.END };
+
+      for(int i = 0; i < horizontal.length; i++) {
+         RichTitle title = pattern("B");
+         findCell(title, 0, 0).setAlign(horizontal[i]);
+         findCell(title, 0, 0).setVAlign(vertical[i]);
+         String xml = write(title);
+
+         assertNotEquals(expected, xml, "premise " + i);
+         assertEquals(expected, withoutCellAlignment(xml), "case " + i);
+      }
+   }
+
+   // drops the alignment attributes from the <cell start tags only
+   private static String withoutCellAlignment(String xml) {
+      Matcher matcher = Pattern.compile("<cell [^>]*>").matcher(xml);
+      StringBuilder result = new StringBuilder();
+
+      while(matcher.find()) {
+         String tag = matcher.group().replaceAll(" (?:align|vAlign)=\"[a-z]+\"", "");
+         matcher.appendReplacement(result, Matcher.quoteReplacement(tag));
+      }
+
+      matcher.appendTail(result);
+      return result.toString();
+   }
+
+   private static String cellXml(String attr, String value) {
+      return "<richTitle><cell row=\"0\" col=\"0\" " + attr + "=\"" + value + "\"/></richTitle>";
    }
 
    private static TitleCell findCell(RichTitle title, int row, int col) {

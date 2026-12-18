@@ -22,6 +22,7 @@ import {
    RichTitleCellDraft, RichTitleDraft, RichTitleRunDraft
 } from "./rich-title-draft";
 import { RichTitleCellPane } from "./rich-title-cell-pane.component";
+import { addKey, addText, deleteRow, draftFromPlain } from "./rich-title-draft-ops";
 import { RichTitleColorField } from "./rich-title-color-field.component";
 import { TONES } from "./rich-title-test-tones";
 
@@ -289,6 +290,180 @@ describe("RichTitleCellPane", () => {
       pane.cell = draft.cells[0];
       comp.detectChanges();
       expect(wrapBox().hasAttribute("aria-describedby")).toBe(false);
+   });
+
+   function select(id: string): HTMLSelectElement {
+      return comp.nativeElement.querySelector("#" + id);
+   }
+
+   function pick(id: string, value: string): void {
+      const el = select(id);
+      el.value = value;
+      el.dispatchEvent(new Event("change"));
+      comp.detectChanges();
+   }
+
+   function firstOption(id: string): string {
+      return select(id).options[0].textContent.trim();
+   }
+
+   it("shows the Auto choices with what they resolve to", () => {
+      create();
+      expect(firstOption("rich-title-cell-align"))
+         .toBe("_#(js:Auto) (_#(js:richTitle.align.start))");
+      expect(firstOption("rich-title-cell-valign")).toBe("_#(js:Auto) (_#(js:Baseline))");
+      expect(select("rich-title-cell-align").value).toBe("");
+      expect(select("rich-title-cell-valign").value).toBe("");
+   });
+
+   it("the Auto labels follow the column, the row and the span", () => {
+      create();
+      draft.columns[0].align = "CENTER";
+      draft.rows[0].vAlign = "END";
+      comp.detectChanges();
+      expect(firstOption("rich-title-cell-align")).toBe("_#(js:Auto) (_#(js:Center))");
+      expect(firstOption("rich-title-cell-valign")).toBe("_#(js:Auto) (_#(js:Bottom))");
+      pane.cell.rowSpan = 2;
+      comp.detectChanges();
+      expect(firstOption("rich-title-cell-valign")).toBe("_#(js:Auto) (_#(js:Top))");
+   });
+
+   it("choosing a value writes it and Auto clears it", () => {
+      create();
+      pick("rich-title-cell-align", "CENTER");
+      pick("rich-title-cell-valign", "END");
+      expect(pane.cell.align).toBe("CENTER");
+      expect(pane.cell.vAlign).toBe("END");
+      expect(changed).toBe(2);
+      expect(select("rich-title-cell-align").value).toBe("CENTER");
+      pick("rich-title-cell-align", "");
+      pick("rich-title-cell-valign", "");
+      expect(pane.cell.align).toBeNull();
+      expect(pane.cell.vAlign).toBeNull();
+   });
+
+   it("falls back when the column or row is missing", () => {
+      create();
+      pane.cell = { ...cell(5, 7) };
+      expect(() => comp.detectChanges()).not.toThrow();
+      expect(firstOption("rich-title-cell-align"))
+         .toBe("_#(js:Auto) (_#(js:richTitle.align.start))");
+      expect(firstOption("rich-title-cell-valign")).toBe("_#(js:Auto) (_#(js:Baseline))");
+   });
+
+   it("labels each alignment select and offers four choices", () => {
+      create();
+      const expected: [string, string, string[]][] = [
+         ["rich-title-cell-align", "_#(js:Horizontal alignment)",
+          ["", "START", "CENTER", "END"]],
+         ["rich-title-cell-valign", "_#(js:Vertical alignment)",
+          ["", "START", "CENTER", "END"]]
+      ];
+
+      for(const [id, label, values] of expected) {
+         const el = select(id);
+         expect(el.labels.length).toBe(1);
+         expect(el.labels[0].textContent.trim()).toBe(label);
+         expect(Array.from(el.options).map(o => o.value)).toEqual(values);
+         expect(el.title).not.toBe("");
+         expect(el.labels[0].title).toBe(el.title);
+      }
+
+      const words = (id: string) => Array.from(select(id).options).slice(1)
+         .map(o => o.textContent.trim());
+      expect(words("rich-title-cell-align"))
+         .toEqual(["_#(js:richTitle.align.start)", "_#(js:Center)", "_#(js:richTitle.align.end)"]);
+      expect(words("rich-title-cell-valign"))
+         .toEqual(["_#(js:Top)", "_#(js:Center)", "_#(js:Bottom)"]);
+      expect(pane.alignHint).toBe("_#(js:Auto follows the column. A cell spanning columns follows its first column.)");
+      expect(pane.vAlignHint).toBe("_#(js:Auto follows the row; a cell spanning rows sits at the top. Top, Center and Bottom place the cell in the rows it spans, apart from the row's baseline.)");
+      expect(select("rich-title-cell-align").title).toBe(pane.alignHint);
+      expect(select("rich-title-cell-valign").title).toBe(pane.vAlignHint);
+   });
+
+   it("the Auto labels name what Auto resolves to", () => {
+      create();
+      pane.cell = draft.cells[1];
+      comp.detectChanges();
+      expect(firstOption("rich-title-cell-align"))
+         .toBe("_#(js:Auto) (_#(js:richTitle.align.end))");
+      const words = ["START", "CENTER", "END"];
+      const names = ["_#(js:Top)", "_#(js:Center)", "_#(js:Bottom)"];
+      draft.rows.push({ height: 0, vAlign: "BASELINE" });
+
+      for(let i = 0; i < 3; i++) {
+         draft.rows[0].vAlign = words[i] as any;
+         pane.cell = draft.cells[0];
+         comp.detectChanges();
+         expect(firstOption("rich-title-cell-valign")).toBe(`_#(js:Auto) (${names[i]})`);
+      }
+
+      pane.cell = draft.cells[0];
+      pane.cell.colSpan = 2;
+      draft.columns[1].align = "CENTER";
+      comp.detectChanges();
+      expect(firstOption("rich-title-cell-align"))
+         .toBe("_#(js:Auto) (_#(js:richTitle.align.start))");
+   });
+
+   it("the Auto labels follow edits without reopening and own values survive", () => {
+      create();
+      const v = () => firstOption("rich-title-cell-valign");
+      draft.rows[0].vAlign = "CENTER";
+      comp.detectChanges();
+      expect(v()).toBe("_#(js:Auto) (_#(js:Center))");
+      pane.cell.rowSpan = 2;
+      comp.detectChanges();
+      expect(v()).toBe("_#(js:Auto) (_#(js:Top))");
+      pane.cell.rowSpan = 1;
+      comp.detectChanges();
+      expect(v()).toBe("_#(js:Auto) (_#(js:Center))");
+      pane.cell.rowSpan = 2;
+      deleteRow(draft, 1);
+      comp.detectChanges();
+      expect(pane.cell.rowSpan).toBe(1);
+      expect(v()).toBe("_#(js:Auto) (_#(js:Center))");
+      pick("rich-title-cell-valign", "END");
+      pane.cell.rowSpan = 2;
+      draft.rows[0].vAlign = "START";
+      comp.detectChanges();
+      expect(select("rich-title-cell-valign").value).toBe("END");
+      expect(pane.cell.vAlign).toBe("END");
+   });
+
+   it("a span clamped by the grid edge acts as its clamped span", () => {
+      create();
+      pane.cell = cell(1, 0);
+      pane.cell.rowSpan = 3;
+      comp.detectChanges();
+      expect(firstOption("rich-title-cell-valign")).toBe("_#(js:Auto) (_#(js:Baseline))");
+   });
+
+   it("cells built without the fields show Auto", () => {
+      create();
+      const plain = draftFromPlain("t");
+      pane.draft = plain;
+      pane.cell = plain.cells[0];
+      comp.detectChanges();
+      expect(pane.cell.align).toBeUndefined();
+      expect(pane.cell.vAlign).toBeUndefined();
+      expect(select("rich-title-cell-align").value).toBe("");
+      expect(select("rich-title-cell-valign").value).toBe("");
+      const added = draftFromPlain("t");
+      added.rows.push({ height: 0, vAlign: "BASELINE" });
+      addText(added, { row: 1 });
+      const keyed = draftFromPlain("t");
+      addKey(keyed, null);
+
+      for(const c of [added.cells[1], keyed.cells[1]]) {
+         expect("align" in c).toBe(false);
+         expect("vAlign" in c).toBe(false);
+         pane.draft = c === added.cells[1] ? added : keyed;
+         pane.cell = c;
+         comp.detectChanges();
+         expect(select("rich-title-cell-align").value).toBe("");
+         expect(select("rich-title-cell-valign").value).toBe("");
+      }
    });
 
    it("checking Wrap sets it and emits changed", () => {

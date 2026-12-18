@@ -93,6 +93,8 @@ export interface RichTitleCellDraft {
    colSpan: number;
    hideWhenNarrow: boolean;
    wrap?: boolean;
+   align?: "START" | "CENTER" | "END" | null;
+   vAlign?: "START" | "CENTER" | "END" | null;
    box: RichTitleBoxDraft | null;
    runs: RichTitleRunDraft[];
 }

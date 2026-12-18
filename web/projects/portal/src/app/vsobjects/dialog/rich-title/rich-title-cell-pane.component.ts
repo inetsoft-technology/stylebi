@@ -107,6 +107,51 @@ export class RichTitleCellPane {
       this.changed.emit();
    }
 
+   readonly alignHint = "_#(js:Auto follows the column. A cell spanning columns follows its first column.)";
+   readonly vAlignHint = "_#(js:Auto follows the row; a cell spanning rows sits at the top. Top, Center and Bottom place the cell in the rows it spans, apart from the row's baseline.)";
+
+   get autoAlign(): string {
+      const col = this.draft.columns[this.cell.col];
+      let word = "_#(js:richTitle.align.start)";
+
+      if(col?.align === "CENTER") {
+         word = "_#(js:Center)";
+      }
+      else if(col?.align === "END") {
+         word = "_#(js:richTitle.align.end)";
+      }
+
+      return `_#(js:Auto) (${word})`;
+   }
+
+   get autoVAlign(): string {
+      const span = Math.min(this.cell.rowSpan, this.draft.rows.length - this.cell.row);
+      const row = this.draft.rows[this.cell.row];
+      let word = "_#(js:Baseline)";
+
+      if(span > 1 || row?.vAlign === "START") {
+         word = "_#(js:Top)";
+      }
+      else if(row?.vAlign === "CENTER") {
+         word = "_#(js:Center)";
+      }
+      else if(row?.vAlign === "END") {
+         word = "_#(js:Bottom)";
+      }
+
+      return `_#(js:Auto) (${word})`;
+   }
+
+   setAlign(value: string): void {
+      this.cell.align = value ? value as RichTitleCellDraft["align"] : null;
+      this.changed.emit();
+   }
+
+   setVAlign(value: string): void {
+      this.cell.vAlign = value ? value as RichTitleCellDraft["vAlign"] : null;
+      this.changed.emit();
+   }
+
    setHideWhenNarrow(on: boolean): void {
       this.cell.hideWhenNarrow = on;
       this.changed.emit();
