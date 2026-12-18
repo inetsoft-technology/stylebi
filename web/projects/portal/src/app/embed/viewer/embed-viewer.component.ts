@@ -107,6 +107,15 @@ export class EmbedViewerComponent implements OnInit, OnDestroy, AfterViewInit {
    }
 
    @Input()
+   set hideEditActions(value: boolean | string) {
+      this._hideEditActions = this.isTrue(value);
+   }
+
+   get hideEditActions(): boolean {
+      return this._hideEditActions;
+   }
+
+   @Input()
    set scale(value: boolean | string) {
       this._scale = this.isTrue(value);
    }
@@ -117,6 +126,7 @@ export class EmbedViewerComponent implements OnInit, OnDestroy, AfterViewInit {
 
    private _hideToolbar: boolean = true;
    private _hideMiniToolbar: boolean = true;
+   private _hideEditActions: boolean = false;
    private _globalLoadingIndicator: boolean = true;
    private _hideLoadingIndicator: boolean = false;
    private _scale: boolean = false;

@@ -40,6 +40,7 @@ export abstract class AbstractVSActions<T extends VSObjectModel> extends Assembl
    showing: AssemblyActionGroup[] = [];
    more: AssemblyActionGroup[] = [];
    moreAction: AssemblyAction = null;
+   hideEditActions: boolean = false;
 
    /**
     * Creates a new instance of AbstractVSActions.

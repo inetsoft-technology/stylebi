@@ -128,6 +128,27 @@ describe("EmbedViewerComponent", () => {
       });
    });
 
+   describe("hideEditActions", () => {
+      const viewerAppFlag = (): any => {
+         fixture.detectChanges();
+         return (fixture.nativeElement.querySelector("viewer-app") as any).hideEditActions;
+      };
+
+      it("is off by default and reaches viewer-app", () => {
+         create({ url: "global/dashboard" });
+
+         expect(component.hideEditActions).toBe(false);
+         expect(viewerAppFlag()).toBe(false);
+      });
+
+      it("reaches viewer-app from an html attribute string", () => {
+         create({ url: "global/dashboard", hideEditActions: "true" });
+
+         expect(component.hideEditActions).toBe(true);
+         expect(viewerAppFlag()).toBe(true);
+      });
+   });
+
    describe("url", () => {
       it("opens the dashboard asset given in the url", () => {
          create({ url: "global/folder/dashboard" });
