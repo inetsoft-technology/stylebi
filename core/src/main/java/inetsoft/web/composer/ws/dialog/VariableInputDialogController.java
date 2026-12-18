@@ -61,7 +61,22 @@ public class VariableInputDialogController extends WorksheetController {
       @Payload WSCollectVariablesOverEvent event, Principal principal,
       CommandDispatcher commandDispatcher) throws Exception
    {
-      dialogServiceProxy.initVariableInfos(super.getRuntimeId(), event, principal, commandDispatcher);
+      dialogServiceProxy.initVariableInfos(
+         super.getRuntimeId(), event, principal, commandDispatcher);
+   }
+
+   /**
+    * Check the saved columns of the tables after the worksheet is first shown. It has its own
+    * endpoint so its loading mask can wait for the whole check (the time limit of the check is
+    * at most {@link VariableInputDialogService#MAX_CHECK_TIME_LIMIT}), because the edits of the
+    * sheet wait for it and the default watchdog would tell the user to continue working.
+    */
+   @LoadingMask(watchdogTimeout = 300000)
+   @MessageMapping("/ws/dialog/variable-input-dialog/check-columns")
+   public void checkSavedColumns(Principal principal, CommandDispatcher commandDispatcher)
+      throws Exception
+   {
+      dialogServiceProxy.refreshSavedColumns(super.getRuntimeId(), principal, commandDispatcher);
    }
 
    private final VariableInputDialogServiceProxy dialogServiceProxy;
