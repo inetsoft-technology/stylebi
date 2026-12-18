@@ -102,6 +102,8 @@ public class VSChartHandler extends ChartHandler {
          }
 
          DataRef dref = getRTFieldByName(cinfo, ref.getName());
+         LOG.warn("GEO-DEBUG getChartData geo ref={} rtFieldFound={} xBefore={}", ref.getName(),
+                  dref != null, cinfo.getXFieldCount());
 
          if(dref == null) {
             cinfo.addXField((VSChartGeoRef) ref);
@@ -132,7 +134,28 @@ public class VSChartHandler extends ChartHandler {
          }
 
          clearNamedGroups(cinfo);
-         return (VSDataSet) query.getData();
+         VSDataSet geoDebugData = (VSDataSet) query.getData();
+
+         StringBuilder gsb = new StringBuilder("GEO-DEBUG getChartData result xFields=[");
+
+         for(int i = 0; i < cinfo.getXFieldCount(); i++) {
+            gsb.append(cinfo.getXField(i).getFullName()).append(',');
+         }
+
+         gsb.append("] rtFields=[");
+
+         for(DataRef f : cinfo.getRTFields()) {
+            gsb.append(f.getName()).append(',');
+         }
+
+         gsb.append("] headers=[");
+
+         for(int i = 0; geoDebugData != null && i < geoDebugData.getColCount(); i++) {
+            gsb.append(geoDebugData.getHeader(i)).append(',');
+         }
+
+         LOG.warn(gsb.append(']').toString());
+         return geoDebugData;
       }
       catch(MVExecutionException ex) {
          LOG.debug("Failed to get chart data from MV.");
