@@ -944,6 +944,9 @@ a:not([href]) {
 
     .viz-shell .modal-footer:has(> apply-button):has(> .spacer) > button:first-of-type {
       margin-right: auto;
+    }
+  }
+}
 
 // Add/Edit Target dialog (Line, Band and Statistics tabs), modern look (#84561): a field's error is one
 // line that hangs in the 16px gap under the field, so it never pushes the rows below it down. The element
