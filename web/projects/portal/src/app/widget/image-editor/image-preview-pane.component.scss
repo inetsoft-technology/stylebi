@@ -18,7 +18,8 @@
 .image-preview-pane__tree-surface,
 .image-preview-pane__preview-surface {
   background-color: var(--inet-list-bg-color);
-  border-color: var(--inet-list-border-color);
+  border: 1px solid var(--inet-list-border-color);
+  border-radius: var(--inet-radius-md);
 }
 
 // the taller boxes and the scaled preview are modern-shell only; classic keeps the global
