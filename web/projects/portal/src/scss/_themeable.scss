@@ -1673,6 +1673,19 @@ wizard-binding-tree .bg-node-selected {
 .viz-modern vs-crosstab td.table-cell .table-cell__icons > i.sort-button.vs-header-cell-button-sort:hover {
   background: color-mix(in srgb, currentColor 14%, transparent); filter: none;
 }
+/* ---- CAPSULE ROOM (#84548): a crosstab header with a drill chip keeps room for the capsule, so the label is cut with an
+   ellipsis before it instead of running under it. The cell sets --capsule-room-rest (kept at rest: 28px for the chip, 50px for chip + sort arrow in
+   a column of 100px or more; 2px below that, where the capsule shows only on hover) and --capsule-room-hover (the full room). Sort-only headers keep
+   the sort-space rule. */
+.viz-modern vs-crosstab td.table-cell .table-cell-content.capsule-room {
+  padding-right: var(--capsule-room-rest, 2px) !important;
+}
+.viz-modern vs-crosstab td.table-cell .table-cell-relative-container:hover .table-cell-content.capsule-room {
+  padding-right: var(--capsule-room-hover, 2px) !important;
+}
+.viz-modern vs-crosstab td.table-cell .table-cell-content.capsule-room > .w-100 > div {
+  overflow: hidden; text-overflow: ellipsis;
+}
 .viz-modern.viz-dark vs-crosstab td.table-cell .table-cell__icons:has(> *) {
   background-color: var(--sort-bg, var(--inet-viz-surface-dark));
 }

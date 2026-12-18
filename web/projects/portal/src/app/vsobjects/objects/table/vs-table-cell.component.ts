@@ -75,6 +75,13 @@ export enum CellType {
  * and colspan which we require
  */
 /* eslint-disable */
+/** Header columns narrower than this show the sort icon and the drill chip only on hover. */
+export const NARROW_HEADER_ICON_WIDTH = 100;
+
+/** Room a modern crosstab header keeps for its capsule: one segment, or the drill chip and the sort arrow. */
+export const CAPSULE_ROOM_ONE = 28;
+export const CAPSULE_ROOM_TWO = 50;
+
 @Component({
     selector: "vs-table-cell,[vs-table-cell]",
     templateUrl: "vs-table-cell.component.html",
@@ -756,6 +763,23 @@ export class VSTableCell implements OnInit, OnChanges, OnDestroy {
 
    getCellHeight(px: boolean): string {
       return !px && this.safari ? "100%" : ((this.height - this.vBorderWidth) + "px");
+   }
+
+   /**
+    * Modern look, crosstab header with a drill chip: the room its icon capsule needs, so the
+    * label is cut with an ellipsis before the capsule instead of running under it. In a wide
+    * column the room is kept at rest (the label never moves on hover); in a narrow column
+    * (below NARROW_HEADER_ICON_WIDTH) the capsule is only on hover, so is the room, the same rule
+    * as the sort icon. Null when there is nothing to reserve (classic look, no drill chip).
+    */
+   get capsuleRoom(): { rest: number, hover: number } {
+      if(!this.table?.vizModern || !this.drillVisible) {
+         return null;
+      }
+
+      const full = this.sortSpace === "none" ? CAPSULE_ROOM_ONE : CAPSULE_ROOM_TWO;
+      const narrow = this.width < NARROW_HEADER_ICON_WIDTH;
+      return { rest: narrow ? 2 : full, hover: full };
    }
 
    get drillVisible(): boolean {
