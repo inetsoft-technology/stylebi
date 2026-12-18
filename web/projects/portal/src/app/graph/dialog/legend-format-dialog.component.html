@@ -49,7 +49,11 @@
     </div>
   }
   <div class="modal-footer">
-    <apply-button [disabled]="!form.valid" (onApply)="apply($event)"></apply-button>
+    @if (vizShell === true) {
+      <span class="dialog-footer-reason" id="legend-format-footer-reason" aria-live="polite">{{footerReason}}</span>
+    }
+    <apply-button [disabled]="!isValid()" (onApply)="apply($event)"></apply-button>
     <button type="button" class="btn btn-default" data-dismiss="modal" (click)="close()">_#(Cancel)</button>
-    <button type="button" class="btn btn-primary" [disabled]="!form.valid" (click)="ok()">_#(OK)</button>
+    <button type="button" class="btn btn-primary" [disabled]="!isValid()" (click)="ok()"
+      [attr.aria-describedby]="vizShell === true && footerReason ? 'legend-format-footer-reason' : null">_#(OK)</button>
   </div>

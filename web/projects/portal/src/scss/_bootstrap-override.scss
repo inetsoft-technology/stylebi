@@ -899,6 +899,55 @@ a:not([href]) {
   color: var(--inet-text-muted-color);
 }
 
+// Chart Properties, Axis, Legend and Date Comparison (#84567): the footer holds an apply-button and the
+// reason span is always in the DOM, filled and cleared in place (a live region). Scoped to footers that
+// contain an apply-button, so the hosts above, which have none, keep their rule.
+// Empty line: no room at all, the buttons stay where they were.
+.viz-shell .modal-footer:has(> apply-button) > .dialog-footer-reason:empty {
+  flex: 0 0 0;
+  width: 0;
+  margin: 0;
+}
+
+// Date Comparison (Clear, the line, the spacer, the buttons): with a line the line takes the free space,
+// so the spacer stops competing for it. The line starts 16px after Clear: Clear's own 4px margin plus 12px.
+.viz-shell .modal-footer:has(> apply-button) > .dialog-footer-reason:not(:empty) ~ .spacer {
+  flex-grow: 0;
+}
+
+.viz-shell .modal-footer:has(> apply-button):has(> .spacer) > .dialog-footer-reason:not(:empty) {
+  margin-left: calc(var(--bs-modal-footer-gap, .5rem) * 1.5);
+}
+
+// Narrow screens: the line takes its own row first, then the buttons. :has() is guarded by @supports.
+@supports selector(:has(> apply-button)) {
+  @media (max-width: 480px) {
+    .viz-shell .modal-footer:has(> apply-button) > .dialog-footer-reason:not(:empty) {
+      flex: 0 0 calc(100% - var(--bs-modal-footer-gap, .5rem) * .5);
+      order: -1;
+      margin-right: 0;
+      margin-left: calc(var(--bs-modal-footer-gap, .5rem) * .5);
+    }
+
+    // beats the 16px rule above (more specific): here the line sits over Clear, left edges aligned
+    .viz-shell .modal-footer:has(> apply-button):has(> .spacer) > .dialog-footer-reason:not(:empty) {
+      margin-left: calc(var(--bs-modal-footer-gap, .5rem) * .5);
+    }
+
+    // Date Comparison: Clear does not fit beside Apply, Cancel and OK, so the spacer becomes a line
+    // break, a row of no height: line, Clear, then the buttons right-aligned.
+    .viz-shell .modal-footer:has(> apply-button) > .dialog-footer-reason:not(:empty) ~ .spacer {
+      flex: 0 0 100%;
+      height: 0;
+      margin: 0;
+    }
+
+    .viz-shell .modal-footer:has(> apply-button):has(> .spacer) > button:first-of-type {
+      margin-right: auto;
+    }
+  }
+}
+
 // A dialog footer button that uses btn-secondary (Cancel in the Data portal and Schedule dialogs, among
 // others) reads like the footer's default Cancel, modern look: same label colour, the border dropped on
 // hover, focus and press, and the same disabled opacity. Classic keeps the secondary button as it is.

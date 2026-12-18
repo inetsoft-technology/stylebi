@@ -41,7 +41,10 @@
 
 import { Subject } from "rxjs";
 
-import { UntypedFormGroup } from "@angular/forms";
+import { UntypedFormControl, UntypedFormGroup, Validators } from "@angular/forms";
+import { NO_ERRORS_SCHEMA } from "@angular/core";
+import { ComponentFixture, TestBed } from "@angular/core/testing";
+import { HttpClientTestingModule } from "@angular/common/http/testing";
 
 import { TrapInfo } from "../../../common/data/trap-info";
 import { UIContextService } from "../../../common/services/ui-context.service";
@@ -58,6 +61,7 @@ import { VSAssemblyScriptPaneModel } from "../../../widget/dialog/vsassembly-scr
 import { GeneralPropPaneModel } from "../../model/general-prop-pane-model";
 import { BasicGeneralPaneModel } from "../../model/basic-general-pane-model";
 import { ChartGeneralPane } from "./chart-general-pane.component";
+import { VSAssemblyScriptPane } from "../../../widget/dialog/vsassembly-script-pane/vsassembly-script-pane.component";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { ComponentTool } from "../../../common/util/component-tool";
 
@@ -628,5 +632,285 @@ describe("ChartPropertyDialog - Group 6: replacing a rich title on an unmarked c
 
       expect(ask).not.toHaveBeenCalled();
       expect(committed.length).toBe(1);
+   });
+});
+
+// #84567: the footer reason line, on the real dialog with its real panes. Expected texts are the
+// issue's text table (the test build keeps the _#(js:...) markup, so js() adds it back).
+describe("ChartPropertyDialog - Group 6: footer reason line (#84567)", () => {
+   const MAX = 2147483647;
+   const js = (t: string) => t === "" ? "" : "_#(js:" + t + ")";
+   const ADV_X = "Advanced tab: banding X size must be a whole number from 1 to 2147483647.";
+   const ADV_Y = "Advanced tab: banding Y size must be a whole number from 1 to 2147483647.";
+   let fixture: ComponentFixture<ChartPropertyDialog>;
+   let comp: ChartPropertyDialog;
+   let composer: boolean;
+   let tab: string;
+
+   function plotModel(): any {
+      return {
+         alpha: 100, alphaEnabled: true, bandingXVisible: true, bandingXSize: 10,
+         bandingYVisible: true, bandingYSize: 10, hasXDimension: true, hasYDimension: true,
+         bandingXColorEnabled: true, bandingYColorEnabled: true, bandingXSizeEnabled: true,
+         bandingYSizeEnabled: true, lineTabVisible: true, mapboxStyles: [], contourEnabled: false
+      };
+   }
+
+   function dialogModel(): ChartPropertyDialogModel {
+      return makeModel({
+         chartGeneralPaneModel: {
+            generalPropPaneModel: makeGeneralPropPaneModel({
+               enabled: "True",
+               basicGeneralPaneModel: makeBasicGeneralPaneModel({objectNames: ["Taken"]})
+            }),
+            tipPaneModel: {
+               chart: true, tipOption: true, tipView: "Chart2", alpha: "80", flyOverViews: [],
+               flyOnClick: false, tipOnClick: false, popComponents: ["Chart2"],
+               flyoverComponents: [], dataViewEnabled: true,
+               tipCustomizeDialogModel: {customTip: false} as any
+            },
+            titlePropPaneModel: {visible: true, title: "T"},
+            sizePositionPaneModel: {
+               top: 0, left: 0, width: 400, height: 300, container: false, locked: false,
+               titleHeight: 30, cellHeight: 20
+            },
+            paddingPaneModel: {top: 0, left: 0, bottom: 0, right: 0}
+         },
+         hierarchyPropertyPaneModel: makeHierarchyPropertyPaneModel({
+            isCube: false, columnList: [], dimensions: []
+         }),
+         chartAdvancedPaneModel: makeChartAdvancedPaneModel({
+            chartPlotOptionsPaneModel: plotModel(),
+            chartTargetLinesPaneModel: {
+               mapInfo: false, supportsTarget: false, chartTargets: [], newTargetInfo: null,
+               availableFields: [], deletedIndexList: []
+            }
+         })
+      });
+   }
+
+   async function open(inComposer: boolean, startTab: string): Promise<void> {
+      composer = inComposer;
+      tab = startTab;
+      document.body.classList.add("viz-shell");
+      const uiContext = {
+         getDefaultTab: vi.fn(() => tab), setDefaultTab: vi.fn(),
+         getObjectChange: vi.fn(() => new Subject()), isVS: vi.fn(), isAdhoc: vi.fn()
+      };
+
+      await TestBed.configureTestingModule({
+         imports: [ChartPropertyDialog, HttpClientTestingModule],
+         providers: [
+            NgbModal,
+            {provide: UIContextService, useValue: uiContext},
+            {provide: ContextProvider, useValue: {composer, composerBinding: false}},
+            {provide: PropertyDialogService, useValue: {checkScript: vi.fn()}},
+            {provide: VSTrapService, useValue: {checkTrap: vi.fn()}}
+         ],
+         schemas: [NO_ERRORS_SCHEMA]
+      })
+         // the Script tab hosts a CodeMirror editor, which jsdom cannot create; it has no part in the footer
+         .overrideComponent(VSAssemblyScriptPane, {set: {template: "", imports: []}})
+         .compileComponents();
+
+      fixture = TestBed.createComponent(ChartPropertyDialog);
+      comp = fixture.componentInstance;
+      comp.model = dialogModel();
+      comp.scriptTreeModel = <any> {
+         columnTree: {children: []}, functionTree: {children: []}, operatorTree: {children: []},
+         scriptDefinitions: {}
+      };
+      comp.runtimeId = "rt-1";
+      render();
+   }
+
+   // one pass and the dev-mode check pass, so NG0100 on the footer is not swallowed (#80818)
+   function render(): void {
+      fixture.detectChanges();
+      fixture.changeDetectorRef.detectChanges();
+      (fixture.changeDetectorRef as any).checkNoChanges?.();
+   }
+
+   const span = (): HTMLElement => fixture.nativeElement.querySelector(".modal-footer .dialog-footer-reason");
+   const ok = (): HTMLButtonElement => fixture.nativeElement.querySelector(".modal-footer .btn-primary");
+   const apply = (): HTMLButtonElement =>
+      fixture.nativeElement.querySelector(".modal-footer apply-button button");
+   const advanced = (): any => comp.form.get("chartAdvancePaneForm.chartPlotOptionsPaneForm");
+   const general = (): any => comp.form.get("chartGeneralPaneForm");
+
+   function set(control: any, v: any): void {
+      control.setValue(v);
+      render();
+   }
+
+   function expectReason(text: string): void {
+      render();
+      expect(span().textContent).toBe(js(text));
+      expect(ok().disabled).toBe(text !== "");
+      expect(apply().disabled).toBe(text !== "");
+      expect(comp.isValid()).toBe(text === "");
+   }
+
+   afterEach(() => {
+      document.body.classList.remove("viz-shell");
+      fixture?.destroy();
+   });
+
+   describe("viewer (Advanced tab)", () => {
+      beforeEach(async () => open(false, "advanced-tab"));
+
+      it("D7, D11: the span is the first child of the footer, live and empty when valid", () => {
+         const footer = fixture.nativeElement.querySelector(".modal-footer");
+         expect(footer.firstElementChild).toBe(span());
+         expect(span().getAttribute("aria-live")).toBe("polite");
+         expect(span().textContent).toBe("");
+         expect(ok().hasAttribute("aria-describedby")).toBe(false);
+         expectReason("");
+      });
+
+      [["0", ADV_X], ["-3", ADV_X], ["2.5", ADV_X], [String(MAX + 1), ADV_X], ["", ADV_X],
+       ["abc", ADV_X], [String(MAX), ""], ["1", ""]].forEach(([v, text]) => {
+         it("A1: banding X size '" + v + "' " + (text ? "names the X size" : "is valid"), () => {
+            set(advanced().get("bandingXSize"), v === "" ? "" : v);
+            expectReason(text);
+         });
+      });
+
+      it("A1: banding Y size is named like the X size, X first when both fail (A5)", () => {
+         set(advanced().get("bandingYSize"), "0");
+         expectReason(ADV_Y);
+         set(advanced().get("bandingXSize"), String(MAX + 1));
+         expectReason(ADV_X);
+         set(advanced().get("bandingXSize"), "5");
+         expectReason(ADV_Y);
+         set(advanced().get("bandingYSize"), String(MAX));
+         expectReason("");
+      });
+
+      it("T12: another invalid Advanced control with no text of its own gets the Advanced fallback", () => {
+         advanced().addControl("other", new UntypedFormControl("", Validators.required));
+         expectReason("Advanced tab: a value is not valid.");
+         set(advanced().get("bandingXSize"), "0");
+         expectReason(ADV_X);
+      });
+
+      it("A6: the span is the same node across a state change; OK points at it only with text", () => {
+         const first = span();
+         set(advanced().get("bandingXSize"), "0");
+         expect(span()).toBe(first);
+         expect(ok().getAttribute("aria-describedby")).toBe(first.id);
+         set(advanced().get("bandingXSize"), "10");
+         expect(span()).toBe(first);
+         expect(ok().hasAttribute("aria-describedby")).toBe(false);
+      });
+
+      it("A16d: the footer reads no child flag that changes after it was checked", () => {
+         expect(() => {
+            set(advanced().get("bandingXSize"), "0");
+            set(advanced().get("bandingXSize"), "7");
+         }).not.toThrow();
+      });
+
+      it("A11: Classic has no span and no aria-describedby, the buttons still follow the check", () => {
+         document.body.classList.remove("viz-shell");
+         set(advanced().get("bandingXSize"), "0");
+         expect(span()).toBeNull();
+         expect(ok().hasAttribute("aria-describedby")).toBe(false);
+         expect(ok().disabled).toBe(true);
+         expect(apply().disabled).toBe(true);
+      });
+   });
+
+   describe("Composer (General tab)", () => {
+      beforeEach(async () => open(true, "general-tab"));
+
+      const cases: [string, string, any, string][] = [
+         ["name", "basicGeneralPaneForm.name", "",
+            "General tab: the chart name is empty, already used, or not allowed."],
+         ["name used", "basicGeneralPaneForm.name", "Taken",
+            "General tab: the chart name is empty, already used, or not allowed."],
+         ["name not allowed", "basicGeneralPaneForm.name", "a/b",
+            "General tab: the chart name is empty, already used, or not allowed."],
+         ["Top", "top", "-1", "General tab: Top must be a whole number from 0 to 2147483647."],
+         ["Top 2147483648", "top", String(MAX + 1),
+            "General tab: Top must be a whole number from 0 to 2147483647."],
+         ["Left", "left", "x", "General tab: Left must be a whole number from 0 to 2147483647."],
+         ["Width 0", "width", "0", "General tab: Width must be a whole number from 1 to 2147483647."],
+         ["Height 2.5", "height", "2.5",
+            "General tab: Height must be a whole number from 1 to 2147483647."],
+         ["Title height", "titleHeight", String(MAX + 1),
+            "General tab: Title height must be a whole number from 1 to 2147483647."],
+         ["Cell height", "cellHeight", "0",
+            "General tab: Cell height must be a whole number from 1 to 2147483647."]
+      ];
+
+      cases.forEach(([name, path, v, text]) => {
+         it("A3: " + name + " says its own General tab text", () => {
+            const control = general().get(path);
+            expect(control).toBeTruthy();
+            set(control, v);
+            expectReason(text);
+         });
+      });
+
+      it("A3: Top and Left accept 0 and 2147483647, the size fields accept 1 and 2147483647", () => {
+         set(general().get("top"), "0");
+         set(general().get("left"), String(MAX));
+         set(general().get("width"), "1");
+         set(general().get("height"), String(MAX));
+         expectReason("");
+      });
+
+      it("A3: an emptied tip Alpha says so", () => {
+         const tipPane = (comp.chartGeneralPane as any).tipPane;
+         tipPane.alphaInvalid = true;
+         expectReason("General tab: Alpha cannot be empty.");
+         tipPane.alphaInvalid = false;
+         expectReason("");
+      });
+
+      it("A5: the order is name, Top, Left, Width, Height, Title height, Cell height, Alpha, Advanced", () => {
+         (comp.chartGeneralPane as any).tipPane.alphaInvalid = true;
+         set(advanced().get("bandingXSize"), "0");
+         set(general().get("cellHeight"), "0");
+         set(general().get("titleHeight"), "0");
+         set(general().get("height"), "0");
+         set(general().get("width"), "0");
+         set(general().get("left"), "-1");
+         set(general().get("top"), "-1");
+         set(general().get("basicGeneralPaneForm.name"), "");
+         const order = [];
+
+         for(const [path, v] of [["basicGeneralPaneForm.name", "n1"], ["top", "1"], ["left", "1"],
+            ["width", "1"], ["height", "1"], ["titleHeight", "1"], ["cellHeight", "1"]])
+         {
+            order.push(span().textContent);
+            set(general().get(path), v);
+         }
+
+         order.push(span().textContent);
+         (comp.chartGeneralPane as any).tipPane.alphaInvalid = false;
+         order.push((render(), span().textContent));
+         expect(order.map(t => t.replace(/^_#\(js:(.*)\)$/, "$1").split(" ")[0] + " " +
+            t.replace(/^_#\(js:/, "").split(": ")[1].split(" ")[0])).toEqual([
+            "General the", "General Top", "General Left", "General Width", "General Height",
+            "General Title", "General Cell", "General Alpha", "Advanced banding"]);
+      });
+
+      it("T11: another invalid General control with no text of its own gets the General fallback", () => {
+         general().addControl("other", new UntypedFormControl("", Validators.required));
+         expectReason("General tab: a value is not valid.");
+         set(advanced().get("bandingXSize"), "0");
+         // General comes first in tab order
+         expectReason("General tab: a value is not valid.");
+      });
+
+      it("A4: the prefix is the same whichever tab is open", () => {
+         set(advanced().get("bandingXSize"), "0");
+         expectReason(ADV_X);
+         comp.defaultTab = "general-tab";
+         render();
+         expectReason(ADV_X);
+      });
    });
 });

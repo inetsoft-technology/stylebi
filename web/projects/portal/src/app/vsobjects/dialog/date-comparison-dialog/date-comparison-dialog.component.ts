@@ -180,16 +180,25 @@ export class DateComparisonDialog implements OnInit {
       }
    }
 
-   isValid(): boolean {
+   /**
+    * Why OK and Apply are disabled, "" when they are not. The single predicate of the dialog:
+    * isValid() is true exactly when this is empty. Share comes first, then the date comparison.
+    */
+   get footerReason(): string {
       if(this.isShareDateComparison) {
-         return !!this.dateComparisonDialogModel.shareFromAssembly;
+         return !!this.dateComparisonDialogModel.shareFromAssembly ? "" :
+            "_#(js:Choose what to share the date comparison from.)";
       }
 
       // Bug #80818: derive validity from the model instead of the pane's view state. The
       // footer is checked before the panes are created/updated in the same change detection
       // pass, so a view-derived value changed after it was checked (NG0100).
-      return DateComparisonUtil.isValidDateComparison(
+      return DateComparisonUtil.dateComparisonReason(
          this.dateComparisonDialogModel.dateComparisonPaneModel, this.dateComparisonService);
+   }
+
+   isValid(): boolean {
+      return this.footerReason === "";
    }
 
    clearDateComparison() {

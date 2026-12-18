@@ -152,24 +152,53 @@ export namespace DateComparisonUtil {
            service.isValidDate(model.intervalEndDate.value);
     }
 
-    export function isValidDateComparison(model: DateComparisonPaneModel,
-                                          service: DateComparisonService): boolean
+    /**
+     * Why the date comparison cannot be saved, "" when it can. The single predicate: the
+     * comparison is valid exactly when this is empty. The first failing part is named, in the
+     * order of the dialog: the active period (Standard: previous count, then range end date;
+     * Custom: the dates, then the overlap), then the interval.
+     */
+    export function dateComparisonReason(model: DateComparisonPaneModel,
+                                         service: DateComparisonService): string
     {
         const periodPaneModel = model.periodPaneModel;
         const custom = periodPaneModel.custom;
-        let validPeriod: boolean;
 
         if(custom) {
             const customModel = periodPaneModel.customPeriodPaneModel;
+
             // the custom periods pane adds two blank (invalid) periods on init when there are
             // none, so an empty list is treated as invalid instead of vacuously valid.
-            validPeriod = !!customModel?.datePeriods?.length &&
-               isValidCustomPeriod(customModel, service);
+            if(!customModel?.datePeriods?.length || !isValidCustomPeriodDates(customModel, service)) {
+                return "_#(js:Enter valid start and end dates (yyyy-mm-dd\\).)";
+            }
+
+            if(service.hasOverlappingFixedPeriods(customModel.datePeriods)) {
+                return "_#(js:Custom periods must not overlap.)";
+            }
         }
         else {
-            validPeriod = isValidStandardPeriod(periodPaneModel.standardPeriodPaneModel, service);
+            const standardModel = periodPaneModel.standardPeriodPaneModel;
+
+            if(isInvalidStandardPeriodPreCount(standardModel)) {
+                return "_#(js:Previous count cannot be negative.)";
+            }
+
+            if(!isValidStandardPeriodEndDay(standardModel, service)) {
+                return "_#(js:Enter a valid range end date (yyyy-mm-dd\\).)";
+            }
         }
 
-        return validPeriod && isValidInterval(model.intervalPaneModel, custom, service);
+        if(!isValidInterval(model.intervalPaneModel, custom, service)) {
+            return "_#(js:Enter a valid interval end date (yyyy-mm-dd\\).)";
+        }
+
+        return "";
+    }
+
+    export function isValidDateComparison(model: DateComparisonPaneModel,
+                                          service: DateComparisonService): boolean
+    {
+        return dateComparisonReason(model, service) === "";
     }
 }
