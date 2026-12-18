@@ -36,9 +36,16 @@
   </date-comparison-pane>
 </div>
 <div class="modal-footer">
-  <button type="button" class="btn btn-default" data-dismiss="modal" (click)="clearDateComparison()">
-    _#(Clear Date Comparison)
-  </button>
+  @if (vizShell) {
+    <button type="button" class="btn btn-default" data-dismiss="modal" (click)="clearDateComparison()"
+            title="_#(Removes the date comparison at once and closes this dialog.)">
+      _#(Clear Comparison Now)
+    </button>
+  } @else {
+    <button type="button" class="btn btn-default" data-dismiss="modal" (click)="clearDateComparison()">
+      _#(Clear Date Comparison)
+    </button>
+  }
   @if (vizShell === true) {
     <span class="dialog-footer-reason" id="date-comparison-footer-reason" aria-live="polite">{{footerReason}}</span>
   }
