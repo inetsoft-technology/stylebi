@@ -27,7 +27,7 @@ afterEach(() => vi.restoreAllMocks());
 
 function emptyModern(overrides: any = {}) {
    const ctx = createTableComponent({ model: { vizModern: true, rowCount: 1, headerRowCount: 1, ...overrides } });
-   (ctx.comp as any).dataLoaded = true;
+   (ctx.comp as any).emptyResult = true;
    return ctx;
 }
 
@@ -42,27 +42,29 @@ describe("BaseTable.showEmptyState", () => {
 
    it("is not shown before the first load command has been applied", () => {
       const { comp } = emptyModern();
-      (comp as any).dataLoaded = false;
+      (comp as any).emptyResult = false;
 
       expect(comp.showEmptyState).toBe(false);
    });
 
-   it("is not shown while a load is running or pending", () => {
+   it("stays shown while a reload runs, so a refresh does not blink it off", () => {
       const running = emptyModern();
       (running.comp as any).loading = 1;
-      expect(running.comp.showEmptyState).toBe(false);
+      (running.comp as any).loadPending = true;
+      running.comp.model = { ...running.comp.model, rowCount: 0, headerRowCount: 0 } as any;
 
-      const pending = emptyModern();
-      (pending.comp as any).loadPending = true;
-      expect(pending.comp.showEmptyState).toBe(false);
-
-      const assemblyLoading = emptyModern();
-      (assemblyLoading.comp as any).loadingCount = 1;
-      expect(assemblyLoading.comp.showEmptyState).toBe(false);
+      expect(running.comp.showEmptyState).toBe(true);
    });
 
-   it("is not shown when a data row exists", () => {
-      expect(emptyModern({ rowCount: 2 }).comp.showEmptyState).toBe(false);
+   it("is not shown for a table with no data source", () => {
+      expect(emptyModern({ sourceType: -1 }).comp.showEmptyState).toBe(false);
+   });
+
+   it("is not shown when the applied result held a data row", () => {
+      const { comp } = emptyModern();
+      (comp as any).emptyResult = false;
+
+      expect(comp.showEmptyState).toBe(false);
    });
 
    it("is not shown outside the viewer", () => {
@@ -73,7 +75,7 @@ describe("BaseTable.showEmptyState", () => {
             vsWizardPreview: false, vsWizard: false, embedAssembly: false,
          },
       });
-      (ctx.comp as any).dataLoaded = true;
+      (ctx.comp as any).emptyResult = true;
 
       expect(ctx.comp.showEmptyState).toBe(false);
    });

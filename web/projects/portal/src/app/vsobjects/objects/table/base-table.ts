@@ -219,13 +219,13 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
    }
 
    /**
-    * Modern look only: a quiet line under the headers when the viewer has finished loading and the
-    * result holds no data row. Never while a load is pending or running, and never when rows exist.
+    * Modern look only: a quiet line under the headers when the last applied load result held no
+    * data row. The result is latched until the next load command is applied, so the line does not
+    * blink off while a refresh swaps the model and a reload runs. Not shown for an unbound table.
     */
    get showEmptyState(): boolean {
       return !!this.model && !!this.model.vizModern && this.viewer && !this.isBinding &&
-         this.dataLoaded && this.loading == 0 && !this.loadPending && !this.isLoading &&
-         this.model.rowCount - this.model.headerRowCount <= 0;
+         this.model.sourceType != -1 && this.emptyResult;
    }
 
    /** Top of the empty-state line inside the content rect: just under the header rows. */
@@ -299,8 +299,8 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
    // the number of loading commands pending
    private loading: number = 0;
    private loadPending: boolean = false;
-   // true once a load command has been applied, so an empty state is never drawn before the data
-   private dataLoaded: boolean = false;
+   // whether the last applied load command held no data row; false until the first one is applied
+   private emptyResult: boolean = false;
    private oheight: number = null;
    public displayColWidths: number[] = [];
 
@@ -1174,7 +1174,7 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
       }
 
       this.model.runtimeDataRowCount = command.runtimeDataRowCount;
-      this.dataLoaded = true;
+      this.emptyResult = command.rowCount - command.headerRowCount <= 0;
       this.scrollbarWidth = GuiTool.measureScrollbars();
 
       if(this.loadedRows.start == 0) {
