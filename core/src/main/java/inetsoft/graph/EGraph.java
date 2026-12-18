@@ -790,18 +790,12 @@ public class EGraph implements Cloneable, Serializable {
 
    /**
     * Get the frame a composite frame shows its legend with.
-    * @param forKey true to take the guide the author hid when no part is visible.
+    * @param forKey true to take the guide as if the author had not hidden the legend.
     */
    private VisualFrame getGuideFrame(VisualFrame frame, boolean forKey) {
       while(frame instanceof CompositeVisualFrame) {
          CompositeVisualFrame composite = (CompositeVisualFrame) frame;
-         frame = composite.getGuideFrame();
-
-         for(int i = 0; forKey && frame == null && i < composite.getFrameCount(); i++) {
-            if(composite.getFrame(i).isKeyVisible()) {
-               frame = composite.getFrame(i);
-            }
-         }
+         frame = forKey ? composite.getKeyGuideFrame() : composite.getGuideFrame();
       }
 
       return frame;

@@ -256,6 +256,29 @@ public class CompositeColorFrame extends ColorFrame implements CompositeVisualFr
    }
 
    /**
+    * Get the legend frame as if the author had not hidden the legend. When no part is visible
+    * and the composite's own legend is hidden only by the author, this is the first part that
+    * would show.
+    */
+   @Override
+   public VisualFrame getKeyGuideFrame() {
+      VisualFrame guide = getGuideFrame();
+
+      // a later engine hide clears the composite's flag
+      if(guide != null || !super.getLegendSpec().isAuthorHidden()) {
+         return guide;
+      }
+
+      for(VisualFrame frame : frames) {
+         if(frame.isKeyVisible()) {
+            return frame;
+         }
+      }
+
+      return null;
+   }
+
+   /**
     * Set the brightness. The return color is adjusted by multiplying the
     * brightness value. A value of one (1) doesn't change the color.
     */

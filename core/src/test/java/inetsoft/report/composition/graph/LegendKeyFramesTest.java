@@ -25,11 +25,20 @@ import inetsoft.graph.element.*;
 import inetsoft.graph.guide.legend.*;
 import inetsoft.graph.scale.CategoricalScale;
 import inetsoft.graph.scale.LinearScale;
+import inetsoft.report.filter.HighlightGroup;
+import inetsoft.report.filter.TextHighlight;
 import inetsoft.report.internal.binding.BaseField;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
+import inetsoft.uql.ConditionItem;
+import inetsoft.uql.ConditionList;
 import inetsoft.uql.VariableTable;
+import inetsoft.uql.XCondition;
+import inetsoft.uql.asset.AssetCondition;
+import inetsoft.uql.asset.ColumnRef;
+import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.XSourceInfo;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.graph.*;
@@ -194,16 +203,85 @@ class LegendKeyFramesTest {
 
    @Test
    void anAuthorHiddenGuideStillKeysItsComposite() {
-      CategoricalColorFrame region = new CategoricalColorFrame("Region");
-      region.getLegendSpec().setVisible(false);
-      region.getLegendSpec().setAuthorHidden(true);
+      CategoricalColorFrame region = regionColor(false);
       CompositeColorFrame composite = new CompositeColorFrame();
       composite.addFrame(new StaticColorFrame(Color.RED));
       composite.addFrame(region);
+      composite.getLegendSpec().setAuthorHidden(true);
       EGraph graph = graphOf(composite);
 
       assertEquals(0, graph.getVisualFrames().length, "premise: no colour legend shows");
       assertArrayEquals(new VisualFrame[] { region }, graph.getKeyFrames());
+
+      // a later engine hide through the composite
+      composite.getLegendSpec().setVisible(false);
+
+      assertEquals(0, graph.getKeyFrames().length);
+   }
+
+   @Test
+   void aPartFlagAloneDoesNotKeyItsComposite() {
+      CompositeColorFrame composite = new CompositeColorFrame();
+      composite.addFrame(new StaticColorFrame(Color.RED));
+      composite.addFrame(regionColor(false));
+
+      assertNull(composite.getKeyGuideFrame());
+      assertEquals(0, graphOf(composite).getKeyFrames().length);
+   }
+
+   @Test
+   void aHighlightedBarStillKeysItsColorFrame() {
+      EGraph graph = highlightedBar(false).graph();
+      assertInstanceOf(CompositeColorFrame.class, graph.getElement(0).getColorFrame(),
+                       "premise: a highlight composite");
+      assertEquals(0, graph.getVisualFrames().length, "premise: no colour legend shows");
+
+      VisualFrame[] keys = graph.getKeyFrames();
+
+      assertEquals(List.of("Color:Region"), names(keys));
+      assertInstanceOf(CategoricalColorFrame.class, keys[0]);
+      assertEquals(names(highlightedBar(true).graph().getVisualFrames()), names(keys),
+                   "the legend the author would see");
+   }
+
+   @Test
+   void aHighlightedShowPointsDuplicateIsNotKeyed() {
+      EGraph graph = highlightedLinePoints(false).graph();
+      VisualFrame line = colorOf(graph, LineElement.class);
+      VisualFrame points = colorOf(graph, PointElement.class);
+      assertInstanceOf(CompositeColorFrame.class, line, "premise: a highlight composite");
+      assertInstanceOf(CompositeColorFrame.class, points, "premise: a highlight composite");
+      assertNotSame(line, points, "premise: the points carry their own copy");
+      VisualFrame lineGuide = ((CompositeColorFrame) line).getKeyGuideFrame();
+
+      assertNotNull(lineGuide);
+      assertEquals("Region", lineGuide.getField());
+      assertNull(((CompositeColorFrame) points).getKeyGuideFrame());
+      assertArrayEquals(new VisualFrame[] { lineGuide }, graph.getKeyFrames());
+   }
+
+   @Test
+   void aHighlightFrameNeverKeys() {
+      HLColorFrame highlight = new HLColorFrame("Total", null, null);
+      highlight.getLegendSpec().setVisible(false);
+      highlight.getLegendSpec().setAuthorHidden(true);
+
+      assertFalse(highlight.isKeyVisible());
+      assertEquals(0, graphOf(highlight).getKeyFrames().length);
+   }
+
+   @Test
+   void aFailedCheckDoesNotKey() {
+      CategoricalColorFrame broken = new CategoricalColorFrame() {
+         @Override
+         public Object[] getValues() {
+            throw new IllegalStateException("no values");
+         }
+      };
+      broken.getLegendSpec().setVisible(false);
+      broken.getLegendSpec().setAuthorHidden(true);
+
+      assertFalse(broken.isKeyVisible());
    }
 
    @Test
@@ -303,6 +381,41 @@ class LegendKeyFramesTest {
          info.setColorField(color("Region"));
          info.setShapeField(aesthetic("Region", new CategoricalShapeFrameWrapper()));
       }, desc -> showColor(desc, colorShown));
+   }
+
+   private static Chart highlightedBar(boolean colorShown) {
+      return chart(GraphTypes.CHART_BAR, null, info -> {
+         info.setColorField(color("Region"));
+         highlight(info);
+      }, desc -> showColor(desc, colorShown));
+   }
+
+   private static Chart highlightedLinePoints(boolean colorShown) {
+      return chart(GraphTypes.CHART_LINE, null, info -> {
+         info.setColorField(color("Region"));
+         highlight(info);
+      }, desc -> {
+         desc.getPlotDescriptor().setPointLine(true);
+         showColor(desc, colorShown);
+      });
+   }
+
+   // a highlight on Total below 25
+   private static void highlight(VSChartInfo info) {
+      VSChartAggregateRef total = (VSChartAggregateRef) info.getYField(0);
+      TextHighlight highlight = new TextHighlight();
+      highlight.setName("small");
+      highlight.setForeground(new Color(0xFF00FF));
+      AssetCondition cond = new AssetCondition(XSchema.DOUBLE);
+      cond.setOperation(XCondition.LESS_THAN);
+      cond.addValue(25.0);
+      ConditionList conds = new ConditionList();
+      conds.append(new ConditionItem(
+         new ColumnRef(new AttributeRef(null, GraphUtil.getName(total))), cond, 0));
+      highlight.setConditionGroup(conds);
+      HighlightGroup group = new HighlightGroup();
+      group.addHighlight("small", highlight);
+      total.setHighlightGroup(group);
    }
 
    private static Chart stackedBar(int layout, boolean regionOnX) {

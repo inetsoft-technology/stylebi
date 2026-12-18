@@ -2028,6 +2028,10 @@ public abstract class GraphGenerator {
                gspec.setTitleFillOnce(legend.isTitleFillOnce());
                gspec.setAuthorHidden(legend.isAuthorHidden());
             }
+            // no part shows, the composite's own spec keeps the author's hide
+            else {
+               color.getLegendSpec().setAuthorHidden(legend.isAuthorHidden());
+            }
          }
 
          // avoid duplicate legend.
