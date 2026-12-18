@@ -116,8 +116,47 @@ export class AxisPropertyDialog {
       this.onApply.emit({collapse: event, result: this.model});
    }
 
+   /**
+    * Why OK and Apply are disabled, "" when they are not. The single predicate of the dialog:
+    * isValid() is true exactly when this is empty, and OK, Apply and Enter all use it. The
+    * first failing value in the order of the Line tab is named, a relation after its fields.
+    */
+   get footerReason(): string {
+      const line = this.lineForm;
+
+      if(line?.get("minimum")?.invalid) {
+         return "_#(js:Line tab: minimum is out of range.)";
+      }
+
+      if(line?.get("maximum")?.invalid) {
+         return "_#(js:Line tab: maximum is out of range.)";
+      }
+
+      if(!this.minmaxValid) {
+         return "_#(js:Line tab: maximum must be greater than minimum.)";
+      }
+
+      if(line?.get("majorIncrement")?.invalid) {
+         return "_#(js:Line tab: major increment must be greater than 0 and at most 2147483647.)";
+      }
+
+      if(line?.get("minorIncrement")?.invalid) {
+         return "_#(js:Line tab: minor increment must be greater than 0 and at most 2147483647.)";
+      }
+
+      if(!this.incrementValid) {
+         return "_#(js:Line tab: major increment must be larger than the minor increment.)";
+      }
+
+      if(this.form.invalid) {
+         return "_#(js:Line tab: a value is not valid.)";
+      }
+
+      return "";
+   }
+
    isValid(): boolean {
-      return this.form.valid;
+      return this.footerReason === "";
    }
 
    get defaultTab(): string {

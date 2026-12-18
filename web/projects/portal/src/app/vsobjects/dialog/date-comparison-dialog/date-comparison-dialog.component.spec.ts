@@ -174,3 +174,199 @@ describe("DateComparisonDialog - footer validity is stable on every change detec
       expect(okButton().disabled).toBe(true);
    });
 });
+
+// #84567: the footer reason line. Expected texts are the issue's text table; the line shows exactly
+// when OK and Apply are disabled, and checkNoChanges must hold on every pass (Bug #80818).
+describe("DateComparisonDialog - footer reason line (#84567)", () => {
+   const js = (t: string) => t === "" ? "" : "_#(js:" + t + ")";
+   let ref: ComponentRef<DateComparisonDialog>;
+   let model: DateComparisonDialogModel;
+
+   beforeEach(() => {
+      document.body.classList.add("viz-shell");
+      TestBed.configureTestingModule({
+         providers: [
+            provideZoneChangeDetection(),
+            { provide: ModelService, useValue: { getModel: vi.fn(() => of(null)) } },
+            {
+               provide: FirstDayOfWeekService,
+               useValue: { getFirstDay: vi.fn(() => of({ javaFirstDay: 1, isoFirstDay: 1 })) }
+            }
+         ]
+      });
+   });
+
+   afterEach(() => {
+      document.body.classList.remove("viz-shell");
+
+      if(ref) {
+         TestBed.inject(ApplicationRef).detachView(ref.hostView);
+         ref.destroy();
+         ref = null;
+      }
+   });
+
+   function open(m: DateComparisonDialogModel): void {
+      model = m;
+      const hostElement = document.createElement("div");
+      document.body.appendChild(hostElement);
+      ref = createComponent(DateComparisonDialog, {
+         environmentInjector: TestBed.inject(EnvironmentInjector),
+         hostElement
+      });
+      ref.setInput("dateComparisonDialogModel", model);
+      ref.setInput("assemblyType", "VSChart");
+      TestBed.inject(ApplicationRef).attachView(ref.hostView);
+      render();
+   }
+
+   // one CD pass followed by the dev-mode check pass; throws NG0100 if a binding changed
+   function render(): void {
+      ref.changeDetectorRef.detectChanges();
+      ref.changeDetectorRef.checkNoChanges();
+   }
+
+   const host = (): HTMLElement => ref.location.nativeElement;
+   const span = (): HTMLElement => host().querySelector(".modal-footer .dialog-footer-reason");
+   const ok = (): HTMLButtonElement => host().querySelector(".modal-footer .btn-primary");
+   const apply = (): HTMLButtonElement => host().querySelector(".modal-footer apply-button button");
+
+   function expectReason(text: string): void {
+      render();
+      expect(span().textContent).toBe(js(text));
+      expect(ok().disabled).toBe(text !== "");
+      expect(apply().disabled).toBe(text !== "");
+   }
+
+   const std = () => model.dateComparisonPaneModel.periodPaneModel.standardPeriodPaneModel;
+   const custom = () => model.dateComparisonPaneModel.periodPaneModel.customPeriodPaneModel;
+   const interval = () => model.dateComparisonPaneModel.intervalPaneModel;
+
+   it("D8, D11: Clear is first, then the span, then the spacer; the span is live and empty when valid", () => {
+      open(makeDialogModel(false));
+      const children = Array.from(host().querySelector(".modal-footer").children);
+      expect(children[0].tagName).toBe("BUTTON");
+      expect(children[1]).toBe(span());
+      expect(children[2].classList.contains("spacer")).toBe(true);
+      expect(span().getAttribute("aria-live")).toBe("polite");
+      expect(span().textContent).toBe("");
+      expect(ok().hasAttribute("aria-describedby")).toBe(false);
+   });
+
+   it("T22: a negative Previous count says so, and 0 or a count of 1 does not", () => {
+      open(makeDialogModel(false));
+      std().preCount = value("-1");
+      expectReason("Previous count cannot be negative.");
+      std().preCount = value("0");
+      expectReason("");
+   });
+
+   it("T23: an empty or impossible range end date says so (2023-02-30), a real date does not", () => {
+      open(makeDialogModel(false));
+      std().toDayAsEndDay = false;
+      std().endDay = value("");
+      expectReason("Enter a valid range end date (yyyy-mm-dd).");
+      std().endDay = value("2023-02-30");
+      expectReason("Enter a valid range end date (yyyy-mm-dd).");
+      std().endDay = value("2023-02-3x");
+      expectReason("Enter a valid range end date (yyyy-mm-dd).");
+      std().endDay = value("2023-02-28");
+      expectReason("");
+   });
+
+   it("T26: an empty interval end date says so", () => {
+      open(makeDialogModel(false));
+      interval().endDayAsToDate = false;
+      interval().intervalEndDate = value("");
+      expectReason("Enter a valid interval end date (yyyy-mm-dd).");
+      interval().intervalEndDate = value("2024-05-31");
+      expectReason("");
+   });
+
+   it("T24: a blank custom period start or end says so, also an empty list", () => {
+      open(makeDialogModel(true, "1", ALL_INTERVAL));
+      custom().datePeriods[0].start = value("");
+      expectReason("Enter valid start and end dates (yyyy-mm-dd).");
+      custom().datePeriods[0].start = value("2024-01-01");
+      custom().datePeriods[1].end = value("not a date");
+      expectReason("Enter valid start and end dates (yyyy-mm-dd).");
+      custom().datePeriods[1].end = value("2024-03-31");
+      expectReason("");
+   });
+
+   it("T25: overlapping custom periods say so", () => {
+      open(makeDialogModel(true, "1", ALL_INTERVAL));
+      custom().datePeriods[1] = period("2024-01-15", "2024-02-15");
+      expectReason("Custom periods must not overlap.");
+      custom().datePeriods[1] = period("2024-02-01", "2024-02-15");
+      expectReason("");
+   });
+
+   it("D3: the order is the active period (previous count, then end date), then the interval", () => {
+      open(makeDialogModel(false));
+      std().preCount = value("-1");
+      std().toDayAsEndDay = false;
+      std().endDay = value("");
+      interval().endDayAsToDate = false;
+      interval().intervalEndDate = value("");
+      expectReason("Previous count cannot be negative.");
+      std().preCount = value("1");
+      expectReason("Enter a valid range end date (yyyy-mm-dd).");
+      std().endDay = value("2024-02-01");
+      expectReason("Enter a valid interval end date (yyyy-mm-dd).");
+      interval().intervalEndDate = value("2024-05-31");
+      expectReason("");
+   });
+
+   it("D3: a custom dates failure is named before the overlap, the interval is not checked", () => {
+      open(makeDialogModel(true, "1", ALL_INTERVAL));
+      custom().datePeriods[0] = period("2024-01-01", "2024-01-31");
+      custom().datePeriods[1] = period("2024-01-15", "");
+      expectReason("Enter valid start and end dates (yyyy-mm-dd).");
+   });
+
+   it("T21: share on with no source says so, and OK follows the share state alone", () => {
+      const m = makeDialogModel(false);
+      m.shareFromAvailableAssemblies = [{key: "Chart2", value: 1}];
+      m.shareFromAssembly = "Chart2";
+      open(m);
+      expectReason("");
+      ref.instance.isShareDateComparison = true;
+      model.shareFromAssembly = null;
+      expectReason("Choose what to share the date comparison from.");
+      model.shareFromAssembly = "Chart2";
+      expectReason("");
+   });
+
+   it("A6: the span is the same node across a state change and OK points at it only with text", () => {
+      open(makeDialogModel(false));
+      const first = span();
+      std().preCount = value("-1");
+      expectReason("Previous count cannot be negative.");
+      expect(span()).toBe(first);
+      expect(ok().getAttribute("aria-describedby")).toBe(first.id);
+      std().preCount = value("1");
+      expectReason("");
+      expect(span()).toBe(first);
+      expect(ok().hasAttribute("aria-describedby")).toBe(false);
+   });
+
+   it("A16d: no NG0100 when the dialog opens invalid or becomes invalid after it was rendered", () => {
+      expect(() => open(makeDialogModel(false, "-1"))).not.toThrow();
+      expect(span().textContent).toBe(js("Previous count cannot be negative."));
+      std().preCount = value("2");
+      expect(() => render()).not.toThrow();
+      model.dateComparisonPaneModel.periodPaneModel.custom = true;
+      custom().datePeriods[0].start = value("");
+      expect(() => render()).not.toThrow();
+      expect(span().textContent).toBe(js("Enter valid start and end dates (yyyy-mm-dd)."));
+   });
+
+   it("A11: Classic has no span and no aria-describedby, and the buttons still follow the check", () => {
+      document.body.classList.remove("viz-shell");
+      open(makeDialogModel(false, "-1"));
+      expect(span()).toBeNull();
+      expect(ok().hasAttribute("aria-describedby")).toBe(false);
+      expect(ok().disabled).toBe(true);
+   });
+});

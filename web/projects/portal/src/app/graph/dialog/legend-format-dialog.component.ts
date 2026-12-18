@@ -70,6 +70,19 @@ export class LegendFormatDialog implements OnInit {
       this.updateLastTab();
    }
 
+   /**
+    * Why OK and Apply are disabled, "" when they are not. The single predicate of the dialog:
+    * the buttons are enabled exactly when this is empty. The symbol size is the only control
+    * of the form that can fail, so it names every failure.
+    */
+   get footerReason(): string {
+      return this.form.invalid ? "_#(js:General tab: symbol size must be between 6 and 50.)" : "";
+   }
+
+   isValid(): boolean {
+      return this.footerReason === "";
+   }
+
    close(): void {
       this.onCancel.emit("cancel");
    }

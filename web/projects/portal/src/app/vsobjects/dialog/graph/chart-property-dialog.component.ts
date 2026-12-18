@@ -179,9 +179,62 @@ export class ChartPropertyDialog extends PropertyDialog implements OnInit {
       );
    }
 
+   /**
+    * Why OK and Apply are disabled, "" when they are not. The single predicate of the dialog:
+    * isValid() is true exactly when this is empty. It reads the same inputs as before (the
+    * form and the tip pane's alpha flag) and, like them, nothing a child sets while the
+    * footer is checked (Bug #80818). The first failing field in tab order is named.
+    */
+   get footerReason(): string {
+      const general = this.form?.get("chartGeneralPaneForm") as UntypedFormGroup;
+      const advanced = this.form?.get("chartAdvancePaneForm") as UntypedFormGroup;
+      const plot = advanced?.get("chartPlotOptionsPaneForm");
+
+      const generalReasons: [string, string][] = [
+         ["basicGeneralPaneForm.name",
+            "_#(js:General tab: the chart name is empty, already used, or not allowed.)"],
+         ["top", "_#(js:General tab: Top must be a whole number from 0 to 2147483647.)"],
+         ["left", "_#(js:General tab: Left must be a whole number from 0 to 2147483647.)"],
+         ["width", "_#(js:General tab: Width must be a whole number from 1 to 2147483647.)"],
+         ["height", "_#(js:General tab: Height must be a whole number from 1 to 2147483647.)"],
+         ["titleHeight",
+            "_#(js:General tab: Title height must be a whole number from 1 to 2147483647.)"],
+         ["cellHeight",
+            "_#(js:General tab: Cell height must be a whole number from 1 to 2147483647.)"]
+      ];
+
+      for(const [path, reason] of generalReasons) {
+         if(general?.get(path)?.invalid) {
+            return reason;
+         }
+      }
+
+      if(this.chartGeneralPane && this.chartGeneralPane.alphaInvalid) {
+         return "_#(js:General tab: Alpha cannot be empty.)";
+      }
+
+      if(general?.invalid) {
+         return "_#(js:General tab: a value is not valid.)";
+      }
+
+      if(plot?.get("bandingXSize")?.invalid) {
+         return "_#(js:Advanced tab: banding X size must be a whole number from 1 to 2147483647.)";
+      }
+
+      if(plot?.get("bandingYSize")?.invalid) {
+         return "_#(js:Advanced tab: banding Y size must be a whole number from 1 to 2147483647.)";
+      }
+
+      // any other invalid control; the line pane's form is not linked to this form
+      if(this.form?.invalid) {
+         return "_#(js:Advanced tab: a value is not valid.)";
+      }
+
+      return "";
+   }
+
    isValid() {
-      return !this.form.invalid &&
-         !(this.chartGeneralPane && this.chartGeneralPane.alphaInvalid);
+      return this.footerReason === "";
    }
 
    verifyLastTab(tab: string): boolean {
