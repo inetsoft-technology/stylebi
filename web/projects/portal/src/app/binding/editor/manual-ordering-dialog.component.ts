@@ -23,6 +23,7 @@ import { LargeFormFieldComponent } from "../../widget/large-form-field/large-for
 import { BlockMouseDirective } from "../../widget/mouse-event/block-mouse.directive";
 import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.component";
 import { NgIf } from "@angular/common";
+import { GuiTool } from "../../common/util/gui-tool";
 
 @Component({
     selector: "manual-ordering-dialog",
@@ -31,6 +32,10 @@ import { NgIf } from "@angular/common";
     imports: [NgIf, ModalHeaderComponent, BlockMouseDirective, LargeFormFieldComponent, DefaultFocusDirective]
 })
 export class ManualOrderingDialog implements OnChanges {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() manualOrders: string[];
    @Input() valueLabelList: ValueLabelModel[];
    @Input() helpLinkKey: string;

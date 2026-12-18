@@ -23,6 +23,7 @@ import { BlockMouseDirective } from "../../../widget/mouse-event/block-mouse.dir
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
 import { CustomSelectOption, CustomSelectComponent } from "../../../widget/custom-select/custom-select.component";
 import { paletteLabel } from "../../../common/util/palette-name";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "palette-dialog",
@@ -32,6 +33,10 @@ import { paletteLabel } from "../../../common/util/palette-name";
 })
 
 export class PaletteDialog {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() currPalette: CategoricalColorModel;
    @Input() colorPalettes: CategoricalColorModel[];
    @Output() onCommit: EventEmitter<CategoricalColorModel> =

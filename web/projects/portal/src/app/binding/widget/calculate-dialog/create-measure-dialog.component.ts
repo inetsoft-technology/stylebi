@@ -24,6 +24,7 @@ import { VSAssemblyScriptPane } from "../../../widget/dialog/vsassembly-script-p
 import { InputTrimDirective } from "../../../widget/directive/input-trim.directive";
 import { NgIf, NgSwitch, NgSwitchCase, NgFor, NgSwitchDefault } from "@angular/common";
 import { CustomSelectOption, CustomSelectComponent } from "../../../widget/custom-select/custom-select.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "create-measure-dialog",
@@ -42,6 +43,10 @@ import { CustomSelectOption, CustomSelectComponent } from "../../../widget/custo
 })
 
 export class CreateMeasureDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: CreateMeasureDialogModel;
    @Input() field: string;
    @Input() name: string;

@@ -27,6 +27,7 @@ import { FormulaEditorDialog } from "../../../widget/formula-editor/formula-edit
 import { InputTrimDirective } from "../../../widget/directive/input-trim.directive";
 import { NgIf } from "@angular/common";
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "create-calc-dialog",
@@ -44,6 +45,10 @@ import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.
     ],
 })
 export class CreateCalcDialog implements OnInit, OnDestroy {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() name: string;
    @Input() calcType: string;
    @Input() formulaType: string;

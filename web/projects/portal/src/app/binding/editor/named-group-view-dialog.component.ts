@@ -20,6 +20,7 @@ import { NamedGroupPane } from "./named-group-pane.component";
 import { GroupCondition } from "../data/named-group-info";
 import { BlockMouseDirective } from "../../widget/mouse-event/block-mouse.directive";
 import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 @Component({
     selector: "named-group-view",
@@ -32,6 +33,10 @@ import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.com
     ],
 })
 export class NamedGroupView {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @ViewChild("namedGroupPane", {static: true}) property: NamedGroupPane;
    @Input() oldGroups: GroupCondition[];
    @Input() ngValues: any[];
