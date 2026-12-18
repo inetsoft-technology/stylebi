@@ -30,6 +30,8 @@
  */
 
 import { DebugElement, getDebugNode } from "@angular/core";
+import { TestBed } from "@angular/core/testing";
+import { FixedDropdownService } from "../../../../widget/fixed-dropdown/fixed-dropdown.service";
 import { render } from "@testing-library/angular";
 import userEvent from "@testing-library/user-event";
 import { of } from "rxjs";
@@ -40,6 +42,7 @@ import { UIContextService } from "../../../../common/services/ui-context.service
 import { ModelService } from "../../../../widget/services/model.service";
 import { ChartEditorService } from "../../../services/chart/chart-editor.service";
 import { FixedDropdownComponent } from "../../../../widget/fixed-dropdown/fixed-dropdown.component";
+import { FixedDropdownDirective } from "../../../../widget/fixed-dropdown/fixed-dropdown.directive";
 import { FIELD_MC_PROVIDERS } from "./field-mc-test-helpers";
 import { ColorFieldMc } from "./color-field-mc.component";
 
@@ -180,5 +183,114 @@ describe("ColorFieldMc — Bug #83370 veil and flag reset", () => {
 
       expect(pane()).toBeTruthy();
       expect(pane()!.classList.contains(VEIL)).toBe(false);
+   });
+});
+
+// Bug #84598 (A14, A16, A17, R20, A21): the Color tile's card is anchored under the tile in the
+// modern look; Classic keeps the mouse placement
+describe("ColorFieldMc — Bug #84598 anchoring", () => {
+   afterEach(() => {
+      document.body.classList.remove("viz-shell");
+      document.querySelectorAll("fixed-dropdown").forEach(e => e.remove());
+   });
+
+   function tile(): HTMLElement {
+      return document.querySelector(".field-icon") as HTMLElement;
+   }
+
+   function tileDirective(): FixedDropdownDirective {
+      return (getDebugNode(tile()) as DebugElement).injector.get(FixedDropdownDirective);
+   }
+
+   it("[A14, R20] should anchor the card under the tile in the modern look and keep zIndex, autoClose and closeOnEsc", async () => {
+      document.body.classList.add("viz-shell");
+      const { fixture } = await renderOpenColorPopup();
+      const directive = tileDirective();
+      expect(directive.dropdownPlacement).toBe("bottom");
+      expect(directive.dropdownOffset).toBe(4);
+      expect(directive.flip).toBe(true);
+      expect(directive.closeOnAncestorScroll).toBe(true);
+      expect(directive.anchorElement).toBeNull();
+      expect(directive.zIndex).toBe(10000);
+      expect(directive.autoClose).toBe(false);
+      expect(directive.closeOnEsc).toBe(true);
+
+      fixture.componentInstance.dialogOpened = true;
+      fixture.detectChanges();
+      expect(directive.closeOnEsc).toBe(false);
+   });
+
+   it("[A21] should keep the mouse placement in Classic", async () => {
+      await renderOpenColorPopup();
+      const directive = tileDirective();
+      expect(directive.dropdownPlacement).toBe("mouse");
+      expect(directive.dropdownOffset).toBe(0);
+      expect(directive.flip).toBe(false);
+      expect(directive.closeOnAncestorScroll).toBe(false);
+      expect(directive.zIndex).toBe(10000);
+      expect(directive.autoClose).toBe(false);
+   });
+
+   it("[A14] should ask for the tile's left edge and 4 px under its bottom, flipping above", async () => {
+      document.body.classList.add("viz-shell");
+      const { fixture } = await renderOpenColorPopup();
+      document.querySelectorAll("fixed-dropdown").forEach(e => e.remove());
+      const service = TestBed.inject(FixedDropdownService);
+      const open$ = vi.spyOn(service, "open");
+      const el = tile();
+      el.getBoundingClientRect = () => ({
+         left: 92, right: 124, top: 621.5, bottom: 653.5, width: 32, height: 32, x: 92, y: 621.5,
+         toJSON: () => ({})
+      });
+      // a second click would close the open card; the card above was removed without a close
+      tileDirective().close();
+      await userEvent.click(el);
+      await new Promise(resolve => setTimeout(resolve, 10));
+      fixture.detectChanges();
+
+      const options = open$.mock.calls[open$.mock.calls.length - 1][1];
+      expect(options.position).toEqual({ x: 92, y: 657.5 });
+      expect(options.flip).toBe(true);
+      expect(options.flipAnchorTop).toBe(621.5);
+      expect(options.flipGap).toBe(4);
+   });
+
+   it("[A17] should close on Esc and put the focus on the tile", async () => {
+      document.body.classList.add("viz-shell");
+      await renderOpenColorPopup();
+      expect(pane()).toBeTruthy();
+      await userEvent.keyboard("{Escape}");
+      await new Promise(resolve => setTimeout(resolve, 10));
+      expect(pane()).toBeNull();
+      expect(document.activeElement).toBe(tile());
+   });
+
+   it("[A17] should stay open on Esc while a colour dialog is open", async () => {
+      document.body.classList.add("viz-shell");
+      const { fixture } = await renderOpenColorPopup();
+      fixture.componentInstance.dialogOpened = true;
+      fixture.detectChanges();
+      await userEvent.keyboard("{Escape}");
+      await new Promise(resolve => setTimeout(resolve, 10));
+      expect(pane()).toBeTruthy();
+   });
+
+   it("[A16] should close when an element that holds the tile scrolls, not when the card scrolls", async () => {
+      document.body.classList.add("viz-shell");
+      const { container } = await renderOpenColorPopup();
+      pane()!.dispatchEvent(new Event("scroll"));
+      await new Promise(resolve => setTimeout(resolve, 10));
+      expect(pane()).toBeTruthy();
+
+      container.dispatchEvent(new Event("scroll"));
+      await new Promise(resolve => setTimeout(resolve, 10));
+      expect(pane()).toBeNull();
+   });
+
+   it("[A21] should stay open when an element that holds the tile scrolls in Classic", async () => {
+      const { container } = await renderOpenColorPopup();
+      container.dispatchEvent(new Event("scroll"));
+      await new Promise(resolve => setTimeout(resolve, 10));
+      expect(pane()).toBeTruthy();
    });
 });

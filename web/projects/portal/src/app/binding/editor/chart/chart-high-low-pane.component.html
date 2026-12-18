@@ -167,7 +167,7 @@
           <option value="follows" [selected]="bindingModel.baselineFollowsBar">_#(Gantt Baseline Follows Bar)</option>
         </select>
         @if (!bindingModel.baselineFollowsBar) {
-          <cp-color-picker class="ms-1 baseline-color" [color]="bindingModel.baselineColor || defaultBaselineColor"
+          <cp-color-picker class="ms-1 baseline-color" [color]="bindingModel.baselineColor || defaultBaselineColor" [framed]="vizShell"
             (colorChanged)="setBaselineColor($event)"></cp-color-picker>
           <button type="button" class="btn btn-sm btn-link baseline-reset"
             [disabled]="!bindingModel.baselineColor"

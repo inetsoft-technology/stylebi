@@ -154,6 +154,45 @@
     width: 32px;
     height: 24px;
   }
+
+  // Bug #84598, marks on the cells. The current colour (class color-picker-selected, the same
+  // test as before) is a 2 px inset ring in the text colour with a 1 px inset halo in the card
+  // fill, so it stays distinct from a neighbour of a similar colour; the border width is 0 so no
+  // band of the swatch colour lies outside the ring, and the cell stays 32 x 24 px.
+  .color-picker-swatch.color-picker-selected:not(.current-color-swatch) {
+    box-shadow: inset 0 0 0 2px var(--inet-text-color), inset 0 0 0 3px var(--inet-dropdown-bg-color);
+    // !important: the palette rules (.color-picker-palette__swatch, bd-selected) and the border-0
+    // utility of the other cells set the cell's border; the forced-colors rule below must still win.
+    border-width: 0 !important;
+  }
+
+  // keyboard focus only (no outline after a mouse click)
+  .color-picker-swatch:not(.current-color-swatch):focus-visible {
+    // !important: the @inetsoft-technology/ai-assistant bundle (loaded globally) injects an unscoped
+    // `button:focus, button:focus-visible { outline: none !important }` into <head>, which only an
+    // !important rule beats (see scss/_themeable.scss, the navbar focus rule)
+    outline: 2px solid var(--inet-focus-ring-color) !important;
+    outline-offset: 1px;
+  }
+
+  @media (forced-colors: active) {
+    .color-picker-swatch:not(.current-color-swatch) {
+      // keep each cell's own colour; the system colours would paint every cell the same
+      forced-color-adjust: none;
+      box-sizing: border-box;
+    }
+
+    // the ring cannot rely on box-shadow (not drawn in forced colors): a 3 px double border
+    .color-picker-swatch.color-picker-selected:not(.current-color-swatch) {
+      box-shadow: none;
+      border: 3px double CanvasText !important; // !important: beats the border-width: 0 !important above
+    }
+
+    .color-picker-swatch:not(.current-color-swatch):focus-visible {
+      outline: 2px solid Highlight !important; // !important: same ai-assistant outline reset as above
+      outline-offset: 1px;
+    }
+  }
 }
 
 // Bug #84086, the Format panel's color popups, modern look only (set with framed by the panel's

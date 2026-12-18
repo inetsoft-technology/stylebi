@@ -23,6 +23,8 @@
       <!--color cells-->
       <div [fixedDropdown]="dropdownMenu" [autoClose]="false" [zIndex]="10000"
         [closeOnEsc]="!dialogOpened"
+        [dropdownPlacement]="vizShell ? 'bottom' : 'mouse'" [dropdownOffset]="vizShell ? 4 : 0"
+        [flip]="vizShell" [closeOnAncestorScroll]="vizShell"
         class="field-icon" [class.hover-bg-neutral]="vizShell" [class.hover-bg-secondary]="!vizShell" (openChange)="openChanged($event)"
         [class.field-icon--open]="vizShell && dropdownOpen"
         [attr.tabindex]="vizShell ? (tileEnabled ? 0 : -1) : null"
