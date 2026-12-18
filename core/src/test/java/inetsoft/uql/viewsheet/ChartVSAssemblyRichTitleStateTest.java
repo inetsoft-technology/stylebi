@@ -237,4 +237,3 @@ class ChartVSAssemblyRichTitleStateTest {
       """;
    private static final String PLAIN_TAIL = "</assembly>";
 }
-

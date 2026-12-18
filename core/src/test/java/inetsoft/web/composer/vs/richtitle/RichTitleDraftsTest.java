@@ -122,7 +122,7 @@ class RichTitleDraftsTest {
    }
 
    @Test
-   void aSlice2DraftConvertsAsBefore() throws Exception {
+   void aDraftWithoutShapeDriverOrBackgroundConverts() throws Exception {
       ObjectMapper mapper = new ObjectMapper();
       RichTitle pattern = RichTitleFixtures.pattern("A");
       JsonNode tree = mapper.valueToTree(RichTitleDrafts.fromRichTitle(pattern));
@@ -252,7 +252,7 @@ class RichTitleDraftsTest {
    }
 
    @Test
-   void aSlice3DraftConvertsAsBefore() throws Exception {
+   void aDraftWithoutRuleKeysConverts() throws Exception {
       for(String name : new String[] { "A", "B", "C", "D" }) {
          RichTitle pattern = RichTitleFixtures.pattern("gallery-s3.xml", name);
          JsonNode tree = MAPPER.valueToTree(RichTitleDrafts.fromRichTitle(pattern));
@@ -766,7 +766,7 @@ class RichTitleDraftsTest {
    }
 
    @Test
-   void aSlice4DraftConvertsAsBefore() throws Exception {
+   void aDraftWithoutWrapOrValueRunConverts() throws Exception {
       ObjectMapper mapper = new ObjectMapper();
       RichTitle pattern = RichTitleFixtures.pattern("gallery-s3.xml", "A");
       JsonNode tree = mapper.valueToTree(RichTitleDrafts.fromRichTitle(pattern));
@@ -802,6 +802,28 @@ class RichTitleDraftsTest {
       }
 
       assertEquals(explicit, without);
+   }
+
+   @Test
+   void spaceBeforeRoundTrips() throws Exception {
+      RichTitleDraft source = RichTitleDrafts.fromPlain("Weekly Active Base");
+      RichTitleDraft.Run text = run("r2", "Text");
+      text.setSpaceBefore(true);
+      source.getCells().get(0).getRuns().add(text);
+      RichTitle original = RichTitleDrafts.toRichTitle(source);
+      assertFalse(((TextRun) original.getRuns().get(0)).isSpaceBefore());
+      assertTrue(((TextRun) original.getRuns().get(1)).isSpaceBefore());
+
+      RichTitleDraft draft = RichTitleDrafts.fromRichTitle(original);
+      assertFalse(draft.getCells().get(0).getRuns().get(0).isSpaceBefore());
+      assertTrue(draft.getCells().get(0).getRuns().get(1).isSpaceBefore());
+
+      String json = MAPPER.writeValueAsString(draft);
+      RichTitle back = RichTitleDrafts.toRichTitle(MAPPER.readValue(json, RichTitleDraft.class));
+
+      assertTrue(json.contains("\"spaceBefore\":true"), json);
+      assertEquals(original, back);
+      assertTrue(((TextRun) back.getRuns().get(1)).isSpaceBefore());
    }
 
    @Test
@@ -898,7 +920,7 @@ class RichTitleDraftsTest {
    }
 
    @Test
-   void aSlice5DraftConvertsAsBefore() throws Exception {
+   void aDraftWithoutSpeechFootnoteOrTooltipConverts() throws Exception {
       List<RichTitle> titles = new ArrayList<>();
 
       for(String name : new String[] { "A", "B", "C", "D" }) {
@@ -930,7 +952,7 @@ class RichTitleDraftsTest {
             }
          }
 
-         // slice 5 gave back the title itself
+         // a draft without these keys gives back the title itself
          assertEquals(title, back);
          assertEquals(xml(RichTitleDrafts.toRichTitle(
             MAPPER.treeToValue(explicit, RichTitleDraft.class))), xml);

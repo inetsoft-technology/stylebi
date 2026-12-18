@@ -218,6 +218,28 @@ describe("RichTitleRunPane", () => {
       expect(select("rich-title-column").value).toBe("0");
    });
 
+   it("space before shows for a text run only and toggles spaceBefore", () => {
+      create();
+      const box: HTMLInputElement = comp.nativeElement.querySelector("#rich-title-space-before");
+      expect(box.checked).toBe(false);
+      box.checked = true;
+      box.dispatchEvent(new Event("change"));
+      expect(pane.run.spaceBefore).toBe(true);
+      expect(changed).toBe(1);
+      expect(box.title).toBe("_#(js:Puts one space between this run and the text run before it on the same line.)");
+      expect(box.labels[0].textContent.trim()).toBe("_#(js:Space before)");
+      comp.destroy();
+      create(d => {
+         d.cells[0].runs[0].type = "badge";
+      });
+      expect(comp.nativeElement.querySelector("#rich-title-space-before")).toBeNull();
+      comp.destroy();
+      create(d => {
+         d.cells[0].runs[0].type = "symbol";
+      });
+      expect(comp.nativeElement.querySelector("#rich-title-space-before")).toBeNull();
+   });
+
    it("start a new line toggles breakBefore", () => {
       create();
       const box: HTMLInputElement = comp.nativeElement.querySelector("#rich-title-break");
@@ -883,6 +905,43 @@ describe("RichTitleRunPane", () => {
       expect(document.activeElement)
          .toBe(comp.nativeElement.querySelector("#rich-title-value input"));
       comp.nativeElement.remove();
+   });
+
+   it("focusValue(true) selects the text of the value input", () => {
+      create();
+      document.body.appendChild(comp.nativeElement);
+      pane.focusValue(true);
+      const input: HTMLInputElement = comp.nativeElement.querySelector("#rich-title-value input");
+      expect(document.activeElement).toBe(input);
+      expect(input.selectionStart).toBe(0);
+      expect(input.selectionEnd).toBe(input.value.length);
+      expect(input.value.length).toBeGreaterThan(0);
+      comp.nativeElement.remove();
+   });
+
+   it("focusValue(true) keeps the text selected after the combo box writes its value", async() => {
+      badgeRun("DOWN");
+      document.body.appendChild(comp.nativeElement);
+      pane.run.type = "symbol";
+      comp.detectChanges();
+      const selected: string[] = [];
+      const spy = vi.spyOn(HTMLInputElement.prototype, "select")
+         .mockImplementation(function(this: HTMLInputElement) { selected.push(this.value); });
+      await new Promise<void>(resolve => setTimeout(() => {
+         const next = run("r9", "Text");
+         pane.cell.runs.push(next);
+         pane.run = next;
+         comp.detectChanges();
+         pane.focusValue(true);
+         resolve();
+      }));
+      await comp.whenStable();
+      await new Promise(resolve => setTimeout(resolve));
+      spy.mockRestore();
+      const input: HTMLInputElement = comp.nativeElement.querySelector("#rich-title-value input");
+      expect(input.value).toBe("Text");
+      expect(selected.length).toBeGreaterThan(0);
+      expect(selected[selected.length - 1]).toBe("Text");
    });
 
    it("focusValue focuses the value of a text run", () => {

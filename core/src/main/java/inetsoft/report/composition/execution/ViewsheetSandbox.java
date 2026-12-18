@@ -7264,16 +7264,31 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             List<DynamicValue> others = new ArrayList<>(values);
             others.removeIf(v -> titleValues.stream().anyMatch(t -> t == v));
             executeDynamicValues(assembly.getName(), others);
+            ScriptException titleFailure = null;
 
             for(DynamicValue titleValue : titleValues) {
                try {
                   executeDynamicValues(assembly.getName(), List.of(titleValue));
                }
                catch(ScriptException ex) {
-                  if(!skipExportDynamicValueError(assembly.getName(), ex)) {
+                  if(skipExportDynamicValueError(assembly.getName(), ex)) {
+                     continue;
+                  }
+
+                  // a stop or a failed table load still ends the title at once
+                  if(ScriptTimeoutGuard.isStop(ex) || TableLoadException.find(ex) != null) {
                      throw ex;
                   }
+
+                  // run the later values too, so that none keeps an earlier state's value
+                  if(titleFailure == null) {
+                     titleFailure = ex;
+                  }
                }
+            }
+
+            if(titleFailure != null) {
+               throw titleFailure;
             }
          }
          else {
@@ -7856,12 +7871,35 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       try {
          for(DynamicValue dval : values) {
             if(dval != null) {
-               executeDynamicValue(dval, name, supplier);
+               try {
+                  executeDynamicValue(dval, name, supplier);
+               }
+               catch(Exception ex) {
+                  // a supplier's value is the caller's fallback, keep it
+                  if(supplier == null) {
+                     clearRichTitleValue(name, dval);
+                  }
+
+                  throw ex;
+               }
             }
          }
       }
       finally {
          execDValues.set(null);
+      }
+   }
+
+   /**
+    * Clear a failed value of the chart's rich title, so its run draws as missing, not stale.
+    */
+   private void clearRichTitleValue(String name, DynamicValue dval) {
+      if(vs != null && vs.getAssembly(name) instanceof ChartVSAssembly chart) {
+         RichTitle rt = chart.getChartInfo().getRichTitle();
+
+         if(rt != null && rt.getDynamicValues().stream().anyMatch(v -> v == dval)) {
+            dval.setRValue(null);
+         }
       }
    }
 

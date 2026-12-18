@@ -22,7 +22,7 @@ import {
    addColumn, addRow, addRun, addText, canMoveRun, capMessage, convertRun, coveringCell,
    deleteColumn, deleteRow,
    deleteRun, draftFromPlain, insertSeriesDot, maxColSpan, maxRowSpan, moveRun, moveRunToColumn,
-   newRunId, RICH_TITLE_CAPS, rowEntries, runLabel, showsSeriesDot, spansFillColumn
+   newRunId, RICH_TITLE_CAPS, rowEntries, rowTargetColumn, runLabel, showsSeriesDot, spansFillColumn
 } from "./rich-title-draft-ops";
 
 function run(id: string, value: string): RichTitleRunDraft {
@@ -107,8 +107,62 @@ describe("rich title draft ops", () => {
       deleteRun(draft, at(draft, 1, 1), at(draft, 1, 1).runs[0]);
       const added = addText(draft, { row: 1 });
       expect(added).not.toBeNull();
-      expect(at(draft, 1, 0).runs.length).toBe(4);
-      expect(at(draft, 1, 0).runs[3]).toBe(added);
+      expect(at(draft, 1, 0).runs.length).toBe(3);
+      expect(at(draft, 1, 1).runs).toEqual([added]);
+   });
+
+   it("rowTargetColumn prefers an empty column over a filled one", () => {
+      const draft = fixture();
+      deleteRun(draft, at(draft, 1, 1), at(draft, 1, 1).runs[0]);
+      expect(rowTargetColumn(draft, 1)).toBe(1);
+      expect(rowTargetColumn(draft, 0)).toBe(0);
+   });
+
+   it("rowTargetColumn falls back to the first uncovered column when all are filled", () => {
+      const draft = fixture();
+      expect(rowTargetColumn(draft, 1)).toBe(0);
+      at(draft, 0, 0).rowSpan = 2;
+      expect(rowTargetColumn(draft, 1)).toBe(1);
+      at(draft, 0, 0).colSpan = 2;
+      expect(rowTargetColumn(draft, 1)).toBe(-1);
+   });
+
+   it("addRun with a row puts the run in the empty column", () => {
+      const draft = fixture();
+      deleteRun(draft, at(draft, 1, 1), at(draft, 1, 1).runs[0]);
+      const added = addRun(draft, { row: 1 }, "text");
+      expect(at(draft, 1, 1).runs).toEqual([added]);
+      expect(at(draft, 1, 0).runs.length).toBe(3);
+      expect(added.spaceBefore).toBeFalsy();
+   });
+
+   it("a new text run after a text run gets space before", () => {
+      const draft = fixture();
+      const c = at(draft, 0, 0);
+      const added = addRun(draft, { cell: c, run: c.runs[0] }, "text");
+      expect(added.spaceBefore).toBe(true);
+      const viaRow = addRun(draft, { row: 0 }, "text");
+      expect(viaRow.spaceBefore).toBe(true);
+      expect(at(draft, 0, 0).runs.length).toBe(3);
+   });
+
+   it("a new text run after a symbol or badge, or alone, gets no space before", () => {
+      const draft = fixture();
+      const c = at(draft, 0, 0);
+      c.runs[0].type = "symbol";
+      expect(addRun(draft, { cell: c, run: c.runs[0] }, "text").spaceBefore).toBeFalsy();
+      c.runs[0].type = "badge";
+      expect(addRun(draft, { cell: c, run: c.runs[0] }, "text").spaceBefore).toBeFalsy();
+      deleteRun(draft, at(draft, 1, 1), at(draft, 1, 1).runs[0]);
+      expect(addRun(draft, { row: 1 }, "text").spaceBefore).toBeFalsy();
+   });
+
+   it("a new symbol or badge never gets space before", () => {
+      const draft = fixture();
+      const c = at(draft, 0, 0);
+      expect(addRun(draft, { cell: c, run: c.runs[0] }, "symbol").spaceBefore).toBeFalsy();
+      expect(addRun(draft, { cell: c, run: c.runs[0] }, "badge").spaceBefore).toBeFalsy();
+      expect(addRun(draft, { row: 0 }, "badge").spaceBefore).toBeFalsy();
    });
 
    it("moves a run across a cell edge and keeps its id", () => {

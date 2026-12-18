@@ -66,8 +66,9 @@ Reason: the headline's size is what makes this pattern read as a KPI (N5's own r
 floor (a number at title size inside a sentence) cannot shrink, so for it the order makes no difference.
 
 **Q3. Symbols and badges are dropped whole, never half drawn** (option a).
-- When the cut empties a label and moves on to an earlier label, any symbol or badge between them goes with it: it led
-  the text that was cut.
+- When the cut empties a label and moves on to an earlier label, a direction or dot symbol before it goes with it: it
+  led the text that was cut. A badge or info symbol there stays while it fits and drops from the end before the
+  earlier label is cut (see the 2026-12-17 fix-wave design).
 - After the value runs it protects have shrunk (Q1, Q1b), the remaining symbols and badges drop from the end.
 - The last resort is clipping at the cell edge.
 
@@ -135,8 +136,9 @@ stretch before the first value. Working from the last zone to the first, while t
 
 1. **Cut the zone's labels from the end.** The zone's last label gets "…" after the longest prefix that fits (never
    after whitespace, as today). A label that cannot keep at least one character before "…" is removed and the cut
-   moves to the zone's previous label; a symbol or badge between those two labels is removed with it (Q3). One "…"
-   per line: it sits on the label being cut.
+   moves to the zone's previous label; a badge or info symbol before it stays while it fits, and a direction or dot
+   symbol goes with the label it leads, also when no label precedes it (Q3; see the 2026-12-17 fix-wave design).
+   One "…" per line: it sits on the label being cut.
 2. **Shrink the value run that starts the zone** (the value to its left), in whole pixels from its own size down to
    its floor (C2, C3), the largest size that fits winning.
 3. **Switch that value to compact** if it has a compact form (Q2), and take the largest size from its own size down

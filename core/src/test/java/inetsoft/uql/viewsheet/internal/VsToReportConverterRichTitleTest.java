@@ -66,7 +66,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * Feature #83691: the print layout draws a marked chart's rich title as a painter over an
+ * The print layout draws a marked chart's rich title as a painter over an
  * empty title text box.
  */
 @ExtendWith(SpringExtension.class)

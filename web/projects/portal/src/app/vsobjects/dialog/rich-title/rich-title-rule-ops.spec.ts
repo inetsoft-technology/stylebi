@@ -339,6 +339,14 @@ describe("rich title rule ops", () => {
          expect(tail.breakBefore).toBe(false);
       });
 
+      it("onlyTheFirstPieceKeepsSpaceBefore", () => {
+         const r = textRun("a" + UP + "b");
+         r.spaceBefore = true;
+         const cell = cellOf(r);
+         useDirectionSymbol(draftOf(cell), cell, r);
+         expect(cell.runs.map(x => !!x.spaceBefore)).toEqual([true, false, false]);
+      });
+
       it("aTextRunStartingWithATriangle", () => {
          const r = textRun(UP + " 12%");
          r.breakBefore = true;

@@ -68,7 +68,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * Feature #83691: the HTML, Excel and PowerPoint exports draw a modern-marked chart's rich
+ * The HTML, Excel and PowerPoint exports draw a modern-marked chart's rich
  * title as one picture over the title lane. Runs the real exporters, which need this module's
  * classes (Excel, PowerPoint) or batik to paint the chart (HTML).
  */

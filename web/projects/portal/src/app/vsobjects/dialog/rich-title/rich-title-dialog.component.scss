@@ -73,8 +73,20 @@
 }
 
 // no gutter: the row's negative margins would scroll the pane sideways
+// the style buttons drop under the size stepper when the pane is too narrow for both
 :host ::ng-deep .rich-title-detail font-pane .row {
   --bs-gutter-x: 0;
+  flex-wrap: wrap;
+  row-gap: var(--inet-space-2);
+
+  > .col {
+    width: auto;
+  }
+}
+
+// the editor's fixed width shrinks to the pane
+:host ::ng-deep .rich-title-detail formatting-pane .popup-editor__container {
+  max-width: 100%;
 }
 
 .rich-title-section-label {

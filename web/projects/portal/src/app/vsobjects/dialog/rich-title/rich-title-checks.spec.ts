@@ -206,9 +206,11 @@ describe("rich title checks", () => {
                            family: "Bar" }))
          .toBe(check + RED_UP + " _#(js:draw as empty boxes in exports: the server's font) Bar _#(js:can't draw them. The screen may still show them.)");
       expect(findingText({ kind: "SCRIPT", field: "VALUE", message: "boom" }))
-         .toBe("_#(js:This expression failed:) boom");
+         .toBe("_#(js:This expression failed:) boom"
+         + " _#(js:Until it's fixed, the chart shows \"Failed to generate graph\" in the viewer and the composer. Exports skip it.)");
       expect(findingText({ kind: "SCRIPT", field: "VALUE" }))
-         .toBe("_#(js:The expression failed.)");
+         .toBe("_#(js:The expression failed.)"
+         + " _#(js:Until it's fixed, the chart shows \"Failed to generate graph\" in the viewer and the composer. Exports skip it.)");
    });
 
    it("noteTexts", () => {

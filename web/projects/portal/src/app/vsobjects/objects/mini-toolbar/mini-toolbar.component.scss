@@ -156,6 +156,11 @@
   margin-left: auto;
 }
 
+// A pill wider than the host overflows to the right, so the auto margin resolves to 0
+:host-context(.viz-modern) .mini-toolbar--align-end .mini-toolbar-container {
+  margin-left: auto;
+}
+
 // Where the device can hover, the whole anchored pill is transparent at rest and revealed by strip
 // hover or keyboard focus (the assembly-hover reveal is in _moving-resize.scss). opacity, not
 // visibility: the kebab stays a tab stop, and focus reveals the pill. opacity is not escapable by a

@@ -98,8 +98,11 @@ final class RichTitleFit {
          if(i > 0) {
             Seg prev = line.runs.get(i - 1);
             boolean mark = seg.kind == RunKind.SYMBOL || seg.kind == RunKind.BADGE;
+            // a flagged join of two texts may break; line 2 starts with no gap
+            boolean spaced = seg.spaceBefore && prev.kind == RunKind.TEXT &&
+               seg.kind == RunKind.TEXT;
 
-            if((mark && prev.kind != RunKind.SYMBOL) || prev.kind == RunKind.BADGE) {
+            if((mark && prev.kind != RunKind.SYMBOL) || prev.kind == RunKind.BADGE || spaced) {
                list.add(new int[] { i, -1, -1 });
             }
          }
@@ -340,15 +343,30 @@ final class RichTitleFit {
             return true;
          }
 
-         // a symbol or badge between two labels preceded the label that goes
          int prev = lastLabel(zone, i);
-         int from = prev < 0 ? i : prev + 1;
+         line.runs.remove(zone.remove(i));
+         int from = prev + 1;
+         int at = i;
 
-         for(int j = i; j >= from; j--) {
-            line.runs.remove(zone.remove(j));
+         // a direction or dot symbol led the label that goes
+         while(at > from && leads(zone.get(at - 1))) {
+            line.runs.remove(zone.remove(--at));
          }
 
          line.update();
+
+         // kept marks drop from the end before an earlier label is cut
+         if(prev >= 0) {
+            while(at > from && line.width > avail) {
+               line.runs.remove(zone.remove(--at));
+
+               while(at > from && leads(zone.get(at - 1))) {
+                  line.runs.remove(zone.remove(--at));
+               }
+
+               line.update();
+            }
+         }
 
          if(line.width <= avail) {
             return true;
@@ -378,6 +396,11 @@ final class RichTitleFit {
       }
 
       return line.width <= avail;
+   }
+
+   // a direction or dot symbol belongs to the label after it; an info symbol to the one before
+   private static boolean leads(Seg seg) {
+      return seg.kind == RunKind.SYMBOL && seg.shape != SymbolShape.INFO;
    }
 
    // the index of the zone's last label before end, or -1

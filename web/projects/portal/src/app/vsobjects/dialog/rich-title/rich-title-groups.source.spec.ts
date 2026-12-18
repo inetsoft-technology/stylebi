@@ -98,6 +98,28 @@ describe("rich-title-groups.scss source guard", () => {
    });
 });
 
+describe("rich-title-groups.scss shell and wrapping guard", () => {
+   it("a long check box label wraps", () => {
+      expect(rule(scss, ".form-check-label {")).toMatch(/white-space:\s*normal;/);
+   });
+
+   it("only the classic shell spaces a floating-label row under a band", () => {
+      const classic = rule(scss, ":host-context(body:not(.viz-shell)) .rich-title-scope + .shell-form-row--field:has(> .form-floating)");
+      expect(classic).toMatch(/margin-top:\s*var\(--inet-space-5\);/);
+   });
+
+   it("only the modern shell styles a plain label above its box", () => {
+      const modern = rule(scss, ":host-context(body.viz-shell) .shell-form-row--field > label.form-label");
+      expect(scss).toContain(":host-context(body.viz-shell) .rich-title-kids > label.form-label");
+      expect(modern).toMatch(/display:\s*block;/);
+      expect(modern).toMatch(/margin:\s*0 0 4px;/);
+      expect(modern).toMatch(/font-size:\s*12px;/);
+      expect(modern).toMatch(/font-weight:\s*500;/);
+      expect(modern).toMatch(/line-height:\s*1\.4;/);
+      expect(modern).toMatch(/color:\s*var\(--inet-text-muted-color\);/);
+   });
+});
+
 describe("rich-title-run-pane.component.scss source guard", () => {
    const runScss = readFileSync(join(__dirname, "rich-title-run-pane.component.scss"), "utf-8");
 
@@ -105,5 +127,19 @@ describe("rich-title-run-pane.component.scss source guard", () => {
    it("Used by is pulled up by a field row's bottom margin", () => {
       expect(rule(runScss, ".shell-form-row--field + #rich-title-driver-users"))
          .toMatch(/margin-top:\s*calc\(var\(--inet-space-1\) - 1rem\);/);
+   });
+});
+
+describe("rich-title-cell-pane.component.scss source guard", () => {
+   const cellScss = readFileSync(join(__dirname, "rich-title-cell-pane.component.scss"), "utf-8");
+
+   it("the padding grid is one column below 800px", () => {
+      const media = rule(cellScss, "@media (max-width: 799.98px)");
+      expect(rule(media.slice(1), ".rich-title-padding-grid"))
+         .toMatch(/grid-template-columns:\s*max-content;/);
+   });
+
+   it("the cell pane keeps the gap above its band that the other panes have", () => {
+      expect(rule(cellScss, ".rich-title-cell-pane {")).toMatch(/margin-top:\s*0\.75rem;/);
    });
 });

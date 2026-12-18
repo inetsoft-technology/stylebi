@@ -95,7 +95,8 @@ public final class RichTitleText {
    }
 
    /**
-    * @return the text of a cell: its lines joined with a space, a line's runs as written.
+    * @return the text of a cell: its lines joined with a space, a line's runs as written
+    *         but for the space before a flagged text run.
     */
    public static String cellText(TitleCell cell, VSCompositeFormat titleFormat) {
       return cellText(cell.getRuns(), titleFormat, false, RunTranslator.NONE);
@@ -163,6 +164,7 @@ public final class RichTitleText {
 
          String word;
          boolean marker = true;
+         boolean spaced = false;
 
          if(run instanceof BadgeRun) {
             BadgeRun badge = (BadgeRun) run;
@@ -195,6 +197,7 @@ public final class RichTitleText {
             word = spoken ? RichTitleSpeech.spokenText((TextRun) run, titleFormat, tr) :
                runText((TextRun) run, titleFormat, tr);
             marker = false;
+            spaced = ((TextRun) run).isSpaceBefore();
          }
          else {
             continue;
@@ -204,7 +207,8 @@ public final class RichTitleText {
          setOff = setOff || marker;
 
          if(!word.isEmpty()) {
-            if(setOff && line.length() > 0 && !endsInSpace(line) &&
+            // a flagged text run is set off from the text before it on its line
+            if((setOff || spaced) && line.length() > 0 && !endsInSpace(line) &&
                !Character.isWhitespace(word.charAt(0)))
             {
                line.append(' ');

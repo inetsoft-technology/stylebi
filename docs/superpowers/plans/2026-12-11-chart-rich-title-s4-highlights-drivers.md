@@ -155,7 +155,7 @@ Task 1 (rule storage, C12 pin) → 2 (run settings, XML, variables) → 3 (match
       - `hideWhenEmpty`, polarity `HIGHER_WORSE` and `showStateWord`;
       - leading `AUTO` with leading driver `=vsLastQuarter`, and driver `=vsPlan`;
       - `RichTitleRuleFixtures.pair(HIGHER_WORSE)` as its group.
-      
+
       It round-trips equal. The run XML contains `hideWhenEmpty="true"`, `polarity="higherWorse"`, `stateWord="true"`, `<leadingDriver>` after `<driver>`, and `<HighlightGroup>` last.
     - `defaultsWriteNothingNew`: a slice 3 badge and text run with none of the new settings write the same XML as before (compare to `gallery-s3.xml` pattern A's runs after a round trip).
     - `anUnknownPolarityLoadsAsNone` (Review Focus 5).
@@ -197,7 +197,7 @@ Task 1 (rule storage, C12 pin) → 2 (run settings, XML, variables) → 3 (match
     - numeric (`XSchema.isNumericType`): a `Number` as a `Double`; a `String` read by `Double.parseDouble(trim())`;
     - date (`XSchema.isDateType`): a `java.util.Date` as is; a `String` parsed as that date type;
     - any other type: `Tool.toString(driver)`.
-    
+
     Anything that can't be read this way (a failed parse, NaN, ±Infinity, another kind) means the rule does not match.
   - **Evaluating.** Evaluate as `HighlightGroup.isMatched` does: `new ConditionGroup(0, copy, querySandbox)`, then `evaluate(value)`. A threshold expression that throws or gives null means the rule does not match (C11).
     - One way to see that: a private `ConditionGroup` subclass whose `execExpressionValues(AssetCondition, AssetQuerySandbox, DataRef, String)` override records the failure.

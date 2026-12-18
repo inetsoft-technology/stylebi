@@ -25,6 +25,7 @@ import inetsoft.uql.viewsheet.TextVSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.util.script.ScriptException;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
 import org.junit.jupiter.api.Tag;
@@ -38,6 +39,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.io.ByteArrayOutputStream;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -112,6 +114,30 @@ class AbstractVSExporterDynamicValueFailureTest {
    }
 
    @Test
+   void failingRichTitleRunIsSkippedInExport() throws Exception {
+      ViewsheetSandbox box = viewsheetResource.getRuntimeViewsheet().getViewsheetSandbox()
+         .orElseThrow();
+      // the sheet's bound chart, so that its data can be built
+      ChartVSAssemblyInfo info =
+         (ChartVSAssemblyInfo) box.getViewsheet().getAssembly("Chart1").getVSAssemblyInfo();
+      TextRun failing = new TextRun("r2", "=noSuchFunction123()");
+      info.setRichTitle(oneCell(new TextRun("r1", "Revenue"), failing));
+      box.resetDataMap("Chart1");
+      Object data;
+
+      try(ViewsheetSandbox.ExportScriptSkip skip = ViewsheetSandbox.skipScriptErrorsForExport()) {
+         data = assertDoesNotThrow(() -> box.getData("Chart1"),
+                                   "the failing run should be skipped in an export");
+      }
+
+      assertNotNull(data, "the chart is built");
+      assertNotNull(box.getExportSkippedScript(), "the skip should be recorded");
+      assertTrue(box.getExportSkippedScript().getMessage().contains("noSuchFunction123"));
+      assertNull(failing.getValue().getRValue());
+      assertEquals(TextRun.DEFAULT_NULL_TEXT, RichTitleText.runText(failing, null));
+   }
+
+   @Test
    void failingChartTitleStillFailsOutsideExport() throws Exception {
       ViewsheetSandbox box = openChart("=noSuchFunction123()");
       assertThrows(ScriptException.class, () -> box.getData("Chart82616"));
@@ -143,6 +169,16 @@ class AbstractVSExporterDynamicValueFailureTest {
       vs.addAssembly(chart);
       ((ChartVSAssemblyInfo) chart.getVSAssemblyInfo()).setTitleValue(title);
       return box;
+   }
+
+   private static RichTitle oneCell(TitleRun... runs) {
+      RichTitle title = new RichTitle();
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      TitleCell cell = new TitleCell(0, 0);
+      cell.getRuns().addAll(List.of(runs));
+      title.getCells().add(cell);
+      return title;
    }
 
    private static ChartVSAssemblyInfo chartInfo(ViewsheetSandbox box) {

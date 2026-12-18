@@ -473,6 +473,18 @@ public class RichTitleDraft implements Serializable {
       }
 
       /**
+       * @return true when one space sets the run off from a text run before it on its line;
+       * only a text run has it.
+       */
+      public boolean isSpaceBefore() {
+         return spaceBefore;
+      }
+
+      public void setSpaceBefore(boolean spaceBefore) {
+         this.spaceBefore = spaceBefore;
+      }
+
+      /**
        * @return an info symbol's tooltip design value, or null for none.
        */
       public String getTooltip() {
@@ -485,6 +497,7 @@ public class RichTitleDraft implements Serializable {
 
       private String type = "text";
       private boolean valueRun;
+      private boolean spaceBefore;
       private String id;
       private String value = "";
       private String nullText;

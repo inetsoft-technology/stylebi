@@ -30,3 +30,14 @@
 .rich-title-padding-caption {
   color: var(--bs-secondary-color);
 }
+
+// the half pane can't hold two steppers and the rail below this width
+@media (max-width: 799.98px) {
+  .rich-title-padding-grid {
+    grid-template-columns: max-content;
+  }
+}
+
+.rich-title-cell-pane {
+  margin-top: 0.75rem;
+}

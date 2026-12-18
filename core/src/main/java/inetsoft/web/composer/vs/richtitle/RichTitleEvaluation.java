@@ -39,7 +39,8 @@ public final class RichTitleEvaluation {
    /**
     * Runs each value in the scope of the assembly, then tests the title's rules against the
     * new values and tells its series runs whether their series are in the chart. A failing
-    * value keeps its old runtime value and does not stop the rest.
+    * value does not stop the rest; it keeps its old runtime value, unless it belongs to the
+    * chart's stored rich title, which the sandbox clears.
     * @param box the sandbox, or null to run nothing.
     * @param rt the rich title whose rules are tested, or null to only run the values.
     */

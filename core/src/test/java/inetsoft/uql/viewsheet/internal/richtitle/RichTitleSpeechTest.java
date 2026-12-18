@@ -96,6 +96,13 @@ class RichTitleSpeechTest {
    }
 
    @Test
+   void theSentenceHasTheSpace() {
+      TextRun text = new TextRun("b", "Text");
+      text.setSpaceBefore(true);
+      assertEquals("Weekly Active Base Text", one(new TextRun("a", "Weekly Active Base"), text));
+   }
+
+   @Test
    void theAuthorsAltTextKeepsItsSpaces() {
       RichTitle title = grid(1, 1);
       add(title, 0, 0, new TextRun("a", "Revenue"));
