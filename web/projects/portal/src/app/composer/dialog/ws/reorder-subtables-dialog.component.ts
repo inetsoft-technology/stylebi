@@ -28,6 +28,7 @@ import { LargeFormFieldComponent } from "../../../widget/large-form-field/large-
 import { FormsModule } from "@angular/forms";
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "reorder-subtables-dialog",
@@ -36,6 +37,10 @@ import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.
     imports: [ModalHeaderComponent, EnterSubmitDirective, FormsModule, LargeFormFieldComponent]
 })
 export class ReorderSubtablesDialogComponent implements OnChanges {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() tableNames: string[];
    @Output() onCommit: EventEmitter<string[]> = new EventEmitter<string[]>();
    @Output() onCancel: EventEmitter<string> = new EventEmitter<string>();

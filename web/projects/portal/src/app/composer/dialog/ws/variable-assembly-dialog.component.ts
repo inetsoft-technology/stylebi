@@ -53,6 +53,7 @@ import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.dir
 import { NgClass } from "@angular/common";
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
 import { CustomSelectOption, CustomSelectComponent } from "../../../widget/custom-select/custom-select.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 enum UserVariable {
    NONE = 0,
@@ -93,6 +94,10 @@ enum UserVariable {
     ConditionValueTypePipe, CustomSelectComponent]
 })
 export class VariableAssemblyDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() worksheet: Worksheet;
    @Input() tables: AbstractTableAssembly[];
    @Input() variableName: string;

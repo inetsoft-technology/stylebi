@@ -213,8 +213,13 @@
 }
 
 <div class="modal-footer">
-  <button class="btn btn-primary" type="button" (click)="saveChanges()" [disabled]="okDisabled()" #okButton>_#(OK)</button>
-  <button class="btn btn-default" type="button" data-dismiss="modal" (click)="cancelChanges()">_#(Cancel)</button>
+  @if (vizShell) {
+    <button class="btn btn-default" type="button" data-dismiss="modal" (click)="cancelChanges()">_#(Cancel)</button>
+    <button class="btn btn-primary" type="button" (click)="saveChanges()" [disabled]="okDisabled()" #okButton>_#(OK)</button>
+  } @else {
+    <button class="btn btn-primary" type="button" (click)="saveChanges()" [disabled]="okDisabled()" #okButton>_#(OK)</button>
+    <button class="btn btn-default" type="button" data-dismiss="modal" (click)="cancelChanges()">_#(Cancel)</button>
+  }
 </div>
 <ng-template #variableListDialog let-close="close" let-dismiss="dismiss">
   <variable-list-dialog (onCommit)="close($event)" (onCancel)="dismiss($event)"

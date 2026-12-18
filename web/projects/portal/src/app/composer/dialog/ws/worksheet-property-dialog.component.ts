@@ -24,6 +24,7 @@ import { WorksheetOptionPane } from "./worksheet-option-pane.component";
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
 
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "worksheet-property-dialog",
@@ -35,6 +36,10 @@ import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.
 ]
 })
 export class WorksheetPropertyDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() runtimeId: string;
    model: WorksheetPropertyDialogModel;
    private readonly controller: string = "../api/composer/ws/dialog/worksheet-property-dialog-model/";

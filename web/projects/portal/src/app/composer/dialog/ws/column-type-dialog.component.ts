@@ -25,6 +25,7 @@ import { ComboBox } from "../../../format/objects/combo-box.component";
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
 
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 interface FormatPair {
    format: string;
@@ -74,6 +75,10 @@ const numberFmts: FormatPair[] = [
     imports: [ModalHeaderComponent, EnterSubmitDirective, FormsModule, ReactiveFormsModule, ComboBox, CustomSelectComponent]
 })
 export class ColumnTypeDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() colInfo: ColumnInfo;
    @Input() formatAll: boolean = false;
    @Input() submitCallback: (_?: ColumnTypeDialogModel) => Promise<boolean> =

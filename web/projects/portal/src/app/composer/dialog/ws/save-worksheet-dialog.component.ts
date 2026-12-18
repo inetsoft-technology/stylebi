@@ -32,6 +32,7 @@ import { AssetRepositoryPane } from "./asset-repository-pane.component";
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
 
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 const SAVE_WORKSHEET_DIALOG_VALIDATION_URI = "../api/composer/ws/dialog/save-worksheet-dialog-model/";
 const CONFIRM_MESSAGE = {
@@ -47,6 +48,10 @@ const CONFIRM_MESSAGE = {
     imports: [ModalHeaderComponent, EnterSubmitDirective, NgbNav, NgbNavItem, NgbNavLink, NgbNavLinkBase, NgbNavContent, AssetRepositoryPane, WorksheetOptionPane, NgbNavOutlet]
 })
 export class SaveWorksheetDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() worksheet: Worksheet;
    @Input() socket: ViewsheetClientService;
    @Input() showReportRepository: boolean;

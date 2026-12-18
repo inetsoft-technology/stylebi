@@ -28,6 +28,7 @@ import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.dir
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
 
 import { NumberStepperComponent } from "../../../widget/number-stepper/number-stepper.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 const EMBEDDED_TABLE_DIALOG_URI = "../api/composer/ws/dialog/embedded-table-dialog-model/";
 
 @Component({
@@ -36,6 +37,10 @@ const EMBEDDED_TABLE_DIALOG_URI = "../api/composer/ws/dialog/embedded-table-dial
     imports: [ModalHeaderComponent, EnterSubmitDirective, FormsModule, ReactiveFormsModule, InputTrimDirective, NumberStepperComponent]
 })
 export class EmbeddedTableDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() worksheet: Worksheet;
    @Output() onCommit = new EventEmitter<EmbeddedTableDialogModel>();
    @Output() onCancel = new EventEmitter<string>();

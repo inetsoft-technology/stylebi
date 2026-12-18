@@ -29,6 +29,7 @@ import { LargeFormFieldComponent } from "../../../widget/large-form-field/large-
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
 
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "reorder-columns-dialog",
@@ -37,6 +38,10 @@ import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.
     imports: [ModalHeaderComponent, EnterSubmitDirective, LargeFormFieldComponent, CdkVirtualScrollViewport, CdkFixedSizeVirtualScroll, CdkVirtualForOf, TooltipDirective, VSLoadingDisplay]
 })
 export class ReorderColumnsDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() tableName: string;
    @Input() runtimeId: string;
    @Input() showColumnName: boolean;

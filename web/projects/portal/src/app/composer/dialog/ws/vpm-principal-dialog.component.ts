@@ -24,6 +24,7 @@ import { Worksheet } from "../../data/ws/worksheet";
 import { CustomSelectOption, CustomSelectComponent } from "../../../widget/custom-select/custom-select.component";
 
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 const WORKSHEET_VPM_PRINCIPAL_URI = "../api/composer/ws/dialog/vpm-principal-dialog/";
 
@@ -33,6 +34,10 @@ const WORKSHEET_VPM_PRINCIPAL_URI = "../api/composer/ws/dialog/vpm-principal-dia
     imports: [EnterSubmitDirective, FormsModule, ReactiveFormsModule, CustomSelectComponent]
 })
 export class VPMPrincipalDialogComponent implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() worksheet: Worksheet;
    @Output() onCommit = new EventEmitter<VPMPrincipalDialogModel>();
    @Output() onCancel = new EventEmitter<void>();

@@ -32,12 +32,17 @@ import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.dir
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
 
 import { NumberStepperComponent } from "../../../widget/number-stepper/number-stepper.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 @Component({
     selector: "table-property-dialog",
     templateUrl: "table-property-dialog.component.html",
     imports: [ModalHeaderComponent, EnterSubmitDirective, FormsModule, ReactiveFormsModule, InputTrimDirective, DefaultFocusDirective, NumberStepperComponent]
 })
 export class TablePropertyDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() worksheet: Worksheet;
    @Input() model: TablePropertyDialogModel;
    @Input() set table(table: AbstractTableAssembly) {

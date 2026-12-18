@@ -24,6 +24,7 @@ import { WorksheetTableOperator } from "../../data/ws/ws-table.operators";
 
 import { FormsModule } from "@angular/forms";
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "concatenate-tables-dialog",
@@ -31,6 +32,10 @@ import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.dir
     imports: [EnterSubmitDirective, FormsModule]
 })
 export class ConcatenateTablesDialog {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() tables: AbstractTableAssembly[];
    @Input() socket: ViewsheetClientService;
    @Output() onCommit: EventEmitter<any> = new EventEmitter<any>();
