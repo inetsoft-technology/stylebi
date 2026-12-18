@@ -43,7 +43,7 @@ export interface RichTitleBoxDraft {
    fill: boolean;
 }
 
-export type RichTitleRunType = "text" | "symbol" | "badge";
+export type RichTitleRunType = "text" | "symbol" | "badge" | "key";
 export type RichTitleShape = "UP" | "DOWN" | "AUTO" | "DOT" | "FLAT" | "INFO";
 
 export interface RichTitleTone {
@@ -171,6 +171,7 @@ export interface RichTitlePreviewModel {
    series?: RichTitleSeriesOption[];
    colorLegendShown?: boolean;
    legendOffer?: boolean;
+   keyEmpty?: boolean;
    spoken?: string | null;
    footnoteNote?: boolean;
    missingTitleFont?: string;

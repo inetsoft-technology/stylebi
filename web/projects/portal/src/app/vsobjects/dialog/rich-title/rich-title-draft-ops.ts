@@ -72,6 +72,10 @@ export function runLabel(run: RichTitleRunDraft, col: number): string {
       return `_#(js:Col) ${col + 1} · _#(js:Symbol) ${shapeLabel(run.shape)}`;
    }
 
+   if(run.type === "key") {
+      return `_#(js:Col) ${col + 1} · _#(js:Legend)`;
+   }
+
    const value = run.value == null ? "" : run.value;
    const v = value.length > 30 ? value.substring(0, 30) + "…" : value;
    const kind = run.type === "badge" ? "_#(js:Badge)" : "_#(js:Text)";
@@ -133,7 +137,12 @@ function createRun(draft: RichTitleDraft, type: RichTitleRunType): RichTitleRunD
       font: null, foreground: null, breakBefore: false
    };
 
-   if(type !== "text") {
+   // a key has only the fields every run has
+   if(type === "key") {
+      run.type = type;
+      run.value = "";
+   }
+   else if(type !== "text") {
       run.type = type;
       run.shape = type === "symbol" ? "AUTO" : null;
       run.driver = null;
@@ -290,6 +299,34 @@ export function addRun(draft: RichTitleDraft,
    const run = createRun(draft, type);
    cell.runs.splice(cell.runs.indexOf(after.run) + 1, 0, run);
    markSpaceBefore(cell, run);
+   return run;
+}
+
+export function hasKey(draft: RichTitleDraft): boolean {
+   return draft.cells.some(c => c.runs.some(r => r.type === "key"));
+}
+
+/** Adds the title's only key, on a new full-width bottom row when nothing is selected. */
+export function addKey(draft: RichTitleDraft,
+                       after: { cell: RichTitleCellDraft, run: RichTitleRunDraft } |
+                          { row: number } | null): RichTitleRunDraft | null
+{
+   if(hasKey(draft)) {
+      return null;
+   }
+
+   if(after) {
+      return addRun(draft, after, "key");
+   }
+
+   if(!addRow(draft)) {
+      return null;
+   }
+
+   const cell = createCell(draft, draft.rows.length - 1, 0);
+   cell.colSpan = Math.max(1, draft.columns.length);
+   const run = createRun(draft, "key");
+   cell.runs.push(run);
    return run;
 }
 

@@ -23,6 +23,7 @@ import inetsoft.graph.EGraph;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.WorksheetEngine;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.composition.graph.ChartKeyTable;
 import inetsoft.report.composition.graph.ChartSeriesTable;
 import inetsoft.report.composition.graph.GraphUtil;
 import inetsoft.report.composition.graph.VGraphPair;
@@ -214,8 +215,16 @@ public class RichTitleDialogService {
       RichTitleEvaluation.evaluate(box, assembly, rich.getDynamicValues(), rich, failures);
       RunTranslator tr = copy.getRunTranslator();
 
-      ChartSeriesTable table = seriesTable(box, objectId, info);
+      EGraph graph = plotGraph(box, objectId, info);
+      ChartSeriesTable table = ChartSeriesTable.of(graph, info.getVSChartInfo());
       copy.setSeriesColors(table);
+      KeyEntries keys = KeyEntries.NONE;
+
+      if(rich.hasKey()) {
+         keys = keyTable(graph, info);
+         copy.setKeyEntries(keys);
+      }
+
       ResolvedRichTitle resolved = copy.resolveRichTitle();
       Insets insets = copy.getRichTitleInsets();
       VSCompositeFormat titleFormat =
@@ -243,10 +252,11 @@ public class RichTitleDialogService {
       model.setSeries(seriesModels(table, entries));
       model.setColorLegendShown(legendShown);
       model.setLegendOffer(legendShown && isLegendOffer(info, rich, table, entries));
+      model.setKeyEmpty(rich.hasKey() && keys.entries().isEmpty());
       // the field's placeholder, so without the author's own sentence
       RichTitle generated = rich.clone();
       generated.setAltTextValue(null);
-      model.setSpoken(RichTitleSpeech.sentence(generated, titleFormat, tr));
+      model.setSpoken(RichTitleSpeech.sentence(generated, titleFormat, tr, keys));
       model.setFootnoteNote(rich.isInfoFootnote() && hasShownInfo(rich));
       return model;
    }
@@ -343,10 +353,10 @@ public class RichTitleDialogService {
    }
 
    /**
-    * @return the series of the chart's plot, built if needed; none when it can't be built.
+    * @return the graph of the chart's plot, built if needed; null when it can't be built.
     */
-   private static ChartSeriesTable seriesTable(ViewsheetSandbox box, String objectId,
-                                               ChartVSAssemblyInfo info)
+   private static EGraph plotGraph(ViewsheetSandbox box, String objectId,
+                                   ChartVSAssemblyInfo info)
    {
       VGraphPair pair = null;
 
@@ -363,8 +373,22 @@ public class RichTitleDialogService {
          }
       }
 
-      EGraph graph = pair == null || pair.isCancelled() ? null : pair.getEGraph();
-      return ChartSeriesTable.of(graph, info.getVSChartInfo());
+      return pair == null || pair.isCancelled() ? null : pair.getEGraph();
+   }
+
+   /**
+    * @return the colour legend's entries of the graph; none when they can't be read.
+    */
+   private static KeyEntries keyTable(EGraph graph, ChartVSAssemblyInfo info) {
+      try {
+         return ChartKeyTable.of(graph, VSChartChromeDefaults.legendItemGap(VizContext.of(info)));
+      }
+      // the key shows no entries, the preview still answers
+      catch(RuntimeException ex) {
+         LOG.warn("Rich title preview could not read the legend entries of {}",
+                  info.getAbsoluteName(), ex);
+         return KeyEntries.NONE;
+      }
    }
 
    /**
@@ -410,8 +434,9 @@ public class RichTitleDialogService {
    }
 
    /**
-    * @return true if some series is in a shown colour legend and a shown text run names each
-    *         such series; a symbol or a badge names none.
+    * @return true if a colour legend shows and the title has a key, or if some series is in a
+    *         shown colour legend and a shown text run names each such series; a symbol or a
+    *         badge names none.
     */
    static boolean isLegendOffer(ChartVSAssemblyInfo info, RichTitle rich,
                                 ChartSeriesTable table, List<ChartSeriesTable.Entry> entries)
@@ -421,6 +446,10 @@ public class RichTitleDialogService {
 
       if(cinfo == null || legends == null || legends.getLayout() == LegendsDescriptor.NO_LEGEND) {
          return false;
+      }
+
+      if(rich.hasKey() && isColorLegendShown(info)) {
+         return true;
       }
 
       Set<SeriesKey> named = new HashSet<>();

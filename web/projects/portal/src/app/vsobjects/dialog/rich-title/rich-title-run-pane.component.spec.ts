@@ -1264,6 +1264,71 @@ describe("RichTitleRunPane", () => {
       expect(comp.nativeElement.textContent).not.toContain("_#(js:Series)");
    });
 
+   function keyRun(): void {
+      create(d => d.cells[0].runs[0] = {
+         type: "key", id: "k1", value: "", nullText: null, format: null, font: null,
+         foreground: null, breakBefore: false
+      });
+   }
+
+   it("keyShowsFontColourAndPlacementOnly", () => {
+      keyRun();
+      expect(headings()).toEqual(["_#(js:Content)", "_#(js:Colour)", "_#(js:Place in title)"]);
+      expect(labels()).toEqual(["_#(js:Font)", "_#(js:Column)", "_#(js:Start a new line)"]);
+
+      for(const id of [
+         "rich-title-type", "rich-title-value", "rich-title-null-text", "rich-title-format-mode",
+         "rich-title-driver", "rich-title-driver-line", "rich-title-driver-users",
+         "rich-title-hide-empty", "rich-title-polarity", "rich-title-value-run",
+         "rich-title-space-before", "rich-title-shape", "rich-title-leading"
+      ])
+      {
+         expect(comp.nativeElement.querySelector("#" + id), id).toBeNull();
+      }
+
+      pane.series = [{
+         key: "f=Region;v=East", label: "East", color: "#aa0000", fixed: true, measure: false,
+         field: "Region", aggregate: null
+      }];
+      comp.detectChanges();
+      const field = comp.debugElement.query(By.directive(RichTitleColorField));
+      expect(field.componentInstance.series).toBeNull();
+      expect(comp.debugElement.query(By.directive(RichTitleBadgeColorField))).toBeNull();
+      expect(comp.nativeElement.textContent).not.toContain("_#(js:Series)");
+      choose("rich-title-font-mode", "custom");
+      expect(pane.run.font).not.toBeNull();
+      expect(comp.nativeElement.querySelector("font-pane")).not.toBeNull();
+      expect(changed).toBe(1);
+   });
+
+   it("a key's custom colour seeds its muted ink", () => {
+      keyRun();
+      look(true, "#cac4d0");
+      clickCustom();
+      expect(pane.run.foreground).toBe("#a8a5ad");
+   });
+
+   it("keyEmptyNoteShows", () => {
+      const note = "_#(js:This chart has no colour legend, so the key is empty.)";
+      keyRun();
+      expect(comp.nativeElement.textContent).not.toContain(note);
+      pane.keyEmpty = true;
+      comp.detectChanges();
+      expect(comp.nativeElement.textContent).toContain(note);
+      create();
+      pane.keyEmpty = true;
+      comp.detectChanges();
+      expect(comp.nativeElement.textContent).not.toContain(note);
+   });
+
+   it("focusValue focuses the font of a key, which shows no value", () => {
+      keyRun();
+      document.body.appendChild(comp.nativeElement);
+      pane.focusValue(true);
+      expect(document.activeElement).toBe(select("rich-title-font-mode"));
+      comp.nativeElement.remove();
+   });
+
    it("Add a dot inserts a bound dot before the run", () => {
       create(d => {
          const r = d.cells[0].runs[0];

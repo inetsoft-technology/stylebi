@@ -1017,6 +1017,44 @@ class RichTitleDialogServiceTest {
    }
 
    @Test
+   void aKeyPreviewsTheFreshLegendEntries() throws Exception {
+      List<RichTitleSeriesModel> series = preview(RichTitleDrafts.fromPlain("Sales")).getSeries();
+      assertTrue(series.size() > 1, "premise: a colour legend with several series");
+      RichTitlePreviewModel plain = preview(RichTitleDrafts.fromPlain("Sales"));
+      assertFalse(plain.isKeyEmpty());
+      assertFalse(plain.isLegendOffer(), "premise: no key and nothing named");
+
+      RichTitlePreviewModel model = preview(draftWith(runNode("key", "k1", "")));
+
+      assertFalse(model.isKeyEmpty());
+      assertTrue(model.isLegendOffer(), "a key with the colour legend shown");
+      List<ResolvedKeyEntry> drawn = resolvedRuns(model).stream()
+         .filter(r -> r.getEntries() != null).findFirst().orElseThrow().getEntries();
+      assertEquals(series.size(), drawn.size(), "the key draws every series");
+      String spoken = "Sales " + Catalog.getCatalog().getString("Legend") + ": " +
+         drawn.get(0).getLabel() + ", " + drawn.get(1).getLabel();
+      assertTrue(model.getSpoken().startsWith(spoken), model.getSpoken());
+   }
+
+   @Test
+   void aKeyWithoutAPlotIsEmpty() throws Exception {
+      RuntimeViewsheet rvs = spy(composer.getRuntimeViewsheet());
+      ViewsheetSandbox box = spy(box());
+      doThrow(new IllegalStateException("no plot")).when(box)
+         .getVGraphPair(eq(CHART), anyBoolean(), any());
+      doReturn(Optional.of(box)).when(rvs).getViewsheetSandbox();
+      ViewsheetService engine = mock(ViewsheetService.class);
+      when(engine.getViewsheet(id(), null)).thenReturn(rvs);
+
+      RichTitlePreviewModel model = new RichTitleDialogService(engine)
+         .preview(id(), CHART, request(draftWith(runNode("key", "k1", ""))), null);
+
+      verify(box).getVGraphPair(eq(CHART), anyBoolean(), any());
+      assertTrue(model.isKeyEmpty());
+      assertEquals("Sales", model.getSpoken());
+   }
+
+   @Test
    void thePreviewCarriesTheGeneratedSentenceEvenWithAltText() throws Exception {
       RichTitleDraft draft = draftWith(runNode("text", "r2", " up"));
 
