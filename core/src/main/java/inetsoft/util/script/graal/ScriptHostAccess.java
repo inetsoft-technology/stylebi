@@ -902,6 +902,24 @@ public final class ScriptHostAccess {
                                      str -> str != null && exactFloatString(str),
                                      str -> JavaClassProxy.toNumber(str).floatValue(),
                                      HostAccess.TargetMappingPrecedence.LOWEST)
+                  // Rhino parity: a font name string was converted to the java.awt.Font that
+                  // a setter declares, so chart scripts assign a font as
+                  // textSpec.font = 'Arial-BOLD-12' (name-style-size, as StyleFont.decode
+                  // reads it). GraalJS refuses it ("no applicable overload found ...
+                  // setFont ... Arial-PLAIN-12 (TruffleString)"), which stopped the script
+                  // at its first font and left out every form that followed it.
+                  .targetTypeMapping(String.class, java.awt.Font.class,
+                                     str -> str != null && !str.isEmpty(),
+                                     inetsoft.report.StyleFont::decode,
+                                     HostAccess.TargetMappingPrecedence.LOWEST)
+                  // Rhino parity: a number was read as the RGB value of the java.awt.Color
+                  // a setter declares, textSpec.color = 0xa0a0a0 or elem.setColor(0xff0000).
+                  // A whole number from 0 to 0xFFFFFF only, the alpha is not read from it.
+                  .targetTypeMapping(Number.class, java.awt.Color.class,
+                                     n -> n != null && n.doubleValue() == Math.floor(n.doubleValue())
+                                        && n.doubleValue() >= 0 && n.doubleValue() <= 0xFFFFFF,
+                                     n -> new java.awt.Color(n.intValue()),
+                                     HostAccess.TargetMappingPrecedence.LOWEST)
                   // #82139: a number or a string is deliberately NOT converted to a
                   // java.util.Date parameter; pass new Date(n) or a JS Date. GraalJS
                   // host instanceof shares the conversion path, so a Number -> Date

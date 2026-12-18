@@ -55,6 +55,34 @@ class GraalJavaScriptEngineGlobalsTest {
       return engine.exec(s, null, null);
    }
 
+   // chart scripts assign a font as a string, textSpec.font = 'Arial-BOLD-12'. The conversion was
+   // missing, the script stopped at the first font and no form after it was added to the graph.
+   @Test
+   void fontStringAssignedToATextSpec() throws Exception {
+      assertEquals(12.0, eval("var f = new LabelForm(); f.textSpec.font = 'Arial-PLAIN-12';"
+                              + " f.textSpec.getFont().getSize()"));
+      assertEquals(Boolean.TRUE, eval("var f = new LabelForm(); f.textSpec.font = 'Roboto-BOLD-14';"
+                                      + " f.textSpec.getFont().isBold()"));
+      assertEquals(14.0, eval("var f = new LabelForm(); f.textSpec.setFont('Roboto-BOLD-14');"
+                              + " f.textSpec.getFont().getSize()"));
+   }
+
+   @Test
+   void numberAssignedToAColor() throws Exception {
+      assertEquals((double) 0xa0a0a0, eval("var f = new LabelForm(); f.textSpec.color = 0xa0a0a0;"
+                                  + " f.textSpec.getColor().getRGB() & 0xFFFFFF"));
+   }
+
+   // the whole box script: a font string, then a rectangle form built from tuples
+   @Test
+   void fontStringThenRectForm() throws Exception {
+      assertEquals("object", eval(
+         "var l = new LabelForm(); l.textSpec.font = 'Arial-BOLD-12'; l.textSpec.color = 0xa0a0a0;"
+         + " var b = new RectForm(); b.setInPlot(false); b.setTopLeftTuple([1, 2.5]);"
+         + " b.setBottomRightTuple([2, 0]); b.setColor(java.awt.Color(0x000000));"
+         + " b.setLine(Chart.MEDIUM_LINE); typeof b"));
+   }
+
    @Test
    void isNullGlobal() throws Exception {
       assertEquals(Boolean.TRUE, eval("isNull(null)"));
