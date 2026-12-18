@@ -108,8 +108,8 @@ in 07 Chart4's mockup; in a start column both lines start at the left.
   its `swatchTop` includes the line's offset. `ResolvedRun` gains `moreTop` for "+N more". Both are left out of the
   JSON when 0, so a one-line legend serializes exactly as today.
 - `RichTitlePainter.drawKey` draws each label and "+N more" on its own line's baseline.
-- `vs-rich-title`'s `@case("key")` places labels at `run.top + entry.top` and "+N more" at `run.top + run.moreTop`,
-  one line tall.
+- `vs-rich-title`'s `@case("key")` places labels at `run.top + entry.top` and "+N more" at `run.top + run.moreTop`;
+  each label and "+N more" span ends at the legend's bottom.
 - A hugging cell box covers both lines, also when line 2 is blank, so the box doesn't change size with the data.
 
 ### 4.6 Text, speech, the "Hide legend" offer

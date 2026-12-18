@@ -544,6 +544,76 @@ class RichTitleKeyFitTest {
    }
 
    @Test
+   void p1LineTwoFitsAtEveryNarrowLane() {
+      // 91 + 79 and 85 + 81 at the floor; "+3 more" alone is 42
+      List<String[]> all = List.of(new String[] { "North America", "EU", "UK", "JP" },
+                                   new String[] { "Northeastern", "B", "C", "D" });
+
+      for(String[] labels : all) {
+         boolean entries = false;
+         boolean moreAlone = false;
+
+         for(int w = 30; w <= 90; w++) {
+            ResolvedRichTitle rt = wrapLegend(TitleColumn.Align.START, 0, squares(labels))
+               .layout(w);
+            ResolvedRun key = keyRun(rt);
+            String at = labels[0] + ", lane " + w;
+            assertEquals(2, key.getKeyLines(), at);
+
+            if(entriesOn(key, 16).isEmpty()) {
+               moreAlone |= key.getMore() != null;
+               continue;
+            }
+
+            entries = true;
+            int end = lineRight(rt, 0, 0, 16);
+            assertTrue(end <= w, at + ", line two ends at " + end);
+         }
+
+         assertTrue(entries && moreAlone, labels[0]);
+      }
+
+      ResolvedRun key = keyRun(wrapLegend(TitleColumn.Align.START, 0,
+                                          squares("North America", "EU", "UK", "JP")).layout(60));
+      assertEquals(List.of("North" + ELLIPSIS), labelsOn(key, 0));
+      assertEquals(List.of(), labelsOn(key, 16));
+      assertEquals("+3 more", key.getMore());
+      assertEquals(16, key.getMoreTop());
+      assertEquals(0, key.getMoreX());
+   }
+
+   @Test
+   void p1EndColumnLinesStayInTheLane() {
+      Title t = new Title();
+      t.col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      t.col(TitleColumn.Width.AUTO, TitleColumn.Align.END);
+      t.row();
+      t.text(t.cell(0, 0), "Revenue");
+      TitleCell legend = t.cell(0, 1);
+      legend.setMaxLines(2);
+      t.key(legend, squares("North America", "EU", "UK", "JP"));
+
+      for(int w = 60; w <= 105; w++) {
+         ResolvedRichTitle rt = t.layout(w);
+         ResolvedRun key = keyAt(rt, 0, 1);
+         String at = "lane " + w;
+         assertEquals(2, key.getKeyLines(), at);
+         String first = entriesOn(key, 0).get(0).getLabel();
+
+         // a first label at its one-character floor may still pass the lane
+         if(!(first.length() == 2 && first.endsWith(ELLIPSIS))) {
+            int end = lineRight(rt, 0, 1, 0);
+            assertTrue(end <= w, at + ", line one ends at " + end);
+         }
+
+         if(!entriesOn(key, 16).isEmpty()) {
+            int end = lineRight(rt, 0, 1, 16);
+            assertTrue(end <= w, at + ", line two ends at " + end);
+         }
+      }
+   }
+
+   @Test
    void aLaterEntryWiderThanALineGivesWay() {
       ResolvedRun key = keyRun(wrapLegend(TitleColumn.Align.START, 0,
                                           squares("EU", "North America", "UK")).layout(90));
@@ -944,6 +1014,21 @@ class RichTitleKeyFitTest {
       return entriesOn(key, top).stream()
          .mapToInt(e -> e.getTextX() + (int) Math.ceil(M.width(e.getLabel(), F12)))
          .max().orElse(0);
+   }
+
+   // where the cell's key line whose top is given ends in the lane, its "+N more" included
+   private static int lineRight(ResolvedRichTitle rt, int r, int c, int top) {
+      ResolvedCell cell = at(rt, r, c);
+      ResolvedLine line = cell.getLines().get(0);
+      ResolvedRun key = line.getRuns().get(0);
+      int end = lineEnd(key, top);
+      int moreTop = key.getMoreTop() == null ? 0 : key.getMoreTop();
+
+      if(key.getMore() != null && moreTop == top) {
+         end = Math.max(end, key.getMoreX() + (int) Math.ceil(M.width(key.getMore(), F12)));
+      }
+
+      return cell.getX() + line.getX() + key.getX() + end;
    }
 
    private static List<String> texts(ResolvedLine line) {

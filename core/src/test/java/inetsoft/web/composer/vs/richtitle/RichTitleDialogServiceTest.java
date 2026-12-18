@@ -1319,6 +1319,30 @@ class RichTitleDialogServiceTest {
       assertFalse(set.isLegendOffer());
    }
 
+   @Test
+   void aSetHeightThatCutsNothingKeepsTheOffer() throws Exception {
+      RichTitleDraft draft = legendRowDraft(true);
+      RichTitlePreviewRequest request = request(draft);
+      request.setWidth(1200);
+      request.setOpenedPlain(false);
+
+      RichTitlePreviewModel open = service.preview(id(), CHART, request, null);
+
+      assertTrue(open.isColorLegendShown(), "premise: the colour legend shows");
+      assertTrue(open.isLegendOffer());
+      assertTrue(RichTitleDialogService.keyTwoLines(open.getTitle()), "premise: two lines");
+
+      // exactly the height the content needs
+      int need = open.getTitle().getContentHeight() + inset();
+      request.setUserTitleHeight(true);
+      request.setTitleHeight(need);
+      RichTitlePreviewModel set = service.preview(id(), CHART, request, null);
+
+      assertEquals(need, set.getSetHeight(), "premise: the height is set");
+      assertFalse(set.isTooTall());
+      assertTrue(set.isLegendOffer());
+   }
+
    // the preview of a legend row under a text, in a height of 10
    private RichTitlePreviewModel tallPreview(boolean wrap, int width) throws Exception {
       RichTitlePreviewRequest request = request(legendRowDraft(wrap));

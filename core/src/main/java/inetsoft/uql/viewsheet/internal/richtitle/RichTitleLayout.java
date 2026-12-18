@@ -193,7 +193,6 @@ public final class RichTitleLayout {
 
       for(Item item : items) {
          place(item, grid, leadRows);
-         int avail = item.width - item.l - item.r;
 
          // a legend-only wrapping cell takes its two lines from its keys, not the text wrap
          if(item.keyWrap) {
@@ -201,6 +200,7 @@ public final class RichTitleLayout {
             continue;
          }
 
+         int avail = item.width - item.l - item.r;
          List<Line> unwrapped = wrap(rt, items, item, avail, m);
 
          // a wrapped line fitting would empty: the row never grows by a blank line
@@ -218,6 +218,7 @@ public final class RichTitleLayout {
       for(Item item : items) {
          int avail = item.width - item.l - item.r;
          int room = room(item, width, lead, leadRows);
+         item.room = room;
          int sumH = 0;
 
          for(Line line : item.lines) {
@@ -990,13 +991,15 @@ public final class RichTitleLayout {
 
       for(Line line : item.lines) {
          int lx = item.l;
+         // a two-line key aligns inside the room it was fitted to, short of the lane's end
+         int alignW = twoLineKey(line) ? Math.min(innerW, item.room) : innerW;
 
-         if(line.width <= innerW) {
+         if(line.width <= alignW) {
             if(align == TitleColumn.Align.CENTER) {
-               lx = item.l + (innerW - line.width) / 2;
+               lx = item.l + (alignW - line.width) / 2;
             }
             else if(align == TitleColumn.Align.END) {
-               lx = item.l + innerW - line.width;
+               lx = item.l + alignW - line.width;
             }
          }
 
@@ -1049,6 +1052,10 @@ public final class RichTitleLayout {
       }
 
       return cell;
+   }
+
+   private static boolean twoLineKey(Line line) {
+      return line.runs.stream().anyMatch(seg -> seg.key != null && seg.key.lines() == 2);
    }
 
    // symbol and badge sizes of one font
@@ -1340,5 +1347,7 @@ public final class RichTitleLayout {
       int y;
       int width;
       int height;
+      // the inner width short of the lane's end, which its keys were cut to
+      int room;
    }
 }

@@ -194,9 +194,20 @@ final class KeyLayout {
 
    /**
     * Cuts the first label to fit the room, keeping at least one character before the ellipsis.
-    * Only a key at its floor cuts, and a cut never widens it.
+    * Only a key at its floor cuts, and a cut never widens it. On two lines, line two first
+    * takes again the entries that fit the room.
     */
    void cut(int room) {
+      if(lines == 2) {
+         int b = entries.size();
+
+         while(b > split && lineTwo(split, b) > room) {
+            b--;
+         }
+
+         shown = b;
+      }
+
       int own = lines == 1 ? width() : lineOneWidth();
 
       if((lines == 1 ? shown : split) != 1 || own <= room) {

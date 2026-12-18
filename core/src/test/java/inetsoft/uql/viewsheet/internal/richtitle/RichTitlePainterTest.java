@@ -389,6 +389,7 @@ class RichTitlePainterTest {
       int moreX = cell.getX() + cell.getLines().get(0).getX() + run.getX() + run.getMoreX();
       assertTrue(dark(img, moreX, runTop + run.getMoreTop(), 8, lineH));
       assertFalse(dark(img, moreX, runTop, 8, run.getMoreTop()));
+      assertEquals(run.getEntries().size(), log.size());
 
       for(int i = 0; i < log.size(); i++) {
          ResolvedKeyEntry e = run.getEntries().get(i);
