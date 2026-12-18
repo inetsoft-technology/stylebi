@@ -692,7 +692,7 @@ class ChartKeyTableTest {
       return graph;
    }
 
-   private static EGraph bar(boolean colorShown) {
+   static EGraph bar(boolean colorShown) {
       return bar(colorShown, null, false);
    }
 
@@ -759,7 +759,7 @@ class ChartKeyTableTest {
 
 
    // Total as a bar coloured by Region, Profit as a line coloured by Tier
-   private static EGraph multiStyle() {
+   static EGraph multiStyle() {
       return multiStyle(null, false);
    }
 
@@ -788,7 +788,7 @@ class ChartKeyTableTest {
       return generate(cinfo, mark, new ChartDescriptor(), ROWS);
    }
 
-   private static EGraph chart(int type, Object[][] rows, Consumer<VSChartInfo> bind,
+   static EGraph chart(int type, Object[][] rows, Consumer<VSChartInfo> bind,
                                Consumer<ChartDescriptor> describe)
    {
       return chart(type, null, rows, bind, describe);
@@ -810,7 +810,7 @@ class ChartKeyTableTest {
       return generate(cinfo, mark, desc, rows);
    }
 
-   private static EGraph generate(VSChartInfo cinfo, VizMark mark, ChartDescriptor desc,
+   static EGraph generate(VSChartInfo cinfo, VizMark mark, ChartDescriptor desc,
                                   Object[][] rows)
    {
       ChartVSAssemblyInfo assemblyInfo = new ChartVSAssemblyInfo();
@@ -826,25 +826,25 @@ class ChartKeyTableTest {
       return graph;
    }
 
-   private static VSAestheticRef color(String field) {
+   static VSAestheticRef color(String field) {
       return aesthetic(field, new CategoricalColorFrameWrapper());
    }
 
-   private static VSAestheticRef aesthetic(String field, VisualFrameWrapper wrapper) {
+   static VSAestheticRef aesthetic(String field, VisualFrameWrapper wrapper) {
       VSAestheticRef ref = new VSAestheticRef();
       ref.setALLDataRef(new VSChartDimensionRef(new BaseField(field)));
       ref.setVisualFrameWrapper(wrapper);
       return ref;
    }
 
-   private static VSAestheticRef measureAesthetic(String field, VisualFrameWrapper wrapper) {
+   static VSAestheticRef measureAesthetic(String field, VisualFrameWrapper wrapper) {
       VSAestheticRef ref = new VSAestheticRef();
       ref.setALLDataRef(measure(field));
       ref.setVisualFrameWrapper(wrapper);
       return ref;
    }
 
-   private static VSChartAggregateRef measure(String field) {
+   static VSChartAggregateRef measure(String field) {
       VSChartAggregateRef ref = new VSChartAggregateRef();
       ref.setDataRef(new BaseField(field));
       return ref;
@@ -881,6 +881,6 @@ class ChartKeyTableTest {
    }
 
    private static final String[] TIERS = { "Gold", "Silver", "Bronze" };
-   private static final Object[][] ROWS = rows(List.of("A", "B", "C"));
-   private static final Object[][] FOUR = rows(List.of("East", "North", "South", "West"));
+   static final Object[][] ROWS = rows(List.of("A", "B", "C"));
+   static final Object[][] FOUR = rows(List.of("East", "North", "South", "West"));
 }
