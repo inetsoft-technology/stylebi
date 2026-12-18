@@ -90,6 +90,7 @@ public class OpenWorksheetController extends WorksheetController {
          // exception if try to restore the auto-saved file.
          .autoSaveFileExists(autoSaveFileExists && !notUndoable.get())
          .forbiddenSourcesMessage(msg)
+         .openElsewhere(SheetBaseline.isOpenElsewhere(getWorksheetEngine(), entry, principal))
          .build();
    }
 

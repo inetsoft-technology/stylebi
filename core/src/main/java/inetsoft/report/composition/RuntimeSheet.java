@@ -257,6 +257,17 @@ public abstract class RuntimeSheet {
    }
 
    /**
+    * Check if a heartbeat was received within the specified time. An open composer tab sends
+    * one every 25 seconds, so a runtime sheet that has been quiet for longer was most likely
+    * abandoned by a reload or a closed tab and is only waiting to time out.
+    *
+    * @param within the window, in milliseconds.
+    */
+   public boolean isBeating(long within) {
+      return System.currentTimeMillis() - heartbeat <= within;
+   }
+
+   /**
     * Get last accessed time.
     */
    public long getLastAccessed() {

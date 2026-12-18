@@ -21,6 +21,7 @@
  * the choice for the composer to act on.
  */
 import { vi } from "vitest";
+import { of } from "rxjs";
 import { makeMocks, renderComponent } from "./viewsheet-pane.component.test-helpers";
 import { ComponentTool } from "../../../../common/util/component-tool";
 
@@ -62,5 +63,32 @@ describe("VSPane — processSheetModifiedCommand", () => {
 
       expect(comp.vs.saving).toBe(false);
       expect(emitted).toEqual([]);
+   });
+});
+
+describe("VSPane — open in another window", () => {
+   async function open(openElsewhere: boolean) {
+      const spy = vi.spyOn(ComponentTool, "showMessageDialog").mockReturnValue(Promise.resolve("ok"));
+      const mocks = makeMocks();
+      const { comp } = await renderComponent(mocks);
+      mocks.modelService.sendModel.mockReturnValue(
+         of({ body: { autoSaveFileExists: false, forbiddenSourcesMessage: "", openElsewhere } }));
+      comp.openExistingViewsheet(<any> { entryId: "e1", runtimeViewsheetId: null });
+      await new Promise(resolve => setTimeout(resolve));
+      return { mocks, spy };
+   }
+
+   it("should warn, then still open, when the sheet is open elsewhere", async () => {
+      const { mocks, spy } = await open(true);
+
+      expect(spy.mock.calls[0][2]).toBe("_#(js:composer.sheetOpenElsewhere)");
+      expect(mocks.vsClient.sendEvent).toHaveBeenCalledWith("/events/open", expect.anything());
+   });
+
+   it("should not warn otherwise", async () => {
+      const { mocks, spy } = await open(false);
+
+      expect(spy).not.toHaveBeenCalled();
+      expect(mocks.vsClient.sendEvent).toHaveBeenCalledWith("/events/open", expect.anything());
    });
 });
