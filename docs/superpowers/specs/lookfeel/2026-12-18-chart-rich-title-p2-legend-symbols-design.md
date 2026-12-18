@@ -106,8 +106,10 @@ group is left out (as for a chart with no colour legend).
 
 - Both OK paths (`ComposerObjectService.changeRichTitle` and `ChartPropertyDialogService.applyRichTitle`) apply the
   edits only when the title being applied has a legend run, before the plot is cleared, next to `hideColorLegends`.
-- Each edited value is written to every legend from §4.1, on the design descriptor and on the runtime descriptor when
-  there is one (as `hideColorLegends` does). Symbol Size through `setSymbolSize` (clamped 6-50). Shape through #84612's
+- Each edited value is written to every legend from §4.1 and to every colour legend "Hide legend" acts on
+  (`GraphUtil.getLegendDescriptors(..., COLOR_LEGEND)`), so a colour legend merged into a shape, line or texture legend
+  takes the value too (Q3). It goes on the design descriptor and on the runtime descriptor when there is one (as
+  `hideColorLegends` does). The fields show the stored (design) value, as Legend Properties does. Symbol Size through `setSymbolSize` (clamped 6-50). Shape through #84612's
   mapping: Square and Rounded go to legends that offer Shape; Dot goes to legends that offer Dot, and the others keep
   their value.
 - A value not edited is not written. No edit: no descriptor changes.

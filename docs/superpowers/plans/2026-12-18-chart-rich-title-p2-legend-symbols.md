@@ -34,6 +34,13 @@ builds on `2026-12-17-chart-rich-title-p2-legend-key-design.md`).
   strip ANSI and read `Test Files` / `Tests`. Never the full TL suite. `npx ng lint portal` must show 0 errors.
 - Known local failures that are not ours: `LegendAlignmentTest.centreLeavesEqualGapsWhenTheRowCannotCentreOnThePlot`,
   2 in `GanttSummaryRenderTest`.
+- **Locked assertions.** Never change, delete or weaken an assertion in a test this plan names (each task's test list
+  and the Review Focus). If one looks wrong, stop and report it with evidence; the controller rules on it.
+- **Files shared with sibling branches.** Before editing `ColorLegendItem.java` or `ChartKeyTableTest.java`
+  (#84612), `RichTitleDialogService.java`, `RichTitlePreviewModel.java`, `RichTitleDialogServiceTest.java` or
+  `rich-title-dialog.component.ts` (#84613), `rich-title-draft.ts` (#84611, #84613) or `srinter.properties` (all
+  three), read the sibling's committed change:
+  `git -C <wt> diff origin/epic-74519...feature-<id> -- <path>`. Don't add a second version of something it added.
 
 ## Review Focus
 
@@ -41,9 +48,10 @@ builds on `2026-12-17-chart-rich-title-p2-legend-key-design.md`).
    legend descriptor as it was (Task 4: `okWithoutLegendEditsWritesNoLegend`).
 2. **The legend run removed, or the title converted to plain, after an edit.** The edit is not written (Task 4:
    `editsAreIgnoredWithoutALegendRun`, `toPlainIgnoresLegendEdits`).
-3. **A typed size out of range or empty** (0, 5, 51, blank). The stepper shows Legend Properties' range warning and no
-   edit is emitted; the server still clamps (Task 6: `anOutOfRangeSizeWarnsAndIsNotSent`; Task 2:
-   `applyClampsTheSize`).
+3. **A typed size out of range, blank or a fraction.** `number-stepper` clamps on blur (3 -> 6, 99 -> 50) and reverts a
+   blank; the pane rounds a fraction (12.5 -> 13); a held value outside 6..50 (a stored 60) shows Legend Properties'
+   range warning; the server still clamps (Task 6: `aTypedSizeIsClampedRoundedAndSent`, `aStoredSizeOutOfRangeWarns`;
+   Task 2: `applyClampsTheSize`).
 4. **Opened from Chart Properties.** Reopening the Rich Title dialog in the same Chart Properties session shows the
    pending size; Chart Properties' Cancel writes nothing because nothing is applied before its OK (Task 5:
    `pendingLegendEditsReachTheLauncherAgain`).
@@ -150,14 +158,18 @@ void withoutOverridesTheTableIsAsBefore() {
     `GraphUtil.getLegendDescriptor(cinfo, legends, ref.field, ref.targets, ref.type, ref.node)` per ref, nulls skipped,
     de-duplicated by identity, in ref order.
   - `static RichTitleLegendSymbolsModel model(ChartVSAssemblyInfo info, List<ChartKeyLegends.Source> sources)`: the
-    distinct refs that resolve against the drawing descriptor (runtime if present, else design); null when none; the
-    first resolved descriptor's `getSymbolSize()`.
+    distinct refs that resolve against the design (stored) descriptor, as Legend Properties reads it; null when none;
+    the first resolved descriptor's `getSymbolSize()` (first in key order).
+  - `static List<LegendDescriptor> targets(VSChartInfo cinfo, LegendsDescriptor legends, List<RichTitleLegendRef> refs)`:
+    `descriptors(...)` followed by `GraphUtil.getLegendDescriptors(cinfo, legends, ChartArea.COLOR_LEGEND)` (owner Q3:
+    the colour legends and a legend colour is merged into; this also covers a network's node and edge colour legends),
+    de-duplicated by identity.
   - `static Map<VisualFrame, LegendSpec> previewSpecs(List<ChartKeyLegends.Source> sources, RichTitleLegendSymbolEdits edits)`:
     an `IdentityHashMap`; for each source whose ref is in `edits.legends`, a clone of its frame's spec with each edited
     value set; empty for null or empty edits.
   - `static void apply(ChartVSAssemblyInfo info, RichTitleLegendSymbolEdits edits)`: no-op for null or empty edits or a
-    null `VSChartInfo`; otherwise each edited value to every descriptor from `descriptors(...)` of the design
-    descriptor, then of the runtime descriptor when there is one.
+    null `VSChartInfo`; otherwise each edited value to every descriptor from `targets(...)` of the design
+    descriptor, then of the runtime descriptor when there is one. Nothing else on a descriptor changes.
 
 - [ ] **Step 1: Write the failing tests.**
   `ChartKeyLegendsTest` (graphs built as in `ChartKeyTableTest`):
@@ -173,6 +185,15 @@ void withoutOverridesTheTableIsAsBefore() {
     descriptor), `aNetworksNodeColourLegendResolves`, `anUnknownRefIsSkipped`, `twoRefsOfOneDescriptorGiveItOnce`.
   - `theModelShowsTheFirstLegendsStoredSize`: descriptor size 15 → `model(...).getSymbolSize() == 15`; no resolving
     source → `null`.
+  - `theFirstLegendIsTheKeysFirst`: multi-style, measure A's colour legend 10 and B's 20, A first in the key → 10.
+  - `theModelReadsTheStoredValueNotTheRuntimeOne`: design 12, runtime descriptor 20 → 12.
+  - `applyWritesTheColourLegendUnderAMergedShape`: colour and shape on one field, 15 → the shape descriptor and the
+    colour descriptor both 15.
+  - `applyWritesANetworksNodeAndEdgeColourLegends`: node and edge colour on one field → both 15.
+  - `applyLeavesOtherLegends`: a size legend and a shape legend on another field keep their sizes.
+  - `applyChangesOnlyTheSize`: a clone of the colour descriptor with `setSymbolSize(15)` `equals` the written one; the
+    `LegendsDescriptor` `equals` its clone; `isVisible`, `isUserVisible`, `isMaxModeVisible` unchanged on a hidden
+    legend.
   - `previewSpecsCopyOnlyEditedLegends`: the map holds clones (not the frame's spec) at the edited size, only for refs in
     the edits; the frames' specs keep their size.
   - `applyWritesTheSizeToEveryLegend`: two refs, `symbolSize = 20` → both descriptors 20, design and runtime.
@@ -214,7 +235,10 @@ void withoutOverridesTheTableIsAsBefore() {
     ref; `getSymbolSize()` equals the colour descriptor's.
   - `anEditedSizePreviewsAtOnce`: with `symbolSize = 20`, the first key entry's `swatch().height(11)` equals
     `Math.round(11 * 20 / 12f)` (the swatch's own height; the layout clamps it later), and the colour descriptor and
-    the plot's frame still hold the old size.
+    the plot's frame still hold the old size, and `box.getVGraphPair(...)` is the same instance before and after
+    (`assertSame`).
+  - `theOfferJudgesTheKeyAtThePendingSize`: with the colour legend shown and a width override where the key is whole at
+    12 but gives way at 50, `getLegendOffer()` is true with no edit and false with `symbolSize = 50`.
   - `aTitleWithoutAKeyHasNoLegendSymbols`: `getLegendSymbols()` null and the JSON (`MAPPER.writeValueAsString`) has no
     `legendSymbols`.
   - `aFailingPlotGivesNoLegendSymbols`: reuse `aFailingPlotGivesNoSeriesButThePreviewAnswers`' setup with a key run:
@@ -254,12 +278,21 @@ void withoutOverridesTheTableIsAsBefore() {
   - `okWithoutLegendEditsWritesNoLegend`: the legends descriptor's XML is equal before and after an apply with no edits.
   - `editsAreIgnoredWithoutALegendRun`: a draft with no key run and size 20 → colour legend keeps its size.
   - `toPlainIgnoresLegendEdits`.
-  - `theReplotDrawsTheNewSize`: after apply, a fresh `ChartKeyTable` from the sandbox's plot gives swatch size 20.
+  - `theReplotDrawsTheNewSize`: after an apply whose only change is the legend edit, `box()` holds a new pair whose key
+    swatch size is 20.
+  - `aHiddenLegendStaysHidden`: after the edit, `isVisible()` false, `isUserVisible()` / `isMaxModeVisible()` unchanged,
+    and `legendTypes(areas())` has no colour legend.
+  - `anUnmarkedChartIgnoresLegendEdits`: `VizMark` unset → the colour legend keeps its size.
   `ChartPropertyDialogRichTitleTest`:
   - `pendingLegendEditsAreWrittenOnOk`: `applyRichTitle` with `m.setLegendSymbols(size 20)` writes 20.
   - `noPendingEditsLeaveTheLegendOnOk`.
+  - `aPlainChartSendsNoLegendSymbols`: as `aPlainChartSendsNoRichFields`, the pane model JSON has no `legendSymbols`.
+  - `aFullOkKeepsPerMeasureWrites`: only if a test in this package already drives `setChartPropertyModel`
+    (e.g. `ChartPropertyDialogTooltipStyleTest`): a multi-style chart's per-measure colour legends hold 20 after the
+    full OK. Otherwise skip it and say so in the task report.
   `ChartRichTitleCheckpointTest`:
-  - `undoRestoresTheLegendSymbolSize`: checkpoint, apply with size 20, checkpoint, `rvs.undo(...)` → the old size.
+  - `undoRestoresTheLegendSymbolSize`: checkpoint, apply with size 20, checkpoint, `rvs.undo(...)` → the old size;
+    `rvs.redo(...)` → 20.
 
 - [ ] **Step 2: Run and see them fail.**
   `"-Dtest=ChartRichTitleApplyTest,ChartPropertyDialogRichTitleTest,ChartRichTitleCheckpointTest"`.
@@ -293,19 +326,24 @@ void withoutOverridesTheTableIsAsBefore() {
   - `RichTitlePreviewRequest.legendSymbols?: RichTitleLegendSymbolEdits`; `RichTitlePreviewModel.legendSymbols?: RichTitleLegendSymbols`;
     `RichTitlePreviewOverrides` also omits `"legendSymbols"`.
 - Produces (dialog): `@Input() legendSymbols: RichTitleLegendSymbolEdits | null = null`;
-  `setLegendSymbols(edits: RichTitleLegendSymbolEdits): void` (stores, then `edited()`); the preview request carries
-  `legendSymbols` when non-null; `RichTitleDialogResult.legendSymbols?` set on OK when non-null.
+  `setLegendSymbols(edits: RichTitleLegendSymbolEdits | null): void` (stores, then `edited()`); the preview request
+  carries `legendSymbols` when non-null; `RichTitleDialogResult.legendSymbols?` set on OK when non-null and the draft
+  has a key run (`hasKey`).
 - Produces: `RichTitleLauncherArgs.legendSymbols?`; `ChangeRichTitleEvent` 5th constructor parameter
   `legendSymbols: RichTitleLegendSymbolEdits | null = null`; `TitlePropPaneModel.legendSymbols?`.
 
 - [ ] **Step 1: Write the failing tests.**
   - Dialog: `previewRequestCarriesLegendEdits` (after `setLegendSymbols({legends: [ref], symbolSize: 20})` the next
     POST body has them); `okCarriesLegendEdits`; `okWithoutEditsHasNoLegendSymbols` (`"legendSymbols" in result` is
-    false); `hostSeededEditsArePreviewed` (input set before `ngOnInit` → first request has them).
+    false); `hostSeededEditsArePreviewed` (input set before `ngOnInit` → first request has them);
+    `okWithoutAKeyRunHasNoLegendSymbols` (edit, delete the key run, OK → no `legendSymbols`); `cancelSendsNoLegendEdits`
+    (`cancel()` emits `onCancel` only); `theHideLegendUndoKeepsTheLegendEdit` and `aLegendEditKeepsTheHideLegend`
+    (the two pending settings are independent).
   - Launcher: `argsLegendSymbolsSeedTheDialog`; `sendRichTitleSendsLegendSymbols` (event JSON has them; `null` when
     the result has none).
   - Chart General pane: `aResultsLegendEditsArePending` (`tp.legendSymbols` set); `pendingLegendEditsReachTheLauncherAgain`
-    (the next `openRichTitle` args carry them); `toPlainDropsPendingLegendEdits`.
+    (the next `openRichTitle` args carry them); `toPlainDropsPendingLegendEdits`; `reopenedOkKeepsThePendingEdit`
+    (the second dialog's OK with no further edit hands the pending edit back unchanged).
 - [ ] **Step 2: Run and see them fail.** From `<wt>/web`:
   `$env:CI='true'; npx ng test portal --include="**/vsobjects/dialog/rich-title/*.spec.ts" --include="**/vsobjects/dialog/graph/chart-general-pane.component.spec.ts"`.
 - [ ] **Step 3: Implement** the interfaces above; the dialog's `.html` passes `[legendSymbols]="preview?.legendSymbols"`,
@@ -328,8 +366,9 @@ void withoutOverridesTheTableIsAsBefore() {
   `@Input() symbolEdits: RichTitleLegendSymbolEdits | null = null`;
   `@Output() symbolEditsChange = new EventEmitter<RichTitleLegendSymbolEdits>()`;
   `get showsLegendSymbols(): boolean` (`isKey && !keyEmpty && legendSymbols?.legends.length > 0`);
-  `get shownSymbolSize(): number` (the edit, else the stored size); `setSymbolSize(value: number): void`;
-  `symbolSizeInvalid: boolean`.
+  `get shownSymbolSize(): number` (the edit, else the stored size); `setSymbolSize(value: number): void` (ignores a
+  non-finite value, rounds to an integer, emits); `get symbolSizeOutOfRange(): boolean` (`shownSymbolSize` outside
+  6..50, which only a stored value can be, since the stepper clamps what is typed).
 
 Exact copy: heading `_#(js:Legend symbols)`; stepper label `_#(js:Symbol Size)` (existing key); range warning
 `_#(js:viewer.viewsheet.chart.legend.symbolSize.rangeWarning)` (existing); note
@@ -344,8 +383,14 @@ Exact copy: heading `_#(js:Legend symbols)`; stepper label `_#(js:Symbol Size)` 
   - `aSizeChangeEmitsTheEditWithItsLegends` (`setSymbolSize(20)` → `{legends: stored.legends, symbolSize: 20}`).
   - `theFieldShowsThePendingEdit` (`symbolEdits.symbolSize = 20` → `shownSymbolSize` 20; selecting another run and
     back keeps it, since the edits live in the dialog).
-  - `anOutOfRangeSizeWarnsAndIsNotSent` (0, 5, 51, `null`: no emit, `symbolSizeInvalid` true, the warning shows; a
-    valid value clears it).
+  - `aTypedSizeIsClampedRoundedAndSent` (type into the stepper's input and blur: "3" sends 6, "99" sends 50, "12.5"
+    sends 13, "" sends nothing and the field keeps its value).
+  - `aStoredSizeOutOfRangeWarns` (stored 60: the field shows 60 with the range warning, nothing is emitted; editing to
+    a valid size removes the warning).
+  - `theGroupSitsBetweenContentAndColour` (the pane's group headings in DOM order: Content, Legend symbols, Colour,
+    Place in title).
+  - `theFieldsHaveAccessibleNames` (the stepper's input is labelled "Symbol Size" through `<label for>`; the group has
+    `role="group"` and `aria-labelledby` on its heading).
 - [ ] **Step 2: Run and see them fail.**
   `$env:CI='true'; npx ng test portal --include="**/vsobjects/dialog/rich-title/rich-title-run-pane.component.spec.ts"`.
 - [ ] **Step 3: Implement** the inputs, getters and template; add the two new keys to the five catalogs.
@@ -381,7 +426,9 @@ Do this only when `rt-f-84612` reports its merge. First `git -C <wt> fetch origi
   true, dot false; Dot = dot true, round left unset.
 
 - [ ] **Step 1: Write the failing tests.**
-  - `ChartKeyTableTest.anOverridingSpecDrawsADot` (the SVG equals a Dot legend's swatch).
+  - `ChartKeyTableTest.anOverridingSpecDrawsADot` (the SVG equals a Dot legend's swatch);
+    `dotLeavesLinesMarkersAndTheMilestoneDiamond` (with Dot on: a line swatch, a shape marker and a Gantt milestone
+    swatch paint the same images as with it off).
   - `RichTitleLegendSymbolsTest`: `dotGoesOnlyToLegendsOfferingIt` (a colour and a texture legend: Dot → colour
     `symbolDot` true, texture unchanged); `roundedGoesToLegendsOfferingShape`; `theModelOffersShapeAndDot`;
     `aClassicChartOffersNoShape`.
