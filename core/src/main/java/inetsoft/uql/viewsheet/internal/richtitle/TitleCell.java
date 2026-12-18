@@ -78,6 +78,28 @@ public class TitleCell implements Cloneable, Serializable {
    }
 
    /**
+    * @return the cell's own horizontal alignment, or null to follow its column.
+    */
+   public TitleColumn.Align getAlign() {
+      return align;
+   }
+
+   public void setAlign(TitleColumn.Align align) {
+      this.align = align;
+   }
+
+   /**
+    * @return the cell's own vertical alignment, or null to follow its row.
+    */
+   public VAlign getVAlign() {
+      return vAlign;
+   }
+
+   public void setVAlign(VAlign vAlign) {
+      this.vAlign = vAlign;
+   }
+
+   /**
     * @return the box, or null for no box.
     */
    public CellBox getBox() {
@@ -122,12 +144,21 @@ public class TitleCell implements Cloneable, Serializable {
       TitleCell cell = (TitleCell) obj;
       return row == cell.row && col == cell.col && rowSpan == cell.rowSpan &&
          colSpan == cell.colSpan && hideWhenNarrow == cell.hideWhenNarrow &&
-         maxLines == cell.maxLines && Objects.equals(box, cell.box) && runs.equals(cell.runs);
+         maxLines == cell.maxLines && align == cell.align && vAlign == cell.vAlign &&
+         Objects.equals(box, cell.box) && runs.equals(cell.runs);
    }
 
    @Override
    public int hashCode() {
-      return Objects.hash(row, col, rowSpan, colSpan, hideWhenNarrow, maxLines, box, runs);
+      return Objects.hash(row, col, rowSpan, colSpan, hideWhenNarrow, maxLines, align, vAlign, box,
+                          runs);
+   }
+
+   /**
+    * The vertical position of a cell's content within its rows.
+    */
+   public enum VAlign {
+      START, CENTER, END
    }
 
    private final int row;
@@ -136,6 +167,8 @@ public class TitleCell implements Cloneable, Serializable {
    private int colSpan = 1;
    private boolean hideWhenNarrow;
    private int maxLines = 1;
+   private TitleColumn.Align align;
+   private VAlign vAlign;
    private CellBox box;
    private List<TitleRun> runs = new ArrayList<>();
 }

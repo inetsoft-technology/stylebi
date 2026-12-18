@@ -397,6 +397,14 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
          writer.print(" maxLines=\"2\"");
       }
 
+      if(cell.getAlign() != null) {
+         writer.print(" align=\"" + lower(cell.getAlign()) + "\"");
+      }
+
+      if(cell.getVAlign() != null) {
+         writer.print(" vAlign=\"" + lower(cell.getVAlign()) + "\"");
+      }
+
       writer.println(">");
       CellBox box = cell.getBox();
 
@@ -480,6 +488,8 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
       cell.setColSpan(parseInt(node, "colSpan", 1));
       cell.setHideWhenNarrow("true".equals(Tool.getAttribute(node, "hideWhenNarrow")));
       cell.setMaxLines(parseInt(node, "maxLines", 1));
+      cell.setAlign(parseEnum(TitleColumn.Align.class, Tool.getAttribute(node, "align"), null));
+      cell.setVAlign(parseEnum(TitleCell.VAlign.class, Tool.getAttribute(node, "vAlign"), null));
       Element bnode = Tool.getChildNodeByTagName(node, "box");
 
       if(bnode != null) {
