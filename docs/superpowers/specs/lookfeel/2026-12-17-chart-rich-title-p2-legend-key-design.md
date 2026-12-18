@@ -238,7 +238,7 @@ modern legend item gap for the chart's density (`VSChartChromeDefaults.legendIte
     lane and starts at the left (about 42 of 58 survey cards).
   - A row selected: that row's first empty column (the F2 rule); if none, today's fallback.
   - A run or cell selected: as + Badge places a run.
-- **Run pane for a key**: Font, Colour (inherit, tone, fixed; no series), Place in title (column, Start a new line).
+- **Run pane for a key**: Font, Colour (a tone or a fixed colour, Muted selected by default; no series), Place in title (column, Start a new line).
   No value, format, driver, highlight, Hide when missing, Shrink when narrow or Space before. A note under it when the
   chart's plot has no colour legend: "This chart has no colour legend, so the title's legend is empty." (one catalog key).
 - **Preview** shows the key with the current data (fresh entries, §4.2).
