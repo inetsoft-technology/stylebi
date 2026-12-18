@@ -52,6 +52,18 @@
     min-width: 480px;
   }
 
+  // A header label wider than its column ends in an ellipsis like the data cells do (#84545), not a hard
+  // cut ("COUNTRY_NAM"). The sort and format buttons overlay the end of the label on hover, so the
+  // header keeps their room (2 x 22.5px + gap) then, as a modern table header does for its sort button.
+  .vs-preview-table-body .preview-table th > div {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .vs-preview-table-body .preview-table th:hover > div {
+    padding-right: 50px;
+  }
+
   .vs-preview-table-body .preview-table:not(.table-style-applied) {
     table, th, td {
       border: 0;
