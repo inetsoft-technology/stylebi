@@ -44,7 +44,10 @@
   <div class="rich-title-kids">
     @if (isCustom) {
       <div class="d-flex align-items-center gap-2">
-        <color-editor [color]="color" (colorChange)="pick($event)"></color-editor>
+        <span #customField class="d-inline-flex">
+          <color-editor [color]="color" (colorChange)="pick($event)"
+            [popupAnchor]="vizShell ? customField : null" [framed]="vizShell"></color-editor>
+        </span>
         <small class="text-muted">_#(js:Stays the same in dark mode.)</small>
       </div>
     }

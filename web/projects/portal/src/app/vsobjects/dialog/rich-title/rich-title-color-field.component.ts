@@ -17,6 +17,7 @@
  */
 import { Component, EventEmitter, HostBinding, Input, Output } from "@angular/core";
 import { ColorEditor } from "../../../widget/color-picker/color-editor.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 import { RichTitleCellDraft, RichTitleSeriesOption, RichTitleTone } from "./rich-title-draft";
 import { SERIES_PREFIX } from "./rich-title-draft-ops";
 
@@ -143,6 +144,11 @@ export function cellInk(cell: RichTitleCellDraft | null, tones: RichTitleTone[],
    imports: [ColorEditor]
 })
 export class RichTitleColorField {
+   // Modern visualization only: the colour popup uses the Format panel look (#84141)
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    // another colour, e.g. another run's, closes the series list
    @Input() set color(color: string | null) {
       if(color !== this._color) {
