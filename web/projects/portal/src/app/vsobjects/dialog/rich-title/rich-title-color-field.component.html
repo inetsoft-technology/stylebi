@@ -16,9 +16,11 @@
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
 <div class="d-flex flex-wrap align-items-center gap-2" role="group" [attr.aria-label]="label">
-  <button type="button" class="btn btn-sm btn-outline-secondary rich-title-color-choice"
-    [class.active]="isNull" [attr.aria-pressed]="isNull" [attr.title]="nullTitle"
-    (click)="chooseNull()">{{nullLabel}}</button>
+  @if (!hasNullTone) {
+    <button type="button" class="btn btn-sm btn-outline-secondary rich-title-color-choice"
+      [class.active]="isNull" [attr.aria-pressed]="isNull" [attr.title]="nullTitle"
+      (click)="chooseNull()">{{nullLabel}}</button>
+  }
   @for (name of toneNames; track name) {
     <button type="button" class="btn btn-sm btn-outline-secondary rich-title-color-choice"
       [class.active]="isToneSelected(name)" [attr.aria-pressed]="isToneSelected(name)"

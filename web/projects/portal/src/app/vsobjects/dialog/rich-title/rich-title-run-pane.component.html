@@ -363,7 +363,7 @@
       }
       @else {
         <rich-title-color-field [color]="run.foreground" nullLabel="_#(js:Inherit)"
-          [nullTitle]="inheritTitle"
+          [nullTitle]="inheritTitle" [nullTone]="isKey ? 'muted' : null"
           label="_#(js:Colour)" [role]="'text'" [tones]="tones" [series]="isKey ? null : series"
           [darkLook]="dark" [inherited]="inheritedInk" (colorChange)="setColor($event)">
         </rich-title-color-field>

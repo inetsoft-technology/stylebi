@@ -1301,12 +1301,34 @@ describe("RichTitleRunPane", () => {
       expect(changed).toBe(1);
    });
 
-   it("a key's Inherit says it draws muted", () => {
+   function colourButton(text: string): HTMLButtonElement {
+      return Array.from<HTMLButtonElement>(
+         comp.nativeElement.querySelectorAll("rich-title-color-field button"))
+         .find(b => b.textContent.trim() === text);
+   }
+
+   it("a key shows no Inherit chip and Muted selected", () => {
       keyRun();
-      const inherit: HTMLButtonElement =
-         comp.nativeElement.querySelector("rich-title-color-field .rich-title-color-choice");
-      expect(inherit.textContent.trim()).toBe("_#(js:Inherit)");
-      expect(inherit.title).toBe("_#(js:Uses the muted text colour.)");
+      expect(colourButton("_#(js:Inherit)")).toBeUndefined();
+      const muted = colourButton("_#(js:Muted)");
+      expect(muted.classList.contains("active")).toBe(true);
+      expect(muted.getAttribute("aria-pressed")).toBe("true");
+   });
+
+   it("choosing Muted on a key leaves it without a colour", () => {
+      keyRun();
+      pane.run.foreground = "tone:good";
+      comp.detectChanges();
+      colourButton("_#(js:Muted)").click();
+      comp.detectChanges();
+      expect(pane.run.foreground).toBeNull();
+   });
+
+   it("a text run with no colour still shows Inherit selected", () => {
+      create();
+      const inherit = colourButton("_#(js:Inherit)");
+      expect(inherit.getAttribute("aria-pressed")).toBe("true");
+      expect(colourButton("_#(js:Muted)").getAttribute("aria-pressed")).toBe("false");
    });
 
    it("a key's custom colour seeds its muted ink", () => {

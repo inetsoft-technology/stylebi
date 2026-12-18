@@ -371,4 +371,54 @@ describe("RichTitleColorField", () => {
       create("tone:good");
       expect(comp.nativeElement.querySelector(".rich-title-kids")).toBeNull();
    });
+
+   describe("nullTone", () => {
+      function mutedChip(): HTMLButtonElement {
+         return button("_#(js:Muted)");
+      }
+
+      function createTone(color: string | null, nullTone: string | null): void {
+         comp = TestBed.createComponent(RichTitleColorField);
+         comp.componentInstance.color = color;
+         comp.componentInstance.nullLabel = "_#(js:Inherit)";
+         comp.componentInstance.tones = TONES;
+         comp.componentInstance.nullTone = nullTone;
+         emitted = [];
+         comp.componentInstance.colorChange.subscribe(c => emitted.push(c));
+         comp.detectChanges();
+      }
+
+      it("hidesTheNullChipAndShowsItsToneSelectedForNull", () => {
+         createTone(null, "muted");
+         expect(button("_#(js:Inherit)")).toBeUndefined();
+         expect(mutedChip().classList.contains("active")).toBe(true);
+         expect(mutedChip().getAttribute("aria-pressed")).toBe("true");
+         expect(button("_#(js:Good)").getAttribute("aria-pressed")).toBe("false");
+      });
+
+      it("choosingTheNullToneEmitsNullAndAnotherToneItsName", () => {
+         createTone("tone:good", "muted");
+         mutedChip().click();
+         button("_#(js:Bad)").click();
+         expect(emitted).toEqual([null, "tone:bad"]);
+      });
+
+      it("anExplicitNullToneShowsSelected", () => {
+         createTone("tone:muted", "muted");
+         expect(mutedChip().getAttribute("aria-pressed")).toBe("true");
+      });
+
+      it("anUnknownNullToneChangesNothing", () => {
+         createTone(null, "missing");
+         expect(button("_#(js:Inherit)").getAttribute("aria-pressed")).toBe("true");
+         expect(mutedChip().getAttribute("aria-pressed")).toBe("false");
+         mutedChip().click();
+         expect(emitted).toEqual(["tone:muted"]);
+      });
+
+      it("aCustomColourDeselectsTheNullTone", () => {
+         createTone("#112233", "muted");
+         expect(mutedChip().getAttribute("aria-pressed")).toBe("false");
+      });
+   });
 });

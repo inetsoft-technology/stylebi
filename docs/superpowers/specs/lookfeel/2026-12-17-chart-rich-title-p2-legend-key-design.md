@@ -87,7 +87,7 @@ superseded for this item by L1. The legend itself gets no new position.
 - **`KeyRun extends TitleRun`**, a fourth run kind. `RunKind.KEY`.
 - Fields it uses from `TitleRun`: `id`, `font`, `foreground` (the label colour), `breakBefore`. It has no value,
   format, missing text, driver, highlight group, polarity, Hide when missing or Shrink when narrow; `foreground` cannot
-  be a series colour (the dialog offers inherit, a tone or a fixed colour). Default foreground: the `muted` tone (N3).
+  be a series colour (the dialog offers a tone or a fixed colour; Muted, the default, is shown selected when the run has no colour of its own). Default foreground: the `muted` tone (N3).
 - XML: element `key` with the common attributes only (`id`, `font`, `fg`, `breakBefore`); nothing else is written.
   `TitleRun.parse` gains `case "key"`. A server without this change drops the element on load (unknown tag) and so on
   re-save; accepted while the epic is unreleased (P3). Titles without a key write exactly what they write today.
