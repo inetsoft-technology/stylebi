@@ -151,6 +151,11 @@
         [style.height]="getCellHeight(true)"
         [class.cursor-pointer]="isShowLinkedHeader && (viewer || preview)"
         [class.linked-header-indicator]="isShowLinkedHeader && (viewer || preview)"
+        [attr.role]="linkFocusable ? 'link' : null"
+        [attr.data-roving]="linkFocusable ? 'link' : null"
+        [attr.tabindex]="linkFocusable ? -1 : null"
+        [attr.aria-label]="linkFocusable ? linkLabel : null"
+        (keydown)="onLinkKey($any($event))"
         (click)="clickLink($event)">
         <div class="w-100" [style.height]="'20px'"
           [class.highlightable]="selected && (viewer || preview)"
@@ -161,6 +166,12 @@
                 class="table-cell__drill-icon hover-bg-secondary"
                 [ngClass]="cell.drillOp === '+' ? 'plus-box-outline-icon': 'minus-box-outline-icon'"
                 [attr.title]="cell.drillOp === '+' ? '_#(Drill Down)': '_#(Drill Up)'"
+                [attr.role]="a11yControls ? 'button' : null"
+                [attr.data-roving]="a11yControls ? 'drill' : null"
+                [attr.tabindex]="a11yControls ? -1 : null"
+                [attr.aria-label]="drillLabel"
+                (keydown.enter)="onDrillKey($event)"
+                (keydown.space)="onDrillKey($event)"
                 (click)="$event.stopPropagation(); drillClicked.emit(); ">
               </span>
             }

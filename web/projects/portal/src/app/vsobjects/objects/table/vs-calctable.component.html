@@ -26,6 +26,8 @@
   <div
     #tableContainer
     class="table-container vs-object"
+    (keydown)="onRovingKeydown($event)"
+    (focusin)="onRovingFocusin($event)"
     [class.at-bottom]="atBottom"
     [class.mobile]="mobileDevice"
     [class.show-hints]="showHints"

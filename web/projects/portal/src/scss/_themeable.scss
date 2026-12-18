@@ -1578,6 +1578,7 @@ wizard-binding-tree .bg-node-selected {
   .viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort:not(.col-sorted):not(:hover) { opacity: 0; }
 }
 .viz-modern td.table-cell:hover i.sort-button.vs-header-cell-button-sort:not(.col-sorted),
+.viz-modern td.table-cell:focus-within i.sort-button.vs-header-cell-button-sort:not(.col-sorted),
 .viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort:hover { opacity: 1; }
 /* pill only on button hover and on a sorted column: axis formula, ring = 55% of the ink, axis shadow */
 .viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort:hover,
@@ -1590,7 +1591,8 @@ wizard-binding-tree .bg-node-selected {
 @media (hover: hover) {
   .viz-modern vs-crosstab td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted:not(:hover) { opacity: 0; }
 }
-.viz-modern vs-crosstab td.table-cell:hover i.sort-button.vs-header-cell-button-sort.col-sorted:not(:hover) { opacity: .85; }
+.viz-modern vs-crosstab td.table-cell:hover i.sort-button.vs-header-cell-button-sort.col-sorted:not(:hover),
+.viz-modern vs-crosstab td.table-cell:focus-within i.sort-button.vs-header-cell-button-sort.col-sorted:not(:hover) { opacity: .85; }
 /* dark-marked scope: the icon ink (--inet-ui-neutral-color) is not dark-aware, lift it to the viz dark text token */
 .viz-modern.viz-dark td.table-cell i.sort-button.vs-header-cell-button-sort:not(.col-sorted) { color: var(--inet-viz-text-dark) !important; }
 
@@ -1654,8 +1656,10 @@ wizard-binding-tree .bg-node-selected {
   box-shadow: var(--inet-shadow-low); background-color: var(--sort-bg, var(--inet-toolbar-bg-color));
 }
 @media (hover: hover) {
-  .viz-modern vs-crosstab td.table-cell .table-cell__icons:has(> *) { visibility: hidden; }
-  .viz-modern vs-crosstab td.table-cell:hover .table-cell__icons:has(> *) { visibility: visible; }
+  /* hidden at rest by opacity, not visibility: a visibility:hidden control cannot take keyboard focus (#84551); it shows on cell hover and on keyboard focus of the cell */
+  .viz-modern vs-crosstab td.table-cell .table-cell__icons:has(> *) { opacity: 0; pointer-events: none; }
+  .viz-modern vs-crosstab td.table-cell:hover .table-cell__icons:has(> *),
+  .viz-modern vs-crosstab td.table-cell:focus-within .table-cell__icons:has(> *) { opacity: 1; pointer-events: auto; }
 }
 .viz-modern vs-crosstab td.table-cell .table-cell__icons > .table-cell__drill-icon {
   display: block; position: static; flex: none; width: 20px; height: auto; border: 0; border-radius: 0; box-shadow: none; background-color: transparent;
@@ -1680,7 +1684,8 @@ wizard-binding-tree .bg-node-selected {
 .viz-modern vs-crosstab td.table-cell .table-cell-content.capsule-room {
   padding-right: var(--capsule-room-rest, 2px) !important;
 }
-.viz-modern vs-crosstab td.table-cell .table-cell-relative-container:hover .table-cell-content.capsule-room {
+.viz-modern vs-crosstab td.table-cell .table-cell-relative-container:hover .table-cell-content.capsule-room,
+.viz-modern vs-crosstab td.table-cell .table-cell-relative-container:focus-within .table-cell-content.capsule-room {
   padding-right: var(--capsule-room-hover, 2px) !important;
 }
 .viz-modern vs-crosstab td.table-cell .table-cell-content.capsule-room > .w-100 > div {
@@ -1697,6 +1702,43 @@ wizard-binding-tree .bg-node-selected {
   background-color: var(--sort-bg, var(--inet-viz-surface-dark));
 }
 .viz-modern.viz-dark vs-crosstab td.table-cell .table-cell__icons > i.sort-button.vs-header-cell-button-sort:not(.col-sorted) { color: var(--inet-viz-text-dark) !important; }
+
+/* ---- KEYBOARD AND SCREEN-READER ACCESS (#84551): the sort capsule, the drill chip and a hyperlinked cell are real controls
+   (role=button / role=link, tabindex 0, named) in the modern look only; the template binds none of it outside .viz-modern. ---- */
+/* a narrow column keeps its unsorted sort arrow hidden at rest, but by opacity: the base rule's visibility:hidden would make it unfocusable */
+.viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort.sort-narrow:not(.col-sorted) { visibility: visible; opacity: 0; }
+.viz-modern td.table-cell:hover i.sort-button.vs-header-cell-button-sort.sort-narrow:not(.col-sorted),
+.viz-modern td.table-cell:focus-within i.sort-button.vs-header-cell-button-sort.sort-narrow:not(.col-sorted) { opacity: 1; }
+/* invisible at rest means not clickable at rest: the hidden narrow arrow and chip take no pointer until the cell is hovered or focused, as the old display:none / visibility:hidden did */
+@media (hover: hover) {
+  .viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort.sort-narrow:not(.col-sorted) { pointer-events: none; }
+  .viz-modern td.table-cell:hover i.sort-button.vs-header-cell-button-sort.sort-narrow:not(.col-sorted),
+  .viz-modern td.table-cell:focus-within i.sort-button.vs-header-cell-button-sort.sort-narrow:not(.col-sorted) { pointer-events: auto; }
+}
+/* a freehand-table drill chip is display:none until the cell is hovered, which a keyboard user never does: keep it laid out, hidden by opacity where a pointer can hover; touch shows it at rest */
+.viz-modern td.table-cell .table-cell__drill-icon[role="button"] { display: block; }
+@media (hover: hover) {
+  .viz-modern td.table-cell .table-cell__drill-icon[role="button"] { opacity: 0; pointer-events: none; }
+  .viz-modern td.table-cell:hover .table-cell__drill-icon[role="button"],
+  .viz-modern td.table-cell:focus-within .table-cell__drill-icon[role="button"] { opacity: 1; pointer-events: auto; }
+}
+/* focus ring: 2px in the text ink of the dashboard's mode (16:1 light, 11:1 dark on the seeded bands). !important beats the global outline reset on focusable non-form elements */
+.viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort:focus-visible,
+.viz-modern td.table-cell .table-cell__drill-icon:focus-visible,
+.viz-modern td.table-cell .table-cell-icon-container[role="link"]:focus-visible {
+  /* inset: the capsule, the header cell and its icon container all clip (overflow:hidden), so an outer ring would lose its edges (#9722, #9608) */
+  outline: 2px solid var(--inet-text-color) !important; outline-offset: -2px; opacity: 1;
+}
+.viz-modern.viz-dark td.table-cell i.sort-button.vs-header-cell-button-sort:focus-visible,
+.viz-modern.viz-dark td.table-cell .table-cell__drill-icon:focus-visible,
+.viz-modern.viz-dark td.table-cell .table-cell-icon-container[role="link"]:focus-visible {
+  outline-color: var(--inet-viz-text-emphasis-dark) !important;
+}
+@media (forced-colors: active) {
+  .viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort:focus-visible,
+  .viz-modern td.table-cell .table-cell__drill-icon:focus-visible,
+  .viz-modern td.table-cell .table-cell-icon-container[role="link"]:focus-visible { outline: 2px solid Highlight !important; }
+}
 
 /* ---- dark-marked scope: when the header has no background format (--sort-bg unset) the fills fall back to the viz dark surface,
    never to the light --inet-toolbar-bg-color ---- */

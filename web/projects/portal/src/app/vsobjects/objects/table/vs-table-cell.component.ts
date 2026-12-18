@@ -35,6 +35,7 @@ import {
 } from "@angular/core";
 import { NgbDateStruct } from "@ng-bootstrap/ng-bootstrap";
 import { Tool } from "../../../../../../shared/util/tool";
+import { controlName } from "./table-a11y-names";
 import { HyperlinkModel } from "../../../common/data/hyperlink-model";
 import { TableDataPathTypes } from "../../../common/data/table-data-path-types";
 import { GuiTool } from "../../../common/util/gui-tool";
@@ -121,7 +122,9 @@ export class VSTableCell implements OnInit, OnChanges, OnDestroy {
       hyperlinks: HyperlinkModel[],
       xPos: number,
       yPos: number,
-      numLinks: number
+      numLinks: number,
+      /** set when the keyboard opened the link: the menu takes focus, Escape returns it here */
+      keyboardMenu?: { returnFocus: HTMLElement }
    }> = new EventEmitter<any>();
    @Output() drillClicked = new EventEmitter<void>();
    @Output() resizeColumn = new EventEmitter<number>();
@@ -780,6 +783,68 @@ export class VSTableCell implements OnInit, OnChanges, OnDestroy {
       const full = this.sortSpace === "none" ? CAPSULE_ROOM_ONE : CAPSULE_ROOM_TWO;
       const narrow = this.width < NARROW_HEADER_ICON_WIDTH;
       return { rest: narrow ? 2 : full, hover: full };
+   }
+
+   /** Modern look only (#84551): the drill chip is a keyboard-reachable, named control. */
+   get a11yControls(): boolean {
+      return !!this.table?.vizModern;
+   }
+
+   /** "Expand <value>" or "Collapse <value>" (a drill-down opens the level below). */
+   get drillLabel(): string {
+      if(!this.a11yControls) {
+         return null;
+      }
+
+      const value = String(this.cell?.cellLabel ?? this.cell?.cellData ?? "").trim();
+      return this.cell.drillOp === "+" ?
+         controlName("_#(js:Expand {0})", "_#(js:Expand {0}, {1})", this.table, this.cell, value) :
+         controlName("_#(js:Collapse {0})", "_#(js:Collapse {0}, {1})", this.table, this.cell, value);
+   }
+
+   onDrillKey(event: Event): void {
+      if(!this.a11yControls) {
+         return;
+      }
+
+      // the same action as the click; Space must not scroll the page
+      event.preventDefault();
+      this.drillClicked.emit();
+   }
+
+   /** Modern look only (#84551): a hyperlinked cell is a keyboard-reachable link. */
+   get linkFocusable(): boolean {
+      return this.a11yControls && this.isShowLinkedHeader && (this.viewer || this.preview);
+   }
+
+   /** The link's name is the cell's text. */
+   get linkLabel(): string {
+      return String(this.cell?.cellLabel ?? this.cell?.cellData ?? "").trim();
+   }
+
+   /**
+    * Enter and Space open the link as a click does. A cell with one link follows it, one with
+    * several shows its menu under the cell, taking focus and handing it back to the cell on Escape.
+    */
+   onLinkKey(event: KeyboardEvent): void {
+      // a key on a nested control (the drill chip) is that control's, not the link's
+      if(!this.linkFocusable || event.target !== event.currentTarget ||
+         event.key !== "Enter" && event.key !== " " ||
+         event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+      {
+         return;
+      }
+
+      event.preventDefault();
+      const returnFocus = event.currentTarget as HTMLElement;
+      const rect = this.nativeElement.getBoundingClientRect();
+      this.onLinkClicked.emit({
+         hyperlinks: this.cell.hyperlinks,
+         xPos: rect.left,
+         yPos: rect.bottom,
+         numLinks: this.numLinks,
+         keyboardMenu: { returnFocus }
+      });
    }
 
    get drillVisible(): boolean {

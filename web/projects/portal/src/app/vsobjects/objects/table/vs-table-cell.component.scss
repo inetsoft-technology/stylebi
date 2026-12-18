@@ -70,8 +70,14 @@
   padding-right: 28px !important;
 }
 
+// Modern look: the narrow column's sort arrow also takes its room when a keyboard user reaches it (#84551)
+:host-context(.viz-modern) .table-cell-relative-container:focus-within .table-cell-content.sort-space-hover {
+  padding-right: 28px !important;
+}
+
 .table-cell-content.sort-space > .w-100 > div,
-.table-cell-relative-container:hover .table-cell-content.sort-space-hover > .w-100 > div {
+.table-cell-relative-container:hover .table-cell-content.sort-space-hover > .w-100 > div,
+:host-context(.viz-modern) .table-cell-relative-container:focus-within .table-cell-content.sort-space-hover > .w-100 > div {
   overflow: hidden;
   text-overflow: ellipsis;
 }

@@ -1305,6 +1305,38 @@ export class VSTable extends BaseTable<VSTableModel> implements OnInit, OnDestro
          && this.model.form && this.model.enabled) && this.sortColumnVisible;
    }
 
+   /**
+    * Modern look only (#84551): the header's sort state for assistive technology. Null (no
+    * attribute) when the header has no sort button, and outside the modern look.
+    */
+   headerAriaSort(cell: BaseTableCellModel): string {
+      if(!this.a11yControls || !this.isHeaderSortEnabled() || this.vsWizard) {
+         return null;
+      }
+
+      switch(this.model.headersSortType?.[cell.col]) {
+      case XConstants.SORT_ASC:
+         return "ascending";
+      case XConstants.SORT_DESC:
+         return "descending";
+      default:
+         return "none";
+      }
+   }
+
+   /** aria-sort is only valid on a header role. */
+   sortHeaderRole(cell: BaseTableCellModel): string {
+      return this.headerAriaSort(cell) ? "columnheader" : null;
+   }
+
+   /** A multi-column sort exposes the position of this column in the order. */
+   sortOrderDescription(cell: BaseTableCellModel): string {
+      const order = this.a11yControls ? this.displaySortNumber(cell) : 0;
+      return order > 0 ?
+         Tool.formatCatalogString("_#(js:Sort order {0} of {1})", [order, this.sortPositionNum()])
+         : null;
+   }
+
    isHeaderSortVisible(cell: BaseTableCellModel): boolean {
       return !!this.model.headersSortType
          && this.model.headersSortType[cell.col] != 0;

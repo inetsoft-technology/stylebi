@@ -26,6 +26,8 @@
   <div
     #tableContainer
     class="table-container vs-object"
+    (keydown)="onRovingKeydown($event)"
+    (focusin)="onRovingFocusin($event)"
     [class.at-bottom]="atBottom"
     [class.mobile]="mobileDevice"
     [class.show-hints]="showHints"
@@ -195,6 +197,8 @@
                           [dataTip]="model.dataTip"
                           [dataTipOnClick]="model.isTipOnClick"
                           [style.--sort-bg]="_cell.vsFormatModel.background"
+                          [attr.role]="sortHeaderRole(_cell, sortEnable(_cell) && model.sortOnHeader && !vsWizard)"
+                          [attr.aria-sort]="headerAriaSort(_cell, sortEnable(_cell) && model.sortOnHeader && !vsWizard)"
                           [sortSpace]="getSortSpace(getCellWidth(_cell, j), sortEnable(_cell) && model.sortOnHeader && !vsWizard, isColSorted(_cell))">
                           <ng-container ngProjectAs="[sortButton]">
                             @if (sortEnable(_cell) && model.sortOnHeader && !vsWizard) {
@@ -208,8 +212,13 @@
                                 [class.sort-value-ascending-icon]="isSorted(_cell.field, 'val-asc')"
                                 [class.sort-value-descending-icon]="isSorted(_cell.field, 'val-desc')"
                                 [class.sort-icon]="isSorted(_cell.field, 'none')"
-                                (click)="sortColumn(_cell, $event)"
-                                aria-hidden="true">
+                                [attr.aria-hidden]="a11yControls ? null : 'true'"
+                                [attr.role]="a11yControls ? 'button' : null"
+                                [attr.data-roving]="a11yControls ? 'sort' : null"
+                                [attr.tabindex]="a11yControls ? -1 : null"
+                                [attr.aria-label]="sortButtonLabel(_cell)"
+                                (keydown)="handleControlKey($event, () => sortColumn(_cell, $any($event)))"
+                                (click)="sortColumn(_cell, $event)">
                               </i>
                             }
                           </ng-container>
@@ -295,6 +304,8 @@
                           [style.background]="_cell.vsFormatModel.background"
                           [safeFont]="_cell.vsFormatModel.font"
                           [style.--sort-bg]="_cell.vsFormatModel.background"
+                          [attr.role]="sortHeaderRole(_cell, sortEnable(_cell) && !model.sortOnHeader && model.sortAggregate && model.timeSeriesNames.length == 0 && !vsWizard)"
+                          [attr.aria-sort]="headerAriaSort(_cell, sortEnable(_cell) && !model.sortOnHeader && model.sortAggregate && model.timeSeriesNames.length == 0 && !vsWizard)"
                           [sortSpace]="getSortSpace(getCellWidth(_cell, j), sortEnable(_cell) && !model.sortOnHeader && model.sortAggregate && model.timeSeriesNames.length == 0 && !vsWizard, isColSorted(_cell))">
                           <ng-container ngProjectAs="[sortButton]">
                             @if (sortEnable(_cell) && !model.sortOnHeader && model.sortAggregate && model.timeSeriesNames.length == 0 && !vsWizard) {
@@ -308,8 +319,13 @@
                                 [class.sort-value-ascending-icon]="isSorted(_cell.field, 'val-asc')"
                                 [class.sort-value-descending-icon]="isSorted(_cell.field, 'val-desc')"
                                 [class.sort-icon]="isSorted(_cell.field, 'none')"
-                                (click)="sortColumn(_cell, $event)"
-                                aria-hidden="true">
+                                [attr.aria-hidden]="a11yControls ? null : 'true'"
+                                [attr.role]="a11yControls ? 'button' : null"
+                                [attr.data-roving]="a11yControls ? 'sort' : null"
+                                [attr.tabindex]="a11yControls ? -1 : null"
+                                [attr.aria-label]="sortButtonLabel(_cell)"
+                                (keydown)="handleControlKey($event, () => sortColumn(_cell, $any($event)))"
+                                (click)="sortColumn(_cell, $event)">
                               </i>
                             }
                           </ng-container>
@@ -406,6 +422,8 @@
                           [dataTipOnClick]="model.isTipOnClick"
                           [class.visible-cell]="getCellHeight(_cell.row, _cell) > 0"
                           [style.--sort-bg]="_cell.vsFormatModel.background"
+                          [attr.role]="sortHeaderRole(_cell, sortEnable(_cell) && !model.sortOnHeader && !isAggregate(_cell.field) && model.sortDimension && !vsWizard)"
+                          [attr.aria-sort]="headerAriaSort(_cell, sortEnable(_cell) && !model.sortOnHeader && !isAggregate(_cell.field) && model.sortDimension && !vsWizard)"
                           [sortSpace]="getSortSpace(getCellWidth(_cell, j), sortEnable(_cell) && !model.sortOnHeader && !isAggregate(_cell.field) && model.sortDimension && !vsWizard, isColSorted(_cell))">
                           <ng-container ngProjectAs="[sortButton]">
                             @if (sortEnable(_cell) && !model.sortOnHeader && !isAggregate(_cell.field) && model.sortDimension && !vsWizard) {
@@ -419,8 +437,13 @@
                                 [class.sort-value-ascending-icon]="isSorted(_cell.field, 'val-asc')"
                                 [class.sort-value-descending-icon]="isSorted(_cell.field, 'val-desc')"
                                 [class.sort-icon]="isSorted(_cell.field, 'none')"
-                                (click)="sortColumn(_cell, $event)"
-                                aria-hidden="true">
+                                [attr.aria-hidden]="a11yControls ? null : 'true'"
+                                [attr.role]="a11yControls ? 'button' : null"
+                                [attr.data-roving]="a11yControls ? 'sort' : null"
+                                [attr.tabindex]="a11yControls ? -1 : null"
+                                [attr.aria-label]="sortButtonLabel(_cell)"
+                                (keydown)="handleControlKey($event, () => sortColumn(_cell, $any($event)))"
+                                (click)="sortColumn(_cell, $event)">
                               </i>
                             }
                           </ng-container>
@@ -509,6 +532,8 @@
                           [dataTip]="model.dataTip"
                           [dataTipOnClick]="model.isTipOnClick"
                           [style.--sort-bg]="_cell.vsFormatModel.background"
+                          [attr.role]="sortHeaderRole(_cell, sortDimensionEnable(_cell) && !vsWizard)"
+                          [attr.aria-sort]="headerAriaSort(_cell, sortDimensionEnable(_cell) && !vsWizard)"
                           [sortSpace]="getSortSpace(getCellWidth(_cell, j), sortDimensionEnable(_cell) && !vsWizard, isColSorted(_cell))">
                           <ng-container ngProjectAs="[sortButton]">
                             @if (sortDimensionEnable(_cell) && !vsWizard) {
@@ -522,8 +547,13 @@
                                 [class.sort-value-ascending-icon]="isSorted(_cell.field, 'val-asc')"
                                 [class.sort-value-descending-icon]="isSorted(_cell.field, 'val-desc')"
                                 [class.sort-icon]="isSorted(_cell.field, 'none')"
-                                (click)="sortColumn(_cell, $event)"
-                                aria-hidden="true">
+                                [attr.aria-hidden]="a11yControls ? null : 'true'"
+                                [attr.role]="a11yControls ? 'button' : null"
+                                [attr.data-roving]="a11yControls ? 'sort' : null"
+                                [attr.tabindex]="a11yControls ? -1 : null"
+                                [attr.aria-label]="sortButtonLabel(_cell)"
+                                (keydown)="handleControlKey($event, () => sortColumn(_cell, $any($event)))"
+                                (click)="sortColumn(_cell, $event)">
                               </i>
                             }
                           </ng-container>
