@@ -24,6 +24,7 @@ import { EnterSubmitDirective } from "../../../../widget/directive/enter-submit.
 import { ModalHeaderComponent } from "../../../../widget/modal-header/modal-header.component";
 
 import { NumberStepperComponent } from "../../../../widget/number-stepper/number-stepper.component";
+import { GuiTool } from "../../../../common/util/gui-tool";
 export interface TableCellResizeDialogResult {
    width: number;
    height: number;
@@ -38,6 +39,10 @@ export interface TableCellResizeDialogResult {
     imports: [ModalHeaderComponent, EnterSubmitDirective, FormsModule, ReactiveFormsModule, NumberStepperComponent]
 })
 export class TableCellResizeDialogComponent implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() width: number;
    @Input() height: number;
    // the cell height's follow-the-default-density box; null hides it

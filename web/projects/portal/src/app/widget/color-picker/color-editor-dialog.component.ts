@@ -30,6 +30,7 @@ import { ColorSlider } from "./color-slider.component";
 import { ColorMap } from "./color-map.component";
 import { ModalHeaderComponent } from "../modal-header/modal-header.component";
 import { BlockMouseDirective } from "../mouse-event/block-mouse.directive";
+import { GuiTool } from "../../common/util/gui-tool";
 
 @Component({
     selector: "cp-color-editor-dialog",
@@ -38,6 +39,10 @@ import { BlockMouseDirective } from "../mouse-event/block-mouse.directive";
     imports: [BlockMouseDirective, ModalHeaderComponent, ColorMap, ColorSlider, ColorComponentEditor]
 })
 export class ColorEditorDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() color: string;
    @Output() onCommit: EventEmitter<string> = new EventEmitter<string>();
    @Output() onCancel: EventEmitter<string> = new EventEmitter<string>();

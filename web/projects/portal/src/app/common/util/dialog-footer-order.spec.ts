@@ -125,6 +125,23 @@ const FOOTERS: string[] = [
    "portal/schedule/schedule-task-list/create-task-folder-dialog.component.html",
    "portal/schedule/schedule-task-list/edit-task-folder-dialog/edit-task-folder-dialog.component.html",
    "portal/schedule/schedule-task-list/move-task-dialog/move-task-dialog.component.html",
+   "vsobjects/dialog/add-filter-dialog.component.html",
+   "vsobjects/dialog/calc-table-property-dialog.component.html",
+   "vsobjects/dialog/column-option-dialog.component.html",
+   "vsobjects/dialog/crosstab-property-dialog.component.html",
+   "vsobjects/dialog/date-comparison-dialog/date-comparison-dialog.component.html",
+   "vsobjects/dialog/graph/chart-property-dialog.component.html",
+   "vsobjects/dialog/graph/hyperlink-dialog.component.html",
+   "vsobjects/dialog/hide-columns-dialog.component.html",
+   "vsobjects/dialog/highlight-dialog.component.html",
+   "vsobjects/dialog/input-parameter-dialog.component.html",
+   "vsobjects/dialog/range-slider-edit-dialog.component.html",
+   "vsobjects/dialog/rich-text-dialog/rich-text-dialog.component.html",
+   "vsobjects/dialog/selection-list-dialog.component.html",
+   "vsobjects/dialog/table-style-dialog.component.html",
+   "vsobjects/dialog/table-view-property-dialog.component.html",
+   "vsobjects/objects/table/table-cell-resize-dialog/table-cell-resize-dialog.component.html",
+   "widget/color-picker/color-editor-dialog.component.html",
 ];
 
 type Kind = "ok" | "cancel" | "apply";

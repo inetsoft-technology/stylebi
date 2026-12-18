@@ -30,6 +30,10 @@ import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.
     imports: [ModalHeaderComponent, CkeditorWrapperComponent, FormsModule]
 })
 export class RichTextDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() dialogTitle: string;
    @Input() fonts: string[] = [];
    @Input() language: string;

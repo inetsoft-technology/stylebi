@@ -25,6 +25,7 @@ import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.com
 import { NumberStepperComponent } from "../../widget/number-stepper/number-stepper.component";
 import { DateValueEditorComponent } from "../../widget/date-type-editor/date-value-editor.component";
 import { TimeInstantValueEditorComponent } from "../../widget/date-type-editor/time-instant-value-editor.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 /**
  * Time increment used when the bound column holds a time of day only (XSchema.TIME), as
@@ -47,6 +48,10 @@ export const TIME_BASE_DATE = "1970-01-01";
     ReactiveFormsModule, NumberStepperComponent, DateValueEditorComponent, TimeInstantValueEditorComponent]
 })
 export class RangeSliderEditDialog implements OnDestroy {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() currentMin: number | Date;
    @Input() currentMax: number | Date;
    @Input() rangeMin: number | Date;

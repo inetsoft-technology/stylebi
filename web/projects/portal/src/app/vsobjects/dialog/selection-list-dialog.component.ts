@@ -21,6 +21,7 @@ import { SelectionListEditor } from "./selection-list-editor.component";
 import { EnterSubmitDirective } from "../../widget/directive/enter-submit.directive";
 
 import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 @Component({
     selector: "selection-list-dialog",
@@ -32,6 +33,10 @@ import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.com
 ]
 })
 export class SelectionListDialog {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @ViewChild(SelectionListEditor) selectionListEditor: SelectionListEditor;
    @Input() model: SelectionListDialogModel;
    @Input() runtimeId: string;

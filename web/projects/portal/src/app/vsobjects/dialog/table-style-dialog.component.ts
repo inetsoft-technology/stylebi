@@ -26,6 +26,7 @@ import { TableStylePane } from "../../widget/table-style/table-style-pane.compon
 import { BlockMouseDirective } from "../../widget/mouse-event/block-mouse.directive";
 import { EnterSubmitDirective } from "../../widget/directive/enter-submit.directive";
 import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 @Component({
     selector: "table-style-dialog",
@@ -38,6 +39,10 @@ import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.com
     ]
 })
 export class TableStyleDialog {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() styleModel: TableStylePaneModel;
    @Output() onCommit: EventEmitter<string> = new EventEmitter<string>();
    @Output() onCancel: EventEmitter<string> = new EventEmitter<string>();
