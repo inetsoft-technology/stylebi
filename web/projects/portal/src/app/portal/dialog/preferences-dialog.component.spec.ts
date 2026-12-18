@@ -115,6 +115,17 @@ describe("PreferencesDialog: Appearance", () => {
 
    it("hiddenNeverReloads: a hidden row never reloads, whatever the response says", async () => {
       document.documentElement.classList.add("shell-dark");
+
+      // control: the same page and response, the row visible: the mode differs, so it reloads once
+      response = reply(false);
+      await open(offered({ shellAppearance: "default" }));
+      dialog.okClicked();
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(events).toEqual(["commit", "reload"]);
+
+      // the row hidden: never
+      events = [];
+      modelService.sendModel.mockClear();
       response = reply(null);
       await open({ ...baseModel(), shellAppearanceVisible: false, shellAppearance: null });
 
@@ -123,7 +134,8 @@ describe("PreferencesDialog: Appearance", () => {
       dialog.okClicked();
 
       expect(modelService.sendModel).toHaveBeenCalledTimes(2);
-      expect(sent().shellAppearance).toBeNull();
+      expect(modelService.sendModel.mock.calls[0][1].shellAppearance).toBeNull();
+      expect(modelService.sendModel.mock.calls[1][1].shellAppearance).toBeNull();
       expect(reload).not.toHaveBeenCalled();
       expect(events).toEqual(["commit", "commit"]);
    });
@@ -187,6 +199,14 @@ describe("PreferencesDialog: Appearance", () => {
       choose(el, "light");
       dialog.okClicked();
       expect(sent().shellAppearance).toBe("light");
+
+      // changed, then changed back to the loaded value: no change, so null
+      modelService.sendModel.mockClear();
+      const back = await open(offered({ shellAppearance: "dark" }));
+      choose(back, "light");
+      choose(back, "dark");
+      dialog.okClicked();
+      expect(sent().shellAppearance).toBeNull();
    });
 
    it("reloadHint: the reload line appears only when the choice changes the mode", async () => {
