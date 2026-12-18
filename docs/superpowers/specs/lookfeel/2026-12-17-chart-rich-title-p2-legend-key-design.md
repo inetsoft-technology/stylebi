@@ -133,7 +133,9 @@ How the entries are made:
   browser today, `VGraphPair.getLegendGraphic`). A colour swatch is square (the item's symbol size, scaled); a line
   swatch keeps the legend's 30:12 line-to-symbol ratio (`LINESYMBOL_WIDTH` 30 at symbol size 12). The swatch's
   height is the key's base size (0.75 em) scaled by the drawing legend's Symbol Size over the default 12, clamped to
-  the key's line (owner D1, 2026-12-18); a line legend's size is the shape legend's.
+  the key's line (owner D1, 2026-12-18). A colour swatch scales with the Symbol Size of the legend that draws it (a
+  merged shape, line or texture legend's own); a line swatch keeps its default size at any Symbol Size, as the
+  legend's line does.
 - **Cap.** At most 30 entries get labels and swatches; any more count toward "+N more" and are named in the speech as
   "and N more" (a key can't show 30 entries on one line; the legend's own cap is 500).
 - The record is runtime-only and transient on `ChartVSAssemblyInfo`, like `seriesColors`. It can live in
@@ -179,7 +181,9 @@ modern legend item gap for the chart's density (`VSChartChromeDefaults.legendIte
 ### 4.5 Layout and fit (`RichTitleLayout`, `RichTitleFit`)
 
 - **One segment per key.** Entries are laid out left to right: swatch, the legend's own gap after its symbol (5 px,
-  owner D1, 2026-12-18; an entry without a swatch keeps 0.3 em), label, then the host's entry gap before the next entry. The swatch is vertically centred on the label's cap height,
+  owner D1, 2026-12-18; an entry without a swatch keeps 0.3 em), label, then the host's entry gap before the next
+  entry. The swatch is vertically centred on the label's cap height unless clamped to the line (a swatch taller than
+  the key's line stays centred and the line height is unchanged),
   like a dot symbol. Labels use the run's font and colour; swatches keep the series' own colours (s6 D2: series colours
   stay as the legend shows them on dark charts).
 - **Gaps to neighbours.** A key takes the badge's automatic gap (`badgeSetOff`, 0.75 em) on either side; Space before

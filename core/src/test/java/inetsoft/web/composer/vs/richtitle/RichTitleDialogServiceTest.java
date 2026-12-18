@@ -1016,18 +1016,13 @@ class RichTitleDialogServiceTest {
       assertTrue(named.isLegendOffer(), "a series the legend hides needs no name");
    }
 
-   private static inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle resolvedWith(
-      String more)
-   {
-      var run = inetsoft.uql.viewsheet.internal.richtitle.ResolvedRun.key(
-         new java.awt.Font("Dialog", 0, 10), java.awt.Color.BLACK, 0, 0, 60, 14, 10,
-         List.of(), more, 40);
-      var line = new inetsoft.uql.viewsheet.internal.richtitle.ResolvedLine(
-         0, 0, 60, 14, 10, List.of(run));
-      var cell = new inetsoft.uql.viewsheet.internal.richtitle.ResolvedCell(0, 0, 1, 1, 0, 0, 60, 14);
+   private static ResolvedRichTitle resolvedWith(String more) {
+      ResolvedRun run = ResolvedRun.key(new Font("Dialog", Font.PLAIN, 10), Color.BLACK, 0, 0, 60,
+                                        14, 10, List.of(), more, 40);
+      ResolvedLine line = new ResolvedLine(0, 0, 60, 14, 10, List.of(run));
+      ResolvedCell cell = new ResolvedCell(0, 0, 1, 1, 0, 0, 60, 14);
       cell.getLines().add(line);
-      return new inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle(
-         60, new int[] { 60 }, new int[] { 14 }, List.of(cell));
+      return new ResolvedRichTitle(60, new int[] { 60 }, new int[] { 14 }, List.of(cell));
    }
 
    @Test
@@ -1038,6 +1033,58 @@ class RichTitleDialogServiceTest {
    @Test
    void aKeyWithNoMoreIsWhole() {
       assertTrue(RichTitleDialogService.keyWhole(resolvedWith(null)));
+   }
+
+   @Test
+   void aTitleWithNoKeyRunIsNotWhole() {
+      ResolvedCell cell = new ResolvedCell(0, 0, 1, 1, 0, 0, 60, 14);
+      ResolvedRichTitle none =
+         new ResolvedRichTitle(60, new int[] { 60 }, new int[] { 14 }, List.of(cell));
+
+      assertFalse(RichTitleDialogService.keyWhole(none));
+   }
+
+   @Test
+   void aNarrowKeyThatGivesWayGetsNoOffer() throws Exception {
+      RichTitlePreviewRequest request = request(draftWith(runNode("key", "k1", "")));
+      request.setWidth(KEY_NARROW);
+
+      RichTitlePreviewModel model = service.preview(id(), CHART, request, null);
+
+      assertTrue(resolvedRuns(model).stream()
+                    .anyMatch(r -> "key".equals(r.getKind()) && r.getMore() != null),
+                 "premise: the key gives way to a more text");
+      assertFalse(model.isLegendOffer());
+   }
+
+   @Test
+   void aDroppedKeyCellGetsNoOffer() throws Exception {
+      RichTitleDraft draft = draftWith(runNode("key", "k1", ""));
+      RichTitleDraft.Cell titleCell = draft.getCells().get(0);
+      RichTitleDraft.Cell keyCell = new RichTitleDraft.Cell();
+      keyCell.setCol(1);
+      keyCell.setHideWhenNarrow(true);
+      keyCell.getRuns().add(titleCell.getRuns().remove(1));
+      draft.getCells().add(keyCell);
+      RichTitleDraft.Column column = new RichTitleDraft.Column();
+      column.setWidth(TitleColumn.Width.AUTO.name());
+      draft.getColumns().add(column);
+
+      RichTitlePreviewRequest wide = request(draft);
+      wide.setWidth(1200);
+      RichTitlePreviewModel whole = service.preview(id(), CHART, wide, null);
+
+      assertTrue(resolvedRuns(whole).stream().anyMatch(r -> "key".equals(r.getKind())),
+                 "premise: the key shows at a wide width");
+      assertTrue(whole.isLegendOffer(), "premise: offered while the key shows");
+
+      RichTitlePreviewRequest narrow = request(draft);
+      narrow.setWidth(KEY_DROPPED);
+      RichTitlePreviewModel model = service.preview(id(), CHART, narrow, null);
+
+      assertTrue(resolvedRuns(model).stream().noneMatch(r -> "key".equals(r.getKind())),
+                 "premise: the narrow layout drops the key");
+      assertFalse(model.isLegendOffer());
    }
 
    @Test
@@ -1412,5 +1459,7 @@ class RichTitleDialogServiceTest {
    private static final String TEST_BUNDLE =
       "inetsoft/uql/viewsheet/internal/richtitle/RichTitleTestBundle";
    private static final int SAMPLE = 100;
+   private static final int KEY_NARROW = 120;
+   private static final int KEY_DROPPED = 90;
    private static final ObjectMapper MAPPER = new ObjectMapper();
 }

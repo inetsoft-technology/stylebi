@@ -42,8 +42,8 @@ offer; the two-line key is a separate follow-up). The reviews behind them are
    is unchanged.
 2. Symbol Size 6 (the minimum): the swatch shrinks (round(8 × 6 / 12) = 4 at 11 px) and stays centred on the cap
    height.
-3. A line-style legend (LineFrame): its swatch width stays `round(h × 30 / symbolSize)`, so it keeps today's width at
-   any Symbol Size.
+3. A line-style legend (LineFrame): its swatch keeps its default-size box (width round(h × 30 / 12) at the line's
+   height) at any Symbol Size, because the chart legend's own line is 30 px at any size.
 4. An entry without a swatch: it keeps today's 0.3 em gap.
 5. The offer: a key ending in "+N more" makes no offer by itself, but the text-run rule still applies.
 

@@ -30,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @Tag("core")
 class RichTitleKeyLayoutTest {
    private static final Font F12 = new Font("Dialog", Font.PLAIN, 12);
+   private static final Font F11 = new Font("Dialog", Font.PLAIN, 11);
    private static final TextMeasurer M = new FakeTextMeasurer();
    private static final String MORE = "+{0} more";
 
@@ -140,8 +141,6 @@ class RichTitleKeyLayoutTest {
    private static KeyEntries one(KeySwatch swatch) {
       return keys(1, new KeyEntry("A", swatch));
    }
-
-   private static final Font F11 = new Font("Dialog", Font.PLAIN, 11);
 
    private static ResolvedRun lay11(KeyEntries keys) {
       RichTitle title = new RichTitle();

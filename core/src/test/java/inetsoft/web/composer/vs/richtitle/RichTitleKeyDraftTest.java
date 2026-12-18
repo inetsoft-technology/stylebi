@@ -19,6 +19,7 @@ package inetsoft.web.composer.vs.richtitle;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import inetsoft.report.StyleFont;
+import inetsoft.report.composition.graph.ChartSeriesTable;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
@@ -159,7 +160,7 @@ class RichTitleKeyDraftTest {
       TextRun east = new TextRun("r2", "East");
       east.setForeground(RunColor.series(SeriesKey.value("Sum(Sales)", "Region", "East")));
       title.getCells().get(1).getRuns().add(east);
-      var entry = new inetsoft.report.composition.graph.ChartSeriesTable.Entry(
+      var entry = new ChartSeriesTable.Entry(
          SeriesKey.value("Sum(Sales)", "Region", "East"), "East", null, false);
 
       assertTrue(RichTitleDialogService.isLegendOffer(chart, title, null, List.of(entry),

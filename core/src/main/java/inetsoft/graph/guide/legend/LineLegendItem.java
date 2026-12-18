@@ -57,7 +57,15 @@ public class LineLegendItem extends LegendItem {
     */
    @Override
    public void paintKeySymbol(Graphics2D g, double x, double y, double scale) {
-      paintLine(g, x, y + getSymbolSize() * scale / 2, LINESYMBOL_WIDTH * scale);
+      paintLine(g, x, y + getKeySymbolSize() * scale / 2, LINESYMBOL_WIDTH * scale);
+   }
+
+   /**
+    * Get the default symbol size, as the legend's line is the same length at any size.
+    */
+   @Override
+   public int getKeySymbolSize() {
+      return DEFAULT_SYMBOL_SIZE;
    }
 
    // the line from (x, y), length long

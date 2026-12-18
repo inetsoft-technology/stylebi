@@ -344,7 +344,7 @@ class LegendKeyFramesTest {
       LegendItem color = Legend.createLegend(colors, graph).getRowItems().get(0);
 
       assertEquals(30, line.getKeySymbolWidth());
-      assertEquals(16, line.getKeySymbolSize());
+      assertEquals(LegendItem.DEFAULT_SYMBOL_SIZE, line.getKeySymbolSize());
       assertEquals(16, color.getKeySymbolWidth());
       assertEquals(16, color.getKeySymbolSize());
 

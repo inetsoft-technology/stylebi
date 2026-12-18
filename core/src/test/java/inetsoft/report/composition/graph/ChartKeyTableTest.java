@@ -296,33 +296,52 @@ class ChartKeyTableTest {
 
    @Test
    void swatchFollowsSymbolSize() {
-      KeySwatch at15 = symbolSized(bar15(15));
+      KeySwatch at15 = firstSwatch(barAtSymbolSize(15));
       assertEquals(10, at15.height(8));
       assertEquals(5, at15.labelGap(3));
-      assertEquals(8, symbolSized(bar15(12)).height(8));
-      assertEquals(9, symbolSized(bar15(13)).height(8));
-      assertEquals(1, symbolSized(bar15(6)).height(1));
+      assertEquals(8, firstSwatch(barAtSymbolSize(12)).height(8));
+      assertEquals(9, firstSwatch(barAtSymbolSize(13)).height(8));
+      assertEquals(4, firstSwatch(barAtSymbolSize(6)).height(8));
    }
 
    @Test
-   void lineSwatchKeepsItsWidth() {
-      EGraph graph = chart(GraphTypes.CHART_LINE, ROWS, info -> {
-         info.setColorField(color("Region"));
-         info.setShapeField(aesthetic("Region", new CategoricalLineFrameWrapper()));
-      }, desc -> desc.getLegendsDescriptor().getShapeLegendDescriptor().setSymbolSize(15));
-      assertInstanceOf(LineFrame.class, graph.getKeyFrames()[0], "premise: a line legend");
-      KeySwatch swatch = ChartKeyTable.of(graph, 12).entries().get(0).swatch();
-      assertEquals(10, swatch.height(8), "premise: the size reached the line swatch");
-      assertEquals(20, swatch.width(swatch.height(8)));
+   void lineSwatchKeepsItsBox() {
+      for(int size : new int[] { 15, 50 }) {
+         KeySwatch swatch = firstSwatch(lineAtSymbolSize(size));
+         assertEquals(8, swatch.height(8), "the box at symbol size " + size);
+         assertEquals(20, swatch.width(swatch.height(8)), "the box at symbol size " + size);
+      }
    }
 
-   private static EGraph bar15(int size) {
+   @Test
+   void lineSwatchPaintsTheSameAtAnySymbolSize() {
+      KeySwatch base = firstSwatch(lineAtSymbolSize(12));
+      assertEquals(8, base.height(8), "premise: the default box");
+
+      for(int size : new int[] { 15, 50 }) {
+         KeySwatch swatch = firstSwatch(lineAtSymbolSize(size));
+         assertEquals(base.svg(8), swatch.svg(8), "svg at symbol size " + size);
+         BufferedImage expected = swatchImage(base, 8);
+         BufferedImage actual = swatchImage(swatch, 8);
+         assertEquals(runs(expected), runs(actual), "paint at symbol size " + size);
+         assertEquals(thickness(expected), thickness(actual), 0.001, "line width, " + size);
+      }
+   }
+
+   private static EGraph lineAtSymbolSize(int size) {
+      return chart(GraphTypes.CHART_LINE, ROWS, info -> {
+         info.setColorField(color("Region"));
+         info.setShapeField(aesthetic("Region", new CategoricalLineFrameWrapper()));
+      }, desc -> desc.getLegendsDescriptor().getShapeLegendDescriptor().setSymbolSize(size));
+   }
+
+   private static EGraph barAtSymbolSize(int size) {
       return chart(GraphTypes.CHART_BAR, ROWS, info -> info.setColorField(color("Region")),
                    desc -> desc.getLegendsDescriptor().getColorLegendDescriptor()
                       .setSymbolSize(size));
    }
 
-   private static KeySwatch symbolSized(EGraph graph) {
+   private static KeySwatch firstSwatch(EGraph graph) {
       return ChartKeyTable.of(graph, 12).entries().get(0).swatch();
    }
 

@@ -437,24 +437,30 @@ public class RichTitleDialogService {
       return table == null ? key : table.storedKey(key);
    }
 
-   // false if a resolved key run gave way to a "more" text
+   // true if a key run resolved and none gave way to a "more" text
    static boolean keyWhole(ResolvedRichTitle resolved) {
+      boolean found = false;
+
       for(ResolvedCell cell : resolved.getCells()) {
          for(ResolvedLine line : cell.getLines()) {
             for(ResolvedRun run : line.getRuns()) {
-               if("key".equals(run.getKind()) && run.getMore() != null) {
-                  return false;
+               if("key".equals(run.getKind())) {
+                  if(run.getMore() != null) {
+                     return false;
+                  }
+
+                  found = true;
                }
             }
          }
       }
 
-      return true;
+      return found;
    }
 
    /**
     * @param keys the key's entries, read from the plot.
-    * @param keyWhole false if the previewed key gives way to a "more" text.
+    * @param keyWhole false if the previewed key is dropped or gives way to a "more" text.
     * @return true if a colour legend shows and the title has a key with whole entries, or if some
     *         series is in a shown colour legend and a shown text run names each such series; a
     *         symbol or a badge names none.
