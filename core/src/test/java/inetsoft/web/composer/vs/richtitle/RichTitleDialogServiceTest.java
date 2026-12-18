@@ -1148,17 +1148,51 @@ class RichTitleDialogServiceTest {
    @Test
    void theOfferJudgesTheKeyAtThePendingSize() throws Exception {
       RichTitleDraft draft = draftWith(runNode("key", "k1", ""));
-      RichTitlePreviewRequest plain = request(draft);
-      plain.setWidth(KEY_FITS_AT_STORED);
-      RichTitlePreviewModel base = service.preview(id(), CHART, plain, null);
-      assertTrue(base.isLegendOffer(), "premise: the key is whole at the stored size");
+      RichTitlePreviewModel base = preview(draft);
+      RichTitleLegendSymbolEdits large = edits(base, 50);
+      int whole = narrowestOffer(draft, null);
+      int wholeAtLarge = narrowestOffer(draft, large);
+      assertTrue(wholeAtLarge > whole, "premise: the size 50 key needs more room than the stored one");
 
-      RichTitlePreviewRequest big = request(draft, edits(base, 50));
-      big.setWidth(KEY_FITS_AT_STORED);
+      RichTitlePreviewRequest plain = request(draft);
+      plain.setWidth(whole);
+      assertTrue(service.preview(id(), CHART, plain, null).isLegendOffer());
+
+      RichTitlePreviewRequest big = request(draft, large);
+      big.setWidth(whole);
 
       assertFalse(service.preview(id(), CHART, big, null).isLegendOffer());
    }
 
+   // the least chart width at which the key is whole and offered
+   private int narrowestOffer(RichTitleDraft draft, RichTitleLegendSymbolEdits edits)
+      throws Exception
+   {
+      int low = 1;
+      int high = 4000;
+      assertTrue(offered(draft, edits, high), "premise: the key is whole at a wide chart");
+
+      while(low < high) {
+         int mid = (low + high) / 2;
+
+         if(offered(draft, edits, mid)) {
+            high = mid;
+         }
+         else {
+            low = mid + 1;
+         }
+      }
+
+      return low;
+   }
+
+   private boolean offered(RichTitleDraft draft, RichTitleLegendSymbolEdits edits, int width)
+      throws Exception
+   {
+      RichTitlePreviewRequest request = request(draft, edits);
+      request.setWidth(width);
+      return service.preview(id(), CHART, request, null).isLegendOffer();
+   }
    @Test
    void aTitleWithoutAKeyHasNoLegendSymbols()throws Exception {
       RichTitlePreviewModel model = preview(RichTitleDrafts.fromPlain("Sales"));
@@ -1790,6 +1824,5 @@ class RichTitleDialogServiceTest {
    private static final int SAMPLE = 100;
    private static final int KEY_NARROW = 120;
    private static final int KEY_DROPPED = 90;
-   private static final int KEY_FITS_AT_STORED = 188;
    private static final ObjectMapper MAPPER = new ObjectMapper();
 }
