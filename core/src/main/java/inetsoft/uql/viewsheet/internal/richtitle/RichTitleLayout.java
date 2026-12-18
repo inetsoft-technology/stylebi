@@ -82,7 +82,8 @@ public final class RichTitleLayout {
       boolean leads = false;
 
       for(Item item : pass.items) {
-         TitleColumn.Align align = rt.getColumns().get(item.col).getAlign();
+         TitleColumn.Align align = item.cell.getAlign() != null ? item.cell.getAlign() :
+            rt.getColumns().get(item.col).getAlign();
          cells.add(resolve(item, align, dark));
          leads |= leadRows[item.row];
       }
@@ -237,9 +238,29 @@ public final class RichTitleLayout {
          int last = item.row + item.rowSpan - 1;
          item.y = rowY[item.row];
          item.height = rowY[last] + rowH[last] - rowY[item.row];
+
+         if(ownV(item)) {
+            int h = 0;
+
+            // down to the last spanned row that shows
+            for(int r = item.row; r <= last; r++) {
+               if(rowH[r] > 0) {
+                  h = rowY[r] + rowH[r] - rowY[item.row];
+               }
+            }
+
+            TitleCell.VAlign v = item.cell.getVAlign();
+            item.shift = v == TitleCell.VAlign.CENTER ? (h - item.contentH) / 2 :
+               v == TitleCell.VAlign.END ? h - item.contentH : 0;
+         }
       }
 
       return new Pass(items, grid.colW, rowH, rowY, shortened);
+   }
+
+   // true when the cell places itself in its rows, apart from the row's alignment
+   private static boolean ownV(Item item) {
+      return item.cell.getVAlign() != null;
    }
 
    // each auto column's widest cell, widened for the spans that end in it
@@ -764,7 +785,7 @@ public final class RichTitleLayout {
       // a baseline row pushes the cell down to the row's baseline
       int shift = 0;
 
-      if(item.rowSpan == 1 &&
+      if(item.rowSpan == 1 && !ownV(item) &&
          rt.getRows().get(item.row).getVAlign() == TitleRow.VAlign.BASELINE)
       {
          int base = item.t + lines.get(0).ascent;
@@ -772,7 +793,7 @@ public final class RichTitleLayout {
 
          // the other cells before they wrap: never above the row's real baseline
          for(Item other : items) {
-            if(other != item && other.row == item.row && other.rowSpan == 1) {
+            if(other != item && other.row == item.row && other.rowSpan == 1 && !ownV(other)) {
                rowBase = Math.max(rowBase, other.firstBase);
             }
          }
@@ -828,7 +849,7 @@ public final class RichTitleLayout {
       int[] base = new int[nr];
 
       for(Item item : items) {
-         if(item.rowSpan == 1 && rt.getRows().get(item.row).getVAlign() ==
+         if(item.rowSpan == 1 && !ownV(item) && rt.getRows().get(item.row).getVAlign() ==
             TitleRow.VAlign.BASELINE)
          {
             base[item.row] = Math.max(base[item.row], item.baseline());
@@ -843,7 +864,9 @@ public final class RichTitleLayout {
 
       for(Item item : items) {
          if(item.rowSpan == 1) {
-            if(rt.getRows().get(item.row).getVAlign() == TitleRow.VAlign.BASELINE) {
+            if(!ownV(item) &&
+               rt.getRows().get(item.row).getVAlign() == TitleRow.VAlign.BASELINE)
+            {
                item.shift = base[item.row] - item.baseline();
             }
 
@@ -883,7 +906,7 @@ public final class RichTitleLayout {
       for(Item item : items) {
          TitleRow.VAlign v = rt.getRows().get(item.row).getVAlign();
 
-         if(item.rowSpan == 1) {
+         if(item.rowSpan == 1 && !ownV(item)) {
             int cellH = rowH[item.row];
 
             if(v == TitleRow.VAlign.CENTER) {

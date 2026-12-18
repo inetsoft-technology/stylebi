@@ -268,6 +268,49 @@ class RichTitleWrapTest {
    }
 
    @Test
+   void aCellWithItsOwnVerticalAlignWrapsWithoutTheBaselinePush() {
+      // no shift, so two 14 px lines fit 28
+      besideQ3(new TitleRow(28, TitleRow.VAlign.BASELINE));
+      TitleCell cell = title.getCells().get(0);
+
+      for(TitleCell.VAlign v : TitleCell.VAlign.values()) {
+         cell.setVAlign(v);
+         ResolvedRichTitle rt = layout(81);
+         List<ResolvedLine> lines = cellAt(rt, 0, 0).getLines();
+         assertEquals(List.of("abc de", "fgh"), lineTexts(lines), v.name());
+         assertEquals(0, lines.get(0).getTop(), v.name());
+         assertEquals(14, lines.get(1).getTop(), v.name());
+         assertEquals(28, rt.getRowHeights()[0], v.name());
+      }
+   }
+
+   @Test
+   void aNeighbourWithItsOwnVerticalAlignLeavesTheWrapTest() {
+      // the row's baseline comes from (0,0) alone
+      besideQ3(new TitleRow(28, TitleRow.VAlign.BASELINE));
+      title.getCells().get(1).setVAlign(TitleCell.VAlign.START);
+      ResolvedRichTitle rt = layout(81);
+      List<ResolvedLine> lines = cellAt(rt, 0, 0).getLines();
+      assertEquals(List.of("abc de", "fgh"), lineTexts(lines));
+      assertEquals(0, lines.get(0).getTop());
+      assertEquals(14, lines.get(1).getTop());
+      assertEquals(0, cellAt(rt, 0, 1).getLines().get(0).getTop());
+   }
+
+   @Test
+   void anAutoRowHoldsAnOwnAlignedCellsLinesWithoutTheShift() {
+      besideQ3(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      title.getCells().get(0).setVAlign(TitleCell.VAlign.START);
+      ResolvedRichTitle rt = layout(81);
+      assertEquals(28, rt.getRowHeights()[0]);
+      List<ResolvedLine> lines = cellAt(rt, 0, 0).getLines();
+      assertEquals(2, lines.size());
+      assertEquals(0, lines.get(0).getTop());
+      assertEquals(14, lines.get(1).getTop());
+      assertEquals(0, cellAt(rt, 0, 1).getLines().get(0).getTop());
+   }
+
+   @Test
    void aCellsOwnTallRunMovingToLineTwoFreesItsFixedRow() {
       // wrapped: line 1 ascent 10 sets the base, shift 0, 14 + 24 = 38
       TitleCell cell = wrapCell(new TitleRow(38, TitleRow.VAlign.BASELINE));
