@@ -15,7 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { selectionOutlineEdges } from "./vs-table-cell.component";
+import { SelectedSpan, selectionOutlineEdges } from "./vs-table-cell.component";
 
 describe("selectionOutlineEdges", () => {
    const range = new Map<number, number[]>();
@@ -53,5 +53,27 @@ describe("selectionOutlineEdges", () => {
 
    it("handles a missing map", () => {
       expect(selectionOutlineEdges(null, 1, 1).top).toBe(true);
+   });
+
+   it("sees a selected span cell above as selected", () => {
+      // Central spans rows 1-9 at col 0 but is stored at (1, 0); Consumer (1,1) spans 3 rows,
+      // Corporate (4,1) sits below it
+      const m = new Map<number, number[]>([[1, [1]], [4, [1]]]);
+      const spans = new Map<string, SelectedSpan>([["1,1", {row: 1, col: 1, rs: 3, cs: 1}]]);
+      expect(selectionOutlineEdges(m, 4, 1, 1, 1, spans).top).toBe(false);
+      expect(selectionOutlineEdges(m, 4, 1, 1, 1).top).toBe(true);
+   });
+
+   it("sees a selected span cell on the left as selected", () => {
+      const m = new Map<number, number[]>([[1, [0]], [3, [1]]]);
+      const spans = new Map<string, SelectedSpan>([["1,0", {row: 1, col: 0, rs: 4, cs: 1}]]);
+      expect(selectionOutlineEdges(m, 3, 1, 1, 1, spans).left).toBe(false);
+      expect(selectionOutlineEdges(m, 3, 1, 1, 1, spans).top).toBe(true);
+   });
+
+   it("ignores a registered span whose cell is no longer selected", () => {
+      const m = new Map<number, number[]>([[4, [1]]]);
+      const spans = new Map<string, SelectedSpan>([["1,1", {row: 1, col: 1, rs: 3, cs: 1}]]);
+      expect(selectionOutlineEdges(m, 4, 1, 1, 1, spans).top).toBe(true);
    });
 });

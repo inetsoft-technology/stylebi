@@ -174,7 +174,24 @@ export class VSTableCell implements OnInit, OnChanges, OnDestroy {
 
       const map = this.isHeader ? this.table.selectedHeaders : this.table.selectedData;
       return selectionOutlineEdges(map, this.cell.row, this.cell.col, this.cell.rowSpan,
-                                   this.cell.colSpan);
+                                   this.cell.colSpan, selectedSpans(this.table, this.isHeader));
+   }
+
+   // A selected spanned cell is stored in the selection map only at its top-left position, so
+   // its neighbours need its span to know the grid positions it covers. Host bindings run after
+   // every cell's inputs are set, so the registry is complete when the edges are read.
+   private registerSelectedSpan(): void {
+      if(!this.table?.vizModern || !this.cell) {
+         return;
+      }
+
+      const rs = this.cell.rowSpan > 1 ? this.cell.rowSpan : 1;
+      const cs = this.cell.colSpan > 1 ? this.cell.colSpan : 1;
+
+      if(rs > 1 || cs > 1) {
+         selectedSpans(this.table, this.isHeader).set(
+            this.cell.row + "," + this.cell.col, {row: this.cell.row, col: this.cell.col, rs, cs});
+      }
    }
 
    @HostBinding("class.sel-edge-t") get selEdgeTop(): boolean {
@@ -279,6 +296,8 @@ export class VSTableCell implements OnInit, OnChanges, OnDestroy {
    }
 
    ngOnChanges(changes: SimpleChanges) {
+      this.registerSelectedSpan();
+
       if(changes["cell"] || changes["table"]) {
          if(this.cell && this.isForm && this.cell.editable &&
             this.cell.editorType === ColumnOptionType.DATE)
@@ -757,17 +776,56 @@ export class VSTableCell implements OnInit, OnChanges, OnDestroy {
 }
 
 
+const spanRegistry = new WeakMap<object, { header: Map<string, SelectedSpan>, data: Map<string, SelectedSpan> }>();
+
+export interface SelectedSpan {
+   row: number;
+   col: number;
+   rs: number;
+   cs: number;
+}
+
+function selectedSpans(table: object, header: boolean): Map<string, SelectedSpan> {
+   let entry = spanRegistry.get(table);
+
+   if(!entry) {
+      entry = {header: new Map(), data: new Map()};
+      spanRegistry.set(table, entry);
+   }
+
+   return header ? entry.header : entry.data;
+}
+
 /**
  * For a selected cell at (row, col) spanning rowSpan x colSpan, which sides face a cell that is
- * not in the selection map (row -> columns).
+ * not in the selection map (row -> columns). spans lists the spanned cells seen so far, so a
+ * position covered by a selected spanned cell counts as selected.
  */
 export function selectionOutlineEdges(map: Map<number, number[]>, row: number, col: number,
-                                      rowSpan: number = 1, colSpan: number = 1)
+                                      rowSpan: number = 1, colSpan: number = 1,
+                                      spans?: Map<string, SelectedSpan>)
    : { top: boolean, right: boolean, bottom: boolean, left: boolean }
 {
    const rs = rowSpan > 0 ? rowSpan : 1;
    const cs = colSpan > 0 ? colSpan : 1;
-   const has = (r: number, c: number) => !!map && !!map.get(r) && map.get(r).indexOf(c) >= 0;
+   const direct = (r: number, c: number) => !!map && !!map.get(r) && map.get(r).indexOf(c) >= 0;
+   const has = (r: number, c: number) => {
+      if(direct(r, c)) {
+         return true;
+      }
+
+      if(spans) {
+         for(const sp of spans.values()) {
+            if(r >= sp.row && r < sp.row + sp.rs && c >= sp.col && c < sp.col + sp.cs &&
+               direct(sp.row, sp.col))
+            {
+               return true;
+            }
+         }
+      }
+
+      return false;
+   };
    const side = (rows: number[], cols: number[]) => !rows.every(r => cols.every(c => has(r, c)));
    const rowRange = Array.from({length: rs}, (_, i) => row + i);
    const colRange = Array.from({length: cs}, (_, i) => col + i);
