@@ -248,6 +248,13 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    }
 
    get tooTallNote(): string {
+      const need = this.preview.needHeight;
+
+      if(need > 0) {
+         return Tool.formatCatalogString("_#(js:richTitle.tooTallLegend)",
+                                         [this.preview.setHeight, need]);
+      }
+
       return Tool.formatCatalogString("_#(js:richTitle.tooTall)", [this.preview.setHeight]);
    }
 

@@ -114,16 +114,16 @@
   </div>
   <div class="form-check">
     <input class="form-check-input" type="checkbox" id="rich-title-hide-narrow"
-      title="_#(js:Drops this cell when the title is too narrow for all its columns. The last such cell goes first.)"
+      [attr.title]="hideHint"
       [checked]="cell.hideWhenNarrow"
       (change)="setHideWhenNarrow($any($event.target).checked)">
     <label class="form-check-label" for="rich-title-hide-narrow"
-      title="_#(js:Drops this cell when the title is too narrow for all its columns. The last such cell goes first.)">_#(js:Hide when narrow)</label>
+      [attr.title]="hideHint">_#(js:Hide when narrow)</label>
   </div>
   <div class="form-check">
-    <span [attr.title]="canWrap ? wrapHint : wrapTitle">
+    <span [attr.title]="canWrap ? wrapHintText : wrapTitle">
       <input class="form-check-input" type="checkbox" id="rich-title-wrap"
-        [checked]="!!cell.wrap" [disabled]="!canWrap" [attr.title]="canWrap ? wrapHint : wrapTitle"
+        [checked]="!!cell.wrap" [disabled]="!canWrap" [attr.title]="canWrap ? wrapHintText : wrapTitle"
         [attr.aria-describedby]="canWrap ? null : 'rich-title-wrap-why'"
         (change)="setWrap($any($event.target).checked)">
       <label class="form-check-label" for="rich-title-wrap">_#(js:Wrap, up to 2 lines)</label>

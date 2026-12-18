@@ -296,6 +296,28 @@ describe("RichTitleDialog", () => {
       expect(format).toHaveBeenCalledWith("_#(js:richTitle.tooTall)", [60]);
    });
 
+   it("aTwoLineLegendNoteNamesTheNeededHeight", () => {
+      const format = vi.spyOn(Tool, "formatCatalogString")
+         .mockImplementation((key: string, args: any[]) => key + "[" + args.join("|") + "]");
+      create();
+      settle();
+      dialog.edited();
+      settle(previewModel(1, { tooTall: true, needHeight: 73 }));
+      expect(format).toHaveBeenCalledWith("_#(js:richTitle.tooTallLegend)", [60, 73]);
+      expect(text()).toContain("_#(js:richTitle.tooTallLegend)[60|73]");
+   });
+
+   it("withoutNeedHeightTheNoteIsUnchanged", () => {
+      const format = vi.spyOn(Tool, "formatCatalogString")
+         .mockImplementation((key: string, args: any[]) => key + "[" + args.join("|") + "]");
+      create();
+      settle();
+      dialog.edited();
+      settle(previewModel(1, { tooTall: true, needHeight: 0 }));
+      expect(format).toHaveBeenCalledWith("_#(js:richTitle.tooTall)", [60]);
+      expect(format).not.toHaveBeenCalledWith("_#(js:richTitle.tooTallLegend)", expect.anything());
+   });
+
    it("puts the set height into the catalog's too-tall sentence", () => {
       create();
       settle();

@@ -165,6 +165,7 @@ export interface RichTitlePreviewModel {
    background: string | null;
    titleInk?: string | null;
    tooTall: boolean;
+   needHeight?: number;
    setHeight: number;
    sample: boolean;
    plainValue: string;

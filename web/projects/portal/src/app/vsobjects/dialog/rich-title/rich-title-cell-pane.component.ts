@@ -52,11 +52,28 @@ export class RichTitleCellPane {
       return maxColSpan(this.draft, this.cell);
    }
 
-   readonly wrapTitle = "_#(js:Only cells in a Fill column wrap.)";
+   readonly wrapTitle = "_#(js:Only a cell in a Fill column, or one that holds only a legend, wraps.)";
+   readonly legendWrapHint = "_#(js:The legend takes two lines: entries that don't fit line 1 go to line 2, and \"+N more\" ends line 2. The row is always two lines tall. A fixed-height row too short for two lines keeps one.)";
+   readonly hideHintToday = "_#(js:Drops this cell when the title is too narrow for all its columns. The last such cell goes first.)";
+   readonly hideHintLegend = "_#(js:Drops this cell when the title is too narrow for all its columns. The last such cell goes first. A legend counts as about eight characters wide in this check, so it shows \"+N more\" before any cell drops.)";
    readonly wrapHint = "_#(js:A too-long line breaks onto a second line, and the row grows to fit it. A fixed-height row too short for two lines keeps one.)";
 
+   get legendOnly(): boolean {
+      const runs = this.cell.runs;
+      return runs.length > 0 && runs.every(r => r.type === "key");
+   }
+
    get canWrap(): boolean {
-      return spansFillColumn(this.draft, this.cell);
+      return spansFillColumn(this.draft, this.cell) || this.legendOnly;
+   }
+
+   get wrapHintText(): string {
+      return this.legendOnly ? this.legendWrapHint : this.wrapHint;
+   }
+
+   get hideHint(): string {
+      return this.draft.cells.some(c => c.runs.some(r => r.type === "key"))
+         ? this.hideHintLegend : this.hideHintToday;
    }
 
    setWrap(on: boolean): void {

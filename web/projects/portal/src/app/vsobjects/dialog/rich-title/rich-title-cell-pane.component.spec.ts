@@ -259,8 +259,8 @@ describe("RichTitleCellPane", () => {
       expect(box.disabled).toBe(true);
       expect(box.checked).toBe(true);
       expect(box.closest("span").getAttribute("title"))
-         .toBe("_#(js:Only cells in a Fill column wrap.)");
-      expect(box.title).toBe("_#(js:Only cells in a Fill column wrap.)");
+         .toBe("_#(js:Only a cell in a Fill column, or one that holds only a legend, wraps.)");
+      expect(box.title).toBe("_#(js:Only a cell in a Fill column, or one that holds only a legend, wraps.)");
       expect(pane.cell.wrap).toBe(true);
    });
 
@@ -282,7 +282,7 @@ describe("RichTitleCellPane", () => {
       pane.cell = draft.cells[1];
       comp.detectChanges();
       const why = comp.nativeElement.querySelector("#rich-title-wrap-why");
-      expect(why.textContent.trim()).toBe("_#(js:Only cells in a Fill column wrap.)");
+      expect(why.textContent.trim()).toBe("_#(js:Only a cell in a Fill column, or one that holds only a legend, wraps.)");
       expect(why.parentElement).toBe(wrapBox().closest(".form-check"));
       expect(wrapBox().disabled).toBe(true);
       // the disabled box names its reason
@@ -464,6 +464,89 @@ describe("RichTitleCellPane", () => {
          expect(select("rich-title-cell-align").value).toBe("");
          expect(select("rich-title-cell-valign").value).toBe("");
       }
+   });
+
+   const S1 = "_#(js:The legend takes two lines: entries that don't fit line 1 go to line 2, and \"+N more\" ends line 2. The row is always two lines tall. A fixed-height row too short for two lines keeps one.)";
+   const S2 = "_#(js:Only a cell in a Fill column, or one that holds only a legend, wraps.)";
+   const S3 = "_#(js:Drops this cell when the title is too narrow for all its columns. The last such cell goes first. A legend counts as about eight characters wide in this check, so it shows \"+N more\" before any cell drops.)";
+   const TODAY = "_#(js:Drops this cell when the title is too narrow for all its columns. The last such cell goes first.)";
+
+   function keyRun(id: string): RichTitleRunDraft {
+      return { ...run(id), type: "key" };
+   }
+
+   function hideTitles(): string[] {
+      const input = comp.nativeElement.querySelector("#rich-title-hide-narrow");
+      return [input.title, input.labels[0].title];
+   }
+
+   it("wrapIsOfferedOnALegendOnlyCellOutsideFill", () => {
+      create();
+      pane.cell = draft.cells[1];
+      pane.cell.runs = [keyRun("k")];
+      comp.detectChanges();
+      const box = wrapBox();
+      expect(box.disabled).toBe(false);
+      expect(box.title).toBe(S1);
+      expect(box.closest("span").getAttribute("title")).toBe(S1);
+      expect(comp.nativeElement.querySelector("#rich-title-wrap-why")).toBeNull();
+   });
+
+   it("aMixedCellOutsideFillStillCannotWrap", () => {
+      create();
+      pane.cell = draft.cells[1];
+      pane.cell.runs = [keyRun("k"), run("t")];
+      comp.detectChanges();
+      expect(wrapBox().disabled).toBe(true);
+      expect(wrapBox().title).toBe(S2);
+      expect(comp.nativeElement.querySelector("#rich-title-wrap-why").textContent.trim()).toBe(S2);
+   });
+
+   it("aTextCellInFillKeepsTodaysHint", () => {
+      create();
+      expect(wrapBox().disabled).toBe(false);
+      expect(wrapBox().title).toBe(pane.wrapHint);
+      expect(pane.wrapHintText).toBe(pane.wrapHint);
+   });
+
+   it("hideHintNamesTheLegendWhenTheTitleHasOne", () => {
+      create();
+      draft.cells[1].runs = [keyRun("k")];
+      comp.detectChanges();
+      expect(hideTitles()).toEqual([S3, S3]);
+      expect(hideTitles()[0].endsWith("before any cell drops.)")).toBe(true);
+   });
+
+   it("hideHintIsUnchangedWithoutALegend", () => {
+      create();
+      expect(hideTitles()).toEqual([TODAY, TODAY]);
+   });
+
+   it("hideHintFollowsTheDraft", () => {
+      create();
+      draft.cells[1].runs.push(keyRun("k"));
+      comp.detectChanges();
+      expect(hideTitles()).toEqual([S3, S3]);
+      draft.cells[1].runs.pop();
+      comp.detectChanges();
+      expect(hideTitles()).toEqual([TODAY, TODAY]);
+   });
+
+   it("aLegendOnlyCellTurnedMixedDisablesWrapAndKeepsIt", () => {
+      create();
+      pane.cell = draft.cells[1];
+      pane.cell.runs = [keyRun("k")];
+      pane.cell.wrap = true;
+      comp.detectChanges();
+      expect(wrapBox().disabled).toBe(false);
+      pane.cell.runs.push(run("t"));
+      comp.detectChanges();
+      expect(wrapBox().disabled).toBe(true);
+      expect(wrapBox().title).toBe(S2);
+      expect(pane.cell.wrap).toBe(true);
+      pane.cell.runs.pop();
+      comp.detectChanges();
+      expect(wrapBox().disabled).toBe(false);
    });
 
    it("checking Wrap sets it and emits changed", () => {
