@@ -69,6 +69,27 @@ class VSFormatTableLensHeaderAlignTest {
       assertEquals(StyleConstants.H_CENTER, lens.getAlignment(0, 1) & H);
    }
 
+   @Test
+   void freehandTableIsNotMoved() {
+      assertEquals(freehand(null).getAlignment(0, 1), freehand(VizMark.MODERN_LIGHT).getAlignment(0, 1));
+      assertEquals(freehand(null).getAlignment(0, 0), freehand(VizMark.MODERN_LIGHT).getAlignment(0, 0));
+   }
+
+   private VSFormatTableLens freehand(VizMark mark) {
+      Viewsheet vs = new Viewsheet();
+      CalcTableVSAssembly assembly = new CalcTableVSAssembly(vs, "calc1");
+      assembly.getVSAssemblyInfo().setVizMark(mark);
+      DefaultTableLens base = new DefaultTableLens(new Object[][] {
+         { "NAME", "QTY" }, { "a", 1 }, { "b", 22 } });
+      base.setHeaderRowCount(1);
+      vs.addAssembly(assembly);
+      AssetEntry entry = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
+                                        "Freehand", null);
+      ViewsheetSandbox box = new ViewsheetSandbox(
+         vs, AbstractSheet.SHEET_RUNTIME_MODE, null, false, entry);
+      return new VSFormatTableLens(box, "calc1", base, false);
+   }
+
    private VSFormatTableLens lens(VizMark mark, Integer headerAlign) {
       Viewsheet vs = new Viewsheet();
       TableVSAssembly assembly = new TableVSAssembly(vs, "table1");

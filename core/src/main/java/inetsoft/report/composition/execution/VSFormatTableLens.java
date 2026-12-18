@@ -388,16 +388,18 @@ public final class VSFormatTableLens extends FormatTableLens {
          // anything the author set on the column
          h = getAlignment(hrows, col) & hmask;
       }
-      else if(row < hrows && col >= hcols && path.getType() == TableDataPath.HEADER &&
-              hrows < getRowCount())
-      {
+      else if(row < hrows && col >= hcols && isCrosstabLabel(path)) {
+         Dimension span = getSpan(row, col);
+
+         // a header over several columns stays centered over them
+         if(hrows >= getRowCount() || span != null && span.width > 1) {
+            return null;
+         }
+
          h = getAlignment(hrows, col) & hmask;
       }
-      else if(row >= hrows && col < hcols &&
-              (path.getType() == TableDataPath.GROUP_HEADER ||
-               path.getType() == TableDataPath.GRAND_TOTAL ||
-               path.getType() == TableDataPath.SUMMARY))
-      {
+      else if(col < hcols && isCrosstabLabel(path)) {
+         // the row labels, the measure labels beside them and the corner above them
          h = StyleConstants.H_LEFT;
       }
       else {
@@ -409,6 +411,19 @@ public final class VSFormatTableLens extends FormatTableLens {
       }
 
       return h;
+   }
+
+   // the cells of a crosstab that are labels: dimension values, totals and measure names
+   private static boolean isCrosstabLabel(TableDataPath path) {
+      switch(path.getType()) {
+      case TableDataPath.HEADER:
+      case TableDataPath.GROUP_HEADER:
+      case TableDataPath.GRAND_TOTAL:
+      case TableDataPath.SUMMARY:
+         return true;
+      default:
+         return false;
+      }
    }
 
    private VizContext barContext() {
