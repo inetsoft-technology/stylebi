@@ -354,6 +354,36 @@ class RichTitleTextTest {
       return badge;
    }
 
+   @Test
+   void flattenLeavesTheKeyOut() {
+      VSCompositeFormat format = new VSCompositeFormat();
+      RichTitle plain = grid(2, 1);
+      addCell(plain, 0, 0, new TextRun("a", "Revenue Mix"));
+      addCell(plain, 0, 1, new TextRun("b", "Q3"));
+      RichTitle keyed = grid(3, 1);
+      addCell(keyed, 0, 0, new TextRun("a", "Revenue Mix"));
+      addCell(keyed, 0, 1, new KeyRun("k"));
+      addCell(keyed, 0, 2, new TextRun("b", "Q3"));
+
+      assertEquals(RichTitleText.flatten(plain, format), RichTitleText.flatten(keyed, format));
+      assertEquals(RichTitleText.plainValue(plain, format),
+                   RichTitleText.plainValue(keyed, format));
+      TitleCell withInfo = new TitleCell(0, 0);
+      SymbolRun info = new SymbolRun("i", SymbolShape.INFO);
+      withInfo.getRuns().addAll(java.util.List.of(
+         new TextRun("a", "Revenue"), new KeyRun("k"), info));
+      assertEquals("Revenue", RichTitleText.infoLabel(withInfo, info, format));
+      TitleCell mixed = new TitleCell(0, 0);
+      mixed.getRuns().addAll(java.util.List.of(new TextRun("a", "Revenue"), new KeyRun("k")));
+      assertEquals("Revenue", RichTitleText.cellText(mixed, format));
+   }
+
+   private static void addCell(RichTitle title, int row, int col, TitleRun run) {
+      TitleCell cell = new TitleCell(row, col);
+      cell.getRuns().add(run);
+      title.getCells().add(cell);
+   }
+
    private static BadgeRun emptyUpBadge() {
       BadgeRun badge = new BadgeRun("g", "");
       badge.setLeading(SymbolShape.AUTO);

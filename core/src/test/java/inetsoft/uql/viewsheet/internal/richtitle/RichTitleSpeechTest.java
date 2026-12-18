@@ -30,6 +30,9 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 @ExtendWith(SpringExtension.class)
@@ -190,6 +193,91 @@ class RichTitleSpeechTest {
       billion.getValue().setRValue(2500000000L);
       billion.setFormat(new XFormatInfo(XConstants.DECIMAL_FORMAT, "$#,##0.0B"));
       assertEquals("$2.5 billion", one(billion));
+   }
+
+   @Test
+   void keyReadsAsLegend() {
+      assertEquals("Revenue Mix, Legend: A, B, C", keyed(keys(3, "A", "B", "C")));
+   }
+
+   @Test
+   void keyPastTheCapSaysHowManyMore() {
+      String[] labels = new String[30];
+
+      for(int i = 0; i < labels.length; i++) {
+         labels[i] = "S" + i;
+      }
+
+      String text = keyed(keys(34, labels));
+      assertTrue(text.endsWith(", and 4 more"), text);
+      assertTrue(text.contains("S29"), text);
+   }
+
+   @Test
+   void emptyKeyIsSilent() {
+      String text = keyed(KeyEntries.NONE);
+      assertEquals("Revenue Mix", text);
+      assertFalse(text.contains("Legend"), text);
+   }
+
+   @Test
+   void altTextWins() {
+      RichTitle title = keyTitle();
+      title.setAltTextValue("Mix by region");
+      assertEquals("Mix by region", RichTitleSpeech.sentence(
+         title, new VSCompositeFormat(), RunTranslator.NONE, keys(2, "A", "B")));
+   }
+
+   @Test
+   void twoKeysReadTwice() {
+      RichTitle title = grid(2, 1);
+      add(title, 0, 0, new KeyRun("k1"));
+      add(title, 0, 1, new KeyRun("k2"));
+      String text = RichTitleSpeech.sentence(
+         title, new VSCompositeFormat(), RunTranslator.NONE, keys(2, "A", "B"));
+      assertEquals("Legend: A, B, Legend: A, B", text);
+   }
+
+   @Test
+   void theSentenceWithoutKeysIsUnchanged() {
+      assertEquals("Revenue Mix", RichTitleSpeech.sentence(keyTitle(), new VSCompositeFormat()));
+   }
+
+   private static RichTitle keyTitle() {
+      RichTitle title = grid(2, 1);
+      add(title, 0, 0, new TextRun("a", "Revenue Mix"));
+      add(title, 0, 1, new KeyRun("k"));
+      return title;
+   }
+
+   private static String keyed(KeyEntries keys) {
+      return RichTitleSpeech.sentence(keyTitle(), new VSCompositeFormat(), RunTranslator.NONE,
+                                      keys);
+   }
+
+   private static KeyEntries keys(int total, String... labels) {
+      List<KeyEntry> list = new ArrayList<>();
+
+      for(String label : labels) {
+         list.add(new KeyEntry(label, null));
+      }
+
+      return new KeyEntries() {
+         @Override
+         public List<KeyEntry> entries() {
+            return list;
+         }
+
+         @Override
+         public int total() {
+            return total;
+         }
+
+         @Override
+         public int entryGap() {
+            return 12;
+         }
+      };
    }
 
    private static TextRun valueRun(Object value) {
