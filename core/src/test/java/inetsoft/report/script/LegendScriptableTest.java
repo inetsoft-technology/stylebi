@@ -27,10 +27,12 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class }, initializers = ConfigurationContextInitializer.class)
@@ -63,5 +65,36 @@ public class LegendScriptableTest {
 
       assertFalse(a.isSymbolRoundCorners());
       assertFalse(b.isSymbolRoundCorners());
+   }
+
+   @Test
+   void symbolDotPropertyRoutesToDescriptor() {
+      LegendDescriptor legend = new LegendDescriptor();
+      LegendScriptable scriptable = new LegendScriptable(legend);
+
+      assertEquals(Boolean.FALSE, scriptable.getMember("symbolDot"));
+
+      scriptable.putMember("symbolDot", Boolean.TRUE);
+      assertTrue(legend.isSymbolDot());
+   }
+
+   @Test
+   void symbolDotBroadcastsAcrossAllLegendDescriptor() {
+      LegendDescriptor a = new LegendDescriptor();
+      LegendDescriptor b = new LegendDescriptor();
+      AllLegendDescriptor all = new AllLegendDescriptor(List.of(a, b));
+      LegendScriptable scriptable = new LegendScriptable(all);
+
+      scriptable.putMember("symbolDot", Boolean.TRUE);
+
+      assertTrue(a.isSymbolDot());
+      assertTrue(b.isSymbolDot());
+   }
+
+   @Test
+   void theScriptEditorListsSymbolDot() {
+      LegendScriptable scriptable = new LegendScriptable(new LegendDescriptor());
+
+      assertTrue(Arrays.asList(scriptable.getMemberKeys()).contains("symbolDot"));
    }
 }

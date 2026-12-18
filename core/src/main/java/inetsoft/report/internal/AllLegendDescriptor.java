@@ -270,6 +270,16 @@ public class AllLegendDescriptor extends LegendDescriptor {
                new Class[] {boolean.class});
    }
 
+   @Override
+   public boolean isSymbolDot() {
+      return (Boolean) applyGet("isSymbolDot");
+   }
+
+   @Override
+   public void setSymbolDot(boolean symbolDot) {
+      applySet("setSymbolDot", new Object[] {symbolDot}, new Class[] {boolean.class});
+   }
+
    /**
     * Retrieve property from multiple objects.
     */
