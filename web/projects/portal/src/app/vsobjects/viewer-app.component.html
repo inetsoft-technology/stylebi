@@ -515,12 +515,10 @@
   <status-bar *ngIf="preview">
     <div class="d-flex align-items-center h-100" status-bar-component>
       <div class="p-1 base-font-size status-normal">
-        <span class="status-link" (click)="openViewsheetOptionDialog()">_#(Set Scale Options)</span>
-      </div>
-      <div class="p-1 ms-3 base-font-size status-normal">
-        <span class="status-link preview-close-link" role="button" tabindex="0"
-              (click)="closeClicked.emit(false)"
-              (keydown.enter)="closeClicked.emit(false)">_#(Close)</span>
+        <button type="button" class="btn btn-sm btn-default rounded-pill text-nowrap close-sheet-button"
+                (click)="closeClicked.emit(false)">
+          _#(Close)
+        </button>
       </div>
     </div>
   </status-bar>

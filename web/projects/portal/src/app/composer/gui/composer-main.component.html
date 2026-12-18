@@ -241,8 +241,7 @@
                  (onAnnotationChanged)="asViewsheet(_tab).annotationChanged = $event"
                  (socket)="asViewsheet(_tab).socketConnection = $event"
                  (onOpenViewsheet)="openViewsheet($event)"
-                 (onMessageCommand)="processPreviewMessageCommand($event, asViewsheet(_tab))"
-                 (onOpenViewsheetOptionDialog)="openViewsheetOptionDialog(focusedViewsheet, $event)">
+                 (onMessageCommand)="processPreviewMessageCommand($event, asViewsheet(_tab))">
                </viewer-app>
                <script-edit-pane #scriptEditPaneComponent
                        *ngIf="_tab.type === 'script'"

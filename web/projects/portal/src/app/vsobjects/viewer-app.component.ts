@@ -435,7 +435,6 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    @Output() onOpenViewsheet = new EventEmitter<string>();
    @Output() fullScreenChange = new EventEmitter<boolean>();
    @Output() onMessageCommand = new EventEmitter<MessageCommand>();
-   @Output() onOpenViewsheetOptionDialog = new EventEmitter<Dimension>();
    @Output() onEmbedError = new EventEmitter<string>();
    @Output() onLoadingStateChanged = new EventEmitter<{ name: string, loading: boolean }>();
    @Output() onDataTipPopComponentVisible = new EventEmitter<boolean>();
@@ -1768,10 +1767,10 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    /**
     * The viewer-side "fit to screen" zoom is only offered when the designer has not already
     * enabled server-side scale to screen, which re-lays out the assemblies for the viewport.
-    * It is not offered in embed mode, where the embed height follows the content bounds.
+    * It is offered in a composer preview too. It is not offered in embed mode, where the embed height follows the content bounds.
     */
    isFitZoomVisible(): boolean {
-      return !this.scaleToScreen && !this.preview && !this.embed;
+      return !this.scaleToScreen && !this.embed;
    }
 
    /**
@@ -4334,10 +4333,6 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
             profilingDialog.objName = objName;
             profilingDialog.isViewsheet = true;
          });
-   }
-
-   openViewsheetOptionDialog(): void {
-      this.onOpenViewsheetOptionDialog.emit(this.getScaleSize());
    }
 
    hideProfilingBanner() {
