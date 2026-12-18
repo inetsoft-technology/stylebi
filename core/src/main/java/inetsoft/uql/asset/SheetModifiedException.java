@@ -24,6 +24,7 @@ import inetsoft.util.Tool;
 import inetsoft.util.log.LogLevel;
 
 import java.text.SimpleDateFormat;
+import java.util.Date;
 
 /**
  * Thrown by {@link AbstractAssetEngine#setSheet} when the stored sheet was saved by someone else
@@ -31,15 +32,16 @@ import java.text.SimpleDateFormat;
  * {@link SheetBaseline}. Nothing has been written when it is thrown.
  */
 public class SheetModifiedException extends MessageException {
-   public SheetModifiedException(String modifiedBy, java.util.Date modified) {
+   public SheetModifiedException(String modifiedBy, Date modified) {
       super(createMessage(modifiedBy, modified), LogLevel.INFO, false);
    }
 
-   private static String createMessage(String modifiedBy, java.util.Date modified) {
+   private static String createMessage(String modifiedBy, Date modified) {
       SimpleDateFormat format =
          Tool.createGregorianDateFormat(SreeEnv.getProperty("format.date.time"));
 
+      // the message is shown as HTML by the client
       return Catalog.getCatalog().getString(
-         "composer.sheetModified", modifiedBy, format.format(modified));
+         "composer.sheetModified", Tool.escape(modifiedBy), format.format(modified));
    }
 }

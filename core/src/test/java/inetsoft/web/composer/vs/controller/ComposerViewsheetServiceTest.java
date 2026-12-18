@@ -24,17 +24,21 @@ import inetsoft.sree.security.OrganizationContextHolder;
 import inetsoft.test.*;
 import inetsoft.uql.XPrincipal;
 import inetsoft.uql.asset.AssetEntry;
+import inetsoft.uql.asset.SheetModifiedException;
 import inetsoft.uql.viewsheet.internal.VSUtil;
+import inetsoft.web.composer.ws.event.SaveSheetEvent;
+import inetsoft.web.viewsheet.command.SheetModifiedCommand;
 import inetsoft.web.viewsheet.event.OpenPreviewViewsheetEvent;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -77,5 +81,42 @@ class ComposerViewsheetServiceTest {
 
       assertEquals("callerOrg", OrganizationContextHolder.getCurrentOrgId(),
                    "caller's org context must be restored after preview");
+   }
+
+   // Feature #84492: a save that would overwrite a version saved after the tab opened the sheet
+   // sends the command that lets the user choose, and does nothing else
+   @Test
+   void saveViewsheet_sheetModifiedSendsCommandInsteadOfSaving() throws Exception {
+      ViewsheetService viewsheetService = mock(ViewsheetService.class);
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      AssetEntry entry = mock(AssetEntry.class);
+      XPrincipal principal = mock(XPrincipal.class);
+      CommandDispatcher dispatcher = mock(CommandDispatcher.class);
+
+      when(viewsheetService.getViewsheet("rid", principal)).thenReturn(rvs);
+      when(rvs.getEntry()).thenReturn(entry);
+      doThrow(new SheetModifiedException("bob", new java.util.Date(0L)))
+         .when(viewsheetService).setViewsheet(any(), any(), any(), anyBoolean(), anyBoolean());
+
+      ComposerViewsheetService service = new ComposerViewsheetService(
+         null, null, viewsheetService, null, null, null, null, null, null,
+         mock(inetsoft.uql.util.XSessionService.class));
+      SaveSheetEvent event = new SaveSheetEvent();
+      event.setClose(true);
+      event.setUpdateDepend(true);
+
+      Boolean saved = service.saveViewsheet("rid", event, principal, dispatcher, "/");
+
+      assertFalse(saved);
+      ArgumentCaptor<SheetModifiedCommand> command =
+         ArgumentCaptor.forClass(SheetModifiedCommand.class);
+      verify(dispatcher).sendCommand(command.capture());
+      assertTrue(command.getValue().message().contains("bob"), command.getValue().message());
+      assertTrue(command.getValue().close());
+      assertTrue(command.getValue().updateDepend());
+      // nothing after the failed save: no dependency update, no save point, no success command
+      verify(viewsheetService, never()).renameDep(any());
+      verify(rvs, never()).setSavePoint(anyInt());
+      verify(dispatcher, times(1)).sendCommand(any());
    }
 }

@@ -144,6 +144,7 @@ import { CloseSheetCommand } from "../../ws/socket/close-sheet-command";
 import { ExpiredSheetCommand } from "../../ws/socket/expired-sheet/expired-sheet-command";
 import { OpenSheetEventValidator } from "../../ws/socket/open-ws/open-sheet-event-validator";
 import { SaveSheetCommand } from "../../ws/socket/save-sheet-command";
+import { SHEET_MODIFIED_OPTIONS, SheetModifiedChoice, SheetModifiedCommand } from "../../ws/socket/sheet-modified-command";
 import { TouchAssetEvent } from "../../ws/socket/touch-asset-event";
 import { ChangeCurrentLayoutCommand } from "../command/change-current-layout-command";
 import { OfferVizMarkCommand } from "../command/offer-viz-mark-command";
@@ -265,6 +266,7 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
    @Output() onOpenWizardPane: EventEmitter<any> = new EventEmitter<any>();
    @Output() onRefreshViewsheet: EventEmitter<Viewsheet> = new EventEmitter<Viewsheet>();
    @Output() onSaveViewsheet: EventEmitter<Viewsheet> = new EventEmitter<Viewsheet>();
+   @Output() onSheetModified = new EventEmitter<SheetModifiedChoice>();
    @Output() onTransformFinished: EventEmitter<Viewsheet> = new EventEmitter<Viewsheet>();
    @Output() onDependencyChanged: EventEmitter<[Viewsheet, boolean]> = new EventEmitter<[Viewsheet, boolean]>();
    @Output() onOpenSheet = new EventEmitter<OpenSheetEvent>();
@@ -1050,6 +1052,25 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
       if(this.vs.gettingStarted) {
          this.onOpenVSOnPortal.emit(this.vs.id);
       }
+   }
+
+   /**
+    * The stored viewsheet was saved by someone else after this tab opened it, nothing was saved.
+    * Let the user save it under another name, overwrite the other version, or cancel.
+    */
+   private processSheetModifiedCommand(command: SheetModifiedCommand) {
+      this.vs.saving = false;
+
+      ComponentTool.showMessageDialog(this.modalService, "_#(js:Sheet Modified)", command.message,
+                                      SHEET_MODIFIED_OPTIONS)
+         .then((choice: string) => {
+            if(choice === "saveAs" || choice === "overwrite") {
+               this.onSheetModified.emit({
+                  sheet: this.vs, choice, close: command.close, updateDepend: command.updateDepend
+               });
+            }
+         })
+         .catch(() => { });
    }
 
    /**

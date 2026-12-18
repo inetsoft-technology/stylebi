@@ -97,6 +97,7 @@ import { OpenWorksheetCommand } from "../socket/open-ws/open-ws-command";
 import { OpenWorksheetEvent } from "../socket/open-ws/open-ws-event";
 import { RefreshWorksheetCommand } from "../socket/refresh-worksheet-command";
 import { SaveSheetCommand } from "../socket/save-sheet-command";
+import { SHEET_MODIFIED_OPTIONS, SheetModifiedChoice, SheetModifiedCommand } from "../socket/sheet-modified-command";
 import { SetVPMPrincipalCommand } from "../socket/set-vpm-principal-command";
 import { SetWorksheetInfoCommand } from "../socket/set-worksheet-info-command";
 import { TouchAssetEvent } from "../socket/touch-asset-event";
@@ -211,6 +212,7 @@ export class WSPaneComponent extends CommandProcessor implements OnDestroy, OnIn
    @Output() onEditJoin = new EventEmitter<Worksheet>();
    @Output() onWorksheetCancel = new EventEmitter<[Worksheet, number]>();
    @Output() onSaveWorksheetFinish = new EventEmitter<Worksheet>();
+   @Output() onSheetModified = new EventEmitter<SheetModifiedChoice>();
 
    /** WS dialogs */
    @ViewChild("concatenateTablesDialog") concatenateTablesDialog: TemplateRef<any>;
@@ -1192,6 +1194,26 @@ export class WSPaneComponent extends CommandProcessor implements OnDestroy, OnIn
       this.notifications.success("_#(js:common.worksheet.saveSuccess)");
       this.worksheet.saving = false;
       this.onSaveWorksheetFinish.emit(this.worksheet);
+   }
+
+   /**
+    * The stored worksheet was saved by someone else after this tab opened it, nothing was saved.
+    * Let the user save it under another name, overwrite the other version, or cancel.
+    */
+   private processSheetModifiedCommand(command: SheetModifiedCommand): void {
+      this.worksheet.saving = false;
+
+      ComponentTool.showMessageDialog(this.modalService, "_#(js:Sheet Modified)", command.message,
+                                      SHEET_MODIFIED_OPTIONS)
+         .then((choice: string) => {
+            if(choice === "saveAs" || choice === "overwrite") {
+               this.onSheetModified.emit({
+                  sheet: this.worksheet, choice, close: command.close,
+                  updateDepend: command.updateDepend
+               });
+            }
+         })
+         .catch(() => { });
    }
 
    private processCloseSheetCommand(command: CloseSheetCommand): void {
