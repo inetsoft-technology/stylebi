@@ -79,6 +79,8 @@ public final class RichTitleDrafts {
       c.setColSpan(cell.getColSpan());
       c.setHideWhenNarrow(cell.isHideWhenNarrow());
       c.setWrap(cell.getMaxLines() == 2);
+      c.setAlign(cell.getAlign() == null ? null : cell.getAlign().name());
+      c.setVAlign(cell.getVAlign() == null ? null : cell.getVAlign().name());
       CellBox box = cell.getBox();
 
       if(box != null) {
@@ -361,6 +363,8 @@ public final class RichTitleDrafts {
       cell.setColSpan(Math.max(1, c.getColSpan()));
       cell.setHideWhenNarrow(c.isHideWhenNarrow());
       cell.setMaxLines(c.isWrap() ? 2 : 1);
+      cell.setAlign(parseEnum(TitleColumn.Align.class, c.getAlign(), null));
+      cell.setVAlign(parseEnum(TitleCell.VAlign.class, c.getVAlign(), null));
       RichTitleDraft.Box b = c.getBox();
 
       if(b != null) {

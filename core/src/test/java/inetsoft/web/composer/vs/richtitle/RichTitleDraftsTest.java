@@ -283,6 +283,97 @@ class RichTitleDraftsTest {
    }
 
    @Test
+   void cellAlignmentRoundTripsThroughTheDraft() throws Exception {
+      RichTitle title = alignedTitle(2);
+      title.getCells().get(0).setAlign(TitleColumn.Align.CENTER);
+      title.getCells().get(0).setVAlign(TitleCell.VAlign.END);
+      String json = MAPPER.writeValueAsString(RichTitleDrafts.fromRichTitle(title));
+      JsonNode cells = MAPPER.readTree(json).get("cells");
+
+      assertEquals("CENTER", cells.get(0).get("align").asText());
+      assertEquals("END", cells.get(0).get("vAlign").asText());
+      assertTrue(cells.get(1).get("align").isNull());
+      assertTrue(cells.get(1).get("vAlign").isNull());
+      assertEquals(title,
+                   RichTitleDrafts.toRichTitle(MAPPER.readValue(json, RichTitleDraft.class)));
+   }
+
+   @Test
+   void aDraftWithoutCellAlignmentConverts() throws Exception {
+      for(String name : new String[] { "A", "B", "C", "D" }) {
+         RichTitle pattern = RichTitleFixtures.pattern(name);
+         JsonNode tree = MAPPER.valueToTree(RichTitleDrafts.fromRichTitle(pattern));
+
+         for(JsonNode cell : tree.get("cells")) {
+            ((ObjectNode) cell).remove(List.of("align", "vAlign"));
+         }
+
+         RichTitle back =
+            RichTitleDrafts.toRichTitle(MAPPER.treeToValue(tree, RichTitleDraft.class));
+
+         assertEquals(pattern, back, "pattern " + name);
+
+         for(TitleCell cell : back.getCells()) {
+            assertNull(cell.getAlign(), name);
+            assertNull(cell.getVAlign(), name);
+         }
+      }
+   }
+
+   @Test
+   void anUnknownCellAlignmentIsAuto() throws Exception {
+      RichTitleDraft draft = MAPPER.readValue(
+         "{\"columns\":[{}],\"rows\":[{}],\"cells\":[{\"row\":0,\"col\":0," +
+         "\"align\":\"LEFT\",\"vAlign\":\"BASELINE\"}]}", RichTitleDraft.class);
+      TitleCell cell = RichTitleDrafts.toRichTitle(draft).getCells().get(0);
+
+      assertNull(cell.getAlign());
+      assertNull(cell.getVAlign());
+   }
+
+   @Test
+   void everyCellAlignmentCombinationRoundTripsThroughTheDraft() throws Exception {
+      TitleColumn.Align[] aligns = { null, TitleColumn.Align.START, TitleColumn.Align.CENTER,
+                                     TitleColumn.Align.END };
+      TitleCell.VAlign[] vAligns = { null, TitleCell.VAlign.START, TitleCell.VAlign.CENTER,
+                                     TitleCell.VAlign.END };
+
+      for(TitleColumn.Align align : aligns) {
+         for(TitleCell.VAlign vAlign : vAligns) {
+            RichTitle title = alignedTitle(1);
+            title.getCells().get(0).setAlign(align);
+            title.getCells().get(0).setVAlign(vAlign);
+            RichTitleDraft draft = RichTitleDrafts.fromRichTitle(title);
+            String label = align + "/" + vAlign;
+
+            assertEquals(align == null ? null : align.name(),
+                         draft.getCells().get(0).getAlign(), label);
+            assertEquals(vAlign == null ? null : vAlign.name(),
+                         draft.getCells().get(0).getVAlign(), label);
+
+            RichTitle back = RichTitleDrafts.toRichTitle(
+               MAPPER.readValue(MAPPER.writeValueAsString(draft), RichTitleDraft.class));
+
+            assertEquals(title, back, label);
+            assertEquals(align, back.getCells().get(0).getAlign(), label);
+            assertEquals(vAlign, back.getCells().get(0).getVAlign(), label);
+         }
+      }
+   }
+
+   @Test
+   void theCellJsonKeyIsVAlign() throws Exception {
+      RichTitleDraft.Cell cell = new RichTitleDraft.Cell();
+      cell.setVAlign("CENTER");
+      JsonNode node = MAPPER.valueToTree(cell);
+
+      assertTrue(node.has("vAlign"));
+      assertFalse(node.has("valign"));
+      assertEquals("CENTER", MAPPER.readValue("{\"vAlign\":\"CENTER\"}",
+                                              RichTitleDraft.Cell.class).getVAlign());
+   }
+
+   @Test
    void aRuleWithoutConditionsIsNotKept() throws Exception {
       ArrayNode pair = seededPair();
       ObjectNode empty = ((ObjectNode) pair.get(0).deepCopy()).put("name", "Empty");
@@ -1201,6 +1292,21 @@ class RichTitleDraftsTest {
 
    private static List<String> names(RunHighlightGroup group) {
       return group.getRules().stream().map(RunHighlight::getName).toList();
+   }
+
+   // one column, one row and the given number of single-run cells in that row
+   private static RichTitle alignedTitle(int cells) {
+      RichTitle title = new RichTitle();
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+
+      for(int i = 0; i < cells; i++) {
+         title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
+         TitleCell cell = new TitleCell(0, i);
+         cell.getRuns().add(new TextRun("r" + i, "Revenue"));
+         title.getCells().add(cell);
+      }
+
+      return title;
    }
 
    // a text run, a symbol and a badge, each with rules and the new settings
