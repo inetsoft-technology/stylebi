@@ -163,6 +163,8 @@
                  [worksheet]="asWorksheet(_tab)" [pasteEnabled]="showPaste"
                  [active]="isActive(_tab)"
                  (onCopy)="copySheet($event)" (onCut)="cutSheet($event)"
+                 (onMoveToNewWindow)="onSheetMoveRequested($event)"
+                 (onCloseSheetRequest)="onSheetCloseRequested($event)"
                  (onPaste)="pasteObjects($event[0], $event[1])"
                  (onPasteWithCutFinish)="pasteWithCutFinish($event[0], $event[1])"
                  (onUpdateWorksheet)="updateSheet($event)"

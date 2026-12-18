@@ -15,7 +15,7 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<div class="h-100 position-relative">
+<div class="ws-pane-main position-relative">
   <split-pane direction="vertical" [sizes]="[75,25]"
     [minSize]="32" [snapOffset]="0"
     [gutterSize]="4" (onDrag)="onSplitDrag()">
@@ -83,6 +83,19 @@
     </vs-loading-display>
   }
 </div>
+
+<status-bar [status]="status">
+  <div class="d-flex align-items-center justify-content-end status-bar-component" status-bar-component>
+    <button type="button" class="btn btn-sm btn-default rounded-pill me-1 text-nowrap move-to-new-window-button"
+            [disabled]="!canMoveToNewWindow()" (click)="onMoveToNewWindow.emit(worksheet)">
+      _#(Move to New Window)
+    </button>
+    <button type="button" class="btn btn-sm btn-default rounded-pill me-1 text-nowrap close-sheet-button"
+            (click)="onCloseSheetRequest.emit(worksheet)">
+      _#(Close)
+    </button>
+  </div>
+</status-bar>
 
 <notifications #notifications class="notifications-ws-pane" [timeout]="6000" [fullWidth]="true"
   [style.top.px]="worksheet.isCompositeView() ? 85 : 52">

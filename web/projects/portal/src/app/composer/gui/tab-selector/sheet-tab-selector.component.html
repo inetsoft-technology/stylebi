@@ -34,7 +34,7 @@
         @if (isModified(_tab)) {
           <span class="sheet-tab-modified-indicator">*</span>
         }
-        @if (_tab.type !== "viewsheet") {
+        @if (_tab.type !== "viewsheet" && _tab.type !== "worksheet") {
           <span class="close-icon icon-btn-in-row" (click)="$event.stopPropagation(); closeTab(_tab)"></span>
         }
       </a>
