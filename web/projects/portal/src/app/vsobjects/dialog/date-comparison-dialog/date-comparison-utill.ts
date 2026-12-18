@@ -170,7 +170,7 @@ export namespace DateComparisonUtil {
             // the custom periods pane adds two blank (invalid) periods on init when there are
             // none, so an empty list is treated as invalid instead of vacuously valid.
             if(!customModel?.datePeriods?.length || !isValidCustomPeriodDates(customModel, service)) {
-                return "_#(js:Enter valid start and end dates (yyyy-mm-dd).)";
+                return "_#(js:Enter valid start and end dates (yyyy-mm-dd\\).)";
             }
 
             if(service.hasOverlappingFixedPeriods(customModel.datePeriods)) {
@@ -185,12 +185,12 @@ export namespace DateComparisonUtil {
             }
 
             if(!isValidStandardPeriodEndDay(standardModel, service)) {
-                return "_#(js:Enter a valid range end date (yyyy-mm-dd).)";
+                return "_#(js:Enter a valid range end date (yyyy-mm-dd\\).)";
             }
         }
 
         if(!isValidInterval(model.intervalPaneModel, custom, service)) {
-            return "_#(js:Enter a valid interval end date (yyyy-mm-dd).)";
+            return "_#(js:Enter a valid interval end date (yyyy-mm-dd\\).)";
         }
 
         return "";

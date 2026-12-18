@@ -178,7 +178,8 @@ describe("DateComparisonDialog - footer validity is stable on every change detec
 // #84567: the footer reason line. Expected texts are the issue's text table; the line shows exactly
 // when OK and Apply are disabled, and checkNoChanges must hold on every pass (Bug #80818).
 describe("DateComparisonDialog - footer reason line (#84567)", () => {
-   const js = (t: string) => t === "" ? "" : "_#(js:" + t + ")";
+   // the real tag escapes the brackets inside the key as \) so the server-side parser (Bug #84567)
+   const js = (t: string) => t === "" ? "" : "_#(js:" + t.replace(/\)/g, "\\)") + ")";
    let ref: ComponentRef<DateComparisonDialog>;
    let model: DateComparisonDialogModel;
 
