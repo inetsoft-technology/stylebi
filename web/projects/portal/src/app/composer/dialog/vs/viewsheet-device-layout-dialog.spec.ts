@@ -144,6 +144,10 @@ describe("Viewsheet Device Layout Dialog Unit Test", () => {
             id: "foo02"
          }];
       fixture.componentInstance.layouts = deviceLayouts;
+      // the footer is an @if fork, so its buttons exist only after a change-detection pass
+      fixture.componentInstance.index = 0;
+      fixture.componentInstance.add = false;
+      fixture.detectChanges();
 
       let okBtn = fixture.nativeElement.querySelector("button.btn.btn-primary");
       let showConfirmDialog = vi.spyOn(ComponentTool, "showConfirmDialog");

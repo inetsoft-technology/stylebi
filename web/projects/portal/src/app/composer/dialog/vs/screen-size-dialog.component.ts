@@ -25,12 +25,17 @@ import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.dir
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
 
 import { NumberStepperComponent } from "../../../widget/number-stepper/number-stepper.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 @Component({
     selector: "screen-size-dialog",
     templateUrl: "screen-size-dialog.component.html",
     imports: [ModalHeaderComponent, EnterSubmitDirective, FormsModule, ReactiveFormsModule, NumberStepperComponent]
 })
 export class ScreenSizeDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() index: number;
    _devices: ScreenSizeDialogModel[];
    model: ScreenSizeDialogModel;

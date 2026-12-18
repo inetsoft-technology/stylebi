@@ -21,6 +21,7 @@ import { DeleteCellDialogModel } from "../../data/vs/delete-cell-dialog-model";
 import { FormsModule } from "@angular/forms";
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
 import { NgIf } from "@angular/common";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "delete-cell-dialog",
@@ -30,6 +31,10 @@ import { NgIf } from "@angular/common";
 })
 
 export class DeleteCellDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    model: DeleteCellDialogModel;
    controller: string = "";
    @Output() onCommit: EventEmitter<DeleteCellDialogModel> =

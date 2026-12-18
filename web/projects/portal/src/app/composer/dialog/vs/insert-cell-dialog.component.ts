@@ -21,6 +21,7 @@ import { InsertCellDialogModel } from "../../data/vs/insert-cell-dialog-model";
 import { FormsModule } from "@angular/forms";
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
 import { NgIf } from "@angular/common";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "insert-cell-dialog",
@@ -30,6 +31,10 @@ import { NgIf } from "@angular/common";
 })
 
 export class InsertCellDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    model: InsertCellDialogModel;
    controller: string = "";
    @Output() onCommit: EventEmitter<InsertCellDialogModel> =
