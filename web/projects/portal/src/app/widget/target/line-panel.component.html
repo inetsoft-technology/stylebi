@@ -30,7 +30,7 @@
       </div>
     </div>
     <div class="row shell-form-row--field">
-      <div class="col form-floating target-field" data-test="targetLineValue"
+      <div class="col form-floating" [class.target-field]="vizShell" data-test="targetLineValue"
            [ngClass]="{'has-error' : vizShell ? valueError : !model.value}" (focusout)="valueTouched = true">
         @if (!isDateField()) {
           <value-input-field [value]="model.value" [hideDcombox]="hideDcombox"
@@ -116,7 +116,7 @@
             <color-editor [framed]="vizShell" class="col fill-below" [(color)]="model.fillBelowColor.color"
               [palette]="fillPalette"
             label="_#(Below)" [enabled]="model.supportFill"></color-editor>
-            <div class="form-floating target-field">
+            <div class="form-floating" [class.target-field]="vizShell">
               <alpha-dropdown [(alpha)]="model.alpha" (alphaInvalid)="changeAlphaWarning($event)"
                 [invalid]="vizShell && alphaInvalid"
                 [ariaDescribedby]="vizShell && alphaInvalid ? 'target-alpha-msg' : null"

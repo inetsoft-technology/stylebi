@@ -29,7 +29,7 @@
     </div>
   </div>
   <div class="row shell-form-row--field">
-    <div class="col target-field" (focusout)="fromTouched = true">
+    <div class="col" [class.target-field]="vizShell" (focusout)="fromTouched = true">
       <div class="form-floating" [ngClass]="{ 'has-error' : vizShell ? fromError : !model.value}">
         <value-input-field *ngIf="!isDateField()" [value]="model.value" [hideDcombox]="hideDcombox"
                            [invalid]="vizShell && fromError"
@@ -89,7 +89,7 @@
     </div>
   </div>
   <div class="row shell-form-row--field">
-    <div class="col target-field" (focusout)="toTouched = true">
+    <div class="col" [class.target-field]="vizShell" (focusout)="toTouched = true">
       <div class="form-floating" [ngClass]="{ 'has-error' : vizShell ? toError : !model.toValue}">
         <value-input-field *ngIf="!isDateField()" [value]="model.toValue"
                            [invalid]="vizShell && toError"
@@ -168,7 +168,7 @@
                       label="_#(Below)" [enabled]="model.supportFill"></color-editor>
       </div>
       <div class="col-3">
-        <div class="form-floating target-field">
+        <div class="form-floating" [class.target-field]="vizShell">
           <alpha-dropdown [(alpha)]="model.alpha" (alphaInvalid)="changeAlphaWarning($event)"
                           [invalid]="vizShell && alphaInvalid"
                           [ariaDescribedby]="vizShell && alphaInvalid ? 'target-alpha-msg' : null"

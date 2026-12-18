@@ -97,7 +97,7 @@
                       label="_#(Below)" [enabled]="model.supportFill"></color-editor>
       </div>
       <div class="col-3">
-        <div class="form-floating target-field">
+        <div class="form-floating" [class.target-field]="vizShell">
           <alpha-dropdown [(alpha)]="model.alpha" (alphaInvalid)="changeAlphaWarning($event)"
                           [invalid]="vizShell && alphaInvalid"
                           [ariaDescribedby]="vizShell && alphaInvalid ? 'target-alpha-msg' : null"
