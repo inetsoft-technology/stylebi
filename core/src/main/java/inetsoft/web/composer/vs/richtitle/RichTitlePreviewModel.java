@@ -257,6 +257,18 @@ public class RichTitlePreviewModel implements Serializable {
       this.altTextError = altTextError;
    }
 
+   /**
+    * @return the legends the title's legend draws from with their stored symbol size, or null
+    *         when the title has no legend run or no legend resolves.
+    */
+   public RichTitleLegendSymbolsModel getLegendSymbols() {
+      return legendSymbols;
+   }
+
+   public void setLegendSymbols(RichTitleLegendSymbolsModel legendSymbols) {
+      this.legendSymbols = legendSymbols;
+   }
+
    private ResolvedRichTitle title;
    private boolean dark;
    private int laneWidth;
@@ -289,4 +301,6 @@ public class RichTitlePreviewModel implements Serializable {
    private String missingTitleFont;
    @JsonInclude(JsonInclude.Include.NON_NULL)
    private String altTextError;
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   private RichTitleLegendSymbolsModel legendSymbols;
 }

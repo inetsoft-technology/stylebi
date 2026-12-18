@@ -20,9 +20,12 @@ package inetsoft.web.composer.vs.richtitle;
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.cluster.*;
 import inetsoft.graph.EGraph;
+import inetsoft.graph.LegendSpec;
+import inetsoft.graph.aesthetic.VisualFrame;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.WorksheetEngine;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.composition.graph.ChartKeyLegends;
 import inetsoft.report.composition.graph.ChartKeyTable;
 import inetsoft.report.composition.graph.ChartSeriesTable;
 import inetsoft.report.composition.graph.GraphUtil;
@@ -222,8 +225,13 @@ public class RichTitleDialogService {
       // empty only as read from a plot
       boolean keyEmpty = false;
 
+      RichTitleLegendSymbolsModel legendSymbols = null;
+
       if(rich.hasKey()) {
-         keys = keyTable(graph, info);
+         List<ChartKeyLegends.Source> sources = ChartKeyLegends.of(graph);
+         legendSymbols = RichTitleLegendSymbols.model(info, sources);
+         keys = keyTable(graph, info, RichTitleLegendSymbols.previewSpecs(
+            sources, request == null ? null : request.getLegendSymbols()));
          copy.setKeyEntries(keys);
          keyEmpty = graph != null && keys != KeyEntries.NONE && keys.entries().isEmpty();
       }
@@ -261,6 +269,7 @@ public class RichTitleDialogService {
       model.setLegendOffer(legendShown && !cut &&
                            isLegendOffer(info, rich, table, entries, keys, keyWhole(resolved)));
       model.setKeyEmpty(keyEmpty);
+      model.setLegendSymbols(legendSymbols);
       // the field's placeholder, so without the author's own sentence
       RichTitle generated = rich.clone();
       generated.setAltTextValue(null);
@@ -387,9 +396,12 @@ public class RichTitleDialogService {
    /**
     * @return the colour legend's entries of the graph; none when they can't be read.
     */
-   private static KeyEntries keyTable(EGraph graph, ChartVSAssemblyInfo info) {
+   private static KeyEntries keyTable(EGraph graph, ChartVSAssemblyInfo info,
+                                      Map<VisualFrame, LegendSpec> symbolSpecs)
+   {
       try {
-         return ChartKeyTable.of(graph, VSChartChromeDefaults.legendItemGap(VizContext.of(info)));
+         return ChartKeyTable.of(graph, VSChartChromeDefaults.legendItemGap(VizContext.of(info)),
+                                 symbolSpecs);
       }
       // the key shows no entries, the preview still answers
       catch(RuntimeException ex) {

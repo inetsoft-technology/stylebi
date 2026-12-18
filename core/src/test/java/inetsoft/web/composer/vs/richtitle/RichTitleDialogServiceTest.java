@@ -1109,6 +1109,117 @@ class RichTitleDialogServiceTest {
    }
 
    @Test
+   void aKeyPreviewNamesItsLegendsAndTheirSize() throws Exception {
+      RichTitlePreviewModel model = preview(draftWith(runNode("key", "k1", "")));
+
+      RichTitleLegendSymbolsModel symbols = model.getLegendSymbols();
+      assertNotNull(symbols);
+      assertFalse(symbols.getLegends().isEmpty());
+      assertTrue(symbols.getLegends().stream().anyMatch(r -> "color".equalsIgnoreCase(r.getType())),
+                 symbols.getLegends().toString());
+      assertEquals(colorLegends(info()).get(0).getSymbolSize(), symbols.getSymbolSize());
+   }
+
+   @Test
+   void anEditedSizePreviewsAtOnce() throws Exception {
+      RichTitleDraft draft = draftWith(runNode("key", "k1", ""));
+      RichTitlePreviewModel base = preview(draft);
+      VGraphPair pair = box().getVGraphPair(CHART, true, info().getMaxSize());
+      int stored = colorLegends(info()).get(0).getSymbolSize();
+      int drawn = drawnFrame(pair.getEGraph()).getLegendSpec().getSymbolSize();
+      KeySwatch before = firstEntries(base).get(0).getKeySwatch();
+
+      RichTitlePreviewModel model = service.preview(id(), CHART,
+         request(draft, edits(base, 20)), null);
+
+      KeySwatch after = firstEntries(model).get(0).getKeySwatch();
+      assertEquals(Math.round(11 * 20 / 12f), after.height(11));
+      assertEquals(Math.round(11 * stored / 12f), before.height(11), "premise: the stored size");
+      assertEquals(stored, model.getLegendSymbols().getSymbolSize(), "the stored size is named");
+
+      for(LegendDescriptor legend : colorLegends(info())) {
+         assertEquals(stored, legend.getSymbolSize());
+      }
+
+      assertEquals(drawn, drawnFrame(pair.getEGraph()).getLegendSpec().getSymbolSize());
+      assertSame(pair, box().getVGraphPair(CHART, true, info().getMaxSize()));
+   }
+
+   @Test
+   void theOfferJudgesTheKeyAtThePendingSize() throws Exception {
+      RichTitleDraft draft = draftWith(runNode("key", "k1", ""));
+      RichTitlePreviewRequest plain = request(draft);
+      plain.setWidth(KEY_FITS_AT_STORED);
+      RichTitlePreviewModel base = service.preview(id(), CHART, plain, null);
+      assertTrue(base.isLegendOffer(), "premise: the key is whole at the stored size");
+
+      RichTitlePreviewRequest big = request(draft, edits(base, 50));
+      big.setWidth(KEY_FITS_AT_STORED);
+
+      assertFalse(service.preview(id(), CHART, big, null).isLegendOffer());
+   }
+
+   @Test
+   void aTitleWithoutAKeyHasNoLegendSymbols()throws Exception {
+      RichTitlePreviewModel model = preview(RichTitleDrafts.fromPlain("Sales"));
+
+      assertNull(model.getLegendSymbols());
+      assertFalse(MAPPER.writeValueAsString(model).contains("legendSymbols"));
+   }
+
+   @Test
+   void aFailingPlotGivesNoLegendSymbols() throws Exception {
+      RuntimeViewsheet rvs = spy(composer.getRuntimeViewsheet());
+      ViewsheetSandbox box = spy(box());
+      doThrow(new IllegalStateException("no plot")).when(box)
+         .getVGraphPair(eq(CHART), anyBoolean(), any());
+      doReturn(Optional.of(box)).when(rvs).getViewsheetSandbox();
+      ViewsheetService engine = mock(ViewsheetService.class);
+      when(engine.getViewsheet(id(), null)).thenReturn(rvs);
+
+      RichTitlePreviewModel model = new RichTitleDialogService(engine)
+         .preview(id(), CHART, request(draftWith(runNode("key", "k1", ""))), null);
+
+      verify(box).getVGraphPair(eq(CHART), anyBoolean(), any());
+      assertNotNull(model);
+      assertNull(model.getLegendSymbols());
+   }
+
+   @Test
+   void theTitleHeightDoesNotFollowTheSize() throws Exception {
+      RichTitleDraft draft = draftWith(runNode("key", "k1", ""));
+      RichTitlePreviewModel base = preview(draft);
+      int height = base.getLaneHeight();
+
+      for(int size : new int[] { 6, 12, 50 }) {
+         RichTitlePreviewModel model =
+            service.preview(id(), CHART, request(draft, edits(base, size)), null);
+
+         assertEquals(height, model.getLaneHeight(), "size " + size);
+      }
+   }
+
+   private static List<ResolvedKeyEntry> firstEntries(RichTitlePreviewModel model) {
+      return resolvedRuns(model).stream().filter(r -> r.getEntries() != null).findFirst()
+         .orElseThrow().getEntries();
+   }
+
+   private static RichTitleLegendSymbolEdits edits(RichTitlePreviewModel model, int size) {
+      RichTitleLegendSymbolEdits edits = new RichTitleLegendSymbolEdits();
+      edits.setLegends(model.getLegendSymbols().getLegends());
+      edits.setSymbolSize(size);
+      return edits;
+   }
+
+   private static RichTitlePreviewRequest request(RichTitleDraft draft,
+                                                  RichTitleLegendSymbolEdits edits)
+   {
+      RichTitlePreviewRequest request = request(draft);
+      request.setLegendSymbols(edits);
+      return request;
+   }
+
+   @Test
    void aKeyWithoutAPlotIsNotCalledEmpty() throws Exception {
       RuntimeViewsheet rvs = spy(composer.getRuntimeViewsheet());
       ViewsheetSandbox box = spy(box());
@@ -1679,5 +1790,6 @@ class RichTitleDialogServiceTest {
    private static final int SAMPLE = 100;
    private static final int KEY_NARROW = 120;
    private static final int KEY_DROPPED = 90;
+   private static final int KEY_FITS_AT_STORED = 188;
    private static final ObjectMapper MAPPER = new ObjectMapper();
 }
