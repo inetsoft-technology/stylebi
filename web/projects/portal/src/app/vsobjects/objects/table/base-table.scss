@@ -262,6 +262,31 @@ td {
   pointer-events: none;
 }
 
+// Modern table, crosstab and freehand table only (the assembly mark, not the shell): a compact
+// centred chip on an opaque surface instead of the 70% wide translucent banner. Opaque so the rows
+// behind it never read through the text; the colours are tokens, so the chip follows the dark mark
+// below. Classic and unmarked dashboards keep the rule above (#84572).
+:host-context(.viz-modern) .loading-message {
+  width: max-content;
+  max-width: 70%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: var(--inet-space-3) var(--inet-space-5);
+  background: var(--inet-shell-surface-default);
+  color: var(--inet-text-color);
+  border: 1px solid var(--inet-default-border-color);
+  border-radius: var(--inet-radius-md);
+  box-shadow: var(--inet-shadow-low);
+  font-size: var(--inet-font-size-base);
+  font-weight: 500;
+}
+
+:host-context(.viz-dark) .loading-message {
+  background: var(--inet-viz-surface-dark);
+  color: var(--inet-viz-text-dark);
+  border-color: var(--inet-viz-hairline-dark);
+}
+
 tr.hidden-row {
   td:not(.visible-cell) {
     padding: 0 !important;
