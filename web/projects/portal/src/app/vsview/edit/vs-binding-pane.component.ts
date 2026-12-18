@@ -86,6 +86,7 @@ import { VSGeoProvider } from "../../binding/editor/vs-geo-provider";
 import { GeoProvider } from "../../common/data/geo-provider";
 import { EditGeographicDialog } from "../../binding/widget/binding-tree/edit-geographic-dialog.component";
 import { ChangeChartRefEvent } from "../../binding/event/change-chart-ref-event";
+import { ChangeGeographicEvent } from "../../binding/event/change-geographic-event";
 import { ChartGeoRef } from "../../binding/data/chart/chart-geo-ref";
 import { ComponentTool } from "../../common/util/component-tool";
 import { NotificationsComponent } from "../../widget/notifications/notifications.component";
@@ -468,7 +469,7 @@ export class VSBindingPane extends CommandProcessor implements OnInit, OnDestroy
                ref.option = 0;
                const event = new ChangeChartRefEvent(name, null, command.bindingModel);
                this.clientService.sendEvent("/events/vs/chart/changeChartRef", event);
-            });
+            }, undefined, () => this.clearGeographic(command.bindingModel, refName, false));
 
          let geoProvider: GeoProvider = new VSGeoProvider(
             command.bindingModel, this.params,
@@ -491,11 +492,19 @@ export class VSBindingPane extends CommandProcessor implements OnInit, OnDestroy
                let event: ChangeChartRefEvent = new ChangeChartRefEvent(name,
                   null, command.bindingModel);
                this.clientService.sendEvent("/events/vs/chart/changeChartRef", event);
-            });
+            }, undefined, () => this.clearGeographic(command.bindingModel,
+                                                     command.chartGeoRefModel.name || refName, true));
 
          dialog.refName = refName;
          dialog.provider = geoProvider;
       }
+   }
+
+   // Set Geographic is applied on the server before the dialog opens, so cancelling the dialog
+   // (Cancel, the X, Escape) clears the field again instead of leaving an unmapped geo field.
+   private clearGeographic(bindingModel: ChartBindingModel, refName: string, isDim: boolean): void {
+      this.clientService.sendEvent("/events/vs/chart/changeGeographic",
+         ChangeGeographicEvent.clear(this.assemblyName, refName, isDim, bindingModel));
    }
 
    public processRefreshVSObjectCommand(command: RefreshVSObjectCommand): void {
