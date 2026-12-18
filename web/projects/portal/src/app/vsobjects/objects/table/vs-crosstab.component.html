@@ -573,6 +573,10 @@
       @if (showEmptyState) {
         <div class="table-empty-state" [style.top.px]="emptyStateTop">_#(No Data)</div>
       }
+      @if (showLimitNote) {
+        <div class="table-limit-note" [class.in-title]="limitNoteInTitle"
+          [style.height.px]="limitNoteHeight" role="status">_#(Row limit reached. Not all rows are shown.)</div>
+      }
       <div [style.width.px]="scrollbarWidth" class="horizontal-scrollbar-wrapper-container">
         <div class="horizontal-scroll-wrapper horizontal-scrollbar-offset"
           [style.width.px]="horizontalScrollbarWidth"

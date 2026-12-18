@@ -231,6 +231,25 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
    }
 
    /**
+    * Modern look only (#84578): the server sets a limit message when the Max Rows Warning option is
+    * on and the row cap cut the result. It is shown as a short note in the title lane, or in the
+    * bottom-right corner of the card when the title is hidden. Neither takes grid space.
+    */
+   get showLimitNote(): boolean {
+      return !!this.model && !!this.model.vizModern && this.viewer && !this.isBinding &&
+         !!this.model.limitMessage;
+   }
+
+   /** The limit note sits in the title lane when the title is shown, else in the corner. */
+   get limitNoteInTitle(): boolean {
+      return !!this.model?.titleVisible && !!this.model?.titleFormat;
+   }
+
+   get limitNoteHeight(): number {
+      return this.limitNoteInTitle ? this.model.titleFormat.height : null;
+   }
+
+   /**
     * Modern look only (#84551): the sort and drill capsules are real controls (role=button,
     * tabindex 0, a name, Enter and Space). Classic, Modern visualization off and unmarked
     * dashboards keep today's markup, where they are decorative (aria-hidden) and mouse-only.

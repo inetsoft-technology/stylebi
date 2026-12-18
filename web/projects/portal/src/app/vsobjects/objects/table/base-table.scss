@@ -135,6 +135,43 @@
   color: var(--inet-viz-text-dark);
 }
 
+// Modern look only (#84578). The row-cap note: in the title lane, right-aligned, when the title is
+// shown, else a small chip in the bottom-right corner of the card. It takes no grid space and no
+// pointer events.
+.table-limit-note {
+  position: absolute;
+  right: 8px;
+  bottom: 4px;
+  max-width: 60%;
+  padding: 1px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--inet-warning-color-dark);
+  background: var(--inet-warning-color-light);
+  pointer-events: none;
+  z-index: 2;
+
+  &.in-title {
+    top: 0;
+    bottom: auto;
+    display: flex;
+    align-items: center;
+    padding: 0 8px;
+    background: transparent;
+  }
+}
+
+:host-context(.viz-dark) .table-limit-note {
+  // the dark shell's --inet-warning-color-dark value ($dark-warning-text); a dark dashboard can sit
+  // in the light shell, where that token is the light-surface brown
+  color: #EAC27D;
+  background: transparent;
+}
+
 .annotation-hidden-container {
   display: none;
   position: absolute;
