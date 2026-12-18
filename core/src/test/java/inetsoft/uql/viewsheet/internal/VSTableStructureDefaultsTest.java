@@ -57,7 +57,7 @@ class VSTableStructureDefaultsTest {
 
    @Test
    void headerForegroundValue() {
-      assertEquals(0x6A685F, rgb(VSTableStructureDefaults.headerForeground(VizContext.ofGate())));
+      assertEquals(0x55534B, rgb(VSTableStructureDefaults.headerForeground(VizContext.ofGate())));
    }
 
    @Test
@@ -68,13 +68,13 @@ class VSTableStructureDefaultsTest {
 
    @Test
    void totalBackgroundValue() {
-      assertEquals(0xD6D2C9, rgb(VSTableStructureDefaults.totalBackground(VizContext.ofGate())));
+      assertEquals(0xD6D3CC, rgb(VSTableStructureDefaults.totalBackground(VizContext.ofGate())));
    }
 
    @Test
    void subtotalBackgroundValue() {
       // interior group subtotals; lighter than the grand-total band so the total hierarchy reads
-      assertEquals(0xDBD7CF, rgb(VSTableStructureDefaults.subtotalBackground(VizContext.ofGate())));
+      assertEquals(0xDAD8D2, rgb(VSTableStructureDefaults.subtotalBackground(VizContext.ofGate())));
    }
 
    @Test
@@ -88,7 +88,7 @@ class VSTableStructureDefaultsTest {
    void headerBackgroundDark() {
       SreeEnv.setProperty("viewsheet.modernVisualization", "true");
       SreeEnv.setProperty("viewsheet.darkMode", "true");
-      assertEquals(0x38363C, rgb(VSTableStructureDefaults.headerBackground(VizContext.ofGate())));
+      assertEquals(0x38383A, rgb(VSTableStructureDefaults.headerBackground(VizContext.ofGate())));
    }
 
    @Test
@@ -104,16 +104,16 @@ class VSTableStructureDefaultsTest {
       SreeEnv.setProperty("viewsheet.darkMode", "true");
       VizContext ctx = VizContext.ofGate();
       assertEquals(0x544F5A, rgb(VSTableStructureDefaults.headerSeparator(ctx)));
-      assertEquals(0x403E46, rgb(VSTableStructureDefaults.totalBackground(ctx)));
-      assertEquals(0x3B3940, rgb(VSTableStructureDefaults.subtotalBackground(ctx)));
+      assertEquals(0x404042, rgb(VSTableStructureDefaults.totalBackground(ctx)));
+      assertEquals(0x3C3C3E, rgb(VSTableStructureDefaults.subtotalBackground(ctx)));
    }
 
    @Test
    void zebraIsTheTranslucentTintInBothModes() {
       SreeEnv.setProperty("viewsheet.modernVisualization", "true");
       Color light = VSTableStructureDefaults.zebraBackground(VizContext.ofGate());
-      assertEquals(0xAAAAAA, light.getRGB() & 0xFFFFFF);
-      assertEquals(38, light.getAlpha());
+      assertEquals(0x887C64, light.getRGB() & 0xFFFFFF);
+      assertEquals(23, light.getAlpha());
       SreeEnv.setProperty("viewsheet.darkMode", "true");
       assertEquals(13, VSTableStructureDefaults.zebraBackground(VizContext.ofGate()).getAlpha());
    }
