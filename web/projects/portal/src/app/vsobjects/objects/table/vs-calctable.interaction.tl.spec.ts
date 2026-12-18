@@ -129,6 +129,9 @@ describe("VSCalcTable - Pass 1: Interaction", () => {
             event,
             actions.menuActions,
             expect.anything(),
+            undefined,
+            false,
+            comp.model.vizModern,
          );
          expect(openCellSizeDialogSpy).toHaveBeenCalledWith(expect.anything());
          expect(emittedModels).toEqual([comp.model]);
@@ -138,6 +141,7 @@ describe("VSCalcTable - Pass 1: Interaction", () => {
             [{ id: "more-action" }],
             expect.anything(),
             [],
+            comp.model.vizModern,
             comp.model.vizModern,
          );
       });

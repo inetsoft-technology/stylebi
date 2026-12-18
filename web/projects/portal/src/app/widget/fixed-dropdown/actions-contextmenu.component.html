@@ -19,7 +19,8 @@
   <div
     class="dropdown-pane contextmenu-container"
     [attr.role]="keyboardNav ? 'menu' : null"
-    [class.contextmenu-grouped]="groupDividers">
+    [class.contextmenu-grouped]="groupDividers"
+    [class.contextmenu-focus-ring]="focusRing">
     @for (group of visibleActions; track group; let _first = $first; let i = $index) {
       @if (!_first) {
         <div class="dropdown-divider"></div>
@@ -33,6 +34,7 @@
             [attr.data-menu-id]="action.id()"
             [attr.role]="keyboardNav ? 'menuitem' : null"
             [attr.tabindex]="keyboardNav ? -1 : null"
+            [attr.aria-disabled]="keyboardNav && !action.enabled() ? 'true' : null"
             [class.disable-link]="!action.enabled()"
             [class.selected]="isFocused(i, j)"
             [ngClass]="action.classes && action.classes()"
@@ -54,6 +56,7 @@
             [attr.data-menu-id]="action.id()"
             [attr.role]="keyboardNav ? 'menuitem' : null"
             [attr.tabindex]="keyboardNav ? -1 : null"
+            [attr.aria-disabled]="keyboardNav && !action.enabled() ? 'true' : null"
             [class.disable-link]="!action.enabled()"
             [class.selected]="isFocused(i, j)"
             [ngClass]="action.classes && action.classes()"

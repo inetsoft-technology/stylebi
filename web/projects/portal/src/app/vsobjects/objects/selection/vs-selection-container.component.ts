@@ -172,7 +172,8 @@ export class VSSelectionContainer extends AbstractVSObject<VSSelectionContainerM
                this.addFilter();
                break;
             case "menu actions":
-               VSUtil.showDropdownMenus(event.event, this.getMenuActions(), this.dropdownService);
+               VSUtil.showDropdownMenus(event.event, this.getMenuActions(), this.dropdownService,
+                  undefined, false, this.model.vizModern);
                break;
             case "selection-container show-format-pane":
                this.onOpenFormatPane.emit(this.model);
@@ -183,7 +184,7 @@ export class VSSelectionContainer extends AbstractVSObject<VSSelectionContainerM
                break;
             case "more actions":
                VSUtil.showDropdownMenus(event.event, this.getMoreActions(), this.dropdownService,
-                  undefined, this.model.vizModern);
+                  undefined, this.model.vizModern, this.model.vizModern);
                break;
             }
          });

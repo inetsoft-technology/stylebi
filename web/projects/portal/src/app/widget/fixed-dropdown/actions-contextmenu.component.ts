@@ -39,6 +39,9 @@ import { AssemblyAction } from "../../common/action/assembly-action";
 import { OutOfZoneDirective } from "../directive/out-of-zone.directive";
 import { NgClass } from "@angular/common";
 
+/** Set on the trigger that an Escape in a keyboard-operated menu gave focus back to. */
+export const ESCAPE_RETURNED_ATTR = "data-menu-escape-returned";
+
 @Component({
     selector: "actions-contextmenu",
     templateUrl: "actions-contextmenu.component.html",
@@ -63,6 +66,9 @@ export class ActionsContextmenuComponent implements OnDestroy {
    // way). Focus goes to the first item and Up/Down/Home/End/Enter/Space/Escape/Tab work in it. Every
    // other opener leaves it off and its markup and key handling are unchanged.
    @Input() keyboardNav: boolean = false;
+   // Opt-in (default false), with keyboardNav: the focused item also gets the focus ring (modern
+   // look). Only the viewer component menus ask for it, from their assembly's own modern mark.
+   @Input() focusRing: boolean = false;
    @Output() onClose = new EventEmitter<void>();
    // keyboardNav: where focus goes back to when Escape or Tab closes the menu
    returnFocus: HTMLElement = null;
@@ -272,6 +278,8 @@ export class ActionsContextmenuComponent implements OnDestroy {
       case " ":
          if(entries[this.keyboardIndex]?.def.enabled()) {
             const entry = entries[this.keyboardIndex];
+            // before the item runs and the menu closes, while the trigger's strip is still shown
+            this.returnFocus?.focus?.();
 
             if(entry.link) {
                this.keyboardAnchors()[this.keyboardIndex]?.click();
@@ -279,14 +287,23 @@ export class ActionsContextmenuComponent implements OnDestroy {
             else {
                this.onClick(entry.def);
             }
-
-            this.returnFocus?.focus?.();
          }
 
          break;
       case "Escape":
+         // Focus the trigger before closing: while the menu is open the trigger is aria-expanded
+         // and its hover-only strip is kept revealed, and a hidden button cannot take focus.
+         // The Escape key-up that follows must not also dismiss the strip the trigger sits in
+         // (MiniToolbarComponent.onKeyUp reads and clears this; the timer is a backstop).
+         const trigger = this.returnFocus;
+         trigger?.focus?.();
+
+         if(trigger && document.activeElement === trigger) {
+            trigger.setAttribute?.(ESCAPE_RETURNED_ATTR, "true");
+            setTimeout(() => trigger.removeAttribute?.(ESCAPE_RETURNED_ATTR), 1000);
+         }
+
          this.closeSelf();
-         this.returnFocus?.focus?.();
          break;
       case "Tab":
          // closes and moves on: the next Tab stop after the trigger, as a Tab from it would

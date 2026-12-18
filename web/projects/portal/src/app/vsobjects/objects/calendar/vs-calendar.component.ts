@@ -302,14 +302,15 @@ export class VSCalendar extends NavigationComponent<VSCalendarModel>
                this.toggleDropdown();
             }
             else if("menu actions" == event.id) {
-               VSUtil.showDropdownMenus(event.event, this.getMenuActions(), this.dropdownService);
+               VSUtil.showDropdownMenus(event.event, this.getMenuActions(), this.dropdownService,
+                  undefined, false, this.model.vizModern);
             }
             else if("calendar show-format-pane" == event.id) {
                this.onOpenFormatPane.emit(this.model);
             }
             else if("more actions" == event.id) {
                VSUtil.showDropdownMenus(event.event, this.getMoreActions(), this.dropdownService,
-                  undefined, this.model.vizModern);
+                  undefined, this.model.vizModern, this.model.vizModern);
             }
          });
       }

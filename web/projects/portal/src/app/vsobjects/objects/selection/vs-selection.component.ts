@@ -640,7 +640,7 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
                }
 
                VSUtil.showDropdownMenus(event.event, this.getMenuActions(),
-                                        this.dropdownService, hiddenItem);
+                                        this.dropdownService, hiddenItem, false, this.model.vizModern);
                break;
             case "selection-list show-format-pane":
             case "selection-tree show-format-pane":
@@ -648,7 +648,7 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
                break;
             case "more actions":
                VSUtil.showDropdownMenus(event.event, this.getMoreActions(),
-                  this.dropdownService, [], this.model.vizModern);
+                  this.dropdownService, [], this.model.vizModern, this.model.vizModern);
                break;
             }
          });

@@ -50,6 +50,14 @@
   visibility: visible;
 }
 
+// A modern menu trigger keeps its hover-only strip revealed while its menu is open (the pointer
+// rests over the dropdown, not the strip) and while it holds keyboard focus, so Escape can return
+// focus to it. aria-expanded is only set on modern menu triggers.
+.mini-toolbar:not(.hidden-mini-toolbar):has(button[aria-expanded="true"], button[aria-expanded]:focus-visible) {
+  visibility: visible;
+  transition: visibility 0s;
+}
+
 .mini-toolbar.hidden-mini-toolbar {
   visibility: hidden!important;
   transition: visibility 0s;

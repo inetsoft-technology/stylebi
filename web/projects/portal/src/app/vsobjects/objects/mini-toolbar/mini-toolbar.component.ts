@@ -34,6 +34,7 @@ import { FocusObjectEventModel } from "../../model/focus-object-event-model";
 import { ToolbarActionsHandler } from "../../toolbar-actions-handler";
 import { MiniToolbarLeadingItem } from "./mini-toolbar-leading-item";
 import { ActiveStateModel, stateLabel } from "../../interaction-states";
+import { ESCAPE_RETURNED_ATTR } from "../../../widget/fixed-dropdown/actions-contextmenu.component";
 
 
 /**
@@ -609,6 +610,15 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
       }
    }
 
+   /**
+    * Whether the action opens the component's menu (the kebab and the "more" button). Modern
+    * only: the strip's markup of a classic assembly stays as on main. The open state of
+    * aria-expanded is kept on the button by VSUtil.showDropdownMenus while the menu is open.
+    */
+   isMenuTrigger(action: AssemblyAction): boolean {
+      return this.toolbarModern && (action.id() === "more actions" || action.id() === "menu actions");
+   }
+
    doAction(action: AssemblyAction, event: MouseEvent): void {
       event.stopPropagation();
       action.action(event);
@@ -617,6 +627,15 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
    @HostListener("window:keyup.esc", [])
    onKeyUp() {
       this.statesOpen = false;
+      const active = <HTMLElement> document.activeElement;
+
+      // the Escape closed a menu opened from one of this strip's buttons and gave focus back to it:
+      // the strip stays, as it does for a resident kebab (below)
+      if(active?.getAttribute?.(ESCAPE_RETURNED_ATTR) && this.element.nativeElement.contains(active)) {
+         active.removeAttribute(ESCAPE_RETURNED_ATTR);
+         return;
+      }
+
       const toolbar = this.element.nativeElement.querySelector(".mini-toolbar");
 
       if(window.getComputedStyle(toolbar).visibility == "hidden") {

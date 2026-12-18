@@ -107,6 +107,8 @@
                     class="btn icon-hover-bg btn-sm"
                     [class.bg-white2]="!toolbarModern" [class.bd-gray]="!toolbarModern"
                     [class.bd-selected-cell]="isFocused(i, j)"
+                    [attr.aria-haspopup]="isMenuTrigger(action) ? 'menu' : null"
+                    [attr.aria-expanded]="isMenuTrigger(action) ? 'false' : null"
                     [disabled]="!action.enabled()" (click)="doAction(action, $event)"
                     title="{{tip}}">
                     <i [class]="icon + ' icon-size-small'" aria-hidden="true"></i>
@@ -131,6 +133,8 @@
           <button type="button" role="button"
             class="btn icon-hover-bg btn-sm mini-toolbar-kebab"
             [class.bd-selected-cell]="isKebabFocused()"
+            [attr.aria-haspopup]="isMenuTrigger(kebabAction) ? 'menu' : null"
+            [attr.aria-expanded]="isMenuTrigger(kebabAction) ? 'false' : null"
             [disabled]="!kebabAction.enabled()" (click)="doAction(kebabAction, $event)"
             title="{{kebabLabel}}">
             <i [class]="kebabAction.icon() + ' icon-size-small'" aria-hidden="true"></i>

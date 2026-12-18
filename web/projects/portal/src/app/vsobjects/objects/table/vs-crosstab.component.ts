@@ -258,7 +258,8 @@ export class VSCrosstab extends BaseTable<VSCrosstabModel> implements OnInit, On
                this.drillAction(true);
                break;
             case "menu actions":
-               VSUtil.showDropdownMenus(event.event, this.actions.menuActions, this.dropdownService);
+               VSUtil.showDropdownMenus(event.event, this.actions.menuActions, this.dropdownService,
+                  undefined, false, this.model.vizModern);
                break;
             case "table cell size":
                this.openCellSizeDialog(this.ngbModal);
@@ -277,7 +278,7 @@ export class VSCrosstab extends BaseTable<VSCrosstabModel> implements OnInit, On
                break;
             case "more actions":
                VSUtil.showDropdownMenus(event.event, this.actions.getMoreActions(),
-                  this.dropdownService, [], this.model.vizModern);
+                  this.dropdownService, [], this.model.vizModern, this.model.vizModern);
                break;
             }
          });

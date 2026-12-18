@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { ComponentRef, EventEmitter } from "@angular/core";
+import { Observable, Subject } from "rxjs";
 import { Point } from "../../common/data/point";
 import { Rectangle } from "../../common/data/rectangle";
 import { FixedDropdownComponent } from "./fixed-dropdown.component";
@@ -27,6 +28,7 @@ import { DropdownStackService } from "./dropdown-stack.service";
  */
 export class DropdownRef {
    private _closed: boolean = false;
+   private readonly afterClosedSubject = new Subject<void>();
 
    constructor(private dropdownCmptRef: ComponentRef<FixedDropdownComponent>,
                private stackService: DropdownStackService,
@@ -75,6 +77,11 @@ export class DropdownRef {
       return this._closed;
    }
 
+   /** Emits once, after the dropdown has been closed and removed by any route. */
+   get afterClosed(): Observable<void> {
+      return this.afterClosedSubject.asObservable();
+   }
+
    /**
     * Return true if closed, false otherwise.
     */
@@ -83,6 +90,8 @@ export class DropdownRef {
          this._closed = true;
          this.removeDropdownElements();
          this.stackService.pop(this.dropdownInstance);
+         this.afterClosedSubject.next();
+         this.afterClosedSubject.complete();
          return true;
       }
 
