@@ -104,9 +104,24 @@ public final class RichTitleDrafts {
          else if(run instanceof SymbolRun) {
             c.getRuns().add(fromSymbol((SymbolRun) run));
          }
+         else if(run instanceof KeyRun) {
+            c.getRuns().add(fromKey((KeyRun) run));
+         }
       }
 
       return c;
+   }
+
+   // a key's colour is never a series
+   private static RichTitleDraft.Run fromKey(KeyRun run) {
+      RichTitleDraft.Run r = new RichTitleDraft.Run();
+      r.setType("key");
+      r.setId(run.getId());
+      r.setFont(run.getFont() == null ? null : new FontInfo(run.getFont()));
+      RunColor color = run.getForeground();
+      r.setForeground(color == null || color.getSeries() != null ? null : color.toAttribute());
+      r.setBreakBefore(run.isBreakBefore());
+      return r;
    }
 
    private static RichTitleDraft.Run fromSymbol(SymbolRun run) {
@@ -179,7 +194,7 @@ public final class RichTitleDrafts {
       run.setHideWhenEmpty(r.isHideWhenEmpty());
       run.setDriver(r.getDriver());
       run.setBreakBefore(r.isBreakBefore());
-      run.setForeground(run instanceof BadgeRun ?
+      run.setForeground(run instanceof BadgeRun || run instanceof KeyRun ?
                            plainColor(r.getForeground()) : RunColor.parse(r.getForeground()));
       run.setFont(toFont(r.getFont()));
    }
@@ -404,6 +419,11 @@ public final class RichTitleDrafts {
             else if("text".equals(r.getType())) {
                cell.getRuns().add(fillText(
                   new TextRun(r.getId(), r.getValue() == null ? "" : r.getValue()), r));
+            }
+            else if("key".equals(r.getType())) {
+               KeyRun key = new KeyRun(r.getId());
+               applyCommon(r, key);
+               cell.getRuns().add(key);
             }
          }
       }

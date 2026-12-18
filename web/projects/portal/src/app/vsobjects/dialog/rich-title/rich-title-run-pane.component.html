@@ -64,17 +64,19 @@
 </ng-template>
 <div class="rich-title-run-pane">
   <div class="rich-title-scope"><span class="rich-title-scope-title">_#(js:This run)</span></div>
-  <div class="shell-form-row--field">
-    <div class="form-floating">
-      <select class="form-control" id="rich-title-type"
-        (change)="setType($any($event.target).value)">
-        <option value="text" [selected]="run.type === 'text'">_#(js:Text)</option>
-        <option value="symbol" [selected]="run.type === 'symbol'">_#(js:Symbol)</option>
-        <option value="badge" [selected]="run.type === 'badge'">_#(js:Badge)</option>
-      </select>
-      <label for="rich-title-type">_#(js:Type)</label>
+  @if (!isKey) {
+    <div class="shell-form-row--field">
+      <div class="form-floating">
+        <select class="form-control" id="rich-title-type"
+          (change)="setType($any($event.target).value)">
+          <option value="text" [selected]="run.type === 'text'">_#(js:Text)</option>
+          <option value="symbol" [selected]="run.type === 'symbol'">_#(js:Symbol)</option>
+          <option value="badge" [selected]="run.type === 'badge'">_#(js:Badge)</option>
+        </select>
+        <label for="rich-title-type">_#(js:Type)</label>
+      </div>
     </div>
-  </div>
+  }
   @if (run.type === 'symbol') {
     <div class="rich-title-group" role="group" aria-labelledby="rich-title-group-symbol">
       <div class="rich-title-group-heading" id="rich-title-group-symbol">_#(js:Symbol)</div>
@@ -145,76 +147,78 @@
   @else {
     <div class="rich-title-group" role="group" aria-labelledby="rich-title-group-content">
       <div class="rich-title-group-heading" id="rich-title-group-content">_#(js:Content)</div>
-      <div class="shell-form-row--field">
-        <div class="form-floating">
-          <dynamic-combo-box #valueBox id="rich-title-value" [editable]="true"
-            [variables]="variableValues"
-            [vsId]="vsId" [assemblyName]="objectId" [isCondition]="true"
-            [columnTreeRoot]="scriptTreeModel?.columnTree"
-            [functionTreeRoot]="scriptTreeModel?.functionTree"
-            [operatorTreeRoot]="scriptTreeModel?.operatorTree"
-            [scriptDefinitions]="scriptTreeModel?.scriptDefinitions"
-            ariaLabelledby="rich-title-value-label"
-            [value]="run.value" (valueChange)="setValue($event)">
-          </dynamic-combo-box>
-          <label id="rich-title-value-label">_#(js:Value)</label>
-        </div>
-        <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'VALUE'}"></ng-container>
-        @let note = pointer;
-        @if (note) {
-          <div class="rich-title-field-note rich-title-pointer-note small" role="note">
-            <span class="rich-title-warn-glyph" aria-hidden="true"></span>
-            <span>
-              <span class="rich-title-pointer-text">{{pointerText(note)}}</span>
-              @if (note.kind === 'pointer') {
-                <span class="rich-title-pointer-auto d-block">_#(js:For a direction that follows the data, use an Auto symbol.)</span>
-              }
-              @if (note.badgeNote) {
-                <span class="rich-title-pointer-badge d-block">_#(js:A badge's leading symbol always comes first.)</span>
-              }
-              @if (note.capped) {
-                <span class="rich-title-pointer-cap d-block">{{capText}}</span>
-              }
-              @else if (note.action) {
-                <button type="button" class="btn btn-link btn-sm rich-title-pointer-fix"
-                  (click)="fixPointer()">{{pointerButton(note)}}</button>
-              }
-            </span>
-          </div>
-        }
-        <ng-container [ngTemplateOutlet]="traps" [ngTemplateOutletContext]="{$implicit: run.value}"></ng-container>
-        <ng-container [ngTemplateOutlet]="links" [ngTemplateOutletContext]="{$implicit: 'value'}"></ng-container>
-      </div>
-      <div class="rich-title-kids">
+      @if (!isKey) {
         <div class="shell-form-row--field">
           <div class="form-floating">
-            <input type="text" class="form-control" id="rich-title-null-text"
-              title="_#(js:Shown in place of a missing value. Leave blank to show a dash.)"
-              [value]="run.nullText == null ? '' : run.nullText"
-              (input)="setNullText($any($event.target).value)">
-            <label for="rich-title-null-text"
-              title="_#(js:Shown in place of a missing value. Leave blank to show a dash.)">_#(js:If the value is missing, show)</label>
+            <dynamic-combo-box #valueBox id="rich-title-value" [editable]="true"
+              [variables]="variableValues"
+              [vsId]="vsId" [assemblyName]="objectId" [isCondition]="true"
+              [columnTreeRoot]="scriptTreeModel?.columnTree"
+              [functionTreeRoot]="scriptTreeModel?.functionTree"
+              [operatorTreeRoot]="scriptTreeModel?.operatorTree"
+              [scriptDefinitions]="scriptTreeModel?.scriptDefinitions"
+              ariaLabelledby="rich-title-value-label"
+              [value]="run.value" (valueChange)="setValue($event)">
+            </dynamic-combo-box>
+            <label id="rich-title-value-label">_#(js:Value)</label>
           </div>
-          <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'NULL_TEXT'}"></ng-container>
+          <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'VALUE'}"></ng-container>
+          @let note = pointer;
+          @if (note) {
+            <div class="rich-title-field-note rich-title-pointer-note small" role="note">
+              <span class="rich-title-warn-glyph" aria-hidden="true"></span>
+              <span>
+                <span class="rich-title-pointer-text">{{pointerText(note)}}</span>
+                @if (note.kind === 'pointer') {
+                  <span class="rich-title-pointer-auto d-block">_#(js:For a direction that follows the data, use an Auto symbol.)</span>
+                }
+                @if (note.badgeNote) {
+                  <span class="rich-title-pointer-badge d-block">_#(js:A badge's leading symbol always comes first.)</span>
+                }
+                @if (note.capped) {
+                  <span class="rich-title-pointer-cap d-block">{{capText}}</span>
+                }
+                @else if (note.action) {
+                  <button type="button" class="btn btn-link btn-sm rich-title-pointer-fix"
+                    (click)="fixPointer()">{{pointerButton(note)}}</button>
+                }
+              </span>
+            </div>
+          }
+          <ng-container [ngTemplateOutlet]="traps" [ngTemplateOutletContext]="{$implicit: run.value}"></ng-container>
+          <ng-container [ngTemplateOutlet]="links" [ngTemplateOutletContext]="{$implicit: 'value'}"></ng-container>
         </div>
-      </div>
-      <div class="shell-form-row--field">
-        <div class="form-floating">
-          <select class="form-control" id="rich-title-format-mode"
-            (change)="setFormatMode($any($event.target).value)">
-            <option value="none" [selected]="!run.format">_#(js:None)</option>
-            <option value="format" [selected]="!!run.format">_#(js:Format)</option>
-          </select>
-          <label for="rich-title-format-mode">_#(js:Format)</label>
-        </div>
-      </div>
-      @if (run.format) {
         <div class="rich-title-kids">
-          <formatting-pane [formatModel]="run.format" [vsId]="vsId"
-            [variableValues]="variableValues" (onApply)="changed.emit()"
-            (click)="changed.emit()" (change)="changed.emit()">
-          </formatting-pane>
+          <div class="shell-form-row--field">
+            <div class="form-floating">
+              <input type="text" class="form-control" id="rich-title-null-text"
+                title="_#(js:Shown in place of a missing value. Leave blank to show a dash.)"
+                [value]="run.nullText == null ? '' : run.nullText"
+                (input)="setNullText($any($event.target).value)">
+              <label for="rich-title-null-text"
+                title="_#(js:Shown in place of a missing value. Leave blank to show a dash.)">_#(js:If the value is missing, show)</label>
+            </div>
+            <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'NULL_TEXT'}"></ng-container>
+          </div>
         </div>
+        <div class="shell-form-row--field">
+          <div class="form-floating">
+            <select class="form-control" id="rich-title-format-mode"
+              (change)="setFormatMode($any($event.target).value)">
+              <option value="none" [selected]="!run.format">_#(js:None)</option>
+              <option value="format" [selected]="!!run.format">_#(js:Format)</option>
+            </select>
+            <label for="rich-title-format-mode">_#(js:Format)</label>
+          </div>
+        </div>
+        @if (run.format) {
+          <div class="rich-title-kids">
+            <formatting-pane [formatModel]="run.format" [vsId]="vsId"
+              [variableValues]="variableValues" (onApply)="changed.emit()"
+              (click)="changed.emit()" (change)="changed.emit()">
+            </formatting-pane>
+          </div>
+        }
       }
       <div class="shell-form-row--field">
         <div class="form-floating">
@@ -282,7 +286,7 @@
       }
     </div>
   }
-  @if (!isInfo) {
+  @if (!isInfo && !isKey) {
     <div class="rich-title-group" role="group" aria-labelledby="rich-title-group-checks">
       <div class="rich-title-group-heading" id="rich-title-group-checks">_#(js:Data checks)</div>
       @if (driverShown) {
@@ -359,8 +363,8 @@
       }
       @else {
         <rich-title-color-field [color]="run.foreground" nullLabel="_#(js:Inherit)"
-          nullTitle="_#(js:Uses the cell box's text colour if it has one, otherwise the title's text colour.)"
-          label="_#(js:Colour)" [role]="'text'" [tones]="tones" [series]="series"
+          [nullTitle]="inheritTitle" [nullTone]="isKey || isInfo ? 'muted' : null"
+          label="_#(js:Colour)" [role]="'text'" [tones]="tones" [series]="isKey ? null : series"
           [darkLook]="dark" [inherited]="inheritedInk" (colorChange)="setColor($event)">
         </rich-title-color-field>
         @if (showsAddDot) {
@@ -416,4 +420,7 @@
       </div>
     }
   </div>
+  @if (isKey && keyEmpty) {
+    <div class="rich-title-why small" id="rich-title-key-empty-note">_#(js:This chart has no colour legend, so the title's legend is empty.)</div>
+  }
 </div>

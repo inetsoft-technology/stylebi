@@ -312,6 +312,19 @@ public abstract class Legend extends BoundedContainer {
    }
 
    /**
+    * Get the items in the order one row of a top legend shows them, left to right.
+    */
+   public List<LegendItem> getRowItems() {
+      List<LegendItem> order = new ArrayList<>(items);
+
+      if(order.size() > 1 && isReversed(order.size(), false) && graph.isLegendInMarkOrder()) {
+         Collections.reverse(order);
+      }
+
+      return order;
+   }
+
+   /**
     * Get the bounding box of the title output.
     */
    public Rectangle2D getTitleBounds() {
@@ -635,7 +648,7 @@ public abstract class Legend extends BoundedContainer {
       // @by stephenwebster, For Bug #10019
       // For stack bar graphs, where the items have been reversed, we should
       // also reverse the order in which they are laid out.
-      boolean reversed = isReversed(ncol);
+      boolean reversed = isReversed(ncol, verticalLayout);
       // a mark-order row reads left to right over the reversed items
       boolean rightToLeft = reversed && (verticalLayout || !graph.isLegendInMarkOrder());
       int colIndex;
@@ -732,7 +745,7 @@ public abstract class Legend extends BoundedContainer {
       List<List<LegendItem>> rows = breakRows(items, roww);
       int cols = rows.stream().mapToInt(List::size).max().orElse(1);
       // a mark-order row reads left to right over the reversed items
-      boolean flip = isReversed(cols) && graph.isLegendInMarkOrder();
+      boolean flip = isReversed(cols, verticalLayout) && graph.isLegendInMarkOrder();
       // numeric grows larger upwards
       flip ^= frame.getScale() instanceof LinearScale && rows.size() > 1;
 
@@ -869,12 +882,13 @@ public abstract class Legend extends BoundedContainer {
    /**
     * Indicates whether the Legend items should be in reverse order.
     * @param cols the number of columns the items are laid out in.
+    * @param vertical true if the items are laid out as a left or right legend.
     */
-   private boolean isReversed(int cols) {
+   private boolean isReversed(int cols, boolean vertical) {
       boolean inMarkOrder = graph.isLegendInMarkOrder();
 
       // a clustered row keeps its natural order
-      if(inMarkOrder && !verticalLayout && isSingleSegment()) {
+      if(inMarkOrder && !vertical && isSingleSegment()) {
          return false;
       }
 
@@ -889,7 +903,7 @@ public abstract class Legend extends BoundedContainer {
       // only reverse for vertical legend layout
       return (frame instanceof CategoricalFrame || frame instanceof StackedMeasuresFrame) &&
          frame.getField() != null &&
-         (verticalLayout || cols == 1 ||
+         (vertical || cols == 1 ||
             inMarkOrder && cols > 1 && !isRotated(graph.getCoordinate())) &&
          !GTool.isPolar(graph.getCoordinate()) && elem != null && isStackOrder();
    }

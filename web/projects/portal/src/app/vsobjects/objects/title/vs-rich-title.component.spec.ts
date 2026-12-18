@@ -405,3 +405,87 @@ describe("VSRichTitle", () => {
       });
    });
 });
+
+describe("VSRichTitle key", () => {
+   const swatch = "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'/>";
+
+   const entry = (label: string, textX: number, swatchX: number, withSwatch = true): any => ({
+      label, textX, swatchX, swatchTop: 3, swatchWidth: 10, swatchHeight: 8,
+      ...(withSwatch ? { swatch } : {})
+   });
+
+   const keyRun = (entries: any[], extra: any = {}): any => ({
+      kind: "key", text: "", x: 20, top: 2, width: 150, height: 14, ascent: 11,
+      cssFont: "12px Roboto, roboto, arial, helvetica, sans-serif", color: "#374151",
+      entries, ...extra
+   });
+
+   function render(runs: any[]): HTMLElement {
+      const fixture = TestBed.createComponent(TestApp);
+      fixture.componentInstance.model = {
+         width: 400, columnWidths: [400], rowHeights: [20], columnGap: 0, rowGap: 0,
+         contentHeight: 20, laneHeight: 20, offsetY: 0,
+         cells: [cell(0, 0, 0, 0, 400, 20, [line(0, 0, runs)])]
+      };
+      fixture.detectChanges();
+      return fixture.nativeElement;
+   }
+
+   beforeEach(() => {
+      TestBed.configureTestingModule({ imports: [TestApp, VSRichTitle], schemas: [NO_ERRORS_SCHEMA] });
+   });
+
+   it("keyDrawsAnImagePerEntry", () => {
+      const root = render([keyRun([entry("North", 14, 0), entry("South", 80, 66)])]);
+      const imgs = root.querySelectorAll("img.rich-title-key-swatch");
+      expect(imgs.length).toBe(2);
+      imgs.forEach(i => expect((i as HTMLImageElement).src).toMatch(/^data:image\/svg\+xml/));
+      const second = imgs[1] as HTMLElement;
+      expect(second.style.left).toBe("86px");
+      expect(second.style.top).toBe("5px");
+      expect(second.style.width).toBe("10px");
+      expect(second.style.height).toBe("8px");
+   });
+
+   it("keyLabelsSitAtTheServerX", () => {
+      const root = render([keyRun([entry("North", 14, 0), entry("South", 80, 66)])]);
+      const labels = root.querySelectorAll(".rich-title-key-label");
+      expect(labels.length).toBe(2);
+      const south = labels[1] as HTMLElement;
+      expect(south.textContent).toBe("South");
+      expect(south.style.left).toBe("100px");
+      expect(south.style.top).toBe("2px");
+      expect(south.style.getPropertyValue("--rich-title-font"))
+         .toBe("12px Roboto, roboto, arial, helvetica, sans-serif");
+      expect(south.style.getPropertyValue("--rich-title-ascent")).toBe("11px");
+      expect(south.style.color).toBe("rgb(55, 65, 81)");
+   });
+
+   it("moreTextShows", () => {
+      const root = render([keyRun([entry("North", 14, 0)], { more: "+3 more", moreX: 90 })]);
+      const more = root.querySelector(".rich-title-key-more") as HTMLElement;
+      expect(more.textContent).toBe("+3 more");
+      expect(more.style.left).toBe("110px");
+   });
+
+   it("keyIsAriaHidden", () => {
+      const root = render([keyRun([entry("North", 14, 0)], { more: "+3 more", moreX: 90 })]);
+      const hidden = root.querySelector("[aria-hidden='true'].rich-title-key");
+      expect(hidden).not.toBeNull();
+      expect(hidden.querySelector("img")).not.toBeNull();
+      expect(hidden.querySelectorAll("span").length).toBe(2);
+   });
+
+   it("labelsAreTextNotMarkup", () => {
+      const root = render([keyRun([entry("<b>&\"", 14, 0)])]);
+      const label = root.querySelector(".rich-title-key-label");
+      expect(label.textContent).toBe("<b>&\"");
+      expect(label.querySelector("b")).toBeNull();
+   });
+
+   it("entryWithoutSwatchDrawsLabelOnly", () => {
+      const root = render([keyRun([entry("North", 14, 0, false)])]);
+      expect(root.querySelector("img")).toBeNull();
+      expect(root.querySelector(".rich-title-key-label").textContent).toBe("North");
+   });
+});

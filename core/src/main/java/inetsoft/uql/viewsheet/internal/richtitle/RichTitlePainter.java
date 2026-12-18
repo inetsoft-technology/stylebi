@@ -65,6 +65,9 @@ public class RichTitlePainter implements Painter {
                   else if("badge".equals(run.getKind())) {
                      drawBadge(g2, run, rx, ry);
                   }
+                  else if("key".equals(run.getKind())) {
+                     drawKey(g2, run, rx, ry);
+                  }
                   else {
                      drawRun(g2, run, rx, ry + run.getAscent());
                   }
@@ -127,6 +130,38 @@ public class RichTitlePainter implements Painter {
       drawRun(g2, run, x + badge.getTextX(), top + badge.getTextTop() + run.getAscent());
    }
 
+   private void drawKey(Graphics2D g2, ResolvedRun run, float x, float top) {
+      float baseline = top + run.getAscent();
+
+      for(ResolvedKeyEntry entry : run.getEntries()) {
+         KeySwatch swatch = entry.getKeySwatch();
+
+         if(swatch != null) {
+            Graphics2D sg = (Graphics2D) g2.create();
+
+            try {
+               swatch.paint(sg, Math.round(x + entry.getSwatchX()),
+                            Math.round(top + entry.getSwatchTop()), entry.getSwatchHeight());
+            }
+            finally {
+               sg.dispose();
+            }
+         }
+
+         drawString(g2, run, entry.getLabel(), x + entry.getTextX(), baseline);
+      }
+
+      if(run.getMore() != null) {
+         drawString(g2, run, run.getMore(), x + run.getMoreX(), baseline);
+      }
+   }
+
+   private void drawString(Graphics g, ResolvedRun run, String text, float x, float baseline) {
+      g.setFont(run.getAwtFont());
+      g.setColor(run.getAwtColor());
+      Common.drawString(g, text, x, baseline);
+   }
+
    public ResolvedRichTitle getTitle() {
       return rt;
    }
@@ -139,9 +174,7 @@ public class RichTitlePainter implements Painter {
    }
 
    protected void drawRun(Graphics g, ResolvedRun run, float x, float baseline) {
-      g.setFont(run.getAwtFont());
-      g.setColor(run.getAwtColor());
-      Common.drawString(g, run.getText(), x, baseline);
+      drawString(g, run, run.getText(), x, baseline);
    }
 
    @Override

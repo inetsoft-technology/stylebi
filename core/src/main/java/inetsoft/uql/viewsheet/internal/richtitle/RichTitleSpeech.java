@@ -46,6 +46,17 @@ public final class RichTitleSpeech {
     * @return the sentence as the alt text and the runs read through the translator.
     */
    public static String sentence(RichTitle rt, VSCompositeFormat titleFormat, RunTranslator tr) {
+      return sentence(rt, titleFormat, tr, KeyEntries.NONE);
+   }
+
+   /**
+    * @param keys the entries recorded for the title's keys, or null for none.
+    *
+    * @return the sentence, with each key read as its legend.
+    */
+   public static String sentence(RichTitle rt, VSCompositeFormat titleFormat, RunTranslator tr,
+                                 KeyEntries keys)
+   {
       RunTranslator translator = tr == null ? RunTranslator.NONE : tr;
       String alt = RichTitleLocalization.altText(rt, translator);
 
@@ -53,10 +64,33 @@ public final class RichTitleSpeech {
          return alt.trim();
       }
 
-      List<String> texts = RichTitleText.cellTexts(rt, titleFormat, true, translator);
+      List<String> texts = RichTitleText.cellTexts(rt, titleFormat, true, translator, keys);
       // one space between words, as a reader says them; the alt text stays as written
       return texts.isEmpty() ? null :
          WHITESPACE.matcher(String.join(", ", texts)).replaceAll(" ").trim();
+   }
+
+   static String keyText(KeyEntries keys) {
+      if(keys == null || keys.entries().isEmpty()) {
+         return "";
+      }
+
+      Catalog catalog = Catalog.getCatalog();
+      StringBuilder text = new StringBuilder(catalog.getString("Legend")).append(": ");
+      boolean first = true;
+
+      for(KeyEntry entry : keys.entries()) {
+         text.append(first ? "" : ", ").append(entry.label());
+         first = false;
+      }
+
+      int more = keys.total() - keys.entries().size();
+
+      if(more > 0) {
+         text.append(", ").append(catalog.getString("and {0} more", more));
+      }
+
+      return text.toString();
    }
 
    static String badgeText(BadgeRun badge, VSCompositeFormat titleFormat, RunTranslator tr) {

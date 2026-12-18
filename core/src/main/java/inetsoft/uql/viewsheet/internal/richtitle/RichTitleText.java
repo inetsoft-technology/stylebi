@@ -142,6 +142,12 @@ public final class RichTitleText {
    static String cellText(List<TitleRun> runs, VSCompositeFormat titleFormat, boolean spoken,
                           RunTranslator tr)
    {
+      return cellText(runs, titleFormat, spoken, tr, KeyEntries.NONE);
+   }
+
+   static String cellText(List<TitleRun> runs, VSCompositeFormat titleFormat, boolean spoken,
+                          RunTranslator tr, KeyEntries keys)
+   {
       if(tr == null) {
          tr = RunTranslator.NONE;
       }
@@ -198,6 +204,14 @@ public final class RichTitleText {
                runText((TextRun) run, titleFormat, tr);
             marker = false;
             spaced = ((TextRun) run).isSpaceBefore();
+         }
+         else if(run instanceof KeyRun) {
+            // a key is read only aloud
+            if(!spoken) {
+               continue;
+            }
+
+            word = RichTitleSpeech.keyText(keys);
          }
          else {
             continue;
@@ -275,6 +289,12 @@ public final class RichTitleText {
    static List<String> cellTexts(RichTitle rt, VSCompositeFormat titleFormat, boolean spoken,
                                  RunTranslator tr)
    {
+      return cellTexts(rt, titleFormat, spoken, tr, KeyEntries.NONE);
+   }
+
+   static List<String> cellTexts(RichTitle rt, VSCompositeFormat titleFormat, boolean spoken,
+                                 RunTranslator tr, KeyEntries keys)
+   {
       List<TitleCell> cells = new ArrayList<>(rt.getCells());
       cells.sort(java.util.Comparator.comparingInt(TitleCell::getRow)
                     .thenComparingInt(TitleCell::getCol));
@@ -286,7 +306,7 @@ public final class RichTitleText {
             continue;
          }
 
-         String text = cellText(cell.getRuns(), titleFormat, spoken, tr).trim();
+         String text = cellText(cell.getRuns(), titleFormat, spoken, tr, keys).trim();
 
          if(!text.isEmpty()) {
             texts.add(text);

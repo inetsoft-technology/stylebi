@@ -358,19 +358,44 @@ public abstract class VisualFrame implements Cloneable, Serializable {
     */
    @TernMethod
    public boolean isVisible() {
+      return hasLegend(false, true);
+   }
+
+   /**
+    * Check if the frame would be shown as a legend if the author had not hidden it. This is
+    * isVisible(), or the legend is hidden only by the author and would show otherwise.
+    */
+   public boolean isKeyVisible() {
+      return isVisible() || hasLegend(true, false);
+   }
+
+   /**
+    * Check if the frame shows a legend.
+    * @param key true to check a legend hidden only by the author as if it were shown.
+    * @param failed the result if the check fails.
+    */
+   private boolean hasLegend(boolean key, boolean failed) {
       try {
-         return legendSpec.isVisible() &&
-            // if a column is explicitly associated with this frame, we should
-            // display the legend regardless of the number of items. otherwise
-            // the user won't be able to tell what value (maybe a single value)
-            // the color/shape/size represents
-            (isMultiItem(null) || getField() != null);
+         if(key ? !legendSpec.isAuthorHidden() : !legendSpec.isVisible()) {
+            return false;
+         }
+
+         // a failure a subclass's isMultiItem() swallows must not key the frame
+         if(key) {
+            getValues();
+         }
+
+         // if a column is explicitly associated with this frame, we should
+         // display the legend regardless of the number of items. otherwise
+         // the user won't be able to tell what value (maybe a single value)
+         // the color/shape/size represents
+         return isMultiItem(null) || getField() != null;
       }
       catch(Exception ex) {
          LOG.warn("Failed to determine if frame is visible", ex);
       }
 
-      return true;
+      return failed;
    }
 
    /**

@@ -179,8 +179,8 @@ public class RichTitlePreviewModel implements Serializable {
    }
 
    /**
-    * @return true if the dialog offers to hide the colour legend: it shows, and a visible
-    *         text run names each of its series.
+    * @return true if the dialog offers to hide the colour legend: it shows, and the title has a
+    *         key or a visible text run names each of its series.
     */
    public boolean isLegendOffer() {
       return legendOffer;
@@ -188,6 +188,17 @@ public class RichTitlePreviewModel implements Serializable {
 
    public void setLegendOffer(boolean legendOffer) {
       this.legendOffer = legendOffer;
+   }
+
+   /**
+    * @return true if the title has a key and the chart's plot gives it no entries.
+    */
+   public boolean isKeyEmpty() {
+      return keyEmpty;
+   }
+
+   public void setKeyEmpty(boolean keyEmpty) {
+      this.keyEmpty = keyEmpty;
    }
 
    /**
@@ -253,6 +264,9 @@ public class RichTitlePreviewModel implements Serializable {
    private boolean colorLegendShown;
    @JsonInclude(JsonInclude.Include.NON_NULL)
    private boolean legendOffer;
+   // written only when true
+   @JsonInclude(JsonInclude.Include.NON_DEFAULT)
+   private boolean keyEmpty;
    @JsonInclude(JsonInclude.Include.NON_NULL)
    private String spoken;
    @JsonInclude(JsonInclude.Include.NON_NULL)

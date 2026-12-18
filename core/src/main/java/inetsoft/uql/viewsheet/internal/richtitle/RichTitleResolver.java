@@ -19,6 +19,7 @@ package inetsoft.uql.viewsheet.internal.richtitle;
 
 import inetsoft.report.StyleFont;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
+import inetsoft.util.Catalog;
 
 import java.awt.Color;
 import java.awt.Font;
@@ -73,7 +74,8 @@ public final class RichTitleResolver {
    public static Map<String, RunContent> content(RichTitle rt, VSCompositeFormat titleFormat,
                                                  boolean dark)
    {
-      return content(rt, titleFormat, dark, SeriesColors.NONE, false, RunTranslator.NONE);
+      return content(rt, titleFormat, dark, SeriesColors.NONE, KeyEntries.NONE, false,
+                     RunTranslator.NONE);
    }
 
    /**
@@ -85,7 +87,7 @@ public final class RichTitleResolver {
                                                  boolean dark, SeriesColors series,
                                                  boolean export)
    {
-      return content(rt, titleFormat, dark, series, export, RunTranslator.NONE);
+      return content(rt, titleFormat, dark, series, KeyEntries.NONE, export, RunTranslator.NONE);
    }
 
    /**
@@ -98,6 +100,22 @@ public final class RichTitleResolver {
                                                  boolean dark, SeriesColors series,
                                                  boolean export, RunTranslator tr)
    {
+      return content(rt, titleFormat, dark, series, KeyEntries.NONE, export, tr);
+   }
+
+   /**
+    * Resolves every visible run's content, its texts read through the translator.
+    * @param series the colours the plot gives its series.
+    * @param keys the entries the host recorded for a key, or null for none.
+    * @param export true for a layout that leaves out info symbols.
+    * @param tr the translator of the title's texts, or null for none.
+    */
+   public static Map<String, RunContent> content(RichTitle rt, VSCompositeFormat titleFormat,
+                                                 boolean dark, SeriesColors series,
+                                                 KeyEntries keys, boolean export,
+                                                 RunTranslator tr)
+   {
+      KeyEntries entries = keys == null ? KeyEntries.NONE : keys;
       RunTranslator translator = tr == null ? RunTranslator.NONE : tr;
       Map<String, RunContent> content = new HashMap<>();
       SeriesColors colors = series == null ? SeriesColors.NONE : series;
@@ -129,6 +147,12 @@ public final class RichTitleResolver {
                else {
                   content.put(run.getId(), new RunContent(shown, font, color));
                }
+            }
+            else if(run instanceof KeyRun) {
+               content.put(run.getId(), RunContent.key(
+                  font(run, titleFormat, false),
+                  ink(run, Tone.MUTED.ink(dark), dark, SeriesColors.NONE), entries,
+                  Catalog.getCatalog().getString("+{0} more")));
             }
             else if(run instanceof SymbolRun) {
                SymbolRun symbol = (SymbolRun) run;

@@ -36,6 +36,16 @@ public final class RunContent {
                       SymbolShape shape, String compact, float floor, boolean valueRun,
                       String tooltip, String label)
    {
+      this(kind, text, font, color, fill, shape, compact, floor, valueRun, tooltip, label, null,
+           null);
+   }
+
+   private RunContent(RunKind kind, String text, Font font, Color color, Color fill,
+                      SymbolShape shape, String compact, float floor, boolean valueRun,
+                      String tooltip, String label, KeyEntries keys, String more)
+   {
+      this.keys = keys;
+      this.more = more;
       this.tooltip = tooltip;
       this.label = label;
       this.compact = compact;
@@ -89,6 +99,30 @@ public final class RunContent {
    {
       return new RunContent(RunKind.TEXT, text, font, color, null, null, compact, floor, true,
                             null, null);
+   }
+
+   /**
+    * A key.
+    * @param keys the entries the host recorded.
+    * @param more the translated pattern of the overflow note.
+    */
+   public static RunContent key(Font font, Color color, KeyEntries keys, String more) {
+      return new RunContent(RunKind.KEY, null, font, color, null, null, null, 0, false, null,
+                            null, keys, more);
+   }
+
+   /**
+    * @return a key's entries, or null for another run.
+    */
+   public KeyEntries getKeys() {
+      return keys;
+   }
+
+   /**
+    * @return a key's translated overflow pattern, or null for another run.
+    */
+   public String getMore() {
+      return more;
    }
 
    public boolean isValueRun() {
@@ -174,13 +208,14 @@ public final class RunContent {
          Float.compare(floor, c.floor) == 0 && Objects.equals(text, c.text) &&
          Objects.equals(compact, c.compact) && Objects.equals(font, c.font) &&
          Objects.equals(color, c.color) && Objects.equals(fill, c.fill) && shape == c.shape &&
-         Objects.equals(tooltip, c.tooltip) && Objects.equals(label, c.label);
+         Objects.equals(tooltip, c.tooltip) && Objects.equals(label, c.label) &&
+         Objects.equals(keys, c.keys) && Objects.equals(more, c.more);
    }
 
    @Override
    public int hashCode() {
       return Objects.hash(kind, text, compact, font, color, fill, shape, floor, valueRun, tooltip,
-                          label);
+                          label, keys, more);
    }
 
    private final RunKind kind;
@@ -194,4 +229,6 @@ public final class RunContent {
    private final boolean valueRun;
    private final String tooltip;
    private final String label;
+   private final KeyEntries keys;
+   private final String more;
 }

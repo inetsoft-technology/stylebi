@@ -150,6 +150,11 @@
             [disabled]="!canAddText"
             (click)="addBadge()">_#(js:+ Badge)</button>
         </span>
+        <span class="rich-title-cap" [attr.title]="keyCapMessage">
+          <button type="button" class="btn btn-default btn-sm"
+            [disabled]="!canAddKey"
+            (click)="addKey()">_#(js:+ Legend)</button>
+        </span>
         <span class="rich-title-cap" [attr.title]="moveBlockedByCap(-1) ? capRunsMessage : null">
           <button type="button" class="btn btn-default btn-sm"
             [disabled]="!canMove(-1)"
@@ -172,9 +177,10 @@
           [scriptTreeModel]="scriptTreeModel" [tones]="tones" [dark]="dark"
           [series]="preview?.series" [findings]="previewOf(sel.run)?.findings || []"
           [textValues]="textValues" [objectId]="objectId" [titleInk]="preview?.titleInk"
+          [keyEmpty]="!!preview?.keyEmpty"
           (selectRun)="selectFromPane($event)" (changed)="paneChanged()">
         </rich-title-run-pane>
-        @if (!isInfo(sel.run)) {
+        @if (!isInfo(sel.run) && sel.run.type !== 'key') {
           <rich-title-highlight-pane [draft]="draft" [cell]="sel.cell" [run]="sel.run"
             [tones]="tones" [dark]="dark" [preview]="previewOf(sel.run)"
             [titleInk]="preview?.titleInk" [series]="preview?.series"

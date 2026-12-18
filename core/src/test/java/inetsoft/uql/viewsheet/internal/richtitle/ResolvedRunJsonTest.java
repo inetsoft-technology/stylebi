@@ -135,4 +135,89 @@ class ResolvedRunJsonTest {
          assertFalse(json.has("label"));
       }
    }
+
+   @Test
+   void keyRunSerializesItsEntries() {
+      KeySwatch swatch = new KeySwatch() {
+         @Override
+         public int width(int height) {
+            return height;
+         }
+
+         @Override
+         public void paint(java.awt.Graphics2D g, int x, int y, int height) {
+         }
+
+         @Override
+         public String svg(int height) {
+            return "<svg height=\"" + height + "\"/>";
+         }
+      };
+      ResolvedKeyEntry entry = new ResolvedKeyEntry("Net", 13, 0, 3, 18, 9, swatch);
+      JsonNode json = mapper.valueToTree(
+         ResolvedRun.key(F10, Color.BLACK, 4, 0, 60, 14, 10, java.util.List.of(entry),
+                         "+2 more", 40));
+      assertEquals("key", json.get("kind").asText());
+      JsonNode e = json.get("entries").get(0);
+      assertEquals("Net", e.get("label").asText());
+      assertEquals("<svg height=\"9\"/>", e.get("swatch").asText(), "made at the swatch height");
+      assertEquals(13, e.get("textX").asInt());
+      assertFalse(e.has("keySwatch"));
+      assertEquals("+2 more", json.get("more").asText());
+      assertEquals(40, json.get("moreX").asInt());
+   }
+
+   @Test
+   void otherRunsSerializeAsBefore() {
+      JsonNode text = mapper.valueToTree(new ResolvedRun("A", F10, Color.BLACK, 0, 0, 5, 14, 10));
+      JsonNode symbol = mapper.valueToTree(
+         ResolvedRun.symbol(SymbolShape.UP, F10, Color.BLACK, 13, 2, 8));
+      JsonNode badge = mapper.valueToTree(
+         ResolvedRun.badge("OK", F10, Color.BLACK, 18, 0, 22, 20, 10,
+                           new ResolvedBadge(PILL, 10, 6, 3, 14, null)));
+
+      for(JsonNode json : new JsonNode[] { text, symbol, badge }) {
+         assertFalse(json.has("entries"));
+         assertFalse(json.has("more"));
+         assertFalse(json.has("moreX"));
+      }
+   }
+
+   @Test
+   void keySwatchSurvivesJavaSerialization() throws Exception {
+      KeySwatch swatch = new KeySwatch() {
+         @Override
+         public int width(int height) {
+            return height;
+         }
+
+         @Override
+         public void paint(java.awt.Graphics2D g, int x, int y, int height) {
+         }
+
+         @Override
+         public String svg(int height) {
+            return "<svg/>";
+         }
+      };
+      ResolvedRun run = ResolvedRun.key(F10, Color.BLACK, 0, 0, 60, 14, 10,
+         java.util.List.of(new ResolvedKeyEntry("Net", 13, 0, 3, 9, 9, swatch)), null, 0);
+      java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+
+      try(java.io.ObjectOutputStream out = new java.io.ObjectOutputStream(bytes)) {
+         out.writeObject(run);
+      }
+
+      ResolvedRun copy;
+
+      try(java.io.ObjectInputStream in = new java.io.ObjectInputStream(
+         new java.io.ByteArrayInputStream(bytes.toByteArray())))
+      {
+         copy = (ResolvedRun) in.readObject();
+      }
+
+      assertEquals("<svg/>", copy.getEntries().get(0).getSwatch());
+      assertEquals("<svg/>",
+                   mapper.valueToTree(copy).get("entries").get(0).get("swatch").asText());
+   }
 }

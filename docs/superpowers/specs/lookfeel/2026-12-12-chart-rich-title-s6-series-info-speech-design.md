@@ -243,7 +243,8 @@ contour wind the other way, or carries an even-odd rule to both). An info symbol
 - has a `tooltip` (`DynamicValue2`: literal, `=expr`, `$(var)`), returned from `RichTitle.getDynamicValues()` with the
   run's other values; line breaks in the tooltip text are kept in the tooltip and the footnote;
 - with no colour set draws in the muted tone (light/dark per look), not the inherited title ink: a definition icon
-  should recede (N3: colours the feature picks are tones); an author colour or a matched rule still applies;
+  should recede (N3: colours the feature picks are tones); an author colour or a matched rule still applies; the dialog's
+  colour row shows Muted, the default, selected when the symbol has no colour of its own, and offers no Inherit chip;
 - has no driver and no "hide when empty": it hides (no space, slice 4 collapse) when its tooltip text is empty or
   null, since a button with nothing to say is noise. The run pane shows neither field for it;
 - is a symbol for fitting (slice 5 Q3: never cut, drops whole);

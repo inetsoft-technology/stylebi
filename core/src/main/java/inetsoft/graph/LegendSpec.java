@@ -61,6 +61,22 @@ public class LegendSpec implements Cloneable, Serializable {
    @TernMethod
    public void setVisible(boolean visible) {
       this.visible = visible;
+      // a later hide is not the author's
+      this.authorHidden = false;
+   }
+
+   /**
+    * Check if only the author's legend setting hides this legend.
+    */
+   public boolean isAuthorHidden() {
+      return authorHidden;
+   }
+
+   /**
+    * Set if only the author's legend setting hides this legend. Cleared by setVisible().
+    */
+   public void setAuthorHidden(boolean authorHidden) {
+      this.authorHidden = authorHidden;
    }
 
    /**
@@ -469,6 +485,8 @@ public class LegendSpec implements Cloneable, Serializable {
    private boolean roundCorners = false;
    private boolean symbolRoundCorners = false;
    private boolean titleFillOnce = false;
+   // not part of equals or hashCode
+   private boolean authorHidden = false;
    private Color symbolFallbackColor;
    private Color symbolBorderColor;
 

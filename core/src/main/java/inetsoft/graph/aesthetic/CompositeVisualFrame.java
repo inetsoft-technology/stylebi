@@ -53,6 +53,13 @@ public interface CompositeVisualFrame {
     */
    public VisualFrame getGuideFrame();
 
+   /**
+    * Get the legend frame as if the author had not hidden the legend.
+    */
+   default VisualFrame getKeyGuideFrame() {
+      return getGuideFrame();
+   }
+
    default String[] getVisualFields() {
       List<String> fields = new ArrayList<>();
 

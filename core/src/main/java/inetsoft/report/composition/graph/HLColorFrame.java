@@ -255,6 +255,14 @@ public class HLColorFrame extends ColorFrame {
    }
 
    /**
+    * A highlight frame never shows a legend.
+    */
+   @Override
+   public boolean isKeyVisible() {
+      return false;
+   }
+
+   /**
     * Get the color for the specified cell.
     * @param data the specified chart lens.
     * @param col the specified column name.

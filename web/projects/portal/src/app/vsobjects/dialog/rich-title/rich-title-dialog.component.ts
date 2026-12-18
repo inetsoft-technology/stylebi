@@ -36,8 +36,9 @@ import {
 } from "./rich-title-draft";
 import { hasClientNotes, missingFontText } from "./rich-title-checks";
 import {
-   addColumn, addRow, addRun, canMoveRun, capMessage, deleteColumn, deleteRow,
-   deleteRun, isInfoSymbol, moveRun, RICH_TITLE_CAPS, rowEntries, RowEntry, rowTargetColumn
+   addColumn, addKey, addRow, addRun, canMoveRun, capMessage, deleteColumn, deleteRow,
+   deleteRun, hasKey, isInfoSymbol, moveRun, RICH_TITLE_CAPS, rowEntries, RowEntry,
+   rowTargetColumn
 } from "./rich-title-draft-ops";
 import { RichTitleCellPane } from "./rich-title-cell-pane.component";
 import { RichTitleHighlightPane } from "./rich-title-highlight-pane.component";
@@ -380,13 +381,41 @@ export class RichTitleDialog implements OnInit, OnDestroy {
       this.addAndSelect("badge");
    }
 
+   // with nothing selected the key takes a new row
+   get canAddKey(): boolean {
+      return !hasKey(this.draft) && (this.selected ? !this.textTargetFull() :
+         this.draft.rows.length < RICH_TITLE_CAPS.rows);
+   }
+
+   get keyCapMessage(): string {
+      if(hasKey(this.draft)) {
+         return "_#(js:This title already has a legend.)";
+      }
+
+      if(this.selected) {
+         return this.textCapMessage;
+      }
+
+      return this.rowsCapMessage;
+   }
+
+   addKey(): void {
+      if(!this.canAddKey) {
+         return;
+      }
+
+      this.selectAdded(addKey(this.draft, this.selected ?? null));
+   }
+
    private addAndSelect(type: RichTitleRunType): void {
       if(!this.canAddText) {
          return;
       }
 
-      const run = addRun(this.draft, this.selected, type);
+      this.selectAdded(addRun(this.draft, this.selected, type));
+   }
 
+   private selectAdded(run: RichTitleRunDraft | null): void {
       if(run) {
          const cell = this.draft.cells.find(c => c.runs.includes(run));
          this.selectRun(cell, run);

@@ -23,6 +23,7 @@ import inetsoft.graph.EGraph;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.WorksheetEngine;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.composition.graph.ChartKeyTable;
 import inetsoft.report.composition.graph.ChartSeriesTable;
 import inetsoft.report.composition.graph.GraphUtil;
 import inetsoft.report.composition.graph.VGraphPair;
@@ -214,8 +215,19 @@ public class RichTitleDialogService {
       RichTitleEvaluation.evaluate(box, assembly, rich.getDynamicValues(), rich, failures);
       RunTranslator tr = copy.getRunTranslator();
 
-      ChartSeriesTable table = seriesTable(box, objectId, info);
+      EGraph graph = plotGraph(box, objectId, info);
+      ChartSeriesTable table = ChartSeriesTable.of(graph, info.getVSChartInfo());
       copy.setSeriesColors(table);
+      KeyEntries keys = KeyEntries.NONE;
+      // empty only as read from a plot
+      boolean keyEmpty = false;
+
+      if(rich.hasKey()) {
+         keys = keyTable(graph, info);
+         copy.setKeyEntries(keys);
+         keyEmpty = graph != null && keys != KeyEntries.NONE && keys.entries().isEmpty();
+      }
+
       ResolvedRichTitle resolved = copy.resolveRichTitle();
       Insets insets = copy.getRichTitleInsets();
       VSCompositeFormat titleFormat =
@@ -242,11 +254,13 @@ public class RichTitleDialogService {
       boolean legendShown = isColorLegendShown(info);
       model.setSeries(seriesModels(table, entries));
       model.setColorLegendShown(legendShown);
-      model.setLegendOffer(legendShown && isLegendOffer(info, rich, table, entries));
+      model.setLegendOffer(legendShown && isLegendOffer(info, rich, table, entries, keys,
+                                                          keyWhole(resolved)));
+      model.setKeyEmpty(keyEmpty);
       // the field's placeholder, so without the author's own sentence
       RichTitle generated = rich.clone();
       generated.setAltTextValue(null);
-      model.setSpoken(RichTitleSpeech.sentence(generated, titleFormat, tr));
+      model.setSpoken(RichTitleSpeech.sentence(generated, titleFormat, tr, keys));
       model.setFootnoteNote(rich.isInfoFootnote() && hasShownInfo(rich));
       return model;
    }
@@ -343,10 +357,10 @@ public class RichTitleDialogService {
    }
 
    /**
-    * @return the series of the chart's plot, built if needed; none when it can't be built.
+    * @return the graph of the chart's plot, built if needed; null when it can't be built.
     */
-   private static ChartSeriesTable seriesTable(ViewsheetSandbox box, String objectId,
-                                               ChartVSAssemblyInfo info)
+   private static EGraph plotGraph(ViewsheetSandbox box, String objectId,
+                                   ChartVSAssemblyInfo info)
    {
       VGraphPair pair = null;
 
@@ -363,8 +377,22 @@ public class RichTitleDialogService {
          }
       }
 
-      EGraph graph = pair == null || pair.isCancelled() ? null : pair.getEGraph();
-      return ChartSeriesTable.of(graph, info.getVSChartInfo());
+      return pair == null || pair.isCancelled() ? null : pair.getEGraph();
+   }
+
+   /**
+    * @return the colour legend's entries of the graph; none when they can't be read.
+    */
+   private static KeyEntries keyTable(EGraph graph, ChartVSAssemblyInfo info) {
+      try {
+         return ChartKeyTable.of(graph, VSChartChromeDefaults.legendItemGap(VizContext.of(info)));
+      }
+      // the key shows no entries, the preview still answers
+      catch(RuntimeException ex) {
+         LOG.warn("Rich title preview could not read the legend entries of {}",
+                  info.getAbsoluteName(), ex);
+         return KeyEntries.NONE;
+      }
    }
 
    /**
@@ -409,18 +437,48 @@ public class RichTitleDialogService {
       return table == null ? key : table.storedKey(key);
    }
 
+   // true if a key run resolved and none gave way to a "more" text
+   static boolean keyWhole(ResolvedRichTitle resolved) {
+      boolean found = false;
+
+      for(ResolvedCell cell : resolved.getCells()) {
+         for(ResolvedLine line : cell.getLines()) {
+            for(ResolvedRun run : line.getRuns()) {
+               if("key".equals(run.getKind())) {
+                  if(run.getMore() != null) {
+                     return false;
+                  }
+
+                  found = true;
+               }
+            }
+         }
+      }
+
+      return found;
+   }
+
    /**
-    * @return true if some series is in a shown colour legend and a shown text run names each
-    *         such series; a symbol or a badge names none.
+    * @param keys the key's entries, read from the plot.
+    * @param keyWhole false if the previewed key is dropped or gives way to a "more" text.
+    * @return true if a colour legend shows and the title has a key with whole entries, or if some
+    *         series is in a shown colour legend and a shown text run names each such series; a
+    *         symbol or a badge names none.
     */
    static boolean isLegendOffer(ChartVSAssemblyInfo info, RichTitle rich,
-                                ChartSeriesTable table, List<ChartSeriesTable.Entry> entries)
+                                ChartSeriesTable table, List<ChartSeriesTable.Entry> entries,
+                                KeyEntries keys, boolean keyWhole)
    {
       VSChartInfo cinfo = info.getVSChartInfo();
       LegendsDescriptor legends = getLegends(info);
 
       if(cinfo == null || legends == null || legends.getLayout() == LegendsDescriptor.NO_LEGEND) {
          return false;
+      }
+
+      // a key with no entries names no colour
+      if(rich.hasKey() && keyWhole && !keys.entries().isEmpty() && isColorLegendShown(info)) {
+         return true;
       }
 
       Set<SeriesKey> named = new HashSet<>();

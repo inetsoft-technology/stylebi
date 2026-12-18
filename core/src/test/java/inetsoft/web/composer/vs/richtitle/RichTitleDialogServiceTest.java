@@ -829,24 +829,24 @@ class RichTitleDialogServiceTest {
          entries.add(new ChartSeriesTable.Entry(key, key.getValue(), Color.RED, true));
       }
 
-      assertTrue(RichTitleDialogService.isLegendOffer(chart, naming(totalWest, totalEast), null, entries),
+      assertTrue(offerWithoutKey(chart, naming(totalWest, totalEast), null, entries),
                  "every series of the shown legend is named");
-      assertFalse(RichTitleDialogService.isLegendOffer(chart, naming(totalWest), null, entries),
+      assertFalse(offerWithoutKey(chart, naming(totalWest), null, entries),
                   "a series of the shown legend is not named");
-      assertFalse(RichTitleDialogService.isLegendOffer(chart, naming(paidWest, paidEast), null, entries),
+      assertFalse(offerWithoutKey(chart, naming(paidWest, paidEast), null, entries),
                   "only the hidden legend's series are named");
 
       paidLegend.setVisible(true);
 
-      assertFalse(RichTitleDialogService.isLegendOffer(chart, naming(totalWest, totalEast), null, entries),
+      assertFalse(offerWithoutKey(chart, naming(totalWest, totalEast), null, entries),
                   "both legends shown");
-      assertTrue(RichTitleDialogService.isLegendOffer(
+      assertTrue(offerWithoutKey(
          chart, naming(totalWest, totalEast, paidWest, paidEast), null, entries));
 
       totalLegend.setVisible(false);
       paidLegend.setVisible(false);
 
-      assertFalse(RichTitleDialogService.isLegendOffer(
+      assertFalse(offerWithoutKey(
          chart, naming(totalWest, totalEast, paidWest, paidEast), null, entries), "no legend shown");
    }
 
@@ -868,13 +868,13 @@ class RichTitleDialogServiceTest {
       List<LegendDescriptor> chartLegends = colorLegends(chart);
       chartLegends.forEach(l -> l.setVisible(true));
 
-      assertFalse(RichTitleDialogService.isLegendOffer(chart, naming(totalWest), null, entries),
+      assertFalse(offerWithoutKey(chart, naming(totalWest), null, entries),
                   "the chart's colour legend shows the unnamed series");
-      assertTrue(RichTitleDialogService.isLegendOffer(chart, naming(totalWest, gone), null, entries));
+      assertTrue(offerWithoutKey(chart, naming(totalWest, gone), null, entries));
 
       chartLegends.forEach(l -> l.setVisible(false));
 
-      assertTrue(RichTitleDialogService.isLegendOffer(chart, naming(totalWest), null, entries),
+      assertTrue(offerWithoutKey(chart, naming(totalWest), null, entries),
                  "the chart's colour legend is hidden");
    }
 
@@ -912,11 +912,11 @@ class RichTitleDialogServiceTest {
       assertEquals(design, series.get(0).getAggregate());
       assertEquals(RunColor.fixed(Color.RED).toAttribute(), series.get(0).getColor());
       assertEquals(SeriesKey.value(design, field, "East").toAttribute(), series.get(1).getKey());
-      assertTrue(RichTitleDialogService.isLegendOffer(
+      assertTrue(offerWithoutKey(
          chart, naming(SeriesKey.value(design, field, "West"),
                        SeriesKey.value(design, field, "East")), table, entries),
          "words bound to the design names match the entries");
-      assertFalse(RichTitleDialogService.isLegendOffer(
+      assertFalse(offerWithoutKey(
          chart, naming(SeriesKey.value(design, field, "West")), table, entries));
    }
 
@@ -1014,6 +1014,145 @@ class RichTitleDialogServiceTest {
       RichTitlePreviewModel named = preview(draftWith(namedRuns(model.getSeries())));
 
       assertTrue(named.isLegendOffer(), "a series the legend hides needs no name");
+   }
+
+   private static ResolvedRichTitle resolvedWith(String more) {
+      ResolvedRun run = ResolvedRun.key(new Font("Dialog", Font.PLAIN, 10), Color.BLACK, 0, 0, 60,
+                                        14, 10, List.of(), more, 40);
+      ResolvedLine line = new ResolvedLine(0, 0, 60, 14, 10, List.of(run));
+      ResolvedCell cell = new ResolvedCell(0, 0, 1, 1, 0, 0, 60, 14);
+      cell.getLines().add(line);
+      return new ResolvedRichTitle(60, new int[] { 60 }, new int[] { 14 }, List.of(cell));
+   }
+
+   @Test
+   void aKeyThatGaveWayIsNotWhole() {
+      assertFalse(RichTitleDialogService.keyWhole(resolvedWith("+2 more")));
+   }
+
+   @Test
+   void aKeyWithNoMoreIsWhole() {
+      assertTrue(RichTitleDialogService.keyWhole(resolvedWith(null)));
+   }
+
+   @Test
+   void aTitleWithNoKeyRunIsNotWhole() {
+      ResolvedCell cell = new ResolvedCell(0, 0, 1, 1, 0, 0, 60, 14);
+      ResolvedRichTitle none =
+         new ResolvedRichTitle(60, new int[] { 60 }, new int[] { 14 }, List.of(cell));
+
+      assertFalse(RichTitleDialogService.keyWhole(none));
+   }
+
+   @Test
+   void aNarrowKeyThatGivesWayGetsNoOffer() throws Exception {
+      RichTitlePreviewRequest request = request(draftWith(runNode("key", "k1", "")));
+      request.setWidth(KEY_NARROW);
+
+      RichTitlePreviewModel model = service.preview(id(), CHART, request, null);
+
+      assertTrue(resolvedRuns(model).stream()
+                    .anyMatch(r -> "key".equals(r.getKind()) && r.getMore() != null),
+                 "premise: the key gives way to a more text");
+      assertFalse(model.isLegendOffer());
+   }
+
+   @Test
+   void aDroppedKeyCellGetsNoOffer() throws Exception {
+      RichTitleDraft draft = draftWith(runNode("key", "k1", ""));
+      RichTitleDraft.Cell titleCell = draft.getCells().get(0);
+      RichTitleDraft.Cell keyCell = new RichTitleDraft.Cell();
+      keyCell.setCol(1);
+      keyCell.setHideWhenNarrow(true);
+      keyCell.getRuns().add(titleCell.getRuns().remove(1));
+      draft.getCells().add(keyCell);
+      RichTitleDraft.Column column = new RichTitleDraft.Column();
+      column.setWidth(TitleColumn.Width.AUTO.name());
+      draft.getColumns().add(column);
+
+      RichTitlePreviewRequest wide = request(draft);
+      wide.setWidth(1200);
+      RichTitlePreviewModel whole = service.preview(id(), CHART, wide, null);
+
+      assertTrue(resolvedRuns(whole).stream().anyMatch(r -> "key".equals(r.getKind())),
+                 "premise: the key shows at a wide width");
+      assertTrue(whole.isLegendOffer(), "premise: offered while the key shows");
+
+      RichTitlePreviewRequest narrow = request(draft);
+      narrow.setWidth(KEY_DROPPED);
+      RichTitlePreviewModel model = service.preview(id(), CHART, narrow, null);
+
+      assertTrue(resolvedRuns(model).stream().noneMatch(r -> "key".equals(r.getKind())),
+                 "premise: the narrow layout drops the key");
+      assertFalse(model.isLegendOffer());
+   }
+
+   @Test
+   void aKeyPreviewsTheFreshLegendEntries() throws Exception {
+      List<RichTitleSeriesModel> series = preview(RichTitleDrafts.fromPlain("Sales")).getSeries();
+      assertTrue(series.size() > 1, "premise: a colour legend with several series");
+      RichTitlePreviewModel plain = preview(RichTitleDrafts.fromPlain("Sales"));
+      assertFalse(plain.isKeyEmpty());
+      assertFalse(plain.isLegendOffer(), "premise: no key and nothing named");
+
+      RichTitlePreviewModel model = preview(draftWith(runNode("key", "k1", "")));
+
+      assertFalse(model.isKeyEmpty());
+      assertTrue(model.isLegendOffer(), "a key with the colour legend shown");
+      List<ResolvedKeyEntry> drawn = resolvedRuns(model).stream()
+         .filter(r -> r.getEntries() != null).findFirst().orElseThrow().getEntries();
+      assertEquals(series.size(), drawn.size(), "the key draws every series");
+      String spoken = "Sales " + Catalog.getCatalog().getString("Legend") + ": " +
+         drawn.get(0).getLabel() + ", " + drawn.get(1).getLabel();
+      assertTrue(model.getSpoken().startsWith(spoken), model.getSpoken());
+   }
+
+   @Test
+   void aKeyWithoutAPlotIsNotCalledEmpty() throws Exception {
+      RuntimeViewsheet rvs = spy(composer.getRuntimeViewsheet());
+      ViewsheetSandbox box = spy(box());
+      doThrow(new IllegalStateException("no plot")).when(box)
+         .getVGraphPair(eq(CHART), anyBoolean(), any());
+      doReturn(Optional.of(box)).when(rvs).getViewsheetSandbox();
+      ViewsheetService engine = mock(ViewsheetService.class);
+      when(engine.getViewsheet(id(), null)).thenReturn(rvs);
+      RichTitleDialogService dialog = new RichTitleDialogService(engine);
+
+      RichTitlePreviewModel model =
+         dialog.preview(id(), CHART, request(draftWith(runNode("key", "k1", ""))), null);
+
+      verify(box).getVGraphPair(eq(CHART), anyBoolean(), any());
+      assertFalse(model.isKeyEmpty(), "a failed plot");
+      assertEquals("Sales", model.getSpoken());
+
+      VGraphPair cancelled = mock(VGraphPair.class);
+      when(cancelled.isCancelled()).thenReturn(true);
+      when(cancelled.getEGraph()).thenReturn(new EGraph());
+      doReturn(cancelled).when(box).getVGraphPair(eq(CHART), anyBoolean(), any());
+
+      model = dialog.preview(id(), CHART, request(draftWith(runNode("key", "k1", ""))), null);
+
+      assertFalse(model.isKeyEmpty(), "a cancelled plot");
+   }
+
+   @Test
+   void aPlotWithoutAColourLegendHasAnEmptyKey() throws Exception {
+      RuntimeViewsheet rvs = spy(composer.getRuntimeViewsheet());
+      ViewsheetSandbox box = spy(box());
+      VGraphPair pair = mock(VGraphPair.class);
+      when(pair.getEGraph()).thenReturn(new EGraph());
+      doReturn(pair).when(box).getVGraphPair(eq(CHART), anyBoolean(), any());
+      doReturn(Optional.of(box)).when(rvs).getViewsheetSandbox();
+      ViewsheetService engine = mock(ViewsheetService.class);
+      when(engine.getViewsheet(id(), null)).thenReturn(rvs);
+
+      RichTitlePreviewModel model = new RichTitleDialogService(engine)
+         .preview(id(), CHART, request(draftWith(runNode("key", "k1", ""))), null);
+
+      verify(box).getVGraphPair(eq(CHART), anyBoolean(), any());
+      assertTrue(model.isKeyEmpty());
+      assertTrue(model.isColorLegendShown(), "premise: the descriptor shows a colour legend");
+      assertFalse(model.isLegendOffer(), "a key with no entries names no colour");
    }
 
    @Test
@@ -1116,6 +1255,14 @@ class RichTitleDialogServiceTest {
 
       title.getCells().add(cell);
       return title;
+   }
+
+   // the offer for a title without a key
+   private static boolean offerWithoutKey(ChartVSAssemblyInfo chart, RichTitle rich,
+                                          ChartSeriesTable table,
+                                          List<ChartSeriesTable.Entry> entries)
+   {
+      return RichTitleDialogService.isLegendOffer(chart, rich, table, entries, KeyEntries.NONE, true);
    }
 
    private RichTitlePreviewModel preview(RichTitleDraft draft) throws Exception {
@@ -1312,5 +1459,7 @@ class RichTitleDialogServiceTest {
    private static final String TEST_BUNDLE =
       "inetsoft/uql/viewsheet/internal/richtitle/RichTitleTestBundle";
    private static final int SAMPLE = 100;
+   private static final int KEY_NARROW = 120;
+   private static final int KEY_DROPPED = 90;
    private static final ObjectMapper MAPPER = new ObjectMapper();
 }

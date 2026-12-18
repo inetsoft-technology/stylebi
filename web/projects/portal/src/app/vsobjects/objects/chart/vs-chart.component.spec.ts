@@ -42,6 +42,7 @@ import { FixedDropdownService } from "../../../widget/fixed-dropdown/fixed-dropd
 import { ModelService } from "../../../widget/services/model.service";
 import { ScaleService } from "../../../widget/services/scale/scale-service";
 import { DialogService } from "../../../widget/slide-out/dialog-service.service";
+import { SetChartAreasCommand } from "../../command/set-chart-areas-command";
 import {
    ComposerToken,
    ContextProvider,
@@ -1256,6 +1257,20 @@ describe("VSChart Tests", () => {
          chart.processSetChartAreasCommand(
             <any> {completed: true, genTime: 5, axes: [], richTitle: reply});
          expect(chart.model.richTitle).toBe(<any> reply);
+      });
+
+      it("a chart-areas reply replaces the spoken title", () => {
+         const chart = createChart();
+         (<any> chart).chartArea = { axisLoaded: vi.fn(), resetScrollPosition: vi.fn() };
+         chart.model.richTitleSpoken = "Sales";
+         const reply: Partial<SetChartAreasCommand> =
+            { completed: true, axes: [], richTitleSpoken: "Sales Legend: East, West" };
+         chart.processSetChartAreasCommand(<SetChartAreasCommand> reply);
+         expect(chart.model.richTitleSpoken).toBe("Sales Legend: East, West");
+
+         // a reply without a rich title keeps it
+         chart.processSetChartAreasCommand(<any> { completed: true, genTime: 5, axes: [] });
+         expect(chart.model.richTitleSpoken).toBe("Sales Legend: East, West");
       });
    });
 

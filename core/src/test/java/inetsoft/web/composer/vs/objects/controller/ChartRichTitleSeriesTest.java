@@ -34,6 +34,7 @@ import inetsoft.uql.viewsheet.ChartVSAssembly;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
+import inetsoft.util.Catalog;
 import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
 import inetsoft.web.composer.vs.VSObjectTreeService;
 import inetsoft.web.composer.vs.objects.event.ChangeRichTitleEvent;
@@ -303,6 +304,34 @@ class ChartRichTitleSeriesTest {
       assertEquals(hex(expected), boundRun(reply.richTitle()).getColor());
    }
 
+   @Test
+   void theAreasReplySpeaksTheKey() throws Exception {
+      keyTitle();
+      assertSame(KeyEntries.NONE, info().getKeyEntries(), "premise: nothing before a plot");
+
+      SetChartAreasCommand reply = areas();
+
+      assertNotNull(reply.richTitle(), "premise: the reply carries the rich title");
+      List<KeyEntry> entries = info().getKeyEntries().entries();
+      assertTrue(entries.size() > 1, "premise: the plot recorded the key");
+      String spoken = "Sales " + Catalog.getCatalog().getString("Legend") + ": " +
+         entries.get(0).label() + ", " + entries.get(1).label();
+      assertNotNull(reply.richTitleSpoken());
+      assertTrue(reply.richTitleSpoken().startsWith(spoken), reply.richTitleSpoken());
+      assertEquals(info().getSpokenTitle(), reply.richTitleSpoken());
+   }
+
+   @Test
+   void aPlainReplySpeaksNothing() throws Exception {
+      info().setRichTitle(null);
+
+      SetChartAreasCommand reply = areas();
+
+      assertTrue(reply.completed(), "premise: the reply sends a plotted chart");
+      assertNull(reply.richTitle());
+      assertNull(reply.richTitleSpoken());
+   }
+
    // the reply of a chart-areas request
    private SetChartAreasCommand areas() throws Exception {
       VSChartEvent event = new VSChartEvent();
@@ -397,6 +426,19 @@ class ChartRichTitleSeriesTest {
       info().setRichTitle(title);
       assertTrue(info().isRichTitleActive(), "premise: the rich title is active");
       return run;
+   }
+
+   // the title "Sales" and a key
+   private void keyTitle() {
+      RichTitle title = new RichTitle();
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      TitleCell cell = new TitleCell(0, 0);
+      cell.getRuns().add(new TextRun("r1", "Sales"));
+      cell.getRuns().add(new KeyRun("k1"));
+      title.getCells().add(cell);
+      info().setRichTitle(title);
+      assertTrue(info().isRichTitleActive(), "premise: the rich title is active");
    }
 
    private ViewsheetSandbox box() {

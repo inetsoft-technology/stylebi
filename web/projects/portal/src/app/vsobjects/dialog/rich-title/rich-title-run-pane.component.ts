@@ -112,6 +112,8 @@ export class RichTitleRunPane {
    @Input() findings: RichTitleFinding[] = [];
    @Input() textValues: RichTitleTextValue[] = [];
    @Input() objectId: string;
+   // the chart's plot gives the key no entries
+   @Input() keyEmpty: boolean = false;
    @Output() changed = new EventEmitter<void>();
    @Output() selectRun = new EventEmitter<{ run: RichTitleRunDraft, focus: boolean }>();
    readonly findingText = findingText;
@@ -194,9 +196,19 @@ export class RichTitleRunPane {
       return isInfoSymbol(this.run);
    }
 
-   // what Inherit draws: muted for an info symbol, else the box's text colour or the title's
+   get isKey(): boolean {
+      return this.run?.type === "key";
+   }
+
+   // Inherit's tooltip
+   get inheritTitle(): string {
+      return "_#(js:Uses the cell box's text colour if it has one, otherwise the title's text colour.)";
+   }
+
+   // what Inherit draws: muted for an info symbol or a key, else the box's or the title's ink
    get inheritedInk(): string | null {
-      return this.isInfo ? shownColor("tone:muted", this.tones, this.dark, "text") :
+      return this.isInfo || this.isKey ?
+         shownColor("tone:muted", this.tones, this.dark, "text") :
          cellInk(this.cell, this.tones, this.dark, this.titleInk);
    }
 
@@ -386,8 +398,9 @@ export class RichTitleRunPane {
       const box = this.run?.type === "symbol" ? this.driverBox : this.valueBox;
       const input: HTMLElement = box?.textInput?.nativeElement;
 
-      // an info symbol shows no driver
-      const target = input ?? this.host.nativeElement.querySelector<HTMLElement>("#rich-title-shape");
+      // an info symbol shows no driver, a key no value
+      const target = input ?? this.host.nativeElement.querySelector<HTMLElement>(
+         "#rich-title-shape, #rich-title-font-mode");
       target?.focus();
 
       if(select && input instanceof HTMLInputElement) {

@@ -105,6 +105,24 @@ public interface StackedMeasuresFrame<T extends VisualFrame> extends MultiplexFr
       return getDefaultFrame().isVisible();
    }
 
+   /**
+    * Check if the frame would be shown as a legend if the author had not hidden it.
+    */
+   default boolean isKeyVisible() {
+      LegendSpec legendSpec = getLegendSpec();
+
+      // as isVisible() with an author-hidden legend shown
+      if(!legendSpec.isVisible() && !legendSpec.isAuthorHidden()) {
+         return false;
+      }
+
+      if(getFrames().size() > 0 || getDefaultFrame() == null) {
+         return true;
+      }
+
+      return getDefaultFrame().isKeyVisible();
+   }
+
    default String getTitle() {
       LegendSpec legendSpec = getLegendSpec();
 

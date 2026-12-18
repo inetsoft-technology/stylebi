@@ -19,10 +19,11 @@ import {
    RichTitleCellDraft, RichTitleDraft, RichTitleRunDraft
 } from "./rich-title-draft";
 import {
-   addColumn, addRow, addRun, addText, canMoveRun, capMessage, convertRun, coveringCell,
+   addColumn, addKey, addRow, addRun, addText, canMoveRun, capMessage, convertRun, coveringCell,
    deleteColumn, deleteRow,
-   deleteRun, draftFromPlain, insertSeriesDot, maxColSpan, maxRowSpan, moveRun, moveRunToColumn,
-   newRunId, RICH_TITLE_CAPS, rowEntries, rowTargetColumn, runLabel, showsSeriesDot, spansFillColumn
+   deleteRun, draftFromPlain, hasKey, insertSeriesDot, maxColSpan, maxRowSpan, moveRun,
+   moveRunToColumn, newRunId, RICH_TITLE_CAPS, rowEntries, rowTargetColumn, runLabel,
+   showsSeriesDot, spansFillColumn
 } from "./rich-title-draft-ops";
 
 function run(id: string, value: string): RichTitleRunDraft {
@@ -571,5 +572,98 @@ describe("rich title draft ops", () => {
       expect(spansFillColumn(d, auto)).toBe(false);
       expect(spansFillColumn(d, fill)).toBe(true);
       expect(spansFillColumn(d, both)).toBe(true);
+   });
+
+   function threeColumns(): RichTitleDraft {
+      const draft = fixture();
+      draft.columns.push({ width: "AUTO", align: "END" });
+      return draft;
+   }
+
+   it("addKeyWithNothingSelectedAddsASpanningBottomRow", () => {
+      const draft = threeColumns();
+      const key = addKey(draft, null);
+      expect(draft.rows.length).toBe(3);
+      expect(draft.rows[2]).toEqual({ height: 0, vAlign: "BASELINE" });
+      const target = at(draft, 2, 0);
+      expect(target.colSpan).toBe(3);
+      expect(target.rowSpan).toBe(1);
+      expect(target.runs).toEqual([key]);
+      expect(key).toEqual({
+         type: "key", id: "r7", value: "", nullText: null, format: null, font: null,
+         foreground: null, breakBefore: false
+      });
+      expect(draft.cells.filter(c => c.row === 2).length).toBe(1);
+   });
+
+   it("addKeyWithNothingSelectedNeedsRoomForARow", () => {
+      const draft = threeColumns();
+
+      while(draft.rows.length < RICH_TITLE_CAPS.rows) {
+         draft.rows.push({ height: 0, vAlign: "BASELINE" });
+      }
+
+      expect(addKey(draft, null)).toBeNull();
+      expect(draft.rows.length).toBe(RICH_TITLE_CAPS.rows);
+      expect(draft.runIdMark).toBe(6);
+   });
+
+   it("addKeyInARowTakesTheFirstEmptyColumn", () => {
+      const draft = threeColumns();
+      const key = addKey(draft, { row: 0 });
+      expect(key.type).toBe("key");
+      expect(at(draft, 0, 2).runs).toEqual([key]);
+      expect(at(draft, 0, 0).runs.length).toBe(1);
+      expect(at(draft, 0, 1).runs.length).toBe(1);
+   });
+
+   it("addKeyAfterARun", () => {
+      const draft = fixture();
+      const target = at(draft, 1, 0);
+      const key = addKey(draft, { cell: target, run: target.runs[0] });
+      expect(target.runs.map(r => r.id)).toEqual(["r3", "r7", "r4", "r5"]);
+      expect(target.runs[1]).toBe(key);
+      expect(key.spaceBefore).toBeUndefined();
+      expect(draft.rows.length).toBe(2);
+   });
+
+   it("oneKeyPerTitle", () => {
+      const draft = fixture();
+      expect(hasKey(draft)).toBe(false);
+      expect(addKey(draft, { row: 1 })).not.toBeNull();
+      expect(hasKey(draft)).toBe(true);
+      expect(addKey(draft, null)).toBeNull();
+      expect(addKey(draft, { row: 0 })).toBeNull();
+      expect(addKey(draft, { cell: at(draft, 0, 0), run: at(draft, 0, 0).runs[0] })).toBeNull();
+      expect(draft.rows.length).toBe(2);
+      expect(draft.runIdMark).toBe(7);
+
+      const loaded = fixture();
+      at(loaded, 0, 1).runs[0].type = "key";
+      expect(hasKey(loaded)).toBe(true);
+      expect(addKey(loaded, null)).toBeNull();
+   });
+
+   it("keyCountsTowardTheCellCap", () => {
+      const draft = fixture();
+      const c = at(draft, 0, 0);
+      c.runs = Array.from({ length: 11 }, (_, i) => run("c" + i, "v"));
+      const key = addKey(draft, { cell: c, run: c.runs[10] });
+      expect(key).not.toBeNull();
+      expect(c.runs.length).toBe(12);
+      expect(c.runs[11]).toBe(key);
+      expect(addRun(draft, { cell: c, run: c.runs[0] }, "text")).toBeNull();
+
+      const full = fixture();
+      const f = at(full, 0, 0);
+      f.runs = Array.from({ length: 12 }, (_, i) => run("c" + i, "v"));
+      expect(addKey(full, { cell: f, run: f.runs[0] })).toBeNull();
+      expect(f.runs.length).toBe(12);
+   });
+
+   it("runLabelNamesTheKey", () => {
+      const k = run("k", "");
+      k.type = "key";
+      expect(runLabel(k, 0)).toBe("_#(js:Col) 1 · _#(js:Legend)");
    });
 });

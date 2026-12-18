@@ -62,6 +62,7 @@ import inetsoft.uql.viewsheet.internal.richtitle.RichTitleSpeech;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleText;
 import inetsoft.uql.viewsheet.internal.richtitle.RunContent;
 import inetsoft.uql.viewsheet.internal.richtitle.RunTranslator;
+import inetsoft.uql.viewsheet.internal.richtitle.KeyEntries;
 import inetsoft.uql.viewsheet.internal.richtitle.SeriesColors;
 import inetsoft.uql.viewsheet.internal.richtitle.TextMeasurer;
 import inetsoft.uql.viewsheet.internal.richtitle.TextRun;
@@ -3603,7 +3604,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       }
 
       return RichTitleSpeech.sentence(getRichTitle(), getFormatInfo().getFormat(TITLEPATH, false),
-                                      getRunTranslator());
+                                      getRunTranslator(), getKeyEntries());
    }
 
    /**
@@ -3628,6 +3629,23 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     */
    public boolean isRichTitleActive() {
       return getRichTitle() != null && VizContext.of(this).modern;
+   }
+
+   /**
+    * Get the legend entries of the chart's last built plot, for the rich title's keys.
+    * @return the key entries, or {@link KeyEntries#NONE} before any are recorded.
+    */
+   public KeyEntries getKeyEntries() {
+      KeyEntries keys = keyEntries;
+      return keys == null ? KeyEntries.NONE : keys;
+   }
+
+   /**
+    * Set the legend entries of the chart's last built plot.
+    * @param keys the key entries, or null for none.
+    */
+   public void setKeyEntries(KeyEntries keys) {
+      this.keyEntries = keys;
    }
 
    /**
@@ -3729,7 +3747,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       Insets insets = getRichTitleInsets(titleFormat);
       int minHeight = VSDensityDefaults.titleHeight(VizContext.of(this));
       Map<String, RunContent> content = RichTitleResolver.content(
-         rt, titleFormat, dark, getSeriesColors(), export, getRunTranslator());
+         rt, titleFormat, dark, getSeriesColors(), getKeyEntries(), export, getRunTranslator());
 
       synchronized(this) {
          if(richTitleCache == null) {
@@ -4834,6 +4852,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    private transient ResolvedTitleCache richTitleCache;
    // the last plot's series colours; not saved, a clone carries it
    private transient volatile SeriesColors seriesColors;
+   private transient volatile KeyEntries keyEntries;
    private transient List<String> seededLegendKey;
    // the viewer's Gantt collapse level; null is fully expanded. Not saved, a clone carries it
    private transient Integer ganttDeepestLevel;

@@ -28,6 +28,7 @@ import java.util.List;
 /**
  * Wraps a too-wide line in two, and fits one drawn line to its width: labels give way
  * label by label, value runs shrink and then go compact, and symbols and badges drop whole.
+ * A key never drops.
  */
 final class RichTitleFit {
    private RichTitleFit() {
@@ -97,12 +98,15 @@ final class RichTitleFit {
 
          if(i > 0) {
             Seg prev = line.runs.get(i - 1);
-            boolean mark = seg.kind == RunKind.SYMBOL || seg.kind == RunKind.BADGE;
+            // a key breaks like a badge, before or after it and never inside
+            boolean mark = seg.kind == RunKind.SYMBOL || seg.kind == RunKind.BADGE ||
+               seg.kind == RunKind.KEY;
+            boolean whole = prev.kind == RunKind.BADGE || prev.kind == RunKind.KEY;
             // a flagged join of two texts may break; line 2 starts with no gap
             boolean spaced = seg.spaceBefore && prev.kind == RunKind.TEXT &&
                seg.kind == RunKind.TEXT;
 
-            if((mark && prev.kind != RunKind.SYMBOL) || prev.kind == RunKind.BADGE || spaced) {
+            if((mark && prev.kind != RunKind.SYMBOL) || whole || spaced) {
                list.add(new int[] { i, -1, -1 });
             }
          }
@@ -355,13 +359,17 @@ final class RichTitleFit {
 
          line.update();
 
-         // kept marks drop from the end before an earlier label is cut
+         // kept marks drop from the end before an earlier label is cut; a key stays
          if(prev >= 0) {
-            while(at > from && line.width > avail) {
-               line.runs.remove(zone.remove(--at));
+            for(int j = lastMark(zone, from, at); j >= 0 && line.width > avail;
+                j = lastMark(zone, from, at))
+            {
+               line.runs.remove(zone.remove(j));
+               at--;
 
-               while(at > from && leads(zone.get(at - 1))) {
-                  line.runs.remove(zone.remove(--at));
+               while(j > from && leads(zone.get(j - 1))) {
+                  line.runs.remove(zone.remove(--j));
+                  at--;
                }
 
                line.update();
@@ -381,9 +389,11 @@ final class RichTitleFit {
 
       boolean dropped = false;
 
-      // only symbols and badges are left in the zone
-      while(!zone.isEmpty() && line.width > avail) {
-         line.runs.remove(zone.remove(zone.size() - 1));
+      // only symbols, badges and keys are left in the zone; a key stays
+      for(int j = lastMark(zone, 0, zone.size()); j >= 0 && line.width > avail;
+          j = lastMark(zone, 0, zone.size()))
+      {
+         line.runs.remove(zone.remove(j));
          line.update();
          dropped = true;
       }
@@ -403,6 +413,17 @@ final class RichTitleFit {
       return seg.kind == RunKind.SYMBOL && seg.shape != SymbolShape.INFO;
    }
 
+   // the index of the zone's last run in [from, end) that may drop, or -1
+   private static int lastMark(List<Seg> zone, int from, int end) {
+      for(int i = end - 1; i >= from; i--) {
+         if(zone.get(i).key == null) {
+            return i;
+         }
+      }
+
+      return -1;
+   }
+
    // the index of the zone's last label before end, or -1
    private static int lastLabel(List<Seg> zone, int end) {
       for(int i = end - 1; i >= 0; i--) {
@@ -416,21 +437,35 @@ final class RichTitleFit {
 
    // the longest prefix with a visible character, then the ellipsis; false if none fits
    private static boolean cut(Seg label, int room, TextMeasurer m) {
+      String text = cutText(label.text, label.font, room, m);
+
+      if(text == null) {
+         return false;
+      }
+
+      label.text = text;
+      label.width = (int) Math.ceil(m.width(text, label.font));
+      return true;
+   }
+
+   /**
+    * @return the longest prefix of the text with a visible character, then the ellipsis, that
+    *         fits the room, or null if none does.
+    */
+   static String cutText(String full, Font font, int room, TextMeasurer m) {
       String text = null;
-      int width = 0;
       int lo = 0;
-      int hi = label.text.length() - 1;
+      int hi = full.length() - 1;
 
       // width grows with the prefix
       while(lo <= hi) {
          int n = (lo + hi) >>> 1;
-         String prefix = label.text.substring(0, n).stripTrailing();
+         String prefix = full.substring(0, n).stripTrailing();
          String candidate = prefix + RichTitleLayout.ELLIPSIS;
-         int w = (int) Math.ceil(m.width(candidate, label.font));
+         int w = (int) Math.ceil(m.width(candidate, font));
 
          if(w <= room) {
             text = prefix.isEmpty() ? null : candidate;
-            width = w;
             lo = n + 1;
          }
          else {
@@ -438,13 +473,7 @@ final class RichTitleFit {
          }
       }
 
-      if(text == null) {
-         return false;
-      }
-
-      label.text = text;
-      label.width = width;
-      return true;
+      return text;
    }
 
    // the text at the value's largest size that fits; false leaves it at the smallest

@@ -166,6 +166,8 @@ export class RichTitleColorField {
    @Input() nullLabel: string = "";
    // what the null choice falls back to, on hover
    @Input() nullTitle: string = null;
+   // the tone an unset colour draws; its chip then stands for unset
+   @Input() nullTone: string | null = null;
    @Input() label: string = null;
    @Input() role: "text" | "background" = "text";
    @HostBinding("attr.role") readonly hostRole = null;
@@ -247,8 +249,13 @@ export class RichTitleColorField {
          this.toneNames.includes(color.substring(TONE_PREFIX.length));
    }
 
+   get hasNullTone(): boolean {
+      return !!this.nullTone && this.toneNames.includes(this.nullTone);
+   }
+
    isToneSelected(name: string): boolean {
-      return this.color === TONE_PREFIX + name;
+      return this.color === TONE_PREFIX + name ||
+         (this.hasNullTone && name === this.nullTone && this.isNull);
    }
 
    toneText(name: string): string {
@@ -278,7 +285,8 @@ export class RichTitleColorField {
 
    chooseTone(name: string): void {
       this.seriesOpen = false;
-      this.colorChange.emit(TONE_PREFIX + name);
+      this.colorChange.emit(
+         this.hasNullTone && name === this.nullTone ? null : TONE_PREFIX + name);
    }
 
    // starts from the colour the field draws now

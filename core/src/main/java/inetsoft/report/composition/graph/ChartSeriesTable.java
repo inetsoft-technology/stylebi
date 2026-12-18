@@ -25,6 +25,8 @@ import inetsoft.uql.viewsheet.VSAggregateRef;
 import inetsoft.uql.viewsheet.VSDataRef;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.VSChartChromeDefaults;
+import inetsoft.uql.viewsheet.internal.VizContext;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.SeriesColors;
 import inetsoft.uql.viewsheet.internal.richtitle.SeriesKey;
@@ -113,18 +115,36 @@ public final class ChartSeriesTable implements SeriesColors {
    }
 
    /**
-    * Record the table of a pair's graph on the chart, when the pair is not cancelled, its
-    * active rich title has a run bound to a series and the chart holds no table of this graph
-    * yet.
+    * Record the tables of a pair's graph on the chart, when the pair is not cancelled and its
+    * active rich title has a run bound to a series or a key: the series table for a series run,
+    * the key table for a key, each unless the chart holds one of this graph already.
     */
    public static void record(VGraphPair pair, ChartVSAssemblyInfo info) {
-      EGraph graph = pair == null || pair.isCancelled() ? null : pair.getEGraph();
       RichTitle title = info == null ? null : info.getRichTitle();
 
-      if(graph == null || title == null || !info.isRichTitleActive() || !title.hasSeries()) {
+      if(pair == null || pair.isCancelled() || title == null || !info.isRichTitleActive()) {
          return;
       }
 
+      boolean series = title.hasSeries();
+      boolean key = title.hasKey();
+
+      if(!series && !key) {
+         return;
+      }
+
+      EGraph graph = pair.getEGraph();
+
+      if(series && graph != null) {
+         recordSeries(graph, info);
+      }
+
+      if(key) {
+         recordKey(graph, info);
+      }
+   }
+
+   private static void recordSeries(EGraph graph, ChartVSAssemblyInfo info) {
       if(info.getSeriesColors() instanceof ChartSeriesTable table && table.isFrom(graph)) {
          return;
       }
@@ -136,6 +156,28 @@ public final class ChartSeriesTable implements SeriesColors {
       catch(RuntimeException ex) {
          LOG.warn("Failed to read the series colours of {}", info.getAbsoluteName(), ex);
          info.setSeriesColors(null);
+      }
+   }
+
+   // a pair without a graph has no legend
+   private static void recordKey(EGraph graph, ChartVSAssemblyInfo info) {
+      if(graph == null) {
+         info.setKeyEntries(null);
+         return;
+      }
+
+      if(info.getKeyEntries() instanceof ChartKeyTable table && table.isFrom(graph)) {
+         return;
+      }
+
+      try {
+         int gap = VSChartChromeDefaults.legendItemGap(VizContext.of(info));
+         info.setKeyEntries(ChartKeyTable.of(graph, gap));
+      }
+      // the key shows no entries, the chart still draws
+      catch(RuntimeException ex) {
+         LOG.warn("Failed to read the legend entries of {}", info.getAbsoluteName(), ex);
+         info.setKeyEntries(null);
       }
    }
 

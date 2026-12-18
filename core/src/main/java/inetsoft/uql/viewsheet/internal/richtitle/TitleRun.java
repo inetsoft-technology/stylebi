@@ -232,6 +232,9 @@ public abstract class TitleRun implements Cloneable, Serializable {
       case "badge":
          run = new BadgeRun(null, null);
          break;
+      case "key":
+         run = new KeyRun(null);
+         break;
       default:
          return null;
       }

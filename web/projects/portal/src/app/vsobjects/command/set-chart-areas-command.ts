@@ -51,4 +51,5 @@ export interface SetChartAreasCommand {
    tipVersion?: number;
    lazyTips?: boolean;
    richTitle?: RichTitleModel;
+   richTitleSpoken?: string;
 }

@@ -46,8 +46,10 @@ class SetChartAreasCommandJsonTest {
                                                       List.of());
       title.setLaneHeight(28);
 
-      JsonNode json = MAPPER.valueToTree(minimal().richTitle(title).build());
+      JsonNode json = MAPPER.valueToTree(
+         minimal().richTitle(title).richTitleSpoken("Sales Legend: East").build());
 
+      assertEquals("Sales Legend: East", json.get("richTitleSpoken").asText());
       assertEquals(240, json.get("richTitle").get("width").asInt());
       assertEquals(28, json.get("richTitle").get("laneHeight").asInt());
       assertFalse(json.get("richTitle").get("shortened").asBoolean());
@@ -56,6 +58,7 @@ class SetChartAreasCommandJsonTest {
                     .get("shortened").asBoolean());
       Set<String> expected = new TreeSet<>(PLAIN_KEYS);
       expected.add("richTitle");
+      expected.add("richTitleSpoken");
       assertEquals(expected, keys(json));
    }
 
