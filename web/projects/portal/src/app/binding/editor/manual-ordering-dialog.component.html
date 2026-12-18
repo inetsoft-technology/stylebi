@@ -45,6 +45,11 @@
   </div>
 }
 <div class="modal-footer" blockMouse>
-  <button defaultFocus type="submit" class="btn btn-primary" (click)="okClicked($event)">_#(OK)</button>
-  <button type="button" class="btn btn-default" (click)="cancelClicked($event)">_#(Cancel)</button>
+  @if (vizShell) {
+    <button type="button" class="btn btn-default" (click)="cancelClicked($event)">_#(Cancel)</button>
+    <button defaultFocus type="submit" class="btn btn-primary" (click)="okClicked($event)">_#(OK)</button>
+  } @else {
+    <button defaultFocus type="submit" class="btn btn-primary" (click)="okClicked($event)">_#(OK)</button>
+    <button type="button" class="btn btn-default" (click)="cancelClicked($event)">_#(Cancel)</button>
+  }
 </div>

@@ -22,74 +22,54 @@ import { fileURLToPath } from "url";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const appRoot = join(__dirname, "..", "..");
 
-// Footers whose button order differs between the main look and the modern look. In the modern look
-// (vizShell) the order is primary, Cancel, Apply; the main look keeps its markup order. The order
-// is markup order, not CSS, so the keyboard Tab order follows the screen.
+// Footers swept for the modern button order (Redmine #84568). In the modern look (vizShell) the order is
+// Apply, Cancel, primary, or Cancel, primary when the dialog has no Apply; the primary is always
+// rightmost. A footer either has no fork (the main look already has that order, so both looks share
+// it) or forks with the modern order in the first branch and the main look kept verbatim in the
+// @else. The order is markup order, not CSS, so the keyboard Tab order follows the screen.
 const FOOTERS: string[] = [
+   "binding/editor/chart/field/calculate-pane-dialog.component.html",
+   "binding/editor/chart/field/geo-mapping-dialog.component.html",
+   "binding/editor/chart/palette-dialog.component.html",
+   "binding/editor/manual-ordering-dialog.component.html",
+   "binding/editor/name-input-dialog.component.html",
+   "binding/editor/named-group-view-dialog.component.html",
+   "binding/editor/table/field-option-dialog.component.html",
    "binding/editor/table/insert-row-col-dialog.component.html",
-   "composer/dialog/vs/calendar-property-dialog.component.html",
-   "composer/dialog/vs/checkbox-property-dialog.component.html",
-   "composer/dialog/vs/combobox-property-dialog.component.html",
-   "composer/dialog/vs/gauge-property-dialog.component.html",
-   "composer/dialog/vs/group-container-property-dialog.component.html",
-   "composer/dialog/vs/image-property-dialog.component.html",
-   "composer/dialog/vs/line-property-dialog.component.html",
-   "composer/dialog/vs/oval-property-dialog.component.html",
-   "composer/dialog/vs/radiobutton-property-dialog.component.html",
-   "composer/dialog/vs/rectangle-property-dialog.component.html",
-   "composer/dialog/vs/selection-container-property-dialog.component.html",
-   "composer/dialog/vs/selection-list-property-dialog.component.html",
-   "composer/dialog/vs/selection-tree-property-dialog.component.html",
-   "composer/dialog/vs/slider-property-dialog.component.html",
-   "composer/dialog/vs/spinner-property-dialog.component.html",
-   "composer/dialog/vs/submit-property-dialog.component.html",
-   "composer/dialog/vs/tab-property-dialog.component.html",
-   "composer/dialog/vs/text-property-dialog.component.html",
-   "composer/dialog/vs/textinput-property-dialog.component.html",
-   "composer/dialog/vs/viewsheet-object-property-dialog.component.html",
-   "composer/dialog/ws/tabular-query-dialog.component.html",
-   "graph/dialog/axis-property-dialog.component.html",
-   "graph/dialog/legend-format-dialog.component.html",
-   "graph/dialog/title-format-dialog.component.html",
-   "vsobjects/dialog/add-filter-dialog.component.html",
-   "vsobjects/dialog/calc-table-property-dialog.component.html",
-   "vsobjects/dialog/column-option-dialog.component.html",
-   "vsobjects/dialog/crosstab-property-dialog.component.html",
-   "vsobjects/dialog/date-comparison-dialog/date-comparison-dialog.component.html",
-   "vsobjects/dialog/graph/chart-property-dialog.component.html",
-   "vsobjects/dialog/graph/hyperlink-dialog.component.html",
-   "vsobjects/dialog/hide-columns-dialog.component.html",
-   "vsobjects/dialog/highlight-dialog.component.html",
-   "vsobjects/dialog/range-slider-property-dialog.component.html",
-   "vsobjects/dialog/rich-title/rich-title-dialog.component.html",
-   "vsobjects/dialog/table-view-property-dialog.component.html",
-   "vsobjects/dialog/vs-condition-dialog.component.html",
-   "widget/dialog/sql-query-dialog/sql-query-dialog.component.html",
+   "binding/widget/binding-tree/edit-geographic-dialog.component.html",
+   "binding/widget/calculate-dialog/create-calc-dialog.component.html",
+   "binding/widget/calculate-dialog/create-measure-dialog.component.html",
+   "composer/dialog/script/save-script-dialog.component.html",
+   "composer/dialog/script/script-property-dialog.component.html",
 ];
 
 type Kind = "ok" | "cancel" | "apply";
 
-// the footer's `@if (vizShell) { A } @else { B }` fork, as the text of both branches
-function fork(html: string): { modern: string, main: string } {
+// the text of the footer div, and of its modern branch when it forks on vizShell
+function footerParts(html: string): { whole: string, modern: string | null } {
    const footer = html.indexOf("modal-footer");
-   const start = html.indexOf("@if (vizShell) {", footer);
-   const els = html.indexOf("} @else {", start);
-   let depth = 0;
-   let end = -1;
+   expect(footer).toBeGreaterThan(-1);
+   let depth = 1;
+   let end = html.length;
 
-   for(let i = els + "} @else ".length; i < html.length; i++) {
-      if(html[i] === "{") {
-         depth++;
-      }
-      else if(html[i] === "}" && --depth === 0) {
-         end = i;
+   for(const m of html.substring(html.indexOf(">", footer) + 1).matchAll(/<(\/?)div\b/g)) {
+      depth += m[1] ? -1 : 1;
+
+      if(depth === 0) {
+         end = html.indexOf(">", footer) + 1 + m.index;
          break;
       }
    }
 
-   expect(footer).toBeGreaterThan(-1);
-   expect(start).toBeGreaterThan(footer);
-   return { modern: html.substring(start, els), main: html.substring(els, end) };
+   const whole = html.substring(footer, end);
+   const start = whole.indexOf("@if (vizShell) {");
+
+   if(start < 0) {
+      return { whole, modern: null };
+   }
+
+   const els = whole.indexOf("} @else {", start);
+   return { whole, modern: whole.substring(start, els) };
 }
 
 function order(branch: string): Kind[] {
@@ -102,7 +82,7 @@ function order(branch: string): Kind[] {
 
    add(/<apply-button\b/g, "apply");
    add(/_#\((js:)?Cancel\)/g, "cancel");
-   add(/_#\((js:)?OK\)/g, "ok");
+   add(/_#\((js:)?(OK|Finish|Save)\)/g, "ok");
    return found.sort((a, b) => a.at - b.at).map(f => f.kind);
 }
 
@@ -110,22 +90,26 @@ describe("dialog footer button order", () => {
    FOOTERS.forEach(file => {
       describe(file, () => {
          const html = readFileSync(join(appRoot, file), "utf-8");
-         const { modern, main } = fork(html);
-         const hasApply = order(main).includes("apply");
+         const { whole, modern } = footerParts(html);
+         const branch = modern ?? whole;
+         const hasApply = order(branch).includes("apply");
 
-         it("modern look: primary, then Cancel, then Apply", () => {
-            expect(order(modern)).toEqual(hasApply ? ["ok", "cancel", "apply"] : ["ok", "cancel"]);
+         it("modern look: Apply, Cancel, then the primary rightmost", () => {
+            expect(order(branch)).toEqual(hasApply ? ["apply", "cancel", "ok"] : ["cancel", "ok"]);
          });
 
-         it("main look keeps the markup order, which puts Cancel or Apply before the primary", () => {
-            const main_ = order(main);
-            expect(main_.indexOf("ok")).toBeGreaterThan(0);
-            expect([...main_].sort()).toEqual([...order(modern)].sort());
+         it("a forked footer keeps the main look branch in the @else", () => {
+            if(modern != null) {
+               const main_ = order(whole.substring(whole.indexOf("} @else {")));
+               expect([...main_].sort()).toEqual([...order(modern)].sort());
+            }
          });
 
-         it("the component provides vizShell for the fork", () => {
-            const ts = readFileSync(join(appRoot, file.replace(/\.html$/, ".ts")), "utf-8");
-            expect(ts).toContain("get vizShell()");
+         it("a forked footer has vizShell on the component", () => {
+            if(modern != null) {
+               const ts = readFileSync(join(appRoot, file.replace(/\.html$/, ".ts")), "utf-8");
+               expect(ts).toContain("get vizShell()");
+            }
          });
       });
    });

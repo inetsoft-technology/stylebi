@@ -21,6 +21,7 @@ import { GeoProvider } from "../../../common/data/geo-provider";
 import { ChartGeoRef } from "../../data/chart/chart-geo-ref";
 import { GeoOptionPane } from "../../editor/chart/field/geo-option-pane.component";
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "edit-geographic-dialog",
@@ -28,6 +29,10 @@ import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.
     imports: [ModalHeaderComponent, GeoOptionPane]
 })
 export class EditGeographicDialog implements OnInit, OnDestroy {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input()
    get provider(): GeoProvider {
       return this._provider;

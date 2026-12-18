@@ -32,6 +32,7 @@ import { FormsModule } from "@angular/forms";
 import { ModalHeaderComponent } from "../../../../widget/modal-header/modal-header.component";
 import { BlockMouseDirective } from "../../../../widget/mouse-event/block-mouse.directive";
 import { CustomSelectOption, CustomSelectComponent } from "../../../../widget/custom-select/custom-select.component";
+import { GuiTool } from "../../../../common/util/gui-tool";
 
 @Component({
     selector: "geo-mapping-dialog",
@@ -40,6 +41,10 @@ import { CustomSelectOption, CustomSelectComponent } from "../../../../widget/cu
     imports: [BlockMouseDirective, ModalHeaderComponent, FormsModule, LargeFormFieldComponent, ScrollableTableDirective, CustomSelectComponent]
 })
 export class GeoMappingDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() provider: GeoProvider;
    filter: string = null;
    model: GeoMappingDialogModel = <GeoMappingDialogModel> {

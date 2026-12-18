@@ -41,6 +41,11 @@
   }
 </div>
 <div class="modal-footer" blockMouse>
-  <button type="submit" class="btn btn-primary" (click)="okClicked($event)" [disabled]="!form.valid">_#(OK)</button>
-  <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancelClicked($event)">_#(Cancel)</button>
+  @if (vizShell) {
+    <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancelClicked($event)">_#(Cancel)</button>
+    <button type="submit" class="btn btn-primary" (click)="okClicked($event)" [disabled]="!form.valid">_#(OK)</button>
+  } @else {
+    <button type="submit" class="btn btn-primary" (click)="okClicked($event)" [disabled]="!form.valid">_#(OK)</button>
+    <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancelClicked($event)">_#(Cancel)</button>
+  }
 </div>

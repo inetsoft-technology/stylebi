@@ -18,6 +18,7 @@
 import { Component, Input, Output, EventEmitter } from "@angular/core";
 import { DefaultFocusDirective } from "../../../widget/directive/default-focus.directive";
 import { FormsModule } from "@angular/forms";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "field-option",
@@ -26,6 +27,10 @@ import { FormsModule } from "@angular/forms";
 })
 
 export class FieldOption {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() allRows: boolean;
    @Output() onCommit: EventEmitter<boolean> = new EventEmitter<boolean>();
    @Output() onCancel: EventEmitter<string> = new EventEmitter<string>();

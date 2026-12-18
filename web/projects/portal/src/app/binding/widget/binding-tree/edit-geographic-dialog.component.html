@@ -26,7 +26,13 @@
    </geo-option-pane>
 </div>
 <div class="modal-footer">
-  <button type="submit" class="btn btn-primary" (click)="okClicked($event)"
-     [disabled]="loadData == false">_#(OK)</button>
-  <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancelClicked($event)">_#(Cancel)</button>
+  @if (vizShell) {
+    <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancelClicked($event)">_#(Cancel)</button>
+    <button type="submit" class="btn btn-primary" (click)="okClicked($event)"
+       [disabled]="loadData == false">_#(OK)</button>
+  } @else {
+    <button type="submit" class="btn btn-primary" (click)="okClicked($event)"
+       [disabled]="loadData == false">_#(OK)</button>
+    <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancelClicked($event)">_#(Cancel)</button>
+  }
 </div>

@@ -252,8 +252,14 @@
 }
 @if (!inline) {
   <div class="modal-footer" blockMouse>
-    <button class="btn btn-primary" (click)="ok($event)"
-    [disabled]="okDisabled()">_#(OK)</button>
-    <button class="btn btn-default" (click)="cancel($event)">_#(Cancel)</button>
+    @if (vizShell) {
+      <button class="btn btn-default" (click)="cancel($event)">_#(Cancel)</button>
+      <button class="btn btn-primary" (click)="ok($event)"
+      [disabled]="okDisabled()">_#(OK)</button>
+    } @else {
+      <button class="btn btn-primary" (click)="ok($event)"
+      [disabled]="okDisabled()">_#(OK)</button>
+      <button class="btn btn-default" (click)="cancel($event)">_#(Cancel)</button>
+    }
   </div>
 }

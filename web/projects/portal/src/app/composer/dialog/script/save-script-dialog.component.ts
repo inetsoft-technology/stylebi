@@ -33,6 +33,7 @@ import { InputTrimDirective } from "../../../widget/directive/input-trim.directi
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
 
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 const SAVE_SCRIPT_DIALOG_VALIDATION_URI = "../api/composer/script/save-script-dialog/";
 const CONFIRM_MESSAGE = {
@@ -55,6 +56,10 @@ const CONFIRM_MESSAGE = {
 ]
 })
 export class SaveScriptDialog implements OnInit, OnDestroy {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() defaultFolder: AssetEntry;
    @Input() model: SaveScriptDialogModel;
    @Output() onCommit = new EventEmitter<SaveScriptDialogModel>();

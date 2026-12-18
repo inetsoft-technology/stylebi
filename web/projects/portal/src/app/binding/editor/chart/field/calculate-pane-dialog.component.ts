@@ -43,6 +43,7 @@ import { CustomSelectOption, CustomSelectComponent } from "../../../../widget/cu
 import { NumberStepperComponent } from "../../../../widget/number-stepper/number-stepper.component";
 import { HelpLinkDirective } from "../../../../widget/help-link/help-link.directive";
 import { EnterClickDirective } from "../../../../widget/directive/enter-click.directive";
+import { GuiTool } from "../../../../common/util/gui-tool";
 @Component({
     selector: "calculate-pane-dialog",
     templateUrl: "calculate-pane-dialog.component.html",
@@ -51,6 +52,10 @@ import { EnterClickDirective } from "../../../../widget/directive/enter-click.di
                HelpLinkDirective, EnterClickDirective]
 })
 export class CalculatePaneDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() aggreName: string;
    @Input() supportResetMap: Map<string, boolean>;
    @Input() resetOptsMap: Map<string, Array<any>>;

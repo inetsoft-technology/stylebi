@@ -23,6 +23,7 @@ import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.dir
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
 
 import { NumberStepperComponent } from "../../../widget/number-stepper/number-stepper.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 @Component({
     selector: "script-property-dialog",
     templateUrl: "script-property-dialog.component.html",
@@ -34,6 +35,10 @@ import { NumberStepperComponent } from "../../../widget/number-stepper/number-st
         ReactiveFormsModule, NumberStepperComponent]
 })
 export class ScriptPropertyDialogComponent implements OnInit{
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() comment: string;
    @Input() fontSize: number = 14;
    @Output() onCommit = new EventEmitter<{comment: string, size: number}>();

@@ -22,6 +22,7 @@ import { FormValidators } from "../../../../../shared/util/form-validators";
 
 import { DefaultFocusDirective } from "../../widget/directive/default-focus.directive";
 import { BlockMouseDirective } from "../../widget/mouse-event/block-mouse.directive";
+import { GuiTool } from "../../common/util/gui-tool";
 
 @Component({
     selector: "name-input-dialog",
@@ -34,6 +35,10 @@ import { BlockMouseDirective } from "../../widget/mouse-event/block-mouse.direct
 ]
 })
 export class NameInputDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() title: string = "_#(js:Input Name)";
    @Input() existedNames: string[];
    @Input() inputName: string;
