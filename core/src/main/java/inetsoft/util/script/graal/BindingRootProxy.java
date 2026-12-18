@@ -94,35 +94,43 @@ public class BindingRootProxy implements ProxyObject {
       dynamicLookup = true;
 
       try {
+         // the common case first: almost every name a function reads is not a var of the
+         // calling script, so the guards below are skipped
+         if(!(locals.view() instanceof Value store) || !store.hasMember(name)) {
+            return null;
+         }
+
          // a name that already has a value (a member of the scope chain or of the executing
-         // scope, or a global the declaring script defined) is the function's own: the
-         // calling script's var must not shadow it. The var of the calling script only fills
-         // in for the hoisted placeholder (a global that is still undefined).
+         // scope, or a global the declaring script defined, even null, 0, false or '') is the
+         // function's own: the calling script's var must not shadow it. The var of the calling
+         // script only fills in for the hoisted placeholder (a global that is still undefined).
          if(inChain(name) || hasValuedGlobal(name)) {
             return null;
          }
 
          ScriptScope exec = execScopeSupplier.get();
-
-         if(exec != null && exec.hasMember(name)) {
-            return null;
-         }
-
-         return locals.view() instanceof Value store && store.hasMember(name) ? store : null;
+         return exec != null && exec.hasMember(name) ? null : store;
       }
       finally {
          dynamicLookup = false;
       }
    }
 
-   /** Whether the JS global {@code name} exists and is not undefined (or null). */
+   /** Whether the JS global {@code name} exists and is not undefined (null counts as a value). */
    private boolean hasValuedGlobal(String name) {
       if(context == null) {
          return false;
       }
 
       Value bindings = context.getBindings("js");
-      return bindings.hasMember(name) && !bindings.getMember(name).isNull();
+
+      if(!bindings.hasMember(name)) {
+         return false;
+      }
+
+      // isNull() is true for both null and undefined; only undefined is a placeholder
+      Value value = bindings.getMember(name);
+      return !value.isNull() || !"undefined".equals(value.toString());
    }
 
    public boolean dynamicHas(String name) {

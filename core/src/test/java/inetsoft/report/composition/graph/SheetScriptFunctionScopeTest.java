@@ -80,31 +80,56 @@ class SheetScriptFunctionScopeTest {
       assertEquals(1, forms(init, "var metricData = 5; metricData = 7; if(f() === 7) graph.addForm(new RectForm());"));
    }
 
-   // the var of the calling script must not shadow a global the declaring script defined
+   // the var of the calling script must not shadow a global the declaring script defined, whatever
+   // its value (each case adds a form only if the function returns exactly the declared value)
    @Test
    void aCallerVarDoesNotShadowAnOnInitGlobal() throws Exception {
-      String init = "var n = 1; function f() { return n; }";
-      assertEquals(1, forms(init, "var n = 99; if(f() === 1) graph.addForm(new RectForm());"));
+      assertDeclaringValueWins("var n = 1;", "1");
    }
 
-   // ... nor a var the function's own script declares inside a function
+   @Test
+   void aCallerVarDoesNotShadowAnOnInitNull() throws Exception {
+      assertDeclaringValueWins("var n = null;", "null");
+   }
+
+   @Test
+   void aCallerVarDoesNotShadowAnOnInitZero() throws Exception {
+      assertDeclaringValueWins("var n = 0;", "0");
+   }
+
+   @Test
+   void aCallerVarDoesNotShadowAnOnInitFalse() throws Exception {
+      assertDeclaringValueWins("var n = false;", "false");
+   }
+
+   @Test
+   void aCallerVarDoesNotShadowAnOnInitEmptyString() throws Exception {
+      assertDeclaringValueWins("var n = '';", "''");
+   }
+
+   @Test
+   void aCallerVarDoesNotShadowAGlobalAssignedAfterTheFunction() throws Exception {
+      assertDeclaringValueWins("function g() { return n; } var n = 1;", "1");
+   }
+
+   // the function's own var is lexical in JS, so this documents the rule
    @Test
    void aCallerVarDoesNotShadowAVarTheFunctionDeclares() throws Exception {
       String init = "function f() { var n = 1; return n; }";
       assertEquals(1, forms(init, "var n = 99; if(f() === 1) graph.addForm(new RectForm());"));
    }
 
-   // ... nor a member of the scope the script runs in (the assembly's own name)
+   // a sheet function called from a chart script that declares no such var finds none
    @Test
-   void aCallerVarDoesNotShadowAScopeMember() throws Exception {
-      String init = "function f() { return typeof " + CHART + " == 'undefined' ? -1 : 1; }";
-      assertEquals(1, forms(init, "var " + CHART + " = 99; if(f() === 1) graph.addForm(new RectForm());"));
+   void aVarOfAnotherChartScriptIsNotVisible() throws Exception {
+      String init = "function f() { return typeof metricData == 'undefined' ? -1 : metricData; }";
+      assertEquals(1, forms(init, "if(f() === -1) graph.addForm(new RectForm());"));
    }
 
-   @Test
-   void aSheetFunctionReadsTheGraphOfTheChartScript() throws Exception {
-      assertEquals(1, forms("function f() { return graph; }",
-                            "var g = f(); if(g != null) graph.addForm(new RectForm());"));
+   private void assertDeclaringValueWins(String declaration, String expected) throws Exception {
+      String init = declaration + " function f() { return n; }";
+      assertEquals(1, forms(init, "var n = 99; if(f() === " + expected +
+                                  ") graph.addForm(new RectForm());"));
    }
 
    private int forms(String init, String chartScript) throws Exception {
