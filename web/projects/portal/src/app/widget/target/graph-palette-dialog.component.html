@@ -60,8 +60,14 @@
     </div>
   }
   <div class="modal-footer">
-    <button type="submit" class="btn btn-primary" (click)="saveChanges()">_#(OK)</button>
-    <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancelChanges()">
-    _#(Cancel)</button>
+    @if (vizShell) {
+      <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancelChanges()">
+      _#(Cancel)</button>
+      <button type="submit" class="btn btn-primary" (click)="saveChanges()">_#(OK)</button>
+    } @else {
+      <button type="submit" class="btn btn-primary" (click)="saveChanges()">_#(OK)</button>
+      <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancelChanges()">
+      _#(Cancel)</button>
+    }
   </div>
 </div>

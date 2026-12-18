@@ -28,6 +28,7 @@ import { ComponentTool } from "../../common/util/component-tool";
 import { GraphTypes } from "../../common/graph-types";
 
 import { ModalHeaderComponent } from "../modal-header/modal-header.component";
+import { GuiTool } from "../../common/util/gui-tool";
 
 @Component({
     selector: "chart-target-dialog",
@@ -46,6 +47,10 @@ import { ModalHeaderComponent } from "../modal-header/modal-header.component";
 ]
 })
 export class ChartTargetDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() chartTarget: TargetInfo;
    @Input() availableFields: MeasureInfo[];
    @Input() title: string = "_#(js:Add Target)";

@@ -24,6 +24,7 @@ import { ModalHeaderComponent } from "../modal-header/modal-header.component";
 import { BlockMouseDirective } from "../mouse-event/block-mouse.directive";
 import { CustomSelectOption, CustomSelectComponent } from "../custom-select/custom-select.component";
 import { paletteLabel } from "../../common/util/palette-name";
+import { GuiTool } from "../../common/util/gui-tool";
 
 @Component({
     selector: "graph-palette-dialog",
@@ -33,6 +34,10 @@ import { paletteLabel } from "../../common/util/palette-name";
 })
 
 export class GraphPaletteDialog {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() currPalette: CategoricalColorModel;
    @Input() colorPalettes: CategoricalColorModel[];
    @Output() confirm: EventEmitter<CategoricalColorModel> = new EventEmitter<CategoricalColorModel>();

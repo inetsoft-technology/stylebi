@@ -159,6 +159,8 @@ const FOOTERS: string[] = [
    "widget/share/share-email-dialog.component.html",
    "widget/share/share-google-chat-dialog.component.html",
    "widget/share/share-slack-dialog.component.html",
+   "widget/target/chart-target-dialog.component.html",
+   "widget/target/graph-palette-dialog.component.html",
 ];
 
 type Kind = "ok" | "cancel" | "apply";
