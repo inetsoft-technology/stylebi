@@ -63,7 +63,7 @@
 </div>
 <ng-template #formatDropdownMenu>
   <div class="dropdown-pane">
-    <formatting-pane [formatModel]="format" (onApply)="changeFormat()"></formatting-pane>
+    <formatting-pane [footer]="true" [formatModel]="format" (onApply)="changeFormat()"></formatting-pane>
   </div>
 </ng-template>
 <ng-template #moveUpTooltip>
