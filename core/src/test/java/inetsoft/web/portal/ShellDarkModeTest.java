@@ -94,6 +94,8 @@ class ShellDarkModeTest {
    @Test
    void shippedDefaultIsFalse() {
       assertEquals("false", SreeEnv.getProperty(ShellDarkMode.PROPERTY));
+      assertEquals("false", SreeEnv.getProperty(ShellDarkMode.LOCK_PROPERTY));
+      assertFalse(ShellDarkMode.isLocked(null));
    }
 
    // ---- property ----
@@ -202,6 +204,31 @@ class ShellDarkModeTest {
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, "false");
       preference(ShellDarkMode.DARK);
       assertEquals(LOCKED_LIGHT, ShellDarkMode.resolve(user, false));
+   }
+
+   // the portal finds the organization's lock through the thread's principal, and the
+   // organization's own value wins over the site's
+   @Test
+   void resolveReadsOrganizationLock() {
+      Principal member = new SRPrincipal(
+         new IdentityID("alice", ORG), new IdentityID[0], new String[0], ORG, 1L);
+      SreeEnv.setProperty(ORG_PROPERTY, "true");
+      SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, "false");
+      SreeEnv.setProperty(ORG_LOCK_PROPERTY, "true");
+      preference(ShellDarkMode.LIGHT);
+
+      // without a principal on the thread only the site values are read
+      assertEquals(USER_LIGHT, ShellDarkMode.resolve(member, false));
+
+      ThreadContext.setContextPrincipal(member);
+      assertEquals(LOCKED_DARK, ShellDarkMode.resolve(member, false));
+      SreeEnv.setProperty(ORG_PROPERTY, "false");
+      preference(ShellDarkMode.DARK);
+      assertEquals(LOCKED_LIGHT, ShellDarkMode.resolve(member, false));
+
+      SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, "true");
+      SreeEnv.setProperty(ORG_LOCK_PROPERTY, "false");
+      assertEquals(USER_DARK, ShellDarkMode.resolve(member, false));
    }
 
    // a locked mode is never the user's choice, so it is never remembered

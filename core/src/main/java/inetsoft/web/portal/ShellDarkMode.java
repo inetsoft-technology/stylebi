@@ -214,8 +214,9 @@ public final class ShellDarkMode {
    }
 
    /**
-    * Reads a property of the current organization, with a fallback to the site value. Read and
-    * trimmed the same way as {@link #isOrgTrue}, so the portal and the login page agree.
+    * Reads a property of the current organization, with a fallback to the site value. The value
+    * is trimmed and compared the same way as {@link #isOrgTrue}, so the portal and the login page
+    * agree.
     */
    private static boolean isScopedTrue(String property) {
       String value = SreeEnv.getProperty(property, false, true);
