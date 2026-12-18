@@ -1,0 +1,150 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.report.composition.graph;
+
+import inetsoft.graph.guide.legend.LegendItem;
+import inetsoft.uql.viewsheet.internal.richtitle.KeySwatch;
+import inetsoft.util.graphics.SVGSupport;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.w3c.dom.Element;
+
+import javax.xml.XMLConstants;
+import javax.xml.transform.OutputKeys;
+import javax.xml.transform.Transformer;
+import javax.xml.transform.TransformerFactory;
+import javax.xml.transform.dom.DOMSource;
+import javax.xml.transform.stream.StreamResult;
+import java.awt.Dimension;
+import java.awt.Graphics2D;
+import java.io.StringWriter;
+import java.util.Objects;
+
+/**
+ * A key swatch that paints a legend item's symbol.
+ */
+final class LegendKeySwatch implements KeySwatch {
+   LegendKeySwatch(LegendItem item) {
+      this.item = item;
+      this.symbolWidth = item.getKeySymbolWidth();
+      this.symbolSize = item.getKeySymbolSize();
+      this.svg = createSvg();
+   }
+
+   @Override
+   public int width(int height) {
+      return (int) Math.round(height * symbolWidth / symbolSize);
+   }
+
+   @Override
+   public void paint(Graphics2D g, int x, int y, int height) {
+      Graphics2D g2 = (Graphics2D) g.create();
+
+      try {
+         double scale = height / (double) symbolSize;
+         // the legend paints y-up
+         g2.translate(x, y + height);
+         g2.scale(scale, -scale);
+         item.paintKeySymbol(g2, 0, 0);
+      }
+      finally {
+         g2.dispose();
+      }
+   }
+
+   @Override
+   public String svg() {
+      return svg;
+   }
+
+   @Override
+   public boolean equals(Object obj) {
+      if(obj == this) {
+         return true;
+      }
+
+      // without an SVG nothing tells two items apart
+      return obj instanceof LegendKeySwatch swatch && svg != null && svg.equals(swatch.svg) &&
+         symbolWidth == swatch.symbolWidth && symbolSize == swatch.symbolSize;
+   }
+
+   @Override
+   public int hashCode() {
+      return Objects.hash(symbolWidth, symbolSize, svg);
+   }
+
+   // the symbol painted once as an SVG document, or null without SVG support
+   private String createSvg() {
+      try {
+         SVGSupport support = SVGSupport.getInstance();
+         Graphics2D g = support.createSVGGraphics();
+
+         try {
+            support.setCanvasSize(g, new Dimension((int) Math.ceil(symbolWidth), symbolSize));
+            g.translate(0, symbolSize);
+            g.scale(1, -1);
+            item.paintKeySymbol(g, 0, 0);
+            Element root = support.getSVGRootElement(g);
+            root.setAttributeNS(null, "viewBox", "0 0 " + number(symbolWidth) + " " + symbolSize);
+            return write(root);
+         }
+         finally {
+            g.dispose();
+         }
+      }
+      catch(Exception | LinkageError ex) {
+         LOG.debug("Failed to draw the key swatch as SVG", ex);
+         return null;
+      }
+   }
+
+   // the root as text, as streaming the graphics drops the viewBox
+   private static String write(Element root) throws Exception {
+      TransformerFactory factory = TransformerFactory.newInstance();
+
+      for(String attr : new String[] { XMLConstants.ACCESS_EXTERNAL_DTD,
+                                       XMLConstants.ACCESS_EXTERNAL_STYLESHEET })
+      {
+         try {
+            factory.setAttribute(attr, "");
+         }
+         catch(IllegalArgumentException ex) {
+            LOG.debug("Transformer attribute {} not supported", attr, ex);
+         }
+      }
+
+      // an in-memory DOM, external access cleared above
+      // nosemgrep: java.lang.security.audit.xxe.transformerfactory-dtds-not-disabled.transformerfactory-dtds-not-disabled
+      Transformer transformer = factory.newTransformer();
+      transformer.setOutputProperty(OutputKeys.OMIT_XML_DECLARATION, "yes");
+      transformer.setOutputProperty(OutputKeys.ENCODING, "UTF-8");
+      StringWriter out = new StringWriter();
+      transformer.transform(new DOMSource(root), new StreamResult(out));
+      return out.toString();
+   }
+
+   private static String number(double value) {
+      return value == Math.rint(value) ? Long.toString(Math.round(value)) : Double.toString(value);
+   }
+
+   private final LegendItem item;
+   private final double symbolWidth;
+   private final int symbolSize;
+   private final String svg;
+   private static final Logger LOG = LoggerFactory.getLogger(LegendKeySwatch.class);
+}

@@ -1,0 +1,418 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.report.composition.graph;
+
+import inetsoft.graph.*;
+import inetsoft.graph.aesthetic.*;
+import inetsoft.graph.coord.RectCoord;
+import inetsoft.graph.data.DefaultDataSet;
+import inetsoft.graph.element.PointElement;
+import inetsoft.graph.guide.legend.Legend;
+import inetsoft.graph.guide.legend.LegendItem;
+import inetsoft.graph.scale.CategoricalScale;
+import inetsoft.graph.scale.LinearScale;
+import inetsoft.report.internal.binding.BaseField;
+import inetsoft.test.BaseTestConfiguration;
+import inetsoft.test.ConfigurationContextInitializer;
+import inetsoft.test.SreeHome;
+import inetsoft.uql.VariableTable;
+import inetsoft.uql.util.XSourceInfo;
+import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.graph.*;
+import inetsoft.uql.viewsheet.graph.aesthetic.*;
+import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.VizMark;
+import inetsoft.uql.viewsheet.internal.richtitle.KeyEntry;
+import inetsoft.uql.viewsheet.internal.richtitle.KeySwatch;
+import inetsoft.util.graphics.SVGSupport;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.junit.jupiter.SpringExtension;
+
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.util.List;
+import java.util.*;
+import java.util.function.Consumer;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+
+/**
+ * The key's entries come from the chart's colour legend built off-screen.
+ */
+@ExtendWith(SpringExtension.class)
+@ContextConfiguration(classes = { BaseTestConfiguration.class },
+                      initializers = ConfigurationContextInitializer.class)
+@SreeHome
+@Tag("core")
+class ChartKeyTableTest {
+   @Test
+   void entriesFollowTheLegendItems() {
+      EGraph graph = chart(GraphTypes.CHART_BAR, FOUR, info -> info.setColorField(color("Region")),
+                           desc -> desc.getLegendsDescriptor().getColorLegendDescriptor()
+                              .setLabelAlias("West", "Westward"));
+      VisualFrame[] keys = graph.getKeyFrames();
+      assertEquals(1, keys.length, "premise: one colour legend");
+      // an item hidden one by one, as script and date comparison hide it
+      keys[0].getLegendSpec().setVisible("South", false);
+
+      ChartKeyTable table = ChartKeyTable.of(graph, 12);
+
+      assertEquals(List.of("East", "North", "Westward"), labels(table));
+      assertEquals(3, table.total());
+      assertEquals(12, table.entryGap());
+   }
+
+   @Test
+   void multiMeasureColoursGiveMeasureNames() {
+      EGraph graph = chart(GraphTypes.CHART_BAR, FOUR, info -> info.addYField(measure("Profit")),
+                           desc -> { });
+      VisualFrame[] keys = graph.getKeyFrames();
+      assertEquals(1, keys.length, "premise: one measure legend");
+      assertInstanceOf(MultiMeasureColorFrame.class, keys[0], "premise: the measures' colours");
+      assertNull(keys[0].getField(), "premise: a measure legend has no field");
+
+      ChartKeyTable table = ChartKeyTable.of(graph, 12);
+
+      assertEquals(List.of("Total", "Profit"), labels(table));
+      assertEquals(rowLabels(graph, keys[0]), labels(table));
+   }
+
+   @Test
+   void mergedLineAndShapeGiveTheirSwatches() {
+      EGraph line = chart(GraphTypes.CHART_LINE, ROWS, info -> {
+         info.setColorField(color("Region"));
+         // a line chart's shape field draws lines
+         info.setShapeField(aesthetic("Region", new CategoricalLineFrameWrapper()));
+      }, desc -> { });
+      assertInstanceOf(LineFrame.class, line.getKeyFrames()[0], "premise: the merged line legend");
+      EGraph shape = chart(GraphTypes.CHART_POINT, ROWS, info -> {
+         info.setColorField(color("Region"));
+         info.setShapeField(aesthetic("Region", new CategoricalShapeFrameWrapper()));
+      }, desc -> { });
+      assertInstanceOf(ShapeFrame.class, shape.getKeyFrames()[0], "premise: the merged shape legend");
+
+      ChartKeyTable lines = ChartKeyTable.of(line, 12);
+      ChartKeyTable shapes = ChartKeyTable.of(shape, 12);
+
+      assertEquals(List.of("A", "B", "C"), labels(lines));
+      assertEquals(List.of("A", "B", "C"), labels(shapes));
+
+      for(KeyEntry entry : lines.entries()) {
+         assertEquals(30, entry.swatch().width(12), entry.label());
+      }
+
+      for(KeyEntry entry : shapes.entries()) {
+         assertEquals(12, entry.swatch().width(12), entry.label());
+      }
+   }
+
+   @Test
+   void multiStyleGivesOneRow() {
+      EGraph graph = multiStyle();
+      VisualFrame[] keys = graph.getKeyFrames();
+      assertEquals(2, keys.length, "premise: two colour legends");
+      List<String> row = new ArrayList<>();
+
+      for(VisualFrame key : keys) {
+         row.addAll(rowLabels(graph, key));
+      }
+
+      ChartKeyTable table = ChartKeyTable.of(graph, 12);
+
+      assertEquals(row, labels(table));
+      assertEquals(Set.of("A", "B", "C", "Gold", "Silver", "Bronze"), new HashSet<>(labels(table)));
+      assertEquals(6, table.total());
+   }
+
+   @Test
+   void authorHiddenLegendStillGivesEntries() {
+      EGraph shown = bar(true);
+      EGraph hidden = bar(false);
+      assertEquals(0, hidden.getVisualFrames().length, "premise: no colour legend shows");
+
+      assertEquals(List.of("A", "B", "C"), labels(ChartKeyTable.of(shown, 12)));
+      assertEquals(labels(ChartKeyTable.of(shown, 12)), labels(ChartKeyTable.of(hidden, 12)));
+   }
+
+   @Test
+   void noKeyForSizeGradientOrOtherFieldLegends() {
+      EGraph three = chart(GraphTypes.CHART_POINT, ROWS, info -> {
+         info.setColorField(color("Region"));
+         info.setShapeField(aesthetic("Tier", new CategoricalShapeFrameWrapper()));
+         info.setSizeField(measureAesthetic("Total", new LinearSizeFrameWrapper()));
+      }, desc -> { });
+      assertEquals(List.of("Color:Region", "Size:Total", "Shape:Tier"), names(three.getKeyFrames()),
+                   "premise: colour, size and shape legends");
+
+      assertEquals(List.of("A", "B", "C"), labels(ChartKeyTable.of(three, 12)));
+
+      EGraph gradient = chart(GraphTypes.CHART_POINT, ROWS, info -> {
+         info.setColorField(measureAesthetic("Total", new GradientColorFrameWrapper()));
+         info.setShapeField(aesthetic("Tier", new CategoricalShapeFrameWrapper()));
+      }, desc -> { });
+      VisualFrame[] keys = gradient.getKeyFrames();
+      assertTrue(Arrays.stream(keys).anyMatch(f -> f instanceof LinearColorFrame),
+                 "premise: a gradient legend");
+      assertTrue(Arrays.stream(keys).anyMatch(f -> f instanceof ShapeFrame),
+                 "premise: a shape legend");
+
+      ChartKeyTable table = ChartKeyTable.of(gradient, 12);
+
+      assertEquals(List.of(), table.entries());
+      assertEquals(0, table.total());
+   }
+
+   @Test
+   void moreThanThirtyValuesAreCapped() {
+      List<String> regions = new ArrayList<>();
+
+      for(int i = 1; i <= 34; i++) {
+         regions.add(String.format("R%02d", i));
+      }
+
+      EGraph graph = chart(GraphTypes.CHART_BAR, rows(regions),
+                           info -> info.setColorField(color("Region")), desc -> { });
+
+      ChartKeyTable table = ChartKeyTable.of(graph, 12);
+
+      assertEquals(30, ChartKeyTable.MAX_ENTRIES);
+      assertEquals(regions.subList(0, 30), labels(table));
+      assertEquals(34, table.total());
+   }
+
+   @Test
+   void aTriangleSwatchPointsUp() {
+      CategoricalShapeFrame shapes = new CategoricalShapeFrame("Region");
+      shapes.init(new DefaultDataSet(ROWS));
+
+      for(Object value : shapes.getValues()) {
+         shapes.setShape(value, GShape.FILLED_TRIANGLE);
+      }
+
+      KeySwatch swatch = ChartKeyTable.of(pointGraph(shapes), 12).entries().get(0).swatch();
+      BufferedImage image = new BufferedImage(40, 40, BufferedImage.TYPE_INT_ARGB);
+      Graphics2D g = image.createGraphics();
+      paint(swatch, g, 4, 4, 24);
+      g.dispose();
+      int top = -1;
+      int bottom = -1;
+
+      for(int y = 0; y < image.getHeight(); y++) {
+         if(paintedWidth(image, y) > 0) {
+            top = top < 0 ? y : top;
+            bottom = y;
+         }
+      }
+
+      assertTrue(top >= 4 && bottom < 4 + 24, "inside its box: " + top + ".." + bottom);
+      assertTrue(paintedWidth(image, top) < paintedWidth(image, bottom),
+                 "top " + paintedWidth(image, top) + ", bottom " + paintedWidth(image, bottom));
+   }
+
+   @Test
+   void anImageShapeSwatchPaints() {
+      BufferedImage icon = new BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB);
+      Graphics2D ig = icon.createGraphics();
+      ig.setColor(Color.RED);
+      ig.fillRect(0, 0, 8, 8);
+      ig.dispose();
+      CategoricalShapeFrame shapes = new CategoricalShapeFrame("Region");
+      shapes.init(new DefaultDataSet(ROWS));
+
+      for(Object value : shapes.getValues()) {
+         shapes.setShape(value, new GShape.ImageShape(icon));
+      }
+
+      KeySwatch swatch = ChartKeyTable.of(pointGraph(shapes), 12).entries().get(0).swatch();
+      BufferedImage image = new BufferedImage(20, 20, BufferedImage.TYPE_INT_ARGB);
+      Graphics2D g = image.createGraphics();
+
+      assertDoesNotThrow(() -> paint(swatch, g, 2, 2, 12));
+      g.dispose();
+      assertEquals(12, swatch.width(12));
+      assertNotEquals(0, image.getRGB(8, 8) >>> 24, "the image is painted");
+   }
+
+   // painting a shape asks SVGSupport whether the graphics is SVG
+   private static void paint(KeySwatch swatch, Graphics2D g, int x, int y, int height) {
+      SVGSupport saved = SVGSupport._CACHE[0];
+      SVGSupport._CACHE[0] = mock(SVGSupport.class);
+
+      try {
+         swatch.paint(g, x, y, height);
+      }
+      finally {
+         SVGSupport._CACHE[0] = saved;
+      }
+   }
+
+   // the number of painted pixels in a row
+   private static int paintedWidth(BufferedImage image, int y) {
+      int width = 0;
+
+      for(int x = 0; x < image.getWidth(); x++) {
+         if((image.getRGB(x, y) >>> 24) > 64) {
+            width++;
+         }
+      }
+
+      return width;
+   }
+
+   // points of Total by Year, coloured and shaped by Region
+   private static EGraph pointGraph(ShapeFrame shapes) {
+      DefaultDataSet data = new DefaultDataSet(ROWS);
+      CategoricalColorFrame colors = new CategoricalColorFrame("Region");
+      colors.init(data);
+      PointElement point = new PointElement();
+      point.addDim("Year");
+      point.addVar("Total");
+      point.setColorFrame(colors);
+      point.setShapeFrame(shapes);
+      EGraph graph = new EGraph();
+      graph.addElement(point);
+      CategoricalScale x = new CategoricalScale("Year");
+      x.init(data);
+      LinearScale y = new LinearScale("Total");
+      y.init(data);
+      graph.setCoordinate(new RectCoord(x, y));
+      assertInstanceOf(ShapeFrame.class, graph.getKeyFrames()[0], "premise: the merged shape legend");
+      return graph;
+   }
+
+   private static EGraph bar(boolean colorShown) {
+      return chart(GraphTypes.CHART_BAR, ROWS, info -> info.setColorField(color("Region")),
+                   desc -> desc.getLegendsDescriptor().getColorLegendDescriptor()
+                      .setVisible(colorShown));
+   }
+
+   // Total as a bar coloured by Region, Profit as a line coloured by Tier
+   private static EGraph multiStyle() {
+      VSChartAggregateRef total = measure("Total");
+      total.setChartType(GraphTypes.CHART_BAR);
+      total.setRTChartType(GraphTypes.CHART_BAR);
+      total.setColorField(color("Region"));
+      VSChartAggregateRef profit = measure("Profit");
+      profit.setChartType(GraphTypes.CHART_LINE);
+      profit.setRTChartType(GraphTypes.CHART_LINE);
+      profit.setColorField(color("Tier"));
+      VSChartDimensionRef year = new VSChartDimensionRef(new BaseField("Year"));
+      VSChartInfo cinfo = new DefaultVSChartInfo();
+      cinfo.setMultiStyles(true);
+      cinfo.addXField(year);
+      cinfo.addYField(total);
+      cinfo.addYField(profit);
+      cinfo.setRTXFields(new ChartRef[] { year });
+      cinfo.setRTYFields(new ChartRef[] { total, profit });
+      return generate(cinfo, null, new ChartDescriptor(), ROWS);
+   }
+
+   private static EGraph chart(int type, Object[][] rows, Consumer<VSChartInfo> bind,
+                               Consumer<ChartDescriptor> describe)
+   {
+      VSChartInfo cinfo = new DefaultVSChartInfo();
+      cinfo.setMultiStyles(false);
+      cinfo.setChartType(type);
+      cinfo.setRTChartType(type);
+      cinfo.addXField(new VSChartDimensionRef(new BaseField("Year")));
+      cinfo.addYField(measure("Total"));
+      bind.accept(cinfo);
+      cinfo.updateChartType(false);
+      ChartDescriptor desc = new ChartDescriptor();
+      describe.accept(desc);
+      return generate(cinfo, null, desc, rows);
+   }
+
+   private static EGraph generate(VSChartInfo cinfo, VizMark mark, ChartDescriptor desc,
+                                  Object[][] rows)
+   {
+      ChartVSAssemblyInfo assemblyInfo = new ChartVSAssemblyInfo();
+      assemblyInfo.setVSChartInfo(cinfo);
+      assemblyInfo.setChartDescriptor(desc);
+      assemblyInfo.setVizMark(mark);
+      assemblyInfo.setViewsheet(new Viewsheet());
+      GraphGenerator generator = GraphGenerator.getGenerator(
+         assemblyInfo, null, new DefaultDataSet(rows), new VariableTable(), null,
+         XSourceInfo.NONE, null);
+      EGraph graph = generator.createEGraph();
+      Plotter.getPlotter(graph).plotAndLayout(generator.getData(), 0, 0, 800, 400);
+      return graph;
+   }
+
+   private static VSAestheticRef color(String field) {
+      return aesthetic(field, new CategoricalColorFrameWrapper());
+   }
+
+   private static VSAestheticRef aesthetic(String field, VisualFrameWrapper wrapper) {
+      VSAestheticRef ref = new VSAestheticRef();
+      ref.setALLDataRef(new VSChartDimensionRef(new BaseField(field)));
+      ref.setVisualFrameWrapper(wrapper);
+      return ref;
+   }
+
+   private static VSAestheticRef measureAesthetic(String field, VisualFrameWrapper wrapper) {
+      VSAestheticRef ref = new VSAestheticRef();
+      ref.setALLDataRef(measure(field));
+      ref.setVisualFrameWrapper(wrapper);
+      return ref;
+   }
+
+   private static VSChartAggregateRef measure(String field) {
+      VSChartAggregateRef ref = new VSChartAggregateRef();
+      ref.setDataRef(new BaseField(field));
+      return ref;
+   }
+
+   private static List<String> labels(ChartKeyTable table) {
+      return table.entries().stream().map(KeyEntry::label).toList();
+   }
+
+   // the labels a legend of the frame shows in one top row
+   private static List<String> rowLabels(EGraph graph, VisualFrame frame) {
+      return Legend.createLegend(frame, graph).getRowItems().stream()
+         .map(LegendItem::getLabel).toList();
+   }
+
+   private static List<String> names(VisualFrame[] frames) {
+      return Arrays.stream(frames).map(f -> f.getFrameType() + ":" + f.getField()).toList();
+   }
+
+   // a row per region and year
+   private static Object[][] rows(List<String> regions) {
+      List<Object[]> rows = new ArrayList<>();
+      rows.add(new Object[] { "Year", "Region", "Tier", "Total", "Profit" });
+      int i = 0;
+
+      for(String year : new String[] { "2020", "2021" }) {
+         for(String region : regions) {
+            rows.add(new Object[] { year, region, TIERS[i % 3], 10.0 + i, 1.0 + i });
+            i++;
+         }
+      }
+
+      return rows.toArray(new Object[0][]);
+   }
+
+   private static final String[] TIERS = { "Gold", "Silver", "Bronze" };
+   private static final Object[][] ROWS = rows(List.of("A", "B", "C"));
+   private static final Object[][] FOUR = rows(List.of("East", "North", "South", "West"));
+}

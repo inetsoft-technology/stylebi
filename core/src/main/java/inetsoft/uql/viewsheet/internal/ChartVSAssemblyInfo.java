@@ -3747,7 +3747,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       Insets insets = getRichTitleInsets(titleFormat);
       int minHeight = VSDensityDefaults.titleHeight(VizContext.of(this));
       Map<String, RunContent> content = RichTitleResolver.content(
-         rt, titleFormat, dark, getSeriesColors(), export, getRunTranslator());
+         rt, titleFormat, dark, getSeriesColors(), getKeyEntries(), export, getRunTranslator());
 
       synchronized(this) {
          if(richTitleCache == null) {
