@@ -21,6 +21,7 @@ import {
    Component,
    ElementRef,
    EventEmitter,
+   HostBinding,
    HostListener,
    Input,
    NgZone,
@@ -161,6 +162,51 @@ export class VSTableCell implements OnInit, OnChanges, OnDestroy {
    @Input()
    set selected(selected: boolean) {
       this._selected = selected;
+   }
+
+   // Modern look: a selected range is drawn as one outline around the set of selected cells. Each
+   // selected cell draws only the sides that face an unselected cell (or the table edge), so
+   // touching cells share no edge and a Ctrl-click set outlines every group. See _themeable.scss.
+   private selectionEdges(): { top: boolean, right: boolean, bottom: boolean, left: boolean } {
+      if(!this.selected || !this.cell || !this.table?.vizModern) {
+         return null;
+      }
+
+      const map = this.isHeader ? this.table.selectedHeaders : this.table.selectedData;
+      return selectionOutlineEdges(map, this.cell.row, this.cell.col, this.cell.rowSpan,
+                                   this.cell.colSpan);
+   }
+
+   @HostBinding("class.sel-edge-t") get selEdgeTop(): boolean {
+      return !!this.selectionEdges()?.top;
+   }
+
+   @HostBinding("class.sel-edge-r") get selEdgeRight(): boolean {
+      return !!this.selectionEdges()?.right;
+   }
+
+   @HostBinding("class.sel-edge-b") get selEdgeBottom(): boolean {
+      return !!this.selectionEdges()?.bottom;
+   }
+
+   @HostBinding("class.sel-edge-l") get selEdgeLeft(): boolean {
+      return !!this.selectionEdges()?.left;
+   }
+
+   // The cell the range was last extended to keeps no fill, so it stays identifiable in a range.
+   @HostBinding("class.sel-active") get selActive(): boolean {
+      const last = this.table?.lastSelected;
+
+      if(!last || !this.selectionEdges() || last.row !== this.cell.row ||
+         last.column !== this.cell.col)
+      {
+         return false;
+      }
+
+      const map = this.isHeader ? this.table.selectedHeaders : this.table.selectedData;
+      let count = 0;
+      map.forEach(cols => count += cols ? cols.length : 0);
+      return count > 1;
    }
 
    constructor(private renderer: Renderer2,
@@ -708,4 +754,28 @@ export class VSTableCell implements OnInit, OnChanges, OnDestroy {
          (XSchema.isDateType(cell.dataPath.dataType) || cell.dataPath.dataType == "Long" ||
          cell.editorType == ColumnOptionType.DATE);
    }
+}
+
+
+/**
+ * For a selected cell at (row, col) spanning rowSpan x colSpan, which sides face a cell that is
+ * not in the selection map (row -> columns).
+ */
+export function selectionOutlineEdges(map: Map<number, number[]>, row: number, col: number,
+                                      rowSpan: number = 1, colSpan: number = 1)
+   : { top: boolean, right: boolean, bottom: boolean, left: boolean }
+{
+   const rs = rowSpan > 0 ? rowSpan : 1;
+   const cs = colSpan > 0 ? colSpan : 1;
+   const has = (r: number, c: number) => !!map && !!map.get(r) && map.get(r).indexOf(c) >= 0;
+   const side = (rows: number[], cols: number[]) => !rows.every(r => cols.every(c => has(r, c)));
+   const rowRange = Array.from({length: rs}, (_, i) => row + i);
+   const colRange = Array.from({length: cs}, (_, i) => col + i);
+
+   return {
+      top: side([row - 1], colRange),
+      bottom: side([row + rs], colRange),
+      left: side(rowRange, [col - 1]),
+      right: side(rowRange, [col + cs])
+   };
 }
