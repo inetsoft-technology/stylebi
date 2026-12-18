@@ -328,6 +328,81 @@ class ChartKeyTableTest {
       }
    }
 
+   @Test
+   void anOverridingSpecSizesTheSwatchAsThatSizeWould() {
+      EGraph graph = barAtSymbolSize(12);
+      KeySwatch at15 = firstSwatch(barAtSymbolSize(15));
+      VisualFrame frame = graph.getKeyFrames()[0];
+      LegendSpec spec = frame.getLegendSpec().clone();
+      spec.setSymbolSize(15);
+      KeySwatch swatch = ChartKeyTable.of(graph, 0, identity(frame, spec)).entries().get(0).swatch();
+      assertEquals(at15.height(11), swatch.height(11));
+      assertEquals(at15.svg(at15.height(11)), swatch.svg(swatch.height(11)));
+      assertEquals(12, frame.getLegendSpec().getSymbolSize());
+   }
+
+   @Test
+   void anOverridingSpecRoundsTheSwatch() {
+      EGraph graph = roundingBar(false);
+      VisualFrame frame = graph.getKeyFrames()[0];
+      LegendSpec spec = frame.getLegendSpec().clone();
+      spec.setSymbolRoundCorners(true);
+      KeySwatch overridden =
+         ChartKeyTable.of(graph, 0, identity(frame, spec)).entries().get(0).swatch();
+      KeySwatch square = firstSwatch(graph);
+      assertFalse(samePixels(swatchImage(square, 24), swatchImage(overridden, 24)));
+      assertTrue(samePixels(swatchImage(firstSwatch(roundingBar(true)), 24),
+                            swatchImage(overridden, 24)));
+      assertEquals(firstSwatch(roundingBar(true)).svg(8), overridden.svg(8));
+      assertFalse(frame.getLegendSpec().isSymbolRoundCorners());
+   }
+
+   @Test
+   void withoutOverridesTheTableIsAsBefore() {
+      EGraph graph = barAtSymbolSize(12);
+      ChartKeyTable plain = ChartKeyTable.of(graph, 4);
+      ChartKeyTable empty = ChartKeyTable.of(graph, 4, Map.of());
+      assertEquals(plain.total(), empty.total());
+      assertEquals(plain.entryGap(), empty.entryGap());
+      assertEquals(plain.entries().size(), empty.entries().size());
+
+      for(int i = 0; i < plain.entries().size(); i++) {
+         KeySwatch a = plain.entries().get(i).swatch();
+         KeySwatch b = empty.entries().get(i).swatch();
+         assertEquals(plain.entries().get(i).label(), empty.entries().get(i).label());
+         assertEquals(a.height(8), b.height(8));
+         assertEquals(a.svg(8), b.svg(8));
+         assertTrue(samePixels(swatchImage(a, 24), swatchImage(b, 24)));
+      }
+   }
+
+   private static boolean samePixels(BufferedImage a, BufferedImage b) {
+      return a.getWidth() == b.getWidth() && a.getHeight() == b.getHeight() &&
+         Arrays.equals(a.getRGB(0, 0, a.getWidth(), a.getHeight(), null, 0, a.getWidth()),
+                       b.getRGB(0, 0, b.getWidth(), b.getHeight(), null, 0, b.getWidth()));
+   }
+
+   private static Map<VisualFrame, LegendSpec> identity(VisualFrame frame, LegendSpec spec) {
+      Map<VisualFrame, LegendSpec> map = new IdentityHashMap<>();
+      map.put(frame, spec);
+      return map;
+   }
+
+   // a modern bar, the only mark that honours the descriptor's round corners
+   private static EGraph roundingBar(boolean round) {
+      VSChartInfo cinfo = new DefaultVSChartInfo();
+      cinfo.setMultiStyles(false);
+      cinfo.setChartType(GraphTypes.CHART_BAR);
+      cinfo.setRTChartType(GraphTypes.CHART_BAR);
+      cinfo.addXField(new VSChartDimensionRef(new BaseField("Year")));
+      cinfo.addYField(measure("Total"));
+      cinfo.setColorField(color("Region"));
+      cinfo.updateChartType(false);
+      ChartDescriptor desc = new ChartDescriptor();
+      desc.getLegendsDescriptor().getColorLegendDescriptor().setSymbolRoundCorners(round);
+      return generate(cinfo, VizMark.MODERN_LIGHT, desc, ROWS);
+   }
+
    private static EGraph lineAtSymbolSize(int size) {
       return chart(GraphTypes.CHART_LINE, ROWS, info -> {
          info.setColorField(color("Region"));

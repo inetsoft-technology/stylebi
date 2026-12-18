@@ -78,7 +78,7 @@ public class ColorLegendItem extends LegendItem {
          return;
       }
 
-      LegendSpec spec = frame.getLegendSpec();
+      LegendSpec spec = getSymbolSpec();
       RectangularShape rect = createSwatch(x, y, size);
 
       if(spec.isSymbolRoundCorners() || rect instanceof Ellipse2D) {

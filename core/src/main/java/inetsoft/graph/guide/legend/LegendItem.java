@@ -405,12 +405,28 @@ public abstract class LegendItem extends BoundedContainer {
    protected RectangularShape createSymbolRect(double x, double y, double w, double h,
                                                boolean allowRound)
    {
-      if(allowRound && frame.getLegendSpec().isSymbolRoundCorners()) {
+      if(allowRound && getSymbolSpec().isSymbolRoundCorners()) {
          double arc = Math.min(w, h) * SYMBOL_CORNER_RADIUS_RATIO * 2;
          return new RoundRectangle2D.Double(x, y, w, h, arc, arc);
       }
 
       return new Rectangle2D.Double(x, y, w, h);
+   }
+
+   /**
+    * Paint the symbol from a spec other than the frame's, or from the frame's when null.
+    */
+   public void setKeySymbolSpec(LegendSpec spec) {
+      symbolSpec = spec;
+      symbolSize = getSymbolSpec().getSymbolSize();
+      initSizes();
+   }
+
+   /**
+    * Get the spec the symbol is painted from.
+    */
+   protected LegendSpec getSymbolSpec() {
+      return symbolSpec != null ? symbolSpec : frame.getLegendSpec();
    }
 
    /**
@@ -440,6 +456,7 @@ public abstract class LegendItem extends BoundedContainer {
    protected static final Color SYMBOL_BORDER = new Color(0xa3, 0xa3, 0xa3);
    protected static final Color SYMBOL_COLOR = new Color(0x759595);
    private int symbolSize = DEFAULT_SYMBOL_SIZE;
+   private LegendSpec symbolSpec;
    private static final int TOP_PADDING = 0;
    private static final int BOTTOM_PADDING = 1;
    private static final int LEFT_PADDING = 5;
