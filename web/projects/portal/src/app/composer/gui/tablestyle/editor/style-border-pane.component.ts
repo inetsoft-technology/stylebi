@@ -19,6 +19,7 @@ import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChange
 import { TableStyleUtil } from "../../../../common/util/table-style-util";
 import { StyleConstants } from "../../../../common/util/style-constants";
 
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { FixedDropdownDirective } from "../../../../widget/fixed-dropdown/fixed-dropdown.directive";
 
 @Component({
@@ -35,6 +36,11 @@ export class StyleBorderPaneComponent implements OnInit, OnChanges {
    styles: Array<{ label: string, value: number, cssClass: string }> = [];
    cssClass: string;
    styleLabel: string = "";
+
+   // Modern visualization only: the trigger takes the shared select look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
 
    ngOnInit() {
       this.styles = TableStyleUtil.STYLE_BORDER_STYLES;
