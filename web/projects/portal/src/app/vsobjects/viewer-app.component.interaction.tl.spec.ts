@@ -444,7 +444,7 @@ describe("ViewerAppComponent — Fit to Screen and custom zoom", () => {
       expect(comp.fitToScreen).toBe(false);
    });
 
-   it("should offer Fit only without server scale to screen, preview or embed", async () => {
+   it("should offer Fit only without server scale to screen or embed", async () => {
       const { comp } = await renderComponent();
       comp.scaleToScreen = false;
       comp.preview = false;
@@ -456,7 +456,7 @@ describe("ViewerAppComponent — Fit to Screen and custom zoom", () => {
       comp.scaleToScreen = false;
 
       comp.preview = true;
-      expect(comp.isFitZoomVisible()).toBe(false);
+      expect(comp.isFitZoomVisible()).toBe(true);
       comp.preview = false;
 
       comp.embed = true;
