@@ -33,6 +33,7 @@ import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.com
 import { CustomSelectOption, CustomSelectComponent } from "../../widget/custom-select/custom-select.component";
 
 import { NumberStepperComponent } from "../../widget/number-stepper/number-stepper.component";
+import { GuiTool } from "../../common/util/gui-tool";
 @Component({
     selector: "input-parameter-dialog",
     templateUrl: "input-parameter-dialog.component.html",
@@ -40,6 +41,10 @@ import { NumberStepperComponent } from "../../widget/number-stepper/number-stepp
     imports: [ModalHeaderComponent, NgIf, EnterSubmitDirective, FormsModule, NgSwitch, ReactiveFormsModule, NgbDropdown, InputTrimDirective, NgbDropdownToggle, NgbDropdownMenu, NgClass, NgFor, NgSwitchCase, NgbInputDatepicker, CustomSelectComponent, NumberStepperComponent]
 })
 export class InputParameterDialog implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() fields: DataRef[];
    @Input() grayedOutFields: DataRef[];
    @Input() selectEdit: boolean = true;
