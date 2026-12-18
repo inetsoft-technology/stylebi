@@ -15,9 +15,13 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<button #dropdownBody id="simple-btn-keyboard-nav"
+<button #dropdownBody
         class="custom-select-trigger form-control no-caret"
         type="button" [fixedDropdown]="dropdownMenu" dropdownPlacement="bottom"
+        [returnFocusOnEsc]="vizShell"
+        [attr.aria-haspopup]="vizShell ? 'listbox' : null"
+        [attr.aria-expanded]="vizShell ? open : null"
+        [attr.aria-label]="vizShell ? triggerLabel : null"
         (openChange)="handleOpenChange($event)">
   <div class="line-display style-dropdown__line line-style-{{style}}"
        [style.--inet-line-style-color]="color"></div>
@@ -26,9 +30,14 @@
      [class.chevron-up-icon]="open"></i>
 </button>
 <ng-template #dropdownMenu>
-  <div class="custom-select-menu dropdown-pane" [style.min-width.px]="dropdownMinWidth">
+  <div class="custom-select-menu dropdown-pane" [style.min-width.px]="dropdownMinWidth"
+       listboxNav [attr.role]="vizShell ? 'listbox' : null"
+       [attr.aria-label]="vizShell ? ariaLabel : null">
     @for (lineStyle of lineStyles; track lineStyle) {
       <div class="dropdown-item custom-select-option"
+        [attr.role]="vizShell ? 'option' : null"
+        [attr.aria-selected]="vizShell ? lineStyle === style : null"
+        [attr.aria-label]="vizShell ? getStyleName(lineStyle) : null"
         [class.selected]="lineStyle === style"
         (click)="choose(lineStyle);">
         <div class="line-display style-dropdown__line line-style-{{lineStyle}}"

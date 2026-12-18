@@ -15,7 +15,11 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<button #dropdownBody id="simple-btn-keyboard-nav" type="button" [disabled]="disabled"
+<button #dropdownBody type="button" [disabled]="disabled"
+        [returnFocusOnEsc]="vizShell"
+        [attr.aria-haspopup]="vizShell ? 'listbox' : null"
+        [attr.aria-expanded]="vizShell ? open : null"
+        [attr.aria-label]="vizShell ? triggerLabel : null"
         [class.disabled]="disabled"
         [class.grid-line-dropdown__trigger--open]="open"
         [fixedDropdown]="dropdownMenu" dropdownPlacement="bottom"
@@ -38,9 +42,14 @@
      aria-hidden="true"></i>
 </button>
 <ng-template #dropdownMenu>
-  <div class="custom-select-menu dropdown-pane" [style.min-width.px]="dropdownMinWidth">
+  <div class="custom-select-menu dropdown-pane" [style.min-width.px]="dropdownMinWidth"
+       listboxNav [attr.role]="vizShell ? 'listbox' : null"
+       [attr.aria-label]="vizShell ? ariaLabel : null">
     @for (_lineStyle of lineStyles; track _lineStyle) {
       <div class="dropdown-item custom-select-option" [class.selected]="_lineStyle == lineStyle"
+        [attr.role]="vizShell ? 'option' : null"
+        [attr.aria-selected]="vizShell ? _lineStyle == lineStyle : null"
+        [attr.aria-label]="vizShell ? getStyleName(_lineStyle) : null"
         (click)="choose(_lineStyle)">
         <div class="grid-line-dropdown__preview"
              [class.grid-line-dropdown__preview--none]="isNoneLineStyle(_lineStyle)">

@@ -23,7 +23,7 @@
         @if (model.xGridLineVisible !== false) {
           <div class="col line-combo-container">
             <div class="form-floating">
-              <grid-line-dropdown [(lineStyle)]="model.xGridLineStyle"
+              <grid-line-dropdown ariaLabel="_#(X Grid)" [(lineStyle)]="model.xGridLineStyle"
                                   [color]="model.xGridLineColor"
                                   data-test="x-grid-line">
               </grid-line-dropdown>
@@ -34,7 +34,7 @@
         }
         <div class="col line-combo-container">
           <div class="form-floating">
-            <grid-line-dropdown [(lineStyle)]="model.yGridLineStyle"
+            <grid-line-dropdown ariaLabel="_#(Y Grid)" [(lineStyle)]="model.yGridLineStyle"
                                 [color]="model.yGridLineColor"
                                 data-test="y-grid-line">
             </grid-line-dropdown>
@@ -48,7 +48,7 @@
       <div class="row shell-form-row--field">
         <div class="col line-combo-container">
           <div class="form-floating">
-            <grid-line-dropdown [(lineStyle)]="model.quadrantGridLineStyle"
+            <grid-line-dropdown ariaLabel="_#(Quadrant Grid)" [(lineStyle)]="model.quadrantGridLineStyle"
                                 [color]="model.quadrantGridLineColor"
                                 data-test="quadrant-grid-line">
             </grid-line-dropdown>
@@ -59,7 +59,7 @@
         </div>
         <div class="col line-combo-container">
           <div class="form-floating">
-            <grid-line-dropdown [(lineStyle)]="model.diagonalLineStyle"
+            <grid-line-dropdown ariaLabel="_#(Diagonal Line)" [(lineStyle)]="model.diagonalLineStyle"
                                 [color]="model.diagonalLineColor"
                                 data-test="diagonal-line">
             </grid-line-dropdown>
@@ -103,7 +103,7 @@
         </div>
         <div class="col line-combo-container">
           <div class="form-floating">
-            <grid-line-dropdown class="trend-line" [(lineStyle)]="model.trendLineStyle"
+            <grid-line-dropdown class="trend-line" ariaLabel="_#(Trend Line Style)" [(lineStyle)]="model.trendLineStyle"
                                 [color]="model.trendLineColor"
                                 [supportDefault]="true"
                                 [disabled]="noTrendlineSelected" data-test="trend-line-style">

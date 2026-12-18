@@ -19,13 +19,16 @@ import { Component, EventEmitter, HostBinding, Input, OnInit, Output, ViewChild,
          ElementRef } from "@angular/core";
 import { LineStyle } from "../../common/data/line-style";
 
+import { GuiTool } from "../../common/util/gui-tool";
 import { FixedDropdownDirective } from "../fixed-dropdown/fixed-dropdown.directive";
+import { ListboxNavDirective } from "../listbox-nav/listbox-nav.directive";
+import { LINE_STYLE_NAMES, lineStyleTriggerName } from "./line-style-names";
 
 @Component({
     selector: "style-dropdown",
     templateUrl: "style-dropdown.component.html",
     styleUrls: ["style-dropdown.component.scss"],
-    imports: [FixedDropdownDirective]
+    imports: [FixedDropdownDirective, ListboxNavDirective]
 })
 export class StyleDropdown implements OnInit {
    @Input() style: string;
@@ -33,7 +36,10 @@ export class StyleDropdown implements OnInit {
    @Input() noneAvailable: boolean = true;
    @Output() styleChange: EventEmitter<string> = new EventEmitter<string>();
    @Input() isPresenter: boolean = false;
+   // the field label: the picker's accessible name (modern look, Bug #84563)
+   @Input() ariaLabel: string;
    @ViewChild("dropdownBody") dropdownBody: ElementRef;
+   @ViewChild(FixedDropdownDirective) dropdown: FixedDropdownDirective;
    @HostBinding("class.custom-select") readonly customSelectClass = true;
    @HostBinding("class.is-open") open: boolean = false;
    public LineStyle = LineStyle;
@@ -77,6 +83,24 @@ export class StyleDropdown implements OnInit {
    choose(style: string): void {
       this.style = style;
       this.styleChange.emit(style);
+
+      // a choice made from the keyboard closes the list and returns to the trigger (modern look)
+      if(this.vizShell) {
+         this.dropdown?.close();
+         setTimeout(() => this.dropdownBody?.nativeElement?.focus());
+      }
+   }
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   getStyleName(style: string): string {
+      return LINE_STYLE_NAMES[style] ?? style;
+   }
+
+   get triggerLabel(): string {
+      return lineStyleTriggerName(this.ariaLabel, this.getStyleName(this.style));
    }
 
    handleOpenChange(open: boolean): void {
