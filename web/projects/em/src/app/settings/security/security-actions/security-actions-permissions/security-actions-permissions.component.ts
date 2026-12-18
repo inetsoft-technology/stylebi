@@ -56,6 +56,11 @@ export class SecurityActionsPermissionsComponent {
       }
    }
 
+   get showRadioButtons(): boolean {
+      // the BOTH/EITHER mode is one org-wide property, not a per-permission setting
+      return this.action?.type !== "EXTENSION_PERMISSION";
+   }
+
    protected readonly copyPasteContext = COPY_PASTE_CONTEXT_SECURITY_ACTIONS;
    readonly validateIdentitiesUrl = "../api/em/security/actions/validate-identities";
    tableModel: ResourcePermissionModel;
