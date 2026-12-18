@@ -433,9 +433,10 @@ isn't released until PR21-PR22.
 - Accepted by PR19a: the drag ghost over a dark-marked dashboard, "accepted: the drag ghost is a
   transient, pointer-following preview whose label meets 4.5:1 (4.61 over white); its edge identifies
   no control or state, and the drop target's outline carries the placement feedback".
-- Closed in PR20, the error page card: the card edge `#454448` on `#1C1B1F` 1.77 and the card fill
-  `#252428` on `#1C1B1F` 1.11, "accepted: the card is a container, not a control; its edge/fill
-  identifies no control or state". The title keeps the body text colour (`#CAC4D0`, 9.05), as in
+- Closed in PR20, the error page card: the card edge `#454448` on `#1C1B1F` 1.77, "accepted: the card is a
+  container, not a control; its edge identifies no control or state", and the card fill `#252428`
+  on `#1C1B1F` 1.11, "accepted: the card is a container, not a control; its fill identifies no
+  control or state". The title keeps the body text colour (`#CAC4D0`, 9.05), as in
   light.
 - Owner-pending: the server's default calendar title colour (a Draft 1 row), the calendar month title
   above: "accepted: product default saved with each dashboard; fixed at the source (Draft 1),
@@ -443,8 +444,8 @@ isn't released until PR21-PR22.
   and icons (the calendar arrows 1.57, calc table cells 1.53-1.58).
 - Known limit: The viewer's Format panel renders as dashboard content in the dark shell (light panel);
   not in this feature, see feature request #84347.
-- Known limit: On a multi-tenant server reached by a host or path that names no organisation, the
-  login page follows the site default, not the user's organisation.
+- Known limit: On a multi-tenant server reached by a host or path that names no organization, the
+  login page follows the site default, not the user's organization.
 - Known limit: The workspace chooser, also for a signed-in user, and the signup and error pages for
   a visitor who isn't signed in behave the same way.
 - Follow-ups: each PR's Known limits in its body, and the light-only rows of Draft 1 (unfiled).
