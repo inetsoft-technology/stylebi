@@ -53,6 +53,16 @@ export class TargetLabelPane {
                private modalService: NgbModal) {
    }
 
+   // While the editor is open, the Esc that closes it is not the dialog's: the modal window
+   // dismisses itself on an Esc keydown that is not default-prevented (the trigger keeps focus,
+   // and it sits inside the dialog). The dropdown still closes on the Esc keyup. Modern look
+   // only: the button that has this listener exists only there.
+   onTriggerEsc(event: KeyboardEvent): void {
+      if(this.open) {
+         event.preventDefault();
+      }
+   }
+
    labelIsValid(s: string): boolean {
       let temp = s.replace(/\}/g, "}|")
          .replace(/\{/g, "|{")

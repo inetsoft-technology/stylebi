@@ -105,4 +105,49 @@ describe("TargetLabelPane keyboard and names (Bug #84564)", () => {
       expect(isOpen()).toBe(true);
       expect(document.body.querySelector("textarea").hasAttribute("aria-label")).toBe(false);
    });
+
+   // ng-bootstrap's modal window dismisses on an Esc keydown that is not default-prevented
+   // (checked a frame later), whichever element inside it had the focus
+   function fakeModal(): { dismissed: () => boolean } {
+      let dismissed = false;
+      const modal = document.createElement("div");
+      document.body.appendChild(modal);
+      modal.appendChild(fixture.nativeElement);
+      modal.addEventListener("keydown", (e: KeyboardEvent) => {
+         if(e.key === "Escape") {
+            requestAnimationFrame(() => {
+               if(!e.defaultPrevented) {
+                  dismissed = true;
+               }
+            });
+         }
+      });
+      return { dismissed: () => dismissed };
+   }
+
+   it("#84564-5 Esc in the open editor closes only the editor, not the dialog", async () => {
+      const modal = fakeModal();
+      const btn = trigger();
+      btn.focus();
+      btn.click();
+      fixture.detectChanges();
+      await tick(10);
+      fixture.detectChanges();
+      expect(isOpen()).toBe(true);
+      btn.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true,
+                                                      cancelable: true }));
+      document.dispatchEvent(new KeyboardEvent("keyup", { key: "Escape", bubbles: true }));
+      await tick(50);
+      fixture.detectChanges();
+      expect(modal.dismissed()).toBe(false);
+      expect(isOpen()).toBe(false);
+      expect(document.activeElement).toBe(btn);
+
+      // a second Esc, with the editor closed, is the dialog's own (existing behaviour)
+      btn.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true,
+                                                      cancelable: true }));
+      await tick(50);
+      expect(modal.dismissed()).toBe(true);
+      modal.dismissed();
+   });
 });

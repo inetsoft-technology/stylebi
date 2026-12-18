@@ -21,6 +21,7 @@
     <button type="button" class="btn btn-light btn-sm" [fixedDropdown]="dropdownMenu"
             [autoClose]="false" [returnFocusOnEsc]="true" (openChange)="onLabelChange($event)"
             aria-haspopup="dialog" [attr.aria-expanded]="open"
+            (keydown.escape)="onTriggerEsc($event)"
             aria-label="_#(Edit label)" title="_#(Edit)">
       <i class="edit-icon icon-size-medium" aria-hidden="true"></i>
     </button>
