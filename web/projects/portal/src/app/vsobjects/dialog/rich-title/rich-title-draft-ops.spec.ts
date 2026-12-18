@@ -298,6 +298,55 @@ describe("rich title draft ops", () => {
       expect(draft.cells.some(c => c.runs.some(r => r.id === "r2"))).toBe(false);
    });
 
+   it("a cell keeps its alignment through row and column deletes", () => {
+      const draft = fixture();
+      const own = at(draft, 1, 1);
+      own.align = "END";
+      own.vAlign = "CENTER";
+      deleteRow(draft, 0);
+      deleteColumn(draft, 0);
+      expect(at(draft, 0, 0)).toBe(own);
+      expect(own.align).toBe("END");
+      expect(own.vAlign).toBe("CENTER");
+   });
+
+   it("deleteColumn shifting a cell with its own End keeps End", () => {
+      const draft = fixture();
+      draft.columns.push({ width: "AUTO", align: "START" });
+      const own = cell(0, 2, [run("r7", "z")]);
+      own.align = "END";
+      draft.cells.push(own);
+      deleteColumn(draft, 0);
+      expect(own.col).toBe(1);
+      expect(own.align).toBe("END");
+   });
+
+   it("moving a centred cell's only run to an empty column leaves the new cell Auto", () => {
+      const draft = fixture();
+      draft.columns.push({ width: "AUTO", align: "START" });
+      const only = at(draft, 0, 1);
+      only.align = "CENTER";
+      only.vAlign = "END";
+      expect(moveRunToColumn(draft, only, only.runs[0], 2)).toBe(true);
+      expect(draft.cells.includes(only)).toBe(false);
+      const created = at(draft, 0, 2);
+      expect(created.align == null).toBe(true);
+      expect(created.vAlign == null).toBe(true);
+      expect("align" in created).toBe(false);
+   });
+
+   it("moving a run into an existing cell keeps that cell's values", () => {
+      const draft = fixture();
+      const target = at(draft, 0, 0);
+      target.align = "CENTER";
+      target.vAlign = "END";
+      const source = at(draft, 0, 1);
+      source.align = "START";
+      expect(moveRunToColumn(draft, source, source.runs[0], 0)).toBe(true);
+      expect(target.align).toBe("CENTER");
+      expect(target.vAlign).toBe("END");
+   });
+
    it("seeds a plain title as one run called title", () => {
       const draft = draftFromPlain("=a");
       expect(draft.columns).toEqual([{ width: "FILL", align: "START" }]);

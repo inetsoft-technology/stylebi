@@ -88,6 +88,30 @@
     <number-stepper [id]="'rich-title-col-span'" [min]="1" [max]="colSpanMax"
       [ngModel]="cell.colSpan" (valueChange)="setColSpan($event)"></number-stepper>
   </div>
+  <div class="shell-form-row--field">
+    <div class="form-floating">
+      <select class="form-control" id="rich-title-cell-align" [title]="alignHint"
+        (change)="setAlign($any($event.target).value)">
+        <option value="" [selected]="!cell.align">{{autoAlign}}</option>
+        <option value="START" [selected]="cell.align === 'START'">_#(js:richTitle.align.start)</option>
+        <option value="CENTER" [selected]="cell.align === 'CENTER'">_#(js:Center)</option>
+        <option value="END" [selected]="cell.align === 'END'">_#(js:richTitle.align.end)</option>
+      </select>
+      <label for="rich-title-cell-align" [title]="alignHint">_#(js:Horizontal alignment)</label>
+    </div>
+  </div>
+  <div class="shell-form-row--field">
+    <div class="form-floating">
+      <select class="form-control" id="rich-title-cell-valign" [title]="vAlignHint"
+        (change)="setVAlign($any($event.target).value)">
+        <option value="" [selected]="!cell.vAlign">{{autoVAlign}}</option>
+        <option value="START" [selected]="cell.vAlign === 'START'">_#(js:Top)</option>
+        <option value="CENTER" [selected]="cell.vAlign === 'CENTER'">_#(js:Center)</option>
+        <option value="END" [selected]="cell.vAlign === 'END'">_#(js:Bottom)</option>
+      </select>
+      <label for="rich-title-cell-valign" [title]="vAlignHint">_#(js:Vertical alignment)</label>
+    </div>
+  </div>
   <div class="form-check">
     <input class="form-check-input" type="checkbox" id="rich-title-hide-narrow"
       title="_#(js:Drops this cell when the title is too narrow for all its columns. The last such cell goes first.)"

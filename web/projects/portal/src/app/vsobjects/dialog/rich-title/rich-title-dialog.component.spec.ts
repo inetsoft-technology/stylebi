@@ -1019,6 +1019,24 @@ describe("RichTitleDialog", () => {
       settle();
    });
 
+   it("the column editor and the cell pane together have unique select ids", () => {
+      create();
+      settle();
+      document.body.appendChild(comp.nativeElement);
+      const root: HTMLElement = comp.nativeElement;
+      dialog.selectRun(dialog.draft.cells[0], dialog.draft.cells[0].runs[0]);
+      dialog.selectColumn(0);
+      comp.detectChanges();
+      expect(root.querySelector("#rich-title-column-align")).not.toBeNull();
+      expect(root.querySelector("#rich-title-cell-align")).not.toBeNull();
+      const ids = Array.from(root.querySelectorAll("select")).map(e => e.id);
+      expect(ids.every(id => id !== "")).toBe(true);
+      expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+      expect(ids).toContain("rich-title-cell-valign");
+      expect(ids).not.toContain("rich-title-row-valign");
+      settle();
+   });
+
    it("+ Text focuses the new run's value field", () => {
       create();
       settle();
