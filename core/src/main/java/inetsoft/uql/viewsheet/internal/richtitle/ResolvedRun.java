@@ -98,11 +98,23 @@ public final class ResolvedRun implements Serializable {
                                  int ascent, List<ResolvedKeyEntry> entries, String more,
                                  int moreX)
    {
+      return key(font, color, x, top, width, height, ascent, entries, more, moreX, 0, 1);
+   }
+
+   /**
+    * A key on one or two lines; the more text sits at moreTop in its box.
+    */
+   public static ResolvedRun key(Font font, Color color, int x, int top, int width, int height,
+                                 int ascent, List<ResolvedKeyEntry> entries, String more,
+                                 int moreX, int moreTop, int lines)
+   {
       ResolvedRun run = new ResolvedRun(RunKind.KEY, "", font, color, x, top, width, height,
                                         ascent, null, null, null, null);
       run.entries = entries;
       run.more = more;
       run.moreX = more == null ? null : moreX;
+      run.moreTop = more == null || moreTop <= 0 ? null : moreTop;
+      run.keyLines = lines;
       return run;
    }
 
@@ -248,6 +260,22 @@ public final class ResolvedRun implements Serializable {
       return moreX;
    }
 
+   /**
+    * @return where a key's "+N more" sits below the box top, or null on line one.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public Integer getMoreTop() {
+      return moreTop;
+   }
+
+   /**
+    * @return the lines a key lays out on, 1 for other runs.
+    */
+   @JsonIgnore
+   public int getKeyLines() {
+      return keyLines;
+   }
+
    private final RunKind kind;
    private final String text;
    private final Font font;
@@ -264,4 +292,6 @@ public final class ResolvedRun implements Serializable {
    private List<ResolvedKeyEntry> entries;
    private String more;
    private Integer moreX;
+   private Integer moreTop;
+   private int keyLines = 1;
 }

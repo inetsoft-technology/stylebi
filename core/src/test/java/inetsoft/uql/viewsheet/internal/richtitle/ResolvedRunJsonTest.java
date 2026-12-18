@@ -167,6 +167,43 @@ class ResolvedRunJsonTest {
       assertEquals(40, json.get("moreX").asInt());
    }
 
+   private static KeySwatch plainSwatch() {
+      return new KeySwatch() {
+         @Override
+         public int width(int height) {
+            return height;
+         }
+
+         @Override
+         public void paint(java.awt.Graphics2D g, int x, int y, int height) {
+         }
+
+         @Override
+         public String svg(int height) {
+            return "<svg/>";
+         }
+      };
+   }
+
+   @Test
+   void oneLineKeyJsonHasNoTops() {
+      KeySwatch swatch = plainSwatch();
+      JsonNode run = mapper.valueToTree(ResolvedRun.key(F10, Color.BLACK, 0, 0, 60, 14, 10,
+         java.util.List.of(new ResolvedKeyEntry("Net", 13, 0, 3, 9, 9, swatch)), "+1 more", 30));
+      assertFalse(run.has("moreTop"));
+      assertFalse(run.get("entries").get(0).has("top"));
+   }
+
+   @Test
+   void twoLineKeyJsonCarriesLineTwoTops() {
+      KeySwatch swatch = plainSwatch();
+      ResolvedKeyEntry two = new ResolvedKeyEntry("B", 13, 0, 19, 9, 9, 16, swatch);
+      JsonNode run = mapper.valueToTree(ResolvedRun.key(F10, Color.BLACK, 0, 0, 60, 32, 10,
+         java.util.List.of(two), "+1 more", 55, 16, 2));
+      assertEquals(16, run.get("moreTop").asInt());
+      assertEquals(16, run.get("entries").get(0).get("top").asInt());
+   }
+
    @Test
    void otherRunsSerializeAsBefore() {
       JsonNode text = mapper.valueToTree(new ResolvedRun("A", F10, Color.BLACK, 0, 0, 5, 14, 10));

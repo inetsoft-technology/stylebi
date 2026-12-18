@@ -30,6 +30,16 @@ public final class ResolvedKeyEntry implements Serializable {
    public ResolvedKeyEntry(String label, int textX, int swatchX, int swatchTop,
                            int swatchWidth, int swatchHeight, KeySwatch swatch)
    {
+      this(label, textX, swatchX, swatchTop, swatchWidth, swatchHeight, 0, swatch);
+   }
+
+   /**
+    * An entry on a line whose top is the given offset in the run; the swatch top includes it.
+    */
+   public ResolvedKeyEntry(String label, int textX, int swatchX, int swatchTop,
+                           int swatchWidth, int swatchHeight, int top, KeySwatch swatch)
+   {
+      this.top = top;
       this.label = label;
       this.textX = textX;
       this.swatchX = swatchX;
@@ -54,6 +64,14 @@ public final class ResolvedKeyEntry implements Serializable {
 
    public int getSwatchTop() {
       return swatchTop;
+   }
+
+   /**
+    * @return the top of the entry's line in the run, 0 on line one.
+    */
+   @JsonInclude(JsonInclude.Include.NON_DEFAULT)
+   public int getTop() {
+      return top;
    }
 
    public int getSwatchWidth() {
@@ -81,6 +99,7 @@ public final class ResolvedKeyEntry implements Serializable {
    private final int textX;
    private final int swatchX;
    private final int swatchTop;
+   private final int top;
    private final int swatchWidth;
    private final int swatchHeight;
    private final transient KeySwatch swatch;

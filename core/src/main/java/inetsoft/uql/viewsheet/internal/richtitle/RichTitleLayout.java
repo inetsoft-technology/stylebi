@@ -440,7 +440,7 @@ public final class RichTitleLayout {
       for(KeySlot slot : keySlots(items, rt.getRows().size())) {
          while(over > 0) {
             KeyLayout was = slot.seg.key;
-            KeyLayout less = narrower(was);
+            KeyLayout less = was.narrower();
 
             if(less == null) {
                break;
@@ -473,19 +473,6 @@ public final class RichTitleLayout {
       for(Item item : items) {
          place(item, grid, leadRows);
       }
-   }
-
-   // the key with its last entries hidden until it is narrower, or null if it cannot narrow
-   private static KeyLayout narrower(KeyLayout key) {
-      KeyLayout less = key.copy();
-
-      while(less.giveWay()) {
-         if(less.width() < key.width()) {
-            return less;
-         }
-      }
-
-      return null;
    }
 
    // the keys row by row from the top, in a row the one nearest its end first; a cell counts
