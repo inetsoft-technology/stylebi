@@ -371,3 +371,67 @@ describe("DateComparisonDialog - footer reason line (#84567)", () => {
       expect(ok().disabled).toBe(true);
    });
 });
+
+describe("DateComparisonDialog - Clear button label and tooltip (Bug #84569)", () => {
+   let ref: ComponentRef<DateComparisonDialog>;
+
+   beforeEach(() => {
+      TestBed.configureTestingModule({
+         providers: [
+            provideZoneChangeDetection(),
+            { provide: ModelService, useValue: { getModel: vi.fn(() => of(null)) } },
+            {
+               provide: FirstDayOfWeekService,
+               useValue: { getFirstDay: vi.fn(() => of({ javaFirstDay: 1, isoFirstDay: 1 })) }
+            }
+         ]
+      });
+   });
+
+   afterEach(() => {
+      document.body.classList.remove("viz-shell");
+      if(ref) {
+         TestBed.inject(ApplicationRef).detachView(ref.hostView);
+         ref.destroy();
+         ref = null;
+      }
+   });
+
+   function open(viz: boolean): HTMLButtonElement {
+      document.body.classList.toggle("viz-shell", viz);
+      const hostElement = document.createElement("div");
+      document.body.appendChild(hostElement);
+      ref = createComponent(DateComparisonDialog, {
+         environmentInjector: TestBed.inject(EnvironmentInjector),
+         hostElement
+      });
+      ref.setInput("dateComparisonDialogModel", makeDialogModel(false));
+      ref.setInput("assemblyType", "VSChart");
+      TestBed.inject(ApplicationRef).attachView(ref.hostView);
+      ref.changeDetectorRef.detectChanges();
+      return ref.location.nativeElement.querySelector(".modal-footer button");
+   }
+
+   it("should say the action is immediate and explain it in a tooltip in the modern look", () => {
+      const clear = open(true);
+      expect(clear.textContent.trim()).toBe("_#(Clear Comparison Now)");
+      expect(clear.getAttribute("title")).toBe(
+         "_#(Removes the date comparison at once and closes this dialog.)");
+   });
+
+   it("should stay the first footer button and keep its dismiss and click wiring in the modern look", () => {
+      const clear = open(true);
+      const emitted: any[] = [];
+      ref.instance.onClear.subscribe((v: any) => emitted.push(v));
+      expect(clear.getAttribute("data-dismiss")).toBe("modal");
+      expect(clear.getAttribute("type")).toBe("button");
+      clear.click();
+      expect(emitted).toHaveLength(1);
+   });
+
+   it("should keep the original label and no tooltip in the Classic look", () => {
+      const clear = open(false);
+      expect(clear.textContent.trim()).toBe("_#(Clear Date Comparison)");
+      expect(clear.hasAttribute("title")).toBe(false);
+   });
+});
