@@ -131,7 +131,9 @@ How the entries are made:
   (`paint(Graphics2D, x, y, size)`, which scales the graphics and calls the item's `paintSymbol`) and an SVG string
   made once at record time by painting the same item into `SVGSupport.createSVGGraphics()` (as legend tiles reach the
   browser today, `VGraphPair.getLegendGraphic`). A colour swatch is square (the item's symbol size, scaled); a line
-  swatch keeps the legend's 30:12 line-to-symbol ratio (`LINESYMBOL_WIDTH` 30 at symbol size 12).
+  swatch keeps the legend's 30:12 line-to-symbol ratio (`LINESYMBOL_WIDTH` 30 at symbol size 12). The swatch's
+  height is the key's base size (0.75 em) scaled by the drawing legend's Symbol Size over the default 12, clamped to
+  the key's line (owner D1, 2026-12-18); a line legend's size is the shape legend's.
 - **Cap.** At most 30 entries get labels and swatches; any more count toward "+N more" and are named in the speech as
   "and N more" (a key can't show 30 entries on one line; the legend's own cap is 500).
 - The record is runtime-only and transient on `ChartVSAssemblyInfo`, like `seriesColors`. It can live in
@@ -176,8 +178,8 @@ modern legend item gap for the chart's density (`VSChartChromeDefaults.legendIte
 
 ### 4.5 Layout and fit (`RichTitleLayout`, `RichTitleFit`)
 
-- **One segment per key.** Entries are laid out left to right: swatch, a gap of 0.3 em (the badge's symbol gap),
-  label, then the host's entry gap before the next entry. The swatch is vertically centred on the label's cap height,
+- **One segment per key.** Entries are laid out left to right: swatch, the legend's own gap after its symbol (5 px,
+  owner D1, 2026-12-18; an entry without a swatch keeps 0.3 em), label, then the host's entry gap before the next entry. The swatch is vertically centred on the label's cap height,
   like a dot symbol. Labels use the run's font and colour; swatches keep the series' own colours (s6 D2: series colours
   stay as the legend shows them on dark charts).
 - **Gaps to neighbours.** A key takes the badge's automatic gap (`badgeSetOff`, 0.75 em) on either side; Space before
@@ -238,7 +240,9 @@ modern legend item gap for the chart's density (`VSChartChromeDefaults.legendIte
 - **Preview** shows the key with the current data (fresh entries, §4.2).
 - **Caps** (D15): the key counts as one run toward a cell's 12; one key per title.
 - **"Hide legend" offer** (D19, s6 Q2, C16): the offer also applies when the title has a key and the colour legend is
-  shown; applying it is unchanged (only colour legends, on OK, same undo step, never automatic).
+  shown and the previewed key shows every entry; a key that gives way to "+N more" makes no offer by itself, as its
+  note would be false (owner D4, 2026-12-18). Applying it is unchanged (only colour legends, on OK, same undo step,
+  never automatic).
 - **Convert to plain** drops the key (the confirmation already says information is lost).
 - New catalog keys go into the five catalogs (`srinter.properties` + fr/ja/zh/... as the fix wave did).
 
@@ -326,8 +330,9 @@ height hole (owner: H1, §4.4), cell alignment (owner: H2, out), and which legen
   additive flag to tell them apart, with no drawn change (§4.2).
 - At most 30 entries are recorded with labels and swatches; more count toward "+N more" and "and N more" (§4.2, §4.7).
 - The stand-in is the swatch plus eight "0" characters (§4.4).
-- A key takes the badge's automatic gap to its neighbours; entries use the swatch-to-label gap of a badge's symbol
-  (0.3 em) and the chart's modern legend item gap between entries, supplied by the host (§4.3, §4.5).
+- A key takes the badge's automatic gap to its neighbours; entries use the legend's swatch-to-label gap (5 px; the
+  build's first 0.3 em was replaced by owner D1 on 2026-12-18) and the chart's modern legend item gap between
+  entries, supplied by the host (§4.3, §4.5).
 - A key gives way before a value run shrinks, not only before a label is cut (§4.5).
 - "+ Key" with nothing selected adds a new bottom row whose cell spans every column (§4.8).
 - The swatch SVG is shown as an image (`data:` URL), never inserted as markup (§4.6).
