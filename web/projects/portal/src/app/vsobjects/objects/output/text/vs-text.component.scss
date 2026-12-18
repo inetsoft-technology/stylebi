@@ -82,3 +82,19 @@ iframe {
   font-size: 14px;
   outline: none;
 }
+
+// Row-cap notice, modern look only (class set in the template, #84578). The server writes it
+// as bold #ff0000 into the object's own format, so the inline style is overridden here.
+.text-content .text-view.viz-limit-notice {
+  color: var(--inet-warning-color-dark) !important;
+  font-weight: 400 !important;
+  font-size: 12px !important;
+  line-height: 1.4;
+  padding: 4px 2px;
+}
+
+.text-content .text-view.viz-limit-notice.viz-limit-notice-dark {
+  // the dark shell's --inet-warning-color-dark value ($dark-warning-text); a dark dashboard can sit
+  // in the light shell, where that token is the light-surface brown
+  color: #EAC27D !important;
+}

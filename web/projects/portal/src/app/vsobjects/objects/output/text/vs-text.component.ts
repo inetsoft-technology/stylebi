@@ -83,10 +83,25 @@ interface ExternalUrlsMessage {
 export class VSText extends AbstractVSObject<VSTextModel>
    implements OnInit, OnDestroy, OnChanges, AfterViewInit, AfterViewChecked
 {
+   private static readonly WARNING_TEXT_NAME = "VS^WARNING^TEXT";
    @ViewChild("textView") textView: ElementRef;
    @Input() editableLayout: boolean = false;
    @Input() layoutRegion: PrintLayoutSection = PrintLayoutSection.HEADER;
    @Input() alwaysAllowClickPropagation: boolean = false;
+   /**
+    * The page-level text the server appends the row-cap warning to (Viewsheet.VS_WARNING_TEXT).
+    * It is an unmarked runtime assembly, so its own vizModern is false; it follows the page:
+    * a quiet notice when the dashboard carries any modern object, as written in the viewer.
+    */
+   get limitNotice(): boolean {
+      return !!this.model && this.viewer && this.model.absoluteName === VSText.WARNING_TEXT_NAME &&
+         !!this.vsInfo?.vsObjects?.some(o => o.vizModern);
+   }
+
+   get limitNoticeDark(): boolean {
+      return this.limitNotice && !!this.vsInfo.vsObjects.some(o => o.vizModern && o.vizDark);
+   }
+
    @Input() set selected(selected: boolean) {
       this._selected = selected;
 

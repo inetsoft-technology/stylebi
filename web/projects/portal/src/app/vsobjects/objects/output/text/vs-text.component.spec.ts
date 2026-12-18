@@ -188,3 +188,30 @@ describe("VSText text measuring (Bug #79437)", () => {
       }
    });
 });
+
+describe("VSText row-cap notice (#84578)", () => {
+   beforeEach(() => TestBed.configureTestingModule({}));
+
+   function notice(name: string, objects: any[]): VSText {
+      const comp = createText(false, TestBed.inject(DomSanitizer));
+      comp.model.absoluteName = name;
+      comp.vsInfo = { vsObjects: objects } as any;
+      return comp;
+   }
+
+   it("is styled as a notice only for the warning text on a modern page", () => {
+      const comp = notice("VS^WARNING^TEXT", [{ vizModern: true, vizDark: false }]);
+      expect(comp.limitNotice).toBe(true);
+      expect(comp.limitNoticeDark).toBe(false);
+   });
+
+   it("follows a dark modern page", () => {
+      const comp = notice("VS^WARNING^TEXT", [{ vizModern: true, vizDark: true }]);
+      expect(comp.limitNoticeDark).toBe(true);
+   });
+
+   it("leaves a Classic page and ordinary text objects alone", () => {
+      expect(notice("VS^WARNING^TEXT", [{ vizModern: false, vizDark: false }]).limitNotice).toBe(false);
+      expect(notice("Text1", [{ vizModern: true, vizDark: false }]).limitNotice).toBe(false);
+   });
+});
