@@ -121,7 +121,7 @@ How it works (Feature #80673):
   `:root.shell-dark` or `:where(.shell-dark)`, and component styles read dark-only roles (below). The
   login page (which loads `global.css` but no component styles) and the workspace chooser (which
   loads neither) are server pages, so `login.css` and `layout.css` carry their own dark rules, scoped
-  the same way. The dark rules apply only under the class. Nine both-shell changes shipped with this
+  the same way. The dark rules apply only under the class. Ten both-shell changes shipped with this
   work and are not gated by it: the New Data Source cards (#8277), the hover consistency pass (one
   hover language, see shell-design-spec.md), the composer's selection indicators (PR8: handles,
   the selection and layout outlines and the authoring marquee use one content-independent two-tone
@@ -161,8 +161,10 @@ How it works (Feature #80673):
   minus icons return to teal on their own role, `--inet-graph-endpoint-color`, `#105E5A` in light, as
   main and the classic look draw them, and `#4FB3BC` in dark, where the glyph on a teal or hovered
   disc is dark; the portal's Data pages draw the same discs; hover stays orange, invalid and indeterminate
-  discs stay red), and the control edges and the Zoom menus' check (PR19b, approved by the owner on
-  2026-12-16: see "Control edges" below); everything else in a light shell is unchanged.
+  discs stay red), the control edges and the Zoom menus' check (PR19b, approved by the owner on
+  2026-12-16: see "Control edges" below), and the dark mark's ink on a dark-marked dashboard's state
+  chips and states popover (PR19a, approved by the owner on 2026-12-17: see "PR19a's fixes" below);
+  everything else in a light shell is unchanged.
 - **Resolved on the server** by `ShellDarkMode.isDark()`, called from `HomePageController`: a custom
   theme is never dark; then the user's `UserEnv` `shellAppearance` (`light` / `dark`; honored, but no
   UI writes it yet); then `portal.shellDark`, org scoped with the site value as fallback, default
@@ -286,6 +288,74 @@ How it works (Feature #80673):
       transient states; the outer edge stays 3:1 or better (3.64 on a dialog, 3.30 on the subtle
       surface), and focus adds the ring.
     - PR19's rows, unchanged.
+- **PR19a's fixes** (approved by the owner on 2026-12-17; the failures PR19 routed out; rules cited at
+  `522995fd4e`):
+  - **The wizard grid** (dark only): a VS wizard object that is not dark-marked (classic, or light-marked
+    modern) is dashboard content. `$wizard-content-light` (`_shell-dark.scss:40`) joins the content
+    restore (`:679`), the legacy viz-state rule (`:771`) and the rules whose dark value is not a token
+    (`:776`), so the object renders as in the light shell; a dark-marked object keeps its dark look. It
+    sits on a paper in the light shell's page colour, painted in the frame's padding box: `#F8F7F4`
+    modern (`:844-847`), `#FFFFFF` classic (`:850-852`). The grid, the frame (`.object-border`), the
+    handles, the mini-toolbar and "Click to Add" stay chrome and stay dark.
+    - Classic titles were 1.70 (chart) and 1.56 (table, crosstab); now `#212529` on `#FFFFFF`, 15.43, as
+      in light. Against the light shell, the interiors match at one step on classic rest 12/12 and hover
+      and selected 21/24, and modern rest 11/12 and hover and selected 16/24; the other pairs differ by
+      anti-aliasing, the dark tooltip's shadow and grid-line anti-aliasing. On the modern calendar the
+      paper hides the grid dashes the light shell shows through the transparent body, by design.
+      Outside the object boxes the chrome is unchanged, apart from 80 px where the calendar's month bar
+      overflows its box by 1 CSS px (content).
+    - The selected ring, unchanged chrome: "accepted: the selected ring's outer edge meets the grid at
+      5.00-5.69, so the selected object is identified; its inner side meets the object's own edge or
+      fill at 2.15-2.90 (classic: 2.15 on the `#DADADA` object border, 2.76 on `#F5F5F5`, 2.85 at the
+      calendar top; modern: 2.61-2.90). The ring is unchanged chrome; the BASE-CSS render reads the
+      same."
+    - The wizard's paper is designed content inside chrome. PR19's judge (F3) flags it, and it is not
+      counted (as the PR14 gauge tile and the PR16 preview card): 20 rows / 6 distinct.
+  - **Classic content** (dark only): in a light shell a classic organization's content inherits main's
+    palette from `body.viz-classic`, but the dark content restore re-declares the modern light tokens on
+    every content root, so classic content drew the modern palette (88 base tokens differed). K
+    (`_shell-dark.scss:862`, (0,4,1), after the restore's (0,4,0)) re-declares light classic's own
+    values there: 125 declarations, tokens only, off on themed pages. Classic content now matches the
+    light shell (0 px at 1x and 2x, viewer and canvas).
+    - Weight: the legacy viz-state rule (`:771`, (0,6,0)) declares the 15 `--inet-viz-*` state tokens on
+      every content root with no viz scope, every classic one included, so K can't declare them; there
+      they derive from K's bases. K-viz (`:1011`, (0,6,1), after `:771`) pins the five whose light-classic
+      value differs from that derivation: `--inet-viz-selected-text` `#1F1F1B`,
+      `--inet-viz-selected-border` and `--inet-viz-active-border` `#D97A1A`, `--inet-viz-warning-bg`
+      `#F8E8CC`, `--inet-viz-anomaly-bg` `#F7DEDE`.
+    - One rule that is not a token (the owner's decision, 2026-12-17): a content `.form-select`, and an
+      input-group add-on that is not the group's direct child, take
+      `var(--inet-control-edge-color, $input-border-color)` (`:832-838`, off on themed pages). Light
+      content draws the literal divider there, `#D9D5CC`; with K's input token they would have moved to
+      `#E0E0E0`. A direct-child add-on is left out, so the Apply split button's halves stay alike. Modern
+      dark content and the light shell don't change.
+    - The Table Style editor's sample table is not in K (`$content-preview-light` is not added): a
+      classic organization's preview stays modern-light in the dark shell.
+    - Known limit: inside a classic wizard object, item-level hover, selected and focus take the content
+      restore's values, not light classic's; object-level rest, hover and selected match light within
+      one step. Far better than BASE; not measured per item.
+  - **A dark-marked dashboard's state chips and states popover** (both shells, by design: the mark
+    decides): five rules in `mini-toolbar.component.scss`, gated `:host-context(.viz-dark)` (`:569`,
+    `:670`, `:730-733`, `:738`, `:743`). The chip glyphs (the drill funnel, Date Comparison, an enlarged
+    chart's exit chip), the leading marker's glyph, the popover's close glyph and its buttons ("Clear
+    all") take the dark mark's ink, `--inet-viz-text-dark`: `#CAC4D0` on `#252428`, 9.05 (before 2.76;
+    the marker 1.98, now 5.52 as painted; the close glyph 2.65-2.76). The popover's buttons get the
+    mark's hover fill (10.24) and an inset 1px ring in `--inet-viz-active-border-dark` with the focus
+    ring (4.23, 3.64 on the hover fill). The red warning chip keeps its colour. Light-marked dashboards
+    don't change.
+  - **The classic home tile** (dark only): the light-classic block is off in the dark shell, so the
+    breadcrumb's home tile (composer, wizard, binding editor) fell back to `:root`'s transparent. Dark
+    classic chrome (`_variables.scss:1085`) declares `--inet-navbar-home-bg-color:
+    var(--inet-primary-color)` (`:1089`): `#ED711C` on `#141316`, 6.15, its white glyph 3.01, as in light
+    classic. Modern organizations don't change.
+  - **The cue-parity check** (lost state cues): `shell-dark-classic-cues.spec.ts` checks that each token
+    the light-classic block declares, whose `:root` fallback is transparent or initial, resolves to a
+    fill in dark classic chrome, or is an allowed loss (four button tokens, Bug #82528). A post-pass over
+    the sweep's inventories pairs each element across the two shells by id and flags a fill, border or
+    underline cue that one shell draws and the other doesn't; an element found in only one shell is
+    listed, not judged. The post-pass lives in PR19a's local sweep tooling (a copy of PR19's), not in
+    this repository. On PR19a's after-measure the tile's 6 flags are gone, and there are 0 new flags on
+    the re-captured surfaces.
 - **Authored and third-party surfaces stay as designed for white:** CKEditor editing areas (email
   messages and annotations) and data source brand logos, which sit on a white circle in both shells.
   CodeMirror uses the Darcula theme in a dark shell, and the portal's Profile dialog asks the server
@@ -313,13 +383,19 @@ The composer (phase 2) is converted, PR8-PR18, by module:
 
 Phase 2: end-of-phase check run on `8e7cb7df81` (swept on `d03d73207e`, re-captured over
 `8e7cb7df81`); 23 failures open (16 in PR19a, 7 owner-pending with the AI vendor), 524 rows at
-1x and 2x. PR19a takes the drag ghost over a dark-marked dashboard, the calendar month title,
-the state chip funnel and popover close glyph, and the classic wizard chart title; the vendor
-takes the AI Assistant chat body (the app's own panel frame and title strip are dark). PR19a changes
-this line when they close. PR19 fixed the classic viewer toolbar and the classic wizard mini-toolbar
-in the dark shell; classic mini-toolbars in dashboard content keep their light look. The fixed
-surfaces were re-captured at PR19's head. The error page card is PR20's, listed
-and not counted. The feature is still behind `portal.shellDark` and isn't released until PR20-PR22.
+1x and 2x. PR19a closed its 16: it fixed the state chip funnel and popover close glyph (4 distinct,
+86 rows) and the classic wizard chart title (1 distinct, 2 rows), accepted the drag ghost over a
+dark-marked dashboard (2 distinct, 4 rows), and left the calendar month title (9 distinct, 392 rows)
+owner-pending (see "PR19a's fixes" above and the list below). After PR19a, 18 are left, 436 rows (by
+hand), and none is PR19a's: the calendar month title (owner-pending, Draft 1), the AI Assistant chat
+body (7 distinct, 40 rows, with the vendor; the app's own panel frame and title strip are dark) and
+the accepted drag ghost. PR19a's count re-ran PR19's sweep at its head over the surfaces it changed
+and merged the result over PR19's r7 data. PR19's judge reproduces 579 rows / 32 distinct on the r7
+data alone and counts 499 / 34 after, which includes the wizard paper's 20 rows / 6 distinct, not
+counted. PR19 fixed the classic viewer toolbar and the classic wizard mini-toolbar in the dark shell;
+classic mini-toolbars in dashboard content keep their light look. The fixed surfaces were
+re-captured at PR19's head. The error page card is PR20's, listed and not counted. The feature
+is still behind `portal.shellDark` and isn't released until PR20-PR22.
 
 - Parity: the viewer renders the same in both shells.
 - Pass exceptions: decision 4 (#81984's grey text on a selected row, 3.91, accepted: decision 4;
@@ -329,6 +405,9 @@ and not counted. The feature is still behind `portal.shellDark` and isn't releas
   the re-capture's targets still unreached, named in PR19's body; transient frames the sweep doesn't
   keep. For ordinary control edges and fills, the edge-and-fill check is dropped: a full 1.4.11 audit
   is separate accessibility work (Redmine #84348). Accepted values stay on the PR bodies' evidence.
+  PR19a's unreached targets, by their sweep names: `ws-discs`, `layout-arrange-menu`, the combo lists
+  (2), the date pickers (2), the value-type menus (2), `wiz-table-field-menu`, the
+  `ai-assistant-icon` and enabled `redo-icon` glyphs, and the blank canvas strip frames.
 - Fixed by PR19b (Shell-wide b; before is the old dark value, see "Control edges" above): the input
   borders and the borders of buttons attached to a field (1.65 on the dialog, now 3.64), the inline
   Calculation input borders (2.09, now 3.30), the shelf-tile swatch ring (1.65, now 3.64) and the
@@ -336,12 +415,21 @@ and not counted. The feature is still behind `portal.shellDark` and isn't releas
 - Record correction: PR13's dark shelf-tile hover border was accepted at 1.65, against a surface the
   tile doesn't sit on. The real value is 1.50 (`#49454F` on `#2D2B30`), accepted: decorative or
   mirroring light's weight (classic tile hover border). PR19b doesn't change it.
-- Owner-pending: the server's default calendar title colour (a Draft 1 row).
+- Accepted by PR19a: the drag ghost over a dark-marked dashboard, "accepted: the drag ghost is a
+  transient, pointer-following preview whose label meets 4.5:1 (4.61 over white); its edge identifies
+  no control or state, and the drop target's outline carries the placement feedback".
+- Owner-pending: the server's default calendar title colour (a Draft 1 row), the calendar month title
+  above: "accepted: product default saved with each dashboard; fixed at the source (Draft 1),
+  owner-pending". Also in Draft 1, owner-pending: a dark-marked dashboard keeps the default black text
+  and icons (the calendar arrows 1.57, calc table cells 1.53-1.58).
+- Known limit: The viewer's Format panel renders as dashboard content in the dark shell (light panel);
+  not in this feature, see feature request #84347.
 - Follow-ups: each PR's Known limits in its body, and the light-only rows of Draft 1 (unfiled).
 - Still owed: PR20, the light error, signup and restricted pages and the stale cookie; PR21, the
   Preferences Appearance; PR22, the EM control, the lock, the release note and the before-release
   check.
-- Build order: PR19b, then PR19a. The letters are names, not sequence.
+- Build order: PR19b, then PR19a. The letters are names, not sequence. PR19a is the last PR of
+  phase 2.
 
 **PR7 palette** (Feature #80673; decisions and reasoning in
 [2026-11-20-shell-palette-pr7-decisions.md](2026-11-20-shell-palette-pr7-decisions.md)):
@@ -372,9 +460,9 @@ Build order:
    binding, format panels, the VS wizard, and the worksheet editor. Many dialogs and widgets are
    shared with the portal, so phase 1 converts part of the composer too.
 
-Until phase 2's open failures close (PR19a, the AI vendor), a few composer surfaces may still
-look wrong or light next to a dark portal (see Status). That is expected for testers and is not a
-release state.
+Until phase 2's open failures close (the AI vendor, the owner-pending Draft 1 rows), a few composer
+surfaces may still look wrong or light next to a dark portal (see Status). That is expected for
+testers and is not a release state.
 
 ## Deferred
 
