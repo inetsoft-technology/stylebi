@@ -17,12 +17,17 @@
 -->
 <div>
   <button class="form-control dropdown-toggle style-select-height"
+    [class.no-caret]="vizShell" [class.border-style-trigger]="vizShell"
     [fixedDropdown]="dropdownMenu" [style.white-space]="'nowrap'" data-test="border-style-dropdown">
     @if (!cssClass) {
       <span class="line-label">{{styleLabel}}</span>
     }
     @if (cssClass) {
       <div [class]="'line-display ' + cssClass"></div>
+    }
+    @if (vizShell) {
+      <i class="border-style-trigger__icon dropdown-caret chevron-down-icon icon-color-default"
+         aria-hidden="true"></i>
     }
   </button>
 </div>

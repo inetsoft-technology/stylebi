@@ -54,3 +54,51 @@ li.line-style-menu {
    display: inline-block;
    text-align: left;
 }
+// Modern visualization only: the border style trigger and its color swatch are one row of
+// matching controls, the trigger drawn like the other selects (token height, edge, chevron).
+:host-context(.viz-shell) {
+   .input-group:has(> style-border-pane) {
+      flex-wrap: nowrap;
+      align-items: center;
+      gap: var(--inet-space-4);
+
+      > style-border-pane {
+         flex: 1 1 auto;
+         min-width: 0;
+      }
+   }
+
+   // the swatch stands alone beside the trigger, so it gets full corners and the shared edge
+   .input-group:has(> style-border-pane) > color-dropdown ::ng-deep .color-picker > span.input-group-btn > button {
+      border-radius: var(--inet-radius-md);
+      margin: 0;
+   }
+
+   .border-style-trigger {
+      position: relative;
+      width: 100%;
+      height: var(--inet-control-height-md) !important;
+      display: flex;
+      align-items: center;
+      padding-right: 2rem;
+      border-color: var(--inet-input-border-color);
+      border-radius: var(--inet-radius-md);
+      background-color: var(--inet-input-bg-color);
+      color: var(--inet-input-text-color);
+
+      &:focus,
+      &:focus-visible {
+         border-color: var(--inet-primary-color);
+         box-shadow: var(--inet-focus-ring);
+         outline: var(--inet-focus-ring-outline);
+      }
+
+      .dropdown-caret {
+         position: absolute;
+         right: 10px;
+         top: 50%;
+         transform: translateY(-50%);
+         pointer-events: none;
+      }
+   }
+}
