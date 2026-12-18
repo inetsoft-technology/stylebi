@@ -352,6 +352,25 @@ public abstract class LegendItem extends BoundedContainer {
    }
 
    /**
+    * Paint the symbol at the specified location, as a key swatch scaled about (x, y).
+    * @param x is the symbol position x.
+    * @param y is the symbol position y.
+    * @param scale the swatch size over the symbol size.
+    */
+   public void paintKeySymbol(Graphics2D g, double x, double y, double scale) {
+      Graphics2D g2 = (Graphics2D) g.create();
+
+      try {
+         g2.translate(x, y);
+         g2.scale(scale, scale);
+         paintKeySymbol(g2, 0, 0);
+      }
+      finally {
+         g2.dispose();
+      }
+   }
+
+   /**
     * Get the width the symbol takes, the line width for a line frame.
     */
    public double getKeySymbolWidth() {

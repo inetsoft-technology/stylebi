@@ -53,7 +53,7 @@ class RichTitleKeyLayoutTest {
          }
 
          @Override
-         public String svg() {
+         public String svg(int height) {
             return "<svg/>";
          }
       };

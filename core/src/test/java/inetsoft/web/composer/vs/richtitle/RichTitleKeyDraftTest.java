@@ -136,16 +136,35 @@ class RichTitleKeyDraftTest {
       legends.forEach(l -> l.setVisible(true));
       RichTitle key = titleWith(new KeyRun("r1"));
       RichTitle plain = titleWith(new TextRun("r1", "East"));
+      KeyEntries entries = keyEntries("East", "West");
 
-      assertTrue(RichTitleDialogService.isLegendOffer(chart, key, null, List.of()),
+      assertTrue(RichTitleDialogService.isLegendOffer(chart, key, null, List.of(), entries),
                  "the key shows the colour legend's entries");
-      assertFalse(RichTitleDialogService.isLegendOffer(chart, plain, null, List.of()),
+      assertFalse(RichTitleDialogService.isLegendOffer(chart, plain, null, List.of(), entries),
                   "premise: nothing else names a series");
 
       legends.forEach(l -> l.setVisible(false));
 
-      assertFalse(RichTitleDialogService.isLegendOffer(chart, key, null, List.of()),
+      assertFalse(RichTitleDialogService.isLegendOffer(chart, key, null, List.of(), entries),
                   "the colour legend is hidden");
+   }
+
+   @Test
+   void aKeyWithNoEntriesGetsNoLegendOffer() {
+      ChartVSAssemblyInfo chart = new ChartVSAssemblyInfo();
+      chart.setVSChartInfo(new VSChartInfo());
+      colorLegends(chart).forEach(l -> l.setVisible(true));
+      RichTitle key = titleWith(new KeyRun("r1"));
+
+      assertTrue(RichTitleDialogService.isLegendOffer(chart, key, null, List.of(),
+                                                      keyEntries("East")),
+                 "premise: offered with an entry");
+      assertFalse(RichTitleDialogService.isLegendOffer(chart, key, null, List.of(),
+                                                       keyEntries()),
+                  "a chart with no colour field has no entries");
+      assertFalse(RichTitleDialogService.isLegendOffer(chart, key, null, List.of(),
+                                                       KeyEntries.NONE),
+                  "no entries read");
    }
 
    @Test
@@ -174,6 +193,32 @@ class RichTitleKeyDraftTest {
       title.getCells().add(bottom);
       title.setRunIdMark(1);
       return title;
+   }
+
+   // key entries with the labels and no swatches
+   private static KeyEntries keyEntries(String... labels) {
+      List<KeyEntry> entries = new ArrayList<>();
+
+      for(String label : labels) {
+         entries.add(new KeyEntry(label, null));
+      }
+
+      return new KeyEntries() {
+         @Override
+         public List<KeyEntry> entries() {
+            return entries;
+         }
+
+         @Override
+         public int total() {
+            return entries.size();
+         }
+
+         @Override
+         public int entryGap() {
+            return 0;
+         }
+      };
    }
 
    private static RichTitleDraft draftOf(RichTitleDraft.Run run) {

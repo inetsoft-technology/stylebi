@@ -149,18 +149,18 @@ class ResolvedRunJsonTest {
          }
 
          @Override
-         public String svg() {
-            return "<svg/>";
+         public String svg(int height) {
+            return "<svg height=\"" + height + "\"/>";
          }
       };
-      ResolvedKeyEntry entry = new ResolvedKeyEntry("Net", 13, 0, 3, 9, 9, swatch);
+      ResolvedKeyEntry entry = new ResolvedKeyEntry("Net", 13, 0, 3, 18, 9, swatch);
       JsonNode json = mapper.valueToTree(
          ResolvedRun.key(F10, Color.BLACK, 4, 0, 60, 14, 10, java.util.List.of(entry),
                          "+2 more", 40));
       assertEquals("key", json.get("kind").asText());
       JsonNode e = json.get("entries").get(0);
       assertEquals("Net", e.get("label").asText());
-      assertEquals("<svg/>", e.get("swatch").asText());
+      assertEquals("<svg height=\"9\"/>", e.get("swatch").asText(), "made at the swatch height");
       assertEquals(13, e.get("textX").asInt());
       assertFalse(e.has("keySwatch"));
       assertEquals("+2 more", json.get("more").asText());
@@ -196,7 +196,7 @@ class ResolvedRunJsonTest {
          }
 
          @Override
-         public String svg() {
+         public String svg(int height) {
             return "<svg/>";
          }
       };

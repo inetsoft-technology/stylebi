@@ -34,7 +34,8 @@ public interface KeySwatch {
    void paint(Graphics2D g, int x, int y, int height);
 
    /**
-    * @return the swatch as an SVG document with a viewBox, or null when none could be made.
+    * @return the swatch drawn height pixels tall, as an SVG document width(height) by height
+    *         pixels with a matching viewBox, or null when none could be made.
     */
-   String svg();
+   String svg(int height);
 }

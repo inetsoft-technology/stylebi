@@ -254,7 +254,7 @@ public class RichTitleDialogService {
       boolean legendShown = isColorLegendShown(info);
       model.setSeries(seriesModels(table, entries));
       model.setColorLegendShown(legendShown);
-      model.setLegendOffer(legendShown && isLegendOffer(info, rich, table, entries));
+      model.setLegendOffer(legendShown && isLegendOffer(info, rich, table, entries, keys));
       model.setKeyEmpty(keyEmpty);
       // the field's placeholder, so without the author's own sentence
       RichTitle generated = rich.clone();
@@ -437,12 +437,14 @@ public class RichTitleDialogService {
    }
 
    /**
-    * @return true if a colour legend shows and the title has a key, or if some series is in a
-    *         shown colour legend and a shown text run names each such series; a symbol or a
-    *         badge names none.
+    * @param keys the key's entries, read from the plot.
+    * @return true if a colour legend shows and the title has a key with entries, or if some
+    *         series is in a shown colour legend and a shown text run names each such series; a
+    *         symbol or a badge names none.
     */
    static boolean isLegendOffer(ChartVSAssemblyInfo info, RichTitle rich,
-                                ChartSeriesTable table, List<ChartSeriesTable.Entry> entries)
+                                ChartSeriesTable table, List<ChartSeriesTable.Entry> entries,
+                                KeyEntries keys)
    {
       VSChartInfo cinfo = info.getVSChartInfo();
       LegendsDescriptor legends = getLegends(info);
@@ -451,7 +453,8 @@ public class RichTitleDialogService {
          return false;
       }
 
-      if(rich.hasKey() && isColorLegendShown(info)) {
+      // a key with no entries names no colour
+      if(rich.hasKey() && !keys.entries().isEmpty() && isColorLegendShown(info)) {
          return true;
       }
 

@@ -37,7 +37,7 @@ public final class ResolvedKeyEntry implements Serializable {
       this.swatchWidth = swatchWidth;
       this.swatchHeight = swatchHeight;
       this.swatch = swatch;
-      this.svg = swatch == null ? null : swatch.svg();
+      this.svg = swatch == null ? null : swatch.svg(swatchHeight);
    }
 
    public String getLabel() {

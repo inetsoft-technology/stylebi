@@ -252,6 +252,145 @@ class ChartKeyTableTest {
       assertNotEquals(0, image.getRGB(8, 8) >>> 24, "the image is painted");
    }
 
+   @Test
+   void aLineSwatchKeepsTheLegendsLineWidthAndDashes() {
+      EGraph graph = mergedLine();
+      LineFrame frame = (LineFrame) graph.getKeyFrames()[0];
+      List<LegendItem> items = Legend.createLegend(frame, graph).getRowItems();
+      List<KeyEntry> entries = ChartKeyTable.of(graph, 12).entries();
+      assertEquals(rowLabels(graph, frame), entries.stream().map(KeyEntry::label).toList(),
+                   "premise: the key reads the legend's items");
+
+      for(int i = 0; i < items.size(); i++) {
+         LegendItem item = items.get(i);
+         String label = item.getLabel();
+         assertEquals(12, item.getKeySymbolSize(), "premise: the legend's symbol size");
+         KeySwatch swatch = entries.get(i).swatch();
+         assertEquals(20, swatch.width(8), label);
+         BufferedImage legend = new BufferedImage(40, 20, BufferedImage.TYPE_INT_ARGB);
+         Graphics2D lg = legend.createGraphics();
+         item.paintKeySymbol(lg, 2, 2);
+         lg.dispose();
+         BufferedImage key = new BufferedImage(40, 20, BufferedImage.TYPE_INT_ARGB);
+         Graphics2D kg = key.createGraphics();
+         paint(swatch, kg, 2, 2, 8);
+         kg.dispose();
+         double lineWidth = frame.getLine(item.getValue()).getLineWidth();
+
+         assertEquals(lineWidth, thickness(legend), 0.05, "premise: the legend's line, " + label);
+         assertEquals(thickness(legend), thickness(key), 0.05, "line width, " + label);
+         List<Integer> keyRuns = runs(key);
+         int whole = keyRuns.size() - 1;
+         assertTrue(i == 0 || whole >= 4, "premise: a dashed line, " + label + ": " + keyRuns);
+         assertTrue(whole < runs(legend).size(), label + ": " + keyRuns + " " + runs(legend));
+         assertEquals(runs(legend).subList(0, whole), keyRuns.subList(0, whole),
+                      "dashes, " + label);
+         assertEquals(2, firstColumn(key), label);
+         assertTrue(firstColumn(key) + keyRuns.stream().mapToInt(n -> n).sum() <= 2 + 20,
+                    "inside its box, " + label + ": " + keyRuns);
+      }
+
+      assertEquals(List.of(20), runs(swatchImage(entries.get(0).swatch(), 8)),
+                   "a solid line is as long as the swatch");
+   }
+
+   @Test
+   void aColourSwatchScalesWithItsHeight() {
+      KeySwatch swatch = ChartKeyTable.of(bar(true), 12).entries().get(0).swatch();
+
+      for(int height : new int[] { 8, 12, 24 }) {
+         BufferedImage image = swatchImage(swatch, height);
+         int rows = 0;
+
+         for(int y = 0; y < image.getHeight(); y++) {
+            rows += paintedWidth(image, y) > 0 ? 1 : 0;
+         }
+
+         assertEquals(height, swatch.width(height));
+         assertEquals(height, rows, "height " + height);
+         assertEquals(height, paintedWidth(image, 2 + height / 2), "height " + height);
+      }
+   }
+
+   // a line chart coloured and line-styled by Region
+   private static EGraph mergedLine() {
+      EGraph graph = chart(GraphTypes.CHART_LINE, ROWS, info -> {
+         info.setColorField(color("Region"));
+         info.setShapeField(aesthetic("Region", new CategoricalLineFrameWrapper()));
+      }, desc -> { });
+      assertInstanceOf(LineFrame.class, graph.getKeyFrames()[0], "premise: the merged line legend");
+      return graph;
+   }
+
+   // the swatch painted at (2, 2)
+   private static BufferedImage swatchImage(KeySwatch swatch, int height) {
+      BufferedImage image = new BufferedImage(height * 3 + 4, height + 4,
+                                              BufferedImage.TYPE_INT_ARGB);
+      Graphics2D g = image.createGraphics();
+      paint(swatch, g, 2, 2, height);
+      g.dispose();
+      return image;
+   }
+
+   // the coverage of a column, in pixels
+   private static double coverage(BufferedImage image, int x) {
+      double sum = 0;
+
+      for(int y = 0; y < image.getHeight(); y++) {
+         sum += (image.getRGB(x, y) >>> 24) / 255.0;
+      }
+
+      return sum;
+   }
+
+   // the thickest column of a horizontal line, in pixels
+   private static double thickness(BufferedImage image) {
+      double max = 0;
+
+      for(int x = 0; x < image.getWidth(); x++) {
+         max = Math.max(max, coverage(image, x));
+      }
+
+      return max;
+   }
+
+   private static int firstColumn(BufferedImage image) {
+      for(int x = 0; x < image.getWidth(); x++) {
+         if(coverage(image, x) > 0.5) {
+            return x;
+         }
+      }
+
+      return -1;
+   }
+
+   // the lengths of a horizontal line's dashes and gaps, from its first dash to its last
+   private static List<Integer> runs(BufferedImage image) {
+      List<Integer> runs = new ArrayList<>();
+      int start = firstColumn(image);
+      int end = start;
+
+      for(int x = start; x >= 0 && x < image.getWidth(); x++) {
+         end = coverage(image, x) > 0.5 ? x : end;
+      }
+
+      Boolean on = null;
+
+      for(int x = start; x >= 0 && x <= end; x++) {
+         boolean painted = coverage(image, x) > 0.5;
+
+         if(on == null || painted != on) {
+            runs.add(1);
+            on = painted;
+         }
+         else {
+            runs.set(runs.size() - 1, runs.get(runs.size() - 1) + 1);
+         }
+      }
+
+      return runs;
+   }
+
    // painting a shape asks SVGSupport whether the graphics is SVG
    private static void paint(KeySwatch swatch, Graphics2D g, int x, int y, int height) {
       SVGSupport saved = SVGSupport._CACHE[0];

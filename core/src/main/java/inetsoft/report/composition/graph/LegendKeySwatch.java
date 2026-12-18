@@ -33,7 +33,9 @@ import javax.xml.transform.stream.StreamResult;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.io.StringWriter;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * A key swatch that paints a legend item's symbol.
@@ -43,7 +45,12 @@ final class LegendKeySwatch implements KeySwatch {
       this.item = item;
       this.symbolWidth = item.getKeySymbolWidth();
       this.symbolSize = item.getKeySymbolSize();
-      this.svg = createSvg();
+      // the legend's own size, also the equality key
+      this.svg = createSvg(symbolSize);
+
+      if(svg != null) {
+         svgs.put(symbolSize, svg);
+      }
    }
 
    @Override
@@ -56,11 +63,10 @@ final class LegendKeySwatch implements KeySwatch {
       Graphics2D g2 = (Graphics2D) g.create();
 
       try {
-         double scale = height / (double) symbolSize;
          // the legend paints y-up
          g2.translate(x, y + height);
-         g2.scale(scale, -scale);
-         item.paintKeySymbol(g2, 0, 0);
+         g2.scale(1, -1);
+         item.paintKeySymbol(g2, 0, 0, height / (double) symbolSize);
       }
       finally {
          g2.dispose();
@@ -68,8 +74,9 @@ final class LegendKeySwatch implements KeySwatch {
    }
 
    @Override
-   public String svg() {
-      return svg;
+   public String svg(int height) {
+      // without SVG support no height gives one
+      return svg == null ? null : svgs.computeIfAbsent(height, this::createSvg);
    }
 
    @Override
@@ -88,19 +95,20 @@ final class LegendKeySwatch implements KeySwatch {
       return Objects.hash(symbolWidth, symbolSize, svg);
    }
 
-   // the symbol painted once as an SVG document, or null without SVG support
-   private String createSvg() {
+   // the symbol painted height pixels tall as an SVG document, or null without SVG support
+   private String createSvg(int height) {
       try {
          SVGSupport support = SVGSupport.getInstance();
          Graphics2D g = support.createSVGGraphics();
 
          try {
-            support.setCanvasSize(g, new Dimension((int) Math.ceil(symbolWidth), symbolSize));
-            g.translate(0, symbolSize);
+            int width = width(height);
+            support.setCanvasSize(g, new Dimension(width, height));
+            g.translate(0, height);
             g.scale(1, -1);
-            item.paintKeySymbol(g, 0, 0);
+            item.paintKeySymbol(g, 0, 0, height / (double) symbolSize);
             Element root = support.getSVGRootElement(g);
-            root.setAttributeNS(null, "viewBox", "0 0 " + number(symbolWidth) + " " + symbolSize);
+            root.setAttributeNS(null, "viewBox", "0 0 " + width + " " + height);
             return write(root);
          }
          finally {
@@ -142,14 +150,12 @@ final class LegendKeySwatch implements KeySwatch {
       return factory;
    }
 
-   private static String number(double value) {
-      return value == Math.rint(value) ? Long.toString(Math.round(value)) : Double.toString(value);
-   }
-
    private final LegendItem item;
    private final double symbolWidth;
    private final int symbolSize;
    private final String svg;
+   // the SVG at each height asked for
+   private final Map<Integer, String> svgs = new ConcurrentHashMap<>();
    private static final Logger LOG = LoggerFactory.getLogger(LegendKeySwatch.class);
    // one per thread, as a factory is not guaranteed thread-safe
    private static final ThreadLocal<TransformerFactory> FACTORY =

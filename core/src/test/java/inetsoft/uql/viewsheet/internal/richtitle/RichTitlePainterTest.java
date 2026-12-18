@@ -242,7 +242,7 @@ class RichTitlePainterTest {
       }
 
       @Override
-      public String svg() {
+      public String svg(int height) {
          return "<svg/>";
       }
 

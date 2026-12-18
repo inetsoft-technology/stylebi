@@ -54,7 +54,7 @@ class RichTitleResolverKeyTest {
       }
 
       @Override
-      public String svg() {
+      public String svg(int height) {
          return null;
       }
    }

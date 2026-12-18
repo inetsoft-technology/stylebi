@@ -829,24 +829,24 @@ class RichTitleDialogServiceTest {
          entries.add(new ChartSeriesTable.Entry(key, key.getValue(), Color.RED, true));
       }
 
-      assertTrue(RichTitleDialogService.isLegendOffer(chart, naming(totalWest, totalEast), null, entries),
+      assertTrue(offerWithoutKey(chart, naming(totalWest, totalEast), null, entries),
                  "every series of the shown legend is named");
-      assertFalse(RichTitleDialogService.isLegendOffer(chart, naming(totalWest), null, entries),
+      assertFalse(offerWithoutKey(chart, naming(totalWest), null, entries),
                   "a series of the shown legend is not named");
-      assertFalse(RichTitleDialogService.isLegendOffer(chart, naming(paidWest, paidEast), null, entries),
+      assertFalse(offerWithoutKey(chart, naming(paidWest, paidEast), null, entries),
                   "only the hidden legend's series are named");
 
       paidLegend.setVisible(true);
 
-      assertFalse(RichTitleDialogService.isLegendOffer(chart, naming(totalWest, totalEast), null, entries),
+      assertFalse(offerWithoutKey(chart, naming(totalWest, totalEast), null, entries),
                   "both legends shown");
-      assertTrue(RichTitleDialogService.isLegendOffer(
+      assertTrue(offerWithoutKey(
          chart, naming(totalWest, totalEast, paidWest, paidEast), null, entries));
 
       totalLegend.setVisible(false);
       paidLegend.setVisible(false);
 
-      assertFalse(RichTitleDialogService.isLegendOffer(
+      assertFalse(offerWithoutKey(
          chart, naming(totalWest, totalEast, paidWest, paidEast), null, entries), "no legend shown");
    }
 
@@ -868,13 +868,13 @@ class RichTitleDialogServiceTest {
       List<LegendDescriptor> chartLegends = colorLegends(chart);
       chartLegends.forEach(l -> l.setVisible(true));
 
-      assertFalse(RichTitleDialogService.isLegendOffer(chart, naming(totalWest), null, entries),
+      assertFalse(offerWithoutKey(chart, naming(totalWest), null, entries),
                   "the chart's colour legend shows the unnamed series");
-      assertTrue(RichTitleDialogService.isLegendOffer(chart, naming(totalWest, gone), null, entries));
+      assertTrue(offerWithoutKey(chart, naming(totalWest, gone), null, entries));
 
       chartLegends.forEach(l -> l.setVisible(false));
 
-      assertTrue(RichTitleDialogService.isLegendOffer(chart, naming(totalWest), null, entries),
+      assertTrue(offerWithoutKey(chart, naming(totalWest), null, entries),
                  "the chart's colour legend is hidden");
    }
 
@@ -912,11 +912,11 @@ class RichTitleDialogServiceTest {
       assertEquals(design, series.get(0).getAggregate());
       assertEquals(RunColor.fixed(Color.RED).toAttribute(), series.get(0).getColor());
       assertEquals(SeriesKey.value(design, field, "East").toAttribute(), series.get(1).getKey());
-      assertTrue(RichTitleDialogService.isLegendOffer(
+      assertTrue(offerWithoutKey(
          chart, naming(SeriesKey.value(design, field, "West"),
                        SeriesKey.value(design, field, "East")), table, entries),
          "words bound to the design names match the entries");
-      assertFalse(RichTitleDialogService.isLegendOffer(
+      assertFalse(offerWithoutKey(
          chart, naming(SeriesKey.value(design, field, "West")), table, entries));
    }
 
@@ -1080,6 +1080,8 @@ class RichTitleDialogServiceTest {
 
       verify(box).getVGraphPair(eq(CHART), anyBoolean(), any());
       assertTrue(model.isKeyEmpty());
+      assertTrue(model.isColorLegendShown(), "premise: the descriptor shows a colour legend");
+      assertFalse(model.isLegendOffer(), "a key with no entries names no colour");
    }
 
    @Test
@@ -1182,6 +1184,14 @@ class RichTitleDialogServiceTest {
 
       title.getCells().add(cell);
       return title;
+   }
+
+   // the offer for a title without a key
+   private static boolean offerWithoutKey(ChartVSAssemblyInfo chart, RichTitle rich,
+                                          ChartSeriesTable table,
+                                          List<ChartSeriesTable.Entry> entries)
+   {
+      return RichTitleDialogService.isLegendOffer(chart, rich, table, entries, KeyEntries.NONE);
    }
 
    private RichTitlePreviewModel preview(RichTitleDraft draft) throws Exception {

@@ -24,6 +24,7 @@ import inetsoft.graph.data.DefaultDataSet;
 import inetsoft.graph.element.GraphElement;
 import inetsoft.graph.element.IntervalElement;
 import inetsoft.graph.element.LineElement;
+import inetsoft.graph.guide.legend.Legend;
 import inetsoft.graph.scale.CategoricalScale;
 import inetsoft.graph.scale.LinearScale;
 import inetsoft.report.composition.graph.ChartKeyTable;
@@ -38,6 +39,8 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 import org.w3c.dom.*;
 
 import javax.xml.parsers.DocumentBuilderFactory;
+import java.awt.Image;
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -56,7 +59,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class LegendKeySwatchSvgTest {
    @Test
    void aColorSwatchIsOneFilledSquare() throws Exception {
-      String svg = firstSwatch(graph(new IntervalElement(), false));
+      String svg = firstSwatch(graph(new IntervalElement(), false), 12);
 
       assertNotNull(svg);
       assertTrue(svg.contains("viewBox=\"0 0 12 12\""), svg);
@@ -70,14 +73,44 @@ class LegendKeySwatchSvgTest {
    }
 
    @Test
-   void aLineSwatchKeepsTheLineRatio() throws Exception {
-      String svg = firstSwatch(graph(new LineElement(), true));
+   void aColorSwatchIsMadeAtItsHeight() throws Exception {
+      String svg = firstSwatch(graph(new IntervalElement(), false), 8);
 
       assertNotNull(svg);
-      assertTrue(svg.contains("viewBox=\"0 0 30 12\""), svg);
+      Element root = parse(svg);
+      assertEquals("8", root.getAttribute("width"), svg);
+      assertEquals("8", root.getAttribute("height"), svg);
+      assertEquals("0 0 8 8", root.getAttribute("viewBox"), svg);
+      BufferedImage image = render(svg);
+      assertEquals(8, coverage(image, 4), 0.05, "the square fills its height: " + svg);
+   }
+
+   @Test
+   void aLineSwatchKeepsTheLineRatio() throws Exception {
+      String svg = firstSwatch(graph(new LineElement(), true), 8);
+
+      assertNotNull(svg);
       Element root = parse(svg);
       assertEquals("svg", root.getLocalName(), svg);
       assertEquals(SVG_NS, root.getNamespaceURI(), svg);
+      assertEquals("20", root.getAttribute("width"), svg);
+      assertEquals("8", root.getAttribute("height"), svg);
+      assertEquals("0 0 20 8", root.getAttribute("viewBox"), svg);
+   }
+
+   @Test
+   void aLineSwatchKeepsTheLegendsLineWidth() throws Exception {
+      EGraph graph = graph(new LineElement(), true);
+      LineFrame frame = (LineFrame) graph.getKeyFrames()[0];
+      Object first = Legend.createLegend(frame, graph).getRowItems().get(0).getValue();
+      double lineWidth = frame.getLine(first).getLineWidth();
+      String svg = firstSwatch(graph, 8);
+
+      assertNotNull(svg);
+      BufferedImage image = render(svg);
+      assertEquals(20, image.getWidth(), svg);
+      assertEquals(8, image.getHeight(), svg);
+      assertEquals(lineWidth, coverage(image, 10), 0.05, "line width: " + svg);
    }
 
    @Test
@@ -89,8 +122,26 @@ class LegendKeySwatchSvgTest {
       assertNotEquals(ChartKeyTable.of(graph, 12), ChartKeyTable.of(graph, 14));
    }
 
-   private static String firstSwatch(EGraph graph) {
-      return ChartKeyTable.of(graph, 12).entries().get(0).swatch().svg();
+   private static String firstSwatch(EGraph graph, int height) {
+      return ChartKeyTable.of(graph, 12).entries().get(0).swatch().svg(height);
+   }
+
+   // the SVG drawn at its own size
+   private static BufferedImage render(String svg) throws Exception {
+      Image image = SVGSupport.getInstance().getSVGImage(
+         new ByteArrayInputStream(svg.getBytes(StandardCharsets.UTF_8)), 0, 0, 0, 0);
+      return assertInstanceOf(BufferedImage.class, image);
+   }
+
+   // the coverage of a column, in pixels
+   private static double coverage(BufferedImage image, int x) {
+      double sum = 0;
+
+      for(int y = 0; y < image.getHeight(); y++) {
+         sum += (image.getRGB(x, y) >>> 24) / 255.0;
+      }
+
+      return sum;
    }
 
    private static Element parse(String svg) throws Exception {

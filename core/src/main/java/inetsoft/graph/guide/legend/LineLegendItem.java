@@ -46,11 +46,26 @@ public class LineLegendItem extends LegendItem {
     */
    @Override
    protected void paintSymbol(Graphics2D g, double x, double y) {
+      paintLine(g, x, y + getSymbolSize() / 2.0, LINESYMBOL_WIDTH);
+   }
+
+   /**
+    * Paint the line scaled in length only, so its width and dashes stay the legend's.
+    * @param x is the symbol position x.
+    * @param y is the symbol position y.
+    * @param scale the swatch size over the symbol size.
+    */
+   @Override
+   public void paintKeySymbol(Graphics2D g, double x, double y, double scale) {
+      paintLine(g, x, y + getSymbolSize() * scale / 2, LINESYMBOL_WIDTH * scale);
+   }
+
+   // the line from (x, y), length long
+   private void paintLine(Graphics2D g, double x, double y, double length) {
       LineFrame frame = (LineFrame) getVisualFrame();
       GLine gline = frame.getLine(getValue());
-      int symbolSz = getSymbolSize();
-      Point2D start = new Point2D.Double(x, y + symbolSz / 2.0);
-      Point2D end = new Point2D.Double(x + LINESYMBOL_WIDTH, y + symbolSz / 2.0);
+      Point2D start = new Point2D.Double(x, y);
+      Point2D end = new Point2D.Double(x + length, y);
       double size = gline.getLineWidth();
       Shape shape = gline.getShape(start, end, size, size, gline, gline);
       Color lineColor = getSymbolColor();
