@@ -430,8 +430,10 @@ class ChartKeyTableTest {
       EGraph plainLine = mergedLine(VizMark.MODERN_LIGHT, false);
       EGraph dotLine = mergedLine(VizMark.MODERN_LIGHT, true);
       assertEquals(30, firstSwatch(dotLine).width(12));
-      assertEquals(profile(swatchImage(firstSwatch(plainLine), 8), 8)[2],
-                   profile(swatchImage(firstSwatch(dotLine), 8), 8)[2]);
+      BufferedImage plainMask = swatchImage(firstSwatch(plainLine), 8);
+      BufferedImage dotMask = swatchImage(firstSwatch(dotLine), 8);
+      assertArrayEquals(plainMask.getRGB(0, 0, plainMask.getWidth(), plainMask.getHeight(), null, 0, plainMask.getWidth()),
+                        dotMask.getRGB(0, 0, dotMask.getWidth(), dotMask.getHeight(), null, 0, dotMask.getWidth()));
 
       EGraph plainShape = mergedShape(VizMark.MODERN_LIGHT, false);
       EGraph dotShape = mergedShape(VizMark.MODERN_LIGHT, true);
