@@ -94,11 +94,35 @@ public class BindingRootProxy implements ProxyObject {
       dynamicLookup = true;
 
       try {
+         // a name that already has a value (a member of the scope chain or of the executing
+         // scope, or a global the declaring script defined) is the function's own: the
+         // calling script's var must not shadow it. The var of the calling script only fills
+         // in for the hoisted placeholder (a global that is still undefined).
+         if(inChain(name) || hasValuedGlobal(name)) {
+            return null;
+         }
+
+         ScriptScope exec = execScopeSupplier.get();
+
+         if(exec != null && exec.hasMember(name)) {
+            return null;
+         }
+
          return locals.view() instanceof Value store && store.hasMember(name) ? store : null;
       }
       finally {
          dynamicLookup = false;
       }
+   }
+
+   /** Whether the JS global {@code name} exists and is not undefined (or null). */
+   private boolean hasValuedGlobal(String name) {
+      if(context == null) {
+         return false;
+      }
+
+      Value bindings = context.getBindings("js");
+      return bindings.hasMember(name) && !bindings.getMember(name).isNull();
    }
 
    public boolean dynamicHas(String name) {

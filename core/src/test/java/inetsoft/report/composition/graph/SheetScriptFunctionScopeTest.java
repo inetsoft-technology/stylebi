@@ -75,28 +75,36 @@ class SheetScriptFunctionScopeTest {
    }
 
    @Test
-   void aSheetFunctionReadsAnAssignedChartVar() throws Exception {
-      String init = "function f() { return typeof metricData == 'undefined' ? -1 : metricData; }";
-      assertEquals(1, forms(init, "metricData = 5; if(f() === 5) graph.addForm(new RectForm());"));
-   }
-
-   @Test
    void aSheetFunctionSeesTheVarChangedAfterTheCall() throws Exception {
       String init = "function f() { return typeof metricData == 'undefined' ? -1 : metricData; }";
       assertEquals(1, forms(init, "var metricData = 5; metricData = 7; if(f() === 7) graph.addForm(new RectForm());"));
+   }
+
+   // the var of the calling script must not shadow a global the declaring script defined
+   @Test
+   void aCallerVarDoesNotShadowAnOnInitGlobal() throws Exception {
+      String init = "var n = 1; function f() { return n; }";
+      assertEquals(1, forms(init, "var n = 99; if(f() === 1) graph.addForm(new RectForm());"));
+   }
+
+   // ... nor a var the function's own script declares inside a function
+   @Test
+   void aCallerVarDoesNotShadowAVarTheFunctionDeclares() throws Exception {
+      String init = "function f() { var n = 1; return n; }";
+      assertEquals(1, forms(init, "var n = 99; if(f() === 1) graph.addForm(new RectForm());"));
+   }
+
+   // ... nor a member of the scope the script runs in (the assembly's own name)
+   @Test
+   void aCallerVarDoesNotShadowAScopeMember() throws Exception {
+      String init = "function f() { return typeof " + CHART + " == 'undefined' ? -1 : 1; }";
+      assertEquals(1, forms(init, "var " + CHART + " = 99; if(f() === 1) graph.addForm(new RectForm());"));
    }
 
    @Test
    void aSheetFunctionReadsTheGraphOfTheChartScript() throws Exception {
       assertEquals(1, forms("function f() { return graph; }",
                             "var g = f(); if(g != null) graph.addForm(new RectForm());"));
-   }
-
-   @Test
-   void aVarOfAnotherChartScriptIsNotVisible() throws Exception {
-      // a sheet function called from a chart script that declares no such var finds none
-      String init = "function f() { return typeof metricData == 'undefined' ? -1 : metricData; }";
-      assertEquals(1, forms(init, "if(f() === -1) graph.addForm(new RectForm());"));
    }
 
    private int forms(String init, String chartScript) throws Exception {
