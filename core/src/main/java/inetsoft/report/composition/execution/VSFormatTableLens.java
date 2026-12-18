@@ -346,6 +346,71 @@ public final class VSFormatTableLens extends FormatTableLens {
       return ctx != null && ctx.modern;
    }
 
+   /**
+    * The alignment a modern table or crosstab gives a cell whose alignment nobody set, so that a
+    * header sits over its data: a table header takes the horizontal alignment of the data under
+    * it (right for numbers, left for text), a crosstab measure header does the same, and the
+    * crosstab row labels share one left edge. Null leaves the cell as it was: a classic or
+    * unmarked table, a freehand table, and every other cell. The caller has already checked that
+    * neither the author nor a table style set the alignment, so an author's choice always wins.
+    */
+   private Integer modernDefaultAlignment(int row, int col, TableDataPath path, boolean crosstab) {
+      VizContext ctx = barContext();
+
+      if(ctx == null || !ctx.modern || path == null ||
+         !(assembly instanceof TableVSAssembly || crosstab))
+      {
+         return null;
+      }
+
+      // a style the author picked (or the CSS theme sets) decides the alignment; only the default
+      // style, which every new table gets, is replaced
+      String style = ((TableDataVSAssembly) assembly).getTableStyle();
+
+      if(CSSDictionary.getDictionary().checkPresent("TableStyle") ||
+         style != null && !TableDataVSAssemblyInfo.DEFAULT_STYLE.equals(style))
+      {
+         return null;
+      }
+
+      int hrows = getHeaderRowCount();
+      int hcols = getHeaderColCount();
+      int hmask = StyleConstants.H_LEFT | StyleConstants.H_CENTER | StyleConstants.H_RIGHT |
+         StyleConstants.H_CURRENCY;
+      int h;
+
+      if(!crosstab) {
+         if(row >= hrows || path.getType() != TableDataPath.HEADER || hrows >= getRowCount()) {
+            return null;
+         }
+
+         // the data under the header: its alignment already reflects the column's type and
+         // anything the author set on the column
+         h = getAlignment(hrows, col) & hmask;
+      }
+      else if(row < hrows && col >= hcols && path.getType() == TableDataPath.HEADER &&
+              hrows < getRowCount())
+      {
+         h = getAlignment(hrows, col) & hmask;
+      }
+      else if(row >= hrows && col < hcols &&
+              (path.getType() == TableDataPath.GROUP_HEADER ||
+               path.getType() == TableDataPath.GRAND_TOTAL ||
+               path.getType() == TableDataPath.SUMMARY))
+      {
+         h = StyleConstants.H_LEFT;
+      }
+      else {
+         return null;
+      }
+
+      if(h == 0) {
+         return null;
+      }
+
+      return h;
+   }
+
    private VizContext barContext() {
       return assembly == null ? null : VizContext.of(assembly.getVSAssemblyInfo());
    }
@@ -681,6 +746,17 @@ public final class VSFormatTableLens extends FormatTableLens {
 
       if(userFmt.isAlignmentValueDefined() || cssFmt.isAlignmentValueDefined()) {
          fmt.alignment = vfmt.getAlignment();
+      }
+      else if(!objAlignment) {
+         Integer modernAlign = modernDefaultAlignment(row, col, path, crosstab);
+
+         if(modernAlign != null) {
+            int hmask = StyleConstants.H_LEFT | StyleConstants.H_CENTER |
+               StyleConstants.H_RIGHT | StyleConstants.H_CURRENCY;
+            // keep the vertical part of what the cell would have had, change only the horizontal
+            int current = fmt.alignment != null ? fmt.alignment : getTable().getAlignment(row, col);
+            fmt.alignment = (current & ~hmask) | modernAlign;
+         }
       }
 
       if(userFmt.isWrappingValueDefined() || cssFmt.isWrappingValueDefined()) {
