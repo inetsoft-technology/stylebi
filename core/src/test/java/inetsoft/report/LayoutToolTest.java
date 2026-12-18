@@ -284,6 +284,43 @@ class LayoutToolTest {
                                         subtopn);
    }
 
+   private static String groupExpression(GroupRef group) {
+      return LayoutTool.createGroupExpression(
+         new CalcGroup[] { group }, new String[] { "g" }, 0, null, "data", null, null, null,
+         null, null, null, null, false);
+   }
+
+   // Bug #83528: a generated group cell sorts strings as they are, as a crosstab does
+   @Test
+   void aGeneratedStringGroupCarriesTheUntrimmedSortOption() {
+      String exp = groupExpression(group("g"));
+      assertTrue(exp.startsWith("toList("), exp);
+      assertTrue(exp.endsWith("mergeblank=true," + FormulaFunctions.UNTRIMMED_SORT + "=true')"),
+                 exp);
+
+      GroupRef named = group("g");
+      SNamedGroupInfo info = new SimpleNamedGroupInfo();
+      info.setGroupValue("Coast", new ArrayList<>(List.of("East")));
+      named.getOrderInfo().setNamedGroupInfo(info);
+      named.getOrderInfo().setOthers(OrderInfo.GROUP_OTHERS);
+      String mapExp = groupExpression(named);
+      assertTrue(mapExp.startsWith("mapList("), mapExp);
+      assertTrue(mapExp.contains(FormulaFunctions.UNTRIMMED_SORT + "=true"), mapExp);
+   }
+
+   @Test
+   void aGeneratedDateGroupHasNoUntrimmedSortOption() {
+      ColumnRef col = new ColumnRef(new AttributeRef("g"));
+      col.setDataType(XSchema.DATE);
+      GroupRef date = new GroupRef(col);
+      OrderInfo order = new OrderInfo();
+      order.setInterval(2, DateRangeRef.YEAR_INTERVAL);
+      date.setOrderInfo(order);
+      String exp = groupExpression(date);
+      assertFalse(exp.contains(FormulaFunctions.UNTRIMMED_SORT), exp);
+      assertFalse(exp.contains(FormulaFunctions.MERGE_BLANK), exp);
+   }
+
    private static Set<?> groupKeys(String cond) throws Exception {
       NamedCellRange range = new NamedCellRange("col" + cond);
       Field field = NamedCellRange.class.getDeclaredField("groupspecs");
