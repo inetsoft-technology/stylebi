@@ -46,8 +46,18 @@ final class IdentityLifecycleSupport {
     * A delete that was announced, with the members an organization had before it.
     */
    record PendingDelete(IdentityLifecycleObserver.Handle handle, IdentityID id, int type,
-                        List<IdentityID> members)
+                        List<IdentityID> members, List<IdentityID> groups,
+                        List<IdentityID> roles)
    {
+   }
+
+   /**
+    * A user rename that was announced.
+    *
+    * @param newExisted {@code true} if the new id was already taken, which makes the state after
+    *                   the operation say nothing about it.
+    */
+   record PendingRename(IdentityLifecycleObserver.Handle handle, boolean newExisted) {
    }
 
    /**
@@ -95,6 +105,20 @@ final class IdentityLifecycleSupport {
       }
 
       return true;
+   }
+
+   /**
+    * Checks that nobody listens, in which case nothing is read and nothing is computed.
+    */
+   static boolean isNoop(IdentityLifecycleObserver observer) {
+      return observer == null || observer == IdentityLifecycleObserver.DEFAULT;
+   }
+
+   /**
+    * Gets an id for the operations of one request, {@code null} when nobody listens.
+    */
+   static String newBatchId(IdentityLifecycleObserver observer) {
+      return isNoop(observer) ? null : UUID.randomUUID().toString();
    }
 
    static IdentityLifecycleObserver.Handle begin(IdentityLifecycleObserver observer,
@@ -146,10 +170,10 @@ final class IdentityLifecycleSupport {
     */
    static PendingDelete beginDelete(IdentityLifecycleObserver observer,
                                     EditableAuthenticationProvider provider, IdentityID id,
-                                    int type)
+                                    int type, String batchId)
    {
       try {
-         if(id == null || type != Identity.USER && type != Identity.ORGANIZATION) {
+         if(isNoop(observer) || id == null || type != Identity.USER && type != Identity.ORGANIZATION) {
             return null;
          }
 
@@ -158,16 +182,18 @@ final class IdentityLifecycleSupport {
          }
 
          List<IdentityID> members = List.of();
+         List<IdentityID> groups = List.of();
+         List<IdentityID> roles = List.of();
 
          if(type == Identity.ORGANIZATION) {
-            members = Arrays.stream(provider.getUsers())
-               .filter(u -> Objects.equals(id.orgID, u.orgID))
-               .toList();
+            members = inOrg(provider.getUsers(), id.orgID);
+            groups = inOrg(provider.getGroups(), id.orgID);
+            roles = inOrg(provider.getRoles(), id.orgID);
          }
 
          IdentityLifecycleObserver.Intent intent = IdentityLifecycleObserver.Intent.of(
-            IdentityLifecycleObserver.Kind.DELETE, toType(type), key(id, type), null);
-         return new PendingDelete(begin(observer, intent), id, type, members);
+            IdentityLifecycleObserver.Kind.DELETE, toType(type), key(id, type), null, batchId);
+         return new PendingDelete(begin(observer, intent), id, type, members, groups, roles);
       }
       catch(Throwable e) {
          LOG.warn("Failed to announce the delete of {}", id, e);
@@ -202,7 +228,7 @@ final class IdentityLifecycleSupport {
             commit(observer, pending.handle(), null);
          }
          else if(presence == Presence.EXISTS && mayAbort(failure) &&
-            !someMemberGone(provider, pending.members()))
+            !someMemberGone(provider, pending))
          {
             abort(observer, pending.handle());
          }
@@ -212,32 +238,58 @@ final class IdentityLifecycleSupport {
       }
    }
 
-   /**
-    * Checks whether a member of an organization that still exists is gone, or cannot be told to
-    * exist, which is a partial delete (or may be one): it is settled by the recovery sweep.
-    */
-   private static boolean someMemberGone(AuthenticationProvider provider,
-                                         List<IdentityID> members)
-   {
-      for(IdentityID member : members) {
-         if(read(provider, member, Identity.USER) != Presence.EXISTS) {
-            return true;
-         }
-      }
+   private static List<IdentityID> inOrg(IdentityID[] ids, String orgId) {
+      return Arrays.stream(ids).filter(u -> Objects.equals(orgId, u.orgID)).toList();
+   }
 
-      return false;
+   /**
+    * Checks whether a member (user, group or role) of an organization that still exists is gone,
+    * or cannot be told to exist, which is a partial delete (or may be one): it is settled by the
+    * recovery sweep.
+    */
+   private static boolean someMemberGone(AuthenticationProvider provider, PendingDelete pending) {
+      try {
+         for(IdentityID member : pending.members()) {
+            if(read(provider, member, Identity.USER) != Presence.EXISTS) {
+               return true;
+            }
+         }
+
+         for(IdentityID group : pending.groups()) {
+            if(provider.getGroup(group) == null) {
+               return true;
+            }
+         }
+
+         for(IdentityID role : pending.roles()) {
+            if(provider.getRole(role) == null) {
+               return true;
+            }
+         }
+
+         return false;
+      }
+      catch(Exception e) {
+         return true;
+      }
    }
 
    /**
     * Announces the rename of a user.
     */
-   static IdentityLifecycleObserver.Handle beginUserRename(IdentityLifecycleObserver observer,
-                                                           IdentityID oldId, IdentityID newId)
+   static PendingRename beginUserRename(IdentityLifecycleObserver observer,
+                                        AuthenticationProvider provider, IdentityID oldId,
+                                        IdentityID newId)
    {
+      if(isNoop(observer)) {
+         return null;
+      }
+
       try {
-         return begin(observer, IdentityLifecycleObserver.Intent.of(
+         boolean newExisted = read(provider, newId, Identity.USER) != Presence.GONE;
+         return new PendingRename(begin(observer, IdentityLifecycleObserver.Intent.of(
             IdentityLifecycleObserver.Kind.RENAME, IdentityLifecycleObserver.Type.USER,
-            oldId.convertToKey(), newId.convertToKey()));
+            oldId.convertToKey(), newId.convertToKey())), newExisted);
       }
       catch(Throwable e) {
          LOG.warn("Failed to announce the rename of {}", oldId, e);
@@ -250,14 +302,21 @@ final class IdentityLifecycleSupport {
     * it did not.
     */
    static void settleUserRename(IdentityLifecycleObserver observer, AuthenticationProvider provider,
-                                IdentityLifecycleObserver.Handle handle, IdentityID oldId,
-                                IdentityID newId, Throwable failure)
+                                PendingRename pending, IdentityID oldId, IdentityID newId,
+                                Throwable failure)
    {
-      if(handle == null) {
+      if(pending == null) {
          return;
       }
 
+      IdentityLifecycleObserver.Handle handle = pending.handle();
+
       try {
+         // the new id was taken before: the provider shows nothing about this rename
+         if(pending.newExisted()) {
+            return;
+         }
+
          Presence now = read(provider, newId, Identity.USER);
 
          if(now == Presence.EXISTS) {
@@ -281,16 +340,39 @@ final class IdentityLifecycleSupport {
     *
     * @return the intent of the id change.
     */
+   static IdentityLifecycleObserver.Handle beginOrganizationRename(
+      IdentityLifecycleObserver observer, AuthenticationProvider provider, String fromId,
+      String toId, String opId, List<String> keptNames, IdentityID requester)
+   {
+      if(isNoop(observer)) {
+         return null;
+      }
+
+      return begin(observer, organizationRenameIntent(
+         provider, fromId, toId, opId, keptNames, requester));
+   }
+
+   /**
+    * Announces a resumed id change, whose dropped users are not known.
+    */
+   static IdentityLifecycleObserver.Handle beginResumedRename(
+      IdentityLifecycleObserver observer, String fromId, String toId, String opId)
+   {
+      return isNoop(observer) ? null :
+         begin(observer, resumedOrganizationRenameIntent(fromId, toId, opId));
+   }
+
    static IdentityLifecycleObserver.Intent organizationRenameIntent(
       AuthenticationProvider provider, String fromId, String toId, String opId,
       List<String> keptNames, IdentityID requester)
    {
       try {
+         Set<String> kept = new HashSet<>(keptNames);
          List<String> dropped = new ArrayList<>();
          boolean truncated = false;
 
          for(IdentityID user : provider.getUsers()) {
-            if(!Objects.equals(fromId, user.orgID) || keptNames.contains(user.getName()) ||
+            if(!Objects.equals(fromId, user.orgID) || kept.contains(user.getName()) ||
                user.equals(requester))
             {
                continue;

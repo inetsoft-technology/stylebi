@@ -55,6 +55,14 @@ class IdentityLifecycleObserverTest {
    }
 
    @Test
+   void intent_batchIdDefaultsToNull() {
+      assertNull(Intent.of(Kind.DELETE, Type.USER, "k", null).batchId());
+      assertEquals("b1", Intent.of(Kind.DELETE, Type.USER, "k", null, "b1").batchId());
+      assertNull(new Intent(Kind.DELETE, Type.USER, "k", null, null, List.of(), false, false)
+                    .batchId());
+   }
+
+   @Test
    void get_withoutSpringBean_returnsDefault() {
       assertSame(IdentityLifecycleObserver.DEFAULT, IdentityLifecycleObserver.get());
    }

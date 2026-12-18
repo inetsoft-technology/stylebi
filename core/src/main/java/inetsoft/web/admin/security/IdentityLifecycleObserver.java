@@ -61,7 +61,26 @@ public interface IdentityLifecycleObserver {
    }
 
    /**
-    * Announces an operation before its first write.
+    * Announces an operation before its first write. Runs on the request thread, so it should not
+    * block for long; an observer that cannot record the operation returns a handle that records
+    * nothing. {@link Intent#batchId()} is shared by every operation of one request (a bulk
+    * delete, one organization edit), which lets an observer stop trying after the first failure
+    * of a request.
+    * <p>
+    * Rules for an implementation:
+    * <ul>
+    *    <li>Begin is idempotent per operation. An organization id change is identified by
+    *    {@link Intent#opId()}, so every run and every node derives the same event for it, and a
+    *    repeated {@code begin} for the same operation is the same operation, not a new one.</li>
+    *    <li>A resumed organization id change calls {@code begin} again with
+    *    {@code droppedUnknown = true} and no dropped users. If a record of the operation exists
+    *    and is still pending, the observer must KEEP its stored dropped users; if none exists it
+    *    records the operation with {@code droppedUnknown = true}. A record that is already
+    *    settled or shipped is never rewritten as pending.</li>
+    *    <li>{@code commit} and {@code abort} are idempotent: settling a settled operation is a
+    *    no-op, and a commit whose record is gone creates it again from {@link Handle#intent()}.
+    *    </li>
+    * </ul>
     *
     * @return a handle for the operation, never {@code null}.
     */
@@ -115,19 +134,39 @@ public interface IdentityLifecycleObserver {
     *                         could not be determined, which is the case when a run is resumed:
     *                         an observer that already holds the record of the operation keeps it.
     * @param droppedTruncated {@code true} if the list of dropped users was cut short.
+    * @param batchId          an id shared by the operations of one request, {@code null} when
+    *                         the operation is alone.
     */
    record Intent(Kind kind, Type type, String oldId, String newId, String opId,
-                 List<String> droppedUsers, boolean droppedUnknown, boolean droppedTruncated)
+                 List<String> droppedUsers, boolean droppedUnknown, boolean droppedTruncated,
+                 String batchId)
    {
       public Intent {
          droppedUsers = droppedUsers == null ? List.of() : List.copyOf(droppedUsers);
       }
 
       /**
+       * Creates an intent that is not part of a batch.
+       */
+      public Intent(Kind kind, Type type, String oldId, String newId, String opId,
+                    List<String> droppedUsers, boolean droppedUnknown, boolean droppedTruncated)
+      {
+         this(kind, type, oldId, newId, opId, droppedUsers, droppedUnknown, droppedTruncated,
+              null);
+      }
+
+      /**
        * Creates the intent of an operation that has no dropped users.
        */
       public static Intent of(Kind kind, Type type, String oldId, String newId) {
-         return new Intent(kind, type, oldId, newId, null, List.of(), false, false);
+         return new Intent(kind, type, oldId, newId, null, List.of(), false, false, null);
+      }
+
+      /**
+       * Creates the intent of an operation that belongs to a batch.
+       */
+      public static Intent of(Kind kind, Type type, String oldId, String newId, String batchId) {
+         return new Intent(kind, type, oldId, newId, null, List.of(), false, false, batchId);
       }
    }
 

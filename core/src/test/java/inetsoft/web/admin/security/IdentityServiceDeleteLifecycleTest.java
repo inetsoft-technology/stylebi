@@ -65,6 +65,7 @@ class IdentityServiceDeleteLifecycleTest {
    private final Set<IdentityID> users = new LinkedHashSet<>();
    private final Set<String> orgs = new HashSet<>();
    private final List<String> events = new ArrayList<>();
+   private final List<String> batches = new ArrayList<>();
    private boolean observerThrows;
    private IdentityService service;
    private EditableAuthenticationProvider provider;
@@ -305,6 +306,64 @@ class IdentityServiceDeleteLifecycleTest {
       assertEquals(List.of("begin DELETE ORGANIZATION " + ORG_A), events);
    }
 
+   // one request, one batch id: an observer can stop trying after the first failure of it
+   @Test
+   void bulkDelete_shareOneBatchId_requestsDiffer() {
+      IdentityID bob = addUser("bob");
+      IdentityID alice = addUser("alice");
+      IdentityID carol = addUser("carol");
+
+      service.deleteIdentities(new IdentityModel[] { model(bob), model(alice) }, PROVIDER, principal);
+      service.deleteIdentities(new IdentityModel[] { model(carol) }, PROVIDER, principal);
+
+      assertEquals(3, batches.size());
+      assertNotNull(batches.get(0));
+      assertEquals(batches.get(0), batches.get(1));
+      assertNotEquals(batches.get(1), batches.get(2));
+   }
+
+   @Test
+   void defaultObserver_userDelete_readsLessThanAnObserver() {
+      doReturn(IdentityLifecycleObserver.DEFAULT).when(service).lifecycleObserver();
+      IdentityID bob = addUser("bob");
+      delete(bob, Identity.USER);
+      int withDefault = getUserCalls();
+      assertEquals(List.of(), events);
+
+      clearInvocations(provider);
+      doReturn(new RecordingObserver()).when(service).lifecycleObserver();
+      IdentityID alice = addUser("alice");
+      delete(alice, Identity.USER);
+
+      assertTrue(withDefault < getUserCalls(), "the default observer must read less");
+   }
+
+   private int getUserCalls() {
+      return (int) mockingDetails(provider).getInvocations().stream()
+         .filter(i -> i.getMethod().getName().equals("getUser")).count();
+   }
+
+   private static IdentityModel model(IdentityID id) {
+      return IdentityModel.builder().identityID(id).type(Identity.USER).build();
+   }
+
+   // a group of the organization is gone and the organization stays: a partial delete
+   @Test
+   void deleteOrganization_onlyAGroupGone_neitherCommitNorAbort() {
+      orgs.add(ORG_A);
+      IdentityID group = new IdentityID("g1", ORG_A);
+      when(provider.getGroups()).thenReturn(new IdentityID[] { group });
+      when(provider.getGroup(group)).thenReturn(new FSGroup(group));
+      doAnswer(inv -> {
+         when(provider.getGroup(group)).thenReturn(null);
+         throw new IllegalStateException("one member could not be removed");
+      }).when(provider).removeOrganization(ORG_A);
+
+      delete(new IdentityID(ORG_A, ORG_A), Identity.ORGANIZATION);
+
+      assertEquals(List.of("begin DELETE ORGANIZATION " + ORG_A), events);
+   }
+
    private IdentityID addUser(String name) {
       IdentityID id = new IdentityID(name, ORG_A);
       users.add(id);
@@ -323,6 +382,7 @@ class IdentityServiceDeleteLifecycleTest {
             throw new IllegalStateException("observer down");
          }
 
+         batches.add(intent.batchId());
          events.add("begin " + intent.kind() + " " + intent.type() + " " + intent.oldId());
          return new NoopHandle(intent);
       }

@@ -184,6 +184,8 @@ public class IdentityService {
          ActionRecord.OBJECT_TYPE_USERPERMISSION);
       StringBuilder objectName = new StringBuilder();
       List<IdentityID> deleteUserIDs = new ArrayList<>();
+      IdentityLifecycleObserver observer = lifecycleObserver();
+      String batchId = IdentityLifecycleSupport.newBatchId(observer);
 
       try {
          for(IdentityModel identityModel : models) {
@@ -240,7 +242,7 @@ public class IdentityService {
                SUtil.getIdentityInfoRecord(
                   identityId, type, IdentityInfoRecord.ACTION_TYPE_DELETE, null, state);
             IdentityLifecycleSupport.PendingDelete lifecycle = null;
-            Exception failure = null;
+            Throwable failure = null;
 
             try {
                objectName.append(identityId != null ? identityId.getName() : null).append(" ");
@@ -260,7 +262,7 @@ public class IdentityService {
                }
 
                lifecycle = IdentityLifecycleSupport.beginDelete(
-                  lifecycleObserver(), provider, identityId, type);
+                  observer, provider, identityId, type, batchId);
 
                if(type == Identity.USER) {
                   logoutSession(identityId);
@@ -292,10 +294,14 @@ public class IdentityService {
                LOG.warn("Failed to delete identity: {}", identityId, ex);
                warnings.add("Failed to delete identity " + identityId + ".");
             }
+            catch(Error error) {
+               failure = error;
+               throw error;
+            }
             finally {
                // decided from the provider, not from the exception: the loop swallows every one
                IdentityLifecycleSupport.settleDelete(
-                  lifecycleObserver(), provider, lifecycle, false, failure);
+                  observer, provider, lifecycle, false, failure);
 
                if(identityInfoRecord != null &&
                   !actionRecord.getActionStatus().equals(ActionRecord.ACTION_STATUS_FAILURE))
@@ -711,8 +717,8 @@ public class IdentityService {
          else if(!identityId.equals(oID)) {
             String orgId = identityId.orgID;
             IdentityLifecycleObserver observer = lifecycleObserver();
-            IdentityLifecycleObserver.Handle lifecycle =
-               IdentityLifecycleSupport.beginUserRename(observer, oID, identityId);
+            IdentityLifecycleSupport.PendingRename lifecycle =
+               IdentityLifecycleSupport.beginUserRename(observer, eprovider, oID, identityId);
             Exception failure = null;
 
             try {
@@ -1260,8 +1266,32 @@ public class IdentityService {
     *
     * @return {@code true} if the member was removed from the provider.
     */
+   private static void noteFailure(Throwable[] failure, Throwable ex) {
+      if(failure == null) {
+         return;
+      }
+
+      if(failure[0] == null) {
+         failure[0] = ex;
+      }
+      else if(failure[0] != ex) {
+         failure[0].addSuppressed(ex);
+      }
+   }
+
    private boolean removeDroppedMember(EditableAuthenticationProvider eprovider, IdentityID id,
                                        int type, String orgID)
+   {
+      return removeDroppedMember(eprovider, id, type, orgID, null);
+   }
+
+   /**
+    * @param failure receives the exceptions that this method swallows (the first one, the later
+    *                ones as suppressed), so that the caller can tell a timed-out write, which may
+    *                still land, from a plain failure. May be {@code null}.
+    */
+   private boolean removeDroppedMember(EditableAuthenticationProvider eprovider, IdentityID id,
+                                       int type, String orgID, Throwable[] failure)
    {
       try {
          OrganizationManager.runInOrgScope(orgID, () -> {
@@ -1270,6 +1300,7 @@ public class IdentityService {
          });
       }
       catch(Exception ex) {
+         noteFailure(failure, ex);
          LOG.warn("Failed to clean up the removed organization member: {}", id, ex);
          Tool.addUserMessage(Catalog.getCatalog(ThreadContext.getContextPrincipal())
                                 .getString("em.security.orgMemberCleanupFailed", id.getName()));
@@ -1311,6 +1342,7 @@ public class IdentityService {
             }
          }
          catch(Exception removeEx) {
+            noteFailure(failure, removeEx);
             LOG.warn("Failed to remove the organization member: {}", id, removeEx);
             return false;
          }
@@ -1440,6 +1472,8 @@ public class IdentityService {
       // when a site admin updates another organization (REST, shell), otherwise every kept member
       // is "moved" to its own id, i.e. written and removed
       boolean orgIdChange = !Tool.equals(oldOrgID, identity.getId());
+      IdentityLifecycleObserver observer = lifecycleObserver();
+      String batchId = IdentityLifecycleSupport.newBatchId(observer);
 
       AuthorizationChain authoc = ((AuthorizationChain) securityProvider.getAuthorizationProvider());
       List<IdentityID> droppedUsers = new ArrayList<>();
@@ -1514,22 +1548,24 @@ public class IdentityService {
             }
 
             // an id change reports its dropped users with the id change, not one by one
-            IdentityLifecycleObserver observer = lifecycleObserver();
             IdentityLifecycleSupport.PendingDelete lifecycle = orgIdChange ? null :
-               IdentityLifecycleSupport.beginDelete(observer, eprovider, oldID, Identity.USER);
+               IdentityLifecycleSupport.beginDelete(
+                  observer, eprovider, oldID, Identity.USER, batchId);
             boolean removed = false;
-            RuntimeException failure = null;
+            // removeDroppedMember() swallows its exceptions, it hands them over here: a timed-out
+            // removal may still land and must not be aborted
+            Throwable[] failure = { null };
 
             try {
-               removed = removeDroppedMember(eprovider, oldID, Identity.USER, oldOrgID);
+               removed = removeDroppedMember(eprovider, oldID, Identity.USER, oldOrgID, failure);
             }
             catch(RuntimeException ex) {
-               failure = ex;
+               noteFailure(failure, ex);
                throw ex;
             }
             finally {
                IdentityLifecycleSupport.settleDelete(
-                  observer, eprovider, lifecycle, removed, failure);
+                  observer, eprovider, lifecycle, removed, failure[0]);
             }
 
             if(removed) {
@@ -3831,11 +3867,9 @@ public class IdentityService {
                   OrgOperationJournal.Type.RENAME, fromOrgID, model.id(), toJson(model),
                   getRenameTargets(fromOrg, model.id()), eprovider.getProviderName(),
                   toJson(new RenameDecision(names, principal != null ? principal.getName() : null)));
-               lifecycle[0] = IdentityLifecycleSupport.begin(
-                  observer, IdentityLifecycleSupport.organizationRenameIntent(
-                     eprovider, fromOrgID, model.id(), journalEntry[0].getOpId(), names,
-                     principal != null ?
-                        IdentityID.getIdentityIDFromKey(principal.getName()) : null));
+               lifecycle[0] = IdentityLifecycleSupport.beginOrganizationRename(
+                  observer, eprovider, fromOrgID, model.id(), journalEntry[0].getOpId(), names,
+                  principal != null ? IdentityID.getIdentityIDFromKey(principal.getName()) : null);
             }
          });
          completed = true;
@@ -3846,9 +3880,15 @@ public class IdentityService {
             // a failed change stays recorded, the next create or edit of an organization
             // completes it
             if(completed) {
-               OrgOperationJournal.getInstance().complete(journalEntry[0].getOpId());
-               IdentityLifecycleSupport.commitOrganizationRename(
-                  observer, eprovider, lifecycle[0], model.id());
+               // the commit does not depend on the journal: it runs even if complete() throws, the
+               // entry is then rolled forward later and the commit is idempotent
+               try {
+                  OrgOperationJournal.getInstance().complete(journalEntry[0].getOpId());
+               }
+               finally {
+                  IdentityLifecycleSupport.commitOrganizationRename(
+                     observer, eprovider, lifecycle[0], model.id());
+               }
             }
             else {
                OrgOperationJournal.getInstance().markFailed(journalEntry[0].getOpId());
@@ -3957,9 +3997,8 @@ public class IdentityService {
       // announced again for every run: the event id is derived from the journal id, so an
       // observer that holds the record of the change keeps it
       IdentityLifecycleObserver observer = lifecycleObserver();
-      IdentityLifecycleObserver.Handle lifecycle = IdentityLifecycleSupport.begin(
-         observer, IdentityLifecycleSupport.resumedOrganizationRenameIntent(
-            fromId, toId, entry.getOpId()));
+      IdentityLifecycleObserver.Handle lifecycle = IdentityLifecycleSupport.beginResumedRename(
+         observer, fromId, toId, entry.getOpId());
       Organization fromOrg = eprovider.getOrganization(fromId);
       LOG.info("Resuming the id change of organization {} to {} ({}): old organization {}, new " +
                "organization {}, before: {}", fromId, toId, entry.getOpId(),
@@ -4209,7 +4248,8 @@ public class IdentityService {
    // set while the recovery resumes an id change
    private static final ThreadLocal<OrgOperationJournal.Entry> RESUMING = new ThreadLocal<>();
 
-   private Identity setOrganizationInfo0(FSOrganization oldOrg, EditOrganizationPaneModel model,
+   // package-private so that a test can run setOrganizationInfo() without the real engine
+   Identity setOrganizationInfo0(FSOrganization oldOrg, EditOrganizationPaneModel model,
                                          EditableAuthenticationProvider eprovider,
                                          Principal principal,
                                          Consumer<List<String>> beforeIdChange)

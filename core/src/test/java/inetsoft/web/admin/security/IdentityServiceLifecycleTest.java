@@ -88,6 +88,7 @@ class IdentityServiceLifecycleTest {
    private final Set<IdentityID> present = new HashSet<>();
    private final List<String> events = new ArrayList<>();
    private final List<Intent> intents = new ArrayList<>();
+   private java.util.function.Predicate<String> lastPredicate;
    private final Map<String, Handle> handles = new HashMap<>();
    private boolean observerThrows;
 
@@ -457,6 +458,156 @@ class IdentityServiceLifecycleTest {
       }
    }
 
+   // ---- a timed-out removal of a dropped user (item: the write may still land) ----
+
+   // the removal timed out and landed: the user is gone, so the event is committed
+   @Test
+   void droppedUser_timeoutButLanded_commit() throws Exception {
+      IdentityID bob = addUser("bob", ORG_A);
+      doAnswer(inv -> {
+         present.remove(bob);
+         throw new RuntimeException(new java.util.concurrent.TimeoutException());
+      }).when(provider).removeUser(bob);
+
+      updateMembers(ORG_A, ORG_A);
+
+      assertEquals(List.of("begin DELETE USER " + bob.convertToKey(),
+                           "commit " + bob.convertToKey()), events);
+   }
+
+   // the removal timed out and did not land (yet): the record is left, never aborted
+   @Test
+   void droppedUser_timeoutNotLanded_neitherCommitNorAbort() throws Exception {
+      IdentityID bob = addUser("bob", ORG_A);
+      doThrow(new RuntimeException(new java.util.concurrent.TimeoutException()))
+         .when(provider).removeUser(bob);
+
+      updateMembers(ORG_A, ORG_A);
+
+      assertTrue(present.contains(bob));
+      assertEquals(List.of("begin DELETE USER " + bob.convertToKey()), events);
+   }
+
+   // ---- the default observer is a true no-op ----
+
+   @Test
+   void defaultObserver_droppedUserAndRename_noExtraProviderReads() throws Exception {
+      doReturn(IdentityLifecycleObserver.DEFAULT).when(service).lifecycleObserver();
+      IdentityID bob = addUser("bob", ORG_A);
+      updateMembers(ORG_A, ORG_A);
+      int withDefault = countReads(bob);
+      users.clear();
+      assertEquals(List.of(), events);
+
+      clearInvocations(provider);
+      doReturn(new RecordingObserver()).when(service).lifecycleObserver();
+      IdentityID alice = addUser("alice", ORG_A);
+      updateMembers(ORG_A, ORG_A);
+      int withObserver = countReads(alice);
+
+      assertTrue(withDefault < withObserver,
+                 "the default observer must read less: " + withDefault + " vs " + withObserver);
+   }
+
+   private int countReads(IdentityID id) {
+      return (int) mockingDetails(provider).getInvocations().stream()
+         .filter(i -> i.getMethod().getName().equals("getUser")).count();
+   }
+
+   @Test
+   void defaultObserver_support_neverTouchesTheProvider() {
+      EditableAuthenticationProvider fake = mock(EditableAuthenticationProvider.class);
+      IdentityLifecycleObserver none = IdentityLifecycleObserver.DEFAULT;
+
+      assertNull(IdentityLifecycleSupport.beginDelete(none, fake, BOB, Identity.USER, null));
+      assertNull(IdentityLifecycleSupport.beginDelete(
+         none, fake, new IdentityID(ORG_A, ORG_A), Identity.ORGANIZATION, null));
+      assertNull(IdentityLifecycleSupport.beginUserRename(
+         none, fake, BOB, new IdentityID("bob2", ORG_A)));
+      assertNull(IdentityLifecycleSupport.beginOrganizationRename(
+         none, fake, ORG_A, ORG_A2, "op", List.of("x"), null));
+      assertNull(IdentityLifecycleSupport.beginResumedRename(none, ORG_A, ORG_A2, "op"));
+      assertNull(IdentityLifecycleSupport.newBatchId(none));
+      verifyNoInteractions(fake);
+   }
+
+
+   // ---- the commit of a fresh organization id change ----
+
+   @Test
+   void orgIdChange_completed_beginThenCommitForTheNewId() throws Exception {
+      IdentityID bob = addUser("bob", ORG_A);
+      IdentityID copied = new IdentityID("bob", ORG_A2);
+      present.add(copied);
+      when(provider.getOrganization(ORG_A)).thenReturn(new FSOrganization(ORG_A));
+      stubCompletedSetOrganizationInfo0();
+
+      runFreshIdChange(false);
+
+      assertEquals(List.of("begin RENAME ORGANIZATION " + ORG_A + " " + ORG_A2,
+                           "commit " + ORG_A), events);
+      assertEquals(List.of(bob.convertToKey()), intents.get(0).droppedUsers());
+      // the dropped user that was copied to the new organization is reduced away
+      assertTrue(lastPredicate.test(bob.convertToKey()));
+      assertFalse(lastPredicate.test(new IdentityID("zed", ORG_A).convertToKey()));
+   }
+
+   // the commit does not depend on the journal entry being completed
+   @Test
+   void orgIdChange_completeThrows_commitStillRuns() throws Exception {
+      addUser("bob", ORG_A);
+      when(provider.getOrganization(ORG_A)).thenReturn(new FSOrganization(ORG_A));
+      stubCompletedSetOrganizationInfo0();
+
+      assertThrows(IllegalStateException.class, () -> runFreshIdChange(true));
+
+      assertEquals(List.of("begin RENAME ORGANIZATION " + ORG_A + " " + ORG_A2,
+                           "commit " + ORG_A), events);
+   }
+
+   private void stubCompletedSetOrganizationInfo0() throws Exception {
+      doAnswer(inv -> {
+         java.util.function.Consumer<List<String>> before = inv.getArgument(4);
+         before.accept(new ArrayList<>(List.of("alice")));
+         return new FSOrganization(ORG_A2);
+      }).when(service).setOrganizationInfo0(any(), any(), any(), any(), any());
+   }
+
+   private void runFreshIdChange(boolean completeThrows) throws Exception {
+      OrgOperationJournal journal = mock(OrgOperationJournal.class);
+      OrgOperationJournal.Entry entry = mock(OrgOperationJournal.Entry.class);
+      when(entry.getOpId()).thenReturn("op-fresh");
+      when(journal.begin(any(), any(), any(), any(), any(), any(), any())).thenReturn(entry);
+
+      if(completeThrows) {
+         doThrow(new IllegalStateException("journal down")).when(journal).complete("op-fresh");
+      }
+
+      try(MockedStatic<OrgOperationJournal> journalStatic = mockStatic(OrgOperationJournal.class);
+          MockedStatic<OrgIdChangeGuard> guardStatic = mockStatic(OrgIdChangeGuard.class))
+      {
+         journalStatic.when(OrgOperationJournal::getInstance).thenReturn(journal);
+         guardStatic.when(() -> OrgIdChangeGuard.isRunning(anyString())).thenReturn(false);
+         guardStatic.when(() -> OrgIdChangeGuard.begin(anyString(), anyString()))
+            .thenReturn("guard-1");
+         setOrganizationInfo(ORG_A, ORG_A2, "alice");
+         verify(journal).complete("op-fresh");
+      }
+   }
+
+   // an organization-only change onto an id that was taken before says nothing about this rename
+   @Test
+   void userRename_newIdWasTakenBefore_neitherCommitNorAbort() throws Exception {
+      IdentityID oldId = addUser("bob", ORG_A);
+      IdentityID newId = addUser("bob", ORG_B);
+      doThrow(new MessageException("refused")).when(provider).setUser(eq(oldId), any(User.class));
+
+      assertThrows(MessageException.class, () -> renameUser(oldId, newId));
+
+      assertEquals(List.of("begin RENAME USER " + oldId.convertToKey() + " " + newId.convertToKey()),
+                   events);
+   }
+
    // the provider saves the renamed user and removes the old one
    private void savesRename(IdentityID oldId, IdentityID newId) throws Exception {
       doAnswer(inv -> {
@@ -527,6 +678,7 @@ class IdentityServiceLifecycleTest {
             throw new IllegalStateException("observer down");
          }
 
+         lastPredicate = existsUnderNewId;
          events.add("commit " + handle.intent().oldId());
       }
 
@@ -544,5 +696,6 @@ class IdentityServiceLifecycleTest {
    private static final String ORG_A2 = "organizationa2";
    private static final String ORG_B = "organizationb";
    private static final IdentityID ADMIN = new IdentityID("admin", ORG_A);
+   private static final IdentityID BOB = new IdentityID("bob", ORG_A);
    private static final String ASSET_KEY = "1^4097^bob~;~organizationa^private";
 }
