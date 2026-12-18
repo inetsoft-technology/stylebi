@@ -377,9 +377,19 @@ export class WSPaneComponent extends CommandProcessor implements OnDestroy, OnIn
          .then(
             (model: VariableInputDialogModel) => {
                let event = new WSCollectVariablesOverEvent(model);
-               event.setInitial(!this.worksheet.init);
+               const initial = !this.worksheet.init;
+               event.setInitial(initial);
                event.setRefreshColumns(refreshColumns);
                this.worksheetClient.sendEvent(URI_VARIABLE_INPUT, event);
+
+               // the worksheet is first shown with the saved columns, which are then checked
+               // against the sources (events of a worksheet are handled in order)
+               if(initial) {
+                  const check = new WSCollectVariablesOverEvent(model);
+                  check.setInitial(false);
+                  check.setCheckSavedColumnsOnly(true);
+                  this.worksheetClient.sendEvent(URI_VARIABLE_INPUT, check);
+               }
             },
             () => {
                if(!this.worksheet.init) {

@@ -23,6 +23,7 @@ import inetsoft.cluster.*;
 import inetsoft.report.composition.*;
 import inetsoft.report.composition.event.AssetEventUtil;
 import inetsoft.report.composition.execution.AssetQuerySandbox;
+import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.VariableTable;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.WSExecution;
@@ -35,6 +36,8 @@ import inetsoft.web.composer.ws.assembly.WorksheetEventUtil;
 import inetsoft.web.composer.ws.command.WSCollectVariablesCommand;
 import inetsoft.web.composer.ws.event.WSCollectVariablesOverEvent;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import java.security.Principal;
 import java.util.ArrayList;
@@ -125,12 +128,15 @@ public class VariableInputDialogService extends WorksheetControllerService {
       for(Assembly assembly : assemblies) {
          AssetEventUtil.refreshTableLastModified(ws, assembly.getName(), true);
 
-         // Opening a worksheet shows the saved columns of the tables (their metadata) and does
-         // not query the data sources: running the query of every table one after another took
-         // minutes when a source was slow or failing, with a blank worksheet until the last one
-         // was done. The columns are loaded when the parameters are changed later on (not
-         // initial), or when a table is refreshed.
-         if(assembly instanceof TabularTableAssembly && !event.initial()) {
+         // Opening a worksheet shows the saved columns of the tables (their metadata) as they
+         // are and does not query the data sources: running the query of every table one after
+         // another took minutes when a source was slow or failing, with a blank worksheet until
+         // the last one was done. A table without saved columns still loads them here. The
+         // saved columns of the other tables are checked against the source right after the
+         // worksheet is shown, see refreshSavedColumns.
+         if(assembly instanceof TabularTableAssembly &&
+            !isColumnRefreshDeferred((TabularTableAssembly) assembly, event.initial()))
+         {
             refreshTabularColumnSelection((TabularTableAssembly) assembly, box);
          }
 
@@ -158,6 +164,87 @@ public class VariableInputDialogService extends WorksheetControllerService {
       return null;
    }
 
+   /**
+    * Whether the load of the columns of a table is left until after the worksheet is shown. That
+    * is only done when a worksheet is first opened and the table already has saved columns.
+    */
+   static boolean isColumnRefreshDeferred(TabularTableAssembly assembly, boolean initial) {
+      if(!initial || assembly.getAllVariables().length == 0) {
+         return false;
+      }
+
+      ColumnSelection columns = assembly.getColumnSelection();
+      return columns != null && !columns.isEmpty();
+   }
+
+   static List<String> columnNames(TabularTableAssembly assembly) {
+      List<String> names = new ArrayList<>();
+      ColumnSelection columns = assembly.getColumnSelection();
+
+      for(int i = 0; columns != null && i < columns.getAttributeCount(); i++) {
+         names.add(columns.getAttribute(i).getName());
+      }
+
+      return names;
+   }
+
+   /**
+    * Load the columns of the tables whose load was left out when the worksheet was opened, and
+    * update a table whose columns changed. It runs after the worksheet is shown, so a slow or
+    * failing source does not hold up opening it. A table that fails keeps its saved columns, and
+    * the tables after the time limit are not checked.
+    */
+   @ClusterWriteMethod
+   @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
+   public Void refreshSavedColumns(@ClusterProxyKey String runtimeId, Principal principal,
+                                   CommandDispatcher commandDispatcher) throws Exception
+   {
+      RuntimeWorksheet rws = getRuntimeWorksheet(runtimeId, principal);
+      AssetQuerySandbox box = rws.getAssetQuerySandbox();
+      long deadline = System.currentTimeMillis() + REFRESH_TIME_LIMIT;
+      boolean changed = false;
+
+      for(Assembly assembly : rws.getWorksheet().getAssemblies()) {
+         if(!(assembly instanceof TabularTableAssembly tabular) ||
+            !isColumnRefreshDeferred(tabular, true))
+         {
+            continue;
+         }
+
+         if(System.currentTimeMillis() > deadline) {
+            LOG.warn("Stopped checking the columns of the tables after {} ms, the saved " +
+                     "columns of '{}' and the tables after it are used as they are",
+                     REFRESH_TIME_LIMIT, tabular.getName());
+            break;
+         }
+
+         List<String> before = columnNames(tabular);
+
+         try {
+            refreshTabularColumnSelection(tabular, box);
+         }
+         catch(Exception ex) {
+            LOG.warn("Failed to load the columns of '{}', the saved columns are used",
+                     tabular.getName(), ex);
+            continue;
+         }
+
+         if(!before.equals(columnNames(tabular))) {
+            changed = true;
+            WorksheetEventUtil.refreshColumnSelection(rws, tabular.getName(), true,
+                                                      commandDispatcher);
+            WorksheetEventUtil.refreshAssembly(
+               rws, tabular.getName(), false, commandDispatcher, principal);
+         }
+      }
+
+      if(changed) {
+         WorksheetEventUtil.layout(rws, commandDispatcher);
+      }
+
+      return null;
+   }
+
    private void refreshTabularColumnSelection(TabularTableAssembly assembly,
                                               AssetQuerySandbox box) throws Exception
    {
@@ -174,4 +261,7 @@ public class VariableInputDialogService extends WorksheetControllerService {
          }
       }
    }
+
+   private static final long REFRESH_TIME_LIMIT = 60000L;
+   private static final Logger LOG = LoggerFactory.getLogger(VariableInputDialogService.class);
 }

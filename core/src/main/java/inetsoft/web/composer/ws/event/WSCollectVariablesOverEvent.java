@@ -45,6 +45,15 @@ public abstract class WSCollectVariablesOverEvent {
       return false;
    }
 
+   /**
+    * Only check the saved columns of the tables against their sources, after the worksheet
+    * is shown. The other values of the event are not used.
+    */
+   @Value.Default
+   public boolean checkSavedColumnsOnly() {
+      return false;
+   }
+
    public static Builder builder() {
       return new Builder();
    }

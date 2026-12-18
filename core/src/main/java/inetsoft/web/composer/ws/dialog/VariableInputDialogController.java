@@ -61,7 +61,14 @@ public class VariableInputDialogController extends WorksheetController {
       @Payload WSCollectVariablesOverEvent event, Principal principal,
       CommandDispatcher commandDispatcher) throws Exception
    {
-      dialogServiceProxy.initVariableInfos(super.getRuntimeId(), event, principal, commandDispatcher);
+      if(event.checkSavedColumnsOnly()) {
+         dialogServiceProxy.refreshSavedColumns(
+            super.getRuntimeId(), principal, commandDispatcher);
+      }
+      else {
+         dialogServiceProxy.initVariableInfos(
+            super.getRuntimeId(), event, principal, commandDispatcher);
+      }
    }
 
    private final VariableInputDialogServiceProxy dialogServiceProxy;
