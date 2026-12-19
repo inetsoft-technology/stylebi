@@ -126,6 +126,69 @@
   border-right: 1px solid #CFCFCF;
 }
 
+// Modern look (Bug #84634). Every rule below sits under :host-context(.viz-modern), so Classic output is
+// unchanged. The fills are a ::before overlay painted over the cell's own (author format) background and under
+// its content: the cell becomes its own stacking context and the overlay takes z-index -1.
+//   hover     viewer only, any cell that is not selected; the author background returns on leave
+//   selected  viewer only; a cell whose format sets a background (.has-format-bg) keeps that colour and gets
+//             no overlay, so a user format still wins where it did before. A left bar marks it as well,
+//             so selected does not rest on the fill colour alone (the checked icon is the primary cue).
+//   excluded / included keep their own icons; they take no overlay.
+// Dark: the same rules with the -dark tokens, in a :host-context(.viz-dark) block that only recolours what the
+// modern block above draws (the baseline already follows --inet-viz-pinned-divider, which .viz-dark redeclares).
+// The row height is not touched: it is the model's cellHeight, which the list's scroll and virtual-row maths
+// multiply by the row number, so a density-driven height here would desynchronise them.
+:host-context(.viz-modern) {
+  .selection-list-bar-baseline {
+    border-right-color: var(--inet-viz-pinned-divider);
+  }
+
+  .selection-list-cell {
+    isolation: isolate;
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+    }
+
+    &.cell-live:not(.cell-selected):hover::before {
+      background-color: var(--inet-viz-hover-bg-modern);
+    }
+
+    &.cell-live.cell-selected:not(.has-format-bg)::before {
+      background-color: var(--inet-viz-selected-bg-modern);
+      box-shadow: inset 2px 0 0 var(--inet-viz-assembly-outline-modern);
+    }
+
+    // keyboard focus: the solid teal outline (3.9:1 on the selected fill, over 4.5:1 on white) is the 3:1 cue; the ring token adds its inset wash
+    &:focus-visible {
+      outline: 2px solid var(--inet-viz-assembly-outline-modern);
+      outline-offset: -2px;
+      box-shadow: inset 0 0 0 var(--inet-focus-ring-width) var(--inet-focus-ring-color);
+    }
+  }
+}
+
+:host-context(.viz-dark) {
+  .selection-list-cell {
+    &.cell-live:not(.cell-selected):hover::before {
+      background-color: var(--inet-viz-hover-bg-dark);
+    }
+
+    &.cell-live.cell-selected:not(.has-format-bg)::before {
+      background-color: var(--inet-viz-selected-bg-dark);
+      box-shadow: inset 2px 0 0 var(--inet-viz-selected-border-dark);
+    }
+
+    &:focus-visible {
+      outline-color: var(--inet-viz-assembly-outline-dark);
+    }
+  }
+}
+
 .unselectable-icon {
   opacity: 0.6;
 }
