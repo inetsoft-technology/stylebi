@@ -311,4 +311,147 @@ class RichTitleKeyLayoutTest {
    private static int height(KeyEntries keys) {
       return lay(keys, 4000).getHeight();
    }
+
+   private static final KeyEntries GREEK4 = squares("Alpha", "Beta", "Gamma", "Delta");
+
+   private static KeyLayout layout2(KeyEntries keys) {
+      return KeyLayout.of(RunContent.key(F12, Color.BLACK, keys, MORE), M, 2);
+   }
+
+   @Test
+   void twoLinesStartWithEveryEntryOnLineOne() {
+      KeyLayout k = layout2(GREEK4);
+      assertEquals(2, k.lines());
+      assertEquals(202, k.width());
+      assertNull(k.moreText());
+      assertTrue(k.entries(TitleColumn.Align.START).stream().allMatch(e -> e.getTop() == 0));
+   }
+
+   @Test
+   void fillBreaksLikeTheLegend() {
+      KeyLayout k = layout2(GREEK4);
+      k.fill(130);
+      List<ResolvedKeyEntry> e = k.entries(TitleColumn.Align.START);
+      assertEquals(List.of(0, 0, 16, 16), e.stream().map(ResolvedKeyEntry::getTop).toList());
+      assertEquals(0, e.get(2).getSwatchX());
+      assertEquals(55, e.get(3).getSwatchX());
+      assertEquals(19, e.get(2).getSwatchTop());
+      assertEquals(98, k.width());
+      assertNull(k.moreText());
+   }
+
+   @Test
+   void moreEndsLineTwo() {
+      KeyLayout k = layout2(GREEK4);
+      k.fill(97);
+      assertEquals("+1 more", k.moreText());
+      assertEquals(55, k.moreX(TitleColumn.Align.START));
+      assertEquals(16, k.moreTop());
+      assertEquals(97, k.width());
+   }
+
+   @Test
+   void lineTwoTakesWhatFitsAfterLineOneIsFull() {
+      KeyLayout k = layout2(GREEK4);
+      k.fill(91);
+      List<ResolvedKeyEntry> e = k.entries(TitleColumn.Align.START);
+      assertEquals(2, e.size());
+      assertEquals(16, e.get(1).getTop());
+      assertEquals("+2 more", k.moreText());
+      assertEquals(49, k.moreX(TitleColumn.Align.START));
+      assertEquals(91, k.width());
+   }
+
+   @Test
+   void narrowerWalksFillFirst() {
+      KeyLayout k = layout2(GREEK4);
+      List<Integer> w = new ArrayList<>();
+
+      for(KeyLayout n = k.narrower(); n != null; n = n.narrower()) {
+         w.add(n.width());
+         k = n;
+      }
+
+      assertEquals(List.of(147, 98, 97, 92, 91, 43), w);
+   }
+
+   @Test
+   void moreAloneOnLineTwoPastTheCap() {
+      KeyLayout k = layout2(keys(33, entry("A"), entry("B")));
+      assertEquals("+31 more", k.moreText());
+      assertEquals(0, k.moreX(TitleColumn.Align.START));
+      assertEquals(16, k.moreTop());
+   }
+
+   @Test
+   void floorCutsTheFirstLabel() {
+      KeyLayout k = layout2(GREEK4);
+      k.fill(10);
+      assertEquals(43, k.width());
+      assertEquals("+3 more", k.moreText());
+      k.cut(30);
+      assertEquals("A\u2026", k.entries(TitleColumn.Align.START).get(0).getLabel());
+      assertEquals(42, k.width());
+   }
+
+   @Test
+   void firstLabelCutKeepsLineTwo() {
+      KeyLayout k = layout2(squares("North America", "EU", "UK", "JP"));
+      k.fill(90);
+      List<ResolvedKeyEntry> before = k.entries(TitleColumn.Align.START);
+      assertEquals(2, before.size());
+      assertEquals("EU", before.get(1).getLabel());
+      assertEquals(16, before.get(1).getTop());
+      k.cut(90);
+      List<ResolvedKeyEntry> e = k.entries(TitleColumn.Align.START);
+      assertEquals("North Ameri\u2026", e.get(0).getLabel());
+      assertEquals("EU", e.get(1).getLabel());
+      assertEquals(16, e.get(1).getTop());
+      assertEquals("+2 more", k.moreText());
+      assertEquals(85, k.width());
+   }
+
+   @Test
+   void linesAlignInsideTheBox() {
+      KeyLayout k = layout2(GREEK4);
+      k.fill(130);
+      assertEquals(6, k.entries(TitleColumn.Align.END).get(0).getSwatchX());
+      assertEquals(3, k.entries(TitleColumn.Align.CENTER).get(0).getSwatchX());
+      assertEquals(0, k.entries(TitleColumn.Align.END).get(2).getSwatchX());
+   }
+
+   @Test
+   void entriesGiveWayOnLineTwoOnly() {
+      KeyLayout k = layout2(squares("Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta"));
+      k.fill(150);
+      List<ResolvedKeyEntry> e = k.entries(TitleColumn.Align.START);
+      assertEquals(4, e.size());
+      assertEquals(List.of(0, 0, 0, 16), e.stream().map(ResolvedKeyEntry::getTop).toList());
+      assertEquals("+2 more", k.moreText());
+      assertEquals(55, k.moreX(TitleColumn.Align.START));
+      assertEquals(16, k.moreTop());
+      assertEquals(147, k.width());
+   }
+
+   @Test
+   void pastTheCapFillsBothLines() {
+      KeyLayout k = layout2(keys(35, Collections.nCopies(30, entry("A")).toArray(new KeyEntry[0])));
+      k.fill(600);
+      List<ResolvedKeyEntry> e = k.entries(TitleColumn.Align.START);
+      assertEquals(30, e.size());
+      assertEquals(19, e.stream().filter(x -> x.getTop() == 0).count());
+      assertEquals(11, e.stream().filter(x -> x.getTop() == 16).count());
+      assertEquals("+5 more", k.moreText());
+      assertEquals(341, k.moreX(TitleColumn.Align.START));
+      assertEquals(16, k.moreTop());
+      assertEquals(577, k.width());
+   }
+
+   @Test
+   void oneLineIsUnchanged() {
+      KeyLayout k = layout(GREEK4);
+      assertEquals(1, k.lines());
+      assertEquals(0, k.moreTop());
+      assertEquals(146, k.narrower().narrower().width());
+   }
 }

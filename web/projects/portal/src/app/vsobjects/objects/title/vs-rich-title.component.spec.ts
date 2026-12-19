@@ -468,6 +468,34 @@ describe("VSRichTitle key", () => {
       expect(more.style.left).toBe("110px");
    });
 
+   it("lineTwoLabelsSitAtTheirTop", () => {
+      const root = render([keyRun([
+         entry("North", 14, 0), { ...entry("South", 14, 0), top: 16, swatchTop: 19 }])]);
+      const labels = root.querySelectorAll(".rich-title-key-label");
+      expect((labels[0] as HTMLElement).style.top).toBe("2px");
+      expect((labels[1] as HTMLElement).style.top).toBe("18px");
+      const imgs = root.querySelectorAll("img.rich-title-key-swatch");
+      expect((imgs[1] as HTMLElement).style.top).toBe("21px");
+   });
+
+   it("moreSitsOnLineTwo", () => {
+      const root = render([keyRun([entry("North", 14, 0)],
+         { more: "+3 more", moreX: 40, moreTop: 16 })]);
+      const more = root.querySelector(".rich-title-key-more") as HTMLElement;
+      expect(more.style.top).toBe("18px");
+   });
+
+   it("eachLineEndsAtTheRunsBottom", () => {
+      const root = render([keyRun([
+         entry("North", 14, 0), { ...entry("South", 14, 0), top: 16, swatchTop: 19 }],
+         { height: 32, more: "+3 more", moreX: 40, moreTop: 16 })]);
+      const labels = root.querySelectorAll(".rich-title-key-label");
+      expect((labels[0] as HTMLElement).style.height).toBe("32px");
+      expect((labels[1] as HTMLElement).style.height).toBe("16px");
+      const more = root.querySelector(".rich-title-key-more") as HTMLElement;
+      expect(more.style.height).toBe("16px");
+   });
+
    it("keyIsAriaHidden", () => {
       const root = render([keyRun([entry("North", 14, 0)], { more: "+3 more", moreX: 90 })]);
       const hidden = root.querySelector("[aria-hidden='true'].rich-title-key");

@@ -34,11 +34,13 @@ export interface RichTitleRunModel {
    entries?: RichTitleKeyEntryModel[];
    more?: string;
    moreX?: number;
+   moreTop?: number;
 }
 
 export interface RichTitleKeyEntryModel {
    label: string;
    textX: number;
+   top?: number;
    swatchX: number;
    swatchTop: number;
    swatchWidth: number;

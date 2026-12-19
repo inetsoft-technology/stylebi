@@ -285,6 +285,17 @@ class RichTitlePainterTest {
       return RichTitleLayout.layout(title, content, 400, M);
    }
 
+   private ResolvedRichTitle twoLineKeyTitle(KeyEntries keys, int width) {
+      col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      row();
+      TitleCell cell = new TitleCell(0, 0);
+      cell.setMaxLines(2);
+      title.getCells().add(cell);
+      cell.getRuns().add(new KeyRun("k1"));
+      content.put("k1", RunContent.key(F20, Color.BLACK, keys, MORE));
+      return RichTitleLayout.layout(title, content, width, M);
+   }
+
    private static ResolvedRun keyRun(ResolvedRichTitle rt) {
       ResolvedCell cell = rt.getCells().get(0);
       return cell.getLines().get(0).getRuns().get(0);
@@ -349,6 +360,41 @@ class RichTitlePainterTest {
       assertTrue(dark(img, run.getX() + run.getMoreX(), base - run.getAscent(), 8,
                       run.getAscent()));
       assertFalse(dark(img, run.getX() + run.getMoreX() + 200, 0, 100, 100));
+   }
+
+   @Test
+   void twoLineKeyDrawsLineTwoBelowLineOne() {
+      List<int[]> log = new ArrayList<>();
+      ResolvedRichTitle rt = twoLineKeyTitle(
+         keys(new Swatch(log, 10), 9, "Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta"), 170);
+      ResolvedCell cell = rt.getCells().get(0);
+      ResolvedRun run = cell.getLines().get(0).getRuns().get(0);
+      assertEquals(2, run.getKeyLines());
+      assertTrue(run.getEntries().stream().anyMatch(e -> e.getTop() > 0));
+      assertNotNull(run.getMoreTop());
+      assertTrue(run.getMoreTop() > 0);
+
+      BufferedImage img = new BufferedImage(400, 200, BufferedImage.TYPE_INT_ARGB);
+      Graphics2D g = img.createGraphics();
+      new RichTitlePainter(rt).paint(g, 0, 0, 400, 200);
+      g.dispose();
+      int runTop = rt.getOffsetY() + cell.getY() + cell.getLines().get(0).getTop() + run.getTop();
+      int lineH = run.getAscent() + 4;
+
+      for(ResolvedKeyEntry e : run.getEntries()) {
+         assertTrue(dark(img, cell.getX() + cell.getLines().get(0).getX() + run.getX() + e.getTextX(),
+                         runTop + e.getTop(), 8, lineH), e.getLabel());
+      }
+
+      int moreX = cell.getX() + cell.getLines().get(0).getX() + run.getX() + run.getMoreX();
+      assertTrue(dark(img, moreX, runTop + run.getMoreTop(), 8, lineH));
+      assertFalse(dark(img, moreX, runTop, 8, run.getMoreTop()));
+      assertEquals(run.getEntries().size(), log.size());
+
+      for(int i = 0; i < log.size(); i++) {
+         ResolvedKeyEntry e = run.getEntries().get(i);
+         assertEquals(runTop + e.getSwatchTop(), log.get(i)[1]);
+      }
    }
 
    @Test

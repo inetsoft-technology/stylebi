@@ -148,11 +148,13 @@ public class RichTitlePainter implements Painter {
             }
          }
 
-         drawString(g2, run, entry.getLabel(), x + entry.getTextX(), baseline);
+         drawString(g2, run, entry.getLabel(), x + entry.getTextX(), baseline + entry.getTop());
       }
 
       if(run.getMore() != null) {
-         drawString(g2, run, run.getMore(), x + run.getMoreX(), baseline);
+         Integer moreTop = run.getMoreTop();
+         drawString(g2, run, run.getMore(), x + run.getMoreX(),
+                    baseline + (moreTop == null ? 0 : moreTop));
       }
    }
 
