@@ -280,10 +280,11 @@ public abstract class DataVSAQuery extends VSAQuery {
 
       // a total is told apart by weight as well as the tint: it takes the header's bold font, the
       // same size, so a density change moves both together. Nothing to copy when the shipped style
-      // has no header font, and an author's own font still wins
+      // has no header font, and an author's own font still wins. Light only: dark totals keep
+      // the shipped font
       Object headerFont = style.get("header-row.font");
 
-      if(headerFont != null) {
+      if(headerFont != null && !VSTableStructureDefaults.tableHasVerticalRules(ctx)) {
          style.put("trailer-row.font", headerFont);
          style.put("trailer-col.font", headerFont);
       }

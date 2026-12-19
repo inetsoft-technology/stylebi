@@ -176,6 +176,20 @@ class DataVSAQueryDarkStructureTest {
    }
 
    @Test
+   void darkModernTotalsKeepTheirFont() {
+      SreeEnv.setProperty("viewsheet.modernVisualization", "true");
+      SreeEnv.setProperty("viewsheet.darkMode", "true");
+      XTableStyle style = styleWithZebra();
+      java.awt.Font bold = new java.awt.Font("Dialog", java.awt.Font.BOLD, 11);
+      style.put("header-row.font", bold);
+      DataVSAQuery.applyModernTableStructure(style, VizContext.ofGate(),
+                                             XTableUtil.getDefaultTableLens());
+
+      assertNull(style.get("trailer-row.font"), "dark totals keep the shipped font");
+      assertNull(style.get("trailer-col.font"), "dark totals keep the shipped font");
+   }
+
+   @Test
    void lightModernRecoloursTheZebraSpec() {
       SreeEnv.setProperty("viewsheet.modernVisualization", "true");
       XTableStyle style = styleWithZebra();
