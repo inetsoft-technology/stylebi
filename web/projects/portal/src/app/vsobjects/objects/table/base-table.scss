@@ -237,6 +237,17 @@
   }
 }
 
+// #84627: a modern light table, crosstab or freehand table tints the row under the pointer, so the
+// eye can follow a row across a table that no longer has banding or vertical rules. The cell fills
+// are inline, so the tint shows only on a cell with no fill of its own: a body cell, never a
+// highlight, a header or a total. Light only: the dark body keeps its own banding fills. Where the
+// pointer cannot hover (touch) there is no hover state to show.
+@media (hover: hover) and (pointer: fine) {
+  :host-context(.viz-modern:not(.viz-dark)) tr:hover > td.table-cell {
+    background-color: var(--inet-viz-hover-bg);
+  }
+}
+
 .vs-header-cell-button-sort {
   position: absolute;
   right: 2px;

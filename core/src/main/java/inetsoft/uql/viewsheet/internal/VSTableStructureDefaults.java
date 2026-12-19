@@ -36,6 +36,53 @@ public final class VSTableStructureDefaults {
       return ctx.dark ? GRIDLINE_DARK : GRIDLINE;
    }
 
+   // ---- table structure (table, crosstab, freehand): light is quiet, dark is unchanged ----------
+   //
+   // Light keeps the body, the headers and the row headers unfilled, separates the regions by
+   // weight and a rule, draws horizontal hairlines only, and spends one pale tint on the grand
+   // total. Most BI and data-grid products do the same; the grey bands read as heavy on a white
+   // card. Dark keeps the values above. The calendar uses the accessors above, not these.
+
+   /** Interior and outer horizontal rule of a table. */
+   public static Color tableGridline(VizContext ctx) {
+      return ctx.dark ? GRIDLINE_DARK : TABLE_GRIDLINE;
+   }
+
+   /** Whether a table draws its interior and outer vertical rules: not in light. */
+   public static boolean tableHasVerticalRules(VizContext ctx) {
+      return ctx.dark;
+   }
+
+   /** The vertical rule between a crosstab's row labels and its data. */
+   public static Color tableRowHeaderRule(VizContext ctx) {
+      return ctx.dark ? HEADER_SEPARATOR_DARK : ROW_HEADER_RULE;
+   }
+
+   /** The rule under the column header and above a total: stronger than the gridline. */
+   public static Color tableHeaderSeparator(VizContext ctx) {
+      return ctx.dark ? HEADER_SEPARATOR_DARK : TABLE_HEADER_SEPARATOR;
+   }
+
+   /** Header-row and header-column background: none in light. */
+   public static Color tableHeaderBackground(VizContext ctx) {
+      return ctx.dark ? HEADER_BG_DARK : NO_FILL;
+   }
+
+   /** Grand-total background: the one pale tint in light. */
+   public static Color tableTotalBackground(VizContext ctx) {
+      return ctx.dark ? TOTAL_BG_DARK : TABLE_TOTAL_BG;
+   }
+
+   /** Interior group-subtotal background: none in light. */
+   public static Color tableSubtotalBackground(VizContext ctx) {
+      return ctx.dark ? SUBTOTAL_BG_DARK : NO_FILL;
+   }
+
+   /** Alternating-row background: none in light. */
+   public static Color tableZebraBackground(VizContext ctx) {
+      return ctx.dark ? ZEBRA_DARK : NO_FILL;
+   }
+
    /** Header-row and header-column background. */
    public static Color headerBackground(VizContext ctx) {
       return ctx.dark ? HEADER_BG_DARK : HEADER_BG;
@@ -110,6 +157,15 @@ public final class VSTableStructureDefaults {
    private static final Color HEADER_FG = new Color(0x55534B);
    private static final Color TOTAL_BG = new Color(0xD6D3CC);
    private static final Color SUBTOTAL_BG = new Color(0xDAD8D2);
+
+   // table structure, light: a transparent fill is a fill that is not drawn, so it also hides the
+   // shipped Default Style's own band colour, which a null would leave in place
+   private static final Color NO_FILL = new Color(0, 0, 0, 0);
+   private static final Color TABLE_GRIDLINE = new Color(0xECE9E3);
+   private static final Color ROW_HEADER_RULE = new Color(0xE0DDD5);
+   private static final Color TABLE_HEADER_SEPARATOR = new Color(0xBDB9AE);
+   // the warm neutral of the zebra tint, at 7%, so the total reads as a step over the card
+   private static final Color TABLE_TOTAL_BG = new Color(0x88, 0x7C, 0x64, 18);
 
    // dark structure palette; the fills are neutral steps above the dark card (header +8, subtotal
    // +12, total +16 per channel) so they carry no hue of their own; the rules and text keep the

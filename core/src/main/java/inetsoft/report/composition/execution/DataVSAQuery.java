@@ -17,6 +17,7 @@
  */
 package inetsoft.report.composition.execution;
 
+import inetsoft.report.StyleConstants;
 import inetsoft.report.TableLens;
 import inetsoft.report.composition.VSTableLens;
 import inetsoft.report.internal.Util;
@@ -238,29 +239,54 @@ public abstract class DataVSAQuery extends VSAQuery {
     * fall through for the regions not set explicitly. Every value is a default the user format beats.
     */
    static void applyModernTableStructure(XTableStyle style, VizContext ctx, TableLens table) {
-      Color gridline = VSTableStructureDefaults.gridlineColor(ctx);
-      Color separator = VSTableStructureDefaults.headerSeparator(ctx);
+      Color gridline = VSTableStructureDefaults.tableGridline(ctx);
+      Color separator = VSTableStructureDefaults.tableHeaderSeparator(ctx);
       style.put("body.rcolor", gridline);
       style.put("body.ccolor", gridline);
       style.put("header-row.rcolor", separator); // header→body horizontal rule, stronger for hierarchy
       style.put("header-row.ccolor", gridline);
-      style.put("header-col.ccolor", separator); // crosstab row-header vertical rule
+      // crosstab row-header vertical rule, the one vertical line kept in light
+      style.put("header-col.ccolor", VSTableStructureDefaults.tableRowHeaderRule(ctx));
       style.put("top-border.color", gridline);
       style.put("bottom-border.color", gridline);
       style.put("left-border.color", gridline);
       style.put("right-border.color", gridline);
+
+      // light draws no vertical rules but the one between a crosstab's row labels and its data
+      // (the header column's own border, which keeps its default style). The line style is
+      // switched off, not the colour made transparent, so an export cannot draw it in black
+      if(!VSTableStructureDefaults.tableHasVerticalRules(ctx)) {
+         Integer none = StyleConstants.NO_BORDER;
+         style.put("body.col-border", none);
+         style.put("header-row.col-border", none);
+         style.put("trailer-row.col-border", none);
+         style.put("left-border.border", none);
+         style.put("right-border.border", none);
+         style.put("trailer-col.border", none);
+      }
       // the rules between a band and the body are the border colors (bcolor) of the band; the shipped
       // style leaves them white, which is a harder line than the grid, so they take the separator
       style.put("header-row.bcolor", separator);
-      style.put("header-col.bcolor", separator);
+      // the rule between a crosstab's row labels and its data: quiet in light, the separator in dark
+      style.put("header-col.bcolor", VSTableStructureDefaults.tableRowHeaderRule(ctx));
       style.put("trailer-row.bcolor", separator);
       style.put("trailer-col.bcolor", separator);
-      style.put("header-row.background", VSTableStructureDefaults.headerBackground(ctx));
+      style.put("header-row.background", VSTableStructureDefaults.tableHeaderBackground(ctx));
       style.put("header-row.foreground", VSTableStructureDefaults.headerForeground(ctx));
-      style.put("header-col.background", VSTableStructureDefaults.headerBackground(ctx));
+      style.put("header-col.background", VSTableStructureDefaults.tableHeaderBackground(ctx));
       style.put("header-col.foreground", VSTableStructureDefaults.headerForeground(ctx));
-      style.put("trailer-row.background", VSTableStructureDefaults.totalBackground(ctx));
-      style.put("trailer-col.background", VSTableStructureDefaults.totalBackground(ctx));
+      style.put("trailer-row.background", VSTableStructureDefaults.tableTotalBackground(ctx));
+      style.put("trailer-col.background", VSTableStructureDefaults.tableTotalBackground(ctx));
+
+      // a total is told apart by weight as well as the tint: it takes the header's bold font, the
+      // same size, so a density change moves both together. Nothing to copy when the shipped style
+      // has no header font, and an author's own font still wins
+      Object headerFont = style.get("header-row.font");
+
+      if(headerFont != null) {
+         style.put("trailer-row.font", headerFont);
+         style.put("trailer-col.font", headerFont);
+      }
       // lift band text off the dark total/subtotal fills (null in light = keep default dark-on-light)
       Color bandForeground = VSTableStructureDefaults.bandForeground(ctx);
 
@@ -282,7 +308,7 @@ public abstract class DataVSAQuery extends VSAQuery {
          style.put("body.background", bodyBackground);
       }
 
-      applyZebra(style, VSTableStructureDefaults.zebraBackground(ctx));
+      applyZebra(style, VSTableStructureDefaults.tableZebraBackground(ctx));
       applyModernGroupSubtotals(style, bandForeground, ctx, hasCrosstab(table));
    }
 
@@ -330,7 +356,7 @@ public abstract class DataVSAQuery extends VSAQuery {
          return;
       }
 
-      Color subtotal = VSTableStructureDefaults.subtotalBackground(ctx);
+      Color subtotal = VSTableStructureDefaults.tableSubtotalBackground(ctx);
       int pos = 0;
 
       for(int level = 0; level < 10; level++) {
