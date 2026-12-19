@@ -61,6 +61,7 @@
 
 import { makeMocks, renderComponent } from "./viewsheet-pane.component.test-helpers";
 import { VSLayoutModel } from "../../../data/vs/vs-layout-model";
+import { DashboardMenuRules } from "../dashboard-menu-rules";
 import { UIContextService } from "../../../../common/services/ui-context.service";
 import { TestUtils } from "../../../../common/test/test-utils";
 import { ComponentTool } from "../../../../common/util/component-tool";
@@ -561,6 +562,44 @@ describe("VSPane — processSetViewsheetInfoCommand", () => {
          .find(action => action.id() === "composer vspane revert").action(null);
 
       expect(spy).toHaveBeenCalled();
+   });
+
+   // Bug #84644 D15/T1: the top bar's Dashboard menu reads the same rule source, so the two never
+   // disagree. The expected values are the issue's rules, written out, not read from the rules.
+   it("D15: the right-click's Options, Modernize and Revert follow the shared rules for every flag combination", async () => {
+      const mocks = makeMocks();
+      const { comp } = await renderComponent(mocks);
+      const entry = (id: string) => comp.menuActions
+         .reduce((all, group) => all.concat(group.actions), [])
+         .find(action => action.id() === id);
+      const bools = [true, false];
+
+      for(const deployed of bools) {
+         comp.deployed = deployed;
+
+         for(const available of bools) {
+            for(const modernizable of bools) {
+               for(const newSheet of bools) {
+                  for(const revertable of bools) {
+                     comp.vs.modernizeAvailable = available;
+                     comp.vs.modernizable = modernizable;
+                     comp.vs.newSheet = newSheet;
+                     comp.vs.revertable = revertable;
+
+                     const modernize = available && !deployed && (modernizable || !newSheet);
+                     const revert = revertable && !deployed;
+
+                     expect(!!entry("composer vspane modernize").visible()).toBe(modernize);
+                     expect(!!entry("composer vspane revert").visible()).toBe(revert);
+                     expect(!!entry("composer vspane options").visible()).toBe(!deployed);
+                     expect(DashboardMenuRules.modernizeVisible(comp.vs, deployed)).toBe(modernize);
+                     expect(DashboardMenuRules.revertVisible(comp.vs, deployed)).toBe(revert);
+                     expect(DashboardMenuRules.optionsVisible(deployed)).toBe(!deployed);
+                  }
+               }
+            }
+         }
+      }
    });
 });
 

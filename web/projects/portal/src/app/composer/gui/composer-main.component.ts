@@ -31,7 +31,9 @@ import {
    Output,
    Renderer2,
    TemplateRef,
-   ViewChild
+   ViewChild,
+   ViewChildren,
+   QueryList
 } from "@angular/core";
 import { Router } from "@angular/router";
 import { NgbModal, NgbModalOptions, NgbModalRef } from "@ng-bootstrap/ng-bootstrap";
@@ -309,6 +311,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    @ViewChild("notifications") notifications: NotificationsComponent;
    @ViewChild("tabContent") tabContentEle: ElementRef;
    @ViewChild("vsFormatsPane") vsFormatsPane: VSFormatsPane;
+   @ViewChildren(VSPane) vsPanes: QueryList<VSPane>;
    @ViewChild("saveScriptDialog") saveScriptDialog: TemplateRef<any>;
    @ViewChild("editCustomPatternDialog") editCustomPatternDialog: TemplateRef<any>;
    @ViewChild("stylePaneComponent") stylePaneComponent: StylePaneComponent;
@@ -3453,6 +3456,41 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
 
    openFormatPane(model: VSObjectModel): void {
       this.selectedTab = SidebarTab.FORMAT;
+   }
+
+   /**
+    * Bug #84644: Format... of the Dashboard menu in the top bar. It acts like a click on the empty
+    * canvas (clears the focused assemblies and ends format-painter mode), then opens the Format
+    * tab, which then shows the dashboard's own format. No-op while the Format tab is disabled or a
+    * layout is showing (there the Format pane edits the layout's format). openFormatPane() is the
+    * component menus' entry and stays as it is.
+    */
+   openDashboardFormat(): void {
+      const vs = this.focusedViewsheet;
+
+      if(!vs || this.formatPaneDisabled || this.layout) {
+         return;
+      }
+
+      vs.clearFocusedAssemblies();
+      vs.formatPainterMode = false;
+      vs.painterFormat = null;
+      this.selectedTab = SidebarTab.FORMAT;
+   }
+
+   // Modernize... and Revert of the Dashboard menu: the focused tab's pane owns the dialog and
+   // the confirm, so the top bar reaches that pane and runs the same code as the right-click.
+   openDashboardModernize(): void {
+      this.focusedViewsheetPane()?.openModernizeDialog();
+   }
+
+   revertDashboard(): void {
+      this.focusedViewsheetPane()?.revert();
+   }
+
+   private focusedViewsheetPane(): VSPane {
+      const vs = this.focusedViewsheet;
+      return !vs ? null : this.vsPanes?.find(pane => pane.vs === vs);
    }
 
    asViewsheet(tab: ComposerTabModel): Viewsheet {

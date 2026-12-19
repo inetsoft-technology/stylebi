@@ -145,6 +145,12 @@ export class VSFormatsPane implements OnInit, OnChanges {
       return GuiTool.isVizShell();
    }
 
+   // Bug #84644: with nothing selected in the Composer (modern look, no layout) the pane shows
+   // the dashboard's own format: a heading, then Background and CSS only.
+   get dashboardFormat(): boolean {
+      return this.vizShell && this.vsSelected && !this.layout;
+   }
+
    /**
     * A color of the model in the form of the palette cells ("#rrggbb", lower case) so the picker
     * can mark the current cell. The model holds a decimal RGB integer string ("0" for black) or

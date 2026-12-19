@@ -19,6 +19,7 @@ import { HttpClient } from "@angular/common/http";
 import {
    AfterViewInit,
    Component,
+   DoCheck,
    ElementRef,
    EventEmitter,
    HostListener,
@@ -33,7 +34,7 @@ import {
    ViewChild,
    ViewChildren,
 } from "@angular/core";
-import { NgbDropdown, NgbModal, NgbTooltipConfig, NgbDropdownToggle, NgbTooltip, NgbDropdownMenu } from "@ng-bootstrap/ng-bootstrap";
+import { NgbDropdown, NgbModal, NgbTooltipConfig, NgbDropdownToggle, NgbTooltip, NgbDropdownMenu, NgbDropdownItem } from "@ng-bootstrap/ng-bootstrap";
 import { Observable, of as observableOf, Subject, Subscription } from "rxjs";
 import { takeUntil } from "rxjs/operators";
 import { AiAssistantDialogService } from "../../../common/services/ai-assistant-dialog.service";
@@ -75,6 +76,7 @@ import { WorksheetTableOperator } from "../../data/ws/ws-table.operators";
 import { WSObjectType, NewWorksheetDialog } from "../../dialog/ws/new-worksheet-dialog.component";
 import { ComposerToolbarService } from "../composer-toolbar.service";
 import { EventQueueService } from "../vs/event-queue.service";
+import { DashboardMenuRules } from "../vs/dashboard-menu-rules";
 import { LayoutUndoRedoEvent } from "../vs/event/layout-undo-redo-event";
 import { MoveResizeLayoutObjectsEvent } from "../vs/event/move-resize-layout-objects-event";
 import { ResizeVSObjectEvent } from "../vs/objects/event/resize-vs-object-event";
@@ -141,9 +143,9 @@ const COMPOSER_WIZARD_STATUS_URI: string = "../api/composer/wizard/status";
     templateUrl: "composer-toolbar.component.html",
     styleUrls: ["composer-toolbar.component.scss"],
     providers: [FullScreenService, NgbTooltipConfig],
-    imports: [ToolbarGroup, NgbDropdown, NgbDropdownToggle, NgbTooltip, NgbDropdownMenu, FormsModule, ImportCSVDialog, SQLQueryDialog, TabularQueryDialog, GroupingDialog, SelectDataSourceDialog, EmbeddedTableDialog, WorksheetPropertyDialog, VariableAssemblyDialog, VariableInputDialog, VPMPrincipalDialogComponent, NewWorksheetDialog]
+    imports: [ToolbarGroup, NgbDropdown, NgbDropdownToggle, NgbTooltip, NgbDropdownMenu, NgbDropdownItem, FormsModule, ImportCSVDialog, SQLQueryDialog, TabularQueryDialog, GroupingDialog, SelectDataSourceDialog, EmbeddedTableDialog, WorksheetPropertyDialog, VariableAssemblyDialog, VariableInputDialog, VPMPrincipalDialogComponent, NewWorksheetDialog]
 })
-export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestroy {
+export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestroy, DoCheck {
    _sheet: Sheet;
    @Input() deployed: boolean = false;
    @Input() showPaste: boolean;
@@ -158,6 +160,8 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
    @Input() showHelpButton = false;
    @Input() wsWizard: boolean;
    @Input() focusedTab: ComposerTabModel;
+   // Bug #84644: the Format tab is disabled (preview, linked view); read by the Format... row
+   @Input() formatPaneDisabled: boolean = false;
    @Output() onCopy: EventEmitter<Sheet> = new EventEmitter<Sheet>();
    @Output() onCut: EventEmitter<Sheet> = new EventEmitter<Sheet>();
    @Output() onPaste: EventEmitter<Sheet> = new EventEmitter<Sheet>();
@@ -182,6 +186,10 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
    @Output() onToggleSnapToGrid: EventEmitter<boolean> = new EventEmitter<boolean>();
    @Output() onToggleSnapToObjects = new EventEmitter<boolean>();
    @Output() onOpenScriptOptions = new EventEmitter();
+   // Bug #84644: the Dashboard menu (modern look) and its folded More rows
+   @Output() onDashboardFormat = new EventEmitter<void>();
+   @Output() onDashboardModernize = new EventEmitter<void>();
+   @Output() onDashboardRevert = new EventEmitter<void>();
    @Output() closed: EventEmitter<boolean> = new EventEmitter<boolean>();
    private scrolling: any;
    private tempStyles: {[style: string]: any} = {};
@@ -221,6 +229,11 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
    showMashUpData: boolean = false;
    private subscriptions = new Subscription();
    private dropdownSubject = new Subject<void>();
+   // the shell class seen by the last resizeListener(); viz-shell arrives after the first run
+   private vizShellSeen: boolean = false;
+   // Bug #84644: where keyboard focus goes when the Dashboard menu opens (Enter, Space, arrows)
+   private dashboardFocusOnOpen: "first" | "last" | null = null;
+   @ViewChild("dashboardMenu") dashboardMenu: ElementRef<HTMLElement>;
 
    @Input() set sheet(s: Sheet) {
       this._sheet = s;
@@ -302,6 +315,14 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
    {
       tooltipConfig.container = "body";
       this.wsSqlQueryController = new WsSqlQueryController(this.http, this.modelService, this.modalService);
+   }
+
+   // Bug #84644: body.viz-shell is added after an asynchronous portal-model request, later than
+   // the first resizeListener(); take the modern thresholds as soon as the class shows up.
+   ngDoCheck(): void {
+      if(this.vizShellSeen !== this.vizShell) {
+         this.resizeListener();
+      }
    }
 
    public ngOnInit(): void {
@@ -1355,6 +1376,82 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
          Number(this.vs.scale.toFixed(2)) < 2.0;
    }
 
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   // Bug #84644: Dashboard menu rows. Options, Modernize and Revert share their rules with the
+   // canvas right-click (DashboardMenuRules); Format is hidden while a layout shows, because there
+   // the Format pane edits the layout's own format.
+   get dashboardFormatVisible(): boolean {
+      return !this.layoutShowing;
+   }
+
+   get dashboardOptionsVisible(): boolean {
+      return DashboardMenuRules.optionsVisible(this.deployed);
+   }
+
+   get dashboardModernizeVisible(): boolean {
+      return DashboardMenuRules.modernizeVisible(this.vs, this.deployed);
+   }
+
+   get dashboardRevertVisible(): boolean {
+      return DashboardMenuRules.revertVisible(this.vs, this.deployed);
+   }
+
+   get dashboardDividerVisible(): boolean {
+      return (this.dashboardFormatVisible || this.dashboardOptionsVisible) &&
+         (this.dashboardModernizeVisible || this.dashboardRevertVisible);
+   }
+
+   // the trigger is on the bar; folded, the same rows are in the More menu instead
+   get dashboardTriggerVisible(): boolean {
+      return !!this.sheet && this.isViewsheet && this.vizShell && !this.moreCollapsed;
+   }
+
+   // Enter, Space and ArrowDown open the menu on its first row, ArrowUp on its last one
+   // (ng-bootstrap focuses the first row for ArrowUp and none for Enter and Space).
+   onDashboardTriggerKeydown(event: KeyboardEvent, dropdown: NgbDropdown): void {
+      const target = event.key === "ArrowUp" ? "last" :
+         event.key === "Enter" || event.key === " " || event.key === "ArrowDown" ? "first" : null;
+
+      if(target == null) {
+         return;
+      }
+
+      if(dropdown.isOpen()) {
+         if(event.key === "ArrowUp" || event.key === "ArrowDown") {
+            this.focusDashboardRow(target);
+         }
+      }
+      else {
+         this.dashboardFocusOnOpen = target;
+      }
+   }
+
+   onDashboardOpenChange(open: boolean): void {
+      const target = this.dashboardFocusOnOpen;
+      this.dashboardFocusOnOpen = null;
+
+      if(open && target) {
+         this.focusDashboardRow(target);
+      }
+   }
+
+   private focusDashboardRow(which: "first" | "last"): void {
+      // after ng-bootstrap's own key handling and the render of the open menu
+      setTimeout(() => {
+         const rows = Array.from(this.dashboardMenu?.nativeElement
+            .querySelectorAll<HTMLElement>("[role=menuitem]:not([disabled])") ?? []);
+         const row = which === "first" ? rows[0] : rows[rows.length - 1];
+         row?.focus();
+      });
+   }
+
+   clearDashboardFocusOnOpen(): void {
+      this.dashboardFocusOnOpen = null;
+   }
+
    get vs(): Viewsheet {
       return (<Viewsheet> this.sheet);
    }
@@ -1369,6 +1466,8 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
 
    @HostListener("window:resize")
    resizeListener(): void {
+      this.vizShellSeen = this.vizShell;
+
       if(!this.sheet) {
          if(!this.fullScreen) {
             this.editCollapsed = window.innerWidth < 685;
@@ -1400,7 +1499,8 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
             this.editCollapsed = window.innerWidth < 1100;
          }
 
-         this.moreCollapsed = window.innerWidth < 730;
+         // modern look: the Dashboard trigger widens the right cluster by 21.8px (Bug #84644)
+         this.moreCollapsed = window.innerWidth < (this.vizShell ? 752 : 730);
          this.mergeMenuCollapsed = window.innerWidth < 669;
       }
       else { // viewsheet
@@ -1411,7 +1511,8 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
             this.editCollapsed = window.innerWidth < 965;
          }
 
-         this.moreCollapsed = window.innerWidth < 680;
+         // modern look: the Dashboard trigger widens the right cluster by 21.8px (Bug #84644)
+         this.moreCollapsed = window.innerWidth < (this.vizShell ? 768 : 680);
          this.previewCollapsed = window.innerWidth < 700;
          this.mergeMenuCollapsed = window.innerWidth < 560;
       }
@@ -1542,9 +1643,12 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
             buttonClass: "options-button",
             tooltip: () => this.getOptionsTooltipText(),
             enabled: () => !this.isPreview,
-            visible: () => this.sheet && !this.deployed || this.isScript,
+            // the viewsheet's Options live in the Dashboard menu in the modern look (Bug #84644)
+            visible: () => (this.sheet && !this.deployed || this.isScript) &&
+               !(this.isViewsheet && this.vizShell),
             action: () => this.options()
          },
+         ...this.getDashboardMoreActions(),
          {
             label: "Help",
             iconClass: "help-question-mark-icon",
@@ -1571,6 +1675,48 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
             enabled: () => true,
             visible: () => this.fullScreen && this.moreCollapsed,
             action: () => this.toggleFullScreen()
+         }
+      ];
+   }
+
+   // Bug #84644: the Dashboard rows of the folded bar, in the More menu where the Options gear
+   // is today. They follow the visibility rules of the menu the trigger opens and are never
+   // drawn on the expanded bar. In Preview they are disabled, like the gear.
+   private getDashboardMoreActions(): ToolbarAction[] {
+      const folded = () => this.isViewsheet && this.vizShell && this.moreCollapsed;
+
+      return [
+         {
+            label: "_#(js:Format)...",
+            iconClass: "format-icon",
+            buttonClass: "dashboard-format-button",
+            enabled: () => !this.isPreview && !this.formatPaneDisabled,
+            visible: () => folded() && this.dashboardFormatVisible,
+            action: () => this.onDashboardFormat.emit()
+         },
+         {
+            label: "_#(js:Options)...",
+            iconClass: "setting-icon",
+            buttonClass: "dashboard-options-button",
+            enabled: () => !this.isPreview,
+            visible: () => folded() && this.dashboardOptionsVisible,
+            action: () => this.options()
+         },
+         {
+            label: "_#(js:composer.vs.modernize.menu)...",
+            iconClass: "star-icon",
+            buttonClass: "dashboard-modernize-button",
+            enabled: () => !this.isPreview,
+            visible: () => folded() && this.dashboardModernizeVisible,
+            action: () => this.onDashboardModernize.emit()
+         },
+         {
+            label: "_#(js:composer.vs.revert.menu)",
+            iconClass: "reset-icon",
+            buttonClass: "dashboard-revert-button",
+            enabled: () => !this.isPreview,
+            visible: () => folded() && this.dashboardRevertVisible,
+            action: () => this.onDashboardRevert.emit()
          }
       ];
    }
