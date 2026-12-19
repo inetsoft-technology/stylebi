@@ -200,7 +200,7 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
               ctx.modern ? VSTableStructureDefaults.bodyBackground(ctx) : null);
    }
 
-   /** The object surface: a tinted card in modern, the legacy frame only on a Revert. */
+   /** The object surface: the modern card (white in light, tint in dark), the legacy frame on a Revert. */
    private static void applyCardSurface(VSCompositeFormat objFormat, VizContext ctx) {
       if(objFormat == null) {
          return;
@@ -209,9 +209,7 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
       VSFormat def = objFormat.getDefaultFormat();
 
       if(ctx.modern) {
-         def.setBackgroundValue(VSObjectChromeDefaults.cardTintValue());
-         def.setAlphaValue(VSObjectChromeDefaults.CARD_TINT_ALPHA);
-         def.setBordersValue(null);
+         VSObjectChromeDefaults.seedModernCard(def, ctx);
          def.setRoundCornerValue(VSObjectChromeDefaults.cardCornerRadius());
       }
       else if(ctx.transition) {

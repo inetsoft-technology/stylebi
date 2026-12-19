@@ -18,9 +18,12 @@
 package inetsoft.uql.viewsheet.internal;
 
 import inetsoft.graph.aesthetic.CategoricalColorFrame;
+import inetsoft.report.StyleConstants;
 import inetsoft.uql.viewsheet.BorderColors;
+import inetsoft.uql.viewsheet.VSFormat;
 
 import java.awt.Color;
+import java.awt.Insets;
 
 /**
  * Supplies the modern object-chrome default colors (object-frame border + viewsheet page background)
@@ -298,9 +301,32 @@ public final class VSObjectChromeDefaults {
       return blend(new Color(CARD_TINT_RGB), CARD_TINT_ALPHA / 100f, backdrop);
    }
 
-   /** The card tint over the page, as the opaque colour a card shows. */
+   /**
+    * The opaque colour a card shows: the card colour in light (an opaque white card), the tint over
+    * the page in dark (the dark card is still the translucent tint).
+    */
    public static Color cardComposite(VizContext ctx) {
-      return cardTintOver(ctx.dark ? PAGE_BG_DARK : PAGE_BG);
+      return ctx.dark ? cardTintOver(PAGE_BG_DARK) : cardBackground(ctx);
+   }
+
+   /**
+    * Seed the modern card surface into a default-tier format. Light is an opaque card with a 1px
+    * hairline in the object border colour (the card is lighter than the page, as in most design
+    * systems); dark keeps the translucent tint with no border. The alpha is written on both
+    * branches so a card re-seeded from the other theme drops the stale value.
+    */
+   public static void seedModernCard(VSFormat def, VizContext ctx) {
+      if(ctx.dark) {
+         def.setBackgroundValue(cardTintValue());
+         def.setAlphaValue(CARD_TINT_ALPHA);
+         def.setBordersValue(null);
+      }
+      else {
+         def.setBackgroundValue(cardBackgroundCss(ctx));
+         def.setAlphaValue(100);
+         def.setBordersValue(new Insets(StyleConstants.THIN_LINE, StyleConstants.THIN_LINE,
+                                        StyleConstants.THIN_LINE, StyleConstants.THIN_LINE));
+      }
    }
 
    /** The opaque colour a translucent fill shows over a backdrop; a null backdrop is white. */

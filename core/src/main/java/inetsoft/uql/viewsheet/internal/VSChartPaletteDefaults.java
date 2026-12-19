@@ -131,6 +131,18 @@ public final class VSChartPaletteDefaults {
    }
 
    /**
+    * The map region tint a light card showed before the card became white: the same 30% of the
+    * first palette colour, over the card tint. Stored values keep it, so it still counts as a
+    * modern seed value.
+    */
+   private static Color mapRegionColorOverTint(VizContext ctx) {
+      Color slot = activePalette(ctx)[0];
+      return VSObjectChromeDefaults.flattenOver(
+         new Color(slot.getRed(), slot.getGreen(), slot.getBlue(), 77),
+         VSObjectChromeDefaults.cardTintOver(VSObjectChromeDefaults.pageBackground(ctx)));
+   }
+
+   /**
     * True for a colour a modern seed writes: a palette member, the axis line, or the map tint.
     */
    public static boolean isModernChartColor(Color color) {
@@ -150,7 +162,7 @@ public final class VSChartPaletteDefaults {
          VizContext.of(VizMark.MODERN_LIGHT), VizContext.of(VizMark.MODERN_DARK) })
       {
          if(color.equals(VSChartChromeDefaults.axisLineColor(ctx)) ||
-            color.equals(mapRegionColor(ctx)))
+            color.equals(mapRegionColor(ctx)) || color.equals(mapRegionColorOverTint(ctx)))
          {
             return true;
          }

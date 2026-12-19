@@ -134,13 +134,21 @@ class ModernizeCardSurfaceTest {
       user.setBorderColorsValue(new BorderColors(Color.RED, Color.RED, Color.RED, Color.RED));
    }
 
+   /** The seeded modern card: the tint (dark) or the opaque white card (light). */
+   private static boolean isModernCard(VSCompositeFormat format) {
+      return format.isDefaultCardTint() ||
+         VSObjectChromeDefaults.cardBackgroundCss(VizContext.of(VizMark.MODERN_LIGHT))
+            .equals(format.getDefaultFormat().getBackgroundValue()) &&
+         format.getDefaultFormat().getAlphaValue() == 100;
+   }
+
    private static void assertLikeNew(List<VSAssemblyInfo> infos, List<VSAssemblyInfo> fresh) {
       for(int i = 0; i < infos.size(); i++) {
          VSAssemblyInfo info = infos.get(i);
          String type = info.getClass().getSimpleName();
-         assertTrue(fresh.get(i).getFormat().isDefaultCardTint(),
-                    "premise: a new " + type + " is a tinted card");
-         assertTrue(info.getFormat().isDefaultCardTint(), type + " takes the tint");
+         assertTrue(isModernCard(fresh.get(i).getFormat()),
+                    "premise: a new " + type + " is a modern card");
+         assertTrue(isModernCard(info.getFormat()), type + " takes the modern card");
          assertEquals(card(fresh.get(i)), card(info), type);
       }
    }

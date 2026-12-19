@@ -55,12 +55,12 @@ class AssemblyImageBackgroundTest {
    }
 
    @Test
-   void theCardTintIsFlattenedOverTheSheetPage() {
+   void aLightCardIsOpaqueWhiteWhateverThePage() {
       ChartVSAssembly chart = chart(true);
-      assertTrue(chart.getVSAssemblyInfo().getFormat().isDefaultCardTint(),
-                 "precondition: the seeded tint");
+      assertFalse(chart.getVSAssemblyInfo().getFormat().isDefaultCardTint(),
+                  "precondition: the light card is not the tint");
 
-      assertEquals(0xFF1A1A1A, paint(chart), "an opaque 15% grey over the black page");
+      assertEquals(0xFFFFFFFF, paint(chart), "an opaque white card, not flattened over the page");
    }
 
    @Test

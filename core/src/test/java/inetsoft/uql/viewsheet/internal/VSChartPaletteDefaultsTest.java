@@ -548,13 +548,13 @@ class VSChartPaletteDefaultsTest {
 
    @Test
    void theMapRegionTintIsSlotOneOverTheCard() {
-      assertEquals(0xA6D0F0, VSChartPaletteDefaults.mapRegionColor(LIGHT).getRGB() & 0xFFFFFF);
+      assertEquals(0xB3DDFF, VSChartPaletteDefaults.mapRegionColor(LIGHT).getRGB() & 0xFFFFFF);
       assertEquals(0x3A5371, VSChartPaletteDefaults.mapRegionColor(DARK).getRGB() & 0xFFFFFF);
    }
 
    @Test
    void onlyModernSeedValuesCountAsModern() {
-      for(int rgb : new int[] { 0x0490FF, 0x4FA5FF, 0x85827A, 0x7E7B86, 0xA6D0F0, 0x3A5371 }) {
+      for(int rgb : new int[] { 0x0490FF, 0x4FA5FF, 0x85827A, 0x7E7B86, 0xB3DDFF, 0xA6D0F0, 0x3A5371 }) {
          assertTrue(VSChartPaletteDefaults.isModernChartColor(new Color(rgb)), Integer.toHexString(rgb));
       }
 
@@ -579,7 +579,7 @@ class VSChartPaletteDefaultsTest {
 
    @Test
    void directionTokensClearThreeToOneOnTheCard() {
-      assertContrast(LIGHT, 3.76, 3.92, 3.81);
+      assertContrast(LIGHT, 4.48, 4.67, 4.54);
       assertContrast(DARK, 5.81, 5.51, 5.40);
    }
 

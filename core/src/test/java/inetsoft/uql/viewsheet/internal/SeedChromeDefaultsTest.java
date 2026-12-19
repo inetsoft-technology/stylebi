@@ -217,13 +217,13 @@ class SeedChromeDefaultsTest {
    }
 
    @Test
-   void aModernCalendarIsATintedCard() {
+   void aModernCalendarIsAWhiteCardWithAHairline() {
       gateOn();
       VSFormat def = objectDefault(newCalendar());
 
-      assertEquals(VSObjectChromeDefaults.cardTintValue(), def.getBackgroundValue());
-      assertEquals(VSObjectChromeDefaults.CARD_TINT_ALPHA, def.getAlphaValue());
-      assertNull(def.getBordersValue());
+      assertEquals(VSObjectChromeDefaults.cardBackgroundCss(VizContext.ofGate()), def.getBackgroundValue());
+      assertEquals(100, def.getAlphaValue());
+      assertEquals(THIN_FRAME, def.getBordersValue());
       assertEquals(VSObjectChromeDefaults.cardCornerRadius(), def.getRoundCornerValue());
    }
 
@@ -235,7 +235,7 @@ class SeedChromeDefaultsTest {
       calendar.getVSAssemblyInfo().initDefaultFormat();
       vs.addAssembly(calendar);
       CalendarVSAssemblyInfo info = (CalendarVSAssemblyInfo) calendar.getVSAssemblyInfo();
-      assertNull(objectDefault(info).getBordersValue(), "precondition: modern card");
+      assertEquals(THIN_FRAME, objectDefault(info).getBordersValue(), "precondition: modern card");
 
       VizModernizeUtil.revert(vs);
 
@@ -799,16 +799,16 @@ class SeedChromeDefaultsTest {
    void aChartCardTakesTheCardBackground() {
       gateOn();
       VSFormat def = objectDefault(newChart());
-      assertEquals(VSObjectChromeDefaults.cardTintValue(), def.getBackgroundValue());
-      assertEquals(VSObjectChromeDefaults.CARD_TINT_ALPHA, def.getAlphaValue());
+      assertEquals(VSObjectChromeDefaults.cardBackgroundCss(VizContext.ofGate()), def.getBackgroundValue());
+      assertEquals(100, def.getAlphaValue());
    }
 
    @Test
    void aTableCardTakesTheCardBackground() {
       gateOn();
       VSFormat def = objectDefault(newTable());
-      assertEquals(VSObjectChromeDefaults.cardTintValue(), def.getBackgroundValue());
-      assertEquals(VSObjectChromeDefaults.CARD_TINT_ALPHA, def.getAlphaValue());
+      assertEquals(VSObjectChromeDefaults.cardBackgroundCss(VizContext.ofGate()), def.getBackgroundValue());
+      assertEquals(100, def.getAlphaValue());
    }
 
    @Test
@@ -845,7 +845,7 @@ class SeedChromeDefaultsTest {
       StyleConstants.THIN_LINE, StyleConstants.THIN_LINE, StyleConstants.THIN_LINE);
 
    @Test
-   void aModernCardTakesTheTintAndNoBorder() {
+   void aModernCardTakesTheWhiteCardAndAHairline() {
       gateOn();
       VSAssemblyInfo[] cards = { newTable(), newChart(), newSelectionList(), newSelectionTree(),
                                  newTimeSlider(), newCurrentSelection(), newSlider() };
@@ -854,9 +854,9 @@ class SeedChromeDefaultsTest {
          VSFormat def = objectDefault(info);
          String type = info.getClass().getSimpleName();
 
-         assertEquals(VSObjectChromeDefaults.cardTintValue(), def.getBackgroundValue(), type);
-         assertEquals(VSObjectChromeDefaults.CARD_TINT_ALPHA, def.getAlphaValue(), type);
-         assertNull(def.getBordersValue(), type + " has no card border in modern");
+         assertEquals(VSObjectChromeDefaults.cardBackgroundCss(VizContext.ofGate()), def.getBackgroundValue(), type);
+         assertEquals(100, def.getAlphaValue(), type);
+         assertEquals(THIN_FRAME, def.getBordersValue(), type + " has the card hairline in modern");
       }
    }
 
@@ -890,7 +890,7 @@ class SeedChromeDefaultsTest {
       container.setAssemblies(new String[] { "L" });
       VSFormat def = objectDefault(list.getVSAssemblyInfo());
       def.setBordersValue(new Insets(1, 0, 1, 0));
-      assertEquals(VSObjectChromeDefaults.cardTintValue(), def.getBackgroundValue(),
+      assertEquals(VSObjectChromeDefaults.cardBackgroundCss(VizContext.ofGate()), def.getBackgroundValue(),
                    "precondition: created outside the container, the list is a card");
 
       list.getVSAssemblyInfo().seedCardSurface(VizContext.ofGate());
@@ -940,11 +940,11 @@ class SeedChromeDefaultsTest {
    void revertWritesTheLegacyFrameOnlyOnATransition() {
       gateOn();
       TableVSAssemblyInfo info = newTable();
-      assertNull(objectDefault(info).getBordersValue(), "precondition: no modern frame");
+      assertEquals(THIN_FRAME, objectDefault(info).getBordersValue(), "precondition: modern hairline");
       info.setVizMark(null);
 
       info.seedChromeDefaults(VizContext.of((VizMark) null));
-      assertNull(objectDefault(info).getBordersValue(), "a restore writes no width");
+      assertEquals(THIN_FRAME, objectDefault(info).getBordersValue(), "a restore writes no width");
 
       info.seedChromeDefaults(VizContext.ofTransition(info.getViewsheet(), null));
       VSFormat def = objectDefault(info);
@@ -1799,7 +1799,7 @@ class SeedChromeDefaultsTest {
       VizContext ctx = VizContext.ofGate();
       info.seedChromeDefaults(ctx);
 
-      assertEquals(VSObjectChromeDefaults.cardTintValue(),
+      assertEquals(VSObjectChromeDefaults.cardBackgroundCss(ctx),
                    objectDefault(info).getBackgroundValue());
       PlotDescriptor plot = info.getChartDescriptor().getPlotDescriptor();
       assertEquals(VSChartChromeDefaults.BAR_CORNER_RADIUS, plot.getBarCornerRadius(), 0.0001, "the plot seeds are reachable");
@@ -1819,7 +1819,7 @@ class SeedChromeDefaultsTest {
       VizContext ctx = VizContext.ofGate();
       info.seedChromeDefaults(ctx);
 
-      assertEquals(VSObjectChromeDefaults.cardTintValue(),
+      assertEquals(VSObjectChromeDefaults.cardBackgroundCss(ctx),
                    objectDefault(info).getBackgroundValue());
       assertEquals(styleBefore, info.getTableStyleValue(),
                    "the default table style is not a gate-dependent seed");

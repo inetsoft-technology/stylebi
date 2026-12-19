@@ -52,7 +52,7 @@ class SelectionTreeRowFillTest {
    @Test
    void aModernRowTakesNoFillFromTheCardTint() {
       SelectionTreeVSAssemblyInfo info = tree();
-      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.setVizMark(VizMark.MODERN_DARK);
       info.seedCardSurface(VizContext.of(info));
       assertTrue(info.getFormat().isDefaultCardTint(), "precondition: the seeded tint");
 
