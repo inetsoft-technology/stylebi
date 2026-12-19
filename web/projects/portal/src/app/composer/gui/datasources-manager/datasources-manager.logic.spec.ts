@@ -17,8 +17,8 @@
  */
 import { DataSourceInfo } from "../../../portal/data/model/data-source-info";
 import {
-   chipText, computeColumns, isInlinePanel, parentPath, sortRows, statusFromServer, tableWidth,
-   typeSplit
+   chipText, computeColumns, isInlinePanel, modelCountText, parentPath, sortRows, statusFromServer,
+   tableWidth, totalModelCount, typeSplit
 } from "./datasources-manager.logic";
 
 function info(name: string, folder: boolean, createdDate = 0): DataSourceInfo {
@@ -147,5 +147,33 @@ describe("datasources manager helpers", () => {
    it("should find the parent folder path", () => {
       expect(parentPath("a/b/c")).toBe("a/b");
       expect(parentPath("a")).toBe("");
+   });
+});
+
+describe("model counts", () => {
+   const forms = {
+      view: "{0} view", views: "{0} views", model: "{0} model", models: "{0} models",
+      vpm: "{0} VPM", vpms: "{0} VPMs"
+   };
+
+   it("should list the nonzero kinds in order with the singular for 1 only", () => {
+      expect(modelCountText({ views: 1, models: 2, vpms: 1 }, forms)).toBe("1 view, 2 models, 1 VPM");
+      expect(modelCountText({ views: 0, models: 2, vpms: 0 }, forms)).toBe("2 models");
+      expect(modelCountText({ views: 12, models: 120, vpms: 15 }, forms))
+         .toBe("12 views, 120 models, 15 VPMs");
+      expect(modelCountText({ views: 1, models: 0, vpms: 0 }, forms)).toBe("1 view");
+   });
+
+   it("should show nothing for no counts, zero counts or unknown counts", () => {
+      expect(modelCountText(null, forms)).toBe("");
+      expect(modelCountText({ views: 0, models: 0, vpms: 0 }, forms)).toBe("");
+      expect(modelCountText({ views: null, models: null, vpms: null }, forms)).toBe("");
+   });
+
+   it("should total the known counts, and report unknown when none is known", () => {
+      expect(totalModelCount({ views: 1, models: null, vpms: 2 })).toBe(3);
+      expect(totalModelCount({ views: 0, models: 0, vpms: 0 })).toBe(0);
+      expect(totalModelCount({ views: null, models: null, vpms: null })).toBeNull();
+      expect(totalModelCount(null)).toBeNull();
    });
 });

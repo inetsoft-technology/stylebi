@@ -144,6 +144,34 @@ describe("SheetTabSelectorComponent - modern look", () => {
       expect(container.textContent).toContain("_#(js:Data Sources)");
       expect(container.querySelector(".sheet-tab-modified-indicator")).toBeNull();
    });
+
+   it("should draw the model editor tabs with their icons and a 'database / name, kind' tooltip", async () => {
+      const tab = (id: string, kind: any, label: string, database?: string) => {
+         const asset = new DatasourceEditorAsset(id, label, id, { kind, params: {} }, database);
+         return new ComposerTabModel(asset.type, asset);
+      };
+      const { container } = await renderStrip([
+         tab("pv", "physicalView", "Order View", "Orders"),
+         tab("lm", "logicalModel", "Order Model", "Orders"),
+         tab("vp", "vpm", "Region Filter", "Orders"),
+         tab("mb", "modelBrowser", "Orders - Data Model", "Orders")
+      ]);
+      const icons = Array.from(container.querySelectorAll(".sheet-tab-image"));
+
+      expect(icons[0].classList).toContain("partition-icon");
+      expect(icons[1].classList).toContain("logical-model-icon");
+      expect(icons[2].classList).toContain("vpm-icon");
+      expect(icons[3].classList).toContain("db-model-icon");
+
+      const titles = Array.from(container.querySelectorAll(".sheet-tab-label-container"))
+         .map(e => e.getAttribute("title"));
+      // the tab's request carries no model name here, so the name comes from the request
+      expect(titles[3]).toBe("Orders - Data Model");
+      expect(titles[0]).toContain("Orders / ");
+      expect(titles[0]).toContain(", _#(js:Physical View)");
+      expect(titles[1]).toContain(", _#(js:Logical Model)");
+      expect(titles[2]).toContain(", _#(js:VPM)");
+   });
 });
 
 describe("SheetTabSelectorComponent - classic look", () => {

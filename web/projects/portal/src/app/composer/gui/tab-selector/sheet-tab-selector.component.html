@@ -38,9 +38,13 @@
           [class.data-source-folder-icon]="'datasources'=== getTabClass(_tab)"
           [class.database-icon]="editorIcon(_tab) === 'database-icon'"
           [class.cube-icon]="editorIcon(_tab) === 'cube-icon'"
-          [class.tabular-data-icon]="editorIcon(_tab) === 'tabular-data-icon'">
+          [class.tabular-data-icon]="editorIcon(_tab) === 'tabular-data-icon'"
+          [class.partition-icon]="editorIcon(_tab) === 'partition-icon'"
+          [class.logical-model-icon]="editorIcon(_tab) === 'logical-model-icon'"
+          [class.vpm-icon]="editorIcon(_tab) === 'vpm-icon'"
+          [class.db-model-icon]="editorIcon(_tab) === 'db-model-icon'">
         </span>
-        <div class="sheet-tab-label-container" [attr.title]="modern ? getLabel(_tab) : null">
+        <div class="sheet-tab-label-container" [attr.title]="modern ? getTooltip(_tab) : null">
           <span class="sheet-tab-label">{{getLabel(_tab)}}</span>
         </div>
         @if (isModified(_tab)) {

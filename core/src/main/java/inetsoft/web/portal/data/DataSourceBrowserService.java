@@ -18,6 +18,7 @@
 package inetsoft.web.portal.data;
 
 import inetsoft.report.internal.Util;
+import inetsoft.report.internal.license.LicenseManager;
 import inetsoft.sree.RepositoryEntry;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.SUtil;
@@ -115,6 +116,40 @@ public class DataSourceBrowserService {
       }
 
       return dataSources.stream().filter(Objects::nonNull).collect(Collectors.toList());
+   }
+
+   /**
+    * Adds the view, model and VPM counts to the database entries of the list. A database whose
+    * count fails keeps null counts (unknown).
+    *
+    * @param infos the data source infos.
+    * @param principal the user.
+    *
+    * @return the list, with the counts on its databases.
+    */
+   public List<DataSourceInfo> withModelCounts(List<DataSourceInfo> infos, Principal principal) {
+      boolean vpmAvailable = LicenseManager.isEnterprise() &&
+         !(principal instanceof SRPrincipal && ((SRPrincipal) principal).isSelfOrganization());
+      List<DataSourceInfo> result = new ArrayList<>();
+
+      for(DataSourceInfo info : infos) {
+         if(info == null || !PortalDataType.DATABASE.name().equals(info.type().name())) {
+            result.add(info);
+            continue;
+         }
+
+         try {
+            int[] counts = dataSourceService.countDataModels(info.path(), vpmAvailable, principal);
+            result.add(ImmutableDataSourceInfo.copyOf(info).withViewCount(counts[0])
+                          .withModelCount(counts[1]).withVpmCount(counts[2]));
+         }
+         catch(Exception e) {
+            LOG.debug("Failed to count the data models of {}", info.path(), e);
+            result.add(info);
+         }
+      }
+
+      return result;
    }
 
    public DataSourceInfo getDataSourceFolder(String path, Principal principal) throws Exception {

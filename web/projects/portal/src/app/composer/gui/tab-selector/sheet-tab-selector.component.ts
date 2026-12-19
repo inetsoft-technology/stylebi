@@ -35,6 +35,7 @@ import { FixedDropdownService } from "../../../widget/fixed-dropdown/fixed-dropd
 import { DropdownOptions } from "../../../widget/fixed-dropdown/dropdown-options";
 import { ActionsContextmenuComponent } from "../../../widget/fixed-dropdown/actions-contextmenu.component";
 import { AssemblyActionGroup } from "../../../common/action/assembly-action-group";
+import { describeDatasourceEditor } from "../../data/datasource-editor-request";
 
 
 /**
@@ -129,9 +130,36 @@ export class SheetTabSelectorComponent {
          return "cube-icon";
       case "datasource":
          return "tabular-data-icon";
+      case "physicalView":
+         return "partition-icon";
+      case "logicalModel":
+         return "logical-model-icon";
+      case "vpm":
+      case "vpmBrowser":
+         return "vpm-icon";
+      case "modelBrowser":
+         return "db-model-icon";
       default:
          return "database-icon";
       }
+   }
+
+   /** The tooltip of a tab: a model tab names its database and kind. */
+   getTooltip(tab: ComposerTabModel): string {
+      const asset = <any> tab.asset;
+
+      if(tab.type !== "datasourceEditor" || !asset.database) {
+         return this.getLabel(tab);
+      }
+
+      const names = {
+         physicalView: "_#(js:Physical View)", logicalModel: "_#(js:Logical Model)",
+         vpm: "_#(js:VPM)"
+      };
+      const kind = names[asset.kind];
+      const name = describeDatasourceEditor(asset.request).label;
+
+      return kind ? asset.database + " / " + name + ", " + kind : this.getLabel(tab);
    }
 
    /** Only a saved viewsheet or worksheet can be moved to another window. */
