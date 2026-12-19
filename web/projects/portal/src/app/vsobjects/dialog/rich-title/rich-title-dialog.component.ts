@@ -543,11 +543,11 @@ export class RichTitleDialog implements OnInit, OnDestroy {
       this.edited();
    }
 
-   // a stored legend size outside the range blocks OK until the author edits it
+   // a shown legend size outside the range blocks OK until the author edits it
    get okBlocked(): boolean {
       const stored = this.preview?.legendSymbols;
 
-      if(!stored || !hasKey(this.draft)) {
+      if(!stored || !hasKey(this.draft) || this.preview.keyEmpty || !(stored.legends?.length > 0)) {
          return false;
       }
 

@@ -967,6 +967,22 @@ describe("RichTitleDialog", () => {
       expect(commits).toBe(0);
    });
 
+   it("aStoredSizeOutOfRangeWithAnEmptyKeyDoesNotBlockOk", () => {
+      create(true, keyed());
+      settle(previewModel(1, {
+         keyEmpty: true, legendSymbols: { legends: [REF], symbolSize: 60 }
+      }));
+      expect(dialog.okBlocked).toBe(false);
+      expect(okButtons().every(b => !b.disabled)).toBe(true);
+      expect(notes()).not.toContain(RANGE);
+      let result: RichTitleDialogResult = null;
+      dialog.onCommit.subscribe(r => result = r);
+      dialog.ok();
+      vi.advanceTimersByTime(0);
+      pending().forEach(r => r.flush(previewModel(1)));
+      expect(result).not.toBeNull();
+   });
+
    it("aValidEditUnblocksOk", () => {
       create(true, keyed());
       settle(legendPreview(60));
