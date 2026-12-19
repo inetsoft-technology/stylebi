@@ -28,6 +28,7 @@
     [class.cell-live]="contextProvider.viewer"
     [class.cell-selected]="contextProvider.viewer && ariaSelected"
     [class.has-format-bg]="!!cellFormat.background"
+    [class.cell-excluded]="isExcluded"
     [style.padding-top.px]="cellFormat.vAlign == 'top' ? 2 : 0"
     tabindex="-1"
     [attr.aria-label]="selectionValue.label"

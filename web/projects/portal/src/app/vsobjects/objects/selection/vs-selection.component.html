@@ -337,6 +337,8 @@
         <div class="selection-list-cell-row others-container">
           @if (selectionValues.length > visibleValues && model.objectType == 'VSSelectionList') {
             <div class="show-others"
+              [class.show-others-live]="viewer"
+              [style.min-height.px]="model.vizModern ? cellHeight : null"
               [style.margin-left.px]="controller.indent"
               [style.color]="othersFormat?.foreground"
               [style.background]="othersFormat?.background"
@@ -346,11 +348,13 @@
                 [class.mobile-max-mode-icon]="mobile && model.maxMode"
                 [style.color]="othersFormat?.foreground"
               (click)="expandList($event)"></i>
-              <span>_#(More) ({{selectionValues.length - visibleValues}})</span>
+              <span class="show-others-label" [style.padding-left.px]="model.vizModern ? othersFormat?.padding?.left : null">_#(More) ({{selectionValues.length - visibleValues}})</span>
             </div>
           }
           @if (controller.showOther) {
             <div class="show-others"
+              [class.show-others-live]="viewer"
+              [style.min-height.px]="model.vizModern ? cellHeight : null"
               [style.margin-left.px]="controller.model.levels > 1 ? 0 : controller.indent"
               [style.width.px]="bodyWidth"
               [style.color]="othersFormat?.foreground"
@@ -360,7 +364,7 @@
                 [class.mobile-max-mode-icon]="mobile && model.maxMode"
                 [style.color]="othersFormat?.foreground"
               (click)="showAllValues($event)"></i>
-              _#(Others)...
+              <span class="show-others-label" [style.padding-left.px]="model.vizModern ? othersFormat?.padding?.left : null">_#(Others)...</span>
             </div>
           }
         </div>

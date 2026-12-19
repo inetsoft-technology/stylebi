@@ -163,6 +163,12 @@
       box-shadow: inset 2px 0 0 var(--inet-viz-assembly-outline-modern);
     }
 
+    // an excluded row's label recedes (opacity, so a format colour keeps its hue); the state icon is a
+    // sibling of the label and stays at full strength, and the overlays above are not touched
+    &.cell-excluded .selection-list-cell-label {
+      opacity: var(--inet-viz-excluded-label-opacity-modern);
+    }
+
     // keyboard focus: the solid teal outline (3.9:1 on the selected fill, over 4.5:1 on white) is the 3:1 cue; the ring token adds its inset wash
     &:focus-visible {
       outline: 2px solid var(--inet-viz-assembly-outline-modern);
@@ -175,7 +181,11 @@
 :host-context(.viz-dark) {
   .selection-list-cell {
     &.cell-live:not(.cell-selected):hover::before {
-      background-color: var(--inet-viz-hover-bg-dark);
+      background-color: var(--inet-viz-cell-hover-bg-dark);
+    }
+
+    &.cell-excluded .selection-list-cell-label {
+      opacity: var(--inet-viz-excluded-label-opacity-dark);
     }
 
     &.cell-live.cell-selected:not(.has-format-bg)::before {

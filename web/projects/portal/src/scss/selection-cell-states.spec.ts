@@ -108,7 +108,8 @@ describe("selection list and tree cell states (#84634)", () => {
    });
 
    it("should have dark values for hover, selected and focus from the -dark tokens", () => {
-      expect(bodyOf(`${DARK}${HOVER}`)).toContain("var(--inet-viz-hover-bg-dark)");
+      // #84652: the cell's own dark hover step, not the shared --inet-viz-hover-bg-dark
+      expect(bodyOf(`${DARK}${HOVER}`)).toBe("background-color: var(--inet-viz-cell-hover-bg-dark);");
       const sel = bodyOf(`${DARK}${SELECTED}`);
 
       expect(sel).toContain("var(--inet-viz-selected-bg-dark)");
@@ -141,6 +142,24 @@ describe("selection list and tree cell states (#84634)", () => {
    it("should not size the row from density: the model cell height drives scroll and virtual rows", () => {
       expect(css).not.toContain("--inet-viz-row-height");
       expect(css).not.toMatch(/(^|[^-])height:\s*var\(--inet-viz/);
+   });
+
+   it("should dim only the label of an excluded row, from per-theme opacity tokens (#84650)", () => {
+      expect(bodyOf(`${MODERN}.cell-excluded .selection-list-cell-label`))
+         .toBe("opacity: var(--inet-viz-excluded-label-opacity-modern);");
+      expect(bodyOf(`${DARK}.cell-excluded .selection-list-cell-label`))
+         .toBe("opacity: var(--inet-viz-excluded-label-opacity-dark);");
+
+      // the state icon is not the label, and the overlays are not touched by the excluded class
+      const excluded = rules().flatMap(r => r.selectors).filter(s => s.includes("cell-excluded"));
+
+      expect(excluded.length).toBe(2);
+      excluded.forEach(s => {
+         expect(s).toMatch(/^:host-context\(\.viz-(modern|dark)\) /);
+         expect(s).toMatch(/ \.selection-list-cell-label$/);
+         expect(s).not.toContain("icon");
+         expect(s).not.toContain("::before");
+      });
    });
 
    it("should not paint any state by colour alone: no state rule recolours text", () => {

@@ -223,6 +223,43 @@
   padding-right: 2px;
 }
 
+// Modern look (#84651): the "More (n)" and "Others..." rows sit on the cell grid and take the cell hover.
+// The text starts where a value row's label starts (2px row inset, the icon with its 1px gap, then the
+// label's own left padding, which the template binds from the same format) and the row is at least a
+// cell high (min-height bound in the template). The hover is the cell's: a ::before overlay under the
+// content, viewer only, so a format background on the row still shows through when not hovered. The
+// click stays on the icon, as before, so only the icon gets the pointer. Classic keeps the rules above.
+:host-context(.viz-modern) .show-others {
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+  }
+
+  &.show-others-live:hover::before {
+    background-color: var(--inet-viz-hover-bg-modern);
+  }
+
+  .show-others-icon {
+    padding-right: 1px;
+    cursor: pointer;
+  }
+
+  .show-others-label {
+    padding-left: 2px;
+  }
+}
+
+:host-context(.viz-dark) .show-others.show-others-live:hover::before {
+  background-color: var(--inet-viz-cell-hover-bg-dark);
+}
+
 .selection-list-header {
   position: relative;
   border-bottom: 1px solid rgb(218, 218, 218);
