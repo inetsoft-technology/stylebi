@@ -20,10 +20,13 @@ import { TestUtils } from "../../../common/test/test-utils";
 import { VSFormatModel } from "../../model/vs-format-model";
 import { VSSelection } from "./vs-selection.component";
 import {
+   createMockController,
    createSelectionComponent,
    makeMockListModel,
-   makeMockTreeModel
+   makeMockTreeModel,
+   makeSelectionValue
 } from "./vs-selection.component.test-helpers";
+import { NavigationKeys } from "../navigation-keys";
 
 function fmt(width: number, height: number): VSFormatModel {
    const format = TestUtils.createMockVSFormatModel();
@@ -215,10 +218,19 @@ describe("VSSelection title alignment", () => {
       expect((await list({ padding: inset(0) })).getTitleTextLeft()).toBe(6);
    });
 
-   it("follows a dropdown's horizontal inset", async () => {
-      const comp = await list({ padding: inset(16), dropdown: true, maxMode: false });
+   it("follows a dropdown's horizontal inset where the dropdown is not the modern field", async () => {
+      const model = Object.assign(makeMockListModel(), modern({ padding: inset(16), dropdown: true, maxMode: false }));
+      const { comp } = await createSelectionComponent({
+         model, context: { viewer: false, preview: false } });
 
       expect(comp.getTitleTextLeft()).toBe(22);
+   });
+
+   it("starts the modern dropdown field's title 10px inside the field", async () => {
+      const comp = await list({ padding: inset(16), dropdown: true, maxMode: false });
+
+      expect(comp.ddModern).toBe(true);
+      expect(comp.getTitleTextLeft()).toBe(10);
    });
 
    it("keeps a legacy list's title even with an inset", async () => {
@@ -260,5 +272,182 @@ describe("VSSelection search bar Escape", () => {
 
       expect(component.model.searchDisplayed).toBe(false);
       expect(event.stopPropagation).not.toHaveBeenCalled();
+   });
+});
+
+// Modern dropdown (#84633): a field with a summary and a panel, no kebab; gated on vizModern.
+describe("VSSelection modern dropdown", () => {
+   const modernDropdown = (extra: any = {}) =>
+      ({ vizModern: true, dropdown: true, maxMode: false, hidden: true, ...extra });
+
+   async function create(fields: any = {}, overrides: any = {}) {
+      const model = Object.assign(makeMockListModel(), modernDropdown(fields));
+      const { comp } = await createSelectionComponent({ model, ...overrides });
+      comp.controller = createMockController(model);
+      comp.model.hidden = fields.hidden ?? true;
+      return comp;
+   }
+
+   it("is on for a modern dropdown in the viewer", async () => {
+      expect((await create()).ddModern).toBe(true);
+   });
+
+   it("is off for the classic look", async () => {
+      expect((await create({ vizModern: false })).ddModern).toBe(false);
+   });
+
+   it("is off for a list, an enlarged dropdown and a container child", async () => {
+      expect((await create({ dropdown: false })).ddModern).toBe(false);
+      expect((await create({ maxMode: true })).ddModern).toBe(false);
+      expect((await create({ containerType: "VSSelectionContainer" })).ddModern).toBe(false);
+   });
+
+   it("is off in the composer, which keeps the mini menu", async () => {
+      const comp = await create({}, { context: { viewer: false, preview: false } });
+      expect(comp.ddModern).toBe(false);
+   });
+
+   it("is on in preview", async () => {
+      const comp = await create({}, { context: { viewer: false, preview: true } });
+      expect(comp.ddModern).toBe(true);
+   });
+
+   it("reports open only when the dropdown is not hidden", async () => {
+      expect((await create({ hidden: true })).ddOpen).toBe(false);
+      expect((await create({ hidden: false })).ddOpen).toBe(true);
+   });
+
+   describe("summary", () => {
+      it("says All when nothing is selected", async () => {
+         const comp = await create();
+         comp.controller.model.selectionList.selectionValues = [
+            makeSelectionValue({ label: "A", value: "a", state: 8 }),
+            makeSelectionValue({ label: "B", value: "b", state: 8 })];
+         expect(comp.ddSummary).toBe("_#(js:All)");
+      });
+
+      it("names the one selected value", async () => {
+         const comp = await create();
+         comp.controller.model.selectionList.selectionValues = [
+            makeSelectionValue({ label: "Asia", value: "asia", state: 9 }),
+            makeSelectionValue({ label: "B", value: "b", state: 8 })];
+         expect(comp.ddSummary).toBe("Asia");
+      });
+
+      it("counts several selected values", async () => {
+         const comp = await create();
+         comp.controller.model.selectionList.selectionValues = [
+            makeSelectionValue({ label: "A", value: "a", state: 9 }),
+            makeSelectionValue({ label: "B", value: "b", state: 1 }),
+            makeSelectionValue({ label: "C", value: "c", state: 8 })];
+         expect(comp.ddSummary).toContain("selected");
+      });
+   });
+
+   describe("geometry", () => {
+      it("adds the gap and the top row to the open panel only", async () => {
+         expect((await create({ hidden: false })).ddPanelExtra).toBe(40);
+         expect((await create({ hidden: true })).ddPanelExtra).toBe(0);
+         expect((await create({ vizModern: false, hidden: false })).ddPanelExtra).toBe(0);
+      });
+
+      it("takes no card inset into the panel", async () => {
+         const comp = await create({ padding: { top: 16, left: 16, bottom: 16, right: 16 } });
+         expect(comp.getContentLeft()).toBe(0);
+         expect(comp.getContentTop()).toBe(0);
+      });
+
+      it("keeps the classic inset for the classic dropdown", async () => {
+         const comp = await create({
+            vizModern: false, padding: { top: 16, left: 16, bottom: 16, right: 16 } });
+         expect(comp.getContentLeft()).toBe(16);
+      });
+
+      it("ignores the old search bar row in the modern dropdown", async () => {
+         const modern = await create({ searchDisplayed: true });
+         const classic = await create({ searchDisplayed: true, vizModern: false });
+         expect(modern.searchRowDisplayed).toBe(false);
+         expect(classic.searchRowDisplayed).toBe(true);
+         expect(modern.getBodyHeight()).toBe(modern.cellHeight * modern.model.listHeight);
+      });
+   });
+
+   describe("keyboard", () => {
+      const key = (k: string, target: any) =>
+         ({ key: k, target, stopPropagation: vi.fn(), preventDefault: vi.fn() }) as any;
+
+      async function withHeader(fields: any = {}) {
+         const comp = await create(fields);
+         const header = { focus: vi.fn() };
+         comp.ddHeader = { nativeElement: header } as any;
+         return { comp, header };
+      }
+
+      it("opens on Enter and on Space", async () => {
+         for(const k of ["Enter", " "]) {
+            const { comp, header } = await withHeader();
+            const event = key(k, header);
+            comp.ddHeaderKeydown(event);
+            expect(comp.controller.showSelf).toHaveBeenCalled();
+            expect(event.stopPropagation).toHaveBeenCalled();
+         }
+      });
+
+      it("opens on ArrowDown and moves to the first item", async () => {
+         const { comp, header } = await withHeader();
+         comp.controller.showSelf = vi.fn(() => comp.model.hidden = false);
+         comp.ddHeaderKeydown(key("ArrowDown", header));
+         expect(comp.model.hidden).toBe(false);
+      });
+
+      it("closes on Escape and returns focus to the field", async () => {
+         const { comp, header } = await withHeader({ hidden: false });
+         comp.controller.hideSelf = vi.fn(() => comp.model.hidden = true);
+         comp.ddHeaderKeydown(key("Escape", header));
+         expect(comp.controller.hideSelf).toHaveBeenCalled();
+         expect(header.focus).toHaveBeenCalled();
+      });
+
+      it("leaves Escape alone when closed", async () => {
+         const { comp, header } = await withHeader({ hidden: true });
+         const event = key("Escape", header);
+         comp.ddHeaderKeydown(event);
+         expect(event.stopPropagation).not.toHaveBeenCalled();
+      });
+
+      it("ignores keys that do not come from the field itself", async () => {
+         const { comp } = await withHeader();
+         comp.ddHeaderKeydown(key("Enter", {}));
+         expect(comp.controller.showSelf).not.toHaveBeenCalled();
+      });
+
+      it("does nothing in the classic dropdown", async () => {
+         const { comp, header } = await withHeader({ vizModern: false });
+         comp.ddHeaderKeydown(key("Enter", header));
+         expect(comp.controller.showSelf).not.toHaveBeenCalled();
+      });
+
+      it("steps through the items with the arrow keys", async () => {
+         const { comp, header } = await withHeader({ hidden: false });
+         comp.ddHeaderKeydown(key("ArrowDown", header));
+         expect(comp.lastCellSelectedIndex).toBe(0);
+         comp.ddHeaderKeydown(key("ArrowDown", header));
+         expect(comp.lastCellSelectedIndex).toBe(1);
+         comp.ddHeaderKeydown(key("ArrowUp", header));
+         expect(comp.lastCellSelectedIndex).toBe(0);
+      });
+
+      it("returns from the first item to the field", async () => {
+         const { comp, header } = await withHeader({ hidden: false });
+         comp.ddHeaderKeydown(key("ArrowDown", header));
+         comp.ddHeaderKeydown(key("ArrowUp", header));
+         expect(comp.lastCellSelectedIndex).toBe(-1);
+      });
+
+      it("a header click toggles the modern dropdown", async () => {
+         const comp = await create({ hidden: true });
+         comp.headerClick();
+         expect(comp.controller.showSelf).toHaveBeenCalled();
+      });
    });
 });

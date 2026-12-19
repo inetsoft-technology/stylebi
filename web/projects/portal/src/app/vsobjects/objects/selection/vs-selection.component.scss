@@ -417,3 +417,272 @@
   background: var(--inet-viz-surface-dark);
   border-color: var(--inet-viz-hairline-dark);
 }
+
+// Modern dropdown (#84633). Every rule below hangs on a class that exists only when the component
+// renders the modern dropdown (vizModern, dropdown, viewer or preview, not enlarged, not in a
+// container, not on a touch device), so the classic dropdown keeps the rules above untouched.
+//
+// The collapsed header is a bordered field: title left, selection summary right, an always visible
+// muted chevron, no kebab. The opened list is a panel (surface, hairline, 6px radius, overlay
+// shadow) detached 4px below the field, with a search / All / Clear / sort row on top. The card
+// itself draws nothing, so the field and the panel are the only chrome.
+.vs-object.dd-modern {
+  background-color: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+.selection-list-header.dd-field {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  margin: 0 !important;
+  padding-right: 8px;
+  border: 1px solid var(--inet-input-border-color) !important;
+  border-radius: var(--inet-radius-xl) !important;
+  background-color: var(--inet-shell-surface-default) !important;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+
+  &:hover,
+  &.dd-open {
+    border-color: var(--inet-shell-border-strong, var(--inet-text-muted-color)) !important;
+  }
+
+  &:hover {
+    background-color: var(--inet-viz-hover-bg) !important;
+  }
+
+  &:focus {
+    outline: none;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--inet-primary-color);
+    outline-offset: 1px;
+  }
+
+  // the title keeps the format's font and colour but not its fill, so the hover fill shows
+  ::ng-deep .selection-list-title {
+    background-color: transparent !important;
+  }
+
+  > .float-start {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto !important;
+    max-width: none !important;
+    float: none;
+  }
+
+  .dd-trailing {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-width: 55%;
+    margin-left: 8px;
+    color: var(--inet-text-muted-color);
+  }
+
+  .dd-summary {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .dd-chevron {
+    flex: none;
+    font-size: 16px;
+    line-height: 1;
+    color: var(--inet-text-muted-color);
+  }
+
+  &.dd-disabled {
+    cursor: default;
+
+    .dd-trailing {
+      opacity: 0.5;
+    }
+  }
+}
+
+.dd-panel-surface {
+  position: absolute;
+  left: 0;
+  box-sizing: border-box;
+  z-index: 98;
+  border: 1px solid var(--inet-default-border-color);
+  border-radius: var(--inet-radius-xl);
+  background-color: var(--inet-shell-surface-default);
+  box-shadow: var(--inet-shadow-overlay);
+  pointer-events: none;
+}
+
+.dd-panel-head {
+  position: relative;
+  z-index: 99;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  margin-top: 4px;
+  padding: 0 8px 0 8px;
+
+  .dd-search {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 26px;
+  }
+
+  .dd-search-input {
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    padding: 0 22px 0 23px;
+    border: 1px solid var(--inet-input-border-color);
+    border-radius: var(--inet-radius-lg);
+    background-color: var(--inet-shell-surface-default);
+    color: var(--inet-text-color);
+    font-size: 12px;
+    box-shadow: none;
+    outline: none;
+
+    &::placeholder {
+      color: var(--inet-text-muted-color);
+    }
+
+    &:focus,
+    &:focus-visible {
+      border-color: var(--inet-primary-color);
+    }
+  }
+
+  .dd-search-icon {
+    position: absolute;
+    left: 7px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 12px;
+    line-height: 1;
+    color: var(--inet-text-muted-color);
+    pointer-events: none;
+  }
+
+  .dd-search-clear {
+    position: absolute;
+    right: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-size: 13px;
+    line-height: 1;
+    color: var(--inet-text-muted-color);
+    cursor: pointer;
+  }
+
+  .dd-actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .dd-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 24px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: var(--inet-radius-lg);
+    background: transparent;
+    color: var(--inet-text-color);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:hover {
+      background-color: var(--inet-viz-hover-bg);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--inet-primary-color);
+      outline-offset: 0;
+    }
+
+    &.dd-icon-action {
+      width: 24px;
+      padding: 0;
+      font-weight: 400;
+      color: var(--inet-text-muted-color);
+    }
+  }
+}
+
+.selection-list-body.dd-panel-body {
+  border-radius: 0 0 var(--inet-radius-xl) var(--inet-radius-xl);
+}
+
+// Dark dashboard. The hairline, text and hover tokens are the ones the neighbouring cards use.
+:host-context(.viz-dark) {
+  .selection-list-header.dd-field {
+    border-color: var(--inet-viz-hairline-dark) !important;
+    background-color: var(--inet-viz-surface-dark) !important;
+
+    &:hover,
+    &.dd-open {
+      border-color: var(--inet-viz-text-subtle-dark) !important;
+    }
+
+    &:hover {
+      background-color: var(--inet-viz-hover-bg-dark) !important;
+    }
+
+    .dd-trailing,
+    .dd-chevron {
+      color: var(--inet-viz-text-subtle-dark);
+    }
+  }
+
+  .dd-panel-surface {
+    border-color: var(--inet-viz-hairline-dark);
+    background-color: var(--inet-viz-surface-dark);
+  }
+
+  .dd-panel-head {
+    .dd-search-input {
+      border-color: var(--inet-viz-text-subtle-dark);
+      background-color: transparent;
+      color: var(--inet-viz-text-emphasis-dark);
+
+      &::placeholder {
+        color: var(--inet-viz-text-subtle-dark);
+      }
+
+      &:focus,
+      &:focus-visible {
+        border-color: var(--inet-viz-active-border-dark);
+      }
+    }
+
+    .dd-search-icon,
+    .dd-search-clear,
+    .dd-action.dd-icon-action {
+      color: var(--inet-viz-text-subtle-dark);
+    }
+
+    .dd-action {
+      color: var(--inet-viz-text-emphasis-dark);
+
+      &:hover {
+        background-color: var(--inet-viz-hover-bg-dark);
+      }
+    }
+  }
+}

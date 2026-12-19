@@ -35,6 +35,7 @@ import {
 } from "@angular/core";
 import { Observable, Subscription } from "rxjs";
 import { Tool } from "../../../../../../shared/util/tool";
+import { AssemblyAction } from "../../../common/action/assembly-action";
 import { AssemblyActionGroup } from "../../../common/action/assembly-action-group";
 import { DragEvent } from "../../../common/data/drag-event";
 import { TableDataPath } from "../../../common/data/table-data-path";
@@ -152,6 +153,8 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
    @ViewChild("menu") miniMenuComponent: MiniMenu;
    @ViewChild("clearSearch") clearSearch: ElementRef;
    @ViewChild("dropdownToggleRef", { read: ElementRef }) dropdownToggleRef: ElementRef;
+   @ViewChild("ddHeader", { read: ElementRef }) ddHeader: ElementRef<HTMLElement>;
+   @ViewChild("ddSearchInput", { read: ElementRef }) ddSearchInput: ElementRef<HTMLInputElement>;
    @ViewChild("cellContent") cellContent: ElementRef;
    @ViewChild("quickSwitchOverlay") quickSwitchOverlay: ElementRef<HTMLButtonElement>;
    @ViewChild("quickSwitchOverlayIcon") quickSwitchOverlayIcon: ElementRef<HTMLElement>;
@@ -233,7 +236,7 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
          if(this.atBottom && this.model.dropdown &&
             !SelectionBaseController.isHidden(this.model) && !inBottomTab)
          {
-            let bodyHeight = this.getBodyHeight();
+            let bodyHeight = this.getBodyHeight() + this.ddPanelExtra;
             let popDown = this.objectContainerHeight - this.model.objectFormat.top -
                this.model.titleFormat.height - bodyHeight > 0;
 
@@ -247,7 +250,7 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
             const expanded = !SelectionBaseController.isHidden(this.model);
             return VSUtil.computeBottomTabSelectionTop(
                bottomTab.objectFormat.top, this.model.titleFormat.height,
-               expanded, this.getBodyHeight(), this.model.searchDisplayed);
+               expanded, this.getBodyHeight() + this.ddPanelExtra, this.searchRowDisplayed);
          }
          else if(!this.inContainer) {
             return this.model.objectFormat.top;
@@ -959,7 +962,7 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
    private getBodyInset(): TablePadding {
       const inset = this._model?.padding;
 
-      if(!inset) {
+      if(!inset || this.ddModern) {
          return ZERO_INSET;
       }
 
@@ -984,6 +987,11 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
          return null;
       }
 
+      // the modern dropdown's title sits inside its field, not over the panel's checkboxes
+      if(this.ddModern) {
+         return VSSelection.DD_FIELD_TEXT_LEFT;
+      }
+
       const indent = this.controller.indent === VSSelection.TREE_INDENT ?
          0 : VSSelection.LIST_INDENT;
       return this.getContentLeft() + VSSelection.CELL_CONTAINER_MARGIN + indent;
@@ -998,7 +1006,7 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
       const bottomMargin: number = Tool.getMarginSize(this._model.objectFormat.border.bottom);
       const topMargin: number = Tool.getMarginSize(this._model.objectFormat.border.top);
       const offset = Math.max(0, bottomMargin + topMargin + this.topMarginTitle);
-      const searchOffset = this.model.searchDisplayed ? this.model.titleFormat.height : 0;
+      const searchOffset = this.searchRowDisplayed ? this.model.titleFormat.height : 0;
       const inset = this.getBodyInset();
       const insetY = inset.top + inset.bottom;
       return this.inContainer ?
@@ -1433,6 +1441,9 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
    onKeyDown(event: KeyboardEvent) {
       if(event.keyCode == 17) {
          this.model.submitOnChange = false;
+      }
+      else if(event.key === "Escape" && this.ddOpen) {
+         this.ddClose(this.elementRef.nativeElement.contains(document.activeElement));
       }
    }
 
@@ -2017,7 +2028,8 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
 
                   if(this.model.dropdown || this.inContainer) {
                      this.keyNavFocused = true;
-                     this.lastCellSelectedIndex = FocusRegions.MENU;
+                     this.lastCellSelectedIndex =
+                        this.ddModern ? FocusRegions.DROPDOWN : FocusRegions.MENU;
                   }
                   else {
                      this.lastCellSelectedIndex = FocusRegions.NONE;
@@ -2038,7 +2050,7 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
             if(this.model.hidden && key != null &&
                this.lastCellSelectedIndex == FocusRegions.NONE)
             {
-               index = FocusRegions.MENU;
+               index = this.ddModern ? FocusRegions.DROPDOWN : FocusRegions.MENU;
             }
             else if(!this.model.hidden && key != null &&
                this.lastCellSelectedIndex == FocusRegions.NONE)
@@ -2188,6 +2200,11 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
 
    // toggle dropdown on entire header on mobile (usability)
    public headerClick() {
+      if(this.ddModern) {
+         this.ddToggle();
+         return;
+      }
+
       if(this.mobileDevice && this.model.dropdown && this.isMaxMode()) {
          if(this.model.hidden) {
             this.onShow();
@@ -2238,10 +2255,10 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
    }
 
    get verticalScrollbarTop(): number {
-      const searchOffset = this.model.searchDisplayed ? this.model.titleFormat.height : 0;
+      const searchOffset = this.searchRowDisplayed ? this.model.titleFormat.height : 0;
       // the track scrolls the body, so it follows the body into the inset
       return (this.model.titleVisible ? this.model.titleFormat.height : 0) + searchOffset +
-         this.getContentTop();
+         this.ddPanelExtra + this.getContentTop();
    }
 
    /**
@@ -2302,6 +2319,245 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
    }
    get inContainer(): boolean {
       return this.model.containerType == "VSSelectionContainer";
+   }
+
+   /** Height of the dropdown panel's top row (search field, All, Clear, sort). */
+   static readonly DD_PANEL_HEAD_HEIGHT = 36;
+   /** Gap between the dropdown field and its panel. */
+   static readonly DD_PANEL_GAP = 4;
+   /** Left padding of the title text inside the dropdown field. */
+   static readonly DD_FIELD_TEXT_LEFT = 10;
+   private static ddPanelCount = 0;
+   readonly ddPanelId = "vs-selection-dd-panel-" + (VSSelection.ddPanelCount++);
+
+   /**
+    * The modern-look dropdown: the header is a bordered field with a summary and a chevron, and
+    * the opened list is a panel with its own search row. Viewer and preview only (the composer
+    * keeps the mini menu for Properties and Format), not on a touch device (cells are not
+    * selectable there outside max mode), not enlarged and not inside a selection container.
+    */
+   get ddModern(): boolean {
+      return !!this._model && !!this._model.vizModern && this._model.dropdown &&
+         !this._model.maxMode && !this.inContainer && !this.mobileDevice &&
+         (this.viewer || this.embeddedVS);
+   }
+
+   get ddOpen(): boolean {
+      return this.ddModern && !this.isHidden;
+   }
+
+   /** The old search bar row is replaced by the panel's own search field in the modern dropdown. */
+   get searchRowDisplayed(): boolean {
+      return !!this.model.searchDisplayed && !this.ddModern;
+   }
+
+   /** Height the open panel adds above its list: the gap and the top row. */
+   get ddPanelExtra(): number {
+      return this.ddOpen ? VSSelection.DD_PANEL_GAP + VSSelection.DD_PANEL_HEAD_HEIGHT : 0;
+   }
+
+   get ddPanelGap(): number {
+      return VSSelection.DD_PANEL_GAP;
+   }
+
+   get ddPanelHeadHeight(): number {
+      return VSSelection.DD_PANEL_HEAD_HEIGHT;
+   }
+
+   get ddAriaLabel(): string {
+      return (this.model.title || "") + ": " + this.ddSummary;
+   }
+
+   /**
+    * The selection summary shown in the closed field: "All" when nothing is selected, the value
+    * for exactly one, "N selected" for several. A tree counts its selected leaves.
+    */
+   get ddSummary(): string {
+      const labels: string[] = [];
+      const collect = (values: SelectionValueModel[]) => {
+         for(const v of values || []) {
+            if(isCompositeSelectionValue(v) && v.selectionList?.selectionValues?.length) {
+               collect(v.selectionList.selectionValues);
+            }
+            else if(SelectionValue.isSelected(v.state)) {
+               labels.push(v.label == undefined ? "" : v.label);
+            }
+         }
+      };
+
+      const root = (<VSSelectionTreeModel> this.controller?.model)?.root;
+      const list = this.controller?.model?.selectionList;
+      collect(root?.selectionList?.selectionValues || list?.selectionValues);
+
+      if(labels.length == 0) {
+         return "_#(js:All)";
+      }
+
+      return labels.length == 1 ? labels[0] :
+         Tool.formatCatalogString("_#(js:{0} selected)", [labels.length]);
+   }
+
+   /** The viewer action with one of the id suffixes, when it is visible (author permissions). */
+   private ddAction(...suffixes: string[]): AssemblyAction {
+      if(!this._actions) {
+         return null;
+      }
+
+      const groups = [...(this._actions.toolbarActions || []), ...(this._actions.menuActions || [])];
+
+      for(const group of groups) {
+         for(const action of group.actions || []) {
+            const id = action?.id();
+
+            if(id && suffixes.some(s => id.endsWith(" " + s)) && action.visible()) {
+               return action;
+            }
+         }
+      }
+
+      return null;
+   }
+
+   get ddSearchVisible(): boolean {
+      return !!this.ddAction("search");
+   }
+
+   get ddSelectAllVisible(): boolean {
+      return !!this.ddAction("select-all");
+   }
+
+   get ddClearVisible(): boolean {
+      return !!this.ddAction("unselect");
+   }
+
+   get ddReverseAction(): AssemblyAction {
+      return this.ddAction("reverse");
+   }
+
+   get ddSortAction(): AssemblyAction {
+      return this.ddAction("sort", "sort-asc", "sort-desc");
+   }
+
+   get ddApplyVisible(): boolean {
+      return !!this.ddAction("apply");
+   }
+
+   isDdSelected(value: SelectionValueModel): boolean {
+      return !!value && SelectionValue.isSelected(value.state);
+   }
+
+   ddApply(): void {
+      this.controller.applySelections();
+   }
+
+   ddClose(returnFocus: boolean): void {
+      if(!this.isHidden) {
+         this.onHide();
+         this.clearNavSelection();
+         this.changeDetectorRef.detectChanges();
+      }
+
+      if(returnFocus) {
+         this.ddHeader?.nativeElement.focus();
+      }
+   }
+
+   ddEscape(event: Event): void {
+      if(this.ddOpen) {
+         event.stopPropagation();
+         event.preventDefault();
+         this.ddClose(true);
+      }
+   }
+
+   ddToggle(): void {
+      if(this.isHidden) {
+         this.onShow();
+      }
+      else {
+         this.ddClose(false);
+      }
+
+      this.changeDetectorRef.detectChanges();
+   }
+
+   /** Keyboard on the field: Enter/Space/Down open, Escape closes, arrows move through the items. */
+   ddHeaderKeydown(event: KeyboardEvent): void {
+      if(!this.ddModern || event.target !== this.ddHeader?.nativeElement) {
+         return;
+      }
+
+      const open = this.ddOpen;
+      let key: NavigationKeys = null;
+
+      switch(event.key) {
+      case "Enter":
+      case " ":
+         if(open && this.lastCellSelectedIndex >= 0) {
+            key = NavigationKeys.SPACE;
+         }
+         else {
+            this.ddToggle();
+         }
+
+         break;
+      case "Escape":
+         if(open) {
+            this.ddClose(true);
+         }
+         else {
+            return;
+         }
+
+         break;
+      case "ArrowDown":
+         if(!open) {
+            this.ddToggle();
+         }
+
+         this.ddNavigate(NavigationKeys.DOWN);
+         break;
+      case "ArrowUp":
+         this.ddNavigate(NavigationKeys.UP);
+         break;
+      case "ArrowLeft":
+         this.ddNavigate(NavigationKeys.LEFT);
+         break;
+      case "ArrowRight":
+         this.ddNavigate(NavigationKeys.RIGHT);
+         break;
+      default:
+         return;
+      }
+
+      // the document-level key handlers must not act on the same key
+      event.stopPropagation();
+      event.preventDefault();
+
+      if(key != null) {
+         this.ddNavigate(key);
+      }
+   }
+
+   private ddNavigate(key: NavigationKeys): void {
+      if(!this.ddOpen) {
+         return;
+      }
+
+      if(this.lastCellSelectedIndex == FocusRegions.NONE) {
+         this.lastCellSelectedIndex = FocusRegions.DROPDOWN;
+      }
+
+      this.navigate(key);
+      this.changeDetectorRef.detectChanges();
+   }
+
+   /** Down from the panel's search field moves to the first item, focus on the field. */
+   ddSearchDown(event: Event): void {
+      event.preventDefault();
+      this.lastCellSelectedIndex = FocusRegions.DROPDOWN;
+      this.ddHeader?.nativeElement.focus();
+      this.ddNavigate(NavigationKeys.DOWN);
    }
 
    /**
