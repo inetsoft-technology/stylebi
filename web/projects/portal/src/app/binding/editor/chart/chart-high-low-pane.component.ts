@@ -18,6 +18,7 @@
 import { Component, Input, inject } from "@angular/core";
 import { ChartBindingModel } from "../../data/chart/chart-binding-model";
 import { GraphTypes } from "../../../common/graph-types";
+import { GuiTool } from "../../../common/util/gui-tool";
 import { DropHighlightDirective } from "../../widget/drophighlight.directive";
 import { ColorPicker } from "../../../widget/color-picker/color-picker.component";
 import { ChartEditorService } from "../../services/chart/chart-editor.service";
@@ -37,6 +38,11 @@ export class ChartHighLowPane {
    // GanttBaselineStrip.DEFAULT_COLOR (core, inetsoft.graph.visual), which a Java test checks
    readonly defaultBaselineColor = "#999999";
    private editorService = inject(ChartEditorService);
+
+   // org-level modern switch: with it off the baseline picker keeps the older mouse-placed card
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
 
    isCandle(): boolean {
       return GraphTypes.isCandle(this.bindingModel.chartType) ||

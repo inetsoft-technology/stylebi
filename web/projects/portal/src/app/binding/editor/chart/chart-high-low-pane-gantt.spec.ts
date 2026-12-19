@@ -15,6 +15,8 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { readFileSync } from "fs";
+import { join } from "path";
 import { Component, EventEmitter, Input, Output } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { By } from "@angular/platform-browser";
@@ -46,6 +48,7 @@ class StubFieldPane {
 })
 class StubColorPicker {
    @Input() color: string;
+   @Input() framed: boolean;
    @Output() colorChanged = new EventEmitter<string>();
 }
 
@@ -129,6 +132,35 @@ describe("ChartHighLowPane gantt slots", () => {
 
       const picker = fixture.debugElement.query(By.directive(StubColorPicker));
       expect(picker.componentInstance.color).toBe("#336699");
+   });
+
+   // Bug #84598 (A20, R22): the framed card (4 px under the swatch, flips, closes on scroll) is the
+   // modern look's; it follows the organisation switch (body.viz-shell), not bindingModel.vizModern
+   describe("baseline picker card (Bug #84598)", () => {
+      afterEach(() => document.body.classList.remove("viz-shell"));
+
+      function picker(): StubColorPicker {
+         return fixture.debugElement.query(By.directive(StubColorPicker)).componentInstance;
+      }
+
+      it("is framed when the modern look is on", () => {
+         document.body.classList.add("viz-shell");
+         render(GraphTypes.CHART_GANTT);
+         expect(fixture.componentInstance.vizShell).toBe(true);
+         expect(picker().framed).toBe(true);
+      });
+
+      it("keeps the older mouse-placed card when the modern look is off (Classic)", () => {
+         render(GraphTypes.CHART_GANTT);
+         expect(fixture.componentInstance.vizShell).toBe(false);
+         expect(picker().framed).toBe(false);
+      });
+
+      it("takes the gate from the organisation switch, not from the assembly's vizModern (R22)", () => {
+         const html = readFileSync(join(__dirname, "chart-high-low-pane.component.html"), "utf-8");
+         expect(html).toMatch(/<cp-color-picker[^>]*\[framed\]="vizShell"/);
+         expect(html).not.toMatch(/\[framed\]="[^"]*vizModern/);
+      });
    });
 
    it("uses the default gray in the picker when no color is set", () => {

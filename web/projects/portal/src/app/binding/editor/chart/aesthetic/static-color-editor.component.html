@@ -25,6 +25,8 @@
   [fixedDropdown]="dropdownMenu" [title]="getTooltip(index)"
   (openChange)="open = $event; nestedOpenChange()"
   [autoClose]="false" [disabled]="isDisabled" type="button"
+  [dropdownPlacement]="vizShell ? 'bottom' : 'mouse'" [dropdownOffset]="vizShell ? 4 : 0"
+  [flip]="vizShell" [closeOnAncestorScroll]="vizShell"
   [ngStyle]="{'background': swatchColor}"
   [style.height]="leftGroupButton || rightGroupButton ? '25px' : null">
   @if (!noArrow) {
