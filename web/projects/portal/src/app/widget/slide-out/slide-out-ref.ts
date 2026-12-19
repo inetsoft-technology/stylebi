@@ -17,6 +17,7 @@
  */
 import { SlideOutComponent } from "./slide-out.component";
 import { ComponentRef, ViewRef } from "@angular/core";
+import { deepActiveElement, restoreFocus } from "./slide-out-focus";
 
 /**
  * Local copy of ng-bootstrap's internal ContentRef type. The original
@@ -37,6 +38,9 @@ export class SlideOutRef {
    private resolve: (result?: any) => void;
    private reject: (reason?: any) => void;
    private _changedByOthers: boolean = false;
+
+   /** The element that had focus when the slide out was opened, focused again on close. */
+   opener: Element = null;
 
    get objectId(): string {
       return this._objectId;
@@ -148,6 +152,12 @@ export class SlideOutRef {
 
    private removeSlideOut(): void {
       const slideContainer = this.slideOutRef.location.nativeElement;
+      // Give the focus back to the element that opened the panel, but only when the focus
+      // is still in the panel (or lost with it), never when the user already moved on.
+      const active = deepActiveElement();
+      const opener = this.opener;
+      const giveBackFocus = !!opener && (!active || active === document.body ||
+         slideContainer.contains(active));
 
       if(this.backdropCmptRef) {
          slideContainer.parentNode.removeChild(this.backdropCmptRef.location.nativeElement);
@@ -164,5 +174,10 @@ export class SlideOutRef {
       this.backdropCmptRef = null;
       this.slideOutRef = null;
       this.contentRef = null;
+      this.opener = null;
+
+      if(giveBackFocus) {
+         restoreFocus(opener);
+      }
    }
 }
