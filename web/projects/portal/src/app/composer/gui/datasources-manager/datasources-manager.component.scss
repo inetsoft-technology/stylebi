@@ -204,12 +204,18 @@
   font-size: 13px;
   white-space: nowrap;
   overflow: hidden;
-  direction: rtl;
-  text-align: left;
 
-  > * {
-    direction: ltr;
-    unicode-bidi: plaintext;
+  // a long path gives way in its parent crumbs; the current folder stays whole
+  > .dsm-crumb--current,
+  > .dsm-crumb-sep {
+    flex: 0 0 auto;
+  }
+
+  > .dsm-link {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 

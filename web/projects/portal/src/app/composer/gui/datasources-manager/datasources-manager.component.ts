@@ -321,6 +321,9 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       }
    }
 
+   /** Set by a keyboard navigation so the grid keeps focus when the new folder has loaded. */
+   private focusAfterLoad = false;
+
    private load(select: string = null): void {
       const seq = ++this.loadSeq;
       this.loading = this.rows.length === 0;
@@ -355,10 +358,20 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
                this.scrollToFocus();
             }
 
+            if(this.focusAfterLoad) {
+               this.focusAfterLoad = false;
+               const target = select ?? this.flatRows()[0]?.key;
+
+               if(target) {
+                  this.focusRow(target);
+               }
+            }
+
             this.cdr.markForCheck();
          },
          error: () => {
             if(seq === this.loadSeq) {
+               this.focusAfterLoad = false;
                this.loading = false;
                this.refreshing = false;
                this.loadError = true;
@@ -1175,6 +1188,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
             this.openOverlay("row", true);
          }
          else {
+            this.focusAfterLoad = !!current.folder && !current.model;
             this.activate(current);
          }
       }
@@ -1182,6 +1196,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
          event.preventDefault();
 
          if(!this.searching && !this.isRoot) {
+            this.focusAfterLoad = true;
             this.go({ path: parentPath(this.path), select: this.path });
          }
       }

@@ -313,7 +313,11 @@ describe("DatasourcesManagerComponent", () => {
          key(rows()[0], "Enter");
          const request = browserRequest();
          expect(request.request.params.get("path")).toBe("Examples");
-         request.flush(model([], { root: false, currentFolder: [folder("Examples")] }));
+         request.flush(model([source("Inner", { path: "Examples/Inner" })],
+            { root: false, currentFolder: [folder("Examples")] }));
+         flushStatuses();
+         fixture.detectChanges();
+         expect(document.activeElement).toBe(rows()[0]);
       });
 
       it("should go to the parent folder with Backspace on any row but not in search results", async () => {
@@ -328,7 +332,11 @@ describe("DatasourcesManagerComponent", () => {
          key(rows()[0], "Backspace");
          const parent = browserRequest();
          expect(parent.request.params.get("path")).toBe("Examples");
-         parent.flush(model([], { root: false, currentFolder: [folder("Examples")] }));
+         parent.flush(model([folder("Sub", "Examples/Sub")],
+            { root: false, currentFolder: [folder("Examples")] }));
+         flushStatuses();
+         fixture.detectChanges();
+         expect(document.activeElement).toBe(rowOf("Sub"));
 
          component.searching = true;
          fixture.detectChanges();

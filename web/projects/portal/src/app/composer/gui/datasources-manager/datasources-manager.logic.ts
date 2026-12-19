@@ -211,6 +211,14 @@ export function isFolderInfo(info: DataSourceInfo): boolean {
    return info?.type?.name === "DATA_SOURCE_FOLDER";
 }
 
+/**
+ * Put a count into a message. The catalog hands a "{0}" placeholder to the client as "%s$0", so
+ * both forms are replaced.
+ */
+export function fillCount(template: string, n: number): string {
+   return template.replace(/\{0\}|%s(\$0)?/g, String(n));
+}
+
 /** "1 source, 1 folder", "2 sources", "1 folder"; a zero count is omitted. */
 export function typeSplit(sources: number, folders: number,
                           format: { source: string, sources: string, folder: string, folders: string }): string
@@ -218,11 +226,11 @@ export function typeSplit(sources: number, folders: number,
    const parts: string[] = [];
 
    if(sources > 0) {
-      parts.push((sources === 1 ? format.source : format.sources).replace("{0}", String(sources)));
+      parts.push(fillCount(sources === 1 ? format.source : format.sources, sources));
    }
 
    if(folders > 0) {
-      parts.push((folders === 1 ? format.folder : format.folders).replace("{0}", String(folders)));
+      parts.push(fillCount(folders === 1 ? format.folder : format.folders, folders));
    }
 
    return parts.join(", ");
@@ -265,7 +273,7 @@ export function modelCountText(counts: ModelCountsView | null, forms: CountForms
    const parts: string[] = [];
    const add = (n: number | null, one: string, many: string) => {
       if(n != null && n > 0) {
-         parts.push((n === 1 ? one : many).replace("{0}", String(n)));
+         parts.push(fillCount(n === 1 ? one : many, n));
       }
    };
 
