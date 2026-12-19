@@ -688,6 +688,32 @@ export class SelectionListCell implements OnInit, OnChanges, OnDestroy {
       }
    }
 
+   /**
+    * Keyboard operation of the owning list (modern viewer): the cell with the list's tab stop has
+    * tabindex 0, the others -1 and a disabled list has none. Classic keeps -1.
+    */
+   get tabIndex(): number {
+      return this.vsSelectionComponent.cellTabIndex ? this.vsSelectionComponent.cellTabIndex(this.selectionValue) : -1;
+   }
+
+   get kbRoving(): boolean {
+      return !!this.vsSelectionComponent.kbRoving;
+   }
+
+   /** A keyboard list is a listbox of options, a tree a tree of treeitems; otherwise as before. */
+   get cellRole(): string {
+      if(!this.kbRoving) {
+         return "listitem";
+      }
+
+      return this.isList ? "option" : "treeitem";
+   }
+
+   /** Space or Enter on the focused cell: exactly a click on it, unmodified. */
+   activate(): void {
+      this.click(new MouseEvent("click"));
+   }
+
    startResize(event: MouseEvent) {
       this.vsSelectionComponent.startResize(event);
    }
