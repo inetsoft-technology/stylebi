@@ -89,11 +89,15 @@ describe("ObjectWizardPane - recommendPending (Bug #84429)", () => {
       expect(comp.recommendPending).toBe(false);
    });
 
-   it("clears on an error message but not on an info message", async () => {
+   it("clears on an error message but not on info, warning or progress messages", async () => {
       const { comp } = await renderComponent();
       tick();
 
       (comp as any)["processMessageCommand"]({ message: "limit", type: "INFO" });
+      expect(comp.recommendPending).toBe(true);
+      (comp as any)["processMessageCommand"]({ message: "building", type: "PROGRESS" });
+      expect(comp.recommendPending).toBe(true);
+      (comp as any)["processMessageCommand"]({ message: "warn", type: "WARNING" });
       expect(comp.recommendPending).toBe(true);
 
       (comp as any)["processMessageCommand"]({ message: "failed", type: "ERROR" });

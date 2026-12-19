@@ -695,8 +695,9 @@ export class ObjectWizardPane extends CommandProcessor implements OnInit, OnDest
    }
 
    private processMessageCommand(command: MessageCommand): void {
-      // an error/warning ends the request without a new preview
-      if(command.type != "INFO") {
+      // only an error ends the request without a new preview; INFO, WARNING, PROGRESS and
+      // CONFIRM may arrive mid-request, the safety timeout covers a lost request
+      if(command.type == "ERROR") {
          this.endRecommendPending();
       }
 
