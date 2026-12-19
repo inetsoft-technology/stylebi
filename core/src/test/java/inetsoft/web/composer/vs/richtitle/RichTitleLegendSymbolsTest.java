@@ -307,15 +307,43 @@ class RichTitleLegendSymbolsTest {
       ChartVSAssemblyInfo info = colourAndSize();
       LegendsDescriptor legends = design(info);
       legends.getColorLegendDescriptor().setSymbolDot(true);
+      legends.getColorLegendDescriptor().setSymbolRoundCorners(false);
+      legends.getSizeLegendDescriptor().setSymbolRoundCorners(false);
+      ChartDescriptor runtime = (ChartDescriptor) info.getChartDescriptor().clone();
+      info.setRTChartDescriptor(runtime);
+      LegendsDescriptor rt = runtime.getLegendsDescriptor();
 
       RichTitleLegendSymbols.apply(
          info, shape(true, false, ref(COLOR, "Region", List.of("Total"), false),
                      ref("Size", "Total", List.of("Total"), false)));
 
-      assertTrue(legends.getColorLegendDescriptor().isSymbolRoundCorners());
-      assertFalse(legends.getColorLegendDescriptor().isSymbolDot());
-      assertTrue(legends.getSizeLegendDescriptor().isSymbolRoundCorners());
-      assertFalse(legends.getSizeLegendDescriptor().isSymbolDot());
+      for(LegendsDescriptor set : List.of(legends, rt)) {
+         assertTrue(set.getColorLegendDescriptor().isSymbolRoundCorners());
+         assertFalse(set.getColorLegendDescriptor().isSymbolDot());
+         assertTrue(set.getSizeLegendDescriptor().isSymbolRoundCorners());
+         assertFalse(set.getSizeLegendDescriptor().isSymbolDot());
+      }
+   }
+
+   @Test
+   void squareGoesToLegendsOfferingShape() {
+      ChartVSAssemblyInfo info = colourAndSize();
+      LegendsDescriptor legends = design(info);
+      legends.getColorLegendDescriptor().setSymbolRoundCorners(true);
+      legends.getSizeLegendDescriptor().setSymbolRoundCorners(true);
+      legends.getColorLegendDescriptor().setSymbolDot(true);
+      ChartDescriptor runtime = (ChartDescriptor) info.getChartDescriptor().clone();
+      info.setRTChartDescriptor(runtime);
+
+      RichTitleLegendSymbols.apply(
+         info, shape(false, false, ref(COLOR, "Region", List.of("Total"), false),
+                     ref("Size", "Total", List.of("Total"), false)));
+
+      for(LegendsDescriptor set : List.of(legends, runtime.getLegendsDescriptor())) {
+         assertFalse(set.getColorLegendDescriptor().isSymbolRoundCorners());
+         assertFalse(set.getColorLegendDescriptor().isSymbolDot());
+         assertFalse(set.getSizeLegendDescriptor().isSymbolRoundCorners());
+      }
    }
 
    @Test
@@ -403,6 +431,27 @@ class RichTitleLegendSymbolsTest {
       Map<VisualFrame, LegendSpec> classic = RichTitleLegendSymbols.previewSpecs(
          List.of(colour), edits, VizContext.of((VizMark) null));
       assertFalse(classic.get(colour.frame()).isSymbolDot());
+   }
+
+   @Test
+   void previewSpecsRoundWhereOffered() {
+      ChartKeyLegends.Source colour = source(COLOR, "Region", List.of("Total"));
+      ChartKeyLegends.Source size = source("Size", "Total", List.of("Total"));
+      colour.frame().getLegendSpec().setSymbolRoundCorners(false);
+      size.frame().getLegendSpec().setSymbolRoundCorners(false);
+      RichTitleLegendSymbolEdits edits = shape(true, null,
+         ref(COLOR, "Region", List.of("Total"), false), ref("Size", "Total", List.of("Total"), false));
+
+      Map<VisualFrame, LegendSpec> specs = RichTitleLegendSymbols.previewSpecs(
+         List.of(colour, size), edits, VizContext.of(VizMark.MODERN_LIGHT));
+
+      assertTrue(specs.get(colour.frame()).isSymbolRoundCorners());
+      assertTrue(specs.get(size.frame()).isSymbolRoundCorners());
+      assertFalse(colour.frame().getLegendSpec().isSymbolRoundCorners());
+
+      Map<VisualFrame, LegendSpec> classic = RichTitleLegendSymbols.previewSpecs(
+         List.of(colour), edits, VizContext.of((VizMark) null));
+      assertFalse(classic.get(colour.frame()).isSymbolRoundCorners());
    }
 
    @Test

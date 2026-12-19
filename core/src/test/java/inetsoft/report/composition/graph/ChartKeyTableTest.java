@@ -589,6 +589,9 @@ class ChartKeyTableTest {
          new ColorLegendItem("Milestone Date", "Milestone Date", color, GShape.FILLED_DIAMOND);
       dotted.setKeySymbolSpec(dot);
       assertNotNull(plain.getSymbolShape(), "premise: the milestone has its marker");
+      BufferedImage drawn = keySymbol(plain);
+      assertTrue(alpha(drawn, 8, 8) > 64, "premise: the diamond paints its centre");
+      assertTrue(alpha(drawn, 2, 2) <= 64, "premise: the diamond leaves its box corner");
       assertTrue(samePixels(keySymbol(plain), keySymbol(dotted)));
    }
 
