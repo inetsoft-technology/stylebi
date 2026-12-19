@@ -309,6 +309,31 @@ describe("VSSelection keyboard list: toggling", () => {
       expect(finds.map(v => v.value)).toEqual(["v3"]);
    });
 
+   it("puts focus back on the activated value when the server's answer redraws the rows", async () => {
+      const r = await rig();
+      press(r, r.cells[2], " ");
+      // the answer redraws every row: the focused element is gone and focus falls to the page
+      (document.activeElement as HTMLElement).blur();
+      expect(document.activeElement).toBe(document.body);
+
+      r.comp.ngAfterViewChecked();
+      expect(document.activeElement).toBe(r.cells[2]);
+
+      // once only: a later blur is left alone
+      (document.activeElement as HTMLElement).blur();
+      r.comp.ngAfterViewChecked();
+      expect(document.activeElement).toBe(document.body);
+   });
+
+   it("does not take focus back after a mouse press elsewhere", async () => {
+      const r = await rig();
+      press(r, r.cells[2], " ");
+      (document.activeElement as HTMLElement).blur();
+      r.comp.kbCancelRefocus();
+      r.comp.ngAfterViewChecked();
+      expect(document.activeElement).toBe(document.body);
+   });
+
    it("keeps focus in the list when the activated row goes away", async () => {
       const r = await rig({ n: 6, extras: ["more"] });
       const more = r.cells[r.cells.length - 1];

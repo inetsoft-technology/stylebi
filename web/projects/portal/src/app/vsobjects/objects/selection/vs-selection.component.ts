@@ -17,6 +17,7 @@
  */
 import { HttpClient } from "@angular/common/http";
 import {
+   AfterViewChecked,
    AfterViewInit,
    ChangeDetectionStrategy,
    ChangeDetectorRef,
@@ -116,7 +117,7 @@ export enum FocusRegions {
     imports: [VSDataTipDirective, VSPopComponentDirective, OutOfZoneDirective, SafeFontDirective, MiniMenu, CollapseToggleButton, TitleCell, InteractableDirective, TooltipDirective, FormsModule, TouchScrollDirective, SelectionListCell, VSLoadingDisplay]
 })
 export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
-   implements OnInit, OnDestroy, AfterViewInit
+   implements OnInit, OnDestroy, AfterViewInit, AfterViewChecked
 {
    @Output() onTitleResizeMove = new EventEmitter<number>();
    @Output() onTitleResizeEnd = new EventEmitter<void>();
@@ -215,6 +216,10 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
    private searchPending: boolean = false;
    // the keyboard tab stop of the list body (roving tabindex): a cell's identifier, or KB_MORE / KB_OTHERS
    private kbStopId: string = null;
+   // the stop a key just activated, while the server's answer may still replace the drawn cells
+   // (a single-selection list redraws every row, which drops the focused element)
+   private kbRefocusId: string = null;
+   private kbRefocusUntil: number = 0;
    mobile: boolean = GuiTool.isMobileDevice();
 
    // Number of values displayed when the selection list is first loaded as well as the number
@@ -2787,6 +2792,43 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
       this.changeDetectorRef.detectChanges();
    }
 
+   ngAfterViewChecked(): void {
+      this.kbRestoreFocus();
+   }
+
+   /**
+    * A key activation sends the change to the server; when the answer redraws the rows, the focused
+    * element is gone and focus falls to the page. Put it back on the same value, once, if nothing
+    * else has taken focus since.
+    */
+   private kbRestoreFocus(): void {
+      if(this.kbRefocusId == null) {
+         return;
+      }
+
+      if(Date.now() > this.kbRefocusUntil || !this.kbActive) {
+         this.kbRefocusId = null;
+         return;
+      }
+
+      if(document.activeElement && document.activeElement !== document.body) {
+         return;
+      }
+
+      const index = this.kbStops().indexOf(this.kbRefocusId);
+      const element = index >= 0 ? this.kbElements()[index] : null;
+
+      if(element) {
+         this.kbRefocusId = null;
+         element.focus({ preventScroll: true });
+      }
+   }
+
+   @HostListener("document: mousedown")
+   kbCancelRefocus(): void {
+      this.kbRefocusId = null;
+   }
+
    /** Makes the stop at `index` the tab stop, focuses it and scrolls it into view. */
    private kbFocus(index: number): void {
       const stops = this.kbStops();
@@ -2836,6 +2878,8 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
                       event: KeyboardEvent): void
    {
       if(cur < cells.length) {
+         this.kbRefocusId = stops[cur];
+         this.kbRefocusUntil = Date.now() + 5000;
          this.cellComponents?.find(c => c.selectionValue === cells[cur])?.activate();
       }
       else if(stops[cur] === VSSelection.KB_MORE) {
