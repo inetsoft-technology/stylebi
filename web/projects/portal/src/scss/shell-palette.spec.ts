@@ -804,6 +804,30 @@ describe("static pages (Task 6)", () => {
       expect(base.get("--ln-hover")).toBe("var(--inet-ui-neutral-hover-bg-color, #ECE9E2)");
       expect(base.get("--ln-text-muted")).toBe("var(--inet-text-muted-color, #6A685F)");
    });
+
+   it("13a/13b/13f/13g (#84645): the login top bar is the modern band, light and dark, off on themed pages", () => {
+      const BAR = ":root:not(.custom-theme) .bg-navbar-top";
+      const rules = rulesOf(login()).filter(r => r.selectors.join(", ") === BAR);
+
+      expect(rules.length).toBe(1);
+      expect(valueOf(rules[0].body, "background")).toBe("var(--inet-shell-surface-default, #FFFFFF)");
+      expect(valueOf(rules[0].body, "color")).toBe("var(--inet-shell-text-default, #35342F)");
+      expect(valueOf(rules[0].body, "border-bottom")).toBe("0");
+      expect(valueOf(rules[0].body, "box-shadow"))
+         .toBe("inset 0 -1px 0 0 var(--inet-shell-border-default, #D9D5CC)");
+      // over the base bar and the dark bar's border, whatever the order
+      for(const other of [".bg-navbar-top", ":where(.shell-dark) .bg-navbar-top"]) {
+         expect(rulesOf(login()).some(r => r.selectors.includes(other)), other).toBe(true);
+         expect(compareSpecificity(specificity(BAR), specificity(other)), other).toBeGreaterThan(0);
+      }
+
+      // the bar's only text (no custom logo) is the hidden span in the brand link, which inherits
+      const fragment = readRepo("core/src/main/resources/inetsoft/web/resources/fragments.html");
+      const link = rulesOf(login()).find(r => r.selectors.includes(".auth-brand-link"));
+
+      expect(fragment).toMatch(/<i class="inetsoft-logo[^"]*auth-brand-icon"[^>]*><\/i>\s*<span class="visually-hidden">StyleBI<\/span>/);
+      expect(valueOf(link.body, "color")).toBe("inherit");
+   });
 });
 
 // a selector list split on its top-level commas (not those inside :where(), :is() and the like)
@@ -869,10 +893,49 @@ const specificity = (selector: string): number[] => {
 };
 const compareSpecificity = (a: number[], b: number[]) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 
+// A token's value on body in the modern shell (Bug #84645), light or dark, from the compiled CSS: the
+// :root layers, the shell-state root, the dark root, then the modern body blocks, later layers winning;
+// var() is resolved in the merged set (fallbacks taken when the token is unset).
+const bandTokens = new Map<boolean, Map<string, string>>();
+const bandToken = (name: string, dark: boolean): string => {
+   if(!bandTokens.has(dark)) {
+      const layers = [":root", ":root:where(:not(.custom-theme))",
+         ...(dark ? [":root.shell-dark"] : []),
+         ":where(:root:not(.custom-theme)) body.viz-shell",
+         ...(dark ? [":where(:root:not(.custom-theme)).shell-dark body.viz-shell"] : [])];
+      const merged = new Map<string, string>();
+      const rules = rulesOf(compiledGlobal());
+
+      for(const layer of layers) {
+         // the first :root follows the @charset statement in the same text run
+         rules.filter(r => r.selectors.length === 1 && r.selectors[0].replace(/^.*;\s*/, "") === layer)
+            .forEach(r => declarations(r.body).forEach((v, k) => merged.set(k, v)));
+      }
+
+      bandTokens.set(dark, merged);
+   }
+
+   const tokens = bandTokens.get(dark);
+   const resolve = (value: string, depth: number): string => {
+      expect(depth, `var() chain of ${name}`).toBeLessThan(20);
+      const m = value.match(/^var\((--[\w-]+)(?:,\s*(.*))?\)$/);
+
+      if(!m) {
+         return value;
+      }
+
+      return tokens.has(m[1]) ? resolve(tokens.get(m[1]), depth + 1) : resolve(m[2], depth + 1);
+   };
+
+   expect(tokens.has(name), `${name} on body`).toBe(true);
+   return resolve(tokens.get(name), 0);
+};
+
 describe("navbar ring: inset and tile-sized; the light shell's in the navbar text colour", () => {
    const LINK_RULE = ".portal-navbar .portal-nav-item > .nav-link:focus-visible";
    const TILE_RULE = ".portal-navbar .portal-nav-item:has(> .nav-link:focus-visible)";
    const LIGHT_GATE = ":where(:root:not(.custom-theme):not(.shell-dark))";
+   const MODERN_GATE = ":where(:root:not(.custom-theme)) body.viz-shell";
    const FALLBACK_RULE = `${LIGHT_GATE} ${LINK_RULE}`;
    const compiledRule = (selector: string) => {
       const found = rulesOf(compiledGlobal())
@@ -1000,9 +1063,23 @@ describe("navbar ring: inset and tile-sized; the light shell's in the navbar tex
    it("colours the ring with the navbar text in the light shell only, gated off on themed pages", () => {
       expect(valueOf(compiledRule(`${LIGHT_GATE} ${TILE_RULE}`).body, "--inet-focus-ring-color"))
          .toBe("var(--inet-portal-navbar-text-color)");
+      // the third is the modern band's ring (Bug #84645, the next test)
       expect(rulesOf(compiledGlobal()).filter(r => r.selectors.some(s => s.endsWith(TILE_RULE)))
          .map(r => r.selectors.join(", ")).sort())
-         .toEqual([TILE_RULE, `${LIGHT_GATE} ${TILE_RULE}`].sort());
+         .toEqual([TILE_RULE, `${LIGHT_GATE} ${TILE_RULE}`, `${MODERN_GATE} ${TILE_RULE}`].sort());
+   }, 60000);
+
+   it("5a/5g (#84645): the modern band's tile ring takes the band ring colour over the light re-binding", () => {
+      const band = compiledRule(`${MODERN_GATE} ${TILE_RULE}`);
+
+      expect(valueOf(band.body, "--inet-focus-ring-color")).toBe("var(--inet-band-focus-ring-color)");
+      expect(valueOf(band.body, "box-shadow"))
+         .toBe("inset 0 0 0 var(--inet-focus-ring-width) var(--inet-band-focus-ring-color)");
+      expect(compareSpecificity(specificity(`${MODERN_GATE} ${TILE_RULE}`), specificity(`${LIGHT_GATE} ${TILE_RULE}`)))
+         .toBeGreaterThan(0);
+      // the token the ring reads, on body: #b4610f light, #f0a75a dark
+      expect(bandToken("--inet-band-focus-ring-color", false).toLowerCase()).toBe("#b4610f");
+      expect(bandToken("--inet-band-focus-ring-color", true).toLowerCase()).toBe("#f0a75a");
    }, 60000);
 
    it("covers every portal navbar link: each is the direct child of its tile", () => {
@@ -1014,6 +1091,244 @@ describe("navbar ring: inset and tile-sized; the light shell's in the navbar tex
       expect(links.length).toBeGreaterThan(0);
       expect(tileLinks.length).toBe(links.length);
    });
+});
+
+describe("band surface (Bug #84645)", () => {
+   const GATE = ":where(:root:not(.custom-theme)) body.viz-shell";
+   const DARK_GATE = ":where(:root:not(.custom-theme)).shell-dark body.viz-shell";
+   const LIGHT_GATE = ":where(:root:not(.custom-theme):not(.shell-dark)) body.viz-shell";
+   const BAND = `${GATE} .composer-btn-toolbar.composer-btn-toolbar:not(.wizard-tool-bar):not(.title-bar)`;
+   const COMBO = ":not(.condition-field-combo-toggle.disabled)";
+   // the band's rules in the compiled CSS: from the body token block to the open toggle's veil
+   const bandRules = () => {
+      const css = compiledGlobal();
+      const start = css.indexOf(`${GATE} {`);
+      const end = css.indexOf("background-color: transparent;", css.indexOf(".dropdown-toggle.dropdown-toggle ::after", start));
+
+      expect(start, "band token block").toBeGreaterThanOrEqual(0);
+      expect(end, "band veil rule").toBeGreaterThan(start);
+      return rulesOf(css.slice(start, css.indexOf("}", end) + 1));
+   };
+   // the one compiled rule whose selector list starts with `first`
+   const ruleOf = (first: string) => {
+      const found = rulesOf(compiledGlobal()).filter(r => r.selectors[0] === first);
+
+      expect(found.length, `compiled rules for ${first}`).toBe(1);
+      return found[0];
+   };
+   const beats = (winner: string, loser: string) =>
+      expect(compareSpecificity(specificity(winner), specificity(loser)), `${winner} over ${loser}`)
+         .toBeGreaterThan(0);
+
+   it("D1/10: one declaration on body.viz-shell feeds both bands; the shared navbar tokens stay (15a)", () => {
+      const tokens = declarations(ruleOf(GATE).body);
+
+      expect(tokens.get("--inet-portal-navbar-bg-color")).toBe("var(--inet-shell-surface-default)");
+      expect(tokens.get("--inet-portal-navbar-text-color")).toBe("var(--inet-shell-text-default)");
+      expect(tokens.get("--inet-portal-navbar-hover-text-color")).toBe("var(--inet-shell-text-default)");
+      expect(tokens.get("--inet-portal-navbar-hover-bg-color")).toBe("var(--inet-shell-surface-hover)");
+
+      for(const part of ["bg-color", "text-color", "hover-text-color", "hover-bg-color"]) {
+         expect(tokens.get(`--inet-composer-navbar-${part}`)).toBe(`var(--inet-portal-navbar-${part})`);
+      }
+
+      expect([...tokens.keys()].filter(k => k.startsWith("--inet-navbar-"))).toEqual([]);
+      expect(runtimeTokens().get("--inet-navbar-bg-color")).toBe("#{$navbar-bg}");
+      expect(runtimeTokens().get("--inet-navbar-text-color")).toBe("#{$inet-text-light}");
+   }, 60000);
+
+   it("1a/1c/1d/2a/2c/2d/2e/3a/6a, light: surface, rule, label, icon, hover and open fills", () => {
+      expect(bandToken("--inet-portal-navbar-bg-color", false)).toBe("#FFFFFF");
+      expect(bandToken("--inet-composer-navbar-bg-color", false)).toBe("#FFFFFF");
+      expect(bandToken("--inet-shell-border-default", false)).toBe("#D9D5CC");
+      expect(bandToken("--inet-composer-navbar-text-color", false)).toBe("#35342F");
+      expect(bandToken("--inet-composer-navbar-hover-text-color", false)).toBe("#35342F");
+      // N2: the literal muted icon colour, not the shell's darker muted text (#5F5E56)
+      expect(bandToken("--inet-icon-color", false)).toBe("#6A685F");
+      expect(bandToken("--inet-portal-navbar-hover-bg-color", false)).toBe("#E9E5DD");
+      expect(bandToken("--inet-composer-navbar-hover-bg-color", false)).toBe("#E9E5DD");
+      expect(bandToken("--inet-shell-selected-bg-color", false)).toBe("#DFD9CC");
+   }, 60000);
+
+   it("1g/1h/1i/2i/2j/3a/6a, dark: surface, rule, label, icon, hover and open fills", () => {
+      expect(bandToken("--inet-portal-navbar-bg-color", true)).toBe("#252428");
+      expect(bandToken("--inet-composer-navbar-bg-color", true)).toBe("#252428");
+      expect(bandToken("--inet-shell-border-default", true)).toBe("#49454F");
+      expect(bandToken("--inet-composer-navbar-text-color", true)).toBe("#CAC4D0");
+      expect(bandToken("--inet-composer-navbar-hover-text-color", true)).toBe("#CAC4D0");
+      expect(bandToken("--inet-icon-color", true)).toBe("#ADA8B4");
+      expect(bandToken("--inet-portal-navbar-hover-bg-color", true)).toBe("#36343A");
+      expect(bandToken("--inet-shell-selected-bg-color", true)).toBe("#4A4750");
+   }, 60000);
+
+   it("11/12: every band rule is modern-only and off on themed pages", () => {
+      const rules = bandRules();
+
+      expect(rules.length).toBeGreaterThan(10);
+      rules.flatMap(r => r.selectors).forEach(s => {
+         expect(s.startsWith(":where(:root:not(.custom-theme)"), s).toBe(true);
+         expect(s).toContain("body.viz-shell");
+      });
+   }, 60000);
+
+   it("1c/2c: one inset rule under both bands, never the excluded bars", () => {
+      const rule = ruleOf(`${GATE} .portal-navbar`);
+
+      expect(rule.selectors).toEqual([
+         `${GATE} .portal-navbar`,
+         `${GATE} .composer-btn-toolbar:not(.wizard-tool-bar):not(.title-bar)`,
+      ]);
+      expect(valueOf(rule.body, "box-shadow")).toBe("inset 0 -1px 0 0 var(--inet-shell-border-default)");
+   }, 60000);
+
+   it("D5/14: Composer rules repeat .composer-btn-toolbar and skip the wizard toolbar and title bar", () => {
+      const composer = bandRules().flatMap(r => r.selectors)
+         .filter(s => /\.composer-btn[ .:]/.test(s.slice(GATE.length)) && !s.includes(":is(.wizard-tool-bar"));
+
+      expect(composer.length).toBeGreaterThan(10);
+      composer.forEach(s => expect(s.startsWith(BAND), s).toBe(true));
+   }, 60000);
+
+   it("14f: the excluded bars get the shipped Composer mapping back", () => {
+      const tokens = declarations(ruleOf(`${GATE} :is(.wizard-tool-bar, .title-bar.composer-btn-toolbar)`).body);
+
+      expect(Object.fromEntries(tokens)).toEqual({
+         "--inet-composer-navbar-bg-color": "var(--inet-navbar-bg-color)",
+         "--inet-composer-navbar-text-color": "var(--inet-navbar-text-color)",
+         "--inet-composer-navbar-hover-text-color": "var(--inet-navbar-hover-text-color, var(--inet-navbar-text-color))",
+         "--inet-composer-navbar-hover-bg-color": "var(--inet-navbar-hover-bg-color, rgba(255, 255, 255, 0.2))",
+      });
+      // N3: the excluded bars' leading icons (.viewsheet-icon, .editor-breadcrumb-1) get no band rule
+      expect(bandRules().flatMap(r => r.selectors).filter(s => /viewsheet-icon|editor-breadcrumb-1/.test(s)))
+         .toEqual([]);
+   }, 60000);
+
+   it("1d/1e/3b/4c: Portal icons muted, hovered and selected tiles in the text colour, over the shipped rules", () => {
+      const icon = `${GATE} .portal-navbar .portal-nav-item i`;
+      const hover = `${GATE} .portal-navbar .portal-nav-item:hover i`;
+
+      expect(valueOf(ruleOf(icon).body, "color")).toBe("var(--inet-icon-color)");
+      expect(ruleOf(icon).selectors).toContain(`${GATE} .portal-navbar .home-icon`);
+      expect(valueOf(ruleOf(hover).body, "color")).toBe("var(--inet-portal-navbar-text-color)");
+      expect(ruleOf(hover).selectors).toContain(`${GATE} .portal-navbar .portal-nav-item.bb-highlight-primary i`);
+      beats(icon, ".portal-navbar .portal-nav-item i");
+      beats(`${GATE} .portal-navbar .home-icon`, ".portal-navbar .home-icon");
+      beats(hover, icon);
+      beats(`${GATE} .portal-navbar .portal-nav-item.bb-highlight-primary i`, icon);
+   }, 60000);
+
+   it("4b: the light selected underline is the ring orange; dark keeps the shipped brand orange", () => {
+      const rule = ruleOf(`${LIGHT_GATE} .portal-navbar .nav-item.bb-highlight-primary`);
+
+      expect(valueOf(rule.body, "border-bottom-color")).toBe("var(--inet-band-focus-ring-color)");
+      beats(rule.selectors[0], ".portal-navbar .nav-item.bb-highlight-primary");
+      expect(runtimeTokens().get("--inet-navbar-selected-border-color")).toBe("var(--inet-primary-color)");
+   }, 60000);
+
+   it("5c/5d/5f: Composer focus is a 2px !important outline in the band ring colour, over the shipped and AI rules", () => {
+      const focus = `${BAND} .composer-btn:focus-visible:not(:disabled):not(.disabled)${COMBO}`;
+      const rule = ruleOf(focus);
+
+      expect(valueOf(rule.body, "outline")).toBe("2px solid var(--inet-band-focus-ring-color) !important");
+      expect(valueOf(rule.body, "outline-offset")).toBe("-2px");
+      beats(focus, `.composer-btn-toolbar .composer-btn:focus-visible:not(:disabled):not(.disabled)${COMBO}`);
+      beats(focus, "button:focus-visible");
+   }, 60000);
+
+   it("2e/2f/7b/7c: Composer labels in the text colour, icons and the leading sheet icon muted", () => {
+      const label = `${BAND} .composer-btn span`;
+      const icon = `${BAND} .composer-btn i`;
+
+      expect(valueOf(ruleOf(label).body, "color")).toBe("var(--inet-composer-navbar-text-color)");
+      expect(valueOf(ruleOf(icon).body, "color")).toBe("var(--inet-icon-color)");
+      expect(ruleOf(icon).selectors).toContain(`${BAND} .assets-icon`);
+      beats(icon, ".composer-btn-toolbar .composer-btn i");
+      beats(`${BAND} .assets-icon`, ".composer-btn-toolbar .assets-icon");
+      // D8: the activated-icon cue stays overridden
+      beats(icon, ".composer-btn > i.toolbar-icon--activated");
+   }, 60000);
+
+   it("3d: Composer hover and focus put label and icon in the text colour", () => {
+      const rule = ruleOf(`${BAND} .composer-btn:hover:not(:disabled):not(.disabled)${COMBO} i`);
+
+      expect(valueOf(rule.body, "color")).toBe("var(--inet-composer-navbar-hover-text-color)");
+      expect(rule.selectors).toContain(`${BAND} .composer-btn:focus-visible:not(:disabled):not(.disabled)${COMBO} span`);
+      beats(rule.selectors[0], `${BAND} .composer-btn i`);
+   }, 60000);
+
+   it("8: the AI-assistant glyph is muted (#6A685F / #ADA8B4), in the text colour on hover and focus (#35342F / #CAC4D0)", () => {
+      const glyph = `${BAND} .composer-btn.composer-btn.ai-assistant-icon`;
+      const hover = `${glyph}:hover:not(:disabled):not(.disabled)${COMBO}`;
+      const focus = `${glyph}:focus-visible:not(:disabled):not(.disabled)${COMBO}`;
+      const html = read("app/composer/gui/toolbar/composer-toolbar.component.html");
+
+      // the button sits in the band and draws its glyph in its own colour
+      expect(html).toMatch(/^<div class="btn-toolbar composer-btn-toolbar composer-toolbar-container"/m);
+      expect(html).toMatch(/<button type="button" class="btn-toolbar btn composer-btn ai-assistant-icon"/);
+      expect(ruleOf(`${BAND} .composer-btn i`).selectors).toContain(glyph);
+      expect(ruleOf(`${BAND} .composer-btn:hover:not(:disabled):not(.disabled)${COMBO} i`).selectors)
+         .toEqual(expect.arrayContaining([hover, focus]));
+      // the glyph rule beats the shipped hover/focus colour on the button, so the glyph's own hover and
+      // focus rules must beat it in turn
+      beats(glyph, `.composer-btn-toolbar .composer-btn:hover:not(:disabled):not(.disabled)${COMBO}`);
+      beats(hover, glyph);
+      beats(focus, glyph);
+      expect(bandToken("--inet-icon-color", false)).toBe("#6A685F");
+      expect(bandToken("--inet-icon-color", true)).toBe("#ADA8B4");
+      expect(bandToken("--inet-composer-navbar-hover-text-color", false)).toBe("#35342F");
+      expect(bandToken("--inet-composer-navbar-hover-text-color", true)).toBe("#CAC4D0");
+   }, 60000);
+
+   it("6a/6b: the open Composer toggle takes the selected fill without the veil", () => {
+      const open = `${BAND} .show > .composer-btn.composer-btn.dropdown-toggle.dropdown-toggle`;
+
+      expect(valueOf(ruleOf(open).body, "background-color")).toBe("var(--inet-shell-selected-bg-color)");
+      expect(valueOf(ruleOf(`${open} ::after`).body, "background-color")).toBe("transparent");
+      beats(open, ".composer-btn-toolbar .show > .composer-btn.dropdown-toggle");
+      beats(`${open} ::after`, ".composer-btn-toolbar .show > .composer-btn.dropdown-toggle ::after");
+   }, 60000);
+
+   it("6c: an open Portal Create or account dropdown keeps its tile's hover fill", () => {
+      const rule = ruleOf(`${GATE}:has(.portal-dropdown .account-user-name) .portal-navbar .portal-nav-item:has(.nav-account-icon-size)`);
+      const html = read("app/portal/app.component.html");
+
+      expect(rule.selectors).toContain(`${GATE}:has(.portal-dropdown .database-plus-icon) .portal-navbar .portal-nav-item:has(.creation-icon)`);
+      expect(valueOf(rule.body, "background-color")).toBe("var(--inet-portal-navbar-hover-bg-color)");
+      // each pane is told apart by content that occurs once in the navbar's template
+      expect(html.match(/class="account-user-name\b/g)).toHaveLength(1);
+      expect(html.match(/class="database-plus-icon\b/g)).toHaveLength(1);
+      expect(html.match(/class="creation-icon\b/g)).toHaveLength(1);
+      expect(html.match(/nav-account-icon-size/g)).toHaveLength(1);
+   }, 60000);
+
+   it("7a/7d: disabled Composer buttons and Portal items at 0.7, over the shipped opacities", () => {
+      const composer = `${BAND} .composer-btn:disabled`;
+      const portal = `${GATE} .portal-navbar.portal-navbar .nav-item.nav-item.disabled:not(.home)`;
+
+      expect(valueOf(ruleOf(composer).body, "opacity")).toBe("0.7");
+      expect(valueOf(ruleOf(portal).body, "opacity")).toBe("0.7");
+      beats(composer, ".composer-btn-toolbar .composer-btn:disabled");
+      // app.component.scss, with its emulated-encapsulation attributes
+      beats(portal, ".portal-navbar[_ngcontent-ng-c0] .nav-item.disabled[_ngcontent-ng-c0]");
+      expect(read("app/portal/app.component.scss")).toMatch(/&\.disabled \{\s*opacity: 0\.3;/);
+   }, 60000);
+
+   it("9a-9f: the account icon is a tinted circle whose glyph colour holds on hover and selection", () => {
+      const account = `${GATE} .portal-navbar .portal-nav-item .nav-account-icon-size.nav-account-icon-size`;
+      const rule = ruleOf(account);
+
+      expect(valueOf(rule.body, "background-color")).toBe("var(--inet-account-tint-bg)");
+      expect(valueOf(rule.body, "color")).toBe("var(--inet-account-tint-fg)");
+      expect(valueOf(rule.body, "border-radius")).toBe("50%");
+      expect(valueOf(rule.body, "box-shadow")).toBe("0 0 0 3px var(--inet-account-tint-bg)");
+      beats(account, `${GATE} .portal-navbar .portal-nav-item:hover i`);
+      beats(account, `${GATE} .portal-navbar .portal-nav-item.bb-highlight-primary i`);
+      expect(bandToken("--inet-account-tint-bg", false)).toBe("#FBE6CF");
+      expect(bandToken("--inet-account-tint-fg", false).toLowerCase()).toBe("#b4610f");
+      expect(bandToken("--inet-account-tint-bg", true)).toBe("rgba(240, 167, 90, 0.2)");
+      expect(bandToken("--inet-account-tint-fg", true).toLowerCase()).toBe("#f0a75a");
+      expect(ruleOf(DARK_GATE).selectors).toEqual([DARK_GATE]);
+   }, 60000);
 });
 
 describe("login page filled-button ring gap", () => {

@@ -52,9 +52,9 @@
     padding-left: 10px;
 }
 
-// This title bar is a band of the normal shell surface, not the composer's dark toolbar: the buttons
-// in it are the standard secondary and primary ones, and the band reads as a different mode from the
-// composer it covers. (The object wizard's toolbar shares this stylesheet and keeps its dark look.)
+// This title bar is a band of the normal shell surface with its own rule: the buttons in it are the
+// standard secondary and primary ones. (In classic, and in the VS wizard's own toolbar, the band keeps
+// the dark composer look.)
 .title-bar.editor-title-band {
   color: var(--inet-text-color);
   background-color: var(--inet-shell-surface-default);
