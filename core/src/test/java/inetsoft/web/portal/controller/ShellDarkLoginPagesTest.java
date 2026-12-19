@@ -59,6 +59,9 @@ class ShellDarkLoginPagesTest {
    private static final String DEFAULT_ORG_PROPERTY =
       PropertiesEngine.getOrgPropertyPrefix(Organization.getDefaultOrganizationID()) +
       ShellDarkMode.PROPERTY;
+   private static final String DEFAULT_ORG_LOCK_PROPERTY =
+      PropertiesEngine.getOrgPropertyPrefix(Organization.getDefaultOrganizationID()) +
+      ShellDarkMode.LOCK_PROPERTY;
 
    private MockedStatic<SUtil> sUtilStatic;
    private MockedStatic<CustomThemesManager> customThemesStatic;
@@ -101,6 +104,7 @@ class ShellDarkLoginPagesTest {
       sUtilStatic.close();
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, null);
       SreeEnv.setProperty(DEFAULT_ORG_PROPERTY, null);
+      SreeEnv.setProperty(DEFAULT_ORG_LOCK_PROPERTY, null);
       ThreadContext.setContextPrincipal(savedPrincipal);
    }
 
@@ -164,6 +168,23 @@ class ShellDarkLoginPagesTest {
       assertEquals(Boolean.FALSE, loginShellDark("/app/embed/chart/global/Dash/Chart1"));
       assertEquals(Boolean.FALSE, loginShellDark("http://localhost/app/embed/chart/global/Dash/Chart1"));
       assertEquals(Boolean.TRUE, loginShellDark("/app/portal"));
+   }
+
+   // ---- the admin lock ----
+
+   // a locked mode is the same for everyone, so a remembered choice can't override it
+   @Test
+   void lockBeatsCookie() throws Exception {
+      Cookie dark = new Cookie(ShellDarkMode.COOKIE, ShellDarkMode.DARK);
+      SreeEnv.setProperty(DEFAULT_ORG_PROPERTY, "false");
+      SreeEnv.setProperty(DEFAULT_ORG_LOCK_PROPERTY, "true");
+
+      assertEquals(Boolean.FALSE, chooserShellDark(dark));
+      assertEquals(Boolean.FALSE, loginShellDark(null, dark));
+
+      SreeEnv.setProperty(DEFAULT_ORG_LOCK_PROPERTY, "false");
+      assertEquals(Boolean.TRUE, chooserShellDark(dark));
+      assertEquals(Boolean.TRUE, loginShellDark(null, dark));
    }
 
    private Object chooserShellDark(Cookie... cookies) {

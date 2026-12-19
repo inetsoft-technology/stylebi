@@ -50,8 +50,72 @@ public class PreferencesDialogModel {
       return this.disable;
    }
 
+   /**
+    * @return {@code true} if the dialog offers the shell appearance choice (see
+    *         {@code ShellDarkMode.isAppearanceOffered}). Set by the server.
+    */
+   public boolean isShellAppearanceVisible() {
+      return shellAppearanceVisible;
+   }
+
+   public void setShellAppearanceVisible(boolean shellAppearanceVisible) {
+      this.shellAppearanceVisible = shellAppearanceVisible;
+   }
+
+   /**
+    * @return {@code true} if the administrator locked the shell mode for the organization, so
+    *         the choice is shown but not applied. Set by the server.
+    */
+   public boolean isShellAppearanceLocked() {
+      return shellAppearanceLocked;
+   }
+
+   public void setShellAppearanceLocked(boolean shellAppearanceLocked) {
+      this.shellAppearanceLocked = shellAppearanceLocked;
+   }
+
+   /**
+    * @return {@code true} if the organization's default shell mode is dark. Set by the server.
+    */
+   public boolean isShellDefaultDark() {
+      return shellDefaultDark;
+   }
+
+   public void setShellDefaultDark(boolean shellDefaultDark) {
+      this.shellDefaultDark = shellDefaultDark;
+   }
+
+   /**
+    * @return the user's shell appearance, {@code default}, {@code light} or {@code dark}. In a
+    *         POST, {@code null} means no change.
+    */
+   public String getShellAppearance() {
+      return shellAppearance;
+   }
+
+   public void setShellAppearance(String shellAppearance) {
+      this.shellAppearance = shellAppearance;
+   }
+
+   /**
+    * @return the shell mode resolved after a POST when the choice is offered, {@code true} for
+    *         dark, otherwise {@code null}. Set by the server only; a value in a request is ignored.
+    */
+   public Boolean getShellDark() {
+      return shellDark;
+   }
+
+   public void setShellDark(Boolean shellDark) {
+      this.shellDark = shellDark;
+   }
+
    private String email;
    private boolean changePasswordAvailable;
    private boolean historyBarEnabled;
    private boolean disable = false;
+   private boolean shellAppearanceVisible;
+   private boolean shellAppearanceLocked;
+   private boolean shellDefaultDark;
+   private String shellAppearance;
+   private Boolean shellDark;
 }

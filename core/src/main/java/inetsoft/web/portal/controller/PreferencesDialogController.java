@@ -21,10 +21,15 @@ import inetsoft.report.io.Builder;
 import inetsoft.report.io.ExportType;
 import inetsoft.sree.*;
 import inetsoft.sree.internal.SUtil;
+import inetsoft.sree.portal.CustomThemesManager;
 import inetsoft.sree.portal.PortalThemesManager;
 import inetsoft.sree.security.*;
 import inetsoft.util.*;
+import inetsoft.web.portal.ShellDarkMode;
 import inetsoft.web.portal.model.PreferencesDialogModel;
+import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
@@ -48,11 +53,13 @@ public class PreferencesDialogController {
    @Autowired
    public PreferencesDialogController(AnalyticRepository analyticRepository,
                                        SecurityEngine securityEngine,
-                                       PortalThemesManager portalThemesManager)
+                                       PortalThemesManager portalThemesManager,
+                                       CustomThemesManager customThemesManager)
    {
       this.analyticRepository = analyticRepository;
       this.securityEngine = securityEngine;
       this.portalThemesManager = portalThemesManager;
+      this.customThemesManager = customThemesManager;
    }
 
    @GetMapping("/api/portal/get-history-bar-status")
@@ -101,13 +108,30 @@ public class PreferencesDialogController {
 
       model.setChangePasswordAvailable(SUtil.canChangePWD(principal));
       model.setHistoryBarEnabled(this.getHistoryBarStatus(principal));
+
+      // the shell appearance fields are filled only when the choice is offered, so a client
+      // that is not offered it learns nothing new
+      ShellAppearanceOffer offer = getShellAppearanceOffer(principal);
+
+      if(offer.offered()) {
+         model.setShellAppearanceVisible(true);
+         model.setShellAppearanceLocked(ShellDarkMode.isLocked(offer.orgId()));
+         model.setShellDefaultDark(ShellDarkMode.isDefaultDark(offer.orgId()));
+         String choice = ShellDarkMode.getUserChoice(principal);
+         model.setShellAppearance(choice == null ? SHELL_APPEARANCE_DEFAULT : choice);
+      }
+
       return model;
    }
 
    @PostMapping(value = "/api/portal/preferences-dialog-model")
    public PreferencesDialogModel setPreferencesDialogModel(
-      @RequestBody PreferencesDialogModel model, Principal principal)
+      @RequestBody PreferencesDialogModel model, Principal principal,
+      HttpServletRequest request, HttpServletResponse response)
    {
+      // the resolved mode is the server's answer, never the client's
+      model.setShellDark(null);
+
       if(!portalThemesManager.isButtonVisible(PortalThemesManager.PREFERENCES_BUTTON)) {
          Catalog catalog = Catalog.getCatalog();
          throw new SecurityException(catalog.getString("em.common.security.no.permission",
@@ -133,8 +157,46 @@ public class PreferencesDialogController {
       }
 
       UserEnv.setProperty(principal, "historyBarEnable", model.isHistoryBarEnabled() + "");
+      ShellAppearanceOffer offer = getShellAppearanceOffer(principal);
+
+      // when the choice is not offered, nothing of it is written and no cookie is set
+      if(offer.offered()) {
+         String appearance = model.getShellAppearance();
+
+         // a missing or unknown value is no change, and under the lock the choice is kept
+         if(appearance != null && SHELL_APPEARANCES.contains(appearance) &&
+            !ShellDarkMode.isLocked(offer.orgId()))
+         {
+            UserEnv.setProperty(principal, ShellDarkMode.USER_PREFERENCE,
+                                SHELL_APPEARANCE_DEFAULT.equals(appearance) ? null : appearance);
+         }
+
+         ShellDarkMode.Resolution resolution = ShellDarkMode.resolve(principal, offer.themed());
+         Cookie cookie = ShellDarkMode.getCookieUpdate(request, resolution);
+
+         if(cookie != null) {
+            response.addCookie(cookie);
+         }
+
+         model.setShellDark(resolution.dark());
+      }
 
       return model;
+   }
+
+   /**
+    * Determines whether the Preferences dialog offers the user the shell appearance choice, for
+    * the user's organization and with the same theme check as the portal page.
+    */
+   private ShellAppearanceOffer getShellAppearanceOffer(Principal principal) {
+      String orgId = ShellDarkMode.getPrincipalOrgId(principal);
+      boolean themed = ShellDarkMode.isPortalThemed(
+         customThemesManager, securityEngine.getSecurityProvider(), orgId);
+      return new ShellAppearanceOffer(
+         orgId, themed, ShellDarkMode.isAppearanceOffered(principal, orgId, themed));
+   }
+
+   private record ShellAppearanceOffer(String orgId, boolean themed, boolean offered) {
    }
 
    private boolean checkDashboardPermissionWithBC(AnalyticRepository engine,
@@ -168,6 +230,11 @@ public class PreferencesDialogController {
    private final AnalyticRepository analyticRepository;
    private final SecurityEngine securityEngine;
    private final PortalThemesManager portalThemesManager;
+   private final CustomThemesManager customThemesManager;
+   // the dialog's "use the organization default" value, which removes the stored choice
+   private static final String SHELL_APPEARANCE_DEFAULT = "default";
+   private static final Set<String> SHELL_APPEARANCES =
+      Set.of(SHELL_APPEARANCE_DEFAULT, ShellDarkMode.LIGHT, ShellDarkMode.DARK);
    private static final String EMAIL_REGEX =
       "^[\\w\\d\\-_]+(\\.[\\w\\d\\-_]+)*@[\\w\\d\\-_]+(\\.[\\w\\d\\-_]+)*$";
 }

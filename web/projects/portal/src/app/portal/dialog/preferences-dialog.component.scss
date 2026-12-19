@@ -22,3 +22,56 @@
 .prefernces-pane {
    margin-top: 20px;
 }
+
+// The Appearance row (shell dark, Feature #80673). The select is a floating .form-control, as the app's other
+// floating selects are, so it takes the Email field's height, fill and edge. Under the organisation's lock it
+// is disabled: the lock is the fill, the hidden caret and the lock line, never a dimmed value.
+// The fill is the border-default token (light #D9D5CC, dark #49454F), the field keeps its own input edge.
+// (0,4,0) with the encapsulation attribute: over .form-control:disabled (0,2,0: the disabled fill, and the
+// 0.5 opacity in _bootstrap-override.scss), the dark shell's :where(.shell-dark) .form-control:disabled (0,2,0)
+// and the global select caret, select:not([multiple]) (0,1,1, internal/_html-override.scss).
+.form-control.shell-appearance-locked:disabled {
+   background-color: var(--inet-shell-border-default);
+   background-image: none;
+   color: var(--inet-text-color);
+   opacity: 1;
+   cursor: default;
+}
+
+// The locked field's label keeps the rest label's colour, not the disabled label's: Modern's label sits above the
+// field on the dialog, as the Email label does. Over the modern label rule (0,5,4) and the disabled-label rules
+// (light classic (0,2,1); dark _shell-dark.scss:436-437, (0,3,1) and (0,2,1)) by weight: (0,7,1) with the attributes.
+.shell-appearance .form-floating > .shell-appearance-locked ~ label {
+   color: var(--inet-text-muted-color);
+}
+
+// Classic (body:not(.viz-shell)) puts the label chip on the filled field's edge: text colour there.
+:host-context(body:not(.viz-shell)) .shell-appearance .form-floating > .shell-appearance-locked ~ label {
+   color: var(--inet-text-color);
+}
+
+// Classic (body:not(.viz-shell)) draws the label on the top edge with a chip of the dialog colour, which on the
+// filled field would notch the fill. The chip keeps the dialog colour above the edge and takes the fill from the
+// edge down, so it only parts the edge, as the Email field's chip does. The edge's top is $form-floating-label-y
+// (.5rem) below the chip's top on screen: the label's margin-top (-$form-floating-label-y), its translateY(-.5rem)
+// and the chip's inset ($form-floating-label-y) under the label's scale(.85) (_bootstrap-override.scss:196, :202),
+// so .5rem / .85 in the chip's own coordinates, whatever the label's font size. Modern draws no chip
+// (content: none). (0,7,2) over the chip rule (0,2,2).
+.shell-appearance .form-floating > .shell-appearance-locked ~ label::after {
+   background: linear-gradient(to bottom, var(--inet-float-label-bg-color) calc(.5rem / .85),
+      var(--inet-shell-border-default) 0);
+}
+
+// The reload line: full text colour, its height kept at rest so OK does not move when it appears.
+.shell-appearance-reload {
+   min-height: 1.5em;
+   line-height: 1.5;
+   color: var(--inet-text-color);
+}
+
+.shell-appearance-glyph {
+   margin-right: var(--inet-space-2);
+   font-size: 1.15em;
+   vertical-align: -0.15em;
+   color: inherit;
+}

@@ -59,6 +59,52 @@
               </label>
             </div>
           </div>
+          @if (model.shellAppearanceVisible) {
+            <div class="shell-form-group row one-col-form-flex shell-appearance">
+              @if (model.shellAppearanceLocked) {
+                <div class="form-floating">
+                  <select class="form-control shell-appearance-locked" id="shellAppearance" disabled
+                    aria-describedby="shellAppearanceLocked">
+                    @if (model.shellDefaultDark) {
+                      <option>_#(Dark)</option>
+                    } @else {
+                      <option>_#(Light)</option>
+                    }
+                  </select>
+                  <label for="shellAppearance">_#(Appearance)</label>
+                </div>
+                <div class="form-text shell-appearance-note" id="shellAppearanceLocked">
+                  <i class="lock-icon shell-appearance-glyph" aria-hidden="true"></i>
+                  _#(portal.preferences.appearance.locked)
+                </div>
+              } @else {
+                <div class="form-floating">
+                  <select class="form-control" id="shellAppearance" [(ngModel)]="model.shellAppearance"
+                    (ngModelChange)="updateOkState()" aria-describedby="shellAppearanceHelp">
+                    <option value="default">
+                      @if (model.shellDefaultDark) {
+                        _#(portal.preferences.appearance.defaultDark)
+                      } @else {
+                        _#(portal.preferences.appearance.defaultLight)
+                      }
+                    </option>
+                    <option value="light">_#(Light)</option>
+                    <option value="dark">_#(Dark)</option>
+                  </select>
+                  <label for="shellAppearance">_#(Appearance)</label>
+                </div>
+                <div class="form-text shell-appearance-note" id="shellAppearanceHelp">
+                  _#(portal.preferences.appearance.help)
+                </div>
+                <div class="form-text shell-appearance-note shell-appearance-reload" aria-live="polite">
+                  @if (appearanceWillReload()) {
+                    <i class="info-icon shell-appearance-glyph" aria-hidden="true"></i>
+                    _#(portal.preferences.appearance.reload)
+                  }
+                </div>
+              }
+            </div>
+          }
         </form>
       </div>
     }

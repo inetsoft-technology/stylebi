@@ -54,6 +54,8 @@ class ShellDarkModeTest {
    private static final String ORG = "org1";
    private static final String ORG_PROPERTY =
       PropertiesEngine.getOrgPropertyPrefix(ORG) + ShellDarkMode.PROPERTY;
+   private static final String ORG_LOCK_PROPERTY =
+      PropertiesEngine.getOrgPropertyPrefix(ORG) + ShellDarkMode.LOCK_PROPERTY;
 
    private MockedStatic<UserEnv> userEnv;
    private Principal user;
@@ -74,6 +76,8 @@ class ShellDarkModeTest {
       userEnv.close();
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, null);
       SreeEnv.setProperty(ORG_PROPERTY, null);
+      SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, null);
+      SreeEnv.setProperty(ORG_LOCK_PROPERTY, null);
       SreeEnv.setProperty("same.site", null);
       SreeEnv.setProperty("secure.cookie", null);
       ThreadContext.setContextPrincipal(savedPrincipal);
@@ -90,6 +94,8 @@ class ShellDarkModeTest {
    @Test
    void shippedDefaultIsFalse() {
       assertEquals("false", SreeEnv.getProperty(ShellDarkMode.PROPERTY));
+      assertEquals("false", SreeEnv.getProperty(ShellDarkMode.LOCK_PROPERTY));
+      assertFalse(ShellDarkMode.isLocked(null));
    }
 
    // ---- property ----
@@ -173,10 +179,181 @@ class ShellDarkModeTest {
    @Test
    void resolutionFlags() {
       for(ShellDarkMode.Resolution resolution : ShellDarkMode.Resolution.values()) {
-         assertEquals(resolution == USER_DARK || resolution == DEFAULT_DARK, resolution.dark(),
-                      resolution.name());
+         assertEquals(resolution == USER_DARK || resolution == DEFAULT_DARK ||
+                      resolution == LOCKED_DARK, resolution.dark(), resolution.name());
          assertEquals(resolution == USER_DARK || resolution == USER_LIGHT, resolution.byUser(),
                       resolution.name());
+         assertEquals(resolution == LOCKED_DARK || resolution == LOCKED_LIGHT, resolution.locked(),
+                      resolution.name());
+      }
+   }
+
+   // ---- the admin lock ----
+
+   @Test
+   void lockOverridesPreference() {
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, "true");
+      preference(ShellDarkMode.LIGHT);
+      assertEquals(LOCKED_DARK, ShellDarkMode.resolve(user, false));
+
+      SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, "false");
+      assertEquals(USER_LIGHT, ShellDarkMode.resolve(user, false));
+
+      SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, "true");
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "false");
+      preference(ShellDarkMode.DARK);
+      assertEquals(LOCKED_LIGHT, ShellDarkMode.resolve(user, false));
+   }
+
+   // the portal finds the organization's lock through the thread's principal, and the
+   // organization's own value wins over the site's
+   @Test
+   void resolveReadsOrganizationLock() {
+      Principal member = new SRPrincipal(
+         new IdentityID("alice", ORG), new IdentityID[0], new String[0], ORG, 1L);
+      SreeEnv.setProperty(ORG_PROPERTY, "true");
+      SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, "false");
+      SreeEnv.setProperty(ORG_LOCK_PROPERTY, "true");
+      preference(ShellDarkMode.LIGHT);
+
+      // without a principal on the thread only the site values are read
+      assertEquals(USER_LIGHT, ShellDarkMode.resolve(member, false));
+
+      ThreadContext.setContextPrincipal(member);
+      assertEquals(LOCKED_DARK, ShellDarkMode.resolve(member, false));
+      SreeEnv.setProperty(ORG_PROPERTY, "false");
+      preference(ShellDarkMode.DARK);
+      assertEquals(LOCKED_LIGHT, ShellDarkMode.resolve(member, false));
+
+      SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, "true");
+      SreeEnv.setProperty(ORG_LOCK_PROPERTY, "false");
+      assertEquals(USER_DARK, ShellDarkMode.resolve(member, false));
+   }
+
+   // a locked mode is never the user's choice, so it is never remembered
+   @Test
+   void lockedWritesNoCookie() {
+      for(String sameSite : new String[] { "Lax", "None" }) {
+         SreeEnv.setProperty("same.site", sameSite);
+         MockHttpServletRequest userRequest = new MockHttpServletRequest();
+         userRequest.setContextPath("/sree");
+         Cookie written = ShellDarkMode.getCookieUpdate(userRequest, USER_DARK);
+         MockHttpServletRequest request = cookie(ShellDarkMode.DARK);
+         request.setContextPath("/sree");
+         Cookie expiring = ShellDarkMode.getCookieUpdate(request, LOCKED_DARK);
+
+         assertNotNull(expiring, sameSite);
+         assertEquals(ShellDarkMode.COOKIE, expiring.getName(), sameSite);
+         assertEquals(0, expiring.getMaxAge(), sameSite);
+         assertEquals(written.getPath(), expiring.getPath(), sameSite);
+         assertEquals(written.getSecure(), expiring.getSecure(), sameSite);
+         assertNull(ShellDarkMode.getCookieUpdate(new MockHttpServletRequest(), LOCKED_DARK),
+                    sameSite);
+      }
+
+      // what the portal does: the user chose dark, the lock decides
+      SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, "true");
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      preference(ShellDarkMode.DARK);
+      ShellDarkMode.Resolution resolution = ShellDarkMode.resolve(user, false);
+      assertEquals(0, ShellDarkMode.getCookieUpdate(cookie(ShellDarkMode.DARK), resolution)
+         .getMaxAge());
+      assertNull(ShellDarkMode.getCookieUpdate(new MockHttpServletRequest(), resolution));
+
+      SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, "false");
+      resolution = ShellDarkMode.resolve(user, false);
+      assertNull(ShellDarkMode.getCookieUpdate(cookie(ShellDarkMode.DARK), resolution));
+      assertEquals("dark", ShellDarkMode.getCookieUpdate(new MockHttpServletRequest(), resolution)
+         .getValue());
+   }
+
+   @Test
+   void loginIgnoresCookieUnderLock() {
+      MockHttpServletRequest request = cookie(ShellDarkMode.DARK);
+      SreeEnv.setProperty(ORG_PROPERTY, "false");
+      SreeEnv.setProperty(ORG_LOCK_PROPERTY, "true");
+      assertFalse(ShellDarkMode.isLoginDark(request, ORG, false));
+
+      SreeEnv.setProperty(ORG_LOCK_PROPERTY, "false");
+      assertTrue(ShellDarkMode.isLoginDark(request, ORG, false));
+   }
+
+   @Test
+   void lockSiteFallback() {
+      SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, "true");
+      assertTrue(ShellDarkMode.isLocked(ORG));
+      assertTrue(ShellDarkMode.isLocked(null));
+
+      SreeEnv.setProperty(ORG_LOCK_PROPERTY, "false");
+      assertFalse(ShellDarkMode.isLocked(ORG));
+      assertTrue(ShellDarkMode.isLocked(null));
+
+      SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, "false");
+      SreeEnv.setProperty(ORG_LOCK_PROPERTY, " true ");
+      assertTrue(ShellDarkMode.isLocked(ORG));
+      assertFalse(ShellDarkMode.isLocked(null));
+   }
+
+   @Test
+   void serverPageNamedUserUnderLock() {
+      preference(ShellDarkMode.DARK);
+      MockHttpServletRequest request = new MockHttpServletRequest();
+      SreeEnv.setProperty(ORG_LOCK_PROPERTY, "true");
+      assertFalse(ShellDarkMode.isServerPageDark(request, user, ORG, null, false));
+
+      SreeEnv.setProperty(ORG_LOCK_PROPERTY, "false");
+      assertTrue(ShellDarkMode.isServerPageDark(request, user, ORG, null, false));
+   }
+
+   @Test
+   void themeBeatsLock() {
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, "true");
+      preference(ShellDarkMode.LIGHT);
+
+      assertEquals(THEME, ShellDarkMode.resolve(user, true));
+      assertEquals(LOCKED_DARK, ShellDarkMode.resolve(user, false));
+   }
+
+   // ---- the Appearance offer ----
+
+   @Test
+   void appearanceOffered() {
+      SreeEnv.setProperty(ORG_PROPERTY, "true");
+      assertFalse(ShellDarkMode.isAppearanceOffered(null, ORG, false));
+
+      // with security off every visitor is the guest, so a guest's choice would be everyone's
+      for(String name : new String[] { "anonymous~;~" + ORG, "anonymous" }) {
+         Principal guest = () -> name;
+         assertFalse(ShellDarkMode.isAppearanceOffered(guest, ORG, false), name);
+      }
+
+      assertTrue(ShellDarkMode.isAppearanceOffered(user, ORG, false));
+      assertFalse(ShellDarkMode.isAppearanceOffered(user, ORG, true));
+
+      // the rollout gate: off by default, offered only to a user who already has a choice
+      SreeEnv.setProperty(ORG_PROPERTY, "false");
+      assertFalse(ShellDarkMode.isAppearanceOffered(user, ORG, false));
+      preference(ShellDarkMode.LIGHT);
+      assertTrue(ShellDarkMode.isAppearanceOffered(user, ORG, false));
+      preference("x");
+      assertFalse(ShellDarkMode.isAppearanceOffered(user, ORG, false));
+   }
+
+   // the one reader of the stored choice: exactly light or dark, anything else is none
+   @Test
+   void userChoice() {
+      assertNull(ShellDarkMode.getUserChoice(user), "none");
+      assertNull(ShellDarkMode.getUserChoice(null), "no user");
+      preference(ShellDarkMode.LIGHT);
+      assertEquals(ShellDarkMode.LIGHT, ShellDarkMode.getUserChoice(user));
+      preference(ShellDarkMode.DARK);
+      assertEquals(ShellDarkMode.DARK, ShellDarkMode.getUserChoice(user));
+
+      for(String garbage : new String[] { "DARK", "x", "", " dark" }) {
+         preference(garbage);
+         assertNull(ShellDarkMode.getUserChoice(user), garbage);
       }
    }
 
