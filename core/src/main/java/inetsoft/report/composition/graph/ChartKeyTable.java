@@ -46,7 +46,7 @@ public final class ChartKeyTable implements KeyEntries {
     * @param entryGap the gap between entries.
     */
    public static ChartKeyTable of(EGraph graph, int entryGap) {
-      return of(graph, entryGap, Map.of());
+      return of(graph, entryGap, Collections.emptyMap());
    }
 
    /**
@@ -62,8 +62,9 @@ public final class ChartKeyTable implements KeyEntries {
       int total = 0;
 
       for(VisualFrame frame : graph == null ? new VisualFrame[0] : graph.getKeyFrames()) {
-         Legend legend = isKeyFrame(graph, frame) ? Legend.createLegend(frame, graph) : null;
-         LegendSpec symbolSpec = symbolSpecs.get(frame);
+         boolean key = frame != null && isKeyFrame(graph, frame);
+         Legend legend = key ? Legend.createLegend(frame, graph) : null;
+         LegendSpec symbolSpec = key ? symbolSpecs.get(frame) : null;
 
          for(LegendItem item : legend == null ? List.<LegendItem>of() : legend.getRowItems()) {
             if(entries.size() < MAX_ENTRIES) {

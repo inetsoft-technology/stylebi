@@ -339,6 +339,7 @@ class ChartKeyTableTest {
       KeySwatch swatch = ChartKeyTable.of(graph, 0, identity(frame, spec)).entries().get(0).swatch();
       assertEquals(at15.height(11), swatch.height(11));
       assertEquals(at15.svg(at15.height(11)), swatch.svg(swatch.height(11)));
+      assertTrue(samePixels(swatchImage(at15, 24), swatchImage(swatch, 24)));
       assertEquals(12, frame.getLegendSpec().getSymbolSize());
    }
 
@@ -853,7 +854,7 @@ class ChartKeyTableTest {
    }
 
    static EGraph chart(int type, Object[][] rows, Consumer<VSChartInfo> bind,
-                               Consumer<ChartDescriptor> describe)
+                       Consumer<ChartDescriptor> describe)
    {
       return chart(type, null, rows, bind, describe);
    }
@@ -875,7 +876,7 @@ class ChartKeyTableTest {
    }
 
    static EGraph generate(VSChartInfo cinfo, VizMark mark, ChartDescriptor desc,
-                                  Object[][] rows)
+                          Object[][] rows)
    {
       ChartVSAssemblyInfo assemblyInfo = new ChartVSAssemblyInfo();
       assemblyInfo.setVSChartInfo(cinfo);
