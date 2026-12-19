@@ -475,7 +475,13 @@
     float: none;
   }
 
+  // the trailing summary is first in the markup but sits right of the title
+  > .float-start {
+    order: 1;
+  }
+
   .dd-trailing {
+    order: 2;
     display: flex;
     flex: 0 1 auto;
     align-items: center;
@@ -530,6 +536,22 @@
   box-sizing: border-box;
   margin-top: 4px;
   padding: 0 8px 0 8px;
+
+  // too narrow for one row: the search field on top, the actions below it
+  &.dd-narrow {
+    flex-wrap: wrap;
+    align-content: center;
+    gap: 4px 8px;
+
+    .dd-search {
+      flex: 1 0 100%;
+    }
+
+    .dd-actions {
+      flex: 1 0 100%;
+      justify-content: flex-start;
+    }
+  }
 
   .dd-search {
     position: relative;

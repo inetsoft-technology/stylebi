@@ -2323,6 +2323,9 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
 
    /** Height of the dropdown panel's top row (search field, All, Clear, sort). */
    static readonly DD_PANEL_HEAD_HEIGHT = 36;
+   /** Below this panel width the actions drop to their own row under the search field. */
+   static readonly DD_NARROW_WIDTH = 260;
+   static readonly DD_ACTIONS_ROW_HEIGHT = 30;
    /** Gap between the dropdown field and its panel. */
    static readonly DD_PANEL_GAP = 4;
    /** Left padding of the title text inside the dropdown field. */
@@ -2353,15 +2356,21 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
 
    /** Height the open panel adds above its list: the gap and the top row. */
    get ddPanelExtra(): number {
-      return this.ddOpen ? VSSelection.DD_PANEL_GAP + VSSelection.DD_PANEL_HEAD_HEIGHT : 0;
+      return this.ddOpen ? VSSelection.DD_PANEL_GAP + this.ddPanelHeadHeight : 0;
    }
 
    get ddPanelGap(): number {
       return VSSelection.DD_PANEL_GAP;
    }
 
+   /** True when the panel is too narrow for the search field and the actions on one row. */
+   get ddNarrow(): boolean {
+      return this.ddSearchVisible && this.getBodyWidth() < VSSelection.DD_NARROW_WIDTH;
+   }
+
    get ddPanelHeadHeight(): number {
-      return VSSelection.DD_PANEL_HEAD_HEIGHT;
+      return VSSelection.DD_PANEL_HEAD_HEIGHT +
+         (this.ddNarrow ? VSSelection.DD_ACTIONS_ROW_HEIGHT : 0);
    }
 
    get ddAriaLabel(): string {

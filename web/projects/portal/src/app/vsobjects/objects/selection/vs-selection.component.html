@@ -226,6 +226,7 @@
       [style.width.px]="bodyWidth"
       [style.height.px]="ddPanelHeadHeight + bodyHeight"></div>
     <div class="dd-panel-head"
+      [class.dd-narrow]="ddNarrow"
       [style.width.px]="bodyWidth"
       [style.height.px]="ddPanelHeadHeight"
       (keydown.escape)="ddEscape($event)">
