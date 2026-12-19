@@ -1363,7 +1363,8 @@ public class VSAssemblyInfo extends AssemblyInfo implements FloatableVSAssemblyI
    }
 
    /**
-    * Seed the card surface: the tint with no border in modern, the legacy frame on a Revert.
+    * Seed the card surface: the modern card (white with a hairline in light, the tint in dark),
+    * the legacy frame on a Revert.
     * A selection container child takes no tint, and an ad hoc filter keeps its own surface.
     */
    public void seedCardSurface(VizContext ctx) {
@@ -1385,9 +1386,7 @@ public class VSAssemblyInfo extends AssemblyInfo implements FloatableVSAssemblyI
          }
       }
       else if(ctx.modern) {
-         def.setBackgroundValue(VSObjectChromeDefaults.cardTintValue());
-         def.setAlphaValue(VSObjectChromeDefaults.CARD_TINT_ALPHA);
-         def.setBordersValue(null);
+         VSObjectChromeDefaults.seedModernCard(def, ctx);
       }
       // only a Revert, so a restored legacy asset keeps its stored widths
       else if(ctx.transition) {

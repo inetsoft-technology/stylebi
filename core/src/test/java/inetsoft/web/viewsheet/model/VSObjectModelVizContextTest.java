@@ -217,7 +217,7 @@ class VSObjectModelVizContextTest {
       assertEquals(viewer, max, "max mode paints its own page behind the card");
    }
 
-   /** A gate-on table, so it carries the seeded tint, on a sheet whose page is black. */
+   /** A dark modern table, the card that still carries the seeded tint, on a sheet whose page is black. */
    private VSTableModel modernTableModel(boolean maxMode, boolean binding, boolean wizard)
       throws Exception
    {
@@ -227,6 +227,7 @@ class VSObjectModelVizContextTest {
       viewsheet.getFormatInfo().getFormat(VSAssemblyInfo.OBJECTPATH)
          .getUserDefinedFormat().setBackgroundValue("#000000");
       TableVSAssembly assembly = new TableVSAssembly(viewsheet, "Table");
+      assembly.getVSAssemblyInfo().setVizMark(VizMark.MODERN_DARK);
       assembly.initDefaultFormat();
       viewsheet.addAssembly(assembly);
       assertTrue(assembly.getVSAssemblyInfo().getFormat().isDefaultCardTint(),

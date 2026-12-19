@@ -57,7 +57,7 @@ import static org.mockito.Mockito.mock;
 class CurrentSelectionCardPaintTest {
    @Test
    void pdfPaintsAModernContainersFillOnce() {
-      CurrentSelectionVSAssemblyInfo info = container(VizMark.MODERN_LIGHT);
+      CurrentSelectionVSAssemblyInfo info = container(VizMark.MODERN_DARK);
       List<Boolean> fills = new ArrayList<>();
       new PDFCurrentSelectionHelper(new PDFCoordinateHelper(new ByteArrayOutputStream())) {
          @Override
@@ -84,7 +84,7 @@ class CurrentSelectionCardPaintTest {
 
    @Test
    void svgPaintsAModernContainersFillOnce() {
-      CurrentSelectionVSAssemblyInfo info = container(VizMark.MODERN_LIGHT);
+      CurrentSelectionVSAssemblyInfo info = container(VizMark.MODERN_DARK);
       List<Boolean> fills = new ArrayList<>();
       // Batik is not on this classpath, and the recorder replaces every draw
       new SVGCurrentSelectionHelper(mock(SVGCoordinateHelper.class)) {

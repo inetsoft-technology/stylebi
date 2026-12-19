@@ -340,10 +340,11 @@ class RichTitleDialogServiceTest {
    void theCardSurfaceIsLast() throws Exception {
       ChartVSAssemblyInfo info = info();
       info.seedCardSurface(VizContext.of(info));
-      assertTrue(info.getFormat().isDefaultCardTint(), "premise: the translucent card tint");
+      assertEquals("#ffffff", info.getFormat().getDefaultFormat().getBackgroundValue(),
+                   "premise: the opaque white card");
 
-      // #aaaaaa at 15% over the light page, #f8f7f4
-      assertEquals("#ecebe9", previewBackground());
+      // the light card is opaque, so the page behind it does not show
+      assertEquals("#ffffff", previewBackground());
 
       info.setVizMark(VizMark.MODERN_DARK);
       info.seedCardSurface(VizContext.of(info));

@@ -290,5 +290,5 @@ class MapRegionOutlineTest {
    private static final Object[][] ROWS = {
       { "State", "Sum(Var)" }, { "California", 10.0 }, { "New York", 50.0 }, { "Texas", 90.0 } };
    private static final Color DARK_CARD = new Color(0x313034);
-   private static final Color LIGHT_CARD = new Color(0xECEBE9);
+   private static final Color LIGHT_CARD = new Color(0xFFFFFF);
 }

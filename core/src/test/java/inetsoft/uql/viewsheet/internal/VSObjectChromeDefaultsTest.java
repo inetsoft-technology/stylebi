@@ -149,16 +149,14 @@ class VSObjectChromeDefaultsTest {
    }
 
    @Test
-   void chartCardSeedTintLightModern() {
+   void chartCardSeedWhiteLightModern() {
       withGate("true", () -> {
          ChartVSAssemblyInfo info = new ChartVSAssemblyInfo();
          info.setVizMark(VizMark.fromGate());
          info.initDefaultFormat();
-         assertEquals(VSObjectChromeDefaults.CARD_TINT_RGB,
-                      rgb(info.getFormat().getDefaultFormat().getBackground()),
-                      "light modern seeds the card tint");
-         assertEquals(VSObjectChromeDefaults.CARD_TINT_ALPHA,
-                      info.getFormat().getDefaultFormat().getAlphaValue());
+         assertEquals(0xFFFFFF, rgb(info.getFormat().getDefaultFormat().getBackground()),
+                      "light modern seeds the opaque white card");
+         assertEquals(100, info.getFormat().getDefaultFormat().getAlphaValue());
       });
    }
 
@@ -305,8 +303,8 @@ class VSObjectChromeDefaultsTest {
    }
 
    @Test
-   void theCardCompositeIsTheTintOverThePage() {
-      assertEquals(0xECEBE9, rgb(VSObjectChromeDefaults.cardComposite(VizContext.of(VizMark.MODERN_LIGHT))));
+   void theCardCompositeIsWhiteInLightAndTheTintOverThePageInDark() {
+      assertEquals(0xFFFFFF, rgb(VSObjectChromeDefaults.cardComposite(VizContext.of(VizMark.MODERN_LIGHT))));
       assertEquals(0x313034, rgb(VSObjectChromeDefaults.cardComposite(VizContext.of(VizMark.MODERN_DARK))));
    }
 }

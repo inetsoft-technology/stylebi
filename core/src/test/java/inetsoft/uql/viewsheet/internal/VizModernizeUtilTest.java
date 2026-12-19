@@ -795,14 +795,15 @@ class VizModernizeUtilTest {
    }
 
    @Test
-   void aLightToDarkFlipKeepsTheTint() {
+   void aLightToDarkFlipSwapsTheWhiteCardForTheTint() {
       Viewsheet vs = legacySheet();
       gateOn();
       VizModernizeUtil.modernize(vs);
       TableVSAssembly table = (TableVSAssembly) vs.getAssembly("Table1");
       VSFormat def = table.getVSAssemblyInfo().getFormat().getDefaultFormat();
-      assertEquals(VSObjectChromeDefaults.cardTintValue(), def.getBackgroundValue());
-      assertEquals(VSObjectChromeDefaults.CARD_TINT_ALPHA, def.getAlphaValue());
+      assertEquals(VSObjectChromeDefaults.cardBackgroundCss(VizContext.of(VizMark.MODERN_LIGHT)),
+                   def.getBackgroundValue(), "light is the white card");
+      assertEquals(100, def.getAlphaValue());
       Color light = VSObjectChromeDefaults.objectBorderColor(VizContext.of(VizMark.MODERN_LIGHT));
       Color dark = VSObjectChromeDefaults.objectBorderColor(VizContext.of(VizMark.MODERN_DARK));
       assertNotEquals(light, dark, "precondition: the border colour differs by mode");
@@ -813,7 +814,7 @@ class VizModernizeUtilTest {
       def = table.getVSAssemblyInfo().getFormat().getDefaultFormat();
       assertEquals(dark, def.getBorderColorsValue().topColor, "the flip re-seeded the table");
       assertEquals(VSObjectChromeDefaults.cardTintValue(), def.getBackgroundValue(),
-                   "one tint serves light and dark");
+                   "dark takes the tint");
       assertEquals(VSObjectChromeDefaults.CARD_TINT_ALPHA, def.getAlphaValue());
    }
 
@@ -966,7 +967,7 @@ class VizModernizeUtilTest {
       VizModernizeUtil.modernize(vs);
 
       VSCompositeFormat title = chartTitle(vs);
-      assertNull(title.getBackground(), "the title lane is unfilled over the card");
+      assertEquals(Color.WHITE, title.getBackground(), "the title lane takes the white card");
       assertEquals(100, title.getAlpha());
    }
 
@@ -999,7 +1000,8 @@ class VizModernizeUtilTest {
       gateOn();
       VizModernizeUtil.modernize(vs);
 
-      assertNull(chartTitle(vs).getBackground());
+      assertEquals(Color.WHITE, chartTitle(vs).getBackground(),
+                   "the title lane takes the white card, as the copied fill was");
    }
 
    @Test

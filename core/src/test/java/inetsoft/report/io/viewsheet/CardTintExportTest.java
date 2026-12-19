@@ -98,10 +98,10 @@ class CardTintExportTest {
                    format.getBackground().getAlpha());
    }
 
-   // a table created on a modern sheet, so it carries the seeded tint
+   // a table created on a dark modern sheet, the one card that still carries the seeded tint
    private static TableVSAssembly modernTable() {
       Viewsheet vs = new Viewsheet();
-      vs.getVSAssemblyInfo().setVizMark(VizMark.MODERN_LIGHT);
+      vs.getVSAssemblyInfo().setVizMark(VizMark.MODERN_DARK);
       TableVSAssembly table = new TableVSAssembly(vs, "Table1");
       table.initDefaultFormat();
       vs.addAssembly(table);
