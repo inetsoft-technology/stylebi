@@ -329,6 +329,11 @@ export class CustomSelectComponent implements ControlValueAccessor, AfterViewIni
       return `${this.listboxId}-option-${index}`;
    }
 
+   // keeps the option buttons, and the focus, when a host hands over a new options array
+   trackByIndex(index: number): number {
+      return index;
+   }
+
    private openDropdown(): void {
       this.dropdown?.toggleDropdown(new MouseEvent("click"));
    }

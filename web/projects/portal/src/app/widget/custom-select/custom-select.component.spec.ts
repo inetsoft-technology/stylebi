@@ -71,6 +71,23 @@ class KeepOpenHostComponent {
    ];
 }
 
+// builds its options in a getter, so every change detection hands over a new array
+@Component({
+   imports: [CustomSelectComponent, FormsModule],
+   template: `<custom-select [options]="options" [(ngModel)]="value"></custom-select>`
+})
+class GetterOptionsHostComponent {
+   value = "one";
+
+   get options(): CustomSelectOption<string>[] {
+      return [
+         { label: "One", value: "one" },
+         { label: "Two", value: "two" },
+         { label: "Three", value: "three" },
+      ];
+   }
+}
+
 // ---- Shared helpers ----
 
 function openDropdown(f: ComponentFixture<any>): void {
@@ -451,5 +468,58 @@ describe("CustomSelectComponent - Esc with a list open [#83368 criterion 25]", (
       document.body.classList.add("viz-shell");
 
       expect(component.closeOnAncestorScroll).toBe(true);
+   }));
+});
+
+describe("CustomSelectComponent - options rebuilt on every change detection", () => {
+   let fixture: ComponentFixture<GetterOptionsHostComponent>;
+   let trigger: HTMLButtonElement;
+
+   beforeEach(async () => {
+      await TestBed.configureTestingModule({
+         imports: [FormsModule, CustomSelectComponent, GetterOptionsHostComponent],
+      }).compileComponents();
+      fixture = TestBed.createComponent(GetterOptionsHostComponent);
+      document.body.appendChild(fixture.nativeElement);
+      fixture.detectChanges();
+      trigger = fixture.debugElement.query(By.css(".custom-select-trigger")).nativeElement;
+   });
+
+   afterEach(() => {
+      fixture.destroy();
+      fixture.nativeElement.remove();
+   });
+
+   // a key press where the focus is, as the browser does
+   function press(k: string): void {
+      document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+      fixture.detectChanges();
+      tick();
+      fixture.detectChanges();
+   }
+
+   it("should keep the option buttons when the host hands over a new options array", fakeAsync(() => {
+      openDropdown(fixture);
+      const first = getOptions().item(0);
+
+      fixture.detectChanges();
+
+      expect(getOptions().length).toBe(3);
+      expect(getOptions().item(0)).toBe(first);
+   }));
+
+   it("should keep the focus in the list and pick with ArrowDown and Enter", fakeAsync(() => {
+      trigger.focus();
+
+      press("ArrowDown");
+      expect(document.activeElement).toBe(getOptions().item(0));
+
+      press("ArrowDown");
+      expect(document.activeElement).toBe(getOptions().item(1));
+
+      press("Enter");
+      expect(fixture.componentInstance.value).toBe("two");
+      expect(getOptions().length).toBe(0);
+      expect(document.activeElement).toBe(trigger);
    }));
 });

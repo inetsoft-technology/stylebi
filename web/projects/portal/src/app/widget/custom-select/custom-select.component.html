@@ -52,7 +52,7 @@
        (mousedown)="onMenuMouseDown($event)">
     <button #optionButton type="button" role="option"
             class="dropdown-item custom-select-option"
-            *ngFor="let option of options; let i = index"
+            *ngFor="let option of options; let i = index; trackBy: trackByIndex"
             [id]="getOptionId(i)"
             [attr.data-option-index]="i"
             [disabled]="option.disabled"
