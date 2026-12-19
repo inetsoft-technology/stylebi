@@ -21,9 +21,11 @@ import {
    DoCheck,
    OnDestroy,
    OnInit,
+   Optional,
    ViewChild
 } from "@angular/core";
 import { ActivatedRoute, ParamMap, Router } from "@angular/router";
+import { DatasourceEditorHost, resolveEditorHost } from "../../../datasource-editor-host";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { NotificationData } from "../../../../../../widget/repository-tree/repository-tree.service";
 import { LogicalModelDefinition } from "../../../../model/datasources/database/physical-model/logical-model/logical-model-definition";
@@ -77,6 +79,7 @@ export class LogicalModelComponent implements OnInit, DoCheck, OnDestroy {
    originalName: string;
    editing: boolean = false;
    isModified: boolean = false;
+   private readonly host: DatasourceEditorHost;
    initialized: boolean = false;
    loading = false;
    private expanded: EntityModel[] = []; // for multi-select with shift.
@@ -93,16 +96,18 @@ export class LogicalModelComponent implements OnInit, DoCheck, OnDestroy {
                public lmService: LogicalModelService,
                private httpClient: HttpClient,
                private modalService: NgbModal,
-               private route: ActivatedRoute,
-               private router: Router)
+               @Optional() route: ActivatedRoute,
+               @Optional() router: Router,
+               @Optional() editorHost?: DatasourceEditorHost)
    {
+      this.host = resolveEditorHost(editorHost, route, router);
       this.subscription = this.lmService.onNotification.subscribe(data => {
          this.notify(data);
       });
    }
 
    ngOnInit(): void {
-      this.routeParamSubscription = this.route.paramMap
+      this.routeParamSubscription = this.host.paramMap
          .subscribe((params: ParamMap) => {
             const databaseStr = Tool.byteDecode(params.get("databasePath"));
 
@@ -150,7 +155,7 @@ export class LogicalModelComponent implements OnInit, DoCheck, OnDestroy {
                      }
                      else {
                         // model was deleted, go to datasources
-                        this.router.navigate(["/portal/tab/data/datasources"],
+                        this.host.navigate(["/portal/tab/data/datasources"],
                            {queryParams: {path: "/", scope: AssetEntryHelper.QUERY_SCOPE}});
                      }
                   }
@@ -298,6 +303,7 @@ export class LogicalModelComponent implements OnInit, DoCheck, OnDestroy {
                this.originalModel = Tool.clone(this.logicalModel);
                this.originalName = this.originalModel.name;
                this.isModified = false;
+               this.host.saved();
 
                if(!this.editing) {
                   this.folderChangeService.emitFolderChange(new FolderChangeModel(true));
@@ -319,7 +325,7 @@ export class LogicalModelComponent implements OnInit, DoCheck, OnDestroy {
       Promise.resolve(this.confirmLeaveEditor()).then(confirmed => {
          if(confirmed) {
             this.bypassLeaveConfirm = true;
-            this.router.navigate(["/portal/tab/data/datasources/databaseModels"], {
+            this.host.navigate(["/portal/tab/data/datasources/databaseModels"], {
                queryParams: { databaseName: this.databaseName }
             });
          }

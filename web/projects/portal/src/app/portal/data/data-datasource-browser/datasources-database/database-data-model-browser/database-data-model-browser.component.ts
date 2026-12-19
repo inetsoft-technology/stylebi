@@ -15,8 +15,9 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { Component, NgZone, OnDestroy, OnInit, ViewChild } from "@angular/core";
+import { Component, NgZone, OnDestroy, OnInit, Optional, ViewChild } from "@angular/core";
 import { ActivatedRoute, ParamMap, Router } from "@angular/router";
+import { DatasourceEditorHost, resolveEditorHost } from "../../datasource-editor-host";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { HttpClient, HttpParams } from "@angular/common/http";
 import { DateTypeFormatter } from "../../../../../../../../shared/util/date-type-formatter";
@@ -96,6 +97,7 @@ export class DatabaseDataModelBrowserComponent implements OnDestroy, OnInit {
    fetchChildren = (item) => this.getChildren(item);
    private enterprise: boolean;
    private subscriptions: Subscription = new Subscription();
+   private readonly host: DatasourceEditorHost;
    private columns: ListColumn[]  = [
       {
          label: "_#(js:Name)",
@@ -146,22 +148,33 @@ export class DatabaseDataModelBrowserComponent implements OnDestroy, OnInit {
                private dropdownService: FixedDropdownService,
                private httpClient: HttpClient,
                private modalService: NgbModal,
-               private route: ActivatedRoute,
-               private router: Router,
+               @Optional() private route: ActivatedRoute,
+               @Optional() router: Router,
                private datasourceService: DatasourceBrowserService,
                private dataModelNameChangeService: DataModelNameChangeService,
                private dataModelBrowserService: DataModelBrowserService,
                private zone: NgZone,
                private dragService: DragService,
                private appInfoService: AppInfoService,
-               private domService: DomService)
+               private domService: DomService,
+               @Optional() editorHost?: DatasourceEditorHost)
    {
+      this.host = resolveEditorHost(editorHost, route, router);
+
+      if(this.host.inTab) {
+         // a tab has no address to link to, so the location link is handled by the host
+         this.columns.find(column => !!column.routerLink).navigate =
+            (item: AssetItem) => {
+               const link = this.getRouterPath(item);
+               this.host.navigate([link.path], { queryParams: link.queryParams });
+            };
+      }
    }
 
    ngOnInit(): void {
       this.appInfoService.isEnterprise().subscribe(info => this.enterprise = info);
       // subscribe to route parameters and refresh models based on current params
-      this.subscriptions.add(this.route.queryParamMap.subscribe((params: ParamMap) => {
+      this.subscriptions.add(this.host.queryParamMap.subscribe((params: ParamMap) => {
          this.searchView = params.has("query");
          this.databaseName = Tool.byteDecode(params.get("databaseName"));
          this.folderName = Tool.byteDecode(params.get("folderName"));
@@ -236,7 +249,7 @@ export class DatabaseDataModelBrowserComponent implements OnDestroy, OnInit {
          }
       };
 
-      this.router.navigate([routePath], extras);
+      this.host.navigate([routePath], extras);
    }
 
    getParentPath(item: AssetItem): string {
@@ -344,13 +357,13 @@ export class DatabaseDataModelBrowserComponent implements OnDestroy, OnInit {
          let folder = physicalItem.folderName;
 
          if(parent) {
-            this.router.navigate(["/portal/tab/data/datasources/database",
+            this.host.navigate(["/portal/tab/data/datasources/database",
                   Tool.byteEncode(physicalItem.databaseName), "physicalModel",
                   Tool.byteEncode(item.name), {parent: Tool.byteEncode(parent), folder: folder}],
                {relativeTo: this.route});
          }
          else {
-            this.router.navigate(["/portal/tab/data/datasources/database",
+            this.host.navigate(["/portal/tab/data/datasources/database",
                Tool.byteEncode(physicalItem.databaseName), "physicalModel",
                Tool.byteEncode(physicalItem.name), {folder: folder}],
                {relativeTo: this.route});
@@ -362,14 +375,14 @@ export class DatabaseDataModelBrowserComponent implements OnDestroy, OnInit {
          let folder = !!logicalModelItem.folderName ? logicalModelItem.folderName : "";
 
          if(parent) {
-            this.router.navigate(["/portal/tab/data/datasources/database",
+            this.host.navigate(["/portal/tab/data/datasources/database",
                   Tool.byteEncode(item.databaseName),
                   "physicalModel", Tool.byteEncode(logicalModelItem.physicalModel), "logicalModel",
                   Tool.byteEncode(item.name), {parent: Tool.byteEncode(parent), folder: folder}],
-                  {relativeTo: this.route});
+               {relativeTo: this.route});
          }
          else {
-            this.router.navigate(["/portal/tab/data/datasources/database",
+            this.host.navigate(["/portal/tab/data/datasources/database",
                   Tool.byteEncode(logicalModelItem.databaseName), "physicalModel",
                   Tool.byteEncode(logicalModelItem.physicalModel), "logicalModel",
                   Tool.byteEncode(logicalModelItem.name), {parent: Tool.byteEncode(parent), folder: folder}],

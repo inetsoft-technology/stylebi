@@ -15,10 +15,11 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { Component, OnInit, OnDestroy, ViewChild } from "@angular/core";
+import { Component, OnInit, OnDestroy, Optional, ViewChild } from "@angular/core";
 import { HttpClient, HttpParams } from "@angular/common/http";
 import { NgbModal, NgbCollapse } from "@ng-bootstrap/ng-bootstrap";
 import { ActivatedRoute, ParamMap, Router } from "@angular/router";
+import { DatasourceEditorHost, resolveEditorHost } from "../../datasource-editor-host";
 import { VPMDefinitionModel } from "../../../model/datasources/database/vpm/vpm-definition-model";
 import { Tool } from "../../../../../../../../shared/util/tool";
 import { TestDataModel } from "../../../model/datasources/database/vpm/test-data-model";
@@ -84,6 +85,7 @@ export class DatabaseVPMComponent implements OnInit, OnDestroy {
    VPMTabs = VPMTabs;
    lookupList: string[] = [];
    private _isModified: boolean = false;
+   private readonly host: DatasourceEditorHost;
    private updateResetModel: boolean = false;
    private subscriptions: Subscription = new Subscription();
 
@@ -91,9 +93,11 @@ export class DatabaseVPMComponent implements OnInit, OnDestroy {
                private dataModelNameChangeService: DataModelNameChangeService,
                private httpClient: HttpClient,
                private modalService: NgbModal,
-               private route: ActivatedRoute,
-               private router: Router)
+               @Optional() route: ActivatedRoute,
+               @Optional() router: Router,
+               @Optional() editorHost?: DatasourceEditorHost)
    {
+      this.host = resolveEditorHost(editorHost, route, router);
    }
 
    ngOnInit(): void {
@@ -101,7 +105,7 @@ export class DatabaseVPMComponent implements OnInit, OnDestroy {
       this.refreshOperations();
 
       // subscribe to route parameters and update current database model
-      this.subscriptions.add(this.route.paramMap
+      this.subscriptions.add(this.host.paramMap
          .subscribe((params: ParamMap) => {
             let path = Tool.byteDecode(params.get("vpmPath"));
             let idx = !path ? -1 : path.lastIndexOf("/");
@@ -137,7 +141,7 @@ export class DatabaseVPMComponent implements OnInit, OnDestroy {
                      }
                      else {
                         // model was deleted, go to datasources
-                        this.router.navigate(["/portal/tab/data/datasources"],
+                        this.host.navigate(["/portal/tab/data/datasources"],
                            {queryParams: {path: "/", scope: AssetEntryHelper.QUERY_SCOPE}});
                      }
                   }
@@ -310,6 +314,7 @@ export class DatabaseVPMComponent implements OnInit, OnDestroy {
             data => {
                this._isModified = false;
                this.originalName = this.vpm.name;
+               this.host.saved();
                this.resetModel = Tool.clone(this.vpm);
 
                if(!this.editing) {

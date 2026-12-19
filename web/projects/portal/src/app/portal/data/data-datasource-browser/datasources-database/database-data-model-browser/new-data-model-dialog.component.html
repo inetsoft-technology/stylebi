@@ -44,15 +44,17 @@
       <div class="new-data-model-dialog__option-action">_#(Create Logical Model)</div>
     </button>
 
-    <button type="button"
-            class="new-data-model-dialog__option"
-            [class.disabled]="!canCreateVpm"
-            [disabled]="!canCreateVpm"
-            (click)="select('vpm')">
-      <div class="new-data-model-dialog__option-title">_#(VPM)</div>
-      <div class="new-data-model-dialog__option-copy">{{vpmHint}}</div>
-      <div class="new-data-model-dialog__option-action">_#(Create VPM)</div>
-    </button>
+    @if (!hideVpm) {
+      <button type="button"
+              class="new-data-model-dialog__option"
+              [class.disabled]="!canCreateVpm"
+              [disabled]="!canCreateVpm"
+              (click)="select('vpm')">
+        <div class="new-data-model-dialog__option-title">_#(VPM)</div>
+        <div class="new-data-model-dialog__option-copy">{{vpmHint}}</div>
+        <div class="new-data-model-dialog__option-action">_#(Create VPM)</div>
+      </button>
+    }
   </div>
 </div>
 <div class="modal-footer">

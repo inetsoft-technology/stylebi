@@ -15,11 +15,12 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { Component, OnDestroy, OnInit, QueryList, ViewChild, ViewChildren } from "@angular/core";
+import { Component, OnDestroy, OnInit, Optional, QueryList, ViewChild, ViewChildren } from "@angular/core";
 import {
    DatasourceXmlaDefinitionModel
 } from "../../model/datasources/database/cube/xmla/datasource-xmla-definition-model";
 import { ActivatedRoute, ParamMap, Router } from "@angular/router";
+import { DatasourceEditorHost, resolveEditorHost } from "../datasource-editor-host";
 import { Tool } from "../../../../../../../shared/util/tool";
 import { Observable, of, Subscription } from "rxjs";
 import { HttpClient, HttpParams } from "@angular/common/http";
@@ -103,6 +104,7 @@ export class DatasourcesXmlaComponent implements OnInit, OnDestroy, CanComponent
    selectedCubeNode: CubeNode;
    private routeParamSubscription: Subscription;
    private _model: DatasourceXmlaDefinitionModel;
+   private readonly host: DatasourceEditorHost;
    private originalModel: DatasourceXmlaDefinitionModel;
    public ComboMode = ComboMode;
    public ValueMode = ValueMode;
@@ -163,16 +165,18 @@ export class DatasourcesXmlaComponent implements OnInit, OnDestroy, CanComponent
 
    constructor(private httpClient: HttpClient,
                private modalService: NgbModal,
-               private route: ActivatedRoute,
-               private router: Router,
-               private gettingStartedService: GettingStartedService)
+               @Optional() route: ActivatedRoute,
+               @Optional() router: Router,
+               private gettingStartedService: GettingStartedService,
+               @Optional() editorHost?: DatasourceEditorHost)
    {
+      this.host = resolveEditorHost(editorHost, route, router);
       this.initForm();
       this.defaultLocals = Tool.sortObjects(this.defaultLocals, new SortOptions(["label"], SortTypes.ASCENDING));
    }
 
    ngOnInit(): void {
-      this.routeParamSubscription = this.route.paramMap
+      this.routeParamSubscription = this.host.paramMap
          .subscribe((routeParams: ParamMap) => {
             this.datasourcePath = Tool.byteDecode(routeParams.get("datasourcePath"));
             this.parentPath = routeParams.get("parentPath");
@@ -693,8 +697,13 @@ export class DatasourcesXmlaComponent implements OnInit, OnDestroy, CanComponent
       });
    }
 
+   /** True while there are unsaved changes (the modified marker of a hosting tab). */
+   get isModified(): boolean {
+      return JSON.stringify(this._model) != JSON.stringify(this.originalModel);
+   }
+
    canDeactivate(): Observable<boolean> | Promise<boolean> | boolean {
-      if(JSON.stringify(this._model) == JSON.stringify(this.originalModel)) {
+      if(!this.isModified) {
          return true;
       }
       const message = "_#(js:unsave.changes.message)";
@@ -772,9 +781,10 @@ export class DatasourcesXmlaComponent implements OnInit, OnDestroy, CanComponent
 
       if(saved) {
          this.originalModel = Tool.clone(this._model);
+         this.host.saved();
       }
 
-      this.router.navigate(["/portal/tab/data/datasources"], extras);
+      this.host.navigate(["/portal/tab/data/datasources"], extras);
    }
 
    clickLocaleListBtn(event: MouseEvent) {

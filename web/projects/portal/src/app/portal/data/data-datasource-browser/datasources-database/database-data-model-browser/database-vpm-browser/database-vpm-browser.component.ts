@@ -15,8 +15,9 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { Component, OnDestroy, OnInit, ViewChild } from "@angular/core";
+import { Component, OnDestroy, OnInit, Optional, ViewChild } from "@angular/core";
 import { ActivatedRoute, ParamMap, Router } from "@angular/router";
+import { DatasourceEditorHost, resolveEditorHost } from "../../../datasource-editor-host";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { HttpClient, HttpParams } from "@angular/common/http";
 import { DateTypeFormatter } from "../../../../../../../../../shared/util/date-type-formatter";
@@ -84,6 +85,7 @@ export class DatabaseVPMBrowserComponent implements OnDestroy, OnInit {
    ];
    SortTypes = SortTypes;
    private routeParamSubscription: Subscription = new Subscription();
+   private readonly host: DatasourceEditorHost;
    showDetailsItem: VPMBrowserInfo;
    selectionOn: boolean = false;
    listColumns: ListColumn[] = [
@@ -123,21 +125,23 @@ export class DatabaseVPMBrowserComponent implements OnDestroy, OnInit {
                private dropdownService: FixedDropdownService,
                private httpClient: HttpClient,
                private modalService: NgbModal,
-               private route: ActivatedRoute,
-               private router: Router)
+               @Optional() private route: ActivatedRoute,
+               @Optional() router: Router,
+               @Optional() editorHost?: DatasourceEditorHost)
    {
+      this.host = resolveEditorHost(editorHost, route, router);
    }
 
    ngOnInit(): void {
       // subscribe to route parameters and refresh models based on current params
-      this.routeParamSubscription.add(this.route.paramMap
+      this.routeParamSubscription.add(this.host.paramMap
          .subscribe((params: ParamMap) => {
             this.databaseName = Tool.byteDecode(params.get("databaseName"));
             this.physicalModelName = Tool.byteDecode(params.get("physicalModelName"));
             this.refreshModels();
          }));
 
-      this.routeParamSubscription.add(this.route.queryParamMap.subscribe((params: ParamMap) => {
+      this.routeParamSubscription.add(this.host.queryParamMap.subscribe((params: ParamMap) => {
          this.refreshModels();
       }));
    }
@@ -225,7 +229,7 @@ export class DatabaseVPMBrowserComponent implements OnDestroy, OnInit {
     * @param model   the data model to edit
     */
    editModel(model: VPMBrowserInfo): void {
-      this.router.navigate(["/portal/tab/data/datasources/database/vpm", model.path],
+      this.host.navigate(["/portal/tab/data/datasources/database/vpm", model.path],
          {relativeTo: this.route});
    }
 
@@ -275,7 +279,7 @@ export class DatabaseVPMBrowserComponent implements OnDestroy, OnInit {
       const onCommit: (value: any) => any =
          (result: NameDescResult) => {
             // navigate to vpm page with resulting name and create parameter set to true
-            this.router.navigate(["/portal/tab/data/datasources/database/vpm",
+            this.host.navigate(["/portal/tab/data/datasources/database/vpm",
                this.databaseName + "/" + result.name, { create: true, desc: result.description }],
                { relativeTo: this.route });
          };

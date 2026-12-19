@@ -90,7 +90,22 @@
                   </div>
                 </div>
               }
-              @if (!!column.routerLink && column.visible && !!column.routerLink(asset)) {
+              @if (!!column.navigate && column.visible) {
+                <a
+                  class="action-style text-decoration-none"
+                  href="#"
+                  [style.width]="column.widthPercentage + '%'"
+                  (click)="$event.preventDefault(); column.navigate(asset)">
+                  <div class="d-flex align-items-center truncate-parent">
+                    <i class="folder-icon"></i>
+                    <span class="flex-block" [title]="column.value(asset)"
+                      (click)="clickItem(asset, isFirst)">
+                      <span class="content-ellipse px-1">{{column.value(asset)}}</span>
+                    </span>
+                  </div>
+                </a>
+              }
+              @if (!column.navigate && !!column.routerLink && column.visible && !!column.routerLink(asset)) {
                 <a
                   class="action-style text-decoration-none"
                   [style.width]="column.widthPercentage + '%'"

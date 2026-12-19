@@ -25,12 +25,14 @@ import {
    Input,
    NgZone,
    OnInit,
+   Optional,
    Output,
    TemplateRef,
    ViewChild
 } from "@angular/core";
 import { NgForm, UntypedFormControl, UntypedFormGroup, Validators, FormsModule } from "@angular/forms";
 import { ActivatedRoute, ParamMap, Router } from "@angular/router";
+import { DatasourceEditorHost, resolveEditorHost } from "../datasource-editor-host";
 import { NgbModal, NgbModalOptions, NgbTypeahead } from "@ng-bootstrap/ng-bootstrap";
 import { Observable, of as observableOf, Subscription, throwError } from "rxjs";
 import { catchError, debounceTime, distinctUntilChanged, map, switchMap, tap } from "rxjs/operators";
@@ -127,6 +129,7 @@ export class DatasourcesDatabaseComponent extends DataSourceSettingsPage impleme
    _testQuery: string;
    selectedProperty: any[] = [];
    private routeParamSubscription: Subscription;
+   private readonly host: DatasourceEditorHost;
    enterprise: boolean;
    _createDB: boolean = false;
    private attemptingConnectionStatus: string = "_#(js:data.datasources.attemptingToConnectToDataSource)";
@@ -173,8 +176,8 @@ export class DatasourcesDatabaseComponent extends DataSourceSettingsPage impleme
                .slice(0, 8)
          ));
 
-   constructor(private route: ActivatedRoute,
-               private router: Router,
+   constructor(@Optional() route: ActivatedRoute,
+               @Optional() router: Router,
                private zone: NgZone,
                private httpClient: HttpClient,
                private modalService: NgbModal,
@@ -182,9 +185,11 @@ export class DatasourcesDatabaseComponent extends DataSourceSettingsPage impleme
                private datasourceBrowserService: DatasourceBrowserService,
                private dataModelBrowserService: DataModelBrowserService,
                private gettingStartedService: GettingStartedService,
-               stompClient: StompClientService)
+               stompClient: StompClientService,
+               @Optional() editorHost?: DatasourceEditorHost)
    {
       super(httpClient, stompClient);
+      this.host = resolveEditorHost(editorHost, route, router);
    }
 
    ngOnInit() {
@@ -194,7 +199,7 @@ export class DatasourcesDatabaseComponent extends DataSourceSettingsPage impleme
 
       if(this.additionalVisible) {
          // subscribe to route parameters and update current database model
-         this.routeParamSubscription = this.route.paramMap.pipe(
+         this.routeParamSubscription = this.host.paramMap.pipe(
             switchMap((routeParams: ParamMap) => {
                this.databasePath = Tool.byteDecode(routeParams.get("databasePath"));
                this.parentPath = routeParams.get("parentPath");
@@ -368,8 +373,13 @@ export class DatasourcesDatabaseComponent extends DataSourceSettingsPage impleme
       }
    }
 
+   /** True while there are unsaved changes (the modified marker of a hosting tab). */
+   get isModified(): boolean {
+      return JSON.stringify(this.database) != JSON.stringify(this.originalDatabase);
+   }
+
    canDeactivate(): Observable<boolean> | Promise<boolean> | boolean {
-      if(JSON.stringify(this.database) == JSON.stringify(this.originalDatabase)) {
+      if(!this.isModified) {
          return true;
       }
 
@@ -789,7 +799,11 @@ export class DatasourcesDatabaseComponent extends DataSourceSettingsPage impleme
          this.gettingStartedService.continue();
       }
 
-      this.router.navigate(["/portal/tab/data/datasources"], extras);
+      if(saved) {
+         this.host.saved();
+      }
+
+      this.host.navigate(["/portal/tab/data/datasources"], extras);
    }
 
    isCustom(type: string): boolean {

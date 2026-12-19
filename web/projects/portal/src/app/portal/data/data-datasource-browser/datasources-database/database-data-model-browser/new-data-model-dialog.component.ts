@@ -30,6 +30,8 @@ export type NewDataModelChoice = "physical" | "logical" | "vpm";
 export class NewDataModelDialogComponent {
    @Input() canCreateLogicalModel: boolean = false;
    @Input() vpmEnabled: boolean = false;
+   /** Leaves out the VPM option, for a host that cannot offer it. The default shows it. */
+   @Input() hideVpm: boolean = false;
    @Output() onCommit = new EventEmitter<NewDataModelChoice>();
    @Output() onCancel = new EventEmitter<void>();
 

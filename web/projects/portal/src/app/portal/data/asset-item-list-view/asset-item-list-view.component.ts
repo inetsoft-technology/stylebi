@@ -35,6 +35,8 @@ export interface ListColumn {
    visible: boolean;
    value: (item: AssetItem) => string;
    routerLink?: (item: AssetItem) => RouteLinkEntry;
+   /** Handles a click on the link instead of the router, for a page that is not routed. */
+   navigate?: (item: AssetItem) => void;
 }
 
 @Component({
