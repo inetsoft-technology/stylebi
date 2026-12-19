@@ -73,4 +73,44 @@ describe("selection list header chrome", () => {
       expect(block).toMatch(/var\(--inet-viz-hover-bg\)/);
       expect(block).toMatch(/:host\(\.viz-dark:not\(\[data-tone\]\)\)/);
    });
+
+   // #84649: the title ends before the resident kebab, and the kebab shows a keyboard focus ring.
+   describe("lane kebab reserve and focus ring", () => {
+      const container = read("vs-object-container.component.scss");
+      const containerHtml = read("vs-object-container.component.html");
+      const reserve = scss.slice(scss.indexOf(":host-context(.viz-modern.viz-lane-kebab)"));
+      const reserveRule = reserve.slice(0, reserve.indexOf("}") + 1);
+
+      it("reserves the kebab's width on the title label only under modern and the lane-kebab class", () => {
+         expect(reserveRule).toMatch(/^:host-context\(\.viz-modern\.viz-lane-kebab\) \.vs-object:not\(\.in-container\) ::ng-deep \.selection-list-title-label/);
+         expect(reserveRule).toMatch(/margin-right:\s*var\(--viz-lane-kebab-reserve\)/);
+         // a block, so text-overflow ellipsis applies; the lane height is not touched
+         expect(reserveRule).toMatch(/display:\s*block/);
+         expect(reserveRule).not.toMatch(/height/);
+         // nothing outside the modern rule reserves it, so Classic keeps its title width
+         expect(classicPart).not.toContain("viz-lane-kebab-reserve");
+      });
+
+      it("defines the reserve on the lane-kebab class, wider for a coarse pointer", () => {
+         expect(container).toMatch(/\.viz-lane-kebab\s*\{\s*--viz-lane-kebab-reserve:\s*32px;/);
+         expect(container).toMatch(/@media \(pointer: coarse\) \{\s*\.viz-lane-kebab\s*\{\s*--viz-lane-kebab-reserve:\s*52px;/);
+      });
+
+      it("sets the class from hasLaneKebab on the object's parent container", () => {
+         expect(containerHtml).toContain('[class.viz-lane-kebab]="hasLaneKebab(vsObject)"');
+      });
+
+      it("draws a solid accent ring on the anchored kebab's keyboard focus, light and dark", () => {
+         const light = toolbar.indexOf(":host-context(.viz-modern) .mini-toolbar.mini-toolbar--anchored:not(.mini-toolbar--corner)");
+         const lightRule = toolbar.slice(light, toolbar.indexOf("}", light) + 1);
+         expect(lightRule).toMatch(/button\.mini-toolbar-kebab:focus-visible/);
+         expect(lightRule).toMatch(/box-shadow:\s*inset 0 0 0 2px var\(--inet-primary-color\),\s*var\(--inet-focus-ring\) !important/);
+         const dark = toolbar.indexOf(":host-context(.viz-dark) .mini-toolbar.mini-toolbar--anchored:not(.mini-toolbar--corner)");
+         const darkRule = toolbar.slice(dark, toolbar.indexOf("}", dark) + 1);
+         expect(darkRule).toMatch(/button\.mini-toolbar-kebab:focus-visible/);
+         expect(darkRule).toMatch(/inset 0 0 0 2px var\(--inet-viz-active-border-dark\),\s*var\(--inet-focus-ring\) !important/);
+         // the 22px rounded shape is the existing rule's; the ring rule changes no size or radius
+         expect(lightRule).not.toMatch(/width|height|border-radius/);
+      });
+   });
 });

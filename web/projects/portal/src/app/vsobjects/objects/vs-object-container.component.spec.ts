@@ -607,6 +607,35 @@ describe("VSObjectContainer corner kebab", () => {
       const titled = cornerObject({ enabled: true, titleVisible: true, titleFormat: { height: 30 } });
       expect(viewerComponent(titled).hasCornerReserve(titled)).toBe(false);
    });
+
+   // The title keeps clear of the resident kebab only where that kebab draws in the lane
+   // (viz-lane-kebab, #84649): not for a corner kebab, a dropdown, a container child, a disabled or
+   // hidden-toolbar object, a classic object, touch or a floating max-mode strip.
+   it("reserves the lane kebab only where the resident kebab draws in the title lane", () => {
+      const list = (overrides: any = {}) => cornerObject({
+         absoluteName: "SelectionList1", objectType: "VSSelectionList", enabled: true,
+         titleVisible: true, titleFormat: { height: 30 }, ...overrides,
+      });
+      const titled = list();
+      expect(viewerComponent(titled).hasLaneKebab(titled)).toBe(true);
+
+      const hidden = viewerComponent(titled);
+      hidden.hideMiniToolbar = true;
+      expect(hidden.hasLaneKebab(titled)).toBe(false);
+
+      const touch = viewerComponent(titled);
+      touch.mobile = true;
+      expect(touch.hasLaneKebab(titled)).toBe(false);
+
+      for(const other of [
+         list({ enabled: false }), list({ vizModern: false }), list({ dropdown: true }),
+         list({ containerType: "VSSelectionContainer" }), list({ maxMode: true }),
+         list({ titleVisible: false }), list({ titleFormat: { height: 20 } }),
+      ])
+      {
+         expect(viewerComponent(other).hasLaneKebab(other)).toBe(false);
+      }
+   });
 });
 
 // An enlarged chart with no title lane has only the corner kebab, so the card draws a labelled
