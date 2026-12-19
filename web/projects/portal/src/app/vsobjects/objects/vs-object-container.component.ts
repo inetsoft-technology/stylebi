@@ -759,6 +759,16 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
    }
 
    /**
+    * Whether the resident kebab draws inside this assembly's title lane, so the title keeps clear
+    * of it: the strip's own mount conditions with an anchored, non-rich lane. False for a corner
+    * kebab (no lane), a floating max-mode strip, a container child, a dropdown and touch, where the
+    * title keeps its width. Drives the viz-lane-kebab class and its reserve.
+    */
+   public hasLaneKebab(object: VSObjectModel): boolean {
+      return this.stripInLane(object) && !this.hasRichTitleLane(object);
+   }
+
+   /**
     * Whether an anchored type draws no chrome at all — no strip, no kebab, right-click only —
     * rather than falling back to the floating placement. That is a card too short to hold a
     * control (below ACTION_FLOOR) with no usable lane, and, on touch, a laneless card that would

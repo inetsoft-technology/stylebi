@@ -333,6 +333,22 @@
   }
 }
 
+// Modern only. The resident kebab's keyboard focus ring (#84649). The shared ring (the pill rules
+// above, and the toned rule below) is a 1px inset arm plus --inet-focus-ring, a 2px 28% wash that
+// disappears on a light card, so the kebab looked unfocused after Tab. Here the ring is a solid 2px
+// inset arm in the accent, with the token wash outside it. It is drawn inside the 22px rounded box, so
+// the shape is kept and nothing clips it. Light takes the accent, dark the dark mark's active border.
+// The extra .mini-toolbar class outranks the toned strip's !important ring, which this replaces for
+// the anchored kebab only; the corner kebab and the action buttons keep theirs.
+:host-context(.viz-modern) .mini-toolbar.mini-toolbar--anchored:not(.mini-toolbar--corner) .mini-toolbar-container button.mini-toolbar-kebab:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--inet-primary-color), var(--inet-focus-ring) !important;
+  outline: var(--inet-focus-ring-outline);
+}
+
+:host-context(.viz-dark) .mini-toolbar.mini-toolbar--anchored:not(.mini-toolbar--corner) .mini-toolbar-container button.mini-toolbar-kebab:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--inet-viz-active-border-dark), var(--inet-focus-ring) !important;
+}
+
 // The action groups leave layout at rest -- display: none, not merely transparent -- so the pill
 // shrinks to the kebab alone and grows leftward on reveal (the auto margin absorbs the width).
 // `.mini-toolbar-button-group` sets pointer-events: all unconditionally for the non-anchored

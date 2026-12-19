@@ -79,6 +79,18 @@
   }
 }
 
+// The resident kebab in a title lane (selection list): its 22px box and 5px right margin, plus a 5px
+// gap, so a title ends before it. A coarse pointer's kebab takes the 44px touch floor.
+.viz-lane-kebab {
+  --viz-lane-kebab-reserve: 32px;
+}
+
+@media (pointer: coarse) {
+  .viz-lane-kebab {
+    --viz-lane-kebab-reserve: 52px;
+  }
+}
+
 // Enlarged chart with no title lane: a labelled way back, left of the corner kebab (26px wide, 4px
 // inset). The lane spans the kebab's box so the button right-aligns to it; only the button takes
 // pointer events, so the chart under the rest stays clickable.

@@ -54,6 +54,7 @@
         [class.viz-density-comfortable]="vsObject.vizDensity === 'comfortable'"
         [class.force-show-toolbar]="forceShowMiniToolbar && isFocused(vsObject)"
         [class.viz-corner-kebab]="hasCornerReserve(vsObject)"
+        [class.viz-lane-kebab]="hasLaneKebab(vsObject)"
         [style.z-index]="getContainerZIndex(vsObject)"
         (mousedown)="onObjectMouseDown($event)"
         (click)="select(i, $event); onObjectClick(vsObject, $event)" (mouseenter)="onMouseEnter(vsObject, $event)"
