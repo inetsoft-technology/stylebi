@@ -48,6 +48,93 @@
   font-size: 18px;
 }
 
+.selection-list-search-icon {
+  display: none;
+}
+
+// Modern only. The search bar is an inset field inside its titleFormat.height row (the body and
+// scroll math subtract that height, so the inset is padding, not extra height): hairline border,
+// 4px radius, a magnifier at the left, a muted regular-weight placeholder, the clear X only once
+// there is text, and a thin accent border on focus instead of the heavy ring.
+:host-context(.viz-modern) .selection-list-search-container {
+  box-sizing: border-box;
+  padding: 3px 8px;
+  border: 0;
+  background-color: transparent;
+
+  .selection-list-search-input {
+    box-sizing: border-box;
+    border: 1px solid var(--inet-input-border-color);
+    border-radius: var(--inet-radius-lg);
+    background-color: var(--inet-shell-surface-default);
+    padding: 0 22px 0 23px;
+    font-size: 11px !important;
+    font-weight: 400 !important;
+    color: var(--inet-text-color);
+    box-shadow: none;
+    outline: none;
+
+    &::placeholder {
+      font-weight: 400;
+      color: var(--inet-text-muted-color);
+    }
+
+    // keyboard focus stays visible: the border turns accent (no ring, no outline)
+    &:focus,
+    &:focus-visible {
+      border-color: var(--inet-primary-color);
+      box-shadow: none;
+      outline: none;
+    }
+
+    &:placeholder-shown ~ .selection-list-search-close {
+      display: none;
+    }
+  }
+
+  .selection-list-search-icon {
+    display: block;
+    position: absolute;
+    left: 14px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 12px !important;
+    line-height: 1;
+    color: var(--inet-text-muted-color);
+    pointer-events: none;
+  }
+
+  .selection-list-search-close {
+    right: 12px;
+    top: 50% !important;
+    transform: translateY(-50%);
+    font-size: 13px;
+    color: var(--inet-text-muted-color);
+  }
+}
+
+:host-context(.viz-dark) .selection-list-search-container {
+  .selection-list-search-input {
+    border-color: var(--inet-viz-text-subtle-dark);
+    background-color: transparent;
+    color: var(--inet-viz-text-emphasis-dark);
+
+    &::placeholder {
+      color: var(--inet-viz-text-subtle-dark);
+    }
+
+    &:focus,
+    &:focus-visible {
+      border-color: var(--inet-viz-active-border-dark);
+    }
+  }
+
+  .selection-list-search-icon,
+  .selection-list-search-close {
+    color: var(--inet-viz-text-subtle-dark);
+  }
+}
+
 .selection-list-body {
   position: relative;
   overflow-y: hidden;

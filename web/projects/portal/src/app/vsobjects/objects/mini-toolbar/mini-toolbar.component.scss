@@ -282,6 +282,57 @@
   }
 }
 
+// Modern only, fine pointer. The resident kebab of a title-lane card (selection list, calendar,
+// range slider, ...) was a 38 x 26 block with an 18px glyph: too heavy for a 26px header, and its
+// square full-height hover fill covered the card's rounded corner. It becomes a 22px box with a 15px
+// glyph and a rounded inset hover fill, the usual card-menu pattern. The corner kebab keeps its own
+// round pill (rules above) and a coarse pointer keeps the touch floor, so both are excluded. A
+// toned strip (data-tone) already paints its ink and hover fill from the card, so the colours below
+// apply only to an untoned one; the size and shape apply to both. The focus ring is untouched.
+@media (pointer: fine) {
+  :host-context(.viz-modern) .mini-toolbar--anchored:not(.mini-toolbar--corner) .mini-toolbar-container .mini-toolbar-kebab {
+    width: 22px;
+    min-width: 22px;
+    height: 22px;
+    margin: 0 5px 0 0;
+    padding: 0;
+    align-self: center;
+    justify-content: center;
+    border-radius: var(--inet-radius-lg, 4px) !important;
+
+    i {
+      font-size: 15px !important;
+      padding: 0;
+    }
+  }
+
+  :host(.viz-modern:not([data-tone])) .mini-toolbar--anchored:not(.mini-toolbar--corner) .mini-toolbar-kebab {
+    &, i {
+      color: var(--inet-text-muted-color);
+    }
+
+    &:not([disabled]):hover,
+    &[aria-expanded="true"] {
+      background-color: var(--inet-viz-hover-bg) !important;
+
+      i {
+        color: var(--inet-text-strong-color);
+      }
+    }
+  }
+
+  :host(.viz-dark:not([data-tone])) .mini-toolbar--anchored:not(.mini-toolbar--corner) .mini-toolbar-kebab {
+    &, i {
+      color: var(--inet-viz-text-dark);
+    }
+
+    &:not([disabled]):hover i,
+    &[aria-expanded="true"] i {
+      color: var(--inet-viz-text-emphasis-dark);
+    }
+  }
+}
+
 // The action groups leave layout at rest -- display: none, not merely transparent -- so the pill
 // shrinks to the kebab alone and grows leftward on reveal (the auto margin absorbs the width).
 // `.mini-toolbar-button-group` sets pointer-events: all unconditionally for the non-anchored

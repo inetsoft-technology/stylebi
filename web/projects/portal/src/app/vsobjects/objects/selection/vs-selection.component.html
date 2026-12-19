@@ -178,6 +178,7 @@
   <div class="selection-list-search-container"
     [style.height.px]="model.titleFormat.height"
     [hidden]="!model.searchDisplayed">
+    <i class="selection-list-search-icon search-icon" aria-hidden="true"></i>
     <input #selectionListSearchInput
       type="text" role="searchbox"
       aria-label="_#(Search)"
@@ -185,6 +186,7 @@
       [safeFont]="model.titleFormat.font"
       [class.bd-selected-cell]="lastCellSelectedIndex == FocusRegions.SEARCH_BAR"
       (keydown)="preventPropagation($event)"
+      (keydown.escape)="onSearchEscape($event)"
       (keyup)="onSearchKeyUp()"
       [(ngModel)]="model.searchString"
       placeholder="_#(Search)">
