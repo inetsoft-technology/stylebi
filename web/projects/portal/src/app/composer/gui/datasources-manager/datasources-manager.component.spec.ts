@@ -417,6 +417,25 @@ describe("DatasourcesManagerComponent", () => {
             .toBe(t("Tests the selected data sources now and saves the result as their status."));
       });
 
+      // Feature #83800: the live test saves the status, so it needs the right to edit the source
+      it("should disable Test connection with the permission reason for a source the user cannot edit", async () => {
+         await create([source("Sales"), source("Locked", { editable: false })]);
+         click(rowOf("Locked"));
+         const test = button(".dsm-test");
+
+         expect(test.getAttribute("aria-disabled")).toBe("true");
+         expect(el.querySelector("#" + test.getAttribute("aria-describedby")).textContent)
+            .toContain(tj("You don't have permission to test this data source"));
+         test.click();
+         expect(statusRequests().length).toBe(0);
+
+         // one source that cannot be tested blocks the whole selection, the reason wins
+         click(rowOf("Sales"), { ctrlKey: true });
+         expect(button(".dsm-test").getAttribute("aria-disabled")).toBe("true");
+         button(".dsm-test").click();
+         expect(statusRequests().length).toBe(0);
+      });
+
       it("should send one parallel request per selected source with updateStatus true", async () => {
          await create();
          click(rowOf("Sales"));

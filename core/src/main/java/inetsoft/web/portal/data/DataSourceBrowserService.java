@@ -154,7 +154,16 @@ public class DataSourceBrowserService {
 
    public DataSourceInfo getDataSourceFolder(String path, Principal principal) throws Exception {
       final DataSourceRegistry registry = dataSourceRegistry;
-      return getDSFolderInfo(registry.getDataSourceFolder(path), null, principal);
+      DataSourceFolder folder = registry.getDataSourceFolder(path);
+
+      // Feature #83800, the folder's name and creator are not given to a user who may not read it
+      if(folder != null && !securityEngine.checkPermission(
+         principal, ResourceType.DATA_SOURCE_FOLDER, folder.getFullName(), ResourceAction.READ))
+      {
+         return null;
+      }
+
+      return getDSFolderInfo(folder, null, principal);
    }
 
    public List<DataSourceInfo> getSearchDataSources(String path, String query, Principal principal)
