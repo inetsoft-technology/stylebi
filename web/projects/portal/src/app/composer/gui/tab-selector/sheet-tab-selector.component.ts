@@ -157,6 +157,9 @@ export class SheetTabSelectorComponent {
          case "tableStyle":
             clazz = "tableStyle";
             break;
+         case "datasourceEditor":
+            clazz = "datasourceEditor";
+            break;
          default:
       }
 

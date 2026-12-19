@@ -15,7 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { EventEmitter, Injectable } from "@angular/core";
+import { EventEmitter, Injectable, Optional } from "@angular/core";
 import { RenameFolderRequest } from "../../../commands/rename-folder-request";
 import { PortalDataType } from "../../../data-navigation-tree/portal-data-type";
 import {
@@ -32,6 +32,7 @@ import { DatabaseDataModelBrowserModel } from "../../../model/datasources/databa
 import { CheckDependenciesEvent } from "../../../model/datasources/database/events/check-dependencies-event";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { ActivatedRoute, Router } from "@angular/router";
+import { DatasourceEditorHost, resolveEditorHost } from "../../datasource-editor-host";
 import { forkJoin, Observable, of } from "rxjs";
 import { InputNameDialog } from "../../../../../widget/dialog/input-name-dialog/input-name-dialog.component";
 import { FormValidators } from "../../../../../../../../shared/util/form-validators";
@@ -98,12 +99,15 @@ export class DataModelBrowserService {
    ];
 
    private _modelChanged = new EventEmitter<any>();
+   private readonly host: DatasourceEditorHost;
 
    constructor(private httpClient: HttpClient,
                protected modalService: NgbModal,
-               private route: ActivatedRoute,
-               private router: Router)
+               @Optional() private route: ActivatedRoute,
+               @Optional() router: Router,
+               @Optional() editorHost?: DatasourceEditorHost)
    {
+      this.host = resolveEditorHost(editorHost, route, router);
    }
 
    changed(): Observable<any> {
@@ -451,6 +455,8 @@ export class DataModelBrowserService {
 
          dialog.canCreateLogicalModel = !!dataModel?.listModel?.dbPartitionCount;
          dialog.vpmEnabled = !!datasourceBrowser?.newVpmEnabled;
+         // a tab has no use for a disabled option, the Portal keeps it with its hint
+         dialog.hideVpm = this.host.inTab && !dialog.vpmEnabled;
       });
    }
 
@@ -510,11 +516,11 @@ export class DataModelBrowserService {
             }
 
             if(isView) {
-               this.router.navigate([routePath, Tool.byteEncode(databaseName),
+               this.host.navigate([routePath, Tool.byteEncode(databaseName),
                   "physicalModel", Tool.byteEncode(con), params]);
             }
             else {
-               this.router.navigate([routePath, Tool.byteEncode(databaseName),
+               this.host.navigate([routePath, Tool.byteEncode(databaseName),
                   "physicalModel", Tool.byteEncode(physicalModel), "logicalModel",
                   Tool.byteEncode(con), params]);
             }
@@ -711,12 +717,12 @@ export class DataModelBrowserService {
             }
 
             if(type == PortalDataType.VPM) {
-               this.router.navigate([routePath, "vpm",
+               this.host.navigate([routePath, "vpm",
                      Tool.byteEncode(database) + "/" + Tool.byteEncode(result.name), routeParams],
                   { relativeTo: this.route });
             }
             else if(type == PortalDataType.PARTITION) {
-               this.router.navigate([routePath, Tool.byteEncode(database), "physicalModel",
+               this.host.navigate([routePath, Tool.byteEncode(database), "physicalModel",
                   Tool.byteEncode(result.name), routeParams ]);
             }
             else if(type == PortalDataType.LOGIC_MODEL) {
@@ -733,7 +739,7 @@ export class DataModelBrowserService {
    {
       let routeFun = (view) => {
          if(view) {
-            this.router.navigate([routePath, Tool.byteEncode(database),
+            this.host.navigate([routePath, Tool.byteEncode(database),
                "physicalModel", Tool.byteEncode(view), "logicalModel",
                Tool.byteEncode(name), routeParams]);
          }

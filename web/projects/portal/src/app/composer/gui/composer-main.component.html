@@ -252,6 +252,11 @@
                        [scriptFontSize]="scriptFontSize"
                        [viewChecked]="viewChecked">
                </script-edit-pane>
+               <datasource-editor-tab
+                       *ngIf="_tab.type === 'datasourceEditor'"
+                       [ngStyle]="{'display': isActive(_tab) ? '' : 'none'}"
+                       [asset]="asDatasourceEditor(_tab)">
+               </datasource-editor-tab>
                <style-pane #stylePaneComponent
                        *ngIf="_tab.type === 'tableStyle'"
                        [ngStyle]="{'display': isActive(_tab) ? '' : 'none'}"

@@ -19,9 +19,11 @@ import { HttpClient } from "@angular/common/http";
 import {
    ChangeDetectorRef,
    Component,
+   DestroyRef,
    EventEmitter,
    HostBinding,
    HostListener,
+   inject,
    Input,
    NgZone,
    OnChanges,
@@ -30,6 +32,8 @@ import {
    SimpleChanges,
    ViewChild
 } from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { DatasourceEditorService } from "../../services/datasource-editor.service";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { AssetEntry } from "../../../../../../shared/data/asset-entry";
 import { AssetType } from "../../../../../../shared/data/asset-type";
@@ -110,6 +114,8 @@ export class AssetTreePane implements OnChanges, OnInit {
    @Output() onNewScript: EventEmitter<void> = new EventEmitter<void>();
    @Output() onNewTableStyle: EventEmitter<void> = new EventEmitter<void>();
    @ViewChild(AssetTreeComponent) assetTree: AssetTreeComponent;
+   private readonly datasourceEditorService = inject(DatasourceEditorService);
+   private readonly destroyRef = inject(DestroyRef);
    selectedNodes: TreeNodeModel[] = [];
    tabularDataSourceTypes: TabularDataSourceTypeModel[];
 
@@ -136,6 +142,10 @@ export class AssetTreePane implements OnChanges, OnInit {
    }
 
    ngOnInit(): void {
+      // a data source editor tab saved something: reload the data sources without a manual refresh
+      this.datasourceEditorService.editorSaved.pipe(takeUntilDestroyed(this.destroyRef))
+         .subscribe(() => this.assetTree?.addDeleteDataSources(true));
+
       this.modelService.getModel("../api/composer/tabularDataSourceTypes")
          .subscribe((data: TabularDataSourceTypeModel[]) => {
             this.tabularDataSourceTypes = data;

@@ -23,6 +23,7 @@ import {
    ElementRef,
    EventEmitter,
    HostListener,
+   inject,
    Input,
    NgZone,
    OnDestroy,
@@ -167,6 +168,12 @@ import { StyleTreePane } from "./tablestyle/style-tree/style-tree-pane.component
 import { ScriptTreePane } from "./script/tree/script-tree-pane.component";
 import { ToolboxPane } from "./toolbox/toolbox-pane.component";
 import { AssetTreePane } from "./asset-pane/asset-tree-pane.component";
+import { DatasourceEditorAsset } from "../data/datasource-editor-asset";
+import {
+   describeDatasourceEditor, DatasourceEditorDescriptor, DatasourceEditorRequest
+} from "../data/datasource-editor-request";
+import { DatasourceEditorService } from "../services/datasource-editor.service";
+import { DatasourceEditorTabComponent } from "./datasource-editor/datasource-editor-tab.component";
 import { NgStyle, NgIf, NgFor, AsyncPipe } from "@angular/common";
 
 export enum SidebarTab {
@@ -268,7 +275,7 @@ interface TableStyleSaveResult {
             deps: [FontService, NgbModal, HttpClient]
         }
     ],
-    imports: [NgStyle, ComposerToolbarComponent, SplitPane, AssetTreePane, ToolboxPane, NgIf, ScriptTreePane, ComponentsPane, StyleTreePane, VSFormatsPane, WSCompositeTableSidebarPane, NgFor, WSPaneComponent, VSPane, ViewerAppComponent, ScriptEditPaneComponent, StylePaneComponent, ComposerEmptyEditor, SheetTabSelectorComponent, VSBindingPane, VsWizardComponent, NotificationsComponent, SaveViewsheetDialog, SaveTableStyleDialog, SaveWorksheetDialog, SaveScriptDialog, ScriptPropertyDialogComponent, EditCustomPatternsDialog, ViewsheetPropertyDialog, AsyncPipe]
+    imports: [NgStyle, ComposerToolbarComponent, SplitPane, AssetTreePane, ToolboxPane, NgIf, ScriptTreePane, ComponentsPane, StyleTreePane, VSFormatsPane, WSCompositeTableSidebarPane, NgFor, WSPaneComponent, VSPane, ViewerAppComponent, ScriptEditPaneComponent, StylePaneComponent, DatasourceEditorTabComponent, ComposerEmptyEditor, SheetTabSelectorComponent, VSBindingPane, VsWizardComponent, NotificationsComponent, SaveViewsheetDialog, SaveTableStyleDialog, SaveWorksheetDialog, SaveScriptDialog, ScriptPropertyDialogComponent, EditCustomPatternsDialog, ViewsheetPropertyDialog, AsyncPipe]
 })
 export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    @Input() initialSheet: string;
@@ -363,6 +370,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    importDialogOpen = false;
    tabContentEleToChild: ElementRef;
    openedTabs: ComposerTabModel[] = [];
+   private readonly datasourceEditorService = inject(DatasourceEditorService);
+   private newEditorCounter = 0;
    private _focusedTab: ComposerTabModel;
    private propertyDialogModal: NgbModalRef;
 
@@ -446,6 +455,16 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       }
 
       this.setKeydownListener();
+
+      this.subscriptions.add(this.datasourceEditorService.openRequests
+         .subscribe(request => this.openDatasourceEditor(request)));
+      this.subscriptions.add(this.datasourceEditorService.focusRequests
+         .subscribe(request => this.focusDatasourceEditor(request)));
+      this.subscriptions.add(this.datasourceEditorService.closeRequests
+         .subscribe(asset => {
+            this.closeLibTab(asset);
+            this.refreshDatasourceEditorLabels();
+         }));
 
       const bc = new BroadcastChannel("composer");
       bc.onmessage = (evt) => {
@@ -956,6 +975,11 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    }
 
    private onLibClosed(library: LibraryAsset) {
+      if(library.type === "datasourceEditor") {
+         this.closeDatasourceEditor(<DatasourceEditorAsset> library);
+         return;
+      }
+
       const message = "_#(js:common.saveUnsavedChanges)";
 
       if(!library.isModified) {
@@ -1205,6 +1229,84 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       }
    }
 
+   /**
+    * Open a data source editor as a workspace tab. The same key (data source path, or model
+    * kind and path) is one tab; opening it again focuses the tab.
+    */
+   public openDatasourceEditor(request: DatasourceEditorRequest): void {
+      const info = describeDatasourceEditor(request);
+      const existing = info.key != null ? this.findDatasourceEditorTab(info.key) : null;
+
+      if(existing) {
+         this.onFocusedLibraryAssetChanged(<LibraryAsset> existing.asset, true);
+         return;
+      }
+
+      // the Portal route guards decide whether the editor may open; a refusal opens no tab
+      this.datasourceEditorService.checkAccess(request).subscribe({
+         next: allowed => {
+            if(allowed) {
+               this.addDatasourceEditorTab(request, info);
+            }
+         },
+         error: () => {}
+      });
+   }
+
+   private addDatasourceEditorTab(request: DatasourceEditorRequest, info: DatasourceEditorDescriptor): void {
+      const existing = info.key != null ? this.findDatasourceEditorTab(info.key) : null;
+
+      if(existing) {
+         this.onFocusedLibraryAssetChanged(<LibraryAsset> existing.asset, true);
+         return;
+      }
+
+      const id = "datasource-editor:" + (info.key ?? "new:" + (++this.newEditorCounter));
+      const asset = new DatasourceEditorAsset(id, info.label, info.key, request, info.database);
+      this.openedTabs.push(new ComposerTabModel(asset.type, asset));
+      this.refreshDatasourceEditorLabels();
+      this.onFocusedLibraryAssetChanged(asset, true);
+   }
+
+   private focusDatasourceEditor(request: DatasourceEditorRequest): void {
+      const key = describeDatasourceEditor(request).key;
+      const existing = key != null ? this.findDatasourceEditorTab(key) : null;
+
+      if(existing) {
+         this.onFocusedLibraryAssetChanged(<LibraryAsset> existing.asset, true);
+      }
+   }
+
+   private findDatasourceEditorTab(key: string): ComposerTabModel {
+      return this.openedTabs.find(tab => tab.type === "datasourceEditor" &&
+         (<DatasourceEditorAsset> tab.asset).key === key);
+   }
+
+   private closeDatasourceEditor(asset: DatasourceEditorAsset): void {
+      const allowed = asset.host ? asset.host.canLeave() : Promise.resolve(true);
+
+      allowed.then(leave => {
+         if(leave) {
+            this.closeLibTab(asset);
+            this.refreshDatasourceEditorLabels();
+         }
+      });
+   }
+
+   /** Two open model tabs with the same name show "name (database)". */
+   private refreshDatasourceEditorLabels(): void {
+      const assets = this.openedTabs.filter(tab => tab.type === "datasourceEditor")
+         .map(tab => <DatasourceEditorAsset> tab.asset);
+
+      for(const asset of assets) {
+         const base = describeDatasourceEditor(asset.request).label;
+         const duplicate = !!asset.database && assets.some(other => other !== asset &&
+            other.database !== asset.database &&
+            describeDatasourceEditor(other.request).label === base);
+         asset.label = duplicate ? base + " (" + asset.database + ")" : base;
+      }
+   }
+
    private closeLibTab(library: LibraryAsset) {
       let tabIndex = this.openedTabs.findIndex(t => {
          if(this.isSheet(t.asset)) {
@@ -1272,7 +1374,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
             // select parent sheet of previewed vs
          }
          else if(this.focusedSheet && this.focusedSheet.localId === sheet.localId ||
-            (this.focusedTab && (this.focusedTab.type == "tableStyle" || this.focusedTab.type == "script"))) {
+            (this.focusedTab && (this.focusedTab.type == "tableStyle" || this.focusedTab.type == "script" ||
+             this.focusedTab.type == "datasourceEditor"))) {
             if(this.openedTabs.length > 0) {
                if(tabIndex >= this.openedTabs.length) {
                   focusedTabIndex = this.openedTabs.length - 1;
@@ -2732,6 +2835,11 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    }
 
    private onKeydown(event: KeyboardEvent) {
+      if(this.focusedTab?.type === "datasourceEditor") {
+         // the hosted editor handles its own keys
+         return;
+      }
+
       // ctrl-s
       if(event.keyCode === 83 && (event.ctrlKey || event.metaKey)) {
          // Only register key presses if sheet is active, key is not held down, modal is not open
@@ -2945,6 +3053,11 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
             event.returnValue = confirmMsg;
             return confirmMsg;
          }
+      }
+
+      if(this.openedTabs.some(tab => tab.type === "datasourceEditor" && tab.asset.isModified)) {
+         event.returnValue = confirmMsg;
+         return confirmMsg;
       }
 
       for(let sheet of this.sheets) {
@@ -3276,6 +3389,10 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
 
    asScript(tab: ComposerTabModel): ScriptModel {
       return tab.asset as ScriptModel;
+   }
+
+   asDatasourceEditor(tab: ComposerTabModel): DatasourceEditorAsset {
+      return tab.asset as DatasourceEditorAsset;
    }
 
    asTableStyle(tab: ComposerTabModel): TableStyleModel {

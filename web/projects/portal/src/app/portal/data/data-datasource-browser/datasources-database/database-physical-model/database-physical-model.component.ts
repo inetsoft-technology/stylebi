@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import {
-   Component, OnInit, OnDestroy, DoCheck, ViewChild, TemplateRef, HostListener
+   Component, OnInit, OnDestroy, DoCheck, ViewChild, TemplateRef, HostListener, Optional
 } from "@angular/core";
 import { CanComponentDeactivate } from "../../../../../../../../shared/util/guard/can-component-deactivate";
 import { EMPTY, Observable, of, Subject, Subscription } from "rxjs";
@@ -26,6 +26,7 @@ import { PhysicalTableAliasesDialog } from "../../../../dialog/physical-table-al
 import { DataModelNameChangeService } from "../../../services/data-model-name-change.service";
 import { HttpClient, HttpParams } from "@angular/common/http";
 import { ActivatedRoute, ParamMap, Router } from "@angular/router";
+import { DatasourceEditorHost, resolveEditorHost } from "../../datasource-editor-host";
 import { FolderChangeService } from "../../../services/folder-change.service";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { PhysicalModelDefinition } from "../../../model/datasources/database/physical-model/physical-model-definition";
@@ -104,6 +105,7 @@ export class DatabasePhysicalModelComponent implements OnInit, DoCheck, OnDestro
    originalName: string;
    editing: boolean = false;
    isModified: boolean = false;
+   private readonly host: DatasourceEditorHost;
    joinEditing = false;
    initialized: boolean = false;
    supportFullOuterJoin: boolean = false;
@@ -232,9 +234,11 @@ export class DatabasePhysicalModelComponent implements OnInit, DoCheck, OnDestro
                private httpClient: HttpClient,
                private modalService: NgbModal,
                private dropdownService: FixedDropdownService,
-               private route: ActivatedRoute,
-               private router: Router)
+               @Optional() route: ActivatedRoute,
+               @Optional() router: Router,
+               @Optional() editorHost?: DatasourceEditorHost)
    {
+      this.host = resolveEditorHost(editorHost, route, router);
       this.subscription = this.dataPhysicalModelService.modelChange
          .subscribe(() =>
          {
@@ -290,7 +294,7 @@ export class DatabasePhysicalModelComponent implements OnInit, DoCheck, OnDestro
          .subscribe(() => this.dataPhysicalModelService.emitModelChange());
 
       // subscribe to route parameters and update current database model
-      this.routeParamSubscription = this.route.paramMap
+      this.routeParamSubscription = this.host.paramMap
          .subscribe((params: ParamMap) => {
             this.databaseName = Tool.byteDecode(params.get("databasePath"));
             this.originalName = Tool.byteDecode(params.get("physicalName"));
@@ -332,7 +336,7 @@ export class DatabasePhysicalModelComponent implements OnInit, DoCheck, OnDestro
                   }
                   else {
                      // model was deleted, go to datasources
-                     this.router.navigate(["/portal/tab/data/datasources"],
+                     this.host.navigate(["/portal/tab/data/datasources"],
                         {queryParams: {path: "/", scope: AssetEntryHelper.QUERY_SCOPE}});
                   }
                }
@@ -959,6 +963,7 @@ export class DatabasePhysicalModelComponent implements OnInit, DoCheck, OnDestro
                data => {
                   this.isModified = false;
                   this.originalName = this.physicalModel.name;
+                  this.host.saved();
 
                   if(!this.editing) {
                      this.folderChangeService.emitFolderChange(new FolderChangeModel(true));
@@ -1321,7 +1326,7 @@ export class DatabasePhysicalModelComponent implements OnInit, DoCheck, OnDestro
          queryParams.folderName = this.physicalModel.folder;
       }
 
-      this.router.navigate(["/portal/tab/data/datasources/databaseModels"], { queryParams });
+      this.host.navigate(["/portal/tab/data/datasources/databaseModels"], { queryParams });
    }
 
    /**

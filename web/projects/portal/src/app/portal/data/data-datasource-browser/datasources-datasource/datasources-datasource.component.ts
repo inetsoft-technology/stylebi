@@ -17,8 +17,9 @@
  */
 import { HttpClient, HttpParams } from "@angular/common/http";
 import { NgClass } from "@angular/common";
-import { ChangeDetectorRef, Component, HostListener, NgZone, OnDestroy, OnInit, ViewChild } from "@angular/core";
+import { ChangeDetectorRef, Component, HostListener, NgZone, OnDestroy, OnInit, Optional, ViewChild } from "@angular/core";
 import { ActivatedRoute, ParamMap, Router } from "@angular/router";
+import { DatasourceEditorHost, resolveEditorHost } from "../datasource-editor-host";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { Observable, of as observableOf, Subscription } from "rxjs";
 import { FormValidators } from "../../../../../../../shared/util/form-validators";
@@ -78,6 +79,7 @@ export class DatasourcesDatasourceComponent implements OnInit, OnDestroy{
    additionalList: AdditionalInfo[] = [];
    selectedAdditionalIndex: number[] = [];
    private routeParamSubscription: Subscription;
+   private readonly host: DatasourceEditorHost;
    enterprise: boolean;
    private attemptingConnectionStatus: string = "_#(js:data.datasources.attemptingToConnectToDataSource)";
    private failedConnectionStatus: string = "_#(js:data.datasources.problemRetrievingDataSourceStatus)";
@@ -87,20 +89,22 @@ export class DatasourcesDatasourceComponent implements OnInit, OnDestroy{
 
    constructor(private httpClient: HttpClient,
                private modalService: NgbModal,
-               private route: ActivatedRoute,
-               private router: Router,
+               @Optional() route: ActivatedRoute,
+               @Optional() router: Router,
+               @Optional() editorHost: DatasourceEditorHost,
                private zone: NgZone,
                private changeRef: ChangeDetectorRef,
                private appInfoService: AppInfoService,
                private datasourceBrowserService: DatasourceBrowserService,
                private gettingStartedService: GettingStartedService)
    {
+      this.host = resolveEditorHost(editorHost, route, router);
    }
 
    ngOnInit(): void {
       this.appInfoService.isEnterprise().subscribe(info => this.enterprise = info);
       // subscribe to route parameters and update current database model
-      this.routeParamSubscription = this.route.paramMap
+      this.routeParamSubscription = this.host.paramMap
          .subscribe((routeParams: ParamMap) => {
             this.datasourcePath = Tool.byteDecode(routeParams.get("datasourcePath"));
             this.parentPath = routeParams.get("parentPath");
@@ -337,8 +341,13 @@ export class DatasourcesDatasourceComponent implements OnInit, OnDestroy{
          );
    }
 
+   /** True while there are unsaved changes (the modified marker of a hosting tab). */
+   get isModified(): boolean {
+      return JSON.stringify(this.datasource) != JSON.stringify(this.originalDatasource);
+   }
+
    canDeactivate(): Observable<boolean> | Promise<boolean> | boolean {
-      if(JSON.stringify(this.datasource) == JSON.stringify(this.originalDatasource)) {
+      if(!this.isModified) {
          return true;
       }
 
@@ -580,6 +589,7 @@ export class DatasourcesDatasourceComponent implements OnInit, OnDestroy{
          .subscribe(
             () => {
                this.originalDatasource = Tool.clone(this.datasource);
+               this.host.saved();
 
                if(!this.editing && this.gettingStartedService.isConnectTo()) {
                   this.gettingStartedService.setDataSourcePath(this.datasourcePath, this.datasourceType);
@@ -626,7 +636,7 @@ export class DatasourcesDatasourceComponent implements OnInit, OnDestroy{
          }
       };
 
-      this.router.navigate(["/portal/tab/data/datasources"], extras);
+      this.host.navigate(["/portal/tab/data/datasources"], extras);
    }
 
     updateDatasourceValid($event: boolean) {
