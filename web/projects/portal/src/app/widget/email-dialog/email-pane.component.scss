@@ -29,8 +29,12 @@
     padding-right: 0;
   }
 
+  // The "..." address buttons sit on the boxes, not on the labels above them. The field column is
+  // itself the .form-floating here, so the global label-lane drop for a neighbouring column does
+  // not reach it (20.8px = 16.8px label line + 4px gap, see _bootstrap-override.scss).
   .shell-form-row--field > .col-auto {
     padding-right: 0;
+    margin-top: 20.8px;
   }
 
   // Message editor frame: same corner radius as the inputs.

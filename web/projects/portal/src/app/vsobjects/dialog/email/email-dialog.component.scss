@@ -28,4 +28,9 @@
     font-size: 1rem;
     font-weight: 600;
   }
+
+  // The message box is a few lines tall here (the global 40vh would push Content off the screen).
+  .ck-editor__editable {
+    min-height: 10rem;
+  }
 }
