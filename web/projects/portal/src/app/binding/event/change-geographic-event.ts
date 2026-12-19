@@ -35,4 +35,15 @@ export class ChangeGeographicEvent implements ViewsheetEvent {
    }
 
    binding: any;
+
+   /**
+    * The event that undoes a Set Geographic. Set is applied on the server before the Edit
+    * Geographic dialog opens, so cancelling that dialog has to clear the field again. The server
+    * requires the chart's current source table (a different one asks to confirm a source change).
+    */
+   static clear(name: string, refName: string, isDim: boolean,
+                binding: ChartBindingModel, table: string): ChangeGeographicEvent
+   {
+      return new ChangeGeographicEvent(name, refName, isDim, "clear", binding, table, false);
+   }
 }

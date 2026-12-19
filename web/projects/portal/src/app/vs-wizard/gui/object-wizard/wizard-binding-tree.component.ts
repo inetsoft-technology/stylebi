@@ -49,6 +49,8 @@ import { EditGeographicDialog } from "../../../binding/widget/binding-tree/edit-
 import { ComponentTool } from "../../../common/util/component-tool";
 import { ChartGeoRef } from "../../../binding/data/chart/chart-geo-ref";
 import { ChangeChartRefEvent } from "../../../binding/event/change-chart-ref-event";
+import { ChangeGeographicEvent } from "../../../binding/event/change-geographic-event";
+import { ChartBindingModel } from "../../../binding/data/chart/chart-binding-model";
 import { RefreshWizardTreeTriggerCommand } from "../../model/command/refresh-wizard-tree-trigger-command";
 import { MessageCommand } from "../../../common/viewsheet-client/message-command";
 import { SetGrayedOutFieldsCommand } from "../../../binding/command/set-grayed-out-fields-command";
@@ -455,7 +457,7 @@ export class WizardBindingTree extends CommandProcessor implements OnInit, OnDes
                ref.option = 0;
                const event = new ChangeChartRefEvent(name, null, command.bindingModel);
                this.viewsheetClient.sendEvent("/events/vs/chart/changeChartRef", event);
-            });
+            }, undefined, () => this.clearGeographic(command.bindingModel, refName, false));
 
          let geoProvider: GeoProvider = new VSGeoProvider(
             command.bindingModel, this.params,
@@ -480,11 +482,21 @@ export class WizardBindingTree extends CommandProcessor implements OnInit, OnDes
                this.viewsheetClient.sendEvent("/events/vs/chart/changeChartRef", event);
             }, {
                backdrop: "static"
-            });
+            }, () => this.clearGeographic(command.bindingModel,
+                                          command.chartGeoRefModel.name || refName, true));
 
          dialog.refName = refName;
          dialog.provider = geoProvider;
       }
+   }
+
+   // Set Geographic is applied on the server before the dialog opens, so cancelling the dialog
+   // (Cancel, the X, Escape) clears the field again instead of leaving an unmapped geo field.
+   private clearGeographic(bindingModel: ChartBindingModel, refName: string, isDim: boolean): void {
+      this.viewsheetClient.sendEvent("/events/vs/chart/changeGeographic",
+         ChangeGeographicEvent.clear(this.treeInfo.tempAssemblyName, refName, isDim, bindingModel,
+            // the model the server sends with the open command carries no source
+            this.treeInfo.tempBinding?.source?.source ?? bindingModel?.source?.source));
    }
 
    /**

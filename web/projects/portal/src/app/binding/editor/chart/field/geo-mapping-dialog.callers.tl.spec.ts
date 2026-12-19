@@ -141,8 +141,11 @@ describe("GeoMappingDialog Cancel through VS Edit Geographic (Bug #78707)", () =
       const bindingModel = { mapType: "World", geoCols: [geo] };
       const wizard = {
          dialogService: TestBed.inject(NgbModal), modelService, params: pane.params,
-         treeInfo: { tempAssemblyName: "Chart1", tempBinding: bindingModel },
-         viewsheetClient: pane.clientService
+         // like the server, the model of the open command has no source; the wizard's own model has
+         treeInfo: { tempAssemblyName: "Chart1",
+                     tempBinding: { ...bindingModel, source: { source: "Query1" } } },
+         viewsheetClient: pane.clientService,
+         clearGeographic: (WizardBindingTree.prototype as any).clearGeographic
       };
       (WizardBindingTree.prototype as any).processOpenEditGeographicCommand.call(wizard,
          { bindingModel, chartGeoRefModel: geo, measureName: null });
@@ -169,7 +172,9 @@ describe("GeoMappingDialog Cancel through VS Edit Geographic (Bug #78707)", () =
       });
       pane = {
          assemblyName: "Chart1", params: new HttpParams().set("vsId", "vs1"),
+         bindingModel: { source: { source: "Query1" } },
          modalService: TestBed.inject(NgbModal), modelService,
+         clearGeographic: (VSBindingPane.prototype as any).clearGeographic,
          clientService: {
             // copy at send time, the dialogs keep the live ref
             sendEvent: vi.fn((url: string, event: any) =>
@@ -193,6 +198,49 @@ describe("GeoMappingDialog Cancel through VS Edit Geographic (Bug #78707)", () =
       await press("OK");
 
       expect(sentMappings()).toEqual([["/events/vs/chart/changeChartRef", {}]]);
+   });
+
+   // Set Geographic is applied on the server before the dialog opens, so every way of closing it
+   // without OK has to clear the field again (an unmapped geo field was left behind).
+   const clears = () => sent.filter(([url, e]) => url === "/events/vs/chart/changeGeographic" &&
+      e.type === "clear").map(([, e]) => [e.name, e.refName, e.isDim, e.table]);
+
+   it("Set Geographic then Cancel clears the field again (VS binding pane)", async () => {
+      await openEditGeographic();
+      await press("Cancel");
+
+      expect(clears()).toEqual([["Chart1", "City", true, "Query1"]]);
+   });
+
+   it("Set Geographic then Escape clears the field again (VS binding pane)", async () => {
+      await openEditGeographic();
+      TestBed.inject(NgbModal).dismissAll();
+      await settle();
+
+      expect(clears()).toEqual([["Chart1", "City", true, "Query1"]]);
+   });
+
+   it("Set Geographic then Cancel clears the field again (wizard binding tree)", async () => {
+      await openWizardEditGeographic();
+      await press("Cancel");
+
+      expect(clears()).toEqual([["Chart1", "City", true, "Query1"]]);
+   });
+
+   it("Set Geographic then OK keeps the field and sends no clear", async () => {
+      await openEditGeographic();
+      await press("OK");
+
+      expect(clears()).toEqual([]);
+      expect(sent.map(([url]) => url)).toEqual(["/events/vs/chart/changeChartRef"]);
+   });
+
+   it("the binding tree Edit Geographic then Cancel leaves the field alone", async () => {
+      await openTreeEditGeographic();
+      await press("Cancel");
+
+      expect(clears()).toEqual([]);
+      expect(sent).toEqual([]);
    });
 
    it("a cancelled Remove keeps the mapping an earlier OK added", async () => {
