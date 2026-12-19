@@ -29,8 +29,30 @@
     padding-right: 0;
   }
 
+  // The "..." address buttons sit on the boxes, not on the labels above them. The field column is
+  // itself the .form-floating here, so the global label-lane drop for a neighbouring column does
+  // not reach it (about the 20.8px label lane, see _bootstrap-override.scss). The row
+  // starts its items at the top: the default centring would slide a button down when the To
+  // field's error line makes its column taller.
+  .shell-form-row--field {
+    align-items: flex-start;
+  }
+
   .shell-form-row--field > .col-auto {
     padding-right: 0;
+    margin-top: 20px;
+
+    // Same edge as the boxes beside it (the stock default-button edge is much lighter), and a
+    // dot row large enough to read.
+    .btn.btn-default {
+      --inet-field-button-edge: var(--inet-control-edge-color);
+      color: var(--inet-text-color);
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      line-height: 1;
+      padding-bottom: 7px; // the dots sit on the baseline; lift them to the middle of the box
+    }
   }
 
   // Message editor frame: same corner radius as the inputs.

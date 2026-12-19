@@ -144,6 +144,9 @@ import { CKEditorModule } from "@ckeditor/ckeditor5-angular";
 })
 export class CkeditorWrapperComponent implements OnInit, AfterViewInit, ControlValueAccessor {
    @Input() advanced = false;
+   // Modern look email message: bold, italic, underline, lists, link and text colour only.
+   // Ignored when advanced is set.
+   @Input() minimal = false;
    @Input() fonts: string[];
    @Input() language: string;
    @Output() ready = new EventEmitter<ClassicEditor>();
@@ -227,6 +230,25 @@ export class CkeditorWrapperComponent implements OnInit, AfterViewInit, ControlV
                      }
                   }
                }
+            }
+         };
+      }
+      else if(this.minimal) {
+         this.config = {
+            toolbar: {
+               items: [
+                  "bold", "italic", "underline", "|",
+                  "bulletedList", "numberedList", "|",
+                  "link", "fontColor"
+               ],
+               shouldNotGroupWhenFull: false
+            },
+            plugins: [
+               Autosave, Bold, Essentials, FontColor, Italic, Link, List, Paragraph, Underline
+            ],
+            link: {
+               addTargetToExternalLinks: true,
+               defaultProtocol: "https://"
             }
          };
       }

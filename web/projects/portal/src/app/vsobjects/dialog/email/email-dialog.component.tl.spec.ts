@@ -347,7 +347,7 @@ describe("EmailDialog - #84150 modern OK reasons", () => {
       expect(comp.vizShell).toBe(false);
    });
 
-   it("A10/A14: a missing To address disables OK with the To reason, on both tabs", async () => {
+   it("A10/A14: a missing To address disables OK with the To reason, in the one form", async () => {
       const { comp, fixture } = await renderComponent({
          modelOverrides: { emailPaneModel: { ...makeModel().emailPaneModel, toAddress: "" } },
       });
@@ -355,15 +355,25 @@ describe("EmailDialog - #84150 modern OK reasons", () => {
 
       expect(okButton(fixture).disabled).toBe(true);
       expect(reasonOf(fixture).textContent.trim())
-         .toBe("_#(js:Enter a valid To address on the Email tab.)");
-      expect(comp.okReason).toBe("_#(js:Enter a valid To address on the Email tab.)");
+         .toBe("_#(js:Enter a valid To address.)");
+      expect(comp.okReason).toBe("_#(js:Enter a valid To address.)");
 
-      // Content tab: the footer is outside the tabs
-      (fixture.nativeElement.querySelectorAll("a[ngbNavLink]")[1] as HTMLElement).click();
-      fixture.detectChanges();
+      // The Content section is on the same page, no tab to switch to
       expect(fixture.nativeElement.querySelector("file-format-pane")).not.toBeNull();
-      expect(reasonOf(fixture).textContent.trim())
-         .toBe("_#(js:Enter a valid To address on the Email tab.)");
+   });
+
+   it("#84067: one scrolling form, no tabs, Content section below the email fields", async () => {
+      const { fixture } = await renderComponent();
+      fixture.detectChanges();
+      const el = fixture.nativeElement as HTMLElement;
+
+      expect(el.querySelectorAll("a[ngbNavLink]").length).toBe(0);
+      const heading = el.querySelector("#email-dialog-content-title") as HTMLElement;
+      expect(heading.textContent.trim()).toBe("_#(Content)");
+      expect(el.querySelector("section[aria-labelledby=email-dialog-content-title] file-format-pane"))
+         .not.toBeNull();
+      const pane = el.querySelector("email-pane") as HTMLElement;
+      expect(pane.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
    });
 
    it("A10: Current View off and nothing ticked disables OK with the nothing-selected reason", async () => {
@@ -382,7 +392,7 @@ describe("EmailDialog - #84150 modern OK reasons", () => {
             emailPaneModel: { ...makeModel().emailPaneModel, toAddress: "" } },
       });
       comp.form.addControl("csvConfig", new UntypedFormControl("x", () => ({ bad: true })));
-      expect(comp.okReason).toBe("_#(js:Enter a valid To address on the Email tab.)");
+      expect(comp.okReason).toBe("_#(js:Enter a valid To address.)");
 
       comp.form.get("emailForm.toAddress").setValue("a@b.com");
       expect(comp.okReason).toBe("_#(js:Fix the highlighted CSV options.)");
@@ -410,7 +420,6 @@ describe("EmailDialog - #84150 modern OK reasons", () => {
          modelOverrides: { fileFormatPaneModel: { allBookmarks: ["b1", "b2"],
             allBookmarkLabels: ["b1", "b2"] } },
       });
-      (fixture.nativeElement.querySelectorAll("a[ngbNavLink]")[1] as HTMLElement).click();
       fixture.detectChanges();
       const row = fixture.nativeElement.querySelectorAll("[role=option]")[1] as HTMLElement;
       row.focus();

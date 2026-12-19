@@ -101,6 +101,16 @@ export class EmailPane implements OnInit, OnDestroy {
          && (!control.errors?.["required"] || this.showToRequired);
    }
 
+   /**
+    * The red border of the CC, BCC and From fields. Modern look: only once the field is touched
+    * or edited, like To. Classic shows it at once, as before.
+    */
+   showInvalid(name: string): boolean {
+      const control = this.form?.controls[name];
+      return !!control && !control.valid
+         && (!this.vizShell || control.touched || control.dirty);
+   }
+
    ngOnInit(): void {
       this.initForm();
    }

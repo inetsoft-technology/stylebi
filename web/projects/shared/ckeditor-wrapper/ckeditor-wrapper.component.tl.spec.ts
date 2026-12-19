@@ -122,6 +122,26 @@ describe("CkeditorWrapperComponent — ngAfterViewInit config [Group 2, Risk 2]"
       expect(items).not.toContain("insertImage");
    });
 
+   it("should use the reduced email toolbar when minimal is true", async () => {
+      const { fixture, container } = await renderWrapper({ minimal: true });
+
+      await waitFor(() => expect(container.querySelector("ckeditor")).toBeTruthy());
+
+      const items = (fixture.componentInstance.config.toolbar as { items: string[] }).items;
+      expect(items.filter(i => i !== "|")).toEqual(
+         ["bold", "italic", "underline", "bulletedList", "numberedList", "link", "fontColor"]);
+      expect(items).not.toContain("textPartLanguage");
+   });
+
+   it("should ignore minimal when advanced is true", async () => {
+      const { fixture, container } = await renderWrapper({ advanced: true, minimal: true });
+
+      await waitFor(() => expect(container.querySelector("ckeditor")).toBeTruthy());
+
+      const items = (fixture.componentInstance.config.toolbar as { items: string[] }).items;
+      expect(items).toContain("insertImage");
+   });
+
    it("should include link and insertImage in advanced toolbar", async () => {
       const { fixture, container } = await renderWrapper({ advanced: true });
 
