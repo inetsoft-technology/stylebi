@@ -446,7 +446,8 @@
 }
 
 .dsm-expander-icon {
-  font-size: 12px;
+  font-size: 16px;
+  color: var(--inet-icon-color);
 }
 
 .dsm-name-icon {
@@ -456,11 +457,69 @@
   margin-right: 8px;
 }
 
+// a child row (model): its icon starts under the parent's name, 52px from the cell content
+.dsm-cell--child {
+  padding-left: 56px;
+}
+
+// the name has priority over the count: the count wraps to a second line that is clipped when
+// it does not fit whole after the complete name
+.dsm-name-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--inet-row-height-md);
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  column-gap: 8px;
+  overflow: hidden;
+}
+
 .dsm-name-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  line-height: var(--inet-row-height-md);
   font-weight: 500;
   overflow: hidden;
+  white-space: nowrap;
   text-overflow: ellipsis;
   color: var(--inet-text-color);
+}
+
+.dsm-count {
+  flex: 0 0 auto;
+  line-height: var(--inet-row-height-md);
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+  color: var(--inet-text-color);
+}
+
+.dsm-child-icon {
+  flex: 0 0 16px;
+  font-size: 16px;
+  margin-right: 8px;
+  color: var(--inet-text-color);
+}
+
+.dsm-child-text {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--inet-text-color);
+}
+
+.dsm-retry {
+  margin-left: 8px;
+  font-size: 13px;
+  color: var(--inet-text-color);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 1px solid var(--inet-focus-ring-color);
+  }
 }
 
 .dsm-checkbox-hit {
@@ -766,7 +825,7 @@
   z-index: 40;
   min-width: 160px;
   margin: 0;
-  padding: 4px 0;
+  padding: 8px 0;
   list-style: none;
   background: var(--inet-shell-surface-default);
   border: 1px solid var(--inet-default-border-color);
@@ -778,14 +837,112 @@
 .dsm-menu-item {
   display: block;
   width: 100%;
-  padding: 6px 12px;
+  height: 26px;
+  padding: 4px 16px;
   border: 0;
   background: transparent;
   color: var(--inet-text-color);
   text-align: left;
-  font-size: 13px;
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
 
   &:hover:not([aria-disabled="true"]) {
     background: var(--inet-list-hover-bg-color);
   }
+}
+
+// ---- data models in the panel ----
+
+.dsm-panel-name--clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.dsm-models-label {
+  margin: 16px 0 6px;
+}
+
+.dsm-models-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.dsm-models-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: calc(var(--inet-row-height-md) - 4px);
+}
+
+.dsm-models-icon {
+  flex: 0 0 16px;
+  font-size: 16px;
+  color: var(--inet-icon-color);
+}
+
+.dsm-models-link {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--inet-text-color);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+
+  &:focus-visible {
+    outline: 1px solid var(--inet-focus-ring-color);
+  }
+}
+
+.dsm-models-kind {
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--inet-text-muted-color);
+}
+
+.dsm-models-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dsm-models-line {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--inet-text-color);
+}
+
+.dsm-models-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dsm-models-note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--inet-text-muted-color);
+}
+
+.dsm-panel-new-model {
+  margin-top: 8px;
+}
+
+.dsm-description {
+  max-height: 120px;
+  overflow-y: auto;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--inet-text-color);
 }

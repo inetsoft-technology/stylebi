@@ -33,6 +33,7 @@ import { vi } from "vitest";
 import { DataSourceBrowserModel } from "../../../portal/data/data-datasource-browser/data-source-browser-model";
 import { DataSourceInfo } from "../../../portal/data/model/data-source-info";
 import { DatasourceEditorService } from "../../services/datasource-editor.service";
+import { DataModelEntry } from "../../services/datasource-models.service";
 import { DatasourcesManagerService } from "../../services/datasources-manager.service";
 import { DatasourcesManagerComponent } from "./datasources-manager.component";
 
@@ -45,7 +46,7 @@ function source(name: string, overrides: Partial<DataSourceInfo> = {}): DataSour
    return {
       name, path: name, type: { name: "DATABASE", label: "Database" }, createdBy: "admin",
       createdDate: 100, createdDateLabel: "2026-12-09 16:02:37", dateFormat: "", editable: true,
-      deletable: true, queryCreatable: true, ...overrides
+      deletable: true, queryCreatable: true, viewCount: 0, modelCount: 0, vpmCount: 0, ...overrides
    };
 }
 
@@ -348,7 +349,8 @@ describe("DatasourcesManagerComponent", () => {
          key(rows()[1], "F10", { shiftKey: true });
          expect(el.querySelector(".dsm-menu")).not.toBeNull();
          expect(Array.from(el.querySelectorAll(".dsm-menu [role=menuitem]")).map(i => i.getAttribute("data-item")))
-            .toEqual(["details", "edit", "move", "refreshMetadata", "delete", "newQuery"]);
+            .toEqual(["details", "edit", "move", "refreshMetadata", "delete", "newQuery", "newDataModel",
+                      "modelBrowser"]);
       });
 
       it("should close an open menu with Esc before anything else", async () => {
@@ -537,7 +539,7 @@ describe("DatasourcesManagerComponent", () => {
          const disabled = items.filter(i => i.getAttribute("aria-disabled") === "true")
             .map(i => i.getAttribute("data-item"));
          expect(disabled).toEqual(expect.arrayContaining(["edit", "move", "delete"]));
-         expect(items.length).toBe(6);
+         expect(items.length).toBe(8);
       });
 
       it("should disable the bulk Move and Delete with a reason when an item is not deletable", async () => {
@@ -784,6 +786,563 @@ describe("DatasourcesManagerComponent", () => {
 
          key(button(".dsm-new-source"), "Escape");
          expect(wrap.classList).toContain("dsm-tip-dismissed");
+      });
+   });
+
+   describe("data models and VPMs", () => {
+      const asset = (type: string, name: string, extra: any = {}) => ({
+         type, name, databaseName: "Orders", editable: true, deletable: true, createdBy: "admin",
+         createdDateLabel: "2026-12-10 09:00:00", description: "", ...extra
+      });
+      const ITEMS = [
+         asset("logical_model", "Order Model", { physicalModel: "Order View", description: "Orders by customer" }),
+         asset("physical_model", "Order View", { folderName: "Sales" }),
+         asset("folder", "Sales"),
+         asset("logical_model", "Archive Model", { physicalModel: "Order View" }),
+         asset("physical_model", "Extended View", { parentView: "Order View" })
+      ];
+      const VPMS = [asset("vpm", "Region Filter")];
+      const ORDERS = source("Orders", { viewCount: 1, modelCount: 2, vpmCount: 1 });
+
+      function browseRequest(): TestRequest {
+         return http.expectOne(r => r.url.endsWith("api/data/database/dataModel/browse"));
+      }
+
+      function flushModels(items: any[] = ITEMS, vpms: any[] = VPMS): void {
+         browseRequest().flush({ dbEditable: true, dbDeletable: true,
+            listModel: { editable: true, deletable: true, items } });
+         // a request that an earlier failure cancelled stays in the open list
+         http.match(r => r.url.includes("api/data/vpm/browse/")).filter(r => !r.cancelled)
+            .forEach(r => r.flush({ editable: true, deletable: true, items: vpms }));
+         fixture.detectChanges();
+      }
+
+      function chevron(name: string): HTMLElement {
+         return rowOf(name).querySelector<HTMLElement>(".dsm-expander");
+      }
+
+      function childRows(): HTMLElement[] {
+         return rows().filter(r => r.getAttribute("aria-level") === "2");
+      }
+
+      async function expandOrders(): Promise<void> {
+         await create([ORDERS, source("Plain")]);
+         click(chevron("Orders"));
+         flushModels();
+      }
+
+      it("should show the count text and the long form in the label", async () => {
+         await create([ORDERS]);
+         const fill = (form: string, n: number) => form.replace("{0}", String(n));
+
+         expect(rowOf("Orders").querySelector(".dsm-count").textContent.trim()).toBe([
+            fill(tj("{0} view"), 1), fill(tj("{0} models"), 2), fill(tj("{0} VPM"), 1)].join(", "));
+         const long = "Orders: " + [fill(tj("{0} physical view"), 1), fill(tj("{0} logical models"), 2),
+            fill(tj("{0} VPM"), 1)].join(", ");
+         expect(rowOf("Orders").getAttribute("aria-label")).toBe(long);
+         expect(rowOf("Orders").querySelector(".dsm-cell--name").getAttribute("title")).toBe(long);
+      });
+
+      it("should send the modelCounts flag with the list and the search request", async () => {
+         fixture = TestBed.createComponent(DatasourcesManagerComponent);
+         component = fixture.componentInstance;
+         el = fixture.nativeElement;
+         fixture.detectChanges();
+         const request = browserRequest();
+         expect(request.request.params.get("modelCounts")).toBe("true");
+         request.flush(model([ORDERS]));
+         flushStatuses();
+         fixture.detectChanges();
+
+         component.onSearchInput("ord");
+         vi.useFakeTimers();
+         component.onSearchKey(new KeyboardEvent("keydown", { key: "Enter" }));
+         const search = http.expectOne(r => r.url.endsWith("api/data/search/dataSources"));
+         expect(search.request.params.get("modelCounts")).toBe("true");
+         search.flush({ dataSourceInfos: [ORDERS] });
+         flushStatuses();
+         fixture.detectChanges();
+
+         // search results show the chevron and the count too
+         expect(chevron("Orders").querySelector(".dsm-expander-icon")).not.toBeNull();
+         expect(rowOf("Orders").querySelector(".dsm-count")).not.toBeNull();
+      });
+
+      it("should use the singular for 1 and the plural for every other count", async () => {
+         await create([source("A", { viewCount: 1, modelCount: 0, vpmCount: 0 }),
+                       source("B", { viewCount: 0, modelCount: 2, vpmCount: 0 }),
+                       source("C", { viewCount: 0, modelCount: 0, vpmCount: 1 }),
+                       source("D", { viewCount: 12, modelCount: 120, vpmCount: 15 })]);
+         const text = (name: string) => rowOf(name).querySelector(".dsm-count").textContent.trim();
+
+         expect(text("A")).toBe("_#(js:{0} view)".replace("{0}", "1"));
+         expect(text("B")).toBe("_#(js:{0} models)".replace("{0}", "2"));
+         expect(text("C")).toBe("_#(js:{0} VPM)".replace("{0}", "1"));
+         expect(text("D")).toBe(["_#(js:{0} views)".replace("{0}", "12"),
+            "_#(js:{0} models)".replace("{0}", "120"), "_#(js:{0} VPMs)".replace("{0}", "15")].join(", "));
+      });
+
+      it("should show no chevron and no count for 0 models, folders and other source types", async () => {
+         await create([source("Empty"), folder("Examples"),
+            source("Cube", { type: { name: "XMLA_SOURCE", label: "XMLA" } })]);
+
+         for(const name of ["Empty", "Examples", "Cube"]) {
+            expect(rowOf(name).querySelector(".dsm-expander-icon")).toBeNull();
+            expect(rowOf(name).querySelector(".dsm-count")).toBeNull();
+            expect(rowOf(name).hasAttribute("aria-expanded")).toBe(false);
+         }
+
+         // a 0-count database makes no models request when its panel shows it
+         click(rowOf("Empty"));
+         fixture.detectChanges();
+         http.expectNone(r => r.url.endsWith("api/data/database/dataModel/browse"));
+         expect(el.querySelector(".dsm-models-empty")).not.toBeNull();
+      });
+
+      it("should show the chevron without a count text when the count is unknown", async () => {
+         await create([source("Orders", { viewCount: null, modelCount: null, vpmCount: null })]);
+
+         expect(chevron("Orders").querySelector(".dsm-expander-icon")).not.toBeNull();
+         expect(rowOf("Orders").querySelector(".dsm-count")).toBeNull();
+      });
+
+      it("should list the models in order, flat, without folders and extended views", async () => {
+         await expandOrders();
+
+         expect(rowOf("Orders").getAttribute("aria-expanded")).toBe("true");
+         expect(childRows().map(r => r.querySelector(".dsm-name-text").textContent.trim()))
+            .toEqual(["Order View", "Archive Model", "Order Model", "Region Filter"]);
+         expect(childRows().map(r => r.getAttribute("aria-label"))).toEqual([
+            "Order View, _#(js:Physical View), Orders", "Archive Model, _#(js:Logical Model), Orders",
+            "Order Model, _#(js:Logical Model), Orders", "Region Filter, _#(js:VPM), Orders"]);
+         expect(childRows()[0].getAttribute("aria-posinset")).toBe("1");
+         expect(childRows()[0].getAttribute("aria-setsize")).toBe("4");
+         expect(childRows()[0].querySelector(".partition-icon")).not.toBeNull();
+         expect(childRows()[3].querySelector(".vpm-icon")).not.toBeNull();
+         // a model in a data model folder names it in its tooltip
+         expect(childRows()[0].querySelector(".dsm-cell--name").getAttribute("title"))
+            .toBe("Order View, _#(js:Physical View), _#(js:folder) Sales");
+         expect(childRows()[1].querySelector(".dsm-cell--name").getAttribute("title"))
+            .toBe("Archive Model, _#(js:Logical Model)");
+      });
+
+      it("should request the flat list and the VPMs only when VPMs are offered", async () => {
+         await create([ORDERS], 1189, { newVpmEnabled: false });
+         click(chevron("Orders"));
+
+         const browse = browseRequest();
+         expect(browse.request.params.get("flat")).toBe("true");
+         expect(browse.request.params.get("database")).toBe("Orders");
+         browse.flush({ listModel: { items: ITEMS } });
+         http.expectNone(r => r.url.includes("api/data/vpm/browse/"));
+         fixture.detectChanges();
+
+         expect(childRows().length).toBe(3);
+      });
+
+      it("should show a Loading row on the first load and skip it with the arrow keys", async () => {
+         await create([ORDERS, source("Plain")]);
+         click(chevron("Orders"));
+         click(rowOf("Orders"));
+
+         const loading = childRows()[0];
+         expect(loading.querySelector(".loading-icon--spin")).not.toBeNull();
+         expect(loading.querySelector("[role=status]").textContent).toContain(t("Loading..."));
+
+         key(rowOf("Orders"), "ArrowDown");
+         expect(component.focusKey).toBe("Plain");
+
+         flushModels();
+      });
+
+      it("should keep a failed load expanded, focus it without selecting it and retry with Enter", async () => {
+         await create([ORDERS]);
+         click(chevron("Orders"));
+         browseRequest().error(new ProgressEvent("error"));
+         fixture.detectChanges();
+
+         const failed = childRows()[0];
+         expect(failed.textContent).toContain(t("Could not load data models"));
+         expect(failed.querySelector(".dsm-retry").getAttribute("tabindex")).toBe("-1");
+
+         click(rowOf("Orders"));
+         key(rowOf("Orders"), "ArrowDown");
+         expect(component.focusKey).toBe(failed.getAttribute("data-row-key"));
+         expect(component.selected.has(component.focusKey)).toBe(false);
+         expect(component.selected.has("Orders")).toBe(true);
+
+         key(failed, "Enter");
+         flushModels();
+         expect(childRows().length).toBe(4);
+      });
+
+      it("should toggle with the chevron only, keeping selection and focus", async () => {
+         await create([ORDERS, source("Plain")]);
+         click(rowOf("Plain"));
+         const focus = component.focusKey;
+
+         click(chevron("Orders"));
+         flushModels();
+
+         expect(component.selected.has("Plain")).toBe(true);
+         expect(component.focusKey).toBe(focus);
+         expect(chevron("Orders").closest("[role=row]").querySelector("button[tabindex='0']")).toBeNull();
+
+         click(chevron("Orders"));
+         expect(childRows().length).toBe(0);
+         expect(rowOf("Orders").getAttribute("aria-expanded")).toBe("false");
+      });
+
+      it("should expand with Right, go to the first child, and back with Left", async () => {
+         await create([ORDERS]);
+         click(rowOf("Orders"));
+
+         key(rowOf("Orders"), "ArrowRight");
+         flushModels();
+         key(rowOf("Orders"), "ArrowRight");
+         expect(component.focusKey).toBe(childRows()[0].getAttribute("data-row-key"));
+         expect(component.selected.has(component.focusKey)).toBe(true);
+
+         key(childRows()[0], "ArrowLeft");
+         expect(component.focusKey).toBe("Orders");
+         key(rowOf("Orders"), "ArrowLeft");
+         expect(childRows().length).toBe(0);
+      });
+
+      it("should move over child rows with Up and Down and select them", async () => {
+         await expandOrders();
+         click(rowOf("Orders"));
+
+         key(rowOf("Orders"), "ArrowDown");
+         expect(component.selectedRows.map(r => r.info.name)).toEqual(["Order View"]);
+         key(childRows()[0], "ArrowDown");
+         expect(component.selectedRows.map(r => r.info.name)).toEqual(["Archive Model"]);
+         // arrows never open the overlay
+         expect(component.overlayOpen).toBe(false);
+      });
+
+      it("should open the editor tab of a model with Enter and a double click", async () => {
+         await expandOrders();
+         const open = vi.spyOn(TestBed.inject(DatasourceEditorService), "openModel")
+            .mockImplementation(() => {});
+
+         click(childRows()[2]);
+         key(childRows()[2], "Enter");
+         expect((<DataModelEntry> open.mock.calls[0][0]).name).toBe("Order Model");
+
+         childRows()[0].dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+         expect((<DataModelEntry> open.mock.calls[1][0]).name).toBe("Order View");
+      });
+
+      it("should start rename with F2, delete with Delete and ignore Ctrl+Space on a model row", async () => {
+         await expandOrders();
+         const editors = TestBed.inject(DatasourceEditorService);
+         const rename = vi.spyOn(editors, "renameModel").mockImplementation(() => {});
+         const del = vi.spyOn(editors, "deleteModel").mockImplementation(() => {});
+         click(childRows()[2]);
+
+         key(childRows()[2], "F2");
+         expect(rename).toHaveBeenCalled();
+         key(childRows()[2], "Delete");
+         expect(del).toHaveBeenCalled();
+
+         const before = Array.from(component.selected);
+         key(childRows()[2], " ", { ctrlKey: true });
+         expect(Array.from(component.selected)).toEqual(before);
+         expect(el.querySelector(".dsm-cell--check")).toBeNull();
+      });
+
+      it("should select a model row alone and keep it out of bulk actions", async () => {
+         await expandOrders();
+         click(rowOf("Plain"));
+         click(childRows()[1], { ctrlKey: true });
+
+         expect(component.selectedRows.map(r => r.info.name)).toEqual(["Archive Model"]);
+         expect(el.querySelector(".dsm-bulkbar")).toBeNull();
+         expect(button(".dsm-test").getAttribute("aria-disabled")).toBe("true");
+
+         // Ctrl+A and the header state ignore the children
+         key(el.querySelector(".dsm-body"), "a", { ctrlKey: true });
+         expect(component.rowSelectedKeysTopLevel().sort()).toEqual(["Orders", "Plain"]);
+         expect(component.allSelectedState).toBe("all");
+         expect(component.topSelectedRows.length).toBe(2);
+      });
+
+      it("should not make a model row draggable", async () => {
+         await expandOrders();
+
+         expect(childRows()[0].getAttribute("draggable")).toBe("false");
+         expect(rowOf("Plain").getAttribute("draggable")).toBe("true");
+      });
+
+      it("should offer the database menu items and disable New data model without edit rights", async () => {
+         await create([ORDERS, source("Locked", { editable: false })]);
+         const editors = TestBed.inject(DatasourceEditorService);
+         const create1 = vi.spyOn(editors, "newDataModel").mockImplementation(() => {});
+         const open = vi.spyOn(editors, "open").mockImplementation(() => {});
+
+         click(rowOf("Orders").querySelector(".dsm-row-menu"));
+         click(el.querySelector("[data-item=newDataModel]"));
+         expect(create1).toHaveBeenCalledWith("Orders");
+
+         click(rowOf("Orders").querySelector(".dsm-row-menu"));
+         click(el.querySelector("[data-item=modelBrowser]"));
+         expect(open).toHaveBeenCalledWith({ kind: "modelBrowser", database: "Orders" });
+
+         click(rowOf("Locked").querySelector(".dsm-row-menu"));
+         const item = el.querySelector("[data-item=newDataModel]");
+         expect(item.getAttribute("aria-disabled")).toBe("true");
+         expect(item.getAttribute("title")).toBe(tj("You don't have permission to create data models here"));
+         click(item);
+         expect(create1).toHaveBeenCalledTimes(1);
+      });
+
+      it("should give each kind of child its own menu without Move", async () => {
+         await expandOrders();
+         const ids = async (index: number) => {
+            click(childRows()[index].querySelector(".dsm-row-menu"));
+            const result = Array.from(el.querySelectorAll(".dsm-menu [role=menuitem]"))
+               .map(i => i.getAttribute("data-item"));
+            key(el.querySelector(".dsm-menu"), "Escape");
+            return result;
+         };
+
+         expect(await ids(0)).toEqual(["edit", "rename", "delete", "newLogicalModel", "details"]);
+         expect(await ids(1)).toEqual(["edit", "rename", "delete", "details"]);
+         expect(await ids(3)).toEqual(["edit", "rename", "delete", "details"]);
+
+         component.enterprise = true;
+         fixture.detectChanges();
+         expect(await ids(0)).toEqual(["edit", "rename", "delete", "newLogicalModel", "extend", "details"]);
+         expect(await ids(1)).toEqual(["edit", "rename", "delete", "extend", "details"]);
+         // no VPM extension
+         expect(await ids(3)).toEqual(["edit", "rename", "delete", "details"]);
+      });
+
+      it("should disable Delete of a model that is not deletable but keep it visible", async () => {
+         await create([ORDERS]);
+         click(chevron("Orders"));
+         flushModels([asset("logical_model", "Locked", { deletable: false })], []);
+
+         click(childRows()[0].querySelector(".dsm-row-menu"));
+         expect(el.querySelector("[data-item=delete]").getAttribute("aria-disabled")).toBe("true");
+         expect(el.querySelector("[data-item=edit]").getAttribute("aria-disabled")).toBe("false");
+      });
+
+      it("should show the DATA MODELS section of a database in the panel between Connection and Details", async () => {
+         await create([ORDERS]);
+         click(rowOf("Orders"));
+         flushModels();
+
+         const labels = Array.from(el.querySelectorAll(".dsm-panel .dsm-section-label"))
+            .map(l => l.textContent.trim());
+         expect(labels).toEqual([t("CONNECTION"), t("DATA MODELS"), t("DETAILS")]);
+         const items = Array.from(el.querySelectorAll(".dsm-models-item"));
+         expect(items.map(i => i.querySelector(".dsm-models-link").textContent))
+            .toEqual(["Order View", "Archive Model", "Order Model", "Region Filter"]);
+         expect(items[0].querySelector(".dsm-models-kind").textContent).toBe(tj("Physical View"));
+         expect(el.querySelector(".dsm-panel-new-model").getAttribute("aria-disabled")).toBe("false");
+         // the panel does not expand the row
+         expect(rowOf("Orders").getAttribute("aria-expanded")).toBe("false");
+      });
+
+      it("should open the editor tab from a panel link", async () => {
+         await create([ORDERS]);
+         click(rowOf("Orders"));
+         flushModels();
+         const open = vi.spyOn(TestBed.inject(DatasourceEditorService), "openModel")
+            .mockImplementation(() => {});
+
+         click(el.querySelectorAll(".dsm-models-link")[2]);
+         expect((<DataModelEntry> open.mock.calls[0][0]).name).toBe("Order Model");
+      });
+
+      it("should show the empty states of the panel for a user who can and cannot edit", async () => {
+         await create([ORDERS, source("Locked", { editable: false, viewCount: null,
+            modelCount: null, vpmCount: null })]);
+         click(rowOf("Orders"));
+         flushModels([], []);
+         expect(el.querySelector(".dsm-models-empty").textContent).toContain(t("No data models yet"));
+         expect(el.querySelector(".dsm-models-empty").textContent)
+            .toContain(t("Create a physical view first, then logical models."));
+         // the count text and the chevron go: the loaded list wins
+         expect(rowOf("Orders").querySelector(".dsm-count")).toBeNull();
+         expect(rowOf("Orders").querySelector(".dsm-expander-icon")).toBeNull();
+
+         click(rowOf("Locked"));
+         http.expectOne(r => r.url.endsWith("api/data/database/dataModel/browse")).flush(
+            { listModel: { items: [] } });
+         http.match(r => r.url.includes("api/data/vpm/browse/")).filter(r => !r.cancelled)
+            .forEach(r => r.flush({ items: null }));
+         fixture.detectChanges();
+         expect(el.querySelector(".dsm-models-empty").textContent)
+            .toContain(t("No data models available."));
+         expect(el.querySelector(".dsm-models-note").textContent)
+            .toContain(t("You can view data models here but not create or change them."));
+         const create1 = el.querySelector(".dsm-panel-new-model");
+         expect(create1.getAttribute("aria-disabled")).toBe("true");
+         expect(create1.getAttribute("aria-describedby")).toBe("dsm-tip-new-model");
+      });
+
+      it("should show the loading and failed states in the panel, with a Retry that can be tabbed to", async () => {
+         await create([ORDERS]);
+         click(rowOf("Orders"));
+         expect(el.querySelector(".dsm-models-state[role=status]")).not.toBeNull();
+
+         browseRequest().error(new ProgressEvent("error"));
+         fixture.detectChanges();
+         expect(el.querySelector(".dsm-panel .dsm-models-line").textContent)
+            .toContain(t("Could not load data models"));
+         const retry = el.querySelector<HTMLElement>(".dsm-panel-retry");
+         expect(retry.hasAttribute("tabindex")).toBe(false);
+
+         click(retry);
+         flushModels();
+         expect(el.querySelectorAll(".dsm-models-item").length).toBe(4);
+      });
+
+      it("should have no DATA MODELS section for a folder, other source types or a multiple selection", async () => {
+         await create([ORDERS, folder("Examples"), source("Cube", { type: { name: "XMLA_SOURCE", label: "XMLA" } })]);
+
+         click(rowOf("Examples"));
+         expect(el.querySelector(".dsm-models-label")).toBeNull();
+         click(rowOf("Cube"));
+         expect(el.querySelector(".dsm-models-label")).toBeNull();
+         click(rowOf("Orders"), { ctrlKey: true });
+         expect(el.querySelector(".dsm-models-label")).toBeNull();
+      });
+
+      it("should show the model variant of the panel with Based on, Folder and Description", async () => {
+         await expandOrders();
+         click(childRows()[2]);
+
+         expect(el.querySelector(".dsm-panel-name").textContent).toBe("Order Model");
+         const labels = Array.from(el.querySelectorAll(".dsm-panel .dsm-details dt")).map(d => d.textContent);
+         expect(labels).toEqual([t("Type"), t("Based on"), t("Database"), t("Created by"), t("Created"),
+            t("Description")]);
+         expect(el.querySelector(".dsm-description").textContent).toBe("Orders by customer");
+         expect(el.querySelector(".dsm-panel .dsm-panel-model-edit")).not.toBeNull();
+         expect(el.querySelector(".dsm-connection, .dsm-panel-chip")).toBeNull();
+
+         click(childRows()[0]);
+         expect(Array.from(el.querySelectorAll(".dsm-panel .dsm-details dt")).map(d => d.textContent))
+            .toContain(t("Folder"));
+      });
+
+      it("should run the rename and delete of a model from its panel buttons", async () => {
+         await expandOrders();
+         const editors = TestBed.inject(DatasourceEditorService);
+         const rename = vi.spyOn(editors, "renameModel").mockImplementation(() => {});
+         const del = vi.spyOn(editors, "deleteModel").mockImplementation(() => {});
+         click(childRows()[1]);
+
+         click(el.querySelector(".dsm-panel-model-rename"));
+         click(el.querySelector(".dsm-panel-model-delete"));
+         expect(rename).toHaveBeenCalled();
+         expect(del).toHaveBeenCalled();
+      });
+
+      it("should keep the expanded state across folder navigation", async () => {
+         await create([ORDERS, folder("Examples")]);
+         click(chevron("Orders"));
+         flushModels();
+
+         component.go({ path: "Examples" });
+         browserRequest().flush(model([], { root: false, currentFolder: [folder("Examples")] }));
+         fixture.detectChanges();
+         component.go({ path: "" });
+         browserRequest().flush(model([ORDERS, folder("Examples")]));
+         flushStatuses();
+         // the open list is reloaded, without a Loading row
+         flushModels();
+
+         expect(rowOf("Orders").getAttribute("aria-expanded")).toBe("true");
+         expect(childRows().length).toBe(4);
+      });
+
+      it("should reload silently after a change: no Loading row, selection and expansion kept, one reload for a burst", async () => {
+         vi.useFakeTimers();
+         await expandOrders();
+         click(childRows()[2]);
+         const editors = TestBed.inject(DatasourceEditorService);
+
+         (<any> editors).savedSubject.next({ kind: "logicalModel", key: "x" });
+         (<any> editors).savedSubject.next({ kind: "vpm", key: "y" });
+         vi.advanceTimersByTime(499);
+         http.expectNone(r => r.url.endsWith("api/data/datasources/browser"));
+         vi.advanceTimersByTime(2);
+
+         browserRequest().flush(model([source("Orders", { viewCount: 1, modelCount: 3, vpmCount: 1 }),
+            source("Plain")]));
+         flushStatuses();
+         // the open list is reloaded while the old rows stay
+         expect(childRows().length).toBe(4);
+         expect(el.querySelector(".dsm-child-icon")).toBeNull();
+         flushModels([...ITEMS, asset("logical_model", "New Model", { physicalModel: "Order View" })]);
+
+         expect(childRows().length).toBe(5);
+         expect(component.selected.has(childRows()[3].getAttribute("data-row-key"))).toBe(true);
+         expect(rowOf("Orders").getAttribute("aria-expanded")).toBe("true");
+      });
+
+      it("should move selection and focus to the database row when the model row disappears", async () => {
+         vi.useFakeTimers();
+         await expandOrders();
+         click(childRows()[2]);
+
+         component.scheduleSilentReload();
+         vi.advanceTimersByTime(600);
+         browserRequest().flush(model([ORDERS, source("Plain")]));
+         flushStatuses();
+         flushModels(ITEMS.filter(i => i.name !== "Order Model"), VPMS);
+
+         expect(component.selectedRows.map(r => r.key)).toEqual(["Orders"]);
+         expect(component.focusKey).toBe("Orders");
+      });
+
+      it("should drop the chevron, count and children when the list is empty although the count says 2", async () => {
+         await create([source("Orders", { viewCount: 0, modelCount: 2, vpmCount: 0 })]);
+         click(chevron("Orders"));
+         flushModels([], []);
+
+         expect(rowOf("Orders").querySelector(".dsm-expander-icon")).toBeNull();
+         expect(rowOf("Orders").querySelector(".dsm-count")).toBeNull();
+         expect(rowOf("Orders").hasAttribute("aria-expanded")).toBe(false);
+         expect(childRows().length).toBe(0);
+      });
+
+      it("should add the chevron and count when the list has models but the count said none", async () => {
+         await create([source("Orders")]);
+         click(rowOf("Orders"));
+         // a count of 0 makes no request: the panel shows its empty state
+         http.expectNone(r => r.url.endsWith("api/data/database/dataModel/browse"));
+
+         component.loadChildren("Orders");
+         flushModels();
+
+         expect(chevron("Orders").querySelector(".dsm-expander-icon")).not.toBeNull();
+         expect(rowOf("Orders").querySelector(".dsm-count")).not.toBeNull();
+      });
+
+      it("should leave the status chips alone while a test runs and the lists reload", async () => {
+         await create([ORDERS, source("Sales")]);
+         click(rowOf("Sales"));
+         click(button(".dsm-test"));
+         const pending = statusRequests();
+         expect(rowOf("Sales").querySelector(".dsm-chip--testing")).not.toBeNull();
+
+         component.reload();
+         browserRequest().flush(model([ORDERS, source("Sales")]));
+         fixture.detectChanges();
+         expect(rowOf("Sales").querySelector(".dsm-chip--testing")).not.toBeNull();
+
+         for(const request of pending) {
+            request.flush([{ connected: true, message: "ok" }]);
+         }
+
+         flushStatuses();
+         fixture.detectChanges();
+         expect(rowOf("Sales").querySelector(".dsm-chip--connected")).not.toBeNull();
       });
    });
 });

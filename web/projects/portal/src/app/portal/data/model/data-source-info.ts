@@ -33,4 +33,8 @@ export interface DataSourceInfo {
    connected?: boolean;
    statusMessage?: string;
    hasSubFolder?: boolean;
+   // only with the modelCounts request flag (the Composer Data Sources manager); null: unknown
+   viewCount?: number | null;
+   modelCount?: number | null;
+   vpmCount?: number | null;
 }

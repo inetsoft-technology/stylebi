@@ -15,11 +15,22 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { HttpClient, HttpParams } from "@angular/common/http";
 import {
    createEnvironmentInjector, EnvironmentInjector, inject, Injectable, Injector
 } from "@angular/core";
+import { ValidatorFn, Validators } from "@angular/forms";
+import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { convertToParamMap, NavigationExtras, ParamMap } from "@angular/router";
 import { Observable, of, Subject } from "rxjs";
+import { FormValidators } from "../../../../../shared/util/form-validators";
+import { ComponentTool } from "../../common/util/component-tool";
+import { ExpandStringDirective } from "../../widget/expand-string/expand-string.directive";
+import {
+   InputNameDescDialog, NameDescResult
+} from "../../portal/data/input-name-desc-dialog/input-name-desc-dialog.component";
+import { RenameModelEvent } from "../../portal/data/model/datasources/database/events/rename-model-event";
+import { DataModelEntry, modelEditorOptions } from "./datasource-models.service";
 import { checkDatasourceEditorAccess } from "./datasource-editor-access";
 import { DatasourceEditorHost } from "../../portal/data/data-datasource-browser/datasource-editor-host";
 import {
@@ -83,6 +94,7 @@ export class DatasourceEditorService {
    private readonly closeSubject = new Subject<DatasourceEditorAsset>();
    private readonly focusSubject = new Subject<DatasourceEditorRequest>();
    private readonly savedSubject = new Subject<DatasourceEditorSaved>();
+   private operations: DataModelBrowserService = null;
 
    /** Open an editor, or focus the tab that already holds it. */
    open(options: DatasourceEditorOptions): void {
@@ -98,6 +110,118 @@ export class DatasourceEditorService {
          [DataModelBrowserService, { provide: DatasourceEditorHost, useValue: new LauncherHost(this) }],
          this.environment);
       injector.get(DataModelBrowserService).addPhysicalView(database, folder);
+   }
+
+   private modelOperations(): DataModelBrowserService {
+      if(!this.operations) {
+         const injector = createEnvironmentInjector(
+            [DataModelBrowserService,
+             { provide: DatasourceEditorHost, useValue: new LauncherHost(this) }],
+            this.environment);
+         this.operations = injector.get(DataModelBrowserService);
+      }
+
+      return this.operations;
+   }
+
+   /** Open the editor tab of a model (the tab is focused when it is already open). */
+   openModel(entry: DataModelEntry): void {
+      this.open(modelEditorOptions(entry));
+   }
+
+   /** "New Logical Model" of a physical view. */
+   newLogicalModel(entry: DataModelEntry): void {
+      this.modelOperations().addLogicalModel(entry.database, entry.name, entry.folder);
+   }
+
+   /** "Create Extended View" / "Create Extended Model" (enterprise). */
+   createExtended(entry: DataModelEntry): void {
+      const view = entry.kind === "physicalView";
+      this.modelOperations().addExtendModel(entry.database, entry.name,
+         view ? null : entry.physicalView, view, entry.folder ?? null);
+   }
+
+   /** The rename dialog of a model; done runs after the server accepted the new name. */
+   renameModel(entry: DataModelEntry, done: () => void): void {
+      const ops = this.modelOperations();
+
+      switch(entry.kind) {
+      case "physicalView":
+         ops.renamePhysicalView(entry.name, entry.database, entry.description, entry.folder, done);
+         break;
+      case "logicalModel":
+         ops.renameLogicalModel(entry.name, entry.database, entry.description, entry.folder, done);
+         break;
+      default:
+         this.renameVpm(entry, done);
+      }
+   }
+
+   /** The delete confirmation of a model, including the outer-dependency check. */
+   deleteModel(entry: DataModelEntry, done: () => void): void {
+      const ops = this.modelOperations();
+
+      switch(entry.kind) {
+      case "physicalView":
+         ops.deletePhysicalView(entry.name, entry.database, null, entry.folder, done);
+         break;
+      case "logicalModel":
+         ops.deleteLogicalModel(entry.name, entry.database,
+            (<any> entry.asset).extendModels, null, entry.folder, done);
+         break;
+      default:
+         this.deleteVpm(entry, done);
+      }
+   }
+
+   private renameVpm(entry: DataModelEntry, done: () => void): void {
+      const http = this.injector.get(HttpClient);
+      const modal = this.injector.get(NgbModal);
+      const validators: ValidatorFn[] = [
+         Validators.required, FormValidators.matchReservedModelName,
+         FormValidators.invalidDataModelName
+      ];
+      const duplicate = (value: string): Observable<boolean> => {
+         if(value === entry.name) {
+            return of(false);
+         }
+
+         const params = new HttpParams().set("database", entry.database).set("name", value);
+         return http.get<boolean>("../api/data/vpm/checkDuplicate", { params });
+      };
+      const commit = (result: NameDescResult) => {
+         if(result.name !== entry.name || result.description !== entry.description) {
+            http.put("../api/data/vpm/rename", new RenameModelEvent(entry.database, null,
+               entry.name, result.name, result.description)).subscribe(() => done());
+         }
+      };
+      const dialog = ComponentTool.showDialog(modal, InputNameDescDialog, commit,
+         { backdrop: "static" });
+      dialog.value = entry.name;
+      dialog.title = "_#(js:data.datasources.renameVPM)";
+      dialog.label = "_#(js:data.vpm.modelName)";
+      dialog.description = entry.description;
+      dialog.validators = validators;
+      dialog.validatorMessages = [
+         { validatorName: "required", message: "_#(js:data.model.nameRequired)" },
+         { validatorName: "invalidDataModelName", message: "_#(js:data.model.nameInvalid)" }
+      ];
+      dialog.hasDuplicateCheck = duplicate;
+      dialog.duplicateMessage = "_#(js:data.vpm.modelNameDuplicate)";
+   }
+
+   private deleteVpm(entry: DataModelEntry, done: () => void): void {
+      const http = this.injector.get(HttpClient);
+      const modal = this.injector.get(NgbModal);
+      const msg = ExpandStringDirective.expandString(
+         "_#(js:data.vpm.confirmRemoveModel)", [entry.name]);
+
+      ComponentTool.showConfirmDialog(modal, "_#(js:data.vpm.removeModel)", msg).then(button => {
+         if(button === "ok") {
+            http.post("../api/data/vpm/remove", { database: entry.database, items: [entry.asset] })
+               .subscribe(() => done());
+         }
+      });
    }
 
    /**

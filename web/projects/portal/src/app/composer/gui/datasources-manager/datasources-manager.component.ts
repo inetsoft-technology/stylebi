@@ -18,7 +18,7 @@
 import { NgTemplateOutlet } from "@angular/common";
 import { HttpClient, HttpParams } from "@angular/common/http";
 import {
-   ChangeDetectorRef, Component, DestroyRef, ElementRef, HostListener, inject, Input, NgZone,
+   ChangeDetectorRef, Component, DestroyRef, DoCheck, ElementRef, HostListener, inject, Input, NgZone,
    OnDestroy, OnInit, ViewChild
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
@@ -26,6 +26,7 @@ import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { of, Subscription } from "rxjs";
 import { catchError, map, timeout } from "rxjs/operators";
 import { AssetType } from "../../../../../../shared/data/asset-type";
+import { AppInfoService } from "../../../../../../shared/util/app-info.service";
 import { FormValidators } from "../../../../../../shared/util/form-validators";
 import { Tool } from "../../../../../../shared/util/tool";
 import { ComponentTool } from "../../../common/util/component-tool";
@@ -53,14 +54,19 @@ import { DomService } from "../../../widget/dom-service/dom.service";
 import { InputNameDialog } from "../../../widget/dialog/input-name-dialog/input-name-dialog.component";
 import { ExpandStringDirective } from "../../../widget/expand-string/expand-string.directive";
 import { DatasourceEditorService } from "../../services/datasource-editor.service";
+import {
+   DataModelEntry, DatasourceModelsService, ModelKind
+} from "../../services/datasource-models.service";
 import { DatasourcesManagerService, DatasourcesTarget } from "../../services/datasources-manager.service";
 import {
-   chipText, ColumnId, ColumnLayout, computeColumns, editorKindOf, isFolderInfo, isInlinePanel,
-   parentPath, sortRows, SortDirection, SortKey, statusFromServer, statusIcon, StatusState,
-   StatusView, tableWidth, TEST_TIMEOUT_MS, typeSplit
+   chipText, ColumnId, ColumnLayout, computeColumns, CountForms, editorKindOf, isFolderInfo,
+   isInlinePanel, modelCountText, ModelCountsView, parentPath, sortRows, SortDirection, SortKey,
+   statusFromServer, statusIcon, StatusState, StatusView, tableWidth, TEST_TIMEOUT_MS,
+   totalModelCount, typeSplit
 } from "./datasources-manager.logic";
 
 const BROWSER_URI = "../api/data/datasources/browser";
+const SILENT_RELOAD_DELAY = 500;
 const SEARCH_URI = "../api/data/search/dataSources";
 const STATUSES_URI = "../api/data/datasources/statuses";
 const REFRESH_URI = "../api/data/datasources/refresh/";
@@ -85,13 +91,33 @@ export interface ManagerRow {
    loadFailed?: boolean;
    /** A load in progress: the row is skipped by the arrows. */
    loading?: boolean;
+   /** A child row of a database: a model, or the loading / failed line of its load. */
+   model?: DataModelEntry;
+   placeholder?: "loading" | "failed";
+   parentKey?: string;
 }
+
+/** The children of a database row: what the models request returned so far. */
+interface ChildState {
+   state: "loading" | "loaded" | "failed";
+   entries: DataModelEntry[];
+}
+
+const KIND_LABELS: { [kind: string]: string } = {
+   physicalView: "_#(js:Physical View)",
+   logicalModel: "_#(js:Logical Model)",
+   vpm: "_#(js:VPM)"
+};
+
+const CHILD_KEY_SEPARATOR = "::model::";
 
 interface MenuItem {
    id: string;
    label: string;
    disabled: boolean;
    run: () => void;
+   /** The reason of a disabled item, shown as its tooltip. */
+   reason?: string;
 }
 
 /**
@@ -106,7 +132,7 @@ interface MenuItem {
    providers: [DatasourceBrowserService],
    imports: [NgTemplateOutlet]
 })
-export class DatasourcesManagerComponent implements OnInit, OnDestroy {
+export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    @Input() set paneWidth(value: number) {
       if(value > 0) {
          this.width = value;
@@ -130,6 +156,8 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
    private readonly dragService = inject(DragService);
    private readonly domService = inject(DomService);
    private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+   private readonly modelsService = inject(DatasourceModelsService);
+   private readonly appInfo = inject(AppInfoService, { optional: true });
 
    /** E: the clientWidth of the editor pane. */
    width = 1189;
@@ -159,6 +187,16 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
    dragKeys: string[] = [];
    noPermissionToTest = false;
 
+   /** Enterprise build: extended views and models are offered in the child menus. */
+   enterprise = false;
+   /** VPMs are offered (enterprise, not a self organization). */
+   vpmAvailable = false;
+
+   /** The databases that are expanded; kept for the life of the tab. */
+   private expandedDbs = new Set<string>();
+   private childStates = new Map<string, ChildState>();
+   private childSeq = new Map<string, number>();
+   private silentTimer: any;
    private statuses = new Map<string, StatusView>();
    private testSubs = new Map<string, Subscription>();
    private resizeObserver: ResizeObserver;
@@ -172,7 +210,9 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
 
    ngOnInit(): void {
       this.editors.editorSaved.pipe(takeUntilDestroyed(this.destroyRef))
-         .subscribe(() => this.reload());
+         .subscribe(() => this.scheduleSilentReload());
+      this.appInfo?.isEnterprise().pipe(takeUntilDestroyed(this.destroyRef))
+         .subscribe(enterprise => this.enterprise = !!enterprise);
       this.service.navigation.pipe(takeUntilDestroyed(this.destroyRef))
          .subscribe(target => this.go(target));
 
@@ -200,7 +240,15 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
       this.testSubs.forEach(sub => sub.unsubscribe());
       clearTimeout(this.searchTimer);
       clearTimeout(this.messageTimer);
+      clearTimeout(this.silentTimer);
       this.service.reportFolder(null);
+   }
+
+   /** The panel that shows a database loads its models. */
+   ngDoCheck(): void {
+      if(this.panelVisible && this.panelMode === "source" && this.isDatabase(this.panelRow)) {
+         this.ensureModels(this.panelRow);
+      }
    }
 
    // ---- layout -------------------------------------------------------------------------
@@ -218,7 +266,12 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
    }
 
    get checkboxShown(): boolean {
-      return this.selected.size >= 2 || this.headerCheckboxUsed;
+      return this.topSelectedRows.length >= 2 || this.headerCheckboxUsed;
+   }
+
+   /** The selected rows that can be acted on in bulk: model rows never are. */
+   get topSelectedRows(): ManagerRow[] {
+      return this.rows.filter(r => this.selected.has(r.key));
    }
 
    headerCheckboxUsed = false;
@@ -274,7 +327,11 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
       this.loading = this.rows.length === 0;
       this.loadError = false;
       this.cdr.markForCheck();
-      const params = this.path ? new HttpParams().set("path", this.path) : undefined;
+      let params = new HttpParams().set("modelCounts", "true");
+
+      if(this.path) {
+         params = params.set("path", this.path);
+      }
 
       this.http.get<DataSourceBrowserModel>(BROWSER_URI, { params }).subscribe({
          next: model => {
@@ -283,6 +340,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
             }
 
             this.canCreate = !!model.newDatasourceEnabled;
+            this.vpmAvailable = !!model.newVpmEnabled;
             this.chain = model.currentFolder || [];
             this.isRoot = !!model.root;
             this.setRows(model.dataSourceList || []);
@@ -290,6 +348,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
             this.refreshing = false;
             this.service.reportFolder(this.path);
             this.fetchSavedStatuses(this.rows.filter(r => !r.folder).map(r => r.key));
+            this.refreshOpenChildren();
 
             if(select) {
                this.selectOnly(select);
@@ -320,13 +379,15 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
       this.rows = this.sorted(rows);
 
       // keep only the selection that still exists
+      const flat = this.flatRows();
+
       for(const key of Array.from(this.selected)) {
-         if(!this.rows.some(r => r.key === key)) {
+         if(!flat.some(r => r.key === key)) {
             this.selected.delete(key);
          }
       }
 
-      if(this.focusKey && !this.rows.some(r => r.key === this.focusKey)) {
+      if(this.focusKey && !flat.some(r => r.key === this.focusKey)) {
          this.focusKey = null;
       }
    }
@@ -334,11 +395,335 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
    private createRow(info: DataSourceInfo): ManagerRow {
       const folder = isFolderInfo(info);
       const known = this.statuses.get(info.path);
-
-      return {
+      const row: ManagerRow = {
          key: info.path, info, folder, level: 1, expandable: false, expanded: false, children: [],
          status: folder ? null : (known ?? statusFromServer(null))
       };
+      this.deriveDatabaseRow(row);
+      return row;
+   }
+
+   // ---- data models of a database ------------------------------------------------------
+
+   isDatabase(row: ManagerRow): boolean {
+      return !!row && row.level === 1 && !row.folder && row.info.type?.name === "DATABASE";
+   }
+
+   private childKey(entry: DataModelEntry): string {
+      return entry.database + CHILD_KEY_SEPARATOR + entry.kind + CHILD_KEY_SEPARATOR + entry.name;
+   }
+
+   kindLabel(kind: ModelKind): string {
+      return KIND_LABELS[kind];
+   }
+
+   /** The counts of a database row: the loaded list wins over what the list request said. */
+   countsOf(row: ManagerRow): ModelCountsView | null {
+      if(!this.isDatabase(row)) {
+         return null;
+      }
+
+      const state = this.childStates.get(row.key);
+
+      if(state?.state === "loaded") {
+         const n = (kind: ModelKind) => state.entries.filter(e => e.kind === kind).length;
+         return { views: n("physicalView"), models: n("logicalModel"), vpms: n("vpm") };
+      }
+
+      const info = row.info;
+
+      if(info.viewCount == null && info.modelCount == null && info.vpmCount == null) {
+         return null;
+      }
+
+      return { views: info.viewCount ?? null, models: info.modelCount ?? null,
+               vpms: info.vpmCount ?? null };
+   }
+
+   private readonly shortForms: CountForms = {
+      view: "_#(js:{0} view)", views: "_#(js:{0} views)", model: "_#(js:{0} model)",
+      models: "_#(js:{0} models)", vpm: "_#(js:{0} VPM)", vpms: "_#(js:{0} VPMs)"
+   };
+
+   private readonly longForms: CountForms = {
+      view: "_#(js:{0} physical view)", views: "_#(js:{0} physical views)",
+      model: "_#(js:{0} logical model)", models: "_#(js:{0} logical models)",
+      vpm: "_#(js:{0} VPM)", vpms: "_#(js:{0} VPMs)"
+   };
+
+   /** "1 view, 2 models, 1 VPM", or "" when there is nothing to show. */
+   countText(row: ManagerRow): string {
+      return modelCountText(this.countsOf(row), this.shortForms);
+   }
+
+   countLongText(row: ManagerRow): string {
+      return modelCountText(this.countsOf(row), this.longForms);
+   }
+
+   /** Derive the chevron, the expanded state and the child rows of a database from the state. */
+   private deriveDatabaseRow(row: ManagerRow): void {
+      if(!this.isDatabase(row)) {
+         return;
+      }
+
+      const state = this.childStates.get(row.key);
+      let expandable: boolean;
+
+      if(state?.state === "loaded") {
+         expandable = state.entries.length > 0;
+      }
+      else if(state) {
+         expandable = true;
+      }
+      else {
+         const total = totalModelCount(this.countsOf(row));
+         // an unknown count shows the chevron; expanding finds out
+         expandable = total == null || total > 0;
+      }
+
+      if(!expandable) {
+         this.expandedDbs.delete(row.key);
+      }
+
+      row.expandable = expandable;
+      row.expanded = expandable && this.expandedDbs.has(row.key);
+      row.children = this.childRows(row, state);
+   }
+
+   private childRows(row: ManagerRow, state: ChildState): ManagerRow[] {
+      if(!state) {
+         return [];
+      }
+
+      if(state.state === "loaded") {
+         return state.entries.map(entry => this.modelRow(row, entry));
+      }
+
+      const failed = state.state === "failed";
+      return [{
+         key: row.key + CHILD_KEY_SEPARATOR + state.state, info: this.placeholderInfo(row),
+         folder: false, level: 2, status: null, expandable: false, expanded: false, children: [],
+         placeholder: failed ? "failed" : "loading", loading: !failed, loadFailed: failed,
+         parentKey: row.key
+      }];
+   }
+
+   private placeholderInfo(row: ManagerRow): DataSourceInfo {
+      return <DataSourceInfo> { name: "", path: row.key, type: { name: "", label: "" },
+         createdBy: "", createdDate: 0, createdDateLabel: "", dateFormat: "", editable: false,
+         deletable: false };
+   }
+
+   private modelRow(parent: ManagerRow, entry: DataModelEntry): ManagerRow {
+      const info = <DataSourceInfo> {
+         name: entry.name, path: this.childKey(entry),
+         type: { name: entry.kind, label: this.kindLabel(entry.kind) },
+         createdBy: entry.createdBy, createdDate: entry.createdDate,
+         createdDateLabel: entry.createdDateLabel, dateFormat: "", editable: entry.editable,
+         deletable: entry.deletable
+      };
+
+      return {
+         key: info.path, info, folder: false, level: 2, status: null, expandable: false,
+         expanded: false, children: [], model: entry, parentKey: parent.key
+      };
+   }
+
+   private topRow(key: string): ManagerRow {
+      return this.rows.find(r => r.key === key);
+   }
+
+   /** The state of the model request of a database, for the panel. */
+   modelsState(row: ManagerRow): "unknown" | "loading" | "loaded" | "failed" | "none" {
+      const state = this.childStates.get(row.key);
+
+      if(state) {
+         return state.state;
+      }
+
+      return totalModelCount(this.countsOf(row)) === 0 ? "none" : "unknown";
+   }
+
+   modelEntries(row: ManagerRow): DataModelEntry[] {
+      return this.childStates.get(row.key)?.entries ?? [];
+   }
+
+   /** Load the models of a database. A silent load keeps what is shown until it returns. */
+   loadChildren(key: string, silent: boolean = false): void {
+      const row = this.topRow(key);
+
+      if(!row) {
+         return;
+      }
+
+      const seq = (this.childSeq.get(key) ?? 0) + 1;
+      this.childSeq.set(key, seq);
+      const previous = this.childStates.get(key);
+
+      if(!silent || !previous) {
+         this.childStates.set(key, { state: "loading", entries: [] });
+         this.rebuildDatabase(row);
+      }
+
+      this.modelsService.list(key, this.vpmAvailable).subscribe({
+         next: entries => {
+            if(seq !== this.childSeq.get(key)) {
+               return;
+            }
+
+            this.childStates.set(key, { state: "loaded", entries });
+            this.rebuildDatabase(this.topRow(key));
+            this.cdr.markForCheck();
+         },
+         error: () => {
+            if(seq !== this.childSeq.get(key) || (silent && previous?.state === "loaded")) {
+               return;
+            }
+
+            this.childStates.set(key, { state: "failed", entries: [] });
+            this.rebuildDatabase(this.topRow(key));
+            this.cdr.markForCheck();
+         }
+      });
+   }
+
+   private rebuildDatabase(row: ManagerRow): void {
+      if(!row) {
+         return;
+      }
+
+      this.deriveDatabaseRow(row);
+      this.reconcileSelection(row);
+      this.cdr.markForCheck();
+   }
+
+   /** A focused or selected model row that is gone falls back to its database row. */
+   private reconcileSelection(row: ManagerRow): void {
+      const flat = this.flatRows();
+      const has = (key: string) => flat.some(r => r.key === key);
+      const childOfRow = (key: string) => key?.startsWith(row.key + CHILD_KEY_SEPARATOR);
+      let lost = false;
+
+      for(const key of Array.from(this.selected)) {
+         if(childOfRow(key) && !has(key)) {
+            this.selected.delete(key);
+            lost = true;
+         }
+      }
+
+      if(lost && this.selected.size === 0 && has(row.key)) {
+         this.selectOnly(row.key);
+      }
+
+      if(childOfRow(this.focusKey) && !has(this.focusKey)) {
+         this.focusKey = row.key;
+         this.focusAfterRender(row.key);
+      }
+   }
+
+   private focusAfterRender(key: string): void {
+      if(this.host.nativeElement.contains(document.activeElement) &&
+         document.activeElement?.closest("[data-row-key]"))
+      {
+         setTimeout(() => this.rowElement(key)?.focus());
+      }
+   }
+
+   /** After a list reload: reload, without a Loading line, the lists that are open. */
+   private refreshOpenChildren(): void {
+      const keys = new Set<string>([...this.childStates.keys(), ...this.expandedDbs]);
+
+      for(const key of Array.from(keys)) {
+         const row = this.topRow(key);
+         const state = this.childStates.get(key);
+
+         // a database of another folder keeps what it has; it is reloaded on its return
+         if(!row) {
+            continue;
+         }
+
+         if(this.expandedDbs.has(key) || this.selected.has(key)) {
+            if(row.expandable || state) {
+               this.loadChildren(key, state?.state === "loaded");
+            }
+         }
+         else if(state && state.state !== "loading") {
+            this.childStates.delete(key);
+            this.deriveDatabaseRow(row);
+         }
+      }
+   }
+
+   /** A save, create, rename, move or delete: one reload for a burst of changes. */
+   scheduleSilentReload(): void {
+      clearTimeout(this.silentTimer);
+      this.silentTimer = setTimeout(() => this.reload(), SILENT_RELOAD_DELAY);
+   }
+
+   toggleExpand(row: ManagerRow): void {
+      if(!row?.expandable) {
+         return;
+      }
+
+      if(row.expanded) {
+         this.collapse(row);
+      }
+      else {
+         this.expand(row);
+      }
+   }
+
+   expand(row: ManagerRow): void {
+      if(!row?.expandable || row.expanded) {
+         return;
+      }
+
+      this.expandedDbs.add(row.key);
+      const state = this.childStates.get(row.key);
+
+      if(!state || state.state === "failed") {
+         this.loadChildren(row.key);
+      }
+      else {
+         this.deriveDatabaseRow(row);
+      }
+   }
+
+   collapse(row: ManagerRow): void {
+      if(!row?.expanded) {
+         return;
+      }
+
+      this.expandedDbs.delete(row.key);
+
+      // a selection or focus inside the list goes to the database row
+      const hidden = (key: string) => key?.startsWith(row.key + CHILD_KEY_SEPARATOR);
+
+      for(const key of Array.from(this.selected)) {
+         if(hidden(key)) {
+            this.selected.delete(key);
+         }
+      }
+
+      if(hidden(this.focusKey)) {
+         this.focusKey = row.key;
+      }
+
+      this.deriveDatabaseRow(row);
+   }
+
+   retryChildren(row: ManagerRow): void {
+      const key = row.placeholder ? row.parentKey : row.key;
+      this.loadChildren(key);
+   }
+
+   /** The panel shows a database: load its models unless the count says there are none. */
+   ensureModels(row: ManagerRow): void {
+      if(this.isDatabase(row) && !this.childStates.has(row.key) &&
+         totalModelCount(this.countsOf(row)) !== 0)
+      {
+         this.loadChildren(row.key);
+      }
    }
 
    private sorted(rows: ManagerRow[]): ManagerRow[] {
@@ -402,6 +787,11 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
 
    get selectedRows(): ManagerRow[] {
       return this.flatRows().filter(r => this.selected.has(r.key));
+   }
+
+   private get selectedModel(): ManagerRow {
+      const rows = this.selectedRows;
+      return rows.length === 1 && rows[0].model ? rows[0] : null;
    }
 
    get selectedSources(): ManagerRow[] {
@@ -518,6 +908,22 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
       this.closeMenu();
       this.focusKey = row.key;
 
+      if(row.placeholder) {
+         return;
+      }
+
+      if(row.level > 1) {
+         // a model row is selected alone; Ctrl and Shift act as a plain click
+         this.selectOnly(row.key);
+
+         if(!this.inline) {
+            this.openOverlay("row");
+            this.scrollRowAwayFromPanel(row);
+         }
+
+         return;
+      }
+
       if(event.shiftKey && this.anchorKey) {
          this.extendTo(row.key);
       }
@@ -560,6 +966,13 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
    }
 
    private toggle(key: string): void {
+      // a model row is selected alone: drop it before a top-level row joins the selection
+      for(const other of Array.from(this.selected)) {
+         if(!this.rows.some(r => r.key === other)) {
+            this.selected.delete(other);
+         }
+      }
+
       if(this.selected.has(key)) {
          this.selected.delete(key);
       }
@@ -591,7 +1004,15 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
 
    /** Enter and double-click: a folder opens, a source opens its editor tab. */
    activate(row: ManagerRow): void {
-      if(row.folder) {
+      if(row.placeholder) {
+         if(row.placeholder === "failed") {
+            this.retryChildren(row);
+         }
+      }
+      else if(row.model) {
+         this.edit(row);
+      }
+      else if(row.folder) {
          this.go({ path: row.info.path });
       }
       else {
@@ -607,8 +1028,25 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
    }
 
    rowIndexInfo(row: ManagerRow): { pos: number, size: number } {
-      const siblings = row.level === 1 ? this.rows : [];
+      const siblings = row.level === 1 ? this.rows :
+         (this.topRow(row.parentKey)?.children ?? []);
       return { pos: siblings.indexOf(row) + 1, size: siblings.length };
+   }
+
+   /** The accessible name of a row, where its text alone does not carry it. */
+   rowLabel(row: ManagerRow): string {
+      if(row.placeholder) {
+         return row.placeholder === "failed" ? "_#(js:Could not load data models)" :
+            "_#(js:Loading...)";
+      }
+
+      if(row.model) {
+         return row.model.name + ", " + this.kindLabel(row.model.kind) + ", " +
+            row.model.database;
+      }
+
+      const long = this.countLongText(row);
+      return long ? row.info.name + ": " + long : null;
    }
 
    private rowElement(key: string): HTMLElement {
@@ -675,21 +1113,28 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
          event.preventDefault();
 
          if(current.expandable && !current.expanded) {
-            current.expanded = true;
+            this.expand(current);
          }
-         else if(current.expandable && current.expanded && current.children.length > 0) {
-            this.focusRow(current.children[0].key);
-            this.selectOnly(current.children[0].key);
+         else if(current.expandable && current.expanded) {
+            const first = current.children.find(c => !c.loading);
+
+            if(first) {
+               if(!first.loadFailed) {
+                  this.selectOnly(first.key);
+               }
+
+               this.focusRow(first.key);
+            }
          }
       }
       else if(key === "ArrowLeft" && current) {
          event.preventDefault();
 
          if(current.expandable && current.expanded) {
-            current.expanded = false;
+            this.collapse(current);
          }
          else if(current.level > 1) {
-            const parent = this.rows.find(r => r.children.includes(current));
+            const parent = this.topRow(current.parentKey);
 
             if(parent) {
                this.selectOnly(parent.key);
@@ -699,8 +1144,16 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
       }
       else if(key === " " && event.ctrlKey && current) {
          event.preventDefault();
-         this.toggle(current.key);
-         this.anchorKey = current.key;
+
+         // a model row does not take part in a multiple selection
+         if(current.level === 1) {
+            this.toggle(current.key);
+            this.anchorKey = current.key;
+         }
+      }
+      else if(key === " " && !event.ctrlKey && current?.placeholder === "failed") {
+         event.preventDefault();
+         this.retryChildren(current);
       }
       else if((key === "a" || key === "A") && (event.ctrlKey || event.metaKey)) {
          event.preventDefault();
@@ -728,14 +1181,22 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
          event.preventDefault();
          this.renameFolder(current);
       }
-      else if(key === "Delete" && current) {
+      else if(key === "F2" && current?.model) {
          event.preventDefault();
-         this.deleteRows(this.selected.has(current.key) ? this.selectedRows : [current]);
+         this.renameModel(current);
+      }
+      else if(key === "Delete" && current?.model) {
+         event.preventDefault();
+         this.deleteModel(current);
+      }
+      else if(key === "Delete" && current && !current.placeholder) {
+         event.preventDefault();
+         this.deleteRows(this.selected.has(current.key) ? this.topSelectedRows : [current]);
       }
       else if((key === "F10" && event.shiftKey) || key === "ContextMenu") {
          event.preventDefault();
 
-         if(current) {
+         if(current && !current.placeholder) {
             const el = this.rowElement(current.key);
             const rect = el?.getBoundingClientRect();
             this.openRowMenu(current, rect ? rect.left + 40 : 0, rect ? rect.bottom : 0);
@@ -806,7 +1267,8 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
          "_#(js:Data Sources)";
       const seq = ++this.loadSeq;
       this.http.post<SearchDataSourceResultsModel>(SEARCH_URI,
-         new SearchCommand(query, this.path || "/", 0)).subscribe({
+         new SearchCommand(query, this.path || "/", 0),
+         { params: new HttpParams().set("modelCounts", "true") }).subscribe({
          next: result => {
             if(seq !== this.loadSeq) {
                return;
@@ -816,6 +1278,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
             this.refreshing = false;
             this.setRows(result.dataSourceInfos || []);
             this.fetchSavedStatuses(this.rows.filter(r => !r.folder).map(r => r.key));
+            this.refreshOpenChildren();
             this.cdr.markForCheck();
          },
          error: () => {
@@ -987,11 +1450,43 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
       }
    }
 
-   private item(id: string, label: string, disabled: boolean, run: () => void): MenuItem {
-      return { id, label, disabled, run };
+   private item(id: string, label: string, disabled: boolean, run: () => void,
+                reason?: string): MenuItem
+   {
+      return { id, label, disabled, run, reason };
+   }
+
+   private modelMenuItems(row: ManagerRow): MenuItem[] {
+      const model = row.model;
+      const database = this.topRow(row.parentKey);
+      const items: MenuItem[] = [
+         this.item("edit", "_#(js:Edit...)", !model.editable, () => this.edit(row)),
+         this.item("rename", "_#(js:Rename)", !model.editable, () => this.renameModel(row)),
+         this.item("delete", "_#(js:Delete)", !model.deletable, () => this.deleteModel(row))
+      ];
+
+      if(model.kind === "physicalView") {
+         items.push(this.item("newLogicalModel", "_#(js:New Logical Model)", !model.editable,
+            () => this.editors.newLogicalModel(model)));
+      }
+
+      if(this.enterprise && model.kind !== "vpm") {
+         items.push(this.item("extend",
+            model.kind === "physicalView" ? "_#(js:Create Extended View)" :
+               "_#(js:Create Extended Model)",
+            !(database?.info.editable && model.editable),
+            () => this.editors.createExtended(model)));
+      }
+
+      items.push(this.item("details", "_#(js:Details)", false, () => this.openOverlay("row", true)));
+      return items;
    }
 
    private rowMenuItems(row: ManagerRow): MenuItem[] {
+      if(row.model) {
+         return this.modelMenuItems(row);
+      }
+
       const info = row.info;
       const items: MenuItem[] = [
          this.item("details", "_#(js:Details)", false, () => this.openOverlay("row", true))
@@ -1014,7 +1509,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
       }
 
       items.push(this.item("delete", "_#(js:Delete)", !info.deletable,
-         () => this.deleteRows(this.selected.has(row.key) ? this.selectedRows : [row])));
+         () => this.deleteRows(this.selected.has(row.key) ? this.topSelectedRows : [row])));
 
       const type = info.type?.name;
 
@@ -1022,6 +1517,13 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
          items.push(this.item("newQuery", "_#(js:New Query)", !info.queryCreatable, () =>
             this.service.requestNewQuery(
                { path: info.path, database: type === "DATABASE", typeLabel: info.type.label })));
+      }
+
+      if(this.isDatabase(row)) {
+         items.push(this.item("newDataModel", "_#(js:New data model...)", !info.editable,
+            () => this.newDataModel(row), info.editable ? undefined : this.newModelReason));
+         items.push(this.item("modelBrowser", "_#(js:Data model browser...)", false,
+            () => this.openModelBrowser(row)));
       }
 
       return items;
@@ -1041,7 +1543,54 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
       this.editors.open({ kind: "listing", parentPath: this.path });
    }
 
+   get newModelReason(): string {
+      return "_#(js:You don't have permission to create data models here)";
+   }
+
+   openModelEntry(entry: DataModelEntry): void {
+      if(entry.editable) {
+         this.editors.openModel(entry);
+      }
+   }
+
+   newDataModel(row: ManagerRow): void {
+      if(this.isDatabase(row) && row.info.editable) {
+         this.editors.newDataModel(row.key);
+      }
+   }
+
+   openModelBrowser(row: ManagerRow): void {
+      if(this.isDatabase(row)) {
+         this.editors.open({ kind: "modelBrowser", database: row.key });
+      }
+   }
+
+   renameModel(row: ManagerRow): void {
+      if(row?.model?.editable) {
+         this.editors.renameModel(row.model, () => this.modelsChanged());
+      }
+   }
+
+   deleteModel(row: ManagerRow): void {
+      if(row?.model?.deletable) {
+         this.editors.deleteModel(row.model, () => this.modelsChanged());
+      }
+   }
+
+   private modelsChanged(): void {
+      this.scheduleSilentReload();
+      this.service.notifyChanged();
+   }
+
    edit(row: ManagerRow): void {
+      if(row?.model) {
+         if(row.model.editable) {
+            this.editors.openModel(row.model);
+         }
+
+         return;
+      }
+
       if(!row || row.folder || !row.info.editable) {
          return;
       }
@@ -1215,13 +1764,13 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
    // ---- bulk bar -----------------------------------------------------------------------
 
    get bulkMoveReason(): string {
-      const rows = this.selectedRows;
+      const rows = this.topSelectedRows;
       return rows.every(r => r.info.editable && r.info.deletable) ? null :
          "_#(js:You don't have permission to move all the selected items)";
    }
 
    get bulkDeleteReason(): string {
-      const rows = this.selectedRows;
+      const rows = this.topSelectedRows;
       return rows.every(r => r.info.deletable) ? null :
          "_#(js:You don't have permission to delete all the selected items)";
    }
@@ -1237,7 +1786,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
       return this.selectedRows;
    }
 
-   get panelMode(): "none" | "source" | "folder" | "multi" {
+   get panelMode(): "none" | "source" | "folder" | "multi" | "model" {
       const rows = this.panelRows;
 
       if(rows.length === 0) {
@@ -1246,6 +1795,10 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
 
       if(rows.length > 1) {
          return "multi";
+      }
+
+      if(rows[0].model) {
+         return "model";
       }
 
       return rows[0].folder ? "folder" : "source";
@@ -1270,7 +1823,8 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
    }
 
    get selectedCountText(): string {
-      return ExpandStringDirective.expandString("_#(js:{0} selected)", [String(this.selected.size)]);
+      return ExpandStringDirective.expandString("_#(js:{0} selected)",
+         [String(this.topSelectedRows.length)]);
    }
 
    get searchBanner(): string {
@@ -1297,6 +1851,15 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
    }
 
    typeIcon(row: ManagerRow): string {
+      if(row.model) {
+         return row.model.kind === "physicalView" ? "partition-icon" :
+            row.model.kind === "logicalModel" ? "logical-model-icon" : "vpm-icon";
+      }
+
+      if(row.placeholder) {
+         return row.placeholder === "failed" ? "alert-circle-icon" : "loading-icon--spin";
+      }
+
       if(row.folder) {
          return "data-source-folder-icon";
       }
@@ -1310,6 +1873,21 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
    }
 
    nameTooltip(row: ManagerRow): string {
+      if(row.placeholder) {
+         return null;
+      }
+
+      if(row.model) {
+         return row.model.name + ", " + this.kindLabel(row.model.kind) +
+            (row.model.folder ? ", _#(js:folder) " + row.model.folder : "");
+      }
+
+      const long = this.countLongText(row);
+
+      if(long) {
+         return row.info.name + ": " + long;
+      }
+
       const parts = [row.info.name];
       const dropped: string[] = [];
 
@@ -1333,12 +1911,22 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy {
    }
 
    typeLabel(row: ManagerRow): string {
+      if(row.model) {
+         return this.kindLabel(row.model.kind);
+      }
+
       return row.folder ? this.folderLabel : (row.info.type?.label ?? "");
    }
 
    // ---- drag and drop ------------------------------------------------------------------
 
    onDragStart(row: ManagerRow, event: DragEvent): void {
+      // model rows are not draggable
+      if(row.level > 1) {
+         event.preventDefault();
+         return;
+      }
+
       if(!this.selected.has(row.key)) {
          this.selectOnly(row.key);
       }

@@ -23,6 +23,65 @@
   </span>
 </ng-template>
 
+<ng-template #models let-db>
+  <div class="dsm-section-label dsm-models-label">_#(DATA MODELS)</div>
+  <div class="dsm-models">
+    @switch(modelsState(db)) {
+      @case('loading') {
+        <div class="dsm-models-state" role="status">
+          <i class="loading-icon--spin dsm-child-icon" aria-hidden="true"></i>
+          <span class="dsm-models-line">_#(Loading...)</span>
+        </div>
+      }
+      @case('failed') {
+        <div class="dsm-models-state">
+          <span class="dsm-models-line" role="status">_#(Could not load data models)</span>
+          <a class="dsm-retry dsm-panel-retry" href="javascript:void(0)" (click)="retryChildren(db)">_#(Retry)</a>
+        </div>
+      }
+      @default {
+        @if(modelEntries(db).length > 0) {
+          <ul class="dsm-models-list">
+            @for(entry of modelEntries(db); track entry.kind + '/' + entry.name) {
+              <li class="dsm-models-item">
+                <i [class]="(entry.kind === 'physicalView' ? 'partition-icon' : entry.kind === 'logicalModel' ? 'logical-model-icon' : 'vpm-icon') + ' dsm-models-icon'" aria-hidden="true"></i>
+                <a class="dsm-models-link" href="javascript:void(0)"
+                   [attr.title]="entry.name + ', ' + kindLabel(entry.kind) + (entry.folder ? ', _#(folder) ' + entry.folder : '')"
+                   (click)="openModelEntry(entry)">{{entry.name}}</a>
+                <span class="dsm-models-kind">{{kindLabel(entry.kind)}}</span>
+              </li>
+            }
+          </ul>
+        }
+        @else if(modelsState(db) !== 'unknown') {
+          <div class="dsm-models-empty">
+            @if(db.info.editable) {
+              <span class="dsm-state-title">_#(No data models yet)</span>
+              <span class="dsm-state-line">_#(Create a physical view first, then logical models.)</span>
+            }
+            @else {
+              <span class="dsm-state-title">_#(No data models available.)</span>
+            }
+          </div>
+        }
+      }
+    }
+  </div>
+  @if(!db.info.editable) {
+    <p class="dsm-models-note">_#(You can view data models here but not create or change them.)</p>
+  }
+  <span class="dsm-tipwrap" (keydown)="dismissTip($event)" (mouseleave)="restoreTip($event)"
+        (focusout)="restoreTip($event)">
+    <button type="button" class="btn btn-default dsm-btn dsm-panel-new-model"
+            [attr.aria-disabled]="!db.info.editable"
+            [attr.aria-describedby]="db.info.editable ? null : 'dsm-tip-new-model'"
+            (click)="newDataModel(db)">_#(New data model...)</button>
+    @if(!db.info.editable) {
+      <span id="dsm-tip-new-model" role="tooltip" class="dsm-tip">{{newModelReason}}</span>
+    }
+  </span>
+</ng-template>
+
 <div #page class="dsm" [class.dsm--narrow]="narrow" [class.dsm--inline]="inline"
      role="region" aria-label="_#(Data Sources)">
   <header class="dsm-header">
@@ -125,7 +184,7 @@
         </div>
       }
 
-      @if(selected.size >= 1) {
+      @if(topSelectedRows.length >= 1) {
         <div class="dsm-bulkbar" role="toolbar" aria-label="_#(Selected)">
           <span class="dsm-bulk-count">{{selectedCountText}}</span>
           <span class="dsm-tipwrap" (keydown)="dismissTip($event)" (mouseleave)="restoreTip($event)"
@@ -133,7 +192,7 @@
             <button type="button" class="btn btn-default dsm-btn dsm-bulk-move"
                     [attr.aria-disabled]="!!bulkMoveReason"
                     [attr.aria-describedby]="bulkMoveReason ? 'dsm-tip-bulk-move' : null"
-                    (click)="!bulkMoveReason && moveInfos(selectedRows.map(r => r.info))">_#(Move)</button>
+                    (click)="!bulkMoveReason && moveInfos(topSelectedRows.map(r => r.info))">_#(Move)</button>
             @if(bulkMoveReason) {
               <span id="dsm-tip-bulk-move" role="tooltip" class="dsm-tip">{{bulkMoveReason}}</span>
             }
@@ -143,7 +202,7 @@
             <button type="button" class="btn btn-default dsm-btn dsm-bulk-delete"
                     [attr.aria-disabled]="!!bulkDeleteReason"
                     [attr.aria-describedby]="bulkDeleteReason ? 'dsm-tip-bulk-delete' : null"
-                    (click)="!bulkDeleteReason && deleteRows(selectedRows)">_#(Delete)</button>
+                    (click)="!bulkDeleteReason && deleteRows(topSelectedRows)">_#(Delete)</button>
             @if(bulkDeleteReason) {
               <span id="dsm-tip-bulk-delete" role="tooltip" class="dsm-tip">{{bulkDeleteReason}}</span>
             }
@@ -248,7 +307,8 @@
             @for(row of flatRows(); track row.key) {
               <div class="dsm-row" role="row" [attr.data-row-key]="row.key"
                    [attr.tabindex]="isTabStop(row) ? 0 : -1"
-                   [attr.aria-selected]="selected.has(row.key)"
+                   [attr.aria-selected]="row.placeholder ? null : selected.has(row.key)"
+                   [attr.aria-label]="rowLabel(row)"
                    [attr.aria-level]="row.level"
                    [attr.aria-expanded]="row.expandable ? row.expanded : null"
                    [attr.aria-posinset]="rowIndexInfo(row).pos"
@@ -257,32 +317,54 @@
                    [class.dsm-row--drop]="dropTarget === row.key"
                    [class.dsm-row--drag]="dragKeys.includes(row.key)"
                    [class.dsm-row--folder]="row.folder"
-                   draggable="true"
+                   [class.dsm-row--child]="row.level > 1"
+                   [attr.draggable]="row.level === 1"
                    (click)="onRowClick(row, $event)" (dblclick)="onRowDblClick(row)"
                    (focus)="focusKey = row.key"
-                   (contextmenu)="$event.preventDefault(); openRowMenu(row, $event.clientX, $event.clientY)"
+                   (contextmenu)="$event.preventDefault(); !row.placeholder && openRowMenu(row, $event.clientX, $event.clientY)"
                    (dragstart)="onDragStart(row, $event)" (dragend)="onDragEnd()"
                    (dragover)="onDragOver(row, $event)" (drop)="onDrop(row, $event)">
                 @if(checkboxShown) {
                   <div class="dsm-cell dsm-cell--check" role="gridcell">
-                    <span class="dsm-checkbox-hit" (click)="$event.stopPropagation(); toggleRow(row)">
-                      <span class="dsm-checkbox" role="checkbox" tabindex="-1"
-                            [attr.aria-checked]="selected.has(row.key)"
-                            [attr.aria-label]="row.info.name"
-                            [class.dsm-checkbox--on]="selected.has(row.key)"></span>
-                    </span>
+                    @if(row.level === 1) {
+                      <span class="dsm-checkbox-hit" (click)="$event.stopPropagation(); toggleRow(row)">
+                        <span class="dsm-checkbox" role="checkbox" tabindex="-1"
+                              [attr.aria-checked]="selected.has(row.key)"
+                              [attr.aria-label]="row.info.name"
+                              [class.dsm-checkbox--on]="selected.has(row.key)"></span>
+                      </span>
+                    }
                   </div>
                 }
                 <div class="dsm-cell dsm-cell--name" role="gridcell" [attr.title]="nameTooltip(row)"
-                     [style.padding-left.px]="(row.level - 1) * 24 + 4">
-                  <span class="dsm-expander"
-                        (click)="$event.stopPropagation(); row.expandable && (row.expanded = !row.expanded)">
-                    @if(row.expandable) {
-                      <i [class]="'dsm-expander-icon ' + (row.expanded ? 'downward-icon' : 'forward-icon')" aria-hidden="true"></i>
-                    }
-                  </span>
-                  <i [class]="typeIcon(row) + ' dsm-name-icon'" aria-hidden="true"></i>
-                  <span class="dsm-name-text">{{row.info.name}}</span>
+                     [class.dsm-cell--child]="row.level > 1">
+                  @if(row.level === 1) {
+                    <span class="dsm-expander"
+                          (click)="$event.stopPropagation(); toggleExpand(row)">
+                      @if(row.expandable) {
+                        <i [class]="'dsm-expander-icon ' + (row.expanded ? 'chevron-down-icon' : 'chevron-right-icon')" aria-hidden="true"></i>
+                      }
+                    </span>
+                  }
+                  @if(row.placeholder === 'loading') {
+                    <i class="loading-icon--spin dsm-child-icon" aria-hidden="true"></i>
+                    <span class="dsm-child-text" role="status">_#(Loading...)</span>
+                  }
+                  @else if(row.placeholder === 'failed') {
+                    <i class="alert-circle-icon dsm-child-icon" aria-hidden="true"></i>
+                    <span class="dsm-child-text" role="status">_#(Could not load data models)</span>
+                    <a class="dsm-retry" href="javascript:void(0)" tabindex="-1"
+                       (click)="$event.stopPropagation(); retryChildren(row)">_#(Retry)</a>
+                  }
+                  @else {
+                    <i [class]="typeIcon(row) + ' dsm-name-icon'" aria-hidden="true"></i>
+                    <span class="dsm-name-main">
+                      <span class="dsm-name-text">{{row.info.name}}</span>
+                      @if(countText(row); as count) {
+                        <span class="dsm-count" aria-hidden="true">{{count}}</span>
+                      }
+                    </span>
+                  }
                 </div>
                 @if(hasColumn('type')) {
                   <div class="dsm-cell dsm-cell--type" role="gridcell" [attr.title]="typeLabel(row)">
@@ -307,18 +389,22 @@
                 }
                 @if(hasColumn('location')) {
                   <div class="dsm-cell dsm-cell--location" role="gridcell">
-                    <a class="dsm-link dsm-location-link" href="javascript:void(0)"
-                       [attr.title]="locationLabel(row)" tabindex="-1"
-                       (click)="openLocation(row, $event)"
-                       (keydown.enter)="openLocation(row, $event)">{{locationLabel(row)}}</a>
+                    @if(row.level === 1) {
+                      <a class="dsm-link dsm-location-link" href="javascript:void(0)"
+                         [attr.title]="locationLabel(row)" tabindex="-1"
+                         (click)="openLocation(row, $event)"
+                         (keydown.enter)="openLocation(row, $event)">{{locationLabel(row)}}</a>
+                    }
                   </div>
                 }
                 <div class="dsm-cell dsm-cell--menu" role="gridcell">
-                  <button type="button" class="dsm-icon-btn dsm-row-menu" tabindex="-1"
-                          aria-label="_#(More options)" aria-haspopup="menu"
-                          (click)="onMenuButton(row, $event)">
-                    <i class="menu-vertical-icon" aria-hidden="true"></i>
-                  </button>
+                  @if(!row.placeholder) {
+                    <button type="button" class="dsm-icon-btn dsm-row-menu" tabindex="-1"
+                            aria-label="_#(More options)" aria-haspopup="menu"
+                            (click)="onMenuButton(row, $event)">
+                      <i class="menu-vertical-icon" aria-hidden="true"></i>
+                    </button>
+                  }
                 </div>
               </div>
             }
@@ -367,6 +453,9 @@
               <button type="button" class="btn btn-default dsm-btn dsm-panel-edit"
                       [attr.aria-disabled]="!panelRow.info.editable" (click)="edit(panelRow)">_#(Edit...)</button>
             </div>
+            @if(isDatabase(panelRow)) {
+              <ng-container *ngTemplateOutlet="models; context: {$implicit: panelRow}"></ng-container>
+            }
             <div class="dsm-section-label">_#(DETAILS)</div>
             <dl class="dsm-details">
               <div class="dsm-detail"><dt>_#(Type)</dt><dd>{{typeLabel(panelRow)}}</dd></div>
@@ -374,6 +463,38 @@
               <div class="dsm-detail"><dt>_#(Created)</dt><dd>{{panelRow.info.createdDateLabel}}</dd></div>
               @if(searching) {
                 <div class="dsm-detail"><dt>_#(Location)</dt><dd>{{locationLabel(panelRow)}}</dd></div>
+              }
+            </dl>
+          }
+          @case('model') {
+            <div class="dsm-panel-head">
+              <i [class]="typeIcon(panelRow) + ' dsm-panel-icon'" aria-hidden="true"></i>
+              <h3 #panelHeading class="dsm-panel-name dsm-panel-name--clamp" tabindex="-1"
+                  [attr.title]="panelRow.model.name">{{panelRow.model.name}}</h3>
+            </div>
+            <div class="dsm-panel-type">{{typeLabel(panelRow)}}</div>
+            <div class="dsm-panel-buttons">
+              <button type="button" class="btn btn-default dsm-btn dsm-panel-model-edit"
+                      [attr.aria-disabled]="!panelRow.model.editable" (click)="edit(panelRow)">_#(Edit...)</button>
+              <button type="button" class="btn btn-default dsm-btn dsm-panel-model-rename"
+                      [attr.aria-disabled]="!panelRow.model.editable" (click)="renameModel(panelRow)">_#(Rename)</button>
+              <button type="button" class="btn btn-default dsm-btn dsm-panel-model-delete"
+                      [attr.aria-disabled]="!panelRow.model.deletable" (click)="deleteModel(panelRow)">_#(Delete)</button>
+            </div>
+            <div class="dsm-section-label">_#(DETAILS)</div>
+            <dl class="dsm-details">
+              <div class="dsm-detail"><dt>_#(Type)</dt><dd>{{typeLabel(panelRow)}}</dd></div>
+              @if(panelRow.model.kind === 'logicalModel') {
+                <div class="dsm-detail"><dt>_#(Based on)</dt><dd>{{panelRow.model.physicalView}}</dd></div>
+              }
+              <div class="dsm-detail"><dt>_#(Database)</dt><dd>{{panelRow.model.database}}</dd></div>
+              @if(panelRow.model.folder) {
+                <div class="dsm-detail"><dt>_#(Folder)</dt><dd>{{panelRow.model.folder}}</dd></div>
+              }
+              <div class="dsm-detail"><dt>_#(Created by)</dt><dd>{{panelRow.model.createdBy}}</dd></div>
+              <div class="dsm-detail"><dt>_#(Created)</dt><dd>{{panelRow.model.createdDateLabel}}</dd></div>
+              @if(panelRow.model.description) {
+                <div class="dsm-detail dsm-detail--description"><dt>_#(Description)</dt><dd class="dsm-description">{{panelRow.model.description}}</dd></div>
               }
             </dl>
           }
@@ -429,7 +550,7 @@
         (keydown)="onMenuKey($event)" (click)="$event.stopPropagation()">
       @for(item of menu.items; track item.id) {
         <li role="presentation">
-          <button type="button" role="menuitem" class="dsm-menu-item" [attr.data-item]="item.id"
+          <button type="button" role="menuitem" class="dsm-menu-item" [attr.data-item]="item.id" [attr.title]="item.reason"
                   [attr.aria-disabled]="item.disabled" (click)="runMenuItem(item)">{{item.label}}</button>
         </li>
       }

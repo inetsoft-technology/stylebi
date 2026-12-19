@@ -67,10 +67,12 @@ public class DatabaseModelBrowserController {
    @GetMapping(value = "/api/data/database/dataModel/browse")
    public DatabaseDataModelBrowserModel getDataModels(@RequestParam("database") String database,
                                                       @RequestParam(value = "folder", required = false) String folder,
+                                                      @RequestParam(value = "flat", required = false) boolean flat,
                                                       Principal principal)
       throws Exception
    {
-      return databaseAssetBrowserService.getDataModelBrowseModel(database, folder, principal, false);
+      // flat: every model of the database regardless of its data model folder
+      return databaseAssetBrowserService.getDataModelBrowseModel(database, folder, principal, flat);
    }
 
    /**

@@ -17,6 +17,7 @@
  */
 package inetsoft.web.portal.data;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import inetsoft.web.admin.model.NameLabelTuple;
@@ -57,6 +58,22 @@ public interface DataSourceInfo {
    boolean editable();
    boolean deletable();
    boolean hasSubFolder();
+
+   /**
+    * The number of physical views, logical models and VPMs of a database the user may see. Only
+    * set when the caller asks for the counts; omitted from the response otherwise.
+    */
+   @Nullable
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   Integer viewCount();
+
+   @Nullable
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   Integer modelCount();
+
+   @Nullable
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   Integer vpmCount();
 
    static Builder builder() {
       return new Builder();

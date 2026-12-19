@@ -230,6 +230,7 @@ public class DataSourceController {
          @RequestParam(value="path", required = false) String path,
          @RequestParam(value="root", required = false) boolean root,
          @RequestParam(value="moveFolders", required = false) String moveFolders,
+         @RequestParam(value="modelCounts", required = false) boolean modelCounts,
          Principal principal)
          throws Exception
    {
@@ -260,12 +261,20 @@ public class DataSourceController {
       boolean enterprise = LicenseManager.isEnterprise();
 
       return DataSourceBrowserModel.builder()
-         .dataSourceList(dataSourceBrowserService.getDataSources(path, root, movingFolders, principal))
+         .dataSourceList(counted(
+            dataSourceBrowserService.getDataSources(path, root, movingFolders, principal),
+            modelCounts, principal))
          .currentFolder(dataSourceBrowserService.getBreadcrumbs(path, root, principal))
          .newDatasourceEnabled(newDatasourceEnabled)
          .newVpmEnabled(!isSelfOrg && enterprise)
          .root(path == null)
          .build();
+   }
+
+   private List<DataSourceInfo> counted(List<DataSourceInfo> infos, boolean modelCounts,
+                                        Principal principal)
+   {
+      return modelCounts ? dataSourceBrowserService.withModelCounts(infos, principal) : infos;
    }
 
    @GetMapping("api/data/dataSources/list")
@@ -292,12 +301,14 @@ public class DataSourceController {
    @PostMapping("api/data/search/dataSources")
    public SearchDataSourceResultsModel getSearchDataSources(
       @RequestBody SearchDataCommand command,
+      @RequestParam(value = "modelCounts", required = false) boolean modelCounts,
       Principal principal)
       throws Exception
    {
       SearchDataSourceResultsModel resultsModel = new SearchDataSourceResultsModel();
       List<DataSourceInfo> dataSourceInfos =
          dataSourceBrowserService.getSearchDataSources(command.getPath(), command.getQuery(), principal);
+      dataSourceInfos = counted(dataSourceInfos, modelCounts, principal);
       resultsModel.setDataSourceInfos(dataSourceInfos.toArray(new DataSourceInfo[0]));
 
       return resultsModel;

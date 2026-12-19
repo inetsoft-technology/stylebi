@@ -227,3 +227,50 @@ export function typeSplit(sources: number, folders: number,
 
    return parts.join(", ");
 }
+
+/** The number of physical views, logical models and VPMs of a database; null is unknown. */
+export interface ModelCountsView {
+   views: number | null;
+   models: number | null;
+   vpms: number | null;
+}
+
+export interface CountForms {
+   view: string;
+   views: string;
+   model: string;
+   models: string;
+   vpm: string;
+   vpms: string;
+}
+
+/** The total of the known counts, or null when no count is known. */
+export function totalModelCount(counts: ModelCountsView | null): number | null {
+   if(!counts || (counts.views == null && counts.models == null && counts.vpms == null)) {
+      return null;
+   }
+
+   return (counts.views ?? 0) + (counts.models ?? 0) + (counts.vpms ?? 0);
+}
+
+/**
+ * "1 view, 2 models, 1 VPM": the nonzero kinds in the order views, models, VPMs; a count of 1 is
+ * singular and every other count plural.
+ */
+export function modelCountText(counts: ModelCountsView | null, forms: CountForms): string {
+   if(!counts) {
+      return "";
+   }
+
+   const parts: string[] = [];
+   const add = (n: number | null, one: string, many: string) => {
+      if(n != null && n > 0) {
+         parts.push((n === 1 ? one : many).replace("{0}", String(n)));
+      }
+   };
+
+   add(counts.views, forms.view, forms.views);
+   add(counts.models, forms.model, forms.models);
+   add(counts.vpms, forms.vpm, forms.vpms);
+   return parts.join(", ");
+}

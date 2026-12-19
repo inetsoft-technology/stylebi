@@ -481,6 +481,73 @@ public class DataSourceService {
    }
 
    /**
+    * Counts the physical views, logical models and VPMs of a database that the user may see,
+    * by the same permission rules as the browse lists, without building the models.
+    *
+    * @param database the database name.
+    * @param vpmAvailable false if VPMs are not offered (community, self organization).
+    *
+    * @return {views, models, vpms}.
+    */
+   public int[] countDataModels(String database, boolean vpmAvailable, Principal principal)
+      throws Exception
+   {
+      XDataModel dataModel = repository.getDataModel(database);
+
+      if(dataModel == null) {
+         throw new FileNotFoundException(database);
+      }
+
+      int views = 0;
+      int models = 0;
+      int vpms = 0;
+      boolean writable = checkPermission(database, ResourceAction.WRITE, principal);
+
+      if(writable) {
+         AssetEntry[] entries = dataSourceRegistry.getDataSourceEntries(
+            database, database + "/", AssetEntry.Type.PARTITION, false);
+
+         for(AssetEntry entry : entries) {
+            XPartition partition =
+               dataModel.getPartition(entry.getPath().substring(database.length() + 1));
+
+            if(partition == null) {
+               continue;
+            }
+
+            entry.setProperty("prefix", database);
+            entry.setProperty("folder", partition.getFolder());
+
+            if(checkPermission(entry, ResourceAction.WRITE, principal)) {
+               views++;
+            }
+         }
+
+         if(vpmAvailable) {
+            vpms = dataSourceRegistry.getDataSourceEntries(
+               database, database + "/", AssetEntry.Type.VPM, false).length;
+         }
+      }
+
+      if(checkPermission(database, null, ResourceAction.READ, principal)) {
+         for(String name : dataModel.getLogicalModelNames()) {
+            XLogicalModel lm = dataModel.getLogicalModel(name);
+            AssetEntry entry = new AssetEntry(AssetRepository.QUERY_SCOPE,
+               AssetEntry.Type.LOGIC_MODEL, database + "/" + name, null);
+            entry = getModelAssetEntry(entry);
+            entry.setProperty("prefix", database);
+            entry.setProperty("folder", lm.getFolder());
+
+            if(checkPermission(entry, ResourceAction.READ, principal)) {
+               models++;
+            }
+         }
+      }
+
+      return new int[] { views, models, vpms };
+   }
+
+   /**
     * Get the partition count of the database.
     *
     * @param database
