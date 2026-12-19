@@ -46,7 +46,7 @@ import java.text.DecimalFormat;
 import java.util.*;
 import java.util.stream.Collectors;
 
-import static inetsoft.web.RecycleUtils.RECYCLE_BIN_FOLDER;
+import inetsoft.web.RecycleUtils;
 import static inetsoft.web.admin.schedule.ScheduleCycleService.getCyclePermissionID;
 
 @Service
@@ -328,7 +328,7 @@ public class MVService {
                AssetEntry entry = AssetEntry.createAssetEntry(sheetId);
                return entry == null ? "" : entry.getPath();
             })
-            .anyMatch(sheetPath -> sheetPath.startsWith(RECYCLE_BIN_FOLDER)))
+            .anyMatch(sheetPath -> RecycleUtils.isInRecycleBin(sheetPath)))
          {
             continue;
          }
@@ -569,7 +569,7 @@ public class MVService {
          : null;
       return Arrays.stream(data.getRegisteredSheets())
          .map(id -> AssetEntry.createAssetEntry(id).getPath())
-         .filter(path -> (!path.startsWith(RECYCLE_BIN_FOLDER)))
+         .filter(path -> !RecycleUtils.isInRecycleBin(path))
          .map(path -> parentVsIdsStr != null ? parentVsIdsStr + " -> " + Tool.buildString("\"", path, "\"")  : path)
          .collect(Collectors.joining(","));
    }

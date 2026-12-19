@@ -233,21 +233,21 @@ public class AutoSaveController {
    }
 
    private boolean isViewsheetFolder(String key) {
-      if(key == null || key.contains(RecycleUtils.RECYCLE_BIN_FOLDER)) {
+      if(key == null) {
          return false;
       }
 
       AssetEntry entry = AssetEntry.createAssetEntry(key);
-      return entry != null && entry.isRepositoryFolder();
+      return entry != null && !RecycleUtils.isInRecycleBin(entry.getPath()) && entry.isRepositoryFolder();
    }
 
    private boolean isWorksheetFolder(String key) {
-      if(key == null || key.contains(RecycleUtils.RECYCLE_BIN_FOLDER)) {
+      if(key == null) {
          return false;
       }
 
       AssetEntry entry = AssetEntry.createAssetEntry(key);
-      return entry != null && entry.isWorksheetFolder() && !entry.isRepositoryFolder();
+      return entry != null && !RecycleUtils.isInRecycleBin(entry.getPath()) && entry.isWorksheetFolder() && !entry.isRepositoryFolder();
    }
 
    private final AutoSaveServiceProxy autoSaveService;
