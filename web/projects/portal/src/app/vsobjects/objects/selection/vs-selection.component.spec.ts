@@ -240,3 +240,25 @@ describe("VSSelection title alignment", () => {
       }
    });
 });
+
+describe("VSSelection search bar Escape", () => {
+   it("closes a displayed search bar and stops the event", async () => {
+      const component = await createComponent({ searchDisplayed: true });
+      const event = { stopPropagation: vi.fn() } as any;
+
+      component.onSearchEscape(event);
+
+      expect(component.model.searchDisplayed).toBe(false);
+      expect(event.stopPropagation).toHaveBeenCalled();
+   });
+
+   it("leaves a hidden search bar and the event alone", async () => {
+      const component = await createComponent({ searchDisplayed: false });
+      const event = { stopPropagation: vi.fn() } as any;
+
+      component.onSearchEscape(event);
+
+      expect(component.model.searchDisplayed).toBe(false);
+      expect(event.stopPropagation).not.toHaveBeenCalled();
+   });
+});

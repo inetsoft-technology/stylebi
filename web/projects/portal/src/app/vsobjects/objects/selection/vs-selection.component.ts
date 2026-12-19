@@ -1173,6 +1173,14 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
       }
    }
 
+   /** Escape in the search field closes the search bar, as the menu's Show Search Bar toggle does. */
+   onSearchEscape(event: Event) {
+      if(this.model.searchDisplayed) {
+         event.stopPropagation();
+         this.toggleSearchDisplay();
+      }
+   }
+
    onCloseSearch() {
       this.controller.searchSelections("");
    }
