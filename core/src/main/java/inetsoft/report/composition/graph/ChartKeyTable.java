@@ -18,6 +18,7 @@
 package inetsoft.report.composition.graph;
 
 import inetsoft.graph.EGraph;
+import inetsoft.graph.LegendSpec;
 import inetsoft.graph.aesthetic.*;
 import inetsoft.graph.element.GraphElement;
 import inetsoft.graph.guide.legend.Legend;
@@ -45,14 +46,32 @@ public final class ChartKeyTable implements KeyEntries {
     * @param entryGap the gap between entries.
     */
    public static ChartKeyTable of(EGraph graph, int entryGap) {
+      return of(graph, entryGap, Collections.emptyMap());
+   }
+
+   /**
+    * Build the table of a graph, painting a frame's swatches from another spec.
+    * @param graph the built graph.
+    * @param entryGap the gap between entries.
+    * @param symbolSpecs the spec to paint from, by key frame identity.
+    */
+   public static ChartKeyTable of(EGraph graph, int entryGap,
+                                  Map<VisualFrame, LegendSpec> symbolSpecs)
+   {
       List<KeyEntry> entries = new ArrayList<>();
       int total = 0;
 
       for(VisualFrame frame : graph == null ? new VisualFrame[0] : graph.getKeyFrames()) {
-         Legend legend = isKeyFrame(graph, frame) ? Legend.createLegend(frame, graph) : null;
+         boolean key = frame != null && isKeyFrame(graph, frame);
+         Legend legend = key ? Legend.createLegend(frame, graph) : null;
+         LegendSpec symbolSpec = key ? symbolSpecs.get(frame) : null;
 
          for(LegendItem item : legend == null ? List.<LegendItem>of() : legend.getRowItems()) {
             if(entries.size() < MAX_ENTRIES) {
+               if(symbolSpec != null) {
+                  item.setKeySymbolSpec(symbolSpec);
+               }
+
                entries.add(new KeyEntry(item.getLabel(), new LegendKeySwatch(item)));
             }
 
@@ -64,7 +83,7 @@ public final class ChartKeyTable implements KeyEntries {
    }
 
    // a colour legend, or a shape, line or texture legend the colour legend is merged into
-   private static boolean isKeyFrame(EGraph graph, VisualFrame frame) {
+   static boolean isKeyFrame(EGraph graph, VisualFrame frame) {
       if(!(frame instanceof CategoricalFrame || frame instanceof StackedMeasuresFrame) ||
          frame instanceof SizeFrame)
       {

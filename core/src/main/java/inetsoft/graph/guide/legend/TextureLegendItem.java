@@ -57,7 +57,7 @@ public class TextureLegendItem extends LegendItem {
 
       g2.setColor(getSymbolColor());
 
-      if(frame.getLegendSpec().isSymbolRoundCorners()) {
+      if(getSymbolSpec().isSymbolRoundCorners()) {
          g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
       }
 

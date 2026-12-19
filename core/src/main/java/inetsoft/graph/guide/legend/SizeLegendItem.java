@@ -68,7 +68,7 @@ public class SizeLegendItem extends LegendItem {
       Color border = frame.getLegendSpec().getSymbolBorderColor();
       g2.setColor(border != null ? border : SYMBOL_BORDER);
 
-      if(!GTool.isVectorGraphics(g2) && !frame.getLegendSpec().isSymbolRoundCorners()) {
+      if(!GTool.isVectorGraphics(g2) && !getSymbolSpec().isSymbolRoundCorners()) {
          g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
       }
 

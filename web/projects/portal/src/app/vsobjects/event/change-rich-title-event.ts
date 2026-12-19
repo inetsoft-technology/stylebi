@@ -15,16 +15,24 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { RichTitleDraft } from "../dialog/rich-title/rich-title-draft";
+import { RichTitleDraft, RichTitleLegendSymbolEdits } from "../dialog/rich-title/rich-title-draft";
 import { VSObjectEvent } from "./vs-object-event";
 
 /**
  * Event used to apply a rich title draft, or convert a rich title back to plain.
  */
 export class ChangeRichTitleEvent extends VSObjectEvent {
+   legendSymbols?: RichTitleLegendSymbolEdits;
+
    constructor(objectName: string, public draft: RichTitleDraft | null, public toPlain: boolean,
-               public hideColorLegend: boolean = false)
+               public hideColorLegend: boolean = false,
+               legendSymbols: RichTitleLegendSymbolEdits | null = null)
    {
       super(objectName);
+
+      // left off the JSON when there is no edit
+      if(legendSymbols) {
+         this.legendSymbols = legendSymbols;
+      }
    }
 }

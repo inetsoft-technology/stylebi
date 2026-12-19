@@ -15,7 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { RichTitleDraft } from "../dialog/rich-title/rich-title-draft";
+import { RichTitleDraft, RichTitleLegendSymbolEdits } from "../dialog/rich-title/rich-title-draft";
 
 export interface TitlePropPaneModel {
    visible: boolean;
@@ -24,5 +24,6 @@ export interface TitlePropPaneModel {
    richTitleMarked?: boolean;
    flatTitle?: string | null;
    hideColorLegend?: boolean;
+   legendSymbols?: RichTitleLegendSymbolEdits;
    scriptSetsTitle?: boolean;
 }

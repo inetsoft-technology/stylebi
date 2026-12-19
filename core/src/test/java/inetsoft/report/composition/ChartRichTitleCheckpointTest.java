@@ -31,6 +31,7 @@ import inetsoft.web.composer.vs.objects.controller.ComposerObjectService;
 import inetsoft.web.composer.vs.objects.event.ChangeRichTitleEvent;
 import inetsoft.web.composer.vs.richtitle.RichTitleDraft;
 import inetsoft.web.composer.vs.richtitle.RichTitleDrafts;
+import inetsoft.web.composer.vs.richtitle.RichTitleLegendSymbolEdits;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
 import inetsoft.web.viewsheet.model.VSObjectModelFactoryService;
 import inetsoft.web.viewsheet.service.*;
@@ -125,6 +126,72 @@ class ChartRichTitleCheckpointTest {
       assertTrue(rvs.undo(new ChangedAssemblyList()));
       assertEquals("ta", keys(rvs).getLocalID(KEY_A));
       assertNull(keys(rvs).getLocalID("Chart2^_^Run.a"));
+   }
+
+   @Test
+   void undoRestoresTheLegendSymbolSize() throws Exception {
+      RuntimeViewsheet rvs = composer.getRuntimeViewsheet();
+      int old = colorLegend(info(CHART)).getSymbolSize();
+      assertNotEquals(20, old, "premise: the size changes");
+      checkpoint(rvs);
+
+      RichTitleLegendSymbolEdits edits = new RichTitleLegendSymbolEdits();
+      edits.setLegends(java.util.List.of());
+      edits.setSymbolSize(20);
+      ChangeRichTitleEvent event = new ChangeRichTitleEvent();
+      event.setName(CHART);
+      event.setDraft(keyDraft());
+      event.setLegendSymbols(edits);
+      service.changeRichTitle(composer.getRuntimeId(), event, null, mock(CommandDispatcher.class));
+      checkpoint(rvs);
+      assertEquals(20, colorLegend(info(CHART)).getSymbolSize(), "premise: the apply wrote it");
+
+      assertTrue(rvs.undo(new ChangedAssemblyList()));
+      assertEquals(old, colorLegend(info(CHART)).getSymbolSize());
+
+      assertTrue(rvs.redo(new ChangedAssemblyList()));
+      assertEquals(20, colorLegend(info(CHART)).getSymbolSize());
+   }
+
+   @Test
+   void undoRestoresTheLegendShape() throws Exception {
+      RuntimeViewsheet rvs = composer.getRuntimeViewsheet();
+      java.util.List<inetsoft.web.composer.vs.richtitle.RichTitleLegendRef> refs =
+         inetsoft.report.composition.graph.ChartKeyLegends.of(
+            rvs.getViewsheetSandbox().orElseThrow().getVGraphPair(CHART, true, info(CHART).getMaxSize())
+               .getEGraph()).stream()
+            .map(s -> inetsoft.web.composer.vs.richtitle.RichTitleLegendRef.of(s.ref())).toList();
+      assertFalse(refs.isEmpty(), "premise: the chart has a legend");
+      assertFalse(colorLegend(info(CHART)).isSymbolDot(), "premise: the shape changes");
+      checkpoint(rvs);
+
+      RichTitleLegendSymbolEdits edits = new RichTitleLegendSymbolEdits();
+      edits.setLegends(refs);
+      edits.setSymbolDot(true);
+      ChangeRichTitleEvent event = new ChangeRichTitleEvent();
+      event.setName(CHART);
+      event.setDraft(keyDraft());
+      event.setLegendSymbols(edits);
+      service.changeRichTitle(composer.getRuntimeId(), event, null, mock(CommandDispatcher.class));
+      checkpoint(rvs);
+      assertTrue(colorLegend(info(CHART)).isSymbolDot(), "premise: the apply wrote it");
+
+      assertTrue(rvs.undo(new ChangedAssemblyList()));
+      assertFalse(colorLegend(info(CHART)).isSymbolDot());
+
+      assertTrue(rvs.redo(new ChangedAssemblyList()));
+      assertTrue(colorLegend(info(CHART)).isSymbolDot());
+   }
+
+   private static RichTitleDraft keyDraft() {
+      RichTitle title = new RichTitle();
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      TitleCell cell = new TitleCell(0, 0);
+      cell.getRuns().add(new TextRun("a", "Text a"));
+      cell.getRuns().add(new KeyRun("k"));
+      title.getCells().add(cell);
+      return RichTitleDrafts.fromRichTitle(title);
    }
 
    private static RichTitleDraft draft(SeriesKey series, String id) {

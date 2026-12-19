@@ -133,6 +133,58 @@ describe("ChartGeneralPane rich title", () => {
       expect(comp.model.titlePropPaneModel.hideColorLegend).toBeUndefined();
    });
 
+   const EDITS = {
+      legends: [{type: "color", field: "R", targets: ["C"], node: false, dimension: true}],
+      symbolSize: 20
+   };
+
+   it("aResultsLegendEditsArePending", () => {
+      const comp = pane();
+      launcher.open.mockImplementation((...a: any[]) => a[2](
+         result({draft: draftFromPlain("A"), flatText: "A", legendSymbols: EDITS})));
+
+      comp.editRichTitle();
+
+      expect(comp.model.titlePropPaneModel.legendSymbols).toEqual(EDITS);
+   });
+
+   it("pendingLegendEditsReachTheLauncherAgain", () => {
+      const comp = pane();
+      launcher.open.mockImplementation((...a: any[]) => a[2](
+         result({draft: draftFromPlain("A"), flatText: "A", legendSymbols: EDITS})));
+      comp.editRichTitle();
+
+      launcher.open.mockReset();
+      comp.editRichTitle();
+
+      expect(launcher.open.mock.calls[0][1].legendSymbols).toEqual(EDITS);
+   });
+
+   it("toPlainDropsPendingLegendEdits", () => {
+      const comp = pane();
+      comp.model.titlePropPaneModel.legendSymbols = EDITS;
+      launcher.open.mockImplementation((...a: any[]) => a[2](
+         result({toPlain: true, plainValue: "P"})));
+
+      comp.editRichTitle();
+
+      expect(comp.model.titlePropPaneModel.legendSymbols).toBeUndefined();
+   });
+
+   it("reopenedOkKeepsThePendingEdit", () => {
+      const comp = pane();
+      launcher.open.mockImplementation((...a: any[]) => a[2](
+         result({draft: draftFromPlain("A"), flatText: "A", legendSymbols: EDITS})));
+      comp.editRichTitle();
+
+      launcher.open.mockImplementation((...a: any[]) => a[2](result({
+         draft: draftFromPlain("B"), flatText: "B", legendSymbols: a[1].legendSymbols
+      })));
+      comp.editRichTitle();
+
+      expect(comp.model.titlePropPaneModel.legendSymbols).toEqual(EDITS);
+   });
+
    it("does not touch the title height when the chart was already rich", () => {
       const existing = draftFromPlain("old");
       const comp = pane({

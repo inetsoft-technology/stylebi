@@ -114,6 +114,30 @@ export interface RichTitleDialogModel {
    scriptSetsTitle?: boolean;
 }
 
+export interface RichTitleLegendRef {
+   type: string;
+   field: string | null;
+   targets: string[];
+   node: boolean;
+   dimension: boolean;
+}
+
+export interface RichTitleLegendSymbols {
+   legends: RichTitleLegendRef[];
+   symbolSize: number;
+   symbolRoundCorners?: boolean;
+   symbolDot?: boolean;
+   shapeVisible?: boolean;
+   dotVisible?: boolean;
+}
+
+export interface RichTitleLegendSymbolEdits {
+   legends: RichTitleLegendRef[];
+   symbolSize?: number;
+   symbolRoundCorners?: boolean;
+   symbolDot?: boolean;
+}
+
 export interface RichTitlePreviewRequest {
    draft: RichTitleDraft;
    width?: number;
@@ -121,6 +145,7 @@ export interface RichTitlePreviewRequest {
    userTitleHeight?: boolean;
    titleHeight?: number;
    openedPlain?: boolean;
+   legendSymbols?: RichTitleLegendSymbolEdits;
 }
 
 export interface RichTitleFinding {
@@ -179,6 +204,8 @@ export interface RichTitlePreviewModel {
    footnoteNote?: boolean;
    missingTitleFont?: string;
    altTextError?: string;
+   legendSymbols?: RichTitleLegendSymbols;
 }
 
-export type RichTitlePreviewOverrides = Omit<RichTitlePreviewRequest, "draft" | "openedPlain">;
+export type RichTitlePreviewOverrides =
+   Omit<RichTitlePreviewRequest, "draft" | "openedPlain" | "legendSymbols">;

@@ -78,7 +78,7 @@ public class ColorLegendItem extends LegendItem {
          return;
       }
 
-      LegendSpec spec = frame.getLegendSpec();
+      LegendSpec spec = getSymbolSpec();
       RectangularShape rect = createSwatch(x, y, size);
 
       if(spec.isSymbolRoundCorners() || rect instanceof Ellipse2D) {
@@ -102,7 +102,7 @@ public class ColorLegendItem extends LegendItem {
     * Create the swatch shape, a circle for Dot and the symbol rect otherwise.
     */
    RectangularShape createSwatch(double x, double y, int size) {
-      if(getVisualFrame().getLegendSpec().isSymbolDot()) {
+      if(getSymbolSpec().isSymbolDot()) {
          return new Ellipse2D.Double(x, y, size, size);
       }
 

@@ -22,6 +22,7 @@ import inetsoft.graph.aesthetic.*;
 import inetsoft.graph.coord.RectCoord;
 import inetsoft.graph.data.DefaultDataSet;
 import inetsoft.graph.element.PointElement;
+import inetsoft.graph.guide.legend.ColorLegendItem;
 import inetsoft.graph.guide.legend.Legend;
 import inetsoft.graph.guide.legend.LegendItem;
 import inetsoft.graph.scale.CategoricalScale;
@@ -328,6 +329,82 @@ class ChartKeyTableTest {
       }
    }
 
+   @Test
+   void anOverridingSpecSizesTheSwatchAsThatSizeWould() {
+      EGraph graph = barAtSymbolSize(12);
+      KeySwatch at15 = firstSwatch(barAtSymbolSize(15));
+      VisualFrame frame = graph.getKeyFrames()[0];
+      LegendSpec spec = frame.getLegendSpec().clone();
+      spec.setSymbolSize(15);
+      KeySwatch swatch = ChartKeyTable.of(graph, 0, identity(frame, spec)).entries().get(0).swatch();
+      assertEquals(at15.height(11), swatch.height(11));
+      assertEquals(at15.svg(at15.height(11)), swatch.svg(swatch.height(11)));
+      assertTrue(samePixels(swatchImage(at15, 24), swatchImage(swatch, 24)));
+      assertEquals(12, frame.getLegendSpec().getSymbolSize());
+   }
+
+   @Test
+   void anOverridingSpecRoundsTheSwatch() {
+      EGraph graph = roundingBar(false);
+      VisualFrame frame = graph.getKeyFrames()[0];
+      LegendSpec spec = frame.getLegendSpec().clone();
+      spec.setSymbolRoundCorners(true);
+      KeySwatch overridden =
+         ChartKeyTable.of(graph, 0, identity(frame, spec)).entries().get(0).swatch();
+      KeySwatch square = firstSwatch(graph);
+      assertFalse(samePixels(swatchImage(square, 24), swatchImage(overridden, 24)));
+      assertTrue(samePixels(swatchImage(firstSwatch(roundingBar(true)), 24),
+                            swatchImage(overridden, 24)));
+      assertEquals(firstSwatch(roundingBar(true)).svg(8), overridden.svg(8));
+      assertFalse(frame.getLegendSpec().isSymbolRoundCorners());
+   }
+
+   @Test
+   void withoutOverridesTheTableIsAsBefore() {
+      EGraph graph = barAtSymbolSize(12);
+      ChartKeyTable plain = ChartKeyTable.of(graph, 4);
+      ChartKeyTable empty = ChartKeyTable.of(graph, 4, Map.of());
+      assertEquals(plain.total(), empty.total());
+      assertEquals(plain.entryGap(), empty.entryGap());
+      assertEquals(plain.entries().size(), empty.entries().size());
+
+      for(int i = 0; i < plain.entries().size(); i++) {
+         KeySwatch a = plain.entries().get(i).swatch();
+         KeySwatch b = empty.entries().get(i).swatch();
+         assertEquals(plain.entries().get(i).label(), empty.entries().get(i).label());
+         assertEquals(a.height(8), b.height(8));
+         assertEquals(a.svg(8), b.svg(8));
+         assertTrue(samePixels(swatchImage(a, 24), swatchImage(b, 24)));
+      }
+   }
+
+   private static boolean samePixels(BufferedImage a, BufferedImage b) {
+      return a.getWidth() == b.getWidth() && a.getHeight() == b.getHeight() &&
+         Arrays.equals(a.getRGB(0, 0, a.getWidth(), a.getHeight(), null, 0, a.getWidth()),
+                       b.getRGB(0, 0, b.getWidth(), b.getHeight(), null, 0, b.getWidth()));
+   }
+
+   private static Map<VisualFrame, LegendSpec> identity(VisualFrame frame, LegendSpec spec) {
+      Map<VisualFrame, LegendSpec> map = new IdentityHashMap<>();
+      map.put(frame, spec);
+      return map;
+   }
+
+   // a modern bar, the only mark that honours the descriptor's round corners
+   private static EGraph roundingBar(boolean round) {
+      VSChartInfo cinfo = new DefaultVSChartInfo();
+      cinfo.setMultiStyles(false);
+      cinfo.setChartType(GraphTypes.CHART_BAR);
+      cinfo.setRTChartType(GraphTypes.CHART_BAR);
+      cinfo.addXField(new VSChartDimensionRef(new BaseField("Year")));
+      cinfo.addYField(measure("Total"));
+      cinfo.setColorField(color("Region"));
+      cinfo.updateChartType(false);
+      ChartDescriptor desc = new ChartDescriptor();
+      desc.getLegendsDescriptor().getColorLegendDescriptor().setSymbolRoundCorners(round);
+      return generate(cinfo, VizMark.MODERN_LIGHT, desc, ROWS);
+   }
+
    private static EGraph lineAtSymbolSize(int size) {
       return chart(GraphTypes.CHART_LINE, ROWS, info -> {
          info.setColorField(color("Region"));
@@ -474,6 +551,69 @@ class ChartKeyTableTest {
    }
 
    @Test
+   void anOverridingSpecDrawsADot() {
+      EGraph graph = bar(true, VizMark.MODERN_LIGHT, false);
+      VisualFrame frame = graph.getKeyFrames()[0];
+      LegendSpec spec = frame.getLegendSpec().clone();
+      spec.setSymbolDot(true);
+      KeySwatch overridden =
+         ChartKeyTable.of(graph, 0, identity(frame, spec)).entries().get(0).swatch();
+      KeySwatch square = firstSwatch(graph);
+      assertFalse(samePixels(swatchImage(square, 24), swatchImage(overridden, 24)));
+      assertTrue(samePixels(swatchImage(firstSwatch(bar(true, VizMark.MODERN_LIGHT, true)), 24),
+                            swatchImage(overridden, 24)));
+      assertDots(overridden, 12, "overridden");
+      assertFalse(frame.getLegendSpec().isSymbolDot());
+   }
+
+   @Test
+   void dotLeavesLinesMarkersAndTheMilestoneDiamond() {
+      for(EGraph graph : List.of(mergedLine(VizMark.MODERN_LIGHT, false),
+                                 mergedShape(VizMark.MODERN_LIGHT, false)))
+      {
+         VisualFrame frame = graph.getKeyFrames()[0];
+         LegendSpec spec = frame.getLegendSpec().clone();
+         spec.setSymbolDot(true);
+         KeySwatch overridden =
+            ChartKeyTable.of(graph, 0, identity(frame, spec)).entries().get(0).swatch();
+         assertTrue(samePixels(swatchImage(firstSwatch(graph), 12), swatchImage(overridden, 12)),
+                    frame.getClass().getSimpleName());
+      }
+
+      CategoricalColorFrame color = new CategoricalColorFrame("Status");
+      color.init(new DefaultDataSet(new Object[][] { { "Status" }, { "a" } }));
+      LegendSpec dot = color.getLegendSpec().clone();
+      dot.setSymbolDot(true);
+      ColorLegendItem plain =
+         new ColorLegendItem("Milestone Date", "Milestone Date", color, GShape.FILLED_DIAMOND);
+      ColorLegendItem dotted =
+         new ColorLegendItem("Milestone Date", "Milestone Date", color, GShape.FILLED_DIAMOND);
+      dotted.setKeySymbolSpec(dot);
+      assertNotNull(plain.getSymbolShape(), "premise: the milestone has its marker");
+      BufferedImage drawn = keySymbol(plain);
+      assertTrue(alpha(drawn, 8, 8) > 64, "premise: the diamond paints its centre");
+      assertTrue(alpha(drawn, 2, 2) <= 64, "premise: the diamond leaves its box corner");
+      assertTrue(samePixels(keySymbol(plain), keySymbol(dotted)));
+   }
+
+   private static BufferedImage keySymbol(LegendItem item) {
+      BufferedImage image = new BufferedImage(60, 60, BufferedImage.TYPE_INT_ARGB);
+      Graphics2D g = image.createGraphics();
+      SVGSupport saved = SVGSupport._CACHE[0];
+      SVGSupport._CACHE[0] = mock(SVGSupport.class);
+
+      try {
+         item.paintKeySymbol(g, 2, 2);
+      }
+      finally {
+         SVGSupport._CACHE[0] = saved;
+         g.dispose();
+      }
+
+      return image;
+   }
+
+   @Test
    void aColourSwatchScalesWithItsHeight() {
       KeySwatch swatch = ChartKeyTable.of(bar(true), 12).entries().get(0).swatch();
 
@@ -617,7 +757,7 @@ class ChartKeyTableTest {
       return graph;
    }
 
-   private static EGraph bar(boolean colorShown) {
+   static EGraph bar(boolean colorShown) {
       return bar(colorShown, null, false);
    }
 
@@ -684,7 +824,7 @@ class ChartKeyTableTest {
 
 
    // Total as a bar coloured by Region, Profit as a line coloured by Tier
-   private static EGraph multiStyle() {
+   static EGraph multiStyle() {
       return multiStyle(null, false);
    }
 
@@ -713,8 +853,8 @@ class ChartKeyTableTest {
       return generate(cinfo, mark, new ChartDescriptor(), ROWS);
    }
 
-   private static EGraph chart(int type, Object[][] rows, Consumer<VSChartInfo> bind,
-                               Consumer<ChartDescriptor> describe)
+   static EGraph chart(int type, Object[][] rows, Consumer<VSChartInfo> bind,
+                       Consumer<ChartDescriptor> describe)
    {
       return chart(type, null, rows, bind, describe);
    }
@@ -735,8 +875,8 @@ class ChartKeyTableTest {
       return generate(cinfo, mark, desc, rows);
    }
 
-   private static EGraph generate(VSChartInfo cinfo, VizMark mark, ChartDescriptor desc,
-                                  Object[][] rows)
+   static EGraph generate(VSChartInfo cinfo, VizMark mark, ChartDescriptor desc,
+                          Object[][] rows)
    {
       ChartVSAssemblyInfo assemblyInfo = new ChartVSAssemblyInfo();
       assemblyInfo.setVSChartInfo(cinfo);
@@ -751,25 +891,25 @@ class ChartKeyTableTest {
       return graph;
    }
 
-   private static VSAestheticRef color(String field) {
+   static VSAestheticRef color(String field) {
       return aesthetic(field, new CategoricalColorFrameWrapper());
    }
 
-   private static VSAestheticRef aesthetic(String field, VisualFrameWrapper wrapper) {
+   static VSAestheticRef aesthetic(String field, VisualFrameWrapper wrapper) {
       VSAestheticRef ref = new VSAestheticRef();
       ref.setALLDataRef(new VSChartDimensionRef(new BaseField(field)));
       ref.setVisualFrameWrapper(wrapper);
       return ref;
    }
 
-   private static VSAestheticRef measureAesthetic(String field, VisualFrameWrapper wrapper) {
+   static VSAestheticRef measureAesthetic(String field, VisualFrameWrapper wrapper) {
       VSAestheticRef ref = new VSAestheticRef();
       ref.setALLDataRef(measure(field));
       ref.setVisualFrameWrapper(wrapper);
       return ref;
    }
 
-   private static VSChartAggregateRef measure(String field) {
+   static VSChartAggregateRef measure(String field) {
       VSChartAggregateRef ref = new VSChartAggregateRef();
       ref.setDataRef(new BaseField(field));
       return ref;
@@ -806,6 +946,6 @@ class ChartKeyTableTest {
    }
 
    private static final String[] TIERS = { "Gold", "Silver", "Bronze" };
-   private static final Object[][] ROWS = rows(List.of("A", "B", "C"));
-   private static final Object[][] FOUR = rows(List.of("East", "North", "South", "West"));
+   static final Object[][] ROWS = rows(List.of("A", "B", "C"));
+   static final Object[][] FOUR = rows(List.of("East", "North", "South", "West"));
 }

@@ -90,7 +90,8 @@ export class ChartGeneralPane {
                userTitleHeight: follows == null ? undefined : !follows,
                titleHeight: size.titleHeight
             },
-            hideColorLegend: !!tp.hideColorLegend
+            hideColorLegend: !!tp.hideColorLegend,
+            legendSymbols: tp.legendSymbols
          },
          r => this.applyRichTitleResult(r));
    }
@@ -103,6 +104,7 @@ export class ChartGeneralPane {
          tp.title = r.plainValue;
          tp.flatTitle = null;
          tp.hideColorLegend = undefined;
+         tp.legendSymbols = undefined;
          return;
       }
 
@@ -110,6 +112,7 @@ export class ChartGeneralPane {
       tp.richTitle = r.draft;
       tp.flatTitle = r.flatText;
       tp.hideColorLegend = r.hideColorLegend ? true : undefined;
+      tp.legendSymbols = r.legendSymbols ?? undefined;
 
       if(wasPlain && this.model.sizePositionPaneModel.titleHeightFollowsDensity != null) {
          this.sizePositionPane?.titleHeightFollowChanged(true);

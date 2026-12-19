@@ -35,6 +35,7 @@ import inetsoft.uql.viewsheet.internal.richtitle.RichTitleText;
 import inetsoft.web.composer.vs.richtitle.RichTitleDraft;
 import inetsoft.web.composer.vs.richtitle.RichTitleDrafts;
 import inetsoft.web.composer.vs.richtitle.RichTitleEvaluation;
+import inetsoft.web.composer.vs.richtitle.RichTitleLegendSymbols;
 import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
 import inetsoft.web.composer.vs.VSObjectTreeNode;
 import inetsoft.web.composer.vs.VSObjectTreeService;
@@ -758,6 +759,10 @@ public class ComposerObjectService {
 
          if(event.isHideColorLegend()) {
             VSChartLegendsVisibilityService.hideColorLegends(info);
+         }
+
+         if(info.getRichTitle().hasKey()) {
+            RichTitleLegendSymbols.apply(info, event.getLegendSymbols());
          }
       }
 

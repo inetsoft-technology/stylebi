@@ -24,7 +24,9 @@ import { ScriptPaneTreeModel, loadingScriptTreeModel }
 import { ModelService } from "../../../widget/services/model.service";
 import { DialogService } from "../../../widget/slide-out/dialog-service.service";
 import { ChangeRichTitleEvent } from "../../event/change-rich-title-event";
-import { RichTitleDialogModel, RichTitlePreviewOverrides } from "./rich-title-draft";
+import {
+   RichTitleDialogModel, RichTitleLegendSymbolEdits, RichTitlePreviewOverrides
+} from "./rich-title-draft";
 import { RichTitleDialog, RichTitleDialogResult } from "./rich-title-dialog.component";
 
 const MODEL_URI = "../api/composer/vs/rich-title/model/";
@@ -44,6 +46,8 @@ export interface RichTitleLauncherArgs {
    overrides?: RichTitlePreviewOverrides;
    // a Hide legend the host dialog holds pending from an earlier OK
    hideColorLegend?: boolean;
+   // the legend symbol edits the host dialog holds pending from an earlier OK
+   legendSymbols?: RichTitleLegendSymbolEdits;
 }
 
 export function openRichTitleDialog(deps: RichTitleLauncherDeps, args: RichTitleLauncherArgs,
@@ -79,6 +83,7 @@ function open(deps: RichTitleLauncherDeps, args: RichTitleLauncherArgs,
    dialog.objectId = args.objectId;
    dialog.overrides = args.overrides ?? null;
    dialog.hideColorLegend = !!args.hideColorLegend;
+   dialog.legendSymbols = args.legendSymbols ?? null;
    dialog.variableValues = args.variableValues;
    dialog.scriptTreeModel = loadingScriptTreeModel;
    const params = new HttpParams()
@@ -93,5 +98,6 @@ export function sendRichTitle(viewsheetClient: ViewsheetClientService, objectNam
 {
    viewsheetClient.sendEvent(
       CHANGE_URI,
-      new ChangeRichTitleEvent(objectName, r.draft, r.toPlain, !!r.hideColorLegend));
+      new ChangeRichTitleEvent(objectName, r.draft, r.toPlain, !!r.hideColorLegend,
+                               r.legendSymbols ?? null));
 }

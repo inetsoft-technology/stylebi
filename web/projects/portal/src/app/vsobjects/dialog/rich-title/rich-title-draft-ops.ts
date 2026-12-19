@@ -306,6 +306,10 @@ export function hasKey(draft: RichTitleDraft): boolean {
    return draft.cells.some(c => c.runs.some(r => r.type === "key"));
 }
 
+export function legendSymbolSizeOutOfRange(size: number): boolean {
+   return size < 6 || size > 50;
+}
+
 /** Adds the title's only key, on a new full-width bottom row when nothing is selected. */
 export function addKey(draft: RichTitleDraft,
                        after: { cell: RichTitleCellDraft, run: RichTitleRunDraft } |

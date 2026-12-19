@@ -76,7 +76,7 @@ public class LegendArea extends DefaultArea implements GraphComponentArea {
       }
    }
 
-   private boolean isDimensionFrame(VisualFrame frame) {
+   public static boolean isDimensionFrame(VisualFrame frame) {
       if(frame instanceof CategoricalFrame) {
          return true;
       }

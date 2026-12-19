@@ -89,7 +89,19 @@ public class RichTitlePreviewRequest implements Serializable {
       this.openedPlain = openedPlain;
    }
 
+   /**
+    * @return the unsaved legend symbol edits to draw, or null for none.
+    */
+   public RichTitleLegendSymbolEdits getLegendSymbols() {
+      return legendSymbols;
+   }
+
+   public void setLegendSymbols(RichTitleLegendSymbolEdits legendSymbols) {
+      this.legendSymbols = legendSymbols;
+   }
+
    private RichTitleDraft draft;
+   private RichTitleLegendSymbolEdits legendSymbols;
    private Integer width;
    private RichTitleDraft.Padding padding;
    private Boolean userTitleHeight;

@@ -825,6 +825,210 @@ describe("RichTitleDialog", () => {
       expect("hideColorLegend" in result).toBe(false);
    });
 
+   const REF = {
+      type: "color", field: "Region", targets: ["Chart1"], node: false, dimension: true
+   };
+   const RANGE = "_#(js:viewer.viewsheet.chart.legend.symbolSize.rangeWarning)";
+
+   function keyed(): RichTitleDraft {
+      const d = fixture();
+      d.cells[0].runs.push({ ...run("k1", ""), type: "key" });
+      return d;
+   }
+
+   function legendPreview(size: number): RichTitlePreviewModel {
+      return previewModel(1, { legendSymbols: { legends: [REF], symbolSize: size } });
+   }
+
+   function okButtons(): HTMLButtonElement[] {
+      return Array.from<HTMLButtonElement>(comp.nativeElement.querySelectorAll("button"))
+         .filter(b => b.textContent.trim() === "_#(js:OK)");
+   }
+
+   it("previewRequestCarriesLegendEdits", () => {
+      create(true, keyed());
+      settle();
+      const edits = { legends: [REF], symbolSize: 20 };
+      dialog.setLegendSymbols(edits);
+      vi.advanceTimersByTime(400);
+      const reqs = http.match(r => r.url.startsWith(PREVIEW)).filter(r => !r.cancelled);
+      expect(reqs.length).toBe(1);
+      expect(reqs[0].request.body.legendSymbols).toEqual(edits);
+      reqs[0].flush(previewModel(1));
+   });
+
+   it("okCarriesLegendEdits", () => {
+      create(true, keyed());
+      settle();
+      const edits = { legends: [REF], symbolSize: 20 };
+      dialog.setLegendSymbols(edits);
+      settle();
+      let result: RichTitleDialogResult = null;
+      dialog.onCommit.subscribe(r => result = r);
+      button("_#(js:OK)").click();
+      expect(result.legendSymbols).toEqual(edits);
+   });
+
+   it("okWithoutEditsHasNoLegendSymbols", () => {
+      create(true, keyed());
+      settle();
+      let result: RichTitleDialogResult = null;
+      dialog.onCommit.subscribe(r => result = r);
+      button("_#(js:OK)").click();
+      expect("legendSymbols" in result).toBe(false);
+      dialog.setLegendSymbols({ legends: [REF], symbolSize: 20 });
+      dialog.setLegendSymbols(null);
+      settle();
+      result = null;
+      button("_#(js:OK)").click();
+      expect("legendSymbols" in result).toBe(false);
+   });
+
+   it("hostSeededEditsArePreviewed", () => {
+      input = keyed();
+      comp = TestBed.createComponent(RichTitleDialog);
+      dialog = comp.componentInstance;
+      dialog.draft = input;
+      dialog.rich = true;
+      dialog.runtimeId = "rt/1.a";
+      dialog.objectId = "Chart1";
+      dialog.overrides = { width: 300 };
+      dialog.variableValues = [];
+      dialog.scriptTreeModel = null;
+      const edits = { legends: [REF], symbolSize: 18 };
+      comp.componentRef.setInput("legendSymbols", edits);
+      comp.detectChanges();
+      vi.advanceTimersByTime(400);
+      const reqs = pending();
+      expect(reqs[0].request.body.legendSymbols).toEqual(edits);
+      reqs.forEach(r => r.flush(previewModel(1)));
+   });
+
+   it("okWithoutAKeyRunHasNoLegendSymbols", () => {
+      create(true, keyed());
+      settle();
+      dialog.setLegendSymbols({ legends: [REF], symbolSize: 20 });
+      dialog.selectRun(dialog.draft.cells[0], dialog.draft.cells[0].runs[1]);
+      dialog.deleteSelectedRun();
+      settle();
+      let result: RichTitleDialogResult = null;
+      dialog.onCommit.subscribe(r => result = r);
+      button("_#(js:OK)").click();
+      expect("legendSymbols" in result).toBe(false);
+   });
+
+   it("cancelSendsNoLegendEdits", () => {
+      create(true, keyed());
+      settle();
+      dialog.setLegendSymbols({ legends: [REF], symbolSize: 20 });
+      let commits = 0;
+      let cancels = 0;
+      dialog.onCommit.subscribe(() => commits++);
+      dialog.onCancel.subscribe(() => cancels++);
+      dialog.cancel();
+      expect(commits).toBe(0);
+      expect(cancels).toBe(1);
+   });
+
+   it("theHideLegendUndoKeepsTheLegendEdit and aLegendEditKeepsTheHideLegend", () => {
+      create(true, keyed());
+      settle(previewModel(1, { legendOffer: true }));
+      const edits = { legends: [REF], symbolSize: 20 };
+      dialog.setLegendSymbols(edits);
+      hideLink().click();
+      comp.detectChanges();
+      expect(dialog.hideColorLegend).toBe(true);
+      expect(dialog.legendSymbols).toBe(edits);
+      undoLink().click();
+      comp.detectChanges();
+      expect(dialog.hideColorLegend).toBe(false);
+      expect(dialog.legendSymbols).toBe(edits);
+      dialog.setHideColorLegend(true);
+      dialog.setLegendSymbols({ legends: [REF], symbolSize: 22 });
+      expect(dialog.hideColorLegend).toBe(true);
+      settle();
+      let result: RichTitleDialogResult = null;
+      dialog.onCommit.subscribe(r => result = r);
+      button("_#(js:OK)").click();
+      expect(result.hideColorLegend).toBe(true);
+      expect(result.legendSymbols.symbolSize).toBe(22);
+   });
+
+   it("aStoredSizeOutOfRangeBlocksOk", () => {
+      create(true, keyed());
+      settle(legendPreview(60));
+      expect(dialog.okBlocked).toBe(true);
+      expect(okButtons().length).toBe(1);
+      expect(okButtons().every(b => b.disabled)).toBe(true);
+      expect(notes()).toContain(RANGE);
+      let commits = 0;
+      dialog.onCommit.subscribe(() => commits++);
+      dialog.ok();
+      expect(commits).toBe(0);
+   });
+
+   it("aStoredSizeOutOfRangeWithAnEmptyKeyDoesNotBlockOk", () => {
+      create(true, keyed());
+      settle(previewModel(1, {
+         keyEmpty: true, legendSymbols: { legends: [REF], symbolSize: 60 }
+      }));
+      expect(dialog.okBlocked).toBe(false);
+      expect(okButtons().every(b => !b.disabled)).toBe(true);
+      expect(notes()).not.toContain(RANGE);
+      let result: RichTitleDialogResult = null;
+      dialog.onCommit.subscribe(r => result = r);
+      dialog.ok();
+      vi.advanceTimersByTime(0);
+      pending().forEach(r => r.flush(previewModel(1)));
+      expect(result).not.toBeNull();
+   });
+
+   it("aValidEditUnblocksOk", () => {
+      create(true, keyed());
+      settle(legendPreview(60));
+      dialog.setLegendSymbols({ legends: [REF], symbolSize: 50 });
+      settle(legendPreview(60));
+      expect(dialog.okBlocked).toBe(false);
+      expect(okButtons().every(b => !b.disabled)).toBe(true);
+      expect(notes()).not.toContain(RANGE);
+      let result: RichTitleDialogResult = null;
+      dialog.onCommit.subscribe(r => result = r);
+      button("_#(js:OK)").click();
+      expect(result.legendSymbols.symbolSize).toBe(50);
+   });
+
+   it("okPressedBeforeThePreviewStaysBlocked", () => {
+      create(true, keyed());
+      let commits = 0;
+      dialog.onCommit.subscribe(() => commits++);
+      dialog.ok();
+      vi.advanceTimersByTime(0);
+      pending().forEach(r => r.flush(legendPreview(60)));
+      comp.detectChanges();
+      expect(commits).toBe(0);
+      expect(dialog.okBlocked).toBe(true);
+   });
+
+   it("withoutAKeyRunNothingBlocks", () => {
+      create(true);
+      settle(legendPreview(60));
+      expect(dialog.okBlocked).toBe(false);
+      expect(okButtons().every(b => !b.disabled)).toBe(true);
+      expect(notes()).not.toContain(RANGE);
+   });
+
+   it("convertToPlainIsNotBlocked", async () => {
+      vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("ok");
+      create(true, keyed());
+      settle(legendPreview(60));
+      let result: RichTitleDialogResult = null;
+      dialog.onCommit.subscribe(r => result = r);
+      button("_#(js:Convert to plain title...)").click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(result.toPlain).toBe(true);
+      expect("legendSymbols" in result).toBe(false);
+   });
+
    it("the footnote note shows from the preview", () => {
       const note = "_#(js:Exports add the info text as a footnote.)";
       create();

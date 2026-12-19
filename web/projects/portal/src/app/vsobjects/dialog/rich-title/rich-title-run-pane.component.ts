@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { NgTemplateOutlet } from "@angular/common";
+import { FormsModule } from "@angular/forms";
 import {
    afterNextRender, Component, ElementRef, EventEmitter, Injector, Input, Output, ViewChild
 } from "@angular/core";
@@ -27,11 +28,18 @@ import { FormattingPane } from "../../../format/objects/formatting-pane.componen
 import { DynamicComboBox } from "../../../widget/dynamic-combo-box/dynamic-combo-box.component";
 import { ScriptPaneTreeModel } from "../../../widget/dialog/script-pane/script-pane-tree-model";
 import { FontPane } from "../../../widget/font-pane/font-pane.component";
+import { CustomSelectOption, CustomSelectComponent } from "../../../widget/custom-select/custom-select.component";
+import { NumberStepperComponent } from "../../../widget/number-stepper/number-stepper.component";
+import {
+   getLegendSymbolShape, LegendSymbolShape, legendSymbolShapeOptions, LegendSymbolShapeModel,
+   setLegendSymbolShape
+} from "../../../graph/dialog/legend-symbol-shape";
 import {
    FormulaEditorDialog
 } from "../../../widget/formula-editor/formula-editor-dialog.component";
 import {
-   RichTitleCellDraft, RichTitleDraft, RichTitleFinding, RichTitlePolarity, RichTitleRunDraft,
+   RichTitleCellDraft, RichTitleDraft, RichTitleFinding, RichTitleLegendSymbolEdits,
+   RichTitleLegendSymbols, RichTitlePolarity, RichTitleRunDraft,
    RichTitleRunType, RichTitleSeriesOption, RichTitleShape, RichTitleTextValue, RichTitleTone
 } from "./rich-title-draft";
 import {
@@ -43,7 +51,7 @@ import {
 } from "./rich-title-rule-ops";
 import {
    capMessage, convertRun, coveringCell, insertSeriesDot, isInfoSymbol, isSeriesColor,
-   moveRunToColumn, RICH_TITLE_CAPS, showsSeriesDot, spansFillColumn
+   legendSymbolSizeOutOfRange, moveRunToColumn, RICH_TITLE_CAPS, showsSeriesDot, spansFillColumn
 } from "./rich-title-draft-ops";
 import { BadgeColors, RichTitleBadgeColorField } from "./rich-title-badge-color-field.component";
 import {
@@ -77,8 +85,8 @@ export interface RunColumnOption {
       "rich-title-warning-line.scss", "rich-title-groups.scss", "rich-title-run-pane.component.scss"
    ],
    imports: [
-      DynamicComboBox, FontPane, FormattingPane, NgTemplateOutlet, RichTitleColorField,
-      RichTitleBadgeColorField
+      DynamicComboBox, FontPane, FormattingPane, FormsModule, NgTemplateOutlet,
+      CustomSelectComponent, NumberStepperComponent, RichTitleColorField, RichTitleBadgeColorField
    ]
 })
 export class RichTitleRunPane {
@@ -114,6 +122,9 @@ export class RichTitleRunPane {
    @Input() objectId: string;
    // the chart's plot gives the key no entries
    @Input() keyEmpty: boolean = false;
+   @Input() legendSymbols: RichTitleLegendSymbols | null = null;
+   @Input() symbolEdits: RichTitleLegendSymbolEdits | null = null;
+   @Output() symbolEditsChange = new EventEmitter<RichTitleLegendSymbolEdits | null>();
    @Output() changed = new EventEmitter<void>();
    @Output() selectRun = new EventEmitter<{ run: RichTitleRunDraft, focus: boolean }>();
    readonly findingText = findingText;
@@ -198,6 +209,74 @@ export class RichTitleRunPane {
 
    get isKey(): boolean {
       return this.run?.type === "key";
+   }
+
+   get showsLegendSymbols(): boolean {
+      return this.isKey && !this.keyEmpty && this.legendSymbols?.legends.length > 0;
+   }
+
+   get shownSymbolSize(): number {
+      return this.symbolEdits?.symbolSize ?? this.legendSymbols?.symbolSize;
+   }
+
+   get symbolSizeOutOfRange(): boolean {
+      return legendSymbolSizeOutOfRange(this.shownSymbolSize);
+   }
+
+   get shownSymbolShape(): LegendSymbolShape {
+      return getLegendSymbolShape(this.shownShape());
+   }
+
+   get symbolShapeOptions(): CustomSelectOption<LegendSymbolShape>[] {
+      return legendSymbolShapeOptions(!!this.legendSymbols?.dotVisible);
+   }
+
+   setSymbolSize(value: number): void {
+      if(!Number.isFinite(value)) {
+         return;
+      }
+
+      this.emitSymbolEdits(Math.round(value), this.shownShape());
+   }
+
+   setSymbolShape(shape: LegendSymbolShape): void {
+      const scratch = this.shownShape();
+      setLegendSymbolShape(scratch, shape);
+      this.emitSymbolEdits(this.shownSymbolSize, scratch);
+   }
+
+   // the shown shape values: the edit, else the stored one
+   private shownShape(): LegendSymbolShapeModel {
+      return {
+         symbolRoundCorners: this.symbolEdits?.symbolRoundCorners ??
+            !!this.legendSymbols?.symbolRoundCorners,
+         symbolDot: this.symbolEdits?.symbolDot ?? !!this.legendSymbols?.symbolDot,
+         symbolDotVisible: !!this.legendSymbols?.dotVisible
+      };
+   }
+
+   // keeps only the fields that differ from the stored values
+   private emitSymbolEdits(size: number, shape: LegendSymbolShapeModel): void {
+      const stored = this.legendSymbols;
+      const edits: RichTitleLegendSymbolEdits = { legends: stored.legends };
+      let changed = false;
+
+      if(size !== stored.symbolSize) {
+         edits.symbolSize = size;
+         changed = true;
+      }
+
+      if(shape.symbolRoundCorners !== !!stored.symbolRoundCorners) {
+         edits.symbolRoundCorners = shape.symbolRoundCorners;
+         changed = true;
+      }
+
+      if(shape.symbolDot !== !!stored.symbolDot) {
+         edits.symbolDot = shape.symbolDot;
+         changed = true;
+      }
+
+      this.symbolEditsChange.emit(changed ? edits : null);
    }
 
    // Inherit's tooltip

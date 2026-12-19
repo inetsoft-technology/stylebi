@@ -30,14 +30,15 @@ import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.
 import { ScriptPaneTreeModel } from "../../../widget/dialog/script-pane/script-pane-tree-model";
 import { VSRichTitle } from "../../objects/title/vs-rich-title.component";
 import {
-   RichTitleCellDraft, RichTitleColumnDraft, RichTitleDraft, RichTitlePreviewModel,
+   RichTitleCellDraft, RichTitleColumnDraft, RichTitleDraft, RichTitleLegendSymbolEdits,
+   RichTitlePreviewModel,
    RichTitlePreviewOverrides, RichTitlePreviewRequest, RichTitleRunDraft, RichTitleRunPreview,
    RichTitleRunType, RichTitleTextValue, RichTitleTone
 } from "./rich-title-draft";
 import { hasClientNotes, missingFontText } from "./rich-title-checks";
 import {
    addColumn, addKey, addRow, addRun, canMoveRun, capMessage, deleteColumn, deleteRow,
-   deleteRun, hasKey, isInfoSymbol, moveRun, RICH_TITLE_CAPS, rowEntries, RowEntry,
+   deleteRun, hasKey, isInfoSymbol, legendSymbolSizeOutOfRange, moveRun, RICH_TITLE_CAPS, rowEntries, RowEntry,
    rowTargetColumn
 } from "./rich-title-draft-ops";
 import { RichTitleCellPane } from "./rich-title-cell-pane.component";
@@ -58,6 +59,7 @@ export interface RichTitleDialogResult {
    plainValue: string | null;
    flatText: string | null;
    hideColorLegend?: boolean;
+   legendSymbols?: RichTitleLegendSymbolEdits;
 }
 
 export type RichTitleSelection =
@@ -88,6 +90,8 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    @Input() scriptTreeModel: ScriptPaneTreeModel;
    // pending from the host's earlier OK, so its note shows and OK keeps it
    @Input() hideColorLegend: boolean = false;
+   // the author's unsaved legend symbol edits, seeded by the host's earlier OK
+   @Input() legendSymbols: RichTitleLegendSymbolEdits | null = null;
    @Output() onCommit = new EventEmitter<RichTitleDialogResult>();
    @Output() onCancel = new EventEmitter<void>();
 
@@ -202,6 +206,10 @@ export class RichTitleDialog implements OnInit, OnDestroy {
          draft: JSON.parse(JSON.stringify(this.draft)), ...this.overrides,
          openedPlain: !this.rich
       };
+
+      if(this.legendSymbols) {
+         request.legendSymbols = JSON.parse(JSON.stringify(this.legendSymbols));
+      }
 
       const headers = new HttpHeaders({ "X-Requested-With": "XMLHttpRequest" });
 
@@ -530,9 +538,33 @@ export class RichTitleDialog implements OnInit, OnDestroy {
       this.hideColorLegend = on;
    }
 
+   setLegendSymbols(edits: RichTitleLegendSymbolEdits | null): void {
+      this.legendSymbols = edits;
+      this.edited();
+   }
+
+   // a shown legend size outside the range blocks OK until the author edits it
+   get okBlocked(): boolean {
+      const stored = this.preview?.legendSymbols;
+
+      if(!stored || !hasKey(this.draft) || this.preview.keyEmpty || !(stored.legends?.length > 0)) {
+         return false;
+      }
+
+      return legendSymbolSizeOutOfRange(this.legendSymbols?.symbolSize ?? stored.symbolSize);
+   }
+
    ok(): void {
-      // never blocked: a failed preview leaves the last flat text
+      if(this.okBlocked) {
+         return;
+      }
+
+      // a failed preview leaves the last flat text
       const emit = () => {
+         if(this.okBlocked) {
+            return;
+         }
+
          const result: RichTitleDialogResult = {
             draft: this.draft, toPlain: false, plainValue: null,
             flatText: this.preview?.flatText ?? null
@@ -540,6 +572,10 @@ export class RichTitleDialog implements OnInit, OnDestroy {
 
          if(this.hideColorLegend) {
             result.hideColorLegend = true;
+         }
+
+         if(this.legendSymbols && hasKey(this.draft)) {
+            result.legendSymbols = this.legendSymbols;
          }
 
          this.onCommit.emit(result);

@@ -1704,4 +1704,228 @@ describe("RichTitleRunPane", () => {
       comp.nativeElement.querySelector("#rich-title-tooltip-expression").click();
       expect(editor.assemblyName).toBe("Chart1");
    });
+
+   describe("legend symbols", () => {
+      const legends = [{
+         type: "color", field: "Region", targets: ["Region"], node: false, dimension: true
+      }];
+      const heading = "_#(js:Legend symbols)";
+      const note = "_#(js:These are the chart legend's own settings, so they change the chart's legend too.)";
+      const warning = "_#(js:viewer.viewsheet.chart.legend.symbolSize.rangeWarning)";
+      let edits: any[];
+
+      async function settle(): Promise<void> {
+         comp.detectChanges();
+         await comp.whenStable();
+         await new Promise(resolve => setTimeout(resolve));
+         comp.detectChanges();
+      }
+
+      async function legendRun(size: number = 12, edit: any = null): Promise<void> {
+         keyRun();
+         pane.legendSymbols = { legends, symbolSize: size };
+         pane.symbolEdits = edit;
+         edits = [];
+         pane.symbolEditsChange.subscribe(e => edits.push(e));
+         await settle();
+      }
+
+      function stepperInput(): HTMLInputElement {
+         return comp.nativeElement.querySelector("#rich-title-symbol-size");
+      }
+
+      async function type(text: string): Promise<void> {
+         const input = stepperInput();
+         input.value = text;
+         input.dispatchEvent(new Event("input"));
+         comp.detectChanges();
+         input.dispatchEvent(new Event("blur"));
+         await settle();
+      }
+
+      it("theGroupShowsForALegendRunWithLegends", async () => {
+         await legendRun();
+         expect(headings()).toContain(heading);
+         expect(stepperInput().value).toBe("12");
+         expect(comp.nativeElement.textContent).toContain(note);
+         expect(comp.nativeElement.textContent).not.toContain(warning);
+      });
+
+      it("theGroupIsLeftOutWithoutLegends", async () => {
+         keyRun();
+         comp.detectChanges();
+         expect(headings()).not.toContain(heading);
+         await legendRun();
+         pane.legendSymbols = null;
+         comp.detectChanges();
+         expect(headings()).not.toContain(heading);
+         await legendRun();
+         pane.keyEmpty = true;
+         comp.detectChanges();
+         expect(headings()).not.toContain(heading);
+         await legendRun();
+         pane.legendSymbols = { legends: [], symbolSize: 12 };
+         comp.detectChanges();
+         expect(headings()).not.toContain(heading);
+      });
+
+      it("theGroupIsLeftOutForOtherRuns", async () => {
+         create();
+         pane.legendSymbols = { legends, symbolSize: 12 };
+         comp.detectChanges();
+         expect(headings()).not.toContain(heading);
+         expect(stepperInput()).toBeNull();
+      });
+
+      it("aSizeChangeEmitsTheEditWithItsLegends", async () => {
+         await legendRun();
+         pane.setSymbolSize(20);
+         expect(edits).toEqual([{ legends, symbolSize: 20 }]);
+         expect(edits[0].legends).toBe(pane.legendSymbols.legends);
+      });
+
+      it("theFieldShowsThePendingEdit", async () => {
+         await legendRun(12, { legends, symbolSize: 20 });
+         expect(pane.shownSymbolSize).toBe(20);
+         expect(stepperInput().value).toBe("20");
+         const other = run("r9", "x");
+         pane.run = other;
+         comp.detectChanges();
+         pane.run = draft.cells[0].runs[0];
+         comp.detectChanges();
+         expect(pane.shownSymbolSize).toBe(20);
+         pane.symbolEdits = null;
+         expect(pane.shownSymbolSize).toBe(12);
+      });
+
+      it("aTypedSizeIsClampedRoundedAndSent", async () => {
+         await legendRun();
+         await type("3");
+         expect(edits.map(e => e.symbolSize)).toEqual([6]);
+         await type("99");
+         expect(edits.map(e => e.symbolSize)).toEqual([6, 50]);
+         await type("12.5");
+         expect(edits[edits.length - 1].symbolSize).toBe(13);
+         const sent = edits.length;
+         pane.symbolEdits = edits[edits.length - 1];
+         await settle();
+         await type("");
+         expect(edits.length).toBe(sent);
+         expect(stepperInput().value).toBe("13");
+      });
+
+      it("aStoredSizeOutOfRangeWarns", async () => {
+         await legendRun(60);
+         expect(stepperInput().value).toBe("60");
+         expect(pane.symbolSizeOutOfRange).toBe(true);
+         expect(comp.nativeElement.textContent).toContain(warning);
+         expect(edits).toEqual([]);
+         pane.setSymbolSize(20);
+         pane.symbolEdits = edits[0];
+         await settle();
+         expect(pane.symbolSizeOutOfRange).toBe(false);
+         expect(comp.nativeElement.textContent).not.toContain(warning);
+      });
+
+      it("anEditBackToTheStoredValueIsNoEdit", async () => {
+         await legendRun(10);
+         pane.setSymbolSize(15);
+         pane.symbolEdits = edits[edits.length - 1];
+         pane.setSymbolSize(10);
+         expect(edits[edits.length - 1]).toBeNull();
+      });
+
+      it("aNonFiniteSizeIsIgnored", async () => {
+         await legendRun();
+         pane.setSymbolSize(NaN);
+         pane.setSymbolSize(null);
+         expect(edits).toEqual([]);
+      });
+
+      async function shapeRun(over: any = {}, edit: any = null): Promise<void> {
+         keyRun();
+         pane.legendSymbols = {
+            legends, symbolSize: 12, symbolRoundCorners: false, symbolDot: false,
+            shapeVisible: true, dotVisible: true, ...over
+         };
+         pane.symbolEdits = edit;
+         edits = [];
+         pane.symbolEditsChange.subscribe(e => edits.push(e));
+         await settle();
+      }
+
+      function shapeSelect(): HTMLElement {
+         return comp.nativeElement.querySelector("#rich-title-symbol-shape");
+      }
+
+      it("theShapeSelectFollowsTheOffers", async () => {
+         await shapeRun({ shapeVisible: false, dotVisible: false });
+         expect(shapeSelect()).toBeNull();
+         await shapeRun({ dotVisible: false });
+         expect(comp.nativeElement.querySelectorAll("#rich-title-symbol-shape").length).toBe(1);
+         expect(pane.symbolShapeOptions.map(o => o.value)).toEqual(["Square", "Rounded"]);
+         const label: HTMLLabelElement =
+            comp.nativeElement.querySelector("label[for='rich-title-symbol-shape']");
+         expect(label.textContent.trim()).toBe("_#(js:Shape)");
+         await shapeRun();
+         expect(pane.symbolShapeOptions.map(o => o.value)).toEqual(["Square", "Rounded", "Dot"]);
+         expect(pane.shownSymbolShape).toBe("Square");
+      });
+
+      it("aShapeChangeEmitsItsFields", async () => {
+         await shapeRun();
+         pane.setSymbolShape("Dot");
+         expect(edits).toEqual([{ legends, symbolDot: true }]);
+         expect(edits[0].symbolRoundCorners).toBeUndefined();
+         pane.setSymbolShape("Rounded");
+         expect(edits[1]).toEqual({ legends, symbolRoundCorners: true });
+         pane.symbolEdits = edits[1];
+         pane.setSymbolShape("Square");
+         expect(edits[2]).toBeNull();
+      });
+
+      it("aShapeEditAndASizeEditSurviveEachOther", async () => {
+         await shapeRun();
+         pane.setSymbolShape("Dot");
+         pane.symbolEdits = edits[0];
+         pane.setSymbolSize(20);
+         expect(edits[1]).toEqual({ legends, symbolSize: 20, symbolDot: true });
+         pane.symbolEdits = edits[1];
+         pane.setSymbolShape("Square");
+         expect(edits[2]).toEqual({ legends, symbolSize: 20 });
+         pane.symbolEdits = edits[2];
+         pane.setSymbolSize(12);
+         expect(edits[3]).toBeNull();
+      });
+
+      it("theShapeShowsThePendingEdit", async () => {
+         await shapeRun({ symbolRoundCorners: true }, { legends, symbolDot: true });
+         expect(pane.shownSymbolShape).toBe("Dot");
+         pane.symbolEdits = { legends, symbolRoundCorners: false };
+         expect(pane.shownSymbolShape).toBe("Square");
+         pane.symbolEdits = null;
+         expect(pane.shownSymbolShape).toBe("Rounded");
+      });
+
+      it("theGroupSitsBetweenContentAndColour", async () => {
+         await legendRun();
+         expect(headings()).toEqual([
+            "_#(js:Content)", heading, "_#(js:Colour)", "_#(js:Place in title)"
+         ]);
+      });
+
+      it("theFieldsHaveAccessibleNames", async () => {
+         await legendRun();
+         const input = stepperInput();
+         const label: HTMLLabelElement =
+            comp.nativeElement.querySelector("label[for='rich-title-symbol-size']");
+         expect(label.textContent.trim()).toBe("_#(js:Symbol Size)");
+         expect(comp.nativeElement.querySelectorAll("#rich-title-symbol-size").length).toBe(1);
+         expect(input.tagName).toBe("INPUT");
+         const group = comp.nativeElement.querySelector("[aria-labelledby='rich-title-group-symbols']");
+         expect(group.getAttribute("role")).toBe("group");
+         expect(comp.nativeElement.querySelector("#rich-title-group-symbols").textContent.trim())
+            .toBe(heading);
+      });
+   });
 });
