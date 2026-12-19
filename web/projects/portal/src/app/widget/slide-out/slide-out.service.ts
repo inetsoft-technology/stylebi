@@ -35,6 +35,7 @@ import { SlideOutOptions } from "./slide-out-options";
 import { SlideOutRef } from "./slide-out-ref";
 import { SlideOutComponent } from "./slide-out.component";
 import { InSlideOutSignService } from "./in-slide-out-sign.service";
+import { deepActiveElement } from "./slide-out-focus";
 
 const isString = require("lodash/isString");
 
@@ -67,6 +68,8 @@ export class SlideOutService {
     * for slide outs and will therefore be ignored.
     */
    public open(content: any, options?: SlideOutOptions, injector?: Injector): SlideOutRef {
+      const active = deepActiveElement();
+      const opener: Element = active && active !== document.body ? active : null;
       let containerEl: Element = null;
 
       if(!options?.container || typeof options?.container === "string") {
@@ -159,6 +162,11 @@ export class SlideOutService {
       activeModal.dismiss = (reason: any) => { slideRef.dismiss(reason); };
 
       this.applyOptions(slideCon.instance, options);
+
+      // Keyboard focus moves into the panel once its content is rendered, and goes back to
+      // the opener when it closes (a modal dialog does both).
+      slideRef.opener = opener;
+      setTimeout(() => slideCon.instance.focusInitial(opener));
 
       return slideRef;
    }
