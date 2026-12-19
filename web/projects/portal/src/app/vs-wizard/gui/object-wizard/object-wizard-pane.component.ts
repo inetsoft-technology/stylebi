@@ -17,7 +17,7 @@
  */
 import { Component, EventEmitter, Input, NgZone, OnDestroy, OnInit, Optional, Output,
          ViewChild } from "@angular/core";
-import { Subject } from "rxjs";
+import { Subject, Subscription } from "rxjs";
 import { AiAssistantService } from "../../../../../../shared/ai-assistant/ai-assistant.service";
 import { CommonKVModel } from "../../../common/data/common-kv-model";
 import { CommandProcessor, ViewsheetClientService, ViewsheetCommand } from "../../../common/viewsheet-client";
@@ -135,6 +135,17 @@ export class ObjectWizardPane extends CommandProcessor implements OnInit, OnDest
    columnLimitConfirmed: boolean = false;
 
    private loadingEventCount = 0;
+   /**
+    * Bug #84429, true from the moment a field is (un)ticked until the preview of the new
+    * recommendation arrives (or the request is known to be over). The toolbar must not open
+    * the Full Editor on the previous preview meanwhile. Starts before the tick debounce, so
+    * unlike eventLoading it also covers the time before the server reports loading.
+    */
+   recommendPending: boolean = false;
+   private pendingBaseName: string = null;
+   private pendingTimer: any = null;
+   private pendingSubscription: Subscription;
+   static readonly RECOMMEND_PENDING_TIMEOUT_MS = 30000;
    readonly DEFAULT_VERTICAL_SIZE: number[] = [55, 45];
 
    constructor(protected zone: NgZone,
@@ -155,10 +166,38 @@ export class ObjectWizardPane extends CommandProcessor implements OnInit, OnDest
       this.closeProgressSubject.subscribe(() => {
          this.bindingTreeService.recommender(false);
       });
+
+      this.pendingSubscription = this.bindingTreeService.recommendRequestedSubject
+         ?.subscribe((selectedCount) => this.startRecommendPending(selectedCount));
    }
 
    ngOnDestroy(): void {
+      this.pendingSubscription?.unsubscribe();
+      this.endRecommendPending();
       this.cleanup();
+   }
+
+   private startRecommendPending(selectedCount: number): void {
+      this.endRecommendPending();
+
+      // empty selection: no new preview will arrive, nothing to wait for
+      if(selectedCount > 0) {
+         this.recommendPending = true;
+         this.pendingBaseName = this.assemblyName;
+         // safety net so a lost or failed request can never disable Full Editor for good
+         this.pendingTimer = setTimeout(() => this.endRecommendPending(),
+            ObjectWizardPane.RECOMMEND_PENDING_TIMEOUT_MS);
+      }
+   }
+
+   private endRecommendPending(): void {
+      this.recommendPending = false;
+      this.pendingBaseName = null;
+
+      if(this.pendingTimer != null) {
+         clearTimeout(this.pendingTimer);
+         this.pendingTimer = null;
+      }
    }
 
    getAssemblyName() {
@@ -357,6 +396,7 @@ export class ObjectWizardPane extends CommandProcessor implements OnInit, OnDest
    private processRemoveVSObjectCommand(command: RemoveVSObjectCommand): void {
       if(this.isLatestTempAssembly(this.assemblyName, command.name)) {
          this.updateVSObjectModel(null);
+         this.endRecommendPending();
       }
    }
 
@@ -401,6 +441,11 @@ export class ObjectWizardPane extends CommandProcessor implements OnInit, OnDest
       this.aiAssistantService.setContextType(this.vsObject.objectType);
       this.aiAssistantService.setDateComparisonContext(this.vsObject);
       this.aiAssistantService.setScriptContext(this.vsObject);
+
+      // the preview of a newer recommendation has arrived
+      if(this.recommendPending && model.absoluteName != this.pendingBaseName) {
+         this.endRecommendPending();
+      }
    }
 
    private updateVSObjectModel(model: VSObjectModel): void {
@@ -650,6 +695,12 @@ export class ObjectWizardPane extends CommandProcessor implements OnInit, OnDest
    }
 
    private processMessageCommand(command: MessageCommand): void {
+      // only an error ends the request without a new preview; INFO, WARNING, PROGRESS and
+      // CONFIRM may arrive mid-request, the safety timeout covers a lost request
+      if(command.type == "ERROR") {
+         this.endRecommendPending();
+      }
+
       if(command.message && command.type == "INFO") {
          if(Tool.shouldIgnoreMessage(this.textLimitConfirmed, this.columnLimitConfirmed,
             command.message))

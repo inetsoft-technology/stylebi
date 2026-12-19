@@ -49,6 +49,8 @@ export class ObjectWizardToolBarComponent {
    @Input() assemblyType: number;
    @Input() vsObject: VSObjectModel;
    @Input() isFullEditorVisible: boolean = false;
+   /** Bug #84429, a new recommendation is pending; the shown preview is about to be replaced. */
+   @Input() recommendPending: boolean = false;
    @Output() onClose: EventEmitter<boolean> = new EventEmitter<boolean>();
    @Output() onFullEditor = new EventEmitter<VSObjectModel>();
    elementName: string = "_#(js:Visualization Recommender)";
@@ -161,9 +163,14 @@ export class ObjectWizardToolBarComponent {
             iconClass: "edit-icon",
             buttonClass: "full-editor-button",
             tooltip: () => "<b>_#(js:Go To Full Editor)</b>",
-            enabled: () => true,
+            enabled: () => !this.recommendPending,
             visible: () => this.isFullEditorVisible,
-            action: () => this.openFullEditor()
+            action: () => {
+               // Bug #84429, never open the previous preview while a new one is pending
+               if(!this.recommendPending) {
+                  this.openFullEditor();
+               }
+            }
          },
          {
             label: "_#(js:Finish)",

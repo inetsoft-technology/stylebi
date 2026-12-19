@@ -51,6 +51,7 @@ export class ObjectWizardToolBarStub {
    @Input() assemblyType: any;
    @Input() isFullEditorVisible: any;
    @Input() vsObject: any;
+   @Input() recommendPending: any;
    @Output() onFullEditor = new EventEmitter<any>();
    @Output() onClose = new EventEmitter<any>();
 }
@@ -160,6 +161,7 @@ export const CLIENT_SERVICE_MOCK = {
 };
 
 export const BINDING_TREE_MOCK = {
+   recommendRequestedSubject: new Subject<number>(),
    recommender: vi.fn(),
    selectedNodes: [] as any[],
    treeInfo: null as any,
