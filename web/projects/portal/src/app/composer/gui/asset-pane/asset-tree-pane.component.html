@@ -16,7 +16,8 @@
   ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   -->
 <asset-tree tabindex="0" class="h-100"
-            [datasources]="focusedSheet?.type === 'worksheet'"
+            [class.data-sources-open]="dataSourcesOpen"
+            [datasources]="showDataSources"
             [columns]="focusedSheet?.type === 'worksheet'"
             [viewsheets]="true" [worksheets]="!deployed"
             [scripts]="true" [tableStyles]="true"
@@ -33,5 +34,5 @@
             [manyNodesUseVirtualScroll]="true"
             (nodeDrag)="nodeDrag($event)"
             (nodeDrop)="nodeDrop($event)"
-            (nodesSelected)="selectedNodes = $event">
+            (nodesSelected)="onNodesSelected($event)">
 </asset-tree>

@@ -645,7 +645,7 @@ $selected-rows: ".selected, .bg-selected, .bg-node-selected, .bg-bold-selected, 
     + ".files-browser__item.active, .data-sources-browser__item.active, .data-model-folder-browser__item.active, "
     + ".logical-model-tree-node--selected, .condition-builder__list-item--selected, "
     + ".auto-drill-panel__list-item--selected, .tree-view .active, "
-    + ".physical-table-tree-node__row--selected, .physical-model-table-tree-node__row--selected";
+    + ".physical-table-tree-node__row--selected, .physical-model-table-tree-node__row--selected, .dsm-row--selected";
 
 :root.shell-dark :is(#{$selected-rows})#{$outside-content} {
   --inet-text-muted-color: var(--inet-text-color);

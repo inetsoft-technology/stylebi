@@ -55,9 +55,83 @@ export class SheetTabSelectorComponent {
    /** Emitted when the user asks to move the sheet of a tab into a new composer window. */
    @Output() onTabMoved: EventEmitter<ComposerTabModel> = new EventEmitter<ComposerTabModel>();
 
+   /** The tab that holds the one tab stop of the strip (modern look); null follows the selection. */
+   rovingIndex: number = null;
+
    constructor(private modelService: ModelService, private modalService: NgbModal,
                private dropdownService: FixedDropdownService)
    {
+   }
+
+   /** The modern look adds the tab keyboard and the tab roles. */
+   get modern(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   isTabStop(index: number): boolean {
+      const selected = this.tabs.findIndex(tab => this.isSelected(tab));
+      const stop = this.rovingIndex != null && this.rovingIndex < this.tabs.length ?
+         this.rovingIndex : (selected >= 0 ? selected : 0);
+      return index === stop;
+   }
+
+   /** Left/Right/Home/End move between tabs, Enter/Space select, Delete closes. */
+   onTabKeydown(event: KeyboardEvent, tab: ComposerTabModel, index: number): void {
+      if(!this.modern) {
+         return;
+      }
+
+      let target = -1;
+
+      switch(event.key) {
+      case "ArrowRight":
+         target = (index + 1) % this.tabs.length;
+         break;
+      case "ArrowLeft":
+         target = (index - 1 + this.tabs.length) % this.tabs.length;
+         break;
+      case "Home":
+         target = 0;
+         break;
+      case "End":
+         target = this.tabs.length - 1;
+         break;
+      case "Enter":
+      case " ":
+         event.preventDefault();
+         this.onSelect(tab);
+         return;
+      case "Delete":
+         event.preventDefault();
+         this.closeTab(tab);
+         return;
+      default:
+         return;
+      }
+
+      event.preventDefault();
+      this.rovingIndex = target;
+      const links = (<HTMLElement> event.currentTarget).closest("ul")
+         ?.querySelectorAll<HTMLElement>("a.nav-link");
+      links?.[target]?.focus();
+   }
+
+   /** The type icon of a data source editor tab. */
+   editorIcon(tab: ComposerTabModel): string {
+      if(tab.type !== "datasourceEditor") {
+         return null;
+      }
+
+      switch((<any> tab.asset).kind) {
+      case "database":
+         return "database-icon";
+      case "xmla":
+         return "cube-icon";
+      case "datasource":
+         return "tabular-data-icon";
+      default:
+         return "database-icon";
+      }
    }
 
    /** Only a saved viewsheet or worksheet can be moved to another window. */
@@ -160,6 +234,9 @@ export class SheetTabSelectorComponent {
          case "datasourceEditor":
             clazz = "datasourceEditor";
             break;
+         case "datasources":
+            clazz = "datasources";
+            break;
          default:
       }
 
@@ -167,6 +244,10 @@ export class SheetTabSelectorComponent {
    }
 
    getLabel(tab: ComposerTabModel): string {
+      if(tab.type === "datasources") {
+         return "_#(js:Data Sources)";
+      }
+
       if(tab.asset.label != null && tab.asset.label.startsWith("Untitled")) {
          let left = tab.asset.label.substring(8);
 

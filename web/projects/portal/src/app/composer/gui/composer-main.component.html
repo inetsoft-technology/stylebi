@@ -66,6 +66,7 @@
                  [deployed]="deployed"
                  [viewsheetPermission]="viewsheetPermission"
                  [focusedSheet]="focusedSheet"
+                 [dataSourcesOpen]="focusedTab?.type === 'datasources'"
                  (onOpenSheet)="openSheet($event)"
                  (onOpenLibraryAsset)="openLibraryAsset($event)"
                  (onNewViewsheet)="openNewViewsheet($event)"
@@ -257,6 +258,10 @@
                        [ngStyle]="{'display': isActive(_tab) ? '' : 'none'}"
                        [asset]="asDatasourceEditor(_tab)">
                </datasource-editor-tab>
+               <data-sources-manager
+                       *ngIf="_tab.type === 'datasources'"
+                       [ngStyle]="{'display': isActive(_tab) ? '' : 'none'}">
+               </data-sources-manager>
                <style-pane #stylePaneComponent
                        *ngIf="_tab.type === 'tableStyle'"
                        [ngStyle]="{'display': isActive(_tab) ? '' : 'none'}"

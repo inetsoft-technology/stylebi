@@ -20,6 +20,7 @@ import {
    ChangeDetectorRef,
    Component,
    DestroyRef,
+   ElementRef,
    EventEmitter,
    HostBinding,
    HostListener,
@@ -27,6 +28,7 @@ import {
    Input,
    NgZone,
    OnChanges,
+   OnDestroy,
    OnInit,
    Output,
    SimpleChanges,
@@ -34,6 +36,7 @@ import {
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { DatasourceEditorService } from "../../services/datasource-editor.service";
+import { DatasourcesManagerService } from "../../services/datasources-manager.service";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { AssetEntry } from "../../../../../../shared/data/asset-entry";
 import { AssetType } from "../../../../../../shared/data/asset-type";
@@ -91,13 +94,14 @@ const START_WITH_CHART_DIGIT_MESSAGE = "_#(js:asset.tree.checkStart)";
 @Component({
     selector: "asset-tree-pane",
     templateUrl: "asset-tree-pane.component.html",
+    styleUrls: ["asset-tree-pane.component.scss"],
     providers: [{
             provide: ContextProvider,
             useFactory: ComposerContextProviderFactory
         }],
     imports: [AssetTreeComponent]
 })
-export class AssetTreePane implements OnChanges, OnInit {
+export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
    @HostBinding("hidden")
    @Input() inactive: boolean;
    @Input() deployed: boolean;
@@ -105,6 +109,8 @@ export class AssetTreePane implements OnChanges, OnInit {
    @Input() openedSheets: Sheet[];
    @Input() opendTabs: ComposerTabModel[];
    @Input() viewsheetPermission = true;
+   /** The Data Sources manager tab is focused: the "Data Source" root shows its open state. */
+   @Input() dataSourcesOpen = false;
    @Output() onOpenLibraryAsset = new EventEmitter<OpenLibraryAssetEvent>();
    @Output() onOpenSheet = new EventEmitter<OpenSheetEvent>();
    @Output() onNewViewsheet: EventEmitter<AssetEntry> = new EventEmitter<AssetEntry>();
@@ -114,6 +120,13 @@ export class AssetTreePane implements OnChanges, OnInit {
    @Output() onNewScript: EventEmitter<void> = new EventEmitter<void>();
    @Output() onNewTableStyle: EventEmitter<void> = new EventEmitter<void>();
    @ViewChild(AssetTreeComponent) assetTree: AssetTreeComponent;
+   @ViewChild(AssetTreeComponent, { read: ChangeDetectorRef }) assetTreeRef: ChangeDetectorRef;
+   private readonly datasourcesManager = inject(DatasourcesManagerService);
+   private readonly hostElement = inject(ElementRef);
+   private enterPending = false;
+   private enterHandled = false;
+   private syncingSelection = false;
+   private wasWorksheet = false;
    private readonly datasourceEditorService = inject(DatasourceEditorService);
    private readonly destroyRef = inject(DestroyRef);
    selectedNodes: TreeNodeModel[] = [];
@@ -132,7 +145,27 @@ export class AssetTreePane implements OnChanges, OnInit {
    {
    }
 
+   /**
+    * The modern look always lists the data sources, so the Data Sources manager can be reached
+    * from a dashboard; the classic look lists them only while a worksheet is focused.
+    */
+   get showDataSources(): boolean {
+      return this.focusedSheet?.type === "worksheet" || (GuiTool.isVizShell() && !this.deployed);
+   }
+
    ngOnChanges(changes: SimpleChanges) {
+      const worksheet = this.focusedSheet?.type === "worksheet";
+
+      if(changes.focusedSheet && worksheet !== this.wasWorksheet) {
+         this.wasWorksheet = worksheet;
+
+         // the data sources are leaves without a worksheet and expandable with one; reload
+         // after the tree has received its new flags
+         if(GuiTool.isVizShell() && !changes.focusedSheet.firstChange) {
+            setTimeout(() => this.assetTree?.addDeleteDataSources(true));
+         }
+      }
+
       if(this.inactive) {
          this.changeDetector.detach();
       }
@@ -141,7 +174,23 @@ export class AssetTreePane implements OnChanges, OnInit {
       }
    }
 
+   ngOnDestroy(): void {
+      this.hostElement.nativeElement.removeEventListener("keydown", this.onTreeKeydown, true);
+      this.hostElement.nativeElement.removeEventListener("dragstart", this.onTreeDragStart, true);
+   }
+
    ngOnInit(): void {
+      this.hostElement.nativeElement.addEventListener("keydown", this.onTreeKeydown, true);
+      this.hostElement.nativeElement.addEventListener("dragstart", this.onTreeDragStart, true);
+
+      // the Data Sources manager created, renamed, moved or deleted something
+      this.datasourcesManager.changes.pipe(takeUntilDestroyed(this.destroyRef))
+         .subscribe(() => this.assetTree?.addDeleteDataSources(true));
+
+      // the manager navigated: the matching folder is highlighted in the tree
+      this.datasourcesManager.currentFolder.pipe(takeUntilDestroyed(this.destroyRef))
+         .subscribe(path => this.highlightFolder(path));
+
       // a data source editor tab saved something: reload the data sources without a manual refresh
       this.datasourceEditorService.editorSaved.pipe(takeUntilDestroyed(this.destroyRef))
          .subscribe(() => this.assetTree?.addDeleteDataSources(true));
@@ -150,6 +199,145 @@ export class AssetTreePane implements OnChanges, OnInit {
          .subscribe((data: TabularDataSourceTypeModel[]) => {
             this.tabularDataSourceTypes = data;
          });
+   }
+
+   private isDataSourceEntry(entry: AssetEntry): boolean {
+      return !!entry && entry.scope === AssetConstants.QUERY_SCOPE &&
+         (entry.type === AssetType.DATA_SOURCE || entry.type === AssetType.DATA_SOURCE_FOLDER);
+   }
+
+   private isDataSourceRoot(entry: AssetEntry): boolean {
+      return this.isDataSourceEntry(entry) && entry.type === AssetType.DATA_SOURCE_FOLDER &&
+         entry.path === "/";
+   }
+
+   private parentFolder(path: string): string {
+      const index = path.lastIndexOf("/");
+      return index < 0 ? "" : path.substring(0, index);
+   }
+
+   /**
+    * Modern look: a click on the root, or on a folder or data source while no worksheet is
+    * focused, shows it in the Data Sources manager; Enter on a data source opens its editor.
+    */
+   onNodesSelected(nodes: TreeNodeModel[]): void {
+      this.selectedNodes = nodes;
+
+      if(!GuiTool.isVizShell() || this.deployed || this.syncingSelection || nodes?.length !== 1) {
+         return;
+      }
+
+      const entry: AssetEntry = nodes[0].data;
+
+      if(!this.isDataSourceEntry(entry)) {
+         return;
+      }
+
+      const enter = this.enterPending;
+      this.enterHandled = this.enterHandled || enter;
+      this.showDataSource(entry, enter);
+   }
+
+   private showDataSource(entry: AssetEntry, enter: boolean): void {
+      const worksheet = this.focusedSheet?.type === "worksheet";
+
+      if(this.isDataSourceRoot(entry)) {
+         this.datasourcesManager.show({ path: "" });
+      }
+      else if(entry.type === AssetType.DATA_SOURCE_FOLDER) {
+         if(enter || !worksheet) {
+            this.datasourcesManager.show({ path: entry.path });
+         }
+      }
+      else if(enter) {
+         this.openDataSourceEditor(entry);
+      }
+      else if(!worksheet) {
+         this.datasourcesManager.show({ path: this.parentFolder(entry.path), select: entry.path });
+      }
+   }
+
+   private openDataSourceEditor(entry: AssetEntry): void {
+      const type = entry.properties?.["datasource.type"];
+      const kind = type === "jdbc" ? "database" : type === "xmla" ? "xmla" : "datasource";
+      this.datasourceEditorService.open({ kind, path: entry.path,
+         parentPath: this.parentFolder(entry.path) });
+   }
+
+   private readonly onTreeKeydown = (event: KeyboardEvent): void => {
+      if(event.key !== "Enter" || !GuiTool.isVizShell() || Tool.isEventTargetTextEditor(event)) {
+         return;
+      }
+
+      this.enterPending = true;
+      this.enterHandled = false;
+
+      // the tree turns Enter into a click on the node; when the node was already selected the
+      // selection event may not come, so act on the selection
+      setTimeout(() => {
+         const nodes = this.selectedNodes;
+
+         if(this.enterPending && !this.enterHandled && nodes?.length === 1 &&
+            this.isDataSourceEntry(nodes[0].data) && !this.deployed)
+         {
+            this.showDataSource(nodes[0].data, true);
+         }
+
+         this.enterPending = false;
+      });
+   };
+
+   /** With no worksheet focused a data source is not draggable. */
+   private readonly onTreeDragStart = (event: Event): void => {
+      if(!GuiTool.isVizShell() || this.focusedSheet?.type === "worksheet") {
+         return;
+      }
+
+      if(this.selectedNodes?.some(node => this.isDataSourceEntry(node.data) &&
+         !this.isDataSourceRoot(node.data)))
+      {
+         event.preventDefault();
+         event.stopPropagation();
+      }
+   };
+
+   /** Highlight the folder the manager shows, without moving the keyboard focus. */
+   private highlightFolder(path: string | null): void {
+      const tree = this.assetTree;
+
+      if(path == null || !tree?.dataSourcesTree) {
+         return;
+      }
+
+      const find = (node: TreeNodeModel): TreeNodeModel => {
+         const entry: AssetEntry = node.data;
+
+         if(entry && entry.type === AssetType.DATA_SOURCE_FOLDER &&
+            (entry.path === (path || "/")))
+         {
+            return node;
+         }
+
+         for(const child of node.children || []) {
+            const found = find(child);
+
+            if(found) {
+               return found;
+            }
+         }
+
+         return null;
+      };
+
+      const node = find(tree.dataSourcesTree);
+
+      if(node) {
+         this.syncingSelection = true;
+         tree.selectedNodes = [node];
+         this.selectedNodes = [node];
+         this.assetTreeRef?.markForCheck();
+         this.syncingSelection = false;
+      }
    }
 
    @HostListener("keyup.delete", ["$event"])
@@ -180,6 +368,13 @@ export class AssetTreePane implements OnChanges, OnInit {
 
    // Open a worksheet or viewsheet in the composer from tree node.
    openNodeSheet(node: TreeNodeModel): void {
+      if(GuiTool.isVizShell() && !this.deployed && node?.data?.type === AssetType.DATA_SOURCE &&
+         this.isDataSourceEntry(node.data))
+      {
+         this.openDataSourceEditor(node.data);
+         return;
+      }
+
       if(!this.deployed) {
          this.openSheetFromAsset([node.data]);
       }

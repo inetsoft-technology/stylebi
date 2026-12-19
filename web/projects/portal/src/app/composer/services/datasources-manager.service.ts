@@ -1,0 +1,108 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+import { Injectable } from "@angular/core";
+import { BehaviorSubject, Observable, Subject } from "rxjs";
+
+/** Where the manager should show: a folder, and optionally one row of it to select. */
+export interface DatasourcesTarget {
+   /** The folder path; "" is the root. */
+   path: string;
+   /** The path of a data source or folder row to select in that folder. */
+   select?: string;
+}
+
+/** A "New Query" request from the manager; Composer opens the query dialog for it. */
+export interface DatasourcesNewQuery {
+   path: string;
+   /** True for a database (JDBC) source, false for a tabular one. */
+   database: boolean;
+   typeLabel: string;
+}
+
+/**
+ * The link between the Composer sidebar tree, the Data Sources workspace tab and the manager
+ * page inside it. The tree asks to show a folder or a source; Composer opens or focuses the tab;
+ * the manager reports the folder it is showing so the tree can follow.
+ */
+@Injectable({
+   providedIn: "root"
+})
+export class DatasourcesManagerService {
+   private readonly showSubject = new Subject<DatasourcesTarget | null>();
+   private readonly navigateSubject = new Subject<DatasourcesTarget>();
+   private readonly folderSubject = new BehaviorSubject<string | null>(null);
+   private readonly newQuerySubject = new Subject<DatasourcesNewQuery>();
+   private readonly changedSubject = new Subject<void>();
+   private pending: DatasourcesTarget | null = null;
+
+   /** Open or focus the Data Sources tab, optionally at a folder / row. */
+   show(target?: DatasourcesTarget): void {
+      this.showSubject.next(target ?? null);
+   }
+
+   /** For the Composer main component. */
+   get showRequests(): Observable<DatasourcesTarget | null> {
+      return this.showSubject.asObservable();
+   }
+
+   /** Composer: the tab is being created, the manager reads this on init. */
+   setPending(target: DatasourcesTarget | null): void {
+      this.pending = target;
+   }
+
+   takePending(): DatasourcesTarget | null {
+      const target = this.pending;
+      this.pending = null;
+      return target;
+   }
+
+   /** Composer: the tab exists, move the manager. */
+   navigate(target: DatasourcesTarget): void {
+      this.navigateSubject.next(target);
+   }
+
+   get navigation(): Observable<DatasourcesTarget> {
+      return this.navigateSubject.asObservable();
+   }
+
+   /** The manager reports the folder it shows; null when it is closed. */
+   reportFolder(path: string | null): void {
+      this.folderSubject.next(path);
+   }
+
+   get currentFolder(): Observable<string | null> {
+      return this.folderSubject.asObservable();
+   }
+
+   /** The manager created, renamed, moved or deleted something: the sidebar tree reloads. */
+   notifyChanged(): void {
+      this.changedSubject.next();
+   }
+
+   get changes(): Observable<void> {
+      return this.changedSubject.asObservable();
+   }
+
+   requestNewQuery(request: DatasourcesNewQuery): void {
+      this.newQuerySubject.next(request);
+   }
+
+   get newQueryRequests(): Observable<DatasourcesNewQuery> {
+      return this.newQuerySubject.asObservable();
+   }
+}
