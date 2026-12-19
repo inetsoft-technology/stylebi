@@ -59,6 +59,18 @@ public interface ExtensionPermissionCatalog {
    String getStorageTypeName();
 
    /**
+    * Gets the display name of an extension permission in the action permission tree.
+    *
+    * @param permission the permission name.
+    *
+    * @return the display name, which is looked up in the catalog of the viewer's language, or
+    *         the permission name itself when it has no display name.
+    */
+   default String getPermissionLabel(String permission) {
+      return permission;
+   }
+
+   /**
     * Gets the extension permissions that are global, which an organization administrator cannot
     * administer.
     *
