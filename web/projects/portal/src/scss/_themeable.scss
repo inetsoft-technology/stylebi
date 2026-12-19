@@ -2082,6 +2082,140 @@ wizard-binding-tree .bg-node-selected {
   }
 }
 
+// Band surface (Bug #84645): in the modern look the Portal navbar and the Composer band are a flat
+// strip of the shell's default surface with one thin rule below, and follow light/dark through the
+// shell tokens that html.shell-dark redefines. Classic (body.viz-classic) and custom themes keep
+// today's look. The shared --inet-navbar-* tokens (the AI assistant panel header, the login page
+// fallbacks) are not changed.
+
+// One declaration feeds both bands: the Composer tokens are var() of the Portal ones.
+:where(:root:not(.custom-theme)) body.viz-shell {
+  --inet-portal-navbar-bg-color: var(--inet-shell-surface-default);
+  --inet-portal-navbar-text-color: var(--inet-shell-text-default);
+  --inet-portal-navbar-hover-text-color: var(--inet-shell-text-default);
+  --inet-portal-navbar-hover-bg-color: var(--inet-shell-surface-hover);
+  --inet-composer-navbar-bg-color: var(--inet-portal-navbar-bg-color);
+  --inet-composer-navbar-text-color: var(--inet-portal-navbar-text-color);
+  --inet-composer-navbar-hover-text-color: var(--inet-portal-navbar-hover-text-color);
+  --inet-composer-navbar-hover-bg-color: var(--inet-portal-navbar-hover-bg-color);
+  // a copy of the shell ring taken on body: the navbar ring rules re-bind --inet-focus-ring-color on
+  // the tile, so the band reads this one (#B4610F light, #F0A75A dark)
+  --inet-band-focus-ring-color: var(--inet-focus-ring-color);
+  // the account icon's tinted circle; the glyph takes the ring orange (3.72:1 light, 5.04:1 dark)
+  --inet-account-tint-bg: #FBE6CF;
+  --inet-account-tint-fg: var(--inet-band-focus-ring-color);
+}
+
+:where(:root:not(.custom-theme)).shell-dark body.viz-shell {
+  --inet-account-tint-bg: rgba(240, 167, 90, 0.2);
+}
+
+// Excluded: the VS wizard toolbar and the classic binding-editor title bar keep today's look, so the
+// shipped mapping (_variables.scss) is put back on them. The modern title bar (.editor-title-band)
+// reads no band token.
+:where(:root:not(.custom-theme)) body.viz-shell :is(.wizard-tool-bar, .title-bar.composer-btn-toolbar) {
+  --inet-composer-navbar-bg-color: var(--inet-navbar-bg-color);
+  --inet-composer-navbar-text-color: var(--inet-navbar-text-color);
+  --inet-composer-navbar-hover-text-color: var(--inet-navbar-hover-text-color, var(--inet-navbar-text-color));
+  --inet-composer-navbar-hover-bg-color: var(--inet-navbar-hover-bg-color, #{$navbar-hover-overlay});
+}
+
+// the rule below both bands: the shell's default border, as an inset shadow so heights stay 44/56px
+:where(:root:not(.custom-theme)) body.viz-shell .portal-navbar,
+:where(:root:not(.custom-theme)) body.viz-shell .composer-btn-toolbar:not(.wizard-tool-bar):not(.title-bar) {
+  box-shadow: inset 0 -1px 0 0 var(--inet-shell-border-default);
+}
+
+// Portal: icons in the shell icon colour; hovered and selected tiles in the text colour
+:where(:root:not(.custom-theme)) body.viz-shell .portal-navbar .portal-nav-item i,
+:where(:root:not(.custom-theme)) body.viz-shell .portal-navbar .home-icon {
+  color: var(--inet-icon-color);
+}
+
+:where(:root:not(.custom-theme)) body.viz-shell .portal-navbar .portal-nav-item:hover i,
+:where(:root:not(.custom-theme)) body.viz-shell .portal-navbar .portal-nav-item:hover a,
+:where(:root:not(.custom-theme)) body.viz-shell .portal-navbar .portal-nav-item.bb-highlight-primary i,
+:where(:root:not(.custom-theme)) body.viz-shell .portal-navbar .portal-nav-item.bb-highlight-primary a {
+  color: var(--inet-portal-navbar-text-color);
+}
+
+// disabled Portal items: 0.7, as the Composer's (app.component.scss has 0.3)
+:where(:root:not(.custom-theme)) body.viz-shell .portal-navbar.portal-navbar .nav-item.nav-item.disabled:not(.home) {
+  opacity: 0.7;
+}
+
+// The light selected underline is the ring orange: the brand orange is 2.48:1 on the hover fill,
+// #B4610F 3.59:1. The dark shell keeps the brand orange (3.95:1 there).
+:where(:root:not(.custom-theme):not(.shell-dark)) body.viz-shell .portal-navbar .nav-item.bb-highlight-primary {
+  border-bottom-color: var(--inet-band-focus-ring-color);
+}
+
+// keyboard focus: the inset tile ring in the shell ring colour, over the light shell's re-binding
+:where(:root:not(.custom-theme)) body.viz-shell .portal-navbar .portal-nav-item:has(> .nav-link:focus-visible) {
+  --inet-focus-ring-color: var(--inet-band-focus-ring-color);
+  box-shadow: inset 0 0 0 var(--inet-focus-ring-width) var(--inet-band-focus-ring-color);
+}
+
+// An open Create or account dropdown keeps its tile's hover fill. The dropdown marks nothing on its
+// anchor, so the open pane (appended to the document) is found by its own content.
+:where(:root:not(.custom-theme)) body.viz-shell:has(.portal-dropdown .account-user-name) .portal-navbar .portal-nav-item:has(.nav-account-icon-size),
+:where(:root:not(.custom-theme)) body.viz-shell:has(.portal-dropdown .database-plus-icon) .portal-navbar .portal-nav-item:has(.creation-icon) {
+  background-color: var(--inet-portal-navbar-hover-bg-color);
+}
+
+// the account icon: a pale tinted circle, the only tinted element in the band; its glyph colour
+// holds on hover and focus
+:where(:root:not(.custom-theme)) body.viz-shell .portal-navbar .portal-nav-item .nav-account-icon-size.nav-account-icon-size {
+  background-color: var(--inet-account-tint-bg);
+  color: var(--inet-account-tint-fg);
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px var(--inet-account-tint-bg);
+}
+
+// Composer: labels in the text colour, icons (and the leading sheet icon and the AI glyph) muted;
+// hover and focus in the text colour. The shipped hover/focus selectors carry an extra
+// :not(.condition-field-combo-toggle.disabled) (@extend), so these repeat .composer-btn-toolbar.
+:where(:root:not(.custom-theme)) body.viz-shell .composer-btn-toolbar.composer-btn-toolbar:not(.wizard-tool-bar):not(.title-bar) .composer-btn span {
+  color: var(--inet-composer-navbar-text-color);
+}
+
+:where(:root:not(.custom-theme)) body.viz-shell .composer-btn-toolbar.composer-btn-toolbar:not(.wizard-tool-bar):not(.title-bar) .composer-btn i,
+:where(:root:not(.custom-theme)) body.viz-shell .composer-btn-toolbar.composer-btn-toolbar:not(.wizard-tool-bar):not(.title-bar) .assets-icon,
+:where(:root:not(.custom-theme)) body.viz-shell .composer-btn-toolbar.composer-btn-toolbar:not(.wizard-tool-bar):not(.title-bar) .composer-btn.composer-btn.ai-assistant-icon {
+  color: var(--inet-icon-color);
+}
+
+:where(:root:not(.custom-theme)) body.viz-shell .composer-btn-toolbar.composer-btn-toolbar:not(.wizard-tool-bar):not(.title-bar) .composer-btn:hover:not(:disabled):not(.disabled) i,
+:where(:root:not(.custom-theme)) body.viz-shell .composer-btn-toolbar.composer-btn-toolbar:not(.wizard-tool-bar):not(.title-bar) .composer-btn:hover:not(:disabled):not(.disabled) span,
+:where(:root:not(.custom-theme)) body.viz-shell .composer-btn-toolbar.composer-btn-toolbar:not(.wizard-tool-bar):not(.title-bar) .composer-btn:focus-visible:not(:disabled):not(.disabled) i,
+:where(:root:not(.custom-theme)) body.viz-shell .composer-btn-toolbar.composer-btn-toolbar:not(.wizard-tool-bar):not(.title-bar) .composer-btn:focus-visible:not(:disabled):not(.disabled) span,
+:where(:root:not(.custom-theme)) body.viz-shell .composer-btn-toolbar.composer-btn-toolbar:not(.wizard-tool-bar):not(.title-bar) .composer-btn.composer-btn.ai-assistant-icon:hover:not(:disabled):not(.disabled),
+:where(:root:not(.custom-theme)) body.viz-shell .composer-btn-toolbar.composer-btn-toolbar:not(.wizard-tool-bar):not(.title-bar) .composer-btn.composer-btn.ai-assistant-icon:focus-visible:not(:disabled):not(.disabled) {
+  color: var(--inet-composer-navbar-hover-text-color);
+}
+
+// disabled: 0.7 on the band only (labels 4.89 / 5.19:1); the shared form-control 0.5 is unchanged
+:where(:root:not(.custom-theme)) body.viz-shell .composer-btn-toolbar.composer-btn-toolbar:not(.wizard-tool-bar):not(.title-bar) .composer-btn:disabled,
+:where(:root:not(.custom-theme)) body.viz-shell .composer-btn-toolbar.composer-btn-toolbar:not(.wizard-tool-bar):not(.title-bar) .composer-btn.disabled {
+  opacity: 0.7;
+}
+
+// keyboard focus: a 2px outline in the shell ring colour, still !important for the AI-assistant
+// bundle's `button:focus-visible { outline: none !important }`
+:where(:root:not(.custom-theme)) body.viz-shell .composer-btn-toolbar.composer-btn-toolbar:not(.wizard-tool-bar):not(.title-bar) .composer-btn:focus-visible:not(:disabled):not(.disabled) {
+  outline: 2px solid var(--inet-band-focus-ring-color) !important;
+  outline-offset: -2px;
+}
+
+// an open dropdown toggle: the shell's selected fill (distinct from hover), without the 2% veil
+:where(:root:not(.custom-theme)) body.viz-shell .composer-btn-toolbar.composer-btn-toolbar:not(.wizard-tool-bar):not(.title-bar) .show > .composer-btn.composer-btn.dropdown-toggle.dropdown-toggle {
+  background-color: var(--inet-shell-selected-bg-color);
+}
+
+:where(:root:not(.custom-theme)) body.viz-shell .composer-btn-toolbar.composer-btn-toolbar:not(.wizard-tool-bar):not(.title-bar) .show > .composer-btn.composer-btn.dropdown-toggle.dropdown-toggle ::after {
+  background-color: transparent;
+}
+
 // toolbars
 .viewer-toolbar {
   background-color: var(--inet-vs-toolbar-bg-color);

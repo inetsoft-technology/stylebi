@@ -789,3 +789,17 @@ div.loading-indicator.loading {
   background: var(--ln-bg-alt);
   border-bottom: 1px solid var(--ln-border);
 }
+
+/* Band surface (Bug #84645): the top bar is the portal's modern band, a flat strip of the shell's
+   default surface with one thin rule below it, light and dark (global.css redefines the shell tokens
+   under html.shell-dark). It follows for every organization: these pages have no body class, so the
+   gate is the html classes; a themed page keeps the rules above. (0,3,0) beats both rules above, so
+   the dark rule's border goes and the bar stays 44px; the rule is an inset shadow. The logo glyph
+   keeps the primary colour; the bar's hidden "StyleBI" text inherits its colour through
+   .auth-brand-link. */
+:root:not(.custom-theme) .bg-navbar-top {
+  background: var(--inet-shell-surface-default, #FFFFFF);
+  border-bottom: 0;
+  box-shadow: inset 0 -1px 0 0 var(--inet-shell-border-default, #D9D5CC);
+  color: var(--inet-shell-text-default, #35342F);
+}
