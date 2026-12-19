@@ -61,7 +61,7 @@
         <div class="row shell-form-row--field">
           <div class="col form-floating" [class.pr-0]="securityEnabled">
             <input type="text" class="form-control" formControlName="ccAddress"
-              placeholder="_#(CC)" [class.is-invalid]="!form.controls['ccAddress'].valid"
+              placeholder="_#(CC)" [class.is-invalid]="showInvalid('ccAddress')"
               [ngbTypeahead]="addressSearch"/>
             <label>_#(CC)</label>
             @if (form.controls['ccAddress'].errors
@@ -93,7 +93,7 @@
         <div class="row shell-form-row--field">
           <div class="col form-floating" [class.pr-0]="securityEnabled">
             <input type="text" class="form-control"
-              formControlName="bccAddress" [class.is-invalid]="!form.controls['bccAddress'].valid"
+              formControlName="bccAddress" [class.is-invalid]="showInvalid('bccAddress')"
               placeholder="_#(BCC)" [ngbTypeahead]="addressSearch"/>
             <label>_#(BCC)</label>
             @if (form.controls['bccAddress'].errors
@@ -124,7 +124,7 @@
       <div class="row shell-form-row--field">
         <div class="col form-floating">
           <input type="text" class="form-control" formControlName="fromAddr"
-            [class.is-invalid]="!form.controls['fromAddr'].valid && model.fromAddressEnabled"
+            [class.is-invalid]="showInvalid('fromAddr') && model.fromAddressEnabled"
             placeholder="_#(From)"/>
           <label>_#(From)</label>
           @if (form.controls['fromAddr'].errors
@@ -165,7 +165,7 @@
           <div class="form-floating">
             <!-- don't wrap editor in label, it messes up it's mouse and focus handling -->
             @if (!isIE) {
-              <ckeditor-wrapper [(ngModel)]="message" [ngModelOptions]="{standalone: true}" [advanced]="false"></ckeditor-wrapper>
+              <ckeditor-wrapper [(ngModel)]="message" [ngModelOptions]="{standalone: true}" [advanced]="false" [minimal]="vizShell"></ckeditor-wrapper>
             } @else {
               <textarea class="form-control" formControlName="message"></textarea>
             }

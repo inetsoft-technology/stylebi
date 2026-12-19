@@ -15,7 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { ChangeDetectorRef, Component, EventEmitter, Input, OnInit, Output } from "@angular/core";
+import { ChangeDetectorRef, Component, EventEmitter, Input, OnInit, Output, ViewEncapsulation } from "@angular/core";
 import { UntypedFormGroup } from "@angular/forms";
 import { NgbModal, NgbNav, NgbNavItem, NgbNavLink, NgbNavLinkBase, NgbNavContent, NgbNavOutlet } from "@ng-bootstrap/ng-bootstrap";
 import { LocalStorage } from "../../../common/util/local-storage.util";
@@ -38,6 +38,8 @@ const MAIL_HISTORY_KEY = LocalStorage.MAIL_HISTORY_KEY;
 @Component({
     selector: "email-dialog",
     templateUrl: "email-dialog.component.html",
+    styleUrls: ["email-dialog.component.scss"],
+    encapsulation: ViewEncapsulation.None,
     imports: [
     ModalHeaderComponent,
     EnterSubmitDirective,
@@ -99,7 +101,7 @@ export class EmailDialog implements OnInit {
    // address also disables OK but has no reason line.
    get okReason(): string | null {
       if(this.form?.get("emailForm.toAddress")?.invalid) {
-         return "_#(js:Enter a valid To address on the Email tab.)";
+         return "_#(js:Enter a valid To address.)";
       }
 
       if(this.form?.get("csvConfig")?.invalid) {

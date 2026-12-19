@@ -103,3 +103,41 @@ describe("EmailPane - required To error", () => {
       expect(pane.showToInvalid).toBe(false);
    });
 });
+
+describe("EmailPane - CC, BCC and From red border", () => {
+   afterEach(() => document.body.classList.remove("viz-shell", "viz-classic"));
+
+   function badCc(): EmailPane {
+      const pane = makePane("a@b.com");
+      pane.form.get("ccAddress").setValue("not an address");
+      return pane;
+   }
+
+   it("modern: waits until the field is touched or edited", () => {
+      document.body.classList.add("viz-shell");
+      const pane = makePane("a@b.com");
+      pane.form.get("ccAddress").setValue("not an address");
+      pane.form.get("ccAddress").markAsPristine();
+
+      expect(pane.form.get("ccAddress").valid).toBe(false);
+      expect(pane.showInvalid("ccAddress")).toBe(false);
+
+      pane.form.get("ccAddress").markAsTouched();
+      expect(pane.showInvalid("ccAddress")).toBe(true);
+   });
+
+   it("classic: shows it at once, as before", () => {
+      const pane = badCc();
+      pane.form.get("ccAddress").markAsPristine();
+
+      expect(pane.showInvalid("ccAddress")).toBe(true);
+   });
+
+   it("a valid field never shows it", () => {
+      document.body.classList.add("viz-shell");
+      const pane = makePane("a@b.com");
+      pane.form.get("ccAddress").markAsTouched();
+
+      expect(pane.showInvalid("ccAddress")).toBe(false);
+   });
+});
