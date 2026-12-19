@@ -38,9 +38,15 @@
    cursor: default;
 }
 
-// The locked field's label at text contrast: over the modern label rule (0,5,4) and the disabled-label rules
+// The locked field's label keeps the rest label's colour, not the disabled label's: Modern's label sits above the
+// field on the dialog, as the Email label does. Over the modern label rule (0,5,4) and the disabled-label rules
 // (light classic (0,2,1); dark _shell-dark.scss:436-437, (0,3,1) and (0,2,1)) by weight: (0,7,1) with the attributes.
 .shell-appearance .form-floating > .shell-appearance-locked ~ label {
+   color: var(--inet-text-muted-color);
+}
+
+// Classic (body:not(.viz-shell)) puts the label chip on the filled field's edge: text colour there.
+:host-context(body:not(.viz-shell)) .shell-appearance .form-floating > .shell-appearance-locked ~ label {
    color: var(--inet-text-color);
 }
 
