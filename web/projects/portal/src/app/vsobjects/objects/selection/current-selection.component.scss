@@ -49,6 +49,27 @@
   z-index: 9999;
 }
 
+// modern look: the menu is hidden at rest by opacity, not visibility, so a keyboard user can
+// reach it (a visibility:hidden control cannot take focus) and focus reveals it. On touch
+// (no hover) it stays visible. Classic keeps the visibility rules above.
+:host-context(.viz-modern) .mini-menu {
+  visibility: visible;
+}
+
+@media (hover: hover) {
+  :host-context(.viz-modern) .mini-menu {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  :host-context(.viz-modern) .vs-object:hover .mini-menu,
+  :host-context(.viz-modern) .current-selection:focus-within .mini-menu {
+    opacity: 1;
+    pointer-events: auto;
+    z-index: 9999;
+  }
+}
+
 .current-selection__title-surface {
   border-right: 1px solid var(--inet-default-border-color);
   border-bottom: 1px solid var(--inet-default-border-color);

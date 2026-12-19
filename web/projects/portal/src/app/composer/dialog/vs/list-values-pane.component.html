@@ -29,7 +29,7 @@
     <legend>_#(Options)</legend>
     <div class="shell-form-row--field row">
       <div class="col form-floating">
-        <custom-select [options]="sortOptions"
+        <custom-select [options]="sortOptions" ariaLabel="_#(Sort)"
                        [(ngModel)]="model.sortType"
                        (selectionChange)="toggleSort($event)">
         </custom-select>
