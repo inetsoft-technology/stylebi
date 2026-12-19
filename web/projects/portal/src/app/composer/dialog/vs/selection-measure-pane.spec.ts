@@ -110,6 +110,19 @@ describe("Selection Measure Pane Test", () => {
       httpTestingController = TestBed.inject(HttpTestingController);
    });
 
+   // #84635: one id per checkbox, each label points at its own input
+   it("should give the text and bar checkboxes one unique id each and matching labels", () => {
+      const root: HTMLElement = fixture.nativeElement;
+      const boxes = Array.from(root.querySelectorAll<HTMLInputElement>("input[type=checkbox]"));
+      expect(boxes.length).toBe(2);
+      const ids = boxes.map(b => b.id);
+      expect(ids.every(id => !!id)).toBe(true);
+      expect(new Set(ids).size).toBe(2);
+      boxes.forEach(b => {
+         expect(root.querySelector(`label[for="${b.id}"]`)).not.toBeNull();
+      });
+   });
+
    // Bug #9800 Ensure that the call to get columns is correct and has the runtimeId
    it("should get columns, and properly disable aggregates dynamic combo box", () => {
       measurePane.getMeasures();

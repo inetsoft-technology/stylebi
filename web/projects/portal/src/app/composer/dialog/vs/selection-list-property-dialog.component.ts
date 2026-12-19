@@ -38,7 +38,6 @@ import { SelectionGeneralPane } from "./selection-general-pane.component";
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
 
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
-import { GuiTool } from "../../../common/util/gui-tool";
 
 const CHECK_TRAP_URI: string = "../api/composer/vs/selection-list-property-dialog-model/checkTrap/";
 const GET_LIST_GRAYED_FIELDS_URI: string = "../api/composer/vs/selection-list-property-dialog-model/getGrayedOutFields/";
@@ -62,11 +61,6 @@ const GET_LIST_GRAYED_FIELDS_URI: string = "../api/composer/vs/selection-list-pr
 ]
 })
 export class SelectionListPropertyDialog extends PropertyDialog implements OnInit {
-   // org-level modern switch: with it off the dialog keeps the main footer order
-   get vizShell(): boolean {
-      return GuiTool.isVizShell();
-   }
-
    @Input() model: SelectionListPropertyDialogModel;
    @Input() scriptTreeModel: ScriptPaneTreeModel;
    form: UntypedFormGroup;
