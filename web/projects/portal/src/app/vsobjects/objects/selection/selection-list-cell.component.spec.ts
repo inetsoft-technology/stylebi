@@ -29,6 +29,7 @@ import { InteractableDirective } from "../../../widget/interact/interactable.dir
 import { SelectionValueModel } from "../../model/selection-value-model";
 import { VSFormatModel } from "../../model/vs-format-model";
 import { VSSelectionListModel } from "../../model/vs-selection-list-model";
+import { SelectionValue } from "../../../composer/data/vs/selection-value";
 import { CellRegion } from "./cell-region";
 import { SelectionListCell } from "./selection-list-cell.component";
 import { VSSelection } from "./vs-selection.component";
@@ -243,6 +244,79 @@ describe("Selection List Cell Test", () => {
          fixture.detectChanges();
 
          expect(labelOverflow()).toBe("clip");
+      });
+   });
+
+   // #84634: state classes the modern cell overlay keys on. Selected and hover fills are drawn by the
+   // stylesheet (selection-list-cell-states.spec.ts reads it); this block pins the markup contract.
+   describe("modern cell state classes (#84634)", () => {
+      const root = () => fixture.debugElement.query(By.css(".selection-list-cell")).nativeElement as HTMLElement;
+      const viewer = () => new ContextProvider(true, false, false, false, false, false, false, false, false, false, false);
+      const withState = (state: number, ctx = viewer()) => {
+         selectionListCell.contextProvider = ctx;
+         selectionListCell.selectionValue = { ...createModel(), state };
+         fixture.detectChanges();
+      };
+
+      it("should mark a selected viewer cell as live and selected", () => {
+         withState(SelectionValue.STATE_SELECTED);
+
+         expect(root().classList).toContain("cell-live");
+         expect(root().classList).toContain("cell-selected");
+      });
+
+      it("should mark a selected-but-excluded cell as selected too", () => {
+         withState(SelectionValue.STATE_SELECTED | SelectionValue.STATE_EXCLUDED);
+
+         expect(root().classList).toContain("cell-selected");
+      });
+
+      it("should leave included and excluded cells without the selected class", () => {
+         withState(SelectionValue.STATE_INCLUDED);
+         expect(root().classList).not.toContain("cell-selected");
+         expect(root().classList).toContain("cell-live");
+
+         withState(SelectionValue.STATE_EXCLUDED);
+         expect(root().classList).not.toContain("cell-selected");
+      });
+
+      it("should keep included, excluded and selected distinguishable by icon shape, not colour", () => {
+         const icon = (state: number) => {
+            selectionListCell.selectionValue = { ...createModel(), state };
+            return selectionListCell.getIconClass();
+         };
+         const icons = [SelectionValue.STATE_SELECTED, SelectionValue.STATE_INCLUDED, SelectionValue.STATE_EXCLUDED]
+            .map(icon);
+
+         expect(new Set(icons).size).toBe(3);
+      });
+
+      it("should draw no live or selected class in the composer", () => {
+         withState(SelectionValue.STATE_SELECTED, new ContextProvider(false, false, false, false, false, false,
+            false, false, false, false, false));
+
+         expect(root().classList).not.toContain("cell-live");
+         expect(root().classList).not.toContain("cell-selected");
+      });
+
+      it("should flag a cell whose format sets a background so the author colour wins", () => {
+         withState(SelectionValue.STATE_SELECTED);
+         expect(root().classList).not.toContain("has-format-bg");
+
+         selectionListController.getCellFormat.mockImplementation(() => ({ ...createFormat(), background: "#ffeecc" }));
+         selectionListCell.selectionValue = { ...createModel(), state: SelectionValue.STATE_SELECTED };
+         selectionListCell.ngOnInit();
+         fixture.detectChanges();
+
+         expect(root().classList).toContain("has-format-bg");
+         expect(root().style.backgroundColor).not.toBe("");
+      });
+
+      it("should not touch the cell height", () => {
+         vsSelectionComponent.cellHeight = 18;
+         withState(SelectionValue.STATE_SELECTED);
+
+         expect(root().style.height).toBe("18px");
       });
    });
 

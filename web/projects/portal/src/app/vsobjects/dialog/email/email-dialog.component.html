@@ -20,29 +20,46 @@
   (onCancel)="cancel()">
 </modal-header>
 @if (!!model) {
-  <div class="modal-body" [enterSubmit]="formValid">
-    <ul ngbNav #nav="ngbNav" class="nav-tabs">
-      <ng-container ngbNavItem="email">
-        <a ngbNavLink>_#(Email)</a>
-        <ng-template ngbNavContent>
-          <email-pane [historyEmails]="historyEmails" [model]="model.emailPaneModel"
-            [securityEnabled]="securityEnabled"
-            [form]="form.controls['emailForm']">
-          </email-pane>
-        </ng-template>
-      </ng-container>
-      <ng-container ngbNavItem="content">
-        <a ngbNavLink>_#(Content)</a>
-        <ng-template ngbNavContent>
-          <file-format-pane [model]="model.fileFormatPaneModel" [email]="true"
-            [supportCSVTableSelect]="true" [parentForm]="form"
-            [exportTypes]="emailExportTypes">
-          </file-format-pane>
-        </ng-template>
-      </ng-container>
-    </ul>
-    <div [ngbNavOutlet]="nav"></div>
-  </div>
+  @if (vizShell) {
+    <!-- Modern look: one scrolling form, the message first and what is sent below it. -->
+    <div class="modal-body email-dialog__body" [enterSubmit]="formValid">
+      <email-pane [historyEmails]="historyEmails" [model]="model.emailPaneModel"
+        [securityEnabled]="securityEnabled"
+        [form]="form.controls['emailForm']">
+      </email-pane>
+      <section class="email-dialog__content" aria-labelledby="email-dialog-content-title">
+        <h3 class="email-dialog__section-title" id="email-dialog-content-title">_#(Content)</h3>
+        <file-format-pane [model]="model.fileFormatPaneModel" [email]="true"
+          [supportCSVTableSelect]="true" [parentForm]="form"
+          [exportTypes]="emailExportTypes">
+        </file-format-pane>
+      </section>
+    </div>
+  } @else {
+    <div class="modal-body" [enterSubmit]="formValid">
+      <ul ngbNav #nav="ngbNav" class="nav-tabs">
+        <ng-container ngbNavItem="email">
+          <a ngbNavLink>_#(Email)</a>
+          <ng-template ngbNavContent>
+            <email-pane [historyEmails]="historyEmails" [model]="model.emailPaneModel"
+              [securityEnabled]="securityEnabled"
+              [form]="form.controls['emailForm']">
+            </email-pane>
+          </ng-template>
+        </ng-container>
+        <ng-container ngbNavItem="content">
+          <a ngbNavLink>_#(Content)</a>
+          <ng-template ngbNavContent>
+            <file-format-pane [model]="model.fileFormatPaneModel" [email]="true"
+              [supportCSVTableSelect]="true" [parentForm]="form"
+              [exportTypes]="emailExportTypes">
+            </file-format-pane>
+          </ng-template>
+        </ng-container>
+      </ul>
+      <div [ngbNavOutlet]="nav"></div>
+    </div>
+  }
 }
 <div class="modal-footer">
   @if (vizShell) {

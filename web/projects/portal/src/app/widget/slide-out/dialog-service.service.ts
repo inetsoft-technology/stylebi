@@ -113,7 +113,8 @@ export class DialogService implements OnDestroy {
    }
 
    public dismissAllSlideouts() {
-      this.currentSlideouts.forEach(s => s.dismiss());
+      // newest first, so that each one gives the focus back to an opener that is still there
+      [...this.currentSlideouts].reverse().forEach(s => s.dismiss());
       this.currentSlideouts = [];
    }
 

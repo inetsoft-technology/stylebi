@@ -64,7 +64,7 @@
         </div>
         <div class="col-4 form-floating" [style.margin-top]="'0.5em'"
           [ngClass]="{ 'has-error' : !form.controls['listHeight'].valid}">
-          <number-stepper formControlName="listHeight" [min]="1"
+          <number-stepper formControlName="listHeight" [min]="1" ariaLabel="_#(Height)"
                           (valueChange)="model.listHeight = $event"
                           [invalid]="!form.controls['listHeight'].valid">
           </number-stepper>
@@ -177,7 +177,7 @@
       <legend>_#(Single Selection Levels)</legend>
       <div class="shell-form-row--field row">
         <div class="col form-floating">
-          <custom-select id="singleSelectionLevel"
+          <custom-select id="singleSelectionLevel" ariaLabel="_#(Level)"
                        [options]="levelOptions"
                        [(ngModel)]="levelToAdd"
                        [ngModelOptions]="{standalone: true}"
