@@ -22,6 +22,7 @@ import inetsoft.graph.aesthetic.*;
 import inetsoft.graph.coord.RectCoord;
 import inetsoft.graph.data.DefaultDataSet;
 import inetsoft.graph.element.PointElement;
+import inetsoft.graph.guide.legend.ColorLegendItem;
 import inetsoft.graph.guide.legend.Legend;
 import inetsoft.graph.guide.legend.LegendItem;
 import inetsoft.graph.scale.CategoricalScale;
@@ -546,6 +547,66 @@ class ChartKeyTableTest {
 
       assertEquals(3, dots);
       assertEquals(3, squares);
+   }
+
+   @Test
+   void anOverridingSpecDrawsADot() {
+      EGraph graph = bar(true, VizMark.MODERN_LIGHT, false);
+      VisualFrame frame = graph.getKeyFrames()[0];
+      LegendSpec spec = frame.getLegendSpec().clone();
+      spec.setSymbolDot(true);
+      KeySwatch overridden =
+         ChartKeyTable.of(graph, 0, identity(frame, spec)).entries().get(0).swatch();
+      KeySwatch square = firstSwatch(graph);
+      assertFalse(samePixels(swatchImage(square, 24), swatchImage(overridden, 24)));
+      assertTrue(samePixels(swatchImage(firstSwatch(bar(true, VizMark.MODERN_LIGHT, true)), 24),
+                            swatchImage(overridden, 24)));
+      assertDots(overridden, 12, "overridden");
+      assertFalse(frame.getLegendSpec().isSymbolDot());
+   }
+
+   @Test
+   void dotLeavesLinesMarkersAndTheMilestoneDiamond() {
+      for(EGraph graph : List.of(mergedLine(VizMark.MODERN_LIGHT, false),
+                                 mergedShape(VizMark.MODERN_LIGHT, false)))
+      {
+         VisualFrame frame = graph.getKeyFrames()[0];
+         LegendSpec spec = frame.getLegendSpec().clone();
+         spec.setSymbolDot(true);
+         KeySwatch overridden =
+            ChartKeyTable.of(graph, 0, identity(frame, spec)).entries().get(0).swatch();
+         assertTrue(samePixels(swatchImage(firstSwatch(graph), 12), swatchImage(overridden, 12)),
+                    frame.getClass().getSimpleName());
+      }
+
+      CategoricalColorFrame color = new CategoricalColorFrame("Status");
+      color.init(new DefaultDataSet(new Object[][] { { "Status" }, { "a" } }));
+      LegendSpec dot = color.getLegendSpec().clone();
+      dot.setSymbolDot(true);
+      ColorLegendItem plain =
+         new ColorLegendItem("Milestone Date", "Milestone Date", color, GShape.FILLED_DIAMOND);
+      ColorLegendItem dotted =
+         new ColorLegendItem("Milestone Date", "Milestone Date", color, GShape.FILLED_DIAMOND);
+      dotted.setKeySymbolSpec(dot);
+      assertNotNull(plain.getSymbolShape(), "premise: the milestone has its marker");
+      assertTrue(samePixels(keySymbol(plain), keySymbol(dotted)));
+   }
+
+   private static BufferedImage keySymbol(LegendItem item) {
+      BufferedImage image = new BufferedImage(60, 60, BufferedImage.TYPE_INT_ARGB);
+      Graphics2D g = image.createGraphics();
+      SVGSupport saved = SVGSupport._CACHE[0];
+      SVGSupport._CACHE[0] = mock(SVGSupport.class);
+
+      try {
+         item.paintKeySymbol(g, 2, 2);
+      }
+      finally {
+         SVGSupport._CACHE[0] = saved;
+         g.dispose();
+      }
+
+      return image;
    }
 
    @Test

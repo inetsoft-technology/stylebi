@@ -125,11 +125,17 @@ export interface RichTitleLegendRef {
 export interface RichTitleLegendSymbols {
    legends: RichTitleLegendRef[];
    symbolSize: number;
+   symbolRoundCorners?: boolean;
+   symbolDot?: boolean;
+   shapeVisible?: boolean;
+   dotVisible?: boolean;
 }
 
 export interface RichTitleLegendSymbolEdits {
    legends: RichTitleLegendRef[];
    symbolSize?: number;
+   symbolRoundCorners?: boolean;
+   symbolDot?: boolean;
 }
 
 export interface RichTitlePreviewRequest {

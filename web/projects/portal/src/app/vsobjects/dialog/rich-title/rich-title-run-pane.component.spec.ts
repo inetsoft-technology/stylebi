@@ -1842,6 +1842,71 @@ describe("RichTitleRunPane", () => {
          expect(edits).toEqual([]);
       });
 
+      async function shapeRun(over: any = {}, edit: any = null): Promise<void> {
+         keyRun();
+         pane.legendSymbols = {
+            legends, symbolSize: 12, symbolRoundCorners: false, symbolDot: false,
+            shapeVisible: true, dotVisible: true, ...over
+         };
+         pane.symbolEdits = edit;
+         edits = [];
+         pane.symbolEditsChange.subscribe(e => edits.push(e));
+         await settle();
+      }
+
+      function shapeSelect(): HTMLElement {
+         return comp.nativeElement.querySelector("#rich-title-symbol-shape");
+      }
+
+      it("theShapeSelectFollowsTheOffers", async () => {
+         await shapeRun({ shapeVisible: false, dotVisible: false });
+         expect(shapeSelect()).toBeNull();
+         await shapeRun({ dotVisible: false });
+         expect(comp.nativeElement.querySelectorAll("#rich-title-symbol-shape").length).toBe(1);
+         expect(pane.symbolShapeOptions.map(o => o.value)).toEqual(["Square", "Rounded"]);
+         const label: HTMLLabelElement =
+            comp.nativeElement.querySelector("label[for='rich-title-symbol-shape']");
+         expect(label.textContent.trim()).toBe("_#(js:Shape)");
+         await shapeRun();
+         expect(pane.symbolShapeOptions.map(o => o.value)).toEqual(["Square", "Rounded", "Dot"]);
+         expect(pane.shownSymbolShape).toBe("Square");
+      });
+
+      it("aShapeChangeEmitsItsFields", async () => {
+         await shapeRun();
+         pane.setSymbolShape("Dot");
+         expect(edits).toEqual([{ legends, symbolDot: true }]);
+         expect(edits[0].symbolRoundCorners).toBeUndefined();
+         pane.setSymbolShape("Rounded");
+         expect(edits[1]).toEqual({ legends, symbolRoundCorners: true });
+         pane.symbolEdits = edits[1];
+         pane.setSymbolShape("Square");
+         expect(edits[2]).toBeNull();
+      });
+
+      it("aShapeEditAndASizeEditSurviveEachOther", async () => {
+         await shapeRun();
+         pane.setSymbolShape("Dot");
+         pane.symbolEdits = edits[0];
+         pane.setSymbolSize(20);
+         expect(edits[1]).toEqual({ legends, symbolSize: 20, symbolDot: true });
+         pane.symbolEdits = edits[1];
+         pane.setSymbolShape("Square");
+         expect(edits[2]).toEqual({ legends, symbolSize: 20 });
+         pane.symbolEdits = edits[2];
+         pane.setSymbolSize(12);
+         expect(edits[3]).toBeNull();
+      });
+
+      it("theShapeShowsThePendingEdit", async () => {
+         await shapeRun({ symbolRoundCorners: true }, { legends, symbolDot: true });
+         expect(pane.shownSymbolShape).toBe("Dot");
+         pane.symbolEdits = { legends, symbolRoundCorners: false };
+         expect(pane.shownSymbolShape).toBe("Square");
+         pane.symbolEdits = null;
+         expect(pane.shownSymbolShape).toBe("Rounded");
+      });
+
       it("theGroupSitsBetweenContentAndColour", async () => {
          await legendRun();
          expect(headings()).toEqual([

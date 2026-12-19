@@ -102,7 +102,7 @@ public class ColorLegendItem extends LegendItem {
     * Create the swatch shape, a circle for Dot and the symbol rect otherwise.
     */
    RectangularShape createSwatch(double x, double y, int size) {
-      if(getVisualFrame().getLegendSpec().isSymbolDot()) {
+      if(getSymbolSpec().isSymbolDot()) {
          return new Ellipse2D.Double(x, y, size, size);
       }
 

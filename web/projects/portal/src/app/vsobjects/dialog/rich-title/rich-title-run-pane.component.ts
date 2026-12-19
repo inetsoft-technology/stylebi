@@ -28,7 +28,12 @@ import { FormattingPane } from "../../../format/objects/formatting-pane.componen
 import { DynamicComboBox } from "../../../widget/dynamic-combo-box/dynamic-combo-box.component";
 import { ScriptPaneTreeModel } from "../../../widget/dialog/script-pane/script-pane-tree-model";
 import { FontPane } from "../../../widget/font-pane/font-pane.component";
+import { CustomSelectOption, CustomSelectComponent } from "../../../widget/custom-select/custom-select.component";
 import { NumberStepperComponent } from "../../../widget/number-stepper/number-stepper.component";
+import {
+   getLegendSymbolShape, LegendSymbolShape, legendSymbolShapeOptions, LegendSymbolShapeModel,
+   setLegendSymbolShape
+} from "../../../graph/dialog/legend-symbol-shape";
 import {
    FormulaEditorDialog
 } from "../../../widget/formula-editor/formula-editor-dialog.component";
@@ -81,7 +86,7 @@ export interface RunColumnOption {
    ],
    imports: [
       DynamicComboBox, FontPane, FormattingPane, FormsModule, NgTemplateOutlet,
-      NumberStepperComponent, RichTitleColorField, RichTitleBadgeColorField
+      CustomSelectComponent, NumberStepperComponent, RichTitleColorField, RichTitleBadgeColorField
    ]
 })
 export class RichTitleRunPane {
@@ -218,19 +223,60 @@ export class RichTitleRunPane {
       return legendSymbolSizeOutOfRange(this.shownSymbolSize);
    }
 
+   get shownSymbolShape(): LegendSymbolShape {
+      return getLegendSymbolShape(this.shownShape());
+   }
+
+   get symbolShapeOptions(): CustomSelectOption<LegendSymbolShape>[] {
+      return legendSymbolShapeOptions(!!this.legendSymbols?.dotVisible);
+   }
+
    setSymbolSize(value: number): void {
       if(!Number.isFinite(value)) {
          return;
       }
 
-      const size = Math.round(value);
-      const edits: RichTitleLegendSymbolEdits = { legends: this.legendSymbols.legends };
+      this.emitSymbolEdits(Math.round(value), this.shownShape());
+   }
 
-      if(size !== this.legendSymbols.symbolSize) {
+   setSymbolShape(shape: LegendSymbolShape): void {
+      const scratch = this.shownShape();
+      setLegendSymbolShape(scratch, shape);
+      this.emitSymbolEdits(this.shownSymbolSize, scratch);
+   }
+
+   // the shown shape values: the edit, else the stored one
+   private shownShape(): LegendSymbolShapeModel {
+      return {
+         symbolRoundCorners: this.symbolEdits?.symbolRoundCorners ??
+            !!this.legendSymbols?.symbolRoundCorners,
+         symbolDot: this.symbolEdits?.symbolDot ?? !!this.legendSymbols?.symbolDot,
+         symbolDotVisible: !!this.legendSymbols?.dotVisible
+      };
+   }
+
+   // keeps only the fields that differ from the stored values
+   private emitSymbolEdits(size: number, shape: LegendSymbolShapeModel): void {
+      const stored = this.legendSymbols;
+      const edits: RichTitleLegendSymbolEdits = { legends: stored.legends };
+      let changed = false;
+
+      if(size !== stored.symbolSize) {
          edits.symbolSize = size;
+         changed = true;
       }
 
-      this.symbolEditsChange.emit(edits.symbolSize === undefined ? null : edits);
+      if(shape.symbolRoundCorners !== !!stored.symbolRoundCorners) {
+         edits.symbolRoundCorners = shape.symbolRoundCorners;
+         changed = true;
+      }
+
+      if(shape.symbolDot !== !!stored.symbolDot) {
+         edits.symbolDot = shape.symbolDot;
+         changed = true;
+      }
+
+      this.symbolEditsChange.emit(changed ? edits : null);
    }
 
    // Inherit's tooltip

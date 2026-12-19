@@ -51,13 +51,37 @@ public class RichTitleLegendSymbolEdits implements Serializable {
    }
 
    /**
+    * @return true if the author chose round corners, false if square, or null if not changed.
+    */
+   public Boolean getSymbolRoundCorners() {
+      return symbolRoundCorners;
+   }
+
+   public void setSymbolRoundCorners(Boolean symbolRoundCorners) {
+      this.symbolRoundCorners = symbolRoundCorners;
+   }
+
+   /**
+    * @return true if the author chose the dot, or null if not changed.
+    */
+   public Boolean getSymbolDot() {
+      return symbolDot;
+   }
+
+   public void setSymbolDot(Boolean symbolDot) {
+      this.symbolDot = symbolDot;
+   }
+
+   /**
     * @return true if no value is set.
     */
    @JsonIgnore
    public boolean isEmpty() {
-      return symbolSize == null;
+      return symbolSize == null && symbolRoundCorners == null && symbolDot == null;
    }
 
    private List<RichTitleLegendRef> legends;
    private Integer symbolSize;
+   private Boolean symbolRoundCorners;
+   private Boolean symbolDot;
 }

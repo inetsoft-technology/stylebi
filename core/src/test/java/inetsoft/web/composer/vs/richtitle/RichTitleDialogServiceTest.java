@@ -1146,6 +1146,51 @@ class RichTitleDialogServiceTest {
    }
 
    @Test
+   void anEditedShapePreviewsAtOnce() throws Exception {
+      RichTitleDraft draft = draftWith(runNode("key", "k1", ""));
+      RichTitlePreviewModel base = preview(draft);
+      assertTrue(base.getLegendSymbols().isShapeVisible(), "premise: a modern chart offers Shape");
+      assertTrue(base.getLegendSymbols().isDotVisible(), "premise: a colour legend offers Dot");
+      VGraphPair pair = box().getVGraphPair(CHART, true, info().getMaxSize());
+      boolean drawn = drawnFrame(pair.getEGraph()).getLegendSpec().isSymbolDot();
+      KeySwatch before = firstEntries(base).get(0).getKeySwatch();
+      RichTitleLegendSymbolEdits dot = edits(base, null);
+      dot.setSymbolDot(true);
+
+      RichTitlePreviewModel model = service.preview(id(), CHART, request(draft, dot), null);
+
+      KeySwatch after = firstEntries(model).get(0).getKeySwatch();
+      assertTrue(swatchAlpha(before) > 64 && swatchAlpha(after) <= 64, "the corner turns transparent");
+      assertFalse(model.getLegendSymbols().isSymbolDot(), "the stored shape is named");
+
+      for(LegendDescriptor legend : colorLegends(info())) {
+         assertFalse(legend.isSymbolDot());
+      }
+
+      assertEquals(drawn, drawnFrame(pair.getEGraph()).getLegendSpec().isSymbolDot());
+      assertSame(pair, box().getVGraphPair(CHART, true, info().getMaxSize()));
+   }
+
+   // the alpha of a swatch's top left corner
+   private static int swatchAlpha(KeySwatch swatch) {
+      java.awt.image.BufferedImage image =
+         new java.awt.image.BufferedImage(40, 20, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+      java.awt.Graphics2D g = image.createGraphics();
+      inetsoft.util.graphics.SVGSupport saved = inetsoft.util.graphics.SVGSupport._CACHE[0];
+      inetsoft.util.graphics.SVGSupport._CACHE[0] = mock(inetsoft.util.graphics.SVGSupport.class);
+
+      try {
+         swatch.paint(g, 2, 2, 12);
+      }
+      finally {
+         inetsoft.util.graphics.SVGSupport._CACHE[0] = saved;
+         g.dispose();
+      }
+
+      return image.getRGB(2, 2) >>> 24;
+   }
+
+   @Test
    void theOfferJudgesTheKeyAtThePendingSize() throws Exception {
       RichTitleDraft draft = draftWith(runNode("key", "k1", ""));
       RichTitlePreviewModel base = preview(draft);
@@ -1251,7 +1296,7 @@ class RichTitleDialogServiceTest {
          .orElseThrow().getEntries();
    }
 
-   private static RichTitleLegendSymbolEdits edits(RichTitlePreviewModel model, int size) {
+   private static RichTitleLegendSymbolEdits edits(RichTitlePreviewModel model, Integer size) {
       RichTitleLegendSymbolEdits edits = new RichTitleLegendSymbolEdits();
       edits.setLegends(model.getLegendSymbols().getLegends());
       edits.setSymbolSize(size);

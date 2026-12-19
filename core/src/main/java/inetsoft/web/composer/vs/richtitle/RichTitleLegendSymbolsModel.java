@@ -49,6 +49,54 @@ public class RichTitleLegendSymbolsModel implements Serializable {
       this.symbolSize = symbolSize;
    }
 
+   /**
+    * @return the stored round corners of the first legend that offers Shape.
+    */
+   public boolean isSymbolRoundCorners() {
+      return symbolRoundCorners;
+   }
+
+   public void setSymbolRoundCorners(boolean symbolRoundCorners) {
+      this.symbolRoundCorners = symbolRoundCorners;
+   }
+
+   /**
+    * @return the stored dot of the first legend that offers Shape.
+    */
+   public boolean isSymbolDot() {
+      return symbolDot;
+   }
+
+   public void setSymbolDot(boolean symbolDot) {
+      this.symbolDot = symbolDot;
+   }
+
+   /**
+    * @return true if some legend offers Shape.
+    */
+   public boolean isShapeVisible() {
+      return shapeVisible;
+   }
+
+   public void setShapeVisible(boolean shapeVisible) {
+      this.shapeVisible = shapeVisible;
+   }
+
+   /**
+    * @return true if some legend offers Dot.
+    */
+   public boolean isDotVisible() {
+      return dotVisible;
+   }
+
+   public void setDotVisible(boolean dotVisible) {
+      this.dotVisible = dotVisible;
+   }
+
    private List<RichTitleLegendRef> legends;
    private int symbolSize;
+   private boolean symbolRoundCorners;
+   private boolean symbolDot;
+   private boolean shapeVisible;
+   private boolean dotVisible;
 }

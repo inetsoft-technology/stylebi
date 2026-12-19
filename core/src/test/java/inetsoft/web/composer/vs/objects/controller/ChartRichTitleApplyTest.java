@@ -46,6 +46,7 @@ import inetsoft.web.composer.vs.VSObjectTreeService;
 import inetsoft.web.composer.vs.objects.event.ChangeRichTitleEvent;
 import inetsoft.web.composer.vs.richtitle.RichTitleDraft;
 import inetsoft.web.composer.vs.richtitle.RichTitleDrafts;
+import inetsoft.web.composer.vs.richtitle.RichTitleLegendRef;
 import inetsoft.web.composer.vs.richtitle.RichTitleLegendSymbolEdits;
 import inetsoft.web.graph.model.LegendContainer;
 import inetsoft.web.viewsheet.command.RefreshVSObjectCommand;
@@ -465,6 +466,28 @@ class ChartRichTitleApplyTest {
       assertFalse(sources.isEmpty(), "premise: the key has a legend");
       assertTrue(sources.stream().allMatch(s -> s.frame().getLegendSpec().getSymbolSize() == 20),
                  "every key legend draws size 20");
+   }
+
+   @Test
+   void legendShapeEditsAreWritten() throws Exception {
+      showColorLegend();
+      RichTitleDraft draft = keyDraft();
+      info().setRichTitle(RichTitleDrafts.toRichTitle(draft));
+      areas();
+      List<RichTitleLegendRef> refs = ChartKeyLegends
+         .of(box().getVGraphPair(CHART, true, info().getMaxSize()).getEGraph()).stream()
+         .map(s -> RichTitleLegendRef.of(s.ref())).toList();
+      assertFalse(refs.isEmpty(), "premise: the key has a legend");
+      ChartDescriptor rt = info().getRTChartDescriptor();
+      assertFalse(colorLegend(info().getChartDescriptor()).isSymbolDot(), "premise");
+      RichTitleLegendSymbolEdits edits = new RichTitleLegendSymbolEdits();
+      edits.setLegends(refs);
+      edits.setSymbolDot(true);
+
+      apply(draft, false, false, edits);
+
+      assertTrue(colorLegend(info().getChartDescriptor()).isSymbolDot());
+      assertTrue(colorLegend(rt).isSymbolDot());
    }
 
    @Test

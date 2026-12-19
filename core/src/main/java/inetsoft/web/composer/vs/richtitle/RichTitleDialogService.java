@@ -243,7 +243,8 @@ public class RichTitleDialogService {
          }
 
          keys = keyTable(graph, info, RichTitleLegendSymbols.previewSpecs(
-            sources, request == null ? null : request.getLegendSymbols()));
+            sources, request == null ? null : request.getLegendSymbols(),
+            VizContext.of(info)));
          copy.setKeyEntries(keys);
          keyEmpty = graph != null && keys != KeyEntries.NONE && keys.entries().isEmpty();
       }

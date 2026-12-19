@@ -367,6 +367,14 @@
           </div>
         }
       </div>
+      @if (legendSymbols.shapeVisible) {
+        <div class="shell-form-row--field">
+          <label class="form-label" for="rich-title-symbol-shape">_#(js:Shape)</label>
+          <custom-select [id]="'rich-title-symbol-shape'" [options]="symbolShapeOptions"
+            [ngModel]="shownSymbolShape" (ngModelChange)="setSymbolShape($event)"
+            [ngModelOptions]="{standalone: true}" data-test="rich-title-symbol-shape"></custom-select>
+        </div>
+      }
       <div class="rich-title-why small mt-1">_#(js:These are the chart legend's own settings, so they change the chart's legend too.)</div>
     </div>
   }

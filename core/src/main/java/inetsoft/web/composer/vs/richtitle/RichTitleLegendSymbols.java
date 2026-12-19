@@ -24,6 +24,8 @@ import inetsoft.report.composition.graph.GraphUtil;
 import inetsoft.report.composition.region.ChartArea;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.VizContext;
+import inetsoft.web.graph.model.dialog.LegendFormatDialogModel;
 
 import java.util.*;
 
@@ -70,6 +72,10 @@ public final class RichTitleLegendSymbols {
 
       Set<RichTitleLegendRef> refs = new LinkedHashSet<>();
       LegendDescriptor first = null;
+      LegendDescriptor shaped = null;
+      boolean shapeVisible = false;
+      boolean dotVisible = false;
+      VizContext ctx = VizContext.of(info);
 
       for(ChartKeyLegends.Source source : sources) {
          RichTitleLegendRef ref = RichTitleLegendRef.of(source.ref());
@@ -78,6 +84,13 @@ public final class RichTitleLegendSymbols {
          if(descriptor != null) {
             refs.add(ref);
             first = first == null ? descriptor : first;
+
+            if(offersShape(ref, ctx)) {
+               shapeVisible = true;
+               shaped = shaped == null ? descriptor : shaped;
+            }
+
+            dotVisible = dotVisible || offersDot(ref, ctx);
          }
       }
 
@@ -88,6 +101,14 @@ public final class RichTitleLegendSymbols {
       RichTitleLegendSymbolsModel model = new RichTitleLegendSymbolsModel();
       model.setLegends(new ArrayList<>(refs));
       model.setSymbolSize(first.getSymbolSize());
+      model.setShapeVisible(shapeVisible);
+      model.setDotVisible(dotVisible);
+
+      if(shaped != null) {
+         model.setSymbolRoundCorners(shaped.isSymbolRoundCorners());
+         model.setSymbolDot(shaped.isSymbolDot());
+      }
+
       return model;
    }
 
@@ -112,11 +133,23 @@ public final class RichTitleLegendSymbols {
    }
 
    /**
-    * Copy the spec of each edited legend's frame with the edits set.
+    * Copy the spec of each edited legend's frame with the edits set, without a shape.
     * @return the specs by frame identity.
     */
    public static Map<VisualFrame, LegendSpec> previewSpecs(List<ChartKeyLegends.Source> sources,
                                                            RichTitleLegendSymbolEdits edits)
+   {
+      return previewSpecs(sources, edits, null);
+   }
+
+   /**
+    * Copy the spec of each edited legend's frame with the edits set.
+    * @param ctx the chart's context, which says which legends offer Shape.
+    * @return the specs by frame identity.
+    */
+   public static Map<VisualFrame, LegendSpec> previewSpecs(List<ChartKeyLegends.Source> sources,
+                                                           RichTitleLegendSymbolEdits edits,
+                                                           VizContext ctx)
    {
       Map<VisualFrame, LegendSpec> specs = new IdentityHashMap<>();
 
@@ -127,9 +160,23 @@ public final class RichTitleLegendSymbols {
       List<RichTitleLegendRef> refs = edits.getLegends() == null ? List.of() : edits.getLegends();
 
       for(ChartKeyLegends.Source source : sources) {
-         if(refs.contains(RichTitleLegendRef.of(source.ref()))) {
+         RichTitleLegendRef ref = RichTitleLegendRef.of(source.ref());
+
+         if(refs.contains(ref)) {
             LegendSpec spec = source.frame().getLegendSpec().clone();
-            spec.setSymbolSize(edits.getSymbolSize());
+
+            if(edits.getSymbolSize() != null) {
+               spec.setSymbolSize(edits.getSymbolSize());
+            }
+
+            if(edits.getSymbolRoundCorners() != null && offersShape(ref, ctx)) {
+               spec.setSymbolRoundCorners(edits.getSymbolRoundCorners());
+            }
+
+            if(edits.getSymbolDot() != null && offersDot(ref, ctx)) {
+               spec.setSymbolDot(edits.getSymbolDot());
+            }
+
             specs.put(source.frame(), spec);
          }
       }
@@ -147,17 +194,49 @@ public final class RichTitleLegendSymbols {
          return;
       }
 
+      VizContext ctx = VizContext.of(info);
+
       for(ChartDescriptor desc : new ChartDescriptor[] { info.getChartDescriptor(),
                                                          info.getRTChartDescriptor() })
       {
          if(desc != null) {
-            for(LegendDescriptor descriptor :
-               targets(cinfo, desc.getLegendsDescriptor(), edits.getLegends()))
+            LegendsDescriptor legends = desc.getLegendsDescriptor();
+
+            if(edits.getSymbolSize() != null) {
+               for(LegendDescriptor descriptor : targets(cinfo, legends, edits.getLegends())) {
+                  descriptor.setSymbolSize(edits.getSymbolSize());
+               }
+            }
+
+            for(RichTitleLegendRef ref :
+               edits.getLegends() == null ? List.<RichTitleLegendRef>of() : edits.getLegends())
             {
-               descriptor.setSymbolSize(edits.getSymbolSize());
+               LegendDescriptor descriptor = resolve(cinfo, legends, ref);
+
+               if(descriptor == null) {
+                  continue;
+               }
+
+               if(edits.getSymbolRoundCorners() != null && offersShape(ref, ctx)) {
+                  descriptor.setSymbolRoundCorners(edits.getSymbolRoundCorners());
+               }
+
+               if(edits.getSymbolDot() != null && offersDot(ref, ctx)) {
+                  descriptor.setSymbolDot(edits.getSymbolDot());
+               }
             }
          }
       }
+   }
+
+   private static boolean offersShape(RichTitleLegendRef ref, VizContext ctx) {
+      return ctx != null &&
+         LegendFormatDialogModel.isSymbolShapeVisible(ref.getType(), ref.isDimension(), ctx);
+   }
+
+   private static boolean offersDot(RichTitleLegendRef ref, VizContext ctx) {
+      return ctx != null &&
+         LegendFormatDialogModel.isSymbolDotVisible(ref.getType(), ref.isDimension(), ctx);
    }
 
    private static LegendDescriptor resolve(VSChartInfo cinfo, LegendsDescriptor legends,

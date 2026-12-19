@@ -29,6 +29,8 @@ import inetsoft.test.SreeHome;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.graph.aesthetic.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.VizContext;
+import inetsoft.uql.viewsheet.internal.VizMark;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -281,6 +283,129 @@ class RichTitleLegendSymbolsTest {
    }
 
    @Test
+   void dotGoesOnlyToLegendsOfferingIt() {
+      ChartVSAssemblyInfo info = colourAndSize();
+      LegendsDescriptor legends = design(info);
+      ChartDescriptor runtime = (ChartDescriptor) info.getChartDescriptor().clone();
+      info.setRTChartDescriptor(runtime);
+      String sizeBefore = xml(legends.getSizeLegendDescriptor());
+
+      RichTitleLegendSymbols.apply(
+         info, shape(null, true, ref(COLOR, "Region", List.of("Total"), false),
+                     ref("Size", "Total", List.of("Total"), false)));
+
+      for(ChartDescriptor desc : List.of(info.getChartDescriptor(), runtime)) {
+         assertTrue(desc.getLegendsDescriptor().getColorLegendDescriptor().isSymbolDot());
+         assertFalse(desc.getLegendsDescriptor().getSizeLegendDescriptor().isSymbolDot());
+      }
+
+      assertEquals(sizeBefore, xml(legends.getSizeLegendDescriptor()));
+   }
+
+   @Test
+   void roundedGoesToLegendsOfferingShape() {
+      ChartVSAssemblyInfo info = colourAndSize();
+      LegendsDescriptor legends = design(info);
+      legends.getColorLegendDescriptor().setSymbolDot(true);
+
+      RichTitleLegendSymbols.apply(
+         info, shape(true, false, ref(COLOR, "Region", List.of("Total"), false),
+                     ref("Size", "Total", List.of("Total"), false)));
+
+      assertTrue(legends.getColorLegendDescriptor().isSymbolRoundCorners());
+      assertFalse(legends.getColorLegendDescriptor().isSymbolDot());
+      assertTrue(legends.getSizeLegendDescriptor().isSymbolRoundCorners());
+      assertFalse(legends.getSizeLegendDescriptor().isSymbolDot());
+   }
+
+   @Test
+   void aMergedColourLegendTakesTheSizeButNotAShapeItsRefDoesNotOffer() {
+      ChartVSAssemblyInfo info = mergedColourAndShape();
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      LegendsDescriptor legends = design(info);
+      legends.getColorLegendDescriptor().setSymbolRoundCorners(false);
+      legends.getShapeLegendDescriptor().setSymbolRoundCorners(false);
+      RichTitleLegendSymbolEdits edits = shape(true, true, ref(SHAPE, "Region", List.of("Total"), false));
+      edits.setSymbolSize(20);
+
+      RichTitleLegendSymbols.apply(info, edits);
+
+      assertEquals(20, legends.getColorLegendDescriptor().getSymbolSize());
+      assertFalse(legends.getColorLegendDescriptor().isSymbolRoundCorners());
+      assertFalse(legends.getColorLegendDescriptor().isSymbolDot());
+      assertFalse(legends.getShapeLegendDescriptor().isSymbolRoundCorners());
+      assertFalse(legends.getShapeLegendDescriptor().isSymbolDot());
+   }
+
+   @Test
+   void theModelOffersShapeAndDot() {
+      ChartVSAssemblyInfo info = colourAndSize();
+      LegendsDescriptor legends = design(info);
+      legends.getSizeLegendDescriptor().setSymbolRoundCorners(true);
+      legends.getColorLegendDescriptor().setSymbolDot(true);
+      List<ChartKeyLegends.Source> sources = List.of(
+         source("Size", "Total", List.of("Total")), source(COLOR, "Region", List.of("Total")));
+
+      RichTitleLegendSymbolsModel both = RichTitleLegendSymbols.model(info, sources);
+      assertTrue(both.isShapeVisible());
+      assertTrue(both.isDotVisible());
+      assertTrue(both.isSymbolRoundCorners(), "the first legend offering Shape is the size one");
+      assertFalse(both.isSymbolDot());
+
+      RichTitleLegendSymbolsModel size = RichTitleLegendSymbols.model(
+         info, List.of(source("Size", "Total", List.of("Total"))));
+      assertTrue(size.isShapeVisible());
+      assertFalse(size.isDotVisible());
+
+      legends.getColorLegendDescriptor().setSymbolRoundCorners(false);
+
+      RichTitleLegendSymbolsModel colour = RichTitleLegendSymbols.model(
+         info, List.of(source(COLOR, "Region", List.of("Total"))));
+      assertTrue(colour.isSymbolDot());
+      assertFalse(colour.isSymbolRoundCorners());
+   }
+
+   @Test
+   void aClassicChartOffersNoShape() {
+      ChartVSAssemblyInfo info = colourAndSize();
+      info.setVizMark(null);
+      design(info).getColorLegendDescriptor().setSymbolDot(true);
+      List<ChartKeyLegends.Source> sources = List.of(source(COLOR, "Region", List.of("Total")));
+
+      RichTitleLegendSymbolsModel model = RichTitleLegendSymbols.model(info, sources);
+      assertFalse(model.isShapeVisible());
+      assertFalse(model.isDotVisible());
+      assertFalse(model.isSymbolDot());
+
+      info.setRTChartDescriptor((ChartDescriptor) info.getChartDescriptor().clone());
+      design(info).getColorLegendDescriptor().setSymbolRoundCorners(false);
+      String before = chartXml(info);
+      RichTitleLegendSymbols.apply(
+         info, shape(true, false, ref(COLOR, "Region", List.of("Total"), false)));
+      assertEquals(before, chartXml(info));
+   }
+
+   @Test
+   void previewSpecsApplyShapeWhereOffered() {
+      ChartKeyLegends.Source colour = source(COLOR, "Region", List.of("Total"));
+      ChartKeyLegends.Source size = source("Size", "Total", List.of("Total"));
+      RichTitleLegendSymbolEdits edits = shape(false, true,
+         ref(COLOR, "Region", List.of("Total"), false), ref("Size", "Total", List.of("Total"), false));
+      VizContext modern = VizContext.of(VizMark.MODERN_LIGHT);
+
+      Map<VisualFrame, LegendSpec> specs =
+         RichTitleLegendSymbols.previewSpecs(List.of(colour, size), edits, modern);
+
+      assertTrue(specs.get(colour.frame()).isSymbolDot());
+      assertFalse(specs.get(size.frame()).isSymbolDot());
+      assertFalse(colour.frame().getLegendSpec().isSymbolDot());
+
+      Map<VisualFrame, LegendSpec> classic = RichTitleLegendSymbols.previewSpecs(
+         List.of(colour), edits, VizContext.of((VizMark) null));
+      assertFalse(classic.get(colour.frame()).isSymbolDot());
+   }
+
+   @Test
    void applyClampsTheSize() {
       ChartVSAssemblyInfo info = colourChart();
 
@@ -313,6 +438,24 @@ class RichTitleLegendSymbolsTest {
       edits.setLegends(List.of(refs));
       edits.setSymbolSize(size);
       return edits;
+   }
+
+   private static RichTitleLegendSymbolEdits shape(Boolean round, Boolean dot,
+                                                   RichTitleLegendRef... refs)
+   {
+      RichTitleLegendSymbolEdits edits = new RichTitleLegendSymbolEdits();
+      edits.setLegends(List.of(refs));
+      edits.setSymbolRoundCorners(round);
+      edits.setSymbolDot(dot);
+      return edits;
+   }
+
+   // a modern chart coloured by Region and sized by Total
+   private static ChartVSAssemblyInfo colourAndSize() {
+      ChartVSAssemblyInfo info = colourChart();
+      info.getVSChartInfo().setSizeField(sized("Total"));
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      return info;
    }
 
    private static ChartVSAssemblyInfo info(VSChartInfo cinfo) {
