@@ -53,6 +53,7 @@ public final class RecycleUtils {
     */
    public static final String RECYCLE_BIN_FOLDER = "Recycle Bin";
    public static final String RECYCLE_FILE_NAME = "server-recycle-bin.xml";
+   private static final String MY_WORKSHEETS_PREFIX = "Worksheets/";
    public static final String MY_REPORT_RECYCLE
       = Tool.MY_DASHBOARD + "/" + RecycleUtils.RECYCLE_BIN_FOLDER;
 
@@ -64,7 +65,26 @@ public final class RecycleUtils {
     * @return <tt>true</tt> if in the recycle bin; <tt>false</tt> otherwise.
     */
    public static boolean isInRecycleBin(String path) {
-      return path != null && path.contains(RECYCLE_BIN_FOLDER);
+      if(path == null) {
+         return false;
+      }
+
+      // a user's own recycled entries are addressed under "My Dashboards/" and, for worksheet
+      // folders, "My Dashboards/Worksheets/"; "Worksheets/" alone is an ordinary folder
+      String p = path;
+      String myPrefix = Tool.MY_DASHBOARD + "/";
+
+      if(p.startsWith(myPrefix)) {
+         p = p.substring(myPrefix.length());
+
+         if(p.startsWith(MY_WORKSHEETS_PREFIX)) {
+            p = p.substring(MY_WORKSHEETS_PREFIX.length());
+         }
+      }
+
+      // the bin root itself, or anything below it; not a name that merely starts or contains
+      // the text, such as "Recycle Binders" or "Q4 Recycle Bin report"
+      return p.equals(RECYCLE_BIN_FOLDER) || p.startsWith(RECYCLE_BIN_FOLDER + "/");
    }
 
    /**
