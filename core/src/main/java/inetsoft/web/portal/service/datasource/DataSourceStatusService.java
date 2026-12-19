@@ -57,6 +57,7 @@ public class DataSourceStatusService {
       final List<Thread> threads = new ArrayList<>();
       final List<String> paths = request.paths();
       final XDataSource.Status[] statuses = new XDataSource.Status[paths.size()];
+      final boolean[] tested = new boolean[paths.size()];
 
       for(int i = 0; i < paths.size(); i++) {
          final int idx = i;
@@ -73,13 +74,25 @@ public class DataSourceStatusService {
             continue;
          }
 
+         // Feature #83800, a live test saves its result as the status of the data source, so it
+         // needs WRITE as well. Without it the source is not tested and nothing is saved; the
+         // saved status is returned as for a read of the statuses. The Composer manager disables
+         // Test connection from the same right (the row's editable flag).
+         final boolean testAllowed = request.updateStatus() && securityEngine.checkPermission(
+            principal, ResourceType.DATA_SOURCE,
+            ResourcePermissionService.getDataSourcePermissionName(
+               paths.get(idx), dataSourceRegistry),
+            ResourceAction.WRITE);
+         final boolean updateStatus = testAllowed;
+         tested[idx] = updateStatus;
+
          final Thread thread = new GroupedThread(() -> {
             XDataSource.Status status = null;
             LogContext.setUser(ThreadContext.getContextPrincipal());
             MDC.put("DATA_SOURCE", paths.get(idx));
 
             try {
-               status = getDataSourceConnectionStatus(paths.get(idx), request.updateStatus());
+               status = getDataSourceConnectionStatus(paths.get(idx), updateStatus);
             }
             catch(FileNotFoundException ex) {
                status = null;
@@ -104,7 +117,7 @@ public class DataSourceStatusService {
       // save all data sources with the new status once all of them have finished the checks
       if(request.updateStatus()) {
          for(int i = 0; i < paths.size(); i++) {
-            if(statuses[i] == null) {
+            if(statuses[i] == null || !tested[i]) {
                continue;
             }
 

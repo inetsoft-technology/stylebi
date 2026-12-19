@@ -185,7 +185,6 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    message: string = null;
    dropTarget: string = null;
    dragKeys: string[] = [];
-   noPermissionToTest = false;
 
    /** Enterprise build: extended views and models are offered in the child menus. */
    enterprise = false;
@@ -796,6 +795,15 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
 
    get selectedSources(): ManagerRow[] {
       return this.selectedRows.filter(r => !r.folder && r.level === 1);
+   }
+
+   /**
+    * Decision (#83800): a live test saves its result as the status of the source, so it needs the
+    * same right as editing it. The flag comes from the server's per-row answer (editable) and the
+    * server refuses the live test for a caller without WRITE, whatever the client does.
+    */
+   get noPermissionToTest(): boolean {
+      return this.selectedSources.some(r => !r.info?.editable);
    }
 
    get canTest(): boolean {
