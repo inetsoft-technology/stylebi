@@ -177,7 +177,7 @@ public class ChangeGeographicService {
       if(type.equals(SET_GEOGRAPHIC)) {
          if(isDim) {
             chartHandler.updateAllGeoColumns(box.get(), vs, chart);
-            DataSet source = chartHandler.getChartData(box.get(), chart, true);
+            DataSet source = chartHandler.getGeoColumnData(box.get(), chart, refName, true);
             chartHandler.autoDetect(vs, nsinfo, cinfo, refName, source);
          }
          else if(!MapHelper.isValidType(cinfo.getMapType())) {

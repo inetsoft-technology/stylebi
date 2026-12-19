@@ -135,6 +135,51 @@ public class VSChartHandler extends ChartHandler {
    }
 
    /**
+    * Get the data used to detect and check the mapping of a geo column. The chart data only has
+    * the column when the chart uses it (a map, or a field on the shelf), so a geo column that was
+    * just set on another kind of chart would be missing and could not be detected or checked.
+    * In that case read the distinct values of the column from the base table.
+    */
+   public DataSet getGeoColumnData(ViewsheetSandbox box, ChartVSAssembly chart, String refName,
+                                   boolean shrink) throws Exception
+   {
+      DataSet data = getChartData(box, chart, shrink);
+
+      if(data != null && GraphUtil.indexOfHeader(data, refName) >= 0) {
+         return data;
+      }
+
+      VSChartInfo cinfo = ((ChartVSAssemblyInfo) chart.getVSAssemblyInfo()).getVSChartInfo();
+      DataRef ref = cinfo.getRTGeoColumns().getAttribute(refName);
+
+      if(!(ref instanceof VSChartGeoRef)) {
+         return data;
+      }
+
+      try {
+         DataSet values = VSChartDataHandler.getDistinctValues(
+            box, chart, (VSDimensionRef) ((VSChartGeoRef) ref).clone());
+
+         if(values == null || values.getColCount() == 0) {
+            return data;
+         }
+
+         Object[][] rows = new Object[values.getRowCount() + 1][];
+         rows[0] = new Object[] { refName };
+
+         for(int i = 0; i < values.getRowCount(); i++) {
+            rows[i + 1] = new Object[] { values.getData(0, i) };
+         }
+
+         return new inetsoft.graph.data.DefaultDataSet(rows);
+      }
+      catch(Exception ex) {
+         LOG.debug("Failed to get the distinct values of the geo column: {}", refName, ex);
+         return data;
+      }
+   }
+
+   /**
     * Ref auto detect.
     * @param vs the viewsheet.
     * @param sourceInfo map assembly source info.
