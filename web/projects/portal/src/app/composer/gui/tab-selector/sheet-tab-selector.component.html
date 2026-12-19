@@ -15,28 +15,45 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<ul class="nav nav-tabs tabs-bottom composer-bottom-tabs" [class.unhighlightable]="isEdge ">
+<ul class="nav nav-tabs tabs-bottom composer-bottom-tabs" [class.unhighlightable]="isEdge "
+  [attr.role]="modern ? 'tablist' : null">
   @for (_tab of tabs; track $index) {
     <li class="nav-item hover-bg-secondary"
       [class.active]="isSelected(_tab)"
       [class.bt-highlight-filler]="!isSelected(_tab)"
-      [class.bt-highlight-primary]="isSelected(_tab)">
-      <a class="nav-link" (click)="onSelect(_tab)" (contextmenu)="openContextMenu($event, _tab)">
+      [class.bt-highlight-primary]="isSelected(_tab)"
+      [attr.role]="modern ? 'presentation' : null">
+      <a class="nav-link" (click)="onSelect(_tab)" (contextmenu)="openContextMenu($event, _tab)"
+        [attr.role]="modern ? 'tab' : null"
+        [attr.aria-selected]="modern ? isSelected(_tab) : null"
+        [attr.tabindex]="modern ? (isTabStop($index) ? 0 : -1) : null"
+        [attr.data-tab-index]="$index"
+        (focus)="modern && (rovingIndex = $index)"
+        (keydown)="onTabKeydown($event, _tab, $index)">
         <span class="sheet-tab-image icon-size-small"
           [class.viewsheet-icon]="'viewsheet'=== getTabClass(_tab)"
           [class.worksheet-icon]="'worksheet'=== getTabClass(_tab)"
           [class.javascript-icon]="'script'=== getTabClass(_tab)"
           [class.style-icon]="'tableStyle'=== getTabClass(_tab)"
-          [class.database-icon]="'datasourceEditor'=== getTabClass(_tab)">
+          [class.data-source-folder-icon]="'datasources'=== getTabClass(_tab)"
+          [class.database-icon]="editorIcon(_tab) === 'database-icon'"
+          [class.cube-icon]="editorIcon(_tab) === 'cube-icon'"
+          [class.tabular-data-icon]="editorIcon(_tab) === 'tabular-data-icon'">
         </span>
-        <div class="sheet-tab-label-container">
+        <div class="sheet-tab-label-container" [attr.title]="modern ? getLabel(_tab) : null">
           <span class="sheet-tab-label">{{getLabel(_tab)}}</span>
         </div>
         @if (isModified(_tab)) {
           <span class="sheet-tab-modified-indicator">*</span>
         }
         @if (_tab.type !== "viewsheet" && _tab.type !== "worksheet") {
-          <span class="close-icon icon-btn-in-row" (click)="$event.stopPropagation(); closeTab(_tab)"></span>
+          @if (modern) {
+            <button type="button" class="close-icon icon-btn-in-row sheet-tab-close" tabindex="-1"
+              aria-label="_#(Close)" (click)="$event.stopPropagation(); closeTab(_tab)"></button>
+          }
+          @else {
+            <span class="close-icon icon-btn-in-row" (click)="$event.stopPropagation(); closeTab(_tab)"></span>
+          }
         }
       </a>
     </li>

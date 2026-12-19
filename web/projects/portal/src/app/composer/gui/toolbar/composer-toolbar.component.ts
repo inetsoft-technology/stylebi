@@ -1243,6 +1243,14 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
       return this.focusedObjects && this.focusedObjects.length > 0;
    }
 
+   /**
+    * The Data Sources manager and the data source editors are not sheets: the sheet actions
+    * stay disabled while one is focused (the manager keeps Create and Full Screen).
+    */
+   get hostedTabFocused(): boolean {
+      return this.focusedTab?.type === "datasources" || this.focusedTab?.type === "datasourceEditor";
+   }
+
    get isPreview(): boolean {
       return this.sheet && this.sheet.type === "viewsheet"
          && ((<Viewsheet> this.sheet).preview || (<Viewsheet> this.sheet).linkview);
@@ -1452,7 +1460,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
             iconClass: "undo-icon",
             buttonClass: "undo-button",
             tooltip: () => "<b>_#(js:composer.action.undoToolTip)</b>",
-            enabled: () => this.focusedTab && !this.isPreview && this.undoEnabled,
+            enabled: () => this.focusedTab && !this.hostedTabFocused && !this.isPreview && this.undoEnabled,
             visible: () => !this.isScript,
             action: () => this.undo()
          },
@@ -1461,7 +1469,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
             iconClass: "redo-icon",
             buttonClass: "redo-button",
             tooltip: () => "<b>_#(js:composer.action.redoToolTip)</b>",
-            enabled: () => this.focusedTab && !this.isPreview && this.redoEnabled,
+            enabled: () => this.focusedTab && !this.hostedTabFocused && !this.isPreview && this.redoEnabled,
             visible: () => !this.isScript,
             action: () => this.redo()
          },
@@ -1630,7 +1638,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
       iconClass: "save-icon",
       buttonClass: "save-button",
       tooltip: () => "_#(js:Save)",
-      enabled: () => this.focusedTab && !this.isPreview &&
+      enabled: () => this.focusedTab && !this.hostedTabFocused && !this.isPreview &&
          (this.isViewsheet || !this.deployed),
       visible: () => true,
       action: () => {},
@@ -1640,7 +1648,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
             iconClass: "save-icon",
             buttonClass: "save-button",
             tooltip: () => this.saveTooltipText(),
-            enabled: () => this.focusedTab && !this.isPreview,
+            enabled: () => this.focusedTab && !this.hostedTabFocused && !this.isPreview,
             visible: () => true,
             action: () => this.save()
          },
@@ -1649,7 +1657,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
             iconClass: "save-as-icon",
             buttonClass: "save-as-button",
             tooltip: () => this.saveAsTooltipText(),
-            enabled: () => this.focusedTab && !this.isPreview,
+            enabled: () => this.focusedTab && !this.hostedTabFocused && !this.isPreview,
             visible: () => !this.deployed,
             action: () => this.saveAs()
          }

@@ -1,0 +1,229 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+import { DataSourceInfo } from "../../../portal/data/model/data-source-info";
+
+/** The states of a status chip. */
+export type StatusState = "connected" | "failed" | "untested" | "testing";
+
+export interface StatusView {
+   state: StatusState;
+   message: string;
+}
+
+export type ColumnId = "type" | "status" | "createdBy" | "created" | "location";
+export type SortKey = "name" | "type" | "status" | "createdBy" | "created";
+export type SortDirection = "asc" | "desc";
+
+export const PAGE_PADDING = 24;
+export const PANEL_WIDTH = 320;
+export const INLINE_PANEL_MIN_E = 1100;
+export const COLUMN_WIDTH = {
+   type: 100, status: 248, createdBy: 100, created: 140, menu: 32, checkbox: 28, location: 160
+};
+export const NAME_MIN = 200;
+export const STATUS_MIN = 160;
+export const TEST_TIMEOUT_MS = 60000;
+
+/** The inline panel is shown from E 1100; below it the panel is an overlay. */
+export function isInlinePanel(paneWidth: number): boolean {
+   return paneWidth >= INLINE_PANEL_MIN_E;
+}
+
+/** T: the table width. */
+export function tableWidth(paneWidth: number): number {
+   return paneWidth - 2 * PAGE_PADDING - (isInlinePanel(paneWidth) ? PANEL_WIDTH : 0);
+}
+
+export interface ColumnLayout {
+   /** The columns shown after Name, in order. */
+   columns: ColumnId[];
+   /** Width of Name, which absorbs the rest. */
+   name: number;
+   status: number;
+   /** The cell widths, for the columns shown. */
+   widths: { [id: string]: number };
+}
+
+/**
+ * The column-drop table. Visibility is always computed as if the checkbox column were present
+ * (T is the full table width), so no column appears when the checkbox column is shown or
+ * hidden; with the checkbox column hidden, Name absorbs its width.
+ */
+export function computeColumns(t: number, searching: boolean, checkboxShown: boolean): ColumnLayout {
+   const columns: ColumnId[] = [];
+
+   // the columns that remain at each threshold, dropped in the order Created, Created by, Type
+   const showCreated = t >= 848;
+   const showCreatedBy = t >= 708;
+   const showType = t >= 608;
+
+   if(showType) {
+      columns.push("type");
+   }
+
+   columns.push("status");
+
+   if(showCreatedBy) {
+      columns.push("createdBy");
+   }
+
+   if(showCreated) {
+      columns.push("created");
+   }
+
+   if(searching && t >= 848 + COLUMN_WIDTH.location) {
+      columns.push("location");
+   }
+
+   const widths: { [id: string]: number } = {};
+   widths["status"] = COLUMN_WIDTH.status;
+
+   for(const id of columns) {
+      if(id !== "status") {
+         widths[id] = (<any> COLUMN_WIDTH)[id];
+      }
+   }
+
+   // below T 508 Status shrinks toward 160 and the chip ellipsizes
+   const fixedWithoutStatus = columns.filter(id => id !== "status")
+      .reduce((sum, id) => sum + widths[id], 0) + COLUMN_WIDTH.menu + COLUMN_WIDTH.checkbox;
+   let status = COLUMN_WIDTH.status;
+
+   if(t - fixedWithoutStatus - status < NAME_MIN) {
+      status = Math.max(STATUS_MIN, t - fixedWithoutStatus - NAME_MIN);
+   }
+
+   widths["status"] = status;
+   const used = fixedWithoutStatus + status - (checkboxShown ? 0 : COLUMN_WIDTH.checkbox);
+   const name = Math.max(NAME_MIN, t - used);
+
+   return { columns, name, status, widths };
+}
+
+export function statusRank(state: StatusState): number {
+   // a source being tested sorts as Not tested
+   switch(state) {
+   case "failed": return 0;
+   case "connected": return 2;
+   default: return 1;
+   }
+}
+
+export interface SortableRow {
+   info: DataSourceInfo;
+   folder: boolean;
+   status?: StatusView;
+}
+
+function compareText(a: string, b: string): number {
+   return (a ?? "").toLowerCase().localeCompare((b ?? "").toLowerCase());
+}
+
+/** Folders first in every sort and direction; Name case-insensitive; Created by timestamp. */
+export function sortRows<T extends SortableRow>(rows: T[], key: SortKey, direction: SortDirection): T[] {
+   const sign = direction === "asc" ? 1 : -1;
+   const compare = (a: T, b: T): number => {
+      let result = 0;
+
+      switch(key) {
+      case "type":
+         result = compareText(a.info.type?.label, b.info.type?.label);
+         break;
+      case "status":
+         result = statusRank(a.status?.state ?? "untested") - statusRank(b.status?.state ?? "untested");
+         break;
+      case "createdBy":
+         result = compareText(a.info.createdBy, b.info.createdBy);
+         break;
+      case "created":
+         result = (a.info.createdDate ?? 0) - (b.info.createdDate ?? 0);
+         break;
+      default:
+         result = compareText(a.info.name, b.info.name);
+      }
+
+      if(result === 0 && key !== "name") {
+         return compareText(a.info.name, b.info.name);
+      }
+
+      return result * sign;
+   };
+
+   const folders = rows.filter(row => row.folder).sort((a, b) =>
+      key === "name" ? compare(a, b) : compareText(a.info.name, b.info.name) * sign);
+   const others = rows.filter(row => !row.folder).sort(compare);
+   return folders.concat(others);
+}
+
+/** The status the server reports, or Not tested when it reports none. */
+export function statusFromServer(status: { connected: boolean, message: string } | null | undefined): StatusView {
+   if(!status) {
+      return { state: "untested", message: "_#(js:Not tested)" };
+   }
+
+   return { state: status.connected ? "connected" : "failed", message: status.message ?? "" };
+}
+
+/** The chip text: the server's "\n\n" block is collapsed to one space. */
+export function chipText(message: string): string {
+   return (message ?? "").replace(/\s*\n\s*\n\s*/g, " ").replace(/\s*\n\s*/g, " ").trim();
+}
+
+export function statusIcon(state: StatusState): string {
+   switch(state) {
+   case "connected": return "submit-icon";
+   case "failed": return "alert-circle-icon";
+   case "testing": return "loading-icon--spin";
+   default: return "help-question-mark-icon";
+   }
+}
+
+export function parentPath(path: string): string {
+   const index = (path ?? "").lastIndexOf("/");
+   return index < 0 ? "" : path.substring(0, index);
+}
+
+/** The data source editor kind the type opens. */
+export function editorKindOf(info: DataSourceInfo): "database" | "xmla" | "datasource" {
+   switch(info.type?.name) {
+   case "DATABASE": return "database";
+   case "XMLA_SOURCE": return "xmla";
+   default: return "datasource";
+   }
+}
+
+export function isFolderInfo(info: DataSourceInfo): boolean {
+   return info?.type?.name === "DATA_SOURCE_FOLDER";
+}
+
+/** "1 source, 1 folder", "2 sources", "1 folder"; a zero count is omitted. */
+export function typeSplit(sources: number, folders: number,
+                          format: { source: string, sources: string, folder: string, folders: string }): string
+{
+   const parts: string[] = [];
+
+   if(sources > 0) {
+      parts.push((sources === 1 ? format.source : format.sources).replace("{0}", String(sources)));
+   }
+
+   if(folders > 0) {
+      parts.push((folders === 1 ? format.folder : format.folders).replace("{0}", String(folders)));
+   }
+
+   return parts.join(", ");
+}

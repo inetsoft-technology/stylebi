@@ -37,3 +37,28 @@ span.close-button:hover {
   vertical-align: top;
   white-space: nowrap;
 }
+
+// Modern look: the tab keyboard (roving focus) and the 24x24 close button.
+:host-context(.viz-shell) {
+  .nav-link:focus-visible {
+    outline: 1px solid var(--inet-focus-ring-color);
+    outline-offset: -1px;
+  }
+
+  .sheet-tab-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    vertical-align: middle;
+
+    &:focus-visible {
+      outline: 1px solid var(--inet-focus-ring-color);
+    }
+  }
+}

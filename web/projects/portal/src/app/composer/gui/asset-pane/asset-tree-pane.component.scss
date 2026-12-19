@@ -1,0 +1,41 @@
+/*!
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+// Modern look only. The shared asset tree is not edited; the Composer tree is styled from here,
+// so the other dialogs that use the asset tree keep their look.
+:host-context(.viz-shell) {
+  // keyboard focus ring on every node of the Composer tree
+  ::ng-deep .tree-node:focus-visible {
+    outline: 1px solid var(--inet-focus-ring-color);
+    outline-offset: -1px;
+  }
+
+  // the "Data Source" root (data source folder type 65605, path "/"): 36 px row
+  ::ng-deep .tree-node[data-tree-node-data*="^65605^"][data-tree-node-data*="^/"] {
+    min-height: 36px;
+    box-sizing: border-box;
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+
+  // open state: the Data Sources tab is focused
+  ::ng-deep .data-sources-open .tree-node[data-tree-node-data*="^65605^"][data-tree-node-data*="^/"] {
+    background: var(--inet-primary-soft-color);
+    font-weight: 600;
+    box-shadow: inset 3px 0 0 var(--inet-focus-ring-color);
+  }
+}
