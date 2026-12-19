@@ -1,0 +1,476 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * Keyboard access to the modern selection list and tree (#84648): the body is one Tab stop
+ * (roving tabindex), arrows, Home, End, Space and Enter work, and the gates (Classic, dropdown
+ * field, disabled list, touch, composer) leave the old behaviour alone.
+ *
+ * The component is instantiated directly; the cells are real DOM elements in a detached body and the
+ * keys are real KeyboardEvents run through onBodyKeydown, so focus and tab order are observed on the
+ * elements, not on internal state.
+ */
+
+import { CompositeSelectionValueModel } from "../../model/composite-selection-value-model";
+import { SelectionValueModel } from "../../model/selection-value-model";
+import { SelectionListCell } from "./selection-list-cell.component";
+import {
+   createMockController,
+   createSelectionComponent,
+   makeMockListModel,
+   makeMockTreeModel,
+   makeSelectionValue
+} from "./vs-selection.component.test-helpers";
+import { VSSelection } from "./vs-selection.component";
+
+const values = (n: number): SelectionValueModel[] =>
+   Array.from({ length: n }, (_, i) =>
+      makeSelectionValue({ label: "V" + i, value: "v" + i, state: 8 }));
+
+interface Rig {
+   comp: VSSelection;
+   body: HTMLElement;
+   cells: HTMLElement[];
+   activate: ReturnType<typeof vi.fn>;
+   controller: any;
+}
+
+async function rig(opts: {
+   n?: number, model?: any, context?: any, extras?: string[], tree?: boolean, vals?: SelectionValueModel[]
+} = {}): Promise<Rig> {
+   const base = opts.tree ? makeMockTreeModel() : makeMockListModel();
+   const model = Object.assign(base, { vizModern: true, enabled: true, dropdown: false }, opts.model);
+   const { comp } = await createSelectionComponent({ model, context: opts.context });
+   const vals = opts.vals ?? values(opts.n ?? 5);
+   const controller: any = createMockController(model);
+   controller.showOther = (opts.extras || []).indexOf("others") >= 0;
+   controller.isNodeOpen = vi.fn(() => false);
+   controller.toggleNode = vi.fn();
+   controller.showAllValues = vi.fn();
+   comp["_controller"] = controller;
+   comp.selectionValues = vals;
+   comp.visibleValues = (opts.extras || []).indexOf("more") >= 0 ? vals.length - 1 : 100;
+   comp.updateTable();
+
+   const body = document.createElement("div");
+   const cells: HTMLElement[] = [];
+
+   const add = (cls: string) => {
+      const e = document.createElement("div");
+      e.className = cls;
+      e.tabIndex = -1;
+      body.appendChild(e);
+      return e;
+   };
+
+   // the table drops cells past visibleValues, the DOM must show what the table shows
+   comp.selectionValuesTable.forEach(row => row.forEach(v => v && cells.push(add("selection-list-cell"))));
+
+   if(comp["kbHasMoreRow"]()) {
+      cells.push(add("show-others"));
+   }
+
+   if(controller.showOther) {
+      cells.push(add("show-others"));
+   }
+
+   document.body.appendChild(body);
+   comp.scrollBody = { nativeElement: body } as any;
+   const activate = vi.fn();
+   comp.cellComponents = {
+      find: (fn: (c: SelectionListCell) => boolean) =>
+         (comp.selectionValues.map(v => ({ selectionValue: v, activate })) as any[]).find(fn as any)
+   } as any;
+
+   return { comp, body, cells, activate, controller };
+}
+
+function press(r: Rig, from: HTMLElement, key: string, extra: any = {}): KeyboardEvent {
+   from.focus();
+   const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...extra });
+   Object.defineProperty(event, "target", { value: from });
+   r.comp.onBodyKeydown(event);
+   return event;
+}
+
+afterEach(() => {
+   document.body.innerHTML = "";
+   vi.restoreAllMocks();
+});
+
+describe("VSSelection keyboard list: tab order", () => {
+   it("gives the first cell the only tab stop", async () => {
+      const r = await rig();
+      const idx = r.comp.selectionValues.map(v => r.comp.cellTabIndex(v));
+
+      expect(idx).toEqual([0, -1, -1, -1, -1]);
+   });
+
+   it("moves the tab stop to the cell that was focused last", async () => {
+      const r = await rig();
+      r.comp.onBodyFocusIn({ target: r.cells[3] } as any);
+
+      expect(r.comp.selectionValues.map(v => r.comp.cellTabIndex(v))).toEqual([-1, -1, -1, 0, -1]);
+   });
+
+   it("falls back to the first cell when the remembered one is gone", async () => {
+      const r = await rig();
+      r.comp.onBodyFocusIn({ target: r.cells[3] } as any);
+      r.comp.selectionValues = r.comp.selectionValues.slice(0, 2);
+      r.comp.updateTable();
+
+      expect(r.comp.selectionValues.map(v => r.comp.cellTabIndex(v))).toEqual([0, -1]);
+   });
+
+   it("keeps Classic at -1 on every cell", async () => {
+      const r = await rig({ model: { vizModern: false } });
+
+      expect(r.comp.kbRoving).toBe(false);
+      expect(r.comp.selectionValues.every(v => r.comp.cellTabIndex(v) === -1)).toBe(true);
+      expect(r.comp.kbBodyRole).toBeNull();
+   });
+
+   it("gives a disabled list no focusable cell", async () => {
+      const r = await rig({ model: { enabled: false } });
+
+      expect(r.comp.selectionValues.every(v => r.comp.cellTabIndex(v) === null)).toBe(true);
+   });
+
+   it("leaves the dropdown field to its combobox", async () => {
+      const r = await rig({ model: { dropdown: true, maxMode: false, hidden: false } });
+
+      expect(r.comp.ddModern).toBe(true);
+      expect(r.comp.kbRoving).toBe(false);
+   });
+
+   it("is off in the composer and on a touch device", async () => {
+      const composer = await rig({ context: { viewer: false, preview: false } });
+      const touch = await rig();
+      touch.comp.mobileDevice = true;
+
+      expect(composer.comp.kbRoving).toBe(false);
+      expect(touch.comp.kbRoving).toBe(false);
+   });
+
+   it("is on in preview", async () => {
+      expect((await rig({ context: { viewer: false, preview: true } })).comp.kbRoving).toBe(true);
+   });
+
+   it("makes the More row the stop when there is no cell", async () => {
+      const r = await rig({ n: 0, extras: ["others"] });
+
+      expect(r.comp.kbExtraTabIndex("others")).toBe(0);
+      expect(r.comp.kbExtraTabIndex("more")).toBe(-1);
+   });
+
+   it("takes the roles of a listbox, and a tree for a tree", async () => {
+      expect((await rig()).comp.kbBodyRole).toBe("listbox");
+      expect((await rig({ tree: true, vals: values(2) })).comp.kbBodyRole).toBe("tree");
+   });
+});
+
+describe("VSSelection keyboard list: moving", () => {
+   it("moves focus down and up one cell and stops at the ends", async () => {
+      const r = await rig();
+
+      press(r, r.cells[0], "ArrowDown");
+      expect(document.activeElement).toBe(r.cells[1]);
+      press(r, r.cells[1], "ArrowUp");
+      expect(document.activeElement).toBe(r.cells[0]);
+      press(r, r.cells[0], "ArrowUp");
+      expect(document.activeElement).toBe(r.cells[0]);
+      press(r, r.cells[4], "ArrowDown");
+      expect(document.activeElement).toBe(r.cells[4]);
+   });
+
+   it("makes the focused cell the tab stop", async () => {
+      const r = await rig();
+      press(r, r.cells[0], "ArrowDown");
+      press(r, r.cells[1], "ArrowDown");
+
+      expect(r.comp.selectionValues.map(v => r.comp.cellTabIndex(v))).toEqual([-1, -1, 0, -1, -1]);
+   });
+
+   it("jumps to the first and last cell with Home and End", async () => {
+      const r = await rig();
+
+      press(r, r.cells[2], "End");
+      expect(document.activeElement).toBe(r.cells[4]);
+      press(r, r.cells[4], "Home");
+      expect(document.activeElement).toBe(r.cells[0]);
+   });
+
+   it("consumes the keys it handles so the page does not scroll", async () => {
+      const r = await rig();
+      const event = press(r, r.cells[0], "ArrowDown");
+
+      expect(event.defaultPrevented).toBe(true);
+   });
+
+   it("leaves Tab, Shift+Tab, Escape and letters alone", async () => {
+      const r = await rig();
+
+      for(const key of ["Tab", "Escape", "a", "PageDown"]) {
+         expect(press(r, r.cells[1], key).defaultPrevented).toBe(false);
+      }
+
+      expect(press(r, r.cells[1], "Tab", { shiftKey: true }).defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(r.cells[1]);
+   });
+
+   it("leaves a key with a modifier alone", async () => {
+      const r = await rig();
+
+      for(const mod of ["ctrlKey", "altKey", "metaKey", "shiftKey"]) {
+         expect(press(r, r.cells[1], "ArrowDown", { [mod]: true }).defaultPrevented).toBe(false);
+      }
+
+      expect(document.activeElement).toBe(r.cells[1]);
+   });
+
+   it("does nothing in Classic, on a disabled list and while the viewer drives navigation", async () => {
+      for(const setup of [{ model: { vizModern: false } }, { model: { enabled: false } }]) {
+         const r = await rig(setup);
+         expect(press(r, r.cells[1], "ArrowDown").defaultPrevented).toBe(false);
+         expect(document.activeElement).toBe(r.cells[1]);
+      }
+
+      const r = await rig();
+      r.comp.keyNavFocused = true;
+      expect(press(r, r.cells[1], "ArrowDown").defaultPrevented).toBe(false);
+   });
+
+   it("ignores a key from outside the cells", async () => {
+      const r = await rig();
+      const outside = document.createElement("input");
+      document.body.appendChild(outside);
+
+      expect(press(r, outside, "ArrowDown").defaultPrevented).toBe(false);
+   });
+
+   it("moves by a row in a grid list and by one with Left and Right", async () => {
+      const r = await rig({ n: 6, model: { numCols: 2 } });
+
+      press(r, r.cells[0], "ArrowDown");
+      expect(document.activeElement).toBe(r.cells[2]);
+      press(r, r.cells[2], "ArrowRight");
+      expect(document.activeElement).toBe(r.cells[3]);
+      press(r, r.cells[3], "ArrowLeft");
+      expect(document.activeElement).toBe(r.cells[2]);
+      press(r, r.cells[2], "ArrowUp");
+      expect(document.activeElement).toBe(r.cells[0]);
+   });
+
+   it("leaves Left and Right to the page in a one-column list", async () => {
+      const r = await rig();
+
+      expect(press(r, r.cells[1], "ArrowRight").defaultPrevented).toBe(false);
+      expect(press(r, r.cells[1], "ArrowLeft").defaultPrevented).toBe(false);
+   });
+});
+
+describe("VSSelection keyboard list: toggling", () => {
+   it("toggles the focused cell with Space and with Enter, as a click does", async () => {
+      const r = await rig();
+
+      expect(press(r, r.cells[2], " ").defaultPrevented).toBe(true);
+      expect(r.activate).toHaveBeenCalledTimes(1);
+      press(r, r.cells[3], "Enter");
+      expect(r.activate).toHaveBeenCalledTimes(2);
+   });
+
+   it("targets the focused cell", async () => {
+      const r = await rig();
+      const finds: any[] = [];
+      r.comp.cellComponents = {
+         find: (fn: any) => {
+            const hit = r.comp.selectionValues.map(v => ({ selectionValue: v, activate: () => finds.push(v) }))
+               .find(fn);
+            return hit;
+         }
+      } as any;
+
+      press(r, r.cells[3], " ");
+      expect(finds.map(v => v.value)).toEqual(["v3"]);
+   });
+
+   it("keeps focus in the list when the activated row goes away", async () => {
+      const r = await rig({ n: 6, extras: ["more"] });
+      const more = r.cells[r.cells.length - 1];
+      // pressing More draws the remaining values and removes the row
+      vi.spyOn(r.comp, "expandList").mockImplementation(() => {
+         more.remove();
+         r.comp.visibleValues = 100;
+         r.comp.updateTable();
+      });
+
+      press(r, more, "Enter");
+      expect(document.activeElement).toBe(r.cells[5]);
+   });
+
+   it("opens the Others row with Space", async () => {
+      const r = await rig({ n: 2, extras: ["others"] });
+      const others = r.cells[r.cells.length - 1];
+      const open = vi.spyOn(r.comp, "showAllValues").mockImplementation(() => {});
+
+      press(r, others, " ");
+      expect(open).toHaveBeenCalled();
+   });
+});
+
+describe("VSSelection keyboard list: More and Others rows", () => {
+   it("reaches the rows after the last cell and back", async () => {
+      const r = await rig({ n: 5, extras: ["more", "others"] });
+      // the table draws one cell past visibleValues (4): five cells, then More, then Others
+      expect(r.cells.length).toBe(7);
+
+      press(r, r.cells[4], "ArrowDown");
+      expect(document.activeElement).toBe(r.cells[5]);
+      press(r, r.cells[5], "ArrowDown");
+      expect(document.activeElement).toBe(r.cells[6]);
+      press(r, r.cells[6], "ArrowDown");
+      expect(document.activeElement).toBe(r.cells[6]);
+      press(r, r.cells[6], "ArrowUp");
+      expect(document.activeElement).toBe(r.cells[5]);
+      press(r, r.cells[5], "ArrowUp");
+      expect(document.activeElement).toBe(r.cells[4]);
+   });
+
+   it("gives an extra row tabindex 0 only when it was focused", async () => {
+      const r = await rig({ n: 3, extras: ["others"] });
+      press(r, r.cells[2], "ArrowDown");
+
+      expect(r.comp.kbExtraTabIndex("others")).toBe(0);
+      expect(r.comp.selectionValues.every(v => r.comp.cellTabIndex(v) === -1)).toBe(true);
+   });
+
+   it("lets Home and End go to the cells", async () => {
+      const r = await rig({ n: 3, extras: ["others"] });
+
+      press(r, r.cells[3], "Home");
+      expect(document.activeElement).toBe(r.cells[0]);
+      press(r, r.cells[0], "End");
+      expect(document.activeElement).toBe(r.cells[2]);
+   });
+});
+
+describe("VSSelection keyboard tree", () => {
+   const treeValues = (): SelectionValueModel[] => {
+      const child = makeSelectionValue({ label: "leaf", value: "leaf", level: 1 });
+      const folder: CompositeSelectionValueModel = {
+         ...makeSelectionValue({ label: "folder", value: "folder", level: 0 }),
+         selectionList: { selectionValues: [child], formats: {}, measureMin: 0, measureMax: 0 }
+      } as any;
+      child.parentNode = folder;
+      return [folder, child, makeSelectionValue({ label: "other", value: "other", level: 0 })];
+   };
+
+   it("opens a closed folder with Right and keeps focus on it", async () => {
+      const r = await rig({ tree: true, vals: treeValues() });
+      const update = vi.spyOn(r.comp, "updateSelectionValues").mockImplementation(() => {});
+
+      press(r, r.cells[0], "ArrowRight");
+      expect(r.controller.toggleNode).toHaveBeenCalledWith(r.comp.selectionValues[0]);
+      expect(update).toHaveBeenCalled();
+      expect(document.activeElement).toBe(r.cells[0]);
+   });
+
+   it("moves into an open folder with Right and out to its parent with Left", async () => {
+      const r = await rig({ tree: true, vals: treeValues() });
+      r.controller.isNodeOpen = vi.fn(v => v.value === "folder");
+
+      press(r, r.cells[0], "ArrowRight");
+      expect(document.activeElement).toBe(r.cells[1]);
+      press(r, r.cells[1], "ArrowLeft");
+      expect(document.activeElement).toBe(r.cells[0]);
+   });
+
+   it("closes an open folder with Left", async () => {
+      const r = await rig({ tree: true, vals: treeValues() });
+      r.controller.isNodeOpen = vi.fn(v => v.value === "folder");
+      vi.spyOn(r.comp, "updateSelectionValues").mockImplementation(() => {});
+
+      press(r, r.cells[0], "ArrowLeft");
+      expect(r.controller.toggleNode).toHaveBeenCalled();
+   });
+
+   it("steps down the visible rows and toggles a leaf with Space", async () => {
+      const r = await rig({ tree: true, vals: treeValues() });
+
+      press(r, r.cells[0], "ArrowDown");
+      expect(document.activeElement).toBe(r.cells[1]);
+      press(r, r.cells[1], " ");
+      expect(r.activate).toHaveBeenCalled();
+   });
+});
+
+describe("VSSelection keyboard list: scrolling", () => {
+   const rect = (top: number, bottom: number) => ({ top, bottom, height: bottom - top, left: 0, right: 0, width: 0 });
+
+   async function scrolling(cellTop: number, cellBottom: number) {
+      const r = await rig();
+      Object.defineProperty(r.body, "offsetHeight", { value: 100 });
+      r.body.getBoundingClientRect = () => rect(0, 100) as any;
+      r.cells[1].getBoundingClientRect = () => rect(cellTop, cellBottom) as any;
+      const bar = document.createElement("div");
+      r.comp.verticalScrollWrapper = { nativeElement: bar } as any;
+      return { ...r, bar };
+   }
+
+   it("scrolls a cell below the view into it and keeps the scrollbar with it", async () => {
+      const r = await scrolling(90, 120);
+      r.body.scrollTop = 0;
+
+      press(r, r.cells[0], "ArrowDown");
+      expect(r.body.scrollTop).toBe(20);
+      expect(r.bar.scrollTop).toBe(20);
+   });
+
+   it("scrolls a cell above the view into it", async () => {
+      const r = await scrolling(-30, -10);
+      r.body.scrollTop = 50;
+
+      press(r, r.cells[0], "ArrowDown");
+      expect(r.body.scrollTop).toBe(20);
+   });
+
+   it("does not scroll a cell that is already visible", async () => {
+      const r = await scrolling(20, 40);
+      r.body.scrollTop = 0;
+
+      press(r, r.cells[0], "ArrowDown");
+      expect(r.body.scrollTop).toBe(0);
+   });
+
+   it("never scrolls above the top", async () => {
+      const r = await scrolling(-30, -10);
+      r.body.scrollTop = 5;
+
+      press(r, r.cells[0], "ArrowDown");
+      expect(r.body.scrollTop).toBe(0);
+   });
+
+   it("moves the scrollbar when the browser scrolled the body to a focused cell", async () => {
+      const r = await scrolling(0, 10);
+      r.body.scrollTop = 40;
+      r.comp.onBodyFocusIn({ target: r.cells[1] } as any);
+
+      expect(r.bar.scrollTop).toBe(40);
+   });
+});
+

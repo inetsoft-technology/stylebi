@@ -29,8 +29,10 @@ import {
    OnInit,
    OnDestroy,
    Output,
+   QueryList,
    Renderer2,
    ViewChild,
+   ViewChildren,
    Optional,
 } from "@angular/core";
 import { Observable, Subscription } from "rxjs";
@@ -156,6 +158,7 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
    @ViewChild("ddHeader", { read: ElementRef }) ddHeader: ElementRef<HTMLElement>;
    @ViewChild("ddSearchInput", { read: ElementRef }) ddSearchInput: ElementRef<HTMLInputElement>;
    @ViewChild("cellContent") cellContent: ElementRef;
+   @ViewChildren(SelectionListCell) cellComponents: QueryList<SelectionListCell>;
    @ViewChild("quickSwitchOverlay") quickSwitchOverlay: ElementRef<HTMLButtonElement>;
    @ViewChild("quickSwitchOverlayIcon") quickSwitchOverlayIcon: ElementRef<HTMLElement>;
 
@@ -210,6 +213,8 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
    headerBorderBottomColor: string;
    headerSeparatorBorderColor: string;
    private searchPending: boolean = false;
+   // the keyboard tab stop of the list body (roving tabindex): a cell's identifier, or KB_MORE / KB_OTHERS
+   private kbStopId: string = null;
    mobile: boolean = GuiTool.isMobileDevice();
 
    // Number of values displayed when the selection list is first loaded as well as the number
@@ -2567,6 +2572,287 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
       this.lastCellSelectedIndex = FocusRegions.DROPDOWN;
       this.ddHeader?.nativeElement.focus();
       this.ddNavigate(NavigationKeys.DOWN);
+   }
+
+   /** Rows that follow the cells and take part in the keyboard order of a modern list. */
+   private static readonly KB_MORE = "\u0000more";
+   private static readonly KB_OTHERS = "\u0000others";
+
+   /**
+    * Modern viewer and preview list or tree body: one Tab stop with arrow-key navigation (roving
+    * tabindex). The dropdown field keeps its own combobox keys, a touch device its tap model, and
+    * Classic its markup.
+    */
+   get kbRoving(): boolean {
+      return !!this._model && !!this._model.vizModern && !this.ddModern && !this.mobileDevice &&
+         this.viewer;
+   }
+
+   /** Keyboard operation is on: a disabled list takes no focus and no keys. */
+   get kbActive(): boolean {
+      return this.kbRoving && this.model.enabled !== false;
+   }
+
+   get kbBodyRole(): string {
+      return this.kbRoving ? (this.model.objectType === "VSSelectionTree" ? "tree" : "listbox") : null;
+   }
+
+   /** The cells in the order they are drawn (the table has trailing gaps in its last row). */
+   private kbCells(): SelectionValueModel[] {
+      return (this.selectionValuesTable || []).reduce((all, row) => all.concat(row), [])
+         .filter(v => !!v);
+   }
+
+   private kbHasMoreRow(): boolean {
+      return this.selectionValues.length > this.visibleValues && this.model.objectType == "VSSelectionList";
+   }
+
+   /** Stop ids in tab order: the cells, then the More and Others rows when they are drawn. */
+   private kbStops(): string[] {
+      const stops = this.kbCells().map(v => this.getIdentifier(v));
+
+      if(this.kbHasMoreRow()) {
+         stops.push(VSSelection.KB_MORE);
+      }
+
+      if(this.controller?.showOther) {
+         stops.push(VSSelection.KB_OTHERS);
+      }
+
+      return stops;
+   }
+
+   /** The id that holds the tab stop: the last focused one while it is still drawn, else the first. */
+   private kbTabStopId(): string {
+      const stops = this.kbStops();
+      return this.kbStopId != null && stops.indexOf(this.kbStopId) >= 0 ? this.kbStopId : stops[0];
+   }
+
+   /** tabindex of a cell: 0 on the tab stop, -1 on the rest, none on a disabled list, -1 in Classic. */
+   cellTabIndex(value: SelectionValueModel): number {
+      if(!this.kbRoving) {
+         return -1;
+      }
+      else if(!this.kbActive) {
+         return null;
+      }
+
+      return this.getIdentifier(value) === this.kbTabStopId() ? 0 : -1;
+   }
+
+   /** tabindex of the More and Others rows; they are the stop only when there is no cell. */
+   kbExtraTabIndex(kind: "more" | "others"): number {
+      if(!this.kbRoving) {
+         return null;
+      }
+
+      const id = kind === "more" ? VSSelection.KB_MORE : VSSelection.KB_OTHERS;
+      return this.kbActive ? (this.kbTabStopId() === id ? 0 : -1) : null;
+   }
+
+   private kbElements(): HTMLElement[] {
+      const body: HTMLElement = this.scrollBody?.nativeElement;
+      return !body ? [] :
+         Array.from(body.querySelectorAll<HTMLElement>(".selection-list-cell, .show-others"));
+   }
+
+   /** The mouse or Tab moved focus onto a stop: it is now the tab stop. Resyncs the custom scrollbar. */
+   onBodyFocusIn(event: FocusEvent): void {
+      if(!this.kbActive) {
+         return;
+      }
+
+      const elements = this.kbElements();
+      const index = elements.findIndex(e => e.contains(event.target as Node));
+      const stops = this.kbStops();
+
+      if(index >= 0 && index < stops.length) {
+         this.kbStopId = stops[index];
+      }
+
+      // the browser scrolls a focused element into view inside the clipped body
+      this.kbSyncScrollbar();
+   }
+
+   private kbSyncScrollbar(): void {
+      const body: HTMLElement = this.scrollBody?.nativeElement;
+      const bar: HTMLElement = this.verticalScrollWrapper?.nativeElement;
+
+      if(body && bar && bar.scrollTop !== body.scrollTop) {
+         bar.scrollTop = body.scrollTop;
+      }
+   }
+
+   /**
+    * Keys on the list body: Up/Down (a grid list also Left/Right) move between cells, Home/End jump
+    * to the first and last cell, Space and Enter toggle the focused cell as a click does. A tree
+    * opens a folder with Right and closes it with Left. Anything else, Tab included, is left alone.
+    */
+   onBodyKeydown(event: KeyboardEvent): void {
+      if(!this.kbActive || this.keyNavFocused || event.defaultPrevented || event.isComposing ||
+         event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+      {
+         return;
+      }
+
+      const elements = this.kbElements();
+      const stops = this.kbStops();
+      const cur = elements.findIndex(e => e.contains(event.target as Node));
+
+      if(cur < 0 || elements.length != stops.length) {
+         return;
+      }
+
+      const cells = this.kbCells();
+      const list = this.model.objectType === "VSSelectionList";
+      const cols = list ? Math.max(1, (<VSSelectionListModel> this.model).numCols || 1) : 1;
+      const onCell = cur < cells.length;
+      const value = onCell ? cells[cur] : null;
+      let target = -1;
+
+      switch(event.key) {
+      case "ArrowDown":
+         target = !onCell ? Math.min(cur + 1, stops.length - 1) :
+            cur + cols < cells.length ? cur + cols : (stops.length > cells.length ? cells.length : cur);
+         break;
+      case "ArrowUp":
+         target = !onCell ? (cur > cells.length ? cur - 1 : cells.length - 1) : Math.max(cur - cols, 0);
+         break;
+      case "ArrowRight":
+         if(!onCell) {
+            return;
+         }
+         else if(list) {
+            if(cols < 2) {
+               return;
+            }
+
+            target = Math.min(cur + 1, cells.length - 1);
+         }
+         else if(this.isCompositeValue(value) && !this.controller.isNodeOpen(value)) {
+            this.kbToggleNode(value);
+            target = cur;
+         }
+         else {
+            target = this.isCompositeValue(value) ? Math.min(cur + 1, cells.length - 1) : -1;
+         }
+         break;
+      case "ArrowLeft":
+         if(!onCell) {
+            return;
+         }
+         else if(list) {
+            if(cols < 2) {
+               return;
+            }
+
+            target = Math.max(cur - 1, 0);
+         }
+         else if(this.isCompositeValue(value) && this.controller.isNodeOpen(value)) {
+            this.kbToggleNode(value);
+            target = cur;
+         }
+         else {
+            target = value.parentNode ? cells.indexOf(value.parentNode) : -1;
+         }
+         break;
+      case "Home":
+         target = cells.length > 0 ? 0 : -1;
+         break;
+      case "End":
+         target = cells.length > 0 ? cells.length - 1 : -1;
+         break;
+      case "Enter":
+      case " ":
+         this.kbActivate(cur, cells, stops, event);
+         event.preventDefault();
+         event.stopPropagation();
+         return;
+      default:
+         return;
+      }
+
+      // a key that has a meaning here is not also the page's or the viewer's
+      event.preventDefault();
+      event.stopPropagation();
+
+      if(target >= 0) {
+         this.kbFocus(target);
+      }
+   }
+
+   private kbToggleNode(value: SelectionValueModel): void {
+      this.controller.toggleNode(value);
+      this.updateSelectionValues();
+      this.changeDetectorRef.detectChanges();
+   }
+
+   /** Makes the stop at `index` the tab stop, focuses it and scrolls it into view. */
+   private kbFocus(index: number): void {
+      const stops = this.kbStops();
+      const element = this.kbElements()[index];
+
+      if(!element || index >= stops.length) {
+         return;
+      }
+
+      this.kbStopId = stops[index];
+      this.changeDetectorRef.detectChanges();
+      element.focus({ preventScroll: true });
+      this.kbScrollIntoView(element);
+   }
+
+   /**
+    * Scrolls the clipped body, not the page, by the least amount that shows the element, and moves
+    * the custom scrollbar with it. The rects are in screen pixels, the scroll in layout pixels.
+    */
+   private kbScrollIntoView(element: HTMLElement): void {
+      const body: HTMLElement = this.scrollBody?.nativeElement;
+
+      if(!body) {
+         return;
+      }
+
+      const bodyRect = body.getBoundingClientRect();
+      const rect = element.getBoundingClientRect();
+      const ratio = body.offsetHeight > 0 && bodyRect.height > 0 ? bodyRect.height / body.offsetHeight : 1;
+      let delta = 0;
+
+      if(rect.top < bodyRect.top) {
+         delta = (rect.top - bodyRect.top) / ratio;
+      }
+      else if(rect.bottom > bodyRect.bottom) {
+         delta = Math.min((rect.bottom - bodyRect.bottom) / ratio, (rect.top - bodyRect.top) / ratio);
+      }
+
+      if(delta != 0) {
+         body.scrollTop = Math.max(0, body.scrollTop + delta);
+         this.kbSyncScrollbar();
+      }
+   }
+
+   /** Space or Enter: a cell toggles as a click on it does; More and Others open as their icons do. */
+   private kbActivate(cur: number, cells: SelectionValueModel[], stops: string[],
+                      event: KeyboardEvent): void
+   {
+      if(cur < cells.length) {
+         this.cellComponents?.find(c => c.selectionValue === cells[cur])?.activate();
+      }
+      else if(stops[cur] === VSSelection.KB_MORE) {
+         this.expandList(<any> event);
+      }
+      else if(stops[cur] === VSSelection.KB_OTHERS) {
+         this.showAllValues(<any> event);
+      }
+
+      this.changeDetectorRef.detectChanges();
+      const after = this.kbElements();
+      const body: HTMLElement = this.scrollBody?.nativeElement;
+
+      // the row that had focus went away (the More row, a hidden cell): keep focus in the list
+      if(body && after.length > 0 && !body.contains(document.activeElement)) {
+         this.kbFocus(Math.min(cur, after.length - 1));
+      }
    }
 
    /**

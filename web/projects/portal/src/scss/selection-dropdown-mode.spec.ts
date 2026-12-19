@@ -66,7 +66,7 @@ describe("selection list modern dropdown", () => {
       expect(html).toContain("[attr.role]=\"ddModern ? 'combobox' : null\"");
       expect(html).toContain("[attr.aria-haspopup]=\"ddModern ? 'listbox' : null\"");
       expect(html).toContain("[attr.aria-expanded]=\"ddModern ? ddOpen : null\"");
-      expect(html).toContain("[attr.role]=\"ddModern ? 'listbox' : null\"");
+      expect(html).toContain("[attr.role]=\"ddModern ? 'listbox' : kbBodyRole\"");
       expect(html).toContain("[attr.role]=\"ddModern ? 'option' : null\"");
    });
 

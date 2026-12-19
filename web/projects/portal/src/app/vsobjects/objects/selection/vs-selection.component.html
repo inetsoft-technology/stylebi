@@ -282,16 +282,19 @@
       class="selection-list-body"
       [class.dd-panel-body]="ddModern"
       [attr.id]="ddModern ? ddPanelId : null"
-      [attr.role]="ddModern ? 'listbox' : null"
-      [attr.aria-label]="ddModern ? (model.title || '') : null"
-      [attr.aria-multiselectable]="ddModern ? !model.singleSelection : null"
+      [attr.role]="ddModern ? 'listbox' : kbBodyRole"
+      [attr.aria-label]="ddModern || kbRoving ? (model.title || '') : null"
+      [attr.aria-multiselectable]="ddModern || kbRoving ? !model.singleSelection : null"
+      [attr.aria-disabled]="kbRoving && !model.enabled ? true : null"
       [class.selection-list-body-contained]="model.container == 'VSSelectionContainer'"
       [style.width.px]="bodyWidth"
       [style.height.px]="bodyHeight"
       [style.left.px]="contentLeft"
       [style.top.px]="contentTop"
       [style.margin-left.px]="(model.containerType !== 'VSSelectionContainer') ? leftMargin : null"
-      (wheel)="wheelScrollHandler($event)">
+      (wheel)="wheelScrollHandler($event)"
+      (keydown)="onBodyKeydown($event)"
+      (focusin)="onBodyFocusIn($event)">
       <div #cellContent>
         @for (row of selectionValuesTable; track trackByIdx(i, row); let i = $index) {
           <div
@@ -341,6 +344,8 @@
               [style.color]="othersFormat?.foreground"
               [style.background]="othersFormat?.background"
               [safeFont]="othersFormat?.font"
+              [attr.tabindex]="kbExtraTabIndex('more')"
+              [attr.role]="kbRoving ? 'button' : null"
               [style.width.px]="model.objectFormat.width">
               <i class="plus-box-outline-icon icon-size1 show-others-icon" aria-hidden="true"
                 [class.mobile-max-mode-icon]="mobile && model.maxMode"
@@ -355,7 +360,9 @@
               [style.width.px]="bodyWidth"
               [style.color]="othersFormat?.foreground"
               [style.background]="othersFormat?.background"
-              [safeFont]="othersFormat?.font">
+              [safeFont]="othersFormat?.font"
+              [attr.tabindex]="kbExtraTabIndex('others')"
+              [attr.role]="kbRoving ? 'button' : null">
               <i class="plus-box-outline-icon icon-size1 show-others-icon"
                 [class.mobile-max-mode-icon]="mobile && model.maxMode"
                 [style.color]="othersFormat?.foreground"

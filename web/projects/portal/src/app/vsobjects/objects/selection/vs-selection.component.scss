@@ -229,6 +229,17 @@
   overflow: hidden;
 }
 
+// keyboard focus on the More and Others rows (modern lists make them part of the arrow-key order): the same
+// ring as a cell's
+:host-context(.viz-modern) .show-others:focus-visible {
+  outline: 2px solid var(--inet-viz-assembly-outline-modern);
+  outline-offset: -2px;
+}
+
+:host-context(.viz-dark) .show-others:focus-visible {
+  outline-color: var(--inet-viz-assembly-outline-dark);
+}
+
 .mini-menu {
   z-index: 5;
 }
