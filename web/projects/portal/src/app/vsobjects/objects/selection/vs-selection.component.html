@@ -18,6 +18,7 @@
 <div class="vs-object"
   [class.mobile]="mobileDevice"
   [class.in-container]="inContainer"
+  [class.dd-modern]="ddModern"
   role="list"
   VSDataTip [dataTipName]="getAssemblyName()"
   VSPopComponent [popComponentName]="getAssemblyName()" [popContainerName]="model.container"
@@ -49,7 +50,19 @@
     @let titleHeight = getTitleHeight();
     @if (model.titleVisible || !controller.isAdhocFilter() && !(viewer && !model.dropdown && model.containerType !== 'VSSelectionContainer')) {
       <div class="selection-list-header"
+        #ddHeader
         [class.inactive]="!viewer && !model.titleVisible && model.containerType !== 'VSSelectionContainer'"
+        [class.dd-field]="ddModern"
+        [class.dd-open]="ddOpen"
+        [class.dd-disabled]="ddModern && !model.enabled"
+        [attr.role]="ddModern ? 'combobox' : null"
+        [attr.tabindex]="ddModern ? 0 : null"
+        [attr.aria-haspopup]="ddModern ? 'listbox' : null"
+        [attr.aria-expanded]="ddModern ? ddOpen : null"
+        [attr.aria-controls]="ddModern ? ddPanelId : null"
+        [attr.aria-label]="ddModern ? ddAriaLabel : null"
+        [attr.aria-disabled]="ddModern && !model.enabled ? true : null"
+        (keydown)="ddHeaderKeydown($event)"
         [style.width.px]="titleWidth"
         [style.height.px]="titleHeight"
         [style.border-bottom]="headerBorderBottom"
@@ -61,7 +74,16 @@
         [style.border-radius]="headerBorderRadius"
         (click)="headerClick()"
         >
-        @if (model.dropdown || model.containerType == 'VSSelectionContainer') {
+        @if (ddModern) {
+          <div class="dd-trailing" aria-hidden="true">
+            @let ddText = ddSummary;
+            <span class="dd-summary" [wTooltip]="ddText">{{ddText}}</span>
+            <i class="dd-chevron"
+              [class.downward-icon]="ddOpen === bottomTabFlipped"
+              [class.upward-icon]="ddOpen !== bottomTabFlipped"></i>
+          </div>
+        }
+        @else if (model.dropdown || model.containerType == 'VSSelectionContainer') {
           <div
             [class.force-toolbar]="keyNavFocused || mobileDevice"
             [style.color]="model.titleFormat.foreground"
@@ -177,7 +199,7 @@
   }
   <div class="selection-list-search-container"
     [style.height.px]="model.titleFormat.height"
-    [hidden]="!model.searchDisplayed">
+    [hidden]="!searchRowDisplayed">
     <i class="selection-list-search-icon search-icon" aria-hidden="true"></i>
     <input #selectionListSearchInput
       type="text" role="searchbox"
@@ -198,12 +220,71 @@
       (mousedown)="onCloseSearch()">
     </div>
   </div>
+  @if (ddOpen) {
+    <div class="dd-panel-surface" aria-hidden="true"
+      [style.top.px]="titleHeight + ddPanelGap"
+      [style.width.px]="bodyWidth"
+      [style.height.px]="ddPanelHeadHeight + bodyHeight"></div>
+    <div class="dd-panel-head"
+      [class.dd-narrow]="ddNarrow"
+      [style.width.px]="bodyWidth"
+      [style.height.px]="ddPanelHeadHeight"
+      (keydown.escape)="ddEscape($event)">
+      @if (ddSearchVisible) {
+        <div class="dd-search">
+          <i class="dd-search-icon search-icon" aria-hidden="true"></i>
+          <input #ddSearchInput
+            type="text" role="searchbox"
+            aria-label="_#(Search)"
+            class="dd-search-input"
+            (keydown)="preventPropagation($event)"
+            (keydown.arrowdown)="ddSearchDown($event)"
+            (keyup)="onSearchKeyUp()"
+            [(ngModel)]="model.searchString"
+            placeholder="_#(Search)">
+          <button type="button" class="dd-search-clear close-thin-icon"
+            aria-label="_#(Clear Search)"
+            [hidden]="!model.searchString"
+            (mousedown)="onCloseSearch()"></button>
+        </div>
+      }
+      <div class="dd-actions">
+        @if (ddSelectAllVisible) {
+          <button type="button" class="dd-action" aria-label="_#(Select All)"
+            (click)="onSelectAll()">_#(All)</button>
+        }
+        @if (ddClearVisible) {
+          <button type="button" class="dd-action" aria-label="_#(Unselect)"
+            (click)="onUnselect()">_#(Clear)</button>
+        }
+        @if (ddSortAction; as sort) {
+          <button type="button" class="dd-action dd-icon-action"
+            [attr.aria-label]="sort.label()" [title]="sort.label()"
+            (click)="onSort()"><i class="icon-size1" [class]="sort.icon()" aria-hidden="true"></i></button>
+        }
+        @if (ddReverseAction; as reverse) {
+          <button type="button" class="dd-action dd-icon-action"
+            [attr.aria-label]="reverse.label()" [title]="reverse.label()"
+            (click)="onReverse()"><i class="icon-size1" [class]="reverse.icon()" aria-hidden="true"></i></button>
+        }
+        @if (ddApplyVisible) {
+          <button type="button" class="dd-action"
+            (click)="ddApply()">_#(Apply)</button>
+        }
+      </div>
+    </div>
+  }
   @if (!isHidden) {
     <div
       touchScroll (vScroll)="touchVScroll($event)"
       [touchScrollEnabled]="mobileDevice && inContainer ? true : selected"
       #scrollBody
       class="selection-list-body"
+      [class.dd-panel-body]="ddModern"
+      [attr.id]="ddModern ? ddPanelId : null"
+      [attr.role]="ddModern ? 'listbox' : null"
+      [attr.aria-label]="ddModern ? (model.title || '') : null"
+      [attr.aria-multiselectable]="ddModern ? !model.singleSelection : null"
       [class.selection-list-body-contained]="model.container == 'VSSelectionContainer'"
       [style.width.px]="bodyWidth"
       [style.height.px]="bodyHeight"
@@ -222,6 +303,8 @@
                 @if (!!value) {
                   <selection-list-cell
                     class="selection-list-cell-host"
+                    [attr.role]="ddModern ? 'option' : null"
+                    [attr.aria-selected]="ddModern ? isDdSelected(value) : null"
                     [class.list-type]="model.objectType === 'VSSelectionList'"
                     [class.tree-type]="model.objectType === 'VSSelectionTree'"
                     [style.width.px]="cellWidth"
