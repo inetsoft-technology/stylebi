@@ -65,7 +65,9 @@ export class EnterSubmitDirective implements AfterContentInit, OnDestroy {
    }
 
    public onKeyDown(event: KeyboardEvent): void {
-      if(this.onEsc && event.keyCode === 27) {
+      // only consume Escape when a listener is bound to (onEsc); otherwise let it bubble so
+      // the enclosing modal can close
+      if(this.onEsc.observed && event.keyCode === 27) {
          event.stopPropagation();
          event.preventDefault();
          this.onEsc.emit();

@@ -62,6 +62,31 @@ describe("EnterSubmitDirective", () => {
       expect(escaped.length).toBe(1);
    });
 
+   it("should consume Escape when a listener is bound to onEsc (#84506)", () => {
+      const dir = makeDirective();
+      const escaped: any[] = [];
+      dir.onEsc.subscribe(() => escaped.push(true));
+      dir.ngAfterContentInit();
+      const event = new KeyboardEvent("keydown", { cancelable: true });
+      Object.defineProperty(event, "keyCode", { value: 27, configurable: true });
+      const stop = vi.spyOn(event, "stopPropagation");
+      dir.onKeyDown(event);
+      expect(escaped.length).toBe(1);
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(event.defaultPrevented).toBe(true);
+   });
+
+   it("should let Escape bubble to the modal when nothing listens to onEsc (#84506)", () => {
+      const dir = makeDirective();
+      dir.ngAfterContentInit();
+      const event = new KeyboardEvent("keydown", { cancelable: true });
+      Object.defineProperty(event, "keyCode", { value: 27, configurable: true });
+      const stop = vi.spyOn(event, "stopPropagation");
+      dir.onKeyDown(event);
+      expect(stop).not.toHaveBeenCalled();
+      expect(event.defaultPrevented).toBe(false);
+   });
+
    it("should not emit onEnter when Enter is pressed on a HTMLButtonElement", () => {
       const button = document.createElement("button");
       const dir = makeDirective();
