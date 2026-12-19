@@ -77,6 +77,44 @@ class VSTableStructureDefaultsTest {
       assertEquals(0xDAD8D2, rgb(VSTableStructureDefaults.subtotalBackground(VizContext.ofGate())));
    }
 
+   // the table structure accessors: light is quiet, dark equals the accessors above
+   @Test
+   void tableStructureLightValues() {
+      VizContext ctx = VizContext.ofGate();
+      assertEquals(0xECE9E3, rgb(VSTableStructureDefaults.tableGridline(ctx)));
+      assertEquals(0xE0DDD5, rgb(VSTableStructureDefaults.tableRowHeaderRule(ctx)));
+      assertEquals(0xBDB9AE, rgb(VSTableStructureDefaults.tableHeaderSeparator(ctx)));
+      assertFalse(VSTableStructureDefaults.tableHasVerticalRules(ctx));
+      assertEquals(0, VSTableStructureDefaults.tableHeaderBackground(ctx).getAlpha());
+      assertEquals(0, VSTableStructureDefaults.tableSubtotalBackground(ctx).getAlpha());
+      assertEquals(0, VSTableStructureDefaults.tableZebraBackground(ctx).getAlpha());
+      Color total = VSTableStructureDefaults.tableTotalBackground(ctx);
+      assertEquals(0x887C64, rgb(total));
+      assertEquals(18, total.getAlpha(), "the one pale tint, 7%");
+   }
+
+   @Test
+   void tableStructureDarkIsUnchanged() {
+      SreeEnv.setProperty("viewsheet.modernVisualization", "true");
+      SreeEnv.setProperty("viewsheet.darkMode", "true");
+      VizContext ctx = VizContext.ofGate();
+      assertEquals(VSTableStructureDefaults.gridlineColor(ctx),
+                   VSTableStructureDefaults.tableGridline(ctx));
+      assertEquals(VSTableStructureDefaults.headerSeparator(ctx),
+                   VSTableStructureDefaults.tableHeaderSeparator(ctx));
+      assertEquals(VSTableStructureDefaults.headerSeparator(ctx),
+                   VSTableStructureDefaults.tableRowHeaderRule(ctx));
+      assertEquals(VSTableStructureDefaults.headerBackground(ctx),
+                   VSTableStructureDefaults.tableHeaderBackground(ctx));
+      assertEquals(VSTableStructureDefaults.totalBackground(ctx),
+                   VSTableStructureDefaults.tableTotalBackground(ctx));
+      assertEquals(VSTableStructureDefaults.subtotalBackground(ctx),
+                   VSTableStructureDefaults.tableSubtotalBackground(ctx));
+      assertEquals(VSTableStructureDefaults.zebraBackground(ctx),
+                   VSTableStructureDefaults.tableZebraBackground(ctx));
+      assertTrue(VSTableStructureDefaults.tableHasVerticalRules(ctx));
+   }
+
    @Test
    void gridlineColorDark() {
       SreeEnv.setProperty("viewsheet.modernVisualization", "true");

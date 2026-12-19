@@ -17,6 +17,7 @@
  */
 package inetsoft.report.composition.execution;
 
+import inetsoft.report.StyleConstants;
 import inetsoft.report.style.XTableStyle;
 import inetsoft.sree.SreeEnv;
 import inetsoft.test.BaseTestConfiguration;
@@ -112,13 +113,92 @@ class DataVSAQueryDarkStructureTest {
    }
 
    @Test
+   void lightModernDrawsNoVerticalRulesButTheRowHeaderOne() {
+      SreeEnv.setProperty("viewsheet.modernVisualization", "true");
+      XTableStyle style = styleWithZebra();
+      DataVSAQuery.applyModernTableStructure(style, VizContext.ofGate(),
+                                             XTableUtil.getDefaultTableLens());
+
+      for(String key : new String[] { "body.col-border", "header-row.col-border",
+                                      "trailer-row.col-border", "left-border.border",
+                                      "right-border.border", "trailer-col.border" })
+      {
+         assertEquals(StyleConstants.NO_BORDER, style.get(key), key);
+      }
+
+      assertNull(style.get("header-col.border"), "the row-header rule keeps its default line");
+   }
+
+   @Test
+   void darkModernKeepsItsVerticalRules() {
+      SreeEnv.setProperty("viewsheet.modernVisualization", "true");
+      SreeEnv.setProperty("viewsheet.darkMode", "true");
+      XTableStyle style = styleWithZebra();
+      DataVSAQuery.applyModernTableStructure(style, VizContext.ofGate(),
+                                             XTableUtil.getDefaultTableLens());
+
+      for(String key : new String[] { "body.col-border", "header-row.col-border",
+                                      "trailer-row.col-border", "left-border.border",
+                                      "right-border.border", "trailer-col.border" })
+      {
+         assertNull(style.get(key), key + " is not written in dark");
+      }
+   }
+
+   @Test
+   void lightModernRemovesTheBandFillsAndTintsOnlyTheGrandTotal() {
+      SreeEnv.setProperty("viewsheet.modernVisualization", "true");
+      XTableStyle style = styleWithZebra();
+      VizContext ctx = VizContext.ofGate();
+      DataVSAQuery.applyModernTableStructure(style, ctx, XTableUtil.getDefaultTableLens());
+
+      for(String key : new String[] { "header-row.background", "header-col.background" }) {
+         assertEquals(0, ((Color) style.get(key)).getAlpha(), key + " is not filled");
+      }
+
+      for(String key : new String[] { "trailer-row.background", "trailer-col.background" }) {
+         Color total = (Color) style.get(key);
+         assertTrue(total.getAlpha() > 0 && total.getAlpha() < 40, key + " is the one pale tint");
+      }
+   }
+
+   @Test
+   void lightModernTotalsTakeTheHeaderFontWhenTheStyleHasOne() {
+      SreeEnv.setProperty("viewsheet.modernVisualization", "true");
+      XTableStyle style = styleWithZebra();
+      java.awt.Font bold = new java.awt.Font("Dialog", java.awt.Font.BOLD, 11);
+      style.put("header-row.font", bold);
+      DataVSAQuery.applyModernTableStructure(style, VizContext.ofGate(),
+                                             XTableUtil.getDefaultTableLens());
+
+      assertEquals(bold, style.get("trailer-row.font"));
+      assertEquals(bold, style.get("trailer-col.font"));
+   }
+
+   @Test
+   void darkModernTotalsKeepTheirFont() {
+      SreeEnv.setProperty("viewsheet.modernVisualization", "true");
+      SreeEnv.setProperty("viewsheet.darkMode", "true");
+      XTableStyle style = styleWithZebra();
+      java.awt.Font bold = new java.awt.Font("Dialog", java.awt.Font.BOLD, 11);
+      style.put("header-row.font", bold);
+      DataVSAQuery.applyModernTableStructure(style, VizContext.ofGate(),
+                                             XTableUtil.getDefaultTableLens());
+
+      assertNull(style.get("trailer-row.font"), "dark totals keep the shipped font");
+      assertNull(style.get("trailer-col.font"), "dark totals keep the shipped font");
+   }
+
+   @Test
    void lightModernRecoloursTheZebraSpec() {
       SreeEnv.setProperty("viewsheet.modernVisualization", "true");
       XTableStyle style = styleWithZebra();
       DataVSAQuery.applyModernTableStructure(style, VizContext.ofGate(),
                                              XTableUtil.getDefaultTableLens());
-      assertEquals(VSTableStructureDefaults.zebraBackground(VizContext.ofGate()),
-                   regularSpecBackground(style), "light-modern applies the translucent stripe");
+      Color stripe = regularSpecBackground(style);
+      assertEquals(VSTableStructureDefaults.tableZebraBackground(VizContext.ofGate()), stripe);
+      assertEquals(0, stripe.getAlpha(),
+                   "light-modern turns the stripe off, and covers the shipped #F5F5F5");
    }
 
    private int groupTotalSpecCount(XTableStyle style) {
@@ -173,13 +253,17 @@ class DataVSAQueryDarkStructureTest {
          XTableStyle style = styleWithZebra();
          VizContext ctx = VizContext.ofGate();
          DataVSAQuery.applyModernTableStructure(style, ctx, XTableUtil.getDefaultTableLens());
-         Color separator = VSTableStructureDefaults.headerSeparator(ctx);
+         Color separator = VSTableStructureDefaults.tableHeaderSeparator(ctx);
+         Color rowHeaderRule = VSTableStructureDefaults.tableRowHeaderRule(ctx);
 
-         for(String key : new String[] { "header-row.bcolor", "header-col.bcolor",
-                                         "trailer-row.bcolor", "trailer-col.bcolor" })
+         for(String key : new String[] { "header-row.bcolor", "trailer-row.bcolor",
+                                         "trailer-col.bcolor" })
          {
             assertEquals(separator, style.get(key), key + (dark ? " dark" : " light"));
          }
+
+         // the rule between a crosstab's row labels and its data is the quiet one in light
+         assertEquals(rowHeaderRule, style.get("header-col.bcolor"), dark ? "dark" : "light");
       }
    }
 }
