@@ -42,6 +42,9 @@ const WIZARD_AGG_CHECKTRAP = "../api/vswizard/binding/aggregate/checktrap";
 export class VSWizardBindingTreeService extends BindingTreeService implements OnDestroy {
    refreshSubject = new Subject<any>();
    recommenderSubject = new Subject<boolean>();
+   // Bug #84429, emitted (with the selected node count) as soon as the selection changes,
+   // before the recommender request is debounced and sent
+   recommendRequestedSubject = new Subject<number>();
    private _selectedNodes: TreeNodeModel[];
    // The treeInfo.tempBinding should always is temp chart binding. Don't change it to other assembly.
    treeInfo: VSWizardTreeInfoModel;
@@ -79,6 +82,11 @@ export class VSWizardBindingTreeService extends BindingTreeService implements On
       if(!!this.refreshSubject) {
          this.refreshSubject.unsubscribe();
          this.refreshSubject = null;
+      }
+
+      if(!!this.recommendRequestedSubject) {
+         this.recommendRequestedSubject.unsubscribe();
+         this.recommendRequestedSubject = null;
       }
 
       if(!!this.recommenderSubject) {
