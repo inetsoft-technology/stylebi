@@ -665,6 +665,14 @@ export class SelectionListCell implements OnInit, OnChanges, OnDestroy {
          !!this.vsSelectionComponent.controller.isNodeOpen(this.selectionValue);
    }
 
+   // an excluded value that is not selected (a selected one keeps its selected look); the modern
+   // look dims its label, see selection-list-cell.component.scss
+   get isExcluded(): boolean {
+      return !this.selectionValue.others && !this.selectionValue.more &&
+         (this.selectionValue.state & SelectionValue.DISPLAY_STATES) ===
+            SelectionValue.STATE_EXCLUDED;
+   }
+
    get ariaSelected(): boolean {
       let state: number = this.selectionValue.state & SelectionValue.DISPLAY_STATES;
 

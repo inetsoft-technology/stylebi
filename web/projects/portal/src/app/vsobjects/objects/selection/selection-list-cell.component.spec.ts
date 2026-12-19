@@ -312,6 +312,33 @@ describe("Selection List Cell Test", () => {
          expect(root().style.backgroundColor).not.toBe("");
       });
 
+      // #84650: the modern stylesheet dims the label of a cell carrying this class
+      it("should mark only a plain excluded cell as excluded, and keep its icon and label elements", () => {
+         withState(SelectionValue.STATE_EXCLUDED);
+         expect(root().classList).toContain("cell-excluded");
+         expect(root().querySelector(".selection-list-icon-layout")).not.toBeNull();
+         expect(root().querySelector(".selection-list-cell-label")).not.toBeNull();
+
+         withState(SelectionValue.STATE_SELECTED | SelectionValue.STATE_EXCLUDED);
+         expect(root().classList).not.toContain("cell-excluded");
+
+         withState(SelectionValue.STATE_INCLUDED);
+         expect(root().classList).not.toContain("cell-excluded");
+
+         withState(SelectionValue.STATE_SELECTED);
+         expect(root().classList).not.toContain("cell-excluded");
+
+         withState(0);
+         expect(root().classList).not.toContain("cell-excluded");
+      });
+
+      it("should keep the excluded class together with the live class so the hover overlay still applies", () => {
+         withState(SelectionValue.STATE_EXCLUDED);
+
+         expect(root().classList).toContain("cell-live");
+         expect(root().classList).not.toContain("cell-selected");
+      });
+
       it("should not touch the cell height", () => {
          vsSelectionComponent.cellHeight = 18;
          withState(SelectionValue.STATE_SELECTED);

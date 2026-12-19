@@ -58,15 +58,25 @@
   --inet-viz-selected-bg-modern: #DDF1F5;
   --inet-viz-selected-text-modern: #123C44;
   --inet-viz-selected-border-modern: #BFDDE5;
+  // How much of an excluded selection row's label stays visible (the state icon stays full). The text
+  // keeps its own colour, so a format colour still decides the hue; 4.5:1 or more against the card
+  // and the hover fill for the default text colours.
+  --inet-viz-excluded-label-opacity-modern: 0.7;
   --inet-viz-assembly-outline-modern: #2F7F93;
   --inet-viz-sorted-color-modern: #8C5510;
 
   // customer-overridable dark state colors, mirroring the -modern seam; consumed only inside
   // .viz-dark below, so gate-off / light-modern are inert.
   --inet-viz-hover-bg-dark: #26313A;
+  // The selection list/tree row hover (cells and the Others... row). Its own step, not a raise of the
+  // shared hover token above: that one also colours the mini-toolbar, the dropdown-list header and
+  // the dark shell's button and tertiary fills, whose look this leaves alone. 1.32:1 against the
+  // dark card (#252428); the selected fill stays the stronger cue by its teal hue and 2px bar.
+  --inet-viz-cell-hover-bg-dark: #2E3A43;
   --inet-viz-hover-text-dark: #E6E0E9;
   --inet-viz-selected-bg-dark: #0E3B44;
   --inet-viz-selected-text-dark: #A8EEF5;
+  --inet-viz-excluded-label-opacity-dark: 0.75;
   // the ink at the same 28% --inet-focus-ring-color uses, for canvas-painted selection. alpha is
   // pre-applied rather than mixed from the ink above: ctx.fillStyle rejects the oklab()/color()
   // form getComputedStyle returns for a color-mix(), and drops it without error.
