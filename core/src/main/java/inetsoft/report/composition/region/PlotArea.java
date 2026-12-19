@@ -97,10 +97,25 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
             IndexedSet<String> palette, ChartInfo chartInfo, boolean lightWeight,
             String chartName, boolean allowLazyTooltip, boolean tooltipOnly)
    {
+      this(vgraph, evgraph, egraph, layoutbounds, trans, palette, chartInfo, lightWeight,
+           chartName, allowLazyTooltip, tooltipOnly, false);
+   }
+
+   /**
+    * @param textCue true to give the text area of a linked label the colour and the baseline
+    *                of its text, for the hover cue the client draws under it (the modern look).
+    *                Not given when the tooltips are lazy ({@link #isLazyTooltips()}).
+    */
+   PlotArea(VGraph vgraph, VGraph evgraph, EGraph egraph,
+            Rectangle2D layoutbounds, AffineTransform trans,
+            IndexedSet<String> palette, ChartInfo chartInfo, boolean lightWeight,
+            String chartName, boolean allowLazyTooltip, boolean tooltipOnly, boolean textCue)
+   {
       super(evgraph, trans, palette);
 
       this.allowLazyTooltip = allowLazyTooltip;
       this.tooltipOnly = tooltipOnly;
+      this.textCue = textCue;
 
       setLightWeight(lightWeight);
       this.egraph = egraph;
@@ -3958,6 +3973,28 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
    }
 
    /**
+    * Give the text area of a linked label the colour and the baseline of its text, for the
+    * client's hover cue. Not given for a chart without the cue, in lazy-tooltip mode, a label
+    * without a link, a label of two parts (text binding and value: each part is a clone of the
+    * whole label, and neither has its own baseline) and a label without a straight baseline.
+    * @param text the visual text of the area.
+    * @param whole the visual text the area was split from.
+    */
+   private void setTextAreaCue(TextArea area, VOText text, VOText whole) {
+      if(!textCue || lazyTips || (area.getHyperlink() == null && area.getDrillHyperlinks() == null)
+         || whole.getSubTexts().length > 1)
+      {
+         return;
+      }
+
+      double[] baseline = text.getTextBaseline();
+
+      if(baseline != null) {
+         area.setCue(text.getColor(), baseline);
+      }
+   }
+
+   /**
     * Change the VOTexts to text areas.
     */
    private void addTextArea(List<DefaultArea> visuals, VOText[] texts, ElementVO elemVO,
@@ -3980,6 +4017,7 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
          for(VOText text : texts[i].getSubTexts()) {
             TextArea area = new TextArea(text, trans, palette);
             setTextAreaInfo(area, elemVO, text, i, subgraph, vos, textValueMap, tipKey, tipSub++);
+            setTextAreaCue(area, text, texts[i]);
             visuals.add(area);
 
             GraphElement elem = text.getGraphElement();
@@ -4796,6 +4834,7 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
    private final SplitContainer container;
    private final boolean allowLazyTooltip;
    private final boolean tooltipOnly;
+   private final boolean textCue;
    // true if the tooltips are not created with the areas
    private boolean lazyTips = false;
    // the tip key of the first visual object of the list being processed

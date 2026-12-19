@@ -33,7 +33,7 @@ import inetsoft.graph.internal.GTool;
 import inetsoft.util.graphics.SVGSupport;
 
 import java.awt.*;
-import java.awt.geom.Rectangle2D;
+import java.awt.geom.*;
 import java.util.Map;
 
 /**
@@ -236,6 +236,131 @@ public class VOText extends VLabel implements PlotObject {
       if(clipBounds != null) {
          g2.clip(clipBounds);
       }
+   }
+
+   /**
+    * Get the baseline of the text this label paints, the line the client draws a hover
+    * underline along. The line follows the painted text: where the paint is clipped by
+    * {@link #getClipBounds()}, only the visible part of the line is returned.
+    * Call after the bounds of the label are set.
+    * @return {startX, startY, endX, endY, lineHeight} in graph coordinates (y up), or null if the
+    * baseline of the painted text is not known: the label is drawn in a way it has no straight
+    * baseline for (see {@link VLabel#getBaseline(VLabel)}), or nothing of it is painted.
+    * @hidden
+    */
+   public double[] getTextBaseline() {
+      double[] box = getBaseline(this);
+
+      if(box == null) {
+         return null;
+      }
+
+      box = clipBaseline(box, clipBounds);
+      return box == null ? null : new double[] { box[0], box[1], box[2], box[3], box[4] };
+   }
+
+   /**
+    * Cut the baseline of a label to the part of it painted inside a clip rectangle.
+    * @param box {startX, startY, endX, endY, lineHeight, descent, ...} of the unclipped label.
+    * @param clip the clip rectangle, or null for none.
+    * @return the box with the ends moved to the clip, or null if no text is painted inside.
+    */
+   static double[] clipBaseline(double[] box, Rectangle2D clip) {
+      if(clip == null) {
+         return box;
+      }
+
+      double dx = box[2] - box[0];
+      double dy = box[3] - box[1];
+      double length = Math.hypot(dx, dy);
+
+      if(length <= 0) {
+         return null;
+      }
+
+      // the unit vectors along the baseline and up from it
+      double ux = dx / length;
+      double uy = dy / length;
+      double nx = -uy;
+      double ny = ux;
+      // the line box the glyphs lie in
+      double below = box[5];
+      double above = box[4] - box[5];
+      Path2D.Double path = new Path2D.Double();
+      path.moveTo(box[0] - nx * below, box[1] - ny * below);
+      path.lineTo(box[2] - nx * below, box[3] - ny * below);
+      path.lineTo(box[2] + nx * above, box[3] + ny * above);
+      path.lineTo(box[0] + nx * above, box[1] + ny * above);
+      path.closePath();
+
+      Area area = new Area(path);
+      area.intersect(new Area(clip));
+
+      if(area.isEmpty()) {
+         return null;
+      }
+
+      // the part of the baseline inside the clip (Liang-Barsky); if the clip only reaches the
+      // upper part of the text, the extent of the visible part of the line box along the baseline
+      double lo = 0;
+      double hi = length;
+      double[] p = { -dx, dx, -dy, dy };
+      double[] q = { box[0] - clip.getMinX(), clip.getMaxX() - box[0],
+                     box[1] - clip.getMinY(), clip.getMaxY() - box[1] };
+      double t0 = 0;
+      double t1 = 1;
+      boolean hit = true;
+
+      for(int i = 0; i < 4 && hit; i++) {
+         if(p[i] == 0) {
+            hit = q[i] >= 0;
+         }
+         else {
+            double t = q[i] / p[i];
+
+            if(p[i] < 0) {
+               t0 = Math.max(t0, t);
+            }
+            else {
+               t1 = Math.min(t1, t);
+            }
+
+            hit = t0 <= t1;
+         }
+      }
+
+      if(hit) {
+         lo = t0 * length;
+         hi = t1 * length;
+      }
+      else {
+         lo = length;
+         hi = 0;
+         double[] pt = new double[6];
+
+         for(PathIterator it = area.getPathIterator(null, 0.01); !it.isDone(); it.next()) {
+            if(it.currentSegment(pt) != PathIterator.SEG_CLOSE) {
+               double t = (pt[0] - box[0]) * ux + (pt[1] - box[1]) * uy;
+               lo = Math.min(lo, t);
+               hi = Math.max(hi, t);
+            }
+         }
+      }
+
+      lo = Math.max(0, lo);
+      hi = Math.min(length, hi);
+
+      // less than a pixel of the text is visible
+      if(hi - lo < 1) {
+         return null;
+      }
+
+      double[] result = box.clone();
+      result[0] = box[0] + ux * lo;
+      result[1] = box[1] + uy * lo;
+      result[2] = box[0] + ux * hi;
+      result[3] = box[1] + uy * hi;
+      return result;
    }
 
    /**

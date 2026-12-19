@@ -43,6 +43,8 @@ import { SelectionBoxEvent, SelectionBoxDirective } from "../../widget/directive
 import { DebounceService } from "../../widget/services/debounce.service";
 import { ModelService } from "../../widget/services/model.service";
 import { ScaleService } from "../../widget/services/scale/scale-service";
+import { CanvasOverlay, CanvasOverlays } from "../model/chart-canvas-overlay";
+import { ChartModel } from "../model/chart-model";
 import { ChartRegion } from "../model/chart-region";
 import { ChartSelection } from "../model/chart-selection";
 import { ChartTile } from "../model/chart-tile";
@@ -108,6 +110,9 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
                                         plotScaleInfo.scale, 1, undefined, undefined, vizModern);
                }
             }
+
+            // the clear above wipes the hover underline of a linked label: it goes back on top
+            CanvasOverlays.drawn(context.canvas);
          }
       }
    }
@@ -144,6 +149,16 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
    private scrollRedrawFrame: number = null;
 
    private readonly debounceKey: string = "chart_dataTipEvent";
+
+   // the linked data label under the pointer, which has the hover underline (Bug #83492)
+   private hoverRegion: ChartRegion = null;
+   private touchOnly: boolean = null;
+   // keeps the hover underline on top of the object canvas while the chart code clears and draws
+   // the selection on it from several places
+   private readonly cueOverlay: CanvasOverlay = {
+      paint: () => this.drawLinkCue(),
+      suppresses: () => false
+   };
 
    // Cross-tile area/line hover: the hovered tile reports the active series color; we mirror the
    // dim onto every tile so the hovered series stays highlighted across a split chart's SVGs.
@@ -193,8 +208,111 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
       super(chartService, scaleService);
    }
 
+   @Input() set model(model: ChartModel) {
+      this._model = model;
+      this.updateRegionTree();
+      // a new model replaces the labels under the pointer
+      this.clearHover();
+   }
+
+   get model(): ChartModel {
+      return this._model;
+   }
+
    get inlineSvg(): boolean {
       return !!this.model?.inlineSvg;
+   }
+
+   /**
+    * Whether a linked data label shows a hover underline: the modern look in the viewer (not the
+    * Composer, not its preview), with the hyperlink indicator on, and no mode that draws over or
+    * moves the labels: an inline SVG plot (its tiles lie above the object canvas), snap-to-point
+    * tooltips, a data tip and pan mode. The classic look keeps its underline in the tile.
+    */
+   private get linkCueEnabled(): boolean {
+      const model: any = this.model;
+      return !!model?.vizModern && this.viewerMode && !this.previewMode &&
+         model.hyperlinkIndicator !== false && !this.inlineSvg && !model.snapTooltip &&
+         !this.dataTip && !this.panMode;
+   }
+
+   /**
+    * Whether the device has no hover: data labels take no cue then. A browser without matchMedia
+    * is taken to have hover.
+    */
+   private isTouchOnly(): boolean {
+      // evaluated once per redraw (drawOverlay); the mouse moves between redraws reuse it
+      if(this.touchOnly == null) {
+         try {
+            this.touchOnly = typeof window.matchMedia === "function" &&
+               !!window.matchMedia("(hover: none)")?.matches;
+         }
+         catch(e) {
+            this.touchOnly = false;
+         }
+      }
+
+      return this.touchOnly;
+   }
+
+   protected drawOverlay(): void {
+      this.touchOnly = null;
+      this.drawLinkCue();
+   }
+
+   /** Draw only the hover underline, on top of whatever is on the canvas. */
+   private drawLinkCue(): void {
+      const context = this.getContext();
+
+      if(!context) {
+         return;
+      }
+
+      CanvasOverlays.painted(context.canvas);
+      const region = this.hoverRegion;
+
+      // without the colour the server rendered the label in (an old model) there is no cue
+      if(region && region.labelColor && this.linkCueEnabled && !this.isTouchOnly()) {
+         ChartTool.drawLinkUnderline(context, region, region.labelColor, this.canvasX,
+                                     this.canvasY, this.viewsheetScale);
+      }
+   }
+
+   /**
+    * Set the label that has the hover underline: the linked label under the pointer that the tile
+    * draws. Redraws only when it changes.
+    */
+   private updateHover(regions: ChartRegion[]): void {
+      let next: ChartRegion = null;
+
+      if(this.linkCueEnabled && !this.isTouchOnly()) {
+         const region = regions.find(r => !!r && !!r.hyperlinks && r.hyperlinks.length > 0 &&
+                                    ChartTool.areaType(this.model, r) == "text");
+
+         if(region && ChartTool.hasLinkTextBox(region) && !!region.labelColor) {
+            next = region;
+         }
+      }
+
+      this.setHover(next);
+   }
+
+   private setHover(next: ChartRegion): void {
+      if(next !== this.hoverRegion) {
+         this.hoverRegion = next;
+         const canvas = this.getContext()?.canvas;
+         // a canvas keeps an overlay only while there is a cue to keep
+         CanvasOverlays.set(canvas, next ? this.cueOverlay : null);
+         this.redrawCanvas();
+      }
+   }
+
+   /** Take the hover underline off, without a redraw: the caller clears or redraws the canvas. */
+   private clearHover(): void {
+      if(this.hoverRegion) {
+         this.hoverRegion = null;
+         CanvasOverlays.set(this.getContext()?.canvas, null);
+      }
    }
 
    ngOnChanges(changes: SimpleChanges) {
@@ -806,6 +924,9 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
             this.emitTooltip(regions, snapPrimary);
          }
 
+         // the underline of a linked data label under the pointer
+         this.updateHover(regions);
+
          if(this.viewerMode || this.previewMode) {
             let hasLinkPoint = false;
             this.linkClick = false;
@@ -933,6 +1054,8 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
 
    onDown(event: MouseEvent | TouchEvent) {
       if(this.panMode && (event.which == 0 || event.which == 1)) {
+         // the labels move under the pointer
+         this.setHover(null);
          event.preventDefault();
          event.stopImmediatePropagation();
          this.panning = new Point(GuiTool.clientX(event), GuiTool.clientY(event));
@@ -1090,6 +1213,7 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
     * When the mouse leaves a chart object reset the tooltip
     */
    onLeave(event: MouseEvent): void {
+      this.setHover(null);
       this.debounceService.cancel(this.debounceKey);
       this.showTooltip.emit(null);
 
@@ -1227,6 +1351,8 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
          this.snapXTicksFor = null;
       }
 
+      // the labels under the pointer belong to the old chart object (a scroll comes through here)
+      this.clearHover();
       const context = this.getContext();
 
       if(context) {
@@ -1242,6 +1368,15 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
                                   undefined, undefined, undefined, undefined,
                                   (<any> this.model)?.vizModern);
          }
+
+         CanvasOverlays.drawn(context.canvas);
+      }
+   }
+
+   protected scaleChanged(): void {
+      // the underline is drawn at the scale of the moment, the next move draws it again
+      if(this.hoverRegion) {
+         this.setHover(null);
       }
    }
 

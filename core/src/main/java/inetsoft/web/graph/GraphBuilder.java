@@ -1576,11 +1576,24 @@ public class GraphBuilder {
       // the axis label's drawn flag and text baseline, for the client's hover cue (linked only)
       Boolean drawn = null;
       double[] textBox = null;
+      String labelColor = null;
 
       if(childArea instanceof DimensionLabelArea && !hyperlinks.isEmpty()) {
          DimensionLabelArea larea = (DimensionLabelArea) childArea;
          drawn = larea.getDrawn();
          textBox = larea.getTextBox();
+      }
+      // a data label's text box, with the colour of its text (the cue is set only on a linked
+      // label of a modern chart)
+      else if(childArea instanceof TextArea && !hyperlinks.isEmpty()) {
+         TextArea tarea = (TextArea) childArea;
+         Color color = tarea.getLabelColor();
+         textBox = color == null ? null : tarea.getTextBox();
+
+         if(textBox != null) {
+            drawn = tarea.getDrawn();
+            labelColor = "#" + Tool.colorToHTMLString(color);
+         }
       }
 
       Boolean valueText = (Boolean) ((childArea instanceof TextArea)
@@ -1622,6 +1635,7 @@ public class GraphBuilder {
          .innerEdgeOffset(innerEdgeOffset)
          .drawn(drawn)
          .textBox(textBox)
+         .labelColor(labelColor)
          .build();
    }
 

@@ -46,12 +46,22 @@ export interface ChartRegion {
    stackDimension?: number;
    outerEdgeOffset?: number;
    innerEdgeOffset?: number;
-   /** Axis label: whether the axis tile draws the label. False for a label the tile omits. */
+   /**
+    * Axis label or linked data-label text: whether the tile draws the label. False for an axis
+    * label the tile omits.
+    */
    drawn?: boolean;
    /**
-    * Axis label: the baseline of the rendered text (not the wider hit region), in the region
-    * coordinates, as [startX, startY, endX, endY, angle, textHeight]. The angle is the text
-    * direction in degrees (y down, clockwise positive); the height is the font's line height.
+    * Axis label or linked data-label text: the baseline of the rendered text (not the wider hit
+    * region), in the region coordinates, as [startX, startY, endX, endY, angle, textHeight]. The
+    * angle is the text direction in degrees (y down, clockwise positive); the height is the
+    * font's line height. An axis label has four more values for its focus ring; a data-label text
+    * has these six only.
     */
    textBox?: number[];
+   /**
+    * Data-label text with a textBox: the colour (#rrggbb) the tile paints the label in, which
+    * the hover underline takes.
+    */
+   labelColor?: string;
 }
