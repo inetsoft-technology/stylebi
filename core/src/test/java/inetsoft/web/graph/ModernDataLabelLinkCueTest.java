@@ -173,13 +173,15 @@ class ModernDataLabelLinkCueTest {
 
       for(int i = 0; i < plot.texts.size(); i++) {
          ChartRegion region = plot.region(i);
-         double[] box = region.textBox();
          double[][] hit = region.pts()[0][0];
-         double left = box[0] - hit[0][0];
-         double right = hit[0][0] + hit[1][0] - box[2];
+         // measured from the painted text (its ink), as the verifier measures it; the ink
+         // differs from the advance box by the glyph side bearings (TOLERANCE, as in C1d)
+         Ink ink = ink(plot, plot.texts.get(i));
+         double left = ink.minX - hit[0][0];
+         double right = hit[0][0] + hit[1][0] - ink.maxX;
 
-         assertEquals(3.5, left, 0.05, "left margin of label " + i);
-         assertEquals(3.5, right, 0.05, "right margin of label " + i);
+         assertEquals(3.5, left, TOLERANCE, "left margin of label " + i);
+         assertEquals(3.5, right, TOLERANCE, "right margin of label " + i);
       }
    }
 

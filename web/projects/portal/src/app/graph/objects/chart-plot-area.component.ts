@@ -294,12 +294,16 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
     * Set the label that has the hover underline: the linked label under the pointer that the tile
     * draws. Redraws only when it changes.
     */
-   private updateHover(regions: ChartRegion[]): void {
+   private updateHover(regions: ChartRegion[], x: number, y: number): void {
       let next: ChartRegion = null;
 
       if(this.linkCueEnabled && !this.isTouchOnly()) {
+         // the region lookup widens a miss by up to 4 px (ChartTool.getTreeRegions, which also
+         // serves the cursor and the tooltip); the cue shows only inside the region itself, the
+         // label text plus 3.5 px on each side
          const region = regions.find(r => !!r && !!r.hyperlinks && r.hyperlinks.length > 0 &&
-                                    ChartTool.areaType(this.model, r) == "text");
+                                    ChartTool.areaType(this.model, r) == "text" &&
+                                    ChartPlotArea.inRectRegion(r, x, y));
 
          if(region && ChartTool.hasLinkTextBox(region) && !!region.labelColor) {
             next = region;
@@ -307,6 +311,19 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
       }
 
       this.setHover(next);
+   }
+
+   /** Whether a point lies in a rectangle region; any other region shape takes the point. */
+   private static inRectRegion(region: ChartRegion, x: number, y: number): boolean {
+      const rect: number[][] = region.segTypes?.length == 1 && region.segTypes[0].length == 1 &&
+         region.segTypes[0][0] == 8 ? region.pts?.[0]?.[0] : null;
+
+      if(!rect || rect.length < 2 || !isFinite(x) || !isFinite(y)) {
+         return true;
+      }
+
+      return x >= rect[0][0] && x <= rect[0][0] + rect[1][0] &&
+         y >= rect[0][1] && y <= rect[0][1] + rect[1][1];
    }
 
    private setHover(next: ChartRegion): void {
@@ -937,7 +954,7 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
          }
 
          // the underline of a linked data label under the pointer
-         this.updateHover(regions);
+         this.updateHover(regions, eventX, eventY);
 
          if(this.viewerMode || this.previewMode) {
             let hasLinkPoint = false;

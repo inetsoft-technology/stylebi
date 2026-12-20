@@ -201,9 +201,16 @@ function setup(modelOver: any = {}, props: Props = {}, regions: ChartRegion[] = 
    return { comp, comps, ctx, drawRegions, hit: (r: ChartRegion[]) => state.regions = r };
 }
 
-function move(s: Setup, regions: ChartRegion[]): void {
+/** The middle of a region's rectangle (the pointer is on the label), else a point. */
+function middle(regions: ChartRegion[]): number[] {
+   const r: any = (regions.find(x => x.metaIdx == 0) || regions[0])?.pts?.[0]?.[0];
+   return r ? [r[0][0] + r[1][0] / 2, r[0][1] + r[1][1] / 2] : [10, 10];
+}
+
+function move(s: Setup, regions: ChartRegion[], dx = 0): void {
    s.hit(regions);
-   s.comp.onMove({ button: 0, offsetX: 10, offsetY: 10 } as any);
+   const [x, y] = middle(regions);
+   s.comp.onMove({ button: 0, offsetX: x + dx - (s.comp.scrollLeft || 0), offsetY: y - (s.comp.scrollTop || 0) } as any);
 }
 
 /** Let the microtask of CanvasOverlays.drawn run. */
@@ -241,6 +248,20 @@ describe("ChartPlotArea link cue - hover underline of a linked data label", () =
       expect(Math.abs((x + w) - tx1)).toBeLessThanOrEqual(2);
       expect(w).toBeLessThan(40);
       expect(rects[0].style).toBe(COLOR);
+   });
+
+   it("[D-target] the line shows only inside the label's own region, not in the band the region lookup adds around a miss", () => {
+      const s = setup();
+      // the label's region is x 0..40: 3 px inside the edge, then 2 px outside (a lookup hit by
+      // the 2 px margin of error, as the real region tree returns it)
+      move(s, [LABELS[0]], -17);
+      expect(s.ctx.of("fillRect")).toHaveLength(1);
+
+      move(s, [LABELS[0]], -22);
+      expect(s.ctx.of("fillRect")).toHaveLength(0);
+
+      move(s, [LABELS[0]], 22);
+      expect(s.ctx.of("fillRect")).toHaveLength(0);
    });
 
    it("[C4f] moving to another linked label moves the line", () => {
@@ -574,7 +595,9 @@ describe("ChartPlotArea link cue - gates", () => {
    // client position
    function tileMove(s: Setup, regions: ChartRegion[]): void {
       s.hit(regions);
-      s.comp.onMove({ button: 0, clientX: 130, clientY: 120 } as any);
+      // the canvas is at (100, 50) in the viewport
+      const [x, y] = middle(regions);
+      s.comp.onMove({ button: 0, clientX: 100 + x, clientY: 50 + y } as any);
    }
 
    it("[C0b, C4a, G-client] draws the line on an inline SVG bar or pie plot (inlineSvg true, tiles under the canvas)", () => {
