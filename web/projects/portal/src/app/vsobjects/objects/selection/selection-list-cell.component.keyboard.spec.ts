@@ -99,3 +99,44 @@ describe("SelectionListCell keyboard access", () => {
       expect(changed).toHaveBeenCalledWith({ toggle: false, toggleAll: false });
    });
 });
+
+describe("SelectionListCell in the modern dropdown (#84653)", () => {
+   const selectThis = (comp: any, vsSelection: any) => {
+      vsSelection.getIdentifier.mockReturnValue("id");
+      comp.keyNav = true;
+      comp.selectedCells = new Map([["id", new Map([[CellRegion.LABEL, true]])]]);
+   };
+
+   it("does not take focus from the field when the arrow keys make it the active cell", () => {
+      const { comp, vsSelection } = createComp();
+      vsSelection.ddModern = true;
+      const focus = vi.spyOn(comp.cell.nativeElement, "focus");
+
+      selectThis(comp, vsSelection);
+
+      expect(focus).not.toHaveBeenCalled();
+      expect(comp.labelSelected).toBe(true);
+      expect(comp.ddKeyActive).toBe(true);
+   });
+
+   it("still takes focus outside the modern dropdown", () => {
+      const { comp, vsSelection } = createComp();
+      vsSelection.ddModern = false;
+      const focus = vi.spyOn(comp.cell.nativeElement, "focus");
+
+      selectThis(comp, vsSelection);
+
+      expect(focus).toHaveBeenCalledTimes(1);
+      expect(comp.ddKeyActive).toBe(false);
+   });
+
+   it("is not the active cell when not selected by key navigation", () => {
+      const { comp, vsSelection } = createComp();
+      vsSelection.ddModern = true;
+      selectThis(comp, vsSelection);
+      comp.selectedCells = new Map();
+
+      expect(comp.ddKeyActive).toBe(false);
+   });
+});
+

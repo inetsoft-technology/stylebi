@@ -499,3 +499,112 @@ describe("VSSelection keyboard list: scrolling", () => {
    });
 });
 
+describe("VSSelection modern dropdown keys (#84653)", () => {
+   async function dd(n = 5) {
+      const r = await rig({ n, model: { dropdown: true, maxMode: false, hidden: false } });
+      // the model setter closes a dropdown; open the panel as the operator did with Enter
+      r.comp.model.hidden = false;
+      expect(r.comp.ddOpen).toBe(true);
+      const header = document.createElement("div");
+      document.body.appendChild(header);
+      r.comp.ddHeader = { nativeElement: header } as any;
+      const key = (k: string) => {
+         const event = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true });
+         Object.defineProperty(event, "target", { value: header });
+         r.comp.ddHeaderKeydown(event);
+         return event;
+      };
+      const active = () => r.comp.selectionValues.findIndex(v =>
+         r.comp.selectedCells.has(r.comp.getIdentifier(v)));
+      return { ...r, header, key, active };
+   }
+
+   it("moves the active cell down and up one per key press, however many presses", async () => {
+      const r = await dd();
+
+      for(let i = 0; i < 4; i++) {
+         r.key("ArrowDown");
+         expect(r.active()).toBe(i);
+      }
+
+      r.key("ArrowUp");
+      expect(r.active()).toBe(2);
+   });
+
+   it("stops at the last cell", async () => {
+      const r = await dd(3);
+
+      for(let i = 0; i < 6; i++) {
+         r.key("ArrowDown");
+      }
+
+      expect(r.active()).toBe(2);
+   });
+
+   it("jumps to the last and first cell with End and Home", async () => {
+      const r = await dd();
+
+      expect(r.key("End").defaultPrevented).toBe(true);
+      expect(r.active()).toBe(4);
+      expect(r.comp.ddActiveDescendant).toBe(r.comp.ddOptionId(4));
+      r.key("Home");
+      expect(r.active()).toBe(0);
+      expect(r.comp.ddActiveDescendant).toBe(r.comp.ddOptionId(0));
+   });
+
+   it("leaves Home and End alone while the panel is closed", async () => {
+      const r = await rig({ model: { dropdown: true, maxMode: false, hidden: true } });
+      expect(r.comp.ddOpen).toBe(false);
+      const header = document.createElement("div");
+      r.comp.ddHeader = { nativeElement: header } as any;
+      const event = new KeyboardEvent("keydown", { key: "End", cancelable: true });
+      Object.defineProperty(event, "target", { value: header });
+      r.comp.ddHeaderKeydown(event);
+
+      expect(event.defaultPrevented).toBe(false);
+   });
+
+   it("selects the active cell with Space and closes with Escape", async () => {
+      const r = await dd();
+      r.key("ArrowDown");
+      r.key("ArrowDown");
+      const select = vi.spyOn(r.comp, "updateSelectionState").mockImplementation(() => {});
+
+      r.key(" ");
+      expect(select).toHaveBeenCalledWith(r.comp.selectionValues[1]);
+
+      const close = vi.spyOn(r.comp, "ddClose");
+      r.key("Escape");
+      expect(close).toHaveBeenCalledWith(true);
+      expect(r.comp.ddActiveDescendant).toBeNull();
+   });
+
+   it("follows the active cell when a selection re-sorts it to the top", async () => {
+      const r = await dd();
+      r.key("ArrowDown");
+      r.key("ArrowDown");
+      expect(r.comp.ddActiveDescendant).toBe(r.comp.ddOptionId(1));
+
+      // Space selects v1 and the refreshed list draws it first: v1, v0, v2, v3, v4
+      const [v0, v1, ...rest] = r.comp.selectionValues;
+      r.controller.visibleValues = [v1, v0, ...rest];
+      r.comp.updateSelectionValues();
+
+      expect(r.active()).toBe(0);
+      expect(r.comp.lastCellSelectedIndex).toBe(0);
+      expect(r.comp.ddActiveDescendant).toBe(r.comp.ddOptionId(0));
+
+      // the next Down goes to the neighbour of the cell's new position, v0
+      r.key("ArrowDown");
+      expect(r.active()).toBe(1);
+      expect(r.comp.selectionValues[1].value).toBe("v0");
+      expect(r.comp.ddActiveDescendant).toBe(r.comp.ddOptionId(1));
+   });
+
+   it("has no active descendant until an arrow key moves into the panel", async () => {
+      const r = await dd();
+
+      expect(r.comp.ddActiveDescendant).toBeNull();
+   });
+});
+

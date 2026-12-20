@@ -175,6 +175,13 @@
       outline-offset: -2px;
       box-shadow: inset 0 0 0 var(--inet-focus-ring-width) var(--inet-focus-ring-color);
     }
+
+    // the modern dropdown keeps focus on its field; the active cell wears the same ring (#84653)
+    &.cell-kb-active {
+      outline: 2px solid var(--inet-viz-assembly-outline-modern);
+      outline-offset: -2px;
+      box-shadow: inset 0 0 0 var(--inet-focus-ring-width) var(--inet-focus-ring-color);
+    }
   }
 }
 
@@ -194,6 +201,10 @@
     }
 
     &:focus-visible {
+      outline-color: var(--inet-viz-assembly-outline-dark);
+    }
+
+    &.cell-kb-active {
       outline-color: var(--inet-viz-assembly-outline-dark);
     }
   }

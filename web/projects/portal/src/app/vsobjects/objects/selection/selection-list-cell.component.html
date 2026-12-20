@@ -29,6 +29,7 @@
     [class.cell-selected]="contextProvider.viewer && ariaSelected"
     [class.has-format-bg]="!!cellFormat.background"
     [class.cell-excluded]="isExcluded"
+    [class.cell-kb-active]="ddKeyActive"
     [style.padding-top.px]="cellFormat.vAlign == 'top' ? 2 : 0"
     [attr.tabindex]="tabIndex"
     [attr.aria-label]="selectionValue.label"
