@@ -121,6 +121,12 @@
       }
       <div class="float-start align-middle"
         [class.separator-visible]="model.containerType === 'VSSelectionContainer'"
+        [class.kb-header-stop]="kbHeaderStop"
+        [attr.tabindex]="kbHeaderStop ? 0 : null"
+        [attr.role]="kbHeaderStop ? 'button' : null"
+        [attr.aria-expanded]="kbHeaderStop ? !model.hidden : null"
+        [attr.aria-label]="kbHeaderStop ? (model.title || model.absoluteName) : null"
+        (keydown)="kbHeaderKeydown($event)"
         [style.width.px]="(model.container && listSelectedString ? model.objectFormat.width * model.titleRatio : model.objectFormat.width)"
         [style.max-width.%]="(model.container && listSelectedString ? model.titleRatio * 100 : 100)"
         [style.height.px]="model.titleFormat.height"

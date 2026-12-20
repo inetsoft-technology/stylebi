@@ -277,6 +277,24 @@
   outline-color: var(--inet-viz-assembly-outline-dark);
 }
 
+// keyboard focus on a container child's header row (#84662): inset, the same ring as a cell's
+:host-context(.viz-modern) .kb-header-stop {
+  cursor: pointer;
+
+  &:focus {
+    outline: none;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--inet-viz-assembly-outline-modern);
+    outline-offset: -2px;
+  }
+}
+
+:host-context(.viz-dark) .kb-header-stop:focus-visible {
+  outline-color: var(--inet-viz-assembly-outline-dark);
+}
+
 .mini-menu {
   z-index: 5;
 }

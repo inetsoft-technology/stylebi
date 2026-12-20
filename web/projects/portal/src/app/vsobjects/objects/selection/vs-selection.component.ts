@@ -2666,6 +2666,26 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
       return this.kbRoving && this.model.enabled !== false;
    }
 
+   /**
+    * The header row of a child list in a selection container is a Tab stop of its own in both
+    * states (the cells of an expanded child keep theirs): Enter and Space open or close the child.
+    */
+   get kbHeaderStop(): boolean {
+      return this.kbActive && this.inContainer;
+   }
+
+   kbHeaderKeydown(event: KeyboardEvent): void {
+      if(!this.kbHeaderStop || event.target !== event.currentTarget ||
+         (event.key !== "Enter" && event.key !== " ") ||
+         event.ctrlKey || event.altKey || event.metaKey)
+      {
+         return;
+      }
+
+      event.preventDefault();
+      this.model.hidden ? this.onShow() : this.onHide();
+   }
+
    get kbBodyRole(): string {
       return this.kbRoving ? (this.model.objectType === "VSSelectionTree" ? "tree" : "listbox") : null;
    }
