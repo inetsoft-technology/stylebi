@@ -58,7 +58,7 @@ beforeAll(() => {
 
 afterEach(() => vi.restoreAllMocks());
 
-async function renderList(fields: any = {}, count = 4) {
+async function renderList(fields: any = {}, count = 4, labels?: string[], extra: any = {}) {
    const sendEvent = vi.fn();
    const model = Object.assign(makeMockListModel(), {
       vizModern: true, enabled: true, dropdown: false, objectFormat: {
@@ -73,12 +73,12 @@ async function renderList(fields: any = {}, count = 4) {
       } as any,
    }, fields);
    model.selectionList.selectionValues = Array.from({ length: count }, (_, i) =>
-      makeSelectionValue({ label: "Item " + i, value: "item" + i, state: 8 }));
+      makeSelectionValue({ label: labels?.[i] ?? "Item " + i, value: "item" + i, state: 8 }));
 
-   return renderComponent(model, count, sendEvent);
+   return renderComponent(model, count, sendEvent, extra);
 }
 
-async function renderComponent(model: any, count = 0, sendEvent = vi.fn()) {
+async function renderComponent(model: any, count = 0, sendEvent = vi.fn(), extra: any = {}) {
    const result = await render(VSSelection, {
       providers: [
          provideHttpClient(),
@@ -95,7 +95,7 @@ async function renderComponent(model: any, count = 0, sendEvent = vi.fn()) {
             updateSelections: () => new Subject<any>().asObservable(),
             updateState: vi.fn() } },
       ],
-      inputs: { model, vsInfo: { vsObjects: [] } as any },
+      inputs: { model, vsInfo: { vsObjects: [] } as any, ...extra },
    });
 
    return { ...result, sendEvent, model };
@@ -270,5 +270,101 @@ describe("VSSelection keyboard tree, rendered", () => {
       cells = options(container);
       expect(cells.length).toBe(2);
       expect(document.activeElement).toBe(cells[0]);
+   });
+});
+
+
+describe("VSSelection keyboard extras, rendered (#84679)", () => {
+   const fruit = ["Apple", "banana", "Cherry", "Blueberry", "date", "Elder", "Fig", "Grape"];
+
+   it("moves focus by typing a letter, cycles on repeats and does not select", async () => {
+      const user = userEvent.setup();
+      const { container, sendEvent } = await renderList({}, 8, fruit);
+      const cells = options(container);
+      cells[0].focus();
+
+      await user.keyboard("b");
+      expect(document.activeElement).toBe(cells[1]);
+      await user.keyboard("b");
+      expect(document.activeElement).toBe(cells[3]);
+      await user.keyboard("B");
+      expect(document.activeElement).toBe(cells[1]);
+      expect(sendEvent).not.toHaveBeenCalled();
+   });
+
+   it("keeps Space as activate when nothing was typed just before", async () => {
+      const user = userEvent.setup();
+      const { container, sendEvent } = await renderList({}, 8, fruit);
+      options(container)[2].focus();
+
+      await user.keyboard(" ");
+      expect(sendEvent).toHaveBeenCalled();
+   });
+
+   it("types into the tree rows", async () => {
+      const user = userEvent.setup();
+      const { container } = await renderTree();
+      const cells = options(container);
+      cells[0].focus();
+
+      await user.keyboard("s");
+      expect(document.activeElement).toBe(cells[1]);
+   });
+
+   it("moves a page with PageDown and PageUp", async () => {
+      const user = userEvent.setup();
+      const { container, fixture } = await renderList({}, 40);
+      const cells = options(container);
+      const comp: VSSelection = fixture.componentInstance;
+      const page = Math.max(1, Math.floor(comp.getBodyHeight() / comp.cellHeight));
+      cells[0].focus();
+
+      await user.keyboard("{PageDown}");
+      expect(document.activeElement).toBe(options(container)[page]);
+      await user.keyboard("{PageUp}");
+      expect(document.activeElement).toBe(options(container)[0]);
+   });
+
+   it("does not take Ctrl+A from the search input", async () => {
+      const { container, fixture } = await renderList({}, 4);
+      const comp: VSSelection = fixture.componentInstance;
+      const all = vi.spyOn(comp, "onSelectAll").mockImplementation(() => {});
+      const input = document.createElement("input");
+      container.appendChild(input);
+      input.focus();
+      const event = new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true, cancelable: true });
+      input.dispatchEvent(event);
+
+      expect(all).not.toHaveBeenCalled();
+      expect(event.defaultPrevented).toBe(false);
+   });
+
+   it("selects all with Ctrl+A through onSelectAll when the action is shown", async () => {
+      const user = userEvent.setup();
+      const actions: any = {
+         toolbarActions: [{ actions: [{ id: () => "selection-list select-all", visible: () => true }] }],
+         menuActions: [], getMoreActions: () => [], onAssemblyActionEvent: new Subject<any>(),
+      };
+      const { container, fixture } = await renderList({}, 4, undefined, { actions });
+      const all = vi.spyOn(fixture.componentInstance, "onSelectAll").mockImplementation(() => {});
+      options(container)[1].focus();
+
+      await user.keyboard("{Control>}a{/Control}");
+      expect(all).toHaveBeenCalledTimes(1);
+      await user.keyboard("{Control>}{Shift>}a{/Shift}{/Control}");
+      expect(all).toHaveBeenCalledTimes(1);
+   });
+
+   it("leaves Ctrl+A alone in Classic", async () => {
+      const user = userEvent.setup();
+      const actions: any = {
+         toolbarActions: [{ actions: [{ id: () => "selection-list select-all", visible: () => true }] }],
+         menuActions: [], getMoreActions: () => [], onAssemblyActionEvent: new Subject<any>(),
+      };
+      const classic = await renderList({ vizModern: false }, 4, undefined, { actions });
+      const classicAll = vi.spyOn(classic.fixture.componentInstance, "onSelectAll").mockImplementation(() => {});
+      options(classic.container)[1].focus();
+      await user.keyboard("{Control>}a{/Control}");
+      expect(classicAll).not.toHaveBeenCalled();
    });
 });

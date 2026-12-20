@@ -216,6 +216,9 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
    private searchPending: boolean = false;
    // the keyboard tab stop of the list body (roving tabindex): a cell's identifier, or KB_MORE / KB_OTHERS
    private kbStopId: string = null;
+   private kbTypeBuffer: string = "";
+   private kbTypeAt: number = 0;
+   private static readonly TYPE_AHEAD_MS = 700;
    // the stop a key just activated, while the server's answer may still replace the drawn cells
    // (a single-selection list redraws every row, which drops the focused element)
    private kbRefocusId: string = null;
@@ -2519,8 +2522,51 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
 
       const open = this.ddOpen;
       let key: NavigationKeys = null;
+      const values = this.selectionValues || [];
+
+      if(open && values.length > 0 && VSSelection.isTypeAheadKey(event) &&
+         (event.key !== " " || this.kbTypeActive()))
+      {
+         // type-ahead moves the active cell; a Space inside the typed prefix is part of it
+         const cur = this.lastCellSelectedIndex >= 0 ? this.lastCellSelectedIndex : -1;
+         const index = this.kbTypeAhead(event.key, values.map(v => VSSelection.kbLabel(v)), cur);
+
+         if(index >= 0) {
+            this.ddJump(index);
+         }
+
+         event.stopPropagation();
+         event.preventDefault();
+         return;
+      }
+
+      if(open && VSSelection.isSelectAllKey(event)) {
+         if(this.kbSelectAllAvailable()) {
+            event.stopPropagation();
+            event.preventDefault();
+            this.onSelectAll();
+         }
+
+         return;
+      }
+
+      if(event.ctrlKey || event.metaKey || event.altKey) {
+         return;
+      }
 
       switch(event.key) {
+      case "PageUp":
+      case "PageDown": {
+         if(!open || values.length == 0) {
+            return;
+         }
+
+         const list = this.model.objectType === "VSSelectionList";
+         const cols = list ? (<VSSelectionListModel> this.model).numCols : 1;
+         const from = this.lastCellSelectedIndex >= 0 ? this.lastCellSelectedIndex : -1;
+         this.ddJump(this.kbPageTarget(from, values.length, cols, event.key === "PageDown" ? 1 : -1));
+         break;
+      }
       case "Enter":
       case " ":
          if(open && this.lastCellSelectedIndex >= 0) {
@@ -2799,8 +2845,12 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
          return;
       }
 
+      const typing = VSSelection.isTypeAheadKey(event);
+      const selectAllKey = VSSelection.isSelectAllKey(event);
+
       if(!this.kbActive || this.keyNavFocused || event.defaultPrevented || event.isComposing ||
-         event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+         (!typing && !selectAllKey &&
+          (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)))
       {
          return;
       }
@@ -2820,7 +2870,45 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
       const value = onCell ? cells[cur] : null;
       let target = -1;
 
+      if(selectAllKey) {
+         // Ctrl+A / Cmd+A runs the select-all action of a multi-select list; otherwise the browser's
+         if(this.kbSelectAllAvailable()) {
+            event.preventDefault();
+            event.stopPropagation();
+
+            if(onCell) {
+               this.kbArmRefocus(stops[cur]);
+            }
+
+            this.onSelectAll();
+         }
+
+         return;
+      }
+
+      if(typing && (event.key !== " " || this.kbTypeActive())) {
+         target = this.kbTypeAhead(event.key, cells.map(v => VSSelection.kbLabel(v)),
+                                   onCell ? cur : -1);
+         event.preventDefault();
+         event.stopPropagation();
+
+         if(target >= 0) {
+            this.kbFocus(target);
+         }
+
+         return;
+      }
+
       switch(event.key) {
+      case "PageDown":
+      case "PageUp":
+         if(cells.length == 0) {
+            return;
+         }
+
+         target = this.kbPageTarget(onCell ? cur : cells.length - 1, cells.length, cols,
+                                    event.key === "PageDown" ? 1 : -1);
+         break;
       case "ArrowDown":
          target = !onCell ? Math.min(cur + 1, stops.length - 1) :
             cur + cols < cells.length ? cur + cols : (stops.length > cells.length ? cells.length : cur);
@@ -2889,6 +2977,75 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
       if(target >= 0) {
          this.kbFocus(target);
       }
+   }
+
+   /** A printable character with no ctrl, alt or meta; Shift+Space stays ignored as before. */
+   private static isTypeAheadKey(event: KeyboardEvent): boolean {
+      return !!event.key && event.key.length === 1 && !event.ctrlKey && !event.altKey &&
+         !event.metaKey && !(event.key === " " && event.shiftKey);
+   }
+
+   /** Ctrl+A or Cmd+A, with no other modifier. */
+   private static isSelectAllKey(event: KeyboardEvent): boolean {
+      return !!event.key && event.key.toLowerCase() === "a" && (event.ctrlKey !== event.metaKey) &&
+         !event.altKey && !event.shiftKey;
+   }
+
+   private static kbLabel(value: SelectionValueModel): string {
+      return String(value?.label ?? value?.value ?? "").trimStart().toLowerCase();
+   }
+
+   /** Select all is offered here: a multi-select list whose select-all action is visible. */
+   private kbSelectAllAvailable(): boolean {
+      return this.model.objectType === "VSSelectionList" && !this.model.singleSelection &&
+         this.model.enabled !== false && this.ddSelectAllVisible;
+   }
+
+   /** The typed characters are still a prefix being built: a Space then belongs to it. */
+   private kbTypeActive(): boolean {
+      return this.kbTypeBuffer !== "" && Date.now() - this.kbTypeAt <= VSSelection.TYPE_AHEAD_MS;
+   }
+
+   /**
+    * Type-ahead: adds the key to the buffer (which resets after a pause) and returns the index of
+    * the next label, after `cur` and wrapping, that starts with it; typing the same letter again
+    * cycles through the labels of that letter. -1 when none matches.
+    */
+   private kbTypeAhead(key: string, labels: string[], cur: number): number {
+      const now = Date.now();
+
+      if(now - this.kbTypeAt > VSSelection.TYPE_AHEAD_MS) {
+         this.kbTypeBuffer = "";
+      }
+
+      this.kbTypeAt = now;
+      this.kbTypeBuffer += key.toLowerCase();
+      const buffer = this.kbTypeBuffer;
+      const cycle = buffer.length > 1 && Array.from(buffer).every(c => c === buffer[0]);
+      const prefix = cycle ? buffer[0] : buffer;
+      const from = buffer.length === 1 || cycle ? cur + 1 : Math.max(cur, 0);
+      const n = labels.length;
+
+      for(let i = 0; i < n; i++) {
+         const index = (from + i) % n;
+
+         if(labels[index].startsWith(prefix)) {
+            return index;
+         }
+      }
+
+      return -1;
+   }
+
+   /** Cells in one visible page of the body: rows that fit, times the columns of a grid list. */
+   private kbPageSize(cols: number): number {
+      const rows = Math.max(1, Math.floor(this.getBodyHeight() / Math.max(1, this.cellHeight)));
+      return rows * Math.max(1, cols);
+   }
+
+   /** Index one page from `cur` in direction `dir`, kept inside the `count` cells. */
+   private kbPageTarget(cur: number, count: number, cols: number, dir: number): number {
+      return Math.max(0, Math.min(count - 1, cur + dir * this.kbPageSize(cols)));
    }
 
    private kbToggleNode(value: SelectionValueModel): void {

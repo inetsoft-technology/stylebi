@@ -222,10 +222,10 @@ describe("VSSelection keyboard list: moving", () => {
       expect(event.defaultPrevented).toBe(true);
    });
 
-   it("leaves Tab, Shift+Tab, Escape and letters alone", async () => {
+   it("leaves Tab, Shift+Tab and Escape alone", async () => {
       const r = await rig();
 
-      for(const key of ["Tab", "Escape", "a", "PageDown"]) {
+      for(const key of ["Tab", "Escape", "F5", "Insert"]) {
          expect(press(r, r.cells[1], key).defaultPrevented).toBe(false);
       }
 
@@ -774,3 +774,353 @@ describe("VSSelection modern dropdown keys (#84653)", () => {
    });
 });
 
+
+describe("VSSelection keyboard extras: type-ahead, PageUp/PageDown, Ctrl+A (#84679)", () => {
+   const named = (...labels: string[]) =>
+      labels.map((l, i) => makeSelectionValue({ label: l, value: "v" + i, state: 8 }));
+   const focused = (r: Rig) => r.cells.findIndex(c => c === document.activeElement);
+
+   beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+   });
+
+   afterEach(() => {
+      vi.useRealTimers();
+   });
+
+   describe("type-ahead", () => {
+      it("moves to the next label that starts with the typed letter, case-insensitively, without activating", async () => {
+         const r = await rig({ vals: named("Apple", "banana", "Cherry", "Blueberry", "date") });
+
+         const event = press(r, r.cells[0], "B");
+         expect(focused(r)).toBe(1);
+         expect(event.defaultPrevented).toBe(true);
+         expect(r.activate).not.toHaveBeenCalled();
+      });
+
+      it("builds a prefix inside the window and resets after 700 ms", async () => {
+         const r = await rig({ vals: named("Apple", "banana", "Cherry", "Blueberry", "date") });
+
+         press(r, r.cells[0], "b");
+         press(r, r.cells[1], "l");
+         expect(focused(r)).toBe(3);
+
+         vi.setSystemTime(Date.now() + 701);
+         press(r, r.cells[3], "d");
+         expect(focused(r)).toBe(4);
+      });
+
+      it("cycles through the labels of a letter when it is repeated, wrapping around", async () => {
+         const r = await rig({ vals: named("Apple", "banana", "Blue", "Black", "date") });
+
+         press(r, r.cells[0], "b");
+         expect(focused(r)).toBe(1);
+         press(r, r.cells[1], "b");
+         expect(focused(r)).toBe(2);
+         press(r, r.cells[2], "b");
+         expect(focused(r)).toBe(3);
+         press(r, r.cells[3], "b");
+         expect(focused(r)).toBe(1);
+      });
+
+      it("stays put but still consumes the key when nothing matches", async () => {
+         const r = await rig({ vals: named("Apple", "banana") });
+         const event = press(r, r.cells[0], "z");
+
+         expect(focused(r)).toBe(0);
+         expect(event.defaultPrevented).toBe(true);
+      });
+
+      it("treats Space as part of the prefix while a prefix is being typed, and as activate otherwise", async () => {
+         const r = await rig({ vals: named("New York", "Newark", "Nevada", "Oslo") });
+
+         press(r, r.cells[3], " ");
+         expect(r.activate).toHaveBeenCalledTimes(1);
+
+         r.activate.mockClear();
+         press(r, r.cells[3], "n");
+         press(r, r.cells[0], "e");
+         press(r, r.cells[1], "w");
+         press(r, r.cells[1], " ");
+         expect(r.activate).not.toHaveBeenCalled();
+         expect(focused(r)).toBe(0);
+
+         vi.setSystemTime(Date.now() + 701);
+         press(r, r.cells[0], " ");
+         expect(r.activate).toHaveBeenCalledTimes(1);
+      });
+
+      it("ignores keys with ctrl, alt or meta, and Shift+Space", async () => {
+         const r = await rig({ vals: named("Apple", "banana") });
+
+         for(const extra of [{ ctrlKey: true }, { altKey: true }, { metaKey: true }]) {
+            const event = press(r, r.cells[0], "b", extra);
+            expect(event.defaultPrevented).toBe(false);
+            expect(focused(r)).toBe(0);
+         }
+
+         const space = press(r, r.cells[0], " ", { shiftKey: true });
+         expect(space.defaultPrevented).toBe(false);
+         expect(r.activate).not.toHaveBeenCalled();
+      });
+
+      it("accepts a capital letter typed with Shift", async () => {
+         const r = await rig({ vals: named("Apple", "banana") });
+
+         press(r, r.cells[0], "B", { shiftKey: true });
+         expect(focused(r)).toBe(1);
+      });
+
+      it("walks tree rows in the order they are drawn", async () => {
+         const r = await rig({ tree: true, vals: named("Europe", "Asia", "Africa") });
+
+         press(r, r.cells[0], "a");
+         expect(focused(r)).toBe(1);
+         press(r, r.cells[1], "a");
+         expect(focused(r)).toBe(2);
+      });
+
+      it("does nothing in Classic or on a disabled list", async () => {
+         for(const model of [{ vizModern: false }, { enabled: false }]) {
+            const r = await rig({ vals: named("Apple", "banana"), model });
+            const event = press(r, r.cells[0], "b");
+
+            expect(event.defaultPrevented).toBe(false);
+            expect(focused(r)).toBe(0);
+         }
+      });
+
+      it("starts from the first cell when the key is typed on the More row", async () => {
+         const r = await rig({ vals: named("Apple", "banana", "Cherry"), extras: ["more"] });
+         const more = r.cells[r.cells.length - 1];
+
+         press(r, more, "a");
+         expect(focused(r)).toBe(0);
+      });
+   });
+
+   describe("PageUp and PageDown", () => {
+      it("move by a page of cells (body height over cell height) and scroll to the cell", async () => {
+         const r = await rig({ n: 20 });
+         vi.spyOn(r.comp, "getBodyHeight").mockReturnValue(54);
+         const scroll = vi.spyOn(r.comp as any, "kbScrollIntoView");
+
+         const down = press(r, r.cells[0], "PageDown");
+         expect(down.defaultPrevented).toBe(true);
+         expect(focused(r)).toBe(3);
+         expect(scroll).toHaveBeenCalledWith(r.cells[3]);
+         press(r, r.cells[3], "PageDown");
+         expect(focused(r)).toBe(6);
+         press(r, r.cells[6], "PageUp");
+         expect(focused(r)).toBe(3);
+      });
+
+      it("clamps at the first and last cell and moves at least one cell", async () => {
+         const r = await rig({ n: 5 });
+         vi.spyOn(r.comp, "getBodyHeight").mockReturnValue(54);
+
+         press(r, r.cells[3], "PageDown");
+         expect(focused(r)).toBe(4);
+         press(r, r.cells[4], "PageUp");
+         press(r, r.cells[1], "PageUp");
+         expect(focused(r)).toBe(0);
+
+         vi.spyOn(r.comp, "getBodyHeight").mockReturnValue(2);
+         press(r, r.cells[0], "PageDown");
+         expect(focused(r)).toBe(1);
+      });
+
+      it("keeps the column in a grid list", async () => {
+         const r = await rig({ n: 20, model: { numCols: 2 } });
+         vi.spyOn(r.comp, "getBodyHeight").mockReturnValue(36);
+
+         press(r, r.cells[1], "PageDown");
+         expect(focused(r)).toBe(5);
+      });
+
+      it("works in a tree and ignores Shift", async () => {
+         const r = await rig({ tree: true, n: 10 });
+         vi.spyOn(r.comp, "getBodyHeight").mockReturnValue(36);
+
+         press(r, r.cells[0], "PageDown");
+         expect(focused(r)).toBe(2);
+         const shifted = press(r, r.cells[2], "PageDown", { shiftKey: true });
+         expect(shifted.defaultPrevented).toBe(false);
+         expect(focused(r)).toBe(2);
+      });
+   });
+
+   describe("Ctrl+A", () => {
+      async function multi(model: any = {}) {
+         const r = await rig({ n: 4, model });
+         vi.spyOn(r.comp, "ddSelectAllVisible", "get").mockReturnValue(true);
+         const all = vi.spyOn(r.comp, "onSelectAll").mockImplementation(() => {});
+         return { ...r, all };
+      }
+
+      it("runs the select-all path on a multi-select list, with Ctrl or Cmd", async () => {
+         const r = await multi();
+
+         expect(press(r, r.cells[1], "a", { ctrlKey: true }).defaultPrevented).toBe(true);
+         expect(r.all).toHaveBeenCalledTimes(1);
+         press(r, r.cells[1], "A", { metaKey: true });
+         expect(r.all).toHaveBeenCalledTimes(2);
+      });
+
+      it("leaves single selection, a tree and a hidden select-all action to the browser", async () => {
+         const single = await multi({ singleSelection: true });
+         expect(press(single, single.cells[0], "a", { ctrlKey: true }).defaultPrevented).toBe(false);
+         expect(single.all).not.toHaveBeenCalled();
+
+         const tree = await rig({ tree: true, n: 3 });
+         vi.spyOn(tree.comp, "ddSelectAllVisible", "get").mockReturnValue(true);
+         const treeAll = vi.spyOn(tree.comp, "onSelectAll").mockImplementation(() => {});
+         expect(press(tree, tree.cells[0], "a", { ctrlKey: true }).defaultPrevented).toBe(false);
+         expect(treeAll).not.toHaveBeenCalled();
+
+         const hidden = await rig({ n: 3 });
+         const hiddenAll = vi.spyOn(hidden.comp, "onSelectAll").mockImplementation(() => {});
+         expect(press(hidden, hidden.cells[0], "a", { ctrlKey: true }).defaultPrevented).toBe(false);
+         expect(hiddenAll).not.toHaveBeenCalled();
+      });
+
+      it("ignores other modifier combinations and Classic", async () => {
+         const r = await multi();
+
+         for(const extra of [{ ctrlKey: true, shiftKey: true }, { ctrlKey: true, altKey: true },
+                             { ctrlKey: true, metaKey: true }])
+         {
+            expect(press(r, r.cells[0], "a", extra).defaultPrevented).toBe(false);
+         }
+
+         expect(r.all).not.toHaveBeenCalled();
+
+         const classic = await multi({ vizModern: false });
+         press(classic, classic.cells[0], "a", { ctrlKey: true });
+         expect(classic.all).not.toHaveBeenCalled();
+      });
+
+      it("never consumes Tab", async () => {
+         const r = await multi();
+         expect(press(r, r.cells[0], "Tab").defaultPrevented).toBe(false);
+      });
+   });
+});
+
+describe("VSSelection dropdown panel keyboard extras (#84679)", () => {
+   const labels = ["Apple", "banana", "Cherry", "Blueberry", "date", "Elder", "Fig", "Grape"];
+
+   beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+   });
+
+   afterEach(() => {
+      vi.useRealTimers();
+   });
+
+   async function dd(open = true) {
+      const vals = labels.map((l, i) => makeSelectionValue({ label: l, value: "v" + i, state: 8 }));
+      const r = await rig({ vals, model: { dropdown: true, maxMode: false, hidden: !open } });
+      r.comp.model.hidden = !open;
+      const header = document.createElement("div");
+      document.body.appendChild(header);
+      r.comp.ddHeader = { nativeElement: header } as any;
+      vi.spyOn(r.comp, "getBodyHeight").mockReturnValue(54);
+      vi.spyOn(r.comp, "ddSelectAllVisible", "get").mockReturnValue(true);
+      const all = vi.spyOn(r.comp, "onSelectAll").mockImplementation(() => {});
+      const key = (k: string, extra: any = {}) => {
+         const event = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...extra });
+         Object.defineProperty(event, "target", { value: header });
+         r.comp.ddHeaderKeydown(event);
+         return event;
+      };
+      const active = () => r.comp.selectionValues.findIndex(v =>
+         r.comp.selectedCells.has(r.comp.getIdentifier(v)));
+      return { ...r, key, active, all, header };
+   }
+
+   it("moves the active cell by type-ahead, keeping DOM focus on the field", async () => {
+      const r = await dd();
+
+      r.key("b");
+      expect(r.active()).toBe(1);
+      expect(r.comp.ddActiveDescendant).toBe(r.comp.ddOptionId(1));
+      r.key("l");
+      expect(r.active()).toBe(3);
+      expect(r.comp.ddActiveDescendant).toBe(r.comp.ddOptionId(3));
+   });
+
+   it("appends Space to a typed prefix instead of selecting, and selects once the buffer is stale", async () => {
+      const r = await dd();
+      const select = vi.spyOn(r.comp, "updateSelectionState").mockImplementation(() => {});
+
+      r.key("b");
+      r.key(" ");
+      expect(select).not.toHaveBeenCalled();
+
+      vi.setSystemTime(Date.now() + 701);
+      r.key(" ");
+      expect(select).toHaveBeenCalledTimes(1);
+   });
+
+   it("ignores typing while the panel is closed", async () => {
+      const r = await dd(false);
+
+      expect(r.key("b").defaultPrevented).toBe(false);
+      expect(r.active()).toBe(-1);
+   });
+
+   it("moves by a page with PageDown and PageUp, scrolling the cell into view", async () => {
+      const r = await dd();
+      const scroll = vi.spyOn(r.comp as any, "scrollNavCellIntoView");
+
+      expect(r.key("PageDown").defaultPrevented).toBe(true);
+      expect(r.active()).toBe(2);
+      expect(scroll).toHaveBeenCalled();
+      r.key("PageDown");
+      expect(r.active()).toBe(5);
+      r.key("PageDown");
+      r.key("PageDown");
+      expect(r.active()).toBe(7);
+      r.key("PageUp");
+      expect(r.active()).toBe(4);
+      expect(r.comp.ddActiveDescendant).toBe(r.comp.ddOptionId(4));
+   });
+
+   it("leaves the page keys alone while closed", async () => {
+      const r = await dd(false);
+
+      expect(r.key("PageDown").defaultPrevented).toBe(false);
+   });
+
+   it("selects all with Ctrl+A only while the panel is open", async () => {
+      const open = await dd();
+      expect(open.key("a", { ctrlKey: true }).defaultPrevented).toBe(true);
+      expect(open.all).toHaveBeenCalledTimes(1);
+      open.key("a", { ctrlKey: true, shiftKey: true });
+      expect(open.all).toHaveBeenCalledTimes(1);
+
+      const closed = await dd(false);
+      expect(closed.key("a", { ctrlKey: true }).defaultPrevented).toBe(false);
+      expect(closed.all).not.toHaveBeenCalled();
+   });
+
+   it("does not select all in single selection", async () => {
+      const r = await dd();
+      r.comp.model.singleSelection = true;
+
+      expect(r.key("a", { metaKey: true }).defaultPrevented).toBe(false);
+      expect(r.all).not.toHaveBeenCalled();
+   });
+
+   it("ignores keys that come from the search box", async () => {
+      const r = await dd();
+      const input = document.createElement("input");
+      const event = new KeyboardEvent("keydown", { key: "b", bubbles: true, cancelable: true });
+      Object.defineProperty(event, "target", { value: input });
+      r.comp.ddHeaderKeydown(event);
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(r.active()).toBe(-1);
+   });
+});
