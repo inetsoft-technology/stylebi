@@ -196,7 +196,7 @@
     }
 
     &.cell-live.cell-selected:not(.has-format-bg)::before {
-      background-color: var(--inet-viz-selected-bg-dark);
+      background-color: var(--inet-viz-cell-selected-bg-dark);
       box-shadow: inset 2px 0 0 var(--inet-viz-selected-border-dark);
     }
 

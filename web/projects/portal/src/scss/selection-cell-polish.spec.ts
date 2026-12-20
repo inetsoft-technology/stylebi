@@ -96,7 +96,7 @@ describe("selection list Others... row (#84651)", () => {
 describe("selection cell dark hover and excluded label tokens (#84650, #84652)", () => {
    const card = rgb(token("--inet-viz-surface-dark"));
    const hover = rgb(token("--inet-viz-cell-hover-bg-dark"));
-   const selected = rgb(token("--inet-viz-selected-bg-dark"));
+   const selected = rgb(token("--inet-viz-cell-selected-bg-dark"));
    const textTiers = [token("--inet-viz-text-emphasis-dark"), token("--inet-viz-text-dark")].map(rgb);
 
    it("keeps the shared dark hover token as it was; only the cell has its own step", () => {
@@ -111,6 +111,41 @@ describe("selection cell dark hover and excluded label tokens (#84650, #84652)",
    it("keeps the selected row the stronger cue: its 2px bar contrasts 3:1 or more with the card", () => {
       expect(contrast(rgb(token("--inet-viz-selected-border-dark")), card)).toBeGreaterThanOrEqual(3);
       expect(contrast(selected, card)).toBeGreaterThan(1.2);
+   });
+
+   // #84680. Measured (WCAG 2.x relative luminance), dark card #252428:
+   //   rest 1.00, hover #2E3A43 1.32, old selected #0E3B44 1.27 (darker than hover), new selected #135A66 1.97.
+   //   selected+hover is the selected fill (hover is not drawn on a selected cell). New selected vs hover 1.49.
+   //   labels on new selected: #E6E0E9 6.04, #CAC4D0 4.59; teal #A8EEF5 6.05; 2px bar #2DD4BF 4.21 (8.28 on card).
+   // Light, white card: rest 1.00, hover #EEF4F6 1.11, selected #DDF1F5 1.17 (stronger than hover, 1.05 apart; unchanged).
+   describe("selected row strength (#84680)", () => {
+      it("declares the cell's own dark selected token and leaves the shared one as it was", () => {
+         expect(token("--inet-viz-cell-selected-bg-dark")).toBe("#135A66");
+         expect(token("--inet-viz-selected-bg-dark")).toBe("#0E3B44");
+      });
+
+      it("makes the dark selected fill clearly stronger than hover and the card by luminance", () => {
+         expect(lum(selected)).toBeGreaterThan(lum(hover));
+         expect(contrast(selected, card)).toBeGreaterThanOrEqual(1.9);
+         expect(contrast(selected, card)).toBeGreaterThanOrEqual(contrast(hover, card) + 0.5);
+         expect(contrast(selected, hover)).toBeGreaterThanOrEqual(1.4);
+      });
+
+      it("keeps label text 4.5:1 or more and the bar 3:1 or more on the dark selected fill", () => {
+         textTiers.forEach(t => expect(contrast(t, selected)).toBeGreaterThanOrEqual(4.5));
+         expect(contrast(rgb(token("--inet-viz-selected-text-dark")), selected)).toBeGreaterThanOrEqual(4.5);
+         expect(contrast(rgb(token("--inet-viz-selected-border-dark")), selected)).toBeGreaterThanOrEqual(3);
+         expect(contrast(rgb(token("--inet-viz-assembly-outline-dark")), selected)).toBeGreaterThanOrEqual(3);
+      });
+
+      it("keeps light selected stronger than light hover and the card, as it was", () => {
+         const white = rgb("#FFFFFF");
+         const lh = rgb(token("--inet-viz-hover-bg-modern"));
+         const ls = rgb(token("--inet-viz-selected-bg-modern"));
+
+         expect(contrast(ls, white)).toBeGreaterThan(contrast(lh, white));
+         expect(contrast(rgb(token("--inet-viz-selected-text-modern")), ls)).toBeGreaterThanOrEqual(4.5);
+      });
    });
 
    it("keeps text at least 4.5:1 on the hover and selected fills in dark", () => {

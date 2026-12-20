@@ -112,7 +112,9 @@ describe("selection list and tree cell states (#84634)", () => {
       expect(bodyOf(`${DARK}${HOVER}`)).toBe("background-color: var(--inet-viz-cell-hover-bg-dark);");
       const sel = bodyOf(`${DARK}${SELECTED}`);
 
-      expect(sel).toContain("var(--inet-viz-selected-bg-dark)");
+      // #84680: the cell's own dark selected step, not the shared --inet-viz-selected-bg-dark
+      expect(sel).toContain("background-color: var(--inet-viz-cell-selected-bg-dark)");
+      expect(sel).not.toContain("var(--inet-viz-selected-bg-dark)");
       expect(sel).toContain("var(--inet-viz-selected-border-dark)");
       expect(bodyOf(`${DARK}:focus-visible`)).toContain("outline-color: var(--inet-viz-assembly-outline-dark)");
    });
