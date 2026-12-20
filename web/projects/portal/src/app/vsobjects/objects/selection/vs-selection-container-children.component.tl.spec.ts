@@ -100,11 +100,8 @@ class VSRangeSliderStub {
    selector: "vs-selection",
    template: "",
    standalone: true,
-   providers: [{ provide: VSSelection, useExisting: VSSelectionStub }],
 })
 class VSSelectionStub {
-   onShow = vi.fn();
-   onHide = vi.fn();
    @Input() actions: any;
    @Input() model: any;
    @Input() vsInfo: any;
@@ -170,7 +167,6 @@ async function renderComponent(opts: {
    model?: VSSelectionContainerModel;
    viewer?: boolean;
    preview?: boolean;
-   mobile?: boolean;
 } = {}) {
    const childUpdateSubject = new Subject<number>();
    const childModelUpdateSubject = new Subject<any>();
@@ -210,7 +206,7 @@ async function renderComponent(opts: {
    vi.spyOn(GuiTool, "measureScrollbars").mockReturnValue(12);
    vi.spyOn(GuiTool, "measureText").mockReturnValue(96);
    vi.spyOn(GuiTool, "setDragImage").mockResolvedValue();
-   vi.spyOn(GuiTool, "isMobileDevice").mockReturnValue(!!opts.mobile);
+   vi.spyOn(GuiTool, "isMobileDevice").mockReturnValue(false);
 
    const { fixture } = await render(VSSelectionContainerChildren, {
       providers: [
@@ -760,103 +756,5 @@ describe("VSSelectionContainerChildren - rounded container corners", () => {
       expect(body.style.borderTopStyle).toBe("");
       expect(inner.style.borderRadius).toBe("");
       expect(comp.scrollClipPath).toBeNull();
-   });
-});
-
-describe("VSSelectionContainerChildren - collapsed child Tab stop (#84662)", () => {
-   const list = (name: string, o: any = {}) =>
-      makeSelectionChild(name, "VSSelectionList", { dropdown: true, ...o } as any);
-
-   const hosts = (fixture: any): HTMLElement[] =>
-      fixture.debugElement.queryAll(By.directive(VSSelectionStub)).map(d => d.nativeElement);
-
-   const press = (el: HTMLElement, key: string, init: any = {}) => {
-      const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
-      el.dispatchEvent(e);
-      return e;
-   };
-
-   it("makes a collapsed modern child a button Tab stop and leaves an expanded one at -1", async () => {
-      const model = makeVsObject({ childObjects: [
-         list("Collapsed", { vizModern: true, hidden: true, title: "SEGMENT" }),
-         list("Open", { vizModern: true, hidden: false }),
-      ] });
-      const { fixture } = await renderComponent({ model, viewer: true });
-      const [a, b] = hosts(fixture);
-
-      expect(a.getAttribute("tabindex")).toBe("0");
-      expect(a.getAttribute("role")).toBe("button");
-      expect(a.getAttribute("aria-expanded")).toBe("false");
-      expect(a.getAttribute("aria-label")).toBe("SEGMENT");
-      expect(a.classList).toContain("kb-collapsed-stop");
-      expect(b.getAttribute("tabindex")).toBe("-1");
-      expect(b.getAttribute("role")).toBeNull();
-      expect(b.getAttribute("aria-expanded")).toBeNull();
-   });
-
-   it("is also a stop in preview", async () => {
-      const model = makeVsObject({ childObjects: [list("C", { vizModern: true, hidden: true })] });
-      const { fixture } = await renderComponent({ model, preview: true });
-
-      expect(hosts(fixture)[0].getAttribute("tabindex")).toBe("0");
-   });
-
-   it.each([
-      ["Classic", { vizModern: false, hidden: true }, {}],
-      ["a disabled child", { vizModern: true, hidden: true, enabled: false }, {}],
-      ["a touch device", { vizModern: true, hidden: true }, { mobile: true }],
-      ["the composer", { vizModern: true, hidden: true }, { viewer: false }],
-   ])("keeps tabindex -1 and no role for %s", async (_n, child, opts: any) => {
-      const model = makeVsObject({ childObjects: [list("C", child)] });
-      const { fixture } = await renderComponent({ model, viewer: true, ...opts });
-      const h = hosts(fixture)[0];
-
-      expect(h.getAttribute("tabindex")).toBe("-1");
-      expect(h.getAttribute("role")).toBeNull();
-      expect(h.getAttribute("aria-expanded")).toBeNull();
-      expect(h.classList).not.toContain("kb-collapsed-stop");
-   });
-
-   it("opens a collapsed child with Enter and Space and closes an open one that keeps focus", async () => {
-      const child: any = list("C", { vizModern: true, hidden: true });
-      const { fixture } = await renderComponent({ model: makeVsObject({ childObjects: [child] }),
-                                                  viewer: true });
-      const h = hosts(fixture)[0];
-      const stub: VSSelectionStub = fixture.debugElement.query(By.directive(VSSelectionStub)).componentInstance;
-
-      expect(press(h, "Enter").defaultPrevented).toBe(true);
-      expect(press(h, " ").defaultPrevented).toBe(true);
-      expect(stub.onShow).toHaveBeenCalledTimes(2);
-      expect(stub.onHide).not.toHaveBeenCalled();
-
-      child.hidden = false;
-      press(h, "Enter");
-      expect(stub.onHide).toHaveBeenCalledTimes(1);
-   });
-
-   it("ignores other keys, modified keys and keys from inside the row (no trap, Tab untouched)", async () => {
-      const child: any = list("C", { vizModern: true, hidden: true });
-      const { fixture } = await renderComponent({ model: makeVsObject({ childObjects: [child] }),
-                                                  viewer: true });
-      const h = hosts(fixture)[0];
-      const stub: VSSelectionStub = fixture.debugElement.query(By.directive(VSSelectionStub)).componentInstance;
-      const inner = document.createElement("button");
-      h.appendChild(inner);
-
-      expect(press(h, "Tab").defaultPrevented).toBe(false);
-      expect(press(h, "Tab", { shiftKey: true }).defaultPrevented).toBe(false);
-      expect(press(h, "Enter", { ctrlKey: true }).defaultPrevented).toBe(false);
-      expect(press(inner, "Enter").defaultPrevented).toBe(false);
-      expect(stub.onShow).not.toHaveBeenCalled();
-   });
-
-   it("does nothing on Enter in Classic", async () => {
-      const child: any = list("C", { vizModern: false, hidden: true });
-      const { fixture } = await renderComponent({ model: makeVsObject({ childObjects: [child] }),
-                                                  viewer: true });
-      const stub: VSSelectionStub = fixture.debugElement.query(By.directive(VSSelectionStub)).componentInstance;
-
-      expect(press(hosts(fixture)[0], "Enter").defaultPrevented).toBe(false);
-      expect(stub.onShow).not.toHaveBeenCalled();
    });
 });

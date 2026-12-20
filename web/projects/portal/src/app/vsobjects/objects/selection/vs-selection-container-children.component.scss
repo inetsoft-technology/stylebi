@@ -38,22 +38,3 @@
   z-index: -999;
   top: -1000px;
 }
-
-// a collapsed child list is a Tab stop in modern keyboard mode (#84662): the ring is inset so the
-// container's clip does not cut it, and the same accent as a cell's
-:host-context(.viz-modern) vs-selection.kb-collapsed-stop {
-  cursor: pointer;
-
-  &:focus {
-    outline: none;
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--inet-viz-assembly-outline-modern);
-    outline-offset: -2px;
-  }
-}
-
-:host-context(.viz-dark) vs-selection.kb-collapsed-stop:focus-visible {
-  outline-color: var(--inet-viz-assembly-outline-dark);
-}

@@ -23,13 +23,13 @@ import { tmpdir } from "os";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 
-// Redmine 84662: a collapsed container child gets a focus ring in modern light and dark, and only
+// Redmine 84662: a container child header row gets a focus ring in modern light and dark, and only
 // under .viz-modern, so Classic output is unchanged.
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const web = join(__dirname, "..", "..", "..", "..");
 const FILE = join(__dirname, "..",
-   "app/vsobjects/objects/selection/vs-selection-container-children.component.scss");
+   "app/vsobjects/objects/selection/vs-selection.component.scss");
 let css = "";
 
 beforeAll(() => {
@@ -42,9 +42,9 @@ beforeAll(() => {
          `--load-path=${join(web, "node_modules")}`,
          "--no-source-map",
          "--quiet",
-         `${FILE}:${join(out, "children.css")}`,
+         `${FILE}:${join(out, "list.css")}`,
       ], { encoding: "utf-8", maxBuffer: 16 * 1024 * 1024 });
-      css = readFileSync(join(out, "children.css"), "utf-8").replace(/\/\*[\s\S]*?\*\//g, "");
+      css = readFileSync(join(out, "list.css"), "utf-8").replace(/\/\*[\s\S]*?\*\//g, "");
    }
    finally {
       rmSync(out, { recursive: true, force: true });
@@ -58,8 +58,8 @@ const bodyOf = (selector: string): string => {
    return m[0][2].replace(/\s+/g, " ").trim();
 };
 
-describe("selection container collapsed child Tab stop (#84662)", () => {
-   const STOP = "vs-selection.kb-collapsed-stop";
+describe("selection container child header Tab stop (#84662)", () => {
+   const STOP = ".kb-header-stop";
 
    it("draws the modern focus ring inset, from the outline token", () => {
       const b = bodyOf(`:host-context(.viz-modern) ${STOP}:focus-visible`);
@@ -76,7 +76,7 @@ describe("selection container collapsed child Tab stop (#84662)", () => {
    it("applies only under .viz-modern or .viz-dark (as the cell rules), never bare", () => {
       const selectors = [...css.matchAll(/([^{}]+)\{/g)].map(m => m[1]).join(",");
 
-      for(const s of selectors.split(",").filter(x => x.includes("kb-collapsed-stop"))) {
+      for(const s of selectors.split(",").filter(x => x.includes("kb-header-stop"))) {
          expect(s).toMatch(/\.viz-(modern|dark)/);
       }
    });
