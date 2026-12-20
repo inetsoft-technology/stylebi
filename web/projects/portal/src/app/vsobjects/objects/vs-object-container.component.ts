@@ -271,7 +271,7 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
    }
 
    /**
-    * Modern charts: a plain click on the chart pins its strip open (hover is a peek, click is a
+    * Modern charts and tables: a plain click on the component pins its strip open (hover is a peek, click is a
     * commitment) until a click outside the chart and its strip, or Esc. A drag that brushes or
     * resizes ends in a click too, so a pointer that moved between press and release does not pin.
     */
@@ -290,7 +290,7 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
       const moved = Math.abs(event.clientX - this.pressX) > 4 ||
          Math.abs(event.clientY - this.pressY) > 4;
 
-      if(!moved && object.vizModern && object.objectType === "VSChart" &&
+      if(!moved && object.vizModern && VSObjectContainer.pinsToolbar(object) &&
          this.isToolbarAnchored(object))
       {
          this.pinnedToolbar = object.absoluteName;
@@ -298,6 +298,11 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
       else if(!moved) {
          this.pinnedToolbar = null;
       }
+   }
+
+   /** The components whose click pins the strip open: the chart and the table family. */
+   private static pinsToolbar(object: VSObjectModel): boolean {
+      return ["VSChart", "VSTable", "VSCrosstab", "VSCalcTable"].indexOf(object.objectType) >= 0;
    }
 
    @HostListener("document:click", ["$event"])
@@ -668,6 +673,7 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
    /** The action that ends an enlarged view, for the components whose strip has one. */
    private static MAX_MODE_ACTIONS: { [type: string]: string } = {
       VSChart: "chart close-max-mode",
+      VSTable: "table close-max-mode",
       VSCrosstab: "crosstab close-max-mode",
       VSCalcTable: "calc-table close-max-mode"
    };

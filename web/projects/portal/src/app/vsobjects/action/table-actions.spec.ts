@@ -1147,4 +1147,80 @@ describe("TableActions", () => {
          expect(group.visible).toBe(false);
       });
    });
+   describe("parity with the chart's mini toolbar (modern)", () => {
+      const modernActions = (): { model: VSTableModel, actions: TableActions } => {
+         const model = TestUtils.createMockVSTableModel("Table1");
+         model.vizModern = true;
+         model.summary = true;
+         model.maxMode = true;
+         return { model, actions: new TableActions(model, ViewerContextProviderFactory(false)) };
+      };
+
+      it("words the way back from an enlarged table as the chart does", () => {
+         const { actions } = modernActions();
+         const close = actions.toolbarActions.reduce(
+            (acc, g) => acc.concat(g.actions), [])
+            .find(a => a.id() === "table close-max-mode");
+
+         expect(close.label()).toBe("_#(js:Back to dashboard)");
+      });
+
+      it("keeps the classic wording for the way back when the gate is off", () => {
+         const model = TestUtils.createMockVSTableModel("Table1");
+         const actions = new TableActions(model, ViewerContextProviderFactory(false));
+         const close = actions.toolbarActions.reduce(
+            (acc, g) => acc.concat(g.actions), [])
+            .find(a => a.id() === "table close-max-mode");
+
+         expect(close.label()).toBe("_#(js:Show Actual Size)");
+      });
+
+      it("is driven by the selection only under the gate", () => {
+         expect(modernActions().actions.selectionDriven).toBe(true);
+         expect(new TableActions(TestUtils.createMockVSTableModel("Table1"),
+            ViewerContextProviderFactory(false)).selectionDriven).toBe(false);
+      });
+
+      it("leads the strip with show-details while data cells are selected", () => {
+         const { model, actions } = modernActions();
+         model.maxMode = false;
+         const first = () => actions.toolbarActions[0].actions.map(a => a.id());
+
+         actions.showingActions;
+         expect(first().indexOf("table show-details")).toBeGreaterThan(
+            first().indexOf("table export"));
+
+         model.selectedData = new Map<number, number[]>();
+         model.selectedData.set(1, [3]);
+         actions.showingActions;
+
+         expect(first()[0]).toBe("table show-details");
+
+         model.selectedData = null;
+         actions.showingActions;
+         expect(first().indexOf("table show-details")).toBeGreaterThan(
+            first().indexOf("table export"));
+      });
+
+      it("scopes the right-click menu: selection, then table, then settings", () => {
+         const { model, actions } = modernActions();
+         model.maxMode = false;
+         const headings = actions.menuActions.map(g => g.heading).filter(h => !!h);
+
+         expect(headings).toEqual(["_#(js:Table)", "_#(js:Settings)"]);
+
+         model.selectedData = new Map<number, number[]>();
+         model.selectedData.set(1, [3]);
+
+         expect(actions.menuActions.map(g => g.heading).filter(h => !!h))
+            .toEqual(["_#(js:Selection)", "_#(js:Table)", "_#(js:Settings)"]);
+      });
+
+      it("leaves the classic right-click menu unscoped", () => {
+         const actions = new TableActions(TestUtils.createMockVSTableModel("Table1"),
+            ViewerContextProviderFactory(false));
+
+         expect(actions.menuActions.some(g => !!g.heading)).toBe(false);
+      });
+   });
 });

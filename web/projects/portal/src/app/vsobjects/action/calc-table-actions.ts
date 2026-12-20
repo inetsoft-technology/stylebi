@@ -307,7 +307,8 @@ export class CalcTableActions extends BaseTableActions<VSCalcTableModel> {
          }
       ]));
 
-      return super.createMenuActions(groups);
+      return this.model.vizModern ? this.scopeGroups(super.createMenuActions(groups)) :
+         super.createMenuActions(groups);
    }
 
    protected createToolbarActions(groups: AssemblyActionGroup[]): AssemblyActionGroup[] {
@@ -365,8 +366,10 @@ export class CalcTableActions extends BaseTableActions<VSCalcTableModel> {
       const stableFirst = [openMaxMode, closeMaxMode, exportAction, showDetails, multiSelect, edit];
       const legacyOrder = [openMaxMode, closeMaxMode, showDetails, exportAction, multiSelect, edit];
 
-      groups.push(new AssemblyActionGroup(
-         this.model.vizModern ? stableFirst : legacyOrder));
+      const mainGroup = new AssemblyActionGroup(
+         this.model.vizModern ? stableFirst : legacyOrder);
+      this.registerSelectionOrder(mainGroup, stableFirst, [showDetails]);
+      groups.push(mainGroup);
       return super.createToolbarActions(groups, true);
    }
 

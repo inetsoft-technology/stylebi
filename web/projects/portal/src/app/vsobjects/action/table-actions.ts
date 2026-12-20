@@ -240,7 +240,7 @@ export class TableActions extends BaseTableActions<VSTableModel> {
          },
          {
             id: () => "table close-max-mode",
-            label: () => "_#(js:Show Actual Size)",
+            label: () => this.model.vizModern ? "_#(js:Back to dashboard)" : "_#(js:Show Actual Size)",
             icon: () => null,
             enabled: () => true,
             visible: () => this.closeMaxModeVisible
@@ -268,7 +268,8 @@ export class TableActions extends BaseTableActions<VSTableModel> {
          }
       ]));
 
-      return super.createMenuActions(groups);
+      return this.model.vizModern ? this.scopeGroups(super.createMenuActions(groups)) :
+         super.createMenuActions(groups);
    }
 
    protected createToolbarActions(groups: AssemblyActionGroup[]): AssemblyActionGroup[] {
@@ -281,7 +282,7 @@ export class TableActions extends BaseTableActions<VSTableModel> {
       };
       const closeMaxMode = {
          id: () => "table close-max-mode",
-         label: () => "_#(js:Show Actual Size)",
+         label: () => this.model.vizModern ? "_#(js:Back to dashboard)" : "_#(js:Show Actual Size)",
          icon: () => "contract-icon",
          enabled: () => true,
          visible: () => this.closeMaxModeVisible
@@ -326,8 +327,10 @@ export class TableActions extends BaseTableActions<VSTableModel> {
       const stableFirst = [openMaxMode, closeMaxMode, exportAction, showDetails, multiSelect, edit];
       const legacyOrder = [openMaxMode, closeMaxMode, showDetails, exportAction, multiSelect, edit];
 
-      groups.push(new AssemblyActionGroup(
-         this.model.vizModern ? stableFirst : legacyOrder));
+      const mainGroup = new AssemblyActionGroup(
+         this.model.vizModern ? stableFirst : legacyOrder);
+      this.registerSelectionOrder(mainGroup, stableFirst, [showDetails]);
+      groups.push(mainGroup);
       groups.push(new AssemblyActionGroup([
          {
             id: () => "table selection-reset",
