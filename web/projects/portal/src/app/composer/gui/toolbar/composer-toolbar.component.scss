@@ -82,3 +82,48 @@
     margin-left: var(--inet-space-2);
   }
 }
+
+// Bug #84644: the Dashboard menu of the top bar (modern look). Its trigger takes the existing
+// .composer-btn hover, open, focus-visible and disabled rules (_themeable.scss, band section), and
+// the box (border, shadow, radius, background) comes from the shared .dropdown-menu rules; only
+// the row metrics, the row focus ring and the divider are set here.
+:host-context(.viz-shell) .dashboard-menu {
+  min-width: 160px;
+  padding: 8px 0;
+  // text only, left aligned, no check column (that is the Zoom menu's .zoom-menu)
+  text-align: left;
+
+  .dropdown-item {
+    padding: 4px 16px;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 30px;
+    text-align: left;
+
+    // keyboard focus: a 2px inset ring in the shell ring colour. !important: the global
+    // `button:focus-visible { outline: none !important }` would remove it.
+    &:focus-visible {
+      outline: 2px solid var(--inet-band-focus-ring-color, var(--inet-focus-ring-color)) !important;
+      outline-offset: -2px;
+    }
+
+    @media (pointer: coarse) {
+      line-height: 36px;
+    }
+  }
+
+  // set on the divider itself, not on .dropdown-menu, whose own declaration would win
+  .dropdown-divider {
+    --bs-dropdown-divider-bg: var(--inet-default-border-color);
+    --bs-dropdown-divider-margin-y: 8px;
+  }
+}
+
+// Windows high contrast: the author ring colour is dropped, so name a system colour.
+@media (forced-colors: active) {
+  :host-context(.viz-shell) .dashboard-button:focus-visible,
+  :host-context(.viz-shell) .dashboard-menu .dropdown-item:focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: -2px;
+  }
+}

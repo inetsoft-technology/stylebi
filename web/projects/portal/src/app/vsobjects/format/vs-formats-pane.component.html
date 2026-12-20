@@ -287,6 +287,9 @@
       </span>
     </div>
   }
+  @if (dashboardFormat) {
+    <h2 class="format-pane__dashboard-title" id="format-dashboard-title">_#(Dashboard)</h2>
+  }
   @if (!!vsObjectFormat) {
     <fieldset [disabled]="formatDisabled">
       @if (grouped) {
@@ -309,6 +312,12 @@
           <div class="format-pane__group-title" id="format-group-advanced">_#(Advanced)</div>
           <ng-container *ngTemplateOutlet="cssRow"></ng-container>
           <ng-container *ngTemplateOutlet="presenterRow"></ng-container>
+        </div>
+      } @else if (dashboardFormat) {
+        <!-- Bug #84644: the dashboard's own format, Background and CSS only (modern look) -->
+        <div role="group" aria-labelledby="format-dashboard-title">
+          <ng-container *ngTemplateOutlet="backgroundRow"></ng-container>
+          <ng-container *ngTemplateOutlet="cssRow"></ng-container>
         </div>
       } @else {
         <ng-container *ngTemplateOutlet="fontRow"></ng-container>

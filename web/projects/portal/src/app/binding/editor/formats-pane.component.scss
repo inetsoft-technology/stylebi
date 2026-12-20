@@ -27,6 +27,17 @@
   z-index: 9;
 }
 
+// Bug #84644: the Composer Format tab with nothing selected (modern look) names whose format it
+// is. Same values as the viewer's .format-pane__title below; its own class, because that rule is
+// scoped to the viewer's .format-pane--grouped.
+:host-context(.viz-shell) .format-pane__dashboard-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--inet-text-color);
+  margin: 0 0 12px;
+}
+
 // The viewer's Format panel, grouped (modern shell only: `grouped` in vs-formats-pane).
 // The group heading repeats the export dialog's section heading (file-format-pane).
 :host-context(.viz-shell) .format-pane--grouped {

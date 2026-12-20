@@ -137,6 +137,7 @@ import { SlideOutService } from "../../../../widget/slide-out/slide-out.service"
 import { TreeNodeModel } from "../../../../widget/tree/tree-node-model";
 import { OpenSheetEvent } from "../../../data/open-sheet-event";
 import { Viewsheet } from "../../../data/vs/viewsheet";
+import { DashboardMenuRules } from "../dashboard-menu-rules";
 import { VSLayoutModel } from "../../../data/vs/vs-layout-model";
 import { VSLayoutObjectModel } from "../../../data/vs/vs-layout-object-model";
 import { Status } from "../../../../status-bar/status";
@@ -425,8 +426,7 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
       label: () => "_#(js:composer.vs.modernize.menu)...",
       icon: () => "star-icon",
       enabled: () => true,
-      visible: () => this.vs.modernizeAvailable && !this.deployed &&
-         (this.vs.modernizable || !this.vs.newSheet),
+      visible: () => DashboardMenuRules.modernizeVisible(this.vs, this.deployed),
       action: () => this.openModernizeDialog()
    };
 
@@ -435,7 +435,7 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
       label: () => "_#(js:composer.vs.revert.menu)",
       icon: () => "reset-icon",
       enabled: () => true,
-      visible: () => this.vs.revertable && !this.deployed,
+      visible: () => DashboardMenuRules.revertVisible(this.vs, this.deployed),
       action: () => this.revert()
    };
 
@@ -459,7 +459,7 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
             label: () => "_#(js:Options)...",
             icon: () => "setting-icon",
             enabled: () => true,
-            visible: () => !this.deployed,
+            visible: () => DashboardMenuRules.optionsVisible(this.deployed),
             action: () => this.onOpenViewsheetOptions.emit(this.vs)
          },
          this.modernizeAction,

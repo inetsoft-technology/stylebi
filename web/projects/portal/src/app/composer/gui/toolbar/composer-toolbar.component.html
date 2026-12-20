@@ -411,7 +411,7 @@ _#(fl.action.newGroupDes)</div>
   <toolbar-group  class="btn-toolbar-pull-right" [showTooltips]="true"
   [actionGroup]="fileOperations" [asMenu]="false"></toolbar-group>
 }
-@if (!mergeMenuCollapsed) {
+@if (!mergeMenuCollapsed && !moreGroupEmptyOnBar) {
   <toolbar-group [actionGroup]="moreOperations" [showTooltips]="true"
   [asMenu]="moreCollapsed" [placeOnRight]="true"></toolbar-group>
 }
@@ -419,6 +419,46 @@ _#(fl.action.newGroupDes)</div>
   <toolbar-group [actionGroup]="moreOperations" [showTooltips]="true"
     [mergeActionGroup]="mergeMenuOperations" [asMenu]="true" [placeOnRight]="true"
   [snapToObjects]="snapToObjects" [snapToGrid]="snapToGrid"></toolbar-group>
+}
+@if (dashboardTriggerVisible) {
+  <!-- Bug #84644: modern look only. Hidden rows are removed (@if), so arrow keys skip them. -->
+  <div ngbDropdown #dashboardDropdown="ngbDropdown" placement="bottom-end" class="dashboard-dropdown"
+    (openChange)="onDashboardOpenChange($event)">
+    <button id="dashboardButton" type="button"
+      class="btn composer-btn toolbar-btn pb-1 ps-1 pe-1 dashboard-button"
+      aria-haspopup="menu" [disabled]="isPreview" ngbDropdownToggle
+      (mousedown)="clearDashboardFocusOnOpen()"
+      (keydown)="onDashboardTriggerKeydown($event, dashboardDropdown)">
+      <i class="viewsheet-icon icon-size-medium"></i>
+      <span>_#(Dashboard)<i class="downward-icon icon-size1"
+      style="display: inline-block;vertical-align: middle;"></i></span>
+    </button>
+    <div ngbDropdownMenu #dashboardMenu class="dropdown-menu-right dashboard-menu" role="menu"
+      aria-labelledby="dashboardButton"
+      (keydown.tab)="onDashboardMenuTab($event, dashboardDropdown)"
+      (keydown.shift.tab)="onDashboardMenuTab($event, dashboardDropdown)">
+      @if (dashboardFormatVisible) {
+        <button type="button" ngbDropdownItem role="menuitem" class="dashboard-format-item"
+          [disabled]="formatPaneDisabled" [attr.disabled]="formatPaneDisabled ? '' : null"
+          (click)="onDashboardFormat.emit()">_#(Format)...</button>
+      }
+      @if (dashboardOptionsVisible) {
+        <button type="button" ngbDropdownItem role="menuitem" class="dashboard-options-item"
+          (click)="options()">_#(Options)...</button>
+      }
+      @if (dashboardDividerVisible) {
+        <div class="dropdown-divider" role="separator"></div>
+      }
+      @if (dashboardModernizeVisible) {
+        <button type="button" ngbDropdownItem role="menuitem" class="dashboard-modernize-item"
+          (click)="onDashboardModernize.emit()">_#(composer.vs.modernize.menu)...</button>
+      }
+      @if (dashboardRevertVisible) {
+        <button type="button" ngbDropdownItem role="menuitem" class="dashboard-revert-item"
+          (click)="onDashboardRevert.emit()">_#(composer.vs.revert.menu)</button>
+      }
+    </div>
+  </div>
 }
 @if (aiAssistantPermission) {
   <button type="button" class="btn-toolbar btn composer-btn ai-assistant-icon" [ngbTooltip]="Assistant"
