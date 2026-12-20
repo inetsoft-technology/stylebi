@@ -24,6 +24,7 @@
  */
 
 import { provideHttpClient } from "@angular/common/http";
+import { ChangeDetectorRef } from "@angular/core";
 import { render } from "@testing-library/angular";
 import userEvent from "@testing-library/user-event";
 import { of, Subject } from "rxjs";
@@ -269,6 +270,31 @@ describe("VSSelection modern dropdown ARIA (#84689), rendered", () => {
       const clear = buttons.find(b => b.textContent.trim() === "_#(Clear)");
       expect(clear).toBeTruthy();
       expect(clear.hasAttribute("aria-label")).toBe(false);
+   });
+
+   // the component is OnPush: a state changed in place is shown after its own change detection
+   const refresh = (r: any) => r.fixture.componentRef.injector.get(ChangeDetectorRef).detectChanges();
+
+   it("shows the selected values with a separate count, and names them all", async () => {
+      const r = await renderDropdown({ title: "Cities" });
+      const values = (r.fixture.componentInstance as any).controller.model.selectionList.selectionValues;
+      values.forEach((v: any) => v.state = 9);
+      refresh(r);
+      const header = r.container.querySelector(".selection-list-header");
+      expect(r.container.querySelector(".dd-summary").textContent.trim())
+         .toBe("Item 0, Item 1, Item 2");
+      expect(r.container.querySelector(".dd-count").textContent.trim()).toBe("3");
+      expect(header.getAttribute("aria-label")).toMatch(/^Cities: Item 0, Item 1, Item 2, .*selected/);
+   });
+
+   it("shows no count for one selected value or for none", async () => {
+      const r = await renderDropdown();
+      expect(r.container.querySelector(".dd-summary").textContent.trim()).toBe("_#(js:All)");
+      expect(r.container.querySelector(".dd-count")).toBeNull();
+      (r.fixture.componentInstance as any).controller.model.selectionList.selectionValues[1].state = 9;
+      refresh(r);
+      expect(r.container.querySelector(".dd-summary").textContent.trim()).toBe("Item 1");
+      expect(r.container.querySelector(".dd-count")).toBeNull();
    });
 
    it("leaves the Classic dropdown root a list", async () => {
