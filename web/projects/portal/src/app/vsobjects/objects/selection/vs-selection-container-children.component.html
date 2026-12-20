@@ -98,7 +98,13 @@
               outOfZone (onDragover)="onDragOver($event, i, false)"
               (drop)="onDrop($event)"
               [keyNavigation]="innerKeyNavigation"
-              class="d-block" tabindex="-1"
+              class="d-block"
+              [class.kb-collapsed-stop]="isKbChildHeader(childObject)"
+              [attr.tabindex]="childTabIndex(childObject)"
+              [attr.role]="isKbChildHeader(childObject) ? 'button' : null"
+              [attr.aria-expanded]="isKbChildHeader(childObject) ? !childObject.hidden : null"
+              [attr.aria-label]="isKbChildHeader(childObject) ? (childObject.title || childObject.absoluteName) : null"
+              (keydown)="onChildHeaderKeydown($event, childObject)"
               [class.bt-highlight-med]="isDropChildTop(i, false)"
               [class.bb-highlight-med]="isDropChildBottom(i, false)">
             </vs-selection>

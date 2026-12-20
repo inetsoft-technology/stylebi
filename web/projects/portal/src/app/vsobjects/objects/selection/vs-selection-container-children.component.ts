@@ -24,7 +24,9 @@ import {
    NgZone,
    OnInit,
    Output,
-   ViewChild
+   QueryList,
+   ViewChild,
+   ViewChildren
 } from "@angular/core";
 import { TableTransfer } from "../../../common/data/dnd-transfer";
 import { GuiTool } from "../../../common/util/gui-tool";
@@ -113,6 +115,7 @@ export class VSSelectionContainerChildren extends CommandProcessor implements On
    }
 
    @ViewChild("containerBody") containerBody: ElementRef;
+   @ViewChildren(VSSelection) childLists: QueryList<VSSelection>;
    _keyNavigation: Observable<FocusObjectEventModel>;
    private focusSub: Subscription;
    innerKeyNavigation = new Subject<FocusObjectEventModel>();
@@ -204,6 +207,46 @@ export class VSSelectionContainerChildren extends CommandProcessor implements On
       this.cachedBodyTop = this.getBodyTop();
       this.cachedBodyWidth = this.getBodyWidth();
       this.cachedInnerWidth = this.getInnerWidth();
+   }
+
+   /**
+    * A modern viewer or preview container with a keyboard-operable child list (not a touch device,
+    * not a disabled child): the child's header row is then a Tab stop of its own, so a collapsed
+    * child can be reached and opened. Classic keeps its markup.
+    */
+   isKbChildHeader(child: VSObjectModel): boolean {
+      const list = <any> child;
+      return !!list && !!list.vizModern && this.viewer && !this.mobileDevice &&
+         list.enabled !== false && !!list.hidden;
+   }
+
+   /** Collapsed child (modern keyboard mode): Tab stop; every other child keeps tabindex -1. */
+   childTabIndex(child: VSObjectModel): number {
+      return this.isKbChildHeader(child) ? 0 : -1;
+   }
+
+   /**
+    * Enter or Space on the focused header row opens a collapsed child and closes it again while the
+    * row keeps focus. Keys that reach the row from a cell or button inside it are left alone.
+    */
+   onChildHeaderKeydown(event: KeyboardEvent, child: VSObjectModel): void {
+      const list = <any> child;
+
+      if(event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ") ||
+         event.ctrlKey || event.altKey || event.metaKey ||
+         !list || !list.vizModern || !this.viewer || this.mobileDevice || list.enabled === false)
+      {
+         return;
+      }
+
+      const comp = this.childLists?.find(c => c.model === child);
+
+      if(!comp) {
+         return;
+      }
+
+      event.preventDefault();
+      list.hidden ? comp.onShow() : comp.onHide();
    }
 
    trackByName(index: number, object: VSObjectModel): string {
