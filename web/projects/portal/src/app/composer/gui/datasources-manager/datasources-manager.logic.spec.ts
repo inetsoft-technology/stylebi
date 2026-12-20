@@ -144,6 +144,15 @@ describe("datasources manager helpers", () => {
       expect(typeSplit(0, 3, format)).toBe("3 folders");
    });
 
+   it("should fill the catalog's %s$0 placeholder as well as {0}", () => {
+      const format = { source: "%s$0 source", sources: "%s$0 sources", folder: "%s$0 folder",
+         folders: "%s$0 folders" };
+      expect(typeSplit(1, 2, format)).toBe("1 source, 2 folders");
+      expect(modelCountText({ views: 1, models: 2, vpms: 0 }, {
+         view: "%s$0 view", views: "%s$0 views", model: "%s$0 model", models: "%s$0 models",
+         vpm: "%s$0 VPM", vpms: "%s$0 VPMs" })).toBe("1 view, 2 models");
+   });
+
    it("should find the parent folder path", () => {
       expect(parentPath("a/b/c")).toBe("a/b");
       expect(parentPath("a")).toBe("");
