@@ -331,3 +331,84 @@ export function describeDatasourceEditor(request: DatasourceEditorRequest): Data
 
    return { key: null, label: "" };
 }
+
+/** The kinds of data model that a manager rename or delete changes. */
+export type DatasourceModelKind = "physicalView" | "logicalModel" | "vpm";
+
+/** A model of a database that was renamed (newName set) or deleted (newName null). */
+export interface DatasourceModelChange {
+   kind: DatasourceModelKind;
+   database: string;
+   name: string;
+   newName?: string | null;
+}
+
+/**
+ * The request of an open model editor after a rename, or null when the rename does not
+ * touch it. A renamed physical view also retargets the logical models built on it and its
+ * extended views, and a renamed logical model its extended models.
+ */
+export function retargetDatasourceEditorRequest(
+   request: DatasourceEditorRequest, change: DatasourceModelChange): DatasourceEditorRequest | null
+{
+   const p = request.params;
+   const params = { ...p };
+   let changed = false;
+   const swap = (field: string): void => {
+      if(dec(params[field]) === change.name) {
+         params[field] = enc(change.newName);
+         changed = true;
+      }
+   };
+
+   if(change.kind === "physicalView" && request.kind === "physicalView" &&
+      dec(p.databasePath) === change.database)
+   {
+      swap("physicalName");
+      swap("parent");
+   }
+   else if(change.kind === "physicalView" && request.kind === "logicalModel" &&
+      dec(p.databasePath) === change.database)
+   {
+      swap("physicalModelName");
+   }
+   else if(change.kind === "logicalModel" && request.kind === "logicalModel" &&
+      dec(p.databasePath) === change.database)
+   {
+      swap("logicalModelName");
+      swap("parent");
+   }
+   else if(change.kind === "vpm" && request.kind === "vpm" &&
+      dec(p.vpmPath) === change.database + "/" + change.name)
+   {
+      params.vpmPath = enc(change.database) + "/" + enc(change.newName);
+      changed = true;
+   }
+
+   return changed ? { ...request, params } : null;
+}
+
+/**
+ * Whether an open model editor shows a model that a delete removed: the model itself or, for a
+ * physical view or logical model, an extended view or model of it.
+ */
+export function isDatasourceEditorDeleted(
+   request: DatasourceEditorRequest, change: DatasourceModelChange): boolean
+{
+   const p = request.params;
+
+   if(change.kind === "physicalView" && request.kind === "physicalView" &&
+      dec(p.databasePath) === change.database)
+   {
+      return dec(p.parent) === change.name || (!p.parent && dec(p.physicalName) === change.name);
+   }
+
+   if(change.kind === "logicalModel" && request.kind === "logicalModel" &&
+      dec(p.databasePath) === change.database)
+   {
+      return dec(p.parent) === change.name || (!p.parent && dec(p.logicalModelName) === change.name);
+   }
+
+   return change.kind === "vpm" && request.kind === "vpm" &&
+      dec(p.vpmPath) === change.database + "/" + change.name;
+}

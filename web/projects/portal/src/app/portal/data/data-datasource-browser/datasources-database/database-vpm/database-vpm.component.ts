@@ -324,7 +324,8 @@ export class DatabaseVPMComponent implements OnInit, OnDestroy {
                //this.notifications.success("data.vpm.saveModelSuccess");
             },
             err => {
-               //this.notifications.danger("data.vpm.saveModelError");
+               ComponentTool.showMessageDialog(this.modalService, "_#(js:Error)",
+                  "_#(js:data.logicalmodel.saveModelError)");
             }
          );
    }

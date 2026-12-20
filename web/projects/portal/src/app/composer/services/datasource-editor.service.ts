@@ -39,7 +39,7 @@ import {
 import { DatasourceEditorAsset } from "../data/datasource-editor-asset";
 import {
    buildDatasourceEditorRequest, DatasourceEditorOptions, DatasourceEditorRequest,
-   parseDatasourceEditorNavigation
+   DatasourceModelChange, parseDatasourceEditorNavigation
 } from "../data/datasource-editor-request";
 
 /** A data source or model change made in a hosted editor. */
@@ -94,6 +94,7 @@ export class DatasourceEditorService {
    private readonly closeSubject = new Subject<DatasourceEditorAsset>();
    private readonly focusSubject = new Subject<DatasourceEditorRequest>();
    private readonly savedSubject = new Subject<DatasourceEditorSaved>();
+   private readonly modelChangeSubject = new Subject<DatasourceModelChange>();
    private operations: DataModelBrowserService = null;
 
    /** Open an editor, or focus the tab that already holds it. */
@@ -142,39 +143,61 @@ export class DatasourceEditorService {
    }
 
    /** The rename dialog of a model; done runs after the server accepted the new name. */
-   renameModel(entry: DataModelEntry, done: () => void): void {
+   renameModel(entry: DataModelEntry, done: (newName?: string) => void): void {
       const ops = this.modelOperations();
+      const renamed = (newName?: string) => {
+         this.modelChanged(entry, newName);
+         done(newName);
+      };
 
       switch(entry.kind) {
       case "physicalView":
-         ops.renamePhysicalView(entry.name, entry.database, entry.description, entry.folder, done);
+         ops.renamePhysicalView(entry.name, entry.database, entry.description, entry.folder,
+            renamed);
          break;
       case "logicalModel":
-         ops.renameLogicalModel(entry.name, entry.database, entry.description, entry.folder, done);
+         ops.renameLogicalModel(entry.name, entry.database, entry.description, entry.folder,
+            renamed);
          break;
       default:
-         this.renameVpm(entry, done);
+         this.renameVpm(entry, renamed);
+      }
+   }
+
+   /**
+    * A model was renamed (newName) or deleted (no newName) in the manager: the open editor tabs
+    * of it follow the new name, or close.
+    */
+   private modelChanged(entry: DataModelEntry, newName?: string): void {
+      if(newName === undefined || newName !== entry.name) {
+         this.modelChangeSubject.next({
+            kind: entry.kind, database: entry.database, name: entry.name, newName: newName ?? null
+         });
       }
    }
 
    /** The delete confirmation of a model, including the outer-dependency check. */
    deleteModel(entry: DataModelEntry, done: () => void): void {
       const ops = this.modelOperations();
+      const deleted = () => {
+         this.modelChanged(entry);
+         done();
+      };
 
       switch(entry.kind) {
       case "physicalView":
-         ops.deletePhysicalView(entry.name, entry.database, null, entry.folder, done);
+         ops.deletePhysicalView(entry.name, entry.database, null, entry.folder, deleted);
          break;
       case "logicalModel":
          ops.deleteLogicalModel(entry.name, entry.database,
-            (<any> entry.asset).extendModels, null, entry.folder, done);
+            (<any> entry.asset).extendModels, null, entry.folder, deleted);
          break;
       default:
-         this.deleteVpm(entry, done);
+         this.deleteVpm(entry, deleted);
       }
    }
 
-   private renameVpm(entry: DataModelEntry, done: () => void): void {
+   private renameVpm(entry: DataModelEntry, done: (newName?: string) => void): void {
       const http = this.injector.get(HttpClient);
       const modal = this.injector.get(NgbModal);
       const validators: ValidatorFn[] = [
@@ -190,9 +213,11 @@ export class DatasourceEditorService {
          return http.get<boolean>("../api/data/vpm/checkDuplicate", { params });
       };
       const commit = (result: NameDescResult) => {
-         if(result.name !== entry.name || result.description !== entry.description) {
+         const name = result.name.trim();
+
+         if(name !== entry.name || result.description !== entry.description) {
             http.put("../api/data/vpm/rename", new RenameModelEvent(entry.database, null,
-               entry.name, result.name, result.description)).subscribe(() => done());
+               entry.name, name, result.description)).subscribe(() => done(name));
          }
       };
       const dialog = ComponentTool.showDialog(modal, InputNameDescDialog, commit,
@@ -264,6 +289,11 @@ export class DatasourceEditorService {
 
    get focusRequests(): Observable<DatasourceEditorRequest> {
       return this.focusSubject.asObservable();
+   }
+
+   /** Emits when the manager renamed or deleted a model, for the open editor tabs of it. */
+   get modelChanges(): Observable<DatasourceModelChange> {
+      return this.modelChangeSubject.asObservable();
    }
 
    get closeRequests(): Observable<DatasourceEditorAsset> {

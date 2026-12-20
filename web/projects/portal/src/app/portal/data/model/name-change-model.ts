@@ -18,9 +18,12 @@
 export class NameChangeModel {
    oldName: string;
    newName: string;
+   /** What was renamed, when the sender knows: a physical view, a logical model or a VPM. */
+   kind?: string;
 
-   constructor(oldName: string, newName: string) {
+   constructor(oldName: string, newName: string, kind?: string) {
       this.oldName = oldName;
       this.newName = newName;
+      this.kind = kind;
    }
 }

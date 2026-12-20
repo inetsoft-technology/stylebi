@@ -51,6 +51,9 @@ import { http, HttpResponse as MswHttpResponse } from "msw";
 import { server } from "@test-mocks/server";
 import { ComponentTool } from "../../../../../../common/util/component-tool";
 import { Tool } from "../../../../../../../../../shared/util/tool";
+import { DatasourceEditorAsset } from "../../../../../../composer/data/datasource-editor-asset";
+import { ComposerDatasourceEditorHost } from "../../../../../../composer/gui/datasource-editor/composer-datasource-editor-host";
+import { NameChangeModel } from "../../../../model/name-change-model";
 import {
    makeCreateRoute, makeEditRoute, renderComp,
 } from "./logical-model.component.test-helpers";
@@ -297,6 +300,38 @@ describe("LogicalModelComponent — dataModelNameChange subscription", () => {
       expect(comp.physicalModelName).toBe("NewPhys");
       expect(comp.logicalModel.partition).toBe("NewPhys");
       expect(comp.originalModel.partition).toBe("NewPhys");
+   });
+});
+
+describe("LogicalModelComponent — physical view renamed to the name of the open model (Bug #84657)", () => {
+   it("should rename the view reference, not the model, when a view of the same name is renamed", async () => {
+      const { comp, nameChangeSubject } = await renderComp({
+         route: makeCreateRoute({ logicalModelName: "Same", physicalModelName: "Same" })
+      });
+      comp.originalModel = Tool.clone(comp.logicalModel);
+      const host = new ComposerDatasourceEditorHost(
+         new DatasourceEditorAsset("id", "Same", "k", { kind: "logicalModel", params: {} }), <any> {});
+      host.onNameChange = (o, n, kind) => nameChangeSubject.next(new NameChangeModel(o, n, kind));
+
+      host.nameChanged("Same", "Renamed", "physicalView");
+
+      expect(comp.logicalModel.name).toBe("Same");
+      expect(comp.originalName).toBe("Same");
+      expect(comp.physicalModelName).toBe("Renamed");
+      expect(comp.logicalModel.partition).toBe("Renamed");
+      expect(comp.originalModel.partition).toBe("Renamed");
+   });
+
+   it("should still rename the model when the model itself is renamed", async () => {
+      const { comp, nameChangeSubject } = await renderComp({
+         route: makeCreateRoute({ logicalModelName: "Same", physicalModelName: "Same" })
+      });
+      comp.originalModel = Tool.clone(comp.logicalModel);
+
+      nameChangeSubject.next(new NameChangeModel("Same", "Renamed", "logicalModel"));
+
+      expect(comp.logicalModel.name).toBe("Renamed");
+      expect(comp.physicalModelName).toBe("Same");
    });
 });
 
