@@ -643,6 +643,25 @@ describe("DatasourcesManagerComponent", () => {
          browserRequest().flush(model([]));
       });
 
+      it("should name the scope of a search: Data Sources at the root, the folder name inside a folder", async () => {
+         await create([folder("Examples"), source("Sales")], 1189,
+            { root: true, currentFolder: [folder("", "")] });
+         component.onSearchInput("a");
+         component.onSearchKey(new KeyboardEvent("keydown", { key: "Enter" }));
+         http.expectOne(r => r.url.endsWith("api/data/search/dataSources")).flush({ dataSourceInfos: [] });
+         fixture.detectChanges();
+         expect(component.searchFolder).toBe(tj("Data Sources"));
+
+         component.leaveSearch();
+         browserRequest().flush(model([], { root: false, currentFolder: [folder("", ""), folder("Examples")] }));
+         fixture.detectChanges();
+         component.onSearchInput("b");
+         component.onSearchKey(new KeyboardEvent("keydown", { key: "Enter" }));
+         http.expectOne(r => r.url.endsWith("api/data/search/dataSources")).flush({ dataSourceInfos: [] });
+         fixture.detectChanges();
+         expect(component.searchFolder).toBe("Examples");
+      });
+
       it("should show the empty search result text", async () => {
          await create();
          component.onSearchInput("zzz");
@@ -1110,6 +1129,60 @@ describe("DatasourcesManagerComponent", () => {
          expect(component.rowSelectedKeysTopLevel().sort()).toEqual(["Orders", "Plain"]);
          expect(component.allSelectedState).toBe("all");
          expect(component.topSelectedRows.length).toBe(2);
+      });
+
+      it("should select the top-level rows only with Ctrl+A and the header checkbox, dropping a model row", async () => {
+         await expandOrders();
+         click(childRows()[1]);
+         expect(component.selectedRows.map(r => r.info.name)).toEqual(["Archive Model"]);
+
+         key(el.querySelector(".dsm-body"), "a", { ctrlKey: true });
+         expect(Array.from(component.selected).sort()).toEqual(["Orders", "Plain"]);
+         expect(component.selectedRows.every(r => r.level === 1)).toBe(true);
+
+         click(childRows()[1]);
+         component.toggleSelectAll();
+         expect(Array.from(component.selected).sort()).toEqual(["Orders", "Plain"]);
+      });
+
+      it("should return focus to the row that opened the menu when Esc closes it", async () => {
+         await expandOrders();
+         click(childRows()[1]);
+         const row = childRows()[1];
+         key(row, "F10", { shiftKey: true });
+         expect(el.querySelector(".dsm-menu")).not.toBeNull();
+         expect(document.activeElement).not.toBe(row);
+
+         key(el.querySelector<HTMLElement>(".dsm-menu-item"), "Escape");
+         expect(el.querySelector(".dsm-menu")).toBeNull();
+         expect(document.activeElement).toBe(childRows()[1]);
+      });
+
+      it("should select and focus the renamed model row after a rename", async () => {
+         vi.useFakeTimers();
+         await expandOrders();
+         document.body.appendChild(el);
+         const editors = TestBed.inject(DatasourceEditorService);
+         vi.spyOn(editors, "renameModel").mockImplementation(
+            (entry: DataModelEntry, done: (newName?: string) => void) => done("Archive Renamed"));
+         click(childRows()[1]);
+         expect(childRows()[1].textContent).toContain("Archive Model");
+
+         key(childRows()[1], "F2");
+         vi.advanceTimersByTime(501);
+         browserRequest().flush(model([ORDERS, source("Plain")]));
+         flushStatuses();
+         flushModels(ITEMS.map(i => i.name === "Archive Model" ? { ...i, name: "Archive Renamed" } : i));
+         vi.advanceTimersByTime(10);
+         fixture.detectChanges();
+
+         const renamed = childRows().find(r => r.textContent.includes("Archive Renamed"));
+         expect(renamed).toBeTruthy();
+         expect(component.focusKey).toBe("Orders::model::logicalModel::model::Archive Renamed");
+         expect(Array.from(component.selected))
+            .toEqual(["Orders::model::logicalModel::model::Archive Renamed"]);
+         expect(document.activeElement).toBe(renamed);
+         el.remove();
       });
 
       it("should not make a model row draggable", async () => {

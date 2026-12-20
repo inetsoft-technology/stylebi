@@ -174,7 +174,8 @@ import { DatasourcesAsset } from "../data/datasources-asset";
 import { DatasourcesManagerService, DatasourcesNewQuery, DatasourcesTarget } from "../services/datasources-manager.service";
 import { DatasourcesManagerComponent } from "./datasources-manager/datasources-manager.component";
 import {
-   describeDatasourceEditor, DatasourceEditorDescriptor, DatasourceEditorRequest
+   describeDatasourceEditor, DatasourceEditorDescriptor, DatasourceEditorRequest,
+   DatasourceModelChange, isDatasourceEditorDeleted, retargetDatasourceEditorRequest
 } from "../data/datasource-editor-request";
 import { DatasourceEditorService } from "../services/datasource-editor.service";
 import { DatasourceEditorTabComponent } from "./datasource-editor/datasource-editor-tab.component";
@@ -465,6 +466,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
          .subscribe(request => this.openDatasourceEditor(request)));
       this.subscriptions.add(this.datasourceEditorService.focusRequests
          .subscribe(request => this.focusDatasourceEditor(request)));
+      this.subscriptions.add(this.datasourceEditorService.modelChanges
+         .subscribe(change => this.onDatasourceModelChanged(change)));
       this.subscriptions.add(this.datasourcesManagerService.showRequests
          .subscribe(target => this.openDatasources(target)));
       this.subscriptions.add(this.datasourcesManagerService.newQueryRequests
@@ -1276,7 +1279,13 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
          return;
       }
 
-      const id = "datasource-editor:" + (info.key ?? "new:" + (++this.newEditorCounter));
+      let id = "datasource-editor:" + (info.key ?? "new:" + (++this.newEditorCounter));
+
+      // a renamed tab keeps its first id, which a new model of the old name must not share
+      while(this.openedTabs.some(tab => tab.asset?.id === id)) {
+         id = "datasource-editor:" + (info.key ?? "") + ":" + (++this.newEditorCounter);
+      }
+
       const asset = new DatasourceEditorAsset(id, info.label, info.key, request, info.database);
       this.openedTabs.push(new ComposerTabModel(asset.type, asset));
       this.refreshDatasourceEditorLabels();
@@ -1297,8 +1306,47 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
          (<DatasourceEditorAsset> tab.asset).key === key);
    }
 
-   private closeDatasourceEditor(asset: DatasourceEditorAsset): void {
-      const allowed = asset.host ? asset.host.canLeave() : Promise.resolve(true);
+   /**
+    * The manager renamed or deleted a model. An open tab of a renamed model follows the new name
+    * (its edits stay and a later save targets the new name); an open tab of a deleted model closes
+    * without the discard question, since there is nothing left to save to.
+    */
+   private onDatasourceModelChanged(change: DatasourceModelChange): void {
+      const assets = this.openedTabs.filter(tab => tab.type === "datasourceEditor")
+         .map(tab => <DatasourceEditorAsset> tab.asset);
+
+      for(const asset of assets) {
+         if(change.newName == null) {
+            if(isDatasourceEditorDeleted(asset.request, change)) {
+               this.closeDatasourceEditor(asset, true);
+            }
+
+            continue;
+         }
+
+         const request = retargetDatasourceEditorRequest(asset.request, change);
+
+         if(request) {
+            const key = describeDatasourceEditor(request).key;
+            const other = this.findDatasourceEditorTab(key);
+
+            if(other && other.asset !== asset) {
+               // the new name is already held by another tab
+               continue;
+            }
+
+            asset.request = request;
+            asset.key = key;
+            // the id stays: it is the tab's identity in the tab list, and the editor keeps its state
+            asset.host?.nameChanged?.(change.name, change.newName);
+         }
+      }
+
+      this.refreshDatasourceEditorLabels();
+   }
+
+   private closeDatasourceEditor(asset: DatasourceEditorAsset, force = false): void {
+      const allowed = asset.host && !force ? asset.host.canLeave() : Promise.resolve(true);
 
       allowed.then(leave => {
          if(leave) {

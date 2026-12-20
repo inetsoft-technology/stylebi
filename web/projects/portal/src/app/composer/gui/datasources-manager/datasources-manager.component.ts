@@ -275,6 +275,9 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
 
    headerCheckboxUsed = false;
 
+   /** Model row keys by their key before a rename, until the reloaded list shows the new one. */
+   private renamedKeys = new Map<string, string>();
+
    get layout(): ColumnLayout {
       return computeColumns(this.tableWidth, this.searching, this.checkboxShown);
    }
@@ -614,6 +617,23 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       const flat = this.flatRows();
       const has = (key: string) => flat.some(r => r.key === key);
       const childOfRow = (key: string) => key?.startsWith(row.key + CHILD_KEY_SEPARATOR);
+
+      // a renamed model keeps the selection and the focus under its new name
+      for(const [oldKey, newKey] of Array.from(this.renamedKeys)) {
+         if(childOfRow(oldKey) && has(newKey)) {
+            this.renamedKeys.delete(oldKey);
+
+            if(this.selected.has(oldKey)) {
+               this.selected.delete(oldKey);
+               this.selectOnly(newKey);
+            }
+
+            if(this.focusKey === oldKey) {
+               this.focusKey = newKey;
+               setTimeout(() => this.rowElement(newKey)?.focus());
+            }
+         }
+      }
       let lost = false;
 
       for(const key of Array.from(this.selected)) {
@@ -911,8 +931,14 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
          this.selected.clear();
       }
       else {
-         this.topRows().forEach(r => this.selected.add(r.key));
+         this.selectAllTop();
       }
+   }
+
+   /** Select the top-level rows only; a selected model row is dropped. */
+   private selectAllTop(): void {
+      this.selected.clear();
+      this.topRows().forEach(r => this.selected.add(r.key));
    }
 
    rowSelectedKeysTopLevel(): string[] {
@@ -1179,7 +1205,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       else if((key === "a" || key === "A") && (event.ctrlKey || event.metaKey)) {
          event.preventDefault();
          this.headerCheckboxUsed = true;
-         this.topRows().forEach(r => this.selected.add(r.key));
+         this.selectAllTop();
       }
       else if(key === "Enter" && current) {
          event.preventDefault();
@@ -1289,7 +1315,9 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       const query = keepSelection ? this.searchApplied : this.searchText.trim();
       this.searching = true;
       this.searchApplied = query;
-      this.searchFolder = this.chain.length > 0 ? this.chain[this.chain.length - 1].name :
+      // the server chain starts with an unnamed root folder
+      const named = this.chain.filter(info => !!info.name);
+      this.searchFolder = named.length > 0 ? named[named.length - 1].name :
          "_#(js:Data Sources)";
       const seq = ++this.loadSeq;
       this.http.post<SearchDataSourceResultsModel>(SEARCH_URI,
@@ -1340,7 +1368,13 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    /** Esc: an open menu, then an open overlay panel, then the search. */
    escape(event?: Event): void {
       if(this.menu) {
+         const key = this.menu.key;
          this.closeMenu();
+
+         // the focus was in the menu: it goes back to the row that opened it
+         if(key && key !== "folder") {
+            this.rowElement(key)?.focus();
+         }
       }
       else if(this.overlayOpen) {
          this.closeOverlay();
@@ -1593,7 +1627,13 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
 
    renameModel(row: ManagerRow): void {
       if(row?.model?.editable) {
-         this.editors.renameModel(row.model, () => this.modelsChanged());
+         this.editors.renameModel(row.model, (newName?: string) => {
+            if(newName && newName !== row.model.name) {
+               this.renamedKeys.set(row.key, this.childKey({ ...row.model, name: newName }));
+            }
+
+            this.modelsChanged();
+         });
       }
    }
 

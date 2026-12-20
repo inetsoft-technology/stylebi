@@ -622,7 +622,7 @@ export class DataModelBrowserService {
                .subscribe(
                   data => {
                      if(callback) {
-                        callback();
+                        callback(renameEvent.newName);
                      }
                   },
                   err => {

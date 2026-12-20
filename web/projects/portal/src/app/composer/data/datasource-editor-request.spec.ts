@@ -17,7 +17,8 @@
  */
 import { Tool } from "../../../../../shared/util/tool";
 import {
-   buildDatasourceEditorRequest, describeDatasourceEditor, parseDatasourceEditorNavigation
+   buildDatasourceEditorRequest, DatasourceEditorOptions, describeDatasourceEditor,
+   isDatasourceEditorDeleted, parseDatasourceEditorNavigation, retargetDatasourceEditorRequest
 } from "./datasource-editor-request";
 
 describe("datasource editor requests", () => {
@@ -104,5 +105,76 @@ describe("datasource editor requests", () => {
       const result = parseDatasourceEditorNavigation(["datasources/datasource/xmla/new", "Sales"]);
 
       expect(result.type === "open" && result.request.kind).toBe("xmla");
+   });
+});
+
+describe("model rename and delete of open editors", () => {
+   const build = (o: DatasourceEditorOptions) => buildDatasourceEditorRequest(o);
+   const change = (kind: any, name: string, newName: string | null = null, database = "Sales/Orders") =>
+      ({ kind, database, name, newName });
+
+   it("should retarget a renamed logical model, and its key follows the new name", () => {
+      const request = build({ kind: "logicalModel", database: "Sales/Orders", physicalView: "View",
+                              name: "Old" });
+      const next = retargetDatasourceEditorRequest(request, change("logicalModel", "Old", "New"));
+
+      expect(describeDatasourceEditor(next).label).toBe("New");
+      expect(describeDatasourceEditor(next).key)
+         .toBe(describeDatasourceEditor(build({ kind: "logicalModel", database: "Sales/Orders",
+                                                physicalView: "View", name: "New" })).key);
+      // the old request is not changed
+      expect(describeDatasourceEditor(request).label).toBe("Old");
+   });
+
+   it("should retarget a renamed physical view and the logical models built on it", () => {
+      const view = build({ kind: "physicalView", database: "Sales/Orders", name: "View" });
+      const model = build({ kind: "logicalModel", database: "Sales/Orders", physicalView: "View",
+                            name: "M" });
+      const rename = change("physicalView", "View", "Renamed");
+
+      expect(describeDatasourceEditor(retargetDatasourceEditorRequest(view, rename)).label).toBe("Renamed");
+      const next = retargetDatasourceEditorRequest(model, rename);
+      expect(describeDatasourceEditor(next).key).toContain("|Renamed|M|");
+      expect(describeDatasourceEditor(next).label).toBe("M");
+   });
+
+   it("should retarget a renamed VPM", () => {
+      const request = build({ kind: "vpm", database: "Sales/Orders", name: "Filter" });
+      const next = retargetDatasourceEditorRequest(request, change("vpm", "Filter", "Region"));
+      expect(describeDatasourceEditor(next).key).toBe("vpm:Sales/Orders|Region");
+   });
+
+   it("should leave other models, other databases and other kinds alone", () => {
+      const request = build({ kind: "logicalModel", database: "Sales/Orders", physicalView: "View",
+                              name: "Old" });
+
+      expect(retargetDatasourceEditorRequest(request, change("logicalModel", "Other", "X"))).toBeNull();
+      expect(retargetDatasourceEditorRequest(request,
+         change("logicalModel", "Old", "X", "Sales/Other"))).toBeNull();
+      expect(retargetDatasourceEditorRequest(request, change("vpm", "Old", "X"))).toBeNull();
+      expect(retargetDatasourceEditorRequest(
+         build({ kind: "database", path: "Sales/Orders" }), change("logicalModel", "Old", "X"))).toBeNull();
+   });
+
+   it("should find the editors of a deleted model, with its extended models, and no others", () => {
+      const model = build({ kind: "logicalModel", database: "Sales/Orders", physicalView: "View",
+                            name: "Old" });
+      const extended = build({ kind: "logicalModel", database: "Sales/Orders", physicalView: "View",
+                              name: "Ext", parent: "Old" });
+      const sameNameExtended = build({ kind: "logicalModel", database: "Sales/Orders",
+                                       physicalView: "View", name: "Old", parent: "Base" });
+      const del = change("logicalModel", "Old");
+
+      expect(isDatasourceEditorDeleted(model, del)).toBe(true);
+      expect(isDatasourceEditorDeleted(extended, del)).toBe(true);
+      expect(isDatasourceEditorDeleted(sameNameExtended, del)).toBe(false);
+      expect(isDatasourceEditorDeleted(model, change("logicalModel", "Old", null, "Sales/Other"))).toBe(false);
+      // deleting a physical view leaves the logical models built on it (the server keeps them)
+      expect(isDatasourceEditorDeleted(model, change("physicalView", "View"))).toBe(false);
+      expect(isDatasourceEditorDeleted(
+         build({ kind: "vpm", database: "Sales/Orders", name: "F" }), change("vpm", "F"))).toBe(true);
+      expect(isDatasourceEditorDeleted(
+         build({ kind: "physicalView", database: "Sales/Orders", name: "View" }),
+         change("physicalView", "View"))).toBe(true);
    });
 });

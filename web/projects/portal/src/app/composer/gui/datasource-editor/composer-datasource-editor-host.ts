@@ -40,6 +40,8 @@ export class ComposerDatasourceEditorHost extends DatasourceEditorHost {
    private readonly params: BehaviorSubject<ParamMap>;
    private readonly queryParams: BehaviorSubject<ParamMap>;
    editor: HostedDatasourceEditor = null;
+   /** Set by the tab to pass a rename on to the editor. */
+   onNameChange: (oldName: string, newName: string) => void = null;
 
    constructor(readonly asset: DatasourceEditorAsset, private service: DatasourceEditorService) {
       super();
@@ -61,6 +63,10 @@ export class ComposerDatasourceEditorHost extends DatasourceEditorHost {
 
    get modified(): boolean {
       return !!this.editor && this.editor.isModified === true;
+   }
+
+   nameChanged(oldName: string, newName: string): void {
+      this.onNameChange?.(oldName, newName);
    }
 
    saved(): void {

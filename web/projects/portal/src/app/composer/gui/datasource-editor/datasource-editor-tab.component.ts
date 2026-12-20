@@ -28,6 +28,7 @@ import {
 } from "../../../portal/data/data-datasource-browser/datasources-database/database-data-model-browser/data-model-browser.service";
 import { DataPhysicalModelService } from "../../../portal/data/services/data-physical-model.service";
 import { DataModelNameChangeService } from "../../../portal/data/services/data-model-name-change.service";
+import { NameChangeModel } from "../../../portal/data/model/name-change-model";
 import { FolderChangeService } from "../../../portal/data/services/folder-change.service";
 import { DatasourceEditorAsset } from "../../data/datasource-editor-asset";
 import { DatasourceEditorKind } from "../../data/datasource-editor-request";
@@ -84,11 +85,15 @@ export class DatasourceEditorTabComponent implements OnInit, DoCheck, OnDestroy 
    private componentRef: ComponentRef<any>;
    private subscription = new Subscription();
 
-   constructor(private service: DatasourceEditorService, private changeRef: ChangeDetectorRef) {
+   constructor(private service: DatasourceEditorService, private changeRef: ChangeDetectorRef,
+               private nameChanges: DataModelNameChangeService)
+   {
    }
 
    ngOnInit(): void {
       this.host = new ComposerDatasourceEditorHost(this.asset, this.service);
+      this.host.onNameChange = (oldName, newName) =>
+         this.nameChanges.emitNameChange(new NameChangeModel(oldName, newName));
       this.asset.host = this.host;
       this.subscription.add(this.service.editorSaved.subscribe(saved => {
          const kind = this.asset.kind;

@@ -21,6 +21,8 @@ import { LibraryAsset } from "./library-asset";
 /** The live host of a tab, to ask whether the editor may be left. */
 export interface DatasourceEditorTabHost {
    canLeave(): Promise<boolean>;
+   /** Tell the editor that its model, or the physical view it is built on, was renamed. */
+   nameChanged?(oldName: string, newName: string): void;
 }
 
 /**
