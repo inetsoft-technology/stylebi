@@ -229,3 +229,50 @@ describe("VSSelection ARIA cleanup, rendered", () => {
       expect(document.activeElement).toBe(extras(r.container)[0]);
    });
 });
+
+describe("VSSelection modern dropdown ARIA (#84689), rendered", () => {
+   const action = (id: string) => ({ id: () => "selection-list " + id, visible: () => true,
+      label: () => id, icon: () => "", enabled: () => true });
+
+   async function renderDropdown(fields: any = {}) {
+      const r = await renderList({ dropdown: true, maxMode: false, hidden: false, ...fields }, 3);
+      r.fixture.componentInstance.actions = {
+         onAssemblyActionEvent: new Subject<any>(),
+         toolbarActions: [{ actions: [action("select-all"), action("unselect")] }],
+         menuActions: []
+      } as any;
+      // the model setter closes a dropdown; open the panel as the operator would
+      r.model.hidden = false;
+      r.fixture.detectChanges();
+      return r;
+   }
+
+   it("makes the open modern dropdown root a group, not a list without list items", async () => {
+      const r = await renderDropdown();
+      const root = r.container.querySelector(".vs-object");
+      expect(root.classList.contains("dd-modern")).toBe(true);
+      expect(root.getAttribute("role")).toBe("group");
+   });
+
+   it("keeps the combobox header and the listbox panel", async () => {
+      const r = await renderDropdown();
+      const header = r.container.querySelector(".selection-list-header");
+      expect(header.getAttribute("role")).toBe("combobox");
+      expect(header.getAttribute("aria-haspopup")).toBe("listbox");
+      expect(header.getAttribute("aria-expanded")).toBe("true");
+      expect(r.container.querySelector(".dd-panel-body").getAttribute("role")).toBe("listbox");
+   });
+
+   it("names the Clear button by its visible text", async () => {
+      const r = await renderDropdown();
+      const buttons = Array.from(r.container.querySelectorAll<HTMLElement>(".dd-action"));
+      const clear = buttons.find(b => b.textContent.trim() === "_#(Clear)");
+      expect(clear).toBeTruthy();
+      expect(clear.hasAttribute("aria-label")).toBe(false);
+   });
+
+   it("leaves the Classic dropdown root a list", async () => {
+      const r = await renderList({ dropdown: true, vizModern: false }, 3);
+      expect(r.container.querySelector(".vs-object").getAttribute("role")).toBe("list");
+   });
+});

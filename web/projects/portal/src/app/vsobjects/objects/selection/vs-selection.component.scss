@@ -750,9 +750,14 @@
       background-color: var(--inet-viz-hover-bg-dark) !important;
     }
 
-    .dd-trailing,
     .dd-chevron {
       color: var(--inet-viz-text-subtle-dark);
+    }
+
+    // The subtle token is 4.19:1 on the hover fill; the summary is text and needs 4.5:1 on both
+    // fills (#ADA8B4: 6.64:1 on the surface, 5.71:1 on hover).
+    .dd-trailing {
+      color: #ADA8B4;
     }
   }
 
