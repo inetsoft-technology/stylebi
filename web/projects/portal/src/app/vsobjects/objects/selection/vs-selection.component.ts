@@ -220,6 +220,8 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
    // (a single-selection list redraws every row, which drops the focused element)
    private kbRefocusId: string = null;
    private kbRefocusUntil: number = 0;
+   // document listeners that exist only while a refocus is armed
+   private kbRefocusUnlisten: (() => void)[] = null;
    mobile: boolean = GuiTool.isMobileDevice();
 
    // Number of values displayed when the selection list is first loaded as well as the number
@@ -726,6 +728,7 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
       }
 
       this.adhocFilterListener?.();
+      this.kbDisarmRefocus();
 
       if(this.subscriptions) {
          this.subscriptions.unsubscribe();
@@ -2784,7 +2787,7 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
    onBodyKeydown(event: KeyboardEvent): void {
       if(event.key === "Tab") {
          // focus is leaving on its own: a later redraw must not pull it back (#84661)
-         this.kbRefocusId = null;
+         this.kbDisarmRefocus();
          return;
       }
 
@@ -2901,7 +2904,7 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
       }
 
       if(Date.now() > this.kbRefocusUntil || !this.kbActive) {
-         this.kbRefocusId = null;
+         this.kbDisarmRefocus();
          return;
       }
 
@@ -2913,24 +2916,47 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
       const element = index >= 0 ? this.kbElements()[index] : null;
 
       if(element) {
-         this.kbRefocusId = null;
+         this.kbDisarmRefocus();
          element.focus({ preventScroll: true });
       }
    }
 
-   @HostListener("document: mousedown")
-   kbCancelRefocus(): void {
+   /**
+    * Remembers the value to refocus and listens for the events that make it stale. The listeners
+    * exist only while a refocus is pending, so an idle list costs no document-level handler. They
+    * run outside the zone: they only clear state the template does not read.
+    */
+   private kbArmRefocus(id: string): void {
+      this.kbRefocusId = id;
+      this.kbRefocusUntil = Date.now() + 5000;
+
+      if(!this.kbRefocusUnlisten) {
+         this.kbRefocusUnlisten = this.zone.runOutsideAngular(() => [
+            this.renderer.listen("document", "mousedown", () => this.kbCancelRefocus()),
+            this.renderer.listen("document", "focusin",
+                                 (event: FocusEvent) => this.kbOnDocumentFocusIn(event))
+         ]);
+      }
+   }
+
+   /** Forgets the pending refocus and removes its document listeners. */
+   private kbDisarmRefocus(): void {
       this.kbRefocusId = null;
+      this.kbRefocusUnlisten?.forEach(unlisten => unlisten());
+      this.kbRefocusUnlisten = null;
+   }
+
+   kbCancelRefocus(): void {
+      this.kbDisarmRefocus();
    }
 
    /** Focus legitimately moved to an element outside the list body: the remembered value is stale. */
-   @HostListener("document: focusin", ["$event"])
    kbOnDocumentFocusIn(event: FocusEvent): void {
       if(this.kbRefocusId != null) {
          const body: HTMLElement = this.scrollBody?.nativeElement;
 
          if(!body || !body.contains(event.target as Node)) {
-            this.kbRefocusId = null;
+            this.kbDisarmRefocus();
          }
       }
    }
@@ -2984,8 +3010,7 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
                       event: KeyboardEvent): void
    {
       if(cur < cells.length) {
-         this.kbRefocusId = stops[cur];
-         this.kbRefocusUntil = Date.now() + 5000;
+         this.kbArmRefocus(stops[cur]);
          this.cellComponents?.find(c => c.selectionValue === cells[cur])?.activate();
       }
       else if(stops[cur] === VSSelection.KB_MORE) {
