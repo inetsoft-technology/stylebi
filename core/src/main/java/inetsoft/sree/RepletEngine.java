@@ -1744,7 +1744,7 @@ public class RepletEngine extends AbstractAssetEngine
 
                try {
                   // If restore folder from recycle bin, it will using change folder to change.
-                  if(containsEntry(oentry) || nname.contains(RecycleUtils.RECYCLE_BIN_FOLDER)) {
+                  if(containsEntry(oentry) || RecycleUtils.isInRecycleBin(nname)) {
                      super.changeFolder(oentry, nentry, null, true, true);
                   }
                }
