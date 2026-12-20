@@ -29,15 +29,23 @@
           <i class="bare-arrow-left-icon icon-size1"></i>
         }
         <i class="{{actionGroup.iconClass}} icon-size-medium"></i>
-        <span>{{actionGroup.label}}
+        @if (iconOnly) {
+          <span class="tb-label">{{actionGroup.label}}</span>
           @if (!childGroupToolbar) {
-            <i class="downward-icon icon-size1"
-            style="display: inline-block;vertical-align: middle;"></i>
+            <i class="downward-icon icon-size1"></i>
           }
-        </span>
+        }
+        @else {
+          <span>{{actionGroup.label}}
+            @if (!childGroupToolbar) {
+              <i class="downward-icon icon-size1"
+              style="display: inline-block;vertical-align: middle;"></i>
+            }
+          </span>
+        }
       </button>
     }
-    <div ngbDropdownMenu aria-labelledby="dropdownId" class="dropdown-pane toolbar-group__menu">
+    <div ngbDropdownMenu [attr.aria-labelledby]="dropdownId" class="dropdown-pane toolbar-group__menu">
       @if (!!mergeActionGroup) {
         <div>
           @for (group of mergeActionGroup.actions; track $index) {
@@ -73,20 +81,46 @@
     </div>
   </div>
 }
-@if (!asMenu) {
+@if (!asMenu && (!iconOnly || hasVisibleAction())) {
   <div class="btn-group" role="group" [attr.aria-label]="actionGroup.label">
     @for (action of actionGroup.actions; track $index) {
       <ng-template #toolTipContentNoMenu>
         <div class="composer-tooltip" [innerHTML]="action.tooltip()"></div>
       </ng-template>
+      <ng-template #toolTipContentIconOnly>
+        <div class="composer-tooltip" [innerHTML]="iconOnlyTooltip(action)"></div>
+      </ng-template>
       @if (action.visible()) {
-        <button type="button"
-          class="btn composer-btn toolbar-btn pb-1 ps-1 pe-1"
-          [ngClass]="action.buttonClass" [ngbTooltip]="showTooltips && !!action.tooltip && action.enabled() ? toolTipContentNoMenu: ''"
-          (click)="action.action()" [disabled]="!action.enabled() || !actionGroup.enabled()" placement="bottom" container="body">
-          <i class="{{action.iconClass}} icon-size-medium"></i>
-          <span>{{action.label}}</span>
-        </button>
+        @if (iconOnly && dividerBefore(action, $index)) {
+          <span class="tb-divider" aria-hidden="true"></span>
+        }
+        @if (isIconOnly(action)) {
+          <!-- Bug #84707: the wrapper takes the hover, so a disabled button still shows its tooltip -->
+          <span class="tb-tip" [ngbTooltip]="showTooltips ? toolTipContentIconOnly : ''"
+            placement="bottom" container="body">
+            <button type="button"
+              class="btn composer-btn toolbar-btn pb-1 ps-1 pe-1 tb-icon-only"
+              [ngClass]="action.buttonClass"
+              (click)="action.action()" [disabled]="!action.enabled() || !actionGroup.enabled()">
+              <i class="{{action.iconClass}} icon-size-medium"></i>
+              <span class="visually-hidden">{{action.label}}</span>
+            </button>
+          </span>
+        }
+        @else {
+          <button type="button"
+            class="btn composer-btn toolbar-btn pb-1 ps-1 pe-1"
+            [ngClass]="action.buttonClass" [ngbTooltip]="showTooltips && !!action.tooltip && action.enabled() ? toolTipContentNoMenu: ''"
+            (click)="action.action()" [disabled]="!action.enabled() || !actionGroup.enabled()" placement="bottom" container="body">
+            <i class="{{action.iconClass}} icon-size-medium"></i>
+            @if (iconOnly) {
+              <span class="tb-label">{{action.label}}</span>
+            }
+            @else {
+              <span>{{action.label}}</span>
+            }
+          </button>
+        }
       }
     }
   </div>

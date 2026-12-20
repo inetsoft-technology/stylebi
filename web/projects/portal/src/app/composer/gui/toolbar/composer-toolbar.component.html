@@ -15,18 +15,34 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<div class="btn-toolbar composer-btn-toolbar composer-toolbar-container" role="toolbar" aria-label="Composer Toolbar">
-  @if (!hiddenComposerIcon) {
-    <span class="composer-icon composer-breadcrumb txt-primary"></span>
+<div class="btn-toolbar composer-btn-toolbar composer-toolbar-container" [class.composer-band-compact]="modernBand"
+  role="toolbar" aria-label="Composer Toolbar">
+  <!-- Bug #84707: the compact band (modern look, no custom theme) has no leading icons -->
+  @if (!modernBand) {
+    @if (!hiddenComposerIcon) {
+      <span class="composer-icon composer-breadcrumb txt-primary"></span>
+    }
+    <i class="assets-icon composer-breadcrumb-1 icon-size-medium me-2"></i>
   }
-  <i class="assets-icon composer-breadcrumb-1 icon-size-medium me-2"></i>
   @if (!deployed) {
-    <toolbar-group [showTooltips]="true" [actionGroup]="newAssetOperations" [asMenu]="true"></toolbar-group>
+    <toolbar-group [showTooltips]="true" [actionGroup]="newAssetOperations" [asMenu]="true"
+      [iconOnly]="modernBand" [class.band-shrink]="modernBand"></toolbar-group>
   }
-  <toolbar-group [showTooltips]="true" [actionGroup]="saveOperations" [asMenu]="editCollapsed"></toolbar-group>
-  <toolbar-group [showTooltips]="true" [actionGroup]="previewOperations" [asMenu]="previewCollapsed"></toolbar-group>
+  <toolbar-group [showTooltips]="true" [actionGroup]="saveOperations" [asMenu]="editCollapsed"
+    [iconOnly]="modernBand" [class.band-shrink]="modernBand"></toolbar-group>
+  @if (!modernBand || bandGroupPresent("preview")) {
+    @if (modernBand && bandDividerBefore("preview")) {
+      <span class="tb-divider" aria-hidden="true"></span>
+    }
+    <toolbar-group [showTooltips]="true" [actionGroup]="previewOperations" [asMenu]="previewCollapsed"
+      [iconOnly]="modernBand" [class.band-shrink]="modernBand"></toolbar-group>
+  }
   @if (!mergeMenuCollapsed && !isScript) {
-    <toolbar-group [showTooltips]="true"  [actionGroup]="editOperations" [asMenu]="editCollapsed"></toolbar-group>
+    @if (modernBand && bandDividerBefore("edit")) {
+      <span class="tb-divider" aria-hidden="true"></span>
+    }
+    <toolbar-group [showTooltips]="true"  [actionGroup]="editOperations" [asMenu]="editCollapsed"
+      [iconOnly]="modernBand"></toolbar-group>
   }
 
   <ng-template #snappingTooltip>
@@ -57,6 +73,7 @@ _#(viewer.viewsheet.action.layoutContentEditDes)</div>
   <div class="composer-tooltip"><b>_#(Edit Footer)</b>
 _#(viewer.viewsheet.action.layoutFooterEditDes)</div>
 </ng-template>
+@if (!modernBand) {
 <div class="btn-group" role="group" aria-label="Edit Operations">
   @if (isViewsheet && !mergeMenuCollapsed) {
     <div ngbDropdown #snappingDropdown="ngbDropdown" class="snap-options-dropdown">
@@ -71,14 +88,14 @@ _#(viewer.viewsheet.action.layoutFooterEditDes)</div>
       </button>
       <div ngbDropdownMenu aria-labelledby="editorSnapOptionsButton">
         <div class="form-check dropdown-item">
-          <input type="checkbox" id="editorSnapToGridCheck" class="form-check-input ms-3" id="snapGrid"
+          <input type="checkbox" class="form-check-input ms-3" id="snapGrid"
             [ngModel]="snapToGrid" (change)="snapToGridChanged()"/>
           <label class="form-check-label" for="snapGrid">
             _#(Snap to Grid)
           </label>
         </div>
         <div class="form-check dropdown-item">
-          <input type="checkbox" id="editorSnapToObjectsCheck" class="form-check-input ms-3" id="snapObj"
+          <input type="checkbox" class="form-check-input ms-3" id="snapObj"
             [ngModel]="snapToObjects" (change)="snapToObjectsChanged()"/>
           <label class="form-check-label" for="snapObj">
             _#(Snap to Objects)
@@ -163,6 +180,82 @@ _#(viewer.viewsheet.action.layoutFooterEditDes)</div>
     </div>
   }
 </div>
+}
+@if (modernBand && sheet && isViewsheet) {
+  @if (bandDividerBefore("layout")) {
+    <span class="tb-divider" aria-hidden="true"></span>
+  }
+  <!-- Bug #84707: one Layout menu in place of Snapping, Arrange and Zoom -->
+  <div ngbDropdown #layoutDropdown="ngbDropdown" class="layout-dropdown"
+    (openChange)="onLayoutOpenChange($event)">
+    <span class="tb-tip" [ngbTooltip]="layoutTooltip" container="body" placement="bottom">
+      <button id="editorLayoutMenuButton" type="button"
+        class="btn composer-btn toolbar-btn pb-1 ps-1 pe-1 layout-menu-button tb-icon-toggle"
+        aria-haspopup="menu" aria-label="_#(composer.toolbar.layout.aria)"
+        [disabled]="isPreview" ngbDropdownToggle
+        (mousedown)="clearLayoutFocusOnOpen()"
+        (keydown)="onLayoutTriggerKeydown($event, layoutDropdown)">
+        <i class="align-top-icon icon-size-medium"></i><i class="downward-icon icon-size1"></i>
+      </button>
+    </span>
+    <ng-template #layoutTooltip>
+      <div class="composer-tooltip">_#(Layout)</div>
+    </ng-template>
+    <div ngbDropdownMenu #layoutMenu class="layout-menu" role="menu"
+      aria-labelledby="editorLayoutMenuButton"
+      (keydown)="onLayoutMenuKeydown($event, layoutDropdown)">
+      <button type="button" role="menuitemcheckbox" class="dropdown-item layout-row layout-snap-row layout-snap-grid"
+        [attr.aria-checked]="snapToGrid" [attr.tabindex]="layoutRowTabindex('snapGrid')"
+        (focus)="layoutRowFocused = 'snapGrid'" (click)="snapToGridChanged()">
+        <span class="layout-slot"><input type="checkbox" class="form-check-input" aria-hidden="true"
+          tabindex="-1" [checked]="snapToGrid"/></span>
+        <span class="layout-label">_#(Snap to Grid)</span>
+      </button>
+      <button type="button" role="menuitemcheckbox" class="dropdown-item layout-row layout-snap-row layout-snap-objects"
+        [attr.aria-checked]="snapToObjects" [attr.tabindex]="layoutRowTabindex('snapObjects')"
+        (focus)="layoutRowFocused = 'snapObjects'" (click)="snapToObjectsChanged()">
+        <span class="layout-slot"><input type="checkbox" class="form-check-input" aria-hidden="true"
+          tabindex="-1" [checked]="snapToObjects"/></span>
+        <span class="layout-label">_#(Snap to Objects)</span>
+      </button>
+      <div class="dropdown-divider" role="separator"></div>
+      <button type="button" role="menuitem" class="dropdown-item layout-row layout-zoom-in"
+        [attr.tabindex]="layoutRowTabindex('zoomIn')" (focus)="layoutRowFocused = 'zoomIn'"
+        [disabled]="!zoomInEnabled()" (click)="zoomLayout(ZoomOptions.ZOOM_IN)">
+        <span class="layout-slot"></span><span class="layout-label">_#(Zoom In)</span>
+      </button>
+      <button type="button" role="menuitem" class="dropdown-item layout-row layout-zoom-out"
+        [attr.tabindex]="layoutRowTabindex('zoomOut')" (focus)="layoutRowFocused = 'zoomOut'"
+        [disabled]="!zoomOutEnabled()" (click)="zoomLayout(ZoomOptions.ZOOM_OUT)">
+        <span class="layout-slot"></span><span class="layout-label">_#(Zoom Out)</span>
+      </button>
+      <div class="dropdown-divider" role="separator"></div>
+      @for (preset of zoomPresets; track preset.zoom) {
+        <button type="button" role="menuitemradio" class="dropdown-item layout-row layout-zoom-preset"
+          [class.selected]="isZoomItemSelected(preset.zoom)"
+          [attr.aria-checked]="isZoomItemSelected(preset.zoom)"
+          [attr.tabindex]="layoutRowTabindex('zoom' + preset.label)"
+          (focus)="layoutRowFocused = 'zoom' + preset.label"
+          (click)="zoomLayout(preset.zoom)">
+          <span class="layout-slot" aria-hidden="true">@if (isZoomItemSelected(preset.zoom)) {&#10003;}</span>
+          <span class="layout-label">{{preset.label}}</span>
+        </button>
+      }
+      @if (!deployed) {
+        <div class="dropdown-divider" role="separator"></div>
+        @for (row of arrangeRows; track row.buttonClass) {
+          <button type="button" role="menuitem" class="dropdown-item layout-row {{row.buttonClass}}"
+            [attr.tabindex]="layoutRowTabindex(row.buttonClass)"
+            (focus)="layoutRowFocused = row.buttonClass"
+            [disabled]="!row.enabled()" (click)="row.action()">
+            <span class="layout-slot"><i class="{{row.iconClass}} icon-size-medium"></i></span>
+            <span class="layout-label">{{row.label}}</span>
+          </button>
+        }
+      }
+    </div>
+  </div>
+}
 @if (sheet && isViewsheet && layoutShowing) {
   <div ngbDropdown>
     <button id="editContentButton" class="btn composer-btn toolbar-btn pb-1 ps-1 pe-1 edit-content"
@@ -171,18 +264,18 @@ _#(viewer.viewsheet.action.layoutFooterEditDes)</div>
       [disabled]="!isPrintLayout" ngbDropdownToggle>
       <i class="edit-print-icon icon-size-medium"></i>
       @if (isPrintLayoutSelected(PrintLayoutSection.HEADER)) {
-        <span>_#(Edit Header)</span>
+        <span [class.tb-label]="modernBand">_#(Edit Header)</span>
       }
       @if (isPrintLayoutSelected(PrintLayoutSection.CONTENT)) {
-        <span>_#(Edit Content)</span>
+        <span [class.tb-label]="modernBand">_#(Edit Content)</span>
       }
       @if (isPrintLayoutSelected(PrintLayoutSection.FOOTER)) {
-        <span>_#(Edit Footer)</span>
+        <span [class.tb-label]="modernBand">_#(Edit Footer)</span>
       }
       <i class="downward-icon icon-size1"
       style="display: inline-block;vertical-align: middle;"></i>
     </button>
-    <div ngbDropdownMenu aria-labelledby="editorLayoutAlignButton">
+    <div ngbDropdownMenu aria-labelledby="editContentButton">
       <button class="dropdown-item edit-header-button" (click)="editPrintHeader()"
         [ngbTooltip]="EditHeaderTooltip" triggers="hover" placement="bottom">
         <span class="icon-size-medium page-header-icon"></span>
@@ -207,10 +300,15 @@ _#(viewer.viewsheet.action.layoutFooterEditDes)</div>
       [ngbTooltip]="guideTooltip" triggers="hover" placement="bottom" container="body"
       [disabled]="isPrintLayout || isPreview" ngbDropdownToggle>
       <i class="mobile-icon icon-size-medium"></i>
-      <span>_#(Guides)<i class="downward-icon icon-size1"
-      style="display: inline-block;vertical-align: middle;"></i></span>
+      @if (modernBand) {
+        <span class="tb-label">_#(Guides)</span><i class="downward-icon icon-size1"></i>
+      }
+      @else {
+        <span>_#(Guides)<i class="downward-icon icon-size1"
+        style="display: inline-block;vertical-align: middle;"></i></span>
+      }
     </button>
-    <div ngbDropdownMenu class="dropdown-menu-right" aria-labelledby="Guides">
+    <div ngbDropdownMenu class="dropdown-menu-right" aria-labelledby="guidesButton">
       <button class="dropdown-item" (click)="selectGuideType(GuideBounds.GUIDES_NONE)"
         [class.selected]="isGuideSelected(GuideBounds.GUIDES_NONE)">
         _#(None)
@@ -234,7 +332,7 @@ _#(viewer.viewsheet.action.layoutFooterEditDes)</div>
     </div>
   </div>
 }
-@if (sheet && isViewsheet && !isPreview) {
+@if (!modernBand && sheet && isViewsheet && !isPreview) {
   <div ngbDropdown>
     <button id="zoomButton" class="btn composer-btn toolbar-btn pb-1 ps-1 pe-1 zoom-button"
       [ngbTooltip]="zoomTooltip" triggers="hover" placement="bottom" container="body" ngbDropdownToggle>
@@ -242,7 +340,7 @@ _#(viewer.viewsheet.action.layoutFooterEditDes)</div>
       <span>_#(Zoom)<i class="downward-icon icon-size1"
       style="display: inline-block;vertical-align: middle;"></i></span>
     </button>
-    <div ngbDropdownMenu class="dropdown-menu-right zoom-menu" aria-labelledby="Zoom">
+    <div ngbDropdownMenu class="dropdown-menu-right zoom-menu" aria-labelledby="zoomButton">
       <button class="dropdown-item" (click)="zoomLayout(ZoomOptions.ZOOM_IN)"
         [class.selected]="isZoomItemSelected(ZoomOptions.ZOOM_IN)"
         [disabled]="!zoomInEnabled()">
@@ -284,17 +382,33 @@ _#(viewer.viewsheet.action.layoutFooterEditDes)</div>
 }
 
 @if (isInitializedWorksheet() && !deployed) {
+  @if (modernBand && bandDividerBefore("ws")) {
+    <span class="tb-divider" aria-hidden="true"></span>
+  }
   <div class="btn-group" role="group" aria-label="Worksheet Operations">
     <div ngbDropdown class="new-object-dropdown">
-      <button id="newWorksheetObjectButton"
-        class="btn composer-btn toolbar-btn pb-1 ps-1 pe-1 new-ws-object-button"
-        [ngbTooltip]="addTooltip" triggers="hover" placement="bottom"
-        [disabled]="worksheetOperationsDisabled"
-        ngbDropdownToggle (mousedown)="loadDataSources()">
-        <i class="new-objects-icon icon-size-medium"></i>
-        <span>_#(Add)<i class="downward-icon icon-size1"
-        style="display: inline-block;vertical-align: middle;"></i></span>
-      </button>
+      @if (modernBand) {
+        <span class="tb-tip" [ngbTooltip]="addTooltip" triggers="hover" placement="bottom" container="body">
+          <button id="newWorksheetObjectButton"
+            class="btn composer-btn toolbar-btn pb-1 ps-1 pe-1 new-ws-object-button tb-icon-toggle"
+            [disabled]="worksheetOperationsDisabled"
+            ngbDropdownToggle (mousedown)="loadDataSources()">
+            <i class="new-objects-icon icon-size-medium"></i><i class="downward-icon icon-size1"></i>
+            <span class="visually-hidden">_#(Add)</span>
+          </button>
+        </span>
+      }
+      @else {
+        <button id="newWorksheetObjectButton"
+          class="btn composer-btn toolbar-btn pb-1 ps-1 pe-1 new-ws-object-button"
+          [ngbTooltip]="addTooltip" triggers="hover" placement="bottom"
+          [disabled]="worksheetOperationsDisabled"
+          ngbDropdownToggle (mousedown)="loadDataSources()">
+          <i class="new-objects-icon icon-size-medium"></i>
+          <span>_#(Add)<i class="downward-icon icon-size1"
+          style="display: inline-block;vertical-align: middle;"></i></span>
+        </button>
+      }
       <div ngbDropdownMenu class="scrollable-menu" aria-labelledby="newWorksheetObjectButton">
         <button class="dropdown-item new-embedded-table-button" (click)="newEmbeddedTable()"
           [ngbTooltip]="embeddedTableTooltip" triggers="hover" placement="bottom">
@@ -360,12 +474,24 @@ _#(fl.action.newVariableDes)</div>
 _#(fl.action.newGroupDes)</div>
 </ng-template>
 <div ngbDropdown>
-  <button id="concatenateTablesButton" class="btn composer-btn toolbar-btn pb-1 ps-1 pe-1 concatenate-tables-button"
-    [disabled]="!concatEnabled()" ngbDropdownToggle>
-    <i class="concat-icon icon-size-medium"></i>
-    <span>_#(Concatenate)<i class="downward-icon icon-size1"
-    style="display: inline-block;vertical-align: middle;"></i></span>
-  </button>
+  @if (modernBand) {
+    <span class="tb-tip" [ngbTooltip]="concatTooltip" placement="bottom" container="body">
+      <button id="concatenateTablesButton" class="btn composer-btn toolbar-btn pb-1 ps-1 pe-1 concatenate-tables-button tb-icon-toggle"
+        [disabled]="!concatEnabled()" ngbDropdownToggle>
+        <i class="concat-icon icon-size-medium"></i><i class="downward-icon icon-size1"></i>
+        <span class="visually-hidden">_#(Concatenate)</span>
+      </button>
+    </span>
+    <ng-template #concatTooltip><div class="composer-tooltip">_#(Concatenate)</div></ng-template>
+  }
+  @else {
+    <button id="concatenateTablesButton" class="btn composer-btn toolbar-btn pb-1 ps-1 pe-1 concatenate-tables-button"
+      [disabled]="!concatEnabled()" ngbDropdownToggle>
+      <i class="concat-icon icon-size-medium"></i>
+      <span>_#(Concatenate)<i class="downward-icon icon-size1"
+      style="display: inline-block;vertical-align: middle;"></i></span>
+    </button>
+  }
   <div ngbDropdownMenu aria-labelledby="concatenateTablesButton">
     <button class="dropdown-item intersect-button" (click)="newConcatTable('intersect')">
       <i class="intersect-tables-icon icon-size-medium"></i>
@@ -382,13 +508,25 @@ _#(fl.action.newGroupDes)</div>
   </div>
 </div>
 <div ngbDropdown>
-  <button id="joinTablesButton" class="btn composer-btn toolbar-btn pb-1 ps-1 pe-1 join-tables-button"
-    [disabled]="!joinEnabled()" ngbDropdownToggle>
-    <!-- TODO create join tables icons -->
-    <i class="join-icon icon-size-medium"></i>
-    <span>_#(Join)<i class="downward-icon icon-size1"
-    style="display: inline-block;vertical-align: middle;"></i></span>
-  </button>
+  @if (modernBand) {
+    <span class="tb-tip" [ngbTooltip]="joinTooltip" placement="bottom" container="body">
+      <button id="joinTablesButton" class="btn composer-btn toolbar-btn pb-1 ps-1 pe-1 join-tables-button tb-icon-toggle"
+        [disabled]="!joinEnabled()" ngbDropdownToggle>
+        <i class="join-icon icon-size-medium"></i><i class="downward-icon icon-size1"></i>
+        <span class="visually-hidden">_#(Join)</span>
+      </button>
+    </span>
+    <ng-template #joinTooltip><div class="composer-tooltip">_#(Join)</div></ng-template>
+  }
+  @else {
+    <button id="joinTablesButton" class="btn composer-btn toolbar-btn pb-1 ps-1 pe-1 join-tables-button"
+      [disabled]="!joinEnabled()" ngbDropdownToggle>
+      <!-- TODO create join tables icons -->
+      <i class="join-icon icon-size-medium"></i>
+      <span>_#(Join)<i class="downward-icon icon-size1"
+      style="display: inline-block;vertical-align: middle;"></i></span>
+    </button>
+  }
   <div ngbDropdownMenu aria-labelledby="joinTablesButton">
     <button class="dropdown-item merge-button" (click)="newJoinTable('merge')">
       <i class="merge-join-icon icon-size-medium"></i>
@@ -407,17 +545,24 @@ _#(fl.action.newGroupDes)</div>
 </div>
 </div>
 }
+@if (modernBand && helpOnBar) {
+  <!-- Bug #84707: Help sits before Full Screen; the first right-cluster item takes the auto margin -->
+  <toolbar-group class="band-help" [showTooltips]="true" [actionGroup]="helpOperations" [asMenu]="false"
+    [iconOnly]="true"></toolbar-group>
+}
 @if (!moreCollapsed) {
   <toolbar-group  class="btn-toolbar-pull-right" [showTooltips]="true"
-  [actionGroup]="fileOperations" [asMenu]="false"></toolbar-group>
+  [actionGroup]="fileOperations" [asMenu]="false" [iconOnly]="modernBand"></toolbar-group>
 }
 @if (!mergeMenuCollapsed && !moreGroupEmptyOnBar) {
   <toolbar-group [actionGroup]="moreOperations" [showTooltips]="true"
-  [asMenu]="moreCollapsed" [placeOnRight]="true"></toolbar-group>
+  [asMenu]="moreCollapsed" [placeOnRight]="true" [iconOnly]="modernBand"
+  [class.btn-toolbar-pull-right]="modernBand && moreCollapsed"></toolbar-group>
 }
 @if (mergeMenuCollapsed) {
   <toolbar-group [actionGroup]="moreOperations" [showTooltips]="true"
-    [mergeActionGroup]="mergeMenuOperations" [asMenu]="true" [placeOnRight]="true"
+    [mergeActionGroup]="modernBand ? mergeMenuOperationsModern : mergeMenuOperations" [asMenu]="true" [placeOnRight]="true"
+    [iconOnly]="modernBand" [class.btn-toolbar-pull-right]="modernBand"
   [snapToObjects]="snapToObjects" [snapToGrid]="snapToGrid"></toolbar-group>
 }
 @if (dashboardTriggerVisible) {
@@ -430,8 +575,13 @@ _#(fl.action.newGroupDes)</div>
       (mousedown)="clearDashboardFocusOnOpen()"
       (keydown)="onDashboardTriggerKeydown($event, dashboardDropdown)">
       <i class="viewsheet-icon icon-size-medium"></i>
-      <span>_#(Dashboard)<i class="downward-icon icon-size1"
-      style="display: inline-block;vertical-align: middle;"></i></span>
+      @if (modernBand) {
+        <span class="tb-label">_#(Dashboard)</span><i class="downward-icon icon-size1"></i>
+      }
+      @else {
+        <span>_#(Dashboard)<i class="downward-icon icon-size1"
+        style="display: inline-block;vertical-align: middle;"></i></span>
+      }
     </button>
     <div ngbDropdownMenu #dashboardMenu class="dropdown-menu-right dashboard-menu" role="menu"
       aria-labelledby="dashboardButton"
@@ -462,12 +612,13 @@ _#(fl.action.newGroupDes)</div>
 }
 @if (aiAssistantPermission) {
   <button type="button" class="btn-toolbar btn composer-btn ai-assistant-icon" [ngbTooltip]="Assistant"
+    aria-label="_#(AI Assistant)"
     (click)="aiAssistantDialogService.openAiAssistantDialog()">
   </button>
 }
 </div>
 <ng-template #Assistant>
-  <div class="composer-tooltip"><b>_#(Assistant)</b></div>
+  <div class="composer-tooltip"><b>_#(AI Assistant)</b></div>
 </ng-template>
 
 <ng-template #importCsvDialog let-close="close" let-dismiss="dismiss">

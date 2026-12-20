@@ -47,6 +47,23 @@
   min-width: 100%;
 }
 
+// Bug #84707: the compact band is 44px (modern look, no custom theme); Classic and custom themes keep 56px
+:host-context(body.viz-shell):host-context(html:not(.custom-theme)) {
+  .header.composer-header {
+    height: 44px;
+    max-height: 44px;
+  }
+
+  .composer-body {
+    height: calc(100% - 44px);
+  }
+
+  // the toast keeps its 4px gap below the band
+  .notifications-composer {
+    top: 48px;
+  }
+}
+
 .column-pane {
   padding: 0;
   margin: 0;

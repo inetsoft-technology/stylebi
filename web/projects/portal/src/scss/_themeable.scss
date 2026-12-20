@@ -2347,6 +2347,235 @@ wizard-binding-tree .bg-node-selected {
   background-color: transparent;
 }
 
+// Composer band, compact layout (Bug #84707): modern look without a custom theme, main band only. The
+// band carries .composer-band-compact when the toolbar component's gate flag is on (the same condition),
+// so the wizard toolbar, the binding-editor title bar and the mobile toolbar (all .composer-btn-toolbar)
+// are never reached. 44px high, 12px padding, 4px gap, 32px buttons (icon-only 32x32, labelled 0 8px
+// padding with a 13px nowrap label), icons in the band text colour, 1x20 dividers, Save as the accent.
+// !important only where a Bootstrap utility (pb-1 ps-1 pe-1) sets the value.
+$cbc-gate: ":where(:root:not(.custom-theme)) body.viz-shell";
+$cbc: "#{$cbc-gate} .composer-btn-toolbar.composer-btn-toolbar:not(.wizard-tool-bar):not(.title-bar).composer-toolbar-container.composer-band-compact";
+// light and dark are told apart on the band element itself, so every selector keeps the band prefix
+$cbc-light: "#{$cbc}:where(:not(:root.shell-dark *))";
+$cbc-dark: "#{$cbc}:where(:root.shell-dark *)";
+
+#{$cbc} {
+  box-sizing: border-box;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--inet-space-2);
+
+  // every item keeps its size, except the groups that hold labelled buttons (.band-shrink): only their
+  // labels give way when the band is full, so the right cluster stays reachable
+  > * {
+    flex: 0 0 auto;
+    min-width: 0;
+  }
+
+  > .band-shrink,
+  > .band-shrink .btn-group,
+  > .band-shrink > .dropdown,
+  > .band-shrink > div {
+    display: flex;
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  > .band-shrink {
+    align-items: center;
+  }
+
+  > .btn-group,
+  > .dropdown {
+    display: flex;
+    align-items: center;
+  }
+
+  .btn-group {
+    display: flex;
+    align-items: center;
+    gap: var(--inet-space-2);
+  }
+
+  // the first right-cluster item takes the free space: Help when it is on the bar, else Full Screen
+  > .btn-toolbar-pull-right {
+    margin-left: auto;
+  }
+
+  > .band-help {
+    margin-left: auto;
+  }
+
+  > .band-help ~ .btn-toolbar-pull-right {
+    margin-left: 0;
+  }
+
+  // one 1x20 divider: 4px gap plus 4px margin makes 8px to each neighbour
+  .tb-divider {
+    flex: none;
+    width: 1px;
+    height: 20px;
+    margin: 0 var(--inet-space-2);
+    background-color: var(--inet-shell-border-default);
+  }
+
+  .tb-tip {
+    display: inline-flex;
+    flex: none;
+
+    > .btn:disabled {
+      pointer-events: none;
+    }
+  }
+
+  // buttons: 32px high, 4px radius, no fixed max-width (the 92/84px caps of _layout.scss lose here)
+  .composer-btn.btn {
+    display: inline-flex;
+    flex: 0 1 auto;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+    box-sizing: border-box;
+    height: 32px;
+    min-height: 32px;
+    min-width: 36px;
+    max-width: none;
+    margin: 0;
+    padding: 0 8px !important;
+    overflow: hidden;
+    border-radius: var(--inet-radius-lg);
+    line-height: 1;
+    white-space: nowrap;
+
+    &::after {
+      display: none;
+    }
+
+    > i {
+      display: block;
+      flex: none;
+    }
+
+    // the label: 13px, 6px after the icon, ellipsis when the band is full; fully clipped at the floor
+    .tb-label {
+      display: block;
+      min-width: 0;
+      max-width: none;
+      margin-left: 6px;
+      overflow: hidden;
+      font-size: 13px;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    // the chevron after a label
+    .tb-label + i.downward-icon {
+      margin-left: 4px;
+    }
+  }
+
+  // icon-only: 32x32; an icon with a chevron and no label is 8 + 20 + 15 + 8 = 51px
+  .composer-btn.btn.tb-icon-only {
+    flex: none;
+    width: 32px;
+    min-width: 32px;
+    padding: 0 !important;
+  }
+
+  .composer-btn.btn.tb-icon-toggle {
+    flex: none;
+    min-width: 51px;
+  }
+
+  // the AI assistant button stays a 32x32 glyph
+  button.btn.composer-btn.ai-assistant-icon {
+    flex: none;
+    width: 32px;
+    min-width: 32px;
+    margin-left: 0;
+    padding: 0 !important;
+  }
+
+  // enabled icons in the band text colour (supersedes the muted icon of Bug #84646 for this band); the
+  // hover and focus rules above carry the same value, so the colour never changes
+  .composer-btn i,
+  .composer-btn.composer-btn.ai-assistant-icon {
+    color: var(--inet-composer-navbar-text-color);
+  }
+}
+
+// Save: the accent. (The shipped @extend of .disabled adds :not(.condition-field-combo-toggle.disabled) to
+// every selector with :not(.disabled), these included.) The button and the folded "Save" menu toggle both carry .save-button; Save As does not.
+// The glyph takes the label colour in every state (the issue's icon colour rule is for the other icons).
+#{$cbc-light} .composer-btn.save-button:not(:disabled):not(.disabled) {
+  border: 1px solid var(--inet-primary-color);
+  background-color: color-mix(in srgb, var(--inet-primary-color) 35%, var(--inet-shell-surface-default));
+  font-weight: 500;
+
+  &, span, i {
+    color: var(--inet-primary-text-color);
+  }
+
+  &:hover {
+    background-color: color-mix(in srgb, var(--inet-primary-color) 50%, var(--inet-shell-surface-default));
+
+    &, span, i {
+      color: var(--inet-primary-text-color);
+    }
+  }
+
+  &:focus-visible {
+    background-color: var(--inet-band-focus-ring-color);
+
+    &, span, i {
+      color: #FFFFFF;
+    }
+  }
+}
+
+#{$cbc-dark} .composer-btn.save-button:not(:disabled):not(.disabled) {
+  border: 1px solid transparent;
+  background-color: var(--inet-button-primary-bg-color);
+  font-weight: 500;
+
+  &, span, i {
+    color: var(--inet-button-primary-text-color);
+  }
+
+  &:hover {
+    background-color: var(--inet-button-primary-hover-bg-color);
+
+    &, span, i {
+      color: var(--inet-button-primary-text-color);
+    }
+  }
+
+  &:focus-visible {
+    background-color: var(--inet-button-primary-bg-color);
+    outline: 2px solid var(--inet-band-focus-ring-color) !important;
+    outline-offset: 2px;
+
+    &, span, i {
+      color: var(--inet-button-primary-text-color);
+    }
+  }
+}
+
+// a disabled Save: no fill, no edge; dimmed by the band's 0.7
+#{$cbc} .composer-btn.save-button:disabled,
+#{$cbc} .composer-btn.save-button.disabled {
+  border-color: transparent;
+  background-color: transparent;
+}
+
+// dividers: the dark shell's strong border
+#{$cbc-dark} .tb-divider {
+  background-color: var(--inet-border-strong-color);
+}
+
 // Portal header band (Bug #84664): in the modern look the three levels above a dashboard (navbar,
 // recently viewed strip, viewer toolbar) read as one header: 44 + 34 + 40px, one hairline between
 // levels, one cool hover. Classic and custom themes keep today's look; the only change they get is

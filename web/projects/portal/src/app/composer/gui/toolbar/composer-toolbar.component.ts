@@ -234,6 +234,20 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
    // Bug #84644: where keyboard focus goes when the Dashboard menu opens (Enter, Space, arrows)
    private dashboardFocusOnOpen: "first" | "last" | null = null;
    @ViewChild("dashboardMenu") dashboardMenu: ElementRef<HTMLElement>;
+   // Bug #84707: the merged Layout menu (compact band)
+   @ViewChild("layoutMenu") layoutMenu: ElementRef<HTMLElement>;
+   private layoutFocusOnOpen: "first" | "last" | null = null;
+   // the one row that is tabbable (roving tabindex); null: none, Tab leaves the menu
+   layoutRowFocused: string = null;
+   readonly zoomPresets = [
+      {zoom: ZoomOptions.ZOOM_20, label: "20%"},
+      {zoom: ZoomOptions.ZOOM_60, label: "60%"},
+      {zoom: ZoomOptions.ZOOM_100, label: "100%"},
+      {zoom: ZoomOptions.ZOOM_140, label: "140%"},
+      {zoom: ZoomOptions.ZOOM_180, label: "180%"}
+   ];
+   // the 12 Arrange rows (Align, Distribute, Resize), shared with the folded More menu's group
+   readonly arrangeRows: ToolbarAction[] = this.layoutOperations.actions;
 
    @Input() set sheet(s: Sheet) {
       this._sheet = s;
@@ -1380,6 +1394,141 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
       return GuiTool.isVizShell();
    }
 
+   // Bug #84707: the compact Composer band (modern look, no custom theme). Same condition as the SCSS
+   // gate: body.viz-shell without html.custom-theme. viz-shell arrives late (see ngDoCheck), custom-theme
+   // is on the root element from the first paint; the getter is read on every change detection.
+   get modernBand(): boolean {
+      return this.vizShell && !document.documentElement.classList.contains("custom-theme");
+   }
+
+   // groups of the left cluster, in order; a divider is drawn only between two groups that exist
+   bandGroupPresent(group: string): boolean {
+      switch(group) {
+      case "file":
+         return true;
+      case "preview":
+         return this.getPreviewActions.some(a => a.visible());
+      case "edit":
+         return !this.mergeMenuCollapsed && !this.isScript;
+      case "layout":
+         return !!this.sheet && this.isViewsheet;
+      case "ws":
+         return this.isInitializedWorksheet() && !this.deployed;
+      default:
+         return false;
+      }
+   }
+
+   bandDividerBefore(group: string): boolean {
+      const order = ["file", "preview", "edit", "layout", "ws"];
+      const index = order.indexOf(group);
+
+      return this.bandGroupPresent(group) &&
+         order.slice(0, index).some(g => this.bandGroupPresent(g));
+   }
+
+   // Help is on the bar (before Full Screen) in the compact band when the right cluster is not folded
+   get helpOnBar(): boolean {
+      return this.modernBand && !this.moreCollapsed && this.helpVisible;
+   }
+
+   get helpVisible(): boolean {
+      return this.showHelpButton && this.chatService.isChatOngoing();
+   }
+
+   layoutRowTabindex(row: string): number {
+      return this.layoutRowFocused === row ? 0 : -1;
+   }
+
+   clearLayoutFocusOnOpen(): void {
+      this.layoutFocusOnOpen = null;
+   }
+
+   // Enter, Space and ArrowDown open the Layout menu on its first enabled row, ArrowUp on its last one
+   onLayoutTriggerKeydown(event: KeyboardEvent, dropdown: NgbDropdown): void {
+      const target = event.key === "ArrowUp" ? "last" :
+         event.key === "Enter" || event.key === " " || event.key === "ArrowDown" ? "first" : null;
+
+      if(target == null) {
+         return;
+      }
+
+      if(dropdown.isOpen()) {
+         if(event.key === "ArrowUp" || event.key === "ArrowDown") {
+            this.focusLayoutRow(target);
+         }
+      }
+      else {
+         this.layoutFocusOnOpen = target;
+      }
+   }
+
+   onLayoutOpenChange(open: boolean): void {
+      const target = this.layoutFocusOnOpen;
+      this.layoutFocusOnOpen = null;
+
+      if(!open) {
+         this.layoutRowFocused = null;
+      }
+      else if(target) {
+         this.focusLayoutRow(target);
+      }
+   }
+
+   private layoutRows(): HTMLElement[] {
+      return Array.from(this.layoutMenu?.nativeElement
+         .querySelectorAll<HTMLElement>("[role^=menuitem]:not([disabled])") ?? []);
+   }
+
+   private focusLayoutRow(which: "first" | "last" | "next" | "prev"): void {
+      // after ng-bootstrap's own key handling and the render of the open menu
+      setTimeout(() => {
+         const rows = this.layoutRows();
+         const index = rows.indexOf(<HTMLElement> document.activeElement);
+         let row: HTMLElement;
+
+         switch(which) {
+         case "first":
+            row = rows[0];
+            break;
+         case "last":
+            row = rows[rows.length - 1];
+            break;
+         case "next":
+            row = rows[(index + 1) % rows.length];
+            break;
+         default:
+            row = rows[(index <= 0 ? rows.length : index) - 1];
+         }
+
+         row?.focus();
+      });
+   }
+
+   // ArrowUp and ArrowDown visit every enabled row (disabled rows are not in the list), Escape closes
+   // and returns to the toggle, Tab and Shift+Tab leave the menu. Home and End are out of scope.
+   onLayoutMenuKeydown(event: KeyboardEvent, dropdown: NgbDropdown): void {
+      const trigger = document.getElementById("editorLayoutMenuButton");
+
+      switch(event.key) {
+      case "ArrowDown":
+      case "ArrowUp":
+         event.preventDefault();
+         event.stopPropagation();
+         this.focusLayoutRow(event.key === "ArrowDown" ? "next" : "prev");
+         break;
+      case "Escape":
+         event.preventDefault();
+         event.stopPropagation();
+         dropdown.close();
+         trigger?.focus();
+         break;
+      case "Tab":
+         this.leaveMenu(event, dropdown, "editorLayoutMenuButton", ".layout-dropdown");
+         break;
+      }
+   }
+
    // Bug #84644: Dashboard menu rows. Options, Modernize and Revert share their rules with the
    // canvas right-click (DashboardMenuRules); Format is hidden while a layout shows, because there
    // the Format pane edits the layout's own format.
@@ -1453,9 +1602,13 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
    // never makes). Shift+Tab lands on the trigger, Tab on the next tabbable element after the
    // whole dropdown (the closed menu's rows are not part of the order).
    onDashboardMenuTab(event: Event, dropdown: NgbDropdown): void {
+      this.leaveMenu(event, dropdown, "dashboardButton", ".dashboard-dropdown");
+   }
+
+   private leaveMenu(event: Event, dropdown: NgbDropdown, triggerId: string, hostSelector: string): void {
       const back = (<KeyboardEvent> event).shiftKey;
-      const trigger = document.getElementById("dashboardButton");
-      const host = trigger?.closest<HTMLElement>(".dashboard-dropdown");
+      const trigger = document.getElementById(triggerId);
+      const host = trigger?.closest<HTMLElement>(hostSelector);
       event.preventDefault();
       dropdown.close();
 
@@ -1481,7 +1634,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
    // the old gear's group has no visible action on the expanded modern viewsheet bar; an empty
    // group is not drawn, or its flex gap would be applied twice (Bug #84644)
    get moreGroupEmptyOnBar(): boolean {
-      return this.isViewsheet && this.vizShell && !this.moreCollapsed &&
+      return (this.isViewsheet || this.modernBand) && this.vizShell && !this.moreCollapsed &&
          !this.moreOperations.actions.some(a => a.visible());
    }
 
@@ -1577,6 +1730,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
             label: "_#(js:Preview)",
             iconClass: "preview-icon",
             buttonClass: "preview-button",
+            iconOnly: false,
             tooltip: () => !this.sheet || this.isPreview ? "" : "_#(js:fl.action.previewVSDescription)",
             enabled: () => this.sheet && !this.isPreview,
             visible: () => !this.isWorksheet && !this.isScript && !this.isTableStyle,
@@ -1597,6 +1751,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
        [
          {
             label: "_#(js:Undo)",
+            section: "history",
             iconClass: "undo-icon",
             buttonClass: "undo-button",
             tooltip: () => "<b>_#(js:composer.action.undoToolTip)</b>",
@@ -1606,6 +1761,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
          },
          {
             label: "_#(js:Redo)",
+            section: "history",
             iconClass: "redo-icon",
             buttonClass: "redo-button",
             tooltip: () => "<b>_#(js:composer.action.redoToolTip)</b>",
@@ -1615,6 +1771,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
          },
          {
             label: "_#(js:Cut)",
+            section: "clipboard",
             iconClass: "cut-icon",
             buttonClass: "cut-button",
             tooltip: () => "<b>_#(js:composer.action.cutToolTip)</b>",
@@ -1625,6 +1782,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
          },
          {
             label: "_#(js:Copy)",
+            section: "clipboard",
             iconClass: "copy-icon",
             buttonClass: "copy-button",
             tooltip: () => "<b>_#(js:composer.action.copyToolTip)</b>",
@@ -1635,6 +1793,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
          },
          {
             label: "_#(js:Paste)",
+            section: "clipboard",
             iconClass: "paste-icon",
             buttonClass: "paste-button",
             tooltip: () => "<b>_#(js:composer.action.pasteToolTip)</b>",
@@ -1645,6 +1804,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
          },
          {
             label: "_#(js:Copy Format)",
+            section: "clipboard",
             iconClass: "format-painter-icon",
             buttonClass: "format-painter-button",
             tooltip: () => "<b>_#(js:Copy Format)</b>\n" + "_#(js:fl.action.formatPainterDes)",
@@ -1689,13 +1849,9 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
          },
          ...this.getDashboardMoreActions(),
          {
-            label: "Help",
-            iconClass: "help-question-mark-icon",
-            buttonClass: "",
-            tooltip: () => "Open Session",
-            enabled: () => true,
-            visible: () => this.showHelpButton && this.chatService.isChatOngoing(),
-            action: () => this.openSession()
+            ...this.getHelpAction(),
+            // on the compact bar Help sits before Full Screen (helpOperations); here it is the More row
+            visible: () => this.helpVisible && !this.helpOnBar
          },
          {
             label: "_#(js:Full Screen)",
@@ -1760,6 +1916,30 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
       ];
    }
 
+   // Bug #84707: label and tooltip are localized (they were hard-coded English)
+   private getHelpAction(): ToolbarAction {
+      return {
+         label: "_#(js:composer.toolbar.help.label)",
+         iconClass: "help-question-mark-icon",
+         buttonClass: "",
+         tooltip: () => "_#(js:composer.toolbar.help.tooltip)",
+         enabled: () => true,
+         visible: () => this.helpVisible,
+         action: () => this.openSession()
+      };
+   }
+
+   // the compact band's Help button, before Full Screen
+   helpOperations: ToolbarActionGroup = {
+      label: "_#(js:composer.toolbar.help.label)",
+      iconClass: "help-question-mark-icon",
+      buttonClass: "",
+      enabled: () => true,
+      visible: () => true,
+      action: () => {},
+      actions: [this.getHelpAction()]
+   };
+
    getOptionsTooltipText(): string {
       if(this.isScript) {
          return "<b>_#(js:Options)</b>\n" + "_#(js:fl.action.showScriptOptions)";
@@ -1787,6 +1967,19 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
       visible: () => this.mergeMenuCollapsed,
       action: () => {},
       actions: this.getMergeMenuToolbarActions()
+   };
+
+   // the compact band keeps Layout on the bar at every width: only Edit folds into More
+   mergeMenuOperations_modern_actions = (): ToolbarActionGroup[] => <ToolbarActionGroup[]> [this.editOperations];
+
+   mergeMenuOperationsModern: ToolbarActionGroup = {
+      label: "_#(js:More)",
+      iconClass: "folder-plus-icon",
+      buttonClass: "folder-plus-button",
+      enabled: () => true,
+      visible: () => this.mergeMenuCollapsed,
+      action: () => {},
+      actions: <ToolbarActionGroup[]> [this.editOperations]
    };
 
    newAssetOperations: ToolbarActionGroup  = {
@@ -1832,6 +2025,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
             label: "_#(js:Save)",
             iconClass: "save-icon",
             buttonClass: "save-button",
+            iconOnly: false,
             tooltip: () => this.saveTooltipText(),
             enabled: () => this.focusedTab && !this.hostedTabFocused && !this.isPreview,
             visible: () => true,
@@ -1841,6 +2035,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
             label: "_#(js:Save As)",
             iconClass: "save-as-icon",
             buttonClass: "save-as-button",
+            iconOnly: false,
             tooltip: () => this.saveAsTooltipText(),
             enabled: () => this.focusedTab && !this.hostedTabFocused && !this.isPreview,
             visible: () => !this.deployed,

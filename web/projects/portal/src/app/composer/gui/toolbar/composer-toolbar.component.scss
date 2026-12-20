@@ -119,8 +119,66 @@
   }
 }
 
+// Bug #84707: the merged Layout menu (compact band). Rows: 16px padding, a 20px leading slot (checkbox,
+// check mark or Arrange icon), a 6px gap, so every label starts about 42px from the menu edge. The Arrange
+// rows keep their icons: the one exception to "menus show no icons".
+.layout-menu {
+  min-width: 220px;
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: 4px 0;
+  text-align: left;
+
+  .layout-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    min-height: 38px;
+    padding: 0 16px;
+    font-size: 13px;
+    text-align: left;
+
+    // keyboard focus: a 2px inset ring in the shell ring colour. !important: the global
+    // `button:focus-visible { outline: none !important }` would remove it.
+    &:focus-visible {
+      outline: 2px solid var(--inet-band-focus-ring-color, var(--inet-focus-ring-color)) !important;
+      outline-offset: -2px;
+    }
+  }
+
+  .layout-slot {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+
+    .form-check-input {
+      margin: 0;
+      float: none;
+      pointer-events: none;
+    }
+  }
+
+  .layout-label {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .dropdown-divider {
+    --bs-dropdown-divider-bg: var(--inet-default-border-color);
+    --bs-dropdown-divider-margin-y: 4px;
+  }
+}
+
 // Windows high contrast: the author ring colour is dropped, so name a system colour.
 @media (forced-colors: active) {
+  .layout-menu .layout-row:focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: -2px;
+  }
+
   :host-context(.viz-shell) .dashboard-button:focus-visible,
   :host-context(.viz-shell) .dashboard-menu .dropdown-item:focus-visible {
     outline: 2px solid Highlight !important;
