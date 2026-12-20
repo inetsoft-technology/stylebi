@@ -176,8 +176,8 @@ import { DatasourcesAsset } from "../data/datasources-asset";
 import { DatasourcesManagerService, DatasourcesNewQuery, DatasourcesTarget } from "../services/datasources-manager.service";
 import { DatasourcesManagerComponent } from "./datasources-manager/datasources-manager.component";
 import {
-   describeDatasourceEditor, DatasourceEditorDescriptor, DatasourceEditorRequest,
-   DatasourceModelChange, isDatasourceEditorDeleted, retargetDatasourceEditorRequest
+   describeDatasourceEditor, DatasourceEditorDescriptor, DatasourceEditorRequest, infoTargetPath,
+   INFO_TAB_KEY, DatasourceModelChange, isDatasourceEditorDeleted, retargetDatasourceEditorRequest
 } from "../data/datasource-editor-request";
 import { DatasourceEditorService } from "../services/datasource-editor.service";
 import { DatasourceEditorTabComponent } from "./datasource-editor/datasource-editor-tab.component";
@@ -475,6 +475,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
          .subscribe(target => this.openDatasources(target)));
       this.subscriptions.add(this.datasourcesManagerService.newQueryRequests
          .subscribe(request => this.openDatasourcesNewQuery(request)));
+      this.subscriptions.add(this.datasourceEditorService.infoCloseRequests
+         .subscribe(path => this.closeInfoTab(path)));
       this.subscriptions.add(this.datasourceEditorService.closeRequests
          .subscribe(asset => {
             this.closeLibTab(asset);
@@ -1259,6 +1261,13 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       const existing = info.key != null ? this.findDatasourceEditorTab(info.key) : null;
 
       if(existing) {
+         if(request.kind === "assetInfo") {
+            // the one shared Info tab shows the item that was clicked last
+            const asset = <DatasourceEditorAsset> existing.asset;
+            asset.request = request;
+            asset.host?.update?.(request);
+         }
+
          this.onFocusedLibraryAssetChanged(<LibraryAsset> existing.asset, true);
          return;
       }
@@ -1293,6 +1302,17 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       this.openedTabs.push(new ComposerTabModel(asset.type, asset));
       this.refreshDatasourceEditorLabels();
       this.onFocusedLibraryAssetChanged(asset, true);
+   }
+
+   /** The item that the Info tab shows is being opened for editing: the editor replaces the info. */
+   private closeInfoTab(path: string): void {
+      const tab = this.findDatasourceEditorTab(INFO_TAB_KEY);
+      const asset = <DatasourceEditorAsset> tab?.asset;
+
+      if(asset && path != null && infoTargetPath(asset.request) === path) {
+         this.closeLibTab(asset);
+         this.refreshDatasourceEditorLabels();
+      }
    }
 
    private focusDatasourceEditor(request: DatasourceEditorRequest): void {

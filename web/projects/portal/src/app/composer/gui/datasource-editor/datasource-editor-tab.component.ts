@@ -54,7 +54,8 @@ export const DATASOURCE_EDITOR_LOADERS: { [kind in DatasourceEditorKind]: () => 
    modelBrowser: () => import("../../../portal/data/data-datasource-browser/datasources-database/database-data-model-browser/database-data-model-browser.component")
       .then(m => m.DatabaseDataModelBrowserComponent),
    vpmBrowser: () => import("../../../portal/data/data-datasource-browser/datasources-database/database-data-model-browser/database-vpm-browser/database-vpm-browser.component")
-      .then(m => m.DatabaseVPMBrowserComponent)
+      .then(m => m.DatabaseVPMBrowserComponent),
+   assetInfo: () => import("./asset-info-tab.component").then(m => m.AssetInfoTabComponent)
 };
 
 /**

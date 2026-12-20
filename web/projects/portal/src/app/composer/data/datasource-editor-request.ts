@@ -22,7 +22,7 @@ import { Tool } from "../../../../../shared/util/tool";
  * editor that the Portal data tab shows on the route of the same name.
  */
 export type DatasourceEditorKind = "datasource" | "database" | "xmla" | "listing" | "physicalView" |
-   "logicalModel" | "vpm" | "modelBrowser" | "vpmBrowser";
+   "logicalModel" | "vpm" | "modelBrowser" | "vpmBrowser" | "assetInfo";
 
 /** The route-style input of an editor: the parameters its Portal route would carry. */
 export interface DatasourceEditorRequest {
@@ -59,11 +59,22 @@ export interface DatasourceEditorOptions {
    description?: string;
    folder?: string;
    connection?: string;
+   /** The info tab: the scope of a worksheet, and whether it describes a worksheet or a logical model. */
+   scope?: number;
+   assetType?: "worksheet" | "logicalModel";
 }
 
 /** What leaving an editor page means to the host. */
 export type DatasourceEditorNavigation =
    { type: "exit" } | { type: "open", request: DatasourceEditorRequest };
+
+/** The key of the one shared Info tab. */
+export const INFO_TAB_KEY = "info";
+
+/** What an info request describes: the path that closing or opening that item matches. */
+export function infoTargetPath(request: DatasourceEditorRequest): string {
+   return request?.kind === "assetInfo" ? dec(request.params.path) : null;
+}
 
 export const DATA_ROUTE_PREFIX = ["portal", "tab", "data", "datasources"];
 
@@ -143,6 +154,14 @@ export function buildDatasourceEditorRequest(options: DatasourceEditorOptions): 
       break;
    case "vpmBrowser":
       params.databaseName = enc(options.database);
+      break;
+   case "assetInfo":
+      params.assetType = options.assetType ?? "worksheet";
+      params.path = enc(options.path ?? "");
+      params.scope = options.scope == null ? "" : String(options.scope);
+      params.name = enc(options.name ?? "");
+      params.database = enc(options.database ?? "");
+      params.physicalView = enc(options.physicalView ?? "");
       break;
    }
 
@@ -327,6 +346,9 @@ export function describeDatasourceEditor(request: DatasourceEditorRequest): Data
       const database = dec(p.databaseName);
       return { key: "vb:" + database, label: database + " - _#(js:VPM)", database };
    }
+   case "assetInfo":
+      // one shared Info tab; a later click changes what it shows
+      return { key: INFO_TAB_KEY, label: "_#(js:Info)" };
    }
 
    return { key: null, label: "" };

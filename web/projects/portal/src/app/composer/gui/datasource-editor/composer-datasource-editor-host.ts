@@ -20,7 +20,7 @@ import { BehaviorSubject, Observable } from "rxjs";
 import { DatasourceEditorHost } from "../../../portal/data/data-datasource-browser/datasource-editor-host";
 import { DatasourceEditorAsset } from "../../data/datasource-editor-asset";
 import {
-   describeDatasourceEditor, parseDatasourceEditorNavigation
+   describeDatasourceEditor, DatasourceEditorRequest, parseDatasourceEditorNavigation
 } from "../../data/datasource-editor-request";
 import { DatasourceEditorService } from "../../services/datasource-editor.service";
 
@@ -67,6 +67,13 @@ export class ComposerDatasourceEditorHost extends DatasourceEditorHost {
 
    nameChanged(oldName: string, newName: string, kind?: string): void {
       this.onNameChange?.(oldName, newName, kind);
+   }
+
+   /** The info tab shows another item: new inputs for the page that is already open. */
+   update(request: DatasourceEditorRequest): void {
+      this.asset.request = request;
+      this.params.next(convertToParamMap(request.params || {}));
+      this.queryParams.next(convertToParamMap(request.queryParams || {}));
    }
 
    saved(): void {

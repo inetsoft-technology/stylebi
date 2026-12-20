@@ -220,6 +220,11 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
          !!entry.properties?.["prefix"] && !!entry.properties?.["source"];
    }
 
+   /** A data worksheet leaf. */
+   private isWorksheetEntry(entry: AssetEntry): boolean {
+      return !!entry && entry.type === AssetType.WORKSHEET && !!entry.path;
+   }
+
    private parentFolder(path: string): string {
       const index = path.lastIndexOf("/");
       return index < 0 ? "" : path.substring(0, index);
@@ -238,7 +243,9 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
 
       const entry: AssetEntry = nodes[0].data;
 
-      if(!this.isDataSourceEntry(entry) && !this.isModelEntry(entry)) {
+      if(!this.isDataSourceEntry(entry) && !this.isModelEntry(entry) &&
+         !this.isWorksheetEntry(entry))
+      {
          return;
       }
 
@@ -255,8 +262,15 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
             this.openModelEditor(entry);
          }
          else if(!worksheet) {
-            const database = entry.properties["prefix"];
-            this.datasourcesManager.show({ path: this.parentFolder(database), select: database });
+            this.showInfo(entry);
+         }
+      }
+      else if(this.isWorksheetEntry(entry)) {
+         if(enter) {
+            this.openWorksheet(entry);
+         }
+         else if(!worksheet) {
+            this.showInfo(entry);
          }
       }
       else if(this.isDataSourceRoot(entry)) {
@@ -275,10 +289,35 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
       }
    }
 
+   /**
+    * A single click on a worksheet or data model: the one shared Info tab shows it. The item is
+    * opened for editing by a double click or Enter.
+    */
+   private showInfo(entry: AssetEntry): void {
+      if(this.isModelEntry(entry)) {
+         const database = entry.properties["prefix"];
+         const name = entry.properties["source"];
+         this.datasourceEditorService.open({ kind: "assetInfo", assetType: "logicalModel",
+            path: database + "/" + name, database, name });
+      }
+      else {
+         this.datasourceEditorService.open({ kind: "assetInfo", assetType: "worksheet",
+            path: entry.path, scope: entry.scope,
+            name: entry.path.substring(entry.path.lastIndexOf("/") + 1) });
+      }
+   }
+
+   /** Open the worksheet for editing; it replaces the Info tab when that shows the worksheet. */
+   private openWorksheet(entry: AssetEntry): void {
+      this.datasourceEditorService.closeInfoFor(entry.path);
+      this.openSheetFromAsset([entry]);
+   }
+
    /** Open the logical model in an editor tab; the editor needs its physical view. */
    private openModelEditor(entry: AssetEntry): void {
       const database = entry.properties["prefix"];
       const name = entry.properties["source"];
+      this.datasourceEditorService.closeInfoFor(database + "/" + name);
 
       this.datasourceModels.list(database, false).subscribe(models => {
          const model = models.find(m => m.kind === "logicalModel" && m.name === name);
@@ -310,8 +349,8 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
          const nodes = this.selectedNodes;
 
          if(this.enterPending && !this.enterHandled && nodes?.length === 1 &&
-            (this.isDataSourceEntry(nodes[0].data) || this.isModelEntry(nodes[0].data)) &&
-            !this.deployed)
+            (this.isDataSourceEntry(nodes[0].data) || this.isModelEntry(nodes[0].data) ||
+             this.isWorksheetEntry(nodes[0].data)) && !this.deployed)
          {
             this.showDataSource(nodes[0].data, true);
          }
@@ -414,6 +453,10 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
       }
 
       if(!this.deployed) {
+         if(GuiTool.isVizShell() && this.isWorksheetEntry(node?.data)) {
+            this.datasourceEditorService.closeInfoFor(node.data.path);
+         }
+
          this.openSheetFromAsset([node.data]);
       }
    }
