@@ -242,3 +242,32 @@ describe("shell selected cue: the Zoom menus (PR19b)", () => {
       }
    });
 });
+
+// Bug #84707: in the compact band the Zoom rows live in the merged Layout menu, as radio rows. The Classic
+// .zoom-menu above is still in the template for the other looks.
+describe("shell selected cue: the merged Layout menu (Bug #84707)", () => {
+   const html = readFileSync(join(app, "composer", "gui", "toolbar", "composer-toolbar.component.html"), "utf-8");
+
+   it("C20: the five presets are menuitemradio rows with aria-checked, no aria-current, no .zoom-option", () => {
+      const doc: Document = new JSDOM(html).window.document;
+      const menu = doc.querySelector(".layout-menu");
+
+      expect(menu.getAttribute("role")).toBe("menu");
+      expect(menu.querySelectorAll("[aria-current], [\\[attr\\.aria-current\\]]").length).toBe(0);
+      expect(menu.querySelectorAll(".zoom-option").length).toBe(0);
+
+      const radio = menu.querySelector("[role=menuitemradio]");
+      expect(radio.getAttribute("[attr.aria-checked]")).toBe("isZoomItemSelected(preset.zoom)");
+      expect(radio.getAttribute("[class.selected]")).toBe("isZoomItemSelected(preset.zoom)");
+   });
+
+   it("C18: Zoom In and Zoom Out are plain menuitems that never carry the check", () => {
+      const doc: Document = new JSDOM(html).window.document;
+
+      for(const cls of [".layout-zoom-in", ".layout-zoom-out"]) {
+         const row = doc.querySelector(`.layout-menu ${cls}`);
+         expect(row.getAttribute("role")).toBe("menuitem");
+         expect(row.getAttributeNames().filter(a => a.includes("aria-checked") || a.includes("selected"))).toEqual([]);
+      }
+   });
+});

@@ -1137,6 +1137,13 @@ describe("band surface (Bug #84645)", () => {
    const beats = (winner: string, loser: string) =>
       expect(compareSpecificity(specificity(winner), specificity(loser)), `${winner} over ${loser}`)
          .toBeGreaterThan(0);
+   // the compiled rule that starts with `first` and sets `prop` (a nested `&, span, i` makes two of them)
+   const ruleDeclaring = (first: string, prop: string) => {
+      const found = rulesOf(compiledGlobal()).filter(r => r.selectors[0] === first && !!valueOf(r.body, prop));
+
+      expect(found.length, `compiled rules for ${first} setting ${prop}`).toBe(1);
+      return found[0];
+   };
 
    it("D1/10: one declaration on body.viz-shell feeds both bands; the shared navbar tokens stay (15a)", () => {
       const tokens = declarations(ruleOf(GATE).body);
@@ -1212,6 +1219,51 @@ describe("band surface (Bug #84645)", () => {
 
       expect(composer.length).toBeGreaterThan(10);
       composer.forEach(s => expect(s.startsWith(BAND), s).toBe(true));
+   }, 60000);
+
+   // Bug #84707: the compact main band. Every rule keeps the band prefix, is keyed on the band's own
+   // classes (so the wizard toolbar, title bar and mobile toolbar are never reached), and the muted-icon
+   // rule above stays in place for those bars.
+   it("84707: compact band geometry, icon colour, Save accent and dividers", () => {
+      const CBC = `${BAND}.composer-toolbar-container.composer-band-compact`;
+      const LIGHT = `${CBC}:where(:not(:root.shell-dark *))`;
+      const DARK = `${CBC}:where(:root.shell-dark *)`;
+      const band = ruleOf(CBC);
+
+      expect(valueOf(band.body, "height")).toBe("44px");
+      expect(valueOf(band.body, "padding")).toBe("0 12px");
+      expect(valueOf(band.body, "flex-wrap")).toBe("nowrap");
+      expect(valueOf(band.body, "gap")).toBe("var(--inet-space-2)");
+
+      const button = ruleOf(`${CBC} .composer-btn.btn`);
+      expect(valueOf(button.body, "height")).toBe("32px");
+      expect(valueOf(button.body, "max-width")).toBe("none");
+      expect(valueOf(button.body, "padding")).toBe("0 8px !important");
+      expect(valueOf(button.body, "border-radius")).toBe("var(--inet-radius-lg)");
+      expect(valueOf(ruleOf(`${CBC} .composer-btn.btn.tb-icon-only`).body, "width")).toBe("32px");
+      expect(valueOf(ruleOf(`${CBC} .composer-btn.btn .tb-label`).body, "font-size")).toBe("13px");
+      expect(valueOf(ruleOf(`${CBC} .tb-divider`).body, "background-color")).toBe("var(--inet-shell-border-default)");
+      expect(valueOf(ruleOf(`${DARK} .tb-divider`).body, "background-color")).toBe("var(--inet-border-strong-color)");
+
+      // C12: enabled icons in the band text colour, over the muted-icon rule kept for the other bars
+      const icon = ruleOf(`${CBC} .composer-btn i`);
+      expect(valueOf(icon.body, "color")).toBe("var(--inet-composer-navbar-text-color)");
+      beats(`${CBC} .composer-btn i`, `${BAND} .composer-btn i`);
+      expect(valueOf(ruleOf(`${BAND} .composer-btn i`).body, "color")).toBe("var(--inet-icon-color)");
+
+      // C24/C25: Save
+      const save = `.composer-btn.save-button:not(:disabled):not(.disabled)${COMBO}`;
+      expect(valueOf(ruleDeclaring(`${LIGHT} ${save}`, "background-color").body, "background-color"))
+         .toBe("color-mix(in srgb, var(--inet-primary-color) 35%, var(--inet-shell-surface-default))");
+      expect(valueOf(ruleDeclaring(`${LIGHT} ${save}:hover`, "background-color").body, "background-color"))
+         .toBe("color-mix(in srgb, var(--inet-primary-color) 50%, var(--inet-shell-surface-default))");
+      expect(valueOf(ruleDeclaring(`${LIGHT} ${save}:focus-visible`, "background-color").body, "background-color"))
+         .toBe("var(--inet-band-focus-ring-color)");
+      expect(valueOf(ruleDeclaring(`${DARK} ${save}`, "background-color").body, "background-color")).toBe("var(--inet-button-primary-bg-color)");
+      expect(valueOf(ruleDeclaring(`${DARK} ${save}:focus-visible`, "outline-offset").body, "outline-offset")).toBe("2px");
+      beats(`${LIGHT} ${save}:hover i`, `${BAND} .composer-btn:hover:not(:disabled):not(.disabled)${COMBO} i`);
+      beats(`${LIGHT} ${save}:focus-visible span`,
+         `${BAND} .composer-btn:focus-visible:not(:disabled):not(.disabled)${COMBO} span`);
    }, 60000);
 
    it("14f: the excluded bars get the shipped Composer mapping back", () => {
