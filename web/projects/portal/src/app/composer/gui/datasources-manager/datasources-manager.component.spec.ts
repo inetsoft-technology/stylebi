@@ -320,6 +320,23 @@ describe("DatasourcesManagerComponent", () => {
          expect(document.activeElement).toBe(rows()[0]);
       });
 
+      it("should show the breadcrumb once even when the server chain starts with the root folder", async () => {
+         await create();
+         component.go({ path: "Examples" });
+         browserRequest().flush(model([], { root: false,
+            currentFolder: [folder("", ""), folder("Examples")] }));
+         fixture.detectChanges();
+         expect(el.querySelector(".dsm-crumbs").textContent.replace(/\s+/g, " ").trim())
+            .toBe("_#(js:Data Sources) / Examples");
+
+         component.go({ path: "" });
+         browserRequest().flush(model(LIST, { currentFolder: [folder("", "")] }));
+         flushStatuses();
+         fixture.detectChanges();
+         expect(el.querySelector(".dsm-crumbs").textContent.replace(/\s+/g, " ").trim())
+            .toBe("_#(js:Data Sources)");
+      });
+
       it("should go to the parent folder with Backspace on any row but not in search results", async () => {
          await create();
          component.go({ path: "Examples/Sub" });

@@ -1249,7 +1249,10 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
 
    get crumbs(): { label: string, path: string }[] {
       const crumbs = [{ label: "_#(js:Data Sources)", path: "" }];
-      this.chain.forEach(info => crumbs.push({ label: info.name, path: info.path }));
+
+      // the server's chain starts with the unnamed root folder, which "Data Sources" stands for
+      this.chain.filter(info => !!info.name)
+         .forEach(info => crumbs.push({ label: info.name, path: info.path }));
       return crumbs;
    }
 
