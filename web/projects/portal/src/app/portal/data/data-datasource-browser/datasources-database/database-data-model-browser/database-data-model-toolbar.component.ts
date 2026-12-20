@@ -19,7 +19,7 @@ const SEARCH_DATA_MODEL_URI: string = "../api/data/search/dataModel";
 const SEARCH_VPM_URI: string = "../api/data/vpm/search";
 
 import { AssetListBrowseModel } from "../../../model/datasources/database/asset-list-browse-model";
-import { Component, ElementRef, EventEmitter, Input, Output, Renderer2, ViewChild } from "@angular/core";
+import { Component, ElementRef, EventEmitter, Input, OnDestroy, Output, Renderer2, ViewChild } from "@angular/core";
 import { DatabaseAsset } from "../../../model/datasources/database/database-asset";
 import { Observable, of } from "rxjs";
 import { catchError, debounceTime, distinctUntilChanged, map, switchMap } from "rxjs/operators";
@@ -35,7 +35,7 @@ import { FormsModule } from "@angular/forms";
     styleUrls: ["./database-data-model-toolbar.component.scss"],
     imports: [FormsModule, NgbTypeahead]
 })
-export class DatabaseDataModelToolbarComponent {
+export class DatabaseDataModelToolbarComponent implements OnDestroy {
    @Input() database: string;
    @Input() model: AssetListBrowseModel;
    @Input() searchVisible: boolean = false;
@@ -54,6 +54,8 @@ export class DatabaseDataModelToolbarComponent {
    @Output() onSearch = new EventEmitter<string>();
    @Output() onRefresh = new EventEmitter<void>();
    @ViewChild("searchInput") searchInput: ElementRef;
+   @ViewChild("searchIcon") searchIcon: ElementRef;
+   private collapseSearchListener: () => void = null;
    selectionOn: boolean = false;
    searchFunc: (text: Observable<string>) => Observable<any> = (text: Observable<string>) =>
       text.pipe(
@@ -75,11 +77,12 @@ export class DatabaseDataModelToolbarComponent {
       if(!this.searchVisible) {
          this.searchVisible = true;
 
-         let collapseSearchListener: any = this.renderer.listen("document", "click",
+         this.removeCollapseListener();
+         this.collapseSearchListener = this.renderer.listen("document", "click",
             (targetEvent: any) => {
                if(event !== targetEvent && targetEvent.target != this.searchInput?.nativeElement) {
                   this.searchVisible = false;
-                  collapseSearchListener();
+                  this.removeCollapseListener();
                }
             });
 
@@ -90,10 +93,57 @@ export class DatabaseDataModelToolbarComponent {
       }
       else {
          this.searchVisible = false;
+         this.removeCollapseListener();
 
          if(!!this.searchQuery) {
             this.search();
          }
+      }
+   }
+
+   /**
+    * Close the search input on Escape and return focus to the search icon.
+    */
+   closeSearch(event?: Event): void {
+      event?.stopPropagation();
+      this.searchVisible = false;
+      this.removeCollapseListener();
+      setTimeout(() => this.searchIcon?.nativeElement?.focus());
+   }
+
+   private removeCollapseListener(): void {
+      if(this.collapseSearchListener) {
+         this.collapseSearchListener();
+         this.collapseSearchListener = null;
+      }
+   }
+
+   ngOnDestroy(): void {
+      this.removeCollapseListener();
+   }
+
+   get moveBlocked(): boolean {
+      return !!this.moveDisable;
+   }
+
+   get deleteBlocked(): boolean {
+      return this.selectedItems.length === 0 || !this.selectionDeletable;
+   }
+
+   /**
+    * Run a toolbar action from the keyboard (Enter or Space), unless it is disabled.
+    */
+   activate(event: Event, action: "move" | "delete" | "refresh"): void {
+      event.preventDefault();
+
+      if(action === "move" && !this.moveBlocked) {
+         this.moveSelected();
+      }
+      else if(action === "delete" && !this.deleteBlocked) {
+         this.deleteSelected();
+      }
+      else if(action === "refresh") {
+         this.refresh();
       }
    }
 
