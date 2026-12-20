@@ -2172,7 +2172,7 @@ describe("Welcome tiles (Bug #84646)", () => {
    const TILES: [string, string, string, string, string][] = [
       ["repository-icon", "#e6effa", "#2f6fb5", "rgba(143, 184, 238, 0.16)", "#8fb8ee"],
       ["datetime-field-icon", "#e3f3ea", "#2e8b57", "rgba(127, 209, 160, 0.16)", "#7fd1a0"],
-      ["viewsheet-book-icon", "#efe8f9", "#8a5cc2", "rgba(195, 163, 238, 0.16)", "#c3a3ee"],
+      ["pinboard-icon", "#efe8f9", "#8a5cc2", "rgba(195, 163, 238, 0.16)", "#c3a3ee"],
    ];
    let rules: { selectors: string[], body: string }[];
 
@@ -2232,7 +2232,7 @@ describe("Welcome tiles (Bug #84646)", () => {
          const s = r.selectors[0];
 
          expect(s, s).toContain(".welcome-page-container .landing-cards:not(.landing-cards--designer) > .landing-card");
-         expect(s, s).toMatch(/:has\(\.(repository-icon|datetime-field-icon|viewsheet-book-icon)\)/);
+         expect(s, s).toMatch(/:has\(\.(repository-icon|datetime-field-icon|pinboard-icon)\)/);
          expect(s, s).not.toMatch(/nth-child|first-child|nth-of-type/);
          expect(s, s).not.toContain("landing-cards--designer)  ");
       }
