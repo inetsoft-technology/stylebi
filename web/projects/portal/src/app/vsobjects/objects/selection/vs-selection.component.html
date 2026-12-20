@@ -214,7 +214,7 @@
       aria-label="_#(Search)"
       class="selection-list-search-input"
       [safeFont]="model.titleFormat.font"
-      [class.bd-selected-cell]="lastCellSelectedIndex == FocusRegions.SEARCH_BAR"
+      [class.bd-selected-cell]="!model.vizModern && lastCellSelectedIndex == FocusRegions.SEARCH_BAR"
       (keydown)="preventPropagation($event)"
       (keydown.escape)="onSearchEscape($event)"
       (keyup)="onSearchKeyUp()"
