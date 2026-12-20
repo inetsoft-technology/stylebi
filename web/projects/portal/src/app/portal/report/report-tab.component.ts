@@ -34,6 +34,7 @@ import { OpenComposerService } from "../../common/services/open-composer.service
 import { ComponentTool } from "../../common/util/component-tool";
 import { GuiTool } from "../../common/util/gui-tool";
 import { LocalStorage } from "../../common/util/local-storage.util";
+import { AssemblyAction } from "../../common/action/assembly-action";
 import { CommandProcessor, ViewsheetClientService } from "../../common/viewsheet-client";
 import { MessageCommand } from "../../common/viewsheet-client/message-command";
 import { EditViewsheetEvent } from "../../composer/gui/vs/event/edit-viewsheet-event";
@@ -51,10 +52,19 @@ import { RepositoryMobileViewComponent } from "./mobile/repository-mobile-view.c
 import { RepositoryDesktopViewComponent } from "./desktop/repository-desktop-view.component";
 import { RepositoryListViewComponent } from "./list/repository-list-view.component";
 import { EnterClickDirective } from "../../widget/directive/enter-click.directive";
+import { FixedDropdownService } from "../../widget/fixed-dropdown/fixed-dropdown.service";
+import { ActionsContextmenuComponent } from "../../widget/fixed-dropdown/actions-contextmenu.component";
+import { AssemblyActionGroup } from "../../common/action/assembly-action-group";
+import { VSUtil } from "../../vsobjects/util/vs-util";
 
 
 const CURRENT_USER_URI: string = "../api/portal/get-current-user";
-const MAX_RECENTLY_VIEWED: number = 5;
+// the stored list, and the "Recent" list drawn from it
+const MAX_RECENTLY_VIEWED: number = 10;
+// the first entries of the same list, shown as tabs in the strip
+const STRIP_RECENTLY_VIEWED: number = 5;
+// the gap between the History button and its list
+const HISTORY_LIST_GAP: number = 4;
 
 @Component({
     templateUrl: "report-tab.component.html",
@@ -67,6 +77,7 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
    model: ReportTabModel;
    mobile: boolean;
    recentlyViewed: RepositoryEntry[];
+   readonly STRIP_RECENTLY_VIEWED = STRIP_RECENTLY_VIEWED;
    currentUser: CurrentUser;
    selectedEntry: RepositoryEntry;
    wizardShown = false;
@@ -108,7 +119,8 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
                private collapseTreeService: CollapseRepositoryTreeService,
                private assetLoadingService: AssetLoadingService,
                private aiAssistantService: AiAssistantService,
-               private dashboardTabState?: DashboardTabStateService)
+               private dashboardTabState?: DashboardTabStateService,
+               private dropdownService?: FixedDropdownService)
    {
       super(viewsheetClient, zone, true);
       this.subscriptions.add(currentRouteService.repositoryUrl.pipe(
@@ -381,6 +393,54 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
 
       LocalStorage.setItem("portal_recently_viewed_" + convertToKey(this.currentUser.name),
          JSON.stringify(this.recentlyViewed));
+   }
+
+   /**
+    * Opens the "Recent" list under the History button: up to 10 dashboards, newest first. Opened by
+    * a key press or an assistive technology (a click with no pointer, detail 0) the list is a menu
+    * the keyboard can operate; opened with the mouse it is a plain menu, as other viewer menus are.
+    */
+   openHistory(event: MouseEvent): void {
+      const target = <Element> (event.currentTarget || event.target);
+      const button = target instanceof HTMLElement ? target.closest("button") : null;
+
+      if(!button || !this.recentlyViewed || this.recentlyViewed.length === 0) {
+         return;
+      }
+
+      const group = new AssemblyActionGroup(this.recentlyViewed.map(
+         (entry, i) => this.createHistoryAction(entry, i)));
+      group.heading = "_#(js:Recent)";
+
+      const rect = button.getBoundingClientRect();
+      const dropdownRef = this.dropdownService.open(ActionsContextmenuComponent, {
+         position: {x: rect.left, y: rect.bottom + HISTORY_LIST_GAP},
+         contextmenu: true
+      });
+      const contextmenu: ActionsContextmenuComponent = dropdownRef.componentInstance;
+      contextmenu.sourceEvent = event;
+      VSUtil.operateMenuFromKeyboard(dropdownRef, contextmenu, button, event.detail === 0);
+      contextmenu.actions = [group];
+   }
+
+   private createHistoryAction(entry: RepositoryEntry, index: number): AssemblyAction {
+      return {
+         id: () => "recent-" + index,
+         // the menu draws the label as HTML (sanitized, not escaped): a name is text
+         label: () => ReportTabComponent.escapeHtml(entry.alias || entry.label),
+         icon: () => "",
+         visible: () => true,
+         enabled: () => true,
+         classes: () => "history-menu__item" + (this.isOpenEntry(entry) ? " is-current" : ""),
+         ariaCurrent: () => this.isOpenEntry(entry) ? "page" : "",
+         itemTitle: () => entry.path,
+         action: () => this.showEntry(entry)
+      };
+   }
+
+   private static escapeHtml(text: string): string {
+      return String(text ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+         .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
    }
 
    editViewsheet(entry: RepositoryEntry): void {

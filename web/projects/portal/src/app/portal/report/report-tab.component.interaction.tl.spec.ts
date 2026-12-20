@@ -304,28 +304,22 @@ describe("ReportTabComponent - interaction", () => {
          });
       });
 
-      it("addRecentlyViewed should dedupe entries and trim the list to five items", () => {
+      it("addRecentlyViewed should dedupe entries and trim the stored list to ten items (B29)", () => {
          vi.spyOn(LocalStorage, "setItem").mockImplementation(() => {});
          const { comp } = createReportTabComponent();
          comp.currentUser = makeCurrentUser();
-         comp.recentlyViewed = [
-            makeReportEntry({ path: "one" }),
-            makeReportEntry({ path: "two" }),
-            makeReportEntry({ path: "three" }),
-            makeReportEntry({ path: "four" }),
-            makeReportEntry({ path: "five" }),
-         ];
+         comp.recentlyViewed = ["one", "two", "three", "four", "five", "six", "seven", "eight",
+            "nine", "ten"].map(path => makeReportEntry({ path }));
 
          comp.addRecentlyViewed(makeReportEntry({ path: "three" }));
-         comp.addRecentlyViewed(makeReportEntry({ path: "six" }));
+         comp.addRecentlyViewed(makeReportEntry({ path: "eleven" }));
 
+         // newest first; the oldest ("ten") is pushed off the stored list of 10
          expect(comp.recentlyViewed.map(entry => entry.path)).toEqual([
-            "six",
-            "three",
-            "one",
-            "two",
-            "four",
+            "eleven", "three", "one", "two", "four", "five", "six", "seven", "eight", "nine",
          ]);
+         expect(comp.recentlyViewed.length).toBe(10);
+         expect(JSON.parse((<any> LocalStorage.setItem).mock.calls.pop()[1]).length).toBe(10);
          expect(LocalStorage.setItem).toHaveBeenCalled();
       });
    });

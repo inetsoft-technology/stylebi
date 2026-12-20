@@ -29,10 +29,31 @@
   flex-wrap: nowrap;
 }
 
-// Modern visualization: the open dashboard in the history band is marked with a faint rounded
-// fill (the hover fill, so hover and current look related) and medium-weight text in the normal
-// text colour. The band keeps the main look when the switch is off.
-:host-context(.viz-shell) .portal-sub-navbar .nav-item.history-open {
+// The History button opens the "Recent" list. Every look: the button adds no box to the glyph (no
+// background, border or padding), and takes a visible keyboard focus outline. !important and the
+// class beat the AI-assistant bundle's `button:focus-visible { outline: none !important }`. The
+// modern look draws its own button size, chip and ring (_themeable.scss, Bug #84664).
+.history-trigger {
+  display: inline-flex;
+  align-items: center;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  line-height: 1;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--inet-focus-ring-color) !important;
+    outline-offset: 2px !important;
+  }
+}
+
+// A custom theme with the modern look: the open dashboard in the history band is marked with a faint
+// rounded fill (the hover fill, so hover and current look related) and medium-weight text in the
+// normal text colour. The modern look without a custom theme draws a text colour and a marker
+// under the label instead (_themeable.scss, Bug #84664), and Classic keeps the main look.
+:host-context(.custom-theme):host-context(.viz-shell) .portal-sub-navbar .nav-item.history-open {
   align-self: center;
   height: 28px;
   border-radius: var(--inet-radius-xl);

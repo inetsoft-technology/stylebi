@@ -2216,6 +2216,309 @@ wizard-binding-tree .bg-node-selected {
   background-color: transparent;
 }
 
+// Portal header band (Bug #84664): in the modern look the three levels above a dashboard (navbar,
+// recently viewed strip, viewer toolbar) read as one header: 44 + 34 + 40px, one hairline between
+// levels, one cool hover. Classic and custom themes keep today's look; the only change they get is
+// the History button (report-tab.component.scss). The shared strip rule above (.portal-sub-navbar,
+// .composer-bottom-tabs, ...), the global .hover-bg-secondary and the drill page tabs are not edited:
+// everything below is scoped to the Repository strip (.report-tab-body) and the Pinboard strip
+// (.dashboard-tab-container), whose child-scoped selectors outrank the component rules of 40px.
+$hb-gate: ":where(:root:not(.custom-theme)) body.viz-shell";
+$hb-gate-dark: ":where(:root:not(.custom-theme)).shell-dark body.viz-shell";
+$hb-host: ":is(.report-tab-body, .dashboard-tab-container)";
+$hb-strip: ":is(.report-tab-body, .dashboard-tab-container) > .portal-sub-navbar";
+
+// Navbar hover: the cool alpha chip on the full 44px tile (black .06 light, white .08 dark). Re-declared
+// on .portal-navbar only: the Composer band reads its own copy of the token, resolved on body, so its
+// warm hover is unchanged. (.portal-navbar.navbar: the rule below the band's inset-shadow rule, whose
+// selector list starts with the bare .portal-navbar, stays the only one that starts with it.)
+#{$hb-gate} .portal-navbar.navbar {
+  --inet-portal-navbar-hover-bg-color: var(--inet-collapse-handle-hover-bg-color);
+}
+
+// The toolbar's height: one custom property for the writers of 33 (viewer-app.component.scss, and
+// the drill tab bar's top in viewer-view.component.ts and viewer-app.component.ts). Declared only
+// under the two Portal hosts; the Composer preview, the embedded viewer and /viewer leave it
+// undefined and keep the 33px fallback.
+#{$hb-gate} #{$hb-host} {
+  --inet-viewer-toolbar-height: 40px;
+  // The Portal viewer toolbar's surface (new token): a cool tint a step off the white strip above it,
+  // and the strip's own surface in the dark shell. Declared here, under the two hosts, and not on
+  // :root: Classic content and custom themes never see it. Mapped to --inet-vs-toolbar-bg-color on
+  // the Portal viewers' toolbar only (below).
+  --inet-chrome-toolbar: #F9FAFC;
+}
+
+#{$hb-gate-dark} #{$hb-host} {
+  --inet-chrome-toolbar: #252428;
+}
+
+// Strips: 34px, the shell surface, the hairline on the side facing the dashboard as an inset shadow
+#{$hb-gate} #{$hb-strip} {
+  // literal: the cool chip beats the warm global .hover-bg-secondary fill (--inet-hover-secondary-bg-color); no token holds it
+  --inet-strip-hover-chip-bg: #F3F5F8;
+  height: 34px;
+  background-color: var(--inet-shell-surface-default);
+  border-bottom-width: 0;
+  box-shadow: inset 0 -1px 0 0 var(--inet-shell-border-default);
+}
+
+#{$hb-gate-dark} #{$hb-strip} {
+  --inet-strip-hover-chip-bg: var(--inet-overlay-hover-bg-color);
+}
+
+// a Pinboard strip at the bottom of the page: the hairline is on its top edge
+#{$hb-gate} .dashboard-tab-container:not(.top) > .portal-sub-navbar {
+  box-shadow: inset 0 1px 0 0 var(--inet-shell-border-default);
+}
+
+// The Repository strip's tab list scrolls sideways when narrow (overflow-x: auto, report-tab.component.scss),
+// and a real browser's thin scrollbar would take height from the fixed 34px box and clip the bottom of each
+// tab, where the selected-tab marker sits. The scrollbar is hidden; the list still scrolls (wheel, touch, drag).
+#{$hb-gate} .report-tab-body > .portal-sub-navbar > ul.nav {
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+// the History button's wrapper: the button's left edge is 4px from the strip (Bootstrap's px-2 is
+// !important), and it is centred in the 34px strip (3px above and below)
+#{$hb-gate} #{$hb-strip} .history-wrap {
+  padding: 0 8px 0 4px !important;
+}
+
+// Tabs: no gap, 14px of padding inside each; the hover chip is a pseudo-element inset 4px and 2px, so
+// chips sit 4px apart; the li itself stays transparent (the global .hover-bg-secondary fill is
+// neutralized here only). No tab ever shrinks or wraps: the Repository strip scrolls, the Pinboard
+// folds into its "more" toggle.
+#{$hb-gate} #{$hb-strip} .nav-item {
+  position: relative;
+  isolation: isolate;
+  flex: 0 0 auto;
+  height: 34px;
+  padding: 0;
+  background: transparent;
+  border-bottom-width: 0;
+}
+
+#{$hb-gate} #{$hb-strip} .nav-item::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 2px;
+  bottom: 4px;
+  left: 2px;
+  z-index: -1;
+  border-radius: var(--inet-radius-lg);
+  pointer-events: none;
+}
+
+#{$hb-gate} #{$hb-strip} .nav-item:not(.disabled):hover::before {
+  background-color: var(--inet-strip-hover-chip-bg);
+}
+
+// the Pinboard gear draws its own hover (.icon-hover-bg), not a tab chip
+#{$hb-gate} #{$hb-strip} .nav-item:has(> .nav-icon)::before {
+  content: none;
+}
+
+#{$hb-gate} #{$hb-strip} .nav-link {
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 34px;
+  white-space: nowrap;
+  color: var(--inet-text-muted-color);
+}
+
+#{$hb-gate} #{$hb-strip} .nav-item:hover .nav-link,
+#{$hb-gate} #{$hb-strip} .nav-item.history-open .nav-link,
+#{$hb-gate} #{$hb-strip} .nav-item.active .nav-link {
+  color: var(--inet-text-color);
+}
+
+// the Pinboard settings gear: 34x34, centred in the strip
+#{$hb-gate} #{$hb-strip} .nav-link.nav-icon {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  line-height: normal;
+}
+
+// the Pinboard tab row never wraps (the fold logic sums the tab widths against the host width)
+#{$hb-gate} .dashboard-tab-container > .portal-sub-navbar .tabs {
+  flex-wrap: nowrap;
+  min-width: 0;
+  padding-right: 0;
+}
+
+// The host of the tab row may shrink below its nowrap content (a flex item's min-width is auto), so
+// narrowing the window live shrinks it and the fold logic sees the tabs overflow; the gear never shrinks.
+#{$hb-gate} .dashboard-tab-container > .portal-sub-navbar > responsive-tabs {
+  min-width: 0;
+}
+
+#{$hb-gate} .dashboard-tab-container > .portal-sub-navbar > ul {
+  flex: 0 0 auto;
+}
+
+// the selected tab: a 24x2px marker centred under the label, drawn over the hairline, at the bottom
+// edge or at the top edge for a Pinboard strip at the bottom. A literal #B4610F (4.51:1 on white,
+// 3.42:1 on the dark strip): the dark band ring token is not used.
+#{$hb-gate} #{$hb-strip} .nav-item:is(.history-open, .active)::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: calc(50% - 12px);
+  width: 24px;
+  height: 2px;
+  // literal #B4610F: no token has this value in both shells (the dark band ring token is #F0A75A, not used)
+  background-color: #B4610F;
+  pointer-events: none;
+}
+
+#{$hb-gate} .dashboard-tab-container:not(.top) > .portal-sub-navbar .nav-item:is(.history-open, .active)::after {
+  top: 0;
+  bottom: auto;
+}
+
+// History button: 28x28, 20px glyph; the chip stays while the list is open
+#{$hb-gate} #{$hb-strip} .history-trigger {
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--inet-radius-lg);
+}
+
+#{$hb-gate} #{$hb-strip} .history-trigger i {
+  // !important and the class: beats `.icon-size-large { font-size: 24px !important }` (_icons.scss)
+  font-size: 20px !important;
+  color: var(--inet-icon-color);
+}
+
+#{$hb-gate} #{$hb-strip} .history-trigger:hover,
+#{$hb-gate} #{$hb-strip} .history-trigger[aria-expanded="true"] {
+  background-color: var(--inet-collapse-handle-hover-bg-color);
+}
+
+#{$hb-gate} #{$hb-strip} .history-trigger:hover i,
+#{$hb-gate} #{$hb-strip} .history-trigger[aria-expanded="true"] i {
+  color: var(--inet-text-color);
+}
+
+// keyboard focus: the shell ring as a 2px inset outline. The three !important declarations beat
+// `.accessible button:focus`, and the AI-assistant bundle's `button:focus-visible`.
+#{$hb-gate} #{$hb-strip} .history-trigger:focus-visible {
+  outline: 2px solid var(--inet-band-focus-ring-color) !important;
+  outline-offset: -2px !important;
+  box-shadow: none !important;
+}
+
+// Toolbar (Portal viewers only): 40px, the cool tint, a hairline instead of the 1px border
+#{$hb-gate} #{$hb-host} .viewer-toolbar {
+  --inet-vs-toolbar-bg-color: var(--inet-chrome-toolbar);
+  border-bottom-width: 0;
+  box-shadow: inset 0 -1px 0 0 var(--inet-shell-border-default);
+}
+
+// over the component's .viewer-toolbar.viewer-toolbar-visible (padding-right 4px)
+#{$hb-gate} #{$hb-host} .viewer-toolbar.viewer-toolbar-visible {
+  align-items: center;
+  padding: 0 12px 0 6px;
+}
+
+// the buttons are children of the two button groups, so the 4px between them is declared there
+#{$hb-gate} #{$hb-host} .viewer-toolbar :is(.viewer-left-toolbar, .viewer-right-toolbar) {
+  gap: 4px;
+}
+
+#{$hb-gate} #{$hb-host} .viewer-toolbar .viewer-toolbar-btn {
+  border-radius: var(--inet-radius-lg);
+}
+
+// the glyphs in the text colour (not the expired banner's Close button, which sits outside the toolbar)
+#{$hb-gate} #{$hb-host} .viewer-toolbar .viewer-toolbar-btn i {
+  color: var(--inet-text-color);
+}
+
+// the hover chip fills the 32px button (it is inset 2px in the other hosts)
+#{$hb-gate} #{$hb-host} .viewer-toolbar .viewer-toolbar-btn.icon-hover-bg:not([disabled]):hover::before {
+  inset: 0;
+}
+
+// keyboard focus: three rules would otherwise win (.icon-hover-bg:focus { outline: none !important },
+// the component's inset box-shadow !important, .accessible .icon-hover-bg:focus)
+#{$hb-gate} #{$hb-host} .viewer-toolbar .viewer-toolbar-btn:focus-visible {
+  outline: 2px solid var(--inet-band-focus-ring-color) !important;
+  outline-offset: -2px !important;
+  box-shadow: none !important;
+}
+
+// Windows forced colors: the hairlines become real borders (the heights are kept by border-box), and
+// the marker is painted in the system highlight
+@media (forced-colors: active) {
+  #{$hb-gate} #{$hb-strip},
+  #{$hb-gate} #{$hb-host} .viewer-toolbar {
+    border-bottom: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
+  #{$hb-gate} .dashboard-tab-container:not(.top) > .portal-sub-navbar {
+    border-bottom-width: 0;
+    border-top: 1px solid CanvasText;
+  }
+
+  #{$hb-gate} #{$hb-strip} .nav-item:is(.history-open, .active)::after {
+    background-color: Highlight;
+    forced-color-adjust: none;
+  }
+}
+
+// The "Recent" list (every look): the epic's context menu with a heading and items sized for a list of
+// names. The menu is appended to body > fixed-dropdown, so these are global. The heading outranks the
+// component's (0,2,0) rule, and has its colour declared (the pane has no --bs-dropdown-header-color).
+.contextmenu-container:has(> .history-menu__item) {
+  min-width: 240px;
+  max-width: 360px;
+}
+
+.contextmenu-container:has(> .history-menu__item) > .contextmenu-group-heading {
+  opacity: 1;
+  text-transform: none;
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--inet-text-muted-color);
+}
+
+.contextmenu-container:has(> .history-menu__item) > .history-menu__item {
+  position: relative;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 12px 0 28px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 32px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--inet-text-color);
+
+  // the open dashboard: heavier, with a check mark in the gutter. The text after the slash is the
+  // empty alternative text, so the mark is not announced.
+  &.is-current {
+    font-weight: 500;
+
+    &::before {
+      content: "\2713";
+      content: "\2713" / "";
+      position: absolute;
+      left: 10px;
+    }
+  }
+}
+
 // toolbars
 .viewer-toolbar {
   background-color: var(--inet-vs-toolbar-bg-color);

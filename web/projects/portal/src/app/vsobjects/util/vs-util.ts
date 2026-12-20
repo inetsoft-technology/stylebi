@@ -625,7 +625,7 @@ export namespace VSUtil {
     * focus, moves with the arrow keys and gives focus back to the trigger. A menu opened with the
     * mouse keeps its markup and key handling.
     */
-   function operateMenuFromKeyboard(dropdownRef: DropdownRef,
+   export function operateMenuFromKeyboard(dropdownRef: DropdownRef,
                                     contextmenu: ActionsContextmenuComponent,
                                     trigger: HTMLElement, fromKeyboard: boolean): void
    {

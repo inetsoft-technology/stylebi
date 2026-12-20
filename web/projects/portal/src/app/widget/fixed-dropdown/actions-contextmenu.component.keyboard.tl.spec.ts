@@ -186,3 +186,41 @@ describe("ActionsContextmenuComponent keyboard operation (Bug #83491)", () => {
       expect(link.action).not.toHaveBeenCalled();
    });
 });
+
+describe("ActionsContextmenuComponent item attributes (Bug #84664)", () => {
+   it("[B26a] draws aria-current from ariaCurrent() on a label item", async () => {
+      const m = await renderMenu(false, [action("Open", { ariaCurrent: () => "page" }),
+                                         action("Other")]);
+      const items = m.items();
+      expect(items[0].getAttribute("aria-current")).toBe("page");
+      expect(items[1].hasAttribute("aria-current")).toBe(false);
+   });
+
+   it("[B27] draws title from itemTitle() on a label item", async () => {
+      const m = await renderMenu(false, [action("Sales", { itemTitle: () => "/Reports/Sales" }),
+                                         action("Other")]);
+      const items = m.items();
+      expect(items[0].getAttribute("title")).toBe("/Reports/Sales");
+      expect(items[1].hasAttribute("title")).toBe(false);
+   });
+
+   it("[D10] an action that sets neither gets neither, whatever its tooltip says", async () => {
+      const m = await renderMenu(true, [action("Plain", { tooltip: () => "long tooltip" }),
+                                        action("Empty", { ariaCurrent: () => "", itemTitle: () => "" })]);
+
+      for(const item of m.items()) {
+         expect(item.hasAttribute("aria-current")).toBe(false);
+         expect(item.hasAttribute("title")).toBe(false);
+      }
+   });
+
+   it("[B26a, B27] a link item draws them too", async () => {
+      const m = await renderMenu(false, [action("Link", {
+         link: () => "http://example.test/x", target: () => "_blank", ariaCurrent: () => "page", itemTitle: () => "full path"
+      })]);
+      const links = Array.from(m.root.querySelectorAll("a.dropdown-item[href]"));
+      expect(links.length).toBe(1);
+      expect(links[0].getAttribute("aria-current")).toBe("page");
+      expect(links[0].getAttribute("title")).toBe("full path");
+   });
+});

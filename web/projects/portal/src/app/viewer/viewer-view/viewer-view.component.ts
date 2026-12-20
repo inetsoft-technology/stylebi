@@ -88,7 +88,7 @@ export class ViewerViewComponent implements OnInit, OnDestroy, CanComponentDeact
    tabBarHeight: number = 0;
    hasBaseEntry: boolean = false;
    drillTabsTop: boolean = false;
-   drillTabsTopPx: number | null = null;
+   drillTabsTopPx: string | null = null;
    toolbarVisible: boolean = true;
    public modified: boolean = false;
    private subscriptions: Subscription = new Subscription();
@@ -355,11 +355,13 @@ export class ViewerViewComponent implements OnInit, OnDestroy, CanComponentDeact
    private updateDrillTabsTopPx(): void {
       if(this.drillTabsTop) {
          if(this.toolbarVisible) {
+            // a Portal viewer in the modern look declares --inet-viewer-toolbar-height (40px);
+            // elsewhere it is undefined and the fallback is today's 33
             this.drillTabsTopPx = this.isMobile
-               ? ViewConstants.TOOLBAR_HEIGHT_MOBILE_PX
-               : ViewConstants.TOOLBAR_HEIGHT_PX;
+               ? ViewConstants.TOOLBAR_HEIGHT_MOBILE_PX + "px"
+               : "var(--inet-viewer-toolbar-height, " + ViewConstants.TOOLBAR_HEIGHT_PX + "px)";
          } else {
-            this.drillTabsTopPx = 0;
+            this.drillTabsTopPx = "0px";
          }
       } else {
          this.drillTabsTopPx = null;

@@ -5000,10 +5000,12 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    private updateTabPositions(): void {
       if(this.drillTabsTop) {
          if(this.toolbarVisible) {
-            const offset = this.mobileDevice
-               ? ViewConstants.TOOLBAR_HEIGHT_MOBILE_PX
-               : ViewConstants.TOOLBAR_HEIGHT_PX;
-            this.topPx = this.tabsHeight + offset + "px";
+            // desktop: the toolbar height is a CSS variable (40px in a modern Portal viewer),
+            // undefined elsewhere, where it falls back to today's 33
+            this.topPx = this.mobileDevice
+               ? this.tabsHeight + ViewConstants.TOOLBAR_HEIGHT_MOBILE_PX + "px"
+               : "calc(" + this.tabsHeight + "px + var(--inet-viewer-toolbar-height, " +
+                  ViewConstants.TOOLBAR_HEIGHT_PX + "px))";
          } else {
             this.topPx = this.tabsHeight + "px";
          }
