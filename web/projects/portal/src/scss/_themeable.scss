@@ -2400,6 +2400,11 @@ $cbc-dark: "#{$cbc}:where(:root.shell-dark *)";
     gap: var(--inet-space-2);
   }
 
+  .btn-group > .dropdown {
+    display: flex;
+    align-items: center;
+  }
+
   // the first right-cluster item takes the free space: Help when it is on the bar, else Full Screen
   > .btn-toolbar-pull-right {
     margin-left: auto;
@@ -2434,6 +2439,7 @@ $cbc-dark: "#{$cbc}:where(:root.shell-dark *)";
   // buttons: 32px high, 4px radius, no fixed max-width (the 92/84px caps of _layout.scss lose here)
   .composer-btn.btn {
     display: inline-flex;
+    flex-direction: row;
     flex: 0 1 auto;
     align-items: center;
     justify-content: center;

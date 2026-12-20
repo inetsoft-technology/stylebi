@@ -188,7 +188,8 @@ _#(viewer.viewsheet.action.layoutFooterEditDes)</div>
   <!-- Bug #84707: one Layout menu in place of Snapping, Arrange and Zoom -->
   <div ngbDropdown #layoutDropdown="ngbDropdown" class="layout-dropdown"
     (openChange)="onLayoutOpenChange($event)">
-    <span class="tb-tip" [ngbTooltip]="layoutTooltip" container="body" placement="bottom">
+    <span class="tb-tip" [ngbTooltip]="layoutTooltip" [disableTooltip]="layoutDropdown.isOpen()"
+      container="body" placement="bottom">
       <button id="editorLayoutMenuButton" type="button"
         class="btn composer-btn toolbar-btn pb-1 ps-1 pe-1 layout-menu-button tb-icon-toggle"
         aria-haspopup="menu" aria-label="_#(composer.toolbar.layout.aria)"
