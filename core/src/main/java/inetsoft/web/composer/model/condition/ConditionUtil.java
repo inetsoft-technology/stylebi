@@ -336,6 +336,12 @@ public class ConditionUtil {
                            }
                         }
 
+                        // a fractional number on an integral column (>= 4.5 on an integer
+                        // column) is kept: Tool.getData would truncate it to 4
+                        if(exact == null) {
+                           exact = Condition.getFractionalIntegralValue(dataType, value);
+                        }
+
                         value = exact != null ? exact : Tool.getData(dataType, value);
                      }
 
@@ -898,6 +904,9 @@ public class ConditionUtil {
             // numbers that differ must not look like the same item
             if(XSchema.DOUBLE.equals(type) || XSchema.DECIMAL.equals(type)) {
                exact = Condition.parseDoubleValue(((String) value).trim());
+            }
+            else {
+               exact = Condition.getFractionalIntegralValue(type, value);
             }
 
             value = exact != null ? exact : XSchema.isDateType(type) ?

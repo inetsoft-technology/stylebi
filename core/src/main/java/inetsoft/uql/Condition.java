@@ -395,6 +395,34 @@ public class Condition extends AbstractCondition {
       return val;
    }
 
+   /**
+    * Get the Double of a finite number with a fractional part (a number or a numeric string)
+    * that is compared with an integral column (integer, long, short, byte). Converting such a
+    * value to the column type silently truncates it (4.5 becomes 4, so "&gt;= 4.5" would act
+    * as "&gt;= 4"), so every place that converts a condition value to the column type up front
+    * keeps this value instead, as {@link #getComparisonValue(int)} does for a stored string.
+    * @param type the data type of the condition.
+    * @param value the condition value.
+    * @return the fractional value, or null if the type is not integral or the value is not a
+    * finite number with a fractional part.
+    */
+   public static Double getFractionalIntegralValue(String type, Object value) {
+      if(!isIntegralType(type)) {
+         return null;
+      }
+
+      if(value instanceof String) {
+         return getFractionalValue((String) value);
+      }
+
+      if(value instanceof Number) {
+         double dval = ((Number) value).doubleValue();
+         return Double.isFinite(dval) && dval != Math.rint(dval) ? dval : null;
+      }
+
+      return null;
+   }
+
    private static boolean isIntegralType(String type) {
       return XSchema.INTEGER.equals(type) || XSchema.LONG.equals(type) ||
          XSchema.SHORT.equals(type) || XSchema.BYTE.equals(type);
