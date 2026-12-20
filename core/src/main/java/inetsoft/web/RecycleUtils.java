@@ -70,9 +70,12 @@ public final class RecycleUtils {
       }
 
       // a user's own recycled entries are addressed under "My Dashboards/" and, for worksheet
-      // folders, "My Dashboards/Worksheets/"; "Worksheets/" alone is an ordinary folder
+      // folders, "My Dashboards/Worksheets/"; the global worksheet folder listing
+      // (RepletRegistryService) uses "Repository/Worksheets/"; "Worksheets/" alone is an
+      // ordinary folder
       String p = path;
       String myPrefix = Tool.MY_DASHBOARD + "/";
+      String globalWsPrefix = RepositoryEntry.REPOSITORY_FOLDER + "/" + MY_WORKSHEETS_PREFIX;
 
       if(p.startsWith(myPrefix)) {
          p = p.substring(myPrefix.length());
@@ -80,6 +83,9 @@ public final class RecycleUtils {
          if(p.startsWith(MY_WORKSHEETS_PREFIX)) {
             p = p.substring(MY_WORKSHEETS_PREFIX.length());
          }
+      }
+      else if(p.startsWith(globalWsPrefix)) {
+         p = p.substring(globalWsPrefix.length());
       }
 
       // the bin root itself, or anything below it; not a name that merely starts or contains

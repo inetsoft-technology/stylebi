@@ -238,7 +238,8 @@ public class AutoSaveController {
       }
 
       AssetEntry entry = AssetEntry.createAssetEntry(key);
-      return entry != null && !RecycleUtils.isInRecycleBin(entry.getPath()) && entry.isRepositoryFolder();
+      return entry != null && !RecycleUtils.isInRecycleBin(entry.getPath()) &&
+         entry.isRepositoryFolder();
    }
 
    private boolean isWorksheetFolder(String key) {
@@ -247,7 +248,8 @@ public class AutoSaveController {
       }
 
       AssetEntry entry = AssetEntry.createAssetEntry(key);
-      return entry != null && !RecycleUtils.isInRecycleBin(entry.getPath()) && entry.isWorksheetFolder() && !entry.isRepositoryFolder();
+      return entry != null && !RecycleUtils.isInRecycleBin(entry.getPath()) &&
+         entry.isWorksheetFolder() && !entry.isRepositoryFolder();
    }
 
    private final AutoSaveServiceProxy autoSaveService;

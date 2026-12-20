@@ -39,6 +39,9 @@ class RecycleUtilsIsInRecycleBinTest {
       assertTrue(RecycleUtils.isInRecycleBin("My Dashboards/Recycle Bin/0f8c"));
       assertTrue(RecycleUtils.isInRecycleBin("My Dashboards/Worksheets/Recycle Bin"));
       assertTrue(RecycleUtils.isInRecycleBin("My Dashboards/Worksheets/Recycle Bin/0f8c"));
+      // global worksheet folder listing path (RepletRegistryService)
+      assertTrue(RecycleUtils.isInRecycleBin("Repository/Worksheets/Recycle Bin"));
+      assertTrue(RecycleUtils.isInRecycleBin("Repository/Worksheets/Recycle Bin/0f8c"));
       assertTrue(RecycleUtils.isInRecycleBin(RecycleUtils.getRecycleBinPath("a/b")));
       assertTrue(RecycleUtils.isInRecycleBin(RecycleUtils.MY_REPORT_RECYCLE));
    }
@@ -55,6 +58,8 @@ class RecycleUtilsIsInRecycleBinTest {
       assertFalse(RecycleUtils.isInRecycleBin("My Dashboards/Recycle Binders"));
       // "Worksheets/" is a prefix only under "My Dashboards/"
       assertFalse(RecycleUtils.isInRecycleBin("Worksheets/Recycle Bin/x"));
+      assertFalse(RecycleUtils.isInRecycleBin("Repository/Worksheets/Recycle Binders"));
+      assertFalse(RecycleUtils.isInRecycleBin("Repository/Worksheets/f1/Recycle Bin"));
       assertFalse(RecycleUtils.isInRecycleBin("recycle bin"));
       assertFalse(RecycleUtils.isInRecycleBin(""));
       assertFalse(RecycleUtils.isInRecycleBin(null));
