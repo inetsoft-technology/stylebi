@@ -274,11 +274,22 @@ public class VSRefreshService {
          throw e;
       }
       finally {
+         // the list can be replaced while the sheet is reset, so read the live one
+         List<Exception> refreshExceptions = WorksheetService.ASSET_EXCEPTIONS.get();
+
          if(oldAssetExceptions == null) {
             WorksheetService.ASSET_EXCEPTIONS.remove();
          }
          else {
             WorksheetService.ASSET_EXCEPTIONS.set(oldAssetExceptions);
+
+            // Bug #84671: a caller that scoped its own list (the wiz refresh, which reports
+            // assembly script failures as warnings) must still receive what the refresh
+            // recorded; only the missing-MV wait was consumed above, and a private list that is
+            // dropped here would hide every script failure from it.
+            if(refreshExceptions != null && refreshExceptions != oldAssetExceptions) {
+               oldAssetExceptions.addAll(refreshExceptions);
+            }
          }
 
          pending.remove(id);
