@@ -2163,6 +2163,7 @@ public class RuntimeViewsheet extends RuntimeSheet {
    /**
     * Restores the current checkpoint, i.e. the state undo/redo is positioned at. Unlike
     * {@link #rollback()} (newest checkpoint) this does not re-apply undone edits after an undo.
+    * The list inputs are refilled, which runs their queries.
     *
     * @return true if a checkpoint was restored.
     */
@@ -2173,6 +2174,10 @@ public class RuntimeViewsheet extends RuntimeSheet {
          Map<String, AssemblyInfo> loaded = loadedSelectionInfos();
          restoreCheckpoint0(current, false);
          reattachSelectionData(loaded);
+
+         // like rollback(), nothing refreshes the sheet afterwards, and the checkpoint has no
+         // runtime item list of list inputs (Bug #82546, Bug #84670)
+         refillListInputs();
          return true;
       }
 
