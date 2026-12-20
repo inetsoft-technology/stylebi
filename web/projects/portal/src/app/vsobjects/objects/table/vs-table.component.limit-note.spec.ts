@@ -47,18 +47,14 @@ describe("BaseTable.showLimitNote", () => {
       expect(limited({ limitMessage: undefined }).comp.showLimitNote).toBe(false);
    });
 
-   it("sits in the title lane, at the title height, when the title is visible", () => {
-      const { comp } = limited();
-
-      expect(comp.limitNoteInTitle).toBe(true);
-      expect(comp.limitNoteHeight).toBe(24);
+   it("reserves a strip under the grid for the note, with or without a title", () => {
+      expect(limited().comp.limitNoteReserve).toBe(20);
+      expect(limited({ titleVisible: false }).comp.limitNoteReserve).toBe(20);
    });
 
-   it("falls back to the card corner when the title is hidden", () => {
-      const { comp } = limited({ titleVisible: false });
-
-      expect(comp.limitNoteInTitle).toBe(false);
-      expect(comp.limitNoteHeight).toBeNull();
+   it("reserves nothing when no note shows", () => {
+      expect(limited({ limitMessage: "" }).comp.limitNoteReserve).toBe(0);
+      expect(limited({ vizModern: false }).comp.limitNoteReserve).toBe(0);
    });
 });
 

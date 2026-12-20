@@ -135,21 +135,22 @@
   color: var(--inet-viz-text-dark);
 }
 
-// Modern look only (#84578). The row-cap note: in the title lane, right-aligned, when the title is
-// shown, else a small chip in the bottom-right corner of the card. It takes no grid space and no
-// pointer events. It always has a solid background, so it stays legible over a long title or over
-// the last row's cells (it covers them, it does not print over them), and it ellipsizes before it
-// cuts a letter in half.
+// Modern look only (#84578). The row-cap note: a small chip in the bottom-right corner of the card,
+// in the strip the grid leaves free (BaseTable.limitNoteReserve), so it never covers a cell and
+// scrolling to the end shows every row. It takes no pointer events. It always has a solid
+// background, and it ellipsizes before it cuts a letter in half.
 .table-limit-note {
   position: absolute;
+  // just under the grid: the top-left of the strip, right-aligned
+  top: 100%;
   right: 8px;
-  bottom: 4px;
   box-sizing: border-box;
   max-width: calc(100% - 16px);
-  padding: 1px 8px;
+  margin-top: 1px;
+  padding: 0 8px;
   border-radius: 4px;
   font-size: 12px;
-  line-height: 1.4;
+  line-height: 18px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -157,30 +158,6 @@
   background: var(--inet-warning-color-light);
   pointer-events: none;
   z-index: 2;
-
-  &.in-title {
-    top: 0;
-    bottom: auto;
-    // stop short of the right edge so the resident kebab keeps the card's own background under it
-    // (the note's tan fill made the kebab nearly invisible); a revealed strip still opens over it
-    right: 40px;
-    // leave the left 20% of the lane to the title, so a short or long title is never fully hidden
-    max-width: calc(80% - 40px);
-    padding: 0 8px;
-    border-radius: 0;
-    // the height is set inline to the title height; centre the single line in it
-    line-height: normal;
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-
-    // flex items do not take text-overflow: ellipsis, so the text is a block inside
-    > .table-limit-note__text {
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-  }
 }
 
 :host-context(.viz-dark) .table-limit-note {

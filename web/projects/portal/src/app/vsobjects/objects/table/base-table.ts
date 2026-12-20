@@ -100,9 +100,13 @@ const TABLE_WIZARD_CHANGE_TITLE_URL: string = "/events/vswizard/preview/changeDe
 /** Shared stand-in for an unmarked table's absent inset; getPadding() is a hot path. */
 const ZERO_PADDING: TablePadding = Object.freeze({ top: 0, left: 0, bottom: 0, right: 0 });
 
+/** Height in px of the strip under the grid that holds the row-limit note (modern look). */
+const LIMIT_NOTE_RESERVE = 20;
+
 /**
  * Convenient abstract base class for tables types with models that extend BaseTableModel
  */
+
 @Directive()
 export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObject<T>
    implements OnDestroy, SelectableObject, OnInit, OnChanges
@@ -232,8 +236,8 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
 
    /**
     * Modern look only (#84578): the server sets a limit message when the Max Rows Warning option is
-    * on and the row cap cut the result. It is shown as a short note in the title lane, or in the
-    * bottom-right corner of the card when the title is hidden. Neither takes grid space.
+    * on and the row cap cut the result. It is shown as a short note in the bottom-right corner of
+    * the card, in a strip the grid leaves free (see limitNoteReserve), so it never covers a cell.
     */
    get showLimitNote(): boolean {
       return !!this.model && !!this.model.vizModern && this.viewer && !this.isBinding &&
@@ -267,13 +271,9 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
       return Tool.formatCatalogString("_#(js:Row limit reached. Not all rows are shown.)", []);
    }
 
-   /** The limit note sits in the title lane when the title is shown, else in the corner. */
-   get limitNoteInTitle(): boolean {
-      return !!this.model?.titleVisible && !!this.model?.titleFormat;
-   }
-
-   get limitNoteHeight(): number {
-      return this.limitNoteInTitle ? this.model.titleFormat.height : null;
+   /** The height of the strip below the grid that the limit note sits in; 0 when no note shows. */
+   get limitNoteReserve(): number {
+      return this.showLimitNote ? LIMIT_NOTE_RESERVE : 0;
    }
 
    /**
@@ -1839,7 +1839,9 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
          // object height subtract table height is the title height + header height
          let height = this.model.objectFormat.height - this.tableHeight +
             // add data row height
-            this.model.scrollHeight;
+            this.model.scrollHeight +
+            // the strip under the grid that holds the row-limit note
+            this.limitNoteReserve;
 
          // vsObject.objectHeight is read directly by the ancestor vs-object-container
          // template, whose own bindings are checked before this component's template is
@@ -1916,7 +1918,8 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
     * the symmetric reason given on getObjectWidth().
     */
    public getObjectHeight(): number {
-      return contentHeight(this.getCardHeight(), this.getPadding());
+      return Math.max(0, contentHeight(this.getCardHeight(), this.getPadding()) -
+         this.limitNoteReserve);
    }
 
    /**
