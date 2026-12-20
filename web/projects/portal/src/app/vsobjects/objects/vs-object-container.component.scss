@@ -128,6 +128,22 @@
     }
   }
 
+  // dark: the enlarged chart's chip, transparent over the card with the ink and a visible outline
+  &.viz-dark .exit-max-mode-button {
+    background-color: transparent;
+    color: var(--inet-viz-text-dark);
+    border-color: var(--inet-viz-text-subtle-dark);
+
+    i {
+      color: var(--inet-viz-text-dark);
+    }
+
+    &:hover {
+      background-color: var(--inet-viz-hover-bg-dark);
+      color: var(--inet-viz-hover-text-dark);
+    }
+  }
+
   // an enlarged selection list or tree: the lane already ends short of the floating kebab
   &.exit-max-mode-lane--floating .exit-max-mode-button {
     margin-right: 0;

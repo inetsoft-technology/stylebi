@@ -699,6 +699,19 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
    }
 
    /**
+    * Where the floating kebab's row sits, so the pill shares its y. Mirrors MiniToolbarComponent.topY:
+    * above the stored top (30, stale in max mode) by the strip's height once that top is past 20 or
+    * the search bar forces the strip above, and never above the origin.
+    */
+   public getFloatingExitLaneTop(object: VSObjectModel, i: number): number {
+      const top = this.getToolbarTop(object, i);
+      const above = top > 20 || !!(<any> object).searchDisplayed ?
+         top - GuiTool.getMiniToolbarHeight(true) : top;
+
+      return Math.max(0, above);
+   }
+
+   /**
     * The pill's lane for a floating max-mode selection: from the left edge to a 6px gap short of
     * the strip, so the button right-aligns against the kebab.
     */

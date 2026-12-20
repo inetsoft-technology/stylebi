@@ -416,7 +416,8 @@
           <!-- An enlarged selection list or tree keeps its floating strip: no title lane carries
                the way back as a leading item, so it is drawn here, ending where the kebab starts. -->
           <div class="exit-max-mode-lane exit-max-mode-lane--floating"
-               [style.top.px]="getToolbarTop(vsObject, i)"
+               [class.viz-dark]="vsObject.vizDark"
+               [style.top.px]="getFloatingExitLaneTop(vsObject, i)"
                [style.left.px]="0"
                [style.width.px]="getFloatingExitLaneWidth(vsObject, i)"
                [style.z-index]="getMiniToolbarZIndex(vsObject)">

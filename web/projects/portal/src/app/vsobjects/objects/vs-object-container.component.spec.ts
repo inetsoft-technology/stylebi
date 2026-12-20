@@ -716,6 +716,21 @@ describe("VSObjectContainer exit-enlarged button", () => {
       expect(comp.getFloatingExitLaneWidth(list, 0)).toBe(0);
    });
 
+   it("puts the pill on the kebab's row: the strip's own top, floored at the origin (#84696)", () => {
+      const { comp } = makeComponent();
+      const list = makeVSObject({ objectType: "VSSelectionList", ...({ maxMode: true } as any) });
+      const top = vi.spyOn(comp, "getToolbarTop");
+
+      top.mockReturnValue(30);
+      expect(comp.getFloatingExitLaneTop(list, 0)).toBe(4);
+      top.mockReturnValue(20);
+      expect(comp.getFloatingExitLaneTop(list, 0)).toBe(20);
+      (<any> list).searchDisplayed = true;
+      expect(comp.getFloatingExitLaneTop(list, 0)).toBe(0);
+      top.mockReturnValue(40);
+      expect(comp.getFloatingExitLaneTop(list, 0)).toBe(14);
+   });
+
    it("keeps an enlarged list's title clear of its floating kebab, modern only (#84696)", () => {
       const { comp } = makeComponent();
       const list = (extra: any) => makeVSObject({

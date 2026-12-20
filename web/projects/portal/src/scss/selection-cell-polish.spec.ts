@@ -193,3 +193,23 @@ describe("selection cell dark hover and excluded label tokens (#84650, #84652)",
          "--inet-viz-excluded-label-opacity-dark"].forEach(n => expect(root).toContain(`${n}:`));
    });
 });
+
+// #84696: the enlarged list's Back to dashboard pill takes the enlarged chart's chip in dark.
+describe("enlarged selection Back to dashboard pill in dark (#84696)", () => {
+   const pill = read("app/vsobjects/objects/vs-object-container.component.scss");
+   const card = rgb(token("--inet-viz-surface-dark"));
+
+   it("styles the pill from the dark viz tokens, transparent over the card", () => {
+      const m = pill.match(/&\.viz-dark \.exit-max-mode-button \{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/);
+
+      expect(m).not.toBeNull();
+      expect(m[1]).toContain("background-color: transparent");
+      expect(m[1]).toContain("color: var(--inet-viz-text-dark)");
+      expect(m[1]).toContain("border-color: var(--inet-viz-text-subtle-dark)");
+   });
+
+   it("reads at 4.5:1 or more for the text and 3:1 or more for the outline on the dark card", () => {
+      expect(contrast(rgb(token("--inet-viz-text-dark")), card)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(rgb(token("--inet-viz-text-subtle-dark")), card)).toBeGreaterThanOrEqual(3);
+   });
+});
