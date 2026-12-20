@@ -1537,7 +1537,8 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
          }
 
          // modern look: the Dashboard trigger widens the right cluster; the cluster fits on the
-         // bar row from LAYOUT_FIT_EDGE (measured, see plan.md) (Bug #84644)
+         // bar row from 927: the left cluster ends at 780.3, plus 4, plus the 142.6 wide right
+         // cluster = 926.9 (measured in a print layout) (Bug #84644)
          this.moreCollapsed = window.innerWidth < (this.vizShell ? 927 : 730);
          this.mergeMenuCollapsed = window.innerWidth < 669;
       }

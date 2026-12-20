@@ -23,6 +23,7 @@
  */
 
 import "@angular/compiler";
+import { TestBed } from "@angular/core/testing";
 import { NgbDropdown, NgbDropdownItem, NgbDropdownMenu, NgbDropdownToggle, NgbTooltip } from "@ng-bootstrap/ng-bootstrap";
 import { ToolbarAction } from "../../../widget/toolbar/toolbar-action";
 import { Viewsheet } from "../../data/vs/viewsheet";
@@ -31,16 +32,41 @@ import { ComposerTabModel } from "../composer-tab-model";
 import { VSLayoutModel } from "../../data/vs/vs-layout-model";
 import { makeMocks, renderComponent } from "./composer-toolbar.spec-helpers";
 
+// globals this spec changes are restored in afterAll (own property descriptors, not values)
+let savedWidth: PropertyDescriptor | undefined;
+let savedChannel: PropertyDescriptor | undefined;
+
 beforeAll(() => {
-   (window as any).BroadcastChannel = (window as any).BroadcastChannel ?? class {
-      onmessage: any = null;
-      postMessage() {} close() {}
-      addEventListener() {} removeEventListener() {}
-   };
+   savedWidth = Object.getOwnPropertyDescriptor(window, "innerWidth");
+   savedChannel = Object.getOwnPropertyDescriptor(window, "BroadcastChannel");
+
+   if(!(window as any).BroadcastChannel) {
+      (window as any).BroadcastChannel = class {
+         onmessage: any = null;
+         postMessage() {} close() {}
+         addEventListener() {} removeEventListener() {}
+      };
+   }
+});
+
+afterAll(() => {
+   if(savedWidth) {
+      Object.defineProperty(window, "innerWidth", savedWidth);
+   }
+   else {
+      delete (window as any).innerWidth;
+   }
+
+   if(savedChannel) {
+      Object.defineProperty(window, "BroadcastChannel", savedChannel);
+   }
+   else {
+      delete (window as any).BroadcastChannel;
+   }
 });
 
 function setWidth(width: number): void {
-   Object.defineProperty(window, "innerWidth", { value: width, configurable: true });
+   Object.defineProperty(window, "innerWidth", { value: width, configurable: true, writable: true });
 }
 
 function viewsheet(flags: Partial<Viewsheet> = {}): Viewsheet {
@@ -185,8 +211,8 @@ describe("Dashboard menu: thresholds [C3, C4, C5, T3, T4]", () => {
       expect(collapsed(comp, 668).mergeMenuCollapsed).toBe(true);
    });
 
-   // measured on the instance after the empty-group fix: layout left edge 780.3 + 4 + 142.6
-   // = 926.9, so the cluster fits from 927 (rework round 1, plan.md)
+   // measured on the instance after the empty-group fix, in a print layout: the left cluster ends
+   // at 780.3, plus 4, plus the 142.6 wide right cluster = 926.9, so the cluster fits from 927
    it("C5a/T4: modern layout folds below 927 (measured fit edge), 1080 / 669 unchanged", async () => {
       const { comp } = await renderComponent();
       comp.sheet = viewsheet({ currentLayout: {} as VSLayoutModel });
@@ -391,10 +417,9 @@ describe("Dashboard menu: trigger and rows [M1, D5, D6, D12, D13, D14, K1]", () 
 });
 
 describe("Dashboard menu: empty group and Tab [C1e, K3d]", () => {
-   // toolbar-group elements the Classic bar draws (the reference count, set by the Classic test)
-   let barGroups = 0;
-
-   it("C1e: Classic keeps the group in the bar", async () => {
+   // toolbar-group elements the Classic bar draws: the reference count, rendered on demand so
+   // that no test depends on another one having run
+   async function classicBarGroups(): Promise<number> {
       document.body.classList.remove("viz-shell");
       document.body.classList.add("viz-classic");
       const { comp, fixture } = await renderComponent({ sheet: viewsheet() }, undefined, DROPDOWNS);
@@ -403,11 +428,20 @@ describe("Dashboard menu: empty group and Tab [C1e, K3d]", () => {
       fixture.detectChanges();
 
       expect(comp.moreGroupEmptyOnBar).toBe(false);
-      barGroups = fixture.nativeElement.querySelectorAll("toolbar-group").length;
-      expect(barGroups).toBeGreaterThan(0);
+      const count = fixture.nativeElement.querySelectorAll("toolbar-group").length;
+      // a second render in the same test needs a fresh test module
+      TestBed.resetTestingModule();
+      document.body.classList.remove("viz-classic");
+      document.body.classList.add("viz-shell");
+      return count;
+   }
+
+   it("C1e: Classic keeps the group in the bar", async () => {
+      expect(await classicBarGroups()).toBeGreaterThan(0);
    });
 
    it("C1e/C1f: no empty gear group on the expanded modern viewsheet bar", async () => {
+      const barGroups = await classicBarGroups();
       const { comp, fixture } = await renderComponent({ sheet: viewsheet() }, undefined, DROPDOWNS);
       setWidth(1500);
       comp.resizeListener();
