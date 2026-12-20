@@ -185,12 +185,15 @@ describe("Dashboard menu: thresholds [C3, C4, C5, T3, T4]", () => {
       expect(collapsed(comp, 668).mergeMenuCollapsed).toBe(true);
    });
 
-   it("C5a/T4: modern layout folds below 752 (computed start value), 1080 / 669 unchanged", async () => {
+   // measured on the instance after the empty-group fix: layout left edge 780.3 + 4 + 142.6
+   // = 926.9, so the cluster fits from 927 (rework round 1, plan.md)
+   it("C5a/T4: modern layout folds below 927 (measured fit edge), 1080 / 669 unchanged", async () => {
       const { comp } = await renderComponent();
       comp.sheet = viewsheet({ currentLayout: {} as VSLayoutModel });
 
-      expect(collapsed(comp, 751).moreCollapsed).toBe(true);
-      expect(collapsed(comp, 752).moreCollapsed).toBe(false);
+      expect(collapsed(comp, 926).moreCollapsed).toBe(true);
+      expect(collapsed(comp, 927).moreCollapsed).toBe(false);
+      expect(collapsed(comp, 752).moreCollapsed).toBe(true);
       expect(collapsed(comp, 1079).editCollapsed).toBe(true);
       expect(collapsed(comp, 1080).editCollapsed).toBe(false);
       expect(collapsed(comp, 668).mergeMenuCollapsed).toBe(true);
@@ -384,6 +387,86 @@ describe("Dashboard menu: trigger and rows [M1, D5, D6, D12, D13, D14, K1]", () 
 
       await press("Enter");
       expect(document.activeElement).toBe(rows()[0]);
+   });
+});
+
+describe("Dashboard menu: empty group and Tab [C1e, K3d]", () => {
+   // toolbar-group elements the Classic bar draws (the reference count, set by the Classic test)
+   let barGroups = 0;
+
+   it("C1e: Classic keeps the group in the bar", async () => {
+      document.body.classList.remove("viz-shell");
+      document.body.classList.add("viz-classic");
+      const { comp, fixture } = await renderComponent({ sheet: viewsheet() }, undefined, DROPDOWNS);
+      setWidth(1500);
+      comp.resizeListener();
+      fixture.detectChanges();
+
+      expect(comp.moreGroupEmptyOnBar).toBe(false);
+      barGroups = fixture.nativeElement.querySelectorAll("toolbar-group").length;
+      expect(barGroups).toBeGreaterThan(0);
+   });
+
+   it("C1e/C1f: no empty gear group on the expanded modern viewsheet bar", async () => {
+      const { comp, fixture } = await renderComponent({ sheet: viewsheet() }, undefined, DROPDOWNS);
+      setWidth(1500);
+      comp.resizeListener();
+      fixture.detectChanges();
+
+      expect(comp.moreGroupEmptyOnBar).toBe(true);
+      // toolbar-group elements on the bar: the More group is the one that is not drawn
+      expect(fixture.nativeElement.querySelectorAll("toolbar-group").length).toBe(barGroups - 1);
+   });
+
+   it("C1e: a worksheet keeps the group in the modern look", async () => {
+      const { comp } = await renderComponent();
+      comp.sheet = new Worksheet();
+      setWidth(1500);
+      comp.resizeListener();
+
+      expect(comp.moreGroupEmptyOnBar).toBe(false);
+   });
+
+   async function openMenu() {
+      const result = await renderComponent({ sheet: modernize(viewsheet()) }, undefined, DROPDOWNS);
+      setWidth(1500);
+      result.comp.resizeListener();
+      result.fixture.detectChanges();
+      const root = result.fixture.nativeElement as HTMLElement;
+      const trigger = root.querySelector(".dashboard-button") as HTMLButtonElement;
+      trigger.click();
+      result.fixture.detectChanges();
+      const rows = Array.from(root.querySelectorAll<HTMLElement>(".dashboard-menu [role=menuitem]"));
+      return { ...result, root, trigger, rows };
+   }
+
+   for(const [name, shiftKey, index] of [["Tab from the first row", false, 0],
+      ["Tab from a middle row", false, 1], ["Shift+Tab from the first row", true, 0],
+      ["Shift+Tab from a middle row", true, 1]] as const)
+   {
+      it(`K3d: ${name} closes the menu`, async () => {
+         const { fixture, trigger, rows } = await openMenu();
+         expect(trigger.getAttribute("aria-expanded")).toBe("true");
+         rows[index].focus();
+         const event = new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true,
+            cancelable: true });
+         rows[index].dispatchEvent(event);
+         fixture.detectChanges();
+
+         expect(trigger.getAttribute("aria-expanded")).toBe("false");
+         expect(event.defaultPrevented).toBe(true);
+         expect(document.activeElement).not.toBe(rows[index]);
+      });
+   }
+
+   it("K3d: Shift+Tab returns focus to the trigger", async () => {
+      const { fixture, trigger, rows } = await openMenu();
+      rows[1].focus();
+      rows[1].dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true,
+         bubbles: true, cancelable: true }));
+      fixture.detectChanges();
+
+      expect(document.activeElement).toBe(trigger);
    });
 });
 

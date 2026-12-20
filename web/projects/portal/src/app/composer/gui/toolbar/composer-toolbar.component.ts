@@ -1448,6 +1448,43 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
       });
    }
 
+   // Bug #84644 (K3d): Tab or Shift+Tab from any row closes the menu and focus continues in the
+   // document order of the bar (ng-bootstrap closes only on a focus-out, which a row-to-row Tab
+   // never makes). Shift+Tab lands on the trigger, Tab on the next tabbable element after the
+   // whole dropdown (the closed menu's rows are not part of the order).
+   onDashboardMenuTab(event: Event, dropdown: NgbDropdown): void {
+      const back = (<KeyboardEvent> event).shiftKey;
+      const trigger = document.getElementById("dashboardButton");
+      const host = trigger?.closest<HTMLElement>(".dashboard-dropdown");
+      event.preventDefault();
+      dropdown.close();
+
+      if(!trigger || !host) {
+         return;
+      }
+
+      let target: HTMLElement = trigger;
+
+      if(!back) {
+         const sel = "a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), " +
+            "select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])";
+         const all = Array.from(document.querySelectorAll<HTMLElement>(sel))
+            .filter(e => e.tabIndex >= 0 && !host.contains(e) && e.offsetParent !== null);
+         const next = all.find(e => !!(host.compareDocumentPosition(e) &
+            Node.DOCUMENT_POSITION_FOLLOWING));
+         target = next ?? trigger;
+      }
+
+      target.focus();
+   }
+
+   // the old gear's group has no visible action on the expanded modern viewsheet bar; an empty
+   // group is not drawn, or its flex gap would be applied twice (Bug #84644)
+   get moreGroupEmptyOnBar(): boolean {
+      return this.isViewsheet && this.vizShell && !this.moreCollapsed &&
+         !this.moreOperations.actions.some(a => a.visible());
+   }
+
    clearDashboardFocusOnOpen(): void {
       this.dashboardFocusOnOpen = null;
    }
@@ -1499,8 +1536,9 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
             this.editCollapsed = window.innerWidth < 1100;
          }
 
-         // modern look: the Dashboard trigger widens the right cluster by 21.8px (Bug #84644)
-         this.moreCollapsed = window.innerWidth < (this.vizShell ? 752 : 730);
+         // modern look: the Dashboard trigger widens the right cluster; the cluster fits on the
+         // bar row from LAYOUT_FIT_EDGE (measured, see plan.md) (Bug #84644)
+         this.moreCollapsed = window.innerWidth < (this.vizShell ? 927 : 730);
          this.mergeMenuCollapsed = window.innerWidth < 669;
       }
       else { // viewsheet

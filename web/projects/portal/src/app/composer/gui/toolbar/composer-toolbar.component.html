@@ -411,7 +411,7 @@ _#(fl.action.newGroupDes)</div>
   <toolbar-group  class="btn-toolbar-pull-right" [showTooltips]="true"
   [actionGroup]="fileOperations" [asMenu]="false"></toolbar-group>
 }
-@if (!mergeMenuCollapsed) {
+@if (!mergeMenuCollapsed && !moreGroupEmptyOnBar) {
   <toolbar-group [actionGroup]="moreOperations" [showTooltips]="true"
   [asMenu]="moreCollapsed" [placeOnRight]="true"></toolbar-group>
 }
@@ -434,7 +434,9 @@ _#(fl.action.newGroupDes)</div>
       style="display: inline-block;vertical-align: middle;"></i></span>
     </button>
     <div ngbDropdownMenu #dashboardMenu class="dropdown-menu-right dashboard-menu" role="menu"
-      aria-labelledby="dashboardButton">
+      aria-labelledby="dashboardButton"
+      (keydown.tab)="onDashboardMenuTab($event, dashboardDropdown)"
+      (keydown.shift.tab)="onDashboardMenuTab($event, dashboardDropdown)">
       @if (dashboardFormatVisible) {
         <button type="button" ngbDropdownItem role="menuitem" class="dashboard-format-item"
           [disabled]="formatPaneDisabled" [attr.disabled]="formatPaneDisabled ? '' : null"
