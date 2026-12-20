@@ -3017,6 +3017,8 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
    private kbActivate(cur: number, cells: SelectionValueModel[], stops: string[],
                       event: KeyboardEvent): void
    {
+      const opened = new Set(stops);
+
       if(cur < cells.length) {
          this.kbArmRefocus(stops[cur]);
          this.cellComponents?.find(c => c.selectionValue === cells[cur])?.activate();
@@ -3034,7 +3036,11 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
 
       // the row that had focus went away (the More row, a hidden cell): keep focus in the list
       if(body && after.length > 0 && !body.contains(document.activeElement)) {
-         this.kbFocus(Math.min(cur, after.length - 1));
+         // the Others or More row opened more values: focus the first one that was not there before
+         // (the revealed values can sort in among the old ones), else stay at the row's place (#84676)
+         const revealed = cur >= cells.length ?
+            this.kbStops().findIndex(id => !opened.has(id)) : -1;
+         this.kbFocus(revealed >= 0 ? revealed : Math.min(cur, after.length - 1));
       }
    }
 

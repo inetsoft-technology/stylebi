@@ -228,11 +228,15 @@
 // label's own left padding, which the template binds from the same format) and the row is at least a
 // cell high (min-height bound in the template). The hover is the cell's: a ::before overlay under the
 // content, viewer only, so a format background on the row still shows through when not hovered. The
-// click stays on the icon, as before, so only the icon gets the pointer. Classic keeps the rules above.
+// whole row is the click target (the template binds the click on the row in the modern look only, #84676), so
+// the row gets the pointer. In a multi-level tree the row keeps its full-width hover and the template pads
+// its start by the tree indent, so the text starts where a level-0 leaf's label does. Classic keeps the
+// rules above, a click on the icon only.
 :host-context(.viz-modern) .show-others {
   position: relative;
   isolation: isolate;
   box-sizing: border-box;
+  cursor: pointer;
 
   &::before {
     content: "";

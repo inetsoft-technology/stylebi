@@ -359,7 +359,8 @@
               [attr.role]="kbExtraRole"
               [attr.aria-roledescription]="kbRoving ? '_#(button)' : null"
               [attr.aria-level]="kbRoving && kbExtraRole === 'treeitem' ? 1 : null"
-              [style.width.px]="model.objectFormat.width">
+              [style.width.px]="model.vizModern ? bodyWidth : model.objectFormat.width"
+              (click)="model.vizModern && expandList($event)">
               <i class="plus-box-outline-icon icon-size1 show-others-icon" aria-hidden="true"
                 [class.mobile-max-mode-icon]="mobile && model.maxMode"
                 [style.color]="othersFormat?.foreground"
@@ -372,6 +373,7 @@
               [class.show-others-live]="viewer"
               [style.min-height.px]="model.vizModern ? cellHeight : null"
               [style.margin-left.px]="controller.model.levels > 1 ? 0 : controller.indent"
+              [style.padding-left.px]="model.vizModern && controller.model.levels > 1 ? controller.indent + 2 : null"
               [style.width.px]="bodyWidth"
               [style.color]="othersFormat?.foreground"
               [style.background]="othersFormat?.background"
@@ -379,7 +381,8 @@
               [attr.tabindex]="kbExtraTabIndex('others')"
               [attr.role]="kbExtraRole"
               [attr.aria-roledescription]="kbRoving ? '_#(button)' : null"
-              [attr.aria-level]="kbRoving && kbExtraRole === 'treeitem' ? 1 : null">
+              [attr.aria-level]="kbRoving && kbExtraRole === 'treeitem' ? 1 : null"
+              (click)="model.vizModern && showAllValues($event)">
               <i class="plus-box-outline-icon icon-size1 show-others-icon"
                 [class.mobile-max-mode-icon]="mobile && model.maxMode"
                 [style.color]="othersFormat?.foreground"

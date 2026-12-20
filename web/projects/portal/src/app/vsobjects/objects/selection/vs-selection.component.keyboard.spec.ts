@@ -459,6 +459,34 @@ describe("VSSelection keyboard list: toggling", () => {
       expect(document.activeElement).toBe(r.cells[5]);
    });
 
+   it("focuses the first revealed value when Enter opens the Others row (#84676)", async () => {
+      const r = await rig({ n: 2, extras: ["others"] });
+      const others = r.cells[r.cells.length - 1];
+      const revealed = makeSelectionValue({ label: "X", value: "x", state: 8 });
+      const revealed2 = makeSelectionValue({ label: "Y", value: "y", state: 8 });
+      const old = r.comp.selectionValues.slice();
+
+      // the revealed values sort in among the old ones: V0, X, V1, Y; the row goes away
+      vi.spyOn(r.comp, "showAllValues").mockImplementation(() => {
+         r.controller.showOther = false;
+         const fresh = [1, 3].map(() => {
+            const e = document.createElement("div");
+            e.className = "selection-list-cell";
+            e.tabIndex = -1;
+            return e;
+         });
+         others.remove();
+         r.body.insertBefore(fresh[0], r.cells[1]);
+         r.body.appendChild(fresh[1]);
+         r.comp.selectionValues = [old[0], revealed, old[1], revealed2];
+         r.comp.updateTable();
+      });
+
+      press(r, others, "Enter");
+      expect(document.activeElement).toBe(r.body.children[1]);
+      expect(r.comp.cellTabIndex(revealed)).toBe(0);
+   });
+
    it("opens the Others row with Space", async () => {
       const r = await rig({ n: 2, extras: ["others"] });
       const others = r.cells[r.cells.length - 1];
