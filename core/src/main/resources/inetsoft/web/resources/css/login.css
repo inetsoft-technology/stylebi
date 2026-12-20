@@ -803,3 +803,10 @@ div.loading-indicator.loading {
   box-shadow: inset 0 -1px 0 0 var(--inet-shell-border-default, #D9D5CC);
   color: var(--inet-shell-text-default, #35342F);
 }
+
+/* Bug #84646: in the light shell the rule under the bar is the cool chrome hairline (#E2E5EA), the same
+   line the Portal band draws. A literal, because these pages do not load the Portal tokens. Dark keeps
+   the shell border above; (0,4,0) beats the rule above and does not match html.shell-dark. */
+:root:not(.custom-theme):not(.shell-dark) .bg-navbar-top {
+  box-shadow: inset 0 -1px 0 0 #E2E5EA;
+}

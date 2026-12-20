@@ -975,6 +975,17 @@ $surface-hover-containers: (
   ".binding-editor .left-container:not(.modal *), .object-wizard-pane .left-container:not(.modal *)": (light: "--inet-composer-side-panel-bg-color" subtle, dark: "--inet-composer-side-panel-bg-color" subtle),
 );
 
+// The modern look's white left panels (Bug #84646) take the default hover (#E9E5DD light, #36343A dark),
+// not the subtle one the map above gives them on the warm side-panel surface. A separate list: the map
+// is gated only on :not(.custom-theme) and would also move the classic hover. Applied by gated rules in
+// _themeable.scss (light) and _shell-dark.scss (dark).
+$default-hover-panel-containers: (
+  ".repository-tree-pane",
+  ".binding-editor .left-container:not(.modal *)",
+  ".object-wizard-pane .left-container:not(.modal *)",
+  ".portal-task-list-items .data-tree-pane"
+);
+
 @each $container, $container-surfaces in $surface-hover-containers {
   $container-light: map.get($container-surfaces, light);
 

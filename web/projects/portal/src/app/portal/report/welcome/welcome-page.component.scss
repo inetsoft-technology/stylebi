@@ -140,6 +140,53 @@
   font-weight: 500;
 }
 
+// Tinted icon tiles on the three first-row cards (Bug #84646), modern look only (body.viz-shell, no custom
+// theme). Chosen by the icon class, not by position, so a card with another icon gets no tile and the
+// Design row (.landing-cards--designer) is left out. The rules have more classes than
+// .landing-card__icon-wrap { color } above, so they win over it; the dark ones add one more host-context.
+// Light: tile / icon. Dark: 16% of the icon colour over the card surface.
+$welcome-tiles: (
+  repository-icon: (#E6EFFA, #2F6FB5, rgba(143, 184, 238, 0.16), #8FB8EE),
+  datetime-field-icon: (#E3F3EA, #2E8B57, rgba(127, 209, 160, 0.16), #7FD1A0),
+  viewsheet-book-icon: (#EFE8F9, #8A5CC2, rgba(195, 163, 238, 0.16), #C3A3EE)
+);
+
+:host-context(body.viz-shell):host-context(html:not(.custom-theme)) {
+  .welcome-page-container .landing-cards:not(.landing-cards--designer) > .landing-card {
+    @each $icon, $c in $welcome-tiles {
+      .landing-card__icon-wrap:has(.#{$icon}) {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        height: 44px;
+        border-radius: 10px;
+        background-color: nth($c, 1);
+        color: nth($c, 2);
+
+        .#{$icon} {
+          color: nth($c, 2);
+        }
+      }
+    }
+  }
+}
+
+:host-context(body.viz-shell):host-context(html:not(.custom-theme)):host-context(html.shell-dark) {
+  .welcome-page-container .landing-cards:not(.landing-cards--designer) > .landing-card {
+    @each $icon, $c in $welcome-tiles {
+      .landing-card__icon-wrap:has(.#{$icon}) {
+        background-color: nth($c, 3);
+        color: nth($c, 4);
+
+        .#{$icon} {
+          color: nth($c, 4);
+        }
+      }
+    }
+  }
+}
+
 .landing-designer {
   display: flex;
   flex-direction: column;
