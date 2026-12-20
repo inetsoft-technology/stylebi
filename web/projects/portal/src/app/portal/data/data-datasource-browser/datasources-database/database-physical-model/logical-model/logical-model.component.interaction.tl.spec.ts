@@ -303,6 +303,54 @@ describe("LogicalModelComponent — dataModelNameChange subscription", () => {
    });
 });
 
+describe("LogicalModelComponent — open editor of a renamed model (Bug #84674)", () => {
+   const stored = (name: string, lastModified: number, description: string) => ({
+      name, partition: "physModel", entities: [], description, connection: null, parent: null,
+      lastModified
+   });
+
+   it("should take the stored baseline and description after the model is renamed and keep unsaved edits",
+      async () => {
+         let lastModified = 100;
+         let description = "old";
+         let name = "LM1";
+         const gets: string[] = [];
+         let saved: any = null;
+         server.use(
+            http.get("*/api/data/logicalmodel/models", ({ request }) => {
+               gets.push(new URL(request.url).searchParams.get("name"));
+               return MswHttpResponse.json(stored(name, lastModified, description));
+            }),
+            http.put("*/api/data/logicalmodel/models", async ({ request }) => {
+               saved = await request.json();
+               return MswHttpResponse.json((<any> saved).model);
+            })
+         );
+         const { comp, nameChangeSubject } = await renderComp({ route: makeEditRoute() });
+         await waitFor(() => expect(comp.initialized).toBe(true));
+         expect(comp.logicalModel.lastModified).toBe(100);
+         comp.logicalModel.entities = [<any> { name: "unsaved" }];
+
+         // the server stamps the model and stores the description of the rename dialog
+         name = "LM2";
+         lastModified = 200;
+         description = "renamed";
+         nameChangeSubject.next(new NameChangeModel("LM1", "LM2", "logicalModel"));
+
+         await waitFor(() => expect(comp.logicalModel.lastModified).toBe(200));
+         expect(gets).toEqual(["LM1", "LM2"]);
+         expect(comp.originalModel.lastModified).toBe(200);
+         expect(comp.logicalModel.description).toBe("renamed");
+         expect(comp.originalModel.description).toBe("renamed");
+         expect(comp.logicalModel.entities.length).toBe(1);
+
+         comp.save();
+         await waitFor(() => expect(saved).not.toBeNull());
+         expect(saved.model.lastModified).toBe(200);
+         expect(saved.model.name).toBe("LM2");
+      });
+});
+
 describe("LogicalModelComponent — physical view renamed to the name of the open model (Bug #84657)", () => {
    it("should rename the view reference, not the model, when a view of the same name is renamed", async () => {
       const { comp, nameChangeSubject } = await renderComp({
