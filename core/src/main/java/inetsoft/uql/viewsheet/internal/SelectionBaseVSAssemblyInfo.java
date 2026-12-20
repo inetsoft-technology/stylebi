@@ -1079,6 +1079,21 @@ public abstract class SelectionBaseVSAssemblyInfo extends MaxModeSelectionVSAsse
                : VSObjectChromeDefaults.legacyCellForegroundValue());
       }
 
+      // the detail cell's default font: the 11pt object default a table cell uses on a modern
+      // selection, the classic 10pt otherwise. Only a stored default that is exactly one of the
+      // two stock sizes is replaced, so another stored size and any user format are kept
+      if(cellFormat != null) {
+         Font stored = cellFormat.getDefaultFormat().getFontValue();
+
+         if(stored != null &&
+            (stored.equals(getDefaultFont(Font.PLAIN, 10)) ||
+             stored.equals(getDefaultFont(Font.PLAIN, 11))))
+         {
+            cellFormat.getDefaultFormat().setFontValue(
+               getDefaultFont(Font.PLAIN, ctx.modern ? 11 : 10));
+         }
+      }
+
       // the measure bars' fill: a tint of the first palette colour on a modern selection, the
       // classic colour otherwise, so Modernize and Revert both land on the right one
       String barColor = VSObjectChromeDefaults.dataBarColor(ctx).getRGB() + "";
