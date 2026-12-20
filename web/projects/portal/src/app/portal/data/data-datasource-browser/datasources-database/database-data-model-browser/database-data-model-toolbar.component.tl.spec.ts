@@ -231,6 +231,121 @@ describe("DatabaseDataModelToolbarComponent — search and selection controls", 
    });
 });
 
+// ── Keyboard operation of the toolbar icons (Bug #84687) ─────────────────────
+
+describe("DatabaseDataModelToolbarComponent — keyboard operation", () => {
+   function press(el: Element, key: string): KeyboardEvent {
+      const ev = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      el.dispatchEvent(ev);
+      return ev;
+   }
+
+   it("makes Move, Delete and Refresh focusable buttons with an accessible name", async () => {
+      const { fixture, comp } = await renderComp({ selectedItems: [{ deletable: true }] });
+      comp.selectionOn = true;
+      fixture.detectChanges();
+      const el = fixture.nativeElement as HTMLElement;
+
+      for(const cls of [".folder-move-icon", ".trash-icon", ".refresh-icon"]) {
+         const icon = el.querySelector(cls);
+         expect(icon.getAttribute("tabindex")).toBe("0");
+         expect(icon.getAttribute("role")).toBe("button");
+         expect(icon.getAttribute("aria-label")).toBeTruthy();
+      }
+   });
+
+   it("operates Move, Delete and Refresh with Enter and Space", async () => {
+      const { fixture, comp } = await renderComp({ selectedItems: [{ deletable: true }] });
+      comp.selectionOn = true;
+      fixture.detectChanges();
+      const el = fixture.nativeElement as HTMLElement;
+      const move = vi.fn(), del = vi.fn(), refresh = vi.fn();
+      comp.onMoveSelected.subscribe(move);
+      comp.onDeleteSelected.subscribe(del);
+      comp.onRefresh.subscribe(refresh);
+
+      press(el.querySelector(".folder-move-icon"), "Enter");
+      press(el.querySelector(".trash-icon"), " ");
+      press(el.querySelector(".refresh-icon"), "Enter");
+      press(el.querySelector(".refresh-icon"), " ");
+
+      expect(move).toHaveBeenCalledTimes(1);
+      expect(del).toHaveBeenCalledTimes(1);
+      expect(refresh).toHaveBeenCalledTimes(2);
+   });
+
+   it("does not run a disabled Move or Delete from the keyboard and reports aria-disabled", async () => {
+      const { fixture, comp } = await renderComp({ selectedItems: [], moveDisable: true });
+      comp.selectionOn = true;
+      fixture.detectChanges();
+      const el = fixture.nativeElement as HTMLElement;
+      const move = vi.fn(), del = vi.fn();
+      comp.onMoveSelected.subscribe(move);
+      comp.onDeleteSelected.subscribe(del);
+
+      press(el.querySelector(".folder-move-icon"), "Enter");
+      press(el.querySelector(".trash-icon"), "Enter");
+
+      expect(move).not.toHaveBeenCalled();
+      expect(del).not.toHaveBeenCalled();
+      expect(el.querySelector(".folder-move-icon").getAttribute("aria-disabled")).toBe("true");
+      expect(el.querySelector(".trash-icon").getAttribute("aria-disabled")).toBe("true");
+   });
+
+   it("closes the search input on Escape, focuses the icon and removes the click listener", async () => {
+      const { fixture, comp } = await renderComp();
+      const el = fixture.nativeElement as HTMLElement;
+      const unlisten = vi.fn();
+      const renderer = (comp as any).renderer as Renderer2;
+      const listen = renderer.listen.bind(renderer);
+      vi.spyOn(renderer, "listen").mockImplementation((target: any, event: string, cb: any) =>
+         target === "document" ? unlisten : listen(target, event, cb));
+      vi.useFakeTimers();
+
+      try {
+         comp.toggleSearch(new MouseEvent("click"));
+         fixture.detectChanges();
+         const input = el.querySelector(".search-input input");
+         expect(input).not.toBeNull();
+
+         press(input, "Escape");
+         vi.runOnlyPendingTimers();
+         fixture.detectChanges();
+
+         expect(comp.searchVisible).toBe(false);
+         expect(el.querySelector(".search-input input")).toBeNull();
+         expect(unlisten).toHaveBeenCalledTimes(1);
+         expect(document.activeElement).toBe(el.querySelector(".search-icon"));
+      }
+      finally {
+         vi.useRealTimers();
+      }
+   });
+
+   it("removes the click listener when the search icon closes the input", async () => {
+      const { fixture, comp } = await renderComp();
+      const unlisten = vi.fn();
+      const renderer = (comp as any).renderer as Renderer2;
+      const listen = renderer.listen.bind(renderer);
+      vi.spyOn(renderer, "listen").mockImplementation((target: any, event: string, cb: any) =>
+         target === "document" ? unlisten : listen(target, event, cb));
+      vi.useFakeTimers();
+
+      try {
+         comp.toggleSearch(new MouseEvent("click"));
+         fixture.detectChanges();
+         comp.toggleSearch(new MouseEvent("click"));
+
+         expect(comp.searchVisible).toBe(false);
+         expect(unlisten).toHaveBeenCalledTimes(1);
+      }
+      finally {
+         vi.runOnlyPendingTimers();
+         vi.useRealTimers();
+      }
+   });
+});
+
 // ── Group 2 — toggleSelectionState [Risk 1] ──────────────────────────────────
 
 describe("DatabaseDataModelToolbarComponent — toggleSelectionState", () => {

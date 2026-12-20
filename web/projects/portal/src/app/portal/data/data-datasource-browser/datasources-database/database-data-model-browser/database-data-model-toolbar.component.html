@@ -47,6 +47,7 @@
     @if (searchVisible) {
       <div class="search-input">
         <input type="text" #searchInput class="form-control search-input-field"
+          (keydown.escape)="closeSearch($event)"
           [(ngModel)]="searchQuery"
           [ngbTypeahead]="searchFunc"
           [focusFirst]="false"
@@ -56,7 +57,7 @@
           [placeholder]="'_#(data.datasets.searchWithinFolder)'"/>
       </div>
     }
-    <i role="button" class="btn py-1 search-icon" tabindex="0"
+    <i role="button" #searchIcon class="btn py-1 search-icon" tabindex="0"
       title="_#(data.datasets.searchWithinFolder)"
       [attr.aria-expanded]="searchVisible"
       (click)="toggleSearch($event)"
@@ -64,22 +65,33 @@
       (keydown.space)="$event.preventDefault(); toggleSearch($event)">
     </i>
     @if (selectionOn && !isvpm) {
-      <i role="button" class="btn py-1 folder-move-icon"
-        [class.disabled]="moveDisable"
+      <i role="button" class="btn py-1 folder-move-icon" tabindex="0"
+        [class.disabled]="moveBlocked"
+        [attr.aria-disabled]="moveBlocked"
+        [attr.aria-label]="'_#(data.datasets.moveSelected)'"
         (click)="moveSelected()"
+        (keydown.enter)="activate($event, 'move')"
+        (keydown.space)="activate($event, 'move')"
         title="_#(data.datasets.moveSelected)">
       </i>
     }
     @if (selectionOn) {
-      <i role="button" class="btn py-1 trash-icon"
-        [class.disabled]="selectedItems.length === 0 || !selectionDeletable"
+      <i role="button" class="btn py-1 trash-icon" tabindex="0"
+        [class.disabled]="deleteBlocked"
+        [attr.aria-disabled]="deleteBlocked"
+        [attr.aria-label]="'_#(data.datasets.deleteSelected)'"
         (click)="deleteSelected()"
+        (keydown.enter)="activate($event, 'delete')"
+        (keydown.space)="activate($event, 'delete')"
         title="_#(data.datasets.deleteSelected)">
       </i>
     }
-    <i role="button" class="btn py-1 refresh-icon"
+    <i role="button" class="btn py-1 refresh-icon" tabindex="0"
       title="_#(Refresh)"
-      (click)="refresh()">
+      [attr.aria-label]="'_#(Refresh)'"
+      (click)="refresh()"
+      (keydown.enter)="activate($event, 'refresh')"
+      (keydown.space)="activate($event, 'refresh')">
     </i>
     <i role="button" class="btn py-1 selection-toggle-icon" tabindex="0"
       [class.selected-icon]="selectionOn"
