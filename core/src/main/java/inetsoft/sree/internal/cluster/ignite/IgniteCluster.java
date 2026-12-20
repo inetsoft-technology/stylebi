@@ -106,6 +106,26 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
          }
       }
 
+      if(!config.isClientMode()) {
+         // Bug #84539: tell installs on one host apart when singleNode discovery would merge them
+         String home = null;
+
+         try {
+            home = ConfigurationContext.getContext().getHome();
+         }
+         catch(Exception e) {
+            LOG.debug("The install home is not available, skipping the singleNode isolation", e);
+         }
+
+         SingleNodeIsolation.apply(
+            config, InetsoftConfig.getInstance().getCluster().isSingleNode(), home);
+      }
+
+      Object installAttr = config.getUserAttributes() == null ?
+         null : config.getUserAttributes().get(SingleNodeIsolation.INSTALL_ATTR);
+      singleNodeInstallId = installAttr instanceof String &&
+         InetsoftConfig.getInstance().getCluster().isSingleNode() ? (String) installAttr : null;
+
       ignite = createIgniteInstance(config);
       ignite.message().localListen(MESSAGE_TOPIC, new MessageDispatcher());
       ignite.message().localListen(AFFINITY_TOPIC, new AffinityCallProcessor());
@@ -2212,7 +2232,20 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
    }
 
    private Ignite createIgniteInstance(IgniteConfiguration config) {
-      return Ignition.start(config);
+      try {
+         return Ignition.start(config);
+      }
+      catch(IgniteException e) {
+         String refusal = SingleNodeIsolation.findRefusal(e);
+
+         if(refusal != null) {
+            // one readable line instead of Ignite's nested start failure
+            LOG.error(refusal);
+            throw new IllegalStateException(refusal);
+         }
+
+         throw e;
+      }
    }
 
    @Override
@@ -2491,6 +2524,7 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
    }
 
    private final Ignite ignite;
+   private final String singleNodeInstallId;
    private volatile boolean closed;
    private final Set<inetsoft.sree.internal.cluster.MessageListener> messageListeners = new CopyOnWriteArraySet<>();
    private final ConcurrentHashMap<String, CopyOnWriteArrayList<inetsoft.sree.internal.cluster.MessageListener>> exchangeListeners = new ConcurrentHashMap<>();
@@ -2819,12 +2853,35 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
       }
    }
 
+   /**
+    * Bug #84539: a coordinator without the join check (older version) can still admit a server
+    * of another install on this host; say so, since the two now share replicated data.
+    */
+   private void warnIfForeignInstall(ClusterNode joined) {
+      try {
+         if(singleNodeInstallId != null &&
+            SingleNodeIsolation.isForeignInstallOnSameHost(
+               singleNodeInstallId, ignite.cluster().localNode(), joined))
+         {
+            LOG.warn("A node of another StyleBI install (id {}) on this host joined this " +
+                     "install's cluster because cluster.singleNode discovery uses the shared " +
+                     "default port range. The two installs now share cluster data. Set a " +
+                     "distinct cluster.portNumber and an explicit cluster.tcpMembers for each.",
+                     (Object) joined.attribute(SingleNodeIsolation.INSTALL_ATTR));
+         }
+      }
+      catch(Exception e) {
+         LOG.debug("Failed to check the joined node's install", e);
+      }
+   }
+
    private final class MembershipDispatcher implements IgnitePredicate<Event> {
       @Override
       public boolean apply(Event event) {
          ExecutorService executor = listenerExecutor;
 
          if(event.type() == EventType.EVT_NODE_JOINED) {
+            warnIfForeignInstall(event.node());
             MembershipEvent membershipEvent = new MembershipEvent(
                IgniteCluster.this, getNodeName(event.node()), event.node().isClient());
 
