@@ -136,8 +136,11 @@ class ConditionListHandlerFractionalValueTest {
 
    @Test
    void fractionalIsBoundAsDoubleWholeAsInteger() throws Exception {
+      // Bug #84665: Derby narrows a bound 2.5 to the integer column type, so a fractional value
+      // is compared as a numeric literal and is not a parameter
       Statement0 frac = generate(single(XCondition.GREATER_THAN, true, "2.5"));
-      assertEquals(List.of(2.5), frac.parameters(), frac.sql());
+      assertEquals(List.of(), frac.parameters(), frac.sql());
+      assertTrue(frac.sql().endsWith(">= 2.5"), frac.sql());
 
       Statement0 whole = generate(single(XCondition.GREATER_THAN, true, "2"));
       assertEquals(List.of(2), whole.parameters(), whole.sql());
@@ -214,16 +217,17 @@ class ConditionListHandlerFractionalValueTest {
    private static List<Object> sqlRows(Statement0 statement) throws Exception {
       List<Object> rows = new ArrayList<>();
 
-      // Derby types a "?" from the column (int) and narrows a Double bound to 2, so the
-      // parameters are inlined as numeric literals to compare in double space
-      String text = statement.sql();
+      // the statement runs as generated, with its parameters bound: Derby types a "?" from the
+      // integer column and would narrow a bound 2.5 to 2 (bug #84665)
+      try(PreparedStatement st = conn.prepareStatement(statement.sql())) {
+         int index = 1;
 
-      for(Object param : statement.parameters()) {
-         text = text.replaceFirst("\\?", java.util.regex.Matcher.quoteReplacement(
-            new java.math.BigDecimal(param.toString()).toPlainString()));
-      }
+         for(Object param : statement.parameters()) {
+            st.setObject(index++, param);
+         }
 
-      try(Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(text)) {
+         ResultSet rs = st.executeQuery();
+
          while(rs.next()) {
             rows.add(rs.getObject(1));
          }
