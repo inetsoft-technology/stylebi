@@ -116,11 +116,11 @@
           [style.left.px]="dropRect.left + dropRect.width">
         </div>
       }
-      <div class="table-title" [class.disable-actions-fade]="!model.enabled"
-        [style.transform]="titleLift ? 'translateY(-' + titleLift + 'px)' : null">
+      <div class="table-title" [class.disable-actions-fade]="!model.enabled">
         @if (!isBinding && (!viewer || model.titleVisible)) {
           <vs-title
             [titleContent]="model.title"
+            [titleLift]="titleLift"
             [titleFormat]="model.titleFormat"
             [selected]="selected"
             [formatPainterMode]="vsInfo?.formatPainterMode"

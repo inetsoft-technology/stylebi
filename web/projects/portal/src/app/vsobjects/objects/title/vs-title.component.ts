@@ -48,6 +48,8 @@ export class VSTitle implements OnChanges {
    @Input() titleVisible: boolean;
    @Input() zIndex: number;
    @Input() insetHeader: boolean;
+   /** px the title text is lifted inside its lane; the lane's own border stays put. */
+   @Input() titleLift = 0;
    @Input() formatPainterMode: boolean;
    @Input() cursorPointer: boolean;
    // set by a host whose title meets its card's corners, over the title's own radius
