@@ -148,7 +148,7 @@
 $welcome-tiles: (
   repository-icon: (#E6EFFA, #2F6FB5, rgba(143, 184, 238, 0.16), #8FB8EE),
   datetime-field-icon: (#E3F3EA, #2E8B57, rgba(127, 209, 160, 0.16), #7FD1A0),
-  viewsheet-book-icon: (#EFE8F9, #8A5CC2, rgba(195, 163, 238, 0.16), #C3A3EE)
+  pinboard-icon: (#EFE8F9, #8A5CC2, rgba(195, 163, 238, 0.16), #C3A3EE)
 );
 
 :host-context(body.viz-shell):host-context(html:not(.custom-theme)) {
