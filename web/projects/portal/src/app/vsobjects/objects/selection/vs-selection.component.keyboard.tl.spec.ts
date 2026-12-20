@@ -373,4 +373,37 @@ describe("VSSelection keyboard extras, rendered (#84679)", () => {
       await user.keyboard("{Control>}a{/Control}");
       expect(classicAll).not.toHaveBeenCalled();
    });
+
+   it("keeps a multi-character prefix across the real focus moves type-ahead makes", async () => {
+      const user = userEvent.setup();
+      const { container } = await renderList({}, 4, ["Apple", "Cherry", "Cabbage", "Date"]);
+      const cells = options(container);
+      cells[0].focus();
+
+      await user.keyboard("c");
+      expect(document.activeElement).toBe(cells[1]);
+      await user.keyboard("a");
+      expect(document.activeElement).toBe(cells[2]);
+   });
+
+   it("ends the prefix when focus leaves the list body", async () => {
+      const user = userEvent.setup();
+      const { container, sendEvent } = await renderList({}, 4, ["Apple", "Cherry", "Cabbage", "Date"]);
+      const outside = document.createElement("button");
+      document.body.append(outside);
+      const cells = options(container);
+      cells[0].focus();
+
+      try {
+         await user.keyboard("c");
+         expect(document.activeElement).toBe(cells[1]);
+         outside.focus();
+         cells[1].focus();
+         await user.keyboard(" ");
+         expect(sendEvent).toHaveBeenCalled();
+      }
+      finally {
+         outside.remove();
+      }
+   });
 });

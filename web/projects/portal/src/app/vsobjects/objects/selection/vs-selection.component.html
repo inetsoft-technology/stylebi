@@ -303,7 +303,7 @@
       [style.margin-left.px]="(model.containerType !== 'VSSelectionContainer') ? leftMargin : null"
       (wheel)="wheelScrollHandler($event)"
       (keydown)="onBodyKeydown($event)"
-      (focusout)="kbTypeReset()"
+      (focusout)="onBodyFocusOut($event)"
       (focusin)="onBodyFocusIn($event)">
       <div #cellContent>
         @for (row of selectionValuesTable; track trackByIdx(i, row); let i = $index) {

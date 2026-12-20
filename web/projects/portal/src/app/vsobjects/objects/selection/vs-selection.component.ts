@@ -3057,6 +3057,20 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
       return -1;
    }
 
+   /**
+    * Focus left an element of the body. Type-ahead moves focus from cell to cell inside the body,
+    * which must not end the prefix; it ends only when focus goes outside (a null relatedTarget is
+    * the page or window).
+    */
+   onBodyFocusOut(event: FocusEvent): void {
+      const body: HTMLElement = this.scrollBody?.nativeElement;
+      const next = event.relatedTarget as Node;
+
+      if(!body || !next || !body.contains(next)) {
+         this.kbTypeReset();
+      }
+   }
+
    /** Forgets the typed prefix: a navigation key, or focus leaving the list, ends type-ahead. */
    kbTypeReset(): void {
       this.kbTypeBuffer = "";
