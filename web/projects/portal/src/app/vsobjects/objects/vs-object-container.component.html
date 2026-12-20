@@ -78,7 +78,7 @@
             [guideType]="guideType"
             [globalLoadingIndicator]="globalLoadingIndicator"
             (maxModeChange)="onMaxModeChange($event)"
-            (onOpenEditPane)="onEditTable.emit($event)"
+            (onOpenEditPane)="onEditTable.emit(vsObject)"
             (removeAnnotations)="removeAnnotations.emit()"
             (onOpenConditionDialog)="onOpenConditionDialog.emit($event)"
             (onOpenHighlightDialog)="onOpenHighlightDialog.emit($event)"
