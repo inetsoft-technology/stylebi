@@ -454,6 +454,17 @@ public class ConditionListHandler {
    protected XExpression getExpression(Condition con, Object val,
       VariableTable vars, boolean forCondition)
    {
+      // Bug #84665: the database types a "?" from the column, so a fractional value bound
+      // against an integer column is narrowed to the column type (Derby and HSQLDB turn
+      // 4.5 into 4, so "col >= ?" selects the rows of "col >= 4"). Compare against the
+      // value as a numeric literal instead, which is evaluated in double space.
+      if(con != null && !(val instanceof DataRef) &&
+         Condition.getFractionalIntegralValue(con.getType(), val) != null)
+      {
+         return new XExpression(new BigDecimal(val.toString()).toPlainString(),
+                                XExpression.EXPRESSION);
+      }
+
       return getExpression(val, vars, forCondition);
    }
 
