@@ -132,4 +132,23 @@ class PortalIntegrationViewSettingsServiceTest {
          .emHomeLink("https://em")
          .build();
    }
+
+   @Test
+   void getModel_dashboardTabIsLabelledPinboardButKeepsItsName() {
+      // Bug #84488, the built-in Dashboard tab is the Pinboard; the stored tab name is the
+      // resource id and must not change, only the label shown in the EM tab list
+      when(manager.getPortalTabsCount()).thenReturn(3);
+      when(manager.getPortalTab(0)).thenReturn(new PortalTab("Dashboard", "/dashboard", true, false));
+      when(manager.getPortalTab(1)).thenReturn(new PortalTab("Report", "/report", true, false));
+      when(manager.getPortalTab(2)).thenReturn(new PortalTab("Schedule", "/schedule", true, false));
+
+      List<PortalTabModel> tabs = service.getModel(mock(Principal.class), true).tabs();
+
+      assertEquals(3, tabs.size());
+      assertEquals("Dashboard", tabs.get(0).name());
+      assertEquals("Pinboard", tabs.get(0).label());
+      assertEquals("Report", tabs.get(1).name());
+      assertEquals("Repository", tabs.get(1).label());
+      assertEquals("Schedule", tabs.get(2).label());
+   }
 }
