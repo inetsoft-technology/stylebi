@@ -2693,6 +2693,14 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
       return this.kbRoving ? (this.model.objectType === "VSSelectionTree" ? "tree" : "listbox") : null;
    }
 
+   /**
+    * The More and Others rows sit inside the listbox or tree, which allows only options (or
+    * treeitems) as children, so they are options of it that announce themselves as buttons.
+    */
+   get kbExtraRole(): string {
+      return !this.kbRoving ? null : this.model.objectType === "VSSelectionTree" ? "treeitem" : "option";
+   }
+
    /** The cells in the order they are drawn (the table has trailing gaps in its last row). */
    private kbCells(): SelectionValueModel[] {
       return (this.selectionValuesTable || []).reduce((all, row) => all.concat(row), [])
