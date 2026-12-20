@@ -2255,6 +2255,7 @@ $hb-strip: ":is(.report-tab-body, .dashboard-tab-container) > .portal-sub-navbar
 
 // Strips: 34px, the shell surface, the hairline on the side facing the dashboard as an inset shadow
 #{$hb-gate} #{$hb-strip} {
+  // literal: the cool chip beats the warm global .hover-bg-secondary fill (--inet-hover-secondary-bg-color); no token holds it
   --inet-strip-hover-chip-bg: #F3F5F8;
   height: 34px;
   background-color: var(--inet-shell-surface-default);
@@ -2269,6 +2270,17 @@ $hb-strip: ":is(.report-tab-body, .dashboard-tab-container) > .portal-sub-navbar
 // a Pinboard strip at the bottom of the page: the hairline is on its top edge
 #{$hb-gate} .dashboard-tab-container:not(.top) > .portal-sub-navbar {
   box-shadow: inset 0 1px 0 0 var(--inet-shell-border-default);
+}
+
+// The Repository strip's tab list scrolls sideways when narrow (overflow-x: auto, report-tab.component.scss),
+// and a real browser's thin scrollbar would take height from the fixed 34px box and clip the bottom of each
+// tab, where the selected-tab marker sits. The scrollbar is hidden; the list still scrolls (wheel, touch, drag).
+#{$hb-gate} .report-tab-body > .portal-sub-navbar > ul.nav {
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 // the History button's wrapper: the button's left edge is 4px from the strip (Bootstrap's px-2 is
@@ -2362,6 +2374,7 @@ $hb-strip: ":is(.report-tab-body, .dashboard-tab-container) > .portal-sub-navbar
   left: calc(50% - 12px);
   width: 24px;
   height: 2px;
+  // literal #B4610F: no token has this value in both shells (the dark band ring token is #F0A75A, not used)
   background-color: #B4610F;
   pointer-events: none;
 }
@@ -2380,6 +2393,7 @@ $hb-strip: ":is(.report-tab-body, .dashboard-tab-container) > .portal-sub-navbar
 }
 
 #{$hb-gate} #{$hb-strip} .history-trigger i {
+  // !important and the class: beats `.icon-size-large { font-size: 24px !important }` (_icons.scss)
   font-size: 20px !important;
   color: var(--inet-icon-color);
 }

@@ -303,6 +303,14 @@ describe("ReportTabComponent openHistory() (Bug #84664)", () => {
       expect(holder.textContent).toBe("a & \"b\"");
    });
 
+   it("a stored label that is not a string does not throw", async () => {
+      const t = await renderTab({ recent: entries(2, i => i === 0 ? { label: 42 as any, alias: null } : { label: null }) });
+
+      click(t.button(), 0);
+
+      expect(t.contextmenu.actions[0].actions.map(a => a.label())).toEqual(["42", ""]);
+   });
+
    it("[B23b] choosing an entry opens that dashboard; choosing the open one reloads it", async () => {
       const list = entries(2);
       const t = await renderTab({ recent: list });

@@ -1658,6 +1658,15 @@ describe("Portal header band (Bug #84664)", () => {
          `${GATE} ${STRIP} .nav-item:is(.history-open, .active)::after`);
    }, 60000);
 
+   it("[F1] the Repository strip's scrolling list hides its scrollbar and keeps overflow-x auto", () => {
+      const list = one(`${GATE} .report-tab-body > .portal-sub-navbar > ul.nav`);
+      const webkit = one(`${GATE} .report-tab-body > .portal-sub-navbar > ul.nav::-webkit-scrollbar`);
+
+      expect(valueOf(list.body, "scrollbar-width")).toBe("none");
+      expect(valueOf(webkit.body, "display")).toBe("none");
+      expect(read("app/portal/report/report-tab.component.scss")).toMatch(/\.portal-sub-navbar \.nav \{\s*overflow-x: auto;/);
+   }, 60000);
+
    it("[H3b] the Pinboard tab row never wraps and its tabs do not shrink", () => {
       const tabs = one(`${GATE} .dashboard-tab-container > .portal-sub-navbar .tabs`);
 
