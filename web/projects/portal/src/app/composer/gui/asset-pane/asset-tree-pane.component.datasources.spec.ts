@@ -35,6 +35,7 @@ import { DragService } from "../../../widget/services/drag.service";
 import { ModelService } from "../../../widget/services/model.service";
 import { TreeNodeModel } from "../../../widget/tree/tree-node-model";
 import { DatasourceEditorService } from "../../services/datasource-editor.service";
+import { DatasourceModelsService } from "../../services/datasource-models.service";
 import { DatasourcesManagerService } from "../../services/datasources-manager.service";
 import { ComposerRecentService } from "../composer-recent.service";
 import { AssetTreePane } from "./asset-tree-pane.component";
@@ -193,6 +194,72 @@ describe("AssetTreePane - Data Source root", () => {
       fixture.nativeElement.dispatchEvent(event);
 
       expect(event.defaultPrevented).toBe(false);
+   });
+
+   describe("data model rows (#84706)", () => {
+      const model = (name: string = "Order Model") =>
+         node(AssetType.LOGIC_MODEL, "Examples/Orders/" + name,
+            { prefix: "Examples/Orders", source: name });
+      const entry = { kind: "logicalModel", name: "Order Model", database: "Examples/Orders",
+         physicalView: "Order View", editable: true };
+      let openModel: ReturnType<typeof vi.spyOn>;
+      let list: ReturnType<typeof vi.spyOn>;
+
+      beforeEach(() => {
+         openModel = vi.spyOn(editors, "openModel").mockImplementation(() => {});
+         list = vi.spyOn(TestBed.inject(DatasourceModelsService), "list")
+            .mockReturnValue(of([{ ...entry, kind: "physicalView", name: "Order Model" } as any,
+               entry as any]));
+      });
+
+      it("should show the database of a clicked model in the manager", () => {
+         comp.focusedSheet = { type: "viewsheet" } as any;
+         comp.onNodesSelected([model()]);
+
+         expect(show).toHaveBeenCalledWith({ path: "Examples", select: "Examples/Orders" });
+         expect(openModel).not.toHaveBeenCalled();
+      });
+
+      it("should not navigate the manager while a worksheet is focused", () => {
+         comp.focusedSheet = { type: "worksheet" } as any;
+         comp.onNodesSelected([model()]);
+
+         expect(show).not.toHaveBeenCalled();
+      });
+
+      it("should open the model's editor tab on a double click, with its physical view", () => {
+         comp.openNodeSheet(model());
+
+         expect(list).toHaveBeenCalledWith("Examples/Orders", false);
+         expect(openModel).toHaveBeenCalledWith(entry);
+      });
+
+      it("should not open a model the user cannot edit, or one that is gone", () => {
+         list.mockReturnValue(of([{ ...entry, editable: false } as any]));
+         comp.openNodeSheet(model());
+         list.mockReturnValue(of([]));
+         comp.openNodeSheet(model());
+
+         expect(openModel).not.toHaveBeenCalled();
+      });
+
+      it("should do nothing in the classic look", () => {
+         document.body.classList.remove("viz-shell");
+         (comp as any).assetTree = { selectNodes: vi.fn() };
+         comp.onNodesSelected([model()]);
+         comp.openNodeSheet(model());
+
+         expect(show).not.toHaveBeenCalled();
+         expect(list).not.toHaveBeenCalled();
+      });
+
+      it("should leave an extended model alone", () => {
+         comp.focusedSheet = { type: "viewsheet" } as any;
+         comp.onNodesSelected([node(AssetType.EXTENDED_LOGIC_MODEL, "x/y/z",
+            { prefix: "x", source: "z" })]);
+
+         expect(show).not.toHaveBeenCalled();
+      });
    });
 
    it("should reload the data sources when the manager changes something", () => {

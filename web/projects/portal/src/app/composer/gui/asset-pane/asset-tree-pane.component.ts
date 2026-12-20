@@ -40,6 +40,7 @@ import { DatasourcesManagerService } from "../../services/datasources-manager.se
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { AssetEntry } from "../../../../../../shared/data/asset-entry";
 import { AssetType } from "../../../../../../shared/data/asset-type";
+import { DatasourceModelsService } from "../../services/datasource-models.service";
 import { FormValidators } from "../../../../../../shared/util/form-validators";
 import { Tool } from "../../../../../../shared/util/tool";
 import { AssemblyAction } from "../../../common/action/assembly-action";
@@ -128,6 +129,7 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
    private syncingSelection = false;
    private wasWorksheet = false;
    private readonly datasourceEditorService = inject(DatasourceEditorService);
+   private readonly datasourceModels = inject(DatasourceModelsService);
    private readonly destroyRef = inject(DestroyRef);
    selectedNodes: TreeNodeModel[] = [];
    tabularDataSourceTypes: TabularDataSourceTypeModel[];
@@ -211,6 +213,13 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
          entry.path === "/";
    }
 
+   /** A logical model listed under a database; its prefix is the database, its source the name. */
+   private isModelEntry(entry: AssetEntry): boolean {
+      return !!entry && entry.scope === AssetConstants.QUERY_SCOPE &&
+         entry.type === AssetType.LOGIC_MODEL &&
+         !!entry.properties?.["prefix"] && !!entry.properties?.["source"];
+   }
+
    private parentFolder(path: string): string {
       const index = path.lastIndexOf("/");
       return index < 0 ? "" : path.substring(0, index);
@@ -229,7 +238,7 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
 
       const entry: AssetEntry = nodes[0].data;
 
-      if(!this.isDataSourceEntry(entry)) {
+      if(!this.isDataSourceEntry(entry) && !this.isModelEntry(entry)) {
          return;
       }
 
@@ -241,7 +250,16 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
    private showDataSource(entry: AssetEntry, enter: boolean): void {
       const worksheet = this.focusedSheet?.type === "worksheet";
 
-      if(this.isDataSourceRoot(entry)) {
+      if(this.isModelEntry(entry)) {
+         if(enter) {
+            this.openModelEditor(entry);
+         }
+         else if(!worksheet) {
+            const database = entry.properties["prefix"];
+            this.datasourcesManager.show({ path: this.parentFolder(database), select: database });
+         }
+      }
+      else if(this.isDataSourceRoot(entry)) {
          this.datasourcesManager.show({ path: "" });
       }
       else if(entry.type === AssetType.DATA_SOURCE_FOLDER) {
@@ -255,6 +273,20 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
       else if(!worksheet) {
          this.datasourcesManager.show({ path: this.parentFolder(entry.path), select: entry.path });
       }
+   }
+
+   /** Open the logical model in an editor tab; the editor needs its physical view. */
+   private openModelEditor(entry: AssetEntry): void {
+      const database = entry.properties["prefix"];
+      const name = entry.properties["source"];
+
+      this.datasourceModels.list(database, false).subscribe(models => {
+         const model = models.find(m => m.kind === "logicalModel" && m.name === name);
+
+         if(model?.editable) {
+            this.datasourceEditorService.openModel(model);
+         }
+      });
    }
 
    private openDataSourceEditor(entry: AssetEntry): void {
@@ -278,7 +310,8 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
          const nodes = this.selectedNodes;
 
          if(this.enterPending && !this.enterHandled && nodes?.length === 1 &&
-            this.isDataSourceEntry(nodes[0].data) && !this.deployed)
+            (this.isDataSourceEntry(nodes[0].data) || this.isModelEntry(nodes[0].data)) &&
+            !this.deployed)
          {
             this.showDataSource(nodes[0].data, true);
          }
@@ -372,6 +405,11 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
          this.isDataSourceEntry(node.data))
       {
          this.openDataSourceEditor(node.data);
+         return;
+      }
+
+      if(GuiTool.isVizShell() && !this.deployed && this.isModelEntry(node?.data)) {
+         this.openModelEditor(node.data);
          return;
       }
 
