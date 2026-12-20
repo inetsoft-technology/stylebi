@@ -352,6 +352,82 @@ public class VLabel extends BoundedVisualizable {
    }
 
    /**
+    * Get the baseline of the text a label draws: the line the client draws a hover underline
+    * along. For a label of several lines it is the last (lowest) line.
+    * Call after the label has its bounds (for an axis label, after prepareLabels()).
+    * @return {startX, startY, endX, endY, lineHeight, descent, lineCount, widestLineWidth,
+    * lastLineOffset} in graph coordinates (y up), or null if the label is drawn in a way the
+    * baseline is not known for (a composite label, or lines spaced out across the label). The
+    * last four describe the text region the client frames: the font descent, the number of lines,
+    * the width of the widest line, and how far the last line starts inside the widest one.
+    * @hidden
+    */
+   public static double[] getBaseline(VLabel vl) {
+      if(vl.getLabel() instanceof CompositeLabel || !Double.isNaN(vl.getTextSpec().getLineSpacing()))
+      {
+         return null;
+      }
+
+      String[] dlabels = vl.getDisplayLabel();
+
+      if(dlabels == null || dlabels.length == 0) {
+         return null;
+      }
+
+      Font font = vl.getFont();
+      FontMetrics fm = GTool.getFontMetrics(font);
+      String last = dlabels[dlabels.length - 1];
+      // the text draws at its fractional advance, as in LabelBox
+      double w = getDrawnWidth(font, last);
+      double tx = 0;
+      double widest = w;
+
+      // the lines are aligned within the widest one, as paint() does
+      if(dlabels.length > 1) {
+         double mw = GTool.stringWidth(dlabels, font);
+         widest = Math.max(mw, w);
+
+         if(vl.getAlignmentX() == GraphConstants.RIGHT_ALIGNMENT) {
+            tx = mw - fm.stringWidth(last);
+         }
+         else if(vl.getAlignmentX() == GraphConstants.CENTER_ALIGNMENT) {
+            tx = (mw - fm.stringWidth(last)) / 2;
+         }
+      }
+
+      Point2D pos = vl.getTextPosition();
+      double angle = Math.toRadians(vl.getTextSpec().getRotation());
+      double cos = Math.cos(angle);
+      double sin = Math.sin(angle);
+      // the last line's baseline is the descent above the text position
+      double y = fm.getDescent();
+      double[] local = { tx, y, tx + w, y };
+      double[] box = new double[9];
+
+      for(int i = 0; i < 2; i++) {
+         box[i * 2] = pos.getX() + local[i * 2] * cos - local[i * 2 + 1] * sin;
+         box[i * 2 + 1] = pos.getY() + local[i * 2] * sin + local[i * 2 + 1] * cos;
+      }
+
+      box[4] = fm.getHeight();
+      box[5] = fm.getDescent();
+      box[6] = dlabels.length;
+      box[7] = widest;
+      box[8] = tx;
+      return box;
+   }
+
+   /**
+    * Get the width a line of text draws at: its fractional advance, or its integer width if
+    * that is larger.
+    * @hidden
+    */
+   public static double getDrawnWidth(Font font, String line) {
+      return Math.max(GTool.getFontMetrics(font).stringWidth(line),
+                      font.getStringBounds(line, DRAWN_TEXT).getWidth());
+   }
+
+   /**
     * Get the string to be displayed. The text may be truncated to fit in the
     * assigned space.
     * @hidden
@@ -1946,5 +2022,8 @@ public class VLabel extends BoundedVisualizable {
    private transient Rectangle2D dbounds0; // bounds of cached label
    private transient String dlabel; // cached label (getText)
    private transient boolean truncated;
+   // measures text as it draws, at fractional advances
+   private static final java.awt.font.FontRenderContext DRAWN_TEXT =
+      new java.awt.font.FontRenderContext(null, true, true);
    private static final Logger LOG = LoggerFactory.getLogger(VLabel.class);
 }

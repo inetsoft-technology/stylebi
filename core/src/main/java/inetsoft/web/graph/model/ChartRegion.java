@@ -131,22 +131,32 @@ public interface ChartRegion {
    Double innerEdgeOffset();
 
    /**
-    * For a linked axis label, whether the axis tile actually draws the label. False for a label
-    * the tile omits (thinned or dropped as overlapping). Null for every other region.
+    * For a linked axis label or a linked data-label text, whether the tile actually draws the
+    * label. False for an axis label the tile omits (thinned or dropped as overlapping). Null for
+    * every other region.
     */
    @Nullable
    Boolean drawn();
 
    /**
-    * For a linked axis label, the baseline of the rendered text (not the hit region, which is
-    * wider than the text), in the same coordinates as {@link #pts()}:
+    * For a linked axis label or a linked data-label text, the baseline of the rendered text (not
+    * the hit region, which is wider than the text), in the same coordinates as {@link #pts()}:
     * {startX, startY, endX, endY, angle, textHeight}. The angle is the direction of the text
     * baseline in degrees (y down, clockwise positive) and the text height is the line height of
     * the label font. For a label of several lines the box is that of the last (lowest) line.
+    * An axis label carries four more values (descent, line count, widest line and last line
+    * offset, for the focus ring: 10 in all); a data-label text carries these six only.
     * Null for every other region, and for a label that takes no hover cue.
     */
    @Nullable
    double[] textBox();
+
+   /**
+    * For a linked data-label text that has a {@link #textBox()}, the colour (#rrggbb) the tile
+    * paints the label in, which the client's hover underline takes. Null for every other region.
+    */
+   @Nullable
+   String labelColor();
 
    static Builder builder() {
       return new Builder();

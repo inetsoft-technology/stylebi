@@ -226,6 +226,14 @@ export class ChartInlineSvgDirective implements OnDestroy {
    };
    private readonly destroy$ = new Subject<void>();
 
+   /**
+    * Whether this tile was raised above the plot's overlay canvas (line, area and radar tiles, so
+    * the pointer reaches the svg), which hides anything drawn on that canvas.
+    */
+   isRaisedAboveCanvas(): boolean {
+      return this.element.nativeElement.style.zIndex === "1";
+   }
+
    constructor(private element: ElementRef, private http: HttpClient) {
    }
 

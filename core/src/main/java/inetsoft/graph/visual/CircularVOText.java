@@ -233,6 +233,66 @@ public class CircularVOText extends VOText {
       g.dispose();
    }
 
+   /**
+    * Get the baseline of the text of a radial label, as {@link #paintRadial} draws it: from the
+    * center out, or from the edge in on the left half so the text reads left to right.
+    * {@link #getAngle()} is the start angle of the slice, not the direction of the text, so the
+    * direction comes from the same transform the paint uses.
+    * @return {startX, startY, endX, endY, lineHeight} in graph coordinates (y up), or null for
+    * text drawn around the center (it has no straight baseline), and for a label not painted.
+    */
+   @Override
+   public double[] getTextBaseline() {
+      if(!radial) {
+         return null;
+      }
+
+      Font font = getFont();
+      FontMetrics fm = GTool.getFontMetrics(font);
+      boolean leftSide = 100 * Math.cos(angle + extent / 2) <= 0;
+      String text = getText();
+      double outerR = this.outerR - 2;
+      double innerR = this.innerR + 2;
+
+      if(isFitText()) {
+         text = PolarUtil.fitText(text, outerR - innerR,
+                                  s -> GTool.stringWidth(new String[] { s }, font));
+      }
+
+      double midR = innerR + (outerR - innerR) / 2;
+      double midH = midR * Math.sin(extent / 2) * 2;
+      double fontH = fm.getHeight();
+
+      // not painted
+      if(text == null || midH < fontH * 0.95) {
+         return null;
+      }
+
+      double strWidth = GTool.stringWidth(new String[] { text }, font);
+      double room = outerR - innerR;
+      double tx = innerR + Math.max(0, (room - strWidth) / 2);
+      // the painted text is cut to the ring
+      double drawn = getDrawnWidth(font, text);
+      AffineTransform trans = new AffineTransform();
+      trans.translate(cx, cy);
+      trans.rotate(-angle - extent / 2);
+      trans.translate(tx, -(fm.getAscent() - fontH / 2));
+      double[] pts;
+
+      if(leftSide) {
+         double from = Math.min(strWidth, room);
+         double to = Math.max(from - drawn, innerR - tx);
+         double y = fm.getAscent() - fm.getDescent();
+         pts = new double[] { from, y, to, y };
+      }
+      else {
+         pts = new double[] { 0, 0, Math.min(drawn, outerR - tx), 0 };
+      }
+
+      trans.transform(pts, 0, pts, 0, 2);
+      return new double[] { pts[0], pts[1], pts[2], pts[3], fontH };
+   }
+
    // check if a label too long for its segment is cut to fit instead of clipped
    private boolean isFitText() {
       GraphElement elem = getGraphElement();

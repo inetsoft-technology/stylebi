@@ -30,6 +30,7 @@ import inetsoft.report.Hyperlink;
 import inetsoft.report.composition.graph.GraphUtil;
 import inetsoft.report.composition.graph.VGraphPair;
 import inetsoft.report.internal.Region;
+import inetsoft.sree.SreeEnv;
 import inetsoft.uql.VariableTable;
 import inetsoft.uql.XCube;
 import inetsoft.uql.viewsheet.SelectionVSAssembly;
@@ -141,6 +142,20 @@ public class ChartArea extends DefaultArea {
                     boolean modern)
    {
       this(vgraph, vgraph, egraph, data, linkURI, cinfo, null, false, false, null, modern, -1);
+   }
+
+   /**
+    * Constructor.
+    * @param modern true for a chart of the modern look.
+    * @param lazyTooltip true for a chart sent to the viewer, see
+    * {@link #ChartArea(VGraphPair, String, ChartInfo, XCube, boolean, boolean, String, boolean)}.
+    * Such a modern chart carries the text cue of its linked data labels.
+    */
+   public ChartArea(VGraph vgraph, EGraph egraph, DataSet data, String linkURI, ChartInfo cinfo,
+                    boolean modern, boolean lazyTooltip)
+   {
+      this(vgraph, vgraph, egraph, data, linkURI, cinfo, null, false, false, null, modern, -1,
+           lazyTooltip);
    }
 
    public ChartArea(VGraph vgraph, EGraph egraph, DataSet data, String linkURI,
@@ -341,7 +356,7 @@ public class ChartArea extends DefaultArea {
 
       this.plotArea = new PlotArea(vgraph, evgraph, egraph, getPlotBounds(),
                                    etrans, palette, cinfo, isLightWeight(), chartName,
-                                   lazyTooltip, false);
+                                   lazyTooltip, false, hasTextCue());
 
       // get topXAxisArea
       DefaultAxis[][] axes = groupAxes(evgraph.getAxesAt(Coordinate.TOP_AXIS));
@@ -1323,6 +1338,16 @@ public class ChartArea extends DefaultArea {
             }
          }
       }
+   }
+
+   /**
+    * Check if the data labels of the plot carry what the client needs to show a hover cue under
+    * a linked label: the modern look, with the link indicator on, for a chart sent to the viewer
+    * (the lazy-tooltip option marks those; the other users of the areas, export and image map,
+    * take no cue).
+    */
+   private boolean hasTextCue() {
+      return modern && lazyTooltip && "true".equals(SreeEnv.getProperty("hyperlink.indicator"));
    }
 
    /**

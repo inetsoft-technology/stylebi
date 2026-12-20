@@ -138,5 +138,64 @@ public class TextArea extends InteractiveArea implements MenuArea, RollOverArea,
       return getRegion().contains(point.x, point.y);
    }
 
+   /**
+    * Get the visual text this area stands for.
+    */
+   public VOText getVOText() {
+      return votext;
+   }
+
+   /**
+    * Set the colour the text is drawn in, the baseline of the text and that the tile draws it,
+    * for the client's hover cue. Only set for a linked label of a modern chart the client may
+    * draw a cue under.
+    * @param baseline {startX, startY, endX, endY, lineHeight} of the text in graph coordinates
+    *                 (y up), see {@link VOText#getTextBaseline()}.
+    */
+   public void setCue(Color color, double[] baseline) {
+      this.labelColor = color;
+      this.baseline = baseline;
+   }
+
+   /**
+    * Get the colour the text is drawn in.
+    * @return null if not set, see {@link #setCue(Color, double[])}.
+    */
+   public Color getLabelColor() {
+      return baseline == null ? null : labelColor;
+   }
+
+   /**
+    * Get whether the tile draws the label. Every text area is of a drawn label (a hidden label
+    * gets no area).
+    * @return null if the cue is not set, see {@link #setCue(Color, double[])}.
+    */
+   public Boolean getDrawn() {
+      return baseline == null ? null : Boolean.TRUE;
+   }
+
+   /**
+    * Get the baseline of the text in region coordinates (the coordinates of the regions of this
+    * area): {startX, startY, endX, endY, angle, textHeight}, the angle in degrees (y down,
+    * clockwise positive).
+    * @return the text box, or null if not set or not known.
+    */
+   public double[] getTextBox() {
+      if(baseline == null) {
+         return null;
+      }
+
+      Point2D p = getRelPos();
+      AffineTransform toArea = AffineTransform.getTranslateInstance(-p.getX(), -p.getY());
+      toArea.concatenate(trans);
+      double[] pts = { baseline[0], baseline[1], baseline[2], baseline[3] };
+      toArea.transform(pts, 0, pts, 0, 2);
+      double angle = Math.toDegrees(Math.atan2(pts[3] - pts[1], pts[2] - pts[0]));
+
+      return new double[] { pts[0], pts[1], pts[2], pts[3], angle, baseline[4] };
+   }
+
    private VOText votext;
+   private Color labelColor;
+   private double[] baseline;
 }
