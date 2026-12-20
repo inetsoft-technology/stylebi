@@ -334,13 +334,54 @@ describe("VSSelection modern dropdown", () => {
          expect(comp.ddSummary).toBe("Asia");
       });
 
-      it("counts several selected values", async () => {
+      it("names several selected values in order, comma separated", async () => {
          const comp = await create();
          comp.controller.model.selectionList.selectionValues = [
-            makeSelectionValue({ label: "A", value: "a", state: 9 }),
-            makeSelectionValue({ label: "B", value: "b", state: 1 }),
-            makeSelectionValue({ label: "C", value: "c", state: 8 })];
-         expect(comp.ddSummary).toContain("selected");
+            makeSelectionValue({ label: "Berlin", value: "b", state: 9 }),
+            makeSelectionValue({ label: "Skip", value: "s", state: 8 }),
+            makeSelectionValue({ label: "Cairo", value: "c", state: 1 }),
+            makeSelectionValue({ label: "Lagos", value: "l", state: 9 })];
+         expect(comp.ddSummary).toBe("Berlin, Cairo, Lagos");
+         expect(comp.ddCount).toBe(3);
+      });
+
+      it("lists the selected leaves of a tree, in order", async () => {
+         const comp = await create();
+         const leaf = (label: string, state: number) =>
+            makeSelectionValue({ label, value: label, state });
+         comp.controller.model = <any> {
+            root: {
+               label: "root", value: "root", state: 8,
+               selectionList: { selectionValues: [
+                  { label: "EU", value: "EU", state: 9, selectionList: { selectionValues: [
+                     leaf("Berlin", 9), leaf("Paris", 8), leaf("Rome", 9)] } },
+                  { label: "AF", value: "AF", state: 8, selectionList: { selectionValues: [
+                     leaf("Cairo", 9)] } }] }
+            }
+         };
+         expect(comp.ddSummary).toBe("Berlin, Rome, Cairo");
+         expect(comp.ddCount).toBe(3);
+      });
+
+      it("has no count for nothing or one selected value", async () => {
+         const comp = await create();
+         comp.controller.model.selectionList.selectionValues = [
+            makeSelectionValue({ label: "A", value: "a", state: 8 })];
+         expect(comp.ddCount).toBe(0);
+         comp.controller.model.selectionList.selectionValues = [
+            makeSelectionValue({ label: "A", value: "a", state: 9 })];
+         expect(comp.ddCount).toBe(0);
+      });
+
+      it("puts the whole list and the count in the accessible name", async () => {
+         const comp = await create({ title: "Cities" });
+         comp.controller.model.selectionList.selectionValues = [
+            makeSelectionValue({ label: "Berlin", value: "b", state: 9 }),
+            makeSelectionValue({ label: "Cairo", value: "c", state: 9 })];
+         expect(comp.ddAriaLabel).toMatch(/^Cities: Berlin, Cairo, .*selected/);
+         comp.controller.model.selectionList.selectionValues = [
+            makeSelectionValue({ label: "Berlin", value: "b", state: 9 })];
+         expect(comp.ddAriaLabel).toBe("Cities: Berlin");
       });
    });
 

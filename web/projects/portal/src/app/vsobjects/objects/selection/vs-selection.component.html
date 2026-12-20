@@ -79,7 +79,11 @@
         @if (ddModern) {
           <div class="dd-trailing" aria-hidden="true">
             @let ddText = ddSummary;
+            @let ddNum = ddCount;
             <span class="dd-summary" [wTooltip]="ddText">{{ddText}}</span>
+            @if (ddNum > 1) {
+              <span class="dd-count" [wTooltip]="ddText">{{ddNum}}</span>
+            }
             <i class="dd-chevron"
               [class.downward-icon]="ddOpen === bottomTabFlipped"
               [class.upward-icon]="ddOpen !== bottomTabFlipped"></i>

@@ -557,16 +557,43 @@
     outline-offset: 1px;
   }
 
-  // the title keeps the format's font and colour but not its fill, so the hover fill shows
+  // The title keeps the format's font and colour but not its fill, so the hover fill shows. It
+  // is centred in the field like the trailing summary (same flex centre line), and the modern
+  // title nudge (title-cell.component.scss: 2px top padding for a descender-heavy label) is
+  // switched off here, since that padding moved the title 1px below the summary (#84704). A
+  // padding the dashboard sets on the title format is also dropped: the field's height and its
+  // centre line decide where the text sits.
   ::ng-deep .selection-list-title {
     background-color: transparent !important;
+    align-items: center !important;
+    height: 100% !important;
   }
 
+  // A block, not the table the label is elsewhere: a table cell centres on a whole pixel while the
+  // summary's flex item centres on the half pixel, and the two text lines then sit 0.5px apart.
+  // As flex items of equal height both take the same centre line.
+  ::ng-deep .selection-list-title-label {
+    display: block;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    line-height: normal;
+
+    span {
+      display: inline;
+    }
+  }
+
+  // The title column takes exactly the field's inner height (not the format's title height, which
+  // is a pixel taller than the field's content box and, top-aligned in it, put the title text
+  // 0.5px to 1px off the summary's centre: #84704).
+  // The title keeps its own text up to 60% of the field; the trailing values and count take the
+  // rest, so a long list of values truncates and the title does not.
   > .float-start {
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     min-width: 0;
     width: auto !important;
-    max-width: none !important;
+    max-width: 60% !important;
+    height: 100% !important;
     float: none;
   }
 
@@ -578,20 +605,29 @@
   .dd-trailing {
     order: 2;
     display: flex;
-    flex: 0 1 auto;
+    flex: 1 1 0;
     align-items: center;
+    justify-content: flex-end;
     gap: 6px;
     min-width: 0;
-    max-width: 55%;
     margin-left: 8px;
     color: var(--inet-text-muted-color);
   }
 
+  // The values truncate to the room the field has; the count beside them never does.
   .dd-summary {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    line-height: normal;
+  }
+
+  .dd-count {
+    flex: none;
+    line-height: normal;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
   }
 
   .dd-chevron {

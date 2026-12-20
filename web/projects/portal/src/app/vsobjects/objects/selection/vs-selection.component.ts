@@ -2397,15 +2397,18 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
          (this.ddNarrow ? VSSelection.DD_ACTIONS_ROW_HEIGHT : 0);
    }
 
+   /**
+    * The accessible name of the closed field: the title and the full selection, which the visible
+    * summary may truncate, then the count when several values are selected.
+    */
    get ddAriaLabel(): string {
-      return (this.model.title || "") + ": " + this.ddSummary;
+      const count = this.ddCount;
+      return (this.model.title || "") + ": " + this.ddSummary +
+         (count > 1 ? ", " + Tool.formatCatalogString("_#(js:{0} selected)", [count]) : "");
    }
 
-   /**
-    * The selection summary shown in the closed field: "All" when nothing is selected, the value
-    * for exactly one, "N selected" for several. A tree counts its selected leaves.
-    */
-   get ddSummary(): string {
+   /** The labels of the selected values, in list order. A tree contributes its selected leaves. */
+   private get ddSelectedLabels(): string[] {
       const labels: string[] = [];
       const collect = (values: SelectionValueModel[]) => {
          for(const v of values || []) {
@@ -2421,13 +2424,24 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
       const root = (<VSSelectionTreeModel> this.controller?.model)?.root;
       const list = this.controller?.model?.selectionList;
       collect(root?.selectionList?.selectionValues || list?.selectionValues);
+      return labels;
+   }
 
-      if(labels.length == 0) {
-         return "_#(js:All)";
-      }
+   /**
+    * The selection summary shown in the closed field: "All" when nothing is selected, the value
+    * for exactly one, and for several the values in order, comma separated. The field truncates
+    * the text to the room it has and shows the count apart (ddCount), so the full list is also
+    * the tooltip.
+    */
+   get ddSummary(): string {
+      const labels = this.ddSelectedLabels;
+      return labels.length == 0 ? "_#(js:All)" : labels.join(", ");
+   }
 
-      return labels.length == 1 ? labels[0] :
-         Tool.formatCatalogString("_#(js:{0} selected)", [labels.length]);
+   /** The number of selected values when there are several, else 0 (nothing to count). */
+   get ddCount(): number {
+      const count = this.ddSelectedLabels.length;
+      return count > 1 ? count : 0;
    }
 
    /** The viewer action with one of the id suffixes, when it is visible (author permissions). */
