@@ -19,7 +19,7 @@
   [class.mobile]="mobileDevice"
   [class.in-container]="inContainer"
   [class.dd-modern]="ddModern"
-  role="list"
+  [attr.role]="kbRoving ? 'group' : 'list'"
   VSDataTip [dataTipName]="getAssemblyName()"
   VSPopComponent [popComponentName]="getAssemblyName()" [popContainerName]="model.container"
   [popZIndex]="model.objectFormat.zIndex"
@@ -223,6 +223,7 @@
       [style.top.px]="(model.titleFormat.height - 20) / 2"
       class="selection-list-search-close close-thin-icon"
       role="button" aria-label="_#(Clear Search)" tabindex="-1"
+      [attr.aria-hidden]="model.vizModern && !model.searchString ? true : null"
       [class.bd-selected-cell]="lastCellSelectedIndex == FocusRegions.CLEAR_SEARCH"
       (mousedown)="onCloseSearch()">
     </div>
@@ -355,7 +356,10 @@
               [style.background]="othersFormat?.background"
               [safeFont]="othersFormat?.font"
               [attr.tabindex]="kbExtraTabIndex('more')"
-              [attr.role]="kbRoving ? 'button' : null"
+              [attr.role]="kbExtraRole"
+              [attr.aria-roledescription]="kbRoving ? '_#(button)' : null"
+              [attr.aria-selected]="kbRoving && kbExtraRole === 'option' ? false : null"
+              [attr.aria-level]="kbRoving && kbExtraRole === 'treeitem' ? 1 : null"
               [style.width.px]="model.objectFormat.width">
               <i class="plus-box-outline-icon icon-size1 show-others-icon" aria-hidden="true"
                 [class.mobile-max-mode-icon]="mobile && model.maxMode"
@@ -374,7 +378,10 @@
               [style.background]="othersFormat?.background"
               [safeFont]="othersFormat?.font"
               [attr.tabindex]="kbExtraTabIndex('others')"
-              [attr.role]="kbRoving ? 'button' : null">
+              [attr.role]="kbExtraRole"
+              [attr.aria-roledescription]="kbRoving ? '_#(button)' : null"
+              [attr.aria-selected]="kbRoving && kbExtraRole === 'option' ? false : null"
+              [attr.aria-level]="kbRoving && kbExtraRole === 'treeitem' ? 1 : null">
               <i class="plus-box-outline-icon icon-size1 show-others-icon"
                 [class.mobile-max-mode-icon]="mobile && model.maxMode"
                 [style.color]="othersFormat?.foreground"
