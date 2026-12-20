@@ -178,6 +178,35 @@ export abstract class AbstractVSActions<T extends VSObjectModel> extends Assembl
    }
 
    /**
+    * The ids of the toolbar actions an enlarged component keeps beside its kebab, in order, or null
+    * for a type that keeps the kebab alone. Only the modern floating strip of a kebab-only type
+    * uses it (see enlargedStrip), and an id with no visible action simply draws no button.
+    */
+   protected get enlargedStripIds(): string[] {
+      return null;
+   }
+
+   /**
+    * The fixed action buttons of an enlarged modern component, one group, or null when this
+    * assembly keeps the kebab alone: not enlarged, touch (the kebab is the whole strip there), or a
+    * type with no enlargedStripIds. Taken from the toolbar's own action objects, so a button acts
+    * exactly as its toolbar twin, and the kebab (getMoreActions) leaves it out as it does for any
+    * button on the strip.
+    */
+   private enlargedStrip(): AssemblyActionGroup {
+      const ids = this.enlargedStripIds;
+
+      if(!ids || !this.resident || this.mobileDevice || !(<any> this.model).maxMode) {
+         return null;
+      }
+
+      const byId = new Map<string, AssemblyAction>();
+      this.toolbarActions.forEach(group => group.actions.forEach(a => byId.set(a.id(), a)));
+
+      return new AssemblyActionGroup(ids.map(id => byId.get(id)).filter(a => !!a));
+   }
+
+   /**
     * The number of toolbar *slots*, not action buttons. ToolbarActionsHandler.getShowingActions()
     * spends one of the slots it is handed on the overflow control (it decrements before slicing, so
     * n slots yield n-1 action buttons whenever anything overflows), and the width term below is in
@@ -266,7 +295,10 @@ export abstract class AbstractVSActions<T extends VSObjectModel> extends Assembl
          return this.toolbarActions;
       }
 
-      const actions = ToolbarActionsHandler.getShowingActions(this.toolbarActions,
+      // An enlarged selection list or tree: the strip is its fixed buttons, not the first few
+      // toolbar actions (which are the way back and the search bar, in that order).
+      const strip = modern ? this.enlargedStrip() : null;
+      const actions = strip ? [strip] : ToolbarActionsHandler.getShowingActions(this.toolbarActions,
          this.allowedActionsNum());
       ToolbarActionsHandler.copyActions(actions, this.showing);
 

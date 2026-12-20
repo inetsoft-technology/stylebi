@@ -701,7 +701,7 @@ describe("VSObjectContainer exit-enlarged button", () => {
    });
 
    it("draws the floating pill only for an enlarged selection list or tree, ending short of the strip (#84696)", () => {
-      const { comp } = makeComponent();
+      const { comp, miniToolbarSvc } = makeComponent();
       const open = makeVSObject({ objectType: "VSSelectionList", ...({ maxMode: false } as any) });
       const chart = makeVSObject({ objectType: "VSChart", ...({ maxMode: true } as any) });
       const list = makeVSObject({ objectType: "VSSelectionList", ...({ maxMode: true } as any) });
@@ -710,9 +710,14 @@ describe("VSObjectContainer exit-enlarged button", () => {
       expect(comp.isFloatingMaxModeSelection(chart)).toBe(false);
       expect(comp.isFloatingMaxModeSelection(list)).toBe(true);
 
-      vi.spyOn(comp, "getToolbarLeft").mockReturnValue(700);
+      // the lane runs from the card's left edge to 6px short of the strip, which fills the card's
+      // right end (#84703)
+      list.objectFormat.width = 700;
+      comp.vsObjectActions = [{ showingActions: [] } as any];
       expect(comp.getFloatingExitLaneWidth(list, 0)).toBe(694);
-      (comp.getToolbarLeft as any).mockReturnValue(3);
+      (miniToolbarSvc.getEnlargedStripWidth as any).mockReturnValue(141);
+      expect(comp.getFloatingExitLaneWidth(list, 0)).toBe(553);
+      (miniToolbarSvc.getEnlargedStripWidth as any).mockReturnValue(900);
       expect(comp.getFloatingExitLaneWidth(list, 0)).toBe(0);
    });
 
@@ -729,6 +734,24 @@ describe("VSObjectContainer exit-enlarged button", () => {
       expect(comp.getFloatingExitLaneTop(list, 0)).toBe(0);
       top.mockReturnValue(40);
       expect(comp.getFloatingExitLaneTop(list, 0)).toBe(14);
+   });
+
+   it("starts the enlarged strip's box at the card's origin and spans the card (#84703)", () => {
+      const { comp, miniToolbarSvc } = makeComponent();
+      const list = makeVSObject({
+         objectType: "VSSelectionList", vizModern: true, enabled: true,
+         ...({ maxMode: true } as any)
+      });
+      list.objectFormat.left = 20;
+      list.objectFormat.width = 1381;
+      comp.vsObjectActions = [{ showingActions: [] } as any];
+
+      expect(comp.getToolbarLeft(list, 0)).toBe(0);
+      expect(comp.getFloatingToolbarWidth(list)).toBe(1381);
+      // the title clears the strip, never less than the lone kebab's room
+      expect(comp.getFloatingReserve(list, 0)).toBe(48);
+      (miniToolbarSvc.getEnlargedStripWidth as any).mockReturnValue(141);
+      expect(comp.getFloatingReserve(list, 0)).toBe(149);
    });
 
    it("keeps an enlarged list's title clear of its floating kebab, modern only (#84696)", () => {

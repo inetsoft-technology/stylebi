@@ -45,6 +45,13 @@ export class SelectionListActions extends AbstractVSActions<VSSelectionListModel
       return true;
    }
 
+   // An enlarged strip: search, sort and unselect beside the kebab. Sort is one action per sort
+   // state; only the one for the current state is visible.
+   protected get enlargedStripIds(): string[] {
+      return ["selection-list search", "selection-list sort", "selection-list sort-asc", "selection-list sort-desc",
+              "selection-list unselect"];
+   }
+
    /**
     * Modern kebab: View (enlarge, search, sort), Selection (select all, reverse, unselect, apply)
     * and Toolbar (hide), divided; the composer's own groups stay between the first two and the

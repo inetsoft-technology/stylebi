@@ -699,6 +699,28 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
    }
 
    /**
+    * How far the title of an enlarged selection list or tree stays clear of its floating strip:
+    * the strip's width, from its buttons, and a gap. Never less than the lone kebab's 48px.
+    */
+   public getFloatingReserve(object: VSObjectModel, i: number): number {
+      return Math.max(48, this.getFloatingStripWidth(i) + 8);
+   }
+
+   private getFloatingStripWidth(i: number): number {
+      const actions = this.vsObjectActions[i]?.showingActions;
+      return actions ? this.miniToolbarService.getEnlargedStripWidth(actions) : 0;
+   }
+
+   /**
+    * The enlarged strip's positioning box: the card itself, so the strip right-aligns to the card's
+    * right edge. An enlarged card fills the view from the origin; the stored left (20) is the
+    * padding constant, so the box starts at 0 (getToolbarLeft) and takes the card's true width.
+    */
+   public getFloatingToolbarWidth(object: VSObjectModel): number {
+      return object.realWidth || object.objectFormat.width;
+   }
+
+   /**
     * Where the floating kebab's row sits, so the pill shares its y. Mirrors MiniToolbarComponent.topY:
     * above the stored top (30, stale in max mode) by the strip's height once that top is past 20 or
     * the search bar forces the strip above, and never above the origin.
@@ -716,7 +738,7 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
     * the strip, so the button right-aligns against the kebab.
     */
    public getFloatingExitLaneWidth(object: VSObjectModel, i: number): number {
-      return Math.max(0, this.getToolbarLeft(object, i) - 6);
+      return Math.max(0, this.getFloatingToolbarWidth(object) - this.getFloatingStripWidth(i) - 6);
    }
 
    public hasMaxModeAction(object: VSObjectModel): boolean {
@@ -954,6 +976,12 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
       // deliberately overshoots it instead (objectFormat.left/width both carry the padding
       // constants), and getToolbarLeft's overflow-viewport clamp below right-aligns the strip
       // against that overshoot. Leaning on the clamp as an alignment primitive is the mechanism.
+      // The enlarged strip right-aligns itself inside a box that spans the card (see
+      // getFloatingToolbarWidth), so nothing here is estimated.
+      if(this.hasFloatingKebab(object)) {
+         return 0;
+      }
+
       if(VSObjectContainer.isMaxModeSelection(object)) {
          left = object.objectFormat.left + object.objectFormat.width;
       }

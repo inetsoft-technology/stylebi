@@ -56,6 +56,7 @@
         [class.viz-corner-kebab]="hasCornerReserve(vsObject)"
         [class.viz-lane-kebab]="hasLaneKebab(vsObject)"
         [class.viz-float-kebab]="hasFloatingKebab(vsObject)"
+        [style.--viz-lane-kebab-reserve]="hasFloatingKebab(vsObject) ? getFloatingReserve(vsObject, i) + 'px' : null"
         [style.z-index]="getContainerZIndex(vsObject)"
         (mousedown)="onObjectMouseDown($event)"
         (click)="select(i, $event); onObjectClick(vsObject, $event)" (mouseenter)="onMouseEnter(vsObject, $event)"
@@ -359,7 +360,8 @@
            && !isChromeSuppressed(vsObject)) {
         @let anchored = isToolbarAnchored(vsObject);
         @let corner = isCornerKebab(vsObject);
-        @let glyphTone = anchored ? getStripGlyphTone(vsObject) : null;
+        @let enlargedStrip = hasFloatingKebab(vsObject);
+        @let glyphTone = anchored || enlargedStrip ? getStripGlyphTone(vsObject) : null;
         <mini-toolbar
           VSDataTip [dataTipName]="vsObject.absoluteName" [miniToolbar]="true"
           [class.viz-modern]="vsObject.vizModern"
@@ -378,10 +380,11 @@
           [actions]="vsObjectActions[i]"
           [top]="getToolbarTop(vsObject, i)"
           [left]="getToolbarLeft(vsObject, i)"
-          [width]="anchored ? getAnchoredToolbarWidth(vsObject) : corner ? getCornerToolbarWidth(vsObject) : getToolbarWidth(vsObject)"
+          [width]="anchored ? getAnchoredToolbarWidth(vsObject) : corner ? getCornerToolbarWidth(vsObject) : enlargedStrip ? getFloatingToolbarWidth(vsObject) : getToolbarWidth(vsObject)"
           [revealShift]="anchored ? getRevealShift(vsObject) : 0"
           [anchorInTitleLane]="anchored"
           [cornerKebab]="corner"
+          [enlargedStrip]="enlargedStrip"
           [leadingItems]="getLeadingItems(vsObject)"
           [pinned]="pinnedToolbar === vsObject.absoluteName"
           (leadingItemClick)="onLeadingItemClick(vsObject, $event)"

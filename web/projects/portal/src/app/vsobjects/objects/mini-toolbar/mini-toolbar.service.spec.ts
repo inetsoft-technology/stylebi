@@ -227,6 +227,31 @@ describe("isCornerKebab", () => {
 });
 
 // getActionsWidth() is called from templates for every object on every change detection;
+// #84703: the enlarged strip's width, from its buttons and the kebab's box
+describe("MiniToolbarService.getEnlargedStripWidth", () => {
+   const service = () => new MiniToolbarService({ runOutsideAngular: (f: any) => f() } as any);
+   const action = (id: string, visible = true) => ({ id: () => id, visible: () => visible });
+
+   it("is a button each, then the kebab's 22px box and 5px inset", () => {
+      const group = { visible: true, actions: [action("a"), action("b"), action("c"),
+                                                action("more actions")] } as any;
+      const button = 18 + 2 * 2 + 2 * 0.5 * (parseInt(
+         getComputedStyle(document.documentElement)["font-size"], 10) || 16);
+
+      expect(service().getEnlargedStripWidth([group])).toBe(3 * button + 27);
+   });
+
+   it("skips an action that is not visible and a strip with no kebab", () => {
+      const group = { visible: true, actions: [action("a"), action("b", false)] } as any;
+      const none = { visible: false, actions: [action("c")] } as any;
+      const width = service().getEnlargedStripWidth([group, none]);
+
+      expect(width).toBeGreaterThan(30);
+      expect(width).toBe(service().getEnlargedStripWidth([group]));
+      expect(service().getEnlargedStripWidth([])).toBe(0);
+   });
+});
+
 // reading the computed style each time forced a page-wide style recalculation while charts
 // were replacing their pictures.
 describe("MiniToolbarService.getActionsWidth root font size", () => {

@@ -857,6 +857,47 @@ describe("MiniToolbar.kebabResident", () => {
    });
 });
 
+// #84703: an enlarged selection list's or tree's strip is a floating strip that draws like the
+// anchored one: its kebab apart from the buttons, right-aligned to the card, modern and pointer only.
+describe("MiniToolbar enlarged strip (#84703)", () => {
+   const strip = (modern = true, mobile = false) => {
+      const comp = makeToolbar();
+      comp.enlargedStrip = true;
+      comp.vizModern = modern;
+      comp.mobileDevice = mobile;
+      setShowingActions(comp, [new AssemblyActionGroup([
+         makeAction("selection-list search"), makeAction("selection-list sort"),
+         makeAction("selection-list unselect"), makeAction("more actions")])]);
+      return comp;
+   };
+
+   it("splits the kebab from the three buttons and right-aligns to the card", () => {
+      const comp = strip();
+
+      expect(comp.floatStrip).toBe(true);
+      expect(comp.kebabResident).toBe(false);
+      expect(comp.kebabAction.id()).toBe("more actions");
+      expect(comp.actionButtonGroups[0].actions.map(a => a.id())).toEqual([
+         "selection-list search", "selection-list sort", "selection-list unselect"]);
+      expect(comp.alignedEnd).toBe(true);
+   });
+
+   it("leaves Classic, touch and a plain floating strip as they were", () => {
+      expect(strip(false).floatStrip).toBe(false);
+      expect(strip(false).kebabAction).toBeNull();
+      expect(strip(true, true).floatStrip).toBe(false);
+      expect(strip(true, true).kebabAction).toBeNull();
+
+      const plain = makeToolbar();
+      plain.vizModern = true;
+      setShowingActions(plain, [new AssemblyActionGroup([
+         makeAction("a"), makeAction("more actions")])]);
+      expect(plain.floatStrip).toBe(false);
+      expect(plain.alignedEnd).toBe(false);
+      expect(plain.kebabAction).toBeNull();
+   });
+});
+
 // Important 2: for an anchored strip, the host .mini-toolbar is visibility: visible at rest (see
 // mini-toolbar.component.scss), so the pre-existing "is the host hidden" guard never trips for
 // it. Without a second, anchored-specific check, any Esc keyup anywhere in the app — closing an
