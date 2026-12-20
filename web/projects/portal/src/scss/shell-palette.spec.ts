@@ -1261,7 +1261,16 @@ describe("band surface (Bug #84645)", () => {
          .toBe("var(--inet-band-focus-ring-color)");
       expect(valueOf(ruleDeclaring(`${DARK} ${save}`, "background-color").body, "background-color")).toBe("var(--inet-button-primary-bg-color)");
       expect(valueOf(ruleDeclaring(`${DARK} ${save}:focus-visible`, "outline-offset").body, "outline-offset")).toBe("2px");
-      beats(`${LIGHT} ${save}:hover i`, `${BAND} .composer-btn:hover:not(:disabled):not(.disabled)${COMBO} i`);
+      // C24.a: the 1px edge beats .toolbar-btn's border-width: 0 !important; every Save state keeps the 1px
+      // border (transparent when there is no edge) so the button never changes size
+      expect(valueOf(ruleDeclaring(`${LIGHT} ${save}`, "border").body, "border")).toBe("1px solid var(--inet-primary-color)");
+      expect(valueOf(ruleDeclaring(`${LIGHT} ${save}`, "border-width").body, "border-width")).toBe("1px !important");
+      expect(valueOf(ruleDeclaring(`${DARK} ${save}`, "border-width").body, "border-width")).toBe("1px !important");
+      expect(valueOf(ruleDeclaring(`${CBC} .composer-btn.save-button:disabled`, "border-width").body, "border-width"))
+         .toBe("1px !important");
+      // C7.d: the visually hidden name of an icon-only button loses the 84px cap of _layout.scss
+      expect(valueOf(ruleOf(`${CBC} .composer-btn.btn > span`).body, "max-width")).toBe("none");
+      beats(`${LIGHT} ${save}:hover i`,`${BAND} .composer-btn:hover:not(:disabled):not(.disabled)${COMBO} i`);
       beats(`${LIGHT} ${save}:focus-visible span`,
          `${BAND} .composer-btn:focus-visible:not(:disabled):not(.disabled)${COMBO} span`);
    }, 60000);

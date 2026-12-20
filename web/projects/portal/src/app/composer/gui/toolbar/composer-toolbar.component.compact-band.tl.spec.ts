@@ -348,6 +348,10 @@ describe("compact band: one Layout menu [C17-C23]", () => {
       const { root } = await render(viewsheet(), { deployed: true });
 
       expect(root.querySelectorAll(".layout-menu [role=menuitem]").length).toBe(2);
+      // Classic keeps Snapping and Zoom when deployed and hides only Arrange, so the toggle stays
+      expect(root.querySelector("#editorLayoutMenuButton")).not.toBeNull();
+      expect(root.querySelectorAll(".layout-menu [role=menuitemcheckbox]").length).toBe(2);
+      expect(root.querySelectorAll(".layout-menu .layout-zoom-preset").length).toBeGreaterThan(0);
    });
 
    it("C23: Snap and Zoom rows are enabled in layout mode, Edit Content and Guides stay buttons", async () => {

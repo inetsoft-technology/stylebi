@@ -2477,9 +2477,16 @@ $cbc-dark: "#{$cbc}:where(:root.shell-dark *)";
       white-space: nowrap;
     }
 
-    // the chevron after a label
+    // the visually hidden name of an icon-only button keeps no 84px cap or 10.4px size from _layout.scss
+    // (it stays clipped by .visually-hidden)
+    > span {
+      max-width: none;
+      font-size: 13px;
+    }
+
+    // the chevron after a label sits right after it (the glyph has its own side bearing)
     .tb-label + i.downward-icon {
-      margin-left: 4px;
+      margin-left: 0;
     }
   }
 
@@ -2516,8 +2523,11 @@ $cbc-dark: "#{$cbc}:where(:root.shell-dark *)";
 // Save: the accent. (The shipped @extend of .disabled adds :not(.condition-field-combo-toggle.disabled) to
 // every selector with :not(.disabled), these included.) The button and the folded "Save" menu toggle both carry .save-button; Save As does not.
 // The glyph takes the label colour in every state (the issue's icon colour rule is for the other icons).
+// .toolbar-btn sets border-width: 0 !important, so the 1px edge needs !important too. Every Save state
+// keeps the 1px border (transparent where there is no edge), so the button never changes size.
 #{$cbc-light} .composer-btn.save-button:not(:disabled):not(.disabled) {
   border: 1px solid var(--inet-primary-color);
+  border-width: 1px !important;
   background-color: color-mix(in srgb, var(--inet-primary-color) 35%, var(--inet-shell-surface-default));
   font-weight: 500;
 
@@ -2544,6 +2554,7 @@ $cbc-dark: "#{$cbc}:where(:root.shell-dark *)";
 
 #{$cbc-dark} .composer-btn.save-button:not(:disabled):not(.disabled) {
   border: 1px solid transparent;
+  border-width: 1px !important;
   background-color: var(--inet-button-primary-bg-color);
   font-weight: 500;
 
@@ -2573,7 +2584,8 @@ $cbc-dark: "#{$cbc}:where(:root.shell-dark *)";
 // a disabled Save: no fill, no edge; dimmed by the band's 0.7
 #{$cbc} .composer-btn.save-button:disabled,
 #{$cbc} .composer-btn.save-button.disabled {
-  border-color: transparent;
+  border: 1px solid transparent;
+  border-width: 1px !important;
   background-color: transparent;
 }
 
