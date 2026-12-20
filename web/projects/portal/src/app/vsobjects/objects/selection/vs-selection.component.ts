@@ -1651,8 +1651,10 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
    }
 
    updateSelectionValues(): void {
+      const activeId = this.keyActiveIdentifier();
       this.selectionValues = this.controller.visibleValues;
       this.updateTable();
+      this.resyncKeyActiveIndex(activeId);
 
       if(this.controller.model.selectionList) {
          this.measureMin = this.controller.model.selectionList.measureMin;
@@ -2569,6 +2571,31 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
 
       if(key != null) {
          this.ddNavigate(key);
+      }
+   }
+
+   /** Identifier of the cell the arrow keys are on, or null when the keys are on the field or nowhere. */
+   private keyActiveIdentifier(): string {
+      const cell = this.lastCellSelectedIndex >= 0 ?
+         (this.selectionValues || [])[this.lastCellSelectedIndex] : null;
+      const id = cell ? this.getIdentifier(cell) : null;
+      return id != null && this.selectedCells?.has(id) ? id : null;
+   }
+
+   /**
+    * The values were refreshed or re-sorted (a selected value moves to the top): the active cell is
+    * followed by identifier, so the index, aria-activedescendant and the next arrow key agree with
+    * the ring.
+    */
+   private resyncKeyActiveIndex(id: string): void {
+      if(id == null) {
+         return;
+      }
+
+      const index = (this.selectionValues || []).findIndex(v => this.getIdentifier(v) === id);
+
+      if(index >= 0) {
+         this.lastCellSelectedIndex = index;
       }
    }
 

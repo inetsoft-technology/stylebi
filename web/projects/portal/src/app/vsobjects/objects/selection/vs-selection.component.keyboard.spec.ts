@@ -579,6 +579,28 @@ describe("VSSelection modern dropdown keys (#84653)", () => {
       expect(r.comp.ddActiveDescendant).toBeNull();
    });
 
+   it("follows the active cell when a selection re-sorts it to the top", async () => {
+      const r = await dd();
+      r.key("ArrowDown");
+      r.key("ArrowDown");
+      expect(r.comp.ddActiveDescendant).toBe(r.comp.ddOptionId(1));
+
+      // Space selects v1 and the refreshed list draws it first: v1, v0, v2, v3, v4
+      const [v0, v1, ...rest] = r.comp.selectionValues;
+      r.controller.visibleValues = [v1, v0, ...rest];
+      r.comp.updateSelectionValues();
+
+      expect(r.active()).toBe(0);
+      expect(r.comp.lastCellSelectedIndex).toBe(0);
+      expect(r.comp.ddActiveDescendant).toBe(r.comp.ddOptionId(0));
+
+      // the next Down goes to the neighbour of the cell's new position, v0
+      r.key("ArrowDown");
+      expect(r.active()).toBe(1);
+      expect(r.comp.selectionValues[1].value).toBe("v0");
+      expect(r.comp.ddActiveDescendant).toBe(r.comp.ddOptionId(1));
+   });
+
    it("has no active descendant until an arrow key moves into the panel", async () => {
       const r = await dd();
 
