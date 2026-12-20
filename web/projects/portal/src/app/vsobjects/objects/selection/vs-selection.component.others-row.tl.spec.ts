@@ -48,7 +48,7 @@ import {
    makeSelectionValue
 } from "./vs-selection.component.test-helpers";
 
-beforeAll(() => {
+beforeEach(() => {
    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
       font: "",
       measureText: () => ({ width: 0 }),
@@ -58,7 +58,7 @@ beforeAll(() => {
 afterEach(() => vi.restoreAllMocks());
 
 
-beforeAll(() => {
+beforeEach(() => {
    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
       font: "",
       measureText: () => ({ width: 0 }),
@@ -186,6 +186,32 @@ describe("VSSelection Others row, rendered", () => {
    it("does not indent the row of a one-level list", async () => {
       const l = await withOthers(await renderList());
       expect(l.row.style.paddingLeft).toBe("");
+   });
+
+   it("opens the More row from a click anywhere on it, once from the icon", async () => {
+      const r = await renderList();
+      const comp: VSSelection = r.fixture.componentInstance;
+      comp.visibleValues = 2;
+      r.fixture.detectChanges();
+      const row = r.container.querySelector(".show-others") as HTMLElement;
+      const expand = vi.spyOn(comp, "expandList").mockImplementation((e: any) => e.stopPropagation());
+
+      await userEvent.click(row.querySelector(".show-others-label"));
+      expect(expand).toHaveBeenCalledTimes(1);
+      await userEvent.click(row.querySelector(".show-others-icon"));
+      expect(expand).toHaveBeenCalledTimes(2);
+   });
+
+   it("opens once on Enter and on Space on the focused Others row", async () => {
+      const r = await renderList();
+      const { row, open } = await withOthers(r);
+
+      row.focus();
+      await userEvent.keyboard("{Enter}");
+      expect(open).toHaveBeenCalledTimes(1);
+      row.focus();
+      await userEvent.keyboard(" ");
+      expect(open).toHaveBeenCalledTimes(2);
    });
 
    it("leaves a Classic tree row unpadded", async () => {
