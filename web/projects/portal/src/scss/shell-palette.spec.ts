@@ -1664,6 +1664,10 @@ describe("Portal header band (Bug #84664)", () => {
       expect(valueOf(tabs.body, "flex-wrap")).toBe("nowrap");
       expect(valueOf(tabs.body, "min-width")).toBe("0");
       expect(valueOf(tabs.body, "padding-right")).toBe("0");
+      // the host may shrink, so a live resize reaches the fold logic; the gear's list does not shrink
+      const host = one(`${GATE} .dashboard-tab-container > .portal-sub-navbar > responsive-tabs`);
+      expect(valueOf(host.body, "min-width")).toBe("0");
+      expect(valueOf(one(`${GATE} .dashboard-tab-container > .portal-sub-navbar > ul`).body, "flex")).toBe("0 0 auto");
    }, 60000);
 
    it("[B18b, B31, n3, n4] the History button: 28x28, 20px glyph over the !important 24px, wrapper padding over px-2", () => {

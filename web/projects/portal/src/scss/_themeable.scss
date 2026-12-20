@@ -2342,6 +2342,16 @@ $hb-strip: ":is(.report-tab-body, .dashboard-tab-container) > .portal-sub-navbar
   padding-right: 0;
 }
 
+// The host of the tab row may shrink below its nowrap content (a flex item's min-width is auto), so
+// narrowing the window live shrinks it and the fold logic sees the tabs overflow; the gear never shrinks.
+#{$hb-gate} .dashboard-tab-container > .portal-sub-navbar > responsive-tabs {
+  min-width: 0;
+}
+
+#{$hb-gate} .dashboard-tab-container > .portal-sub-navbar > ul {
+  flex: 0 0 auto;
+}
+
 // the selected tab: a 24x2px marker centred under the label, drawn over the hairline, at the bottom
 // edge or at the top edge for a Pinboard strip at the bottom. A literal #B4610F (4.51:1 on white,
 // 3.42:1 on the dark strip): the dark band ring token is not used.
