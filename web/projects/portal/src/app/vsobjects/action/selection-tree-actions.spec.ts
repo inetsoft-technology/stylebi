@@ -287,4 +287,56 @@ describe("SelectionTreeActions", () => {
       const same = [{ actions: [] }] as any;
       expect((<any> classic).arrangeKebab(same)).toBe(same);
    });
+
+   // #84703: an enlarged modern strip is three fixed buttons (search, sort, unselect) and the kebab;
+   // the kebab keeps the rest, once.
+   describe("enlarged strip (#84703)", () => {
+      const strip = (overrides: any = {}, mobile = false) => {
+         const model = Object.assign(createModel(), { vizModern: true, maxMode: true, sortType: 8 },
+                                     overrides);
+         model.objectFormat.height = 400;
+         const actions = new SelectionTreeActions(model, ViewerContextProviderFactory(false), false, null, null,
+            null, new MiniToolbarService({ runOutsideAngular: (fn: () => any) => fn() } as any));
+         (<any> actions).mobileDevice = mobile;
+         return actions;
+      };
+
+      const shown = (actions: SelectionTreeActions) => actions.showingActions
+         .map(g => g.actions.filter(a => a.visible()).map(a => a.id()))
+         .reduce((a, g) => a.concat(g), [] as string[]);
+
+      it("shows search, sort and unselect, then the kebab", () => {
+         expect(shown(strip())).toEqual(["selection-tree search", "selection-tree sort", "selection-tree unselect",
+                                         "more actions"]);
+      });
+
+      it("follows the sort state", () => {
+         expect(shown(strip({ sortType: 1 }))).toContain("selection-tree sort-asc");
+         expect(shown(strip({ sortType: 2 }))).toContain("selection-tree sort-desc");
+         expect(shown(strip({ sortType: 2 }))).not.toContain("selection-tree sort");
+      });
+
+      it("leaves the three out of the kebab, which keeps the rest in its groups", () => {
+         const actions = strip();
+         shown(actions);
+         const kebab = actions.getMoreActions()
+            .map(g => g.actions.filter(a => a.visible()).map(a => a.id()))
+            .filter(g => g.length > 0);
+         const flat = kebab.reduce((a, g) => a.concat(g), [] as string[]);
+
+         expect(flat).not.toContain("selection-tree search");
+         expect(flat).not.toContain("selection-tree sort");
+         expect(flat).not.toContain("selection-tree unselect");
+         expect(kebab[0]).toContain("selection-tree close-max-mode");
+         expect(kebab[kebab.length - 1]).toEqual(["vs-assembly hide-mini-toolbar"]);
+         expect(flat).toContain("selection-tree reverse");
+      });
+
+      it("keeps the kebab alone when not enlarged, on touch, and in Classic", () => {
+         expect(shown(strip({ maxMode: false }))).toEqual(["more actions"]);
+         expect(shown(strip({}, true))).toEqual(["more actions"]);
+         expect((<any> strip({ vizModern: false })).enlargedStrip()).toBeNull();
+         expect((<any> strip()).enlargedStrip()).not.toBeNull();
+      });
+   });
 });

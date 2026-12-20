@@ -79,6 +79,9 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
    // Set by the host when the assembly has no usable lane, so the kebab sits inside its top-right
    // corner. Positioned like an anchored strip, but not in a lane.
    @Input() cornerKebab: boolean = false;
+   // Set by the host for an enlarged selection list or tree: a floating strip drawn like the
+   // anchored one, with no box of its own over the card.
+   @Input() enlargedStrip: boolean = false;
    // Set by the composer canvas so a modern floating strip lies at the card's right end
    @Input() alignEnd: boolean = false;
    // State icons (Date Comparison, drill filter) drawn left of an anchored strip, always visible.
@@ -318,7 +321,7 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
     * — all of which read indices against getActions(), not this getter — need no changes.
     */
    get actionButtonGroups(): AssemblyActionGroup[] {
-      return this.kebabResident ? this.kebabSplit.groups : this.displayActions;
+      return this.kebabApart ? this.kebabSplit.groups : this.displayActions;
    }
 
    /**
@@ -331,7 +334,7 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
     * the 32px control floor, where AbstractVSActions.showingActions suppresses all chrome).
     */
    get kebabAction(): AssemblyAction {
-      return this.kebabResident ? this.kebabSplit.kebab : null;
+      return this.kebabApart ? this.kebabSplit.kebab : null;
    }
 
    /**
@@ -501,8 +504,23 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
       return this.actions?.getModel?.()?.vizModern ?? this.vizModern;
    }
 
+   /** An enlarged strip is modern only; a classic one keeps its buttons. */
+   get floatStrip(): boolean {
+      return this.enlargedStrip && this.toolbarModern && !this.mobileDevice;
+   }
+
    get alignedEnd(): boolean {
-      return this.alignEnd && this.toolbarModern && !this.anchorInTitleLane && !this.cornerKebab;
+      return (this.alignEnd || this.floatStrip) && this.toolbarModern && !this.anchorInTitleLane &&
+         !this.cornerKebab;
+   }
+
+   /**
+    * Whether the kebab is drawn apart from the action buttons, as the resident kebab is: the
+    * anchored strip's, and an enlarged strip's, so the kebab keeps one size and place from the
+    * card to its enlarged view.
+    */
+   private get kebabApart(): boolean {
+      return this.kebabResident || this.floatStrip;
    }
 
    get miniToolbarHeight(): number {
@@ -646,7 +664,9 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
       // and any Esc keyup would dismiss a strip the user never saw. Revealed means the pill is
       // opaque; on a device that cannot hover the resting kebab is the affordance, so never dismiss.
       // Focus inside means the Esc closed the kebab's own menu.
-      if(this.kebabResident) {
+      // The enlarged selection strip (#84703) is revealed the same way, and a mouse-opened menu
+      // leaves no escape marker, so it takes the same checks.
+      if(this.kebabResident || this.floatStrip) {
          const container = toolbar.querySelector(".mini-toolbar-container");
 
          if(window.matchMedia?.("(hover: none)")?.matches || !container ||

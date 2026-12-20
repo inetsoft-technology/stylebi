@@ -290,3 +290,40 @@ describe("D5: state chip and popover glyphs on a dark-marked dashboard (PR19a)",
       }
    });
 });
+
+// #84703: an enlarged selection list's or tree's strip is drawn like the anchored one, with no
+// surface of its own over the card, in light and dark
+describe("#84703: the enlarged selection strip has no box of its own", () => {
+   let rules: Rule[];
+
+   beforeAll(() => {
+      rules = rulesOf(compileScss(join(__dirname, "mini-toolbar.component.scss")));
+   }, 120000);
+
+   const bodyOf = (selector: RegExp) => rules.filter(r => selector.test(r.selector)).map(r => r.body);
+
+   it("takes the tone rules, which draw no fill, border or radius", () => {
+      const containers = bodyOf(/^:host\(\[data-tone\]\) \.mini-toolbar:is\(\.mini-toolbar--anchored, \.mini-toolbar--float-strip\) \.mini-toolbar-container$/);
+
+      expect(containers).toContain("background-color: transparent; border: none; border-radius: 0; overflow: visible;");
+      expect(bodyOf(/^:host\(\[data-tone=light\]\) :is\(\.mini-toolbar--anchored, \.mini-toolbar--float-strip\)/).length)
+         .toBe(1);
+      expect(bodyOf(/^:host\(\[data-tone=dark\]\) :is\(\.mini-toolbar--anchored, \.mini-toolbar--float-strip\)/).length)
+         .toBe(1);
+   });
+
+   it("gives its kebab the anchored kebab's 22px box, for a fine pointer under modern", () => {
+      const kebab = rules.filter(r => r.selector === ":host-context(.viz-modern) .mini-toolbar--float-strip .mini-toolbar-container .mini-toolbar-kebab");
+
+      expect(kebab.length).toBe(1);
+      expect(kebab[0].body).toMatch(/width: 22px;.*height: 22px;.*margin: 0 5px 0 0;/);
+   });
+
+   it("is left out of the floating strip's dark surface, which would put the box back", () => {
+      const surface = rules.filter(r => r.body.includes("background-color: var(--inet-viz-surface-dark)") &&
+         r.selector.includes(".mini-toolbar--corner"));
+
+      expect(surface.length).toBe(1);
+      expect(surface[0].selector).toContain(":not(.mini-toolbar--anchored):not(.mini-toolbar--float-strip)");
+   });
+});

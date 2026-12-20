@@ -357,6 +357,29 @@ export class MiniToolbarService implements OnDestroy {
       return count * actionWidth - overlap + groupCount - 1;
    }
 
+   /**
+    * The width of an enlarged selection list's or tree's floating strip: its buttons, each as wide
+    * as a modern strip button (the icon, its padding and the button's own, with no border), then the
+    * kebab's 22px box and its 5px right inset. The strip right-aligns itself to the card (see
+    * MiniToolbar.alignedEnd), so this is only used to keep other things clear of it.
+    */
+   public getEnlargedStripWidth(actions: AssemblyActionGroup[]): number {
+      const button = 18 + 2 * 2 + 2 * 0.5 * (this.getRootFontSize() || 16);
+      let buttons = 0;
+      let kebab = false;
+
+      actions.filter(g => g.visible).forEach(g => g.actions.filter(a => a.visible()).forEach(a => {
+         if(a.id() === "more actions") {
+            kebab = true;
+         }
+         else {
+            buttons++;
+         }
+      }));
+
+      return buttons * button + (kebab ? 22 + 5 : 0);
+   }
+
    public getActionCount(actions: AssemblyActionGroup[]): number {
       let count: number = 0;
       actions.filter(g => g.visible)

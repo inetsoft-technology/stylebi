@@ -43,6 +43,7 @@ export function makeMiniToolbarService(overrides: Partial<MiniToolbarService> = 
       getActionsWidth: vi.fn().mockReturnValue(200),
       getToolbarLeft: vi.fn().mockReturnValue(0),
       getToolbarWidth: vi.fn().mockReturnValue(100),
+      getEnlargedStripWidth: vi.fn().mockReturnValue(0),
       handleMouseEnter: vi.fn(),
       ...overrides,
    };

@@ -345,6 +345,58 @@ describe("SelectionListActions", () => {
       });
    });
 
+   // #84703: an enlarged modern strip is three fixed buttons (search, sort, unselect) and the kebab;
+   // the kebab keeps the rest, once.
+   describe("enlarged strip (#84703)", () => {
+      const strip = (overrides: any = {}, mobile = false) => {
+         const model = Object.assign(createModel(), { vizModern: true, maxMode: true, sortType: 8 },
+                                     overrides);
+         model.objectFormat.height = 400;
+         const actions = new SelectionListActions(model, ViewerContextProviderFactory(false), false, null, null,
+            null, new MiniToolbarService({ runOutsideAngular: (fn: () => any) => fn() } as any));
+         (<any> actions).mobileDevice = mobile;
+         return actions;
+      };
+
+      const shown = (actions: SelectionListActions) => actions.showingActions
+         .map(g => g.actions.filter(a => a.visible()).map(a => a.id()))
+         .reduce((a, g) => a.concat(g), [] as string[]);
+
+      it("shows search, sort and unselect, then the kebab", () => {
+         expect(shown(strip())).toEqual(["selection-list search", "selection-list sort", "selection-list unselect",
+                                         "more actions"]);
+      });
+
+      it("follows the sort state", () => {
+         expect(shown(strip({ sortType: 1 }))).toContain("selection-list sort-asc");
+         expect(shown(strip({ sortType: 2 }))).toContain("selection-list sort-desc");
+         expect(shown(strip({ sortType: 2 }))).not.toContain("selection-list sort");
+      });
+
+      it("leaves the three out of the kebab, which keeps the rest in its groups", () => {
+         const actions = strip();
+         shown(actions);
+         const kebab = actions.getMoreActions()
+            .map(g => g.actions.filter(a => a.visible()).map(a => a.id()))
+            .filter(g => g.length > 0);
+         const flat = kebab.reduce((a, g) => a.concat(g), [] as string[]);
+
+         expect(flat).not.toContain("selection-list search");
+         expect(flat).not.toContain("selection-list sort");
+         expect(flat).not.toContain("selection-list unselect");
+         expect(kebab[0]).toContain("selection-list close-max-mode");
+         expect(kebab[kebab.length - 1]).toEqual(["vs-assembly hide-mini-toolbar"]);
+         expect(flat).toContain("selection-list reverse");
+      });
+
+      it("keeps the kebab alone when not enlarged, on touch, and in Classic", () => {
+         expect(shown(strip({ maxMode: false }))).toEqual(["more actions"]);
+         expect(shown(strip({}, true))).toEqual(["more actions"]);
+         expect((<any> strip({ vizModern: false })).enlargedStrip()).toBeNull();
+         expect((<any> strip()).enlargedStrip()).not.toBeNull();
+      });
+   });
+
    // Max mode was toolbar-only on both selection types, so right-click reached the one action whose
    // purpose is rescuing an assembly too small to read. Ungated: it adds reachability and removes
    // nothing, and the gap predates the anchoring work.
