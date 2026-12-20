@@ -358,7 +358,6 @@
               [attr.tabindex]="kbExtraTabIndex('more')"
               [attr.role]="kbExtraRole"
               [attr.aria-roledescription]="kbRoving ? '_#(button)' : null"
-              [attr.aria-selected]="kbRoving && kbExtraRole === 'option' ? false : null"
               [attr.aria-level]="kbRoving && kbExtraRole === 'treeitem' ? 1 : null"
               [style.width.px]="model.objectFormat.width">
               <i class="plus-box-outline-icon icon-size1 show-others-icon" aria-hidden="true"
@@ -380,7 +379,6 @@
               [attr.tabindex]="kbExtraTabIndex('others')"
               [attr.role]="kbExtraRole"
               [attr.aria-roledescription]="kbRoving ? '_#(button)' : null"
-              [attr.aria-selected]="kbRoving && kbExtraRole === 'option' ? false : null"
               [attr.aria-level]="kbRoving && kbExtraRole === 'treeitem' ? 1 : null">
               <i class="plus-box-outline-icon icon-size1 show-others-icon"
                 [class.mobile-max-mode-icon]="mobile && model.maxMode"

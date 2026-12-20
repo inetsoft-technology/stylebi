@@ -48,7 +48,7 @@ import {
    makeSelectionValue
 } from "./vs-selection.component.test-helpers";
 
-beforeAll(() => {
+beforeEach(() => {
    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
       font: "",
       measureText: () => ({ width: 0 }),
@@ -186,7 +186,7 @@ describe("VSSelection ARIA cleanup, rendered", () => {
          expect(row.closest(".selection-list-body").getAttribute("role")).toBe("listbox");
          expect(row.getAttribute("role")).toBe("option");
          expect(row.getAttribute("aria-roledescription")).toBe("_#(button)");
-         expect(row.getAttribute("aria-selected")).toBe("false");
+         expect(row.hasAttribute("aria-selected")).toBe(false);
       });
       // they stay reached by Down as stops
       expect(rows.map(x => x.getAttribute("tabindex"))).toEqual(["-1", "-1"]);
