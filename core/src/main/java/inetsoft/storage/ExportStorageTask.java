@@ -29,21 +29,29 @@ import java.io.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 /**
- * {@code ExportStorageTask} is a cluster singleton task that exports all the data in a key-value or
- * blob store.
+ * {@code ExportStorageTask} is a cluster singleton task that exports a bounded batch of the pairs
+ * of a key-value or blob store, together with the blob data of each pair. A store is exported as
+ * a sequence of these tasks (the keys come from {@link ExportKeysTask}) instead of one task, so
+ * the writes to the store, which are queued on the same singleton thread, wait for one batch at
+ * most. The current value of each key and the blob data it references are read within the same
+ * task, so no write to the store can remove the data of a pair between reading the pair and its
+ * blob.
  */
 public class ExportStorageTask implements SingletonCallableTask<String> {
    /**
     * Creates a new instance of {@code ExportStorageTask}.
     *
-    * @param id the unique identifier of the store.
+    * @param id   the unique identifier of the store.
+    * @param keys the keys of the pairs to export.
     */
-   public ExportStorageTask(String id) {
+   public ExportStorageTask(String id, String[] keys) {
       this.id = id;
+      this.keys = keys;
    }
 
    @Override
@@ -51,8 +59,17 @@ public class ExportStorageTask implements SingletonCallableTask<String> {
       File tempFile = FileSystemService.getInstance()
          .getCacheTempFile("storage-transfer", ".zip");
 
-      try(ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(tempFile.toPath()))) {
-         exportStore(zip);
+      try {
+         try(ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(tempFile.toPath()))) {
+            // the final backup archive is compressed outside of the singleton thread, compressing
+            // here only lengthens the time the writes to the store have to wait
+            zip.setLevel(Deflater.NO_COMPRESSION);
+            exportStore(zip);
+         }
+      }
+      catch(Exception | Error e) {
+         Files.deleteIfExists(tempFile.toPath());
+         throw e;
       }
 
       return KeyValueTask.getServiceBean(Cluster.class).addTransferFile(tempFile);
@@ -66,18 +83,26 @@ public class ExportStorageTask implements SingletonCallableTask<String> {
       generator.writeArrayFieldStart("pairs");
 
       Set<String> created = new HashSet<>();
-      KeyValueTask.getServiceBean(KeyValueEngine.class).stream(id)
-         .forEach(pair -> {
-            try {
-               // Do not back up the plugins, initialization will install/upgrade plugins
-               if(!id.equals("plugins")) {
-                  exportPair(pair, generator, zip, created);
-               }
+      KeyValueEngine engine = KeyValueTask.getServiceBean(KeyValueEngine.class);
+
+      for(String key : keys) {
+         try {
+            // Do not back up the plugins, initialization will install/upgrade plugins
+            if(id.equals("plugins")) {
+               continue;
             }
-            catch(RuntimeException e) {
-               LoggerFactory.getLogger(ExportStorageTask.class).error(e.getMessage(), e);
+
+            Object value = engine.get(id, key);
+
+            // the key was removed after the keys of the store were listed
+            if(value != null) {
+               exportPair(new KeyValuePair<>(key, value), generator, zip, created);
             }
-         });
+         }
+         catch(RuntimeException e) {
+            LoggerFactory.getLogger(ExportStorageTask.class).error(e.getMessage(), e);
+         }
+      }
 
       generator.writeEndArray();
       generator.writeBooleanField("blob", !created.isEmpty());
@@ -169,4 +194,5 @@ public class ExportStorageTask implements SingletonCallableTask<String> {
    }
 
    private final String id;
+   private final String[] keys;
 }
