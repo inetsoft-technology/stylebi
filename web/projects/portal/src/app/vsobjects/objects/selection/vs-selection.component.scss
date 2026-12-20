@@ -547,6 +547,13 @@
     max-width: 100% !important;
   }
 
+  // The kebab's room is held by the summary, not by the title: the title label drops the lane
+  // kebab's right margin and its flexible basis (both would collapse or pad the title here).
+  ::ng-deep .selection-list-title-label {
+    flex: 0 1 auto !important;
+    margin-right: 0 !important;
+  }
+
   .open-summary {
     order: 2;
     display: flex;
@@ -557,9 +564,11 @@
     min-width: 0;
     overflow: hidden;
     container-type: inline-size;
-    // the right 26px stay clear for the card's hover kebab; the top 1px matches the title label's
-    // modern top padding so both texts share one centre
-    padding: 1px 26px 0 4px;
+    // the right side stays clear for the kebab: the lane kebab's reserve where the object container
+    // sets one (a resident lane kebab, or the enlarged list's strip and Back pill), else the hover
+    // kebab's 26px; the top 1px matches the title label's modern top padding so both texts share
+    // one centre
+    padding: 1px var(--viz-lane-kebab-reserve, 26px) 0 4px;
     color: var(--inet-text-muted-color);
     white-space: nowrap;
   }

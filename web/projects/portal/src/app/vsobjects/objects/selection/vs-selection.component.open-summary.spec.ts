@@ -142,6 +142,12 @@ describe("VSSelection open list summary (#84705)", () => {
          expect(block).toMatch(/\.open-summary \{[^}]*flex: 1 1 0;[^}]*container-type: inline-size;/);
       });
 
+      it("holds the kebab's room in the summary and not in the title (enlarged strip and pill)", () => {
+         expect(block).toContain("padding: 1px var(--viz-lane-kebab-reserve, 26px) 0 4px;");
+         expect(block).toMatch(
+            /::ng-deep \.selection-list-title-label \{\s*flex: 0 1 auto !important;\s*margin-right: 0 !important;/);
+      });
+
       it("drops the text, then the count, as the room runs out", () => {
          expect(css).toMatch(/@container \(max-width: 60px\) \{\s*\.open-summary-text \{\s*display: none;/);
          expect(css).toMatch(/@container \(max-width: 16px\) \{\s*\.open-summary-count \{\s*display: none;/);
