@@ -40,7 +40,7 @@ describe("selection list header chrome", () => {
 
    it("draws the field, magnifier and focus border only under viz-modern", () => {
       const modern = scss.slice(classicPart.length);
-      expect(modern).toMatch(/padding:\s*3px 8px/);
+      expect(modern).toMatch(/padding:\s*0 8px/);
       expect(modern).toMatch(/border-radius:\s*var\(--inet-radius-lg\)/);
       expect(modern).toMatch(/&:focus-visible\s*\{[^}]*border-color:\s*var\(--inet-primary-color\)/);
       expect(modern).toMatch(/\.selection-list-search-icon\s*\{\s*display:\s*block/);
@@ -58,7 +58,7 @@ describe("selection list header chrome", () => {
 
    it("keeps the inset inside the titleFormat.height row", () => {
       expect(html).toMatch(/selection-list-search-container"\s*\n\s*\[style\.height\.px\]="model\.titleFormat\.height"/);
-      expect(scss).toMatch(/box-sizing:\s*border-box;\s*\n\s*padding:\s*3px 8px/);
+      expect(scss).toMatch(/align-items:\s*center;\s*\n\s*padding:\s*0 8px/);
    });
 
    it("renders a magnifier icon element and wires Escape", () => {
