@@ -77,7 +77,7 @@ describe("ComposerMainComponent - model renamed or deleted in the manager", () =
       expect(asset.label).toBe("New");
       expect(asset.key).toContain("|View|New|");
       expect(describeDatasourceEditor(asset.request).label).toBe("New");
-      expect(asset.host.nameChanged).toHaveBeenCalledWith("Old", "New");
+      expect(asset.host.nameChanged).toHaveBeenCalledWith("Old", "New", "logicalModel");
 
       // a second open of the renamed model finds the same tab
       expect(self.findDatasourceEditorTab(

@@ -1331,14 +1331,15 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
             const other = this.findDatasourceEditorTab(key);
 
             if(other && other.asset !== asset) {
-               // the new name is already held by another tab
-               continue;
+               // the server accepted the new name, so a tab that still holds it shows a model
+               // that no longer exists: it is stale and closes
+               this.closeLibTab(<LibraryAsset> other.asset);
             }
 
             asset.request = request;
             asset.key = key;
             // the id stays: it is the tab's identity in the tab list, and the editor keeps its state
-            asset.host?.nameChanged?.(change.name, change.newName);
+            asset.host?.nameChanged?.(change.name, change.newName, change.kind);
          }
       }
 

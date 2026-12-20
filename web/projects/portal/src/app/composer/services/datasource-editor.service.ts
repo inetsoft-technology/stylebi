@@ -213,9 +213,11 @@ export class DatasourceEditorService {
          return http.get<boolean>("../api/data/vpm/checkDuplicate", { params });
       };
       const commit = (result: NameDescResult) => {
-         if(result.name !== entry.name || result.description !== entry.description) {
+         const name = result.name.trim();
+
+         if(name !== entry.name || result.description !== entry.description) {
             http.put("../api/data/vpm/rename", new RenameModelEvent(entry.database, null,
-               entry.name, result.name, result.description)).subscribe(() => done(result.name));
+               entry.name, name, result.description)).subscribe(() => done(name));
          }
       };
       const dialog = ComponentTool.showDialog(modal, InputNameDescDialog, commit,

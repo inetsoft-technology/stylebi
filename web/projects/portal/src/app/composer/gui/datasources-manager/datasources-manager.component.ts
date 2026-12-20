@@ -302,6 +302,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
          this.selected.clear();
          this.headerCheckboxUsed = false;
          this.focusKey = null;
+         this.renamedKeys.clear();
       }
 
       this.path = path;
@@ -632,6 +633,10 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
                this.focusKey = newKey;
                setTimeout(() => this.rowElement(newKey)?.focus());
             }
+         }
+         else if(childOfRow(oldKey) && this.childStates.get(row.key)?.state === "loaded") {
+            // the reloaded list does not show the new name: nothing to follow
+            this.renamedKeys.delete(oldKey);
          }
       }
       let lost = false;

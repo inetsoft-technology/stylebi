@@ -468,3 +468,30 @@ describe("DatabaseVPMComponent — ngOnDestroy()", () => {
       expect(comp.originalName).toBe(nameBefore);
    });
 });
+
+// ---------------------------------------------------------------------------
+// Failed save (Bug #84657): the error is shown, and the VPM stays modified
+// ---------------------------------------------------------------------------
+
+describe("DatabaseVPMComponent — failed save", () => {
+   it("should show an error dialog once and keep the model modified when the save returns 500", async () => {
+      const { comp } = await renderComp({ route: makeEditRoute() });
+      await waitFor(() => expect(comp.editing).toBe(true));
+      // the first load has finished: it would reset the modified flag
+      await waitFor(() => expect((<any> comp).resetModel).toBeTruthy());
+      await new Promise(resolve => setTimeout(resolve, 50));
+      const dialog = vi.spyOn(ComponentTool, "showMessageDialog").mockResolvedValue(<any> "ok");
+      server.use(
+         http.put("*/api/data/vpm/models", () => new MswHttpResponse(null, { status: 500 }))
+      );
+      comp.vpm.name = "changed";
+      expect(comp.isModified).toBe(true);
+
+      comp.saveVPM();
+
+      await waitFor(() => expect(dialog).toHaveBeenCalledTimes(1));
+      expect(dialog).toHaveBeenCalledWith(expect.anything(), "_#(js:Error)",
+         "_#(js:data.logicalmodel.saveModelError)");
+      expect(comp.isModified).toBe(true);
+   });
+});

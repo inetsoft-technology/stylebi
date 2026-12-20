@@ -92,8 +92,8 @@ export class DatasourceEditorTabComponent implements OnInit, DoCheck, OnDestroy 
 
    ngOnInit(): void {
       this.host = new ComposerDatasourceEditorHost(this.asset, this.service);
-      this.host.onNameChange = (oldName, newName) =>
-         this.nameChanges.emitNameChange(new NameChangeModel(oldName, newName));
+      this.host.onNameChange = (oldName, newName, kind) =>
+         this.nameChanges.emitNameChange(new NameChangeModel(oldName, newName, kind));
       this.asset.host = this.host;
       this.subscription.add(this.service.editorSaved.subscribe(saved => {
          const kind = this.asset.kind;

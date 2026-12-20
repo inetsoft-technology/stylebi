@@ -178,3 +178,35 @@ describe("model rename and delete of open editors", () => {
          change("physicalView", "View"))).toBe(true);
    });
 });
+
+describe("extended views and models of a renamed or deleted base", () => {
+   // opened the way the model browsers navigate: "Create Extended Model" and the editor's own
+   // links; the manager list never shows an extended entry, so it never opens one itself
+   const open = (commands: any[]) => {
+      const target = parseDatasourceEditorNavigation(commands);
+      return (<any> target).request;
+   };
+   const route = "/portal/tab/data/datasources/database";
+   const enc = (v: string) => Tool.byteEncode(v);
+
+   it("should follow the base of an extended logical model, however the parent was written", () => {
+      for(const parent of ["Base", enc("Base")]) {
+         const request = open([route, enc("Sales/Orders"), "physicalModel", "View", "logicalModel",
+                               "Con", { create: true, desc: "", parent, folder: "" }]);
+         const del = { kind: <any> "logicalModel", database: "Sales/Orders", name: "Base", newName: null };
+         const rename = { ...del, newName: "Renamed" };
+
+         expect(isDatasourceEditorDeleted(request, del)).toBe(true);
+         const next = retargetDatasourceEditorRequest(request, rename);
+         expect(describeDatasourceEditor(next).key).toContain("|Con|Renamed");
+      }
+   });
+
+   it("should follow the base of an extended physical view", () => {
+      const request = open([route, enc("Sales/Orders"), "physicalModel", "Con",
+                            { create: true, desc: "", parent: "BaseView", folder: "" }]);
+
+      expect(isDatasourceEditorDeleted(request,
+         { kind: "physicalView", database: "Sales/Orders", name: "BaseView", newName: null })).toBe(true);
+   });
+});

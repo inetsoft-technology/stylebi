@@ -147,7 +147,7 @@ export class LogicalModelComponent implements OnInit, DoCheck, OnDestroy {
          .subscribe(
             (data: NameChangeModel) => {
                if(!!data)  {
-                  if(this.originalName === data.oldName) {
+                  if(this.originalName === data.oldName && data.kind !== "physicalView") {
                      if(data.newName != null) {
                         this.originalName = data.newName;
                         this.logicalModel.name = data.newName;
