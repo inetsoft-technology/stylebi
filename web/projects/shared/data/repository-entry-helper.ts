@@ -99,7 +99,7 @@ export class RepositoryEntryHelper {
       case RepositoryEntryType.VPM:
          return "_#(js:Virtual Private Models)";
       case RepositoryEntryType.DASHBOARD:
-         return "_#(js:Dashboards)";
+         return "_#(js:Pins)";
       case RepositoryEntryType.SCHEDULE_TASK:
          return "_#(js:Schedule Tasks)";
       default:

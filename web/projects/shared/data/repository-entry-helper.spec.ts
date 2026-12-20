@@ -102,9 +102,9 @@ describe("RepositoryEntryHelper", () => {
             .toBe("_#(js:Virtual Private Models)");
       });
 
-      it("returns Dashboards label", () => {
+      it("returns Pins label", () => {
          expect(RepositoryEntryHelper.getTypeMetaLabel(RepositoryEntryType.DASHBOARD))
-            .toBe("_#(js:Dashboards)");
+            .toBe("_#(js:Pins)");
       });
 
       it("returns Schedule Tasks label", () => {
