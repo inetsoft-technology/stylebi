@@ -41,3 +41,13 @@ export function contentWidth(cardWidth: number, padding: TablePadding | null): n
 export function contentHeight(cardHeight: number, padding: TablePadding | null): number {
    return padding ? Math.max(0, cardHeight - padding.top - padding.bottom) : cardHeight;
 }
+
+/**
+ * How far the title lane and its strip are lifted so their centre falls midway between the card's
+ * top edge and the grid's header line. The lane starts below the card inset, so centred in its own
+ * box the title sat low, close to the line under it. Half the top inset balances the two gaps. Zero
+ * without a card inset or a shown title.
+ */
+export function titleLaneLift(padding: TablePadding | null, titleVisible: boolean): number {
+   return padding && titleVisible && padding.top > 0 ? Math.floor(padding.top / 2) : 0;
+}

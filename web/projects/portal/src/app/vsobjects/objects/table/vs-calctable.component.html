@@ -73,6 +73,7 @@
         [style.height.px]="contentHeight">
       @if (!isBinding && (!viewer || model.titleVisible)) {
         <vs-title class="table-title"
+          [style.transform]="titleLift ? 'translateY(-' + titleLift + 'px)' : null"
           [titleContent]="model.title"
           [titleFormat]="model.titleFormat"
           [selected]="selected"

@@ -80,7 +80,7 @@ import { DataTipService } from "../data-tip/data-tip.service";
 import { SelectableObject } from "../selectable-object";
 import { DetailDndInfo } from "./detail-dnd-info";
 import { SortInfo } from "./sort-info";
-import { contentHeight, contentWidth, TablePadding } from "./table-content-rect";
+import { contentHeight, contentWidth, TablePadding, titleLaneLift } from "./table-content-rect";
 import {
    TableCellResizeDialogComponent,
    TableCellResizeDialogResult
@@ -269,6 +269,11 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
       }
 
       return Tool.formatCatalogString("_#(js:Row limit reached. Not all rows are shown.)", []);
+   }
+
+   /** Modern look: the px the title lane is lifted to centre it between the card edge and the grid. */
+   get titleLift(): number {
+      return this.model?.vizModern ? titleLaneLift(this.getPadding(), this.model.titleVisible) : 0;
    }
 
    /** The height of the strip below the grid that the limit note sits in; 0 when no note shows. */
