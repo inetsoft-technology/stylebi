@@ -19,6 +19,7 @@
 import { TestUtils } from "../../common/test/test-utils";
 import { ComposerContextProviderFactory, ViewerContextProviderFactory } from "../context-provider.service";
 import { VSSelectionTreeModel } from "../model/vs-selection-tree-model";
+import { MiniToolbarService } from "../objects/mini-toolbar/mini-toolbar.service";
 import { SelectionTreeActions } from "./selection-tree-actions";
 
 describe("SelectionTreeActions", () => {
@@ -265,5 +266,25 @@ describe("SelectionTreeActions", () => {
          expect(actions.getModel().vizModern).toBe(false);
          expect(ids(actions.menuActions)).toContain("selection-tree open-max-mode");
       });
+   });
+
+   // #84696: the modern kebab is divided View, Selection, Toolbar, as the list's is.
+   it("divides the modern kebab into View, Selection and Toolbar, and leaves Classic alone", () => {
+      const model = Object.assign(createModel(), { vizModern: true });
+      const actions = new SelectionTreeActions(model, ViewerContextProviderFactory(false), false,
+         null, null, null,
+         new MiniToolbarService({ runOutsideAngular: (fn: () => any) => fn() } as any));
+      const groups = actions.getMoreActions().map(g => g.actions.map(a => a.id()));
+      const view = groups.findIndex(g => g.indexOf("selection-tree open-max-mode") >= 0);
+      const selection = groups.findIndex(g => g.indexOf("selection-tree reverse") >= 0);
+
+      expect(view).toBe(0);
+      expect(selection).toBe(1);
+      expect(groups[view]).not.toContain("selection-tree reverse");
+      expect(groups[groups.length - 1]).toEqual(["vs-assembly hide-mini-toolbar"]);
+
+      const classic = new SelectionTreeActions(createModel(), ViewerContextProviderFactory(false));
+      const same = [{ actions: [] }] as any;
+      expect((<any> classic).arrangeKebab(same)).toBe(same);
    });
 });

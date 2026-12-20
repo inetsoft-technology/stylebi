@@ -45,6 +45,24 @@ export class SelectionListActions extends AbstractVSActions<VSSelectionListModel
       return true;
    }
 
+   /**
+    * Modern kebab: View (enlarge, search, sort), Selection (select all, reverse, unselect, apply)
+    * and Toolbar (hide), divided; the composer's own groups stay between the first two and the
+    * last. Classic has no kebab, and its menus are untouched.
+    */
+   protected arrangeKebab(groups: AssemblyActionGroup[]): AssemblyActionGroup[] {
+      if(!this.model.vizModern) {
+         return groups;
+      }
+
+      return this.regroupKebab(groups, [
+         ["selection-list open-max-mode", "selection-list close-max-mode", "selection-list search",
+          "selection-list sort", "selection-list sort-asc", "selection-list sort-desc"],
+         ["selection-list select-all", "selection-list reverse", "selection-list unselect",
+          "selection-list apply"]
+      ], [["vs-assembly hide-mini-toolbar"]]);
+   }
+
    protected createMenuActions(groups: AssemblyActionGroup[]): AssemblyActionGroup[] {
       groups.push(new AssemblyActionGroup([
          {

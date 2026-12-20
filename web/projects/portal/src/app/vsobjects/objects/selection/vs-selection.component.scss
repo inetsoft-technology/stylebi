@@ -419,7 +419,9 @@
 // child, touch or a floating max-mode strip). The title label keeps clear of it with a right margin,
 // so its text ends before the button. It is a table so the label does not ellipsize; as a block it
 // does, and overflow hidden makes the cut clean. The lane height is untouched.
-:host-context(.viz-modern.viz-lane-kebab) .vs-object:not(.in-container) ::ng-deep .selection-list-title-label {
+// An enlarged list or tree (a floating strip, viz-float-kebab, #84696) clears its kebab the same way.
+:host-context(.viz-modern.viz-lane-kebab) .vs-object:not(.in-container) ::ng-deep .selection-list-title-label,
+:host-context(.viz-modern.viz-float-kebab) .vs-object:not(.in-container) ::ng-deep .selection-list-title-label {
   display: block;
   flex: 1 1 0;
   width: auto;

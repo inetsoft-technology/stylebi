@@ -678,6 +678,72 @@ describe("VSObjectContainer exit-enlarged button", () => {
       }
    });
 
+   it("uses the selection list's and tree's own close action, so Esc and the toolbar button work (#84696)", () => {
+      for(const [objectType, id] of [["VSSelectionList", "selection-list close-max-mode"],
+                                     ["VSSelectionTree", "selection-tree close-max-mode"]])
+      {
+         const { comp } = makeComponent();
+         const object = makeVSObject({
+            absoluteName: "S1", objectType, vizModern: true, ...({ maxMode: true } as any)
+         });
+         const emitted: AssemblyActionEvent<any>[] = [];
+         const onAssemblyActionEvent = new EventEmitter<AssemblyActionEvent<any>>();
+         onAssemblyActionEvent.subscribe(e => emitted.push(e));
+         comp.vsInfo = makeVsInfo([object]) as any;
+         comp.vsObjectActions = [{ onAssemblyActionEvent } as any];
+
+         expect(comp.hasMaxModeAction(object)).toBe(true);
+         expect(comp.getExitableMaxModeObject()).toBe(object);
+         expect(comp.isFloatingMaxModeSelection(object)).toBe(true);
+         expect(comp.exitActiveMaxMode()).toBe(true);
+         expect(emitted.map(e => e.id)).toEqual([id]);
+      }
+   });
+
+   it("draws the floating pill only for an enlarged selection list or tree, ending short of the strip (#84696)", () => {
+      const { comp } = makeComponent();
+      const open = makeVSObject({ objectType: "VSSelectionList", ...({ maxMode: false } as any) });
+      const chart = makeVSObject({ objectType: "VSChart", ...({ maxMode: true } as any) });
+      const list = makeVSObject({ objectType: "VSSelectionList", ...({ maxMode: true } as any) });
+
+      expect(comp.isFloatingMaxModeSelection(open)).toBe(false);
+      expect(comp.isFloatingMaxModeSelection(chart)).toBe(false);
+      expect(comp.isFloatingMaxModeSelection(list)).toBe(true);
+
+      vi.spyOn(comp, "getToolbarLeft").mockReturnValue(700);
+      expect(comp.getFloatingExitLaneWidth(list, 0)).toBe(694);
+      (comp.getToolbarLeft as any).mockReturnValue(3);
+      expect(comp.getFloatingExitLaneWidth(list, 0)).toBe(0);
+   });
+
+   it("puts the pill on the kebab's row: the strip's own top, floored at the origin (#84696)", () => {
+      const { comp } = makeComponent();
+      const list = makeVSObject({ objectType: "VSSelectionList", ...({ maxMode: true } as any) });
+      const top = vi.spyOn(comp, "getToolbarTop");
+
+      top.mockReturnValue(30);
+      expect(comp.getFloatingExitLaneTop(list, 0)).toBe(4);
+      top.mockReturnValue(20);
+      expect(comp.getFloatingExitLaneTop(list, 0)).toBe(20);
+      (<any> list).searchDisplayed = true;
+      expect(comp.getFloatingExitLaneTop(list, 0)).toBe(0);
+      top.mockReturnValue(40);
+      expect(comp.getFloatingExitLaneTop(list, 0)).toBe(14);
+   });
+
+   it("keeps an enlarged list's title clear of its floating kebab, modern only (#84696)", () => {
+      const { comp } = makeComponent();
+      const list = (extra: any) => makeVSObject({
+         objectType: "VSSelectionList", vizModern: true, enabled: true,
+         ...({ maxMode: true } as any), ...extra
+      });
+
+      expect(comp.hasFloatingKebab(list({}))).toBe(true);
+      expect(comp.hasFloatingKebab(list({ vizModern: false }))).toBe(false);
+      expect(comp.hasFloatingKebab(list({ maxMode: false }))).toBe(false);
+      expect(comp.hasFloatingKebab(list({ dropdown: true }))).toBe(false);
+   });
+
    it("offers the button only for components whose strip has a close action", () => {
       const { comp } = makeComponent();
       expect(comp.hasMaxModeAction(makeVSObject({ objectType: "VSGauge" } as any))).toBe(false);

@@ -108,7 +108,7 @@ describe("selection cell dark hover and excluded label tokens (#84650, #84652)",
       expect(contrast(hover, card)).toBeGreaterThanOrEqual(1.3);
    });
 
-   it("keeps the selected row the stronger cue: its 2px bar contrasts 3:1 or more with the card", () => {
+   it("keeps the selected row the stronger cue: the dark selected border token (no longer drawn as a cell bar, #84696) contrasts 3:1 or more with the card", () => {
       expect(contrast(rgb(token("--inet-viz-selected-border-dark")), card)).toBeGreaterThanOrEqual(3);
       expect(contrast(selected, card)).toBeGreaterThan(1.2);
    });
@@ -131,7 +131,7 @@ describe("selection cell dark hover and excluded label tokens (#84650, #84652)",
          expect(contrast(selected, hover)).toBeGreaterThanOrEqual(1.4);
       });
 
-      it("keeps label text 4.5:1 or more and the bar 3:1 or more on the dark selected fill", () => {
+      it("keeps label text 4.5:1 or more and the border token 3:1 or more on the dark selected fill", () => {
          textTiers.forEach(t => expect(contrast(t, selected)).toBeGreaterThanOrEqual(4.5));
          expect(contrast(rgb(token("--inet-viz-selected-text-dark")), selected)).toBeGreaterThanOrEqual(4.5);
          expect(contrast(rgb(token("--inet-viz-selected-border-dark")), selected)).toBeGreaterThanOrEqual(3);
@@ -191,5 +191,25 @@ describe("selection cell dark hover and excluded label tokens (#84650, #84652)",
 
       ["--inet-viz-cell-hover-bg-dark", "--inet-viz-excluded-label-opacity-modern",
          "--inet-viz-excluded-label-opacity-dark"].forEach(n => expect(root).toContain(`${n}:`));
+   });
+});
+
+// #84696: the enlarged list's Back to dashboard pill takes the enlarged chart's chip in dark.
+describe("enlarged selection Back to dashboard pill in dark (#84696)", () => {
+   const pill = read("app/vsobjects/objects/vs-object-container.component.scss");
+   const card = rgb(token("--inet-viz-surface-dark"));
+
+   it("styles the pill from the dark viz tokens, transparent over the card", () => {
+      const m = pill.match(/&\.viz-dark \.exit-max-mode-button \{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/);
+
+      expect(m).not.toBeNull();
+      expect(m[1]).toContain("background-color: transparent");
+      expect(m[1]).toContain("color: var(--inet-viz-text-dark)");
+      expect(m[1]).toContain("border-color: var(--inet-viz-text-subtle-dark)");
+   });
+
+   it("reads at 4.5:1 or more for the text and 3:1 or more for the outline on the dark card", () => {
+      expect(contrast(rgb(token("--inet-viz-text-dark")), card)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(rgb(token("--inet-viz-text-subtle-dark")), card)).toBeGreaterThanOrEqual(3);
    });
 });
