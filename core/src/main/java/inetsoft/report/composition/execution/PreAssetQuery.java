@@ -5308,7 +5308,8 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          val = Condition.getDateObject(type, val);
       }
       else if(val != null) {
-         val = Condition.getObject(type, val.toString());
+         Double fractional = Condition.getFractionalIntegralValue(type, val);
+         val = fractional != null ? fractional : Condition.getObject(type, val.toString());
       }
 
       return val;
