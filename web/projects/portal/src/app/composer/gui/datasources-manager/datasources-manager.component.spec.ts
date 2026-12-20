@@ -375,7 +375,7 @@ describe("DatasourcesManagerComponent", () => {
          expect(el.querySelector(".dsm-menu")).not.toBeNull();
          expect(Array.from(el.querySelectorAll(".dsm-menu [role=menuitem]")).map(i => i.getAttribute("data-item")))
             .toEqual(["details", "edit", "move", "refreshMetadata", "delete", "newQuery", "newDataModel",
-                      "modelBrowser"]);
+                      "modelBrowser", "vpmBrowser"]);
       });
 
       it("should close an open menu with Esc before anything else", async () => {
@@ -583,7 +583,7 @@ describe("DatasourcesManagerComponent", () => {
          const disabled = items.filter(i => i.getAttribute("aria-disabled") === "true")
             .map(i => i.getAttribute("data-item"));
          expect(disabled).toEqual(expect.arrayContaining(["edit", "move", "delete"]));
-         expect(items.length).toBe(8);
+         expect(items.length).toBe(9);
       });
 
       it("should disable the bulk Move and Delete with a reason when an item is not deletable", async () => {
@@ -1190,6 +1190,24 @@ describe("DatasourcesManagerComponent", () => {
 
          expect(childRows()[0].getAttribute("draggable")).toBe("false");
          expect(rowOf("Plain").getAttribute("draggable")).toBe("true");
+      });
+
+      it("should open the VPM browser tab from the database menu when VPMs are offered", async () => {
+         await create([ORDERS]);
+         const editors = TestBed.inject(DatasourceEditorService);
+         const open = vi.spyOn(editors, "open").mockImplementation(() => {});
+
+         click(rowOf("Orders").querySelector(".dsm-row-menu"));
+         click(el.querySelector("[data-item=vpmBrowser]"));
+         expect(open).toHaveBeenCalledWith({ kind: "vpmBrowser", database: "Orders" });
+      });
+
+      it("should not offer the VPM browser when VPMs are not available", async () => {
+         await create([ORDERS], 1189, { newVpmEnabled: false });
+
+         click(rowOf("Orders").querySelector(".dsm-row-menu"));
+         expect(el.querySelector("[data-item=modelBrowser]")).not.toBeNull();
+         expect(el.querySelector("[data-item=vpmBrowser]")).toBeNull();
       });
 
       it("should offer the database menu items and disable New data model without edit rights", async () => {

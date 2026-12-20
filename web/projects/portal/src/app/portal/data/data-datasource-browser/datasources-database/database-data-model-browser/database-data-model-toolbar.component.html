@@ -44,6 +44,25 @@
     }
   </div>
   <div class="btn-group model-btn-group" role="group">
+    @if (searchVisible) {
+      <div class="search-input">
+        <input type="text" #searchInput class="form-control search-input-field"
+          [(ngModel)]="searchQuery"
+          [ngbTypeahead]="searchFunc"
+          [focusFirst]="false"
+          (keyup.enter)="search()"
+          (selectItem)="search($event.item)"
+          [attr.aria-label]="'_#(data.datasets.searchWithinFolder)'"
+          [placeholder]="'_#(data.datasets.searchWithinFolder)'"/>
+      </div>
+    }
+    <i role="button" class="btn py-1 search-icon" tabindex="0"
+      title="_#(data.datasets.searchWithinFolder)"
+      [attr.aria-expanded]="searchVisible"
+      (click)="toggleSearch($event)"
+      (keydown.enter)="toggleSearch($event)"
+      (keydown.space)="$event.preventDefault(); toggleSearch($event)">
+    </i>
     @if (selectionOn && !isvpm) {
       <i role="button" class="btn py-1 folder-move-icon"
         [class.disabled]="moveDisable"
@@ -61,6 +80,15 @@
     <i role="button" class="btn py-1 refresh-icon"
       title="_#(Refresh)"
       (click)="refresh()">
+    </i>
+    <i role="button" class="btn py-1 selection-toggle-icon" tabindex="0"
+      [class.selected-icon]="selectionOn"
+      [class.select-empty-icon]="!selectionOn"
+      [title]="toggleSelectTooltip"
+      [attr.aria-pressed]="selectionOn"
+      (click)="toggleSelectionState()"
+      (keydown.enter)="toggleSelectionState()"
+      (keydown.space)="$event.preventDefault(); toggleSelectionState()">
     </i>
   </div>
 </div>

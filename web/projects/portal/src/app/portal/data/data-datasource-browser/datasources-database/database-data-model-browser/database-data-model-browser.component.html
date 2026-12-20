@@ -21,7 +21,20 @@
        [ngClass]="{'col-6 col-sm-8 col-md-9' : !!showDetailsItem}">
     <div class="data-model-workspace-header">
       <div class="data-model-workspace-heading">
-        <div class="data-model-workspace-eyebrow">_#(Data Model)</div>
+        @if (isRoot()) {
+          <div class="data-model-workspace-eyebrow">_#(Data Model)</div>
+        }
+        @else {
+          <nav class="data-model-workspace-eyebrow data-model-workspace-breadcrumb"
+               aria-label="breadcrumb">
+            <button type="button" class="data-model-workspace-back"
+                    title="_#(Data Model)"
+                    (click)="routeToRoot()">
+              <i class="bare-arrow-left-icon icon-size-small" aria-hidden="true"></i>
+              _#(Data Model)
+            </button>
+          </nav>
+        }
         <div class="data-model-workspace-title">
           {{currentFolderPathString || rootLabel}}
         </div>

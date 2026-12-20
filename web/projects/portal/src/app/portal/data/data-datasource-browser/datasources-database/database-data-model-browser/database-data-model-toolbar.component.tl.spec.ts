@@ -188,6 +188,49 @@ describe("DatabaseDataModelToolbarComponent — computed getters", () => {
    });
 });
 
+// ── Search and selection controls are rendered (Bug #84682) ───────────────
+
+describe("DatabaseDataModelToolbarComponent — search and selection controls", () => {
+   it("renders the search icon and the selection toggle", async () => {
+      const { fixture } = await renderComp();
+      const el = fixture.nativeElement as HTMLElement;
+
+      expect(el.querySelector(".search-icon")).not.toBeNull();
+      expect(el.querySelector(".selection-toggle-icon.select-empty-icon")).not.toBeNull();
+   });
+
+   it("shows the search input after clicking the search icon", async () => {
+      const { fixture } = await renderComp();
+      const el = fixture.nativeElement as HTMLElement;
+      vi.useFakeTimers();
+
+      try {
+         (el.querySelector(".search-icon") as HTMLElement).click();
+         fixture.detectChanges();
+         expect(el.querySelector(".search-input input")).not.toBeNull();
+      }
+      finally {
+         vi.runOnlyPendingTimers();
+         vi.useRealTimers();
+      }
+   });
+
+   it("toggles selection mode and shows Move and Delete from the toggle", async () => {
+      const { fixture, comp } = await renderComp();
+      const el = fixture.nativeElement as HTMLElement;
+      const emitted: boolean[] = [];
+      comp.onToggleSelection.subscribe(v => emitted.push(v));
+
+      (el.querySelector(".selection-toggle-icon") as HTMLElement).click();
+      fixture.detectChanges();
+
+      expect(emitted).toEqual([true]);
+      expect(el.querySelector(".selection-toggle-icon.selected-icon")).not.toBeNull();
+      expect(el.querySelector(".folder-move-icon")).not.toBeNull();
+      expect(el.querySelector(".trash-icon")).not.toBeNull();
+   });
+});
+
 // ── Group 2 — toggleSelectionState [Risk 1] ──────────────────────────────────
 
 describe("DatabaseDataModelToolbarComponent — toggleSelectionState", () => {

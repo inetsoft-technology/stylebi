@@ -57,6 +57,30 @@
     color: var(--inet-secondary-text-color, #6e6759);
   }
 
+  .data-model-workspace-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    color: var(--inet-link-color, var(--inet-secondary-text-color, #6e6759));
+    cursor: pointer;
+
+    &:hover {
+      text-decoration: underline;
+    }
+
+    &:focus-visible {
+      outline: none;
+      border-radius: var(--inet-radius-sm, 2px);
+      box-shadow: var(--inet-focus-ring);
+    }
+  }
+
   .data-model-workspace-title {
     margin-top: 4px;
     font-size: 30px;
