@@ -554,12 +554,58 @@ describe("ChartPlotArea link cue - gates", () => {
       noCue(setup({}, { panMode: true }));
    });
 
-   it("[C15] draws nothing and throws nothing for an inline SVG plot (line, area, radar)", () => {
+   /**
+    * An inline SVG plot, the modern default (the server sends inlineSvg true for every modern
+    * chart), as the plot sees it: its tiles, and a pointer event whose target is not the canvas.
+    */
+   function inlineSetup(raised: boolean): Setup {
       const s = setup({ inlineSvg: true });
       s.comp.objectCanvas.nativeElement.getBoundingClientRect = () =>
-         ({ left: 0, top: 0, width: 400, height: 300 });
+         ({ left: 100, top: 50, width: 400, height: 300 });
+      s.comp.inlineSvgTiles = [{
+         isRaisedAboveCanvas: () => raised,
+         highlightElement: vi.fn(),
+         getElementAnchor: () => null
+      }];
+      return s;
+   }
 
-      expect(() => move(s, [LABELS[0]])).not.toThrow();
+   // a mouse move over an inline SVG tile has the tile as target: no offsetX of the plot, only the
+   // client position
+   function tileMove(s: Setup, regions: ChartRegion[]): void {
+      s.hit(regions);
+      s.comp.onMove({ button: 0, clientX: 130, clientY: 120 } as any);
+   }
+
+   it("[C0b, C4a, G-client] draws the line on an inline SVG bar or pie plot (inlineSvg true, tiles under the canvas)", () => {
+      const s = inlineSetup(false);
+
+      expect(() => tileMove(s, [LABELS[0]])).not.toThrow();
+
+      const rects = s.ctx.of("fillRect");
+      expect(rects).toHaveLength(1);
+      expect(rects[0].style).toBe(COLOR);
+      expect(rects[0].args[3]).toBe(1);
+   });
+
+   it("[C4f] on an inline SVG plot the line moves with the pointer and clears on leave", () => {
+      const s = inlineSetup(false);
+
+      tileMove(s, [LABELS[0]]);
+      const first = s.ctx.of("fillRect")[0].args[0];
+      tileMove(s, [LABELS[1]]);
+
+      expect(s.ctx.of("fillRect")).toHaveLength(1);
+      expect(s.ctx.of("fillRect")[0].args[0]).toBeGreaterThan(first);
+
+      tileMove(s, []);
+      expect(s.ctx.of("fillRect")).toHaveLength(0);
+   });
+
+   it("[C15] draws nothing and throws nothing when an inline SVG tile is raised above the canvas (line, area, radar)", () => {
+      const s = inlineSetup(true);
+
+      expect(() => tileMove(s, [LABELS[0]])).not.toThrow();
 
       expect(s.ctx.of("fillRect")).toHaveLength(0);
       expect(s.ctx.of("stroke")).toHaveLength(0);

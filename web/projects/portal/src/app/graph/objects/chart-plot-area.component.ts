@@ -226,14 +226,26 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
    /**
     * Whether a linked data label shows a hover underline: the modern look in the viewer (not the
     * Composer, not its preview), with the hyperlink indicator on, and no mode that draws over or
-    * moves the labels: an inline SVG plot (its tiles lie above the object canvas), snap-to-point
-    * tooltips, a data tip and pan mode. The classic look keeps its underline in the tile.
+    * moves the labels: an inline SVG plot whose tiles are raised above the object canvas (line,
+    * area and radar), snap-to-point tooltips, a data tip and pan mode. The classic look keeps its
+    * underline in the tile. A bar or pie plot drawn as inline SVG (the modern default) has its
+    * tiles under the object canvas, like a bitmap tile, so it takes the cue.
     */
    private get linkCueEnabled(): boolean {
       const model: any = this.model;
       return !!model?.vizModern && this.viewerMode && !this.previewMode &&
-         model.hyperlinkIndicator !== false && !this.inlineSvg && !model.snapTooltip &&
+         model.hyperlinkIndicator !== false && !this.tilesAboveCanvas() && !model.snapTooltip &&
          !this.dataTip && !this.panMode;
+   }
+
+   /**
+    * Whether an inline SVG tile of the plot is raised above the object canvas (line, area and
+    * radar plots: ChartInlineSvgDirective sets z-index 1), which would hide an underline drawn
+    * on the canvas.
+    */
+   private tilesAboveCanvas(): boolean {
+      return this.inlineSvg &&
+         (this.inlineSvgTiles?.some(d => d.isRaisedAboveCanvas()) ?? false);
    }
 
    /**

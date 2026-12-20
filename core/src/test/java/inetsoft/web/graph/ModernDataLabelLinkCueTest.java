@@ -164,6 +164,25 @@ class ModernDataLabelLinkCueTest {
       }
    }
 
+   // [D-target] the hit region of a linked flat label is the text box plus 3.5 px on each side
+   // (the issue: about 3.5 px each side). The label bounds alone left 4.3 px on one side and
+   // 1.2 px on the other.
+   @Test
+   void theHitRegionOfALinkedFlatLabelHasEqualMarginsOnBothSides() {
+      Plot plot = plot(new Fx());
+
+      for(int i = 0; i < plot.texts.size(); i++) {
+         ChartRegion region = plot.region(i);
+         double[] box = region.textBox();
+         double[][] hit = region.pts()[0][0];
+         double left = box[0] - hit[0][0];
+         double right = hit[0][0] + hit[1][0] - box[2];
+
+         assertEquals(3.5, left, 0.05, "left margin of label " + i);
+         assertEquals(3.5, right, 0.05, "right margin of label " + i);
+      }
+   }
+
    // [C1c] the dark look paints the labels in the dark label colour, and the region says so
    @Test
    void aLinkedLabelOfTheDarkLookCarriesTheDarkColour() {

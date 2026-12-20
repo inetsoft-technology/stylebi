@@ -26,6 +26,7 @@ import inetsoft.report.internal.*;
 import java.awt.*;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Point2D;
+import java.awt.geom.Rectangle2D;
 
 /**
  * TextArea defines the method of write data to an OutputStream and parse it
@@ -80,7 +81,23 @@ public class TextArea extends InteractiveArea implements MenuArea, RollOverArea,
          return new Region[] { new PolygonRegion(xpoints, ypoints, poly.npoints) };
       }
 
-      return super.getRegions();
+      Region[] regions = super.getRegions();
+      double[] box = getTextBox();
+
+      // a linked flat label with a hover cue: the hit region is the text plus the same margin on
+      // each side. The label bounds put the text off centre, which left less margin on one side
+      // than on the other. Only the sides move; the cursor, tooltip and cue share this region.
+      if(box != null && Math.abs(box[4]) < 1e-6 && regions.length == 1 &&
+         regions[0] instanceof RectangleRegion)
+      {
+         Rectangle2D.Double b = ((RectangleRegion) regions[0]).getDoubleBounds();
+         double x0 = Math.min(box[0], box[2]) - CUE_MARGIN;
+         double x1 = Math.max(box[0], box[2]) + CUE_MARGIN;
+         return new Region[] { new RectangleRegion(
+            new Rectangle2D.Double(x0, b.y, x1 - x0, b.height)) };
+      }
+
+      return regions;
    }
 
    /**
@@ -195,6 +212,8 @@ public class TextArea extends InteractiveArea implements MenuArea, RollOverArea,
       return new double[] { pts[0], pts[1], pts[2], pts[3], angle, baseline[4] };
    }
 
+   /** The margin of the hit region of a label with a hover cue, on each side of the text. */
+   private static final double CUE_MARGIN = 3.5;
    private VOText votext;
    private Color labelColor;
    private double[] baseline;
