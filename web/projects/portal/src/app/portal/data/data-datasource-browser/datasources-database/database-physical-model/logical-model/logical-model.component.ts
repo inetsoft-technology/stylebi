@@ -152,6 +152,7 @@ export class LogicalModelComponent implements OnInit, DoCheck, OnDestroy {
                         this.originalName = data.newName;
                         this.logicalModel.name = data.newName;
                         this.originalModel.name = data.newName;
+                        this.refreshBaseline();
                      }
                      else {
                         // model was deleted, go to datasources
@@ -278,6 +279,46 @@ export class LogicalModelComponent implements OnInit, DoCheck, OnDestroy {
             err => {
                this.loading = false;
             }
+         );
+   }
+
+   /**
+    * The server stamps a renamed model as changed (and the rename dialog may have changed its
+    * description), so the baseline the editor holds would be refused as stale on the next save.
+    * Fetch the stored model and take over only the baseline and the description, keeping the
+    * edits that are not saved yet.
+    */
+   private refreshBaseline(): void {
+      if(!this.editing) {
+         return;
+      }
+
+      let params: HttpParams = new HttpParams()
+         .set("database", this.databaseName)
+         .set("physicalModel", this.physicalModelName)
+         .set("name", this.originalName);
+
+      if(this.parent) {
+         params = params.set("parent", this.parent);
+      }
+
+      this.httpClient.get<LogicalModelDefinition>(LOGICAL_MODEL_URI, { params: params })
+         .subscribe(
+            stored => {
+               // the editor may have moved on to another model while the request ran
+               if(!stored || stored.name !== this.originalName) {
+                  return;
+               }
+
+               if(this.logicalModel.description === this.originalModel.description) {
+                  this.logicalModel.description = stored.description;
+               }
+
+               this.originalModel.description = stored.description;
+               this.logicalModel.lastModified = stored.lastModified;
+               this.originalModel.lastModified = stored.lastModified;
+            },
+            () => {}
          );
    }
 
