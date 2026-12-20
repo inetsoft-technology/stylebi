@@ -675,8 +675,36 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
       VSChart: "chart close-max-mode",
       VSTable: "table close-max-mode",
       VSCrosstab: "crosstab close-max-mode",
-      VSCalcTable: "calc-table close-max-mode"
+      VSCalcTable: "calc-table close-max-mode",
+      VSSelectionList: "selection-list close-max-mode",
+      VSSelectionTree: "selection-tree close-max-mode"
    };
+
+   /**
+    * An enlarged selection list or tree on a pointer device. It has no lane and no corner kebab, so
+    * its way back is drawn as its own pill beside the floating strip.
+    */
+   public isFloatingMaxModeSelection(object: VSObjectModel): boolean {
+      return !this.mobile && VSObjectContainer.isMaxModeSelection(object);
+   }
+
+   /**
+    * Whether an enlarged selection list or tree draws its floating kebab over its title, under the
+    * strip's own mount conditions, so the title keeps clear of it.
+    */
+   public hasFloatingKebab(object: VSObjectModel): boolean {
+      return !!object.vizModern && !this.hideMiniToolbar && !!object.enabled &&
+         this.isMiniToolbarVisible(object) && !this.isChromeSuppressed(object) &&
+         this.isFloatingMaxModeSelection(object);
+   }
+
+   /**
+    * The pill's lane for a floating max-mode selection: from the left edge to a 6px gap short of
+    * the strip, so the button right-aligns against the kebab.
+    */
+   public getFloatingExitLaneWidth(object: VSObjectModel, i: number): number {
+      return Math.max(0, this.getToolbarLeft(object, i) - 6);
+   }
 
    public hasMaxModeAction(object: VSObjectModel): boolean {
       return !!VSObjectContainer.MAX_MODE_ACTIONS[object.objectType];

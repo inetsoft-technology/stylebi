@@ -131,8 +131,8 @@
 // its content: the cell becomes its own stacking context and the overlay takes z-index -1.
 //   hover     viewer only, any cell that is not selected; the author background returns on leave
 //   selected  viewer only; a cell whose format sets a background (.has-format-bg) keeps that colour and gets
-//             no overlay, so a user format still wins where it did before. A left bar marks it as well,
-//             so selected does not rest on the fill colour alone (the checked icon is the primary cue).
+//             no overlay, so a user format still wins where it did before. No left bar (#84696): the
+//             checked icon is the non-colour cue and the fill is the second.
 //   excluded / included keep their own icons; they take no overlay.
 // Dark: the same rules with the -dark tokens, in a :host-context(.viz-dark) block that only recolours what the
 // modern block above draws (the baseline already follows --inet-viz-pinned-divider, which .viz-dark redeclares).
@@ -160,7 +160,6 @@
 
     &.cell-live.cell-selected:not(.has-format-bg)::before {
       background-color: var(--inet-viz-selected-bg-modern);
-      box-shadow: inset 2px 0 0 var(--inet-viz-assembly-outline-modern);
     }
 
     // an excluded row's label recedes (opacity, so a format colour keeps its hue); the state icon is a
@@ -197,7 +196,6 @@
 
     &.cell-live.cell-selected:not(.has-format-bg)::before {
       background-color: var(--inet-viz-cell-selected-bg-dark);
-      box-shadow: inset 2px 0 0 var(--inet-viz-selected-border-dark);
     }
 
     &:focus-visible {

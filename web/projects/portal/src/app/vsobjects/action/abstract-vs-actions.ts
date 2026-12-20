@@ -396,6 +396,28 @@ export abstract class AbstractVSActions<T extends VSObjectModel> extends Assembl
       return groups;
    }
 
+   /**
+    * Regroups the kebab by id. Each list in lead becomes one divided group, in order and filled in
+    * the list's own order; each list in trail does the same after everything else. An action named
+    * in neither keeps the group it arrived in, between the two, so groups of their own (the
+    * composer's Properties, Remove, Edit and Order) stay separate. Empty groups are dropped;
+    * visibility is still decided per action when the kebab draws.
+    */
+   protected regroupKebab(groups: AssemblyActionGroup[], lead: string[][],
+                          trail: string[][]): AssemblyActionGroup[]
+   {
+      const named = new Set<string>([...lead, ...trail].reduce((a, l) => a.concat(l), []));
+      const pick = (ids: string[]) => new AssemblyActionGroup(
+         ids.map(id => groups.reduce((found, g) => found || g.actions.find(a => a.id() === id),
+                                     null as AssemblyAction))
+            .filter(a => !!a));
+      const rest = groups.map(g => AbstractVSActions.withHeading(new AssemblyActionGroup(
+         g.actions.filter(a => !named.has(a.id())), g.label, g.icon), g.heading));
+
+      return [...lead.map(pick), ...rest, ...trail.map(pick)]
+         .filter(g => g.actions.length > 0);
+   }
+
    private static withHeading(group: AssemblyActionGroup, heading: string): AssemblyActionGroup {
       if(heading) {
          group.heading = heading;

@@ -80,11 +80,11 @@ describe("selection list and tree cell states (#84634)", () => {
       expect(bodyOf(`${MODERN}${HOVER}`)).toBe("background-color: var(--inet-viz-hover-bg-modern);");
    });
 
-   it("should draw the selected overlay from the modern selected token, with a left bar cue", () => {
+   it("should draw the selected overlay from the modern selected token, with no left bar (#84696)", () => {
       const b = bodyOf(`${MODERN}${SELECTED}`);
 
-      expect(b).toContain("background-color: var(--inet-viz-selected-bg-modern)");
-      expect(b).toContain("box-shadow: inset 2px 0 0 var(--inet-viz-assembly-outline-modern)");
+      expect(b).toBe("background-color: var(--inet-viz-selected-bg-modern);");
+      expect(b).not.toContain("box-shadow");
    });
 
    it("should let a format background win: the selected overlay excludes .has-format-bg", () => {
@@ -115,7 +115,9 @@ describe("selection list and tree cell states (#84634)", () => {
       // #84680: the cell's own dark selected step, not the shared --inet-viz-selected-bg-dark
       expect(sel).toContain("background-color: var(--inet-viz-cell-selected-bg-dark)");
       expect(sel).not.toContain("var(--inet-viz-selected-bg-dark)");
-      expect(sel).toContain("var(--inet-viz-selected-border-dark)");
+      // #84696: no left bar in dark either; the checkmark and the fill are the cues
+      expect(sel).toBe("background-color: var(--inet-viz-cell-selected-bg-dark);");
+      expect(sel).not.toContain("box-shadow");
       expect(bodyOf(`${DARK}:focus-visible`)).toContain("outline-color: var(--inet-viz-assembly-outline-dark)");
    });
 

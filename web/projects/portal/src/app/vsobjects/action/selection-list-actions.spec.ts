@@ -20,6 +20,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { TestUtils } from "../../common/test/test-utils";
 import { ComposerContextProviderFactory, ViewerContextProviderFactory } from "../context-provider.service";
+import { MiniToolbarService } from "../objects/mini-toolbar/mini-toolbar.service";
 import { SelectionListActions } from "./selection-list-actions";
 
 describe("SelectionListActions", () => {
@@ -281,6 +282,67 @@ describe("SelectionListActions", () => {
       const src = fs.readFileSync(
          path.resolve(__dirname, "selection-list-actions.ts"), "utf8");
       expect(src).not.toMatch(/icon:\s*\(\)\s*=>\s*"fa /);
+   });
+
+   // #84696: the modern kebab is divided into View, Selection and Toolbar; the composer's own groups
+   // keep to themselves; Classic is untouched.
+   describe("kebab groups (#84696)", () => {
+      const kebab = (actions: SelectionListActions) => actions.getMoreActions()
+         .map(g => g.actions.map(a => a.id()))
+         .filter(g => g.length > 0);
+
+      const modern = (overrides: any = {}, composer = false) => {
+         const model = Object.assign(createModel(), { vizModern: true }, overrides);
+         const context = composer ? ComposerContextProviderFactory() :
+            ViewerContextProviderFactory(false);
+         return new SelectionListActions(model, context, false, null, null, null,
+            new MiniToolbarService({ runOutsideAngular: (fn: () => any) => fn() } as any));
+      };
+
+      it("divides the viewer kebab into View, Selection and Toolbar", () => {
+         const groups = modern({ sortType: 1 }).getMoreActions();
+         const visible = groups.map(g => g.actions.filter(a => a.visible()).map(a => a.id()))
+            .filter(g => g.length > 0);
+
+         // the fixture has no values (no Select All) and a card too short for the toolbar dismissal
+         expect(visible).toEqual([
+            ["selection-list open-max-mode", "selection-list search", "selection-list sort-asc"],
+            ["selection-list reverse", "selection-list unselect"]
+         ]);
+         // Toolbar is the last group, as its own
+         expect(groups[groups.length - 1].actions.map(a => a.id()))
+            .toEqual(["vs-assembly hide-mini-toolbar"]);
+      });
+
+      it("shows the way back in View while enlarged", () => {
+         const view = modern({ maxMode: true, sortType: 8 }).getMoreActions()[0].actions;
+
+         expect(view.filter(a => a.visible()).map(a => a.id())).toEqual([
+            "selection-list close-max-mode", "selection-list search", "selection-list sort"
+         ]);
+      });
+
+      it("keeps the composer's own groups apart, after View and Selection and before Toolbar", () => {
+         const groups = kebab(modern({}, true));
+         const flat = groups.reduce((a, g) => a.concat(g), [] as string[]);
+         const group = (id: string) => groups.findIndex(g => g.indexOf(id) >= 0);
+
+         expect(group("selection-list properties")).toBeGreaterThan(group("selection-list reverse"));
+         expect(group("selection-list properties")).toBe(group("selection-list show-format-pane"));
+         expect(group("selection-list properties")).not.toBe(group("vs-object copy"));
+         expect(group("vs-object copy")).not.toBe(group("vs-object order"));
+         expect(flat.filter(id => id === "selection-list select-all").length).toBe(1);
+         expect(group("vs-assembly hide-mini-toolbar")).toBe(groups.length - 1);
+      });
+
+      it("leaves the Classic toolbar and menu as they were", () => {
+         const actions = new SelectionListActions(createModel(), ViewerContextProviderFactory(false));
+
+         expect(actions.getModel().vizModern).toBe(false);
+         expect((<any> actions).arrangeKebab([])).toEqual([]);
+         const groups = [{ actions: [] }] as any;
+         expect((<any> actions).arrangeKebab(groups)).toBe(groups);
+      });
    });
 
    // Max mode was toolbar-only on both selection types, so right-click reached the one action whose

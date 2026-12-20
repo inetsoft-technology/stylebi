@@ -45,6 +45,21 @@ export class SelectionTreeActions extends AbstractVSActions<VSSelectionTreeModel
       return true;
    }
 
+   /** Modern kebab groups, as the selection list's: View, Selection, then the toolbar. */
+   protected arrangeKebab(groups: AssemblyActionGroup[]): AssemblyActionGroup[] {
+      if(!this.model.vizModern) {
+         return groups;
+      }
+
+      return this.regroupKebab(groups, [
+         ["selection-tree open-max-mode", "selection-tree close-max-mode", "selection-tree search",
+          "selection-tree sort", "selection-tree sort-asc", "selection-tree sort-desc"],
+         ["selection-tree select-all", "selection-tree select-subtree",
+          "selection-tree clear-subtree", "selection-tree reverse", "selection-tree unselect",
+          "selection-tree apply"]
+      ], [["vs-assembly hide-mini-toolbar"]]);
+   }
+
    protected createMenuActions(groups: AssemblyActionGroup[]): AssemblyActionGroup[] {
       groups.push(new AssemblyActionGroup([
          {

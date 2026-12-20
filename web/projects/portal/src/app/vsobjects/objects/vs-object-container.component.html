@@ -55,6 +55,7 @@
         [class.force-show-toolbar]="forceShowMiniToolbar && isFocused(vsObject)"
         [class.viz-corner-kebab]="hasCornerReserve(vsObject)"
         [class.viz-lane-kebab]="hasLaneKebab(vsObject)"
+        [class.viz-float-kebab]="hasFloatingKebab(vsObject)"
         [style.z-index]="getContainerZIndex(vsObject)"
         (mousedown)="onObjectMouseDown($event)"
         (click)="select(i, $event); onObjectClick(vsObject, $event)" (mouseenter)="onMouseEnter(vsObject, $event)"
@@ -406,6 +407,21 @@
                [style.z-index]="getMiniToolbarZIndex(vsObject)">
             <button type="button" class="btn btn-sm exit-max-mode-button"
                     title="_#(Back to dashboard)" (click)="exitMaxMode(vsObject, $event)">
+              <i class="contract-icon" aria-hidden="true"></i>
+              <span>_#(Back to dashboard)</span>
+            </button>
+          </div>
+        }
+        @if (isFloatingMaxModeSelection(vsObject) && vsObject.vizModern && hasMaxModeAction(vsObject)) {
+          <!-- An enlarged selection list or tree keeps its floating strip: no title lane carries
+               the way back as a leading item, so it is drawn here, ending where the kebab starts. -->
+          <div class="exit-max-mode-lane exit-max-mode-lane--floating"
+               [style.top.px]="getToolbarTop(vsObject, i)"
+               [style.left.px]="0"
+               [style.width.px]="getFloatingExitLaneWidth(vsObject, i)"
+               [style.z-index]="getMiniToolbarZIndex(vsObject)">
+            <button type="button" class="btn btn-sm exit-max-mode-button"
+                    title="_#(Back to dashboard) (Esc)" (click)="exitMaxMode(vsObject, $event)">
               <i class="contract-icon" aria-hidden="true"></i>
               <span>_#(Back to dashboard)</span>
             </button>

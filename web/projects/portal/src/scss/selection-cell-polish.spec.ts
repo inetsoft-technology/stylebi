@@ -108,7 +108,7 @@ describe("selection cell dark hover and excluded label tokens (#84650, #84652)",
       expect(contrast(hover, card)).toBeGreaterThanOrEqual(1.3);
    });
 
-   it("keeps the selected row the stronger cue: its 2px bar contrasts 3:1 or more with the card", () => {
+   it("keeps the selected row the stronger cue: the dark selected border token (no longer drawn as a cell bar, #84696) contrasts 3:1 or more with the card", () => {
       expect(contrast(rgb(token("--inet-viz-selected-border-dark")), card)).toBeGreaterThanOrEqual(3);
       expect(contrast(selected, card)).toBeGreaterThan(1.2);
    });
@@ -131,7 +131,7 @@ describe("selection cell dark hover and excluded label tokens (#84650, #84652)",
          expect(contrast(selected, hover)).toBeGreaterThanOrEqual(1.4);
       });
 
-      it("keeps label text 4.5:1 or more and the bar 3:1 or more on the dark selected fill", () => {
+      it("keeps label text 4.5:1 or more and the border token 3:1 or more on the dark selected fill", () => {
          textTiers.forEach(t => expect(contrast(t, selected)).toBeGreaterThanOrEqual(4.5));
          expect(contrast(rgb(token("--inet-viz-selected-text-dark")), selected)).toBeGreaterThanOrEqual(4.5);
          expect(contrast(rgb(token("--inet-viz-selected-border-dark")), selected)).toBeGreaterThanOrEqual(3);
