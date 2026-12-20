@@ -529,6 +529,53 @@
   box-shadow: none !important;
 }
 
+// Open (non-dropdown) modern list or tree: while a selected row is out of view, the selected values
+// sit beside the title. The title keeps its width first; the text truncates, the count stays.
+.selection-list-header.open-summary-on {
+  display: flex;
+  align-items: center;
+
+  // the title keeps its width first: it only gives way once the count and the kebab's room (56px)
+  // are all that is left for the summary
+  > .float-start {
+    order: 1;
+    flex: 0 0 auto;
+    float: none;
+    min-width: 0;
+    width: auto !important;
+    max-width: calc(100% - 56px) !important;
+  }
+
+  .open-summary {
+    order: 2;
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    align-self: stretch;
+    gap: 6px;
+    min-width: 0;
+    // the right 26px stay clear for the card's hover kebab; the top 1px matches the title label's
+    // modern top padding so both texts share one centre
+    padding: 1px 26px 0 4px;
+    color: var(--inet-text-muted-color);
+    white-space: nowrap;
+  }
+
+  .open-summary-text {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-left: auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .open-summary-count {
+    flex: none;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
 .selection-list-header.dd-field {
   display: flex;
   align-items: center;

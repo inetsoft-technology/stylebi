@@ -165,6 +165,7 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
 
    _controller: SelectionBaseController<any>;
    listSelectedString: string = null;
+   bodyScrollTop = 0;
    resizeColumns: Array<number> = [];
    selectedCells: Map<string, Map<number, boolean>> = new Map<string, Map<number, boolean>>();
    selectionValues: SelectionValueModel[] = [];
@@ -2408,7 +2409,7 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
    }
 
    /** The labels of the selected values, in list order. A tree contributes its selected leaves. */
-   private get ddSelectedLabels(): string[] {
+   get ddSelectedLabels(): string[] {
       const labels: string[] = [];
       const collect = (values: SelectionValueModel[]) => {
          for(const v of values || []) {
@@ -2442,6 +2443,90 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
    get ddCount(): number {
       const count = this.ddSelectedLabels.length;
       return count > 1 ? count : 0;
+   }
+
+   /**
+    * The modern open list or tree (not the dropdown, not inside a container) may show the selection
+    * summary beside its title: the same values and count as the dropdown's closed field
+    * (ddSummary, ddCount). Viewer and preview only, with a visible title.
+    */
+   get openSummaryEnabled(): boolean {
+      return !!this._model && !!this._model.vizModern && !this._model.dropdown &&
+         !this.inContainer && !this.mobileDevice && !!this._model.titleVisible &&
+         (this.viewer || this.embeddedVS);
+   }
+
+   /**
+    * True when a selected value is not in view: scrolled out, below the "More" cut-off, inside a
+    * collapsed tree node, or clipped by the card. When every selected value is on screen the
+    * highlighted rows already say it, and the title stays plain.
+    */
+   get openSummaryVisible(): boolean {
+      if(!this.openSummaryEnabled || this.isHidden) {
+         return false;
+      }
+
+      const total = this.ddSelectedLabels.length;
+
+      if(total == 0) {
+         return false;
+      }
+
+      return this.visibleSelectedLeafCount() < total;
+   }
+
+   /** Selected leaves whose row is rendered and lies wholly inside the body's viewport. */
+   private visibleSelectedLeafCount(): number {
+      const cellHeight = this.cellHeight;
+      const ncol = Math.max(1, this.numCols);
+      const rendered = (this.selectionValuesTable || []).length;
+      const top = this.bodyScrollTop;
+      const bottom = top + this.getBodyHeight();
+      let count = 0;
+
+      if(!(cellHeight > 0)) {
+         return 0;
+      }
+
+      (this.selectionValues || []).forEach((v, index) => {
+         const leaf = !(isCompositeSelectionValue(v) && v.selectionList?.selectionValues?.length);
+
+         if(!leaf || !SelectionValue.isSelected(v.state)) {
+            return;
+         }
+
+         const row = Math.floor(index / ncol);
+
+         // one pixel of slack for sub-pixel scroll positions
+         if(row < rendered && row * cellHeight >= top - 1 &&
+            (row + 1) * cellHeight <= bottom + 1)
+         {
+            count++;
+         }
+      });
+
+      return count;
+   }
+
+   /** The accessible name of the summary: the count, then every selected value in full. */
+   openSummaryLabel(): string {
+      return Tool.formatCatalogString("_#(js:{0} selected)", [this.ddSelectedLabels.length]) +
+         ": " + this.ddSummary;
+   }
+
+   /** The body scrolled (wheel, scrollbar, keys): the summary may need to appear or go. */
+   onBodyScroll(): void {
+      const top = this.scrollBody?.nativeElement?.scrollTop || 0;
+
+      if(top === this.bodyScrollTop) {
+         return;
+      }
+
+      this.bodyScrollTop = top;
+
+      if(this.openSummaryEnabled) {
+         this.changeDetectorRef.detectChanges();
+      }
    }
 
    /** The viewer action with one of the id suffixes, when it is visible (author permissions). */
