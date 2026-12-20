@@ -2135,7 +2135,9 @@ describe("Welcome tiles (Bug #84646)", () => {
       return rulesOf(css);
    };
    const GATE = ":host-context(body.viz-shell):host-context(html:not(.custom-theme))";
-   const DARK_GATE = `${GATE}:host-context(html.shell-dark)`;
+   // two :host-context() calls, as the light gate: Angular's emulated encapsulation turns a chain of three
+   // into an invalid selector (`...:not(.custom-theme)html.shell-dark[_nghost]`) and the browser drops the rule
+   const DARK_GATE = ":host-context(body.viz-shell):host-context(html.shell-dark:not(.custom-theme))";
    const CARDS = ".welcome-page-container .landing-cards:not(.landing-cards--designer) > .landing-card";
    // [icon class, light tile, light icon, dark tile, dark icon] (criterion 21)
    const TILES: [string, string, string, string, string][] = [
@@ -2177,6 +2179,20 @@ describe("Welcome tiles (Bug #84646)", () => {
          wins(`${GATE} ${CARDS} .landing-card__icon-wrap:has(.${icon}) .${icon}`, ".landing-card__icon-wrap");
       });
    }
+
+   it("C21c: every tile rule chains at most two :host-context() calls, and the dark gate is not themed", () => {
+      const tileRules = rules.filter(r => r.selectors.some(s => s.includes("host-context(body.viz-shell)")));
+
+      for(const r of tileRules) {
+         expect((r.selectors[0].match(/:host-context\(/g) ?? []).length, r.selectors[0]).toBe(2);
+      }
+
+      // dark values of criterion 21: tile rgba(..., 0.16) of the icon colour, icon in that colour
+      const dark = tileRules.filter(r => r.selectors[0].includes("html.shell-dark:not(.custom-theme)"));
+
+      expect(dark.length).toBe(TILES.length * 2);
+      expect(dark.every(r => r.selectors[0].startsWith(DARK_GATE))).toBe(true);
+   });
 
    it("C21e: tiles are chosen by icon class inside .welcome-page-container, never the Design row or the Pinboard empty state", () => {
       const tileRules = rules.filter(r => r.selectors.some(s => s.includes("host-context(body.viz-shell)")));

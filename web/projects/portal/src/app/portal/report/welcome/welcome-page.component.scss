@@ -143,7 +143,7 @@
 // Tinted icon tiles on the three first-row cards (Bug #84646), modern look only (body.viz-shell, no custom
 // theme). Chosen by the icon class, not by position, so a card with another icon gets no tile and the
 // Design row (.landing-cards--designer) is left out. The rules have more classes than
-// .landing-card__icon-wrap { color } above, so they win over it; the dark ones add one more host-context.
+// .landing-card__icon-wrap { color } above, so they win over it; the dark ones use the same two :host-context() calls (a third one on html makes Angular emit an invalid selector).
 // Light: tile / icon. Dark: 16% of the icon colour over the card surface.
 $welcome-tiles: (
   repository-icon: (#E6EFFA, #2F6FB5, rgba(143, 184, 238, 0.16), #8FB8EE),
@@ -172,7 +172,7 @@ $welcome-tiles: (
   }
 }
 
-:host-context(body.viz-shell):host-context(html:not(.custom-theme)):host-context(html.shell-dark) {
+:host-context(body.viz-shell):host-context(html.shell-dark:not(.custom-theme)) {
   .welcome-page-container .landing-cards:not(.landing-cards--designer) > .landing-card {
     @each $icon, $c in $welcome-tiles {
       .landing-card__icon-wrap:has(.#{$icon}) {
