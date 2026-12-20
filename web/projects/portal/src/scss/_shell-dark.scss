@@ -635,6 +635,22 @@ $dark-surface-hovers: (
   }
 }
 
+// The white left panels (Bug #84646) take the default hover in the dark shell too (#36343A). Here, not in
+// _themeable.scss, because global.scss imports that file before this one and the mixin is defined above.
+// (0,3,1) and up beats the rule above ((0,3,0) / (0,5,0)); the gate keeps classic and custom themes out.
+@each $container in $default-hover-panel-containers {
+  :where(:root:not(.custom-theme)).shell-dark body.viz-shell #{$container} {
+    @include inet-dark-surface-hover-tokens($dark-surface-hover);
+    --inet-focus-ring-gap-color: var(--inet-shell-surface-default);
+  }
+}
+
+// The Composer search row extends .bg-white3, which the dark shell colours with the subtle surface
+// (:where(.shell-dark) .composer-body .search-box, above); the white-panel surface is the default one.
+:where(:root:not(.custom-theme)).shell-dark body.viz-shell .composer-body .search-box {
+  background-color: var(--inet-repository-tree-toolbar-bg-color);
+}
+
 // Secondary text on a selected row: the default text colour (5.34:1 on #4A4750), not the muted one
 // (3.91:1) (Bug #81984). The muted token is re-declared on the row so every descendant that reads it
 // inherits the change; the derived tokens resolve at :root, so the whole chain is re-declared. Left out on

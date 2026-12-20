@@ -757,9 +757,14 @@ describe("one hover grey per surface (D7)", () => {
       const containerRules = CONTAINERS.length * 2;
       // :root, the shell-state root, the dark root, the light and dark content rules, and the
       // dark-marked calendar's light-shell pins
-      const others = hoverRules.filter(([sels]) => !sels.some(s => /:where\(:not\(:is\(\.vs-pane/.test(s)));
+      // (#84646) plus the white left panels' default-hover rules, which have their own describe below
+      const panelRules = hoverRules.filter(([sels]) => sels.length === 1 && /body\.viz-shell /.test(sels[0]));
+      const others = hoverRules.filter(r => !panelRules.includes(r)
+         && !r[0].some(s => /:where\(:not\(:is\(\.vs-pane/.test(s)));
 
-      expect(hoverRules.length - others.length).toBe(containerRules);
+      // four containers, light and dark
+      expect(panelRules).toHaveLength(8);
+      expect(hoverRules.length - others.length - panelRules.length).toBe(containerRules);
       expect(others.map(([sels]) => sels[0])).toEqual([
          ":root",
          ":root:where(:not(.custom-theme))",
@@ -1197,7 +1202,8 @@ describe("band surface (Bug #84645)", () => {
          `${GATE} .portal-navbar`,
          `${GATE} .composer-btn-toolbar:not(.wizard-tool-bar):not(.title-bar)`,
       ]);
-      expect(valueOf(rule.body, "box-shadow")).toBe("inset 0 -1px 0 0 var(--inet-shell-border-default)");
+      // (#84646) the line colour is the cool chrome hairline; dark resolves it to the shell border, as before
+      expect(valueOf(rule.body, "box-shadow")).toBe("inset 0 -1px 0 0 var(--inet-chrome-hairline)");
    }, 60000);
 
    it("D5/14: Composer rules repeat .composer-btn-toolbar and skip the wizard toolbar and title bar", () => {
@@ -1562,7 +1568,7 @@ describe("Portal header band (Bug #84664)", () => {
       const rule = one(`${GATE} ${HOST} .viewer-toolbar`);
 
       expect(valueOf(rule.body, "border-bottom-width")).toBe("0");
-      expect(valueOf(rule.body, "box-shadow")).toBe("inset 0 -1px 0 0 var(--inet-shell-border-default)");
+      expect(valueOf(rule.body, "box-shadow")).toBe("inset 0 -1px 0 0 var(--inet-chrome-hairline)");
       beats(`${GATE} ${HOST} .viewer-toolbar`, ".bb-gray");
    }, 60000);
 
@@ -1617,8 +1623,8 @@ describe("Portal header band (Bug #84664)", () => {
       expect(valueOf(strip.body, "height")).toBe("34px");
       expect(valueOf(strip.body, "background-color")).toBe("var(--inet-shell-surface-default)");
       expect(valueOf(strip.body, "border-bottom-width")).toBe("0");
-      expect(valueOf(strip.body, "box-shadow")).toBe("inset 0 -1px 0 0 var(--inet-shell-border-default)");
-      expect(valueOf(bottom.body, "box-shadow")).toBe("inset 0 1px 0 0 var(--inet-shell-border-default)");
+      expect(valueOf(strip.body, "box-shadow")).toBe("inset 0 -1px 0 0 var(--inet-chrome-hairline)");
+      expect(valueOf(bottom.body, "box-shadow")).toBe("inset 0 1px 0 0 var(--inet-chrome-hairline)");
       expect(valueOf(one(`${DARK_GATE} ${STRIP}`).body, "--inet-strip-hover-chip-bg"))
          .toBe("var(--inet-overlay-hover-bg-color)");
       expect(valueOf(strip.body, "--inet-strip-hover-chip-bg")).toBe("#F3F5F8");
@@ -1804,4 +1810,440 @@ describe("Portal header band (Bug #84664)", () => {
             expect(s).toContain("body.viz-shell");
          });
    }, 60000);
+});
+
+// ---------------------------------------------------------------------------------------------------
+// Bug #84646: left panels, canvas, backdrop and lines of the modern look. Expected values come from the
+// issue's criteria (criteria.md, the "expected + source" column), not from the code under test. A
+// custom-property value is compared case-insensitively. Criterion ids (C1..C26) are the issue's numbers.
+// ---------------------------------------------------------------------------------------------------
+const GATE84646 = ":where(:root:not(.custom-theme)) body.viz-shell";
+const LIGHT84646 = ":where(:root:not(.custom-theme):not(.shell-dark)) body.viz-shell";
+const DARK84646 = ":where(:root:not(.custom-theme)).shell-dark body.viz-shell";
+const lc = (v: string | undefined) => v?.toLowerCase();
+
+// the compiled rules whose selector list is exactly `selectors`
+const rulesExactly = (selectors: string[]) =>
+   rulesOf(compiledGlobal()).filter(r => r.selectors.length === selectors.length
+      && r.selectors.every((s, i) => s === selectors[i]));
+const oneRule = (...selectors: string[]) => {
+   const found = rulesExactly(selectors);
+
+   expect(found.length, `compiled rules for ${selectors.join(", ")}`).toBe(1);
+   return found[0];
+};
+// every compiled rule that declares `property`
+const declaring = (property: string) =>
+   rulesOf(compiledGlobal()).filter(r => valueOf(r.body, property) != null);
+const wins = (winner: string, loser: string) =>
+   expect(compareSpecificity(specificity(winner), specificity(loser)), `${winner} over ${loser}`)
+      .toBeGreaterThan(0);
+
+describe("left panels (Bug #84646)", () => {
+   const COMPOSER = `${GATE84646} :is(.composer-body, .binding-editor, .object-wizard-pane):not(.modal *)`;
+   const REPO = `${GATE84646} .repository-tree-pane`;
+   const SIDE_TOKENS = ["--inet-portal-side-panel-bg-color", "--inet-composer-side-panel-bg-color"];
+
+   it("C1/C3: the three Composer containers get the white surface for the Composer side-panel token and the search-row token", () => {
+      const body = oneRule(COMPOSER).body;
+
+      expect(lc(valueOf(body, "--inet-composer-side-panel-bg-color"))).toBe("var(--inet-shell-surface-default)");
+      expect(lc(valueOf(body, "--inet-repository-tree-toolbar-bg-color"))).toBe("var(--inet-shell-surface-default)");
+      // the Portal side-panel token is not declared there (the Data tab and dialogs keep theirs)
+      expect(valueOf(body, "--inet-portal-side-panel-bg-color")).toBeUndefined();
+   }, 60000);
+
+   it("C1: the Repository pane gets the white surface for the Portal side-panel token and the search-row token only", () => {
+      const body = oneRule(REPO).body;
+
+      expect(lc(valueOf(body, "--inet-portal-side-panel-bg-color"))).toBe("var(--inet-shell-surface-default)");
+      expect(lc(valueOf(body, "--inet-repository-tree-toolbar-bg-color"))).toBe("var(--inet-shell-surface-default)");
+      expect(valueOf(body, "--inet-composer-side-panel-bg-color")).toBeUndefined();
+   }, 60000);
+
+   it("C1/C4: the side-panel tokens are declared on :root and on those containers only, never on body or .tab-body", () => {
+      const css = compiledGlobal();
+      const sel = (token: string) => rulesOf(css).filter(r => valueOf(r.body, token) != null)
+         .flatMap(r => r.selectors);
+
+      expect(sel("--inet-portal-side-panel-bg-color").filter(s => s.includes("body.viz-shell")))
+         .toEqual([REPO]);
+      // (#84646 round 2) plus the reset on dialogs hosted inside the containers
+      expect(sel("--inet-composer-side-panel-bg-color").filter(s => s.includes("body.viz-shell")))
+         .toEqual([COMPOSER, expect.stringContaining(":is(.modal, .slide-out-wrapper)")]);
+
+      for(const token of [...SIDE_TOKENS, "--inet-repository-tree-toolbar-bg-color"]) {
+         for(const s of sel(token)) {
+            expect(s, token).not.toMatch(/(^|\s)body(\s|$)(?!.*\.(repository|composer|binding|object))/);
+            expect(s, token).not.toMatch(/\.tab-body/);
+         }
+      }
+   }, 60000);
+
+   it("C1: every new panel rule carries the full modern gate", () => {
+      for(const s of [COMPOSER, REPO,
+         `${GATE84646} p-repository-desktop-view .gutter.gutter-horizontal`,
+         `${GATE84646} p-repository-desktop-view .collapse-pane-button:not(:hover)`]) {
+         expect(s.startsWith(":where(:root:not(.custom-theme)) body.viz-shell "), s).toBe(true);
+         expect(rulesExactly([s]).length, s).toBe(1);
+      }
+   }, 60000);
+
+   it("C1c/C7: the Repository splitter is white with the hairline on its right edge (a sibling of the pane)", () => {
+      const body = oneRule(`${GATE84646} p-repository-desktop-view .gutter.gutter-horizontal`).body;
+
+      expect(lc(valueOf(body, "background-color"))).toBe("var(--inet-shell-surface-default)");
+      expect(lc(valueOf(body, "border-right-color"))).toBe("var(--inet-chrome-hairline)");
+   }, 60000);
+
+   it("C5: the not-hovered Repository handle is opaque white; the hover rule is not beaten", () => {
+      const sel = `${GATE84646} p-repository-desktop-view .collapse-pane-button:not(:hover)`;
+
+      expect(lc(valueOf(oneRule(sel).body, "background-color"))).toBe("var(--inet-shell-surface-default)");
+      // the rule does not match a hovered handle, so .collapse-pane-button:hover keeps winning
+      expect(sel).toContain(":not(:hover)");
+      // the Composer and Schedule handles are not touched
+      expect(rulesOf(compiledGlobal()).filter(r => r.selectors.some(s => s.includes("collapse-pane-button")
+         && s.includes("body.viz-shell")))
+         .flatMap(r => r.selectors).every(s => s.includes("p-repository-desktop-view"))).toBe(true);
+   }, 60000);
+
+   it("C1e: in dark the Composer search row takes the toolbar token, over .bg-white3 (:where(.shell-dark) .composer-body .search-box)", () => {
+      const sel = `${DARK84646} .composer-body .search-box`;
+
+      expect(lc(valueOf(oneRule(sel).body, "background-color"))).toBe("var(--inet-repository-tree-toolbar-bg-color)");
+      // the shipped dark colouring of .bg-white3 on this element, and the light reader (0,2,0)
+      wins(sel, ":where(.shell-dark) .composer-body .search-box");
+      wins(sel, ".composer-body .search-box");
+      expect(rulesOf(compiledGlobal()).some(r => r.selectors.includes(":where(.shell-dark) .composer-body .search-box")
+         && valueOf(r.body, "background-color") === "var(--inet-shell-surface-subtle)")).toBe(true);
+   }, 60000);
+
+   it("C3/C4: a dialog or slide-out hosted in a re-declared container gets the :root panel tokens back", () => {
+      const HOSTS = [".composer-body", ".binding-editor", ".object-wizard-pane", ".editor-pane-container",
+         ".viewer-container", ".viewer-pane", ".dashboard-container"];
+      const sel = `${GATE84646} :is(${HOSTS.join(", ")}) :is(.modal, .slide-out-wrapper)`;
+      const body = oneRule(sel).body;
+
+      // the :root expressions (_variables.scss 380-393, 431), so a reader inside resolves as before, light and dark
+      expect(valueOf(body, "--inet-composer-side-panel-bg-color"))
+         .toBe("var(--inet-side-panel-bg-color, var(--inet-toolbar-bg-color))");
+      expect(valueOf(body, "--inet-repository-tree-toolbar-bg-color")).toBe("var(--inet-portal-side-panel-bg-color)");
+      expect(valueOf(body, "--inet-portal-main-panel-bg-color")).toBe("var(--inet-main-panel-bg-color)");
+      expect(valueOf(body, "--inet-composer-main-panel-bg-color")).toBe("var(--inet-main-panel-bg-color)");
+      // every host the DialogService uses as a container is covered (dialog-service.service.ts)
+      const service = read("app/widget/slide-out/dialog-service.service.ts");
+
+      for(const c of [".viewer-container", ".composer-body", ".object-wizard-pane"]) {
+         expect(service).toContain(`service.container = "${c}"`);
+         expect(HOSTS).toContain(c);
+      }
+
+      // same gate as the declarations: Classic and custom themes never get the new tokens or the reset
+      expect(sel.startsWith(":where(:root:not(.custom-theme)) body.viz-shell ")).toBe(true);
+      // it must sit after the declaring rule to be read in order, and reset values are never the white surface
+      expect(body).not.toContain("--inet-shell-surface-default");
+   }, 60000);
+
+   it("C6 (N2): the white panels take the default hover in the light shell, the Schedule rail included, under the light gate", () => {
+      const CONTAINERS_LIGHT = [".repository-tree-pane", ".binding-editor .left-container:not(.modal *)",
+         ".object-wizard-pane .left-container:not(.modal *)", ".portal-task-list-items .data-tree-pane"];
+
+      for(const c of CONTAINERS_LIGHT) {
+         const body = oneRule(`${LIGHT84646} ${c}`).body;
+
+         expect(lc(valueOf(body, "--inet-shell-surface-hover")), c).toBe("#e9e5dd");
+         expect(valueOf(body, "--inet-ui-neutral-hover-bg-color"), c).toBe("var(--inet-shell-surface-hover)");
+         expect(valueOf(body, "--inet-table-hover-bg-color"), c).toBe("var(--inet-ui-neutral-hover-bg-color)");
+         expect(valueOf(body, "--inet-list-hover-bg-color"), c).toBe("var(--inet-ui-neutral-hover-bg-color)");
+         expect(valueOf(body, "--inet-focus-ring-gap-color"), c).toBe("var(--inet-shell-surface-default)");
+      }
+   }, 60000);
+
+   it("C6 (N1): in dark the same containers take #36343A with the dark readers, the gap on the default surface", () => {
+      for(const c of [".repository-tree-pane", ".binding-editor .left-container:not(.modal *)",
+         ".object-wizard-pane .left-container:not(.modal *)", ".portal-task-list-items .data-tree-pane"]) {
+         const sel = `${DARK84646} ${c}`;
+         const body = oneRule(sel).body;
+
+         expect(lc(valueOf(body, "--inet-shell-surface-hover")), c).toBe("#36343a");
+         expect(valueOf(body, "--inet-hover-bg-color"), c).toBe("var(--inet-shell-surface-hover)");
+         expect(valueOf(body, "--inet-focus-ring-gap-color"), c).toBe("var(--inet-shell-surface-default)");
+         // over the shipped dark container rule, :root.shell-dark <container>:where(...)
+         wins(sel, `:root.shell-dark ${c}`);
+      }
+   }, 60000);
+});
+
+describe("canvas, backdrop and lines (Bug #84646)", () => {
+   it("C25: the chrome tokens are declared on body only: #F3F5F8 / #E2E5EA light, the shell canvas and border in dark", () => {
+      const base = oneRule(GATE84646);
+      const light = oneRule(LIGHT84646);
+
+      // the dark mapping lives in the band block, which resolves to today's values
+      expect(valueOf(base.body, "--inet-chrome-canvas")).toBe("var(--inet-shell-surface-canvas)");
+      expect(valueOf(base.body, "--inet-chrome-hairline")).toBe("var(--inet-shell-border-default)");
+      expect(lc(valueOf(light.body, "--inet-chrome-canvas"))).toBe("#f3f5f8");
+      expect(lc(valueOf(light.body, "--inet-chrome-hairline"))).toBe("#e2e5ea");
+
+      for(const token of ["--inet-chrome-canvas", "--inet-chrome-hairline"]) {
+         // declared by the two body blocks only (the shared one and the light override), never on :root
+         expect(declaring(token).flatMap(r => r.selectors), token).toEqual([GATE84646, LIGHT84646]);
+      }
+
+      expect(read("scss/_variables.scss")).not.toContain("--inet-chrome-canvas");
+      expect(read("scss/_variables.scss")).not.toContain("--inet-chrome-hairline");
+   }, 60000);
+
+   it("C8a/C8c: body, .tab-body and .schedule-content paint the canvas token, explicitly", () => {
+      const rule = oneRule(`${GATE84646} .tab-body`, `${GATE84646} .schedule-content.schedule-content`,
+         GATE84646);
+
+      expect(valueOf(rule.body, "background-color")).toBe("var(--inet-chrome-canvas)");
+      // over schedule-tab.component.scss:31 (:host > .schedule-content, (0,3,0)) and the body rule (0,0,1)
+      wins(`${GATE84646} .schedule-content.schedule-content`, "[_nghost] > .schedule-content[_ngcontent]");
+      wins(`${GATE84646} .tab-body`, ".tab-body");
+      wins(GATE84646, "body");
+   }, 60000);
+
+   it("C8b/C8c/C11b/C19: the main-panel and float-label tokens are re-declared per element as the canvas", () => {
+      const pages = oneRule(`${GATE84646} :is(.welcome-page-container, .portal-schedule-task-list, .portal-task-list-container, .viewer-container, .viewer-pane, .dashboard-container)`);
+
+      expect(valueOf(pages.body, "--inet-portal-main-panel-bg-color")).toBe("var(--inet-chrome-canvas)");
+      expect(valueOf(pages.body, "--inet-float-label-bg-color")).toBe("var(--inet-chrome-canvas)");
+
+      const composer = oneRule(`${GATE84646} :is(.editor-pane-container, .binding-editor)`);
+
+      expect(valueOf(composer.body, "--inet-composer-main-panel-bg-color")).toBe("var(--inet-chrome-canvas)");
+      expect(valueOf(composer.body, "--inet-float-label-bg-color")).toBe("var(--inet-chrome-canvas)");
+   }, 60000);
+
+   it("C9f/C8d: no rule pairs .data-pane with the canvas token, none names the Schedule task editor", () => {
+      const css = compiledGlobal();
+
+      for(const r of rulesOf(css)) {
+         if(r.body.includes("--inet-chrome-canvas") || r.body.includes("#F3F5F8")) {
+            expect(r.selectors.join(", "), r.selectors.join(", ")).not.toMatch(/data-pane/);
+            expect(r.selectors.join(", ")).not.toMatch(/schedule-task-editor|task-action|task-condition/);
+         }
+      }
+
+      // the token is not declared on .schedule-content, so the editor route keeps every value it reads
+      expect(rulesOf(css).filter(r => r.selectors.some(s => /\.schedule-content/.test(s)
+         && s.includes("body.viz-shell"))).every(r => valueOf(r.body, "--inet-portal-main-panel-bg-color") == null)).toBe(true);
+   }, 60000);
+
+   it("C9/C16: the line tokens, with --inet-panel-border-default as a 1px solid shorthand, on Welcome and the Schedule list only", () => {
+      const rule = oneRule(`${GATE84646} :is(.welcome-page-container, .portal-schedule-task-list)`);
+
+      for(const token of ["--inet-default-border-color", "--inet-shell-border-default", "--inet-table-border-color",
+         "--inet-list-border-color", "--inet-ui-neutral-border-color"]) {
+         expect(valueOf(rule.body, token), token).toBe("var(--inet-chrome-hairline)");
+      }
+
+      expect(valueOf(rule.body, "--inet-panel-border-default")).toBe("1px solid var(--inet-chrome-hairline)");
+
+      // never on .tab-body, a viewer container or a Composer container
+      for(const r of declaring("--inet-default-border-color")) {
+         for(const s of r.selectors.filter(s => s.includes("body.viz-shell"))) {
+            expect(s).not.toMatch(/\.tab-body|\.viewer-container|\.viewer-pane|\.dashboard-container|\.composer-body|\.editor-pane-container|\.binding-editor/);
+         }
+      }
+   }, 60000);
+
+   it("C9b/C9c: the Schedule rail and gutter declare their variables on the reading element, white", () => {
+      const rail = oneRule(`${GATE84646} .portal-task-list-items .data-tree-pane`);
+      const gutter = oneRule(`${GATE84646} .portal-task-list-items split-pane .gutter.gutter-horizontal.gutter-horizontal`);
+
+      expect(valueOf(rail.body, "--schedule-task-list-rail-bg")).toBe("var(--inet-shell-surface-default)");
+      expect(valueOf(rail.body, "--inet-focus-ring-gap-color")).toBe("var(--inet-shell-surface-default)");
+      expect(valueOf(gutter.body, "--schedule-task-list-gutter-bg")).toBe("var(--inet-shell-surface-default)");
+   }, 60000);
+
+   it("C9d: the gutter side lines are the hairline in light, the subtle surface (#2D2B30) in dark, at (0,6,2)", () => {
+      const tail = ".portal-schedule-task-list .portal-task-list-items split-pane .gutter.gutter-horizontal.gutter-horizontal";
+      const light = oneRule(`${LIGHT84646} ${tail}`);
+      const dark = oneRule(`${DARK84646} ${tail}`);
+
+      for(const side of ["border-left-color", "border-right-color"]) {
+         expect(valueOf(light.body, side)).toBe("var(--inet-chrome-hairline)");
+         expect(valueOf(dark.body, side)).toBe("var(--inet-shell-surface-subtle)");
+      }
+
+      // over the component's `::ng-deep split-pane .gutter.gutter-horizontal` side lines, (0,3,1)
+      wins(`${LIGHT84646} ${tail}`, "[_nghost] .a .b split-pane .gutter.gutter-horizontal");
+   }, 60000);
+
+   it("C11: the backdrop rule is light only, screen only, matches both inline forms and uses !important", () => {
+      const sel = [
+         `${LIGHT84646} :is(.viewer-root, .vs-pane-container)[style*="rgb(248, 247, 244)"]`,
+         `${LIGHT84646} :is(.viewer-root, .vs-pane-container)[style*="#f8f7f4" i]`,
+      ];
+      const rule = oneRule(...sel);
+
+      expect(lc(valueOf(rule.body, "background-color"))).toBe("#f3f5f8 !important");
+      // light gate: a dark shell, a dark-marked sheet (rgb(28, 27, 31)) and a classic sheet (#f5f5f5) do not match
+      expect(sel.every(s => s.includes(":not(.shell-dark)") && s.includes(":not(.custom-theme)"))).toBe(true);
+      expect(rule.selectors.join()).not.toMatch(/28, 27, 31|f5f5f5|1c1b1f/i);
+      // no @media print / export route: the value of the stored default stays #F8F7F4 (see the PAGE_BG pin)
+   }, 60000);
+
+   it("C17d (static pages): the bar line #E2E5EA under :root:not(.custom-theme):not(.shell-dark) .bg-navbar-top, after the band rule", () => {
+      const login = readRepo("core/src/main/resources/inetsoft/web/resources/css/login.css");
+      const SEL = ":root:not(.custom-theme):not(.shell-dark) .bg-navbar-top";
+      const rules = rulesOf(login);
+      const rule = rules.find(r => r.selectors.join() === SEL);
+
+      expect(rule, SEL).toBeDefined();
+      expect(lc(valueOf(rule.body, "box-shadow"))).toBe("inset 0 -1px 0 0 #e2e5ea");
+      // later than the band rule, and not matching dark: the dark bar keeps today's shadow
+      expect(rules.findIndex(r => r === rule)).toBeGreaterThan(rules.findIndex(r => r.selectors.join() === ":root:not(.custom-theme) .bg-navbar-top"));
+      wins(SEL, ":root:not(.custom-theme) .bg-navbar-top");
+      expect(SEL).toContain(":not(.shell-dark)");
+      expect(rules.filter(r => r !== rule && r.selectors.join().includes("shell-dark")
+         && r.selectors.join().includes(".bg-navbar-top") && lc(r.body).includes("e2e5ea")).length).toBe(0);
+   });
+
+   it("C17a-c: the band, strips and Portal toolbar read the hairline; the forced-colors rules and the excluded bars do not", () => {
+      const css = compiledGlobal();
+      const readers = rulesOf(css).filter(r => valueOf(r.body, "box-shadow")?.includes("var(--inet-chrome-hairline)"));
+
+      expect(readers.length).toBe(4);
+      expect(rulesOf(css).filter(r => /wizard-tool-bar|title-bar/.test(r.selectors.join()
+         .replace(/:not\(\.(wizard-tool-bar|title-bar)\)/g, ""))
+         && valueOf(r.body, "box-shadow")?.includes("chrome-hairline")).length).toBe(0);
+      expect(css).not.toMatch(/CanvasText[^}]*chrome-hairline/);
+   }, 60000);
+});
+
+describe("container scoping and the dialog exclusion (Bug #84646)", () => {
+   it("C4: no side-panel token on body or .tab-body; the getting-started dialog reads the :root token", () => {
+      const css = compiledGlobal();
+
+      for(const token of ["--inet-portal-side-panel-bg-color", "--inet-composer-side-panel-bg-color"]) {
+         for(const r of rulesOf(css).filter(r => valueOf(r.body, token) != null)) {
+            for(const s of r.selectors.filter(s => s !== ":root" && !s.startsWith(":root"))) {
+               expect(s, token).not.toMatch(/body\.viz-shell\s*$/);
+               expect(s, token).not.toMatch(/\.tab-body/);
+            }
+         }
+      }
+
+      // the dialog is attached under body, outside the named containers: it reads the :root value
+      expect(read("app/widget/dialog/getting-started-dialog/getting-started-dialog.component.scss"))
+         .toContain("background-color: var(--inet-portal-side-panel-bg-color);");
+   }, 60000);
+
+   it("C18/C9: no line token on .tab-body, a viewer container or a Composer container", () => {
+      for(const token of ["--inet-default-border-color", "--inet-shell-border-default", "--inet-table-border-color",
+         "--inet-list-border-color", "--inet-ui-neutral-border-color", "--inet-panel-border-default"]) {
+         for(const s of declaring(token).flatMap(r => r.selectors)) {
+            expect(s, token).not.toMatch(/\.tab-body|\.viewer-container|\.viewer-pane|\.dashboard-container|\.full-view-container|\.composer-body|\.editor-pane-container|\.binding-editor|\.object-wizard-pane/);
+         }
+      }
+   }, 60000);
+
+   it("C10: the Data tab entry stays subtle; the hover map is not edited", () => {
+      const map = read("scss/_variables.scss").match(/^\$surface-hover-containers:\s*\(([\s\S]*?)^\);/m)[1];
+
+      expect(map).toContain('".repository-tree-pane, .tab-body .data-tree-pane": (light: "--inet-portal-side-panel-bg-color" subtle, dark: "--inet-portal-side-panel-bg-color" subtle)');
+      expect(rulesOf(compiledGlobal()).filter(r => r.selectors.some(s => /body\.viz-shell/.test(s)
+         && /\.tab-body \.data-tree-pane/.test(s)))
+         .filter(r => valueOf(r.body, "--inet-shell-surface-hover") != null).length).toBe(0);
+   }, 60000);
+});
+
+describe("Welcome tiles (Bug #84646)", () => {
+   // the component stylesheet compiled on its own, comments removed
+   const compiledWelcome = (): { selectors: string[], body: string }[] => {
+      const web = join(__dirname, "..", "..", "..", "..");
+      const css = execFileSync(execPath, [join(web, "node_modules", "sass", "sass.js"), "--no-source-map", "--quiet",
+         join(__dirname, "..", "app", "portal", "report", "welcome", "welcome-page.component.scss")],
+      { encoding: "utf-8" });
+
+      return rulesOf(css);
+   };
+   const GATE = ":host-context(body.viz-shell):host-context(html:not(.custom-theme))";
+   // two :host-context() calls, as the light gate: Angular's emulated encapsulation turns a chain of three
+   // into an invalid selector (`...:not(.custom-theme)html.shell-dark[_nghost]`) and the browser drops the rule
+   const DARK_GATE = ":host-context(body.viz-shell):host-context(html.shell-dark:not(.custom-theme))";
+   const CARDS = ".welcome-page-container .landing-cards:not(.landing-cards--designer) > .landing-card";
+   // [icon class, light tile, light icon, dark tile, dark icon] (criterion 21)
+   const TILES: [string, string, string, string, string][] = [
+      ["repository-icon", "#e6effa", "#2f6fb5", "rgba(143, 184, 238, 0.16)", "#8fb8ee"],
+      ["datetime-field-icon", "#e3f3ea", "#2e8b57", "rgba(127, 209, 160, 0.16)", "#7fd1a0"],
+      ["viewsheet-book-icon", "#efe8f9", "#8a5cc2", "rgba(195, 163, 238, 0.16)", "#c3a3ee"],
+   ];
+   let rules: { selectors: string[], body: string }[];
+
+   beforeAll(() => {
+      rules = compiledWelcome();
+   }, 60000);
+
+   const find = (sel: string) => {
+      const found = rules.filter(r => r.selectors.length === 1 && r.selectors[0] === sel);
+
+      expect(found.length, sel).toBe(1);
+      return found[0];
+   };
+
+   for(const [icon, lightTile, lightIcon, darkTile, darkIcon] of TILES) {
+      it(`C21a-c: the .${icon} tile is 44px, radius 10, tinted; the icon takes its colour, in light and dark`, () => {
+         const tile = `${GATE} ${CARDS} .landing-card__icon-wrap:has(.${icon})`;
+         const light = find(tile);
+
+         expect(valueOf(light.body, "width")).toBe("44px");
+         expect(valueOf(light.body, "height")).toBe("44px");
+         expect(valueOf(light.body, "border-radius")).toBe("10px");
+         expect(lc(valueOf(light.body, "background-color"))).toBe(lightTile);
+         expect(lc(valueOf(find(`${tile} .${icon}`).body, "color"))).toBe(lightIcon);
+
+         const dark = find(`${DARK_GATE} ${CARDS} .landing-card__icon-wrap:has(.${icon})`);
+
+         expect(lc(valueOf(dark.body, "background-color"))).toBe(darkTile);
+         expect(lc(valueOf(find(`${DARK_GATE} ${CARDS} .landing-card__icon-wrap:has(.${icon}) .${icon}`).body, "color")))
+            .toBe(darkIcon);
+         // the dark rule has one more :host-context, so it wins over the light one; both beat the one-class base
+         wins(`${DARK_GATE} ${CARDS} .landing-card__icon-wrap:has(.${icon})`, `${GATE} ${CARDS} .landing-card__icon-wrap:has(.${icon})`);
+         wins(`${GATE} ${CARDS} .landing-card__icon-wrap:has(.${icon}) .${icon}`, ".landing-card__icon-wrap");
+      });
+   }
+
+   it("C21c: every tile rule chains at most two :host-context() calls, and the dark gate is not themed", () => {
+      const tileRules = rules.filter(r => r.selectors.some(s => s.includes("host-context(body.viz-shell)")));
+
+      for(const r of tileRules) {
+         expect((r.selectors[0].match(/:host-context\(/g) ?? []).length, r.selectors[0]).toBe(2);
+      }
+
+      // dark values of criterion 21: tile rgba(..., 0.16) of the icon colour, icon in that colour
+      const dark = tileRules.filter(r => r.selectors[0].includes("html.shell-dark:not(.custom-theme)"));
+
+      expect(dark.length).toBe(TILES.length * 2);
+      expect(dark.every(r => r.selectors[0].startsWith(DARK_GATE))).toBe(true);
+   });
+
+   it("C21e: tiles are chosen by icon class inside .welcome-page-container, never the Design row or the Pinboard empty state", () => {
+      const tileRules = rules.filter(r => r.selectors.some(s => s.includes("host-context(body.viz-shell)")));
+
+      expect(tileRules.length).toBe(TILES.length * 4);
+
+      for(const r of tileRules) {
+         const s = r.selectors[0];
+
+         expect(s, s).toContain(".welcome-page-container .landing-cards:not(.landing-cards--designer) > .landing-card");
+         expect(s, s).toMatch(/:has\(\.(repository-icon|datetime-field-icon|viewsheet-book-icon)\)/);
+         expect(s, s).not.toMatch(/nth-child|first-child|nth-of-type/);
+         expect(s, s).not.toContain("landing-cards--designer)  ");
+      }
+
+      // the Pinboard empty state is another component's stylesheet and is not edited
+      expect(read("app/portal/dashboard/landing/dashboard-landing.component.scss")).not.toContain("host-context");
+      expect(read("app/portal/dashboard/landing/dashboard-landing.component.scss")).not.toContain("44px");
+   });
+
+   it("C21e: the base icon colour rule (one class) is what the tile rules out-rank", () => {
+      expect(rules.some(r => r.selectors.join() === ".landing-card__icon-wrap"
+         && valueOf(r.body, "color") === "var(--inet-icon-color)")).toBe(true);
+   });
 });
