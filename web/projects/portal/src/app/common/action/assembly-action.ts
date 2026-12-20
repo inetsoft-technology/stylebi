@@ -38,6 +38,18 @@ export interface AssemblyAction {
    tooltip?: () => string;
 
    /**
+    * Optional aria-current value of a menu item (for example "page" for the item that is open).
+    * No attribute is drawn when this is absent or returns an empty string.
+    */
+   ariaCurrent?: () => string;
+
+   /**
+    * Optional title (native tooltip) of a menu item, for example the full path of an entry. No
+    * title is drawn when this is absent or returns an empty string. Menus only.
+    */
+   itemTitle?: () => string;
+
+   /**
     * Optional muted text shown after the label in a menu, for how far the action reaches
     * (for example "all" or "this chart"). Menus only; the toolbar button does not draw it.
     */

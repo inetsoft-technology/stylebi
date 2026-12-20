@@ -702,6 +702,19 @@ describe("one hover grey per surface (D7)", () => {
          [sel, `(light: "${light}" ${lightLevel}, dark: "${darkToken}" ${darkLevel})`]));
    });
 
+   it("(#84664) the .viewer-toolbar row holds outside the Portal viewers; there it is the cool tint, hovered by a chip", () => {
+      const portal = ":where(:root:not(.custom-theme)) body.viz-shell :is(.report-tab-body, .dashboard-tab-container) .viewer-toolbar";
+      const row = CONTAINERS.find(c => c[0] === ".viewer-toolbar");
+      const mapped = compiled.filter(([sels]) => sels.length === 1 && sels[0] === portal);
+
+      // the row is unchanged: the Composer preview, the embedded viewer and /viewer keep the subtle surface
+      expect(row[1]).toBe("--inet-vs-toolbar-bg-color");
+      // the Portal viewers' toolbar re-maps its surface token to --inet-chrome-toolbar (#F9FAFC, dark
+      // #252428), a surface of its own, and hovers its buttons with the translucent chip
+      // (--inet-collapse-handle-hover-bg-color), not the one-grey-per-surface hover
+      expect(mapped.some(([, d]) => d.get("--inet-vs-toolbar-bg-color") === "var(--inet-chrome-toolbar)")).toBe(true);
+   });
+
    for(const [sel, light, lightLevel, darkToken, darkLevel] of CONTAINERS) {
       describe(sel, () => {
          const sels = sel.split(", ");
@@ -1147,6 +1160,10 @@ describe("band surface (Bug #84645)", () => {
       expect(bandToken("--inet-icon-color", false)).toBe("#6A685F");
       expect(bandToken("--inet-portal-navbar-hover-bg-color", false)).toBe("#E9E5DD");
       expect(bandToken("--inet-composer-navbar-hover-bg-color", false)).toBe("#E9E5DD");
+      // #84664: the Portal navbar's own hover is the cool alpha chip, re-declared on .portal-navbar
+      expect(bandToken("--inet-collapse-handle-hover-bg-color", false)).toBe("rgba(0, 0, 0, 0.06)");
+      expect(valueOf(ruleOf(`${GATE} .portal-navbar.navbar`).body, "--inet-portal-navbar-hover-bg-color"))
+         .toBe("var(--inet-collapse-handle-hover-bg-color)");
       expect(bandToken("--inet-shell-selected-bg-color", false)).toBe("#DFD9CC");
    }, 60000);
 
@@ -1158,6 +1175,8 @@ describe("band surface (Bug #84645)", () => {
       expect(bandToken("--inet-composer-navbar-hover-text-color", true)).toBe("#CAC4D0");
       expect(bandToken("--inet-icon-color", true)).toBe("#ADA8B4");
       expect(bandToken("--inet-portal-navbar-hover-bg-color", true)).toBe("#36343A");
+      // #84664: the Portal navbar's hover chip in the dark shell is the overlay, white at .08
+      expect(bandToken("--inet-collapse-handle-hover-bg-color", true)).toBe("rgba(255, 255, 255, 0.08)");
       expect(bandToken("--inet-shell-selected-bg-color", true)).toBe("#4A4750");
    }, 60000);
 
@@ -1482,4 +1501,294 @@ describe("login session-expired notice in the dark shell (PR7b)", () => {
    it("is still the session-expired notice's class", () => {
       expect(html()).toMatch(/id="sessionExpiredMessage" class="alert alert-warning"/);
    });
+});
+
+// Portal header band (Bug #84664): compiled-rule and source checks. The measured values (heights,
+// colours, positions) are checked in a browser; these pin the declarations that produce them.
+describe("Portal header band (Bug #84664)", () => {
+   const GATE = ":where(:root:not(.custom-theme)) body.viz-shell";
+   const DARK_GATE = ":where(:root:not(.custom-theme)).shell-dark body.viz-shell";
+   const HOST = ":is(.report-tab-body, .dashboard-tab-container)";
+   const STRIP = `${HOST} > .portal-sub-navbar`;
+   const css = () => compiledGlobal();
+   // the compiled rules whose selector list holds `selector`
+   const rulesWith = (selector: string) => rulesOf(css()).filter(r => r.selectors.includes(selector));
+   // the forced-colors block repeats some selectors with system colours: those are checked on their own
+   const forcedColors = (r: { body: string }) => /CanvasText|Highlight/.test(r.body);
+   const one = (selector: string) => {
+      const found = rulesWith(selector).filter(r => !forcedColors(r));
+
+      expect(found.length, `compiled rules for ${selector}`).toBe(1);
+      return found[0];
+   };
+   // the same selector with the host list reduced to one class: the specificity is equal
+   const spec = (selector: string) => specificity(selector.replace(HOST, ".report-tab-body")
+      .replace(":is(.history-open, .active)", ".active"));
+   const beats = (winner: string, loser: string) =>
+      expect(compareSpecificity(spec(winner), spec(loser)), `${winner} over ${loser}`)
+         .toBeGreaterThan(0);
+
+   it("[D13] declares --inet-viewer-toolbar-height: 40px once, under the two Portal hosts only", () => {
+      const declaring = rulesOf(css()).filter(r => valueOf(r.body, "--inet-viewer-toolbar-height") != null);
+
+      expect(declaring.length).toBe(1);
+      expect(declaring[0].selectors).toEqual([`${GATE} ${HOST}`]);
+      expect(valueOf(declaring[0].body, "--inet-viewer-toolbar-height")).toBe("40px");
+   }, 60000);
+
+   it("[H1c, T40, T41] the toolbar's readers fall back to 33px, and nothing else declares the variable", () => {
+      const scss = read("app/vsobjects/viewer-app.component.scss");
+
+      expect(scss).not.toMatch(/--inet-viewer-toolbar-height\s*:/);
+      expect(scss).toMatch(/\.expired-vs-mask \{[^}]*top: var\(--inet-viewer-toolbar-height, 33px\);/);
+      expect(scss).toMatch(/\.profile-report-banner \{[^}]*top: calc\(var\(--inet-viewer-toolbar-height, 33px\) - 3px\);/);
+      expect(scss).toMatch(/\.viewer-toolbar-visible \+ \.viewer-root \{\s*top: var\(--inet-viewer-toolbar-height, 33px\);/);
+      expect(scss).toMatch(/\.viewer-toolbar \{[^}]*height: var\(--inet-viewer-toolbar-height, 33px\);/);
+   });
+
+   it("[T32a, D14] --inet-chrome-toolbar is #F9FAFC (light) and #252428 (dark), mapped on the Portal toolbar only", () => {
+      expect(valueOf(one(`${GATE} ${HOST}`).body, "--inet-chrome-toolbar")).toBe("#F9FAFC");
+      expect(valueOf(one(`${DARK_GATE} ${HOST}`).body, "--inet-chrome-toolbar")).toBe("#252428");
+      // declared nowhere else, so Classic and custom themes never see it
+      expect(rulesOf(css()).filter(r => valueOf(r.body, "--inet-chrome-toolbar") != null).length).toBe(2);
+
+      const mapped = rulesOf(css()).filter(r => valueOf(r.body, "--inet-vs-toolbar-bg-color")
+         === "var(--inet-chrome-toolbar)");
+
+      expect(mapped.map(r => r.selectors)).toEqual([[`${GATE} ${HOST} .viewer-toolbar`]]);
+   }, 60000);
+
+   it("[T32b-c] the toolbar has no border, and a one-pixel inset hairline", () => {
+      const rule = one(`${GATE} ${HOST} .viewer-toolbar`);
+
+      expect(valueOf(rule.body, "border-bottom-width")).toBe("0");
+      expect(valueOf(rule.body, "box-shadow")).toBe("inset 0 -1px 0 0 var(--inet-shell-border-default)");
+      beats(`${GATE} ${HOST} .viewer-toolbar`, ".bb-gray");
+   }, 60000);
+
+   it("[T32d, T33, n1] the toolbar's padding and the 4px gap, which is on the two button groups", () => {
+      const layout = one(`${GATE} ${HOST} .viewer-toolbar.viewer-toolbar-visible`);
+      const groups = one(`${GATE} ${HOST} .viewer-toolbar :is(.viewer-left-toolbar, .viewer-right-toolbar)`);
+
+      expect(valueOf(layout.body, "padding")).toBe("0 12px 0 6px");
+      expect(valueOf(layout.body, "align-items")).toBe("center");
+      expect(valueOf(groups.body, "gap")).toBe("4px");
+      // over the component's .viewer-toolbar.viewer-toolbar-visible, with its encapsulation attributes
+      beats(`${GATE} ${HOST} .viewer-toolbar.viewer-toolbar-visible`,
+         ".viewer-toolbar[_ngcontent-ng-c0].viewer-toolbar-visible[_ngcontent-ng-c0]");
+   }, 60000);
+
+   it("[T37, B20] the toolbar and History button focus rules carry three !important declarations", () => {
+      for(const selector of [`${GATE} ${HOST} .viewer-toolbar .viewer-toolbar-btn:focus-visible`,
+                             `${GATE} ${STRIP} .history-trigger:focus-visible`])
+      {
+         const body = one(selector).body.replace(/\s+/g, " ");
+
+         expect(body, selector).toContain("outline: 2px solid var(--inet-band-focus-ring-color) !important;");
+         expect(body, selector).toContain("outline-offset: -2px !important;");
+         expect(body, selector).toContain("box-shadow: none !important;");
+      }
+
+      // over the component's rule, whose box-shadow is !important too: one element selector ahead
+      beats(`${GATE} ${HOST} .viewer-toolbar .viewer-toolbar-btn:focus-visible`,
+         ".viewer-toolbar[_ngcontent-ng-c0] .viewer-toolbar-btn[_ngcontent-ng-c0]:focus-visible");
+      beats(`${GATE} ${HOST} .viewer-toolbar .viewer-toolbar-btn:focus-visible`, ".icon-hover-bg:focus");
+      beats(`${GATE} ${HOST} .viewer-toolbar .viewer-toolbar-btn:focus-visible`, ".accessible .icon-hover-bg:focus");
+      beats(`${GATE} ${STRIP} .history-trigger:focus-visible`, ".accessible button:focus");
+   }, 60000);
+
+   it("[n5, D15] the 2px hover chip of the other hosts is not edited; the Portal hosts get inset 0", () => {
+      const rule = one(`${GATE} ${HOST} .viewer-toolbar .viewer-toolbar-btn.icon-hover-bg:not([disabled]):hover::before`);
+
+      expect(valueOf(rule.body, "inset")).toBe("0");
+      expect(read("app/vsobjects/viewer-app.component.scss")).toMatch(
+         /\.viewer-toolbar-btn\.icon-hover-bg:not\(\[disabled\]\):hover \{\s*background-color: var\(--inet-vs-toolbar-bg-color\);\s*&::before \{\s*content: "";\s*position: absolute;\s*inset: 2px;/);
+   }, 60000);
+
+   it("[T34] toolbar glyphs take the text colour, under the toolbar only", () => {
+      expect(valueOf(one(`${GATE} ${HOST} .viewer-toolbar .viewer-toolbar-btn i`).body, "color"))
+         .toBe("var(--inet-text-color)");
+   }, 60000);
+
+   it("[S5a-c, S5d] the strips: 34px, the shell surface, no border, an inset hairline (on top for a bottom strip)", () => {
+      const strip = one(`${GATE} ${STRIP}`);
+      const bottom = one(`${GATE} .dashboard-tab-container:not(.top) > .portal-sub-navbar`);
+
+      expect(valueOf(strip.body, "height")).toBe("34px");
+      expect(valueOf(strip.body, "background-color")).toBe("var(--inet-shell-surface-default)");
+      expect(valueOf(strip.body, "border-bottom-width")).toBe("0");
+      expect(valueOf(strip.body, "box-shadow")).toBe("inset 0 -1px 0 0 var(--inet-shell-border-default)");
+      expect(valueOf(bottom.body, "box-shadow")).toBe("inset 0 1px 0 0 var(--inet-shell-border-default)");
+      expect(valueOf(one(`${DARK_GATE} ${STRIP}`).body, "--inet-strip-hover-chip-bg"))
+         .toBe("var(--inet-overlay-hover-bg-color)");
+      expect(valueOf(strip.body, "--inet-strip-hover-chip-bg")).toBe("#F3F5F8");
+      // over the writers of 40
+      beats(`${GATE} ${STRIP}`, ".portal-sub-navbar[_ngcontent-ng-c0]");
+      beats(`${GATE} ${STRIP} .nav-item`, ".portal-sub-navbar[_ngcontent-ng-c0] .nav-item[_ngcontent-ng-c0]");
+      beats(`${GATE} ${STRIP} .nav-item`, ".tabs[_ngcontent-ng-c0] .nav-item[_ngcontent-ng-c0]");
+      beats(`${GATE} ${STRIP} .nav-link.nav-icon`, ".portal-sub-navbar[_ngcontent-ng-c0] .nav-icon[_ngcontent-ng-c0]");
+      // the Pinboard borders and the global hover fill
+      beats(`${GATE} ${STRIP} .nav-item`, ".portal-sub-navbar .nav-item.bb-highlight-primary");
+      beats(`${GATE} ${STRIP} .nav-item`, ".hover-bg-secondary:not([disabled]):hover");
+   }, 60000);
+
+   it("[S6-S11] tab geometry, colours and the 24x2 marker", () => {
+      const item = one(`${GATE} ${STRIP} .nav-item`);
+      const link = one(`${GATE} ${STRIP} .nav-link`);
+      const marker = one(`${GATE} ${STRIP} .nav-item:is(.history-open, .active)::after`);
+      const chip = one(`${GATE} ${STRIP} .nav-item::before`);
+
+      expect(valueOf(item.body, "height")).toBe("34px");
+      expect(valueOf(item.body, "background")).toBe("transparent");
+      expect(valueOf(item.body, "border-bottom-width")).toBe("0");
+      expect(valueOf(item.body, "flex")).toBe("0 0 auto");
+      expect(valueOf(link.body, "padding")).toBe("0 14px");
+      expect(valueOf(link.body, "font-size")).toBe("13px");
+      expect(valueOf(link.body, "font-weight")).toBe("500");
+      expect(valueOf(link.body, "white-space")).toBe("nowrap");
+      expect(valueOf(link.body, "color")).toBe("var(--inet-text-muted-color)");
+      expect(["top", "right", "bottom", "left"].map(p => valueOf(chip.body, p))).toEqual(["4px", "2px", "4px", "2px"]);
+      expect(valueOf(chip.body, "border-radius")).toBe("var(--inet-radius-lg)");
+      expect(valueOf(marker.body, "width")).toBe("24px");
+      expect(valueOf(marker.body, "height")).toBe("2px");
+      expect(valueOf(marker.body, "bottom")).toBe("0");
+      expect(valueOf(marker.body, "background-color")).toBe("#B4610F");
+      expect(valueOf(one(`${GATE} .dashboard-tab-container:not(.top) > .portal-sub-navbar .nav-item:is(.history-open, .active)::after`).body, "top")).toBe("0");
+      beats(`${GATE} .dashboard-tab-container:not(.top) > .portal-sub-navbar .nav-item:is(.history-open, .active)::after`,
+         `${GATE} ${STRIP} .nav-item:is(.history-open, .active)::after`);
+   }, 60000);
+
+   it("[H3b] the Pinboard tab row never wraps and its tabs do not shrink", () => {
+      const tabs = one(`${GATE} .dashboard-tab-container > .portal-sub-navbar .tabs`);
+
+      expect(valueOf(tabs.body, "flex-wrap")).toBe("nowrap");
+      expect(valueOf(tabs.body, "min-width")).toBe("0");
+      expect(valueOf(tabs.body, "padding-right")).toBe("0");
+   }, 60000);
+
+   it("[B18b, B31, n3, n4] the History button: 28x28, 20px glyph over the !important 24px, wrapper padding over px-2", () => {
+      const button = one(`${GATE} ${STRIP} .history-trigger`);
+      const glyph = one(`${GATE} ${STRIP} .history-trigger i`);
+      const wrap = one(`${GATE} ${STRIP} .history-wrap`);
+
+      expect(valueOf(button.body, "width")).toBe("28px");
+      expect(valueOf(button.body, "height")).toBe("28px");
+      expect(valueOf(button.body, "border-radius")).toBe("var(--inet-radius-lg)");
+      expect(valueOf(glyph.body, "font-size")).toBe("20px !important");
+      expect(valueOf(wrap.body, "padding")).toBe("0 8px 0 4px !important");
+      expect(css()).toMatch(/\.icon-size-large \{\s*font-size: 24px !important;/);
+      // the chip stays while the list is open
+      expect(rulesWith(`${GATE} ${STRIP} .history-trigger[aria-expanded=true]`).length).toBe(1);
+   }, 60000);
+
+   it("[B31] the button's reset and focus outline are ungated, and the glyph keeps its 24px outside the gate", () => {
+      const scss = read("app/portal/report/report-tab.component.scss");
+      const m = scss.match(/\.history-trigger \{[\s\S]*?\n\}/)[0];
+
+      expect(m).toContain("background: none;");
+      expect(m).toContain("border: 0;");
+      expect(m).toContain("padding: 0;");
+      expect(m).toContain("color: inherit;");
+      expect(m).toContain("line-height: 1;");
+      expect(m).toContain("outline: 2px solid var(--inet-focus-ring-color) !important;");
+      expect(m).toContain("outline-offset: 2px !important;");
+   });
+
+   it("[D16] the selected-tab pill applies only under a custom theme with the modern look", () => {
+      const scss = read("app/portal/report/report-tab.component.scss");
+
+      expect(scss).toContain(":host-context(.custom-theme):host-context(.viz-shell) .portal-sub-navbar .nav-item.history-open {");
+      expect(scss).not.toMatch(/^:host-context\(\.viz-shell\) \.portal-sub-navbar \.nav-item\.history-open/m);
+      expect(scss).toMatch(/height: 28px;\s*border-radius: var\(--inet-radius-xl\);\s*background: var\(--inet-hover-secondary-bg-color\);/);
+   });
+
+   it("[B24, n2] the list heading outranks the component's, with its colour declared", () => {
+      const selector = ".contextmenu-container:has(> .history-menu__item) > .contextmenu-group-heading";
+      const rule = one(selector);
+
+      expect(valueOf(rule.body, "opacity")).toBe("1");
+      expect(valueOf(rule.body, "text-transform")).toBe("none");
+      expect(valueOf(rule.body, "font-weight")).toBe("500");
+      expect(valueOf(rule.body, "font-size")).toBe("12px");
+      expect(valueOf(rule.body, "color")).toBe("var(--inet-text-muted-color)");
+      beats(selector, ".contextmenu-group-heading[_ngcontent-ng-c0]");
+      expect(read("app/widget/fixed-dropdown/actions-contextmenu.component.scss"))
+         .toMatch(/\.contextmenu-group-heading \{[^}]*opacity: 0\.6;/);
+   }, 60000);
+
+   it("[B21e, B25, B26] list width, item size, and the check mark with empty alternative text", () => {
+      const container = one(".contextmenu-container:has(> .history-menu__item)");
+      const item = one(".contextmenu-container:has(> .history-menu__item) > .history-menu__item");
+
+      expect(valueOf(container.body, "min-width")).toBe("240px");
+      expect(valueOf(container.body, "max-width")).toBe("360px");
+      expect(valueOf(item.body, "height")).toBe("32px");
+      expect(valueOf(item.body, "padding")).toBe("0 12px 0 28px");
+      expect(valueOf(item.body, "font-size")).toBe("13px");
+      expect(valueOf(item.body, "font-weight")).toBe("400");
+      expect(valueOf(item.body, "text-overflow")).toBe("ellipsis");
+      expect(valueOf(item.body, "white-space")).toBe("nowrap");
+      expect(valueOf(item.body, "color")).toBe("var(--inet-text-color)");
+
+      const current = rulesOf(css()).filter(r => r.selectors.includes(
+         ".contextmenu-container:has(> .history-menu__item) > .history-menu__item.is-current"));
+
+      expect(valueOf(current[0].body, "font-weight")).toBe("500");
+
+      const mark = rulesOf(css()).filter(r => r.selectors.includes(
+         ".contextmenu-container:has(> .history-menu__item) > .history-menu__item.is-current::before"))[0];
+
+      expect(mark.body.replace(/\s+/g, "")).toContain('content:"✓"/"";');
+   }, 60000);
+
+   it("[shared rules] the strip rule, the global hover fill and the drill tab hover are not edited", () => {
+      const shared = one(".portal-sub-navbar");
+
+      expect(shared.selectors).toEqual([".portal-sub-navbar", ".composer-bottom-tabs", ".schedule-navbar",
+         ".vpm-navbar", ".viewer-bottom-tabs"]);
+
+      expect(valueOf(shared.body, "border-bottom")).toBe("1px solid var(--inet-default-border-color)");
+      expect(valueOf(shared.body, "color")).toBe("var(--inet-nav-tabs-text-color)");
+
+      const hover = one(".hover-bg-neutral:not([disabled]):hover, .hover-bg-secondary:not([disabled]):hover, .overlay-operator:not([disabled]):hover".split(", ")[0]);
+
+      expect(hover.selectors).toEqual([".hover-bg-neutral:not([disabled]):hover",
+         ".hover-bg-secondary:not([disabled]):hover", ".overlay-operator:not([disabled]):hover"]);
+      expect(valueOf(hover.body, "background")).toBe("var(--inet-hover-secondary-bg-color)");
+      expect(read("app/viewer/viewer-view/page-tab.component.scss")).toMatch(
+         /&:hover:not\(\.disabled-grayout\) \{\s*background-color: var\(--inet-hover-secondary-bg-color\);/);
+      expect(read("app/portal/portal-tab.component.scss")).toMatch(/\.nav-item \{[^}]*height: 40px;/);
+      expect(read("app/widget/responsive-tabs/responsive-tabs.component.scss")).toMatch(/\.nav-item \{\s*height: 40px;/);
+   }, 60000);
+
+   it("[X44] forced colors: borders in CanvasText (on top for a bottom strip), the marker in Highlight", () => {
+      const text = css();
+      const start = text.indexOf(`@media (forced-colors: active) {\n  ${GATE} ${STRIP},`);
+
+      expect(start, "the gated forced-colors block").toBeGreaterThanOrEqual(0);
+
+      const media = text.slice(start, text.indexOf("\n}\n", text.indexOf("Highlight", start)) + 3)
+         .replace(/\s+/g, " ");
+
+      expect(media).toContain(`${GATE} ${STRIP}, ${GATE} ${HOST} .viewer-toolbar { border-bottom: 1px solid CanvasText; box-shadow: none; }`);
+      expect(media).toContain(`${GATE} .dashboard-tab-container:not(.top) > .portal-sub-navbar { border-bottom-width: 0; border-top: 1px solid CanvasText; }`);
+      expect(media).toContain("background-color: Highlight; forced-color-adjust: none;");
+   }, 60000);
+
+   it("every new header rule is modern-only and off on themed pages", () => {
+      const text = css();
+      const from = text.indexOf("--inet-viewer-toolbar-height: 40px;");
+      const start = text.lastIndexOf(`${GATE} ${HOST} {`, from);
+      const to = text.indexOf(".contextmenu-container:has(> .history-menu__item) {", from);
+
+      expect(start).toBeGreaterThanOrEqual(0);
+      expect(to).toBeGreaterThan(start);
+
+      rulesOf(text.slice(start, to)).flatMap(r => r.selectors)
+         .map(s => s.replace(/^@media[^{]*\{\s*/, ""))
+         .forEach(s => {
+            expect(s.startsWith(":where(:root:not(.custom-theme)"), s).toBe(true);
+            expect(s).toContain("body.viz-shell");
+         });
+   }, 60000);
 });

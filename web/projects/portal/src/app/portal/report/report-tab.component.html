@@ -20,11 +20,14 @@
     @if (historyBarEnabled && recentlyViewed && recentlyViewed.length > 0 && !mobile) {
       <div
         class="portal-sub-navbar">
-        <div class="d-flex align-items-center px-2">
-          <i class="recent-outline-icon icon-size-large" aria-hidden="true" title="_#(History)"></i>
+        <div class="history-wrap d-flex align-items-center px-2">
+          <button type="button" class="history-trigger" title="_#(Recent)" aria-label="_#(Recent)"
+            aria-haspopup="menu" aria-expanded="false" (click)="openHistory($event)">
+            <i class="recent-outline-icon icon-size-large" aria-hidden="true"></i>
+          </button>
         </div>
         <ul class="nav">
-          @for (entry of recentlyViewed; track entry.path) {
+          @for (entry of recentlyViewed.slice(0, STRIP_RECENTLY_VIEWED); track entry.path) {
             <li class="nav-item hover-bg-secondary" [class.history-open]="isOpenEntry(entry)">
               <a class="nav-link" (click)="showEntry(entry)" tabindex="-1" enterClick>{{ entry.alias || entry.label }}</a>
             </li>

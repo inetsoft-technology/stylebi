@@ -49,7 +49,7 @@
     @if (tabs.length > 1) {
       <div class="page-tab-bar" #pageTabBar
         [class.page-tab-fullscreen]="fullScreen"
-        [style.top.px]="drillTabsTopPx"
+        [style.top]="drillTabsTopPx"
         [style.bottom]="drillTabsTop ? 'unset' : null">
         <page-tab></page-tab>
       </div>

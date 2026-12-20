@@ -61,6 +61,7 @@ import { HideNavService } from "../../portal/services/hide-nav.service";
 import { ViewData } from "../view-data";
 import { SetPrincipalCommand } from "../../vsobjects/command/set-principal-command";
 import { ViewConstants } from "../view-constants";
+import { GuiTool } from "../../common/util/gui-tool";
 
 // ---------------------------------------------------------------------------
 // Stubs for child components declared in ViewerViewComponent.imports[]
@@ -340,8 +341,10 @@ describe("ViewerViewComponent — getDrillTabsTop subscription", () => {
    it("should set drillTabsTop=true and compute drillTabsTopPx when service returns true", async () => {
       const { comp } = await renderComponent({ drillTabsTopValue: true });
       expect(comp.drillTabsTop).toBe(true);
-      // toolbarVisible defaults to true — non-mobile pixel height expected
-      expect(comp.drillTabsTopPx).toBe(ViewConstants.TOOLBAR_HEIGHT_PX);
+      // toolbarVisible defaults to true — the desktop toolbar height, a CSS variable (T39): 40px
+      // in a modern Portal viewer, the 33px fallback everywhere else
+      expect(comp.drillTabsTopPx)
+         .toBe(`var(--inet-viewer-toolbar-height, ${ViewConstants.TOOLBAR_HEIGHT_PX}px)`);
    });
 });
 
@@ -488,13 +491,35 @@ describe("ViewerViewComponent — onToolbarVisibleChange()", () => {
    it("should set drillTabsTopPx to toolbar height when drillTabsTop=true and toolbar visible", async () => {
       const { comp } = await renderComponent({ drillTabsTopValue: true });
       comp.onToolbarVisibleChange(true);
-      expect(comp.drillTabsTopPx).toBe(ViewConstants.TOOLBAR_HEIGHT_PX);
+      expect(comp.drillTabsTopPx)
+         .toBe(`var(--inet-viewer-toolbar-height, ${ViewConstants.TOOLBAR_HEIGHT_PX}px)`);
    });
 
    it("should set drillTabsTopPx to 0 when drillTabsTop=true and toolbar hidden", async () => {
       const { comp } = await renderComponent({ drillTabsTopValue: true });
       comp.onToolbarVisibleChange(false);
-      expect(comp.drillTabsTopPx).toBe(0);
+      expect(comp.drillTabsTopPx).toBe("0px");
+   });
+
+   it("T39 should keep drillTabsTopPx=null (the style is removed) when the drill tabs are not at the top", async () => {
+      const { comp } = await renderComponent({ drillTabsTopValue: false });
+      comp.onToolbarVisibleChange(false);
+      expect(comp.drillTabsTopPx).toBeNull();
+   });
+
+   it("T42 should set drillTabsTopPx to 66px on a mobile device", async () => {
+      // isMobile is read once, when the component is built
+      const mobile = vi.spyOn(GuiTool, "isMobileDevice").mockReturnValue(true);
+
+      try {
+         const { comp } = await renderComponent({ drillTabsTopValue: true });
+         comp.onToolbarVisibleChange(true);
+         expect(comp.drillTabsTopPx).toBe(`${ViewConstants.TOOLBAR_HEIGHT_MOBILE_PX}px`);
+         expect(comp.drillTabsTopPx).toBe("66px");
+      }
+      finally {
+         mobile.mockRestore();
+      }
    });
 });
 
