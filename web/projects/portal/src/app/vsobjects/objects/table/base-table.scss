@@ -161,9 +161,11 @@
   &.in-title {
     top: 0;
     bottom: auto;
-    right: 0;
+    // stop short of the right edge so the resident kebab keeps the card's own background under it
+    // (the note's tan fill made the kebab nearly invisible); a revealed strip still opens over it
+    right: 40px;
     // leave the left 20% of the lane to the title, so a short or long title is never fully hidden
-    max-width: 80%;
+    max-width: calc(80% - 40px);
     padding: 0 8px;
     border-radius: 0;
     // the height is set inline to the title height; centre the single line in it
