@@ -19,7 +19,7 @@
   [class.mobile]="mobileDevice"
   [class.in-container]="inContainer"
   [class.dd-modern]="ddModern"
-  [attr.role]="kbRoving ? 'group' : 'list'"
+  [attr.role]="kbRoving || ddModern ? 'group' : 'list'"
   VSDataTip [dataTipName]="getAssemblyName()"
   VSPopComponent [popComponentName]="getAssemblyName()" [popContainerName]="model.container"
   [popZIndex]="model.objectFormat.zIndex"
@@ -262,7 +262,7 @@
             (click)="onSelectAll()">_#(All)</button>
         }
         @if (ddClearVisible) {
-          <button type="button" class="dd-action" aria-label="_#(Unselect)"
+          <button type="button" class="dd-action"
             (click)="onUnselect()">_#(Clear)</button>
         }
         @if (ddSortAction; as sort) {
