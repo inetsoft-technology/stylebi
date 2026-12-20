@@ -214,6 +214,26 @@ describe("VSSelection Others row, rendered", () => {
       expect(open).toHaveBeenCalledTimes(2);
    });
 
+   it("sizes the modern More row like the body, Classic keeps the object width", async () => {
+      const modern = await renderList();
+      const mc: VSSelection = modern.fixture.componentInstance;
+      mc.visibleValues = 2;
+      mc.controller.showOther = true;
+      modern.fixture.detectChanges();
+      const rows = modern.container.querySelectorAll<HTMLElement>(".show-others");
+      expect(rows.length).toBe(2);
+      expect(rows[0].style.width).toBe(rows[1].style.width);
+   });
+
+   it("keeps the Classic More row at the object width", async () => {
+      const classic = await renderList({ vizModern: false });
+      const cc: VSSelection = classic.fixture.componentInstance;
+      cc.visibleValues = 2;
+      classic.fixture.detectChanges();
+      const row = classic.container.querySelector(".show-others") as HTMLElement;
+      expect(row.style.width).toBe("200px");
+   });
+
    it("leaves a Classic tree row unpadded", async () => {
       const tree = await renderTree();
       tree.fixture.componentInstance.model.vizModern = false;

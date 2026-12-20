@@ -459,6 +459,33 @@ describe("VSSelection keyboard list: toggling", () => {
       expect(document.activeElement).toBe(r.cells[5]);
    });
 
+   it("focuses the first revealed value when Enter opens More while the row stays (#84676)", async () => {
+      const r = await rig({ n: 8, extras: ["more"] });
+      const more = r.cells[r.cells.length - 1];
+
+      // show three values and the More row
+      r.cells.slice(3, 8).forEach(c => c.remove());
+      r.comp.visibleValues = 2;
+      r.comp.updateTable();
+
+      // expanding reveals three more values (the table draws one past visibleValues); More stays
+      vi.spyOn(r.comp, "expandList").mockImplementation(() => {
+         r.comp.visibleValues = 5;
+         r.comp.updateTable();
+         [3, 4, 5].forEach(() => {
+            const e = document.createElement("div");
+            e.className = "selection-list-cell";
+            e.tabIndex = -1;
+            r.body.insertBefore(e, more);
+         });
+      });
+
+      press(r, more, "Enter");
+      expect(document.activeElement).toBe(r.body.children[3]);
+      press(r, r.body.children[3] as HTMLElement, "ArrowDown");
+      expect(document.activeElement).toBe(r.body.children[4]);
+   });
+
    it("focuses the first revealed value when Enter opens the Others row (#84676)", async () => {
       const r = await rig({ n: 2, extras: ["others"] });
       const others = r.cells[r.cells.length - 1];
