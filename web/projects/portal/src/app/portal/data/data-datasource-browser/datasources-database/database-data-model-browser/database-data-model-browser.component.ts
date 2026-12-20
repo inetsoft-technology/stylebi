@@ -252,6 +252,13 @@ export class DatabaseDataModelBrowserComponent implements OnDestroy, OnInit {
       this.host.navigate([routePath], extras);
    }
 
+   /**
+    * Go back up from a data model folder to the database's root.
+    */
+   routeToRoot(): void {
+      this.routeToFolder(this.databaseName, null);
+   }
+
    getParentPath(item: AssetItem): string {
       if((this.isPhysicalView(item) || this.isLogicalModel(item)) &&
          this.isExtend(<DatabaseAsset> item))

@@ -1589,6 +1589,11 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
             () => this.newDataModel(row), info.editable ? undefined : this.newModelReason));
          items.push(this.item("modelBrowser", "_#(js:Data model browser...)", false,
             () => this.openModelBrowser(row)));
+
+         if(this.vpmAvailable) {
+            items.push(this.item("vpmBrowser", "_#(js:VPM browser...)", false,
+               () => this.openVpmBrowser(row)));
+         }
       }
 
       return items;
@@ -1627,6 +1632,12 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    openModelBrowser(row: ManagerRow): void {
       if(this.isDatabase(row)) {
          this.editors.open({ kind: "modelBrowser", database: row.key });
+      }
+   }
+
+   openVpmBrowser(row: ManagerRow): void {
+      if(this.isDatabase(row) && this.vpmAvailable) {
+         this.editors.open({ kind: "vpmBrowser", database: row.key });
       }
    }
 

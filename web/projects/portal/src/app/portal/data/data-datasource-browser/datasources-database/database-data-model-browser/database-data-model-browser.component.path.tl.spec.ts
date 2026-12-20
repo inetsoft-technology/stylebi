@@ -506,6 +506,40 @@ describe("DatabaseDataModelBrowserComponent — clearSearch — state reset and 
 });
 
 // ---------------------------------------------------------------------------
+// Back navigation from a data model folder (Bug #84681)
+// ---------------------------------------------------------------------------
+
+describe("DatabaseDataModelBrowserComponent — back to the data model root [Bug #84681]", () => {
+   it("shows no back link at the root", async () => {
+      const { fixture } = await renderBrowser();
+      fixture.componentInstance.databaseName = "SalesDB";
+      fixture.componentInstance.folderName = null;
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector(".data-model-workspace-back")).toBeNull();
+   });
+
+   it("shows a back link inside a folder that routes to the root of the database", async () => {
+      const { fixture, router } = await renderBrowser();
+      const comp = fixture.componentInstance;
+      comp.databaseName = "SalesDB";
+      comp.folderName = "FolderA";
+      comp.currentFolderPathString = "FolderA";
+      fixture.detectChanges();
+
+      const back = fixture.nativeElement.querySelector(".data-model-workspace-back") as HTMLElement;
+      expect(back).not.toBeNull();
+      back.click();
+
+      expect(router.navigate).toHaveBeenCalledWith(
+         ["/portal/tab/data/datasources/databaseModels"],
+         expect.objectContaining({
+            queryParams: expect.objectContaining({ databaseName: "SalesDB", folderName: null }),
+         }));
+   });
+});
+
+// ---------------------------------------------------------------------------
 // Group H — getParentPath: location column display variants [Risk 1]
 // ---------------------------------------------------------------------------
 

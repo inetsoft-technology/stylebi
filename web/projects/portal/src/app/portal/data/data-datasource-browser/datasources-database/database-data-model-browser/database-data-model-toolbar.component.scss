@@ -18,6 +18,12 @@
 .search-input {
   display: flex;
   align-items: center;
+  margin-right: 6px;
+
+  .search-input-field {
+    height: var(--inet-control-height-md, 36px);
+    width: 220px;
+  }
 }
 
 .model-toolbar {
