@@ -762,6 +762,8 @@ describe("one hover grey per surface (D7)", () => {
       const others = hoverRules.filter(r => !panelRules.includes(r)
          && !r[0].some(s => /:where\(:not\(:is\(\.vs-pane/.test(s)));
 
+      // four containers, light and dark
+      expect(panelRules).toHaveLength(8);
       expect(hoverRules.length - others.length - panelRules.length).toBe(containerRules);
       expect(others.map(([sels]) => sels[0])).toEqual([
          ":root",
@@ -1866,8 +1868,9 @@ describe("left panels (Bug #84646)", () => {
 
       expect(sel("--inet-portal-side-panel-bg-color").filter(s => s.includes("body.viz-shell")))
          .toEqual([REPO]);
+      // (#84646 round 2) plus the reset on dialogs hosted inside the containers
       expect(sel("--inet-composer-side-panel-bg-color").filter(s => s.includes("body.viz-shell")))
-         .toEqual([COMPOSER]);
+         .toEqual([COMPOSER, expect.stringContaining(":is(.modal, .slide-out-wrapper)")]);
 
       for(const token of [...SIDE_TOKENS, "--inet-repository-tree-toolbar-bg-color"]) {
          for(const s of sel(token)) {
@@ -1914,6 +1917,32 @@ describe("left panels (Bug #84646)", () => {
       wins(sel, ".composer-body .search-box");
       expect(rulesOf(compiledGlobal()).some(r => r.selectors.includes(":where(.shell-dark) .composer-body .search-box")
          && valueOf(r.body, "background-color") === "var(--inet-shell-surface-subtle)")).toBe(true);
+   }, 60000);
+
+   it("C3/C4: a dialog or slide-out hosted in a re-declared container gets the :root panel tokens back", () => {
+      const HOSTS = [".composer-body", ".binding-editor", ".object-wizard-pane", ".editor-pane-container",
+         ".viewer-container", ".viewer-pane", ".dashboard-container"];
+      const sel = `${GATE84646} :is(${HOSTS.join(", ")}) :is(.modal, .slide-out-wrapper)`;
+      const body = oneRule(sel).body;
+
+      // the :root expressions (_variables.scss 380-393, 431), so a reader inside resolves as before, light and dark
+      expect(valueOf(body, "--inet-composer-side-panel-bg-color"))
+         .toBe("var(--inet-side-panel-bg-color, var(--inet-toolbar-bg-color))");
+      expect(valueOf(body, "--inet-repository-tree-toolbar-bg-color")).toBe("var(--inet-portal-side-panel-bg-color)");
+      expect(valueOf(body, "--inet-portal-main-panel-bg-color")).toBe("var(--inet-main-panel-bg-color)");
+      expect(valueOf(body, "--inet-composer-main-panel-bg-color")).toBe("var(--inet-main-panel-bg-color)");
+      // every host the DialogService uses as a container is covered (dialog-service.service.ts)
+      const service = read("app/widget/slide-out/dialog-service.service.ts");
+
+      for(const c of [".viewer-container", ".composer-body", ".object-wizard-pane"]) {
+         expect(service).toContain(`service.container = "${c}"`);
+         expect(HOSTS).toContain(c);
+      }
+
+      // same gate as the declarations: Classic and custom themes never get the new tokens or the reset
+      expect(sel.startsWith(":where(:root:not(.custom-theme)) body.viz-shell ")).toBe(true);
+      // it must sit after the declaring rule to be read in order, and reset values are never the white surface
+      expect(body).not.toContain("--inet-shell-surface-default");
    }, 60000);
 
    it("C6 (N2): the white panels take the default hover in the light shell, the Schedule rail included, under the light gate", () => {
