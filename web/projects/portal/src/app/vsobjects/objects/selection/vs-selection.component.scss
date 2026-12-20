@@ -428,6 +428,8 @@
   min-width: 0;
   margin-right: var(--viz-lane-kebab-reserve);
   overflow: hidden !important;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 :host-context(.viz-corner-kebab) .pending-alert.top:not(.left) {

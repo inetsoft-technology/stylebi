@@ -664,7 +664,9 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
       // and any Esc keyup would dismiss a strip the user never saw. Revealed means the pill is
       // opaque; on a device that cannot hover the resting kebab is the affordance, so never dismiss.
       // Focus inside means the Esc closed the kebab's own menu.
-      if(this.kebabResident) {
+      // The enlarged selection strip (#84703) is revealed the same way, and a mouse-opened menu
+      // leaves no escape marker, so it takes the same checks.
+      if(this.kebabResident || this.floatStrip) {
          const container = toolbar.querySelector(".mini-toolbar-container");
 
          if(window.matchMedia?.("(hover: none)")?.matches || !container ||

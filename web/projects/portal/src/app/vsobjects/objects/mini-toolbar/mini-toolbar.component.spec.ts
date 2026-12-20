@@ -1021,6 +1021,35 @@ describe("MiniToolbar.onKeyUp", () => {
       expect(hideMiniToolbar).not.toHaveBeenCalled();
    });
 
+   // #84703: the enlarged selection strip is not kebab-resident, and a mouse-opened menu sets no
+   // escape marker, so the Esc that closes its menu must not leave it hidden for good
+   it("keeps an enlarged selection strip whose kebab has focus after its menu closed (#84703)", () => {
+      const comp = makeToolbar();
+      comp.enlargedStrip = true;
+      comp.vizModern = true;
+      const element = makeElement("visible", "inline-flex");
+      const hideMiniToolbar = wire(comp, element);
+      (element.nativeElement.querySelector(".mini-toolbar-kebab") as HTMLElement).focus();
+
+      comp.onKeyUp();
+
+      expect(hideMiniToolbar).not.toHaveBeenCalled();
+   });
+
+   it("still dismisses a revealed enlarged selection strip when focus is elsewhere (#84703)", () => {
+      const comp = makeToolbar();
+      comp.enlargedStrip = true;
+      comp.vizModern = true;
+      const hideMiniToolbar = wire(comp, makeElement("visible", "inline-flex"));
+      const outside = document.createElement("button");
+      document.body.appendChild(outside);
+      outside.focus();
+
+      comp.onKeyUp();
+
+      expect(hideMiniToolbar).toHaveBeenCalledWith("Chart1", true);
+   });
+
    it("still dismisses a focused non-anchored strip", () => {
       const comp = makeToolbar();
       const element = makeElement("visible");

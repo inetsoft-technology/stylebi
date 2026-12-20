@@ -671,6 +671,9 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
    }
 
    /** The action that ends an enlarged view, for the components whose strip has one. */
+   /** Room for the Back-to-dashboard pill: 143px at 12px type plus slack for longer translations. */
+   private static EXIT_PILL_RESERVE = 150;
+
    private static MAX_MODE_ACTIONS: { [type: string]: string } = {
       VSChart: "chart close-max-mode",
       VSTable: "table close-max-mode",
@@ -703,7 +706,11 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
     * the strip's width, from its buttons, and a gap. Never less than the lone kebab's 48px.
     */
    public getFloatingReserve(object: VSObjectModel, i: number): number {
-      return Math.max(48, this.getFloatingStripWidth(i) + 8);
+      // the Back-to-dashboard pill sits between the title and the strip (getFloatingExitLaneWidth),
+      // so the title also clears it: its box, the 6px gap to the strip, and a gap. A fixed estimate,
+      // not a measurement, so the value does not change between change-detection passes.
+      const pill = this.hasMaxModeAction(object) ? VSObjectContainer.EXIT_PILL_RESERVE + 6 : 0;
+      return Math.max(48, this.getFloatingStripWidth(i) + pill + 8);
    }
 
    private getFloatingStripWidth(i: number): number {

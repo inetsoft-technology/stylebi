@@ -748,10 +748,11 @@ describe("VSObjectContainer exit-enlarged button", () => {
 
       expect(comp.getToolbarLeft(list, 0)).toBe(0);
       expect(comp.getFloatingToolbarWidth(list)).toBe(1381);
-      // the title clears the strip, never less than the lone kebab's room
-      expect(comp.getFloatingReserve(list, 0)).toBe(48);
+      // the title clears the strip and the Back-to-dashboard pill (#84703), never less than the
+      // lone kebab's room: 0 strip + 6 gap + 150 pill + 8
+      expect(comp.getFloatingReserve(list, 0)).toBe(164);
       (miniToolbarSvc.getEnlargedStripWidth as any).mockReturnValue(141);
-      expect(comp.getFloatingReserve(list, 0)).toBe(149);
+      expect(comp.getFloatingReserve(list, 0)).toBe(305);
    });
 
    it("keeps an enlarged list's title clear of its floating kebab, modern only (#84696)", () => {
