@@ -60,6 +60,7 @@
         [attr.aria-haspopup]="ddModern ? 'listbox' : null"
         [attr.aria-expanded]="ddModern ? ddOpen : null"
         [attr.aria-controls]="ddModern ? ddPanelId : null"
+        [attr.aria-activedescendant]="ddActiveDescendant"
         [attr.aria-label]="ddModern ? ddAriaLabel : null"
         [attr.aria-disabled]="ddModern && !model.enabled ? true : null"
         (keydown)="ddHeaderKeydown($event)"
@@ -307,6 +308,7 @@
                   <selection-list-cell
                     class="selection-list-cell-host"
                     [attr.role]="ddModern ? 'option' : null"
+                    [attr.id]="ddModern ? ddOptionId(getIndex(i, j)) : null"
                     [attr.aria-selected]="ddModern ? isDdSelected(value) : null"
                     [class.list-type]="model.objectType === 'VSSelectionList'"
                     [class.tree-type]="model.objectType === 'VSSelectionTree'"

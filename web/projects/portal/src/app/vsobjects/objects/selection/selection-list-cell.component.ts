@@ -217,8 +217,9 @@ export class SelectionListCell implements OnInit, OnChanges, OnDestroy {
          this.measureBarSelected = cellMap.get(CellRegion.MEASURE_BAR);
          this.measureNBarSelected = cellMap.get(CellRegion.MEASURE_N_BAR);
 
-         // Focus for Section 508 -- for screen readers.
-         if(this.keyNav && this.cell) {
+         // Focus for Section 508 -- for screen readers. Not in the modern dropdown: its header keeps
+         // focus (combobox) and names this cell with aria-activedescendant, see ddKeyActive.
+         if(this.keyNav && this.cell && !this.vsSelectionComponent.ddModern) {
             this.cell.nativeElement.focus();
          }
       }
@@ -663,6 +664,14 @@ export class SelectionListCell implements OnInit, OnChanges, OnDestroy {
    get ariaExpanded(): boolean {
       return this.isList || !this.isFolder() ? null :
          !!this.vsSelectionComponent.controller.isNodeOpen(this.selectionValue);
+   }
+
+   /**
+    * The modern dropdown's active cell: the header keeps focus while the arrow keys move through the
+    * open panel, so the cell is marked with a ring instead of taking focus.
+    */
+   get ddKeyActive(): boolean {
+      return !!this.vsSelectionComponent.ddModern && this.keyNav && !!this.labelSelected;
    }
 
    // an excluded value that is not selected (a selected one keeps its selected look); the modern

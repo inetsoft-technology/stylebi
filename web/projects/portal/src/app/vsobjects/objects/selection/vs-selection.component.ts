@@ -2097,22 +2097,7 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
          this.selectedCells.set(identifier, new Map<number, boolean>());
          this.selectedCells.get(identifier).set(CellRegion.LABEL, true);
 
-         if(!!this.scrollBody) {
-            // If the selected cell is out of view, scroll to it.
-            const row: number = Math.ceil((index + 1) / step);
-            const height: number = this.cellHeight * row;
-
-            const containerHeight: number = this.getBodyHeight();
-            const visible: number =
-               containerHeight + this.scrollBody.nativeElement.scrollTop;
-
-            if(visible < height) {
-               this.scrollBody.nativeElement.scrollTop = height - containerHeight;
-            }
-            else if((visible - containerHeight) >= (height - this.cellHeight)) {
-               this.scrollBody.nativeElement.scrollTop = height - this.cellHeight;
-            }
-         }
+         this.scrollNavCellIntoView(index, step);
       }
 
       if(index == FocusRegions.MENU && !!this.miniMenu) {
@@ -2123,6 +2108,27 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
       }
 
       this.lastCellSelectedIndex = index;
+   }
+
+   /** If the cell at `index` is out of view, scrolls the body to it; `step` is the cells per row. */
+   private scrollNavCellIntoView(index: number, step: number): void {
+      if(!this.scrollBody) {
+         return;
+      }
+
+      const row: number = Math.ceil((index + 1) / step);
+      const height: number = this.cellHeight * row;
+
+      const containerHeight: number = this.getBodyHeight();
+      const visible: number =
+         containerHeight + this.scrollBody.nativeElement.scrollTop;
+
+      if(visible < height) {
+         this.scrollBody.nativeElement.scrollTop = height - containerHeight;
+      }
+      else if((visible - containerHeight) >= (height - this.cellHeight)) {
+         this.scrollBody.nativeElement.scrollTop = height - this.cellHeight;
+      }
    }
 
    public getIdentifier(cell: SelectionValueModel) {
@@ -2545,6 +2551,14 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
       case "ArrowRight":
          this.ddNavigate(NavigationKeys.RIGHT);
          break;
+      case "Home":
+      case "End":
+         if(!open || this.selectionValues.length == 0) {
+            return;
+         }
+
+         this.ddJump(event.key == "Home" ? 0 : this.selectionValues.length - 1);
+         break;
       default:
          return;
       }
@@ -2556,6 +2570,33 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
       if(key != null) {
          this.ddNavigate(key);
       }
+   }
+
+   /** Home and End in the open panel: the active cell is the first or the last one, focus stays on the field. */
+   private ddJump(index: number): void {
+      const cell = this.selectionValues[index];
+      const identifier = this.getIdentifier(cell);
+      const list = this.model.objectType === "VSSelectionList";
+
+      this.keyNavFocused = true;
+      this.clearMap();
+      this.selectedCells.set(identifier, new Map<number, boolean>());
+      this.selectedCells.get(identifier).set(CellRegion.LABEL, true);
+      this.scrollNavCellIntoView(index, list ? (<VSSelectionListModel> this.model).numCols : 1);
+      this.lastCellSelectedIndex = index;
+      this.changeDetectorRef.detectChanges();
+   }
+
+   /** Id of the option element of the cell at `index`, named by the field's aria-activedescendant. */
+   ddOptionId(index: number): string {
+      return this.ddPanelId + "-option-" + index;
+   }
+
+   /** The cell the arrow keys are on, while the panel is open; null when the field itself is. */
+   get ddActiveDescendant(): string {
+      return this.ddOpen && this.lastCellSelectedIndex >= 0 &&
+         this.lastCellSelectedIndex < this.selectionValues.length ?
+         this.ddOptionId(this.lastCellSelectedIndex) : null;
    }
 
    private ddNavigate(key: NavigationKeys): void {
