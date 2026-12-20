@@ -334,6 +334,42 @@ describe("VSSelection keyboard list: toggling", () => {
       expect(document.activeElement).toBe(document.body);
    });
 
+   it("does not pull focus back after Tab left the row (#84661)", async () => {
+      const r = await rig({ tree: true, vals: values(3) });
+      const kebab = document.createElement("button");
+      document.body.appendChild(kebab);
+      press(r, r.cells[1], " ");
+      press(r, r.cells[1], "Tab");
+
+      // Tab moves on to the kebab; the answer then replaces the kebab and focus falls to the page
+      kebab.focus();
+      kebab.remove();
+      expect(document.activeElement).toBe(document.body);
+      r.comp.ngAfterViewChecked();
+      expect(document.activeElement).toBe(document.body);
+   });
+
+   it("does not pull focus back after focus moved to an element outside the body (#84661)", async () => {
+      const r = await rig({ tree: true, vals: values(3) });
+      const other = document.createElement("button");
+      document.body.appendChild(other);
+      press(r, r.cells[1], "Enter");
+      other.focus();
+      r.comp.kbOnDocumentFocusIn({ target: other } as any);
+      other.remove();
+      r.comp.ngAfterViewChecked();
+      expect(document.activeElement).toBe(document.body);
+   });
+
+   it("still restores focus when focus moves only within the body", async () => {
+      const r = await rig();
+      press(r, r.cells[2], " ");
+      r.comp.kbOnDocumentFocusIn({ target: r.cells[2] } as any);
+      (document.activeElement as HTMLElement).blur();
+      r.comp.ngAfterViewChecked();
+      expect(document.activeElement).toBe(r.cells[2]);
+   });
+
    it("keeps focus in the list when the activated row goes away", async () => {
       const r = await rig({ n: 6, extras: ["more"] });
       const more = r.cells[r.cells.length - 1];

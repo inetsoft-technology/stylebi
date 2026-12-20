@@ -2762,6 +2762,12 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
     * opens a folder with Right and closes it with Left. Anything else, Tab included, is left alone.
     */
    onBodyKeydown(event: KeyboardEvent): void {
+      if(event.key === "Tab") {
+         // focus is leaving on its own: a later redraw must not pull it back (#84661)
+         this.kbRefocusId = null;
+         return;
+      }
+
       if(!this.kbActive || this.keyNavFocused || event.defaultPrevented || event.isComposing ||
          event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
       {
@@ -2895,6 +2901,18 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
    @HostListener("document: mousedown")
    kbCancelRefocus(): void {
       this.kbRefocusId = null;
+   }
+
+   /** Focus legitimately moved to an element outside the list body: the remembered value is stale. */
+   @HostListener("document: focusin", ["$event"])
+   kbOnDocumentFocusIn(event: FocusEvent): void {
+      if(this.kbRefocusId != null) {
+         const body: HTMLElement = this.scrollBody?.nativeElement;
+
+         if(!body || !body.contains(event.target as Node)) {
+            this.kbRefocusId = null;
+         }
+      }
    }
 
    /** Makes the stop at `index` the tab stop, focuses it and scrolls it into view. */
