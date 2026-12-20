@@ -35,6 +35,7 @@ import org.springframework.util.CollectionUtils;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
+import java.awt.Font;
 import java.io.*;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -747,6 +748,19 @@ public class SelectionTreeVSAssemblyInfo extends SelectionBaseVSAssemblyInfo {
                              VSObjectChromeDefaults.darkForegroundValue()))
          {
             groupFormat.getDefaultFormat().setForegroundValue(fg);
+         }
+
+         // the same stock-size rule as the leaf row's font in the base hook
+         if(groupFormat != null) {
+            Font stored = groupFormat.getDefaultFormat().getFontValue();
+
+            if(stored != null &&
+               (stored.equals(getDefaultFont(Font.PLAIN, 10)) ||
+                stored.equals(getDefaultFont(Font.PLAIN, 11))))
+            {
+               groupFormat.getDefaultFormat().setFontValue(
+                  getDefaultFont(Font.PLAIN, ctx.modern ? 11 : 10));
+            }
          }
       }
    }
