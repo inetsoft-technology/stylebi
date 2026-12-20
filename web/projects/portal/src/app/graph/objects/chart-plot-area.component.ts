@@ -298,12 +298,28 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
       let next: ChartRegion = null;
 
       if(this.linkCueEnabled && !this.isTouchOnly()) {
-         // the region lookup widens a miss by up to 4 px (ChartTool.getTreeRegions, which also
-         // serves the cursor and the tooltip); the cue shows only on the label text plus 3.5 px
-         // on each side
-         const region = regions.find(r => !!r && !!r.hyperlinks && r.hyperlinks.length > 0 &&
-                                    ChartTool.areaType(this.model, r) == "text" &&
-                                    ChartPlotArea.inCueArea(r, x, y));
+         // The shared lookup (regions: cursor, tooltip, click) ends at the label bounds, which put
+         // the text off centre, so it cannot decide the cue. Ask the region tree again with a box
+         // wider than the cue margin and keep the linked labels whose cue area holds the pointer;
+         // of those the label whose text is nearest the pointer wins (the one containing it).
+         const m = 2 * ChartPlotArea.CUE_MARGIN;
+         const found = this.getTreeRegions(x - m, y, x + m, y) || regions || [];
+         let region: ChartRegion = null;
+         let best = Number.MAX_VALUE;
+
+         for(const r of found) {
+            if(!!r && !!r.hyperlinks && r.hyperlinks.length > 0 &&
+               ChartTool.areaType(this.model, r) == "text" && ChartTool.hasLinkTextBox(r) &&
+               ChartPlotArea.inCueArea(r, x, y))
+            {
+               const d = ChartPlotArea.textDistance(r, x);
+
+               if(d < best) {
+                  best = d;
+                  region = r;
+               }
+            }
+         }
 
          if(region && ChartTool.hasLinkTextBox(region) && !!region.labelColor) {
             next = region;
@@ -340,6 +356,12 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
    }
 
    private static readonly CUE_MARGIN = 3.5;
+
+   /** The horizontal distance from a point to the text box of a label, 0 inside it. */
+   private static textDistance(region: ChartRegion, x: number): number {
+      const box = region.textBox;
+      return Math.max(Math.min(box[0], box[2]) - x, x - Math.max(box[0], box[2]), 0);
+   }
 
    private setHover(next: ChartRegion): void {
       if(next !== this.hoverRegion) {

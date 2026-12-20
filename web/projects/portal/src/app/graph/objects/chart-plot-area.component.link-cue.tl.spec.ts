@@ -289,6 +289,57 @@ describe("ChartPlotArea link cue - hover underline of a linked data label", () =
       expect(at(inkMax + 3.5 + 1)).toBe(0);
    });
 
+   // the REAL region tree and lookup (ChartTool.getTreeRegions through the component), with
+   // the regions shaped as measured on the instance: the label region is the text box (the
+   // shared lookup reaches 4 px left and 2 px right of it: x 168.3..223.8 for this label)
+   function realLookup(extra: ChartRegion[] = []): { s: Setup, real: ChartRegion } {
+      const real = label(0, 171.78, 50.05, {
+         textBox: [171.78, 71.42, 221.83, 71.42, 0, 14], labelColor: COLOR,
+         ...rect(171.78, 57, 50.05, 18.5)
+      } as any);
+      const s = setup({}, {}, [real, ...extra]);
+      (s.comp.getTreeRegions as any).mockRestore();
+      s.comp.updateRegionTree();
+      return { s, real };
+   }
+
+   function cueAt(s: Setup, x: number, y = 66): number {
+      s.comp.onMove({ button: 0, offsetX: x, offsetY: y } as any);
+      return s.ctx.of("fillRect").length;
+   }
+
+   it("[D-target] the real lookup: the cue covers the text box plus 3.5 px on each side (+- 1) and not 5.5 px", () => {
+      const { s } = realLookup();
+      const left = 171.78;
+      const right = 221.83;
+
+      expect(cueAt(s, left - 3.5 + 1)).toBe(1);
+      expect(cueAt(s, right + 3.5 - 1)).toBe(1);
+      expect(cueAt(s, left - 5.5)).toBe(0);
+      expect(cueAt(s, right + 5.5)).toBe(0);
+      // the cursor/tooltip lookup is unchanged: the label region only (plus its small
+      // margin of error), so it ends before the cue does on the right
+      expect(s.comp.getTreeRegions(right + 5, 66)).toHaveLength(0);
+   });
+
+   it("[D-target] the real lookup: of two neighbouring labels the one whose text holds the pointer wins", () => {
+      const next = label(1, 228.28, 50.05, {
+         textBox: [228.28, 71.42, 278.33, 71.42, 0, 14], labelColor: COLOR,
+         ...rect(228.28, 57, 50.05, 18.5)
+      } as any);
+      const { s } = realLookup([next]);
+
+      // in the 3.5 px margin of the first label's text and 2 px from the second's text box
+      cueAt(s, 224.5);
+      const first = s.ctx.of("fillRect")[0].args;
+      expect(first[0]).toBeLessThan(200);
+
+      // inside the second label's text
+      cueAt(s, 250);
+      expect(s.ctx.of("fillRect")).toHaveLength(1);
+      expect(s.ctx.of("fillRect")[0].args[0]).toBeGreaterThan(220);
+   });
+
    it("[C4f] moving to another linked label moves the line", () => {
       const s = setup();
 
