@@ -659,8 +659,9 @@ describe("VSObjectContainer exit-enlarged button", () => {
       expect(emitted[0].model).toBe(chart);
    });
 
-   it("uses the crosstab's and the freehand table's own close action", () => {
-      for(const [objectType, id] of [["VSCrosstab", "crosstab close-max-mode"],
+   it("uses the table's, the crosstab's and the freehand table's own close action", () => {
+      for(const [objectType, id] of [["VSTable", "table close-max-mode"],
+                                     ["VSCrosstab", "crosstab close-max-mode"],
                                      ["VSCalcTable", "calc-table close-max-mode"]])
       {
          const { comp } = makeComponent();
@@ -679,7 +680,8 @@ describe("VSObjectContainer exit-enlarged button", () => {
 
    it("offers the button only for components whose strip has a close action", () => {
       const { comp } = makeComponent();
-      expect(comp.hasMaxModeAction(makeVSObject({ objectType: "VSTable" } as any))).toBe(false);
+      expect(comp.hasMaxModeAction(makeVSObject({ objectType: "VSGauge" } as any))).toBe(false);
+      expect(comp.hasMaxModeAction(makeVSObject({ objectType: "VSTable" } as any))).toBe(true);
       expect(comp.hasMaxModeAction(makeVSObject({ objectType: "VSChart" } as any))).toBe(true);
    });
 });
@@ -721,7 +723,30 @@ describe("VSObjectContainer exiting the enlarged component", () => {
    it("has nothing to exit when no component is enlarged or its type has no close action", () => {
       expect(enlarged({ vizModern: true, maxMode: false }).comp.getExitableMaxModeObject())
          .toBeNull();
-      expect(enlarged({ vizModern: true, objectType: "VSTable" }).comp.getExitableMaxModeObject())
+      expect(enlarged({ vizModern: true, objectType: "VSGauge" }).comp.getExitableMaxModeObject())
          .toBeNull();
+   });
+});
+
+// A click pins the strip open on the chart and on the table family alike.
+describe("VSObjectContainer click pins the strip", () => {
+   function click(objectType: string, vizModern = true) {
+      const { comp } = makeComponent();
+      const object = makeVSObject({ absoluteName: "O1", objectType, vizModern } as any);
+      vi.spyOn(comp, "isToolbarAnchored").mockReturnValue(true);
+      comp.onObjectMouseDown({ clientX: 5, clientY: 5 } as any);
+      comp.onObjectClick(object, { clientX: 5, clientY: 5 } as any);
+      return comp.pinnedToolbar;
+   }
+
+   it("pins a chart, a table, a crosstab and a freehand table", () => {
+      for(const type of ["VSChart", "VSTable", "VSCrosstab", "VSCalcTable"]) {
+         expect(click(type)).toBe("O1");
+      }
+   });
+
+   it("does not pin a classic table or another type", () => {
+      expect(click("VSTable", false)).toBeNull();
+      expect(click("VSGauge")).toBeNull();
    });
 });

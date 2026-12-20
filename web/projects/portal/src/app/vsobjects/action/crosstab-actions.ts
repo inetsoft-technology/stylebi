@@ -315,7 +315,8 @@ export class CrosstabActions extends BaseTableActions<VSCrosstabModel> {
          }
       ]));
 
-      return super.createMenuActions(groups);
+      return this.model.vizModern ? this.scopeGroups(super.createMenuActions(groups)) :
+         super.createMenuActions(groups);
    }
 
    protected createToolbarActions(groups: AssemblyActionGroup[]): AssemblyActionGroup[] {
@@ -395,8 +396,10 @@ export class CrosstabActions extends BaseTableActions<VSCrosstabModel> {
          multiSelect, edit
       ];
 
-      groups.push(new AssemblyActionGroup(
-         this.model.vizModern ? stableFirst : legacyOrder));
+      const mainGroup = new AssemblyActionGroup(
+         this.model.vizModern ? stableFirst : legacyOrder);
+      this.registerSelectionOrder(mainGroup, stableFirst, [drilldown, drillup, showDetails]);
+      groups.push(mainGroup);
 
       return super.createToolbarActions(groups, true);
    }
