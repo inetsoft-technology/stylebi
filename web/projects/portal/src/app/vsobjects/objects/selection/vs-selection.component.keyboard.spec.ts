@@ -361,6 +361,81 @@ describe("VSSelection keyboard list: toggling", () => {
       expect(document.activeElement).toBe(document.body);
    });
 
+   describe("refocus document listeners (#84678)", () => {
+      let added: string[];
+      let removed: string[];
+      let addSpy: any;
+      let removeSpy: any;
+
+      beforeEach(() => {
+         added = [];
+         removed = [];
+         const add = document.addEventListener;
+         const remove = document.removeEventListener;
+         addSpy = vi.spyOn(document, "addEventListener").mockImplementation(
+            function(this: any, t: string, ...rest: any[]) { added.push(t); return (add as any).call(this, t, ...rest); });
+         removeSpy = vi.spyOn(document, "removeEventListener").mockImplementation(
+            function(this: any, t: string, ...rest: any[]) { removed.push(t); return (remove as any).call(this, t, ...rest); });
+      });
+
+      afterEach(() => {
+         addSpy.mockRestore();
+         removeSpy.mockRestore();
+      });
+
+      const count = (list: string[], t: string) => list.filter(x => x === t).length;
+
+      // the shared helper's renderer is a stub; give it the document behaviour of the real one
+      const realListen = async () => {
+         const r = await rig();
+         (r.comp as any).renderer = {
+            listen: (_target: string, name: string, cb: (e: any) => void) => {
+               document.addEventListener(name, cb);
+               return () => document.removeEventListener(name, cb);
+            }
+         };
+         return r;
+      };
+
+      it("attaches nothing when idle, listens only while armed, and removes on consume", async () => {
+         const r = await realListen();
+         expect(count(added, "mousedown")).toBe(0);
+         expect(count(added, "focusin")).toBe(0);
+
+         press(r, r.cells[2], " ");
+         expect(count(added, "mousedown")).toBe(1);
+         expect(count(added, "focusin")).toBe(1);
+
+         // a second activation while armed does not stack listeners
+         press(r, r.cells[2], " ");
+         expect(count(added, "mousedown")).toBe(1);
+
+         (document.activeElement as HTMLElement).blur();
+         r.comp.ngAfterViewChecked();
+         expect(document.activeElement).toBe(r.cells[2]);
+         expect(count(removed, "mousedown")).toBe(1);
+         expect(count(removed, "focusin")).toBe(1);
+      });
+
+      it("removes them on a mouse press, on Tab and on destroy", async () => {
+         const r = await realListen();
+         press(r, r.cells[2], " ");
+         document.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+         expect(count(removed, "mousedown")).toBe(1);
+         expect(count(removed, "focusin")).toBe(1);
+
+         press(r, r.cells[2], " ");
+         press(r, r.cells[2], "Tab");
+         expect(count(removed, "mousedown")).toBe(2);
+
+         press(r, r.cells[2], " ");
+         expect(count(added, "mousedown")).toBe(3);
+         r.comp.ngOnDestroy();
+         expect(count(removed, "mousedown")).toBe(3);
+         expect(count(removed, "focusin")).toBe(3);
+      });
+   });
+
    it("still restores focus when focus moves only within the body", async () => {
       const r = await rig();
       press(r, r.cells[2], " ");
