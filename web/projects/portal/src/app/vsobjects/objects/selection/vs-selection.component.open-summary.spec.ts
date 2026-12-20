@@ -20,6 +20,8 @@
  * while a selected row is out of view (#84705).
  */
 
+import { readFileSync } from "fs";
+import { join } from "path";
 import { createMockController, createSelectionComponent, makeCompositeRoot, makeMockListModel,
    makeSelectionValue }
    from "./vs-selection.component.test-helpers";
@@ -130,4 +132,24 @@ describe("VSSelection open list summary (#84705)", () => {
          expect(comp.ddSummary).toBe("a, c");
          expect(comp.openSummaryVisible).toBe(true);
       });
+
+   describe("stylesheet", () => {
+      const css = readFileSync(join(__dirname, "vs-selection.component.scss"), "utf-8");
+      const block = css.slice(css.indexOf(".selection-list-header.open-summary-on {"));
+
+      it("keeps the title at its own width and lets the summary take only what is left", () => {
+         expect(block).toMatch(/> \.float-start \{[^}]*flex: 0 0 auto;[^}]*max-width: 100% !important;/);
+         expect(block).toMatch(/\.open-summary \{[^}]*flex: 1 1 0;[^}]*container-type: inline-size;/);
+      });
+
+      it("drops the text, then the count, as the room runs out", () => {
+         expect(css).toMatch(/@container \(max-width: 60px\) \{\s*\.open-summary-text \{\s*display: none;/);
+         expect(css).toMatch(/@container \(max-width: 16px\) \{\s*\.open-summary-count \{\s*display: none;/);
+      });
+
+      it("uses the dark text colour of the dropdown summary on a dark dashboard", () => {
+         expect(css).toMatch(
+            /:host-context\(\.viz-dark\) \{[^]*?\.open-summary-on \.open-summary \{\s*color: #ADA8B4;/);
+      });
+   });
 });

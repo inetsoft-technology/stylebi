@@ -535,15 +535,16 @@
   display: flex;
   align-items: center;
 
-  // the title keeps its width first: it only gives way once the count and the kebab's room (56px)
-  // are all that is left for the summary
+  // The title keeps its natural width: it is never narrower than its own text unless the card
+  // itself is. The summary only takes what is left; below the room for a readable text it shows
+  // the count alone, and below the room for that it shows nothing (container queries below).
   > .float-start {
     order: 1;
     flex: 0 0 auto;
     float: none;
     min-width: 0;
     width: auto !important;
-    max-width: calc(100% - 56px) !important;
+    max-width: 100% !important;
   }
 
   .open-summary {
@@ -554,6 +555,8 @@
     align-self: stretch;
     gap: 6px;
     min-width: 0;
+    overflow: hidden;
+    container-type: inline-size;
     // the right 26px stay clear for the card's hover kebab; the top 1px matches the title label's
     // modern top padding so both texts share one centre
     padding: 1px 26px 0 4px;
@@ -573,6 +576,20 @@
     flex: none;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
+  }
+}
+
+// the summary's content box: under 60px the text (40px) and the count no longer fit together, so
+// only the count stays; under 16px not even the count does
+@container (max-width: 60px) {
+  .open-summary-text {
+    display: none;
+  }
+}
+
+@container (max-width: 16px) {
+  .open-summary-count {
+    display: none;
   }
 }
 
@@ -833,6 +850,12 @@
 
 // Dark dashboard. The hairline, text and hover tokens are the ones the neighbouring cards use.
 :host-context(.viz-dark) {
+  // the open list's summary: the same text colour as the dropdown field's summary (6.64:1 on the
+  // dark surface); the light muted token is about 2.4:1 there
+  .selection-list-header.open-summary-on .open-summary {
+    color: #ADA8B4;
+  }
+
   .selection-list-header.dd-field {
     border-color: var(--inet-viz-hairline-dark) !important;
     background-color: var(--inet-viz-surface-dark) !important;
