@@ -460,8 +460,18 @@ describe("Border popup, unchanged writes (A, B, C)", () => {
 });
 
 describe("Border popup, colour popup anchor (A, B, C)", () => {
+   // the cards wrapInCard puts under body: the fixture cleanup removes the panel inside one, not the
+   // card, and a card left in the shared window is the first .dropdown-pane that a later spec file's
+   // document.querySelector(".dropdown-pane") finds
+   const cards: HTMLElement[] = [];
+
+   afterEach(() => {
+      cards.splice(0).forEach(card => card.remove());
+   });
+
    function wrapInCard(el: HTMLElement): HTMLElement {
       const card = document.createElement("div");
+      cards.push(card);
       card.className = "dropdown-pane";
       el.parentElement!.insertBefore(card, el);
       card.appendChild(el);
