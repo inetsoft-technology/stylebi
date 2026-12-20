@@ -264,6 +264,31 @@ describe("ChartPlotArea link cue - hover underline of a linked data label", () =
       expect(s.ctx.of("fillRect")).toHaveLength(0);
    });
 
+   it("[D-target] around the ink of a real label the cue area is 3.5 px on each side (+- 1 px), whatever the label bounds are", () => {
+      // "$4,972,310" as the server measured it for the bar chart of the verifier: advance box
+      // x 171.78..221.83 (the painted ink is x 172..222, from the pixel scan), the label bounds
+      // x 167.5..223.0 put the text off centre (4.3 px left, 1.2 px right of the text box)
+      const inkMin = 172;
+      const inkMax = 222;
+      const real = label(0, 167.5, 55.5, {
+         textBox: [171.78, 71.42, 221.83, 71.42, 0, 14], labelColor: COLOR,
+         ...rect(167.5, 57, 55.5, 18.5)
+      } as any);
+      const s = setup({}, {}, [real]);
+      const mid = 167.5 + 55.5 / 2;
+      const at = (px: number) => {
+         move(s, [real], px - mid);
+         return s.ctx.of("fillRect").length;
+      };
+
+      // 2.5 px from the ink on both sides: on the cue area
+      expect(at(inkMin - 3.5 + 1)).toBe(1);
+      expect(at(inkMax + 3.5 - 1)).toBe(1);
+      // 4.5 px from the ink: off it, although the right one is outside the label bounds too
+      expect(at(inkMin - 3.5 - 1)).toBe(0);
+      expect(at(inkMax + 3.5 + 1)).toBe(0);
+   });
+
    it("[C4f] moving to another linked label moves the line", () => {
       const s = setup();
 

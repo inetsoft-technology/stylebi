@@ -299,11 +299,11 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
 
       if(this.linkCueEnabled && !this.isTouchOnly()) {
          // the region lookup widens a miss by up to 4 px (ChartTool.getTreeRegions, which also
-         // serves the cursor and the tooltip); the cue shows only inside the region itself, the
-         // label text plus 3.5 px on each side
+         // serves the cursor and the tooltip); the cue shows only on the label text plus 3.5 px
+         // on each side
          const region = regions.find(r => !!r && !!r.hyperlinks && r.hyperlinks.length > 0 &&
                                     ChartTool.areaType(this.model, r) == "text" &&
-                                    ChartPlotArea.inRectRegion(r, x, y));
+                                    ChartPlotArea.inCueArea(r, x, y));
 
          if(region && ChartTool.hasLinkTextBox(region) && !!region.labelColor) {
             next = region;
@@ -313,8 +313,13 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
       this.setHover(next);
    }
 
-   /** Whether a point lies in a rectangle region; any other region shape takes the point. */
-   private static inRectRegion(region: ChartRegion, x: number, y: number): boolean {
+   /**
+    * Whether a point is on the cue's hit area of a label: the text plus 3.5 px on each side
+    * horizontally (the text box the server sends, not the label bounds, which put the text off
+    * centre), vertically the label's own region (its line box). A rotated label, or one whose
+    * region is not a rectangle, takes its region as it is.
+    */
+   private static inCueArea(region: ChartRegion, x: number, y: number): boolean {
       const rect: number[][] = region.segTypes?.length == 1 && region.segTypes[0].length == 1 &&
          region.segTypes[0][0] == 8 ? region.pts?.[0]?.[0] : null;
 
@@ -322,9 +327,19 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
          return true;
       }
 
-      return x >= rect[0][0] && x <= rect[0][0] + rect[1][0] &&
-         y >= rect[0][1] && y <= rect[0][1] + rect[1][1];
+      let x0 = rect[0][0];
+      let x1 = x0 + rect[1][0];
+      const box = region.textBox;
+
+      if(box && box.length >= 6 && Math.abs(box[4]) < 1e-6) {
+         x0 = Math.min(box[0], box[2]) - ChartPlotArea.CUE_MARGIN;
+         x1 = Math.max(box[0], box[2]) + ChartPlotArea.CUE_MARGIN;
+      }
+
+      return x >= x0 && x <= x1 && y >= rect[0][1] && y <= rect[0][1] + rect[1][1];
    }
+
+   private static readonly CUE_MARGIN = 3.5;
 
    private setHover(next: ChartRegion): void {
       if(next !== this.hoverRegion) {

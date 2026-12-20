@@ -164,24 +164,28 @@ class ModernDataLabelLinkCueTest {
       }
    }
 
-   // [D-target] the hit region of a linked flat label is the text box plus 3.5 px on each side
-   // (the issue: about 3.5 px each side). The label bounds alone left 4.3 px on one side and
-   // 1.2 px on the other.
+   // [I1] the cue adds fields only: the hit region of a linked label is the label's own bounds,
+   // as before the cue (cursor, tooltip, click and drill share it). The client builds the cue's
+   // hit area from textBox.
    @Test
-   void theHitRegionOfALinkedFlatLabelHasEqualMarginsOnBothSides() {
+   void theHitRegionOfALinkedLabelIsTheUnchangedLabelBounds() {
       Plot plot = plot(new Fx());
 
       for(int i = 0; i < plot.texts.size(); i++) {
-         ChartRegion region = plot.region(i);
-         double[][] hit = region.pts()[0][0];
-         // measured from the painted text (its ink), as the verifier measures it; the ink
-         // differs from the advance box by the glyph side bearings (TOLERANCE, as in C1d)
-         Ink ink = ink(plot, plot.texts.get(i));
-         double left = ink.minX - hit[0][0];
-         double right = hit[0][0] + hit[1][0] - ink.maxX;
+         TextArea area = plot.texts.get(i);
+         double[][] hit = plot.region(i).pts()[0][0];
+         java.awt.geom.Rectangle2D.Double bounds =
+            ((inetsoft.report.internal.RectangleRegion) area.getRegions()[0])
+               .getDoubleBounds();
 
-         assertEquals(3.5, left, TOLERANCE, "left margin of label " + i);
-         assertEquals(3.5, right, TOLERANCE, "right margin of label " + i);
+         assertEquals(1, area.getRegions().length, "label " + i);
+         assertEquals(bounds.x, hit[0][0], 0.01, "x of label " + i);
+         assertEquals(bounds.width, hit[1][0], 0.01, "width of label " + i);
+         // the label's line box: the text lies inside it, not centred by a margin the cue added
+         double[] box = plot.region(i).textBox();
+         assertTrue(box[0] >= hit[0][0] - 1 && box[2] <= hit[0][0] + hit[1][0] + 1,
+                    "text lies in the region of label " + i);
+         assertTrue(hit[1][0] - (box[2] - box[0]) < 12, "no widening beyond the label bounds");
       }
    }
 

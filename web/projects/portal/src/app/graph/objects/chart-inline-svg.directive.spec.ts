@@ -31,6 +31,44 @@ function opacities(host: HTMLElement, selector: string): string[] {
    return Array.from(host.querySelectorAll<HTMLElement>(selector)).map(e => e.style.opacity);
 }
 
+describe("ChartInlineSvgDirective isRaisedAboveCanvas", () => {
+   // line, area and radar tiles are raised above the overlay canvas, a bar or pie tile is not
+   function afterLoad(html: string): ChartInlineSvgDirective {
+      const { dir } = makeDirective(html);
+      (dir as any).afterSvgInjected();
+      return dir;
+   }
+
+   it("is false for a tile that was never loaded", () => {
+      expect(makeDirective("").dir.isRaisedAboveCanvas()).toBe(false);
+   });
+
+   it("is false for a bar tile", () => {
+      expect(afterLoad(`<svg><g class="inetsoft-bar" data-row="0" data-col="0"><rect></rect></g></svg>`)
+         .isRaisedAboveCanvas()).toBe(false);
+   });
+
+   it("is false for a pie tile", () => {
+      expect(afterLoad(`<svg><g class="inetsoft-pie" data-row="0" data-col="0"><path></path></g></svg>`)
+         .isRaisedAboveCanvas()).toBe(false);
+   });
+
+   it("is true for a radar tile", () => {
+      expect(afterLoad(`<svg><g class="inetsoft-radar" data-row="0"><path></path></g></svg>`)
+         .isRaisedAboveCanvas()).toBe(true);
+   });
+
+   it("is true for an area tile", () => {
+      expect(afterLoad(`<svg><g class="inetsoft-area" data-color="1,2,3"><path></path></g></svg>`)
+         .isRaisedAboveCanvas()).toBe(true);
+   });
+
+   it("is true for a line tile", () => {
+      expect(afterLoad(`<svg><g class="inetsoft-line" data-color="1,2,3"><path></path></g></svg>`)
+         .isRaisedAboveCanvas()).toBe(true);
+   });
+});
+
 describe("ChartInlineSvgDirective cross-tile dim", () => {
    describe("setExternalSeriesDim (area/line, keyed on data-color)", () => {
       const html = `
