@@ -2550,14 +2550,16 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
          return;
       }
 
-      if(event.ctrlKey || event.metaKey || event.altKey) {
-         return;
+      if(!(open && VSSelection.isTypeAheadKey(event) && (event.key !== " " || this.kbTypeActive()))) {
+         this.kbTypeReset();
       }
 
       switch(event.key) {
       case "PageUp":
       case "PageDown": {
-         if(!open || values.length == 0) {
+         if(!open || values.length == 0 || event.ctrlKey || event.metaKey || event.altKey ||
+            event.shiftKey)
+         {
             return;
          }
 
@@ -2842,6 +2844,7 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
       if(event.key === "Tab") {
          // focus is leaving on its own: a later redraw must not pull it back (#84661)
          this.kbDisarmRefocus();
+         this.kbTypeReset();
          return;
       }
 
@@ -2853,6 +2856,11 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
           (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)))
       {
          return;
+      }
+
+      if(!(typing && (event.key !== " " || this.kbTypeActive()))) {
+         // any key but a character of the prefix ends type-ahead
+         this.kbTypeReset();
       }
 
       const elements = this.kbElements();
@@ -2981,8 +2989,17 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
 
    /** A printable character with no ctrl, alt or meta; Shift+Space stays ignored as before. */
    private static isTypeAheadKey(event: KeyboardEvent): boolean {
-      return !!event.key && event.key.length === 1 && !event.ctrlKey && !event.altKey &&
-         !event.metaKey && !(event.key === " " && event.shiftKey);
+      if(!event.key || event.key.length !== 1 || event.metaKey ||
+         (event.key === " " && event.shiftKey))
+      {
+         return false;
+      }
+
+      // AltGr reports ctrl+alt on Windows: a character typed with it is text, a real Ctrl or Alt
+      // shortcut is not
+      const altGr = typeof event.getModifierState === "function" &&
+         event.getModifierState("AltGraph");
+      return altGr || (!event.ctrlKey && !event.altKey);
    }
 
    /** Ctrl+A or Cmd+A, with no other modifier. */
@@ -3018,6 +3035,7 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
          this.kbTypeBuffer = "";
       }
 
+      const previousAt = this.kbTypeAt;
       this.kbTypeAt = now;
       this.kbTypeBuffer += key.toLowerCase();
       const buffer = this.kbTypeBuffer;
@@ -3034,18 +3052,27 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
          }
       }
 
+      // a letter that matches nothing does not extend the window in which Space joins the prefix
+      this.kbTypeAt = previousAt;
       return -1;
+   }
+
+   /** Forgets the typed prefix: a navigation key, or focus leaving the list, ends type-ahead. */
+   kbTypeReset(): void {
+      this.kbTypeBuffer = "";
+      this.kbTypeAt = 0;
    }
 
    /** Cells in one visible page of the body: rows that fit, times the columns of a grid list. */
    private kbPageSize(cols: number): number {
-      const rows = Math.max(1, Math.floor(this.getBodyHeight() / Math.max(1, this.cellHeight)));
-      return rows * Math.max(1, cols);
+      const rows = Math.max(1, Math.floor(this.getBodyHeight() / Math.max(1, this.cellHeight)) || 1);
+      return rows * Math.max(1, cols || 1);
    }
 
    /** Index one page from `cur` in direction `dir`, kept inside the `count` cells. */
    private kbPageTarget(cur: number, count: number, cols: number, dir: number): number {
-      return Math.max(0, Math.min(count - 1, cur + dir * this.kbPageSize(cols)));
+      const target = Math.max(0, Math.min(count - 1, cur + dir * this.kbPageSize(cols)));
+      return Number.isFinite(target) ? target : Math.max(0, cur);
    }
 
    private kbToggleNode(value: SelectionValueModel): void {

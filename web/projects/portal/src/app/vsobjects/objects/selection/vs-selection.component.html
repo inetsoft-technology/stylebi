@@ -64,6 +64,7 @@
         [attr.aria-label]="ddModern ? ddAriaLabel : null"
         [attr.aria-disabled]="ddModern && !model.enabled ? true : null"
         (keydown)="ddHeaderKeydown($event)"
+        (blur)="kbTypeReset()"
         [style.width.px]="titleWidth"
         [style.height.px]="titleHeight"
         [style.border-bottom]="headerBorderBottom"
@@ -302,6 +303,7 @@
       [style.margin-left.px]="(model.containerType !== 'VSSelectionContainer') ? leftMargin : null"
       (wheel)="wheelScrollHandler($event)"
       (keydown)="onBodyKeydown($event)"
+      (focusout)="kbTypeReset()"
       (focusin)="onBodyFocusIn($event)">
       <div #cellContent>
         @for (row of selectionValuesTable; track trackByIdx(i, row); let i = $index) {

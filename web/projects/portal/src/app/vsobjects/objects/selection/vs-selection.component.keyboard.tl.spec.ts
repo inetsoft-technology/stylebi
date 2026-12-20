@@ -329,14 +329,20 @@ describe("VSSelection keyboard extras, rendered (#84679)", () => {
       const { container, fixture } = await renderList({}, 4);
       const comp: VSSelection = fixture.componentInstance;
       const all = vi.spyOn(comp, "onSelectAll").mockImplementation(() => {});
-      const input = document.createElement("input");
-      container.appendChild(input);
+      const input = container.querySelector<HTMLInputElement>(".selection-list-search-input");
+      expect(input).toBeTruthy();
       input.focus();
       const event = new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true, cancelable: true });
       input.dispatchEvent(event);
 
       expect(all).not.toHaveBeenCalled();
       expect(event.defaultPrevented).toBe(false);
+
+      // a typed letter in the search box does not move list focus either
+      const letter = new KeyboardEvent("keydown", { key: "b", bubbles: true, cancelable: true });
+      input.dispatchEvent(letter);
+      expect(letter.defaultPrevented).toBe(false);
+      expect(options(container).includes(document.activeElement as HTMLElement)).toBe(false);
    });
 
    it("selects all with Ctrl+A through onSelectAll when the action is shown", async () => {

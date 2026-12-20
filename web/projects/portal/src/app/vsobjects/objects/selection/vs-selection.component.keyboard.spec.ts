@@ -1124,3 +1124,102 @@ describe("VSSelection dropdown panel keyboard extras (#84679)", () => {
       expect(r.active()).toBe(-1);
    });
 });
+
+describe("VSSelection keyboard extras, review follow-ups (#84679)", () => {
+   const named = (...labels: string[]) =>
+      labels.map((l, i) => makeSelectionValue({ label: l, value: "v" + i, state: 8 }));
+   const focused = (r: Rig) => r.cells.findIndex(c => c === document.activeElement);
+   const altGr = (extra: any = {}) => ({ ctrlKey: true, altKey: true, ...extra });
+
+   beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+   });
+
+   afterEach(() => {
+      vi.useRealTimers();
+   });
+
+   it("ends type-ahead on a navigation key, so the next Space activates", async () => {
+      for(const nav of ["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft", "Home", "End",
+                        "PageDown", "PageUp", "Enter", "Escape", "Tab"])
+      {
+         const r = await rig({ vals: named("Apple", "banana", "Cherry"), model: { numCols: 2 } });
+         press(r, r.cells[0], "b");
+         press(r, r.cells[1], nav);
+         r.activate.mockClear();
+         press(r, r.cells[document.activeElement === r.cells[2] ? 2 : 1], " ");
+         expect(r.activate, nav).toHaveBeenCalledTimes(1);
+         document.body.innerHTML = "";
+      }
+   });
+
+   it("ends type-ahead when focus leaves the list", async () => {
+      const r = await rig({ vals: named("Apple", "banana") });
+      press(r, r.cells[0], "b");
+      r.comp.kbTypeReset();
+      press(r, r.cells[1], " ");
+
+      expect(r.activate).toHaveBeenCalledTimes(1);
+   });
+
+   it("does not let a letter that matches nothing extend the window for Space", async () => {
+      const r = await rig({ vals: named("Apple", "banana") });
+
+      press(r, r.cells[0], "b");
+      vi.setSystemTime(Date.now() + 500);
+      press(r, r.cells[1], "z");
+      vi.setSystemTime(Date.now() + 300);
+      press(r, r.cells[1], " ");
+
+      expect(r.activate).toHaveBeenCalledTimes(1);
+   });
+
+   it("takes an AltGr character as text but keeps a real Ctrl+Alt shortcut ignored", async () => {
+      const r = await rig({ vals: named("Apple", "łódź", "Cherry") });
+      const state = (on: boolean) => ({ getModifierState: (k: string) => on && k === "AltGraph" });
+      const send = (key: string, on: boolean) => {
+         r.cells[0].focus();
+         const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...altGr() });
+         Object.defineProperty(event, "getModifierState", { value: state(on).getModifierState });
+         Object.defineProperty(event, "target", { value: r.cells[0] });
+         r.comp.onBodyKeydown(event);
+         return event;
+      };
+
+      expect(send("ł", true).defaultPrevented).toBe(true);
+      expect(focused(r)).toBe(1);
+      vi.setSystemTime(Date.now() + 701);
+      r.cells[0].focus();
+      expect(send("c", false).defaultPrevented).toBe(false);
+      expect(focused(r)).toBe(0);
+   });
+
+   it("pages by one cell when the body height or column count is not a number", async () => {
+      const r = await rig({ n: 6 });
+      (r.comp.model as any).numCols = undefined;
+      vi.spyOn(r.comp, "getBodyHeight").mockReturnValue(NaN);
+
+      press(r, r.cells[0], "PageDown");
+      expect(focused(r)).toBe(1);
+   });
+
+   it("keeps Alt+ArrowDown opening the dropdown and ignores Alt+PageDown", async () => {
+      const r = await rig({ model: { dropdown: true, maxMode: false, hidden: true } });
+      r.comp.model.hidden = true;
+      const header = document.createElement("div");
+      r.comp.ddHeader = { nativeElement: header } as any;
+      const toggle = vi.spyOn(r.comp, "ddToggle").mockImplementation(() => {});
+      const key = (k: string, extra: any) => {
+         const event = new KeyboardEvent("keydown", { key: k, cancelable: true, ...extra });
+         Object.defineProperty(event, "target", { value: header });
+         r.comp.ddHeaderKeydown(event);
+         return event;
+      };
+
+      expect(key("ArrowDown", { altKey: true }).defaultPrevented).toBe(true);
+      expect(toggle).toHaveBeenCalledTimes(1);
+
+      r.comp.model.hidden = false;
+      expect(key("PageDown", { altKey: true }).defaultPrevented).toBe(false);
+   });
+});
