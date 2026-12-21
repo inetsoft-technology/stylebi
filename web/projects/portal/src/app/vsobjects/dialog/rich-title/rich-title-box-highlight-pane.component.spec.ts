@@ -379,6 +379,37 @@ describe("RichTitleBoxHighlightPane", () => {
       expect(follows().value).toBe("r2");
    });
 
+   describe("addTypesTheDriverField", () => {
+      const runPreview = (driverType: string) =>
+         [{ id: "r2", match: null, driverType, driverText: "Delayed", text: "Delayed" }];
+
+      async function addFirstRule(view: RichTitleBoxPreview | null,
+                                  previews: any[]): Promise<void>
+      {
+         create(ticketsCell(), view);
+         pane.runPreviews = previews;
+         answers.push({ value: { name: "Critical", renameIndex: -1 } }, { cancel: true });
+         button("+ _#(js:Add)").click();
+         await settle();
+      }
+
+      it("fromTheFollowedRunWithoutABoxPreview", async () => {
+         await addFirstRule(null, runPreview("string"));
+         expect(cell.box.follow).toBe("r2");
+         expect(pane.conditionModel.fields).toEqual([driverField("string")]);
+      });
+
+      it("fromTheBoxPreviewWhenThereIsOne", async () => {
+         await addFirstRule(preview(null, "5", "double"), runPreview("string"));
+         expect(pane.conditionModel.fields).toEqual([driverField("double")]);
+      });
+
+      it("toDoubleWithNeither", async () => {
+         await addFirstRule(null, []);
+         expect(pane.conditionModel.fields).toEqual([driverField("double")]);
+      });
+   });
+
    it("addKeepsAnOwnDriver", async () => {
       create(ticketsCell({ driver: "" }), null);
       answers.push({ value: { name: "Critical", renameIndex: -1 } }, { cancel: true });

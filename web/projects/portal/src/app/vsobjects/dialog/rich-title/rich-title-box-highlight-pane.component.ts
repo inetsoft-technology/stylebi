@@ -312,6 +312,13 @@ export class RichTitleBoxHighlightPane {
       this.changed.emit();
    }
 
+   // the box preview, else the followed run's, until the box preview arrives
+   private driverType(): string {
+      const followed = this.cell.box.follow;
+      const run = followed ? this.runPreviews?.find(p => p.id === followed) : null;
+      return this.preview?.driverType || run?.driverType || "double";
+   }
+
    editConditions(rule: RichTitleRuleDraft = this.selected): void {
       if(!rule) {
          return;
@@ -326,7 +333,7 @@ export class RichTitleBoxHighlightPane {
       // the dialog edits a copy, so cancel leaves the rule as it was
       this.conditionModel = {
          tableName: null,
-         fields: [driverField(this.preview?.driverType || "double")],
+         fields: [driverField(this.driverType())],
          conditionList: Tool.clone(rule.conditions || [])
       };
 
