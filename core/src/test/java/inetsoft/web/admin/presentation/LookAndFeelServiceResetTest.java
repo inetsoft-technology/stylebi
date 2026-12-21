@@ -29,6 +29,14 @@ package inetsoft.web.admin.presentation;
  * [G1] An org-scoped reset removes the org-scoped repository.tree.sort, so the org falls back
  *      to the global value, and does not write the global property.
  * [G2] A global reset still sets the global repository.tree.sort to its default.
+ *
+ * Portal and composer appearance (PR22, #80673), against an in-memory property store keyed the
+ * way PropertiesEngine stores values, defaults.properties' two keys underneath:
+ *
+ * [S1] orgResetRemovesKeys: an org reset removes the org's portal.shellDark and
+ *      portal.shellDark.locked, so the org follows the site again; the site keys are untouched.
+ * [S2] globalResetRestoresDefaults: a global reset returns the site keys to their
+ *      defaults.properties values (light, users may choose); org keys are untouched.
  */
 
 import inetsoft.sree.SreeEnv;
@@ -40,13 +48,16 @@ import inetsoft.util.audit.ActionRecord;
 import inetsoft.util.audit.Audit;
 import inetsoft.util.css.CSSDictionary;
 import inetsoft.web.notifications.NotificationService;
+import inetsoft.web.portal.ShellDarkMode;
 import org.junit.jupiter.api.*;
 import org.mockito.MockedStatic;
 
+import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.security.Principal;
-import java.util.Properties;
+import java.util.*;
 
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -58,6 +69,14 @@ class LookAndFeelServiceResetTest {
    private MockedStatic<CSSDictionary> cssStatic;
    private MockedStatic<SUtil> sutilStatic;
    private MockedStatic<Audit> auditStatic;
+   private final Map<String, String> store = new HashMap<>();
+   private final Properties defaults = new Properties();
+
+   private static final String ORG_PREFIX = "inetsoft.org.orga.";
+   private static final String SITE_APPEARANCE = "portal.shelldark";
+   private static final String SITE_LOCK = "portal.shelldark.locked";
+   private static final String ORG_APPEARANCE = ORG_PREFIX + SITE_APPEARANCE;
+   private static final String ORG_LOCK = ORG_PREFIX + SITE_LOCK;
 
    @BeforeEach
    void setUp() throws Exception {
@@ -65,9 +84,17 @@ class LookAndFeelServiceResetTest {
       sreeEnvStatic.when(() -> SreeEnv.getProperty("sree.home")).thenReturn("/home");
       sreeEnvStatic.when(() -> SreeEnv.resetProperty(anyString(), anyBoolean()))
          .thenCallRealMethod();
-      Properties defaults = new Properties();
       defaults.setProperty("repository.tree.sort", "Ascending");
+      Properties fileDefaults = new Properties();
+
+      try(InputStream in = getClass().getResourceAsStream("/inetsoft/report/defaults.properties")) {
+         fileDefaults.load(in);
+      }
+
+      defaults.setProperty(SITE_APPEARANCE, fileDefaults.getProperty(SITE_APPEARANCE));
+      defaults.setProperty(SITE_LOCK, fileDefaults.getProperty(SITE_LOCK));
       sreeEnvStatic.when(SreeEnv::getDefaultProperties).thenReturn(defaults);
+      installPropertyStore();
 
       OrganizationManager orgManager = mock(OrganizationManager.class);
       when(orgManager.getCurrentOrgID()).thenReturn("orgA");
@@ -120,6 +147,94 @@ class LookAndFeelServiceResetTest {
       }
 
       sreeEnvStatic.verify(() -> SreeEnv.setProperty("repository.tree.sort", "Ascending", false));
+   }
+
+   // [S1]
+   @Test
+   void orgResetRemovesKeys() throws Exception {
+      store.put(SITE_APPEARANCE, "true");
+      store.put(SITE_LOCK, "true");
+      store.put(ORG_APPEARANCE, "false");
+      store.put(ORG_LOCK, "false");
+
+      service.resetSettings(mock(Principal.class), false);
+
+      sreeEnvStatic.verify(() -> SreeEnv.remove(ShellDarkMode.PROPERTY, true));
+      sreeEnvStatic.verify(() -> SreeEnv.remove(ShellDarkMode.LOCK_PROPERTY, true));
+      assertFalse(store.containsKey(ORG_APPEARANCE));
+      assertFalse(store.containsKey(ORG_LOCK));
+      assertEquals("true", store.get(SITE_APPEARANCE));
+      assertEquals("true", store.get(SITE_LOCK));
+      // the org follows the site again
+      assertTrue(ShellDarkMode.isDefaultDark("orgA"));
+      assertTrue(ShellDarkMode.isLocked("orgA"));
+   }
+
+   // [S2]
+   @Test
+   void globalResetRestoresDefaults() throws Exception {
+      assertEquals("false", defaults.getProperty(SITE_APPEARANCE));
+      assertEquals("false", defaults.getProperty(SITE_LOCK));
+      store.put(SITE_APPEARANCE, "true");
+      store.put(SITE_LOCK, "true");
+      store.put(ORG_APPEARANCE, "true");
+      store.put(ORG_LOCK, "true");
+
+      try {
+         service.resetSettings(mock(Principal.class), true);
+      }
+      catch(Exception ignore) {
+         // font/userformat cleanup needs more of the environment; the properties are written first
+      }
+
+      assertFalse(ShellDarkMode.isDefaultDark(null));
+      assertFalse(ShellDarkMode.isLocked(null));
+      assertEquals(new LookAndFeelService.ShellSiteSettings("light", "yes"),
+                   service.getShellSiteSettings());
+      // a global reset doesn't touch the organizations' own values
+      assertEquals("true", store.get(ORG_APPEARANCE));
+      assertEquals("true", store.get(ORG_LOCK));
+   }
+
+   /**
+    * Backs SreeEnv's property reads and writes with {@link #store}, keyed the way PropertiesEngine
+    * stores them, with {@link #defaults} underneath.
+    */
+   private void installPropertyStore() {
+      sreeEnvStatic.when(() -> SreeEnv.getProperty(anyString(), anyBoolean(), anyBoolean()))
+         .thenAnswer(inv -> read(inv.getArgument(0), inv.getArgument(2)));
+      sreeEnvStatic.when(() -> SreeEnv.setProperty(anyString(), any(), anyBoolean()))
+         .thenAnswer(inv -> {
+            String key = storeKey(inv.getArgument(0), inv.getArgument(2));
+            String value = inv.getArgument(1);
+
+            if(value == null) {
+               store.remove(key);
+            }
+            else {
+               store.put(key, value);
+            }
+
+            return null;
+         });
+      sreeEnvStatic.when(() -> SreeEnv.remove(anyString(), anyBoolean()))
+         .thenAnswer(inv -> store.remove(storeKey(inv.getArgument(0), inv.getArgument(1))));
+   }
+
+   private String read(String name, boolean orgScope) {
+      String key = storeKey(name, orgScope);
+
+      if(orgScope && !store.containsKey(key)) {
+         key = storeKey(name, false);
+      }
+
+      String value = store.get(key);
+      return value != null ? value : defaults.getProperty(key);
+   }
+
+   private static String storeKey(String name, boolean orgScope) {
+      String key = name.toLowerCase();
+      return orgScope ? ORG_PREFIX + key : key;
    }
 
    private void inject(String name, Object value) throws Exception {

@@ -106,6 +106,10 @@ public class PresentationSettingsController {
          throw new InvalidOrgException(Catalog.getCatalog().getString("em.security.invalidOrganizationPassed"));
       }
 
+      // the site's portal appearance and lock, for the inherited "Site setting" labels
+      LookAndFeelService.ShellSiteSettings shellSite =
+         globalProperty ? null : lookAndFeelService.getShellSiteSettings();
+
       return PresentationSettingsModel.builder()
          .lookAndFeelSettingsModel(lookAndFeelService.getModel(principal, globalProperty))
          .welcomePageSettingsModel(welcomePageService.getModel(globalProperty))
@@ -125,6 +129,8 @@ public class PresentationSettingsController {
          .aiSettingsModel(globalProperty ? aiSettingsService.getModel() : null)
          .securityEnabled(!securityEngine.getSecurityProvider().isVirtual())
          .orgSettings(!globalProperty)
+         .shellSiteDefaultAppearance(shellSite == null ? null : shellSite.defaultAppearance())
+         .shellSiteAllowUsersChoose(shellSite == null ? null : shellSite.allowUsersChoose())
          .build();
    }
 

@@ -33,6 +33,26 @@ package inetsoft.web.admin.presentation;
  * [G2] An org-scoped save does not write the global userformat.xml.
  * [G3] An org-scoped save still writes the org-scoped repository.tree.sort property.
  * [G4] A global save still writes all of the above.
+ *
+ * Portal and composer appearance (PR22, #80673): shellDefaultAppearance and shellAllowUsersChoose
+ * say exactly what is stored in the save's scope; "site" means the organization has no value of
+ * its own. The tests run against an in-memory property store that keys values the way
+ * PropertiesEngine does (lower case, inetsoft.org.<org>. prefix for org scope, defaults.properties
+ * underneath), so ShellDarkMode's own reads see what the service wrote.
+ *
+ * [S1] roundTripOrg: an org save of Dark and Not allowed writes the two org keys, and GET reads
+ *      them back.
+ * [S2] globalWritesSiteKey: a global save writes the site keys only.
+ * [S3] siteRemovesOrgKey: "site" at org scope removes the org key.
+ * [S4] refusedSaveWritesNothing: "site" at global scope, or a value outside the set, is refused
+ *      before anything (tree sort, Modern Visualization included) is written.
+ * [S5] unrelatedSaveWritesNothing: an org without a value of its own, saved with only another
+ *      setting changed, still has no org key.
+ * [S6] echoWritesSameState: GET then save the same model adds and removes no key.
+ * [S7] nullFieldsWriteNothing: null fields write nothing, and the stored state reads back.
+ * [S8] dashboardDarkModeUnchanged (guard, green at BASE by design): viewsheet.darkMode is written
+ *      exactly as at BASE for both values, whatever the new fields hold.
+ * [S9] freshSiteDefaults: with no keys, GET shows Light and "yes" (defaults.properties:151-152).
  */
 
 import inetsoft.sree.SreeEnv;
@@ -41,22 +61,25 @@ import inetsoft.sree.portal.FontFaceModel;
 import inetsoft.sree.portal.PortalThemesManager;
 import inetsoft.sree.security.OrganizationManager;
 import inetsoft.util.DataSpace;
+import inetsoft.util.MessageException;
 import inetsoft.util.audit.ActionRecord;
 import inetsoft.util.audit.Audit;
 import inetsoft.util.css.CSSDictionary;
 import inetsoft.web.admin.model.FileData;
 import inetsoft.web.admin.presentation.model.LookAndFeelSettingsModel;
 import inetsoft.web.notifications.NotificationService;
+import inetsoft.web.portal.ShellDarkMode;
 import org.junit.jupiter.api.*;
 import org.mockito.MockedStatic;
 
+import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.util.*;
+import java.util.stream.Collectors;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -71,6 +94,14 @@ class LookAndFeelServiceTest {
    private MockedStatic<CSSDictionary> cssStatic;
    private MockedStatic<SUtil> sutilStatic;
    private MockedStatic<Audit> auditStatic;
+   private final Map<String, String> store = new HashMap<>();
+   private final Properties defaults = new Properties();
+
+   private static final String ORG_PREFIX = "inetsoft.org.orga.";
+   private static final String SITE_APPEARANCE = "portal.shelldark";
+   private static final String SITE_LOCK = "portal.shelldark.locked";
+   private static final String ORG_APPEARANCE = ORG_PREFIX + SITE_APPEARANCE;
+   private static final String ORG_LOCK = ORG_PREFIX + SITE_LOCK;
 
    @BeforeEach
    void setUp() throws Exception {
@@ -88,8 +119,13 @@ class LookAndFeelServiceTest {
       when(manager.getUserFontFaces()).thenReturn(List.of(fontFace));
       when(dataSpace.exists(anyString(), anyString())).thenReturn(true);
 
+      when(manager.getCssEntries()).thenReturn(new HashMap<>());
+      when(manager.getLogoEntries()).thenReturn(new HashMap<>());
+      when(manager.getFaviconEntries()).thenReturn(new HashMap<>());
+
       sreeEnvStatic = mockStatic(SreeEnv.class, withSettings().lenient());
       sreeEnvStatic.when(() -> SreeEnv.getProperty("sree.home")).thenReturn("/home");
+      installPropertyStore();
 
       OrganizationManager orgManager = mock(OrganizationManager.class);
       when(orgManager.getCurrentOrgID()).thenReturn("orgA");
@@ -205,6 +241,271 @@ class LookAndFeelServiceTest {
       LookAndFeelSettingsModel result = service.getModel(principal, true);
 
       assertEquals(2, result.viewsheetCSSEntries().size());
+   }
+
+   // [S1]
+   @Test
+   void roundTripOrg() throws Exception {
+      service.setModel(shellModel("dark", "no"), principal, false);
+
+      assertEquals("true", store.get(ORG_APPEARANCE));
+      assertEquals("true", store.get(ORG_LOCK));
+      assertNull(store.get(SITE_APPEARANCE));
+      assertNull(store.get(SITE_LOCK));
+
+      LookAndFeelSettingsModel read = service.getModel(principal, false);
+      assertEquals("dark", read.shellDefaultAppearance());
+      assertEquals("no", read.shellAllowUsersChoose());
+
+      service.setModel(shellModel("light", "yes"), principal, false);
+
+      assertEquals("false", store.get(ORG_APPEARANCE));
+      assertEquals("false", store.get(ORG_LOCK));
+   }
+
+   // [S2]
+   @Test
+   void globalWritesSiteKey() throws Exception {
+      service.setModel(shellModel("dark", "no"), principal, true);
+
+      sreeEnvStatic.verify(() -> SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true", false));
+      sreeEnvStatic.verify(() -> SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, "true", false));
+      assertEquals(Map.of(SITE_APPEARANCE, "true", SITE_LOCK, "true"), shellEntries());
+
+      LookAndFeelSettingsModel read = service.getModel(principal, true);
+      assertEquals("dark", read.shellDefaultAppearance());
+      assertEquals("no", read.shellAllowUsersChoose());
+   }
+
+   // [S3]
+   @Test
+   void siteRemovesOrgKey() throws Exception {
+      store.put(SITE_APPEARANCE, "true");
+      store.put(SITE_LOCK, "true");
+      store.put(ORG_APPEARANCE, "false");
+      store.put(ORG_LOCK, "false");
+
+      service.setModel(shellModel("site", "site"), principal, false);
+
+      assertEquals(Map.of(SITE_APPEARANCE, "true", SITE_LOCK, "true"), shellEntries());
+      LookAndFeelSettingsModel read = service.getModel(principal, false);
+      assertEquals("site", read.shellDefaultAppearance());
+      assertEquals("site", read.shellAllowUsersChoose());
+      assertTrue(ShellDarkMode.isDefaultDark("orgA"));
+      assertTrue(ShellDarkMode.isLocked("orgA"));
+   }
+
+   // [S4]
+   @Test
+   void refusedSaveWritesNothing() throws Exception {
+      String[][] refused = {
+         // appearance, allow users to choose, global
+         { "site", null, "true" },
+         { null, "site", "true" },
+         { "maybe", null, "false" },
+         { null, "maybe", "false" },
+         { "maybe", null, "true" },
+         { null, "maybe", "true" },
+      };
+
+      for(String[] values : refused) {
+         boolean global = Boolean.parseBoolean(values[2]);
+         // the tree sort and Modern Visualization differ from what is stored, so a write would show
+         LookAndFeelSettingsModel model = LookAndFeelSettingsModel.builder()
+            .from(model(true))
+            .ascending(false)
+            .modernVisualization(true)
+            .shellDefaultAppearance(values[0])
+            .shellAllowUsersChoose(values[1])
+            .build();
+
+         assertThrows(MessageException.class, () -> service.setModel(model, principal, global),
+                      Arrays.toString(values));
+      }
+
+      verify(manager, never()).updateChecked(any());
+      sreeEnvStatic.verify(() -> SreeEnv.setProperty(anyString(), any(), anyBoolean()), never());
+      sreeEnvStatic.verify(() -> SreeEnv.setProperty(anyString(), any()), never());
+      sreeEnvStatic.verify(() -> SreeEnv.remove(anyString(), anyBoolean()), never());
+      sreeEnvStatic.verify(() -> SreeEnv.resetProperty(anyString(), anyBoolean()), never());
+      sreeEnvStatic.verify(SreeEnv::save, never());
+      assertTrue(store.isEmpty(), store.toString());
+   }
+
+   // [S5]
+   @Test
+   void unrelatedSaveWritesNothing() throws Exception {
+      store.put(SITE_APPEARANCE, "true");
+
+      LookAndFeelSettingsModel read = service.getModel(principal, false);
+      assertEquals("site", read.shellDefaultAppearance());
+      assertEquals("site", read.shellAllowUsersChoose());
+
+      LookAndFeelSettingsModel changed = LookAndFeelSettingsModel.builder()
+         .from(read)
+         .ascending(!read.ascending())
+         .build();
+      service.setModel(changed, principal, false);
+
+      assertEquals(Map.of(SITE_APPEARANCE, "true"), shellEntries());
+      assertNull(store.get(ORG_APPEARANCE));
+      assertNull(store.get(ORG_LOCK));
+   }
+
+   // [S6]
+   @Test
+   void echoWritesSameState() throws Exception {
+      // the site is dark, the org allows users to choose on its own and follows the site's default
+      store.put(SITE_APPEARANCE, "true");
+      store.put(SITE_LOCK, "true");
+      store.put(ORG_LOCK, "false");
+      Map<String, String> before = shellEntries();
+
+      LookAndFeelSettingsModel org = service.getModel(principal, false);
+      assertEquals("site", org.shellDefaultAppearance());
+      assertEquals("yes", org.shellAllowUsersChoose());
+      service.setModel(org, principal, false);
+      assertEquals(before, shellEntries());
+      assertEquals(org, service.getModel(principal, false));
+
+      LookAndFeelSettingsModel site = service.getModel(principal, true);
+      assertEquals("dark", site.shellDefaultAppearance());
+      assertEquals("no", site.shellAllowUsersChoose());
+      service.setModel(site, principal, true);
+      assertEquals(before, shellEntries());
+      assertEquals(site, service.getModel(principal, true));
+   }
+
+   // [S7]
+   @Test
+   void nullFieldsWriteNothing() throws Exception {
+      store.put(SITE_APPEARANCE, "false");
+      store.put(ORG_APPEARANCE, "true");
+      store.put(ORG_LOCK, "true");
+      Map<String, String> before = shellEntries();
+
+      service.setModel(shellModel(null, null), principal, false);
+      service.setModel(shellModel(null, null), principal, true);
+
+      assertEquals(before, shellEntries());
+      sreeEnvStatic.verify(
+         () -> SreeEnv.setProperty(startsWith("portal.shellDark"), any(), anyBoolean()), never());
+      sreeEnvStatic.verify(
+         () -> SreeEnv.resetProperty(startsWith("portal.shellDark"), anyBoolean()), never());
+      sreeEnvStatic.verify(
+         () -> SreeEnv.remove(startsWith("portal.shellDark"), anyBoolean()), never());
+
+      LookAndFeelSettingsModel read = service.getModel(principal, false);
+      assertEquals("dark", read.shellDefaultAppearance());
+      assertEquals("no", read.shellAllowUsersChoose());
+      LookAndFeelSettingsModel site = service.getModel(principal, true);
+      assertEquals("light", site.shellDefaultAppearance());
+      assertEquals("yes", site.shellAllowUsersChoose());
+   }
+
+   // [S8] guard: green at BASE by design
+   @Test
+   void dashboardDarkModeUnchanged() throws Exception {
+      for(boolean global : new boolean[] { false, true }) {
+         for(boolean darkMode : new boolean[] { false, true }) {
+            sreeEnvStatic.clearInvocations();
+            LookAndFeelSettingsModel model = LookAndFeelSettingsModel.builder()
+               .from(model(true))
+               .darkMode(darkMode)
+               .shellDefaultAppearance(darkMode ? "light" : "dark")
+               .shellAllowUsersChoose(darkMode ? "yes" : "no")
+               .build();
+
+            service.setModel(model, principal, global);
+
+            String expected = Boolean.toString(darkMode);
+            sreeEnvStatic.verify(
+               () -> SreeEnv.setProperty("viewsheet.darkMode", expected, !global), times(1));
+            sreeEnvStatic.verify(
+               () -> SreeEnv.setProperty(eq("viewsheet.darkMode"), any(), anyBoolean()), times(1));
+         }
+      }
+   }
+
+   // [S9]
+   @Test
+   void freshSiteDefaults() throws Exception {
+      assertEquals("false", defaults.getProperty("portal.shelldark"));
+      assertEquals("false", defaults.getProperty("portal.shelldark.locked"));
+      assertTrue(store.isEmpty());
+
+      LookAndFeelSettingsModel site = service.getModel(principal, true);
+      assertEquals("light", site.shellDefaultAppearance());
+      assertEquals("yes", site.shellAllowUsersChoose());
+
+      LookAndFeelSettingsModel org = service.getModel(principal, false);
+      assertEquals("site", org.shellDefaultAppearance());
+      assertEquals("site", org.shellAllowUsersChoose());
+
+      assertEquals(new LookAndFeelService.ShellSiteSettings("light", "yes"),
+                   service.getShellSiteSettings());
+   }
+
+   private LookAndFeelSettingsModel shellModel(String appearance, String allowUsersChoose) {
+      return LookAndFeelSettingsModel.builder()
+         .from(model(true))
+         .shellDefaultAppearance(appearance)
+         .shellAllowUsersChoose(allowUsersChoose)
+         .build();
+   }
+
+   /**
+    * Backs SreeEnv's property reads and writes with {@link #store}, keyed the way PropertiesEngine
+    * stores them, with defaults.properties underneath.
+    */
+   private void installPropertyStore() throws Exception {
+      try(InputStream in = getClass().getResourceAsStream("/inetsoft/report/defaults.properties")) {
+         defaults.load(in);
+      }
+
+      sreeEnvStatic.when(SreeEnv::getDefaultProperties).thenReturn(defaults);
+      sreeEnvStatic.when(() -> SreeEnv.getProperty(anyString(), anyBoolean(), anyBoolean()))
+         .thenAnswer(inv -> read(inv.getArgument(0), inv.getArgument(2)));
+      sreeEnvStatic.when(() -> SreeEnv.setProperty(anyString(), any(), anyBoolean()))
+         .thenAnswer(inv -> {
+            String key = storeKey(inv.getArgument(0), inv.getArgument(2));
+            String value = inv.getArgument(1);
+
+            if(value == null) {
+               store.remove(key);
+            }
+            else {
+               store.put(key, value);
+            }
+
+            return null;
+         });
+      sreeEnvStatic.when(() -> SreeEnv.remove(anyString(), anyBoolean()))
+         .thenAnswer(inv -> store.remove(storeKey(inv.getArgument(0), inv.getArgument(1))));
+      sreeEnvStatic.when(() -> SreeEnv.resetProperty(anyString(), anyBoolean()))
+         .thenCallRealMethod();
+   }
+
+   private String read(String name, boolean orgScope) {
+      String key = storeKey(name, orgScope);
+
+      if(orgScope && !store.containsKey(key)) {
+         key = storeKey(name, false);
+      }
+
+      String value = store.get(key);
+      return value != null ? value : defaults.getProperty(key);
+   }
+
+   private static String storeKey(String name, boolean orgScope) {
+      String key = name.toLowerCase();
+      return orgScope ? ORG_PREFIX + key : key;
+   }
+
+   private Map<String, String> shellEntries() {
+      return store.entrySet().stream()
+         .filter(e -> e.getKey().contains("portal.shelldark"))
+         .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
    }
 
    private LookAndFeelSettingsModel model(boolean defaultFont) {

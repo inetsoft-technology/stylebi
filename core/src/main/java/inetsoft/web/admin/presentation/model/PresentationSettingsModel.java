@@ -88,6 +88,20 @@ public interface PresentationSettingsModel {
    @Nullable
    Boolean orgSettings();
 
+   /**
+    * The site's portal and composer default appearance, {@code "light"} or {@code "dark"}, shown
+    * as the inherited value at organization scope. {@code null} at global scope. Read only.
+    */
+   @Nullable
+   String shellSiteDefaultAppearance();
+
+   /**
+    * Whether the site lets users choose, {@code "yes"} or {@code "no"}, shown as the inherited
+    * value at organization scope. {@code null} at global scope. Read only.
+    */
+   @Nullable
+   String shellSiteAllowUsersChoose();
+
    static PresentationSettingsModel.Builder builder() {
       return new PresentationSettingsModel.Builder();
    }

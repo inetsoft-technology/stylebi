@@ -17,6 +17,7 @@
  */
 package inetsoft.web.admin.presentation;
 
+import inetsoft.sree.PropertiesEngine;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.portal.FontFaceModel;
@@ -30,6 +31,7 @@ import inetsoft.util.css.CSSDictionary;
 import inetsoft.web.admin.model.FileData;
 import inetsoft.web.admin.presentation.model.*;
 import inetsoft.web.notifications.NotificationService;
+import inetsoft.web.portal.ShellDarkMode;
 import inetsoft.web.viewsheet.Audited;
 import org.apache.commons.io.IOUtils;
 import org.slf4j.Logger;
@@ -59,6 +61,20 @@ public class LookAndFeelService {
       boolean modernVisualization = SreeEnv.getBooleanProperty("viewsheet.modernVisualization", false, !globalProperty);
       String visualizationDensity = SreeEnv.getProperty("viewsheet.density", false, !globalProperty);
       boolean darkMode = SreeEnv.getBooleanProperty("viewsheet.darkMode", false, !globalProperty);
+      String shellDefaultAppearance;
+      String shellAllowUsersChoose;
+
+      if(globalProperty) {
+         ShellSiteSettings site = getShellSiteSettings();
+         shellDefaultAppearance = site.defaultAppearance();
+         shellAllowUsersChoose = site.allowUsersChoose();
+      }
+      else {
+         shellDefaultAppearance = hasOrgValue(orgID, ShellDarkMode.PROPERTY) ?
+            (ShellDarkMode.isDefaultDark(orgID) ? ShellDarkMode.DARK : ShellDarkMode.LIGHT) : SHELL_SITE;
+         shellAllowUsersChoose = hasOrgValue(orgID, ShellDarkMode.LOCK_PROPERTY) ?
+            (ShellDarkMode.isLocked(orgID) ? SHELL_NO : SHELL_YES) : SHELL_SITE;
+      }
 
       if(visualizationDensity == null || visualizationDensity.isEmpty()) {
          visualizationDensity = "compact";
@@ -146,7 +162,81 @@ public class LookAndFeelService {
          .modernVisualization(modernVisualization)
          .darkMode(darkMode)
          .visualizationDensity(visualizationDensity)
+         .shellDefaultAppearance(shellDefaultAppearance)
+         .shellAllowUsersChoose(shellAllowUsersChoose)
          .build();
+   }
+
+   /**
+    * The site values of the portal and composer appearance.
+    *
+    * @param defaultAppearance {@code "light"} or {@code "dark"}.
+    * @param allowUsersChoose  {@code "yes"} or {@code "no"}.
+    */
+   public record ShellSiteSettings(String defaultAppearance, String allowUsersChoose) {
+   }
+
+   /**
+    * Gets the site values of the portal and composer appearance, which an organization without a
+    * value of its own follows.
+    */
+   public ShellSiteSettings getShellSiteSettings() {
+      return new ShellSiteSettings(
+         ShellDarkMode.isDefaultDark(null) ? ShellDarkMode.DARK : ShellDarkMode.LIGHT,
+         ShellDarkMode.isLocked(null) ? SHELL_NO : SHELL_YES);
+   }
+
+   /**
+    * Determines whether the organization has a value of its own for a shell property, read the way
+    * {@link ShellDarkMode} reads it before falling back to the site value.
+    */
+   private static boolean hasOrgValue(String orgID, String property) {
+      return orgID != null && SreeEnv.getProperty(
+         PropertiesEngine.getOrgPropertyPrefix(orgID) + property, false, false) != null;
+   }
+
+   /**
+    * Refuses a portal appearance or lock value the save can't store, before anything is written:
+    * a value outside its set, or "site" at global scope, where there is nothing to fall back to.
+    */
+   private static void validateShellFields(LookAndFeelSettingsModel model, boolean globalSettings) {
+      validateShellField("shellDefaultAppearance", model.shellDefaultAppearance(),
+                         ShellDarkMode.LIGHT, ShellDarkMode.DARK, globalSettings);
+      validateShellField("shellAllowUsersChoose", model.shellAllowUsersChoose(),
+                         SHELL_YES, SHELL_NO, globalSettings);
+   }
+
+   private static void validateShellField(String field, String value, String falseValue,
+                                          String trueValue, boolean globalSettings)
+   {
+      if(value == null || falseValue.equals(value) || trueValue.equals(value) ||
+         !globalSettings && SHELL_SITE.equals(value))
+      {
+         return;
+      }
+
+      throw new MessageException(
+         "Invalid " + field + " \"" + value + "\": expected " + (globalSettings ? "" : "\"site\", ") +
+         "\"" + falseValue + "\" or \"" + trueValue + "\"");
+   }
+
+   /**
+    * Writes a validated portal appearance or lock value in the save's scope: {@code null} writes
+    * nothing, "site" (organization scope only) removes the organization's own value.
+    */
+   private static void applyShellField(String property, String value, String trueValue,
+                                       boolean globalSettings)
+   {
+      if(value == null) {
+         return;
+      }
+
+      if(SHELL_SITE.equals(value)) {
+         SreeEnv.resetProperty(property, true);
+      }
+      else {
+         SreeEnv.setProperty(property, Boolean.toString(trueValue.equals(value)), !globalSettings);
+      }
    }
 
    private ViewsheetCSSEntry createViewsheetCSSEntry(Map.Entry<String, String> entry) {
@@ -165,6 +255,8 @@ public class LookAndFeelService {
       objectType = ActionRecord.OBJECT_TYPE_EMPROPERTY
    )
    public void setModel(LookAndFeelSettingsModel model, Principal principal, boolean globalSettings) throws Exception {
+      // refuse a bad value before anything is written, so a save is never half applied
+      validateShellFields(model, globalSettings);
       // read, modify and save atomically, see PortalThemesManager.update(); the logo, favicon
       // and css helpers read and change the manager too, so they run inside the update
       portalThemesManager.updateChecked(
@@ -186,6 +278,10 @@ public class LookAndFeelService {
                           VSDensityDefaults.normalizeMode(model.visualizationDensity()), !globalSettings);
       SreeEnv.setProperty("viewsheet.darkMode",
                           Boolean.toString(model.darkMode()), !globalSettings);
+      applyShellField(ShellDarkMode.PROPERTY, model.shellDefaultAppearance(), ShellDarkMode.DARK,
+                      globalSettings);
+      applyShellField(ShellDarkMode.LOCK_PROPERTY, model.shellAllowUsersChoose(), SHELL_NO,
+                      globalSettings);
       // the report list type, auto expand, user format file and user fonts are global, so
       // they may only be changed by a global save
       if(globalSettings) {
@@ -281,6 +377,10 @@ public class LookAndFeelService {
       // setModel() writes the sort org-scoped for an org admin, so reset it in that scope too;
       // an org-scoped reset removes the org value so the org falls back to the global one
       SreeEnv.resetProperty("repository.tree.sort", !globalSettings);
+      // the same for the portal appearance and its lock: an org reset removes the org's own
+      // values, a global reset returns the site values to their defaults
+      SreeEnv.resetProperty(ShellDarkMode.PROPERTY, !globalSettings);
+      SreeEnv.resetProperty(ShellDarkMode.LOCK_PROPERTY, !globalSettings);
 
       if(globalSettings) {
          int repoTree = 0;
@@ -713,4 +813,7 @@ public class LookAndFeelService {
    private DataSpace dataSpace;
 
    private static final Logger LOG = LoggerFactory.getLogger(LookAndFeelService.class);
+   private static final String SHELL_SITE = "site";
+   private static final String SHELL_YES = "yes";
+   private static final String SHELL_NO = "no";
 }
