@@ -556,7 +556,9 @@ describe("Group 12 — anchored toolbar geometry: chart and table anchored in ma
       obj.titleFormat = { height: 30 };
       comp.vsInfo = makeVsInfo([obj]);
 
-      expect(comp.getToolbarTop(obj, 0)).toBe(40 + 12 + 2);   // top + inset top + centring
+      // top + inset top + centring, less the 6px lift that balances the lane between the card edge
+      // and the grid
+      expect(comp.getToolbarTop(obj, 0)).toBe(40 + 12 + 2 - 6);
       expect(comp.getToolbarLeft(obj, 0)).toBe(250 + 10);
       expect(comp.getAnchoredToolbarWidth(obj)).toBe(600 - 10 - 6);
       expect(comp.getToolbarLeft(obj, 0) + comp.getAnchoredToolbarWidth(obj)).toBe(250 + 600 - 6);

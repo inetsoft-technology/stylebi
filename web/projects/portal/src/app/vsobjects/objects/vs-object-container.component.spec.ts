@@ -256,8 +256,9 @@ describe("VSObjectContainer chrome on a shifted table card", () => {
       const comp = viewerComponent(obj);
 
       expect(comp.isToolbarAnchored(obj)).toBe(true);
-      // card top, then the lane's inset top and the centring (30 - 26) / 2
-      expect(comp.getToolbarTop(obj, 0)).toBe(40 + 120 + 12 + 2);
+      // card top, then the lane's inset top and the centring (30 - 26) / 2, less the 6px lift that
+      // centres the lane between the card edge and the grid (half the 12px top inset)
+      expect(comp.getToolbarTop(obj, 0)).toBe(40 + 120 + 12 + 2 - 6);
    });
 
    it("keeps the strip on objectFormat.top when nothing or zero is published", () => {
@@ -265,7 +266,7 @@ describe("VSObjectContainer chrome on a shifted table card", () => {
          const obj = shiftedTable({ cardTopShift });
          const comp = viewerComponent(obj);
 
-         expect(comp.getToolbarTop(obj, 0)).toBe(40 + 12 + 2);
+         expect(comp.getToolbarTop(obj, 0)).toBe(40 + 12 + 2 - 6);
          expect(comp.getVsObjectPosition(obj, 0, true)).toBe(40);
       }
    });
@@ -322,8 +323,19 @@ describe("VSObjectContainer chrome on a shifted table card", () => {
       const obj = shiftedTable({ maxMode: true });
       const comp = viewerComponent(obj);
 
-      expect(comp.getToolbarTop(obj, 0)).toBe(40 + 12 + 2);
+      expect(comp.getToolbarTop(obj, 0)).toBe(40 + 12 + 2 - 6);
       expect(comp.getVsObjectPosition(obj, 0, true)).toBeNull();
+   });
+
+   it("does not lift the strip of a classic table or of a table with no title shown", () => {
+      for(const o of [{ vizModern: false }, { titleVisible: false }]) {
+         const obj = shiftedTable(o);
+         const comp = viewerComponent(obj);
+
+         if(comp.isToolbarAnchored(obj)) {
+            expect(comp.getToolbarTop(obj, 0)).toBe(40 + 120 + 12 + 2);
+         }
+      }
    });
 
    it("keeps the outline height rule for assemblies without a shift", () => {

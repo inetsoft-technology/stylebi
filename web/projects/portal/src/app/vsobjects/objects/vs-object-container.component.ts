@@ -60,6 +60,7 @@ import { anchoredLaneHeight, CORNER_KEBAB_INSET, isAnchoredChromeSuppressed, isA
          isCornerKebab, MiniToolbarService }
    from "./mini-toolbar/mini-toolbar.service";
 import { StripGlyphTone, stripGlyphTone } from "./mini-toolbar/strip-glyph-tone";
+import { titleLaneLift } from "./table/table-content-rect";
 import { NavigationKeys } from "./navigation-keys";
 import { SelectionBaseController } from "./selection/selection-base-controller";
 import { infoButtonBoxes, richLaneToolbarWidth, richTitleContentLeft } from "./title/rich-title-info";
@@ -909,6 +910,18 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
          (<BaseTableModel> object).cardTopShift || 0;
    }
 
+   private static getTableTitleLift(object: VSObjectModel): number {
+      const type = object.objectType;
+
+      if(!object.vizModern || (type !== "VSTable" && type !== "VSCrosstab" &&
+                                type !== "VSCalcTable"))
+      {
+         return 0;
+      }
+
+      return titleLaneLift(object.padding, (<any> object).titleVisible);
+   }
+
    public getToolbarTop(object: VSObjectModel, i: number): number {
       if(this.isCornerKebab(object)) {
          // Where the strip of the same assembly with its title shown would sit: centred in the
@@ -937,9 +950,11 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
          const slack = band - GuiTool.MINI_TOOLBAR_HEIGHT_MODERN;
          const centring = Math.floor(Math.max(0, slack) / 2);
 
-         // a shrunk table in bottom tabs draws its card below objectFormat.top
+         // a shrunk table in bottom tabs draws its card below objectFormat.top; a table's lane is
+         // lifted with its title (see titleLaneLift)
          return object.objectFormat.top + VSObjectContainer.getCardTopShift(object) +
-            VSObjectContainer.getLaneInset(object).top + centring;
+            VSObjectContainer.getLaneInset(object).top + centring -
+            VSObjectContainer.getTableTitleLift(object);
       }
 
       let actionHeight = 28;
