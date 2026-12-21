@@ -39,7 +39,8 @@ public final class GroupOnlyMergedTableBlock extends MergedTableBlock {
       super(query, block);
 
       rows = new XSwappableObjectList<>(MVRow2.class);
-      comparator = new MVRow2.RowComparator(query.order, query.getBitKeys());
+      comparator = new MVRow2.RowComparator(query.order, query.getBitKeys(),
+                                            query.getFoldGroups());
    }
 
    /**
@@ -110,6 +111,7 @@ public final class GroupOnlyMergedTableBlock extends MergedTableBlock {
          int rc = comparator.compare(row1, row2);
 
          if(rc == 0) {
+            comparator.keepRepresentative(row1, row2);
             nrows.add(row1);
             // since rows are distinct in both table, both rows should
             // be consumed
@@ -197,7 +199,7 @@ public final class GroupOnlyMergedTableBlock extends MergedTableBlock {
    }
 
    private XSwappableObjectList<MVRow2> rows;
-   private Comparator<MVRow> comparator;
+   private MVRow2.RowComparator comparator;
    private List<RowList> blocks = new ArrayList<>();
    private int rcnt;
    private static final Logger LOG = LoggerFactory.getLogger(DictionaryPalette.class);
