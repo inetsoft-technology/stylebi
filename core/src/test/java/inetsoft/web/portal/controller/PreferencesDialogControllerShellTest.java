@@ -43,7 +43,6 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 import java.security.Principal;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.AdditionalMatchers.not;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -253,17 +252,25 @@ class PreferencesDialogControllerShellTest {
       assertNotOffered(get(guest));
    }
 
-   // (guard) a site that never turned shell dark on sees no change
+   // a site that never set an appearance: a named user is offered the row, Default (Light)
    @Test
-   void featureOffWritesNothing() throws Exception {
-      MockHttpServletResponse response = new MockHttpServletResponse();
-      post(alice, body("dark"), new MockHttpServletRequest(), response);
+   void offeredWithDefaultLight() throws Exception {
+      PreferencesDialogModel model = get(alice);
+      assertTrue(model.isShellAppearanceVisible());
+      assertEquals("default", model.getShellAppearance());
+      assertFalse(model.isShellDefaultDark(), "Default (Light)");
+      assertFalse(model.isShellAppearanceLocked());
 
-      assertNoAppearanceWrite();
-      userEnv.verify(() -> UserEnv.setProperty(any(Principal.class), not(eq(HISTORY_BAR)), any()),
-                     never());
-      assertNoCookie(response);
-      assertNotOffered(get(alice));
+      MockHttpServletResponse response = new MockHttpServletResponse();
+      PreferencesDialogModel result =
+         post(alice, body("dark"), new MockHttpServletRequest(), response);
+
+      userEnv.verify(() -> UserEnv.setProperty(alice, ShellDarkMode.USER_PREFERENCE, "dark"));
+      assertEquals(ShellDarkMode.DARK, stored);
+      assertEquals(Boolean.TRUE, result.getShellDark());
+      Cookie cookie = response.getCookie(ShellDarkMode.COOKIE);
+      assertNotNull(cookie, "the choice is remembered for the login page");
+      assertEquals(ShellDarkMode.DARK, cookie.getValue());
    }
 
    @Test
@@ -275,12 +282,13 @@ class PreferencesDialogControllerShellTest {
       assertNull(post(guest, model, new MockHttpServletRequest(), new MockHttpServletResponse())
                     .getShellDark(), "the guest");
 
-      // the feature off
+      // no keys: offered, the default light
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, null);
       model = body(null);
       model.setShellDark(true);
-      assertNull(post(alice, model, new MockHttpServletRequest(), new MockHttpServletResponse())
-                    .getShellDark(), "feature off");
+      assertEquals(Boolean.FALSE,
+                   post(alice, model, new MockHttpServletRequest(), new MockHttpServletResponse())
+                      .getShellDark(), "default light");
 
       // offered: the resolved mode, whatever the request said
       stored = ShellDarkMode.LIGHT;

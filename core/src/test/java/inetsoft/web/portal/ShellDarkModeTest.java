@@ -332,13 +332,30 @@ class ShellDarkModeTest {
       assertTrue(ShellDarkMode.isAppearanceOffered(user, ORG, false));
       assertFalse(ShellDarkMode.isAppearanceOffered(user, ORG, true));
 
-      // the rollout gate: off by default, offered only to a user who already has a choice
+      // default light: still offered to every named user, whatever is stored
       SreeEnv.setProperty(ORG_PROPERTY, "false");
-      assertFalse(ShellDarkMode.isAppearanceOffered(user, ORG, false));
+      assertTrue(ShellDarkMode.isAppearanceOffered(user, ORG, false));
       preference(ShellDarkMode.LIGHT);
       assertTrue(ShellDarkMode.isAppearanceOffered(user, ORG, false));
       preference("x");
-      assertFalse(ShellDarkMode.isAppearanceOffered(user, ORG, false));
+      assertTrue(ShellDarkMode.isAppearanceOffered(user, ORG, false));
+      assertFalse(ShellDarkMode.isAppearanceOffered(user, ORG, true));
+
+      for(String name : new String[] { "anonymous~;~" + ORG, "anonymous" }) {
+         Principal guest = () -> name;
+         assertFalse(ShellDarkMode.isAppearanceOffered(guest, ORG, false), name);
+      }
+   }
+
+   // (guard) the release flips no default: with no keys anywhere the shell is light, no cookie
+   @Test
+   void absentStaysLight() {
+      assertEquals(DEFAULT_LIGHT, ShellDarkMode.resolve(user, false));
+      assertEquals(DEFAULT_LIGHT, ShellDarkMode.resolve(null, false));
+      assertFalse(ShellDarkMode.isDefaultDark(ORG));
+      assertFalse(ShellDarkMode.isLocked(ORG));
+      assertNull(ShellDarkMode.getCookieUpdate(new MockHttpServletRequest(),
+                                               ShellDarkMode.resolve(user, false)));
    }
 
    // the one reader of the stored choice: exactly light or dark, anything else is none

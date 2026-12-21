@@ -418,13 +418,9 @@ public final class ShellDarkMode {
 
    /**
     * Determines whether the Preferences dialog offers the user the Appearance choice: a named
-    * user (never the guest, whose choice would be every visitor's with security off), the portal
-    * has no custom theme (where the shell is never dark), and either the organization default is
-    * dark or the user already has a choice stored.
-    *
-    * <p>The last clause is the rollout gate: until the feature is released, a site that never
-    * turned shell dark on sees no change, while a user who chose a mode when it was on can still
-    * change it back. The release removes it.</p>
+    * user (never the guest, whose choice would be every visitor's with security off) on a portal
+    * with no custom theme (where the shell is never dark). The organization default, light or dark,
+    * does not decide it.
     *
     * @param principal the current user, or {@code null}.
     * @param orgId     the organization of {@code principal} (see {@link #getPrincipalOrgId}).
@@ -434,8 +430,7 @@ public final class ShellDarkMode {
     * @return {@code true} if the choice is offered.
     */
    public static boolean isAppearanceOffered(Principal principal, String orgId, boolean themed) {
-      return principal != null && !XPrincipal.isAnonymous(principal) && !themed &&
-         (isDefaultDark(orgId) || getUserChoice(principal) != null);
+      return principal != null && !XPrincipal.isAnonymous(principal) && !themed;
    }
 
    /**
