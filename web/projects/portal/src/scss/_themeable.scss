@@ -2116,6 +2116,16 @@ wizard-binding-tree .bg-node-selected {
   --inet-chrome-hairline: #E2E5EA;
 }
 
+// Cool hover on the main Composer band: the Portal navbar's cool chip (Bug #84664, black .06) for hover and
+// focus, and one step more (black .10, the strip chip's dark token) for an open dropdown toggle. Declared
+// on the main band only: the object wizard toolbar, the mobile toolbar and the binding editor's title bar
+// read the same band token on their own surfaces and keep the shell hover. The dark shell keeps the shell
+// hover and selected fills it has today.
+:where(:root:not(.custom-theme):not(.shell-dark)) body.viz-shell .composer-btn-toolbar.composer-toolbar-container:not(.wizard-tool-bar):not(.title-bar) {
+  --inet-composer-navbar-hover-bg-color: var(--inet-collapse-handle-hover-bg-color);
+  --inet-band-open-bg-color: var(--inet-overlay-hover-bg-color);
+}
+
 :where(:root:not(.custom-theme)).shell-dark body.viz-shell {
   --inet-account-tint-bg: rgba(240, 167, 90, 0.2);
 }
@@ -2338,13 +2348,30 @@ wizard-binding-tree .bg-node-selected {
   outline-offset: -2px;
 }
 
-// an open dropdown toggle: the shell's selected fill (distinct from hover), without the 2% veil
+// an open dropdown toggle: the shell's selected fill (distinct from hover), without the 2% veil; the
+// light shell takes the cool open step (--inet-band-open-bg-color, declared with the cool hover above)
 :where(:root:not(.custom-theme)) body.viz-shell .composer-btn-toolbar.composer-btn-toolbar:not(.wizard-tool-bar):not(.title-bar) .show > .composer-btn.composer-btn.dropdown-toggle.dropdown-toggle {
-  background-color: var(--inet-shell-selected-bg-color);
+  background-color: var(--inet-band-open-bg-color, var(--inet-shell-selected-bg-color));
+}
+
+// the Layout toggle carries .show on the button itself (Bootstrap's .btn.show reads the hover token), not on
+// a wrapper; the light shell gives it the same open step. The dark shell keeps the hover fill it shows today.
+:where(:root:not(.custom-theme):not(.shell-dark)) body.viz-shell .composer-btn-toolbar.composer-btn-toolbar:not(.wizard-tool-bar):not(.title-bar) .composer-btn.composer-btn.dropdown-toggle.dropdown-toggle.show {
+  background-color: var(--inet-band-open-bg-color);
 }
 
 :where(:root:not(.custom-theme)) body.viz-shell .composer-btn-toolbar.composer-btn-toolbar:not(.wizard-tool-bar):not(.title-bar) .show > .composer-btn.composer-btn.dropdown-toggle.dropdown-toggle ::after {
   background-color: transparent;
+}
+
+// Menus, cool hover: in the light modern shell a menu row's hover, focus and pressed fill is the same cool
+// chip as the bands (black .06). Only the token the rows already read is re-declared, on the row, so every
+// existing rule keeps its own selectors and exceptions (the selected and bg-selected rows, the portal
+// dropdown's programmatic-focus reset, the disabled rows). Dashboard content keeps the shell's warm
+// hover (menus and pickers inside an assembly, and the combo box list and calendar: $outside-content; a menu attached to body is shell chrome and goes cool), the bookmark pane draws its own hover,
+// and the dark shell and Classic are not reached.
+:where(:root:not(.custom-theme):not(.shell-dark)) body.viz-shell .dropdown-item#{$outside-content} {
+  --inet-hover-primary-bg-color: var(--inet-collapse-handle-hover-bg-color);
 }
 
 // Composer band, compact layout (Bug #84707): modern look without a custom theme, main band only. The
@@ -2614,8 +2641,9 @@ $hb-decl-host: ":is(.report-tab-body, .dashboard-tab-container, .viewer-view-con
 $hb-tb: ":is(.viewer-view-container, .composer-body) .viewer-toolbar:not(.mobile)";
 
 // Navbar hover: the cool alpha chip on the full 44px tile (black .06 light, white .08 dark). Re-declared
-// on .portal-navbar only: the Composer band reads its own copy of the token, resolved on body, so its
-// warm hover is unchanged. (.portal-navbar.navbar: the rule below the band's inset-shadow rule, whose
+// on .portal-navbar only: the Composer band reads its own copy of the token, resolved on body, which the
+// light shell sets to the same chip (the cool hover block under the band surface above); the dark shell
+// band keeps the shell hover. (.portal-navbar.navbar: the rule below the band's inset-shadow rule, whose
 // selector list starts with the bare .portal-navbar, stays the only one that starts with it.)
 #{$hb-gate} .portal-navbar.navbar {
   --inet-portal-navbar-hover-bg-color: var(--inet-collapse-handle-hover-bg-color);
