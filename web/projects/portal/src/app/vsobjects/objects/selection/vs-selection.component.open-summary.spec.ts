@@ -133,6 +133,55 @@ describe("VSSelection open list summary (#84705)", () => {
          expect(comp.openSummaryVisible).toBe(true);
       });
 
+   describe("a search that hides selected values (#84829)", () => {
+      /** Sends the model the way the server does after a search: only the matching rows. */
+      function send(comp: any, labels: string[], selected: string[], searchString: string) {
+         const m: any = Object.assign(makeMockListModel(),
+            { vizModern: true, enabled: true, dropdown: false, titleVisible: true, searchString });
+         const values = labels.map(l => makeSelectionValue(
+            { label: l, value: l, state: selected.includes(l) ? 9 : 8 }));
+         m.selectionList.selectionValues = values;
+         comp["_controller"] = createMockController(m);
+         comp.model = m;
+         comp.selectionValues = values;
+      }
+
+      it("keeps every selected value in the summary and the count", async () => {
+         const comp = await make(3, []);
+         send(comp, ["Asia", "Europe", "Africa"], ["Asia"], "");
+         expect(comp.ddSummary).toBe("Asia");
+         send(comp, ["Europe"], [], "Eu");
+         expect(comp.ddSummary).toBe("Asia");
+         send(comp, ["Europe"], ["Europe"], "Eu");
+         expect(comp.ddSummary).toBe("Asia, Europe");
+         expect(comp.ddCount).toBe(2);
+      });
+
+      it("drops a visible value that is deselected during the search", async () => {
+         const comp = await make(3, []);
+         send(comp, ["Asia", "Europe", "Africa"], ["Asia", "Europe"], "");
+         send(comp, ["Europe"], ["Europe"], "Eu");
+         expect(comp.ddSummary).toBe("Asia, Europe");
+         send(comp, ["Europe"], [], "Eu");
+         expect(comp.ddSummary).toBe("Asia");
+      });
+
+      it("follows the full list again once the search is cleared", async () => {
+         const comp = await make(3, []);
+         send(comp, ["Asia", "Europe"], ["Asia"], "");
+         send(comp, ["Europe"], [], "Eu");
+         send(comp, ["Asia", "Europe"], [], "");
+         expect(comp.ddSummary).toBe("_#(js:All)");
+      });
+
+      it("keeps the open title summary on while the selected value is hidden", async () => {
+         const comp = await make(3, []);
+         send(comp, ["Asia", "Europe"], ["Asia"], "");
+         send(comp, ["Europe"], [], "Eu");
+         expect(comp.openSummaryVisible).toBe(true);
+      });
+   });
+
    describe("stylesheet", () => {
       const css = readFileSync(join(__dirname, "vs-selection.component.scss"), "utf-8");
       const block = css.slice(css.indexOf(".selection-list-header.open-summary-on {"));

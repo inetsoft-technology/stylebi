@@ -109,6 +109,12 @@ export enum FocusRegions {
    DROPDOWN = -1
 }
 
+/** A selected leaf of a selection list or tree: a path key and the label shown. */
+interface SelectedEntry {
+   key: string;
+   label: string;
+}
+
 @Component({
     selector: "vs-selection",
     templateUrl: "vs-selection.component.html",
@@ -215,6 +221,8 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
    headerBorderBottomColor: string;
    headerSeparatorBorderColor: string;
    private searchPending: boolean = false;
+   /** Selected values of the last model, so a search that hides them keeps the summary. */
+   private selectedCache: SelectedEntry[] = [];
    // the keyboard tab stop of the list body (roving tabindex): a cell's identifier, or KB_MORE / KB_OTHERS
    private kbStopId: string = null;
    private kbTypeBuffer: string = "";
@@ -369,6 +377,7 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
       let treeItemChanged = value?.objectType === "VSSelectionTree" &&
           !Tool.isEquals((value as VSSelectionTreeModel)?.root, (this._model as VSSelectionTreeModel)?.root);
       this._model = value;
+      this.selectedCache = this.mergeSelectedEntries(this.selectedCache, value);
       this._model.hidden = value.dropdown ? hidden : false;
       this.submitOnChange = this._model.submitOnChange;
       this._model.objectHeight = this._model.dropdown
@@ -2408,24 +2417,60 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
          (count > 1 ? ", " + Tool.formatCatalogString("_#(js:{0} selected)", [count]) : "");
    }
 
-   /** The labels of the selected values, in list order. A tree contributes its selected leaves. */
+   /**
+    * The labels of the selected values, in list order. A tree contributes its selected leaves.
+    * While a search is active the server sends only the matching rows, so the selected values it
+    * hides are kept from the last model that showed them (selectedCache).
+    */
    get ddSelectedLabels(): string[] {
-      const labels: string[] = [];
-      const collect = (values: SelectionValueModel[]) => {
+      return this.mergeSelectedEntries(this.selectedCache).map(e => e.label);
+   }
+
+   /** The selected leaves, and the unselected ones, of the rows the model holds now. */
+   private collectLeafEntries(model: VSSelectionBaseModel): { selected: SelectedEntry[], unselected: Set<string> } {
+      const selected: SelectedEntry[] = [];
+      const unselected = new Set<string>();
+      const collect = (values: SelectionValueModel[], path: string) => {
          for(const v of values || []) {
+            const label = v.label == undefined ? "" : v.label;
+
             if(isCompositeSelectionValue(v) && v.selectionList?.selectionValues?.length) {
-               collect(v.selectionList.selectionValues);
+               collect(v.selectionList.selectionValues, path + label + "\u0001");
             }
-            else if(SelectionValue.isSelected(v.state)) {
-               labels.push(v.label == undefined ? "" : v.label);
+            else {
+               const key = path + label + "\u0000" + v.value;
+
+               if(SelectionValue.isSelected(v.state)) {
+                  selected.push({ key, label });
+               }
+               else {
+                  unselected.add(key);
+               }
             }
          }
       };
 
-      const root = (<VSSelectionTreeModel> this.controller?.model)?.root;
-      const list = this.controller?.model?.selectionList;
-      collect(root?.selectionList?.selectionValues || list?.selectionValues);
-      return labels;
+      const root = (<VSSelectionTreeModel> model)?.root;
+      collect(root?.selectionList?.selectionValues || (<VSSelectionListModel> model)?.selectionList?.selectionValues, "");
+      return { selected, unselected };
+   }
+
+   /**
+    * The selected entries to show: the model's own when no search is active, else the earlier ones
+    * that the search hides (still selected) followed by newly selected visible ones.
+    */
+   private mergeSelectedEntries(cache: SelectedEntry[],
+                                model: VSSelectionBaseModel = this.controller?.model || this._model): SelectedEntry[]
+   {
+      const { selected, unselected } = this.collectLeafEntries(model);
+
+      if(!model?.searchString) {
+         return selected;
+      }
+
+      const keys = new Set(selected.map(e => e.key));
+      const kept = cache.filter(e => !keys.has(e.key) && !unselected.has(e.key));
+      return kept.concat(selected);
    }
 
    /**
