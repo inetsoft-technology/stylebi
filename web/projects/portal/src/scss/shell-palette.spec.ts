@@ -1218,7 +1218,10 @@ describe("band surface (Bug #84645)", () => {
          .filter(s => /\.composer-btn[ .:]/.test(s.slice(GATE.length)) && !s.includes(":is(.wizard-tool-bar"));
 
       expect(composer.length).toBeGreaterThan(10);
-      composer.forEach(s => expect(s.startsWith(BAND), s).toBe(true));
+      // the light-only rules (the Layout toggle's open fill) carry the light gate in front of the same band
+      const LIGHT_BAND = `${LIGHT_GATE}${BAND.slice(GATE.length)}`;
+
+      composer.forEach(s => expect(s.startsWith(BAND) || s.startsWith(LIGHT_BAND), s).toBe(true));
    }, 60000);
 
    // Bug #84707: the compact main band. Every rule keeps the band prefix, is keyed on the band's own
@@ -1368,10 +1371,33 @@ describe("band surface (Bug #84645)", () => {
    it("6a/6b: the open Composer toggle takes the selected fill without the veil", () => {
       const open = `${BAND} .show > .composer-btn.composer-btn.dropdown-toggle.dropdown-toggle`;
 
-      expect(valueOf(ruleOf(open).body, "background-color")).toBe("var(--inet-shell-selected-bg-color)");
+      expect(valueOf(ruleOf(open).body, "background-color"))
+         .toBe("var(--inet-band-open-bg-color, var(--inet-shell-selected-bg-color))");
       expect(valueOf(ruleOf(`${open} ::after`).body, "background-color")).toBe("transparent");
       beats(open, ".composer-btn-toolbar .show > .composer-btn.dropdown-toggle");
       beats(`${open} ::after`, ".composer-btn-toolbar .show > .composer-btn.dropdown-toggle ::after");
+   }, 60000);
+
+   it("cool hover: the main band and menu rows take the cool chip in the light modern shell only", () => {
+      const band = `${LIGHT_GATE} .composer-btn-toolbar.composer-toolbar-container:not(.wizard-tool-bar):not(.title-bar)`;
+      const bandBody = ruleOf(band).body;
+
+      expect(valueOf(bandBody, "--inet-composer-navbar-hover-bg-color")).toBe("var(--inet-collapse-handle-hover-bg-color)");
+      expect(valueOf(bandBody, "--inet-band-open-bg-color")).toBe("var(--inet-overlay-hover-bg-color)");
+      // the body-level band token stays the shell hover (the dark shell, and the toolbars that are not the main band)
+      expect(bandToken("--inet-composer-navbar-hover-bg-color", false)).toBe("#E9E5DD");
+      expect(bandToken("--inet-composer-navbar-hover-bg-color", true)).not.toMatch(/collapse-handle/);
+      // the Layout toggle carries .show on the button itself: light only, so the dark shell keeps its fill
+      const layoutOpen = `${LIGHT_GATE} .composer-btn-toolbar.composer-btn-toolbar:not(.wizard-tool-bar):not(.title-bar) .composer-btn.composer-btn.dropdown-toggle.dropdown-toggle.show`;
+
+      expect(valueOf(ruleOf(layoutOpen).body, "background-color")).toBe("var(--inet-band-open-bg-color)");
+      // menu rows: the token the rows read is re-declared on the row, light shell, outside dashboard content
+      const rows = rulesOf(compiledGlobal()).filter(r => r.selectors[0].startsWith(`${LIGHT_GATE} .dropdown-item:where(`));
+
+      expect(rows.length).toBe(1);
+      expect(valueOf(rows[0].body, "--inet-hover-primary-bg-color")).toBe("var(--inet-collapse-handle-hover-bg-color)");
+      expect(rows[0].selectors[0]).toContain(".vs-combo-box__list");
+      expect(rows[0].selectors[0]).toContain(".viewer-root");
    }, 60000);
 
    it("6c: an open Portal Create or account dropdown keeps its tile's hover fill", () => {
