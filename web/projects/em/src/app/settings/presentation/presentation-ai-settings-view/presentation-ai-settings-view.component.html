@@ -78,8 +78,8 @@
                 <mat-form-field appearance="outline" color="accent" class="chat-url-field events-field"
                                 subscriptSizing="dynamic">
                   <mat-label>_#(Password)</mat-label>
-                  <input matInput type="password" data-test="events-password"
-                         autocomplete="new-password" [formControl]="passwordControl"
+                  <input matInput type="text" data-test="events-password"
+                         autocomplete="off" autocapitalize="off" spellcheck="false" [formControl]="passwordControl"
                          (focus)="selectPlaceholder($event)" (input)="emitModel()">
                   <mat-hint>
                     <span [style.display]="passwordRemoved || passwordMissing ? 'none' : null">_#(em.presentation.wizEvents.password.hint)</span>
