@@ -38,4 +38,12 @@
     font-weight: 600;
     box-shadow: inset 3px 0 0 var(--inet-focus-ring-color);
   }
+
+  // open state: the Data Worksheets page tab is focused; the closing ^ after the path keeps the
+  // rule off subfolders (1^1^__NULL__^Examples^...) and the Private roots (4^1^...)
+  ::ng-deep .root-page-worksheet-open .tree-node[data-tree-node-data^="1^1^__NULL__^/^"] {
+    background: var(--inet-primary-soft-color);
+    font-weight: 600;
+    box-shadow: inset 3px 0 0 var(--inet-focus-ring-color);
+  }
 }

@@ -1346,7 +1346,8 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
     * stay disabled while one is focused (the manager keeps Create and Full Screen).
     */
    get hostedTabFocused(): boolean {
-      return this.focusedTab?.type === "datasources" || this.focusedTab?.type === "datasourceEditor";
+      return this.focusedTab?.type === "datasources" || this.focusedTab?.type === "datasourceEditor" ||
+         this.focusedTab?.type === "rootPage";
    }
 
    get isPreview(): boolean {

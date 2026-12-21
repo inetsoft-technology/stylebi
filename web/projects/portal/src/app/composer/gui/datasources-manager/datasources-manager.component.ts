@@ -17,8 +17,8 @@
  */
 import { NgTemplateOutlet } from "@angular/common";
 import {
-   ChangeDetectorRef, Component, DestroyRef, DoCheck, ElementRef, HostListener, inject, Input, NgZone,
-   OnDestroy, OnInit, ViewChild
+   ChangeDetectorRef, Component, DestroyRef, DoCheck, ElementRef, EventEmitter, HostListener, inject,
+   Input, NgZone, OnDestroy, OnInit, Output, ViewChild
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { of, Subscription } from "rxjs";
@@ -33,6 +33,7 @@ import { ExpandStringDirective } from "../../../widget/expand-string/expand-stri
 import { DragService } from "../../../widget/services/drag.service";
 import { DomService } from "../../../widget/dom-service/dom.service";
 import { DataModelEntry, ModelKind } from "../../services/datasource-models.service";
+import { ComposerTabModel } from "../composer-tab-model";
 import { DatasourcesManagerService, DatasourcesTarget } from "../../services/datasources-manager.service";
 import { DataSourceStrategy } from "./data-source-strategy";
 import {
@@ -42,7 +43,8 @@ import {
    totalModelCount, typeSplit
 } from "./datasources-manager.logic";
 import {
-   DataSourceCapabilities, hasDataSourceCapabilities, ROOT_PAGE_STRATEGY, RootPageStrategy
+   DATA_SOURCE_PROFILE, DataSourceCapabilities, hasDataSourceCapabilities, ROOT_PAGE_STRATEGY,
+   RootPageProfile, RootPageStrategy
 } from "./root-page-strategy";
 
 const SILENT_RELOAD_DELAY = 500;
@@ -65,6 +67,8 @@ export interface ManagerRow {
    model?: DataModelEntry;
    placeholder?: "loading" | "failed";
    parentKey?: string;
+   /** The Private folder: first in every sort, no checkbox, only Open. */
+   pinned?: boolean;
 }
 
 /** The children of a database row: what the models request returned so far. */
@@ -104,6 +108,11 @@ interface MenuItem {
    imports: [NgTemplateOutlet]
 })
 export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
+   /** The tabs that are open in Composer: a rename of an open asset is refused. */
+   @Input() openTabs: ComposerTabModel[] = [];
+   /** A tab of an asset that is deleted closes. */
+   @Output() tabClose = new EventEmitter<ComposerTabModel>();
+
    @Input() set paneWidth(value: number) {
       if(value > 0) {
          this.width = value;
@@ -174,18 +183,50 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    private loadSeq = 0;
    private rowInfos = new Map<string, DataSourceInfo>();
 
+   /** What this page shows: the Data Sources profile unless the strategy brings its own. */
+   get profile(): RootPageProfile {
+      return this.strategy.profile ?? DATA_SOURCE_PROFILE;
+   }
+
+   get texts() {
+      return this.profile.texts;
+   }
+
+   /** A page of worksheets: no status, no models, no connection test. */
+   get ws(): boolean {
+      return this.profile.kind === "worksheet";
+   }
+
+   /** The page has the data source part: status, test, models and the data source builders. */
+   get hasSources(): boolean {
+      return !!this.ds;
+   }
+
+   get pageIcon(): string {
+      return this.ws ? "shared-worksheet-icon" : "data-source-folder-icon";
+   }
+
    readonly folderLabel = "_#(js:Folder)";
    readonly notTestedLabel = "_#(js:Not tested)";
 
    ngOnInit(): void {
+      this.strategy.attach?.({
+         openTabs: () => this.openTabs ?? [],
+         closeTab: tab => this.tabClose.emit(tab),
+         message: text => this.notify(text)
+      });
       this.strategy.editorSaved?.pipe(takeUntilDestroyed(this.destroyRef))
          .subscribe(() => this.scheduleSilentReload());
       this.appInfo?.isEnterprise().pipe(takeUntilDestroyed(this.destroyRef))
          .subscribe(enterprise => this.enterprise = !!enterprise);
-      this.service.navigation.pipe(takeUntilDestroyed(this.destroyRef))
-         .subscribe(target => this.go(target));
 
-      const pending = this.service.takePending();
+      if(!this.ws) {
+         // the navigation and the pending target are the Data Sources page's
+         this.service.navigation.pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe(target => this.go(target));
+      }
+
+      const pending = this.ws ? null : this.service.takePending();
       this.go(pending ?? { path: "" });
 
       if(typeof ResizeObserver !== "undefined") {
@@ -210,7 +251,10 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       clearTimeout(this.searchTimer);
       clearTimeout(this.messageTimer);
       clearTimeout(this.silentTimer);
-      this.service.reportFolder(null);
+
+      if(!this.ws) {
+         this.service.reportFolder(null);
+      }
    }
 
    /** The panel that shows a database loads its models. */
@@ -240,7 +284,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
 
    /** The selected rows that can be acted on in bulk: model rows never are. */
    get topSelectedRows(): ManagerRow[] {
-      return this.rows.filter(r => this.selected.has(r.key));
+      return this.rows.filter(r => this.selected.has(r.key) && !r.pinned);
    }
 
    headerCheckboxUsed = false;
@@ -249,7 +293,8 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    private renamedKeys = new Map<string, string>();
 
    get layout(): ColumnLayout {
-      return computeColumns(this.tableWidth, this.searching, this.checkboxShown);
+      return computeColumns(this.tableWidth, this.searching, this.checkboxShown,
+                            this.profile.columns);
    }
 
    hasColumn(id: ColumnId): boolean {
@@ -316,9 +361,18 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
             this.setRows(model.list);
             this.loading = false;
             this.refreshing = false;
-            this.service.reportFolder(this.path);
+
+            if(!this.ws) {
+               this.service.reportFolder(this.path);
+            }
+
             this.fetchSavedStatuses(this.rows.filter(r => !r.folder).map(r => r.key));
             this.refreshOpenChildren();
+
+            if(this.pendingHeadingFocus) {
+               this.pendingHeadingFocus = false;
+               setTimeout(() => this.pageHeading()?.focus());
+            }
 
             if(select) {
                this.selectOnly(select);
@@ -349,6 +403,13 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       });
    }
 
+   /** After a delete that left nothing to focus: the page heading takes it. */
+   private pendingHeadingFocus = false;
+
+   private pageHeading(): HTMLElement {
+      return this.host.nativeElement.querySelector<HTMLElement>(".dsm-title");
+   }
+
    private setRows(infos: DataSourceInfo[]): void {
       this.rowInfos.clear();
       const rows = infos.map(info => {
@@ -377,8 +438,13 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       const known = this.statuses.get(info.path);
       const row: ManagerRow = {
          key: info.path, info, folder, level: 1, expandable: false, expanded: false, children: [],
-         status: folder ? null : (known ?? statusFromServer(null))
+         status: folder || !this.ds ? null : (known ?? statusFromServer(null))
       };
+
+      if(this.strategy.isPrivate?.(info)) {
+         row.pinned = true;
+      }
+
       this.deriveDatabaseRow(row);
       return row;
    }
@@ -732,7 +798,8 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    }
 
    private sorted(rows: ManagerRow[]): ManagerRow[] {
-      return sortRows(rows, this.sortKey, this.sortDirection);
+      return sortRows(rows, this.sortKey, this.sortDirection,
+                      info => this.strategy.dateOf ? this.strategy.dateOf(info) : info.createdDate);
    }
 
    /** Reload the saved statuses; never runs a live test. */
@@ -879,7 +946,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    }
 
    private topRows(): ManagerRow[] {
-      return this.rows;
+      return this.rows.filter(r => !r.pinned);
    }
 
    get allSelectedState(): "none" | "some" | "all" {
@@ -940,10 +1007,10 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
          return;
       }
 
-      if(event.shiftKey && this.anchorKey) {
+      if(event.shiftKey && this.anchorKey && !row.pinned) {
          this.extendTo(row.key);
       }
-      else if(event.ctrlKey || event.metaKey) {
+      else if((event.ctrlKey || event.metaKey) && !row.pinned) {
          this.toggle(row.key);
          this.anchorKey = row.key;
       }
@@ -998,6 +1065,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    }
 
    private extendTo(key: string): void {
+      // the rows that can be selected in bulk; the Private folder is not one of them
       const rows = this.topRows();
       const a = rows.findIndex(r => r.key === this.anchorKey);
       const b = rows.findIndex(r => r.key === key);
@@ -1195,6 +1263,10 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
             this.go({ path: parentPath(this.path), select: this.path });
          }
       }
+      else if(key === "F2" && this.ws && current && !current.placeholder) {
+         event.preventDefault();
+         this.renameRow(current);
+      }
       else if(key === "F2" && current?.folder) {
          event.preventDefault();
          this.renameFolder(current);
@@ -1243,7 +1315,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    // ---- path bar and search ------------------------------------------------------------
 
    get crumbs(): { label: string, path: string }[] {
-      const crumbs = [{ label: "_#(js:Data Sources)", path: "" }];
+      const crumbs = [{ label: this.texts.rootLabel, path: "" }];
 
       // the server's chain starts with the unnamed root folder, which "Data Sources" stands for
       this.chain.filter(info => !!info.name)
@@ -1287,7 +1359,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       // the server chain starts with an unnamed root folder
       const named = this.chain.filter(info => !!info.name);
       this.searchFolder = named.length > 0 ? named[named.length - 1].name :
-         "_#(js:Data Sources)";
+         this.texts.rootLabel;
       const seq = ++this.loadSeq;
       this.strategy.search(query, this.path).subscribe({
          next: result => {
@@ -1317,12 +1389,14 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    }
 
    locationOf(row: ManagerRow): string {
-      return parentPath(row.info.path);
+      return this.strategy.locationOf ? this.strategy.locationOf(row.info) :
+         parentPath(row.info.path);
    }
 
    locationLabel(row: ManagerRow): string {
       const loc = this.locationOf(row);
-      return loc || "_#(js:Data Sources)";
+      return (loc && this.strategy.locationLabel ? this.strategy.locationLabel(loc) : loc) ||
+         this.texts.rootLabel;
    }
 
    openLocation(row: ManagerRow, event: Event): void {
@@ -1509,7 +1583,40 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       return items;
    }
 
+   /** The menu of a worksheet row, a worksheet folder row, or the Private folder. */
+   private worksheetMenuItems(row: ManagerRow): MenuItem[] {
+      const info = row.info;
+
+      if(row.pinned) {
+         return [this.item("open", "_#(js:Open)", false, () => this.activate(row))];
+      }
+
+      const changeReason = "_#(js:You don't have permission to change this item)";
+      const deleteReason = "_#(js:You don't have permission to delete this item)";
+      const items: MenuItem[] = [
+         this.item("details", "_#(js:Details)", false, () => this.openOverlay("row", true))
+      ];
+
+      if(!row.folder) {
+         items.push(this.item("open", "_#(js:Open)", false, () => this.edit(row)));
+      }
+
+      items.push(this.item("rename", "_#(js:Rename)", !info.editable, () => this.renameRow(row),
+         info.editable ? undefined : changeReason));
+      items.push(this.item("move", "_#(js:Move)", !(info.editable && info.deletable),
+         () => this.moveInfos([info]),
+         info.editable ? (info.deletable ? undefined : deleteReason) : changeReason));
+      items.push(this.item("delete", "_#(js:Delete)", !info.deletable,
+         () => this.deleteRows(this.selected.has(row.key) ? this.topSelectedRows : [row]),
+         info.deletable ? undefined : deleteReason));
+      return items;
+   }
+
    private rowMenuItems(row: ManagerRow): MenuItem[] {
+      if(this.ws) {
+         return this.worksheetMenuItems(row);
+      }
+
       if(row.model) {
          return this.modelMenuItems(row);
       }
@@ -1563,15 +1670,21 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    // ---- actions ------------------------------------------------------------------------
 
    get createReason(): string {
-      return this.canCreate ? null : "_#(js:You don't have permission to create data sources here)";
+      return this.canCreate ? null : this.texts.createReason;
    }
 
+   /** The primary button: New data source, or the strategy's own New. */
    newDataSource(): void {
       if(!this.canCreate) {
          return;
       }
 
-      this.ds.openListing(this.path);
+      if(this.strategy.newItem) {
+         this.strategy.newItem(this.path);
+      }
+      else {
+         this.ds.openListing(this.path);
+      }
    }
 
    get newModelReason(): string {
@@ -1634,11 +1747,32 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
          return;
       }
 
-      if(!row || row.folder || !row.info.editable) {
+      // a worksheet opens for whoever can read it; a data source needs the edit right
+      if(!row || row.folder || (!this.ws && !row.info.editable)) {
          return;
       }
 
       this.strategy.openEditor(row.info, this.path);
+   }
+
+   showInfo(row: ManagerRow): void {
+      this.strategy.showInfo?.(row.info);
+   }
+
+   openAlternate(row: ManagerRow): void {
+      this.strategy.openAlternate?.(row.info);
+   }
+
+   /** Rename of a row; the focus stays on the renamed row. */
+   renameRow(row: ManagerRow): void {
+      if(!this.strategy.rename || !row || !row.info.editable) {
+         return;
+      }
+
+      this.strategy.rename(row.info, select => {
+         this.selected.clear();
+         this.changed(select);
+      });
    }
 
    refreshMetadata(row: ManagerRow): void {
@@ -1657,6 +1791,11 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    }
 
    renameFolder(row: ManagerRow): void {
+      if(this.ws) {
+         this.renameRow(row);
+         return;
+      }
+
       this.renameFolderInfo(row.info);
    }
 
@@ -1695,19 +1834,47 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
          return;
       }
 
+      const next = this.ws ? this.focusAfterDelete(items) : undefined;
+
       this.strategy.delete(items, (success, message) => {
          if(success) {
             this.selected.clear();
-            this.changed();
+
+            if(next === null) {
+               this.pendingHeadingFocus = true;
+            }
+
+            this.changed(next);
          }
 
          this.notify(message);
       });
    }
 
+   /**
+    * After a delete the focus goes to the next row, else the previous row, else the page heading
+    * (null). Selection and focus are not kept for a deleted row.
+    */
+   private focusAfterDelete(items: DataSourceInfo[]): string {
+      const gone = new Set(items.map(i => i.path));
+      const rows = this.rows;
+      const index = Math.max(...items.map(i => rows.findIndex(r => r.key === i.path)));
+      const after = rows.slice(index + 1).find(r => !gone.has(r.key));
+      const before = rows.slice(0, Math.min(...items.map(i => rows.findIndex(r => r.key === i.path))))
+         .reverse().find(r => !gone.has(r.key));
+      return (after ?? before)?.key ?? null;
+   }
+
    /** Something changed on the server: reload and let the sidebar tree follow. */
-   private changed(): void {
-      this.reload();
+   private changed(select: string = null): void {
+      if(select && !this.searching) {
+         this.focusAfterLoad = true;
+         this.load(select);
+      }
+      else {
+         this.reload();
+      }
+
       this.strategy.notifyChanged();
    }
 
@@ -1814,7 +1981,32 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       return (status?.message ?? "").trim();
    }
 
+   /** The text of the date column of a row. */
+   dateLabel(row: ManagerRow): string {
+      return this.strategy.dateText ? this.strategy.dateText(row.info) : row.info.createdDateLabel;
+   }
+
+   /** The Created by cell: blank for a folder of Data Sources; blank for the Private folder. */
+   createdByText(row: ManagerRow): string {
+      return (this.ws ? row.pinned : row.folder) ? "" : row.info.createdBy;
+   }
+
+   /** The Created line of the panel. */
+   createdLabel(row: ManagerRow): string {
+      return this.strategy.createdText ? this.strategy.createdText(row.info) :
+         row.info.createdDateLabel;
+   }
+
+   /** The folder line of the panel of a worksheet or folder. */
+   folderOf(row: ManagerRow): string {
+      return this.locationLabel(row);
+   }
+
    typeIcon(row: ManagerRow): string {
+      if(this.strategy.rowIcon && !row.model && !row.placeholder) {
+         return this.strategy.rowIcon(row.info);
+      }
+
       if(row.model) {
          return row.model.kind === "physicalView" ? "partition-icon" :
             row.model.kind === "logicalModel" ? "logical-model-icon" : "vpm-icon";
@@ -1863,8 +2055,8 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
          dropped.push(row.info.createdBy);
       }
 
-      if(!this.hasColumn("created") && row.info.createdDateLabel) {
-         dropped.push(row.info.createdDateLabel);
+      if(!this.hasColumn("created") && this.dateLabel(row)) {
+         dropped.push(this.dateLabel(row));
       }
 
       if(this.searching && !this.hasColumn("location")) {
@@ -1980,7 +2172,10 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    // ---- empty states -------------------------------------------------------------------
 
    get emptyKind(): "none" | "folder" | "noSources" | "noAccess" | "search" {
-      if(this.loading || this.loadError || this.rows.length > 0) {
+      // the Private folder is not content
+      if(this.loading || this.loadError || this.rows.some(r => !r.pinned) ||
+         (this.searching && this.rows.length > 0))
+      {
          return "none";
       }
 

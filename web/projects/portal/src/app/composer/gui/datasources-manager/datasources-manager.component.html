@@ -83,23 +83,23 @@
 </ng-template>
 
 <div #page class="dsm" [class.dsm--narrow]="narrow" [class.dsm--inline]="inline"
-     role="region" aria-label="_#(Data Sources)">
+     role="region" [attr.aria-label]="ws ? texts.title : '_#(Data Sources)'">
   <header class="dsm-header">
     <div class="dsm-titles">
-      <h2 class="dsm-title">_#(Data Sources)</h2>
-      <p class="dsm-subtitle">_#(Connect, test and organize the data sources your worksheets and dashboards use.)</p>
+      <h2 class="dsm-title" [attr.tabindex]="ws ? -1 : null">{{ws ? texts.title : "_#(Data Sources)"}}</h2>
+      <p class="dsm-subtitle">{{ws ? texts.subtitle : "_#(Connect, test and organize the data sources your worksheets and dashboards use.)"}}</p>
     </div>
-    <div class="dsm-toolbar" role="toolbar" aria-label="_#(Data Sources)">
+    <div class="dsm-toolbar" role="toolbar" [attr.aria-label]="ws ? texts.title : '_#(Data Sources)'">
       <span class="dsm-tipwrap" (keydown)="dismissTip($event)" (mouseleave)="restoreTip($event)"
             (focusout)="restoreTip($event)">
         <button type="button" class="btn btn-primary dsm-btn dsm-new-source"
                 [attr.aria-disabled]="!canCreate"
                 [attr.aria-describedby]="canCreate ? null : 'dsm-tip-new-source'"
                 (click)="newDataSource()">
-          <i class="add-icon dsm-btn-icon" aria-hidden="true"></i><span>_#(New data source)</span>
+          <i class="add-icon dsm-btn-icon" aria-hidden="true"></i><span>{{ws ? texts.newLabel : "_#(New data source)"}}</span>
         </button>
         @if(!canCreate) {
-          <span id="dsm-tip-new-source" role="tooltip" class="dsm-tip">_#(You don't have permission to create data sources here)</span>
+          <span id="dsm-tip-new-source" role="tooltip" class="dsm-tip">{{ws ? texts.createReason : "_#(You don't have permission to create data sources here)"}}</span>
         }
       </span>
       <span class="dsm-tipwrap" (keydown)="dismissTip($event)" (mouseleave)="restoreTip($event)"
@@ -111,13 +111,14 @@
           <i class="folder-add-icon dsm-btn-icon" aria-hidden="true"></i><span>_#(New Folder)</span>
         </button>
         @if(!canCreate) {
-          <span id="dsm-tip-new-folder" role="tooltip" class="dsm-tip">_#(You don't have permission to create data sources here)</span>
+          <span id="dsm-tip-new-folder" role="tooltip" class="dsm-tip">{{ws ? texts.createReason : "_#(You don't have permission to create data sources here)"}}</span>
         }
       </span>
       <button type="button" class="btn btn-default dsm-btn dsm-refresh"
               [attr.aria-disabled]="refreshing" (click)="refresh()">
         <i [class]="(refreshing ? 'loading-icon--spin' : 'refresh-icon') + ' dsm-btn-icon'" aria-hidden="true"></i><span>_#(Refresh)</span>
       </button>
+      @if(hasSources) {
       <span class="dsm-tipwrap" (keydown)="dismissTip($event)" (mouseleave)="restoreTip($event)"
             (focusout)="restoreTip($event)">
         <button type="button" class="btn btn-default dsm-btn dsm-test"
@@ -130,6 +131,7 @@
           <span id="dsm-tip-test" role="tooltip" class="dsm-tip">{{testReason ? testReason : "_#(Tests the selected data sources now and saves the result as their status.)"}}</span>
         }
       </span>
+      }
       @if(!inline) {
         <button #detailsButton type="button" class="btn btn-default dsm-btn dsm-details"
                 [attr.aria-expanded]="overlayOpen" (click)="openOverlay('button', true)">
@@ -141,8 +143,8 @@
 
   <div class="dsm-main">
     <section class="dsm-content">
-      @if(!canCreate && !loading && !loadError) {
-        <p class="dsm-note">_#(You can view data sources here but not create them. Ask an administrator for access.)</p>
+      @if(!canCreate && !loading && !loadError && (!ws || texts.viewOnlyNote)) {
+        <p class="dsm-note">{{ws ? texts.viewOnlyNote : "_#(You can view data sources here but not create them. Ask an administrator for access.)"}}</p>
       }
 
       @if(message) {
@@ -172,8 +174,8 @@
             <span id="dsm-tip-folder-actions" role="tooltip" class="dsm-tip">_#(Folder actions)</span>
           </span>
         }
-        <input type="search" class="dsm-search" placeholder="_#(Search data sources)"
-               aria-label="_#(Search data sources)" [value]="searchText"
+        <input type="search" class="dsm-search" [attr.placeholder]="ws ? texts.searchLabel : '_#(Search data sources)'"
+               [attr.aria-label]="ws ? texts.searchLabel : '_#(Search data sources)'" [value]="searchText"
                (input)="onSearchInput($any($event.target).value)" (keydown)="onSearchKey($event)"/>
       </div>
 
@@ -221,7 +223,7 @@
         <div class="dsm-state dsm-state--error">
           <span class="dsm-chip dsm-chip--failed">
             <i class="alert-circle-icon dsm-chip-icon" aria-hidden="true"></i>
-            <span class="dsm-chip-text">_#(Could not load data sources)</span>
+            <span class="dsm-chip-text">{{ws ? texts.loadError : "_#(Could not load data sources)"}}</span>
           </span>
           <button type="button" class="btn btn-default dsm-btn dsm-error-refresh" (click)="reload()">_#(Refresh)</button>
         </div>
@@ -230,20 +232,22 @@
         <div class="dsm-state dsm-state--empty" role="status">
           @switch(emptyKind) {
             @case('folder') {
-              <i class="data-source-folder-icon dsm-state-icon" aria-hidden="true"></i>
+              <i [class]="pageIcon + ' dsm-state-icon'" aria-hidden="true"></i>
               <span class="dsm-state-title">_#(This folder is empty)</span>
-              <span class="dsm-state-line">_#(Create a data source or move one here.)</span>
+              @if(!ws || texts.folderEmptyLine) {
+                <span class="dsm-state-line">{{ws ? texts.folderEmptyLine : "_#(Create a data source or move one here.)"}}</span>
+              }
             }
             @case('noSources') {
-              <i class="data-source-folder-icon dsm-state-icon" aria-hidden="true"></i>
-              <span class="dsm-state-title">_#(No data sources yet)</span>
-              <span class="dsm-state-line">_#(Connect a database or file to start building worksheets.)</span>
-              <button type="button" class="btn btn-default dsm-btn dsm-empty-new" (click)="newDataSource()">_#(New data source)</button>
+              <i [class]="pageIcon + ' dsm-state-icon'" aria-hidden="true"></i>
+              <span class="dsm-state-title">{{ws ? texts.noItemsTitle : "_#(No data sources yet)"}}</span>
+              <span class="dsm-state-line">{{ws ? texts.noItemsLine : "_#(Connect a database or file to start building worksheets.)"}}</span>
+              <button type="button" class="btn btn-default dsm-btn dsm-empty-new" (click)="newDataSource()">{{ws ? texts.newLabel : "_#(New data source)"}}</button>
             }
             @case('noAccess') {
-              <i class="data-source-folder-icon dsm-state-icon" aria-hidden="true"></i>
-              <span class="dsm-state-title">_#(No data sources you can access)</span>
-              <span class="dsm-state-line">_#(Ask an administrator for access.)</span>
+              <i [class]="pageIcon + ' dsm-state-icon'" aria-hidden="true"></i>
+              <span class="dsm-state-title">{{ws ? texts.noAccessTitle : "_#(No data sources you can access)"}}</span>
+              <span class="dsm-state-line">{{ws ? texts.noAccessLine : "_#(Ask an administrator for access.)"}}</span>
             }
             @case('search') {
               <span class="dsm-state-title">_#(No search results found.)</span>
@@ -253,7 +257,7 @@
       }
       @else {
         <div class="dsm-grid" role="treegrid" aria-multiselectable="true"
-             aria-label="_#(Data Sources)" [attr.aria-rowcount]="rows.length + 1">
+             [attr.aria-label]="ws ? texts.title : '_#(Data Sources)'" [attr.aria-rowcount]="rows.length + 1">
           <div class="dsm-row dsm-row--head" role="row">
             @if(checkboxShown) {
               <div class="dsm-cell dsm-cell--check" role="columnheader">
@@ -278,11 +282,13 @@
                         (click)="sortBy('type')">_#(Type)<i [class]="'dsm-sort-ind ' + (sortKey === 'type' && sortDirection === 'desc' ? 'downward-icon' : 'upward-icon')" aria-hidden="true"></i></button>
               </div>
             }
-            <div class="dsm-cell dsm-cell--status" role="columnheader" [attr.aria-sort]="ariaSort('status')"
-                 [style.width.px]="layout.status" [style.flex-basis.px]="layout.status">
-              <button type="button" class="dsm-sort" [class.dsm-sort--active]="sortKey === 'status'"
-                      (click)="sortBy('status')">_#(Status)<i [class]="'dsm-sort-ind ' + (sortKey === 'status' && sortDirection === 'desc' ? 'downward-icon' : 'upward-icon')" aria-hidden="true"></i></button>
-            </div>
+            @if(hasSources) {
+              <div class="dsm-cell dsm-cell--status" role="columnheader" [attr.aria-sort]="ariaSort('status')"
+                   [style.width.px]="layout.status" [style.flex-basis.px]="layout.status">
+                <button type="button" class="dsm-sort" [class.dsm-sort--active]="sortKey === 'status'"
+                        (click)="sortBy('status')">_#(Status)<i [class]="'dsm-sort-ind ' + (sortKey === 'status' && sortDirection === 'desc' ? 'downward-icon' : 'upward-icon')" aria-hidden="true"></i></button>
+              </div>
+            }
             @if(hasColumn('createdBy')) {
               <div class="dsm-cell dsm-cell--created-by" role="columnheader" [attr.aria-sort]="ariaSort('createdBy')">
                 <button type="button" class="dsm-sort" [class.dsm-sort--active]="sortKey === 'createdBy'"
@@ -292,7 +298,7 @@
             @if(hasColumn('created')) {
               <div class="dsm-cell dsm-cell--created" role="columnheader" [attr.aria-sort]="ariaSort('created')">
                 <button type="button" class="dsm-sort" [class.dsm-sort--active]="sortKey === 'created'"
-                        (click)="sortBy('created')">_#(Created)<i [class]="'dsm-sort-ind ' + (sortKey === 'created' && sortDirection === 'desc' ? 'downward-icon' : 'upward-icon')" aria-hidden="true"></i></button>
+                        (click)="sortBy('created')">{{profile.dateHeader}}<i [class]="'dsm-sort-ind ' + (sortKey === 'created' && sortDirection === 'desc' ? 'downward-icon' : 'upward-icon')" aria-hidden="true"></i></button>
               </div>
             }
             @if(hasColumn('location')) {
@@ -318,7 +324,7 @@
                    [class.dsm-row--drag]="dragKeys.includes(row.key)"
                    [class.dsm-row--folder]="row.folder"
                    [class.dsm-row--child]="row.level > 1"
-                   [attr.draggable]="row.level === 1"
+                   [attr.draggable]="row.level === 1 && !ws"
                    (click)="onRowClick(row, $event)" (dblclick)="onRowDblClick(row)"
                    (focus)="focusKey = row.key"
                    (contextmenu)="$event.preventDefault(); !row.placeholder && openRowMenu(row, $event.clientX, $event.clientY)"
@@ -326,7 +332,7 @@
                    (dragover)="onDragOver(row, $event)" (drop)="onDrop(row, $event)">
                 @if(checkboxShown) {
                   <div class="dsm-cell dsm-cell--check" role="gridcell">
-                    @if(row.level === 1) {
+                    @if(row.level === 1 && !row.pinned) {
                       <span class="dsm-checkbox-hit" (click)="$event.stopPropagation(); toggleRow(row)">
                         <span class="dsm-checkbox" role="checkbox" tabindex="-1"
                               [attr.aria-checked]="selected.has(row.key)"
@@ -363,6 +369,9 @@
                       @if(countText(row); as count) {
                         <span class="dsm-count" aria-hidden="true">{{count}}</span>
                       }
+                      @if(row.pinned) {
+                        <span class="dsm-count dsm-private-note">_#(Only you)</span>
+                      }
                     </span>
                   }
                 </div>
@@ -371,25 +380,27 @@
                     <span class="dsm-cell-text">{{typeLabel(row)}}</span>
                   </div>
                 }
-                <div class="dsm-cell dsm-cell--status" role="gridcell"
-                     [style.width.px]="layout.status" [style.flex-basis.px]="layout.status">
-                  @if(row.status) {
-                    <ng-container *ngTemplateOutlet="chip; context: {$implicit: row.status, wrap: false}"></ng-container>
-                  }
-                </div>
+                @if(hasSources) {
+                  <div class="dsm-cell dsm-cell--status" role="gridcell"
+                       [style.width.px]="layout.status" [style.flex-basis.px]="layout.status">
+                    @if(row.status) {
+                      <ng-container *ngTemplateOutlet="chip; context: {$implicit: row.status, wrap: false}"></ng-container>
+                    }
+                  </div>
+                }
                 @if(hasColumn('createdBy')) {
                   <div class="dsm-cell dsm-cell--created-by" role="gridcell">
-                    <span class="dsm-cell-text">{{row.folder ? "" : row.info.createdBy}}</span>
+                    <span class="dsm-cell-text">{{createdByText(row)}}</span>
                   </div>
                 }
                 @if(hasColumn('created')) {
                   <div class="dsm-cell dsm-cell--created" role="gridcell">
-                    <span class="dsm-cell-text">{{row.info.createdDateLabel}}</span>
+                    <span class="dsm-cell-text">{{dateLabel(row)}}</span>
                   </div>
                 }
                 @if(hasColumn('location')) {
                   <div class="dsm-cell dsm-cell--location" role="gridcell">
-                    @if(row.level === 1) {
+                    @if(row.level === 1 && !row.pinned) {
                       <a class="dsm-link dsm-location-link" href="javascript:void(0)"
                          [attr.title]="locationLabel(row)" tabindex="-1"
                          (click)="openLocation(row, $event)"
@@ -425,12 +436,36 @@
         @switch(panelMode) {
           @case('none') {
             <div class="dsm-panel-empty">
-              <i class="data-source-folder-icon dsm-state-icon dsm-state-icon--sm" aria-hidden="true"></i>
-              <span #panelHeading class="dsm-state-title" tabindex="-1">_#(Select a data source)</span>
-              <span class="dsm-state-line">_#(See its connection status and details here.)</span>
+              <i [class]="pageIcon + ' dsm-state-icon dsm-state-icon--sm'" aria-hidden="true"></i>
+              <span #panelHeading class="dsm-state-title" tabindex="-1">{{ws ? texts.noneTitle : "_#(Select a data source)"}}</span>
+              <span class="dsm-state-line">{{ws ? texts.noneLine : "_#(See its connection status and details here.)"}}</span>
             </div>
           }
           @case('source') {
+            @if(ws) {
+              <div class="dsm-panel-head">
+                <i [class]="typeIcon(panelRow) + ' dsm-panel-icon'" aria-hidden="true"></i>
+                <h3 #panelHeading class="dsm-panel-name" tabindex="-1">{{panelRow.info.name}}</h3>
+              </div>
+              <div class="dsm-section-label">_#(DETAILS)</div>
+              <dl class="dsm-details">
+                <div class="dsm-detail"><dt>_#(Name)</dt><dd>{{panelRow.info.name}}</dd></div>
+                <div class="dsm-detail"><dt>_#(Folder)</dt><dd>{{folderOf(panelRow)}}</dd></div>
+                <div class="dsm-detail"><dt>_#(Created by)</dt><dd>{{panelRow.info.createdBy}}</dd></div>
+                <div class="dsm-detail"><dt>_#(Created)</dt><dd>{{createdLabel(panelRow)}}</dd></div>
+                <div class="dsm-detail"><dt>_#(Modified)</dt><dd>{{dateLabel(panelRow)}}</dd></div>
+                @if(panelRow.info.description) {
+                  <div class="dsm-detail dsm-detail--description"><dt>_#(Description)</dt><dd class="dsm-description">{{panelRow.info.description}}</dd></div>
+                }
+              </dl>
+              <div class="dsm-panel-buttons">
+                <button type="button" class="btn btn-default dsm-btn dsm-panel-open"
+                        (click)="edit(panelRow)">_#(Open)</button>
+                <button type="button" class="btn btn-default dsm-btn dsm-panel-info"
+                        (click)="showInfo(panelRow)">_#(Show Info)</button>
+              </div>
+            }
+            @else {
             <div class="dsm-panel-head">
               <i [class]="typeIcon(panelRow) + ' dsm-panel-icon'" aria-hidden="true"></i>
               <h3 #panelHeading class="dsm-panel-name" tabindex="-1">{{panelRow.info.name}}</h3>
@@ -465,6 +500,7 @@
                 <div class="dsm-detail"><dt>_#(Location)</dt><dd>{{locationLabel(panelRow)}}</dd></div>
               }
             </dl>
+            }
           }
           @case('model') {
             <div class="dsm-panel-head">
@@ -499,6 +535,31 @@
             </dl>
           }
           @case('folder') {
+            @if(ws) {
+              <div class="dsm-panel-head">
+                <i [class]="typeIcon(panelRow) + ' dsm-panel-icon'" aria-hidden="true"></i>
+                <h3 #panelHeading class="dsm-panel-name" tabindex="-1">{{panelRow.info.name}}</h3>
+              </div>
+              <div class="dsm-section-label">_#(DETAILS)</div>
+              <dl class="dsm-details">
+                <div class="dsm-detail"><dt>_#(Name)</dt><dd>{{panelRow.info.name}}</dd></div>
+                @if(panelRow.pinned) {
+                  <div class="dsm-detail"><dt>_#(Kind)</dt><dd>{{folderLabel}}</dd></div>
+                  <div class="dsm-detail"><dt>_#(Note)</dt><dd>_#(Only you)</dd></div>
+                }
+                @else {
+                  <div class="dsm-detail"><dt>_#(Folder)</dt><dd>{{folderOf(panelRow)}}</dd></div>
+                  <div class="dsm-detail"><dt>_#(Created by)</dt><dd>{{panelRow.info.createdBy}}</dd></div>
+                  <div class="dsm-detail"><dt>_#(Created)</dt><dd>{{createdLabel(panelRow)}}</dd></div>
+                  <div class="dsm-detail"><dt>_#(Modified)</dt><dd>{{dateLabel(panelRow)}}</dd></div>
+                }
+              </dl>
+              <div class="dsm-panel-buttons">
+                <button type="button" class="btn btn-default dsm-btn dsm-panel-open"
+                        (click)="activate(panelRow)">_#(Open)</button>
+              </div>
+            }
+            @else {
             <div class="dsm-panel-head">
               <i class="data-source-folder-icon dsm-panel-icon" aria-hidden="true"></i>
               <h3 #panelHeading class="dsm-panel-name" tabindex="-1">{{panelRow.info.name}}</h3>
@@ -524,6 +585,7 @@
                       [attr.aria-disabled]="!panelRow.info.deletable"
                       (click)="deleteRows([panelRow])">_#(Delete)</button>
             </div>
+            }
           }
           @case('multi') {
             <h3 #panelHeading class="dsm-panel-name" tabindex="-1">{{selectedCountLabel}}</h3>

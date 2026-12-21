@@ -66,10 +66,8 @@ import { ModelService } from "../../../widget/services/model.service";
 import { TreeNodeModel } from "../../../widget/tree/tree-node-model";
 import { OpenSheetEvent } from "../../data/open-sheet-event";
 import { Sheet } from "../../data/sheet";
-import { AddFolderEvent } from "./add-folder-event";
-import { ChangeAssetEvent } from "./change-asset-event";
+import { AssetOperationsContext, AssetOperationsService } from "./asset-operations.service";
 import { RemoveAssetEvent } from "./remove-asset-event";
-import { RenameAssetEvent } from "./rename-asset-event";
 import { TabularDataSourceTypeModel } from "../../../../../../shared/util/model/tabular-data-source-type-model";
 import { CurrentUser } from "../../../portal/current-user";
 import { ComposerRecentService } from "../composer-recent.service";
@@ -79,20 +77,17 @@ import { map } from "rxjs/operators";
 import { OpenLibraryAssetEvent } from "../../data/open-libraryAsset-event";
 import { ComposerTabModel } from "../composer-tab-model";
 import { WizService } from "../wiz/services/wiz.service";
+import { RootPageKind } from "../../data/root-page-asset";
 
-const ADD_FOLDER_URI = "../api/composer/asset-tree/add-folder";
 const REMOVE_ASSET_URI = "../api/composer/asset-tree/remove-asset";
 const REMOVE_ASSET_CHECK_OPEN_SHEETS_URI = "../api/composer/asset-tree/remove-asset/check-open-sheets";
 const REMOVE_DASHBOARD_ASSET_URI_AGILE = "../api/dashboard/recyclebin/remove-asset";
 const REMOVE_DATASET_ASSET_URI_AGILE = "../api/dataset/recyclebin/remove-asset";
-const RENAME_ASSET_URI = "../api/composer/asset-tree/rename-asset";
 const RENAME_ASSET_CHECK_OPEN_SHEETS_URI = "../api/composer/asset-tree/rename-asset/check-open-sheets";
-const CHANGE_ASSET_URI = "../api/composer/asset-tree/change-asset";
 const CURRENT_USER_URI: string = "../api/portal/get-current-user";
 
 const ASSET_ENTRY_BANNED_CHARS_MESSAGE = "_#(js:composer.sheet.checkSpeChar)";
 const START_WITH_CHART_DIGIT_MESSAGE = "_#(js:asset.tree.checkStart)";
-const INVALID_JS_FUNCTION_NAME_MESSAGE = "_#(js:common.sree.internal.invalidCharInName)";
 
 @Component({
     selector: "asset-tree-pane",
@@ -112,8 +107,12 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
    @Input() openedSheets: Sheet[];
    @Input() opendTabs: ComposerTabModel[];
    @Input() viewsheetPermission = true;
-   /** The Data Sources manager tab is focused: the "Data Source" root shows its open state. */
-   @Input() dataSourcesOpen = false;
+   /**
+    * The id of the focused page tab ("datasources" or "root-page:worksheet"), or null: the root of
+    * that page shows its open state.
+    */
+   @Input() focusedPage: string = null;
+   @Output() onOpenRootPage = new EventEmitter<RootPageKind>();
    @Output() onOpenLibraryAsset = new EventEmitter<OpenLibraryAssetEvent>();
    @Output() onOpenSheet = new EventEmitter<OpenSheetEvent>();
    @Output() onNewViewsheet: EventEmitter<AssetEntry> = new EventEmitter<AssetEntry>();
@@ -133,6 +132,7 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
    private readonly datasourceEditorService = inject(DatasourceEditorService);
    private readonly datasourceModels = inject(DatasourceModelsService);
    private readonly destroyRef = inject(DestroyRef);
+   private readonly assetOperations = inject(AssetOperationsService);
    selectedNodes: TreeNodeModel[] = [];
    tabularDataSourceTypes: TabularDataSourceTypeModel[];
 
@@ -148,6 +148,17 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
                private composerRecentService: ComposerRecentService,
                private wizService: WizService)
    {
+   }
+
+   /** What the shared rename/delete/move service asks of the tree: its own open-asset test. */
+   private get operationsContext(): AssetOperationsContext {
+      return {
+         openTabs: () => this.opendTabs,
+         closeTab: tab => this.onTabClose.emit(tab),
+         message: text => this.showMessage(text),
+         isOpened: entry => this.isAssetOpened(entry),
+         openedTabs: entry => this.containsOpenedLibraryAssets(entry)
+      };
    }
 
    /**
@@ -227,6 +238,12 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
          !!entry.properties?.["prefix"] && !!entry.properties?.["source"];
    }
 
+   /** The "Data Worksheet" root: the global folder "/" (the Private root is the user scope). */
+   isWorksheetRoot(entry: AssetEntry): boolean {
+      return !!entry && entry.scope === AssetConstants.GLOBAL_SCOPE &&
+         entry.type === AssetType.FOLDER && entry.path === "/";
+   }
+
    /** A data worksheet leaf. */
    private isWorksheetEntry(entry: AssetEntry): boolean {
       return !!entry && entry.type === AssetType.WORKSHEET && !!entry.path;
@@ -251,7 +268,7 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
       const entry: AssetEntry = nodes[0].data;
 
       if(!this.isDataSourceEntry(entry) && !this.isModelEntry(entry) &&
-         !this.isWorksheetEntry(entry))
+         !this.isWorksheetEntry(entry) && !this.isWorksheetRoot(entry))
       {
          return;
       }
@@ -275,6 +292,10 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
          if(enter) {
             this.openWorksheet(entry);
          }
+      }
+      else if(this.isWorksheetRoot(entry)) {
+         // a click opens (or focuses) the page and does not expand; the chevron never selects
+         this.onOpenRootPage.emit("worksheet");
       }
       else if(this.isDataSourceRoot(entry)) {
          this.datasourcesManager.show({ path: "" });
@@ -373,7 +394,8 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
 
          if(this.enterPending && !this.enterHandled && nodes?.length === 1 &&
             (this.isDataSourceEntry(nodes[0].data) || this.isModelEntry(nodes[0].data) ||
-             this.isWorksheetEntry(nodes[0].data)) && !this.deployed)
+             this.isWorksheetEntry(nodes[0].data) || this.isWorksheetRoot(nodes[0].data)) &&
+            !this.deployed)
          {
             this.showDataSource(nodes[0].data, true);
          }
@@ -850,15 +872,7 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
    }
 
    private sendAddFolderEvent(parent: AssetEntry, name: string) {
-      let event = new AddFolderEvent();
-      event.setName(name);
-      event.setParent(parent);
-      this.modelService.sendModel<MessageCommand>(ADD_FOLDER_URI, event)
-         .subscribe((res) => {
-            if(!!res.body) {
-               this.showMessage(res.body.message);
-            }
-         });
+      this.assetOperations.sendAddFolderEvent(parent, name, this.operationsContext);
    }
 
    private createOpenScriptAction(entries: AssetEntry[]): AssemblyAction {
@@ -949,23 +963,7 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
    }
 
    private dispatchRemoveAssetEvent(entry: AssetEntry, confirmed: boolean = false) {
-      let event = new RemoveAssetEvent(entry, confirmed);
-
-      this.modelService.sendModel<MessageCommand>(REMOVE_ASSET_URI, event)
-         .subscribe((res) => {
-            if(!!res.body) {
-               let messageCommand = res.body;
-
-               if(messageCommand.type !== "CONFIRM") {
-                  this.showMessage(messageCommand.message);
-               }
-               else if(!confirmed) {
-                  this.confirm(messageCommand.message, () => {
-                     this.dispatchRemoveAssetEvent(entry, true);
-                  });
-               }
-            }
-         });
+      this.assetOperations.dispatchRemoveAssetEvent(entry, confirmed, this.operationsContext);
    }
 
    private moveAssetToRecyclingBin(entry: AssetEntry, confirmed: boolean = false): void {
@@ -1001,79 +999,13 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
    }
 
    private deleteAssets(entries: AssetEntry[]) {
-      let hasFolder: boolean = false;
-      let message: string;
-
-      for(let entry of entries) {
-         // if(this.isAssetOpened(entry)) {
-         //    this.showMessage("_#(js:common.tree.deleteForbidden)");
-         //    return;
-         // }
-
-         if(entry.folder) {
-            hasFolder = true;
-         }
-      }
-
-      if(hasFolder) {
-         message = "_#(js:common.tree.removeFolder)";
-      }
-      else {
-         message = "_#(js:common.tree.deleteSelected)";
-      }
-
-      this.confirm(message, () => {
-         entries.forEach((entry) => {
-            let openedtabs: ComposerTabModel[] = this.containsOpenedLibraryAssets(entry);
-
-            if(openedtabs) {
-               openedtabs.forEach(tab => this.onTabClose.emit(tab));
-            }
-
-            this.dispatchRemoveAssetEvent(entry);
-         });
-      });
+      this.assetOperations.deleteAssets(entries, this.operationsContext);
    }
 
    private showRenameAssetDialog(node: TreeNodeModel) {
-      const dialog = ComponentTool.showDialog(this.modalService, InputNameDialog,
-         (name: string) => {
-            let asset: AssetEntry = node.data;
-
-            if(node.label == name) {
-               return;
-            }
-
-            this.renameAsset(asset, name, node);
-         }, {backdrop: "static"});
-
-      dialog.title = "_#(js:Rename Asset)";
-      dialog.label = "_#(js:Asset Name)";
-      dialog.value = node.label;
-      dialog.helpLinkKey = "RenameAsset";
-
-      if(AssetEntryHelper.isScript(node.data as AssetEntry)) {
-         dialog.validators = [
-            FormValidators.required,
-            FormValidators.invalidJSFunctionName
-         ];
-         dialog.validatorMessages = [
-            {validatorName: "required", message: "_#(js:asset.tree.nameValid)"},
-            {validatorName: "invalidJSFunctionName", message: INVALID_JS_FUNCTION_NAME_MESSAGE}
-         ];
-      }
-      else {
-         dialog.validators = [
-            FormValidators.required,
-            FormValidators.assetEntryBannedCharacters,
-            FormValidators.assetNameStartWithCharDigit
-         ];
-         dialog.validatorMessages = [
-            {validatorName: "required", message: "_#(js:asset.tree.nameValid)"},
-            {validatorName: "assetEntryBannedCharacters", message: ASSET_ENTRY_BANNED_CHARS_MESSAGE},
-            {validatorName: "assetNameStartWithCharDigit", message: START_WITH_CHART_DIGIT_MESSAGE}
-         ];
-      }
+      this.assetOperations.showRenameAssetDialog(node.label, (name: string) => {
+         this.renameAsset(node.data, name, node);
+      }, AssetEntryHelper.isScript(node.data as AssetEntry));
    }
 
    private renameAsset(entry: AssetEntry, name: string, node: TreeNodeModel) {
@@ -1084,21 +1016,20 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
          }
       }
 
-      if(this.isAssetOpened(entry)) {
-         if(entry.type == "SCRIPT") {
-            this.showMessage("_#(js:repository.tree.renameForbidden)");
+      const oldName = node.label;
+      this.assetOperations.renameAsset(entry, name, this.operationsContext, {
+         start: () => {
+            node.label = name;
+            node.loading = true;
+            this.assetTree.refreshView();
+         },
+         answered: () => this.assetTree.selectedNodes = [],
+         failed: () => {
+            node.label = oldName;
+            node.loading = false;
+            this.assetTree.refreshView();
          }
-         else {
-            this.showMessage("_#(js:common.tree.renameForbidden)");
-         }
-      }
-      else {
-         const oldName = node.label;
-         node.label = name;
-         node.loading = true;
-         this.assetTree.refreshView();
-         this.dispatchRenameAssetEvent(entry, name, node, oldName);
-      }
+      });
    }
 
    private isAssetOpened(entry: AssetEntry): boolean {
@@ -1149,100 +1080,43 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
    private dispatchRenameAssetEvent(entry: AssetEntry, name: string, node: TreeNodeModel,
                                     oldName: string, confirmed: boolean = false)
    {
-      let event = new RenameAssetEvent(entry, name, confirmed);
-      this.modelService.sendModel<MessageCommand>(RENAME_ASSET_URI, event)
-         .subscribe((res) => {
-            this.assetTree.selectedNodes = [];
-
-            if(!!res.body) {
-               let messageCommand = res.body;
-
-               if(messageCommand.type !== "CONFIRM") {
-                  this.showMessage(messageCommand.message);
-                  node.label = oldName;
-                  node.loading = false;
-                  this.assetTree.refreshView();
-               }
-               else if(!confirmed) {
-                  this.confirm(messageCommand.message,
-                     () => {
-                        this.dispatchRenameAssetEvent(entry, name, node, oldName, true);
-                     },
-                     () => {
-                        node.label = oldName;
-                        node.loading = false;
-                        this.assetTree.refreshView();
-                     });
-               }
-            }
-         });
+      this.assetOperations.dispatchRenameAssetEvent(entry, name, this.operationsContext, {
+         answered: () => this.assetTree.selectedNodes = [],
+         failed: () => {
+            node.label = oldName;
+            node.loading = false;
+            this.assetTree.refreshView();
+         }
+      }, confirmed);
    }
 
    private dispatchChangeAssetEvent(targetNode: TreeNodeModel, parent: AssetEntry,
                                     entries: AssetEntry[], confirmed: boolean = false)
    {
-      let event = new ChangeAssetEvent(parent, entries, confirmed);
+      const expand = () => {
+         if(!targetNode.leaf) {
+            targetNode.expanded = true;
+            this.assetTree.virtualScrollTree.tree.expandNode(targetNode);
+         }
+      };
 
-      for(const entry of entries) {
-         if(entry.type === "TABLE_STYLE" && this.isAssetOpened(entry)) {
-            ComponentTool.showConfirmDialog(this.modalService,
-               "_#(js:Warning)", "_#(js:common.tree.changeFolderForbidden)",
-               {"ok": "_#(js:OK)"}).then(() => false);
+      this.assetOperations.dispatchChangeAssetEvent(parent, entries, this.operationsContext, {
+         blocked: () => {
             targetNode.loading = false;
             targetNode.expanded = true;
             this.assetTree.virtualScrollTree.tree.expandNode(targetNode);
-            return;
-         }
-      }
-
-      this.modelService.sendModel<MessageCommand>(CHANGE_ASSET_URI, event)
-         .subscribe((res) => {
-            if(!!res.body) {
-               let messageCommand = res.body;
-
-               if(messageCommand.type !== "CONFIRM") {
-                  this.showMessage(messageCommand.message);
-                  targetNode.loading = false;
-               }
-               else if(!confirmed) {
-                  this.confirm(messageCommand.message, () => {
-                     this.dispatchChangeAssetEvent(targetNode, parent, entries, true);
-                  }, () => {
-                     targetNode.loading = false;
-                  });
-               }
-            }
-            else {
-               targetNode.loading = false;
-            }
-
-            if(!targetNode.leaf) {
-               targetNode.expanded = true;
-               this.assetTree.virtualScrollTree.tree.expandNode(targetNode);
-            }
-         });
+         },
+         cancelled: () => targetNode.loading = false,
+         answered: expand
+      }, confirmed);
    }
 
    showMessage(message: string) {
-      ComponentTool.showMessageDialog(this.modalService, "_#(js:Error)", message, {"ok": "_#(js:OK)"},
-         {backdrop: false });
+      this.assetOperations.showMessage(message);
    }
 
    confirm(message: string, onOk: Function, onCancel: Function = null) {
-      ComponentTool.showMessageDialog(this.modalService, "_#(js:Confirm)", message,
-         {"ok": "_#(js:OK)", "cancel": "_#(js:Cancel)"}, {backdrop: false})
-         .then((buttonClicked: string) => {
-            if(buttonClicked === "ok") {
-               onOk();
-            }
-            else if(buttonClicked === "cancel" && onCancel) {
-               onCancel();
-            }
-         }, () => {
-            if(onCancel != null) {
-               onCancel();
-            }
-         });
+      this.assetOperations.confirm(message, onOk, onCancel);
    }
 
    nodeDrag(event: DragEvent): void {

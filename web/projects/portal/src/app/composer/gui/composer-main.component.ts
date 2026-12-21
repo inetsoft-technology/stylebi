@@ -188,9 +188,11 @@ import { ScriptTreePane } from "./script/tree/script-tree-pane.component";
 import { ToolboxPane } from "./toolbox/toolbox-pane.component";
 import { AssetTreePane } from "./asset-pane/asset-tree-pane.component";
 import { DatasourceEditorAsset } from "../data/datasource-editor-asset";
+import { RootPageAsset, RootPageKind, rootPageId } from "../data/root-page-asset";
 import { DatasourcesAsset } from "../data/datasources-asset";
 import { DatasourcesManagerService, DatasourcesNewQuery, DatasourcesTarget } from "../services/datasources-manager.service";
 import { DatasourcesManagerComponent } from "./datasources-manager/datasources-manager.component";
+import { WorksheetRootPageComponent } from "./datasources-manager/worksheet-root-page.component";
 import {
    describeDatasourceEditor, DatasourceEditorDescriptor, DatasourceEditorRequest, infoTargetPath,
    INFO_TAB_KEY, DatasourceModelChange, isDatasourceEditorDeleted, retargetDatasourceEditorRequest
@@ -299,7 +301,7 @@ interface TableStyleSaveResult {
             deps: [FontService, NgbModal, HttpClient]
         }
     ],
-    imports: [NgStyle, ComposerToolbarComponent, SplitPane, AssetTreePane, ToolboxPane, NgIf, ScriptTreePane, ComponentsPane, StyleTreePane, VSFormatsPane, WSCompositeTableSidebarPane, NgFor, WSPaneComponent, VSPane, ViewerAppComponent, ScriptEditPaneComponent, StylePaneComponent, DatasourceEditorTabComponent, DatasourcesManagerComponent, ComposerEmptyEditor, SheetTabSelectorComponent, VSBindingPane, VsWizardComponent, NotificationsComponent, SaveViewsheetDialog, SaveTableStyleDialog, SaveWorksheetDialog, SaveScriptDialog, ScriptPropertyDialogComponent, EditCustomPatternsDialog, ViewsheetPropertyDialog, AsyncPipe, WizComponentsPane, NewVisualizationDialog, SaveWizVisualizationDialog],
+    imports: [NgStyle, ComposerToolbarComponent, SplitPane, AssetTreePane, ToolboxPane, NgIf, ScriptTreePane, ComponentsPane, StyleTreePane, VSFormatsPane, WSCompositeTableSidebarPane, NgFor, WSPaneComponent, VSPane, ViewerAppComponent, ScriptEditPaneComponent, StylePaneComponent, DatasourceEditorTabComponent, DatasourcesManagerComponent, WorksheetRootPageComponent, ComposerEmptyEditor, SheetTabSelectorComponent, VSBindingPane, VsWizardComponent, NotificationsComponent, SaveViewsheetDialog, SaveTableStyleDialog, SaveWorksheetDialog, SaveScriptDialog, ScriptPropertyDialogComponent, EditCustomPatternsDialog, ViewsheetPropertyDialog, AsyncPipe, WizComponentsPane, NewVisualizationDialog, SaveWizVisualizationDialog],
     schemas: [CUSTOM_ELEMENTS_SCHEMA]
 })
 export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
@@ -520,6 +522,10 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
          .subscribe(target => this.openDatasources(target)));
       this.subscriptions.add(this.datasourcesManagerService.newQueryRequests
          .subscribe(request => this.openDatasourcesNewQuery(request)));
+      this.subscriptions.add(this.datasourcesManagerService.openSheetRequests
+         .subscribe(event => this.openSheet(event)));
+      this.subscriptions.add(this.datasourcesManagerService.newWorksheetRequests
+         .subscribe(() => this.openNewWorksheet()));
       this.subscriptions.add(this.datasourceEditorService.infoCloseRequests
          .subscribe(path => this.closeInfoTab(path)));
       this.subscriptions.add(this.datasourceEditorService.closeRequests
@@ -1092,8 +1098,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    }
 
    private onLibClosed(library: LibraryAsset) {
-      if(library.type === "datasources") {
-         // the manager never asks before closing
+      if(library.type === "datasources" || library.type === "rootPage") {
+         // the manager and the root pages never ask before closing
          this.closeLibTab(library);
          return;
       }
@@ -1492,6 +1498,38 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       return this.openedTabs.find(tab => tab.type === "datasources");
    }
 
+   findRootPageTab(kind: RootPageKind): ComposerTabModel {
+      return this.openedTabs.find(tab => tab.type === "rootPage" && tab.asset.id === rootPageId(kind));
+   }
+
+   /** The id of the focused page tab for the tree's open highlight: "datasources", a root page, or null. */
+   get focusedPageId(): string {
+      const type = this.focusedTab?.type;
+      return type === "datasources" ? "datasources" :
+         type === "rootPage" ? this.focusedTab.asset.id : null;
+   }
+
+   /**
+    * Open or focus the list page of a tree root (modern look only): one tab per root, appended
+    * after the open tabs. Without effect when the look is not modern or in deployed mode.
+    */
+   public openRootPage(kind: RootPageKind): void {
+      if(!GuiTool.isVizShell() || this.deployed) {
+         return;
+      }
+
+      const existing = this.findRootPageTab(kind);
+
+      if(existing) {
+         this.onFocusedLibraryAssetChanged(<LibraryAsset> existing.asset, true);
+         return;
+      }
+
+      const asset = new RootPageAsset(kind);
+      this.openedTabs.push(new ComposerTabModel(asset.type, asset));
+      this.onFocusedLibraryAssetChanged(asset, true);
+   }
+
    /**
     * Open or focus the Data Sources manager tab (modern look only). The tab is appended after
     * the open tabs; a target moves the manager to a folder and optionally selects a row.
@@ -1623,7 +1661,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
          }
          else if(this.focusedSheet && this.focusedSheet.localId === sheet.localId ||
             (this.focusedTab && (this.focusedTab.type == "tableStyle" || this.focusedTab.type == "script" ||
-             this.focusedTab.type == "datasourceEditor" || this.focusedTab.type == "datasources"))) {
+             this.focusedTab.type == "datasourceEditor" || this.focusedTab.type == "datasources" ||
+             this.focusedTab.type == "rootPage"))) {
             if(this.openedTabs.length > 0) {
                if(tabIndex >= this.openedTabs.length) {
                   focusedTabIndex = this.openedTabs.length - 1;
@@ -3194,8 +3233,10 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    }
 
    private onKeydown(event: KeyboardEvent) {
-      if(this.focusedTab?.type === "datasourceEditor" || this.focusedTab?.type === "datasources") {
-         // the hosted editor and the manager handle their own keys
+      if(this.focusedTab?.type === "datasourceEditor" || this.focusedTab?.type === "datasources" ||
+         this.focusedTab?.type === "rootPage")
+      {
+         // the hosted editor and the pages handle their own keys
          return;
       }
 

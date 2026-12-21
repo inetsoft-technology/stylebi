@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { ROOT_PAGES, rootPageKindOf } from "../../data/root-page-asset";
 import { Component, Input, Output, EventEmitter } from "@angular/core";
 
 import { Sheet } from "../../data/sheet";
@@ -118,6 +119,11 @@ export class SheetTabSelectorComponent {
    }
 
    /** The type icon of a data source editor tab. */
+   /** The icon class of a root page tab: the CSS class of its root row, never the label. */
+   rootPageIcon(tab: ComposerTabModel): string {
+      return tab?.type === "rootPage" ? ROOT_PAGES[rootPageKindOf(tab.asset.id)]?.iconClass : null;
+   }
+
    editorIcon(tab: ComposerTabModel): string {
       if(tab.type !== "datasourceEditor") {
          return null;
@@ -267,6 +273,9 @@ export class SheetTabSelectorComponent {
          case "datasources":
             clazz = "datasources";
             break;
+         case "rootPage":
+            clazz = "rootPage";
+            break;
          default:
       }
 
@@ -276,6 +285,10 @@ export class SheetTabSelectorComponent {
    getLabel(tab: ComposerTabModel): string {
       if(tab.type === "datasources") {
          return "_#(js:Data Sources)";
+      }
+
+      if(tab.type === "rootPage") {
+         return ROOT_PAGES[rootPageKindOf(tab.asset.id)]?.label ?? tab.asset.label;
       }
 
       if(tab.asset.label != null && tab.asset.label.startsWith("Untitled")) {

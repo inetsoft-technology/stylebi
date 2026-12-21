@@ -20,9 +20,76 @@ import { Observable } from "rxjs";
 import { DataSourceInfo } from "../../../portal/data/model/data-source-info";
 import { DataSourceStatus } from "../../../portal/data/model/data-source-status";
 import { DataModelEntry } from "../../services/datasource-models.service";
+import { ComposerTabModel } from "../composer-tab-model";
+import { ColumnSet, DATA_SOURCE_COLUMNS } from "./datasources-manager.logic";
+
+/** The texts of a page; each strategy brings its own (the template only shows them). */
+export interface RootPageTexts {
+   title: string;
+   subtitle: string;
+   /** The primary button. */
+   newLabel: string;
+   /** The tip of New and New Folder when the folder cannot be written to. */
+   createReason: string;
+   searchLabel: string;
+   /** The folder the search banner names when the search runs at the root. */
+   rootLabel: string;
+   /** Shown under the toolbar when the user can look but not create; null: no line. */
+   viewOnlyNote: string | null;
+   noneTitle: string;
+   noneLine: string;
+   loadError: string;
+   folderEmptyLine: string | null;
+   noItemsTitle: string;
+   noItemsLine: string;
+   noAccessTitle: string;
+   noAccessLine: string;
+}
+
+/** What differs between the pages in what they show; the strategies carry one each. */
+export interface RootPageProfile {
+   kind: "dataSource" | "worksheet";
+   texts: RootPageTexts;
+   columns: ColumnSet;
+   /** The header of the column with the id "created". */
+   dateHeader: string;
+}
+
+export const DATA_SOURCE_PROFILE: RootPageProfile = {
+   kind: "dataSource",
+   columns: DATA_SOURCE_COLUMNS,
+   dateHeader: "_#(js:Created)",
+   texts: {
+      title: "_#(js:Data Sources)",
+      subtitle: "_#(js:Connect, test and organize the data sources your worksheets and dashboards use.)",
+      newLabel: "_#(js:New data source)",
+      createReason: "_#(js:You don't have permission to create data sources here)",
+      searchLabel: "_#(js:Search data sources)",
+      rootLabel: "_#(js:Data Sources)",
+      viewOnlyNote: "_#(js:You can view data sources here but not create them. Ask an administrator for access.)",
+      noneTitle: "_#(js:Select a data source)",
+      noneLine: "_#(js:See its connection status and details here.)",
+      loadError: "_#(js:Could not load data sources)",
+      folderEmptyLine: "_#(js:Create a data source or move one here.)",
+      noItemsTitle: "_#(js:No data sources yet)",
+      noItemsLine: "_#(js:Connect a database or file to start building worksheets.)",
+      noAccessTitle: "_#(js:No data sources you can access)",
+      noAccessLine: "_#(js:Ask an administrator for access.)"
+   }
+};
+
+/** What a page gives the strategy of the world around it: the open tabs and where to report. */
+export interface RootPageHost {
+   openTabs(): ComposerTabModel[];
+   closeTab(tab: ComposerTabModel): void;
+   /** The message line of the page. */
+   message(text: string): void;
+}
 
 /** A folder listing in the page's own terms: the strategy maps its server model to this. */
 export interface RootPageListing<I> {
+   /** The row that stays first in every sort (the Private folder), by its key. */
+   pinned?: string;
    /** The rows of the folder, folders included. */
    list: I[];
    /** The breadcrumb chain of the folder; it may start with an unnamed root. */
@@ -45,6 +112,32 @@ export interface RootPageListing<I> {
  * and `notify` show the message line.
  */
 export interface RootPageStrategy<I = DataSourceInfo> {
+   /** What the page shows; the Data Sources profile when absent. */
+   readonly profile?: RootPageProfile;
+   /** The page connects the strategy to its open tabs and message line. */
+   attach?(host: RootPageHost): void;
+   /** The primary button; a strategy without data source capabilities must have it. */
+   newItem?(parentPath: string): void;
+   /** Rename of a row of any kind; absent: renameFolder. `done` gets the key to select. */
+   rename?(info: I, done: (select?: string) => void): void;
+   /** Open a row's detail view ("Show Info" of a worksheet). */
+   showInfo?(info: I): void;
+   /** Open a row in its alternative editor (a dashboard in Metadata mode). */
+   openAlternate?(info: I): void;
+   /** The icon class of a row. */
+   rowIcon?(info: I): string;
+   /** The row is the Private folder: it is first, inert and has the note. */
+   isPrivate?(info: I): boolean;
+   /** The text of the date column of a row; the date that column sorts by. */
+   dateText?(info: I): string;
+   dateOf?(info: I): number;
+   /** The text of the panel "Created" line. */
+   createdText?(info: I): string;
+   /** The folder path shown in the panel and the Location column of a row. */
+   locationOf?(info: I): string;
+   /** The display of a location path (the Private folder's path is not its name). */
+   locationLabel?(path: string): string;
+
    /** The listing of a folder; an empty path is the root. */
    browse(path: string): Observable<RootPageListing<I>>;
    /** The search below a folder; an empty path is the root. */
