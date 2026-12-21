@@ -184,6 +184,8 @@ class VsToReportConverterRichTitleTest {
       info.initDefaultFormat();
       info.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH).getUserDefinedFormat()
          .setFont(new inetsoft.report.StyleFont("Dialog", java.awt.Font.PLAIN, 18));
+      // no card border: the test is about the title band, not borders
+      info.getFormat().getDefaultFormat().setBordersValue(null);
       info.setPixelSize(new Dimension(900, 400));
       info.setRichTitle(wrappingTitle());
       info.setLayoutPosition(new Point(0, 0));
