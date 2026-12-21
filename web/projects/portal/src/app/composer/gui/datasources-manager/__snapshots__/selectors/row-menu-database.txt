@@ -1,0 +1,205 @@
+div#root5
+  div.dsm.dsm--inline [aria-label="_#(Data Sources)" role="region"]
+    header.dsm-header
+      div.dsm-titles
+        h2.dsm-title
+        p.dsm-subtitle
+      div.dsm-toolbar [aria-label="_#(Data Sources)" role="toolbar"]
+        span.dsm-tipwrap
+          button.btn.btn-primary.dsm-btn.dsm-new-source [aria-disabled="false" type="button"]
+            i.add-icon.dsm-btn-icon [aria-hidden="true"]
+            span
+        span.dsm-tipwrap
+          button.btn.btn-default.dsm-btn.dsm-new-folder [aria-disabled="false" type="button"]
+            i.dsm-btn-icon.folder-add-icon [aria-hidden="true"]
+            span
+        button.btn.btn-default.dsm-btn.dsm-refresh [aria-disabled="false" type="button"]
+          i.dsm-btn-icon.refresh-icon [aria-hidden="true"]
+          span
+        span.dsm-tipwrap
+          button.btn.btn-default.dsm-btn.dsm-test [aria-describedby="dsm-tip-test" aria-disabled="false" type="button"]
+            i.database-check-icon.dsm-btn-icon [aria-hidden="true"]
+            span
+          span#dsm-tip-test.dsm-tip [role="tooltip"]
+    div.dsm-main
+      section.dsm-content
+        div.dsm-pathbar
+          nav.dsm-crumbs [aria-label="_#(Location)" title="_#(js:Data Sources)"]
+            span.dsm-crumb.dsm-crumb--current [aria-current="page"]
+          input.dsm-search [aria-label="_#(Search data sources)" placeholder="_#(Search data sources)" type="search"]
+        div.dsm-bulkbar [aria-label="_#(Selected)" role="toolbar"]
+          span.dsm-bulk-count
+          span.dsm-tipwrap
+            button.btn.btn-default.dsm-btn.dsm-bulk-move [aria-disabled="false" type="button"]
+          span.dsm-tipwrap
+            button.btn.btn-default.dsm-btn.dsm-bulk-delete [aria-disabled="false" type="button"]
+          a.dsm-bulk-clear.dsm-link [href="javascript:void(0)"]
+        div.dsm-grid [aria-label="_#(Data Sources)" aria-multiselectable="true" aria-rowcount="7" role="treegrid"]
+          div.dsm-row.dsm-row--head [role="row"]
+            div.dsm-cell.dsm-cell--name [aria-sort="ascending" role="columnheader"]
+              button.dsm-sort.dsm-sort--active [type="button"]
+                i.dsm-sort-ind.upward-icon [aria-hidden="true"]
+            div.dsm-cell.dsm-cell--type [aria-sort="none" role="columnheader"]
+              button.dsm-sort [type="button"]
+                i.dsm-sort-ind.upward-icon [aria-hidden="true"]
+            div.dsm-cell.dsm-cell--status [aria-sort="none" role="columnheader"]
+              button.dsm-sort [type="button"]
+                i.dsm-sort-ind.upward-icon [aria-hidden="true"]
+            div.dsm-cell.dsm-cell--created-by [aria-sort="none" role="columnheader"]
+              button.dsm-sort [type="button"]
+                i.dsm-sort-ind.upward-icon [aria-hidden="true"]
+            div.dsm-cell.dsm-cell--menu [role="columnheader"]
+          div.dsm-body [role="rowgroup"]
+            div.dsm-row.dsm-row--folder [aria-level="1" aria-posinset="1" aria-selected="false" aria-setsize="6" data-row-key="Examples" draggable="true" role="row" tabindex="-1"]
+              div.dsm-cell.dsm-cell--name [role="gridcell" title="Examples - 2026-12-09 16:02:37"]
+                span.dsm-expander
+                i.data-source-folder-icon.dsm-name-icon [aria-hidden="true"]
+                span.dsm-name-main
+                  span.dsm-name-text
+              div.dsm-cell.dsm-cell--type [role="gridcell" title="_#(js:Folder)"]
+                span.dsm-cell-text
+              div.dsm-cell.dsm-cell--status [role="gridcell"]
+              div.dsm-cell.dsm-cell--created-by [role="gridcell"]
+                span.dsm-cell-text
+              div.dsm-cell.dsm-cell--menu [role="gridcell"]
+                button.dsm-icon-btn.dsm-row-menu [aria-haspopup="menu" aria-label="_#(More options)" tabindex="-1" type="button"]
+                  i.menu-vertical-icon [aria-hidden="true"]
+            div.dsm-row [aria-level="1" aria-posinset="2" aria-selected="false" aria-setsize="6" data-row-key="Cube" draggable="true" role="row" tabindex="-1"]
+              div.dsm-cell.dsm-cell--name [role="gridcell" title="Cube - 2026-12-09 16:02:37"]
+                span.dsm-expander
+                i.cube-icon.dsm-name-icon [aria-hidden="true"]
+                span.dsm-name-main
+                  span.dsm-name-text
+              div.dsm-cell.dsm-cell--type [role="gridcell" title="XMLA"]
+                span.dsm-cell-text
+              div.dsm-cell.dsm-cell--status [role="gridcell"]
+                span.dsm-chip.dsm-chip--untested [aria-label="_#(js:Not tested)" title="_#(js:Not tested)"]
+                  i.dsm-chip-icon.help-question-mark-icon [aria-hidden="true"]
+                  span.dsm-chip-text
+              div.dsm-cell.dsm-cell--created-by [role="gridcell"]
+                span.dsm-cell-text
+              div.dsm-cell.dsm-cell--menu [role="gridcell"]
+                button.dsm-icon-btn.dsm-row-menu [aria-haspopup="menu" aria-label="_#(More options)" tabindex="-1" type="button"]
+                  i.menu-vertical-icon [aria-hidden="true"]
+            div.dsm-row [aria-level="1" aria-posinset="3" aria-selected="false" aria-setsize="6" data-row-key="Legacy" draggable="true" role="row" tabindex="-1"]
+              div.dsm-cell.dsm-cell--name [role="gridcell" title="Legacy - 2026-12-09 16:02:37"]
+                span.dsm-expander
+                i.database-icon.dsm-name-icon [aria-hidden="true"]
+                span.dsm-name-main
+                  span.dsm-name-text
+              div.dsm-cell.dsm-cell--type [role="gridcell" title="Database"]
+                span.dsm-cell-text
+              div.dsm-cell.dsm-cell--status [role="gridcell"]
+                span.dsm-chip.dsm-chip--untested [aria-label="_#(js:Not tested)" title="_#(js:Not tested)"]
+                  i.dsm-chip-icon.help-question-mark-icon [aria-hidden="true"]
+                  span.dsm-chip-text
+              div.dsm-cell.dsm-cell--created-by [role="gridcell"]
+                span.dsm-cell-text
+              div.dsm-cell.dsm-cell--menu [role="gridcell"]
+                button.dsm-icon-btn.dsm-row-menu [aria-haspopup="menu" aria-label="_#(More options)" tabindex="-1" type="button"]
+                  i.menu-vertical-icon [aria-hidden="true"]
+            div.dsm-row [aria-level="1" aria-posinset="4" aria-selected="false" aria-setsize="6" data-row-key="Orders" draggable="true" role="row" tabindex="-1"]
+              div.dsm-cell.dsm-cell--name [role="gridcell" title="Orders - 2026-12-09 16:02:37"]
+                span.dsm-expander
+                i.database-icon.dsm-name-icon [aria-hidden="true"]
+                span.dsm-name-main
+                  span.dsm-name-text
+              div.dsm-cell.dsm-cell--type [role="gridcell" title="Database"]
+                span.dsm-cell-text
+              div.dsm-cell.dsm-cell--status [role="gridcell"]
+                span.dsm-chip.dsm-chip--failed [aria-label="connection error" title="connection error"]
+                  i.alert-circle-icon.dsm-chip-icon [aria-hidden="true"]
+                  span.dsm-chip-text
+              div.dsm-cell.dsm-cell--created-by [role="gridcell"]
+                span.dsm-cell-text
+              div.dsm-cell.dsm-cell--menu [role="gridcell"]
+                button.dsm-icon-btn.dsm-row-menu [aria-haspopup="menu" aria-label="_#(More options)" tabindex="-1" type="button"]
+                  i.menu-vertical-icon [aria-hidden="true"]
+            div.dsm-row [aria-level="1" aria-posinset="5" aria-selected="false" aria-setsize="6" data-row-key="Rest" draggable="true" role="row" tabindex="-1"]
+              div.dsm-cell.dsm-cell--name [role="gridcell" title="Rest - 2026-12-09 16:02:37"]
+                span.dsm-expander
+                i.dsm-name-icon.tabular-data-icon [aria-hidden="true"]
+                span.dsm-name-main
+                  span.dsm-name-text
+              div.dsm-cell.dsm-cell--type [role="gridcell" title="REST"]
+                span.dsm-cell-text
+              div.dsm-cell.dsm-cell--status [role="gridcell"]
+                span.dsm-chip.dsm-chip--untested [aria-label="_#(js:Not tested)" title="_#(js:Not tested)"]
+                  i.dsm-chip-icon.help-question-mark-icon [aria-hidden="true"]
+                  span.dsm-chip-text
+              div.dsm-cell.dsm-cell--created-by [role="gridcell"]
+                span.dsm-cell-text
+              div.dsm-cell.dsm-cell--menu [role="gridcell"]
+                button.dsm-icon-btn.dsm-row-menu [aria-haspopup="menu" aria-label="_#(More options)" tabindex="-1" type="button"]
+                  i.menu-vertical-icon [aria-hidden="true"]
+            div.dsm-row.dsm-row--selected [aria-level="1" aria-posinset="6" aria-selected="true" aria-setsize="6" data-row-key="Sales" draggable="true" role="row" tabindex="0"]
+              div.dsm-cell.dsm-cell--name [role="gridcell" title="Sales - 2026-12-09 16:02:37"]
+                span.dsm-expander
+                i.database-icon.dsm-name-icon [aria-hidden="true"]
+                span.dsm-name-main
+                  span.dsm-name-text
+              div.dsm-cell.dsm-cell--type [role="gridcell" title="Database"]
+                span.dsm-cell-text
+              div.dsm-cell.dsm-cell--status [role="gridcell"]
+                span.dsm-chip.dsm-chip--connected [aria-label="Last connected" title="Last connected"]
+                  i.dsm-chip-icon.submit-icon [aria-hidden="true"]
+                  span.dsm-chip-text
+              div.dsm-cell.dsm-cell--created-by [role="gridcell"]
+                span.dsm-cell-text
+              div.dsm-cell.dsm-cell--menu [role="gridcell"]
+                button.dsm-icon-btn.dsm-row-menu [aria-haspopup="menu" aria-label="_#(More options)" tabindex="-1" type="button"]
+                  i.menu-vertical-icon [aria-hidden="true"]
+      aside.dsm-panel [aria-label="_#(Details)" role="complementary"]
+        div.dsm-panel-head
+          i.database-icon.dsm-panel-icon [aria-hidden="true"]
+          h3.dsm-panel-name [tabindex="-1"]
+        div.dsm-panel-type
+        div.dsm-section-label
+        div.dsm-panel-chip
+          span.dsm-chip.dsm-chip--connected.dsm-chip--wrap [aria-label="Last connected" title="Last connected"]
+            i.dsm-chip-icon.submit-icon [aria-hidden="true"]
+            span.dsm-chip-text
+        div.dsm-panel-buttons
+          span.dsm-tipwrap
+            button.btn.btn-default.dsm-btn.dsm-panel-test [aria-describedby="dsm-tip-panel-test" aria-disabled="false" type="button"]
+              i.database-check-icon.dsm-btn-icon [aria-hidden="true"]
+              span
+            span#dsm-tip-panel-test.dsm-tip [role="tooltip"]
+          button.btn.btn-default.dsm-btn.dsm-panel-edit [aria-disabled="false" type="button"]
+        div.dsm-models-label.dsm-section-label
+        div.dsm-models
+          div.dsm-models-empty
+            span.dsm-state-title
+            span.dsm-state-line
+        span.dsm-tipwrap
+          button.btn.btn-default.dsm-btn.dsm-panel-new-model [aria-disabled="false" type="button"]
+        div.dsm-section-label
+        dl.dsm-details
+          div.dsm-detail
+            dt
+            dd
+          div.dsm-detail
+            dt
+            dd
+          div.dsm-detail
+            dt
+            dd
+    ul.dsm-menu [role="menu"]
+      li [role="presentation"]
+        button.dsm-menu-item [aria-disabled="false" data-item="details" role="menuitem" type="button"]
+      li [role="presentation"]
+        button.dsm-menu-item [aria-disabled="false" data-item="edit" role="menuitem" type="button"]
+      li [role="presentation"]
+        button.dsm-menu-item [aria-disabled="false" data-item="move" role="menuitem" type="button"]
+      li [role="presentation"]
+        button.dsm-menu-item [aria-disabled="false" data-item="refreshMetadata" role="menuitem" type="button"]
+      li [role="presentation"]
+        button.dsm-menu-item [aria-disabled="false" data-item="delete" role="menuitem" type="button"]
+      li [role="presentation"]
+        button.dsm-menu-item [aria-disabled="false" data-item="newQuery" role="menuitem" type="button"]
+      li [role="presentation"]
+        button.dsm-menu-item [aria-disabled="false" data-item="newDataModel" role="menuitem" type="button"]
+      li [role="presentation"]
+        button.dsm-menu-item [aria-disabled="false" data-item="modelBrowser" role="menuitem" type="button"]
+      li [role="presentation"]
+        button.dsm-menu-item [aria-disabled="false" data-item="vpmBrowser" role="menuitem" type="button"]
