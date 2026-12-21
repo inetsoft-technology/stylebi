@@ -244,8 +244,12 @@ class ColumnMetaData implements Cloneable, Serializable {
          return false;
       }
 
-      return big.stripTrailingZeros().scale() <= 0 &&
-         big.abs().compareTo(java.math.BigDecimal.valueOf(1L << 53)) >= 0;
+      // a fraction that a double does not hold exactly is an exact key too (84769)
+      if(big.stripTrailingZeros().scale() > 0) {
+         return SelectionSet.isExactLargeIntegral(big);
+      }
+
+      return big.abs().compareTo(java.math.BigDecimal.valueOf(1L << 53)) >= 0;
    }
 
    /**

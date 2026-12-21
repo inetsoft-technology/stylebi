@@ -155,11 +155,9 @@ public class SelectionSet extends ObjectOpenHashSet<Object> {
          return null;
       }
 
+      // a fraction (9007199254740991.5) is a key of its own when a double does not hold it
+      // exactly (84769)
       BigDecimal stripped = big.stripTrailingZeros();
-
-      if(stripped.scale() > 0) {
-         return null;
-      }
 
       double dval = big.doubleValue();
 
