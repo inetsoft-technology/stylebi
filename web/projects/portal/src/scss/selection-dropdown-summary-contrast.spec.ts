@@ -38,16 +38,78 @@ function ratio(a: string, b: string): number {
    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }
 
+/** Strips comments so braces or selectors inside them cannot confuse the parse. */
+function stripComments(css: string): string {
+   return css.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+}
+
+/** Returns the body of the first block whose selector (text before "{") equals `selector`. */
+function blockBody(css: string, selector: string): string | null {
+   const re = /([^{};]+)\{/g;
+   let m: RegExpExecArray;
+
+   while((m = re.exec(css)) !== null) {
+      if(m[1].trim().replace(/\s+/g, " ") !== selector) {
+         continue;
+      }
+
+      let depth = 1;
+      let i = re.lastIndex;
+
+      while(i < css.length && depth > 0) {
+         depth += css[i] === "{" ? 1 : css[i] === "}" ? -1 : 0;
+         i++;
+      }
+
+      return css.slice(re.lastIndex, i - 1);
+   }
+
+   return null;
+}
+
+/** Literal colour set directly by the rule at `path` (nested selectors, outermost first). */
+function literalColor(css: string, path: string[]): string | null {
+   let body = stripComments(css);
+
+   for(const sel of path) {
+      body = body == null ? null : blockBody(body, sel);
+   }
+
+   if(body == null) {
+      return null;
+   }
+
+   // drop nested blocks so only this rule's own declarations are searched
+   let own = "";
+   let depth = 0;
+
+   for(const ch of body) {
+      depth += ch === "{" ? 1 : ch === "}" ? -1 : 0;
+      own += depth === 0 && ch !== "}" ? ch : "";
+   }
+
+   const m = own.match(/(?:^|[;\s])color:\s*(#[0-9A-Fa-f]{6})\s*;?/);
+   return m ? m[1] : null;
+}
+
 describe("selection dropdown dark summary contrast (#84689)", () => {
    const scss = read("app/vsobjects/objects/selection/vs-selection.component.scss");
    const tokens = read("scss/_viz-tokens.scss");
+   const dark = ":host-context(.viz-dark)";
+
+   const expectClears = (color: string | null) => {
+      expect(color).not.toBeNull();
+      expect(ratio(color, "#252428")).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(color, "#26313A")).toBeGreaterThanOrEqual(4.5);
+   };
 
    it("sets the dark .dd-trailing colour to a literal that clears 4.5:1 on surface and hover", () => {
-      const dark = scss.slice(scss.search(/:host-context\(\.viz-dark\) \{\s*\.selection-list-header\.dd-field/));
-      const m = dark.match(/\.dd-trailing\s*\{\s*color:\s*(#[0-9A-Fa-f]{6})/);
-      expect(m).not.toBeNull();
-      expect(ratio(m[1], "#252428")).toBeGreaterThanOrEqual(4.5);
-      expect(ratio(m[1], "#26313A")).toBeGreaterThanOrEqual(4.5);
+      expectClears(literalColor(scss, [dark, ".selection-list-header.dd-field", ".dd-trailing"]));
+   });
+
+   it("sets the dark open-list summary colour to a literal that clears 4.5:1", () => {
+      expectClears(literalColor(scss,
+         [dark, ".selection-list-header.open-summary-on .open-summary"]));
    });
 
    it("the fills used in the arithmetic are the dark tokens", () => {
