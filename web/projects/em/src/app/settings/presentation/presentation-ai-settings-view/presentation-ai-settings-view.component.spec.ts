@@ -134,7 +134,7 @@ describe("PresentationAISettingsViewComponent - identity events Redis settings",
    }
 
    function passwordInput(element: HTMLElement): HTMLInputElement {
-      return element.querySelector<HTMLInputElement>("input[type=password]");
+      return element.querySelector<HTMLInputElement>("input[data-test=events-password]");
    }
 
    function textInput(element: HTMLElement, name: string): HTMLInputElement {
@@ -176,7 +176,7 @@ describe("PresentationAISettingsViewComponent - identity events Redis settings",
       const element = render(eventsModel());
 
       expect(element.textContent).toContain("_#(em.presentation.wizEvents.title)");
-      expect(element.querySelectorAll("input[type=password]").length).toBe(1);
+      expect(element.querySelectorAll("input[data-test=events-password]").length).toBe(1);
       expect(element.textContent).not.toContain("_#(Verify Password)");
       expect(textInput(element, "events-url")).toBeTruthy();
       expect(textInput(element, "events-user")).toBeTruthy();
@@ -192,7 +192,8 @@ describe("PresentationAISettingsViewComponent - identity events Redis settings",
       const password = passwordInput(element);
 
       expect(password.value).toBe(PLACEHOLDER);
-      expect(password.getAttribute("autocomplete")).toBe("new-password");
+      expect(password.type).toBe("text");
+      expect(password.getAttribute("autocomplete")).toBe("off");
 
       type(textInput(element, "events-user"), "writer");
 
