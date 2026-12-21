@@ -180,7 +180,7 @@ How it works (Feature #80673):
   (Dark) or Default (Light), naming the org default, then Light and Dark; Default removes the stored
   choice. Under the lock the row shows the enforced mode, disabled, with "Set by your administrator
   for everyone."; on a custom theme it is hidden. It is offered only to a named user, never the
-  guest, on a portal with no custom theme (`ShellDarkMode.isAppearanceOffered`, `ShellDarkMode.java:432-434`;
+  guest, on a portal with no custom theme (`ShellDarkMode.isAppearanceOffered`, `ShellDarkMode.java:433-435`;
   PR22 removed PR21's rollout gate, which offered it only where the org default was dark or the user
   already had a choice stored). The dialog sends a choice only when the user changed it, and
   the server takes a missing value as no change, so no client drops a stored choice. OK reloads the
@@ -191,11 +191,18 @@ How it works (Feature #80673):
   scope; at org scope "Site setting (Allowed|Not allowed)", "Allowed", "Not allowed"). "Default
   Appearance" ("Appearance" when users may not choose) writes `portal.shellDark` ("Light", "Dark";
   at org scope first "Site setting (Light|Dark)"). "Site setting" removes the org's own key
-  (`LookAndFeelService.java:223-236`); an org Reset removes both org keys and a global Reset returns
-  the site keys to `defaults.properties:151-152`, light and allowed (`LookAndFeelService.java:376-379`);
-  neither Reset touches `viewsheet.darkMode`. Lock precedence (E6): both keys are read org first, then
-  site (`ShellDarkMode.java:448-460`), so an org's own "Allowed" overrides a site lock, and a site lock
-  binds the orgs that follow the site setting. EM itself is not themed by it.
+  (`LookAndFeelService.java:212-223`, `:245-263`); an org Reset removes both org keys and a global
+  Reset removes the two site values, so the defaults (light, users may choose;
+  `defaults.properties:151-152`) apply (`LookAndFeelService.java:403-412`: `SreeEnv.resetProperty`
+  looks the default up by the camel-case name, `SreeEnv.java:339-340`, while the defaults are stored
+  lower case, so it finds none and the key is removed); neither Reset touches `viewsheet.darkMode`.
+  Lock precedence (E6): both keys are read org first, then site (`ShellDarkMode.resolve` through
+  `isScopedTrue`, `ShellDarkMode.java:199-213`, `:221-224`; `isOrgTrue`, `:449-461`), so an
+  organization's own value of either key wins over the site's: its own "Allowed" overrides a site
+  lock, and its own Default Appearance is what its users see, even under a site lock. A site lock
+  binds the orgs that follow the site setting. On a multi-tenant site the EM's site-scope hint under
+  the lock says so: "Everyone sees Dark, unless an organization has its own setting." (and the Light
+  twin); a single-tenant site keeps "Everyone sees Dark." EM itself is not themed by it.
 - **Before first paint:** one server-rendered index serves the portal, viewer, composer, wizard and
   embed routes, and the class is in that HTML, so a dark user never sees a light frame. Embed routes
   (`/app/embed/**`) are the exception: they are shown inside a customer's own page, which shell dark
@@ -328,10 +335,10 @@ How it works (Feature #80673):
 - **PR19a's fixes** (approved by the owner on 2026-12-17; the failures PR19 routed out):
   - **The wizard grid** (dark only): a VS wizard object that is not dark-marked (classic, or light-marked
     modern) is dashboard content. `$wizard-content-light` (`_shell-dark.scss:40`) joins the content
-    restore (`:679`), the legacy viz-state rule (`:771`) and the rules whose dark value is not a token
-    (`:776`), so the object renders as in the light shell; a dark-marked object keeps its dark look. It
+    restore (`:695`), the legacy viz-state rule (`:787`) and the rules whose dark value is not a token
+    (`:792`), so the object renders as in the light shell; a dark-marked object keeps its dark look. It
     sits on a paper in the light shell's page colour, painted in the frame's padding box: `#F8F7F4`
-    modern (`:844-847`), `#FFFFFF` classic (`:850-852`). The grid, the frame (`.object-border`), the
+    modern (`:860-863`), `#FFFFFF` classic (`:866-868`). The grid, the frame (`.object-border`), the
     handles, the mini-toolbar and "Click to Add" stay chrome and stay dark.
     - Classic titles were 1.70 (chart) and 1.56 (table, crosstab); now `#212529` on `#FFFFFF`, 15.43, as
       in light. Against the light shell, the interiors match at one step on classic rest 12/12 and hover
@@ -350,24 +357,24 @@ How it works (Feature #80673):
   - **Classic content** (dark only): in a light shell a classic organization's content inherits main's
     palette from `body.viz-classic`, but the dark content restore re-declares the modern light tokens on
     every content root, so classic content drew the modern palette (88 base tokens differed). K
-    (`_shell-dark.scss:862`, (0,4,1), after the restore's (0,4,0)) re-declares light classic's own
+    (`_shell-dark.scss:878`, (0,4,1), after the restore's (0,4,0)) re-declares light classic's own
     values there: 125 declarations, tokens only, off on themed pages. Classic content now matches the
     light shell in the measured viewer and canvas frames (0 px at 1x and 2x), with two recorded residues:
     - the content restore's Bootstrap bridge sets `--bs-border-radius` to 3px, where light classic
-      content keeps `.25rem` (`_variables.scss:1059-1063`, Bug #83155). K leaves it out on purpose:
+      content keeps `.25rem` (`_variables.scss:1070-1074`, Bug #83155). K leaves it out on purpose:
       pinning it would override the shell radii on light-marked wizard objects in classic organizations;
     - a field-group default button and the Apply split button in content draw `#E0E0E0` in dark classic,
       where light classic draws `#105E5A` from a classic button rule gated off the dark shell
       (pre-existing, unchanged by K, out of scope).
-    - Weight: the legacy viz-state rule (`:771`, (0,6,0)) declares the 15 `--inet-viz-*` state tokens on
+    - Weight: the legacy viz-state rule (`:787`, (0,6,0)) declares the 15 `--inet-viz-*` state tokens on
       every content root with no viz scope, every classic one included, so K can't declare them; there
-      they derive from K's bases. K-viz (`:1011`, (0,6,1), after `:771`) pins the five whose light-classic
+      they derive from K's bases. K-viz (`:1027`, (0,6,1), after `:787`) pins the five whose light-classic
       value differs from that derivation: `--inet-viz-selected-text` `#1F1F1B`,
       `--inet-viz-selected-border` and `--inet-viz-active-border` `#D97A1A`, `--inet-viz-warning-bg`
       `#F8E8CC`, `--inet-viz-anomaly-bg` `#F7DEDE`.
     - One rule that is not a token (the owner's decision, 2026-12-17): a content `.form-select`, and an
       input-group add-on that is not the group's direct child, take
-      `var(--inet-control-edge-color, $input-border-color)` (`:832-838`, off on themed pages). Light
+      `var(--inet-control-edge-color, $input-border-color)` (`:848-854`, off on themed pages). Light
       content draws the literal divider there, `#D9D5CC`; with K's input token they would have moved to
       `#E0E0E0`. A direct-child add-on is left out, so the Apply split button's halves stay alike. Modern
       dark content and the light shell don't change.
@@ -377,8 +384,8 @@ How it works (Feature #80673):
       restore's values, not light classic's; object-level rest, hover and selected match light within
       one step. Far better than BASE; not measured per item.
   - **A dark-marked dashboard's state chips and states popover** (both shells, by design: the mark
-    decides): five rules in `mini-toolbar.component.scss`, gated `:host-context(.viz-dark)` (`:569`,
-    `:670`, `:730-733`, `:738`, `:743`). The chip glyphs (the drill funnel, Date Comparison, an enlarged
+    decides): five rules in `mini-toolbar.component.scss`, gated `:host-context(.viz-dark)` (`:706`,
+    `:807`, `:867-870`, `:875`, `:880`). The chip glyphs (the drill funnel, Date Comparison, an enlarged
     chart's exit chip), the leading marker's glyph, the popover's close glyph and its buttons ("Clear
     all") take the dark mark's ink, `--inet-viz-text-dark`: `#CAC4D0` on `#252428`, 9.05 (before 2.76;
     the marker 1.98, now 5.52 as painted; the close glyph 2.65-2.76). The popover's buttons get the
@@ -387,8 +394,8 @@ How it works (Feature #80673):
     don't change.
   - **The classic home tile** (dark only): the light-classic block is off in the dark shell, so the
     breadcrumb's home tile (composer, wizard, binding editor) fell back to `:root`'s transparent. Dark
-    classic chrome (`_variables.scss:1085`) declares `--inet-navbar-home-bg-color:
-    var(--inet-primary-color)` (`:1089`): `#ED711C` on `#141316`, 6.15, its white glyph 3.01, as in light
+    classic chrome (`_variables.scss:1096`) declares `--inet-navbar-home-bg-color:
+    var(--inet-primary-color)` (`:1100`): `#ED711C` on `#141316`, 6.15, its white glyph 3.01, as in light
     classic. Modern organizations don't change.
   - **The cue-parity check** (lost state cues): `shell-dark-classic-cues.spec.ts` checks that each token
     the light-classic block declares, whose `:root` fallback is transparent or initial, resolves to a
@@ -596,11 +603,11 @@ with no recorded results found.
   a longer layout name scrolls the pane sideways (both shells); in dark the Layout list text fades.
   (route: #9831's owner); the local sweep tool's capture gaps (the print layout header edit view, the
   Options script editor, `ws-dlg-condition` capturing a snapshot info dialog, and `focus-*` frames
-  with no ring; focus rings are proven by the PR7 and PR19b specs); and two #80673 shell specs failing
-  at the epic tip `2cc9f1f37f`, not from PR22 (`test:portal`): `web/projects/portal/src/scss/shell-contrast-gaps.spec.ts`
-  "themed pages: ring and danger hover derived from the theme (Bug #81984) > compiles to a guarded
-  rule" and `web/projects/portal/src/scss/shell-dark-shared-widgets.spec.ts` "colour palette popover
-  (PR18 Task 3) > cp-color-pane.component.scss > keeps the light palette".
+  with no ring; focus rings are proven by the PR7 and PR19b specs); and one #80673 shell spec failing
+  at the epic tip `2cc9f1f37f`, not from PR22 or #80673 (`test:portal`):
+  `web/projects/portal/src/scss/shell-dark-shared-widgets.spec.ts` "colour palette popover (PR18 Task
+  3) > cp-color-pane.component.scss > keeps the light palette", gone stale from #9837 (`7b14f77e2e`,
+  the colour picker's 1px edge) (route: the epic owner).
 
 ## Relationship to older docs
 
