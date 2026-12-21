@@ -702,6 +702,24 @@ describe("VSObjectContainer exit-enlarged button", () => {
       }
    });
 
+   it("sends the selection container's close action from the viewer toolbar and Esc (#84826)", () => {
+      const { comp } = makeComponent();
+      const object = makeVSObject({
+         absoluteName: "C1", objectType: "VSSelectionContainer", vizModern: true,
+         ...({ maxMode: true } as any)
+      });
+      const emitted: AssemblyActionEvent<any>[] = [];
+      const onAssemblyActionEvent = new EventEmitter<AssemblyActionEvent<any>>();
+      onAssemblyActionEvent.subscribe(e => emitted.push(e));
+      comp.vsInfo = makeVsInfo([object]) as any;
+      comp.vsObjectActions = [{ onAssemblyActionEvent } as any];
+
+      expect(comp.hasMaxModeAction(object)).toBe(true);
+      expect(comp.getExitableMaxModeObject()).toBe(object);
+      expect(comp.exitActiveMaxMode()).toBe(true);
+      expect(emitted.map(e => e.id)).toEqual(["selection-container close-max-mode"]);
+   });
+
    it("draws no way back on the card: the viewer toolbar carries the one (#84760)", () => {
       const { comp } = makeComponent();
       const exitOf = (object: any) =>

@@ -665,7 +665,8 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
       VSCrosstab: "crosstab close-max-mode",
       VSCalcTable: "calc-table close-max-mode",
       VSSelectionList: "selection-list close-max-mode",
-      VSSelectionTree: "selection-tree close-max-mode"
+      VSSelectionTree: "selection-tree close-max-mode",
+      VSSelectionContainer: "selection-container close-max-mode"
    };
 
    /**
