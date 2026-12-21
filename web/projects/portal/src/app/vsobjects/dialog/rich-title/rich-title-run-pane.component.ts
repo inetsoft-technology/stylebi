@@ -24,7 +24,10 @@ import { NgbModal, NgbModalOptions } from "@ng-bootstrap/ng-bootstrap";
 import { FontInfo, FormatInfoModel } from "../../../common/data/format-info-model";
 import { FormulaType } from "../../../common/data/formula-type";
 import { ComponentTool } from "../../../common/util/component-tool";
+import { FormatTool } from "../../../common/util/format-tool";
+import { GuiTool } from "../../../common/util/gui-tool";
 import { FormattingPane } from "../../../format/objects/formatting-pane.component";
+import { DropdownView } from "../../../widget/dropdown-view/dropdown-view.component";
 import { DynamicComboBox } from "../../../widget/dynamic-combo-box/dynamic-combo-box.component";
 import { ScriptPaneTreeModel } from "../../../widget/dialog/script-pane/script-pane-tree-model";
 import { FontPane } from "../../../widget/font-pane/font-pane.component";
@@ -85,11 +88,25 @@ export interface RunColumnOption {
       "rich-title-warning-line.scss", "rich-title-groups.scss", "rich-title-run-pane.component.scss"
    ],
    imports: [
-      DynamicComboBox, FontPane, FormattingPane, FormsModule, NgTemplateOutlet,
+      DropdownView, DynamicComboBox, FontPane, FormattingPane, FormsModule, NgTemplateOutlet,
       CustomSelectComponent, NumberStepperComponent, RichTitleColorField, RichTitleBadgeColorField
    ]
 })
 export class RichTitleRunPane {
+   // Modern visualization only: font and format open as the Format panel's popups
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   // the Format panel's field labels
+   fontLabel(font: FontInfo): string {
+      return FormatTool.getFontString(<FormatInfoModel> { font });
+   }
+
+   get formatLabel(): string {
+      return FormatTool.getFormatString(this.run.format);
+   }
+
    @Input() draft: RichTitleDraft;
    @Input() cell: RichTitleCellDraft;
    private _run: RichTitleRunDraft;

@@ -21,10 +21,13 @@ import {
 import { NgbModal, NgbModalOptions } from "@ng-bootstrap/ng-bootstrap";
 import { Tool } from "../../../../../../shared/util/tool";
 import { VSConditionDialogModel } from "../../../common/data/condition/vs-condition-dialog-model";
-import { FontInfo } from "../../../common/data/format-info-model";
+import { FontInfo, FormatInfoModel } from "../../../common/data/format-info-model";
 import { ComponentTool } from "../../../common/util/component-tool";
+import { FormatTool } from "../../../common/util/format-tool";
+import { GuiTool } from "../../../common/util/gui-tool";
 import { ConditionPipe } from "../../../widget/condition/condition.pipe";
 import { JunctionOperatorPipe } from "../../../widget/condition/junction-operator.pipe";
+import { DropdownView } from "../../../widget/dropdown-view/dropdown-view.component";
 import { FontPane } from "../../../widget/font-pane/font-pane.component";
 import { AddHighlightDialog } from "../../../widget/highlight/add-highlight-dialog.component";
 import { VSConditionDialog } from "../vs-condition-dialog.component";
@@ -50,9 +53,19 @@ const DRIVER = "Driver";
    selector: "rich-title-highlight-pane",
    templateUrl: "rich-title-highlight-pane.component.html",
    styleUrls: ["rich-title-groups.scss", "rich-title-warning-line.scss", "rich-title-highlight-pane.component.scss"],
-   imports: [FontPane, RichTitleColorField, RichTitleBadgeColorField, VSConditionDialog]
+   imports: [DropdownView, FontPane, RichTitleColorField, RichTitleBadgeColorField, VSConditionDialog]
 })
 export class RichTitleHighlightPane {
+   // Modern visualization only: a rule's font opens as the Format panel's popup
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   // the Format panel's font field label
+   fontLabel(font: FontInfo): string {
+      return FormatTool.getFontString(<FormatInfoModel> { font });
+   }
+
    @Input() draft: RichTitleDraft;
    @Input() cell: RichTitleCellDraft;
    @Input() run: RichTitleRunDraft;
