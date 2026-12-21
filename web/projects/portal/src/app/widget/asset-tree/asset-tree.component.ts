@@ -261,6 +261,9 @@ export class AssetTreeComponent implements OnInit, OnDestroy, OnChanges {
 
    private addDeleteDataSources0(loadAll: boolean = false, refreshRoot?: boolean): void {
       const rootEvent = this.createRefreshNodeEvent(this.root, false);
+      // the reloaded data source tree starts collapsed; its refresh replays what was open
+      let reopen: LoadAssetTreeNodesEvent = null;
+      let wasExpanded = false;
       this.setLoadingIndicator(this.root, true);
       const obs = this.assetTreeService.getAssetTreeNode(rootEvent, this.datasources,
          this.columns, this.worksheets, this.viewsheets, this.tableStyles, this.scripts, this.library, false,
@@ -268,8 +271,18 @@ export class AssetTreeComponent implements OnInit, OnDestroy, OnChanges {
 
       obs.subscribe(
          (res) => {
+            if(refreshRoot && !this.searchMode && this.dataSourcesTree?.expanded) {
+               reopen = this.createRefreshNodeEvent(this.dataSourcesTree);
+               wasExpanded = true;
+            }
+
             this.removeExtraTrees();
             this.dataSourcesTree = res.treeNodeModel.children.find(isDataSource);
+
+            if(wasExpanded && this.dataSourcesTree) {
+               this.dataSourcesTree.expanded = true;
+            }
+
             this.addExtraTrees();
          },
          (error) => {
@@ -281,7 +294,8 @@ export class AssetTreeComponent implements OnInit, OnDestroy, OnChanges {
             this.refreshSelectedNodes();
 
             if(refreshRoot) {
-               this.refreshFromRoot();
+               this.refreshFromRoot(undefined,
+                  reopen && this.dataSourcesTree ? [[this.dataSourcesTree, reopen]] : []);
             }
             else if(loadAll) {
                const event = this.createRefreshNodeEvent(this.dataSourcesTree, true);
@@ -532,14 +546,17 @@ export class AssetTreeComponent implements OnInit, OnDestroy, OnChanges {
    /**
     * Refresh the entire asset tree.
     */
-   private refreshFromRoot(filter?: (node: TreeNodeModel) => boolean) {
+   private refreshFromRoot(filter?: (node: TreeNodeModel) => boolean,
+                           events: [TreeNodeModel, LoadAssetTreeNodesEvent][] = [])
+   {
       const rootObservables: Observable<LoadAssetTreeNodesValidator>[] = [];
       let isSearchMode = this.searchMode;
 
       this.root.children
          .filter(node => !filter || filter(node))
          .forEach((child) => {
-            const rootEvent = this.createRefreshNodeEvent(child, isSearchMode);
+            const rootEvent = events.find(e => e[0] === child)?.[1] ??
+               this.createRefreshNodeEvent(child, isSearchMode);
             rootObservables.push(this.refreshNodeChildren(child, rootEvent));
          });
 
