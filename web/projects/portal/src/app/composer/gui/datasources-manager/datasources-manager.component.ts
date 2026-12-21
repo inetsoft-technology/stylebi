@@ -16,66 +16,36 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { NgTemplateOutlet } from "@angular/common";
-import { HttpClient, HttpParams } from "@angular/common/http";
 import {
    ChangeDetectorRef, Component, DestroyRef, DoCheck, ElementRef, HostListener, inject, Input, NgZone,
    OnDestroy, OnInit, ViewChild
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { of, Subscription } from "rxjs";
 import { catchError, map, timeout } from "rxjs/operators";
-import { AssetType } from "../../../../../../shared/data/asset-type";
 import { AppInfoService } from "../../../../../../shared/util/app-info.service";
-import { FormValidators } from "../../../../../../shared/util/form-validators";
-import { Tool } from "../../../../../../shared/util/tool";
-import { ComponentTool } from "../../../common/util/component-tool";
 import { GuiTool } from "../../../common/util/gui-tool";
-import { AddFolderRequest } from "../../../portal/data/commands/add-folder-request";
-import { CheckDuplicateRequest } from "../../../portal/data/commands/check-duplicate-request";
-import { CheckDuplicateResponse } from "../../../portal/data/commands/check-duplicate-response";
-import { CheckMoveDuplicateRequest } from "../../../portal/data/commands/check-move-duplicate-request";
-import { SearchCommand } from "../../../portal/data/commands/search-command";
-import { SelectedDataSourcesRequest } from "../../../portal/data/commands/selected-datasources-request";
-import {
-   DataSourceBrowserModel
-} from "../../../portal/data/data-datasource-browser/data-source-browser-model";
 import {
    DatasourceBrowserService
 } from "../../../portal/data/data-datasource-browser/datasource-browser.service";
-import { DataSourceConnectionStatusRequest } from "../../../portal/data/model/data-source-connection-status-request";
 import { DataSourceInfo } from "../../../portal/data/model/data-source-info";
-import { DataSourceStatus } from "../../../portal/data/model/data-source-status";
-import {
-   SearchDataSourceResultsModel
-} from "../../../portal/data/model/search-data-source-results-model";
+import { ExpandStringDirective } from "../../../widget/expand-string/expand-string.directive";
 import { DragService } from "../../../widget/services/drag.service";
 import { DomService } from "../../../widget/dom-service/dom.service";
-import { InputNameDialog } from "../../../widget/dialog/input-name-dialog/input-name-dialog.component";
-import { ExpandStringDirective } from "../../../widget/expand-string/expand-string.directive";
-import { DatasourceEditorService } from "../../services/datasource-editor.service";
-import {
-   DataModelEntry, DatasourceModelsService, ModelKind
-} from "../../services/datasource-models.service";
+import { DataModelEntry, ModelKind } from "../../services/datasource-models.service";
 import { DatasourcesManagerService, DatasourcesTarget } from "../../services/datasources-manager.service";
+import { DataSourceStrategy } from "./data-source-strategy";
 import {
-   chipText, ColumnId, ColumnLayout, computeColumns, CountForms, editorKindOf, isFolderInfo,
+   chipText, ColumnId, ColumnLayout, computeColumns, CountForms, isFolderInfo,
    isInlinePanel, modelCountText, ModelCountsView, parentPath, sortRows, SortDirection, SortKey,
    statusFromServer, statusIcon, StatusState, StatusView, tableWidth, TEST_TIMEOUT_MS,
    totalModelCount, typeSplit
 } from "./datasources-manager.logic";
+import {
+   DataSourceCapabilities, hasDataSourceCapabilities, ROOT_PAGE_STRATEGY, RootPageStrategy
+} from "./root-page-strategy";
 
-const BROWSER_URI = "../api/data/datasources/browser";
 const SILENT_RELOAD_DELAY = 500;
-const SEARCH_URI = "../api/data/search/dataSources";
-const STATUSES_URI = "../api/data/datasources/statuses";
-const REFRESH_URI = "../api/data/datasources/refresh/";
-const FOLDER_ADD_URI = "../api/data/datasources/browser/folder/add";
-const FOLDER_DUPLICATE_URI = "../api/data/datasources/browser/folder/checkDuplicate";
-const FOLDER_URI = "../api/data/datasources/browser/folder";
-const MOVE_URI = "../api/data/datasources/move";
-const CHECK_DEPENDENCIES_URI = "../api/data/datasources/checkOuterDependencies";
-const DELETE_URI = "../api/data/datasources/deleteDataSources";
 
 /** One row of the treegrid. Child rows (models, VPMs) hang below a top-level row. */
 export interface ManagerRow {
@@ -129,7 +99,8 @@ interface MenuItem {
    selector: "data-sources-manager",
    templateUrl: "datasources-manager.component.html",
    styleUrls: ["datasources-manager.component.scss"],
-   providers: [DatasourceBrowserService],
+   providers: [DatasourceBrowserService, DataSourceStrategy,
+               { provide: ROOT_PAGE_STRATEGY, useExisting: DataSourceStrategy }],
    imports: [NgTemplateOutlet]
 })
 export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
@@ -145,18 +116,17 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    @ViewChild("panelHeading") panelHeading: ElementRef<HTMLElement>;
    @ViewChild("detailsButton") detailsButton: ElementRef<HTMLElement>;
 
-   private readonly http = inject(HttpClient);
    private readonly cdr = inject(ChangeDetectorRef);
    private readonly zone = inject(NgZone);
-   private readonly modal = inject(NgbModal);
    private readonly destroyRef = inject(DestroyRef);
    private readonly service = inject(DatasourcesManagerService);
-   private readonly editors = inject(DatasourceEditorService);
-   private readonly browserService = inject(DatasourceBrowserService);
+   private readonly strategy: RootPageStrategy<DataSourceInfo> = inject(ROOT_PAGE_STRATEGY);
+   /** The data source part of the strategy; null for a strategy without status and models. */
+   private readonly ds: DataSourceCapabilities =
+      hasDataSourceCapabilities(this.strategy) ? this.strategy : null;
    private readonly dragService = inject(DragService);
    private readonly domService = inject(DomService);
    private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
-   private readonly modelsService = inject(DatasourceModelsService);
    private readonly appInfo = inject(AppInfoService, { optional: true });
 
    /** E: the clientWidth of the editor pane. */
@@ -208,7 +178,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    readonly notTestedLabel = "_#(js:Not tested)";
 
    ngOnInit(): void {
-      this.editors.editorSaved.pipe(takeUntilDestroyed(this.destroyRef))
+      this.strategy.editorSaved?.pipe(takeUntilDestroyed(this.destroyRef))
          .subscribe(() => this.scheduleSilentReload());
       this.appInfo?.isEnterprise().pipe(takeUntilDestroyed(this.destroyRef))
          .subscribe(enterprise => this.enterprise = !!enterprise);
@@ -333,23 +303,17 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       this.loading = this.rows.length === 0;
       this.loadError = false;
       this.cdr.markForCheck();
-      let params = new HttpParams().set("modelCounts", "true");
-
-      if(this.path) {
-         params = params.set("path", this.path);
-      }
-
-      this.http.get<DataSourceBrowserModel>(BROWSER_URI, { params }).subscribe({
+      this.strategy.browse(this.path).subscribe({
          next: model => {
             if(seq !== this.loadSeq) {
                return;
             }
 
-            this.canCreate = !!model.newDatasourceEnabled;
-            this.vpmAvailable = !!model.newVpmEnabled;
-            this.chain = model.currentFolder || [];
-            this.isRoot = !!model.root;
-            this.setRows(model.dataSourceList || []);
+            this.canCreate = model.canCreate;
+            this.vpmAvailable = !!model.vpmAvailable;
+            this.chain = model.chain;
+            this.isRoot = model.root;
+            this.setRows(model.list);
             this.loading = false;
             this.refreshing = false;
             this.service.reportFolder(this.path);
@@ -566,6 +530,10 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
 
    /** Load the models of a database. A silent load keeps what is shown until it returns. */
    loadChildren(key: string, silent: boolean = false): void {
+      if(!this.ds) {
+         return;
+      }
+
       const row = this.topRow(key);
 
       if(!row) {
@@ -581,7 +549,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
          this.rebuildDatabase(row);
       }
 
-      this.modelsService.list(key, this.vpmAvailable).subscribe({
+      this.ds.listChildren(key, this.vpmAvailable).subscribe({
          next: entries => {
             if(seq !== this.childSeq.get(key)) {
                return;
@@ -769,15 +737,11 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
 
    /** Reload the saved statuses; never runs a live test. */
    private fetchSavedStatuses(paths: string[]): void {
-      if(paths.length === 0) {
+      if(!this.ds || paths.length === 0) {
          return;
       }
 
-      const request: DataSourceConnectionStatusRequest = {
-         paths, updateStatus: false, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
-      };
-
-      this.http.post<DataSourceStatus[]>(STATUSES_URI, request).subscribe({
+      this.ds.statuses(paths, false).subscribe({
          next: statuses => {
             paths.forEach((path, i) => {
                if(!this.testSubs.has(path)) {
@@ -865,6 +829,10 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    }
 
    testRows(rows: ManagerRow[]): void {
+      if(!this.ds) {
+         return;
+      }
+
       const targets = rows.filter(r => !r.folder && !this.testSubs.has(r.key));
 
       if(targets.length === 0) {
@@ -876,11 +844,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       for(const row of targets) {
          this.applyStatus(row.key, { state: "testing",
             message: "_#(js:data.datasources.attemptingToConnectToDataSource)" });
-         const request: DataSourceConnectionStatusRequest = {
-            paths: [row.key], updateStatus: true,
-            timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
-         };
-         const sub = this.http.post<DataSourceStatus[]>(STATUSES_URI, request)
+         const sub = this.ds.statuses([row.key], true)
             .pipe(timeout(TEST_TIMEOUT_MS), map(res => statusFromServer(res?.[0])),
                   catchError(() => of(this.failedStatus())))
             .subscribe(status => {
@@ -1325,9 +1289,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       this.searchFolder = named.length > 0 ? named[named.length - 1].name :
          "_#(js:Data Sources)";
       const seq = ++this.loadSeq;
-      this.http.post<SearchDataSourceResultsModel>(SEARCH_URI,
-         new SearchCommand(query, this.path || "/", 0),
-         { params: new HttpParams().set("modelCounts", "true") }).subscribe({
+      this.strategy.search(query, this.path).subscribe({
          next: result => {
             if(seq !== this.loadSeq) {
                return;
@@ -1335,7 +1297,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
 
             this.loading = false;
             this.refreshing = false;
-            this.setRows(result.dataSourceInfos || []);
+            this.setRows(result);
             this.fetchSavedStatuses(this.rows.filter(r => !r.folder).map(r => r.key));
             this.refreshOpenChildren();
             this.cdr.markForCheck();
@@ -1532,7 +1494,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
 
       if(model.kind === "physicalView") {
          items.push(this.item("newLogicalModel", "_#(js:New Logical Model)", !model.editable,
-            () => this.editors.newLogicalModel(model)));
+            () => this.ds.newLogicalModel(model)));
       }
 
       if(this.enterprise && model.kind !== "vpm") {
@@ -1540,7 +1502,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
             model.kind === "physicalView" ? "_#(js:Create Extended View)" :
                "_#(js:Create Extended Model)",
             !(database?.info.editable && model.editable),
-            () => this.editors.createExtended(model)));
+            () => this.ds.createExtended(model)));
       }
 
       items.push(this.item("details", "_#(js:Details)", false, () => this.openOverlay("row", true)));
@@ -1580,8 +1542,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
 
       if(!row.folder && (type === "DATABASE" || type === "DATA_SOURCE")) {
          items.push(this.item("newQuery", "_#(js:New Query)", !info.queryCreatable, () =>
-            this.service.requestNewQuery(
-               { path: info.path, database: type === "DATABASE", typeLabel: info.type.label })));
+            this.ds.newQuery(info)));
       }
 
       if(this.isDatabase(row)) {
@@ -1610,7 +1571,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
          return;
       }
 
-      this.editors.open({ kind: "listing", parentPath: this.path });
+      this.ds.openListing(this.path);
    }
 
    get newModelReason(): string {
@@ -1619,31 +1580,31 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
 
    openModelEntry(entry: DataModelEntry): void {
       if(entry.editable) {
-         this.editors.openModel(entry);
+         this.ds.openModel(entry);
       }
    }
 
    newDataModel(row: ManagerRow): void {
       if(this.isDatabase(row) && row.info.editable) {
-         this.editors.newDataModel(row.key);
+         this.ds.newDataModel(row.key);
       }
    }
 
    openModelBrowser(row: ManagerRow): void {
       if(this.isDatabase(row)) {
-         this.editors.open({ kind: "modelBrowser", database: row.key });
+         this.ds.openModelBrowser(row.key);
       }
    }
 
    openVpmBrowser(row: ManagerRow): void {
       if(this.isDatabase(row) && this.vpmAvailable) {
-         this.editors.open({ kind: "vpmBrowser", database: row.key });
+         this.ds.openVpmBrowser(row.key);
       }
    }
 
    renameModel(row: ManagerRow): void {
       if(row?.model?.editable) {
-         this.editors.renameModel(row.model, (newName?: string) => {
+         this.ds.renameModel(row.model, (newName?: string) => {
             if(newName && newName !== row.model.name) {
                this.renamedKeys.set(row.key, this.childKey({ ...row.model, name: newName }));
             }
@@ -1655,19 +1616,19 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
 
    deleteModel(row: ManagerRow): void {
       if(row?.model?.deletable) {
-         this.editors.deleteModel(row.model, () => this.modelsChanged());
+         this.ds.deleteModel(row.model, () => this.modelsChanged());
       }
    }
 
    private modelsChanged(): void {
       this.scheduleSilentReload();
-      this.service.notifyChanged();
+      this.strategy.notifyChanged();
    }
 
    edit(row: ManagerRow): void {
       if(row?.model) {
          if(row.model.editable) {
-            this.editors.openModel(row.model);
+            this.ds.openModel(row.model);
          }
 
          return;
@@ -1677,11 +1638,11 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
          return;
       }
 
-      this.editors.open({ kind: editorKindOf(row.info), path: row.info.path, parentPath: this.path });
+      this.strategy.openEditor(row.info, this.path);
    }
 
    refreshMetadata(row: ManagerRow): void {
-      this.http.get(REFRESH_URI + Tool.encodeURIComponentExceptSlash(row.info.path)).subscribe({
+      this.ds.refreshMetadata(row.info.path).subscribe({
          next: () => this.notify("_#(js:data.datasources.refreshSuccess)"),
          error: () => this.notify("_#(js:data.datasources.refreshError)")
       });
@@ -1692,33 +1653,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
          return;
       }
 
-      const dialog = ComponentTool.showDialog(this.modal, InputNameDialog, (result: string) => {
-         this.http.post(FOLDER_ADD_URI, new AddFolderRequest(result.trim(), this.path, null))
-            .subscribe({
-               next: () => {
-                  this.notify("_#(js:data.datasets.addFolderSuccess)");
-                  this.changed();
-               },
-               error: () => this.notify("_#(js:data.datasets.addFolderError)")
-            });
-      });
-
-      dialog.title = "_#(js:New Folder)";
-      dialog.label = "_#(js:Folder Name)";
-      dialog.helpLinkKey = "DataSourceNewFolder";
-      dialog.validators = [FormValidators.required, FormValidators.isValidDataSourceFolderName];
-      dialog.validatorMessages = [
-         { validatorName: "required", message: "_#(js:data.datasets.folderNameRequired)" },
-         { validatorName: "containsSpecialCharsForName",
-           message: "_#(js:data.datasets.folderNameInvalid)" },
-         { validatorName: "isDefaultCubesName",
-           message: ExpandStringDirective.expandString("_#(js:common.cube.defaulecubesname)", ["Cubes"]) }
-      ];
-      dialog.hasDuplicateCheck = (value: string) => this.http
-         .post<CheckDuplicateResponse>(FOLDER_DUPLICATE_URI, <CheckDuplicateRequest> {
-            path: this.path, newName: value, type: AssetType.DATA_SOURCE_FOLDER, scope: null
-         })
-         .pipe(map(response => response.duplicate));
+      this.strategy.newFolder(this.path, message => this.notify(message), () => this.changed());
    }
 
    renameFolder(row: ManagerRow): void {
@@ -1730,9 +1665,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
          return;
       }
 
-      this.browserService.renameDataSourceFolder(info, parentPath(info.path), () => {
-         this.changed();
-      });
+      this.strategy.renameFolder(info, () => this.changed());
    }
 
    moveInfos(infos: DataSourceInfo[]): void {
@@ -1748,12 +1681,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       };
       const fail = (error: any) => this.notify(error?.error?.message);
 
-      if(movable.length === 1) {
-         this.browserService.moveDataSource(movable[0], this.path, done, fail);
-      }
-      else {
-         this.browserService.moveSelected(movable, this.path, done, fail);
-      }
+      this.strategy.move(movable, this.path, done, fail);
    }
 
    deleteRows(rows: ManagerRow[]): void {
@@ -1767,66 +1695,20 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
          return;
       }
 
-      const afterDelete = (type: string, message: string) => {
-         if(type === "success") {
+      this.strategy.delete(items, (success, message) => {
+         if(success) {
             this.selected.clear();
             this.changed();
          }
 
          this.notify(message);
-      };
-
-      if(items.length === 1) {
-         if(isFolderInfo(items[0])) {
-            this.browserService.deleteDataSourceFolder(items[0], afterDelete);
-         }
-         else {
-            this.browserService.deleteDataSourceByInfo(items[0], afterDelete);
-         }
-
-         return;
-      }
-
-      const request = items.reduce<SelectedDataSourcesRequest>((acc, info) => {
-         const item = { name: info.name, path: info.path };
-
-         if(isFolderInfo(info)) {
-            acc.folders.push(item);
-         }
-         else {
-            acc.dataSources.push(item);
-         }
-
-         return acc;
-      }, { dataSources: [], folders: [] });
-
-      const doDelete = () => this.http.post(DELETE_URI, request).subscribe({
-         next: () => {
-            this.selected.clear();
-            this.changed();
-         },
-         error: () => this.notify("_#(js:data.datasources.deleteDataSourceError)")
-      });
-
-      this.http.post(CHECK_DEPENDENCIES_URI + "/selected", request).subscribe((result: any) => {
-         if(result) {
-            ComponentTool.showConfirmDialog(this.modal, "_#(js:Confirm)",
-               "_#(js:data.datasets.deleteItemsDependencyError)\n" + result.body,
-               { yes: "_#(js:Yes)", no: "_#(js:No)" })
-               .then(btn => btn === "yes" && doDelete());
-         }
-         else {
-            ComponentTool.showConfirmDialog(this.modal, "_#(js:Delete)",
-               "_#(js:data.datasets.confirmDeleteItems)")
-               .then(btn => btn === "ok" && doDelete());
-         }
       });
    }
 
    /** Something changed on the server: reload and let the sidebar tree follow. */
    private changed(): void {
       this.reload();
-      this.service.notifyChanged();
+      this.strategy.notifyChanged();
    }
 
    private notify(message: string): void {
@@ -2067,30 +1949,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
          return;
       }
 
-      const request: CheckMoveDuplicateRequest = { items: infos };
-
-      if(target && target !== "/") {
-         request.path = target;
-      }
-
-      const confirmMove = () => ComponentTool.showConfirmDialog(this.modal, "_#(js:Confirm)",
-         "_#(js:em.reports.drag.confirm)").then(btn => {
-            if(btn === "ok") {
-               this.browserService.moveDataSourcesToFolder(infos, target, () => this.changed());
-            }
-         });
-
-      this.http.post<CheckDuplicateResponse>(MOVE_URI + "/checkDuplicate", request).subscribe({
-         next: res => {
-            if(res.duplicate) {
-               ComponentTool.showMessageDialog(this.modal, "_#(js:Error)", "_#(js:common.duplicateName)");
-            }
-            else {
-               confirmMove();
-            }
-         },
-         error: () => confirmMove()
-      });
+      this.strategy.moveInto(infos, target, () => this.changed());
    }
 
    @HostListener("document:click")

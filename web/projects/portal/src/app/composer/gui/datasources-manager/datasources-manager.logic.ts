@@ -59,56 +59,87 @@ export interface ColumnLayout {
    widths: { [id: string]: number };
 }
 
+/** One column after Name of a column set. */
+export interface ColumnDef {
+   id: ColumnId;
+   /** The width the column holds before any shrinking; it is also what the threshold counts. */
+   width: number;
+   /** A column that never drops and shrinks to this width when the table is too narrow. */
+   shrinkTo?: number;
+   /** The column only exists in this mode of the page. */
+   onlyWhen?: "searching";
+}
+
+/**
+ * The columns of a page. `keep` lists them in the order they stay: the first is dropped last. A
+ * column shows when T >= NAME_MIN + the widths of the columns up to and including it in `keep` +
+ * the kebab + the checkbox column. `display` is the order left to right.
+ */
+export interface ColumnSet {
+   keep: ColumnDef[];
+   display: ColumnId[];
+}
+
+/**
+ * The Data Sources set: Created drops first (T 848), then Created by (708), then Type (608);
+ * Status stays and shrinks toward 160; Location is added while searching (T 1008).
+ */
+export const DATA_SOURCE_COLUMNS: ColumnSet = {
+   keep: [
+      { id: "status", width: COLUMN_WIDTH.status, shrinkTo: STATUS_MIN },
+      { id: "type", width: COLUMN_WIDTH.type },
+      { id: "createdBy", width: COLUMN_WIDTH.createdBy },
+      { id: "created", width: COLUMN_WIDTH.created },
+      { id: "location", width: COLUMN_WIDTH.location, onlyWhen: "searching" }
+   ],
+   display: ["type", "status", "createdBy", "created", "location"]
+};
+
 /**
  * The column-drop table. Visibility is always computed as if the checkbox column were present
  * (T is the full table width), so no column appears when the checkbox column is shown or
  * hidden; with the checkbox column hidden, Name absorbs its width.
  */
-export function computeColumns(t: number, searching: boolean, checkboxShown: boolean): ColumnLayout {
-   const columns: ColumnId[] = [];
+export function computeColumns(t: number, searching: boolean, checkboxShown: boolean,
+                               set: ColumnSet = DATA_SOURCE_COLUMNS): ColumnLayout
+{
+   const shown = new Set<ColumnId>();
+   let threshold = NAME_MIN + COLUMN_WIDTH.menu + COLUMN_WIDTH.checkbox;
+   let shrinking: ColumnDef = null;
 
-   // the columns that remain at each threshold, dropped in the order Created, Created by, Type
-   const showCreated = t >= 848;
-   const showCreatedBy = t >= 708;
-   const showType = t >= 608;
+   for(const def of set.keep) {
+      if(def.onlyWhen === "searching" && !searching) {
+         continue;
+      }
 
-   if(showType) {
-      columns.push("type");
-   }
+      threshold += def.width;
 
-   columns.push("status");
-
-   if(showCreatedBy) {
-      columns.push("createdBy");
-   }
-
-   if(showCreated) {
-      columns.push("created");
-   }
-
-   if(searching && t >= 848 + COLUMN_WIDTH.location) {
-      columns.push("location");
-   }
-
-   const widths: { [id: string]: number } = {};
-   widths["status"] = COLUMN_WIDTH.status;
-
-   for(const id of columns) {
-      if(id !== "status") {
-         widths[id] = (<any> COLUMN_WIDTH)[id];
+      if(def.shrinkTo != null) {
+         shrinking = def;
+         shown.add(def.id);
+      }
+      else if(t >= threshold) {
+         shown.add(def.id);
       }
    }
 
-   // below T 508 Status shrinks toward 160 and the chip ellipsizes
-   const fixedWithoutStatus = columns.filter(id => id !== "status")
-      .reduce((sum, id) => sum + widths[id], 0) + COLUMN_WIDTH.menu + COLUMN_WIDTH.checkbox;
-   let status = COLUMN_WIDTH.status;
+   const columns = set.display.filter(id => shown.has(id));
+   const widths: { [id: string]: number } = {};
+   const defs = set.keep.filter(def => shown.has(def.id));
 
-   if(t - fixedWithoutStatus - status < NAME_MIN) {
-      status = Math.max(STATUS_MIN, t - fixedWithoutStatus - NAME_MIN);
+   // below the Status threshold (T 508) Status shrinks toward 160 and the chip ellipsizes
+   const fixedWithoutStatus = defs.filter(def => def !== shrinking)
+      .reduce((sum, def) => sum + def.width, 0) + COLUMN_WIDTH.menu + COLUMN_WIDTH.checkbox;
+   let status = shrinking ? shrinking.width : 0;
+
+   if(shrinking && t - fixedWithoutStatus - status < NAME_MIN) {
+      status = Math.max(shrinking.shrinkTo, t - fixedWithoutStatus - NAME_MIN);
    }
 
-   widths["status"] = status;
+   for(const def of defs) {
+      widths[def.id] = def === shrinking ? status : def.width;
+   }
+
    const used = fixedWithoutStatus + status - (checkboxShown ? 0 : COLUMN_WIDTH.checkbox);
    const name = Math.max(NAME_MIN, t - used);
 
