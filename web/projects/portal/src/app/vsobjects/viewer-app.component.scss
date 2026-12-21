@@ -387,6 +387,39 @@ main {
   }
 }
 
+// Fitting a narrow window (#84827): viewer-toolbar-fit.ts measures the row and adds these classes, in
+// order, until nothing is outside the toolbar. The names stay on the buttons (aria-label, title).
+.viewer-toolbar-compact-1 {
+  .viewer-back-to-dashboard-button {
+    width: 26px;
+    padding: 0;
+    justify-content: center;
+
+    .viewer-back-to-dashboard-label {
+      display: none;
+    }
+  }
+
+  .viewer-clear-all-button .viewer-clear-all-label {
+    display: none;
+  }
+}
+
+.viewer-toolbar-compact-2 {
+  // never while full screen is on: this button is then the way out of it
+  .viewer-full-screen-button:not(:has(.collapse-icon)) {
+    display: none;
+  }
+
+  .viewer-back-to-dashboard-button {
+    margin: 0 2px;
+  }
+}
+
+.viewer-toolbar-compact-3 .viewer-toolbar-btn:not(.viewer-back-to-dashboard-button) {
+  width: 28px;
+}
+
 // Clear all: the funnel with the count of active interaction states beside it
 .viewer-clear-all-button {
   position: relative;
