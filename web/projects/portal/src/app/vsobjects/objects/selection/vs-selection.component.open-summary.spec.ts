@@ -138,14 +138,16 @@ describe("VSSelection open list summary (#84705)", () => {
       const block = css.slice(css.indexOf(".selection-list-header.open-summary-on {"));
 
       it("keeps the title at its own width and lets the summary take only what is left", () => {
-         expect(block).toMatch(/> \.float-start \{[^}]*flex: 0 0 auto;[^}]*max-width: 100% !important;/);
+         expect(block).toMatch(/> \.float-start \{[^}]*flex: 0 1 auto;[^}]*max-width: 100% !important;/);
          expect(block).toMatch(/\.open-summary \{[^}]*flex: 1 1 0;[^}]*container-type: inline-size;/);
       });
 
-      it("holds the kebab's room in the summary and not in the title (enlarged strip and pill)", () => {
-         expect(block).toContain("padding: 1px var(--viz-lane-kebab-reserve, 26px) 0 4px;");
+      it("holds the kebab's room once, on the header row, not in the summary or the title", () => {
+         expect(block).toContain("padding-right: var(--viz-lane-kebab-reserve, 26px);");
+         expect(block).toContain("box-sizing: border-box;");
+         expect(block).not.toMatch(/\.open-summary \{[^}]*padding:[^;]*var\(--viz-lane-kebab-reserve/);
          expect(block).toMatch(
-            /::ng-deep \.selection-list-title-label \{\s*flex: 0 1 auto !important;\s*margin-right: 0 !important;/);
+            /::ng-deep \.selection-list-title-label \{[^}]*margin-right: 0 !important;[^}]*text-overflow: ellipsis;/);
       });
 
       it("drops the text, then the count, as the room runs out", () => {

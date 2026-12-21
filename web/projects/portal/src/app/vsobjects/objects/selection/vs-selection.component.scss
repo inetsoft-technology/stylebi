@@ -530,28 +530,43 @@
 }
 
 // Open (non-dropdown) modern list or tree: while a selected row is out of view, the selected values
-// sit beside the title. The title keeps its width first; the text truncates, the count stays.
+// sit beside the title. The kebab's room is held once, by the header row itself (the lane kebab's
+// reserve, or the enlarged list's strip and Back pill), so the title, the summary and the count all
+// live inside what is left, and the title behaves as it does without a summary: its natural width,
+// then an ellipsis at the end of that box. The summary takes only what is left after the title;
+// below the room for a readable text it shows the count alone, and below the room for that nothing
+// (container queries below). The 26px fallback is the hover kebab where no reserve is set.
 .selection-list-header.open-summary-on {
   display: flex;
   align-items: center;
+  box-sizing: border-box;
+  padding-right: var(--viz-lane-kebab-reserve, 26px);
 
-  // The title keeps its natural width: it is never narrower than its own text unless the card
-  // itself is. The summary only takes what is left; below the room for a readable text it shows
-  // the count alone, and below the room for that it shows nothing (container queries below).
   > .float-start {
     order: 1;
-    flex: 0 0 auto;
+    flex: 0 1 auto;
     float: none;
     min-width: 0;
     width: auto !important;
     max-width: 100% !important;
   }
 
-  // The kebab's room is held by the summary, not by the title: the title label drops the lane
-  // kebab's right margin and its flexible basis (both would collapse or pad the title here).
+  ::ng-deep title-cell {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  // the reserve moved to the header: the label drops the lane kebab's own right margin and takes
+  // the ellipsis in every density (the lane-kebab rule above is not applied in dense)
   ::ng-deep .selection-list-title-label {
+    display: block;
     flex: 0 1 auto !important;
+    min-width: 0;
     margin-right: 0 !important;
+    overflow: hidden !important;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   .open-summary {
@@ -564,11 +579,8 @@
     min-width: 0;
     overflow: hidden;
     container-type: inline-size;
-    // the right side stays clear for the kebab: the lane kebab's reserve where the object container
-    // sets one (a resident lane kebab, or the enlarged list's strip and Back pill), else the hover
-    // kebab's 26px; the top 1px matches the title label's modern top padding so both texts share
-    // one centre
-    padding: 1px var(--viz-lane-kebab-reserve, 26px) 0 4px;
+    // the top 1px matches the title label's modern top padding so both texts share one centre
+    padding: 1px 0 0;
     color: var(--inet-text-muted-color);
     white-space: nowrap;
   }
@@ -577,6 +589,8 @@
     flex: 0 1 auto;
     min-width: 0;
     margin-left: auto;
+    // the gap to the title sits inside the text, so an empty summary takes no room from the title
+    padding-left: 4px;
     overflow: hidden;
     text-overflow: ellipsis;
   }
