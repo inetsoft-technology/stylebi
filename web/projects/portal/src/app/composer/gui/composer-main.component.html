@@ -75,7 +75,7 @@
                  <a class="nav-link" (click)="onTabClick(SidebarTab.ASSET_TREE)"
                     [attr.role]="modernTabs ? 'tab' : null"
                     [attr.aria-selected]="modernTabs ? selectedTab === SidebarTab.ASSET_TREE : null"
-                    [attr.tabindex]="modernTabs ? (selectedTab === SidebarTab.ASSET_TREE ? 0 : -1) : null">_#(Assets)</a>
+                    [attr.tabindex]="modernTabs ? tabIndexFor(SidebarTab.ASSET_TREE) : null">_#(Assets)</a>
                </li>
                <ng-container *ngIf="!wizComposer">
                <li class="nav-item hover-bg-secondary" [attr.role]="modernTabs ? 'none' : null" [class.active]="selectedTab === SidebarTab.TOOLBOX" [class.nav-disabled]="toolboxDisabled"
@@ -84,7 +84,7 @@
                  <a class="nav-link" (click)="onTabClick(SidebarTab.TOOLBOX)"
                     [attr.role]="modernTabs ? 'tab' : null"
                     [attr.aria-selected]="modernTabs ? selectedTab === SidebarTab.TOOLBOX : null"
-                    [attr.tabindex]="modernTabs ? (selectedTab === SidebarTab.TOOLBOX ? 0 : -1) : null">{{modernTabs ? '_#(Insert)' : '_#(Toolbox)'}}</a>
+                    [attr.tabindex]="modernTabs ? tabIndexFor(SidebarTab.TOOLBOX) : null">{{modernTabs ? '_#(Insert)' : '_#(Toolbox)'}}</a>
                </li>
                <li class="nav-item hover-bg-secondary" [attr.role]="modernTabs ? 'none' : null" [class.active]="selectedTab === SidebarTab.SCRIPT" [class.nav-disabled]="scriptDisabled"
                    [class.bt-highlight-filler]="selectedTab !== SidebarTab.SCRIPT"
@@ -92,7 +92,7 @@
                  <a class="nav-link" (click)="onTabClick(SidebarTab.SCRIPT)"
                     [attr.role]="modernTabs ? 'tab' : null"
                     [attr.aria-selected]="modernTabs ? selectedTab === SidebarTab.SCRIPT : null"
-                    [attr.tabindex]="modernTabs ? (selectedTab === SidebarTab.SCRIPT ? 0 : -1) : null">_#(Script)</a>
+                    [attr.tabindex]="modernTabs ? tabIndexFor(SidebarTab.SCRIPT) : null">_#(Script)</a>
                </li>
                <li class="nav-item hover-bg-secondary" [attr.role]="modernTabs ? 'none' : null" [class.active]="selectedTab === SidebarTab.REGIONS" [class.nav-disabled]="regionsDisabled"
                    [class.bt-highlight-filler]="selectedTab !== SidebarTab.REGIONS"
@@ -100,7 +100,7 @@
                  <a class="nav-link" (click)="onTabClick(SidebarTab.REGIONS)"
                     [attr.role]="modernTabs ? 'tab' : null"
                     [attr.aria-selected]="modernTabs ? selectedTab === SidebarTab.REGIONS : null"
-                    [attr.tabindex]="modernTabs ? (selectedTab === SidebarTab.REGIONS ? 0 : -1) : null">_#(Regions)</a>
+                    [attr.tabindex]="modernTabs ? tabIndexFor(SidebarTab.REGIONS) : null">_#(Regions)</a>
                </li>
                <li class="nav-item hover-bg-secondary" [attr.role]="modernTabs ? 'none' : null" [class.active]="selectedTab === SidebarTab.COMPONENTS" [class.nav-disabled]="componentsPaneDisabled"
                    [class.bt-highlight-filler]="selectedTab !== SidebarTab.COMPONENTS"
@@ -108,7 +108,7 @@
                  <a class="nav-link" (click)="onTabClick(SidebarTab.COMPONENTS)"
                     [attr.role]="modernTabs ? 'tab' : null"
                     [attr.aria-selected]="modernTabs ? selectedTab === SidebarTab.COMPONENTS : null"
-                    [attr.tabindex]="modernTabs ? (selectedTab === SidebarTab.COMPONENTS ? 0 : -1) : null">_#(Components)</a>
+                    [attr.tabindex]="modernTabs ? tabIndexFor(SidebarTab.COMPONENTS) : null">_#(Components)</a>
                </li>
                <li class="nav-item hover-bg-secondary" [attr.role]="modernTabs ? 'none' : null" [class.active]="selectedTab === SidebarTab.FORMAT" [class.nav-disabled]="formatPaneDisabled"
                    [class.bt-highlight-filler]="selectedTab !== SidebarTab.FORMAT"
@@ -116,7 +116,7 @@
                  <a class="nav-link" (click)="onTabClick(SidebarTab.FORMAT)"
                     [attr.role]="modernTabs ? 'tab' : null"
                     [attr.aria-selected]="modernTabs ? selectedTab === SidebarTab.FORMAT : null"
-                    [attr.tabindex]="modernTabs ? (selectedTab === SidebarTab.FORMAT ? 0 : -1) : null">_#(Format)</a>
+                    [attr.tabindex]="modernTabs ? tabIndexFor(SidebarTab.FORMAT) : null">_#(Format)</a>
                </li>
                </ng-container>
                <ng-container *ngIf="wizComposer">

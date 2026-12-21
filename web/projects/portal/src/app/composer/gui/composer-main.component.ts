@@ -985,6 +985,15 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       return isModernLeftPanel();
    }
 
+   /**
+    * Roving tabindex of the modern bar: 0 only for the selected tab of a visible bar, -1 otherwise
+    * (a hidden bar, as for a worksheet, preview or link view, has no tab stop).
+    */
+   tabIndexFor(tab: SidebarTab): number {
+      const entry = this.leftTabs.find(t => t.tab === tab);
+      return !this.navTabHidden && this.selectedTab === tab && !!entry && entry.visible ? 0 : -1;
+   }
+
    // The left panel tabs in markup order; the visible ones are the enabled ones.
    private get leftTabs(): { tab: SidebarTab, visible: boolean }[] {
       return [

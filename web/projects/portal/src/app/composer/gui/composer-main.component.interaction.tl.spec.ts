@@ -925,6 +925,17 @@ describe("ComposerMain - left panel tabs, modern", () => {
       expect(leftLinks(fixture.nativeElement).some(a => a.getAttribute("tabindex") === "0")).toBe(false);
    });
 
+   it("K2d: should give no tab tabindex 0 while the bar is hidden", async () => {
+      const { comp, fixture } = await renderComponent();
+      showDashboardTabs(comp, fixture);
+      comp.selectedTab = SidebarTab.ASSET_TREE;
+      comp.navTabHidden = true;
+      fixture.detectChanges();
+
+      expect(leftLinks(fixture.nativeElement).map(a => a.getAttribute("tabindex")))
+         .not.toContain("0");
+   });
+
    it("K3a: ArrowRight and ArrowLeft should select the next and previous tab and wrap", async () => {
       const { comp, fixture } = await renderComponent();
       showDashboardTabs(comp, fixture);
