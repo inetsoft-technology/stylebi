@@ -55,6 +55,7 @@
         [class.dd-field]="ddModern"
         [class.dd-open]="ddOpen"
         [class.dd-disabled]="ddModern && !model.enabled"
+        [class.open-summary-on]="openSummaryVisible"
         [attr.role]="ddModern ? 'combobox' : null"
         [attr.tabindex]="ddModern ? 0 : null"
         [attr.aria-haspopup]="ddModern ? 'listbox' : null"
@@ -156,6 +157,19 @@
           (onTitleResizeMove)="titleResizeMove($event)"
         (onTitleResizeEnd)="titleResizeEnd()"></title-cell>
       </div>
+      @if (openSummaryVisible) {
+        @let osText = ddSummary;
+        @let osCount = ddCount;
+        <div class="open-summary" role="note"
+          [safeFont]="model.titleFormat.font"
+          [attr.aria-label]="openSummaryLabel()"
+          [wTooltip]="osText">
+          <span class="open-summary-text">{{osText}}</span>
+          @if (osCount > 0) {
+            <span class="open-summary-count">{{osCount}}</span>
+          }
+        </div>
+      }
       @if (model.container && listSelectedString) {
         <div
           class="float-start align-middle selection-list-selected-text"
@@ -306,6 +320,7 @@
       [style.top.px]="contentTop"
       [style.margin-left.px]="(model.containerType !== 'VSSelectionContainer') ? leftMargin : null"
       (wheel)="wheelScrollHandler($event)"
+      (scroll)="onBodyScroll()"
       (keydown)="onBodyKeydown($event)"
       (focusout)="onBodyFocusOut($event)"
       (focusin)="onBodyFocusIn($event)">

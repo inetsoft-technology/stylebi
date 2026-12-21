@@ -529,6 +529,93 @@
   box-shadow: none !important;
 }
 
+// Open (non-dropdown) modern list or tree: while a selected row is out of view, the selected values
+// sit beside the title. The kebab's room is held once, by the header row itself (the lane kebab's
+// reserve, or the enlarged list's strip and Back pill), so the title, the summary and the count all
+// live inside what is left, and the title behaves as it does without a summary: its natural width,
+// then an ellipsis at the end of that box. The summary takes only what is left after the title;
+// below the room for a readable text it shows the count alone, and below the room for that nothing
+// (container queries below). The 26px fallback is the hover kebab where no reserve is set.
+.selection-list-header.open-summary-on {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  padding-right: var(--viz-lane-kebab-reserve, 26px);
+
+  > .float-start {
+    order: 1;
+    flex: 0 1 auto;
+    float: none;
+    min-width: 0;
+    width: auto !important;
+    max-width: 100% !important;
+  }
+
+  ::ng-deep title-cell {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  // the reserve moved to the header: the label drops the lane kebab's own right margin and takes
+  // the ellipsis in every density (the lane-kebab rule above is not applied in dense)
+  ::ng-deep .selection-list-title-label {
+    display: block;
+    flex: 0 1 auto !important;
+    min-width: 0;
+    margin-right: 0 !important;
+    overflow: hidden !important;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .open-summary {
+    order: 2;
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    align-self: stretch;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+    container-type: inline-size;
+    // the top 1px matches the title label's modern top padding so both texts share one centre
+    padding: 1px 0 0;
+    color: var(--inet-text-muted-color);
+    white-space: nowrap;
+  }
+
+  .open-summary-text {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-left: auto;
+    // the gap to the title sits inside the text, so an empty summary takes no room from the title
+    padding-left: 4px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .open-summary-count {
+    flex: none;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+// the summary's content box: under 60px the text (40px) and the count no longer fit together, so
+// only the count stays; under 16px not even the count does
+@container (max-width: 60px) {
+  .open-summary-text {
+    display: none;
+  }
+}
+
+@container (max-width: 16px) {
+  .open-summary-count {
+    display: none;
+  }
+}
+
 .selection-list-header.dd-field {
   display: flex;
   align-items: center;
@@ -786,6 +873,12 @@
 
 // Dark dashboard. The hairline, text and hover tokens are the ones the neighbouring cards use.
 :host-context(.viz-dark) {
+  // the open list's summary: the same text colour as the dropdown field's summary (6.64:1 on the
+  // dark surface); the light muted token is about 2.4:1 there
+  .selection-list-header.open-summary-on .open-summary {
+    color: #ADA8B4;
+  }
+
   .selection-list-header.dd-field {
     border-color: var(--inet-viz-hairline-dark) !important;
     background-color: var(--inet-viz-surface-dark) !important;
