@@ -96,6 +96,10 @@ public final class RichTitleDrafts {
          padding.setBottom(p.bottom);
          padding.setRight(p.right);
          b.setPadding(padding);
+         b.setId(box.getId());
+         b.setFollow(box.getFollow());
+         b.setDriver(box.getDriver() == null ? null : box.getDriver().getDValue());
+         b.setHighlights(fromRules(box.getHighlightGroup()));
          c.setBox(b);
       }
 
@@ -373,6 +377,10 @@ public final class RichTitleDrafts {
          box.setForeground(plainColor(b.getForeground()));
          box.setRadius(Math.max(0, b.getRadius()));
          box.setFill(b.isFill());
+         box.setId(b.getId());
+         box.setFollow(b.getFollow());
+         box.setDriver(b.getDriver());
+         box.setHighlightGroup(toRules(b.getHighlights()));
 
          if(b.getPadding() != null) {
             RichTitleDraft.Padding p = b.getPadding();

@@ -271,6 +271,7 @@ public class RichTitleDialogService {
       model.setPlainValue(RichTitleText.plainValue(rich, titleFormat));
       model.setFlatText(RichTitleText.flatten(rich, titleFormat, tr));
       model.setRuns(runPreviews(rich));
+      model.setBoxes(boxPreviews(rich));
       addFindings(model, rich, titleFormat, tr, failures);
 
       List<ChartSeriesTable.Entry> entries = legendEntries(table);
@@ -659,6 +660,26 @@ public class RichTitleDialogService {
       }
 
       return runs;
+   }
+
+   /**
+    * @return the match and driver of each cell box that has rules, in reading order.
+    */
+   static List<RichTitleBoxPreview> boxPreviews(RichTitle rich) {
+      List<RichTitleBoxPreview> boxes = new ArrayList<>();
+
+      for(TitleCell cell : rich.getCells()) {
+         CellBox box = cell.getBox();
+
+         if(box != null && box.hasRules()) {
+            Object driver = box.getDriverValue(cell);
+            boxes.add(new RichTitleBoxPreview(cell.getRow(), cell.getCol(), box.getMatchName(),
+                                              RichTitleMatch.driverType(driver),
+                                              RichTitleMatch.driverText(driver)));
+         }
+      }
+
+      return boxes;
    }
 
    /**

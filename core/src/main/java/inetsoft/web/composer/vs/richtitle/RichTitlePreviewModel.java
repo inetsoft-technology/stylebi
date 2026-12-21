@@ -167,6 +167,17 @@ public class RichTitlePreviewModel implements Serializable {
    }
 
    /**
+    * @return the match and driver of each cell box that has rules, in reading order.
+    */
+   public List<RichTitleBoxPreview> getBoxes() {
+      return boxes;
+   }
+
+   public void setBoxes(List<RichTitleBoxPreview> boxes) {
+      this.boxes = boxes == null ? new ArrayList<>() : boxes;
+   }
+
+   /**
     * @return the chart's colour series in legend order, a hidden colour legend's too; only the
     *         items the legend hides one by one are left out; empty for none.
     */
@@ -284,6 +295,7 @@ public class RichTitlePreviewModel implements Serializable {
    private String plainValue;
    private String flatText;
    private List<RichTitleRunPreview> runs = new ArrayList<>();
+   private List<RichTitleBoxPreview> boxes = new ArrayList<>();
    @JsonInclude(JsonInclude.Include.NON_NULL)
    private List<RichTitleSeriesModel> series = new ArrayList<>();
    @JsonInclude(JsonInclude.Include.NON_NULL)
