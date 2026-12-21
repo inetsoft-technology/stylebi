@@ -53,13 +53,22 @@
                 <img src="images/dashboard.svg" alt="">
               </div>
               <div>
-                <p class="tile-kicker" data-th-text="#{index.userdesigner}">User & Designer</p>
+                <p class="tile-kicker" data-th-if="${modernLook}" data-th-text="#{index.user}">User</p>
+                <p class="tile-kicker" data-th-unless="${modernLook}" data-th-text="#{index.userdesigner}">User &amp; Designer</p>
                 <h3 class="tile-title" data-th-text="#{index.portal}">Dashboard Portal</h3>
-                <p class="tile-copy" data-th-text="#{index.design.view.dashboards}">Design and View Dashboards</p>
+                <p class="tile-copy" data-th-if="${modernLook}" data-th-text="#{index.explore.analyze.dashboards}">Explore, Analyze and Interact</p>
+                <p class="tile-copy" data-th-unless="${modernLook}" data-th-text="#{index.design.view.dashboards}">Design and View Dashboards</p>
               </div>
             </div>
 
-            <ul class="feature-list">
+            <ul class="feature-list" data-th-if="${modernLook}">
+              <li data-th-text="#{index.dashboard.repository}">Dashboard Repository</li>
+              <li data-th-text="#{index.interact.filter.drill}">Filter, Sort and Drill into Data</li>
+              <li data-th-text="#{index.save.bookmarks}">Save Bookmarks of Your Views</li>
+              <li data-th-text="#{index.schedule.email.dashboards}">Schedule and Email Dashboards</li>
+              <li data-th-text="#{index.export.share.dashboards}">Export and Share Dashboards</li>
+            </ul>
+            <ul class="feature-list" data-th-unless="${modernLook}">
               <li data-th-text="#{index.dashboard.repository}">Dashboard Repository</li>
               <li data-th-text="#{index.connect.sources}">Connect to Data Sources</li>
               <li data-th-text="#{index.upload.files}">Upload Data Files</li>
@@ -68,10 +77,46 @@
             </ul>
 
             <div class="tile-footer">
-              <span class="tile-meta" data-th-text="#{index.build.browse.share.analytics.content}">
+              <span class="tile-meta" data-th-if="${modernLook}" data-th-text="#{index.explore.share.analytics.content}">
+                Explore and share analytics content.
+              </span>
+              <span class="tile-meta" data-th-unless="${modernLook}" data-th-text="#{index.build.browse.share.analytics.content}">
                 Build, browse, and share analytics content.
               </span>
               <span class="tile-action" data-th-text="#{index.open.portal}">Open Portal</span>
+            </div>
+          </article>
+        </a>
+
+        <a href="app/composer" class="module-link" data-th-if="${modernLook}"
+           data-th-attr="aria-label=#{index.open.composer.label}"
+           aria-label="Open Composer">
+          <article class="module-tile">
+            <div class="tile-header">
+              <div class="tile-icon" aria-hidden="true">
+                <img src="images/composer.svg" alt="">
+              </div>
+              <div>
+                <p class="tile-kicker" data-th-text="#{index.designer}">Designer</p>
+                <h3 class="tile-title" data-th-text="#{index.composer}">Composer</h3>
+                <p class="tile-copy" data-th-text="#{index.model.design.dashboards}">Model Data and Design Dashboards</p>
+              </div>
+            </div>
+
+            <ul class="feature-list">
+              <li data-th-text="#{index.connect.sources}">Connect to Data Sources</li>
+              <li data-th-text="#{index.upload.files}">Upload Data Files</li>
+              <li data-th-text="#{index.create.queries.and.worksheets}">Create Queries and Data Worksheets</li>
+              <li data-th-text="#{index.build.semantic.models}">Build Semantic Models</li>
+              <li data-th-text="#{index.design.interactive.dashboards}">Design Interactive Dashboards</li>
+              <li data-th-text="#{index.extend.scripts.styles}">Extend with Scripts and Table Styles</li>
+            </ul>
+
+            <div class="tile-footer">
+              <span class="tile-meta" data-th-text="#{index.create.edit.analytics.content}">
+                Create and edit analytics content.
+              </span>
+              <span class="tile-action" data-th-text="#{index.open.composer}">Open Composer</span>
             </div>
           </article>
         </a>

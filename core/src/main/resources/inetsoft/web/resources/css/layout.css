@@ -180,7 +180,7 @@ a:hover {
 
 .module-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 20px;
 }
 
@@ -301,6 +301,8 @@ a:hover {
   align-items: center;
   justify-content: center;
   min-width: 120px;
+  flex-shrink: 0;
+  white-space: nowrap;
   height: 32px;
   padding: 0 14px;
   border-radius: var(--inet-radius-lg);

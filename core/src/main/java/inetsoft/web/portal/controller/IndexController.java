@@ -18,6 +18,8 @@
 
 package inetsoft.web.portal.controller;
 
+import inetsoft.sree.PropertiesEngine;
+import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.portal.CustomThemesManager;
 import inetsoft.sree.security.Organization;
@@ -38,6 +40,29 @@ public class IndexController {
       String orgID = SUtil.isMultiTenant() ? SUtil.getLoginOrganization(request) :
          Organization.getDefaultOrganizationID();
       model.addAttribute("shellDark", ShellDarkMode.isLoginDark(request, orgID, customTheme));
+      // the Composer box and the Portal box's viewing-only text belong to the modern look; Classic
+      // keeps the original two-box page
+      model.addAttribute("modernLook", isModernLook(orgID));
       return "index";
+   }
+
+   /**
+    * Whether the modern look is on for the organization the page is served for. This is the same
+    * switch as the portal's, read for the login organization because nobody is signed in yet, with
+    * the site value as the fallback.
+    */
+   private static boolean isModernLook(String orgID) {
+      String name = "viewsheet.modernVisualization";
+      String value = null;
+
+      if(orgID != null) {
+         value = SreeEnv.getProperty(PropertiesEngine.getOrgPropertyPrefix(orgID) + name, false, false);
+      }
+
+      if(value == null) {
+         value = SreeEnv.getProperty(name, false, false);
+      }
+
+      return value != null && "true".equals(value.trim());
    }
 }
