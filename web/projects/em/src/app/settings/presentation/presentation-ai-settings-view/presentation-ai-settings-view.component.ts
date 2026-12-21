@@ -42,6 +42,7 @@ import { ErrorStateMatcher } from "@angular/material/core";
 @Component({
     selector: "em-presentation-ai-settings-view",
     templateUrl: "./presentation-ai-settings-view.component.html",
+    styleUrls: ["./presentation-ai-settings-view.component.scss"],
     imports: [MatCard, MatCardTitle, MatCardContent, MatCheckbox, FormsModule, ReactiveFormsModule, MatFormField, MatLabel, MatInput, MatHint, MatError]
 })
 export class PresentationAISettingsViewComponent {
