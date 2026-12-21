@@ -48,12 +48,27 @@ describe("viewer toolbar Back to dashboard control", () => {
    it("keeps the pill look, the shrink icon, the accessible name and the toolbar focus handling", () => {
       const at = html.substring(html.lastIndexOf("<button", button), html.indexOf("</button>", button));
 
-      expect(at).toContain("*ngIf=\"!mobileDevice && isMaxModeExitVisible()\"");
+      expect(at).toContain("*ngIf=\"isMaxModeBackShown()\"");
       expect(at).toContain("(click)=\"exitMaxMode()\"");
       expect(at).toContain("aria-label=\"_#(Back to dashboard) (Esc)\"");
       expect(at).toContain("title=\"_#(Back to dashboard) (Esc)\"");
       expect(at).toContain("contract-icon");
       expect(at).toContain("(vsToolbarButton)=\"onToolbarButtonFocus($event)\"");
       expect(at).toContain("_#(Back to dashboard)</span>");
+   });
+
+   // the strip's own Back button stays wherever this control is not drawn (#84760)
+   it("tells the enlarged card's actions whether the toolbar draws the control", () => {
+      const ts = readFileSync(join(__dirname, "viewer-app.component.ts"), "utf-8").replace(/\r\n/g, "\n");
+      const body = ts.substring(ts.indexOf("isMaxModeBackShown(): boolean {"));
+      const end = body.substring(0, body.indexOf("\n   }"));
+
+      for(const term of ["!this.hideToolbar", "this.toolbarVisible", "!this.mobileDevice",
+                         "!this.mobileToolbarVisible", "this.isMaxModeExitVisible()"])
+      {
+         expect(end).toContain(term);
+      }
+
+      expect(ts).toContain("this.contextProvider.maxModeBackInToolbar = () => this.isMaxModeBackShown();");
    });
 });

@@ -1165,12 +1165,23 @@ describe("TableActions", () => {
          expect(close.label()).toBe("_#(js:Back to dashboard)");
       });
 
-      it("leaves the way back to the viewer toolbar: not on the enlarged strip, still in the menu", () => {
+      it("leaves the way back to the viewer toolbar when it draws it: not on the enlarged strip, still in the menu", () => {
+         const { actions } = modernActions();
+         const visibleIds = (groups: any[]) => groups.reduce(
+            (acc, g) => acc.concat(g.actions.filter(a => a.visible()).map(a => a.id())), []);
+         (<any> actions).contextProvider.maxModeBackInToolbar = () => true;
+
+         expect(visibleIds(actions.toolbarActions)).not.toContain("table close-max-mode");
+         expect(visibleIds(actions.menuActions)).toContain("table close-max-mode");
+      });
+
+      it("keeps the strip's way back where the viewer toolbar is not shown (#84760)", () => {
          const { actions } = modernActions();
          const visibleIds = (groups: any[]) => groups.reduce(
             (acc, g) => acc.concat(g.actions.filter(a => a.visible()).map(a => a.id())), []);
 
-         expect(visibleIds(actions.toolbarActions)).not.toContain("table close-max-mode");
+         // the default: no host toolbar draws a Back control
+         expect(visibleIds(actions.toolbarActions)).toContain("table close-max-mode");
          expect(visibleIds(actions.menuActions)).toContain("table close-max-mode");
       });
 

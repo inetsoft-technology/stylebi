@@ -1912,7 +1912,7 @@ describe("ChartActions", () => {
          expect(labelOf(false).every(l => l === "Show Actual Size")).toBe(true);
       });
 
-      it("leaves the way back out of an enlarged modern chart's strip: the viewer toolbar carries it", () => {
+      it("leaves the way back out of an enlarged modern chart's strip when the viewer toolbar draws it, and keeps it when not (#84760)", () => {
          const visibleIds = (groups: any[]) => groups.reduce(
             (acc, g) => acc.concat(g.actions.filter(a => a.visible()).map(a => a.id())), []);
          const make = (modern: boolean, context: any) => {
@@ -1922,13 +1922,19 @@ describe("ChartActions", () => {
             return new ChartActions(model, popService, context);
          };
 
-         const viewer = make(true, viewerContext);
+         // no host toolbar draws a Back control (hidden toolbar, embed, no permission): the strip has it
+         const hidden = ViewerContextProviderFactory(false);
+         expect(visibleIds(make(true, hidden).toolbarActions)).toContain("chart close-max-mode");
+
+         const context = ViewerContextProviderFactory(false);
+         context.maxModeBackInToolbar = () => true;
+         const viewer = make(true, context);
          expect(visibleIds(viewer.toolbarActions)).not.toContain("chart close-max-mode");
          // the text item (right-click and kebab) stays, and Esc is the viewer's
          expect(visibleIds(viewer.menuActions)).toContain("chart close-max-mode");
 
          // classic keeps its strip button
-         expect(visibleIds(make(false, viewerContext).toolbarActions))
+         expect(visibleIds(make(false, context).toolbarActions))
             .toContain("chart close-max-mode");
       });
 

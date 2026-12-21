@@ -72,6 +72,13 @@ export class ContextProvider {
    private _embed: boolean;
    private _embedAssembly: boolean;
 
+   /**
+    * Whether the viewer toolbar is drawing its Back to dashboard control for an enlarged component
+    * right now (#84760). The viewer app sets it; a host with no viewer toolbar leaves it false, so
+    * the strip keeps its own way back there.
+    */
+   maxModeBackInToolbar: () => boolean = () => false;
+
    constructor(viewer: boolean, composer: boolean, preview: boolean, binding: boolean,
                composerBinding: boolean, reportViewer: boolean, vsWizard: boolean,
                vsWizardPreview: boolean, adhocPreviewParameter: boolean,

@@ -376,7 +376,7 @@
       <!-- While a component is enlarged, the one way back to the dashboard: labelled, so it is not
            mistaken for the close button at the far right, and placed beside the bookmark and close
            buttons of this group. The enlarged card draws none of its own. -->
-      <button *ngIf="!mobileDevice && isMaxModeExitVisible()" type="button"
+      <button *ngIf="isMaxModeBackShown()" type="button"
               class="viewer-toolbar-btn icon-hover-bg bg-white1 viewer-back-to-dashboard-button"
               (click)="exitMaxMode()"
               title="_#(Back to dashboard) (Esc)"
