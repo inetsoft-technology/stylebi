@@ -38,6 +38,7 @@ import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.*;
 import inetsoft.uql.erm.*;
 import inetsoft.uql.jdbc.*;
+import inetsoft.uql.path.XSelection;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.schema.XTypeNode;
 import inetsoft.uql.tabular.TabularQuery;
@@ -454,8 +455,14 @@ public abstract class AssetQuery extends PreAssetQuery {
          if(sub instanceof BoundTableAssembly) {
             // the mv holds the data for the default values of the variables
             if(sub.getRuntimeMV() == null && !isVariableDependent(sub, new HashSet<>())) {
+               String wsTable = getWSTableName(sub);
                RuntimeMV rmv = MVManager.getManager().findRuntimeMV(
-                  wsEntry, null, null, getWSTableName(sub), user, null, true, true);
+                  wsEntry, null, null, wsTable, user, null, true, true);
+
+               // the mv holds the data computed by the expression columns when it was built
+               if(rmv != null && isWSMVExpressionChanged(wsEntry, wsTable, user, sub)) {
+                  rmv = null;
+               }
 
                if(rmv != null) {
                   mvs.put(sub.getName(), rmv);
@@ -466,6 +473,17 @@ public abstract class AssetQuery extends PreAssetQuery {
             findWSRuntimeMV((ComposedTableAssembly) sub, wsEntry, user, mvs, visited);
          }
       }
+   }
+
+   /**
+    * Check if the bound table has been edited since its worksheet mv was built: an expression
+    * column, or the source, conditions, joins, aggregates, ... (Bug #81366).
+    */
+   private static boolean isWSMVExpressionChanged(AssetEntry wsEntry, String wsTable,
+                                                  XPrincipal user, TableAssembly table)
+   {
+      MVDef def = MVManager.getManager().findMV(wsEntry, wsTable, user, null);
+      return def != null && def.isStale(table);
    }
 
    /**
@@ -995,6 +1013,10 @@ public abstract class AssetQuery extends PreAssetQuery {
                extraVars.put(PUSH_DOWN_QUERY, pushdownQuery.getSQLAsString());
             }
 
+            if(getAbsorbedKey() != null) {
+               extraVars.put("absorbed.conditions", getAbsorbedKey());
+            }
+
             key = AssetDataCache.getCacheKey(getTable(), box, null, mode, true,
                extraVars, vars);
          }
@@ -1007,8 +1029,14 @@ public abstract class AssetQuery extends PreAssetQuery {
          // cancel of this query since is its own (bug #78200)
          TableFilter2.Reader reader = key == null ? null : new TableFilter2.Reader(
             AssetDataCache.isScheduler(box, vars), box.getQueryManager(), getQueryManager());
-         base = mexecuted || key == null ? null :
-            AssetDataCache.getCache().getOrMarkExecutingOrWait(key, touchtime);
+
+         try {
+            base = mexecuted || key == null ? null :
+               AssetDataCache.getCache().getOrMarkExecutingOrWait(key, touchtime);
+         }
+         catch(CircularTableReferenceException ex) {
+            throw new CircularTableReferenceException(getTable().getName());
+         }
 
          if(base instanceof TableFilter2) {
             ((TableFilter2) base).setReader(reader);
@@ -1093,7 +1121,8 @@ public abstract class AssetQuery extends PreAssetQuery {
                      expressionException = exc;
                   }
 
-                  base = getDesignTableLens(vars);
+                  base = getDesignTableLens(vars, true);
+                  setFailedQueryMessage(base, expressionException);
                }
                else {
                   throw ex;
@@ -1129,7 +1158,8 @@ public abstract class AssetQuery extends PreAssetQuery {
                   }
 
                   LOG.warn("Failed to get table data: " + ex.getMessage(), ex);
-                  base = getDesignTableLens(vars);
+                  base = getDesignTableLens(vars, true);
+                  setFailedQueryMessage(base, ex);
                }
                else {
                   throw ex;
@@ -1279,6 +1309,9 @@ public abstract class AssetQuery extends PreAssetQuery {
          base = getRankingTableLens(base, vars);
       }
 
+      // compute window functions in-memory for non-pushdown sources (no-op when merged)
+      base = getWindowTableLens(base, vars);
+
       // get visible table lens
       base = getVisibleTableLens(base, vars);
 
@@ -1420,6 +1453,29 @@ public abstract class AssetQuery extends PreAssetQuery {
    }
 
    /**
+    * Record the underlying failure cause on a failed-query design table so callers can surface
+    * the real error (e.g. the JDBC/SQL message) instead of a generic "query failed" message.
+    * Uses the root cause's message when available. No-op when the base is not a meta table.
+    */
+   private static void setFailedQueryMessage(TableLens base, Throwable cause) {
+      if(!(base instanceof XNodeMetaTable) || cause == null) {
+         return;
+      }
+
+      Throwable root = cause;
+
+      while(root.getCause() != null && root.getCause() != root) {
+         root = root.getCause();
+      }
+
+      String msg = root.getMessage();
+
+      if(msg != null && !msg.isBlank()) {
+         ((XNodeMetaTable) base).setFailedQueryMessage(msg.trim());
+      }
+   }
+
+   /**
     * Get the design mode table lens.
     * @param vars the specified variable table.
     */
@@ -1467,6 +1523,19 @@ public abstract class AssetQuery extends PreAssetQuery {
       XTypeNode output = getXTypeNode(columns);
 
       TableLens base = new XNodeMetaTable(output, failedQueryDefault);
+
+      // When this is a failed-query substitute, carry the underlying cause (captured where the
+      // live query failed, e.g. XSessionManager) so callers can surface the real error instead of
+      // a generic "query failed" message. Consume the thread-local so it is not reused.
+      if(failedQueryDefault) {
+         String cause = XNodeMetaTable.LAST_FAILED_QUERY_MESSAGE.get();
+
+         if(cause != null && !cause.isBlank()) {
+            ((XNodeMetaTable) base).setFailedQueryMessage(cause);
+            XNodeMetaTable.LAST_FAILED_QUERY_MESSAGE.remove();
+         }
+      }
+
       TableDataDescriptor desc = base.getDescriptor();
       XNodeMetaTable.TableDataDescriptor2 desc2 =
          desc instanceof XNodeMetaTable.TableDataDescriptor2
@@ -1756,6 +1825,14 @@ public abstract class AssetQuery extends PreAssetQuery {
 
       for(int i = 0; i < columns.getAttributeCount(); i++) {
          ColumnRef column = (ColumnRef) columns.getAttribute(i);
+
+         // window-function columns are computed by getWindowTableLens (in-memory) or pushed
+         // down as SQL; never evaluate them as JS formula columns (addExpression fails loud
+         // on a WindowExpressionRef, since its emitted text is SQL, not JS).
+         if(column.getDataRef() instanceof WindowExpressionRef) {
+            continue;
+         }
+
          boolean groupedExpression = isGroupedExpression(column);
          columns0.addAttribute(column);
 
@@ -1876,7 +1953,7 @@ public abstract class AssetQuery extends PreAssetQuery {
 
          base = PostProcessor.formula(
             base, harr, sarr, env, box.isScriptPoolMode() ? scope : box.getScope(), marr,
-            getTable().getName(), hinfos, types, restricted);
+            getTable().getName(), hinfos, types, restricted, true);
          formulaCols = new HashSet<>(Arrays.asList(harr));
 
          for(int i = 0; i < sarr.length; i++) {
@@ -2042,6 +2119,19 @@ public abstract class AssetQuery extends PreAssetQuery {
       name = name == null ? column.getAttribute() : name;
       DataRef bref = getBaseAttribute(column);
 
+      // Window (analytic) function columns are SQL-pushdown-only (Phase 1 design):
+      // PreAssetQuery.mergeGroupBy always inlines a WindowExpressionRef into the generated SQL
+      // on a mergeable source, so this JS-formula path is only reached when SQL merge did NOT
+      // happen for it (e.g. an unrelated column/condition on the same table made the overall
+      // query non-mergeable). Its emitted text is `fn(...) OVER (...)` SQL, not JS — handing it
+      // to the script engine would produce a cryptic syntax error. Fail loud with a clear
+      // message instead.
+      if(bref instanceof WindowExpressionRef) {
+         throw new RuntimeException("Window function column '" + column.getName() +
+            "' could not be pushed down to SQL; window functions require a fully " +
+            "SQL-mergeable source");
+      }
+
       if(!(bref instanceof ExpressionRef)) {
          return;
       }
@@ -2068,7 +2158,17 @@ public abstract class AssetQuery extends PreAssetQuery {
          final ColumnRef col = new ColumnRef(ref);
          XMetaInfo meta = getXMetaInfo(col, col);
 
-         if(meta != null && needKeepMetaInfo(column)) {
+         // Redmine #78971: a referenced attribute's date-format default (e.g. a calc field
+         // reading field['Order:Date']) must not leak onto this calc field's own header info
+         // when the calc field's own declared data type says it isn't a date/time value -
+         // confirmed live (JDWP) that meta here carries Order:Date's DateFormat even though
+         // column ("Fiscal Month") is independently declared dataType:"integer", and that
+         // FormulaHeaderInfo.merge() later applies it unconditionally to the rendered cell.
+         XFormatInfo finfo = meta == null ? null : meta.getXFormatInfo();
+
+         if(meta != null && needKeepMetaInfo(column) &&
+            inheritsReferencedFormat(exp, ref, finfo, column.getDataType()))
+         {
             hinfos.add(new FormulaHeaderInfo(column.getName(), ref.getName(),
                                                        true, meta));
          }
@@ -2288,6 +2388,52 @@ public abstract class AssetQuery extends PreAssetQuery {
       XMetaInfo info = new XMetaInfo();
       info = fixMetaInfo(info, ref, column);
       return info;
+   }
+
+   /**
+    * Whether a calc field takes over the display format of an attribute its expression reads.
+    *
+    * <p>Redmine #79289 (after #78971, which did this for date formats only): any referenced format
+    * leaks the same way -- a percent column read by {@code Math.round(field['Discount'] * 100)}
+    * rendered 500%, a currency column read by {@code Math.round(field['Total'])} rendered $29. A
+    * format describes the scale and unit of the value it was set on, so it only survives when the
+    * calc field hands that value on unchanged, i.e. its expression is exactly
+    * {@code field['<ref>']} -- the one shape {@code PreAssetQuery.getRefForXMetaInfo} borrows a
+    * format for when the calc field is pushed to SQL, which this path is meant to match. A date
+    * calc field keeps the date format of a date column it derives from, as before.
+    *
+    * @param refFormat the referenced attribute's format, or null if it has none.
+    * @param calcType  the calc field's own declared data type.
+    */
+   static boolean inheritsReferencedFormat(ExpressionRef exp, DataRef ref, XFormatInfo refFormat,
+                                           String calcType)
+   {
+      boolean refIsDateFormat =
+         refFormat != null && TableFormat.DATE_FORMAT.equals(refFormat.getFormat());
+      boolean dateCalc = XSchema.isDateType(calcType);
+
+      return isPassThroughOf(exp, ref) ? !refIsDateFormat || dateCalc : refIsDateFormat && dateCalc;
+   }
+
+   /**
+    * Whether the expression is nothing but a read of {@code ref}, i.e. {@code field['<ref>']}
+    * (single or double quotes, optional surrounding space and trailing semicolon).
+    */
+   static boolean isPassThroughOf(ExpressionRef exp, DataRef ref) {
+      String text = exp.getExpression();
+
+      if(text == null || ref == null || ref.getName() == null) {
+         return false;
+      }
+
+      text = text.trim();
+
+      if(text.endsWith(";")) {
+         text = text.substring(0, text.length() - 1).trim();
+      }
+
+      String name = ref.getName();
+      return text.equals("field['" + name + "']") || text.equals("field[\"" + name + "\"]");
    }
 
    private boolean needKeepMetaInfo(ColumnRef column) {
@@ -3714,6 +3860,373 @@ public abstract class AssetQuery extends PreAssetQuery {
    }
 
    /**
+    * Build WindowTableLens specs from the window-expression columns in a column selection,
+    * resolving each partitionBy/orderBy/arg ref to its index IN {@code base} — the runtime
+    * table the window lens will actually read. Returns an empty array if there are no window
+    * columns.
+    * <p>
+    * The column selection and {@code base} are DIFFERENT coordinate spaces: getFormulaTableLens
+    * skips WindowExpressionRef columns, so {@code base} does not contain the window columns at
+    * all, and a name-only index into the selection would silently point at the wrong base column
+    * (or out of bounds). We therefore resolve every ref against {@code base} with
+    * {@link AssetUtil#findColumn(XTable, DataRef)}, which matches by full identifier /
+    * entity+attribute / header (the codebase convention), not a bare name scan of the selection.
+    * <p>
+    * Package-private and static so it can be unit-tested directly (see WindowRoutingTest)
+    * without a live query. Builds a spec for EVERY window column in {@code cols}, regardless of
+    * whether its frame is pushable on any particular dialect — use the 3-arg overload to filter
+    * out pushed-down columns for the production in-memory routing path (see
+    * {@link #buildWindowSpecs(XTable, ColumnSelection, SQLHelper)}).
+    * @param base the runtime base table the WindowTableLens will wrap and read from.
+    * @param cols the column selection to scan for WindowExpressionRef columns.
+    * @return the resolved specs, one per window column, in selection order.
+    */
+   static WindowTableLens.Spec[] buildWindowSpecs(XTable base, ColumnSelection cols) {
+      return buildWindowSpecs(base, cols, null, false);
+   }
+
+   /**
+    * Like {@link #buildWindowSpecs(XTable, ColumnSelection)}, but SKIPS a window column whose
+    * frame is pushable on {@code helper}'s dialect (see
+    * {@link #framePushable(WindowExpressionRef, SQLHelper)}) — i.e. one already merged into the
+    * pushed-down SQL by {@link #mergeColumn}. Used by the mixed-pushability routing case in
+    * {@link #getWindowTableLens}: when a query is mergeable but not every window column's frame
+    * is pushable (e.g. one ROWS column + one RANGE column on a non-Postgres source), the ROWS
+    * column is already in the generated SQL and must NOT also be recomputed here — building a
+    * spec for it would (1) double-compute it and (2) subject it to
+    * {@link #checkCompatiblePartitionAndOrder} alongside the non-pushed column, which can throw
+    * for two window columns with divergent PARTITION BY that previously worked fine via
+    * independent SQL {@code OVER()} clauses. A pushable column is thus computed exactly once (in
+    * SQL); a non-pushable one exactly once (in memory).
+    * @param base the runtime base table the WindowTableLens will wrap and read from.
+    * @param cols the column selection to scan for WindowExpressionRef columns.
+    * @param helper the source dialect's SQL helper (may be {@code null}).
+    * @return the resolved specs for the NON-pushable window columns only, in selection order.
+    */
+   static WindowTableLens.Spec[] buildWindowSpecs(XTable base, ColumnSelection cols,
+                                                   SQLHelper helper)
+   {
+      return buildWindowSpecs(base, cols, helper, true);
+   }
+
+   private static WindowTableLens.Spec[] buildWindowSpecs(XTable base, ColumnSelection cols,
+                                                           SQLHelper helper, boolean skipPushable)
+   {
+      List<WindowTableLens.Spec> specs = new ArrayList<>();
+
+      for(int i = 0; i < cols.getAttributeCount(); i++) {
+         DataRef ref = cols.getAttribute(i);
+
+         if(!(ref instanceof ColumnRef)) {
+            continue;
+         }
+
+         DataRef bref = ((ColumnRef) ref).getDataRef();
+
+         if(!(bref instanceof WindowExpressionRef)) {
+            continue;
+         }
+
+         WindowExpressionRef w = (WindowExpressionRef) bref;
+
+         if(skipPushable && framePushable(w, helper)) {
+            // Already merged into the pushed-down SQL by mergeColumn — do not also compute it
+            // in memory (see javadoc above).
+            continue;
+         }
+
+         DataRef argRef = w.getArgRef();
+         int arg = argRef == null ? -1 : AssetUtil.findColumn(base, argRef);
+         List<DataRef> partRefs = w.getPartitionBy();
+         int[] parts = partRefs.stream().mapToInt(p -> AssetUtil.findColumn(base, p)).toArray();
+         List<SortRef> obs = w.getOrderBy();
+         int[] ocols = new int[obs.size()];
+         boolean[] oasc = new boolean[obs.size()];
+
+         for(int k = 0; k < obs.size(); k++) {
+            ocols[k] = AssetUtil.findColumn(base, obs.get(k).getDataRef());
+            oasc[k] = obs.get(k).getOrder() == XConstants.SORT_ASC;
+         }
+
+         // fail loud: a ref that does not resolve in `base` (findColumn returns -1) must not
+         // silently flow into WindowTableLens, where it surfaces as a cryptic
+         // ArrayIndexOutOfBoundsException from table.getObject(row, -1) — or, worse, an in-range
+         // but WRONG index that reads a different column silently. argCol == -1 is only an error
+         // when an argument was actually expected (argRef != null) — ROW_NUMBER/RANK legitimately
+         // have no argument and use -1 as the "no argument" sentinel.
+         if(argRef != null && arg < 0) {
+            throw new RuntimeException("Window column '" + ref.getName() +
+               "': could not resolve argument column '" + argRef.getName() +
+               "' in the query output");
+         }
+
+         for(int k = 0; k < parts.length; k++) {
+            if(parts[k] < 0) {
+               throw new RuntimeException("Window column '" + ref.getName() +
+                  "': could not resolve partitionBy column '" + partRefs.get(k).getName() +
+                  "' in the query output");
+            }
+         }
+
+         for(int k = 0; k < ocols.length; k++) {
+            if(ocols[k] < 0) {
+               throw new RuntimeException("Window column '" + ref.getName() +
+                  "': could not resolve orderBy column '" + obs.get(k).getDataRef().getName() +
+                  "' in the query output");
+            }
+         }
+
+         if(w.hasExplicitFrame()) {
+            specs.add(new WindowTableLens.Spec(
+               ref.getName(), w.getFn(), arg, w.getN(), parts, ocols, oasc,
+               w.getFrameStartBound(), w.getFrameStartOffset(),
+               w.getFrameEndBound(), w.getFrameEndOffset(),
+               w.getFrameMode(), w.getFrameOffsetUnit()));
+         }
+         else {
+            specs.add(new WindowTableLens.Spec(
+               ref.getName(), w.getFn(), arg, w.getN(), parts, ocols, oasc));
+         }
+      }
+
+      checkCompatiblePartitionAndOrder(specs);
+      return specs.toArray(new WindowTableLens.Spec[0]);
+   }
+
+   /**
+    * Fail loud if the collected specs declare mutually-incompatible PARTITION BY or ORDER BY
+    * grammars. WindowTableLens sorts its rows once, by the first spec that declares a
+    * partition/order (see WindowTableLens.partCols()/orderCols()) — two window columns on the
+    * same table with divergent (both non-empty but unequal) partitioning would silently
+    * mis-sort whichever one loses, and non-uniform partition PRESENCE (some specs empty,
+    * others not) would silently apply the partitioned spec's grammar to the un-partitioned
+    * one (WindowTableLens.partCols() always returns the first non-empty partCols found).
+    * Non-uniform ORDER presence, by contrast, is the common and correct case (e.g. one
+    * running aggregate plus one partition-total aggregate) and remains allowed — only
+    * both-non-empty-and-unequal ORDER BY grammars throw.
+    */
+   private static void checkCompatiblePartitionAndOrder(List<WindowTableLens.Spec> specs) {
+      int[] partition = null;
+      int[] orderCols = null;
+      boolean[] orderAsc = null;
+      boolean sawEmptyPartition = false;
+      boolean sawNonEmptyPartition = false;
+
+      for(WindowTableLens.Spec s : specs) {
+         if(s.partCols.length > 0) {
+            sawNonEmptyPartition = true;
+
+            if(partition == null) {
+               partition = s.partCols;
+            }
+            else if(!Arrays.equals(partition, s.partCols)) {
+               throw new RuntimeException("In-memory window computation supports one " +
+                  "PARTITION BY/ORDER BY grammar per table (Phase 2); found divergent " +
+                  "PARTITION BY clauses among window columns on the same table.");
+            }
+         }
+         else {
+            sawEmptyPartition = true;
+         }
+
+         if(sawEmptyPartition && sawNonEmptyPartition) {
+            throw new RuntimeException("in-memory window computation requires all window " +
+               "columns on a table to share the same PARTITION BY (mixing a global/" +
+               "un-partitioned window with a partitioned one is not supported in Phase 2)");
+         }
+
+         if(s.orderCols.length > 0) {
+            if(orderCols == null) {
+               orderCols = s.orderCols;
+               orderAsc = s.orderAsc;
+            }
+            else if(!Arrays.equals(orderCols, s.orderCols) || !Arrays.equals(orderAsc, s.orderAsc)) {
+               throw new RuntimeException("In-memory window computation supports one " +
+                  "PARTITION BY/ORDER BY grammar per table (Phase 2); found divergent " +
+                  "ORDER BY clauses among window columns on the same table.");
+            }
+         }
+      }
+   }
+
+   /**
+    * Resolve the window columns in {@code cols} against {@code base} and, if any exist, wrap
+    * {@code base} in a WindowTableLens that computes them in memory. All partitionBy/orderBy/arg
+    * indices are resolved against {@code base} (see {@link #buildWindowSpecs(XTable, ColumnSelection)})
+    * and validated there (unresolved refs throw a named RuntimeException), so a spec reaching the
+    * lens is guaranteed to reference only valid base columns — no cryptic downstream AIOOBE.
+    * <p>
+    * Package-private and static so it can be exercised as an integration seam (base coordinate
+    * space + value computation) without a live query — see WindowRoutingTest.
+    * @param base the fully post-processed runtime base table.
+    * @param cols the output column selection (source of the WindowExpressionRef columns).
+    * @return {@code base} wrapped in a WindowTableLens, or {@code base} unchanged when there are
+    *         no window columns to compute.
+    */
+   static TableLens buildWindowLens(TableLens base, ColumnSelection cols) {
+      WindowTableLens.Spec[] specs = buildWindowSpecs(base, cols);
+
+      if(specs.length == 0) {
+         return base;
+      }
+
+      return new WindowTableLens(base, specs);
+   }
+
+   /**
+    * Like {@link #buildWindowLens(TableLens, ColumnSelection)}, but builds specs ONLY for window
+    * columns that are NOT pushable on {@code helper}'s dialect — see
+    * {@link #buildWindowSpecs(XTable, ColumnSelection, SQLHelper)}. Used for the mixed-pushability
+    * routing case (a mergeable query where some, but not all, window columns' frames are
+    * pushable).
+    * @param base the fully post-processed runtime base table (already includes any pushed-down
+    *             window columns computed in SQL).
+    * @param cols the output column selection (source of the WindowExpressionRef columns).
+    * @param helper the source dialect's SQL helper (may be {@code null}).
+    * @return {@code base} wrapped in a WindowTableLens computing only the non-pushed columns, or
+    *         {@code base} unchanged when there is nothing left to compute in-memory.
+    */
+   static TableLens buildWindowLens(TableLens base, ColumnSelection cols, SQLHelper helper) {
+      WindowTableLens.Spec[] specs = buildWindowSpecs(base, cols, helper);
+
+      if(specs.length == 0) {
+         return base;
+      }
+
+      return new WindowTableLens(base, specs);
+   }
+
+   /**
+    * In-memory window computation for non-pushdown sources. No-op when the query pushed the
+    * window down (mergeable JDBC) AND every window column's frame is pushable on the source
+    * dialect — the OVER is already in the SELECT (byte-parity: {@link #buildWindowLens} is not
+    * even reached in this case). For a mergeable source where SOME but not all window columns'
+    * frame modes (RANGE/GROUPS) are pushable on the source dialect (see
+    * {@link #framePushable(WindowExpressionRef, SQLHelper)}), the pushable ones are already
+    * merged into the SQL by {@link #mergeColumn} — only the non-pushable ones still need
+    * computing, so this
+    * routes through the helper-aware {@link #buildWindowLens(TableLens, ColumnSelection, SQLHelper)}
+    * overload, which builds specs ONLY for those (see {@link #buildWindowSpecs(XTable,
+    * ColumnSelection, SQLHelper)}): a pushable column must not also be recomputed in memory
+    * (double-compute) or dragged into {@link #checkCompatiblePartitionAndOrder} alongside an
+    * unrelated non-pushed column. For a tabular / non-mergeable source, NOTHING was pushed down
+    * at all — every window column (any frame mode) must be computed here, so this falls through
+    * to the unfiltered {@link #buildWindowLens(TableLens, ColumnSelection)} overload.
+    * @param base the specified base table.
+    * @param vars the specified variable table.
+    * @return the window table lens, or base unchanged if there is nothing to compute in-memory.
+    */
+   private TableLens getWindowTableLens(TableLens base, VariableTable vars) throws Exception {
+      ColumnSelection cols = getTable().getColumnSelection(false);
+
+      if(isQueryMergeable(false)) {
+         // if every window frame is pushable on this dialect, the window is in the SQL SELECT
+         // already, nothing to do
+         if(windowFramesAllPushable(cols)) {
+            return base;
+         }
+
+         // mixed pushability: some window columns were merged into the pushed-down SQL, others
+         // were not (mergeColumn refused to inline them) — build in-memory specs ONLY for the
+         // latter so a pushable column is computed exactly once (in SQL).
+         SQLHelper helper = AssetUtil.getSQLHelper(getTable());
+         return buildWindowLens(base, cols, helper);
+      }
+
+      // non-mergeable (tabular) source: nothing was pushed down, compute every window column here
+      return buildWindowLens(base, cols);
+   }
+
+   /**
+    * Can {@code w}'s frame be pushed down as SQL on the dialect behind {@code helper}? Derives
+    * the frame's shape (mode, whether a real value offset is present, whether it is a date
+    * INTERVAL) from the ref and delegates the dialect decision to
+    * {@link SQLHelper#supportsWindowFrame}. A frame-less ref (no explicit frame — e.g. a bare
+    * ROW_NUMBER/RANK, or the Phase-3 default) is always "pushable": it emits no dialect-specific
+    * frame syntax at all, so there is nothing for the dialect to refuse.
+    * <p>
+    * Package-private so {@code WindowRoutingTest} can exercise it directly with lightweight
+    * {@link SQLHelper} instances (no live connection required).
+    * @param w the window column whose frame is being routed.
+    * @param helper the source dialect's SQL helper, or {@code null} if there is none (e.g. a
+    *               tabular/non-JDBC source, which is never frame-pushable beyond a frame-less
+    *               ref or ROWS).
+    * @return {@code true} if {@code w}'s frame can be emitted as a pushed-down SQL frame clause.
+    */
+   static boolean framePushable(WindowExpressionRef w, SQLHelper helper) {
+      if(!w.hasExplicitFrame()) {
+         return true;   // frame-less / LAST_VALUE default — no dialect-specific frame syntax
+      }
+
+      String mode = w.getFrameMode();
+      boolean hasValueOffset =
+         "PRECEDING".equals(w.getFrameStartBound()) || "FOLLOWING".equals(w.getFrameStartBound())
+         || "PRECEDING".equals(w.getFrameEndBound()) || "FOLLOWING".equals(w.getFrameEndBound());
+      boolean dateOffset = w.getFrameOffsetUnit() != null;
+
+      return helper != null && helper.supportsWindowFrame(mode, hasValueOffset, dateOffset);
+   }
+
+   /**
+    * Scan {@code cs} for a {@link WindowExpressionRef} column whose frame is not pushable on
+    * this query's source dialect. Used to force the in-memory routing (see
+    * {@link #getWindowTableLens}) and to gate SQL inlining (see {@link #mergeColumn}) for a
+    * dialect that cannot express a RANGE/GROUPS frame natively.
+    * @param cs the column selection to scan.
+    * @return {@code true} if every window column's frame (if any) is pushable on this dialect.
+    */
+   private boolean windowFramesAllPushable(ColumnSelection cs) {
+      SQLHelper helper = AssetUtil.getSQLHelper(getTable());
+
+      for(int i = 0; i < cs.getAttributeCount(); i++) {
+         DataRef ref = cs.getAttribute(i);
+
+         if(!(ref instanceof ColumnRef)) {
+            continue;
+         }
+
+         DataRef bref = ((ColumnRef) ref).getDataRef();
+
+         if(bref instanceof WindowExpressionRef &&
+            !framePushable((WindowExpressionRef) bref, helper))
+         {
+            return false;
+         }
+      }
+
+      return true;
+   }
+
+   /**
+    * Dialect capability gate (Phase 4/5): refuse to inline a {@link WindowExpressionRef} column
+    * into the pushed-down SQL when its frame is not pushable on this query's source dialect
+    * (see {@link #framePushable(WindowExpressionRef, SQLHelper)}) — e.g. a RANGE/GROUPS frame on
+    * a dialect that doesn't support it. Returning {@code false} here leaves the column out of
+    * the SQL SELECT and {@code column.isProcessed()} false; {@link #getWindowTableLens} then
+    * computes it in memory instead, so it is never both inlined AND lens-computed.
+    * <p>
+    * ROWS frames (and every frame the dialect opts into) are unaffected — this override
+    * delegates to {@code super.mergeColumn} exactly as before, so pushdown SQL text is
+    * byte-for-byte identical to pre-Phase-4 behavior for those cases (byte-parity requirement).
+    */
+   @Override
+   protected boolean mergeColumn(XSelection nselection, ColumnRef column,
+                                  boolean isAggregateInfoMergeable)
+   {
+      DataRef bref = column.getDataRef();
+
+      if(bref instanceof WindowExpressionRef) {
+         SQLHelper helper = AssetUtil.getSQLHelper(getTable());
+
+         if(!framePushable((WindowExpressionRef) bref, helper)) {
+            return false;
+         }
+      }
+
+      return super.mergeColumn(nselection, column, isAggregateInfoMergeable);
+   }
+
+   /**
     * Get the visible table lens.
     * @param base the specified base table.
     * @param vars the specified variable table.
@@ -4441,6 +4954,15 @@ public abstract class AssetQuery extends PreAssetQuery {
          if(mode != AssetQuerySandbox.RUNTIME_MODE) {
             throw new ExpressionFailedException(-1, null, getTable().getName(), ex);
          }
+         else {
+            // RUNTIME_MODE returns a null table (see fixColumnHeaders(base, ...) below) instead
+            // of rethrowing, so leave the real cause behind for a caller (e.g.
+            // WorksheetPreviewService.preview) that needs to explain the null rather than report
+            // a generic "not found" message. Uses the same thread-local idiom as
+            // XSessionManager.getXNodeTableLens's writer / AssetQuery.getDesignTableLens's reader.
+            XNodeMetaTable.LAST_FAILED_QUERY_MESSAGE.set(
+               ex.getCause() != null ? ex.getCause().getMessage() : ex.getMessage());
+         }
       }
       finally {
          WSExecution.setAssetQuerySandbox(null);
@@ -4866,6 +5388,26 @@ public abstract class AssetQuery extends PreAssetQuery {
                         }
 
                         ExpressionValue eval = (ExpressionValue) acond.getValue(j);
+
+                        // WBS-042: a field[...]/field.-referencing JAVASCRIPT value needs a real
+                        // per-row (or, here, per-group) binding to evaluate correctly. This
+                        // constructor resolves each value exactly once, before any group is known,
+                        // so field would silently be undefined/stale rather than bound to the
+                        // current group's row -- the same bug WBS-042 fixed for the
+                        // AssetConditionGroup (per-row) path. Unlike that path, this class
+                        // (postConditions applied during in-memory/Java-side grouping, i.e.
+                        // AssetQuery#getSummaryTableLens's non-mexecuted branch) evaluates against
+                        // a GroupNode's Object[] of already-aggregated values, not a TableLens row,
+                        // and has no reliable column-name mapping for that shape to bind field[...]
+                        // against -- so fail loud here instead of silently mis-evaluating.
+                        if(eval.referencesField()) {
+                           throw new ScriptException(
+                              "A HAVING condition's JAVASCRIPT value references field[...]/field." +
+                              ", but this query's grouping/aggregation is evaluated in-memory " +
+                              "rather than pushed to SQL, and field[...] is not supported in a " +
+                              "postCondition on that path: " + eval.getExpression());
+                        }
+
                         String exp = eval.getExpression();
                         ScriptEnv senv = box.getScriptEnv();
                         VariableTable vtable = box.getVariableTable();

@@ -18,9 +18,11 @@
 package inetsoft.util;
 
 import com.google.common.collect.ImmutableMap;
+import inetsoft.report.internal.j2d.GlyphFallback;
 import inetsoft.report.pdf.PDFDevice;
 import inetsoft.sree.ClientInfo;
 import inetsoft.sree.SreeEnv;
+import inetsoft.sree.security.OrganizationManager;
 import inetsoft.sree.security.SRPrincipal;
 import inetsoft.uql.asset.ConfirmException;
 import inetsoft.web.viewsheet.command.MessageCommand.Type;
@@ -39,7 +41,6 @@ import javax.xml.parsers.*;
 import javax.xml.stream.*;
 import java.awt.*;
 import java.awt.font.FontRenderContext;
-import java.awt.font.GlyphVector;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.io.*;
@@ -632,6 +633,12 @@ public class CoreTool {
    }
 
    /**
+    * The kind of date/time value a keyword style (FULL/LONG/MEDIUM/SHORT) should be
+    * resolved to by createDateFormat.
+    */
+   public enum DateFormatKind { DATE, TIME, DATE_TIME }
+
+   /**
     * Create an Extended version of the SimpleDateFormatter.
     * @return an instance of the ExtendedDateFormat.
     */
@@ -670,7 +677,17 @@ public class CoreTool {
    public static SimpleDateFormat createDateFormat(String pattern,
                      Locale locale)
    {
-      if(locale == null) {
+      return createDateFormat(pattern, locale, DateFormatKind.DATE);
+   }
+
+   /**
+    * Create an Extended version of the SimpleDateFormatter.
+    * @return an instance of the ExtendedDateFormat.
+    */
+   public static SimpleDateFormat createDateFormat(String pattern, Locale locale,
+                     DateFormatKind kind)
+   {
+      if(locale == null && kind == DateFormatKind.DATE) {
          return createDateFormat(pattern);
       }
 
@@ -678,26 +695,42 @@ public class CoreTool {
       Locale glocale = getGregorianLocale(locale);
 
       if(pattern.equalsIgnoreCase("FULL")) {
-         fmt = DateFormat.getDateInstance(DateFormat.FULL, glocale);
+         fmt = getStyledInstance(DateFormat.FULL, glocale, kind);
       }
       else if(pattern.equalsIgnoreCase("LONG")) {
-         fmt = DateFormat.getDateInstance(DateFormat.LONG, glocale);
+         fmt = getStyledInstance(DateFormat.LONG, glocale, kind);
       }
       else if(pattern.equalsIgnoreCase("MEDIUM")) {
-         fmt = DateFormat.getDateInstance(DateFormat.MEDIUM, glocale);
+         fmt = getStyledInstance(DateFormat.MEDIUM, glocale, kind);
       }
       else if(pattern.equalsIgnoreCase("SHORT")) {
-         fmt = DateFormat.getDateInstance(DateFormat.SHORT, glocale);
+         fmt = getStyledInstance(DateFormat.SHORT, glocale, kind);
       }
       else if(pattern.equalsIgnoreCase("yyyy")) {
-         fmt = new SimpleDateFormat("yyyy", locale);
+         fmt = locale == null ? new SimpleDateFormat("yyyy") : new SimpleDateFormat("yyyy", locale);
       }
 
       if(fmt instanceof SimpleDateFormat) {
          return setGregorianCalendar((SimpleDateFormat) fmt);
       }
 
-      return new ExtendedDateFormat(pattern, locale);
+      return locale == null ? new ExtendedDateFormat(pattern) : new ExtendedDateFormat(pattern, locale);
+   }
+
+   private static DateFormat getStyledInstance(int style, Locale locale, DateFormatKind kind) {
+      if(locale == null) {
+         return switch(kind) {
+            case DATE -> DateFormat.getDateInstance(style);
+            case TIME -> DateFormat.getTimeInstance(style);
+            case DATE_TIME -> DateFormat.getDateTimeInstance(style, style);
+         };
+      }
+
+      return switch(kind) {
+         case DATE -> DateFormat.getDateInstance(style, locale);
+         case TIME -> DateFormat.getTimeInstance(style, locale);
+         case DATE_TIME -> DateFormat.getDateTimeInstance(style, style, locale);
+      };
    }
 
    /**
@@ -2569,17 +2602,10 @@ public class CoreTool {
 
       builder.setMonthMap(getMonthMap(locales));
 
-      if(isDmyOrder != null) {
-         builder.setDmyOrder(isDmyOrder);
-      }
-      else {
-         // the Gregorian pattern, a Japanese calendar pattern starts with the era (G)
-         DateFormat df = DateFormat.getDateInstance(DateFormat.SHORT, getGregorianLocale(locale));
+      Boolean dmyOrder = isDmyOrder != null ? isDmyOrder : isDmyOrder(locale);
 
-         if(df instanceof SimpleDateFormat) {
-            String pattern = ((SimpleDateFormat) df).toPattern();
-            builder.setDmyOrder(!pattern.startsWith("M") && !pattern.startsWith("y"));
-         }
+      if(dmyOrder != null) {
+         builder.setDmyOrder(dmyOrder);
       }
 
       config = DateTimeConfig.fromBuilder(builder);
@@ -2588,6 +2614,26 @@ public class CoreTool {
          .put(key, config)
          .build();
       return config;
+   }
+
+   /**
+    * Determines whether the short date pattern of a locale writes the day before the month.
+    *
+    * @param locale the locale of the date text.
+    *
+    * @return true if day is before month, false if month is before day, or null if the locale's
+    * short date pattern is not available.
+    */
+   public static Boolean isDmyOrder(Locale locale) {
+      // the Gregorian pattern, a Japanese calendar pattern starts with the era (G)
+      DateFormat df = DateFormat.getDateInstance(DateFormat.SHORT, getGregorianLocale(locale));
+
+      if(df instanceof SimpleDateFormat) {
+         String pattern = ((SimpleDateFormat) df).toPattern();
+         return !pattern.startsWith("M") && !pattern.startsWith("y");
+      }
+
+      return null;
    }
 
    public static MonthMap getMonthMap(List<Locale> localeList) {
@@ -2816,36 +2862,43 @@ public class CoreTool {
 
    // @by stevenkuo feature1413407457765 2014/12/11
    // uses the property sree.collator to instantiate a custom collator depending on
-   // the user's needs
-   private static boolean hasCollator = false;
+   // the user's needs. sree.collator supports an org-scoped override, so the resolved
+   // Collator must be cached per organization, not JVM-wide.
+   private static final Map<String, Optional<Collator>> collatorCache = new ConcurrentHashMap<>();
+
    private static Collator getCollator() {
-      if(!hasCollator) {
-         String collatorName;
+      String orgId = OrganizationManager.getInstance().getCurrentOrgID();
+      String key = orgId == null ? "" : orgId;
+      Optional<Collator> cached = collatorCache.get(key);
 
-         if((collatorName = SreeEnv.getProperty("sree.collator")) != null) {
-            try {
-               collator = (Collator) Class.forName(collatorName).getConstructor().newInstance();
-            }
-            catch(Exception e) {
-               //Collator does not exist, collator stays equal to null
-            }
+      if(cached != null) {
+         return cached.orElse(null);
+      }
 
-            hasCollator = true;
+      String collatorName;
+      Collator resolved = null;
+      boolean cacheable = true;
+
+      if((collatorName = SreeEnv.getProperty("sree.collator")) != null) {
+         try {
+            resolved = (Collator) Class.forName(collatorName).getConstructor().newInstance();
          }
-         else if(Locale.getDefault().getLanguage().equals("en")) {
-            hasCollator = true;
-         }
-         else {
-            // Defer caching until Collator_CN's background map load completes so
-            // we don't permanently store the fallback Collator.getInstance().
-            collator = Collator_CN.getCollator();
-
-            if(Collator_CN.isMapLoaded()) {
-               hasCollator = true;
-            }
+         catch(Exception e) {
+            //Collator does not exist, resolved stays equal to null
          }
       }
-      return collator;
+      else if(!Locale.getDefault().getLanguage().equals("en")) {
+         // Defer caching until Collator_CN's background map load completes so
+         // we don't permanently store the fallback Collator.getInstance().
+         resolved = Collator_CN.getCollator();
+         cacheable = Collator_CN.isMapLoaded();
+      }
+
+      if(cacheable) {
+         collatorCache.put(key, Optional.ofNullable(resolved));
+      }
+
+      return resolved;
    }
 
    /**
@@ -2864,7 +2917,9 @@ public class CoreTool {
       }
 
       if(!caseSensitive && v1 instanceof String && v2 instanceof String) {
-         if(getCollator() != null) {
+         Collator collator = getCollator();
+
+         if(collator != null) {
             try {
                String str1 = ((String) v1).toLowerCase();
                String str2 = ((String) v2).toLowerCase();
@@ -3084,7 +3139,9 @@ public class CoreTool {
     */
    public static void drawGlyph(Graphics2D g, String str, double x, double y) {
       if(g instanceof PDFDevice) {
-         g.drawString(str, (float) x, (float) -y);
+         // a PDF printer cannot draw the fallback outline of a shape, so the text the font lacks
+         // is drawn as fallback outlines run by run (Bug #84195)
+         GlyphFallback.drawString(g, str, (float) x, (float) -y);
          g.dispose();
          return;
       }
@@ -3094,10 +3151,26 @@ public class CoreTool {
                                                    false, true);
       g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
                           RenderingHints.VALUE_ANTIALIAS_ON);
-      GlyphVector glyphs = g2.getFont().createGlyphVector(fc, str);
+      Font font = g2.getFont();
       g2.translate((float) x, (float) y);
 
-      Shape cshape = glyphs.getOutline();
+      Shape cshape = null;
+
+      // characters the font has no glyph for would be drawn as boxes (Bug #83575)
+      if(!str.isEmpty() && font.canDisplayUpTo(str) != -1) {
+         try {
+            cshape = GlyphFallback.outline(str, font, fc);
+         }
+         catch(RuntimeException ex) {
+            // keep the plain outline below rather than failing the whole render
+            LOG.debug("Failed to build the fallback outline for: {}", str, ex);
+         }
+      }
+
+      if(cshape == null) {
+         cshape = font.createGlyphVector(fc, str).getOutline();
+      }
+
       g2.setStroke(new BasicStroke(0.1f));
       g2.fill(cshape);
       g2.setColor(g2.getColor().brighter().brighter());
@@ -4183,6 +4256,14 @@ public class CoreTool {
       return message;
    }
 
+   /**
+    * The user messages pending on this thread as they were added, oldest first: not merged like
+    * {@link #getUserMessages(Type)} and not cleared like {@link #getUserMessage()}.
+    */
+   public static List<UserMessage> peekUserMessages() {
+      return new ArrayList<>(USER_MESSAGE_LOCAL.get());
+   }
+
    public static List<UserMessage> getUserMessages(Type level) {
       List<UserMessage> userMessages = USER_MESSAGE_LOCAL.get().stream()
          .filter(Objects::nonNull)
@@ -4638,7 +4719,6 @@ public class CoreTool {
    private static volatile DocumentBuilderFactory docFactory;
    private static volatile SAXParserFactory saxParserFactory;
    private static DocumentBuilder builder;
-   private static Collator collator = null;
    private static ImmutableMap<String, IDateTimeConfig> localeToConfig = ImmutableMap.of();
    private static final Map<String, Object> cloneFns = new ConcurrentHashMap<>();
    private static final String NOCLONE = "noclone";

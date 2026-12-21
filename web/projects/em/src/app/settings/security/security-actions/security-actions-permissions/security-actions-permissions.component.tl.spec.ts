@@ -41,7 +41,9 @@ import { type Mock } from "vitest";
 import { HttpErrorResponse } from "@angular/common/http";
 import { NO_ERRORS_SCHEMA } from "@angular/core";
 import { MatSnackBar } from "@angular/material/snack-bar";
+import { By } from "@angular/platform-browser";
 import { render } from "@testing-library/angular";
+import { ResourcePermissionComponent } from "../../resource-permission/resource-permission.component";
 import { EMPTY, Observable, of, Subject } from "rxjs";
 
 import { Tool } from "../../../../../../../shared/util/tool";
@@ -289,5 +291,32 @@ describe("SecurityActionsPermissionsComponent - permission service error reporti
       expect(thrownError).toBe(error);
 
       consoleSpy.mockRestore();
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Group 4 [Risk 2] - BOTH/EITHER mode is org-wide, so it is not offered for Wiz permissions
+// ---------------------------------------------------------------------------
+
+describe("SecurityActionsPermissionsComponent - requires-both radio visibility", () => {
+   function childShowRadio(fixture: any): boolean {
+      return fixture.debugElement.query(By.directive(ResourcePermissionComponent))
+         .componentInstance.showRadioButtons;
+   }
+
+   it("should hide the BOTH/EITHER radio for a Wiz permission (EXTENSION_PERMISSION) node", async () => {
+      const { fixture } = await renderComponent({
+         action: makeAction({ type: "EXTENSION_PERMISSION", resource: "chart.save" }),
+      });
+
+      expect(childShowRadio(fixture)).toBe(false);
+   });
+
+   it("should keep the BOTH/EITHER radio for other action types", async () => {
+      const { fixture } = await renderComponent({
+         action: makeAction({ type: "DASHBOARD" }),
+      });
+
+      expect(childShowRadio(fixture)).toBe(true);
    });
 });

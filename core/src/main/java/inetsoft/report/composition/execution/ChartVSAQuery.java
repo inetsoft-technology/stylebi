@@ -113,8 +113,24 @@ public class ChartVSAQuery extends CubeVSAQuery implements BindableVSAQuery {
          TableLens base = ((TableFilter2) data).getTable();
 
          if(base instanceof XNodeMetaTable) {
+            boolean failedQuery = ((XNodeMetaTable) base).isFailedQueryDefault();
+            // Capture the underlying failure cause before the meta table is replaced, so it
+            // can be surfaced to callers instead of a generic "query failed" message.
+            String failedQueryMessage = ((XNodeMetaTable) base).getFailedQueryMessage();
             ChartMetaTableGenerator gen = new ChartMetaTableGenerator((XNodeMetaTable) base);
             base = gen.generate(chart);
+
+            // The generated sample data replaces the meta table, which would otherwise
+            // erase the failed-query marker. Preserve it as a table property so callers
+            // that must not serve fabricated data can still detect the failed query. Carry
+            // the real cause as the property value when known (else the legacy "true" flag).
+            if(failedQuery && base instanceof AbstractTableLens) {
+               ((AbstractTableLens) base).setProperty(
+                  XNodeMetaTable.FAILED_QUERY_PROPERTY,
+                  failedQueryMessage != null && !failedQueryMessage.isBlank()
+                     ? failedQueryMessage : "true");
+            }
+
             ((TableFilter2) data).setTable(base);
          }
       }
@@ -1557,7 +1573,7 @@ public class ChartVSAQuery extends CubeVSAQuery implements BindableVSAQuery {
                         }
                      }
 
-                     ainfo.addAggregate(aref);
+                     addCalcTwinAggregate(ainfo, aref);
                      aggr2calc.put(aref.getName(), aggr.getName());
                   }
                }
@@ -2230,8 +2246,11 @@ public class ChartVSAQuery extends CubeVSAQuery implements BindableVSAQuery {
                   innerDim.getFullName().equals(refs[j].getFullName())))
                {
                   VSChartDimensionRef dim = (VSChartDimensionRef) refs[j];
-                  dim.setOrder(XConstants.SORT_VALUE_ASC);
-                  dim.setSortByColValue(sortBy);
+                  // respect explicit manual order (SORT_SPECIFIC) set by the caller
+                  if(dim.getOrder() != XConstants.SORT_SPECIFIC) {
+                     dim.setOrder(XConstants.SORT_VALUE_ASC);
+                     dim.setSortByColValue(sortBy);
+                  }
                   innerDim = dim;
                }
                /* sorting on aesthetics doesn't make much sense. the order for each bar
@@ -2476,6 +2495,17 @@ public class ChartVSAQuery extends CubeVSAQuery implements BindableVSAQuery {
       }
 
       private final boolean topNFirst;
+   }
+
+   /**
+    * Add the alias twin of an aggregate calc's underlying aggregate, unless an aggregate with
+    * the same name is already present: addAggregate replaces in place on a name match, which
+    * would displace the user's own aggregate and lose the ranking that refers to it (#79900).
+    */
+   static void addCalcTwinAggregate(AggregateInfo ainfo, AggregateRef twin) {
+      if(!ainfo.containsAggregate(twin)) {
+         ainfo.addAggregate(twin);
+      }
    }
 
    /**

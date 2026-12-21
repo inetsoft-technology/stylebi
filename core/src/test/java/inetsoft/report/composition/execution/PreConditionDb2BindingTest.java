@@ -65,7 +65,9 @@ import static org.mockito.Mockito.when;
  * text, which rewrites digit runs (3.699999988079071 -> "3.7") into another value; a Float
  * variable on an expression built only on REAL columns is bound as the widened double. The
  * database is Derby behind a DB2 typed data source (the driver class decides the type); the
- * JDBC parameter calls of the real JDBCHandler are recorded.
+ * JDBC parameter calls of the real JDBCHandler are recorded. The parameter type the handler
+ * reads is the one in MARKER_TYPE (what DB2 reports for the marker), Types.NULL (unknown) by
+ * default, where a number is bound as text.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class,
@@ -78,6 +80,8 @@ class PreConditionDb2BindingTest {
    private static final String DB = "memory:bug83055";
    /** The parameter calls of the statements sent to the database, e.g. setDouble(1, 0.1). */
    private static final List<String> CALLS = Collections.synchronizedList(new ArrayList<>());
+   /** The type the statements report for every parameter, Types.NULL if unknown. */
+   private static volatile int MARKER_TYPE = Types.NULL;
 
    @Configuration
    static class TestConfig {
@@ -133,7 +137,7 @@ class PreConditionDb2BindingTest {
 
       @Bean
       public XSessionManager xSessionManager(XSessionService sessionService) throws Exception {
-         XDataService dataService = mock(XDataService.class);
+         XRepository dataService = mock(XRepository.class);
          when(dataService.execute(any(), any(XQuery.class), any(), any(), anyBoolean(), any()))
             .thenAnswer(inv -> {
                XQuery query = inv.getArgument(1);
@@ -166,6 +170,7 @@ class PreConditionDb2BindingTest {
    void setUp() {
       clearCaches();
       CALLS.clear();
+      MARKER_TYPE = Types.NULL;
    }
 
    @AfterEach
@@ -211,6 +216,37 @@ class PreConditionDb2BindingTest {
    void doubleVariableOf015IsBoundAsText() throws Exception {
       run("rate", XSchema.DOUBLE, "0.15");
       assertEquals(List.of("setString(1, 0.15)"), CALLS);
+   }
+
+   // DB2 types "rate = ?" as REAL: the value is bound as a REAL, as DB2 12.1 converts it itself;
+   // DB2 10.5 compares a text bind with a REAL as a DECFLOAT and misses 0.15 (Bug #83055)
+   @Test
+   void floatVariableOnRealMarkerIsBoundAsFloat() throws Exception {
+      MARKER_TYPE = Types.REAL;
+      run("rate", XSchema.FLOAT, "0.15");
+      assertEquals(List.of("setFloat(1, 0.15)"), CALLS);
+   }
+
+   @Test
+   void doubleVariableOnRealMarkerIsBoundAsItsFloat() throws Exception {
+      MARKER_TYPE = Types.REAL;
+      run("rate", XSchema.DOUBLE, "0.15");
+      assertEquals(List.of("setFloat(1, 0.15)"), CALLS);
+   }
+
+   // DB2 types "rate * 1" as DOUBLE: the widened double is bound with setDouble
+   @Test
+   void floatVariableOnRealExpressionWithDoubleMarkerIsBoundAsTheWidenedDouble() throws Exception {
+      MARKER_TYPE = Types.DOUBLE;
+      run("RATE_MUL", XSchema.FLOAT, "0.1");
+      assertEquals(List.of("setDouble(1, " + (double) 0.1f + ")"), CALLS);
+   }
+
+   @Test
+   void doubleVariableOnDoubleMarkerIsBoundAsDouble() throws Exception {
+      MARKER_TYPE = Types.DOUBLE;
+      run("rate", XSchema.DOUBLE, "3.699999988079071");
+      assertEquals(List.of("setDouble(1, 3.699999988079071)"), CALLS);
    }
 
    private void run(String column, String varType, String value) throws Exception {
@@ -317,6 +353,10 @@ class PreConditionDb2BindingTest {
                            PreConditionDb2BindingTest.class.getClassLoader(),
                            new Class<?>[] { PreparedStatement.class },
                            (p2, m2, a2) -> {
+                              if("getParameterMetaData".equals(m2.getName())) {
+                                 return markerTypes((ParameterMetaData) invoke(ps, m2, a2));
+                              }
+
                               if(m2.getName().startsWith("set") && a2 != null && a2.length == 2 &&
                                  a2[0] instanceof Integer)
                               {
@@ -333,6 +373,13 @@ class PreConditionDb2BindingTest {
 
             return result;
          });
+   }
+
+   /** Parameter metadata that reports MARKER_TYPE as the type of every parameter. */
+   private static ParameterMetaData markerTypes(ParameterMetaData delegate) {
+      return (ParameterMetaData) Proxy.newProxyInstance(
+         PreConditionDb2BindingTest.class.getClassLoader(), new Class<?>[] { ParameterMetaData.class },
+         (p, m, a) -> "getParameterType".equals(m.getName()) ? MARKER_TYPE : invoke(delegate, m, a));
    }
 
    private static Object invoke(Object target, Method method, Object[] args) throws Throwable {

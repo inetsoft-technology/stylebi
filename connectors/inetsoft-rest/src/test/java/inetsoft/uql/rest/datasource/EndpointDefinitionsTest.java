@@ -282,6 +282,51 @@ class EndpointDefinitionsTest {
    }
 
    @Test
+   void noTwoHubSpotEndpointsShareAPathExceptTheKnownAliases() throws Exception {
+      // a copied path under a different name is what made HubSpot's Associated Engagements call
+      // the email event service (#83271)
+      Set<String> aliases = Set.of(
+         "HubSpotQuery/Events Data=HubSpotQuery/Events",
+         "HubSpotQuery/Contact Profile=HubSpotQuery/Contact By User Token");
+      List<String> problems = new ArrayList<>();
+
+      for(Class<?> type : List.of(inetsoft.uql.rest.datasource.hubspot.HubSpotQuery.class)) {
+         EndpointJsonQuery<?> query = newQuery(type);
+         Map<String, String> byPath = new HashMap<>();
+
+         for(Map.Entry<String, ? extends EndpointJsonQuery.Endpoint> e :
+            query.getEndpointMap().entrySet())
+         {
+            String suffix = e.getValue().getSuffix();
+
+            if(suffix == null) {
+               continue;
+            }
+
+            int q = suffix.indexOf('?');
+            String path = q < 0 ? suffix : suffix.substring(0, q);
+            String where = type.getSimpleName() + "/" + e.getKey();
+            String first = byPath.putIfAbsent(path, where);
+
+            if(first != null && !aliases.contains(first + "=" + where) &&
+               !aliases.contains(where + "=" + first))
+            {
+               problems.add(first + " and " + where + " share the path " + path);
+            }
+         }
+      }
+
+      assertNoProblems(problems);
+   }
+
+   @Test
+   void hubSpotAssociatedEngagementsCallsTheEngagementsPath() throws Exception {
+      EndpointJsonQuery<?> query = newQuery(inetsoft.uql.rest.datasource.hubspot.HubSpotQuery.class);
+      String suffix = query.getEndpointMap().get("Associated Engagements").getSuffix();
+      assertTrue(suffix.startsWith("/engagements/v1/engagements/associated/"), suffix);
+   }
+
+   @Test
    void aMissingRequiredParameterIsRejectedAndAMissingOptionalOneIsOmitted() throws Exception {
       List<String> problems = new ArrayList<>();
 
@@ -549,11 +594,8 @@ class EndpointDefinitionsTest {
     * Endpoints whose suffix template is known to be wrong. They are skipped here so that this test
     * can guard every other endpoint; fix the template and remove the entry (the test fails once an
     * entry is no longer broken). The defects are tracked in Redmine #81907; the Twitter, Zoho CRM
-    * and Pipeline CRM ones it left were fixed in #81913, so only this one remains.
-    * <ul>
-    *   <li>"HubSpot / Contacts Informations" has a non-breaking space in the name.</li>
-    * </ul>
+    * and Pipeline CRM ones it left were fixed in #81913, and the non-breaking space in the name of
+    * "HubSpot / Contacts Informations" in #82191, so none remains.
     */
-   private static final Set<String> KNOWN_BROKEN = Set.of(
-      "HubSpotQuery/Contacts Informations");
+   private static final Set<String> KNOWN_BROKEN = Set.of();
 }

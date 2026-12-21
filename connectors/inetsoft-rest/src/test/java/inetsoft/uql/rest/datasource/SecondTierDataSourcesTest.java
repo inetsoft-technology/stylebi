@@ -159,6 +159,15 @@ class SecondTierDataSourcesTest {
    }
 
    @Test
+   void shopifyNewDataSourceDefaultsToASupportedVersionAndDiscountScope() {
+      ShopifyDataSource ds = new ShopifyDataSource();
+      assertEquals("2026-10", ds.getApiVersion());
+      assertEquals("read_products read_customers read_draft_orders read_orders read_discounts",
+                   ds.getScope());
+      assertEquals("https://{shop}.myshopify.com/admin/api/2026-10/graphql.json", ds.getURL());
+   }
+
+   @Test
    void shopifySettingsRoundTrip() throws Exception {
       ShopifyDataSource ds = new ShopifyDataSource();
       ds.setShop("acme");

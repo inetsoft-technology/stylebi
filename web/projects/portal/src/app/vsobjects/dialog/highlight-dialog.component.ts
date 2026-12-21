@@ -31,6 +31,7 @@ import { VSConditionDialogModel } from "../../common/data/condition/vs-condition
 import { Tool } from "../../../../../shared/util/tool";
 import { TrapInfo } from "../../common/data/trap-info";
 import { VSTrapService } from "../util/vs-trap.service";
+import { ViewsheetClientService } from "../../common/viewsheet-client";
 import { AbstractHighlight } from "../../common/abstract-highlight.component";
 import { DataRef } from "../../common/data/data-ref";
 import { VSConditionDialog } from "./vs-condition-dialog.component";
@@ -54,6 +55,8 @@ export class HighlightDialog extends AbstractHighlight implements OnInit {
    }
 
    @Input() runtimeId: string;
+   /** Handed to the nested Conditions dialog, see VSConditionDialog.socketConnection. */
+   @Input() socketConnection: ViewsheetClientService;
    @Input() assemblyName: string;
    @Input() variableValues: string[];
    @Output() onCancel = new EventEmitter<string>();
@@ -142,7 +145,7 @@ export class HighlightDialog extends AbstractHighlight implements OnInit {
    }
 
    apply(event: boolean): void {
-      this.onApply.emit({collapse: event, result: this.getServerAppliedModel()});
+      this.onApply.emit({collapse: event, result: this.getServerAppliedModel(false)});
    }
 }
 

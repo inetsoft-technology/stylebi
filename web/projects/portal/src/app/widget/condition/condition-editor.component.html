@@ -56,6 +56,9 @@
             [expressionTypes]="expressionTypes" [isVSContext]="isVSContext"
             [(value)]="value.value" (valueChange)="conditionValueChanged($event)"
             [showOriginalName]="showOriginalName"
+            [field]="field" [table]="table" [operation]="operation"
+            [runtimeId]="runtimeId" [socketConnection]="socketConnection"
+            [vsConditionScope]="vsConditionScope"
             class="condition-expression-editor">
           </expression-editor>
         </div>

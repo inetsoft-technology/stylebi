@@ -84,7 +84,7 @@ class DataCycleManagerAssociationOnlyCycleTest {
    }
 
    @AfterEach
-   void tearDown() {
+   void tearDown() throws Exception {
       manager.removeDataCycle(CYCLE, ORG);
    }
 

@@ -490,7 +490,7 @@ class XUtilSentinelExpressionSubqueryTest {
       query.setDataSource(dataSource());
       query.setSQLDefinition(usql);
 
-      XDataService dataService = mock(XDataService.class);
+      XRepository dataService = mock(XRepository.class);
       when(dataService.execute(any(), any(XQuery.class), any(), any(), anyBoolean(), any()))
          .thenAnswer(inv -> {
             XQuery q = inv.getArgument(1);

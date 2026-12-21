@@ -62,7 +62,7 @@ class DataCycleAssetImportOverwriteTest {
    private final List<String> cycles = new ArrayList<>();
 
    @AfterEach
-   void tearDown() {
+   void tearDown() throws Exception {
       for(String cycle : cycles) {
          manager.removeDataCycle(cycle, null);
       }

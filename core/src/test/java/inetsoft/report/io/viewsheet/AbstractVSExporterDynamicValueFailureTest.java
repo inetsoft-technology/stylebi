@@ -161,6 +161,37 @@ class AbstractVSExporterDynamicValueFailureTest {
       assertEquals("title ok", chartInfo(box).getTitle());
    }
 
+   /**
+    * A failing dynamic value skipped inside an export is not added to the failed assemblies:
+    * only a failing component script is.
+    */
+   @Test
+   void failingDynamicValueIsNotAFailedAssemblyInExport() throws Exception {
+      ViewsheetSandbox box = openChart("=noSuchFunction123()");
+      box.beginExport();
+
+      try(ViewsheetSandbox.ExportScriptSkip skip = ViewsheetSandbox.skipScriptErrorsForExport()) {
+         try {
+            box.getData("Chart82616");
+         }
+         catch(ScriptException ex) {
+            fail("the failing title should be skipped in an export: " + ex);
+         }
+         catch(Exception ex) {
+            // the unbound chart may fail later for other reasons, not for the title
+         }
+
+         assertTrue(box.skipExportDynamicValueError("TextA82120",
+                                                    new ScriptException("failed value")));
+         assertNotNull(box.getExportSkippedScript(), "the skip should be recorded");
+         assertTrue(box.getExportFailedAssemblies().isEmpty(),
+                    box.getExportFailedAssemblies().toString());
+      }
+      finally {
+         box.endExport();
+      }
+   }
+
    private ViewsheetSandbox openChart(String title) {
       ViewsheetSandbox box = viewsheetResource.getRuntimeViewsheet().getViewsheetSandbox()
          .orElseThrow();

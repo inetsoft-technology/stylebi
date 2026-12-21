@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { NgIf, NgFor } from "@angular/common";
+import { NgbDropdown, NgbDropdownMenu, NgbDropdownToggle } from "@ng-bootstrap/ng-bootstrap";
 import { HttpClient, HttpParams } from "@angular/common/http";
 import {
   AfterContentInit,
@@ -92,6 +93,9 @@ import { EditViewsheetEvent } from "../composer/gui/vs/event/edit-viewsheet-even
 import { ExpiredSheetCommand } from "../composer/gui/ws/socket/expired-sheet/expired-sheet-command";
 import { TouchAssetEvent } from "../composer/gui/ws/socket/touch-asset-event";
 import { EmbedErrorCommand } from "../embed/embed-error-command";
+import { ConnectToClaudeComponent } from "../composer/gui/wiz/connect-to-claude.component";
+import { WizService } from "../composer/gui/wiz/services/wiz.service";
+import { WizAvailabilityService } from "../composer/gui/wiz/services/wiz-availability.service";
 import { ChartTool } from "../graph/model/chart-tool";
 import { ChartService } from "../graph/services/chart.service";
 import { PageTabService } from "../viewer/services/page-tab.service";
@@ -359,7 +363,7 @@ export interface ScrollViewportRect {
         ViewDataService,
         FirstDayOfWeekService,
     ],
-    imports: [NgIf, PagingControlComponent, OutOfZoneDirective, VsToolbarButtonDirective, FixedDropdownDirective, DefaultFocusDirective, EnterClickDirective, NgFor, BlockMouseDirective, ViewerMobileToolbarComponent, VsBookmarkPaneComponent, InteractContainerDirective, ViewerFormatPane, VSObjectContainer, StatusBar, VSLoadingDisplay, ExportDialog, EmailDialog, ScheduleDialog, BookmarkPropertyDialog, VariableInputDialog, ShareEmailDialogComponent, ShareGoogleChatDialog, ShareSlackDialog, ShareLinkDialog, RemoveBookmarksDialog, NotificationsComponent]
+    imports: [NgIf, PagingControlComponent, OutOfZoneDirective, VsToolbarButtonDirective, FixedDropdownDirective, DefaultFocusDirective, EnterClickDirective, NgFor, BlockMouseDirective, ViewerMobileToolbarComponent, VsBookmarkPaneComponent, InteractContainerDirective, ViewerFormatPane, VSObjectContainer, StatusBar, VSLoadingDisplay, ExportDialog, EmailDialog, ScheduleDialog, BookmarkPropertyDialog, VariableInputDialog, ShareEmailDialogComponent, ShareGoogleChatDialog, ShareSlackDialog, ShareLinkDialog, RemoveBookmarksDialog, NotificationsComponent, NgbDropdown, NgbDropdownToggle, NgbDropdownMenu, ConnectToClaudeComponent]
 })
 export class ViewerAppComponent extends CommandProcessor implements OnInit, AfterViewInit,
    AfterViewChecked, AfterContentInit, OnDestroy
@@ -399,6 +403,8 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    @Input() vsObjects: VSObjectModel[] = [];
    @Input() clientId: string;
    @Input() securityEnabled: boolean;
+   // hides chart menu items that open properties dialogs; read once at init
+   @Input() hideEditActions: boolean = false;
    @Input() principal: string;
    @Input() toolbarPermissions: string[];
    @Input() designLastModified: number = -1;
@@ -599,6 +605,11 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    private _tabsHeight: number = 0;
    drillTabsTop: boolean = false;
 
+   // inject(), not a constructor parameter: keeps the 4500-line constructor and every spec's
+   // fixture untouched.
+   private readonly wizService = inject(WizService);
+   private readonly wizAvailability = inject(WizAvailabilityService);
+
    constructor(public viewsheetClient: ViewsheetClientService,
                private stompClientService: StompClientService,
                private dataTipService: DataTipService,
@@ -675,6 +686,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
 
    ngOnInit(): void {
       this.actionFactory.securityEnabled = this.securityEnabled;
+      this.actionFactory.hideEditActions = this.hideEditActions;
       this.vsInfo = new ViewsheetInfo(this.vsObjects, null, false, this.runtimeId, this.getOrgId());
       this.scaleToScreen = !!this.viewDataService?.data?.scaleToScreen;
       this.fitToWidth = !!this.viewDataService?.data?.fitToWidth;
@@ -1122,15 +1134,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    onViewerRootResizeEvent() {
       this.updateScrollViewport();
 
-      // need to check if viewer root has changed size, binding to window resize is not
-      // enough as the viewer root can be resized by other methods
-      if(this._active && this.scaleToScreen && this.viewerRoot && this.appSize &&
-         (this.viewerRoot.nativeElement.offsetWidth != this.appSize.width ||
-            this.viewerRoot.nativeElement.offsetHeight != this.appSize.height) &&
-         (!!this.vsObjects && this.vsObjects.length > 0))
-      {
-         this.onViewerRootResize();
-      }
+      this.refreshIfViewerRootResized();
 
       if(this.fitToScreen) {
          this.applyFitScale();
@@ -1142,6 +1146,18 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
                this.viewerRoot.nativeElement.offsetWidth,
                this.viewerRoot.nativeElement.offsetHeight);
          });
+      }
+   }
+
+   private refreshIfViewerRootResized(): void {
+      // need to check if viewer root has changed size, binding to window resize is not
+      // enough as the viewer root can be resized by other methods
+      if(this._active && this.scaleToScreen && this.viewerRoot && this.appSize &&
+         (this.viewerRoot.nativeElement.offsetWidth != this.appSize.width ||
+            this.viewerRoot.nativeElement.offsetHeight != this.appSize.height) &&
+         (!!this.vsObjects && this.vsObjects.length > 0))
+      {
+         this.onViewerRootResize();
       }
    }
 
@@ -2828,6 +2844,16 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
 
       // Bug #56350, for non-period calendars with no range set, refresh the range from the data
       VSUtil.refreshCalendarRanges(command.model, this.runtimeId, this.viewsheetClient);
+
+      // Bug #84110, the assembly component (vs-table, vs-chart, ...) is created by the next
+      // change detection, but the assembly's own commands (LoadTableDataCommand,
+      // SetChartAreasCommand, ...) reach it only through the subscription it makes when it is
+      // created, and the server sends them right after this one. The embed viewer is bootstrapped
+      // without zone based change detection (unlike the portal), so nothing would create the
+      // component before they arrive and the data would be lost.
+      if(this.embedViewer) {
+         this.changeDetectorRef.detectChanges();
+      }
    }
 
    // noinspection JSUnusedGlobalSymbols
@@ -2837,6 +2863,10 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
             this.formDataService.replaceObject(Tool.clone(this.vsObjects[i]), command.info);
             this.vsObjects[i] = VSUtil.replaceObject(Tool.clone(this.vsObjects[i]), command.info);
             this.vsObjectActions[i] = this.actionFactory.createActions(this.vsObjects[i]);
+
+            // Bug #81672, a pop component set on an open viewer arrives as a refresh, so the
+            // pop relation must be registered here or the target stays drawn until clicked.
+            this.registerPopRelation(command.info);
 
             //ensure contextMenu contains updated actions
             if(this.contextMenu && this.contextMenu?.assemblyName === this.vsObjectActions[i]?.getModel()?.absoluteName) {
@@ -2850,6 +2880,24 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
             break;
          }
       }
+   }
+
+   private registerPopRelation(info: VSObjectModel): void {
+      if(!info || !info.popComponent) {
+         return;
+      }
+
+      this.popComponentService.registerPopComponent(
+         info.popComponent, info.absoluteName,
+         info.objectFormat.top, info.objectFormat.left,
+         info.objectFormat.width, info.objectFormat.height,
+         info.absoluteName, info, info.container);
+
+      if(info.popLocation) {
+         this.popComponentService.setPopLocation(info.popLocation);
+      }
+
+      this.registerPopCompVisible(info.popComponent);
    }
 
    /**
@@ -3256,6 +3304,11 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
             this.loadingStateChanged(false);
             this.changeDetectorRef.detectChanges();
          }
+
+         // a root size change while the open was in flight is dropped by the resize sensor
+         // (scaleToScreen and the objects are not known yet) and the sensor only fires on
+         // change, so re-check now that the open has finished
+         this.refreshIfViewerRootResized();
       }
    }
 
@@ -3314,6 +3367,8 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
     * @param {SetViewsheetInfoCommand} command
     */
    processSetViewsheetInfoCommand(command: SetViewsheetInfoCommand): void {
+      // a server with the wiz service says so in the viewsheet info (wiz migration D34)
+      this.wizAvailability.applyServerProperties(command);
       this.annotated = command.annotated;
       this.showAnnotations = command.annotation;
       this.isMetadata = command.info["isMetadata"];
@@ -4470,6 +4525,20 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
 
    isPrintViewsheetVisible(): boolean {
       return !this.isPermissionForbidden("PrintVS", "Print");
+   }
+
+   /**
+    * Feature #80547. The "Connect to Claude" toolbar control, which pairs the agent plugin to this
+    * viewer's runtime (read and export only; the server enforces that, not this client).
+    *
+    * Portal viewer toolbar only: not the dashboard tab, the embed viewer, Composer Preview, mobile,
+    * a link view or an iframe. The feature flag is the same one the Composer button uses, read per
+    * change detection from {@link WizService}, so flag off means no button at all.
+    */
+   isConnectToClaudeVisible(): boolean {
+      return this.wizService.sheetAgentPairingEnabled && this.inPortal && !this.inDashboard &&
+         !this.embed && !this.preview && !this.mobileDevice && !this.linkView && !this.isIframe &&
+         !!this.runtimeId && !!this.viewsheetClient;
    }
 
    isExportVisible(): boolean {

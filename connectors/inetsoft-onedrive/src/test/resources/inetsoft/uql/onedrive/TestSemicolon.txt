@@ -1,0 +1,3 @@
+OrderID;Country;Product;Amount
+E-201;Germany;"Rucksack; 40L";158.00
+E-202;France;Tent;185.50

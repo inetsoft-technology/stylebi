@@ -18,7 +18,7 @@
 <basic-general-pane [(form)]="form.controls['basicGeneralPaneForm']"
   [model]="model.basicGeneralPaneModel" [vsId]="vsId"
   [variableValues]="variableValues" [layoutObject]="layoutObject"
-  [assemblyName]="assemblyName" [columnTreeRoot]="columnTreeRoot"
+  [assemblyName]="assemblyName" [wizScopedColumns]="wizScopedColumns" [columnTreeRoot]="columnTreeRoot"
   [submitOnChange]="model.submitOnChange || !model.showSubmitCheckbox"
   [scriptDefinitions]="scriptDefinitions">
   <form *ngIf="showEnabledGroup" class="container-fluid" [formGroup]="form" generalProp>
@@ -27,7 +27,8 @@
         <div class="form-floating">
           <dynamic-combo-box [mode]="mode" [values]="enabledValues" [variables]="variableValues"
             [(value)]="model.enabled" [disable]="layoutObject" [vsId]="vsId"
-            [assemblyName]="assemblyName" [columnTreeRoot]="columnTreeRoot"
+            [assemblyName]="assemblyName" [wizScopedColumns]="wizScopedColumns" [columnTreeRoot]="columnTreeRoot"
+            [dynamicProperty]="layoutObject ? null : 'enabled'"
             [isCondition]="true"
             [functionTreeRoot]="functionTreeRoot"
             [operatorTreeRoot]="operatorTreeRoot"

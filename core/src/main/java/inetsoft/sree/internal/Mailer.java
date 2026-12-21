@@ -34,7 +34,10 @@ import org.apache.commons.mail.*;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
-import org.jsoup.safety.Safelist;
+import org.jsoup.nodes.Node;
+import org.jsoup.nodes.TextNode;
+import org.jsoup.select.NodeTraversor;
+import org.jsoup.select.NodeVisitor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -671,7 +674,8 @@ public class Mailer {
             byte[] data = Base64.getDecoder().decode(src.substring(22));
             String name = UUID.randomUUID() + ".png";
             images.put(name, data);
-            img.attr("src", name);
+            // the part is embedded with Content-ID <name>; mail clients only resolve it by cid:
+            img.attr("src", "cid:" + name);
          }
       }
 
@@ -692,13 +696,44 @@ public class Mailer {
       }
 
       Document document = Jsoup.parse(html);
-      document.outputSettings(new Document.OutputSettings().prettyPrint(false));
-      document.select("br").append("\\n");
-      document.select("p").prepend("\\n\\n");
-      String s = document.html().replaceAll("\\\\n", "\n");
-      return Jsoup
-         .clean(s, "", Safelist.none(), new Document.OutputSettings().prettyPrint(false))
-         .replace('\u00a0', ' ');
+      StringBuilder text = new StringBuilder();
+
+      // text nodes are already decoded (no &amp; in the plain part); only br, p and list
+      // elements add line breaks, so one list item is one line
+      NodeTraversor.traverse(new NodeVisitor() {
+         @Override
+         public void head(Node node, int depth) {
+            if(node instanceof TextNode) {
+               text.append(((TextNode) node).getWholeText());
+            }
+            else if(node instanceof Element) {
+               String tag = ((Element) node).normalName();
+
+               if("br".equals(tag)) {
+                  text.append('\n');
+               }
+               else if("p".equals(tag)) {
+                  text.append("\n\n");
+               }
+               else if("li".equals(tag)) {
+                  text.append("\n- ");
+               }
+            }
+         }
+
+         @Override
+         public void tail(Node node, int depth) {
+            if(node instanceof Element) {
+               String tag = ((Element) node).normalName();
+
+               if("ul".equals(tag) || "ol".equals(tag)) {
+                  text.append('\n');
+               }
+            }
+         }
+      }, document.body());
+
+      return text.toString().replace('\u00a0', ' ');
    }
 
    private String getEmailTemplate() {

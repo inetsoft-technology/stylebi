@@ -79,7 +79,7 @@ class XSessionManagerLoadFailureTest {
       executeFailure = null;
 
       // the data service stands in for the handler, which looks up the result cache first
-      XDataService dataService = mock(XDataService.class);
+      XRepository dataService = mock(XRepository.class);
       when(dataService.execute(any(), any(XQuery.class), any(), any(), anyBoolean(), any()))
          .thenAnswer(inv -> {
             DataCacheVisitor visitor = inv.getArgument(5);

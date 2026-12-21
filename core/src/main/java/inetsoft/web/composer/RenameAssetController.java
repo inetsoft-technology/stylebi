@@ -32,6 +32,7 @@ import inetsoft.uql.asset.*;
 import inetsoft.util.*;
 import inetsoft.util.audit.ActionRecord;
 import inetsoft.util.audit.Audit;
+import inetsoft.util.script.ScriptLibraryValidator;
 import inetsoft.web.composer.model.RenameAssetEvent;
 import inetsoft.web.viewsheet.command.MessageCommand;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -188,16 +189,16 @@ public class RenameAssetController {
             nentry = entry;
          }
 
-         String desc = nentry.getDescription();
-         desc = desc.substring(0, desc.indexOf("/") + 1);
-         desc += viewsheetService.localizeAssetEntry(nentry.getPath(),
-                                              principal, true, nentry,
-                                              nentry.getScope() == AssetRepository.USER_SCOPE);
+         String desc = renamedDescription(
+            nentry, viewsheetService.localizeAssetEntry(
+               nentry.getPath(), principal, true, nentry,
+               nentry.getScope() == AssetRepository.USER_SCOPE));
          nentry.setProperty("_description_", desc);
          nentry.setProperty("localStr",
                             desc.substring(desc.lastIndexOf("/") + 1));
 
          if(entry.isScript()) {
+            ScriptLibraryValidator.requireValidName("name", nentry.getName());
             manager.renameScript(entry.getName(), nentry.getName());
             manager.save();
             movePermission(ResourceType.SCRIPT, entry.getName(), nentry.getName());
@@ -215,7 +216,7 @@ public class RenameAssetController {
             String oname = entry.getProperty("folder");
             String pname = StyleTreeModel.getParentPath(oname);
             String newPath = pname == null ? nentry.getName() : pname + StyleTreeModel.SEPARATOR + nentry.getName();
-            renameTableStyleFolder(oname, newPath, manager);
+            AssetEventUtil.renameTableStyleFolder(oname, newPath, manager);
             manager.save();
          }
          else if(entry.isRepositoryFolder()) {
@@ -281,6 +282,11 @@ public class RenameAssetController {
             messageCommand = new MessageCommand();
             messageCommand.setMessage(remoteException.getMessage());
             messageCommand.setType(MessageCommand.Type.WARNING);
+         }
+         else if(ex instanceof IllegalArgumentException) {
+            messageCommand = new MessageCommand();
+            messageCommand.setMessage(ex.getMessage());
+            messageCommand.setType(MessageCommand.Type.ERROR);
          }
 
          if(actionRecord != null) {
@@ -353,32 +359,6 @@ public class RenameAssetController {
       }
    }
 
-   private void renameTableStyleFolder(String oname, String nname, LibManager manager) {
-      XTableStyle[] tstyles = manager.getTableStyles(oname);
-
-      for(XTableStyle tstyle : tstyles) {
-         // the style object is renamed in place, keep its old name for the permission move
-         String ostyleName = tstyle.getName();
-         String tstyleName = ostyleName;
-         int idx = tstyleName.lastIndexOf(LibManager.SEPARATOR);
-         tstyleName = idx < 0 ? tstyleName : tstyleName.substring(idx + 1);
-         String nstyleName = nname + LibManager.SEPARATOR + tstyleName;
-         manager.renameTableStyle(ostyleName, nstyleName, tstyle.getID());
-         movePermission(ResourceType.TABLE_STYLE, ostyleName, nstyleName);
-      }
-
-      manager.renameTableStyleFolder(oname, nname);
-
-      String[] folders = manager.getTableStyleFolders(oname);
-
-      for(String folder : folders) {
-         String subName = folder;
-         int idx = folder.lastIndexOf(LibManager.SEPARATOR);
-         subName = idx < 0 ? subName : subName.substring(idx + 1);
-         renameTableStyleFolder(folder, nname + LibManager.SEPARATOR + subName, manager);
-      }
-   }
-
    /**
     * Check if it is a viewsheet entry.
     *
@@ -396,4 +376,22 @@ public class RenameAssetController {
    private final ViewsheetService viewsheetService;
    private final RepletRepository repletRepository;
    private final LibManagerProvider libManagerProvider;
+
+   /**
+    * Build the description of a renamed entry, root folder included.
+    *
+    * @param nentry    the renamed entry.
+    * @param localized the localized path of the renamed entry.
+    */
+   static String renamedDescription(AssetEntry nentry, String localized) {
+      // Bug #83322, the path of a script, table style or table style folder already starts with
+      // its library root folder (Scripts, Table Styles) and these entries have no scope prefix in
+      // their description, so the prefix taken from the description repeated that root folder.
+      if(nentry.isScript() || nentry.isTableStyle() || nentry.isTableStyleFolder()) {
+         return "" + localized;
+      }
+
+      String desc = nentry.getDescription();
+      return desc.substring(0, desc.indexOf("/") + 1) + localized;
+   }
 }

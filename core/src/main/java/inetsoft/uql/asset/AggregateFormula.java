@@ -270,7 +270,10 @@ public abstract class AggregateFormula implements Serializable, Cloneable {
 
       if(name2.endsWith(")")) {
          int idx = name2.indexOf("(");
-         name2 = name2.substring(0, idx);
+
+         if(idx >= 0) {
+            name2 = name2.substring(0, idx);
+         }
       }
 
       return fmap.get(name2);
@@ -2143,8 +2146,11 @@ public abstract class AggregateFormula implements Serializable, Cloneable {
             }
          }
 
-         String sumwt = toDouble("0.0+", SUMWT.getExpression(column, col2, helper), helper);
-         String sum2 = toDouble("0.0 + ", SUM2.getExpression(col2, column, helper), helper);
+         // 0.0E0, not the exact literal 0.0: a DECIMAL quotient keeps only the scale of its
+         // operands on some databases (Derby), which truncated the average to one decimal
+         // (Bug #84667)
+         String sumwt = toDouble("0.0E0+", SUMWT.getExpression(column, col2, helper), helper);
+         String sum2 = toDouble("0.0E0 + ", SUM2.getExpression(col2, column, helper), helper);
 
          // weights summing to 0 have no weighted average: NULL, like the in-memory formula
          // (Bug #81182)
@@ -2168,8 +2174,9 @@ public abstract class AggregateFormula implements Serializable, Cloneable {
       public String getExpressionSub(String column, String col2, AggregateHelper helper) {
          String den = SUM.getExpressionSub(col2, column, helper);
 
-         return toDouble("0.0+", SUMWT.getExpressionSub(column, col2, helper), helper) +
-            " / NULLIF(" + (isClickHouse(helper) ? toDoubleOperand(den, helper) : "0.0+" + den) +
+         return toDouble("0.0E0+", SUMWT.getExpressionSub(column, col2, helper), helper) +
+            " / NULLIF(" +
+            (isClickHouse(helper) ? toDoubleOperand(den, helper) : "0.0E0+" + den) +
             ", 0)";
       }
 

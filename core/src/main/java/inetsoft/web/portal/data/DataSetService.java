@@ -39,6 +39,7 @@ import inetsoft.web.RecycleBin;
 import inetsoft.web.RecycleUtils;
 import inetsoft.web.binding.model.SourceInfo;
 import inetsoft.web.composer.AssetTreeController;
+import inetsoft.web.composer.AssetTreeService;
 import inetsoft.web.portal.controller.SearchComparator;
 import inetsoft.web.viewsheet.*;
 import org.apache.commons.io.FileExistsException;
@@ -334,6 +335,7 @@ public class DataSetService {
    {
       return Arrays.stream(entries)
          .filter(e -> e.getType() == filterType)
+         .filter(entry -> !ManagedFolderPolicy.get().isHiddenWorkingCopy(entry, false))
          .filter(entry -> !RecycleUtils.isInRecycleBin(entry.getPath()) &&
             !SUtil.isMyReport(entry.getPath()));
    }
@@ -379,6 +381,7 @@ public class DataSetService {
       }
 
       return Arrays.stream(children)
+         .filter(child -> !ManagedFolderPolicy.get().isHiddenWorkingCopy(child, false))
          .anyMatch(child -> !Arrays.asList(movingFolders).contains(child.getPath()));
    }
 
@@ -420,8 +423,14 @@ public class DataSetService {
          entry.setAlias(Catalog.getCatalog(principal).getString("Worksheet"));
       }
 
+      // a managed folder shows its label, like the data tree does; path and id are unchanged
+      String managedLabel = entry.getScope() == AssetRepository.GLOBAL_SCOPE ?
+         ManagedFolderPolicy.get().getFolderLabel(entry.getPath()) : null;
+      String name = managedLabel != null ? Catalog.getCatalog(principal).getString(managedLabel) :
+         entry.getAlias() == null ? entry.getName() : entry.getAlias();
+
       return WorksheetBrowserInfo.builder()
-         .name(entry.getAlias() == null ? entry.getName() : entry.getAlias())
+         .name(name)
          .path(entry.getPath())
          .type(AssetEntry.Type.FOLDER)
          .scope(entry.getScope())
@@ -532,7 +541,7 @@ public class DataSetService {
          .editable(editable)
          .canWorksheet(canWorksheet)
          .deletable(deletable)
-         .materialized(AssetTreeController.getMaterialized(entry, principal))
+         .materialized(AssetTreeService.getMaterialized(entry, principal))
          .canMaterialize(canMaterialize)
          .canWorksheet(canWorksheet)
          .parentPath(parentPath)

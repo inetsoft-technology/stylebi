@@ -30,6 +30,7 @@ import inetsoft.sree.security.*;
 import inetsoft.uql.VariableTable;
 import inetsoft.uql.XPrincipal;
 import inetsoft.uql.asset.*;
+import inetsoft.uql.asset.internal.AssemblyInfo;
 import inetsoft.uql.asset.sync.*;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.VSBookmark.DefaultBookmark;
@@ -56,6 +57,7 @@ import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -291,7 +293,11 @@ public class RuntimeViewsheet extends RuntimeSheet {
       wizardViewsheet = state.isWizardViewsheet();
 
       if(state.getEmbedAssemblyInfo() != null) {
-         embedAssemblyInfo = loadJson(EmbedAssemblyInfo.class, state.getEmbedAssemblyInfo(), mapper);
+         for(EmbedAssemblyInfo info : loadEmbedAssemblyInfoList(state.getEmbedAssemblyInfo(), mapper)) {
+            if(info.getAssemblyName() != null) {
+               embedAssemblyInfos.put(info.getAssemblyName(), info);
+            }
+         }
       }
 
       // Decode undo/redo checkpoints from VCDIFF deltas
@@ -845,6 +851,33 @@ public class RuntimeViewsheet extends RuntimeSheet {
    }
 
    /**
+    * Apply the saved state of this viewsheet onto the specified viewsheet. Used by (Home) in a
+    * design-mode runtime, where no initial-state snapshot exists. Unsaved design edits that
+    * have no stored state (e.g. newly added assemblies) are left as they are.
+    *
+    * @param target the viewsheet (a clone of the live one) to apply the saved state onto.
+    */
+   private Viewsheet applySavedStateTo(Viewsheet target, String action) throws Exception {
+      if(entry == null || entry.getScope() == AssetRepository.TEMPORARY_SCOPE) {
+         throw new MessageException(
+            "Cannot " + action + " (Home): the viewsheet has not been saved yet, so there is no saved " +
+            "state to return to. Save the viewsheet first.");
+      }
+
+      AbstractSheet stored = rep.getSheet(entry, getUser(), false, AssetContent.ALL);
+
+      if(!(stored instanceof Viewsheet)) {
+         throw new MessageException(
+            "Cannot " + action + " (Home): the saved viewsheet '" + entry.toView() + "' was not found.");
+      }
+
+      VSBookmark initial = new VSBookmark();
+      initial.addBookmark(VSBookmark.INITIAL_STATE, (Viewsheet) stored.clone(),
+                          VSBookmarkInfo.PRIVATE, false, true);
+      return initial.getBookmark(VSBookmark.INITIAL_STATE, target);
+   }
+
+   /**
     * Go to bookmark.
     * @param name the specified bookmark name.
     * @return <tt>true</tt> if go to bookmark successfully, <tt>false</tt>
@@ -866,8 +899,13 @@ public class RuntimeViewsheet extends RuntimeSheet {
 
       // @by davidd bug1370989280980, If goto Home bookmark but it does not
       // exist in the user's bookmarks, then just set to initial state.
-      if(isHome) {
+      if(isHome && ibookmark != null) {
          processedViewsheet = ibookmark.getBookmark(VSBookmark.INITIAL_STATE, originalVs.clone());
+      }
+      else if(isHome && !isRuntime()) {
+         // A design-mode runtime (Composer) never captures an initial-state snapshot, so (Home)
+         // must return to the saved state. (Bug #79947)
+         processedViewsheet = applySavedStateTo((Viewsheet) vs.clone(), "go to");
       }
 
       // Process the bookmark that was found
@@ -1046,7 +1084,7 @@ public class RuntimeViewsheet extends RuntimeSheet {
       bm.setBookmarkData(name, data);
       bm.setBookmarkInfo(name, ninfo);
 
-      if(name.equals(VSBookmark.HOME_BOOKMARK) && confirmed) {
+      if(name.equals(VSBookmark.HOME_BOOKMARK) && confirmed && ibookmark != null) {
          ibookmark.setBookmarkData(VSBookmark.INITIAL_STATE, data);
          ibookmark.setBookmarkInfo(VSBookmark.INITIAL_STATE, ninfo);
       }
@@ -1159,9 +1197,23 @@ public class RuntimeViewsheet extends RuntimeSheet {
       Viewsheet processedViewsheet = vs.clone();
       // @by stephenwebster, For bug1428907012145, retrieve the proper
       // viewsheet representing the initial state for the home bookmark.
-      if(VSBookmark.HOME_BOOKMARK.equals(name)) {
+      if(VSBookmark.HOME_BOOKMARK.equals(name) && ibookmark != null) {
          processedViewsheet = ibookmark.getBookmark(VSBookmark.INITIAL_STATE,
                                                     processedViewsheet);
+      }
+      else if(VSBookmark.HOME_BOOKMARK.equals(name) && !isRuntime()) {
+         // A design-mode runtime (Composer) has no initial-state snapshot, so (Home) is the
+         // saved state, not the live (possibly unsaved) one. (Bug #79993)
+         try {
+            processedViewsheet = applySavedStateTo(processedViewsheet, "export");
+         }
+         catch(MessageException ex) {
+            throw ex;
+         }
+         catch(Exception ex) {
+            throw new MessageException("Cannot export (Home): failed to load the saved " +
+                                       "viewsheet state: " + ex.getMessage(), ex);
+         }
       }
 
       return VSUtil.vsGotoBookmark(processedViewsheet, bookmark, name, rep, user);
@@ -2136,6 +2188,105 @@ public class RuntimeViewsheet extends RuntimeSheet {
    }
 
    /**
+    * Restores the current checkpoint, i.e. the state undo/redo is positioned at. Unlike
+    * {@link #rollback()} (newest checkpoint) this does not re-apply undone edits after an undo.
+    * The list inputs are refilled, which runs their queries.
+    *
+    * @return true if a checkpoint was restored.
+    */
+   public boolean restoreCurrentCheckpoint() {
+      int current = getCurrent();
+
+      if(current >= 0 && current < points.size()) {
+         Map<String, AssemblyInfo> loaded = loadedSelectionInfos();
+         restoreCheckpoint0(current, false);
+         reattachSelectionData(loaded);
+
+         // like rollback(), nothing refreshes the sheet afterwards, and the checkpoint has no
+         // runtime item list of list inputs (Bug #82546, Bug #84670)
+         refillListInputs();
+         return true;
+      }
+
+      return false;
+   }
+
+   /**
+    * The infos of the selection lists and trees of the live sheet that hold loaded data, by
+    * assembly name. A checkpoint is stored without that data
+    * ({@link Viewsheet#prepareCheckpoint()}), so restoring one leaves every selection list and
+    * tree empty and unselected until something reloads them; a caller that undoes a refused
+    * call must not take the user's filter data with it.
+    */
+   private Map<String, AssemblyInfo> loadedSelectionInfos() {
+      Map<String, AssemblyInfo> loaded = new HashMap<>();
+      Viewsheet vs = getViewsheet();
+
+      if(vs == null) {
+         return loaded;
+      }
+
+      for(Assembly assembly : vs.getAssemblies()) {
+         AssemblyInfo info = assembly.getInfo();
+
+         if(info instanceof SelectionListVSAssemblyInfo list && list.getSelectionList() != null ||
+            info instanceof SelectionTreeVSAssemblyInfo tree &&
+               tree.getCompositeSelectionValue() != null)
+         {
+            loaded.put(assembly.getName(), info);
+         }
+      }
+
+      return loaded;
+   }
+
+   /**
+    * Puts the loaded selection data taken before a restore back on the restored sheet's
+    * assemblies, for each one whose binding the restore did not change. An assembly whose
+    * binding differs (the refused call had already edited it) keeps no data, because the old data
+    * belongs to the edit that was undone; it loads again from its restored binding.
+    */
+   private void reattachSelectionData(Map<String, AssemblyInfo> loaded) {
+      Viewsheet vs = getViewsheet();
+
+      if(vs == null || loaded.isEmpty()) {
+         return;
+      }
+
+      for(Assembly assembly : vs.getAssemblies()) {
+         AssemblyInfo before = loaded.get(assembly.getName());
+         AssemblyInfo info = assembly.getInfo();
+
+         if(before instanceof SelectionListVSAssemblyInfo oldList &&
+            info instanceof SelectionListVSAssemblyInfo newList)
+         {
+            if(newList.getSelectionList() == null && sameSelectionBinding(oldList, newList)) {
+               newList.setSelectionList(oldList.getSelectionList());
+            }
+         }
+         else if(before instanceof SelectionTreeVSAssemblyInfo oldTree &&
+            info instanceof SelectionTreeVSAssemblyInfo newTree)
+         {
+            if(newTree.getCompositeSelectionValue() == null &&
+               sameSelectionBinding(oldTree, newTree) && oldTree.getMode() == newTree.getMode() &&
+               Objects.equals(oldTree.getIDValue(), newTree.getIDValue()) &&
+               Objects.equals(oldTree.getParentIDValue(), newTree.getParentIDValue()) &&
+               Objects.equals(oldTree.getLabelValue(), newTree.getLabelValue()))
+            {
+               newTree.setCompositeSelectionValue(oldTree.getCompositeSelectionValue());
+            }
+         }
+      }
+   }
+
+   private static boolean sameSelectionBinding(SelectionVSAssemblyInfo a,
+                                               SelectionVSAssemblyInfo b)
+   {
+      return Objects.equals(a.getTableName(), b.getTableName()) &&
+         Arrays.equals(a.getDataRefs(), b.getDataRefs());
+   }
+
+   /**
     * Undo in master pane will not influence all other layout pane.
     */
    public void updateLayoutInfo(Viewsheet vs) {
@@ -2250,6 +2401,41 @@ public class RuntimeViewsheet extends RuntimeSheet {
     */
    public void setNeedRefresh(boolean refresh) {
       this.needRefresh = refresh;
+   }
+
+   /**
+    * Get the current write revision. A Composer dialog captures this when it reads its model and
+    * sends it back on commit; a commit whose revision no longer matches is stale and must be
+    * refused rather than silently applied over whatever changed in between. See
+    * {@code 2026-08-17-write-coordination-design.md} for why this exists and
+    * {@code 2026-08-17-write-coordination-implementation.md} for why it is a dedicated counter
+    * rather than the undo-checkpoint index.
+    */
+   public int getWriteRevision() {
+      return writeRevision;
+   }
+
+   /**
+    * Bump the write revision after a dialog-owning commit lands. Returns the new value so a caller
+    * can report it in the same step.
+    */
+   public int bumpWriteRevision() {
+      return ++writeRevision;
+   }
+
+   /**
+    * For the binding editor's cloned runtime only: the base runtime's write revision at the
+    * moment editing started. {@code finishEdit} compares this against the base runtime's
+    * CURRENT revision before replacing its whole viewsheet, so a concurrent write elsewhere in
+    * the base viewsheet during the binding session is not silently discarded. {@code null} on
+    * every runtime that isn't a binding-editor clone.
+    */
+   public Integer getBaseWriteRevisionAtOpen() {
+      return baseWriteRevisionAtOpen;
+   }
+
+   public void setBaseWriteRevisionAtOpen(Integer baseWriteRevisionAtOpen) {
+      this.baseWriteRevisionAtOpen = baseWriteRevisionAtOpen;
    }
 
    /**
@@ -2775,8 +2961,51 @@ public class RuntimeViewsheet extends RuntimeSheet {
          return false;
       }
 
+      // An export swaps a clone into this runtime and restores the original at the end, so an
+      // programmatic write still in flight would land on the original or the clone unpredictably. The
+      // write side increments before it checks the flag and this side sets the flag before it
+      // checks the counter, so at least one of the two always sees the other.
+      if(activeWrites.get() > 0) {
+         exporting.set(false);
+         return false;
+      }
+
       setProperty("__EXPORTING__", "true");
       return true;
+   }
+
+   /**
+    * Whether an export of this runtime viewsheet is in progress. While it is, the runtime's
+    * viewsheet is the export's working clone and an edit made to it is discarded when the
+    * export restores the original.
+    */
+   public boolean isExporting() {
+      return exporting.get();
+   }
+
+   /**
+    * Registers a programmatic write to this runtime viewsheet unless an export is in progress.
+    *
+    * @return <tt>true</tt> if an export is in progress and the write must be refused (nothing is
+    *         registered), <tt>false</tt> if the write may proceed and the caller must call
+    *         {@link #endWrite()} when done.
+    */
+   public boolean rejectWriteDuringExport() {
+      activeWrites.incrementAndGet();
+
+      if(exporting.get()) {
+         activeWrites.decrementAndGet();
+         return true;
+      }
+
+      return false;
+   }
+
+   /**
+    * Releases a write registered by {@link #rejectWriteDuringExport()}.
+    */
+   public void endWrite() {
+      activeWrites.decrementAndGet();
    }
 
    /**
@@ -2838,12 +3067,60 @@ public class RuntimeViewsheet extends RuntimeSheet {
       this.wizardViewsheet = wizardViewsheet;
    }
 
-   public EmbedAssemblyInfo getEmbedAssemblyInfo() {
-      return embedAssemblyInfo;
+   /**
+    * The tracked embed info for one specific assembly. A runtime can have more than one
+    * assembly embedded on it at once (e.g. several chart/table cards embedded from the same
+    * session, each a different assembly on the SAME shared runtime) - each is tracked
+    * independently so concurrent refreshes for different assemblies never clobber each other.
+    */
+   public EmbedAssemblyInfo getEmbedAssemblyInfo(String assemblyName) {
+      return assemblyName == null ? null : embedAssemblyInfos.get(assemblyName);
    }
 
-   public void setEmbedAssemblyInfo(EmbedAssemblyInfo embedAssemblyInfo) {
-      this.embedAssemblyInfo = embedAssemblyInfo;
+   /**
+    * The single tracked embed assembly, for call sites that have no assembly name to key on
+    * (e.g. the whole-viewsheet {@code VSRefreshEvent} path, which predates multi-assembly
+    * embedding) and can only meaningfully apply to a runtime with exactly one. Returns null
+    * rather than guessing when more than one assembly is currently embedded.
+    */
+   public EmbedAssemblyInfo getSoleEmbedAssemblyInfo() {
+      return embedAssemblyInfos.size() == 1 ? embedAssemblyInfos.values().iterator().next() : null;
+   }
+
+   /**
+    * Whether any assembly is currently embedded on this runtime (regardless of which). Distinct
+    * from the pre-existing {@code Viewsheet#isEmbedded()}/{@code VSAssembly#isEmbedded()} (a sub-
+    * viewsheet embedded inside a container viewsheet) - named accordingly so the two concepts,
+    * which are used side by side in some of the same expressions, aren't confused for each other.
+    */
+   public boolean hasEmbeddedAssembly() {
+      return !embedAssemblyInfos.isEmpty();
+   }
+
+   public void putEmbedAssemblyInfo(String assemblyName, EmbedAssemblyInfo embedAssemblyInfo) {
+      pruneStaleEmbedAssemblyInfos();
+      embedAssemblyInfos.put(assemblyName, embedAssemblyInfo);
+   }
+
+   /**
+    * Drops tracked entries for assemblies that no longer exist on this runtime's viewsheet (e.g.
+    * the old assembly a type switch replaced). Without this, a runtime whose visualization type
+    * is switched repeatedly over a long-lived session (one runtime kept per conversation)
+    * would accumulate an ever-growing number of orphaned entries for assemblies nothing looks up
+    * anymore.
+    */
+   private void pruneStaleEmbedAssemblyInfos() {
+      if(embedAssemblyInfos.isEmpty()) {
+         return;
+      }
+
+      Viewsheet sheet = getViewsheet();
+
+      if(sheet == null) {
+         return;
+      }
+
+      embedAssemblyInfos.keySet().removeIf(name -> sheet.getAssembly(name) == null);
    }
 
    /**
@@ -2900,6 +3177,33 @@ public class RuntimeViewsheet extends RuntimeSheet {
 
    public ImageHashService getImageHashService() {
       return imageHashService;
+   }
+
+   /**
+    * Gets an attribute that an extension keeps on this runtime viewsheet. The attributes are not
+    * saved with the runtime state.
+    *
+    * @param key the key of the attribute.
+    *
+    * @return the attribute value or {@code null}.
+    */
+   public Object getExtensionAttribute(String key) {
+      return extensionAttributes.get(key);
+   }
+
+   /**
+    * Sets an attribute that an extension keeps on this runtime viewsheet.
+    *
+    * @param key   the key of the attribute.
+    * @param value the attribute value, or {@code null} to remove it.
+    */
+   public void setExtensionAttribute(String key, Object value) {
+      if(value == null) {
+         extensionAttributes.remove(key);
+      }
+      else {
+         extensionAttributes.put(key, value);
+      }
    }
 
    @Override
@@ -3019,7 +3323,8 @@ public class RuntimeViewsheet extends RuntimeSheet {
       }
 
       state.setLayoutPoint(layoutPoint);
-      state.setEmbedAssemblyInfo(saveJson(embedAssemblyInfo, mapper));
+      state.setEmbedAssemblyInfo(embedAssemblyInfos.isEmpty() ? null :
+         saveJson(new ArrayList<>(embedAssemblyInfos.values()), mapper));
 
       if(temporaryInfo != null) {
          state.setTemporaryInfo(saveXml(temporaryInfo));
@@ -3055,6 +3360,12 @@ public class RuntimeViewsheet extends RuntimeSheet {
    private boolean preview; // preview flag
    private boolean needRefresh = false; // force refresh
    private int mode; // viewsheet mode
+   // Bumped by VSObjectPropertyService, VSConditionDialogService, ViewsheetPropertyDialogService,
+   // VSBindingService, and the programmatic write seams (ViewsheetSessionService.mutate,
+   // ScriptEditService) -- not literally every dialog-owning commit; a dialog service that
+   // routes through a different path does not bump it. See getWriteRevision.
+   private transient int writeRevision;
+   private transient Integer baseWriteRevisionAtOpen; // binding-editor clones only; see accessor
    private ViewsheetSandbox box; // query sandbox
    private AssetRepository rep; // asset repository
    private String execSessionID; // Execution Session ID used for Auditing
@@ -3074,11 +3385,39 @@ public class RuntimeViewsheet extends RuntimeSheet {
    // node-local, not part of the saved state: an export only runs on the node that owns
    // the runtime viewsheet, so a restored copy starts with no export in progress
    private final transient AtomicBoolean exporting = new AtomicBoolean();
+   private final transient java.util.concurrent.atomic.AtomicInteger activeWrites =
+      new java.util.concurrent.atomic.AtomicInteger();
    private int layoutPoint = -1;
    private VSTemporaryInfo temporaryInfo;
    private boolean wizardViewsheet = false;
-   private EmbedAssemblyInfo embedAssemblyInfo;
+   private final Map<String, EmbedAssemblyInfo> embedAssemblyInfos = new ConcurrentHashMap<>();
    private ImageHashService imageHashService = new ImageHashService();
+   private final Map<String, Object> extensionAttributes = new ConcurrentHashMap<>();
+
+   /**
+    * Parses the persisted embed-assembly-info blob. The current format is a JSON array (one
+    * runtime can now track more than one embedded assembly). A {@code RuntimeViewsheetState} can
+    * outlive a single process (e.g. cluster failover/rolling restarts via the Ignite-backed
+    * runtime sheet cache), so a blob written by a not-yet-upgraded node may still be in the old
+    * format (a single serialized object) - fall back to parsing that before giving up, so a
+    * rolling upgrade doesn't silently drop an in-flight embed session's tracked size.
+    */
+   private static List<EmbedAssemblyInfo> loadEmbedAssemblyInfoList(String json, ObjectMapper mapper) {
+      try {
+         return mapper.readValue(json,
+            mapper.getTypeFactory().constructCollectionType(List.class, EmbedAssemblyInfo.class));
+      }
+      catch(Exception arrayEx) {
+         EmbedAssemblyInfo legacy = loadJson(EmbedAssemblyInfo.class, json, mapper);
+
+         if(legacy != null) {
+            return Collections.singletonList(legacy);
+         }
+
+         LOG.error("Failed to load value", arrayEx);
+         return Collections.emptyList();
+      }
+   }
 
    private static final Logger LOG =
       LoggerFactory.getLogger(RuntimeViewsheet.class);

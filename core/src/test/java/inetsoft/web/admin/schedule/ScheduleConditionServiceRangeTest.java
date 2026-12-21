@@ -96,4 +96,18 @@ class ScheduleConditionServiceRangeTest {
          .daysOfWeek(new int[] { 1 }).build();
       assertThrows(MessageException.class, () -> service.getConditionFromModel(bad));
    }
+
+   /**
+    * Bug #82615, a type the conversion does not handle (day of month, 2) became a null condition
+    * that failed only when the task was written. It is refused before anything is stored.
+    */
+   @Test
+   void validateRefusesATypeWithoutAConversion() throws Exception {
+      MessageException e = assertThrows(MessageException.class, () -> service.validateModel(
+         model(TimeCondition.DAY_OF_MONTH, 8, 0, 0, 1)));
+      assertTrue(e.getMessage().contains("2"), e.getMessage());
+      assertTrue(e.getMessage().contains("not supported"), e.getMessage());
+
+      service.validateModel(model(TimeCondition.EVERY_DAY, 8, 0, 0, 1));
+   }
 }

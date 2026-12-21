@@ -357,8 +357,9 @@ public class DatabaseDatasourcesService {
 
       JDBCDataSource database = (JDBCDataSource) dataSource;
 
-      String driver = database.getDriver();
-      DatabaseType type = databaseTypeService.getDatabaseTypeForDriver(driver);
+      DatabaseType type = database.isCustom() ?
+         databaseTypeService.getDatabaseType(CustomDatabaseType.TYPE) :
+         databaseTypeService.getDatabaseTypeForDriver(database.getDriver());
 
       return JDBCUtil.buildDatabaseDefinition(database, type);
    }
@@ -624,7 +625,13 @@ public class DatabaseDatasourcesService {
          }
          else {
             dataSourceStatusService.updateStatus(jdbcDataSource);
-            repository.updateDataSource(jdbcDataSource, fullName, false);
+
+            if(newDataSource) {
+               storeNewDataSource(jdbcDataSource, fullName);
+            }
+            else {
+               repository.updateDataSource(jdbcDataSource, fullName, false);
+            }
 
             // some kind private datasource of the current user
             if(newDataSource && !folderPermission && newSourcePermission ) {
@@ -647,7 +654,8 @@ public class DatabaseDatasourcesService {
                AssetEntry.Type.DATA_SOURCE, jdbcDataSource.getFullName(), null);
             entry = getDataSourceAssetEntry(entry);
 
-            if(entry != null) {
+            // Bug #82414, a new data source is stored once, which records its creator
+            if(!newDataSource && entry != null) {
                entry.setCreatedUsername(user != null ? user : entry.getCreatedUsername());
                entry.setCreatedDate(date != null ? date : entry.getCreatedDate());
                updateDataSourceAssetEntry(entry);
@@ -1194,6 +1202,7 @@ public class DatabaseDatasourcesService {
       DatabaseDefinition defaultDef = new DatabaseDefinition();
       defaultDef.setName("");
       defaultDef.setType(CustomDatabaseType.TYPE);
+      defaultDef.setTableNameOption(JDBCDataSource.DEFAULT_OPTION);
       info.setCustomEditMode(true);
       AuthenticationDetails authentication = new AuthenticationDetails();
       authentication.setRequired(false);
@@ -1224,6 +1233,7 @@ public class DatabaseDatasourcesService {
 
    public boolean isUploadEnabled(Principal principal) {
       try {
+         // a service-tagged principal is checked as the real user (Redmine #82431)
          return securityEngine.checkPermission(
             principal, ResourceType.UPLOAD_DRIVERS, "*", ResourceAction.ACCESS);
       }
@@ -1353,6 +1363,11 @@ public class DatabaseDatasourcesService {
                XPartition par = model.getPartition(name);
                XPartition extend = par.getPartition(ds.getFullName());
 
+               // Bug #82119, a physical view bound to the additional connection itself
+               if(Tool.equals(par.getConnection(), additional)) {
+                  return true;
+               }
+
                if(extend != null && extend.getConnection() != null) {
                   return true;
                }
@@ -1361,6 +1376,12 @@ public class DatabaseDatasourcesService {
             for(String name : model.getLogicalModelNames()) {
                XLogicalModel lm = model.getLogicalModel(name);
                XLogicalModel extend = lm.getLogicalModel(ds.getFullName());
+
+               // Bug #82119, a logical model bound to the additional connection itself
+               if(Tool.equals(lm.getConnection(), additional)) {
+                  return true;
+               }
+
 
                if(extend != null && extend.getConnection() != null) {
                   return true;
@@ -1396,6 +1417,10 @@ public class DatabaseDatasourcesService {
          principal, ResourceType.DATA_SOURCE, resource, action);
    }
 
+   /**
+    * Checks that the user may create a data source at the path and builds the new, empty data
+    * source in memory. It is stored by the caller, once it is filled in.
+    */
    private JDBCDataSource createNewDatabase(String targetPath, Principal principal) throws Exception {
       int index = targetPath.lastIndexOf('/');
       boolean permitted = false;
@@ -1431,13 +1456,8 @@ public class DatabaseDatasourcesService {
       database.setCreated(System.currentTimeMillis());
       database.setLastModified(System.currentTimeMillis());
 
-      repository.updateDataSource(database, null, false);
-      AssetEntry entry = new AssetEntry(
-         AssetRepository.QUERY_SCOPE, AssetEntry.Type.DATA_SOURCE, targetPath, null);
-      entry = getDataSourceAssetEntry(entry);
-      entry.setCreatedUsername(IdentityID.getIdentityIDFromKey(principal.getName()).name);
-      updateDataSourceAssetEntry(entry);
-
+      // Bug #82414, not stored here: the caller fills it in and stores it once, so that no blank
+      // copy is ever stored or cached, and written back over the filled one
       return database;
    }
 
@@ -1673,6 +1693,29 @@ public class DatabaseDatasourcesService {
    }
 
    /**
+    * Stores a new, filled in data source. If that fails, nothing is left stored.
+    */
+   private void storeNewDataSource(JDBCDataSource dataSource, String fullName) throws Exception {
+      try {
+         repository.updateDataSource(dataSource, null, false);
+      }
+      catch(Throwable e) {
+         try {
+            if(dataSourceRegistry.containDatasource(fullName)) {
+               repository.removeDataSource(fullName);
+            }
+         }
+         catch(Throwable cleanup) {
+            LOG.warn("Failed to remove the data source that was not created: {}", fullName,
+                     cleanup);
+            e.addSuppressed(cleanup);
+         }
+
+         throw e;
+      }
+   }
+
+   /**
     * Updates the created time/date of a data source entry.
     *
     * @param entry the updated asset entry
@@ -1681,6 +1724,9 @@ public class DatabaseDatasourcesService {
       final DataSourceRegistry registry = dataSourceRegistry;
 
       try {
+         // Bug #82414, read the stored data source, the cached one can be the copy from before
+         // this save, which would be written back over it
+         registry.removeCacheEntry(entry);
          registry.setObject(entry, registry.getObject(entry, true));
       }
       catch(Exception e) {

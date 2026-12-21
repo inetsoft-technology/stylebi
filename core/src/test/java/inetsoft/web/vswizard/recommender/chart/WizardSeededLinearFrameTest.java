@@ -108,7 +108,7 @@ class WizardSeededLinearFrameTest {
     * green, so this is the only thing asserting the recommender is run with what the handler read.
     *
     * The chart-style permission gate that makes a full recommend() assertion vacuous sits inside
-    * getChartInfos, which never runs here.
+    * getChartInfosWithScores, which never runs here.
     */
    @Test
    void theFactoryRunsTheRecommenderWithTheHandlersContext() {
@@ -126,16 +126,16 @@ class WizardSeededLinearFrameTest {
          mock(RuntimeViewsheetRef.class), mock(ViewsheetService.class), handler, null);
 
       try(MockedStatic<ChartCombinationUtil> util = mockStatic(ChartCombinationUtil.class)) {
-         util.when(() -> ChartCombinationUtil.getChartInfos(any(), any(), any(), anyBoolean(),
-                                                           any(VizContext.class)))
-            .thenReturn(List.of());
+         util.when(() -> ChartCombinationUtil.getChartInfosWithScores(
+               any(), any(), any(), anyBoolean(), any(), any(VizContext.class)))
+            .thenReturn(new ChartCombinationUtil.ChartInfosResult(List.of(), null));
 
          factory.recommend(wizardData, null);
 
          // same(), not equals: the factory must forward the handler's own instance, so passing a
          // freshly resolved legacy context would not satisfy this
-         util.verify(() -> ChartCombinationUtil.getChartInfos(any(), any(), any(), anyBoolean(),
-                                                             same(expected)));
+         util.verify(() -> ChartCombinationUtil.getChartInfosWithScores(
+            any(), any(), any(), anyBoolean(), any(), same(expected)));
       }
    }
 

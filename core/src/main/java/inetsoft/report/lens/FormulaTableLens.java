@@ -267,6 +267,10 @@ public class FormulaTableLens extends AbstractTableLens
       this.table.addChangeListener(listener);
    }
 
+   public void setRejectArrayResult(boolean rejectArrayResult) {
+      this.rejectArrayResult = rejectArrayResult;
+   }
+
    /**
     * Set the table name.
     */
@@ -1643,9 +1647,20 @@ public class FormulaTableLens extends AbstractTableLens
             return row[col];
          }
 
+         if(rejectArrayResult && result instanceof Object[] &&
+            (types[col] == null || !types[col].isArray()))
+         {
+            throw new ScriptException(
+               "Expression column '" + headers[col] + "' returned an array of " +
+               ((Object[]) result).length + " values, but a worksheet column holds one value " +
+               "per row. Did you index another table by name (e.g. T['col'] or T.col)? Use " +
+               "field['T.col'] to read a column of a joined table.");
+         }
+
          // convert to declared type. ignore array (47059).
          if(types[col] != null && !(result instanceof Object[]) && result != null &&
-            !types[col].equals(result.getClass()))
+            !types[col].equals(result.getClass()) &&
+            !(!forceType && Double.class.equals(types[col]) && isLargeWhole(result)))
          {
             Object nresult = Tool.getData(types[col], result);
 
@@ -2116,6 +2131,41 @@ public class FormulaTableLens extends AbstractTableLens
    }
 
    /**
+    * Check if the value is a Long, BigInteger or BigDecimal whole number of 2^53 or more. A
+    * double column keeps such a value exact, as the base table does for a DECIMAL or BIGINT
+    * column read as double: a double can't hold every whole number from 2^53 on, so
+    * converting it would merge neighbouring values (e.g. 2^53 + 1 into 2^53) before an
+    * aggregate such as the range slider's min/max sees them (bug #82941).
+    */
+   static boolean isLargeWhole(Object val) {
+      BigDecimal big;
+
+      if(val instanceof Long) {
+         long lval = (Long) val;
+         return lval >= (1L << 53) || lval <= -(1L << 53);
+      }
+      else if(val instanceof java.math.BigInteger) {
+         // |v| >= 2^53
+         return ((java.math.BigInteger) val).abs().bitLength() >= 54;
+      }
+      else if(val instanceof BigDecimal) {
+         big = (BigDecimal) val;
+      }
+      else {
+         return false;
+      }
+
+      // fewer than 16 integer digits is below 2^53 (16 digits), no allocation for small values
+      if(big.precision() - big.scale() < 16) {
+         return false;
+      }
+
+      return big.abs().compareTo(MIN_LARGE_WHOLE) >= 0 && big.stripTrailingZeros().scale() <= 0;
+   }
+
+   private static final BigDecimal MIN_LARGE_WHOLE = BigDecimal.valueOf(1L << 53);
+
+   /**
     * Check if converting a number to an integer type loses the value. The conversion cuts the
     * fraction, which is the normal conversion, so only a number out of the range of the type,
     * NaN or an infinity counts.
@@ -2330,6 +2380,9 @@ public class FormulaTableLens extends AbstractTableLens
 
    private TableLens table;
    private String tableName = null;
+   // worksheet expression columns only: a scalar column given an Object[] (a whole column of
+   // another table read by name) fails the query instead of storing the array (bug #78283)
+   private boolean rejectArrayResult = false;
    private Object[] headers;
    private String[] formulas;
    private boolean[] mergeables;

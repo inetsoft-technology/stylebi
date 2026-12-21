@@ -55,7 +55,10 @@ public class TableRowScope implements DynamicScope, ScriptArrayScope, OwnedVarSc
 
    @Override
    public boolean hasMember(String id) {
-      if(valmap.containsKey(id) || owned.contains(id)) {
+      // the base name is matched first, as getMember does
+      if(valmap.containsKey(id) || owned.contains(id) ||
+         (basename != null && basename.equals(id)))
+      {
          return true;
       }
 

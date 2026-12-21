@@ -30,6 +30,7 @@ import inetsoft.uql.erm.AbstractDataRef;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
+import inetsoft.uql.viewsheet.graph.aesthetic.CategoricalColorFrameContext;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleLocalization;
@@ -156,6 +157,15 @@ public class ChartPropertyDialogService {
          rvs = viewsheetService.getViewsheet(runtimeId, principal);
          vs = rvs.getViewsheet();
          chartAssembly = (ChartVSAssembly) vs.getAssembly(objectId);
+
+         if(chartAssembly == null) {
+            // objectId doesn't resolve in this viewsheet -- e.g. the assembly was renamed or
+            // removed after the caller's reference to it was taken (Redmine #76759). Degrade
+            // the same way TextPropertyDialogService.getTextPropertyDialogModel does for a
+            // missing TextVSAssembly, rather than NPE on the next line.
+            return new ChartPropertyDialogModel();
+         }
+
          chartAssemblyInfo = (ChartVSAssemblyInfo) chartAssembly.getVSAssemblyInfo();
          vsChartInfo = chartAssemblyInfo.getVSChartInfo();
          vsChartInfo = vsChartInfo == null ? new VSChartInfo() : vsChartInfo;
@@ -176,9 +186,7 @@ public class ChartPropertyDialogService {
          tipPaneModel.getTipCustomizeDialogModel();
       SizePositionPaneModel sizePositionPaneModel =
          chartGeneralPaneModel.getSizePositionPaneModel();
-      ChartLinePaneModel chartLinePaneModel = result.getChartLinePaneModel();
-
-      if(chartLinePaneModel == null && chartDescriptor != null) {
+      if(chartDescriptor != null) {
          ChartLinePaneModel linePaneModel =
             new ChartLinePaneModel(vsChartInfo, chartDescriptor.getPlotDescriptor(),
                                    VizContext.of(chartAssemblyInfo));
@@ -299,11 +307,7 @@ public class ChartPropertyDialogService {
       tipCustomizeDialogModel.setSnapSupported(vsChartInfo.supportsSnapTooltip());
       tipCustomizeDialogModel.setCombinedSupported(vsChartInfo.supportsCombinedTooltip());
 
-      ChartAdvancedPaneModel chartAdvancedPaneModel = result.getChartAdvancedPaneModel();
-
-      if(chartAdvancedPaneModel == null) {
-         chartAdvancedPaneModel = new ChartAdvancedPaneModel(chartAssemblyInfo);
-      }
+      ChartAdvancedPaneModel chartAdvancedPaneModel = new ChartAdvancedPaneModel(chartAssemblyInfo);
 
       chartAdvancedPaneModel.setGlossyEffectSupported(
          this.chartPropertyService.isSupported(vsChartInfo, "effectEnabled", false));
@@ -368,6 +372,7 @@ public class ChartPropertyDialogService {
       vsAssemblyScriptPaneModel.expression(chartAssemblyInfo.getScript() == null ?
                                               "" : chartAssemblyInfo.getScript());
       result.setVsAssemblyScriptPaneModel(vsAssemblyScriptPaneModel.build());
+      result.setRevision(rvs.getWriteRevision());
 
       return result;
    }
@@ -415,6 +420,15 @@ public class ChartPropertyDialogService {
       try {
          viewsheet = viewsheetService.getViewsheet(runtimeId, principal);
          chartAssembly = (ChartVSAssembly) viewsheet.getViewsheet().getAssembly(objectId);
+
+         if(chartAssembly == null) {
+            // objectId doesn't resolve -- same stale-reference cause as
+            // getChartPropertyDialogModel0's read side (Redmine #76759 VCG-001). There is
+            // nothing to apply this patch to; degrade to a no-op rather than NPE on the next
+            // line the way the read side did before that fix.
+            return null;
+         }
+
          assemblyInfo = (ChartVSAssemblyInfo) Tool.clone(chartAssembly.getVSAssemblyInfo());
          vsChartInfo = assemblyInfo.getVSChartInfo();
          vsChartInfo = vsChartInfo == null ? new VSChartInfo() : vsChartInfo;
@@ -434,6 +448,26 @@ public class ChartPropertyDialogService {
       }
       catch(Exception e) {
          throw e;
+      }
+
+      // Normalized before anything is applied. These mirror Angular disabled-checkbox
+      // conditions (chart-advanced-pane.component.html) whose bound model can still carry a
+      // stale "true" once disabled -- since a human can never actually express these
+      // combinations through the UI, silently correcting them (rather than throwing) matches
+      // what the disabled checkbox itself means: "this value doesn't apply here".
+      ChartAdvancedPaneModel advancePaneCheck = value == null ? null : value.getChartAdvancedPaneModel();
+
+      if(advancePaneCheck != null) {
+         if(advancePaneCheck.isGlossyEffect() &&
+            (!this.chartPropertyService.isSupported(vsChartInfo, "effectEnabled", false) ||
+               (advancePaneCheck.isSparklineSupported() && advancePaneCheck.isSparkline())))
+         {
+            advancePaneCheck.setGlossyEffect(false);
+         }
+
+         if(GraphTypes.isMekko(vsChartInfo.getChartType())) {
+            advancePaneCheck.setEnableDrilling(false);
+         }
       }
 
       ChartGeneralPaneModel chartGeneralPaneModel = value.getChartGeneralPaneModel();
@@ -588,18 +622,67 @@ public class ChartPropertyDialogService {
          }
       }
 
-      this.vsObjectPropertyService.editObjectProperty(
+      boolean applied = this.vsObjectPropertyService.editObjectProperty(
          viewsheet, assemblyInfo, objectId, basicGeneralPaneModel.getName(), linkUri,
-         principal, commandDispatcher);
+         principal, commandDispatcher, true, value.getRevision());
 
-      if(viewsheet.getOriginalID() != null) {
+      // A refusal (write conflict, dependency cycle, ...) means assemblyInfo was never
+      // committed to the runtime -- pushing a binding model built from it here would tell
+      // the client the edit succeeded when it did not.
+      if(applied && viewsheet.getOriginalID() != null) {
          VSChartInfo cinfo = assemblyInfo.getVSChartInfo();
          cinfo.setChartDescriptor(((ChartDescriptor) chartDescriptor.clone()));
-         GraphUtil.fixVisualFrames(cinfo, VizContext.of(assemblyInfo));
+         try(CategoricalColorFrameContext.Scope scope = CategoricalColorFrameContext.bind(viewsheet.getViewsheet())) {
+            GraphUtil.fixVisualFrames(cinfo, VizContext.of(assemblyInfo));
+         }
          final BindingModel model = vsBindingService.createModel(chartAssembly);
          commandDispatcher.sendCommand(new SetVSBindingModelCommand(model));
       }
 
+      return null;
+   }
+
+   /**
+    * A narrow, cube-only write for {@code add_hierarchy_dimension}/{@code remove_hierarchy_dimension}
+    * (Redmine #76861 VCX-001). {@link #setChartPropertyModel} reuses the whole
+    * Properties-dialog save routine, which unconditionally touches every other pane
+    * (e.g. {@code chartLinePaneModel.updateChartLinePaneModel}) regardless of which field the
+    * caller actually meant to change -- fine for a real dialog commit, but a hierarchy-only
+    * write has no business depending on the rest of that pane's state being populated. This
+    * method only ever calls {@link #setCube} and commits the result, so no sibling pane's
+    * nullable field can NPE a write this method never asked it to make.
+    *
+    * @param expectedRevision the write revision the caller's model was read at, or {@code null}
+    *                         if the caller does not participate in write coordination -- see
+    *                         {@link VSObjectPropertyService#editObjectProperty}'s own doc. Threaded
+    *                         through the same way {@link #setChartPropertyModel} and
+    *                         {@code CrosstabPropertyDialogService.setCrosstabPropertyModel} already
+    *                         do, so a Chart hierarchy write keeps the same stale-write refusal its
+    *                         Crosstab sibling has, rather than silently skipping it.
+    */
+   @ClusterWriteMethod
+   @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
+   public Void setChartHierarchy(@ClusterProxyKey String runtimeId, String objectId,
+                                 HierarchyPropertyPaneModel hierarchyPropertyPaneModel,
+                                 String linkUri, Principal principal,
+                                 CommandDispatcher commandDispatcher,
+                                 Integer expectedRevision) throws Exception
+   {
+      RuntimeViewsheet viewsheet = viewsheetService.getViewsheet(runtimeId, principal);
+      ChartVSAssembly chartAssembly = (ChartVSAssembly) viewsheet.getViewsheet().getAssembly(objectId);
+
+      if(chartAssembly == null) {
+         // Same stale-reference degrade as setChartPropertyModel (Redmine #76759 VCG-001) --
+         // nothing to apply this write to.
+         return null;
+      }
+
+      ChartVSAssemblyInfo assemblyInfo =
+         (ChartVSAssemblyInfo) Tool.clone(chartAssembly.getVSAssemblyInfo());
+      setCube(assemblyInfo, hierarchyPropertyPaneModel);
+      this.vsObjectPropertyService.editObjectProperty(
+         viewsheet, assemblyInfo, objectId, objectId, linkUri, principal, commandDispatcher, true,
+         expectedRevision);
       return null;
    }
 

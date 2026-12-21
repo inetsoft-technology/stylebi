@@ -20,6 +20,7 @@ import { NgZone } from "@angular/core";
 import { Subject, Subscription } from "rxjs";
 import { StompClientService } from ".";
 import { ViewsheetClientService } from "./viewsheet-client.service";
+import { WizAvailabilityService } from "../../composer/gui/wiz/services/wiz-availability.service";
 
 function makeStompClientService(): Mocked<StompClientService> {
    return {
@@ -222,6 +223,7 @@ describe("ViewsheetClientService deferred close", () => {
    let reconnectError$: Subject<string>;
    let service: ViewsheetClientService;
    let connection: FakeConnection;
+   let wizAvailability: WizAvailabilityService;
 
    function connectWith(conn: FakeConnection): void {
       connection = conn;
@@ -242,7 +244,8 @@ describe("ViewsheetClientService deferred close", () => {
          whenDisconnected: vi.fn().mockReturnValue(disconnected$),
          reconnectError: vi.fn().mockReturnValue(reconnectError$)
       };
-      service = new ViewsheetClientService(stomp, makeZone());
+      wizAvailability = new WizAvailabilityService();
+      service = new ViewsheetClientService(stomp, makeZone(), wizAvailability);
       service.beforeDestroy = () => service.closeWhenRuntimeIdKnown(CLOSE);
    });
 
@@ -384,6 +387,111 @@ describe("ViewsheetClientService deferred close", () => {
 
       expect(connection.disconnects).toBe(1);
       expect(connection.sentTo(CLOSE).length).toBe(0);
+   });
+
+   describe("pairing rebind after a reconnect", () => {
+      const REBIND = "/events/wiz/pairing/rebind";
+
+      // the viewsheet info of a server with the wiz service (wiz migration D34)
+      beforeEach(() => wizAvailability.applyServerProperties({ wizAvailable: true }));
+
+      function newClient(): { client: ViewsheetClientService, conn: FakeConnection,
+                              reconnectError$: Subject<string> } {
+         const connect = new Subject<any>();
+         const reconnectError = new Subject<string>();
+         const client = new ViewsheetClientService(
+            {connect: vi.fn().mockReturnValue(connect),
+             whenDisconnected: vi.fn().mockReturnValue(new Subject<void>()),
+             reconnectError: vi.fn().mockReturnValue(reconnectError)} as any, makeZone(),
+            wizAvailability);
+         const conn = new FakeConnection();
+         client.connect(true);
+         connect.next(conn);
+         return {client, conn, reconnectError$: reconnectError};
+      }
+
+      it("tells the server which runtime this client shows once the socket reconnects", () => {
+         const conn = new FakeConnection();
+         connectWith(conn);
+         service.runtimeId = RID;
+
+         reconnectError$.next(null);
+
+         expect(conn.sentTo(REBIND).map((m) => JSON.parse(m.body))).toEqual([{runtimeId: RID}]);
+      });
+
+      it("sends one rebind per reconnect", () => {
+         const conn = new FakeConnection();
+         connectWith(conn);
+         service.runtimeId = RID;
+
+         reconnectError$.next(null);
+         reconnectError$.next(null);
+
+         expect(conn.sentTo(REBIND).length).toBe(2);
+      });
+
+      it("sends nothing for a failed reconnect attempt", () => {
+         const conn = new FakeConnection();
+         connectWith(conn);
+         service.runtimeId = RID;
+
+         reconnectError$.next("failed");
+
+         expect(conn.sentTo(REBIND).length).toBe(0);
+      });
+
+      // wiz migration D34: a community server has no pairing to rebind
+      it("sends nothing to a server without the wiz service", () => {
+         const conn = new FakeConnection();
+         service = new ViewsheetClientService(stomp, makeZone(), new WizAvailabilityService());
+         connectWith(conn);
+         service.runtimeId = RID;
+
+         reconnectError$.next(null);
+
+         expect(conn.sentTo(REBIND).length).toBe(0);
+      });
+
+      it("sends nothing when created without the availability (a client built by hand)", () => {
+         const conn = new FakeConnection();
+         service = new ViewsheetClientService(stomp, makeZone());
+         connectWith(conn);
+         service.runtimeId = RID;
+
+         reconnectError$.next(null);
+
+         expect(conn.sentTo(REBIND).length).toBe(0);
+      });
+
+      it("sends nothing before the runtime id is known", () => {
+         const conn = new FakeConnection();
+         connectWith(conn);
+
+         reconnectError$.next(null);
+
+         expect(conn.sentTo(REBIND).length).toBe(0);
+      });
+
+      // the Design tab and the Preview (viewer-app) each own a client with its own websocket; the
+      // Preview's reconnect must rebind the Preview runtime and nothing else
+      it("each client rebinds only its own runtime, whatever the toolbar shows", () => {
+         const design = newClient();
+         const preview = newClient();
+         design.client.runtimeId = "Viewsheet/design-1";
+         preview.client.runtimeId = "__PREVIEW_VIEWSHEET__design-1";
+
+         preview.reconnectError$.next(null);
+
+         expect(design.conn.sentTo(REBIND).length).toBe(0);
+         expect(preview.conn.sentTo(REBIND).map((m) => JSON.parse(m.body)))
+            .toEqual([{runtimeId: "__PREVIEW_VIEWSHEET__design-1"}]);
+
+         design.reconnectError$.next(null);
+
+         expect(design.conn.sentTo(REBIND).map((m) => JSON.parse(m.body)))
+            .toEqual([{runtimeId: "Viewsheet/design-1"}]);
+      });
    });
 
    it("closes immediately, as before, when the runtime id is already known", () => {

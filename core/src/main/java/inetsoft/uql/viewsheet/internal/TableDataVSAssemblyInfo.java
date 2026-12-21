@@ -76,6 +76,16 @@ public abstract class TableDataVSAssemblyInfo extends DataVSAssemblyInfo
    }
 
    /**
+    * Check if the table is rendered with a table style, either one assigned to
+    * the table or one provided by the viewsheet CSS. A styled table takes its
+    * borders from the style rather than from the table object's own border.
+    */
+   public boolean isStyled() {
+      return getTableStyle() != null ||
+         CSSDictionary.getDictionary().checkPresent("TableStyle");
+   }
+
+   /**
     * Set the style of the target table.
     * @param style the specified style of the target table.
     */
@@ -168,6 +178,34 @@ public abstract class TableDataVSAssemblyInfo extends DataVSAssemblyInfo
     */
    public boolean getEnableAdhocValue() {
       return enableAdhocValue.getBooleanValue(true, false);
+   }
+
+   /**
+    * Get the logical model entities whose rows are all included ("Include all rows" of the
+    * binding), the tables that are outer joined when the data is queried.
+    *
+    * @return the entity names, never null.
+    */
+   public List<String> getAllRows() {
+      return allRows == null ? new ArrayList<>() : new ArrayList<>(allRows);
+   }
+
+   /**
+    * Set the logical model entities whose rows are all included.
+    *
+    * @param allRows the entity names, null or empty for none.
+    *
+    * @return <tt>true</tt> if changed, <tt>false</tt> otherwise.
+    */
+   public boolean setAllRows(List<String> allRows) {
+      List<String> nrows = allRows == null || allRows.isEmpty() ? null : new ArrayList<>(allRows);
+
+      if(Objects.equals(this.allRows, nrows)) {
+         return false;
+      }
+
+      this.allRows = nrows;
+      return true;
    }
 
    /**
@@ -675,6 +713,25 @@ public abstract class TableDataVSAssemblyInfo extends DataVSAssemblyInfo
       colWidths2.put(path, width);
    }
 
+   /**
+    * Removes the width set for the columns sharing the data path of the column at {@code col}:
+    * the counterpart of {@link #setColumnWidthValue2}. {@link #setColumnWidthValue} with NaN
+    * clears only the per-index map, so it leaves a width that {@code setColumnWidthValue2}
+    * stored by path in place.
+    */
+   public void removeColumnWidthValue2(int col, XTable lens) {
+      TableDataPath path = lens == null ? null : lens.getDescriptor().getColDataPath(col);
+
+      if(path == null) {
+         setColumnWidthValue(col, Double.NaN);
+         return;
+      }
+
+      clearColWidths(lens, path);
+      rcolWidths2.remove(path);
+      colWidths2.remove(path);
+   }
+
    public void updateColumnWidthNames(String oldName, String newName) {
       updateColumnWidth(colWidths2, oldName, newName);
       updateColumnWidth(rcolWidths2, oldName, newName);
@@ -1097,6 +1154,16 @@ public abstract class TableDataVSAssemblyInfo extends DataVSAssemblyInfo
    protected void writeContents(PrintWriter writer) {
       super.writeContents(writer);
 
+      if(allRows != null) {
+         writer.println("<allRows>");
+
+         for(String entity : allRows) {
+            writer.print("<entity><![CDATA[" + entity + "]]></entity>");
+         }
+
+         writer.println("</allRows>");
+      }
+
       if(titleInfo != null) {
          titleInfo.writeXML(writer, getFormatInfo().getFormat(TITLEPATH),
             getViewsheet(), getName());
@@ -1220,6 +1287,18 @@ public abstract class TableDataVSAssemblyInfo extends DataVSAssemblyInfo
 
       styleValue.setDValue(getContentsStr(elem, "style", null));
       titleInfo.parseXML(elem, getLegacyTitleHeight());
+      Element allRowsNode = Tool.getChildNodeByTagName(elem, "allRows");
+      allRows = null;
+
+      if(allRowsNode != null) {
+         allRows = new ArrayList<>();
+         NodeList entities = Tool.getChildNodesByTagName(allRowsNode, "entity");
+
+         for(int i = 0; i < entities.getLength(); i++) {
+            allRows.add(Tool.getValue(entities.item(i)));
+         }
+      }
+
       Element node = Tool.getChildNodeByTagName(elem, "hyperlinkAttr");
 
       if(node != null) {
@@ -1371,6 +1450,10 @@ public abstract class TableDataVSAssemblyInfo extends DataVSAssemblyInfo
 
          if(shrinkValue != null) {
             info.shrinkValue = (DynamicValue2) shrinkValue.clone();
+         }
+
+         if(allRows != null) {
+            info.allRows = new ArrayList<>(allRows);
          }
 
          if(enableAdhocValue != null) {
@@ -1565,6 +1648,10 @@ public abstract class TableDataVSAssemblyInfo extends DataVSAssemblyInfo
 
       if(!Tool.equalsContent(sinfo, tinfo.sinfo)) {
          sinfo = tinfo.sinfo;
+         hint |= VSAssembly.INPUT_DATA_CHANGED;
+      }
+
+      if(setAllRows(tinfo.allRows)) {
          hint |= VSAssembly.INPUT_DATA_CHANGED;
       }
 
@@ -1853,6 +1940,7 @@ public abstract class TableDataVSAssemblyInfo extends DataVSAssemblyInfo
    private DynamicValue2 shrinkValue;
    private DynamicValue2 tipOptionValue;
    private DynamicValue2 enableAdhocValue;
+   private List<String> allRows;
    private DynamicValue tipViewValue = new DynamicValue();
    private DynamicValue alphaValue = new DynamicValue();
    private ClazzHolder<String[]> flyoverValue;

@@ -36,6 +36,10 @@ public class ChartPropertyDialogModel implements Serializable {
    }
 
    public ChartAdvancedPaneModel getChartAdvancedPaneModel() {
+      if(chartAdvancedPaneModel == null) {
+         chartAdvancedPaneModel = new ChartAdvancedPaneModel();
+      }
+
       return chartAdvancedPaneModel;
    }
 
@@ -44,6 +48,10 @@ public class ChartPropertyDialogModel implements Serializable {
    }
 
    public ChartLinePaneModel getChartLinePaneModel() {
+      if(chartLinePaneModel == null) {
+         chartLinePaneModel = new ChartLinePaneModel();
+      }
+
       return chartLinePaneModel;
    }
 
@@ -66,6 +74,13 @@ public class ChartPropertyDialogModel implements Serializable {
    }
 
    public VSAssemblyScriptPaneModel getVsAssemblyScriptPaneModel() {
+      if(vsAssemblyScriptPaneModel == null) {
+         vsAssemblyScriptPaneModel = VSAssemblyScriptPaneModel.builder()
+            .scriptEnabled(false)
+            .expression("")
+            .build();
+      }
+
       return vsAssemblyScriptPaneModel;
    }
 
@@ -75,9 +90,23 @@ public class ChartPropertyDialogModel implements Serializable {
       this.vsAssemblyScriptPaneModel = vsAssemblyScriptPaneModel;
    }
 
+   /**
+    * The write revision this model was read at. See
+    * {@link inetsoft.report.composition.RuntimeViewsheet#getWriteRevision()} and
+    * 2026-08-17-write-coordination-implementation.md.
+    */
+   public Integer getRevision() {
+      return revision;
+   }
+
+   public void setRevision(Integer revision) {
+      this.revision = revision;
+   }
+
    private ChartGeneralPaneModel chartGeneralPaneModel;
    private ChartAdvancedPaneModel chartAdvancedPaneModel;
    private ChartLinePaneModel chartLinePaneModel;
    private HierarchyPropertyPaneModel hierarchyPropertyPaneModel;
    private VSAssemblyScriptPaneModel vsAssemblyScriptPaneModel;
+   private Integer revision;
 }

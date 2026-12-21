@@ -55,6 +55,7 @@ import inetsoft.uql.viewsheet.internal.richtitle.TitleRun;
 import inetsoft.util.*;
 import inetsoft.util.audit.ExecutionBreakDownRecord;
 import inetsoft.util.log.LogContext;
+import inetsoft.util.log.LogLevel;
 import inetsoft.util.profile.ProfileUtils;
 import inetsoft.util.script.*;
 import inetsoft.util.script.graal.ScriptTimeoutGuard;
@@ -79,6 +80,7 @@ import java.util.*;
 import java.util.List;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -237,6 +239,14 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       this.vs.addActionListener(this);
       this.vs.addActionListener(metarep);
       updateRootSandboxMap(vs.getAbsoluteName(), vs);
+
+      // The worksheet sandbox reads the viewsheet's own variables (a condition's variable) through
+      // this provider. Left pointing at the replaced viewsheet, it keeps reporting that one's
+      // variables until the next resetRuntime() re-sets it -- e.g. after a save swapped the
+      // runtime viewsheet and an edit followed, with no render in between.
+      if(wbox != null) {
+         wbox.setAdditionalVariableProvider(vs);
+      }
 
       if(resetRuntime) {
          ViewsheetSandbox[] boxes = getSandboxes();
@@ -1262,6 +1272,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       }
 
       ws.addAssembly(ntable);
+      applyAllRows(ntable, vobj, ws);
       MVManager mgr = MVManager.getManager();
 
       // strip off the prefix VS_
@@ -1297,6 +1308,71 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       }
 
       return ntable;
+   }
+
+   /**
+    * Apply the "Include all rows" option of a table or crosstab to the logical model table its
+    * query runs on. The base bound table is shared by every assembly bound to the same source,
+    * so the copy of it that carries the option is private to this assembly's query.
+    *
+    * @param ntable the bound copy of the viewsheet table the query of the assembly runs on.
+    * @param vobj   the viewsheet assembly the query is for.
+    * @param ws     the worksheet of the table.
+    */
+   static void applyAllRows(TableAssembly ntable, VSAssembly vobj, Worksheet ws) {
+      if(!(vobj != null && vobj.getVSAssemblyInfo() instanceof TableDataVSAssemblyInfo tinfo) ||
+         !(ntable instanceof MirrorTableAssembly mirror))
+      {
+         return;
+      }
+
+      List<String> allRows = tinfo.getAllRows();
+
+      if(allRows.isEmpty()) {
+         return;
+      }
+
+      // The mirrors and the bound table under this assembly's own copy are shared by every
+      // query on the viewsheet, which change them in place under the worksheet lock
+      // (VSAQuery.getVSTableAssembly, 77867), so the chain is read and copied under it, as
+      // copyBoundTable does.
+      synchronized(ws) {
+         if(BoundTableAssembly.findLogicalModelTable(mirror) == null) {
+            return;
+         }
+
+         // the bound table sits under however many mirrors the viewsheet and the worksheet
+         // wrapped it in, so the whole chain is copied down to the bound table
+         TableAssembly inner = copyWithAllRows(mirror.getTableAssembly(), allRows, ws,
+                                               ntable.getName() + "A");
+         mirror.setTableAssemblies(new TableAssembly[] { inner });
+      }
+   }
+
+   /**
+    * Copy a table and every mirror between it and its logical model bound table, the bound copy
+    * carrying the option. The caller holds the worksheet lock.
+    *
+    * @return the copy of {@code table}, in {@code ws}.
+    */
+   private static TableAssembly copyWithAllRows(TableAssembly table, List<String> allRows,
+                                                Worksheet ws, String name)
+   {
+      TableAssembly copy = (TableAssembly) table.copyAssembly(name);
+
+      if(copy instanceof BoundTableAssembly bound) {
+         bound.setAllRows(allRows);
+      }
+      else {
+         MirrorTableAssembly mirror = (MirrorTableAssembly) copy;
+         mirror.setTableAssemblies(new TableAssembly[] {
+            copyWithAllRows(((MirrorTableAssembly) table).getTableAssembly(), allRows, ws,
+                            name + "A") });
+      }
+
+      copy.setProperty(Viewsheet.VS_BOUND_TABLE, "true");
+      ws.addAssembly(copy);
+      return copy;
    }
 
    /**
@@ -1382,6 +1458,11 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
          if(dcEnabled && !shared) {
             dateComparisonInfo = info.getDateComparisonInfo();
+
+            // an invalid comparison is kept on the assembly but must not produce conditions
+            if(dateComparisonInfo != null && dateComparisonInfo.invalid()) {
+               dateComparisonInfo = null;
+            }
          }
       }
 
@@ -1779,6 +1860,16 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          VariableTable ovars = getVariableTable().clone();
 
          try {
+            // a saved selection is not applied to the tables until processSelections() below,
+            // apply it now so the onLoad script reads the filtered data (#79367)
+            applySelectionsToTables(Arrays.stream(arr)
+               .filter(a -> a instanceof SelectionVSAssembly)
+               .map(a -> (SelectionVSAssembly) a).collect(Collectors.toList()));
+
+            if(hasOnLoadScript()) {
+               resetScriptable();
+            }
+
             processOnLoad(clist, true);
 
             // if variable is changed in onLoad, the variable may impact the result of
@@ -1869,6 +1960,10 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       // not be reused. could check for dependency to be more precise in the future. (61427)
       for(AssemblyEntry dataEntry : clist.getDataList()) {
          resetDataMap(dataEntry.getName());
+         // a script or text expression run in reset before processSelections() cached the
+         // table it read in the assembly's scriptable, drop it so later reads see the data
+         // filtered by the saved selections (82168)
+         clearScriptableCache(dataEntry.getName());
       }
 
       List<AssemblyEntry> processedList = clist.getProcessedList();
@@ -2615,6 +2710,12 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          vs.fireEvent(Viewsheet.BINDING_CHANGED, name);
       }
 
+      // the onLoad script reads the data of the tables, which must already be filtered by the
+      // changed selection, otherwise it sees the previous selection's data (#79367)
+      if(vs.getAssembly(name) instanceof SelectionVSAssembly) {
+         applySelectionsToTables(Collections.singletonList((SelectionVSAssembly) vs.getAssembly(name)));
+      }
+
       resetScriptable(type);
       processOnInit();
       processOnLoad(clist, true);
@@ -2643,6 +2744,19 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          }
       }
 
+      // the onLoad script must see the tables filtered by any changed selection (#79367)
+      List<SelectionVSAssembly> selections = new ArrayList<>();
+
+      for(String name : names) {
+         if(vs.getAssembly(name) instanceof SelectionVSAssembly) {
+            selections.add((SelectionVSAssembly) vs.getAssembly(name));
+         }
+      }
+
+      if(!selections.isEmpty()) {
+         applySelectionsToTables(selections);
+      }
+
       resetScriptable(0);
       processOnInit();
       processOnLoad(clist, true);
@@ -2650,6 +2764,42 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       for(String name : names) {
          processChange0(name, hint, clist);
       }
+   }
+
+   /**
+    * Apply the selections to the tables depending on them, and drop the cached data of the
+    * assemblies on those tables so it is queried again under the new conditions. The onLoad
+    * script reads such data, so this is only done if there is an onLoad script to run.
+    * Dispatching and the processed state of the assemblies are left to processSelections().
+    */
+   private void applySelectionsToTables(Collection<SelectionVSAssembly> selections)
+      throws Exception
+   {
+      if(!hasOnLoadScript()) {
+         return;
+      }
+
+      Set<String> tables = new HashSet<>();
+
+      for(SelectionVSAssembly selection : selections) {
+         tables.addAll(getDependentTableNames(selection));
+      }
+
+      applySelectionConditions(tables);
+
+      for(Assembly vassembly : vs.getAssemblies()) {
+         if(vassembly instanceof VSAssembly &&
+            tables.contains(((VSAssembly) vassembly).getTableName()))
+         {
+            resetDataMap(vassembly.getName());
+         }
+      }
+   }
+
+   private boolean hasOnLoadScript() {
+      String onload = vs.getViewsheetInfo().getOnLoad();
+      return vs.getViewsheetInfo().isScriptEnabled() && onload != null &&
+         !onload.trim().isEmpty();
    }
 
    /**
@@ -2688,6 +2838,21 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
                scriptable.clearCache(type);
             }
          }
+      }
+   }
+
+   /**
+    * Clear the script caches of an assembly, the table array and the data array of a table.
+    */
+   private void clearScriptableCache(String name) {
+      VSAScriptable scriptable = getScope().getVSAScriptable(name);
+
+      if(scriptable != null) {
+         scriptable.clearCache(ALL);
+      }
+
+      if(scriptable instanceof TableDataVSAScriptable) {
+         ((TableDataVSAScriptable) scriptable).clearDataArray();
       }
    }
 
@@ -2963,6 +3128,9 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    public void prepareForExport() {
       exportScriptError = null;
       exportLoadFailure = null;
+      synchronized(exportFailedAssemblies) {
+         exportFailedAssemblies.clear();
+      }
 
       try {
          // executeVSScript() (invoked by processOnLoad() to actually run the onLoad
@@ -3074,7 +3242,17 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
     * @return true if the failure was skipped, false if the caller must rethrow it.
     */
    private boolean skipExportScriptError(VSAssembly assembly, ScriptException ex) {
-      return skipExportScriptError(assembly.getAbsoluteName(), ex);
+      boolean skipped = skipExportScriptError(assembly.getAbsoluteName(), ex);
+
+      // inside an export of this sandbox, also name the assembly on the document and don't run
+      // its script again when its data is read (#76765)
+      if(skipped && exportDepth.get() > 0) {
+         synchronized(exportFailedAssemblies) {
+            exportFailedAssemblies.add(assembly.getAbsoluteName());
+         }
+      }
+
+      return skipped;
    }
 
    /**
@@ -3157,6 +3335,85 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
     */
    public Exception getExportScriptError() {
       return exportScriptError;
+   }
+
+   /**
+    * Run an assembly's script for an export. A script that throws must not fail the whole
+    * export: the failure is recorded, see {@link #getExportFailedAssemblies()}, the assembly
+    * is exported as its binding renders without the script's effect, and every other assembly
+    * is still exported. A script that was stopped (timeout or cancel) and the lock stall, lost
+    * swap file and load failures still propagate. (#76765)
+    * @param assembly the assembly whose script is run.
+    * @return changing hint of assembly info.
+    */
+   public int executeScriptForExport(VSAssembly assembly) throws Exception {
+      // the viewer and the composer keep failing on a script error
+      if(exportDepth.get() == 0) {
+         return executeScript(assembly);
+      }
+
+      try {
+         return executeScript(assembly);
+      }
+      catch(ScriptException ex) {
+         if(ScriptTimeoutGuard.isStop(ex) || LockStallException.find(ex) != null ||
+            SwapFileReadException.find(ex) != null || DataUnavailable.find(ex) != null ||
+            TableLoadException.find(ex) != null)
+         {
+            throw ex;
+         }
+
+         String name = assembly.getAbsoluteName();
+         synchronized(exportFailedAssemblies) {
+            exportFailedAssemblies.add(name);
+         }
+
+         LOG.error("Failed to execute the script of assembly \"{}\" for export; it is " +
+                      "exported without the effect of its script", name, ex);
+         return VSAssembly.NONE_CHANGED;
+      }
+   }
+
+   /**
+    * The assemblies whose script failed in the current export, in the order they failed, or an
+    * empty list. Read by the exporters so the failure is visible on the exported document.
+    */
+   public List<String> getExportFailedAssemblies() {
+      synchronized(exportFailedAssemblies) {
+         return new ArrayList<>(exportFailedAssemblies);
+      }
+   }
+
+   /**
+    * Start an export on this sandbox. A counter, not a flag, so an export that ends does not end
+    * the state of another one still running on the sandbox. Pair with {@link #endExport()}.
+    */
+   public void beginExport() {
+      exportDepth.incrementAndGet();
+   }
+
+   /**
+    * End an export: once the last export on this sandbox ends, the assemblies whose script
+    * failed are not remembered, so the viewer and the next export run those scripts again.
+    */
+   public void endExport() {
+      if(exportDepth.decrementAndGet() > 0) {
+         return;
+      }
+
+      exportDepth.set(0);
+
+      synchronized(exportFailedAssemblies) {
+         exportFailedAssemblies.clear();
+      }
+
+      setExportFormat(null);
+   }
+
+   private boolean isExportScriptFailed(String name) {
+      synchronized(exportFailedAssemblies) {
+         return exportFailedAssemblies.contains(name);
+      }
    }
 
    /**
@@ -3266,9 +3523,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       String onload = vs.getViewsheetInfo().getOnLoad();
       onLoadExeced = true;
 
-      if(!vs.getViewsheetInfo().isScriptEnabled() ||
-         onload == null || onload.trim().length() == 0)
-      {
+      if(!hasOnLoadScript()) {
          return;
       }
 
@@ -5062,14 +5317,10 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          throw new RuntimeException("Unsupported assembly found: " + iassembly);
       }
 
-      String tname = iassembly.getTableName();
+      String tname = iassembly.getBindingTargetName();
       VariableTable vt = wbox == null ? new VariableTable() : wbox.getVariableTable();
 
-      if(iassembly.isVariable() && tname != null && !tname.isEmpty() && tname.startsWith("$(")) {
-         tname = tname.substring(2, tname.length() - 1);
-      }
-
-      if(wbox != null && tname != null && !tname.isEmpty()) {
+      if(wbox != null && tname != null) {
          Worksheet ws = getWorksheet();
          Assembly ass = ws.getAssembly(tname);
 
@@ -5111,6 +5362,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          }
          else if(ass instanceof VariableAssembly) {
             vt.put(tname, mdata == null ? cdata : mdata);
+            removeStaleOwnNameKey(iassembly, vt, tname);
 
             applyComboBoxDateFormat(iassembly, vt, tname);
             wbox.refreshVariableTable(vt);
@@ -5121,6 +5373,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             for(UserVariable var : uvars) {
                if(var != null && tname.equals(var.getName())) {
                   vt.put(tname, mdata == null ? cdata : mdata);
+                  removeStaleOwnNameKey(iassembly, vt, tname);
                   applyComboBoxDateFormat(iassembly, vt, tname);
                   break;
                }
@@ -5133,6 +5386,23 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          vt.put(iassembly.getName(), mdata == null ? cdata : mdata);
          applyComboBoxDateFormat(iassembly, vt, iassembly.getName());
          wbox.refreshVariableTable(vt);
+      }
+   }
+
+   /**
+    * Drop the entry keyed by the input's own name once the input writes to a variable
+    * target. It can only be a leftover from a refresh made while the input was unbound,
+    * and applyParameterToInput() would otherwise re-apply it over the current value on
+    * the next runtime reset. A passed parameter of that name was already consumed by
+    * applyParameterToInput() at the top of refreshVariable(). (Bug #80215)
+    */
+   private static void removeStaleOwnNameKey(InputVSAssembly iassembly, VariableTable vt,
+                                             String targetName)
+   {
+      String own = iassembly.getName();
+
+      if(own != null && !own.equals(targetName)) {
+         vt.remove(own);
       }
    }
 
@@ -5155,10 +5425,30 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
     * so starting them in sync is the correct semantic.
     * Viewsheets where a worksheet variable and an unrelated input assembly share a
     * name by accident may observe unexpected initial selections as a result.
+    * This does not apply to an input bound to a worksheet cell (table/column/row):
+    * for that binding type the assembly's own name is never a legitimate variable-table
+    * key (see the early return below), so there is no such collision to worry about. (#80020)
     */
    private void applyParameterToInput(InputVSAssembly iassembly) {
       if(wbox == null) {
          return;
+      }
+
+      // A cell-bound input (table/column/row, e.g. a Slider/ComboBox writing into a
+      // worksheet cell) gets its selection from/to that cell via resetEmbeddedData()/
+      // refreshVariable(), never from a variable-table parameter keyed by its own name --
+      // refreshVariable() itself never puts such an assembly's value under its own name
+      // (see the EmbeddedTableAssembly branch below). Applying a variable-table entry here
+      // for this binding type can only be a stale/unrelated value (e.g. left over from
+      // before the cell binding was configured, when the assembly was still unbound and
+      // went through the generic fallback branch), so skip it. (#80020)
+      if(!iassembly.isUnbound()) {
+         Worksheet ws = getWorksheet();
+         Assembly wsAssembly = ws == null ? null : ws.getAssembly(iassembly.getTableName());
+
+         if(wsAssembly instanceof EmbeddedTableAssembly) {
+            return;
+         }
       }
 
       // refreshVariable() runs more than once for the same assembly in one init cycle
@@ -5900,27 +6190,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             }
          }
 
-         final Set<SelectionVSAssembly> selections = new HashSet<>();
-         final Set<String> dependentTableNames;
-
-         if(isUnsupportedSelection(assembly)) {
-            dependentTableNames = new HashSet<>();
-         }
-         else if(assembly instanceof AssociatedSelectionVSAssembly) {
-            final SelectionVSAssembly[] sarr =
-               SelectionVSUtil.getRelatedSelectionAssemblies((AssociatedSelectionVSAssembly) assembly)
-                  .toArray(new SelectionVSAssembly[0]);
-            dependentTableNames = Arrays.stream(sarr)
-               .flatMap((s) -> s.getTableNames().stream())
-               .collect(Collectors.toSet());
-         }
-         else {
-            dependentTableNames = new HashSet<>(assembly.getTableNames());
-         }
-
-         for(String tname : dependentTableNames) {
-            selections.addAll(refreshRuntimeConditionList(tname, false, new HashSet<>()));
-         }
+         final Set<SelectionVSAssembly> selections =
+            applySelectionConditions(getDependentTableNames(assembly));
 
          selections.forEach((s) -> clist.getSelectionList().remove(s.getAssemblyEntry()));
 
@@ -5953,6 +6224,41 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
          throw ex;
       }
+   }
+
+   /**
+    * Get the worksheet tables whose runtime conditions depend on the selection.
+    */
+   private Set<String> getDependentTableNames(SelectionVSAssembly assembly) {
+      if(isUnsupportedSelection(assembly)) {
+         return new HashSet<>();
+      }
+      else if(assembly instanceof AssociatedSelectionVSAssembly) {
+         final SelectionVSAssembly[] sarr =
+            SelectionVSUtil.getRelatedSelectionAssemblies((AssociatedSelectionVSAssembly) assembly)
+               .toArray(new SelectionVSAssembly[0]);
+         return Arrays.stream(sarr)
+            .flatMap((s) -> s.getTableNames().stream())
+            .collect(Collectors.toSet());
+      }
+
+      return new HashSet<>(assembly.getTableNames());
+   }
+
+   /**
+    * Install the current state of the selections as runtime conditions on the tables.
+    * @return the selection assemblies sharing those tables.
+    */
+   private Set<SelectionVSAssembly> applySelectionConditions(Set<String> tables)
+      throws Exception
+   {
+      final Set<SelectionVSAssembly> selections = new HashSet<>();
+
+      for(String tname : tables) {
+         selections.addAll(refreshRuntimeConditionList(tname, false, new HashSet<>()));
+      }
+
+      return selections;
    }
 
    private boolean isUnsupportedSelection(VSAssembly assembly) {
@@ -6369,8 +6675,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       final VSAssembly assembly = vs.getAssembly(name);
 
       // a view table whose formula a script timeout stopped is built again (bug #77949)
-      if(AssetDataCache.isDebugData() || obj instanceof TableLens lens &&
-         AssetDataCache.isStopped(lens))
+      if(AssetDataCache.isDebugData() || isDataExpired(name, DataMap.VSTABLE) ||
+         obj instanceof TableLens lens && AssetDataCache.isStopped(lens))
       {
          obj = null;
       }
@@ -6382,8 +6688,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          try {
             obj = dmap.get(name, DataMap.VSTABLE);
 
-            if(AssetDataCache.isDebugData() || obj instanceof TableLens lens &&
-               AssetDataCache.isStopped(lens))
+            if(AssetDataCache.isDebugData() || isDataExpired(name, DataMap.VSTABLE) ||
+               obj instanceof TableLens lens && AssetDataCache.isStopped(lens))
             {
                obj = null;
             }
@@ -6432,7 +6738,9 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
                      }
                   }
 
-                  int hint = executeScript(assembly);
+                  // the script already failed in this export, don't fail the export on it again
+                  int hint = isExportScriptFailed(name) ?
+                     VSAssembly.NONE_CHANGED : executeScript(assembly);
 
                   if(hint != VSAssembly.NONE_CHANGED) {
                      scriptable.setDisableForm(true);
@@ -6939,6 +7247,17 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    }
 
    /**
+    * Drop the cached list data of a Form table column's combo box option. {@code executeView}
+    * restores a runtime option's list from this entry, and no reset of the assembly's own data
+    * clears it, so a column option that was rewritten would otherwise get its old list back.
+    * @param name the specified Form table name.
+    * @param index the column's index in the table's full column selection.
+    */
+   public void resetFormOptionData(String name, int index) {
+      resetDataMap(name + "^" + index + "^" + FORM_OPTION);
+   }
+
+   /**
     * Reset the data map.
     * @param name the specified assembly name.
     * @param type result type defined in DataMap.
@@ -7081,9 +7400,20 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             vset.remove(oname);
             vset.add(nname);
          }
+
+         if(!resetScope) {
+            refreshAssemblyScriptable(oname);
+            refreshAssemblyScriptable(nname);
+         }
       }
       else {
          resetScope = false;
+      }
+
+      if(!resetScope &&
+         (id == Viewsheet.ADD_ASSEMBLY || id == Viewsheet.REMOVE_ASSEMBLY))
+      {
+         refreshAssemblyScriptable(cmd);
       }
 
       // @by yanie: bug1419286445193
@@ -7094,6 +7424,23 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       // assembly, scriptables will not be associated with the correct scope.
       if(resetScope) {
          resetScope();
+      }
+   }
+
+   /**
+    * Refresh an assembly scriptable in both the active and initial scopes without
+    * re-running onInit.
+    */
+   private void refreshAssemblyScriptable(String name) {
+      ViewsheetScope currentScope = scope;
+      ViewsheetScope currentInitScope = initScope;
+
+      if(currentScope != null) {
+         currentScope.refreshAssemblyScriptable(name);
+      }
+
+      if(currentInitScope != null && currentInitScope != currentScope) {
+         currentInitScope.refreshAssemblyScriptable(name);
       }
    }
 
@@ -7142,6 +7489,28 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    }
 
    /**
+    * Stop reusing the cached graph of a chart, so the next request builds it again. Unlike
+    * clearGraph, the graph is not cancelled: its init may still be running, e.g. it runs the
+    * chart's own script, which may be the caller (Bug #76862). Whichever pair is cached is
+    * removed, even one being built from the new binding, which costs at most one more build.
+    */
+   public void removeGraph(String name) {
+      int index = name.lastIndexOf('.');
+
+      if(index >= 0) {
+         ViewsheetSandbox box = getSandbox(name.substring(0, index));
+
+         if(box != null) {
+            box.removeGraph(name.substring(index + 1));
+         }
+
+         return;
+      }
+
+      pairs.remove(name);
+   }
+
+   /**
     * Clear a cached graph if chart descriptor changed.
     */
    public void clearGraphIfChanged(String name, ChartDescriptor cdesc) {
@@ -7160,12 +7529,21 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
     * @param type     the data type.
     */
    private void addDataKey(String name, VSAssembly assembly, int type) {
-      if(!(assembly instanceof ChartVSAssembly) || type != DataMap.NORMAL) {
+      VSChartInfo cinfo = null;
+
+      if(assembly instanceof ChartVSAssembly && type == DataMap.NORMAL) {
+         cinfo = ((ChartVSAssembly) assembly).getVSChartInfo();
+      }
+
+      // the data of any assembly bound to a logical model depends on the union of the columns
+      // bound by all assemblies, see VSUtil.shrinkTable (bug #79000)
+      String unionKey = VSUtil.getShrinkUnionKey(getViewsheet());
+
+      if(cinfo == null && unionKey == null) {
          return;
       }
 
-      VSChartInfo cinfo = ((ChartVSAssembly) assembly).getVSChartInfo();
-      dKeyMap.put(name, cinfo, type);
+      dKeyMap.put(name, new DataKey(cinfo, unionKey), type);
    }
 
    /**
@@ -7183,15 +7561,38 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
     * @return
     */
    private boolean isDataExpired(String name, int type) {
-      VSAssembly assembly = getViewsheet().getAssembly(name);
-
-      if(!(assembly instanceof ChartVSAssembly) || dKeyMap.get(name, type) == null) {
+      if(!(dKeyMap.get(name, type) instanceof DataKey key)) {
          return false;
       }
 
-      VSChartInfo ninfo = ((ChartVSAssembly) assembly).getVSChartInfo();
+      VSAssembly assembly = getViewsheet().getAssembly(name);
 
-      return !Tool.equalsContent(ninfo, dKeyMap.get(name, type));
+      if(key.chartInfo != null && assembly instanceof ChartVSAssembly &&
+         !Tool.equalsContent(((ChartVSAssembly) assembly).getVSChartInfo(), key.chartInfo))
+      {
+         return true;
+      }
+
+      // The data was computed over the union of the columns bound by all assemblies. If another
+      // assembly changed that union (grew or shrunk it) the shared bound table joins different
+      // entities now, so this data must be computed again, not stay stale until something else
+      // happens to execute this assembly. Changes that keep the union (formats, titles) keep
+      // the data. (bug #79000)
+      return key.unionKey != null && !key.unionKey.equals(VSUtil.getShrinkUnionKey(getViewsheet()));
+   }
+
+   /**
+    * What the data of an assembly was computed for: the chart info (charts) and the union of
+    * the columns bound in the viewsheet (logical model viewsheets).
+    */
+   private static final class DataKey {
+      DataKey(VSChartInfo chartInfo, String unionKey) {
+         this.chartInfo = chartInfo;
+         this.unionKey = unionKey;
+      }
+
+      private final VSChartInfo chartInfo;
+      private final String unionKey;
    }
 
    /**
@@ -9950,6 +10351,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       }
 
       engine.setSheet(wentry, ws, getUser(), true);
+      syncSavedEmbeddedData(vs);
 
       if(oid != null) {
          ViewsheetService viewsheetService = ViewsheetEngine.getViewsheetEngine();
@@ -9957,6 +10359,58 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
          if(orvs != null) {
             orvs.setNeedRefresh(true);
+         }
+      }
+   }
+
+   /**
+    * Bring the base worksheet, which the sandbox queries read, in line with the embedded data
+    * just persisted from the original worksheet. The two are separate copies (see
+    * Viewsheet.setBaseWorksheet), and the base copy is otherwise only reloaded by
+    * RuntimeViewsheet.resetRuntime(), so without this the next refresh or form table lens
+    * rebuild reads the pre-save rows and the next save writes them back (Bug #80768). The data
+    * is copied in place, so the sandbox's reference to the base worksheet stays valid.
+    */
+   private void syncSavedEmbeddedData(Viewsheet vs) {
+      Worksheet saved = vs.getOriginalWorksheet();
+      Worksheet base = vs.getBaseWorksheet();
+
+      if(saved == null || base == null || saved == base) {
+         return;
+      }
+
+      for(Assembly assembly : saved.getAssemblies()) {
+         // snapshot tables share their data between the base and original worksheets
+         if(!(assembly instanceof EmbeddedTableAssembly) ||
+            assembly instanceof SnapshotEmbeddedTableAssembly)
+         {
+            continue;
+         }
+
+         Assembly target = base.getAssembly(assembly.getName());
+
+         // the base worksheet reads a table a form is bound to through a mirror of the embedded
+         // table "<name>_O" (Viewsheet.createMirrorTable), the data is in the embedded table
+         if(target instanceof MirrorTableAssembly &&
+            ((MirrorTableAssembly) target).getAssemblyName().equals(
+               assembly.getName() + Viewsheet.OUTER_TABLE_SUFFIX))
+         {
+            target = base.getAssembly(((MirrorTableAssembly) target).getAssemblyName());
+         }
+
+         if(target instanceof EmbeddedTableAssembly && target.getClass() == assembly.getClass()) {
+            XEmbeddedTable data = ((EmbeddedTableAssembly) assembly).getEmbeddedData();
+            EmbeddedTableAssembly targetTable = (EmbeddedTableAssembly) target;
+
+            if(data != null && targetTable.getEmbeddedData() != data) {
+               targetTable.setEmbeddedData((XEmbeddedTable) data.clone());
+
+               // the lenses the worksheet sandbox cached for this table, and for the tables
+               // built on it, still hold the rows from before the save
+               if(wbox != null) {
+                  wbox.reset(targetTable.getAssemblyEntry(), true);
+               }
+            }
          }
       }
    }
@@ -10011,7 +10465,37 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
       Map<Integer, Integer> cmap = getColumnMapping(assembly, wstable);
 
-      for(int i = embedded.getHeaderRowCount(); i < rows.length; i++) {
+      // The form lens holds only the visible columns, so the embedded columns it does not map
+      // (e.g. a hidden ID column) are not in any lens row. A delete/insert moves lens rows to
+      // other positions, so carry those columns along with their row, by the row's base index,
+      // from a copy taken before the loop overwrites embedded rows in place. This assumes the
+      // lens was built from the embedded table as it still is now, as the positional write of
+      // the mapped columns already does.
+      int hrows = embedded.getHeaderRowCount();
+      int oldRowCount = embedded.getRowCount();
+      int colCount = embedded.getColCount();
+      Set<Integer> mapped = new HashSet<>(cmap.values());
+      List<Integer> unmapped = new ArrayList<>();
+
+      for(int c = 0; c < colCount; c++) {
+         if(!mapped.contains(c)) {
+            unmapped.add(c);
+         }
+      }
+
+      Object[][] oldValues = new Object[oldRowCount][];
+
+      if(!unmapped.isEmpty()) {
+         for(int r = hrows; r < oldRowCount; r++) {
+            oldValues[r] = new Object[colCount];
+
+            for(int c : unmapped) {
+               oldValues[r][c] = embedded.getObject(r, c);
+            }
+         }
+      }
+
+      for(int i = hrows; i < rows.length; i++) {
          if(rows[i] == null) {
             continue;
          }
@@ -10024,7 +10508,16 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             }
          }
 
-         rows[i].commit();
+         int base = rows[i].getBaseRowIndex();
+         boolean fresh = rows[i].getRowState() == FormTableRow.ADDED || base < hrows ||
+            base >= oldRowCount;
+
+         for(int c : unmapped) {
+            embedded.setObject(i, c, fresh ? null : oldValues[base][c]);
+         }
+
+         // the row is now at embedded row i, a later apply on this lens must find it there
+         rows[i].commit(i);
       }
 
       int size = embedded.getRowCount();
@@ -10091,6 +10584,21 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    }
 
    /**
+    * The sandbox that owns the assembly named {@code assemblyName}, relative to this sandbox: this
+    * sandbox for a plain name, else the embedded viewsheet's sandbox for a qualified name
+    * ({@code "EVS.Input"} -> {@code getSandbox("EVS")}). The one implementation;
+    * {@code CoreLifecycleService.getSandbox(box, name)} delegates here. A write-back input writes to
+    * the original worksheet of this sandbox, so the write and any check made before it both resolve
+    * here -- on the sandbox, not through a proxied service bean.
+    *
+    * @return the owning sandbox, or {@code null} if the embedded viewsheet is not found.
+    */
+   public ViewsheetSandbox getSandboxForAssembly(String assemblyName) {
+      int index = assemblyName.lastIndexOf('.');
+      return index < 0 ? this : getSandbox(assemblyName.substring(0, index));
+   }
+
+   /**
     * Write back data to ws embedded table directly for form elements.
     * @param engine  the asset repository.
     * @param wsTableName  the write back worksheet table name.
@@ -10102,6 +10610,15 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
                                          String column, int row, Object value)
       throws Exception
    {
+      WriteBackRefusal refusal = getWriteBackRefusal(wsTableName, column, row);
+
+      // a target the caller bound wrongly is a user-facing refusal, not an internal error: a plain
+      // MessageException (never a subclass) is what the external-service dispatcher names instead of a 500
+      if(refusal != null) {
+         throw new MessageException(refusal.message(), LogLevel.WARN, false,
+                                    ConfirmException.ERROR);
+      }
+
       if(wsTableName == null || column == null) {
          return;
       }
@@ -10112,27 +10629,67 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          return;
       }
 
+      EmbeddedTableAssembly wstable = (EmbeddedTableAssembly) ws.getAssembly(wsTableName);
+      ColumnSelection cols = wstable.getColumnSelection();
+      int col = cols.indexOfAttribute(cols.getAttribute(column));
+      wstable.getEmbeddedData().setObject(row, col, value);
+      saveWsData(engine, vs);
+   }
+
+   /**
+    * Why {@link #writeBackFormDataDirectly} would refuse to write {@code column}/{@code row} of
+    * {@code wsTableName}, decided against this sandbox's original worksheet. One predicate shared
+    * by the write and by callers that must refuse before changing anything.
+    *
+    * @return the refusal, or {@code null} when the write would go ahead or is a silent no-op
+    *         (no table or column given, or no original worksheet).
+    */
+   public WriteBackRefusal getWriteBackRefusal(String wsTableName, String column, int row) {
+      if(wsTableName == null || column == null) {
+         return null;
+      }
+
+      Worksheet ws = vs.getOriginalWorksheet();
+
+      if(ws == null) {
+         return null;
+      }
+
       Catalog catalog = Catalog.getCatalog();
       Assembly wsAssembly = ws.getAssembly(wsTableName);
 
-      if(!(wsAssembly instanceof EmbeddedTableAssembly)) {
-         throw new RuntimeException(
-            catalog.getString("write.back.failed.wrongSource", wsTableName));
+      if(!(wsAssembly instanceof EmbeddedTableAssembly wstable)) {
+         return new WriteBackRefusal(
+            catalog.getString("write.back.failed.wrongSource", wsTableName), -1, -1);
       }
 
-      EmbeddedTableAssembly wstable = (EmbeddedTableAssembly) wsAssembly;
       ColumnSelection cols = wstable.getColumnSelection();
-      DataRef ref = cols.getAttribute(column);
-      int col = cols.indexOfAttribute(ref);
 
-      if(col == -1) {
-         throw new RuntimeException(
-            catalog.getString("write.back.failed.notFindColumn", column, wsTableName));
+      if(cols.indexOfAttribute(cols.getAttribute(column)) == -1) {
+         return new WriteBackRefusal(
+            catalog.getString("write.back.failed.notFindColumn", column, wsTableName), -1, -1);
       }
 
       XEmbeddedTable embedded = wstable.getEmbeddedData();
-      embedded.setObject(row, col, value);
-      saveWsData(engine, vs);
+
+      if(row < embedded.getHeaderRowCount() || row >= embedded.getRowCount()) {
+         return new WriteBackRefusal(
+            catalog.getString("write.back.failed.rowInvalid", row, wsTableName),
+            embedded.getHeaderRowCount(), embedded.getRowCount() - 1);
+      }
+
+      return null;
+   }
+
+   /**
+    * A refused direct write-back target.
+    *
+    * @param message      the localized reason.
+    * @param firstDataRow the first writable row when the row is what was refused, else -1.
+    * @param lastDataRow  the last writable row when the row is what was refused, else -1 (less
+    *                     than {@code firstDataRow} when the table has no data rows).
+    */
+   public record WriteBackRefusal(String message, int firstDataRow, int lastDataRow) {
    }
 
    public void setLimitMessage(String assembly, String message) {
@@ -10308,6 +10865,10 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    // run view during export it.
    public static final ThreadLocal<Boolean> exportRefresh =
       ThreadLocal.withInitial(() -> Boolean.FALSE);
+   // a refresh that must keep the runtime values scripts and events wrote (the refresh an external-service
+   // script run triggers), but still reruns onLoad and recomputes the dependents. (79395)
+   public static final ThreadLocal<Boolean> keepRuntimeValuesRefresh =
+      ThreadLocal.withInitial(() -> Boolean.FALSE);
    private boolean refreshing = false;
    private final AssetEntry entry; // asset entry
    private Viewsheet vs; // current viewsheet
@@ -10369,6 +10930,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    private boolean isSafariOniOS = false;
    private long cancelTs = -1;
    private String exportFormat = null;
+   private final AtomicInteger exportDepth = new AtomicInteger();
    private String oid; // original runtime viewsheet id
    private final Map<String, ReentrantLock> graphLocks = new ConcurrentHashMap<>();
    // A thread running a script holds that script engine's execution lock, and other threads
@@ -10394,6 +10956,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    private Exception exportScriptError; // onLoad failure from prepareForExport()
    private volatile Exception exportSkippedScript; // component script failure an export skipped
    private TableLoadException exportLoadFailure; // onLoad load failure from prepareForExport()
+   private final Set<String> exportFailedAssemblies = new LinkedHashSet<>();
    private boolean parametersApplied = false;
    // Accessed only while the write lock is held (resetRuntime → reset → applyParameterToInput),
    // so a plain HashSet is safe here; no concurrent access occurs outside that path.

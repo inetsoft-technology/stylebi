@@ -1447,7 +1447,7 @@ public class ScheduleTask implements Serializable, Cloneable, XMLSerializable {
       }
 
       if(locale != null) {
-         writer.print(" locale=\"" + locale +"\"");
+         writer.print(" locale=\"" + Tool.escape(locale) +"\"");
       }
 
       if(getIdentity() instanceof User) {
@@ -1879,6 +1879,7 @@ public class ScheduleTask implements Serializable, Cloneable, XMLSerializable {
                         "thread count property (scheduleTask.thread.count): " +
                         SreeEnv.getProperty("scheduleTask.thread.count") +
                         ", using default", ex);
+            hcount = scount * 2;
          }
 
          threadPool = Executors.newFixedThreadPool(hcount, new GroupedThreadFactory());

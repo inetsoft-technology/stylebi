@@ -41,6 +41,7 @@ import inetsoft.uql.xmla.XMLADataSource;
 import inetsoft.util.*;
 import inetsoft.util.audit.ActionRecord;
 import inetsoft.util.audit.Audit;
+import inetsoft.web.admin.content.repository.FolderDeleteResult;
 import inetsoft.web.admin.content.repository.RepositoryObjectService;
 import inetsoft.web.admin.model.NameLabelTuple;
 import inetsoft.web.admin.security.ConnectionStatus;
@@ -639,6 +640,35 @@ public class DataSourceBrowserService {
    public ConnectionStatus deleteDataSourceFolder(String path, String auditPath, boolean force,
                                                   boolean withDataSource, Principal principal)
    {
+      return deleteDataSourceFolderResult(path, auditPath, force, withDataSource, principal)
+         .status();
+   }
+
+   /**
+    * delete datasource folder, and report the data sources deleted with it, for callers that
+    * clean up by what was deleted.
+    * @param path folder path.
+    * @param auditPath audit path(fullPath).
+    * @param principal user
+    */
+   public FolderDeleteResult deleteDataSourceFolderResult(String path, String auditPath,
+                                                          boolean force, Principal principal)
+   {
+      return deleteDataSourceFolderResult(path, auditPath, force, false, principal);
+   }
+
+   /**
+    * delete datasource folder, and report the data sources deleted with it.
+    * @param path folder path.
+    * @param auditPath audit path(fullPath).
+    * @param withDataSource see
+    *                       {@link #deleteDataSourceFolder(String, String, boolean, boolean, Principal)}.
+    * @param principal user
+    */
+   public FolderDeleteResult deleteDataSourceFolderResult(String path, String auditPath,
+                                                          boolean force, boolean withDataSource,
+                                                          Principal principal)
+   {
       // Bug #77819, audited here, not with @Audited, as a returned status is a refusal or a
       // prompt to confirm the delete, not a success
       ActionRecord actionRecord = SUtil.getActionRecord(
@@ -651,14 +681,15 @@ public class DataSourceBrowserService {
          ActionRecord.OBJECT_TYPE_DATASOURCE) : null;
 
       try {
-         ConnectionStatus status = repositoryObjectService.removeDataSourceFolder(
+         FolderDeleteResult result = repositoryObjectService.removeDataSourceFolderResult(
             path, force, principal, withDataSource);
 
-         if(status != null) {
-            actionRecord = RepositoryObjectService.getDeleteStatusRecord(actionRecord, status);
+         if(result.status() != null) {
+            actionRecord = RepositoryObjectService.getDeleteStatusRecord(
+               actionRecord, result.status());
          }
 
-         return status;
+         return result;
       }
       catch(Exception ex) {
          actionRecord.setActionStatus(ActionRecord.ACTION_STATUS_FAILURE);
@@ -686,7 +717,14 @@ public class DataSourceBrowserService {
       }
       else {
          String locstr = SreeEnv.getProperty("em.locale");
-         locale = Catalog.parseLocale(locstr);
+
+         try {
+            locale = Catalog.parseLocale(locstr);
+         }
+         catch(Exception e) {
+            LOG.warn("Invalid em.locale property value: {}", locstr, e);
+            locale = null;
+         }
       }
 
       return locale == null ? Locale.getDefault() : locale;

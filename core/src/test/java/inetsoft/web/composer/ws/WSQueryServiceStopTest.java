@@ -145,7 +145,7 @@ class WSQueryServiceStopTest {
       // the data service stands in for XEngine.execute and runs the query on Derby
       @Bean
       public XSessionManager xSessionManager(XSessionService sessionService) throws Exception {
-         XDataService dataService = mock(XDataService.class);
+         XRepository dataService = mock(XRepository.class);
          when(dataService.execute(any(), any(XQuery.class), any(), any(), anyBoolean(), any()))
             .thenAnswer(inv -> {
                XQuery query = inv.getArgument(1);

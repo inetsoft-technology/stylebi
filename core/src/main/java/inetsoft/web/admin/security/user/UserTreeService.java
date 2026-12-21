@@ -1191,7 +1191,7 @@ public class UserTreeService {
       for(Object key : keyset) {
          String qualifiedName = (String) key;
 
-         if(!(qualifiedName).startsWith(orgPrefix)) {
+         if(!qualifiedName.startsWith(orgPrefix)) {
             continue;
          }
 
@@ -1479,7 +1479,12 @@ public class UserTreeService {
          // cannot edit Default Organization name
          throw new MessageException(Catalog.getCatalog().getString("em.security.writeDefaultOrgName"));
       }
-      else if(!oldOrg.getId().equalsIgnoreCase(model.id()) &&
+      // the "is the id changing" trigger must be case-SENSITIVE to match the migration cascade
+      // in IdentityService.setOrganizationInfo, which is gated on !Tool.equals(). A case-only
+      // rename (e.g. "host-org" -> "HOST-ORG") is a real rename to that cascade, so it must be
+      // subjected to this refusal too. The inner comparisons stay case-insensitive: organization
+      // ids are case-insensitive to physical storage, whose buckets are keyed by toLowerCase().
+      else if(!Tool.equals(oldOrg.getId(), model.id()) &&
               (Organization.getDefaultOrganizationID().equalsIgnoreCase(oldOrg.getId()) ||
                Organization.getSelfOrganizationID().equalsIgnoreCase(oldOrg.getId()))) {
          throw new MessageException(Catalog.getCatalog().getString("em.security.writeDefaultOrgId"));
@@ -2245,7 +2250,15 @@ public class UserTreeService {
             storage.migrateStorageData(oldID, newID, Identity.USER);
             mvManager.migrateUserAssetsMV(oldID, newID);
             mvManager.updateMVUser(oldID, newID);
-            cycleManager.updateCycleInfoNotify(oldID.getName(), newID.getName(), true);
+            // the user is already renamed, so a data cycle store failure must not skip the
+            // remaining migration steps
+            try {
+               cycleManager.updateCycleInfoNotify(oldID.getName(), newID.getName(), true);
+            }
+            catch(Exception e) {
+               LOG.error("Failed to update data cycle notification for renamed user {}", oldID, e);
+            }
+
             this.dependencyStorageService.migrateStorageData(oldID, newID);
             recycleBin.renameUser(oldID, newID);
             return null;

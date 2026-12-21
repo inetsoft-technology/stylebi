@@ -51,6 +51,19 @@ public class VSConditionDialogModel implements Serializable {
    }
 
    /**
+    * The write revision this model was read at. See
+    * {@link inetsoft.report.composition.RuntimeViewsheet#getWriteRevision()} and
+    * 2026-08-17-write-coordination-implementation.md.
+    */
+   public Integer getRevision() {
+      return revision;
+   }
+
+   public void setRevision(Integer revision) {
+      this.revision = revision;
+   }
+
+   /**
     * Get the views of the condition fields that are no longer bound in the owning assembly.
     * Display only: never persisted and ignored when the model is converted back to a highlight.
     *
@@ -70,5 +83,6 @@ public class VSConditionDialogModel implements Serializable {
    private Object[] conditionList;
    private String tableName;
    private DataRefModel[] fields;
+   private Integer revision;
    private String[] unboundFields;
 }

@@ -23,7 +23,6 @@ import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.cluster.*;
 import inetsoft.sree.security.*;
 import inetsoft.uql.ColumnSelection;
-import inetsoft.uql.XPrincipal;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.asset.sync.*;
@@ -52,7 +51,7 @@ import java.util.concurrent.*;
  * @version 8.0
  * @author InetSoft Technology Corp
  */
-public abstract class WorksheetEngine extends SheetLibraryEngine implements WorksheetService {
+public abstract class WorksheetEngine extends SheetLibraryEngine implements WorksheetService, SheetDirectAccessor {
    /**
     * Constructor.
     * throws RemoteException
@@ -378,8 +377,9 @@ public abstract class WorksheetEngine extends SheetLibraryEngine implements Work
 
       String owner = getLockOwner(entry);
       String uname = user == null ? null : user.getName();
+      int mode0 = getEntryMode(entry);
 
-      if(owner != null && !owner.equals(uname)) {
+      if(isLockWarningNeeded(owner, uname, mode0)) {
          IdentityID ownerIdentity = IdentityID.getIdentityIDFromKey(owner);
          IdentityID userIdentity = IdentityID.getIdentityIDFromKey(uname);
          String ownerName = ownerIdentity.getName() != null ? ownerIdentity.getName() : "";
@@ -412,7 +412,6 @@ public abstract class WorksheetEngine extends SheetLibraryEngine implements Work
       sheet = (AbstractSheet) sheet.clone();
 
       String lockedBy = null;
-      int mode0 = getEntryMode(entry);
       // try if this is a request to sync a vs with another
       // (from fullscreen or editing)
       boolean sync = "true".equals(entry.getProperty("sync"));
@@ -460,8 +459,9 @@ public abstract class WorksheetEngine extends SheetLibraryEngine implements Work
                // opened by others?
                else if(rs2.isEditable()) {
                   if(!rs2.isRuntime()) {
-                     lockedBy = user2 == null ? null :
-                        ((XPrincipal) user2).getFullName();
+                     // keep the identity key; it is compared with getLockOwner(entry) and
+                     // formatted for display where shown (Bug #76998)
+                     lockedBy = user2 == null ? null : user2.getName();
                   }
 
                   continue;
@@ -481,9 +481,9 @@ public abstract class WorksheetEngine extends SheetLibraryEngine implements Work
             List<Exception> exs = WorksheetService.ASSET_EXCEPTIONS.get();
 
             if(exs != null) {
-               Catalog catalog = Catalog.getCatalog();
                exs.add(new ConfirmException(
-                          catalog.getString("common.AssetLockBy", lockedBy),
+                          getLockOwnerMessage("common.AssetLockBy", "common.AssetLockBySelf",
+                                              lockedBy, user),
                           ConfirmException.WARNING));
             }
          }
@@ -521,6 +521,17 @@ public abstract class WorksheetEngine extends SheetLibraryEngine implements Work
       }
 
       return sheetId;
+   }
+
+   /**
+    * Whether opening a sheet should warn that it is locked by another user. The warning says
+    * changes cannot be saved, which only applies to a design mode open; a runtime mode open
+    * (viewer, preview, snapshot) never saves the asset, so it is not warned. The save itself
+    * is still rejected by {@link #setSheet} while the asset is locked.
+    */
+   static boolean isLockWarningNeeded(String owner, String uname, int mode) {
+      return owner != null && !owner.equals(uname) &&
+         mode == RuntimeViewsheet.VIEWSHEET_DESIGN_MODE;
    }
 
    /**
@@ -565,6 +576,40 @@ public abstract class WorksheetEngine extends SheetLibraryEngine implements Work
     * @param touch <code>true</code> to update the access time and heartbeat.
     * @return the runtime sheet if any.
     */
+   /**
+    * Whether a principal may act on a runtime sheet owned by a different session.
+    *
+    * <p>Two cases, both narrow and both opt-in on the principal itself:
+    * {@code supportLogin} for a support-staff login, and a delegated session
+    * ({@link PrincipalClassifier#isDelegatedSession}) that acts for another session of the same
+    * user. A delegated session is only granted after confirming the runtime's owner is the same
+    * logical user, so this widens access to another <em>session</em> of that user, never to
+    * another user.
+    *
+    * <p>The delegated case is needed because a delegated-session lookup resolves the sheet
+    * without the owner check, but then delegates to composer services that re-resolve through
+    * this method with the delegated session's own principal — which can never be
+    * {@code equals} to the browser session's.
+    */
+   private static boolean mayActForOwner(Principal user) {
+      return user instanceof SRPrincipal p &&
+         (Boolean.TRUE.toString().equals(p.getProperty("supportLogin")) ||
+          PrincipalClassifier.get().isDelegatedSession(p));
+   }
+
+   /**
+    * Whether a principal may act on a runtime sheet owned by a different session, given the
+    * owner as well: the cases of {@link #mayActForOwner(Principal)}, plus the case that
+    * {@link PrincipalClassifier#mayShareRuntimeWithOwner} recognizes, where the owner and the
+    * requester are two credentials of the same logical user (a runtime opened with one
+    * credential and referred to by a request authenticated with another). The classifier
+    * decides, and the community default never allows it.
+    */
+   private static boolean mayActForOwner(Principal user, Principal owner) {
+      return mayActForOwner(user) ||
+         PrincipalClassifier.get().mayShareRuntimeWithOwner(owner, user);
+   }
+
    public final RuntimeSheet getSheet(String id, Principal user, boolean touch) {
       if(!isLocal(id)) {
          LOG.error("Getting sheet from non-owner: {}", id, new Exception("Stack trace"));
@@ -579,9 +624,7 @@ public abstract class WorksheetEngine extends SheetLibraryEngine implements Work
       }
 
       if(rs.getUser() != null && user != null && !rs.matches(user)) {
-         if(!(user instanceof SRPrincipal &&
-            Boolean.TRUE.toString().equals(((SRPrincipal) user).getProperty("supportLogin"))))
-         {
+         if(!mayActForOwner(user, rs.getUser())) {
             throw new InvalidUserException(
                catalog.getString("common.invalidUser", user, rs.getUser()),
                LogLevel.INFO, false, rs.getUser());
@@ -612,6 +655,20 @@ public abstract class WorksheetEngine extends SheetLibraryEngine implements Work
    @Override
    public boolean sheetExists(String id) {
       return amap.containsKey(id);
+   }
+
+   /**
+    * Direct runtime access for a delegated-session lookup. Bypasses the per-session matches()
+    * check. The caller must have already authorized the access via a verified grant.
+    * Returns null if the runtimeId is not in this node's cache.
+    */
+   public RuntimeSheet getSheetDirect(String runtimeId) {
+      return amap.get(runtimeId);
+   }
+
+   @Override
+   public RuntimeSheet getSheetLocal(String runtimeId) {
+      return amap.getLocal(runtimeId);
    }
 
    /**
@@ -694,6 +751,27 @@ public abstract class WorksheetEngine extends SheetLibraryEngine implements Work
       }
 
       return list.toArray(new RuntimeSheet[0]);
+   }
+
+   /**
+    * Builds a message naming the lock owner for display. The lock owner is an identity key, so it
+    * is shown by name; when it is the viewer's own identity (the same user in another session),
+    * the self message is used instead, since the name alone would not tell the sessions apart.
+    *
+    * @param key       catalog key of the message, taking the owner name as {0}.
+    * @param selfKey   catalog key of the message used when the owner is the viewer.
+    * @param lockOwner the lock owner's identity key.
+    * @param user      the viewer.
+    */
+   public static String getLockOwnerMessage(String key, String selfKey, String lockOwner,
+                                            Principal user)
+   {
+      IdentityID owner = IdentityID.getIdentityIDFromKey(lockOwner);
+      IdentityID viewer = user == null ? null : IdentityID.getIdentityIDFromKey(user.getName());
+      Catalog catalog = Catalog.getCatalog();
+
+      return owner.equals(viewer) ?
+         catalog.getString(selfKey) : catalog.getString(key, owner.getName());
    }
 
    /**
@@ -830,10 +908,7 @@ public abstract class WorksheetEngine extends SheetLibraryEngine implements Work
          boolean isSchedulerSheet = rsheet.getEntry() != null &&
             "true".equals(rsheet.getEntry().getProperty("_scheduler_"));
 
-         if(!isSchedulerSheet &&
-            !(user instanceof SRPrincipal &&
-            Boolean.TRUE.toString().equals(((SRPrincipal) user).getProperty("supportLogin"))))
-         {
+         if(!isSchedulerSheet && !mayActForOwner(user, rsheet.getUser())) {
             throw new InvalidUserException(Catalog.getCatalog().
                getString("common.invalidUser", user, rsheet.getUser()),
                                            rsheet.getUser());
@@ -1237,6 +1312,7 @@ public abstract class WorksheetEngine extends SheetLibraryEngine implements Work
 
                if(timedout && rs != null) {
                   rs.dispose();
+                  onSheetExpired(id, rs);
                }
             }
          }
@@ -1244,6 +1320,17 @@ public abstract class WorksheetEngine extends SheetLibraryEngine implements Work
             LOG.error("An error occurred while cleaning up worksheets", ex);
          }
       }
+   }
+
+   /**
+    * Called when a runtime sheet is removed by the timeout recycler.
+    * Subclasses may override to perform additional cleanup (e.g. deleting temporary
+    * repository assets created for the session).
+    *
+    * @param id the runtime sheet identifier.
+    * @param rs the timed-out {@link RuntimeSheet}.
+    */
+   protected void onSheetExpired(String id, RuntimeSheet rs) {
    }
 
    private void clearPreviewTarget(RuntimeSheet runtimeSheet, String id) {

@@ -32,7 +32,7 @@ import java.util.Properties;
  * Class that provides OrientDB database connection and query execution utility
  */
 @SuppressWarnings("unused")
-public class OrientDBRuntime extends TabularRuntime {
+public class OrientDBRuntime extends TabularRuntime implements TabularCatalogProvider {
    /**
     * Execute a OrientDB query.
     *
@@ -52,6 +52,19 @@ public class OrientDBRuntime extends TabularRuntime {
       try{
          conn = getConnection(ds);
          Statement stmt = conn.createStatement();
+         // Bound the read at the driver, so a capped read (a sandbox sample, bug #82630) stops
+         // the server-side scan too, not only the reader.
+         int maxRows = TabularUtil.getMaxRows(query0, params);
+
+         if(maxRows > 0) {
+            try {
+               stmt.setMaxRows(maxRows);
+            }
+            catch(SQLException | UnsupportedOperationException ex) {
+               LOG.debug("Driver does not support setMaxRows, reading unbounded", ex);
+            }
+         }
+
          res = stmt.executeQuery(sql);
          return new OrientDBTable(res);
       }
@@ -128,6 +141,26 @@ public class OrientDBRuntime extends TabularRuntime {
       catch (Exception ex){
          LOG.warn("Failed to obtain OrientDB JDBC driver", ex);
          throw ex;
+      }
+   }
+
+   @Override
+   public TabularCatalog listDatasets(TabularDataSource<?> dataSource) throws Exception {
+      OrientDBDataSource ds = (OrientDBDataSource) dataSource;
+
+      try(Connection conn = getConnection(ds)) {
+         return OrientDBCatalog.listDatasets(conn);
+      }
+   }
+
+   @Override
+   public TabularDatasetSchema describeDataset(TabularDataSource<?> dataSource, String datasetId)
+      throws Exception
+   {
+      OrientDBDataSource ds = (OrientDBDataSource) dataSource;
+
+      try(Connection conn = getConnection(ds)) {
+         return OrientDBCatalog.describeDataset(conn, datasetId);
       }
    }
 

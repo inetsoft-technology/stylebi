@@ -116,4 +116,79 @@ class FormulaFunctionsSortOrderTest {
       assertEquals(Arrays.asList(fromToList), Arrays.asList(fromMapList));
    }
 
+   // Bug #83528: the untrimmedsort option written for generated group cells
+   private static List<Object> strings(String options, Object... values) {
+      return Arrays.asList((Object[]) FormulaFunctions.toList(values, options));
+   }
+
+   @Test
+   void theUntrimmedSortOptionOrdersBlankPaddedStringsLikeACrosstab() {
+      assertEquals(Arrays.asList(" abc", "abc", "abc ", "abd"),
+                   strings("sort=asc,untrimmedsort=true", "abc", "abc ", " abc", "abd"));
+      assertEquals(Arrays.asList("abd", "abc ", "abc", " abc"),
+                   strings("sort=desc,untrimmedsort=true", "abc", "abc ", " abc", "abd"));
+   }
+
+   @Test
+   void withoutTheOptionBlanksAreStillIgnored() {
+      assertEquals(Arrays.asList("abc", "abc ", " abc", "abd"),
+                   strings("sort=asc", "abc", "abc ", " abc", "abd"));
+      assertEquals(Arrays.asList("abc", " abd"), strings("sort=asc", "abc", " abd"));
+   }
+
+   @Test
+   void theUntrimmedSortKeepsControlCharactersAndNoBreakSpaceInCodeOrder() {
+      String tab = "a" + (char) 9;
+      String nbsp = "a" + (char) 0xA0;
+      assertEquals(Arrays.asList("a", tab, "a ", nbsp),
+                   strings("sort=asc,untrimmedsort=true", nbsp, tab, "a ", "a"));
+   }
+
+   @Test
+   void theUntrimmedSortOrdersNumberTextAsText() {
+      assertEquals(Arrays.asList(" 9", "10", "100", "9"),
+                   strings("sort=asc,untrimmedsort=true", "9", " 9", "100", "10"));
+   }
+
+   @Test
+   void theTopNOthersLabelIsStillLastWithTheUntrimmedSort() {
+      DefaultTableLens table = new DefaultTableLens(new Object[][] {
+         { "g", "v" }, { " b", 5 }, { "b", 4 }, { "a ", 3 }, { "c", 1 }, { "d", 2 }
+      });
+      String options = "field=g,remainder=Others ,sortotherslast=true,sort=desc,sort2=asc," +
+         "sorton=sum(v),maxrows=3,untrimmedsort=true";
+      Object[] res = (Object[]) FormulaFunctions.toList(table, options);
+      assertEquals(Arrays.asList(" b", "a ", "b", "Others "), Arrays.asList(res));
+   }
+
+   @Test
+   void aStringComparedWithANumberIsStillTrimmed() {
+      assertEquals(Arrays.asList(9, " 10"), strings("sort=asc,untrimmedsort=true", " 10", 9));
+      assertEquals(Arrays.asList(9, " 10"), strings("sort=asc", " 10", 9));
+   }
+
+   @Test
+   void mapListHonoursTheUntrimmedSortOption() {
+      Object[] values = { "abc", "abc ", " abc" };
+      Object[] map = new Object[] { "zz", "zz" };
+      assertEquals(Arrays.asList(" abc", "abc", "abc "), Arrays.asList((Object[])
+         FormulaFunctions.mapList(values, map, "sort=asc,others=leaveothers,untrimmedsort=true")));
+      assertEquals(Arrays.asList("abc", "abc ", " abc"), Arrays.asList((Object[])
+         FormulaFunctions.mapList(values, map, "sort=asc,others=leaveothers")));
+   }
+
+   @Test
+   void rowListIgnoresTheOption() throws Exception {
+      // rowList sorts through its own comparators and never reads the option; the call must
+      // not fail and keeps the same order with or without it
+      DefaultTableLens table = new DefaultTableLens(new Object[][] {
+         { "g", "v" }, { "abc", 1 }, { " abc", 2 }
+      });
+      String base = "sort=asc,sortcolumn=g";
+      Object[] plain = ((TableValueList) FormulaFunctions.rowList(table, "g", base)).getValues();
+      Object[] with = ((TableValueList) FormulaFunctions.rowList(
+         table, "g", base + ",untrimmedsort=true")).getValues();
+      assertEquals(Arrays.asList(plain), Arrays.asList(with));
+   }
+
 }

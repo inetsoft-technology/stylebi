@@ -121,6 +121,46 @@ public class GraphQLCursorIteratorStrategyTest {
    }
 
    /**
+    * Bug #81771: an empty first page is still a successful response, so it is returned as the
+    * page that was read (not a null failure-looking result) and ends the iteration.
+    */
+   @Test
+   public void emptyFirstPageIsReturnedAndEndsIteration() throws Exception {
+      final GraphQLQuery query = createQuery();
+      final GraphQLCursorIteratorStrategy strategy = new GraphQLCursorIteratorStrategy(
+         query, new JsonTransformer(), new SequencedHttpHandler(page(null)), new RestErrorHandler());
+
+      assertNotNull(strategy.next());
+      assertFalse(strategy.hasNext());
+   }
+
+   @Test
+   public void failedRequestDoesNotMarkTheRunCompleted() throws Exception {
+      final GraphQLQuery query = createQuery();
+      final GraphQLCursorIteratorStrategy strategy = new GraphQLCursorIteratorStrategy(
+         query, new JsonTransformer(), new IHttpHandler() {
+            @Override
+            public HttpResponse executeRequest(RestRequest request) {
+               throw new IllegalStateException("HTTP 401");
+            }
+
+            @Override
+            public void close() {
+            }
+         },
+         new RestErrorHandler());
+
+      try {
+         strategy.next();
+      }
+      catch(Exception ignore) {
+         // expected: the failure propagates
+      }
+
+      assertFalse(query.isRunCompleted());
+   }
+
+   /**
     * Iterates the strategy over the given response bodies and returns the number of pages
     * that were consumed.
     */

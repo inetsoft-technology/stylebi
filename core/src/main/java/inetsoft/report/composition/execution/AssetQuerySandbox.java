@@ -1439,6 +1439,8 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
          base = cacheNormalizer.transformTableLens(query.getTableLens(vars2));
 
          // no data if the query was cancelled (e.g. stopped by the user)
+         // base is null when the query failed in RUNTIME_MODE (the cause is left in
+         // XNodeMetaTable.LAST_FAILED_QUERY_MESSAGE); callers report it from there
          if(table.isLiveData() && base != null) {
             base = getColumnLimitTableLens(base, table instanceof UnpivotTableAssembly);
          }
@@ -1861,6 +1863,12 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
       // a table whose formula a script timeout stopped is computed again (bug #77949); only
       // that table is removed, not one put meanwhile
       if(obj != null && AssetDataCache.isStopped(obj)) {
+         tmap.remove(entry, obj);
+         obj = null;
+      }
+
+      // a cancelled lens is cut short; serving it again would return incomplete rows
+      if(obj != null && AssetDataCache.isCancelled(obj)) {
          tmap.remove(entry, obj);
          obj = null;
       }

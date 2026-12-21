@@ -329,7 +329,7 @@ public final class CSVLoader {
    public static Object[] getHeaders(String[] line, boolean firstRow, int colLimit, boolean removeQuote) {
       int headerCount = colLimit == -1 ? line.length : Math.min(line.length, colLimit);
       String[] headers = new String[headerCount];
-      Set<Object> existing = new HashSet<>();
+      Set<String> existing = new HashSet<>();
 
       for(int i = 0; i < headers.length; i++) {
          String header = (firstRow && line[i] != null &&
@@ -340,14 +340,31 @@ public final class CSVLoader {
             headers[i] = TextUtil.stripOffQuote(headers[i]);
          }
 
-         for(int k = 1; existing.contains(headers[i]); k++) {
-            headers[i] = header + " " + k;
-         }
-
-         existing.add(headers[i]);
+         headers[i] = uniqueHeader(headers[i], existing);
       }
 
       return headers;
+   }
+
+   /**
+    * Make a header unique among the headers already taken. Column names are resolved
+    * case-insensitively at query time, so names that differ only by case are treated as
+    * duplicates; otherwise one of the columns silently loses its data.
+    *
+    * @param header   the cleaned header.
+    * @param existing the lower-cased headers already taken; the result is added to it.
+    *
+    * @return the header itself, or the header with the first " k" suffix that is unused.
+    */
+   public static String uniqueHeader(String header, Set<String> existing) {
+      String result = header;
+
+      for(int k = 1; existing.contains(result.toLowerCase(Locale.ROOT)); k++) {
+         result = header + " " + k;
+      }
+
+      existing.add(result.toLowerCase(Locale.ROOT));
+      return result;
    }
 
    public static String toValidHeader(String str) {
@@ -534,12 +551,29 @@ public final class CSVLoader {
             fmt = fmtMap.get(header[c]);
 
             if(fmt != null) {
-               Object nval = fmt.parseObject((String) val, new ParsePosition(0));
+               ParsePosition pos = new ParsePosition(0);
+               Object nval = fmt.parseObject((String) val, pos);
 
                // parseObject returns null instead of throwing when the value doesn't
-               // match the column format, don't discard the value in that case.
-               if(nval != null) {
+               // match the column format, and can also return a non-null result from
+               // only a partial match (e.g. the plain-number format matching just the
+               // digits of "50%" and silently dropping the percent scaling) -- require
+               // the format to consume the entire string before trusting the result.
+               if(nval != null && pos.getIndex() == ((String) val).length()) {
                   val = rdata[c] = nval;
+               }
+               else {
+                  // the cached format was picked from a sample of scanned rows and
+                  // doesn't fit this row's own shape (e.g. a currency/percent value
+                  // beyond the type-detection scan window) -- re-derive the format
+                  // from this value instead of leaving it to the plain
+                  // NumberParserWrapper fallback below, which doesn't understand
+                  // currency/percent notation.
+                  Number reshaped = AssetUtil.parseNumberByShape((String) val);
+
+                  if(reshaped != null) {
+                     val = rdata[c] = reshaped;
+                  }
                }
             }
 

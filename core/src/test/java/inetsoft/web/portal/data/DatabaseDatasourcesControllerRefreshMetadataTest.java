@@ -103,9 +103,11 @@ class DatabaseDatasourcesControllerRefreshMetadataTest {
          assertThrows(java.lang.SecurityException.class, () -> proxy.refreshMetadata(path), path);
       }
 
-      verify(repository).checkPermission(user, ResourceType.DATA_SOURCE, "Secret",
-                                         ResourceAction.READ);
-      verify(repository, times(2)).checkPermission(user, ResourceType.DATA_SOURCE, "Secret::add",
+      // each refusal is checked once to deny and once more to name the refused action
+      // (SecuredAspect.firstDeniedAction)
+      verify(repository, times(2)).checkPermission(user, ResourceType.DATA_SOURCE, "Secret",
+                                                   ResourceAction.READ);
+      verify(repository, times(4)).checkPermission(user, ResourceType.DATA_SOURCE, "Secret::add",
                                                    ResourceAction.READ);
       verify(xRepository, never()).refreshMetaData(anyString());
    }

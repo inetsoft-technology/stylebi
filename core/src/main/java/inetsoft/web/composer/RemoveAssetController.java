@@ -99,14 +99,17 @@ public class RemoveAssetController {
 
             checkScriptRemoveable(event, entry, principal);
 
+            AssetEntry scriptEntry = new AssetEntry(AssetRepository.COMPONENT_SCOPE,
+                                                    AssetEntry.Type.SCRIPT, entry.getName(), null);
+            // drop this function's edges to its callees so they are not refused as "used by" it
+            dependencyHandler.updateScriptDependencies(
+               manager.getScript(entry.getName()), null, scriptEntry);
             manager.removeScript(entry.getName());
             manager.save();
             // Bug #78217, the script is already removed, a failed permission write must not skip
             // the dependency cleanup
             AbstractAssetEngine.removePermissionBestEffort(
                securityProvider, ResourceType.SCRIPT, entry.getName());
-            AssetEntry scriptEntry = new AssetEntry(AssetRepository.COMPONENT_SCOPE,
-                                                    AssetEntry.Type.SCRIPT, entry.getName(), null);
             dependencyHandler.deleteDependenciesKey(scriptEntry);
          }
          else if(entry.isTableStyle()) {
@@ -130,6 +133,19 @@ public class RemoveAssetController {
             // Bug #78217, the folder is already removed
             AbstractAssetEngine.removePermissionBestEffort(
                securityProvider, ResourceType.TABLE_STYLE, entry.getProperty("folder"));
+         }
+         else if(isManagedFolder(entry)) {
+            // A managed folder created by an extension (assetRepository.addFolder()) is not in
+            // the RepletRegistry's folder map, but one created in the Composer (New Folder) is.
+            // RecycleUtils.moveRepositoryToRecycleBin() below renames the entry inside the
+            // RepletRegistry -- for a folder that isn't registered there, RepletRegistry#changeFolder
+            // finds nothing to rename but still returns "true", so the delete silently no-ops while
+            // the folder stays in place. And the asset repository refuses to remove a registered
+            // folder directly. Remove it through RepositoryFolderRemover, which unregisters the
+            // folder first when needed, and let the managed folder policy remove anything that
+            // belongs to the folder.
+            RepositoryFolderRemover.removeFolder(assetRepository, entry, principal);
+            ManagedFolderPolicy.get().afterFolderRemoved(assetRepository, entry.getPath(), principal);
          }
          else if(entry.isRepositoryFolder()) {
             String rpath = entry.getPath();
@@ -254,6 +270,23 @@ public class RemoveAssetController {
 
       messageCommand.setType(MessageCommand.Type.CONFIRM);
       return messageCommand;
+   }
+
+   /**
+    * @return {@code true} if {@code entry} is a repository folder under one of the managed
+    *         roots (see {@link ManagedFolderPolicy#isManagedFolder(String)}) -- folders that may
+    *         or may not be registered in the RepletRegistry, so they need the
+    *         {@link RepositoryFolderRemover} path above rather than the RepletRegistry-based
+    *         recycle-bin path.
+    */
+   private boolean isManagedFolder(AssetEntry entry) {
+      if(!entry.isRepositoryFolder() || entry.getPath() == null) {
+         return false;
+      }
+
+      String path = entry.getPath();
+
+      return ManagedFolderPolicy.get().isManagedFolder(path);
    }
 
    private void checkScriptRemoveable(RemoveAssetEvent event, AssetEntry entry, Principal principal) {

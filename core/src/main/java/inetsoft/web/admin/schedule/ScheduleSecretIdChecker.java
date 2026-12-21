@@ -193,7 +193,11 @@ public class ScheduleSecretIdChecker {
       return false;
    }
 
-   static boolean isInFolder(String path, String folder) {
+   /**
+    * Determines if a path is the folder or inside it, a path with a parent reference is never
+    * inside.
+    */
+   public static boolean isInFolder(String path, String folder) {
       if(path == null || folder == null || Arrays.asList(path.split("/")).contains("..")) {
          return false;
       }

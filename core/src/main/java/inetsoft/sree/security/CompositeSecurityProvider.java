@@ -57,10 +57,11 @@ public class CompositeSecurityProvider extends AbstractSecurityProvider {
    private static CheckPermissionStrategy createCheckPermissionStrategy(SecurityProvider provider) {
       final String className =
          SreeEnv.getProperty(CheckPermissionStrategy.class.getName());
+      CheckPermissionStrategy strategy = null;
 
       if(className != null) {
          try {
-            return (CheckPermissionStrategy) Class.forName(className)
+            strategy = (CheckPermissionStrategy) Class.forName(className)
                .getConstructor(SecurityProvider.class)
                .newInstance(provider);
          }
@@ -69,7 +70,11 @@ public class CompositeSecurityProvider extends AbstractSecurityProvider {
          }
       }
 
-      return new DefaultCheckPermissionStrategy(provider);
+      if(strategy == null) {
+         strategy = new DefaultCheckPermissionStrategy(provider);
+      }
+
+      return strategy;
    }
 
    private static final Logger LOG =

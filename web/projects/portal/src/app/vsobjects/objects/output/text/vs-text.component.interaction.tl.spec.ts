@@ -195,6 +195,7 @@ interface TextTestOverrides {
    richTextService?: any;
    domSanitizer?: any;
    debounceService?: any;
+   zoom?: number;
 }
 
 function createTextComponent(overrides: TextTestOverrides = {}) {
@@ -267,6 +268,7 @@ function createTextComponent(overrides: TextTestOverrides = {}) {
       renderer as any,
       richTextService as any,
       document,
+      { getCurrentScale: () => overrides.zoom ?? 1 } as any,
    );
 
    const postMessage = vi.fn();
@@ -1104,6 +1106,72 @@ describe("VSText - single-pass interaction", () => {
          comp.model.url = false;
 
          expect(comp.presenter).toContain("vs/text/presenter/Text1/140/40/false/0/viewsheet1?7");
+         expect(comp.presenter).not.toContain("scale=");
+      });
+
+      describe("presenter image scale", () => {
+         const originalRatio = window.devicePixelRatio;
+
+         afterEach(() => {
+            Object.defineProperty(window, "devicePixelRatio", {value: originalRatio, configurable: true});
+         });
+
+         function presenterUrlAt(ratio: number, zoom?: number): string {
+            Object.defineProperty(window, "devicePixelRatio", {value: ratio, configurable: true});
+            const { comp } = createTextComponent({
+               zoom,
+               contextProvider: {
+                  viewer: false, preview: false, binding: false, composer: true,
+                  vsWizard: false, vsWizardPreview: false, embedAssembly: false,
+               },
+            });
+            comp.model.genTime = 7;
+            return comp.presenter;
+         }
+
+         it("should request the image at the device pixel ratio so it is not upscaled", () => {
+            expect(presenterUrlAt(2)).toContain("viewsheet1?7&scale=2");
+         });
+
+         it("should round a fractional device pixel ratio up", () => {
+            expect(presenterUrlAt(1.25)).toContain("viewsheet1?7&scale=2");
+         });
+
+         it("should limit the scale to 3", () => {
+            expect(presenterUrlAt(4)).toContain("viewsheet1?7&scale=3");
+         });
+
+         it("should request the image at the viewsheet zoom", () => {
+            expect(presenterUrlAt(1, 1.4)).toContain("viewsheet1?7&scale=2");
+         });
+
+         it("should combine the device pixel ratio and the zoom, limited to 3", () => {
+            expect(presenterUrlAt(2, 1.2)).toContain("viewsheet1?7&scale=3");
+         });
+
+         it("should keep the original url at a zoom below 1", () => {
+            expect(presenterUrlAt(1, 0.6).endsWith("viewsheet1?7")).toBe(true);
+         });
+
+         it("should keep the original url at a device pixel ratio of 1", () => {
+            expect(presenterUrlAt(1).endsWith("viewsheet1?7")).toBe(true);
+         });
+
+         it.each([1, 2])("should size the presenter image to the css size at a device pixel ratio of %s", async (ratio) => {
+            Object.defineProperty(window, "devicePixelRatio", {value: ratio, configurable: true});
+            const fixture = await renderTextFixture({presenter: true} as any);
+
+            try {
+               const img = fixture.debugElement.query(By.css("img")).nativeElement as HTMLImageElement;
+               const format = fixture.componentInstance.model.objectFormat;
+
+               expect(img.style.width).toBe(format.width + "px");
+               expect(img.style.height).toBe(format.height + "px");
+            }
+            finally {
+               fixture.destroy();
+            }
+         });
       });
 
       it("should return correct width derived from objectFormat and borders", () => {

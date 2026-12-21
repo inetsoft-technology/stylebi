@@ -45,6 +45,11 @@ import static org.junit.jupiter.api.Assertions.*;
  * Bug #84060: the portal tab label, the landing card and the messages the tab raises use
  * the same wording. The portal tab sites use the existing "Pinboard" key; the messages
  * keep their keys and only change their values, in all five catalog files.
+ * <p>
+ * Bug #84488: the EM Pinboard settings, the Import/Export type and dependency text and the
+ * Pin name messages use the same wording. The two EM checkboxes get Pinboard keys of their
+ * own (their old single-use Dashboard keys are removed); the other strings keep their keys
+ * and only change their values, in all five catalog files.
  */
 @Tag("core")
 class PinboardCatalogLabelsTest {
@@ -81,6 +86,18 @@ class PinboardCatalogLabelsTest {
       assertNull(props.getProperty("Dashboard Configuration"));
       assertNull(props.getProperty("Arrange Dashboards"));
       assertNull(props.getProperty("Edit Dashboard"));
+      assertNull(props.getProperty("Enable Dashboard"));
+      assertNull(props.getProperty("Dashboard Tabs Top"));
+   }
+
+   @Test
+   void emPinboardSettingsAndPinLabelsUsePinboardWording() {
+      assertEquals("Enable Pinboard", props.getProperty("Enable Pinboard"));
+      assertEquals("Pinboard Tabs Top", props.getProperty("Pinboard Tabs Top"));
+      assertEquals("Pins", props.getProperty("Pins"));
+      // the card keeps its title and nav link; the shared keys keep their wording
+      assertEquals("Dashboard Settings", props.getProperty("Dashboard Settings"));
+      assertEquals("Drill Tabs Top", props.getProperty("Drill Tabs Top"));
    }
 
    @Test
@@ -94,7 +111,13 @@ class PinboardCatalogLabelsTest {
    /** Messages raised by the Pinboard tab; the item is a "Pin". */
    private static final List<String> PIN_MESSAGE_KEYS = List.of(
       "viewer.portalDashBoardDes", "em.common.dashboardDelete",
-      "viewer.dashboardDeleteError", "viewer.dashboard.nameValid");
+      "viewer.dashboardDeleteError", "viewer.dashboard.nameValid",
+      // Bug #84488: the Pin name messages and the Import/Export dependency text of a Pin
+      "viewer.nameEmpty", "viewer.whiteSpace", "common.xasset.viewDash");
+
+   /** Keys added by Bug #84488; the Pinboard term is part of each value. */
+   private static final List<String> PINBOARD_LABEL_KEYS =
+      List.of("Enable Pinboard", "Pinboard Tabs Top");
 
    /** The permission message names the page, so it uses the "Pinboard" term. */
    private static final String PINBOARD_PAGE_KEY = "em.security.permit.dashboard";
@@ -117,6 +140,25 @@ class PinboardCatalogLabelsTest {
       String pin = bundle.getString("Pin").toLowerCase(Locale.ROOT);
       String pinboard = bundle.getString("Pinboard").toLowerCase(Locale.ROOT);
       assertNotEquals(dashboard.toLowerCase(Locale.ROOT), pin);
+
+      // Bug #84488: removed single-use keys, new Pinboard keys, Pin meta label
+      assertFalse(bundle.containsKey("Enable Dashboard"), "Enable Dashboard must be removed");
+      assertFalse(bundle.containsKey("Dashboard Tabs Top"), "Dashboard Tabs Top must be removed");
+      assertTrue(bundle.containsKey("Pins"));
+      assertNotEquals(bundle.getString("Dashboards"), bundle.getString("Pins"));
+      for(String old : oldTerms) {
+         assertFalse(bundle.getString("Pins").toLowerCase(Locale.ROOT)
+                        .contains(old.toLowerCase(Locale.ROOT)), "Pins still names a dashboard");
+      }
+
+      for(String key : PINBOARD_LABEL_KEYS) {
+         assertTermUsage(bundle, key, pinboard, oldTerms);
+      }
+
+      // a Pin is not a viewsheet in Import/Export: the two types read differently
+      assertNotEquals(bundle.getString("asset.type.VIEWSHEET"),
+                      bundle.getString("asset.type.DASHBOARD"));
+      assertTermUsage(bundle, "asset.type.DASHBOARD", pin, oldTerms);
 
       for(String key : PIN_MESSAGE_KEYS) {
          assertTermUsage(bundle, key, pin, oldTerms);

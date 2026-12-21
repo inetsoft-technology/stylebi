@@ -23,6 +23,7 @@ import { provideRouter } from "@angular/router";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { embedElementConfig } from "./app/embed/embed-element.config";
 import { EmbedViewerComponent } from "./app/embed/viewer/embed-viewer.component";
+import { EMBED_VIEWER_CODEMIRROR_PROVIDERS } from "./app/embed/viewer/embed-viewer-codemirror.providers";
 import { ModelService } from "./app/widget/services/model.service";
 
 // VSObjectModule chain providers
@@ -89,6 +90,7 @@ createApplication({
    providers: [
       ...embedElementConfig.providers,
       provideRouter([]),
+      ...EMBED_VIEWER_CODEMIRROR_PROVIDERS,
 
       // VSObjectModule chain providers
       DataTreeValidatorService,

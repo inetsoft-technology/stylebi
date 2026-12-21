@@ -27,16 +27,20 @@ import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.web.adhoc.model.chart.ChartFormatConstants;
+import inetsoft.web.binding.service.VSBindingService;
+import inetsoft.web.composer.vs.objects.controller.VSObjectPropertyService;
 import inetsoft.web.graph.handler.ChartRegionHandler;
 import inetsoft.web.graph.model.dialog.TitleFormatDialogModel;
+import inetsoft.web.viewsheet.controller.chart.VSChartAreasService;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.security.Principal;
+
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(SpringExtension.class)
@@ -193,5 +197,75 @@ class RegionPropertyDialogServiceTest {
 
    private TitleFormatDialogModel open() throws Exception {
       return service.getTitleFormatDialogModel(RID, CHART, ChartFormatConstants.X_TITLE, null, null);
+   }
+
+   // Redmine #76732 VCC-001: ChartArea builds no TitleArea for a hidden title, and this method
+   // used to dereference that null. The epic opens the dialog for a hidden title (a typed or
+   // seed-hidden title can still be edited), so the guard here is that no NPE escapes and the
+   // dialog opens with no drawn text, rather than main's refusal.
+   @Test
+   void opensAHiddenTitleInsteadOfNpeing() throws Exception {
+      Harness h = harness();
+      doReturn(mock(ChartArea.class)).when(h.service)
+         .getChartArea(h.rvs, h.chartAssembly, "");
+      when(h.regionHandler.getTitleArea(any(), eq("y"))).thenReturn(null);
+      when(h.titleDescriptor.getTextFormat()).thenReturn(mock(CompositeTextFormat.class));
+
+      TitleFormatDialogModel model =
+         h.service.getTitleFormatDialogModel("rt1", "Chart1", "y", "", principal());
+
+      assertEquals("", model.getOldTitle());
+   }
+
+   /** The working path must be unaffected: a visible title still returns its format model. */
+   @Test
+   void stillGetsATitleFormatModelWhenVisible() throws Exception {
+      Harness h = harness();
+      ChartArea chartArea = mock(ChartArea.class);
+      TitleArea titleArea = mock(TitleArea.class);
+      ChartAreaInfo areaInfo = mock(ChartAreaInfo.class);
+      when(areaInfo.getProperty("titlename")).thenReturn("Revenue");
+      when(titleArea.getChartAreaInfo()).thenReturn(areaInfo);
+      when(h.titleDescriptor.getTextFormat()).thenReturn(mock(CompositeTextFormat.class));
+
+      doReturn(chartArea).when(h.service).getChartArea(h.rvs, h.chartAssembly, "");
+      when(h.regionHandler.getTitleArea(chartArea, "y")).thenReturn(titleArea);
+
+      TitleFormatDialogModel model =
+         h.service.getTitleFormatDialogModel("rt1", "Chart1", "y", "", principal());
+
+      assertEquals("Revenue", model.getOldTitle());
+   }
+
+   private record Harness(RegionPropertyDialogService service, RuntimeViewsheet rvs,
+                          ChartVSAssembly chartAssembly, ChartRegionHandler regionHandler,
+                          TitleDescriptor titleDescriptor) {}
+
+   private static Harness harness() throws Exception {
+      ViewsheetService viewsheetService = mock(ViewsheetService.class);
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      Viewsheet vs = mock(Viewsheet.class);
+      ChartVSAssembly chartAssembly = mock(ChartVSAssembly.class);
+      ChartVSAssemblyInfo assemblyInfo = mock(ChartVSAssemblyInfo.class);
+      ChartDescriptor descriptor = mock(ChartDescriptor.class);
+      TitleDescriptor titleDescriptor = mock(TitleDescriptor.class);
+      ChartRegionHandler regionHandler = mock(ChartRegionHandler.class);
+
+      when(viewsheetService.getViewsheet(anyString(), any())).thenReturn(rvs);
+      when(rvs.getViewsheet()).thenReturn(vs);
+      when(vs.getAssembly("Chart1")).thenReturn(chartAssembly);
+      when(chartAssembly.getVSAssemblyInfo()).thenReturn(assemblyInfo);
+      when(assemblyInfo.getChartDescriptor()).thenReturn(descriptor);
+      when(regionHandler.getTitleDescriptor(descriptor, "y")).thenReturn(titleDescriptor);
+
+      RegionPropertyDialogService service = spy(new RegionPropertyDialogService(
+         mock(VSObjectPropertyService.class), viewsheetService, mock(VSBindingService.class),
+         mock(VSChartAreasService.class), regionHandler));
+
+      return new Harness(service, rvs, chartAssembly, regionHandler, titleDescriptor);
+   }
+
+   private static Principal principal() {
+      return () -> "admin";
    }
 }

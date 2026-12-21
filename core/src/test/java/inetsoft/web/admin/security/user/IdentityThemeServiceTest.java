@@ -463,6 +463,116 @@ class IdentityThemeServiceTest {
       }
    }
 
+   // Bug #76638: `theme` was accepted and echoed at preview for user/group/role create and
+   // update, but never actually persisted as CustomTheme membership -- SecurityService's
+   // createUser/createGroup/createRole never read request.getTheme() at all, and
+   // updateUser/updateGroup/updateRole captured it into an Edit*PaneModel that was never read
+   // back out. assignTheme() generalizes updateUserTheme's add-to-theme logic across
+   // getUsers/getGroups/getRoles/getOrganizations so all unit types can be assigned, not just
+   // renamed.
+   @Test
+   void assignTheme_newIdentity_addsToMatchingTheme() {
+      CustomTheme theme = theme("theme-1", ORG_A);
+      when(manager.getCustomThemes()).thenReturn(new HashSet<>(Set.of(theme)));
+
+      service.assignTheme("newgroup1", "newgroup1", ORG_A, "theme-1", CustomTheme::getGroups);
+
+      assertTrue(theme.getGroups().contains("newgroup1"),
+         "a brand-new identity with no prior membership must be added to the theme named by "
+         + "ntheme");
+   }
+
+   @Test
+   void assignTheme_renamedIdentity_migratesMembershipAndKeepsThemeAssignment() {
+      CustomTheme theme = theme("theme-1", ORG_A);
+      theme.getRoles().add("oldRoleName");
+      when(manager.getCustomThemes()).thenReturn(new HashSet<>(Set.of(theme)));
+
+      service.assignTheme("oldRoleName", "newRoleName", ORG_A, "theme-1", CustomTheme::getRoles);
+
+      assertFalse(theme.getRoles().contains("oldRoleName"));
+      assertTrue(theme.getRoles().contains("newRoleName"),
+         "renaming an identity already assigned to a theme must migrate its membership entry, "
+         + "not drop it");
+   }
+
+   @Test
+   void assignTheme_nullNtheme_onlyRenamesDoesNotAssign() {
+      CustomTheme theme = theme("theme-1", ORG_A);
+      when(manager.getCustomThemes()).thenReturn(new HashSet<>(Set.of(theme)));
+
+      service.assignTheme("newuser1", "newuser1", ORG_A, null, CustomTheme::getUsers);
+
+      assertFalse(theme.getUsers().contains("newuser1"),
+         "a null ntheme (no theme requested) must not add the identity to an unrelated theme");
+   }
+
+   // Round-2 review finding (05-review-r1.md): reassigning an identity to a DIFFERENT theme
+   // without a rename (oldId == id) must not leave it a member of both its previous theme and
+   // the new one.
+   @Test
+   void assignTheme_reassignWithoutRename_removesFromPreviousThemeAndAddsToNewOne() {
+      CustomTheme themeA = theme("theme-a", HOST_ORG);
+      themeA.getUsers().add("user1");
+      CustomTheme themeB = theme("theme-b", HOST_ORG);
+      when(manager.getCustomThemes()).thenReturn(new HashSet<>(Set.of(themeA, themeB)));
+
+      service.assignTheme("user1", "user1", HOST_ORG, "theme-b", CustomTheme::getUsers);
+
+      assertFalse(themeA.getUsers().contains("user1"),
+         "reassigning to a different theme (no rename) must remove the identity from its "
+         + "previous theme, not leave it a member of both");
+      assertTrue(themeB.getUsers().contains("user1"),
+         "reassigning to a different theme (no rename) must add the identity to the new theme");
+   }
+
+   // Issue #77056 applied to assignTheme: the requested theme id comes from the client and must
+   // not add a group to a theme of another organization
+   @Test
+   void assignTheme_otherOrgThemeId_ignored() {
+      CustomTheme bTheme = theme("bTheme", ORG_B);
+      when(manager.getCustomThemes()).thenReturn(new HashSet<>(Set.of(bTheme)));
+
+      service.assignTheme("sales", "sales", ORG_A, "bTheme", CustomTheme::getGroups);
+
+      assertTrue(bTheme.getGroups().isEmpty(), "org A must not assign groups to org B's theme");
+      verify(manager, never()).setCustomThemes(any());
+   }
+
+   // the organizations list holds organization IDs, so a global theme can be assigned to a
+   // non-default organization, while another organization's private theme cannot
+   @Test
+   void assignTheme_organizationsList_globalThemeAssignableToNonDefaultOrg() {
+      CustomTheme globalTheme = theme("globalTheme", null);
+      CustomTheme aTheme = theme("aTheme", ORG_A);
+      when(manager.getCustomThemes()).thenReturn(new HashSet<>(Set.of(globalTheme, aTheme)));
+
+      service.assignTheme(ORG_B, ORG_B, ORG_B, "globalTheme", CustomTheme::getOrganizations);
+      service.assignTheme(ORG_B, ORG_B, ORG_B, "aTheme", CustomTheme::getOrganizations);
+
+      assertEquals(List.of(ORG_B), globalTheme.getOrganizations(),
+         "the ignored org A theme must leave the global theme assignment in place");
+      assertTrue(aTheme.getOrganizations().isEmpty());
+   }
+
+   // the organizations list is keyed by organization ID, not by the organization's name
+   @Test
+   void getTheme_organizationKey_matchesOrganizationId() {
+      CustomTheme globalTheme = theme("globalTheme", null);
+      globalTheme.getOrganizations().add(ORG_B);
+      when(manager.getCustomThemes()).thenReturn(new HashSet<>(Set.of(globalTheme)));
+      OrganizationManager orgManager = mock(OrganizationManager.class);
+
+      try(MockedStatic<OrganizationManager> orgManagerStatic =
+             mockStatic(OrganizationManager.class))
+      {
+         orgManagerStatic.when(OrganizationManager::getInstance).thenReturn(orgManager);
+         when(orgManager.getCurrentOrgID()).thenReturn(ORG_B);
+         assertEquals("globalTheme", service.getTheme(ORG_B, CustomTheme::getOrganizations));
+         assertNull(service.getTheme("Organization B", CustomTheme::getOrganizations));
+      }
+   }
+
    // Bug #77352: the group and role editors assign the selected theme, like the user editor
    @Test
    void updateIdentityTheme_group_assignsKeepsAndClears() {

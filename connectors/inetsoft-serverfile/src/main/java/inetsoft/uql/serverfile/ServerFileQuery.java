@@ -110,6 +110,8 @@ public class ServerFileQuery extends SelectableTabularQuery {
     * Set the file/folder.
     */
    public void setFileFolder(File file) {
+      this.detectedEncoding = null;
+
       if(file == null) {
          relativeFilePath = null;
       }
@@ -177,6 +179,31 @@ public class ServerFileQuery extends SelectableTabularQuery {
     */
    public void setEncoding(String encoding) {
       this.encoding = encoding;
+      this.detectedEncoding = null;
+   }
+
+   /**
+    * The charset a text read of this query uses: the explicit {@link #getEncoding()} when set,
+    * otherwise the one detected from the first text file, otherwise {@code UTF8}. Detected once per
+    * query (and per file/encoding change) so the header read and the data read agree and a large
+    * file is not rescanned. Deliberately not {@link #getEncoding()} itself: that is a persisted,
+    * user-visible property, and a catalog-built query must keep deriving an unset encoding.
+    */
+   String resolveEncoding() {
+      if(encoding != null && !encoding.isEmpty()) {
+         return ServerFileUtil.canonicalEncoding(encoding);
+      }
+
+      String detected = detectedEncoding;
+
+      if(detected == null) {
+         File first = relativeFilePath == null ? null :
+            ServerFileUtil.getFirstFile(getFileFolder(), ServerFileUtil.FileType.TEXT);
+         detected = ServerFileUtil.detectEncoding(first);
+         detectedEncoding = detected;
+      }
+
+      return detected;
    }
 
    /**
@@ -188,7 +215,9 @@ public class ServerFileQuery extends SelectableTabularQuery {
       dependsOn = {"tab", "fileFolder"})
    public String getDelimiter() {
       if(this.delimiter == null || this.delimiter.isEmpty()) {
-         initDelimiter();
+         // derived from the file on every read and never stored: a read made before the file
+         // is set (e.g. by the layout creator) must not freeze the "," fallback in place
+         return detectDelimiter();
       }
 
       return delimiter;
@@ -314,7 +343,13 @@ public class ServerFileQuery extends SelectableTabularQuery {
    @Override
    public void loadOutputColumns(VariableTable vtable) throws Exception {
       ColumnDefinition[] columnDef = getColumns();
-      XTypeNode[] cols = new XTypeNode[getColumns().length];
+
+      if(columnDef == null) {
+         throw new IOException("No columns could be read for this file/sheet -- it may be empty " +
+            "or missing a header row.");
+      }
+
+      XTypeNode[] cols = new XTypeNode[columnDef.length];
       int j = 0;
 
       for(int i = 0; i < cols.length; i++) {
@@ -559,6 +594,16 @@ public class ServerFileQuery extends SelectableTabularQuery {
    }
 
    public void initDelimiter() {
+      this.delimiter = detectDelimiter();
+   }
+
+   /**
+    * Detect the delimiter of the first text file in the folder, falling back to a comma when
+    * there is no file or none can be detected. Does not change the query.
+    */
+   private String detectDelimiter() {
+      String detected = null;
+
       if(isText()) {
          File firstFile = ServerFileUtil.getFirstFile(getFileFolder(), ServerFileUtil.FileType.TEXT);
 
@@ -567,11 +612,7 @@ public class ServerFileQuery extends SelectableTabularQuery {
             List<String> content = null;
 
             try {
-               String encoding = getEncoding();
-
-               if(encoding == null) {
-                  encoding = CSVInfo.getFileEncode(firstFile);
-               }
+               String encoding = resolveEncoding();
 
                reader = new InputStreamReader(
                   new FileInputStream(firstFile), encoding);
@@ -595,14 +636,12 @@ public class ServerFileQuery extends SelectableTabularQuery {
             }
 
             if(!dlimit.equals("\t")) {
-               this.delimiter = dlimit;
+               detected = dlimit;
             }
          }
       }
 
-      if(this.delimiter == null || this.delimiter.isEmpty()) {
-         this.delimiter = ",";
-      }
+      return detected == null || detected.isEmpty() ? "," : detected;
    }
 
    /**
@@ -662,6 +701,7 @@ public class ServerFileQuery extends SelectableTabularQuery {
    private String relativeFilePath;
    private String excelSheet = null;
    private String encoding;
+   private transient String detectedEncoding;
    private String delimiter;
    private boolean tab = false;
    private boolean unpivotData = false;

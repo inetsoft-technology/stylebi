@@ -104,6 +104,7 @@ public class LinePropertyDialogService {
       vsAssemblyScriptPaneModel.expression(lineAssemblyInfo.getScript() == null ?
                                               "" : lineAssemblyInfo.getScript());
       result.setVsAssemblyScriptPaneModel(vsAssemblyScriptPaneModel.build());
+      result.setRevision(rvs.getWriteRevision());
 
       return result;
    }
@@ -189,7 +190,8 @@ public class LinePropertyDialogService {
 
       if("Static".equals(colorString)) {
          lineAssemblyInfo.getFormat().getUserDefinedFormat()
-            .setForegroundValue(Integer.decode(linePropPaneModel.getColorValue()) + "");
+            .setForegroundValue(VSObjectPropertyService.decodeStaticColor(
+               linePropPaneModel.getColorValue(), "linePropPaneModel.colorValue"));
       }
       else {
          lineAssemblyInfo.getFormat().getUserDefinedFormat().setForegroundValue(colorString);
@@ -200,7 +202,7 @@ public class LinePropertyDialogService {
 
       this.vsObjectPropertyService.editObjectProperty(
          rvs, lineAssemblyInfo, objectId, basicGeneralPaneModel.getName(), linkUri, principal,
-         commandDispatcher);
+         commandDispatcher, true, value.getRevision());
 
       return null;
    }

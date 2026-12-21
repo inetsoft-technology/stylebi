@@ -1504,6 +1504,7 @@ export class VSCrosstab extends BaseTable<VSCrosstabModel> implements OnInit, On
 
       this.ltTable.forEach(row => row.forEach(cell => cell.cellWidth = null));
       this.rtTable.forEach(row => row.forEach(cell => cell.cellWidth = null));
+      this.lbTable.forEach(row => row.forEach(cell => cell.cellWidth = null));
    }
 
    public getDetailTableTopPosition(): number {

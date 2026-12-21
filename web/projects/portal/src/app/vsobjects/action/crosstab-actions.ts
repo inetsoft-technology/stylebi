@@ -641,7 +641,11 @@ export class CrosstabActions extends BaseTableActions<VSCrosstabModel> {
       return cell != null && cell.grouped && !dateRange;
    }
 
-   private drillActionVisible(drillUp: boolean = false): boolean {
+   /**
+    * Protected (rather than private) so EmbedCrosstabActions can reuse this verbatim - see
+    * getDrillContextMenuVisible above.
+    */
+   protected drillActionVisible(drillUp: boolean = false): boolean {
       if(this.vsWizardPreview || this.binding || this.model.dateComparisonDefined ||
          this.model.sourceType == SourceInfoType.VS_ASSEMBLY)
       {
@@ -673,7 +677,12 @@ export class CrosstabActions extends BaseTableActions<VSCrosstabModel> {
       });
    }
 
-   private getDrillLabel(isExpand: boolean = true, drillField: boolean = false): string {
+   /**
+    * Protected (rather than private) so EmbedCrosstabActions can reuse this verbatim for its
+    * own "expand/collapse hierarchy/field" menu items - same precedent as detailCellsSelected
+    * above.
+    */
+   protected getDrillLabel(isExpand: boolean = true, drillField: boolean = false): string {
       const row: number = +this.model.firstSelectedRow - this.startRowIndex;
       const col: number = +this.model.firstSelectedColumn;
       let prefix = "";
@@ -705,7 +714,11 @@ export class CrosstabActions extends BaseTableActions<VSCrosstabModel> {
       return `${prefix} ${suffix}`;
    }
 
-   private getDrillContextMenuVisible(drillField: boolean = false, isCollapse = false): boolean {
+   /**
+    * Protected (rather than private) so EmbedCrosstabActions can reuse this verbatim - see
+    * getDrillLabel above.
+    */
+   protected getDrillContextMenuVisible(drillField: boolean = false, isCollapse = false): boolean {
       if(!this.model.cells || this.model.cells.length <= 0 || this.annotationsSelected ||
          this.model.dateComparisonDefined)
       {
@@ -761,6 +774,17 @@ export class CrosstabActions extends BaseTableActions<VSCrosstabModel> {
          return false;
       }
 
+      return this.detailCellsSelected;
+   }
+
+   /**
+    * Whether the selection holds at least one cell Show Details can act on. Unlike a plain
+    * table, a crosstab header selection counts - a row/column header shows the details behind
+    * that group - hence the fall back to selectedHeaders. Split out of showDetailsVisible and
+    * protected so subclasses can reuse the rule rather than copy the cell iteration;
+    * EmbedCrosstabActions does exactly that.
+    */
+   protected get detailCellsSelected(): boolean {
       const selectedCells = this.model.selectedData && this.model.selectedData.size ?
          this.model.selectedData : this.model.selectedHeaders;
       let detailsCell: boolean = false;

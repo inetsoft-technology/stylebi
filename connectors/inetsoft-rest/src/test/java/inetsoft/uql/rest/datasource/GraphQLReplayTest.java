@@ -31,6 +31,8 @@ import inetsoft.uql.rest.datasource.graphql.GraphQLDataSource;
 import inetsoft.uql.rest.datasource.graphql.GraphQLQuery;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
@@ -139,6 +141,40 @@ class GraphQLReplayTest {
       query.setPaginationCountPath("$.data.endCursor");
 
       assertEquals(List.of(1, 2, 3), ids(rows(run(query, http))));
+   }
+
+   @ParameterizedTest
+   @CsvSource({ "POST, true", "POST, false", "GET, true", "GET, false" })
+   void anEmptyTrailingPageAddsNoRow(String requestType, boolean relayPageInfo) throws Exception {
+      // the last data page still carries a cursor, so one more request returns an empty page
+      String first = relayPageInfo
+         ? "{\"data\":{\"orders\":{\"edges\":[{\"node\":{\"id\":1}},{\"node\":{\"id\":2}}],"
+            + "\"pageInfo\":{\"endCursor\":\"c2\",\"hasNextPage\":true}}}}"
+         : "{\"data\":{\"orders\":{\"edges\":[{\"node\":{\"id\":1},\"cursor\":\"c1\"},"
+            + "{\"node\":{\"id\":2},\"cursor\":\"c2\"}]}}}";
+      String second = relayPageInfo
+         ? "{\"data\":{\"orders\":{\"edges\":[{\"node\":{\"id\":3}},{\"node\":{\"id\":4}}],"
+            + "\"pageInfo\":{\"endCursor\":\"c4\",\"hasNextPage\":false}}}}"
+         : "{\"data\":{\"orders\":{\"edges\":[{\"node\":{\"id\":3},\"cursor\":\"c3\"},"
+            + "{\"node\":{\"id\":4},\"cursor\":\"c4\"}]}}}";
+      String empty = relayPageInfo
+         ? "{\"data\":{\"orders\":{\"edges\":[],"
+            + "\"pageInfo\":{\"endCursor\":null,\"hasNextPage\":false}}}}"
+         : "{\"data\":{\"orders\":{\"edges\":[]}}}";
+      ScriptedHttpHandler http = new ScriptedHttpHandler().on("graphql.test", first, second, empty);
+      GraphQLQuery query = query("query($cursor:String){ orders(after:$cursor){ edges { node { id } } } }", "{}");
+      query.setJsonPath("$.data.orders.edges[*].node");
+      query.setRequestType(requestType);
+      query.setUsePagination(true);
+      query.setCursorPagination(true);
+      query.setPaginationVariable("cursor");
+      query.setPaginationCountPath(relayPageInfo
+         ? "$.data.orders.pageInfo.endCursor" : "$.data.orders.edges[-1].cursor");
+
+      List<Map<String, Object>> rows = rows(run(query, http));
+
+      assertEquals(List.of(1, 2, 3, 4), ids(rows), rows.toString());
+      assertEquals(3, http.requests().size(), http.requests().toString());
    }
 
    private static String page(int id, String cursor) {

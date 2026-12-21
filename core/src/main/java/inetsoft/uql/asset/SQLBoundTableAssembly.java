@@ -322,10 +322,18 @@ public class SQLBoundTableAssembly extends BoundTableAssembly {
             return;
          }
 
+         varName = varName.trim();
+
+         // a raw-embed placeholder is spliced into the SQL text as is, so it must not retype
+         // the declared variable from the compared column or make it multi-select
+         if(varName.startsWith("@")) {
+            return;
+         }
+
          UserVariable userVariable = getVariable(varName, list);
 
          // Bug #79841, a variable missing from the list (e.g. a built-in variable such as
-         // _USER_ or _ROLES_, which is never prompted) has nothing to fix
+         // _USER_ or _ROLES_, which is never prompted, or a vpm control point) has nothing to fix
          if(userVariable == null) {
             return;
          }

@@ -29,6 +29,7 @@ import {
   OnChanges,
   OnDestroy,
   OnInit,
+  Optional,
   Output, Renderer2,
   SecurityContext,
   SimpleChanges,
@@ -43,6 +44,11 @@ import { GuiTool } from "../../../../common/util/gui-tool";
 import { ViewsheetClientService } from "../../../../common/viewsheet-client";
 import { FixedDropdownService } from "../../../../widget/fixed-dropdown/fixed-dropdown.service";
 import { DebounceService } from "../../../../widget/services/debounce.service";
+import {
+   presenterImageScale,
+   presenterScaleParam
+} from "../../../../widget/services/scale/presenter-image-scale";
+import { ScaleService } from "../../../../widget/services/scale/scale-service";
 import { TextActions } from "../../../action/text-actions";
 import { ForceEditModeCommand } from "../../../command/force-edit-mode-command";
 import { UpdateExternalUrlCommand } from "../../../command/update-external-url-command";
@@ -214,7 +220,8 @@ export class VSText extends AbstractVSObject<VSTextModel>
                zone: NgZone,
                private renderer: Renderer2,
                private richTextService: RichTextService,
-               @Inject(DOCUMENT) private document: HTMLDocument)
+               @Inject(DOCUMENT) private document: HTMLDocument,
+               @Optional() private scaleService?: ScaleService)
    {
       super(viewsheetClient, zone, contextProvider, dataTipService);
    }
@@ -734,7 +741,16 @@ export class VSText extends AbstractVSObject<VSTextModel>
          "/" + this.editableLayout +
          "/" + this.layoutRegion +
          "/" + Tool.encodeURIPath(this.viewsheetClient.runtimeId) +
-         "?" + this.model.genTime;
+         "?" + this.model.genTime + this.presenterScaleParam;
+   }
+
+   /**
+    * The presenter image is a bitmap rendered on the server, requested at the device pixel
+    * ratio times the viewsheet zoom so it is not upscaled (and blurred).
+    */
+   private get presenterScaleParam(): string {
+      return presenterScaleParam(
+         presenterImageScale(this.scaleService?.getCurrentScale()));
    }
 
    getContentSize(): {width: number, height: number} {

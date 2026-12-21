@@ -101,6 +101,8 @@ class PhysicalModelInlineViewCardinalityTest {
    private static final String KEYCONN = "KEYCONN";
    private static final String RUNTIME_ID = "bug77896runtime";
    private static final Map<String, CountingDataSource> POOLS = new HashMap<>();
+   private static String agentType;
+   private static Object cachedAgent;
 
    @Configuration
    static class JdbcConfig {
@@ -162,6 +164,37 @@ class PhysicalModelInlineViewCardinalityTest {
       execute(KEY_DB, "create table \"table\" (ID int not null primary key)",
               "create table T1 (ID int not null primary key)",
               "create table T2 (ID int, X int)");
+   }
+
+   // XAgent caches one agent per data source type in a JVM-wide map, the first time any test
+   // asks for it. Under the Config of an earlier class that is the real JDBCAgent, which
+   // qualifies table names with the schema ("APP.EMP"); here it is the no-op agent, which keeps
+   // the bare name. The models below use bare names, so with the real agent no table node was
+   // found, no key was read, and every join came out MANY_TO_MANY (Bug #84196). Pin the agent
+   // this test is written for and put the cached one back afterwards.
+   @BeforeAll
+   @SuppressWarnings("unchecked")
+   static void pinNoOpAgent() throws Exception {
+      Field field = XAgent.class.getDeclaredField("agentmap");
+      field.setAccessible(true);
+      Map<Object, Object> agents = (Map<Object, Object>) field.get(null);
+      agentType = new JDBCDataSource().getType();
+      cachedAgent = agents.put(agentType, new XAgent() {});
+   }
+
+   @AfterAll
+   @SuppressWarnings("unchecked")
+   static void restoreAgent() throws Exception {
+      Field field = XAgent.class.getDeclaredField("agentmap");
+      field.setAccessible(true);
+      Map<Object, Object> agents = (Map<Object, Object>) field.get(null);
+
+      if(cachedAgent == null) {
+         agents.remove(agentType);
+      }
+      else {
+         agents.put(agentType, cachedAgent);
+      }
    }
 
    @BeforeEach

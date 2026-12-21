@@ -165,26 +165,27 @@ public class SchedulerConfigurationService {
 
       if(cluster) {
          List<ScheduleClusterStatusModel> clusterList = new ArrayList<>();
-         Set<String> servers = new HashSet<>();
-         String[] nodes = scheduleClient.getScheduleServers();
          final Instant now = Instant.now();
 
-         for(int i = 0; i < nodes.length; i++) {
-            if(servers.contains(nodes[i])) {
-               continue;
-            }
-
+         for(Map.Entry<String, Date> node : scheduleClient.getScheduleStartDates().entrySet()) {
             ScheduleClusterStatusModel.Builder clusterBuilder = ScheduleClusterStatusModel.builder();
-            servers.add(nodes[i]);
-            clusterBuilder = clusterBuilder.server(nodes[i]);
-            Date startTime = scheduleClient.getScheduleStartDate(nodes[i]);
+            clusterBuilder = clusterBuilder.server(node.getKey());
+            Date startTime = node.getValue();
 
             if(startTime == null) {
                clusterBuilder = clusterBuilder.uptime(catalog.getString("Not ready"));
             }
             else {
-               final Duration duration = Duration.between(
+               // A remote node publishes its start time from its own clock; if that clock is
+               // ahead of this node the difference is negative, which formatDuration rejects.
+               // Clamp to zero so one skewed node does not fail the whole status call.
+               Duration duration = Duration.between(
                   Instant.ofEpochMilli(startTime.getTime()), now);
+
+               if(duration.isNegative()) {
+                  duration = Duration.ZERO;
+               }
+
                clusterBuilder.uptime(DurationFormatUtils.formatDuration(duration.toMillis(),
                                                                "d'd' H'h' m'm' s's'"));
             }
@@ -209,28 +210,33 @@ public class SchedulerConfigurationService {
    public void setStatus(String action) throws Exception {
       switch(Objects.requireNonNull(action)) {
       case "start":
-         SUtil.stopScheduler();
+      case "restart":
+         stopAndWait();
          SUtil.startScheduler();
          break;
       case "stop":
          SUtil.stopScheduler(true, true);
          break;
-      case "restart":
-         SUtil.stopScheduler();
-         long start = System.currentTimeMillis();
+      }
+   }
 
-         do {
-            Thread.sleep(500L);
-         }
-         while(scheduleClient.isRunning() && System.currentTimeMillis() - start < 30000L);
+   /**
+    * Stops the scheduler and blocks until it has left the cluster. The stop request is
+    * asynchronous, so starting right away would see the dying process as still ready and
+    * {@link SUtil#startScheduler()} would return without launching a new one. A scheduler whose
+    * node is registered but does not answer ping (still starting or unhealthy) is not stopped by
+    * the request, so this waits for it too and times out.
+    */
+   private void stopAndWait() throws Exception {
+      SUtil.stopScheduler();
+      long start = System.currentTimeMillis();
 
-         if(scheduleClient.isRunning()) {
-            throw new IllegalStateException(
-               "Time out waiting for scheduler to stop");
-         }
+      while(scheduleClient.isRunning() && System.currentTimeMillis() - start < stopTimeoutMillis) {
+         Thread.sleep(500L);
+      }
 
-         SUtil.startScheduler();
-         break;
+      if(scheduleClient.isRunning()) {
+         throw new IllegalStateException("Time out waiting for scheduler to stop");
       }
    }
 
@@ -269,6 +275,8 @@ public class SchedulerConfigurationService {
 
    private void setTimeRanges(List<TimeRangeModel> models, Principal principal) throws Exception {
       List<TimeRange> ranges = new ArrayList<>();
+      List<TimeRange> oldRanges = TimeRange.getTimeRanges();
+      Set<String> oldNames = oldRanges.stream().map(TimeRange::getName).collect(Collectors.toSet());
 
       for(TimeRangeModel model : models) {
          TimeRange range = new TimeRange(
@@ -279,10 +287,26 @@ public class SchedulerConfigurationService {
             permissionService.setResourcePermissions(
                range.getName(), ResourceType.SCHEDULE_TIME_RANGE, model.permissions(), principal);
          }
+         else if(!oldNames.contains(range.getName())) {
+            // A genuinely new range name created with no explicit permission change (the plugin's
+            // normal create path) must still clear any grant orphaned by an earlier rename/delete of
+            // this same name, the way EM's own create always does (time-ranges-view.component.ts
+            // always sends modified=true with an empty-entries permission model). Reuse
+            // getTableModel() for everything but the grants themselves: its requiresBoth mirrors the
+            // live permission.andCondition property, so writing it straight back through
+            // setResourcePermissions is a no-op for that organization-wide setting -- only the
+            // orphaned grant actually gets cleared.
+            ResourcePermissionModel base = permissionService.getTableModel(
+               range.getName(), ResourceType.SCHEDULE_TIME_RANGE, EnumSet.of(ResourceAction.ACCESS),
+               principal);
+            permissionService.setResourcePermissions(
+               range.getName(), ResourceType.SCHEDULE_TIME_RANGE,
+               ResourcePermissionModel.builder().from(base).permissions(Collections.emptyList()).build(),
+               principal);
+         }
       }
 
       ranges.sort(Comparator.naturalOrder());
-      List<TimeRange> oldRanges = TimeRange.getTimeRanges();
       oldRanges.sort(Comparator.naturalOrder());
 
       TimeRange.setTimeRanges(ranges);
@@ -296,6 +320,48 @@ public class SchedulerConfigurationService {
             LOG.error("Failed to balance schedule tasks", e);
          }
       }
+   }
+
+   /**
+    * Moves a password embedded in the path of a location (for example
+    * {@code ftp://user:secret@host/dir}) into the user name and password of its path info, the
+    * way {@link #setServerLocations} stores it. The password in the path wins over the password
+    * and the secret of the location.
+    *
+    * @param location the location to split.
+    *
+    * @return the location without the password in its path, or {@code location} itself if its
+    *         path has no password.
+    */
+   public static ServerLocation splitPathPassword(ServerLocation location) {
+      ServerPathInfoModel infoModel = location.pathInfoModel();
+
+      if(infoModel == null) {
+         return location;
+      }
+
+      boolean secret = infoModel.ftp() && infoModel.useCredential();
+      FTPUtil.PathPassword pathPassword = SUtil.splitServerLocationPassword(
+         location.path(), secret, secret ? infoModel.secretId() : null,
+         infoModel.ftp() && !secret ? infoModel.username() : null);
+
+      if(pathPassword == null) {
+         return location;
+      }
+
+      return ServerLocation.builder()
+         .from(location)
+         .path(pathPassword.path())
+         .pathInfoModel(ServerPathInfoModel.builder()
+                           .from(infoModel)
+                           .path(pathPassword.path())
+                           .ftp(true)
+                           .useCredential(false)
+                           .secretId(null)
+                           .username(pathPassword.user())
+                           .password(pathPassword.password())
+                           .build())
+         .build();
    }
 
    private void setServerLocations(List<ServerLocation> locations) {
@@ -313,31 +379,12 @@ public class SchedulerConfigurationService {
          }
 
          for(ServerLocation location : locations) {
+            // Bug #77971, store a password in the path in the password field
+            location = splitPathPassword(location);
             String path = location.path();
             String label = location.label();
             StringBuilder pathInfo = new StringBuilder();
             ServerPathInfoModel infoModel = location.pathInfoModel();
-
-            // Bug #77971, store a password in the path in the password field
-            if(infoModel != null) {
-               boolean secret = infoModel.ftp() && infoModel.useCredential();
-               FTPUtil.PathPassword pathPassword = SUtil.splitServerLocationPassword(
-                  path, secret, secret ? infoModel.secretId() : null,
-                  infoModel.ftp() && !secret ? infoModel.username() : null);
-
-               if(pathPassword != null) {
-                  path = pathPassword.path();
-                  infoModel = ServerPathInfoModel.builder()
-                     .from(infoModel)
-                     .path(path)
-                     .ftp(true)
-                     .useCredential(false)
-                     .secretId(null)
-                     .username(pathPassword.user())
-                     .password(pathPassword.password())
-                     .build();
-               }
-            }
 
             if(infoModel != null) {
                if(infoModel.ftp()) {
@@ -382,6 +429,12 @@ public class SchedulerConfigurationService {
                   pathInfo.append(path).append("|").append(label);
                }
             }
+            else {
+               // without this a location that carries no path info is written as an empty entry,
+               // which silently drops it from the ";"-joined property (and can leave a segment
+               // that getServerLocations() cannot parse)
+               pathInfo.append(path).append("|").append(label);
+            }
 
             paths.add(pathInfo.toString());
          }
@@ -395,8 +448,8 @@ public class SchedulerConfigurationService {
     * Determines if the stored password of a server location may be kept for an edited location.
     * The location must be unchanged, or log in to the same server as the same user.
     */
-   private static boolean isSameLocationLogin(String path, String username,
-                                              ServerPathInfoModel oldModel)
+   public static boolean isSameLocationLogin(String path, String username,
+                                             ServerPathInfoModel oldModel)
    {
       if(path == null) {
          return false;
@@ -415,6 +468,8 @@ public class SchedulerConfigurationService {
    private final ResourcePermissionService permissionService;
    private final ExternalStorageService externalStorageService;
    private final Cluster cluster;
+   // overridable by tests so the timeout path does not take 30 seconds
+   long stopTimeoutMillis = 30000L;
 
    private static final Logger LOG = LoggerFactory.getLogger(SchedulerConfigurationService.class);
 }

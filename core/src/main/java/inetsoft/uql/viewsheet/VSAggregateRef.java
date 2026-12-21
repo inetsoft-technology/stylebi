@@ -1091,6 +1091,11 @@ public class VSAggregateRef extends AbstractDataRef implements ContentObject, XA
          }
 
          String rtext = Tool.toString(arr[i]);
+
+         // an empty selection (e.g. a combo box with a blank value) is an empty ref, same as null
+         if((variable || isScript()) && rtext.isEmpty()) {
+            continue;
+         }
          DataRef ref = columns.getAttribute(rtext, getEntity());
          DataRef ref2 = null;
          // formula parsed from an "Agg(col)" variable value, overrides the design formula
@@ -1166,7 +1171,13 @@ public class VSAggregateRef extends AbstractDataRef implements ContentObject, XA
 
             if(col.getDataRef() instanceof AttributeRef) {
                AttributeRef attr = (AttributeRef) col.getDataRef();
-               setCaption(attr.getCaption());
+               String ccaption = attr.getCaption();
+
+               // follow the column's caption, but a column without one must not erase
+               // a caption set on this ref (e.g. the field title of a chart binding)
+               if(ccaption != null && !ccaption.isEmpty()) {
+                  setCaption(ccaption);
+               }
             }
          }
 

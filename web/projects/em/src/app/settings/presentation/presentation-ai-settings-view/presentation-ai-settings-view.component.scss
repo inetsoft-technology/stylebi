@@ -1,0 +1,20 @@
+.events-title {
+  margin: 16px 0 12px;
+}
+
+.events-field {
+  margin-bottom: 12px;
+}
+
+.events-checkbox-hint {
+  margin: -4px 0 12px 8px;
+  font-size: var(--mat-form-field-subscript-text-size, 12px);
+  line-height: var(--mat-form-field-subscript-text-line-height, 16px);
+  letter-spacing: var(--mat-form-field-subscript-text-tracking, normal);
+  color: var(--mat-form-field-subscript-text-color, rgba(0, 0, 0, 0.6));
+}
+
+.events-warning {
+  color: #c62828;
+  font-weight: 500;
+}

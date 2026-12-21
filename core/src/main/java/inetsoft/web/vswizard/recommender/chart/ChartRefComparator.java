@@ -21,18 +21,31 @@ import inetsoft.uql.asset.DateRangeRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.graph.*;
 
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.Map;
+import java.util.Set;
 
 public class ChartRefComparator implements Comparator<ChartRef> {
    public ChartRefComparator(Map<String, Integer> cardinalities) {
-      this.cardinalities = cardinalities;
+      this(cardinalities, Collections.emptySet());
    }
 
+   /**
+    * @param cardinalities full name to (ranking-capped) cardinality.
+    * @param ranked full names of the dimensions carrying a top-/bottom-N ranking.
+    */
+   public ChartRefComparator(Map<String, Integer> cardinalities, Set<String> ranked) {
+      this.cardinalities = cardinalities;
+      this.ranked = ranked != null ? ranked : Collections.emptySet();
+   }
+
+   // A lexicographic order, so it is transitive for any mix of dimensions:
    // dimension before measure
+   // unranked dim before ranked dim, date or not
    // date before no-date
-   // date sort according to level
-   // string dim according to cardinality
+   // two dates sort according to level
+   // two non-date dims sort according to cardinality
    @Override
    public int compare(ChartRef a, ChartRef b) {
       boolean am = a instanceof VSChartAggregateRef;
@@ -50,8 +63,18 @@ public class ChartRefComparator implements Comparator<ChartRef> {
          return -1;
       }
       else if(!am && !bm) {
-         if(datea && dateb) {
-            return compareLevel(a, b);
+         // A viewsheet top-N is applied within each value of the dimensions grouped before the
+         // ranked one, so a ranked dimension, date or not, goes inside the unranked ones to rank
+         // per group. A ranked date placed outermost would rank over the whole result, and a
+         // ranked string's capped cardinality (N) is small and would also sort it outermost.
+         // This relies on ChartDescriptor.rankPerGroup being true (the default, never changed by
+         // external-service auto-binding): when false, ChartVSAQuery's VComparator moves ranked
+         // dimensions to the front of the grouping and ranks globally.
+         boolean rankeda = ranked.contains(a.getFullName());
+         boolean rankedb = ranked.contains(b.getFullName());
+
+         if(rankeda != rankedb) {
+            return rankeda ? 1 : -1;
          }
 
          if(datea && !dateb) {
@@ -60,6 +83,10 @@ public class ChartRefComparator implements Comparator<ChartRef> {
 
          if(!datea && dateb) {
             return 1;
+         }
+
+         if(datea) {
+            return compareLevel(a, b);
          }
 
          return compareCardinality(a, b);
@@ -141,4 +168,5 @@ public class ChartRefComparator implements Comparator<ChartRef> {
    }
 
    private Map<String, Integer> cardinalities;
+   private final Set<String> ranked;
 }

@@ -44,7 +44,6 @@ import inetsoft.web.RecycleUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.xml.sax.SAXParseException;
 
 import java.lang.ref.WeakReference;
 import java.security.Principal;
@@ -192,7 +191,7 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
             }
 
             //signifies that the asset has the type being searched for
-            boolean sameType = selector.isEqual(entry0.getType());
+            boolean sameType = selector.matches(entry0.getType());
             // signifies that the asset has the same scope
             boolean sameScope = entry.getScope() == entry0.getScope();
             // signifies that the asset lives directly in this folder
@@ -1345,50 +1344,52 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
          List<AssetEntry> list = new ArrayList<>();
          Collections.addAll(list, getPhysicalEntries(entry, selector, user));
 
-         String[] lmodels = XUtil.getLogicalModels(source);
-         Arrays.sort(lmodels, new QueryEntriesComparator());
+         if(!selector.excluded(AssetEntry.Type.LOGIC_MODEL)) {
+            String[] lmodels = XUtil.getLogicalModels(source);
+            Arrays.sort(lmodels, new QueryEntriesComparator());
 
-         for(String lmodel : lmodels) {
-            XLogicalModel logicalModel = model.getLogicalModel(lmodel);
-            String folder = logicalModel.getFolder();
+            for(String lmodel : lmodels) {
+               XLogicalModel logicalModel = model.getLogicalModel(lmodel);
+               String folder = logicalModel.getFolder();
 
-            if(!checkDataModelFolderPermission(folder, source, user)) {
-               continue;
-            }
-
-            String resource = XUtil.getLogicalModelResourceName(source, folder, lmodel);
-
-            if(checkQueryPermission(resource, user)) {
-               String path = folder != null && !folder.equals("") ?
-                  source + "/" + folder + "/" + lmodel : source + "/" + lmodel;
-               String parr = folder != null && !folder.equals("") ?
-                  source + "^_^" + folder + "^_^" + lmodel : source + "^_^" + lmodel;
-               AssetEntry entry2 = new AssetEntry(
-                  QUERY_SCOPE, AssetEntry.Type.LOGIC_MODEL, path, userID);
-               entry2.setProperty(AssetEntry.PATH_ARRAY, parr);
-               entry2.setProperty("prefix", source);
-               entry2.setProperty("source", lmodel);
-               entry2.setProperty("mainType", "logical model");
-               String des =
-                  XUtil.getLogicalModelDescription(source, lmodel);
-               entry2.setProperty("description", des);
-               entry2.setProperty("type", XSourceInfo.MODEL + "");
-               String tip = catalog.getString("Logical Model") + ": " +
-                  lmodel + "[" + catalog.getString("Data Source") +
-                  ": " + source + "; " + catalog.getString("Physical View") + ": " +
-                  logicalModel.getPartition() + "]";
-
-               if(des != null) {
-                  tip += "\n" + des;
+               if(!checkDataModelFolderPermission(folder, source, user)) {
+                  continue;
                }
 
-               if(folder != null) {
-                  entry2.setProperty("folder", logicalModel.getFolder());
-                  entry2.setProperty("folder_description", folder);
-               }
+               String resource = XUtil.getLogicalModelResourceName(source, folder, lmodel);
 
-               entry2.setProperty("Tooltip", des);
-               list.add(entry2);
+               if(checkQueryPermission(resource, user)) {
+                  String path = folder != null && !folder.equals("") ?
+                     source + "/" + folder + "/" + lmodel : source + "/" + lmodel;
+                  String parr = folder != null && !folder.equals("") ?
+                     source + "^_^" + folder + "^_^" + lmodel : source + "^_^" + lmodel;
+                  AssetEntry entry2 = new AssetEntry(
+                     QUERY_SCOPE, AssetEntry.Type.LOGIC_MODEL, path, userID);
+                  entry2.setProperty(AssetEntry.PATH_ARRAY, parr);
+                  entry2.setProperty("prefix", source);
+                  entry2.setProperty("source", lmodel);
+                  entry2.setProperty("mainType", "logical model");
+                  String des =
+                     XUtil.getLogicalModelDescription(source, lmodel);
+                  entry2.setProperty("description", des);
+                  entry2.setProperty("type", XSourceInfo.MODEL + "");
+                  String tip = catalog.getString("Logical Model") + ": " +
+                     lmodel + "[" + catalog.getString("Data Source") +
+                     ": " + source + "; " + catalog.getString("Physical View") + ": " +
+                     logicalModel.getPartition() + "]";
+
+                  if(des != null) {
+                     tip += "\n" + des;
+                  }
+
+                  if(folder != null) {
+                     entry2.setProperty("folder", logicalModel.getFolder());
+                     entry2.setProperty("folder_description", folder);
+                  }
+
+                  entry2.setProperty("Tooltip", des);
+                  list.add(entry2);
+               }
             }
          }
 
@@ -2634,20 +2635,45 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
    public void checkSheetRemoveable(AssetEntry entry, Principal user)
      throws Exception
    {
-      try {
-         List<Object> aentries = new ArrayList<>();
-
-         AssetEntry[] entries = getSheetDependencies(entry, user);
-         Collections.addAll(aentries, entries);
-
-         if(aentries.size() > 0) {
-            DependencyException ex = new DependencyException(entry);
-            ex.addDependencies(aentries.toArray(new Object[0]));
-            throw ex;
-         }
+      if(!entry.isSheet() || !supportsScope(entry.getScope()) ||
+         !entry.isValid() || entry.getScope() == QUERY_SCOPE)
+      {
+         throw new MessageException(catalog.getString(
+            "common.invalidEntry", entry));
       }
-      catch(SAXParseException | MissingAssetClassNameException ex) {
-         // ignore if the sheet can't be read
+
+      IndexedStorage storage = getStorage(entry);
+
+      if(storage == null) {
+         throw new MessageException(catalog.getString(
+            "common.invalidStorage", entry));
+      }
+
+      checkAssetPermission(user, entry, ResourceAction.READ);
+
+      AssetEntry pentry = entry.getParent();
+      AssetFolder pfolder = getParentFolder(entry, storage);
+
+      if(!pfolder.containsEntry(entry)) {
+         MessageException ex = new MessageException(catalog.getString(
+            "common.notContainedEntry", pentry, entry));
+         ex.setKeywords("NOT_CONTAINED_ENTRY");
+         throw ex;
+      }
+
+      List<AssetObject> rawEntries = DependencyTool.getDependencies(entry.toIdentifier());
+      AssetEntry[] entries = rawEntries.stream()
+         .filter(AssetEntry.class::isInstance)
+         .map(AssetEntry.class::cast)
+         .filter(e -> !RecycleUtils.isInRecycleBin(e.getPath()))
+         .toArray(AssetEntry[]::new);
+      List<Object> aentries = new ArrayList<>();
+      Collections.addAll(aentries, entries);
+
+      if(aentries.size() > 0) {
+         DependencyException ex = new DependencyException(entry);
+         ex.addDependencies(aentries.toArray(new Object[0]));
+         throw ex;
       }
    }
 
@@ -2701,7 +2727,12 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
          // contextmap entries are not cleared, they are revalidated by content digest on the
          // next hit (Bug #82422)
          contextGeneration.incrementAndGet();
-         sheetmap.clear();
+
+         synchronized(sheetCacheLock) {
+            sheetCacheGeneration++;
+            sheetmap.clear();
+         }
+
          foldermap.clear();
          bookmarkmap.clear();
       }
@@ -2812,6 +2843,9 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
          if(sheet == null) {
             long cgen = 0;
             String cdigest = null;
+            // captured before the read, the sheet read here must not be cached if the entry is
+            // cleared (saved) after this point
+            long sheetGeneration = sheetCacheGeneration;
 
             if(obj == null) {
                if(ctype == AssetContent.CONTEXT) {
@@ -2842,7 +2876,11 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
                contextmap.put(eidentifier, new ContextEntry(sheet, cdigest, cgen));
             }
             else if(ctype == AssetContent.ALL) {
-               sheetmap.put(eidentifier, sheet);
+               synchronized(sheetCacheLock) {
+                  if(sheetGeneration == sheetCacheGeneration) {
+                     sheetmap.put(eidentifier, sheet);
+                  }
+               }
             }
          }
 
@@ -2975,9 +3013,12 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
             }
 
             if(pfolder == null) {
-               IndexedStorage dstorage = getStorage(pentry);
-               pfolder = new AssetFolder();
-               dstorage.putXMLSerializable(pidentifier, pfolder);
+               // reuse addFolder so the missing folder (and any missing ancestors) are
+               // registered in their parent's entry list and an AssetChangeEvent is fired,
+               // instead of just leaving an orphaned storage entry the client tree can't see
+               checkAssetPermission(user, pentry, ResourceAction.WRITE);
+               addFolder(pentry, user);
+               pfolder = getParentFolder(entry, storage);
             }
 
             boolean contained = pfolder.containsEntry(entry);
@@ -3235,6 +3276,9 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
             // don't persist the runtime bottomTabs value of tabs, Bug #82256
             storage.putXMLSerializable(
                identifier, sheet instanceof Viewsheet vs ? VSUtil.forDesignPersist(vs) : sheet);
+            // a reader that loaded the old sheet before the write could have cached it since the
+            // clear above, Bug #78662
+            clearCache(entry);
             EmbeddedDataCacheHandler.clearWSCache(identifier);
 
             // @by jasonshobe, add the entry to the parent after saving the
@@ -3790,6 +3834,25 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
             clearCache(entry);
             storage.putXMLSerializable(identifier, dsheet);
          }
+         else {
+            LOG.warn("Unable to update outer dependency reference for renamed sheet: dependent entry not found: " + entry);
+         }
+      }
+
+      for(AssetEntry entry : sheet.getOuterDependencies()) {
+         String identifier = entry.toIdentifier();
+         IndexedStorage storage = getStorage(entry);
+         AbstractSheet esheet = (AbstractSheet)
+            storage.getXMLSerializable(identifier, null);
+
+         if(esheet != null) {
+            esheet.renameOuterDependent(oentry, nentry);
+            clearCache(entry);
+            storage.putXMLSerializable(identifier, esheet);
+         }
+         else {
+            LOG.warn("Unable to rename outer dependent reference for renamed sheet: embedding entry not found: " + entry);
+         }
       }
    }
 
@@ -4054,8 +4117,8 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
       if(!checkAssetPermission0(principal, entry, permission, checkUserAsset)) {
          switch(permission) {
          case READ:
-            throw new MessageException(catalog.getString(
-               "common.readAuthority", entry), LogLevel.INFO, false);
+            throw new AssetPermissionException(catalog.getString(
+               "common.readAuthority", entry), permission, entry);
          case WRITE:
             Object message = entry.getProperty("_sheetType_");
             String msgPrefix = "security.nopermission.create";
@@ -4068,10 +4131,11 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
                entry.setProperty("_sheetType_", null);
             }
 
-            throw new MessageException(catalog.getString(msgPrefix, message), LogLevel.INFO, false);
+            throw new AssetPermissionException(
+               catalog.getString(msgPrefix, message), permission, entry);
          default:
-            throw new MessageException(catalog.getString(
-               "common.deleteAuthority", entry), LogLevel.INFO, false);
+            throw new AssetPermissionException(catalog.getString(
+               "common.deleteAuthority", entry), permission, entry);
          }
       }
    }
@@ -4182,6 +4246,18 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
          !isSecurityOffAnonymousOwned(entry))
       {
          return false;
+      }
+
+      // The folders that hold conversation working copies are open to a service principal for
+      // READ and WRITE, so that a chat turn can create and list working copies without any folder
+      // permission set up. Never DELETE: removing the folder would remove every user's working
+      // copies. The resources inside carry their own permission (granted to their creator only),
+      // which this does not touch.
+      if(PrincipalClassifier.get().isServicePrincipal(user) &&
+         ManagedFolderPolicy.get().isSessionRootFolder(entry) &&
+         (permission == ResourceAction.READ || permission == ResourceAction.WRITE))
+      {
+         return true;
       }
 
       ResourceType type = getAssetResourceType(entry);
@@ -5433,7 +5509,12 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
    public void clearCache(AssetEntry entry) {
       String eidentifier = getEntryIdentifier(entry);
       contextmap.remove(eidentifier);
-      sheetmap.remove(eidentifier);
+
+      synchronized(sheetCacheLock) {
+         sheetCacheGeneration++;
+         sheetmap.remove(eidentifier);
+      }
+
       foldermap.remove(eidentifier);
       // key for bookmark is not on sheet entry so we just clear it out
       bookmarkmap.clear();
@@ -5570,6 +5651,9 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
    // folder cache
    private DataCache<String, AssetFolder> foldermap = new DataCache<>(5000, 3600000);
    private DataCache<String, VSBookmark> bookmarkmap = new DataCache<>(200, 3600000);
+   // bumped whenever the sheet cache is cleared, a sheet read before the bump is not cached
+   private final Object sheetCacheLock = new Object();
+   private long sheetCacheGeneration = 0;
    private long lastMod = 0;
    private static final String TABLE_STYLE = "Table Styles";
    private static final String SCRIPT = "Scripts";

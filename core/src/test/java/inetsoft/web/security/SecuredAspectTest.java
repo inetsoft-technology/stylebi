@@ -112,7 +112,8 @@ class SecuredAspectTest {
             "not the checked inetsoft.sree.security.SecurityException -- otherwise Spring AOP " +
             "wraps it in UndeclaredThrowableException and ControllerErrorHandler never matches it");
 
-      assertEquals(java.lang.SecurityException.class, thrown.getClass());
+      assertInstanceOf(SecuredAccessDeniedException.class, thrown,
+         "the denial is a java.lang.SecurityException subclass carrying the refused permission");
       verify(joinPoint, never()).proceed();
    }
 
@@ -211,9 +212,124 @@ class SecuredAspectTest {
          "the checked type stays handled too, in case any other code path still throws it directly");
    }
 
+   // ── the refused permission travels with the denial ──
+
+   private ProceedingJoinPoint pathJoinPointFor(String methodName, String path, Principal user)
+      throws Exception
+   {
+      Method method = SecuredFixture.class.getMethod(methodName, String.class, Principal.class);
+      MethodSignature signature = mock(MethodSignature.class);
+      when(signature.getMethod()).thenReturn(method);
+      ProceedingJoinPoint joinPoint = mock(ProceedingJoinPoint.class);
+      when(joinPoint.getSignature()).thenReturn(signature);
+      lenient().when(joinPoint.getArgs()).thenReturn(new Object[] { path, user });
+      return joinPoint;
+   }
+
+   @Test
+   void deniedPathPermission_carriesTypeFailingActionAndTheCallersPath() throws Throwable {
+      Principal user = () -> "alice";
+      when(repletRepository.checkPermission(any(), eq(ResourceType.DATA_SOURCE),
+         eq("db"), eq(ResourceAction.READ))).thenReturn(true);
+      when(repletRepository.checkPermission(any(), eq(ResourceType.DATA_SOURCE),
+         eq("db"), eq(ResourceAction.WRITE))).thenReturn(false);
+      ProceedingJoinPoint joinPoint = pathJoinPointFor("readWriteDataSource", "db", user);
+
+      SecuredAccessDeniedException thrown = assertThrows(SecuredAccessDeniedException.class,
+         () -> aspect.authorize(joinPoint));
+
+      assertEquals(ResourceType.DATA_SOURCE, thrown.getResourceType());
+      assertEquals(ResourceAction.WRITE, thrown.getAction(),
+         "the action that failed, not the first one the annotation lists");
+      assertEquals("db", thrown.getPermissionPath());
+      assertTrue(thrown.getMessage().startsWith("Unauthorized access to resource \""),
+         "the message is unchanged for every other handler: " + thrown.getMessage());
+      verify(joinPoint, never()).proceed();
+   }
+
+   @Test
+   void deniedDataSourcePermission_carriesThePathBeforeTheRegistryNameMapping() throws Throwable {
+      Principal user = () -> "alice";
+      when(dataSourceRegistry.getDataSourceFullNames()).thenReturn(new String[] { "Folder/DB" });
+      when(repletRepository.checkPermission(any(), eq(ResourceType.DATA_SOURCE),
+         eq("Folder/DB::conn"), any(ResourceAction.class))).thenReturn(false);
+      ProceedingJoinPoint joinPoint = pathJoinPointFor("readDataSource", "Folder/DB/conn", user);
+
+      SecuredAccessDeniedException thrown = assertThrows(SecuredAccessDeniedException.class,
+         () -> aspect.authorize(joinPoint));
+
+      assertEquals("Folder/DB/conn", thrown.getPermissionPath(),
+         "the value the caller sent, not the mapped registry name Folder/DB::conn");
+      assertEquals(ResourceAction.READ, thrown.getAction());
+   }
+
+   @Test
+   void deniedWithSeveralPermissions_carriesNoDetail() throws Throwable {
+      Principal user = () -> "alice";
+      when(repletRepository.checkPermission(any(), any(ResourceType.class), anyString(),
+         any(ResourceAction.class))).thenReturn(false);
+      ProceedingJoinPoint joinPoint = pathJoinPointFor("eitherOfTwo", "db", user);
+
+      SecuredAccessDeniedException thrown = assertThrows(SecuredAccessDeniedException.class,
+         () -> aspect.authorize(joinPoint));
+
+      assertNull(thrown.getResourceType(), "an OR denial cannot say which permission is missing");
+      assertNull(thrown.getAction());
+      assertNull(thrown.getPermissionPath());
+   }
+
+   @Test
+   void deniedWithAFixedResource_carriesNoDetail() throws Throwable {
+      when(repletRepository.checkPermission(any(), eq(ResourceType.REPORT),
+         eq("secured-resource"), eq(ResourceAction.READ))).thenReturn(false);
+      ProceedingJoinPoint joinPoint = joinPointFor("securedMethod", () -> "alice");
+
+      SecuredAccessDeniedException thrown = assertThrows(SecuredAccessDeniedException.class,
+         () -> aspect.authorize(joinPoint));
+
+      assertNull(thrown.getResourceType());
+      assertNull(thrown.getAction());
+   }
+
+   @Test
+   void deniedWhenTheCheckCannotBeEvaluated_carriesNoDetail() throws Throwable {
+      Principal user = () -> "alice";
+      when(repletRepository.checkPermission(any(), any(ResourceType.class), anyString(),
+         any(ResourceAction.class))).thenThrow(new RuntimeException("provider down"));
+      ProceedingJoinPoint joinPoint = pathJoinPointFor("readDataSource", "db", user);
+
+      SecuredAccessDeniedException thrown = assertThrows(SecuredAccessDeniedException.class,
+         () -> aspect.authorize(joinPoint));
+
+      assertNull(thrown.getAction(), "an unknown failing action is not guessed");
+   }
+
    // ── fixture ──────────────────────────────────────────────────────────────
 
    private static final class SecuredFixture {
+      @Secured({
+         @RequiredPermission(resourceType = ResourceType.DATA_SOURCE,
+            actions = { ResourceAction.READ, ResourceAction.WRITE })
+      })
+      public void readWriteDataSource(@PermissionPath String path,
+                                      @PermissionUser Principal user)
+      {
+      }
+
+      @Secured({
+         @RequiredPermission(resourceType = ResourceType.DATA_SOURCE, actions = ResourceAction.READ)
+      })
+      public void readDataSource(@PermissionPath String path, @PermissionUser Principal user) {
+      }
+
+      @Secured(value = {
+         @RequiredPermission(resourceType = ResourceType.DATA_SOURCE, actions = ResourceAction.READ),
+         @RequiredPermission(resourceType = ResourceType.DATA_SOURCE_FOLDER,
+            actions = ResourceAction.READ)
+      }, operator = "OR")
+      public void eitherOfTwo(@PermissionPath String path, @PermissionUser Principal user) {
+      }
+
       @Secured({
          @RequiredPermission(resourceType = ResourceType.REPORT, resource = "secured-resource",
             actions = ResourceAction.READ)

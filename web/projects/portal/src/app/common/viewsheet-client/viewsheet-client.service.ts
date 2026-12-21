@@ -20,6 +20,7 @@ import { Observable, ReplaySubject, Subject, Subscription } from "rxjs";
 import { StompClientConnection } from "../../../../../shared/stomp/stomp-client-connection";
 import { StompClientService } from "../../../../../shared/stomp/stomp-client.service";
 import { Tool } from "../../../../../shared/util/tool";
+import { WizAvailabilityService } from "../../composer/gui/wiz/services/wiz-availability.service";
 import { AsyncQueuedSubject } from "../util/async-queued-subject";
 import { QueuedSubject } from "../util/queued-subject";
 import { ViewsheetCommand } from "./viewsheet-command";
@@ -71,7 +72,9 @@ export class ViewsheetClientService implements OnDestroy {
    /**
     * Creates a new instance of <tt>ViewsheetClient</tt>.
     */
-   constructor(private client: StompClientService, private zone: NgZone) {
+   constructor(private client: StompClientService, private zone: NgZone,
+               private wizAvailability?: WizAvailabilityService)
+   {
       this.commandSubject = new AsyncQueuedSubject<ViewsheetCommandMessage>();
       this.eventSubject = new QueuedSubject<ViewsheetEventMessage>();
       this.heartbeatSubject = new Subject<any>();
@@ -102,6 +105,11 @@ export class ViewsheetClientService implements OnDestroy {
          });
          this.client.reconnectError().subscribe((error) => {
             this.connectionErrorSubject.next(error);
+
+            // a null error is a successful reconnect: the page now holds a new socket session
+            if(error == null) {
+               this.rebindPairing();
+            }
          });
          this.client.connect("../vs-events", false, customElement).subscribe(
             (connection) => {
@@ -126,6 +134,22 @@ export class ViewsheetClientService implements OnDestroy {
 
    public connectionError(): Observable<string> {
       return this.connectionErrorSubject.asObservable();
+   }
+
+   /**
+    * After a reconnect this client has a new socket session id, but a sheet an agent is paired
+    * to still addresses its pushes to the id it was paired under, which no longer exists. Tells
+    * the server which runtime this client shows so it can re-point the pairing at the new
+    * session. Sent from here, by the client that owns the runtime and its socket, so it covers
+    * every surface (Design, worksheet panes, Preview) whatever the toolbar currently shows. The
+    * server ignores it unless the user has an agent paired to that runtime. Sent only to a server
+    * with the wiz service (wiz migration D34).
+    */
+   private rebindPairing(): void {
+      if(this.connection && this._runtimeId && this.wizAvailability?.available) {
+         this.connection.send("/events/wiz/pairing/rebind", {},
+                              JSON.stringify({ runtimeId: this._runtimeId }));
+      }
    }
 
    /**

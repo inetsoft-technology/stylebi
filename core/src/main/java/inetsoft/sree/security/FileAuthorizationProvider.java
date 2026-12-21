@@ -237,7 +237,7 @@ public class FileAuthorizationProvider extends AbstractAuthorizationProvider {
          return;
       }
 
-      ResourceType type = ResourceType.valueOf(key.substring(0, delimiter));
+      ResourceType type = ResourceType.fromStorageName(key.substring(0, delimiter));
       String path = key.substring(delimiter + 1);
       Map<String, Permission> permissionMap = permission.splitPermissionForOrg();
 
@@ -380,7 +380,7 @@ public class FileAuthorizationProvider extends AbstractAuthorizationProvider {
 
    private static ResourceType parseResourceType(String name) {
       try {
-         return ResourceType.valueOf(name);
+         return ResourceType.fromStorageName(name);
       }
       catch(IllegalArgumentException e) {
          return null;
@@ -617,7 +617,7 @@ public class FileAuthorizationProvider extends AbstractAuthorizationProvider {
    private static String getResourceKey(ResourceType type, String path, String orgID) {
       orgID = orgID != null ? orgID : SUtil.isMultiTenant() ?
          OrganizationManager.getInstance().getCurrentOrgID() : Organization.getDefaultOrganizationID();
-      return type + ":" + orgID + ":" + path;
+      return type.storageName() + ":" + orgID + ":" + path;
    }
 
    /**

@@ -68,7 +68,7 @@
         (blur)="kbTypeReset()"
         [style.width.px]="titleWidth"
         [style.height.px]="titleHeight"
-        [style.border-bottom]="headerBorderBottom"
+        [style.border-bottom]="headerBorderBottomEffective"
         [style.border-top]="model.titleFormat.border.top"
         [style.border-left]="model.titleFormat.border.left"
         [style.border-right]="model.titleFormat.border.right"
@@ -133,8 +133,8 @@
         [attr.aria-expanded]="kbHeaderStop ? !model.hidden : null"
         [attr.aria-label]="kbHeaderStop ? (model.title || model.absoluteName) : null"
         (keydown)="kbHeaderKeydown($event)"
-        [style.width.px]="(model.container && listSelectedString ? model.objectFormat.width * model.titleRatio : model.objectFormat.width)"
-        [style.max-width.%]="(model.container && listSelectedString ? model.titleRatio * 100 : 100)"
+        [style.width.px]="(selectedTextVisible && !ddModern ? model.objectFormat.width * effectiveTitleRatio : model.objectFormat.width)"
+        [style.max-width.%]="(selectedTextVisible && !ddModern ? effectiveTitleRatio * 100 : 100)"
         [style.height.px]="model.titleFormat.height"
         [style.border-right-color]="headerSeparatorBorderColor"
         [draggable]="true"
@@ -170,16 +170,23 @@
           }
         </div>
       }
-      @if (model.container && listSelectedString) {
+      <!-- The selected-values half of the title row. Shown for a CONTAINED list (as always) and
+           now also for a standalone DROPDOWN, which is otherwise collapsed to a bare title with
+           nothing indicating what is currently selected. interactableResizable stays gated on
+           model.container: updateTitleRatio posts the dragged ratio against model.container, so
+           for a standalone control there is no assembly to post it to. The modern dropdown field
+           (ddModern) already shows the selection in its own summary, so it does not get this half. -->
+      @if (selectedTextVisible && !ddModern) {
         <div
           class="float-start align-middle selection-list-selected-text"
-          [style.width.px]="model.objectFormat.width - (model.objectFormat.width * model.titleRatio)"
-          [style.max-width.%]="100 - (model.titleRatio * 100)"
+          [style.width.px]="model.objectFormat.width - (model.objectFormat.width * effectiveTitleRatio)"
+          [style.max-width.%]="100 - (effectiveTitleRatio * 100)"
           [style.height.px]="model.titleFormat.height"
           [style.justify-content]="model.titleFormat.justifyContent"
           [style.background]="model.titleFormat.background"
+          [style.border-bottom]="selectedTextBorderBottom"
           wInteractable
-          [interactableResizable]="!viewer && selected"
+          [interactableResizable]="!viewer && selected && !!model.container"
           [resizableTopEdge]="false"
           [resizableBottomEdge]="false"
           [resizableRightEdge]="false"

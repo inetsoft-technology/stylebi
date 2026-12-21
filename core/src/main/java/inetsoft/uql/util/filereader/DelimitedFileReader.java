@@ -152,7 +152,11 @@ public class DelimitedFileReader implements TextFileReader {
          reader = new BufferedReader(new InputStreamReader(input, encoding));
       }
 
-      String fline = readLine(reader, isCSV);
+      DelimitedFileInfo headerInfo = (DelimitedFileInfo) output.getHeaderInfo();
+      DelimitedFileInfo firstInfo = headerInfo != null ? headerInfo
+         : (DelimitedFileInfo) output.getBodyInfo();
+      String firstDelimiter = firstInfo == null ? null : firstInfo.getDelimiter();
+      String fline = TextUtil.readDelimitedRecord(reader, firstDelimiter);
 
       if(fline != null) {
          DelimitedFileInfo info = (DelimitedFileInfo) output.getHeaderInfo();
@@ -182,7 +186,7 @@ public class DelimitedFileReader implements TextFileReader {
             ColumnTypeMerger merger = new ColumnTypeMerger(names.length);
 
             for(int r = 0; r < typeRows && !merger.isAllString(); r++) {
-               String line = readLine(reader, isCSV);
+               String line = TextUtil.readDelimitedRecord(reader, bodyInfo.getDelimiter());
 
                if(line == null) {
                   break;
@@ -232,7 +236,7 @@ public class DelimitedFileReader implements TextFileReader {
                   break;
                }
 
-               String line = readLine(reader, isCSV);
+               String line = TextUtil.readDelimitedRecord(reader, bodyInfo.getDelimiter());
 
                if(line == null) {
                   break;
@@ -255,10 +259,6 @@ public class DelimitedFileReader implements TextFileReader {
       return meta;
    }
 
-   private static String readLine(BufferedReader reader, boolean isCSV) throws Exception {
-      return isCSV ? TextUtil.readCSVLine(reader) : reader.readLine();
-   }
-
    /**
     * {@inheritDoc}
     */
@@ -278,6 +278,7 @@ public class DelimitedFileReader implements TextFileReader {
       {
          super(reader, query, columnCount, maxRows, firstRowHeader,
                delimiter, removeQuote);
+         this.delimiter = delimiter;
       }
 
       @Override
@@ -293,7 +294,10 @@ public class DelimitedFileReader implements TextFileReader {
 
       @Override
       protected String readLine() throws Exception {
-         return isCSV() ? TextUtil.readCSVLine(reader) : reader.readLine();
+         return isCSV() ? TextUtil.readCSVLine(reader)
+            : TextUtil.readDelimitedRecord(reader, delimiter);
       }
+
+      private final String delimiter;
    }
 }

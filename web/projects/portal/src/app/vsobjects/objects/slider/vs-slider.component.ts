@@ -97,6 +97,7 @@ export class VSSlider extends NavigationComponent<VSSliderModel> implements OnCh
    private tickSize: number;
    verticalCenter: number;
    effectiveGap: number = 7;
+   labelBeside = false;
    _model: VSSliderModel;
    handleSelected: boolean = false;
    private resizeObserver: ResizeObserver;
@@ -118,7 +119,7 @@ export class VSSlider extends NavigationComponent<VSSliderModel> implements OnCh
       this._model = model;
 
       if(!this.model.vizModern) {
-         // Legacy geometry, kept byte-identical to the pre-modern layout: the modern tightening
+         // Legacy geometry, the pre-modern (main) layout including the Bug #84524 beside label: the modern tightening
          // below (smaller clearances, computed label gap, border-aware height) is gate-scoped.
          // Known limitation: for height < HANDLE_CLEARANCE + LABEL_BOTTOM_OFFSET (53px),
          // tick labels overflow below the component boundary in viewer mode (overflow: visible).
@@ -129,6 +130,10 @@ export class VSSlider extends NavigationComponent<VSSliderModel> implements OnCh
             this.model.objectFormat.height - LEGACY_LABEL_BOTTOM_OFFSET
          ));
          this.effectiveGap = 16; // legacy --slider-gap
+
+         // Not enough room above the handle for the value label: put it beside the handle.
+         // 48 = handle half height (16.5) + label up to ~26px + gap. (Bug #84524)
+         this.labelBeside = this.verticalCenter < 48;
          this.tickSize = GuiTool.measureText("|", this.getFont());
          return;
       }
@@ -200,8 +205,17 @@ export class VSSlider extends NavigationComponent<VSSliderModel> implements OnCh
       // in that case, comfortably under the 7px LABEL_BOTTOM_OFFSET was derived from. The clamp is
       // conservative; if either constant changes, re-verify this still holds rather than assuming it.
 
+      // The modern geometry above already reserves room over the handle for the value label
+      // (VALUE_LABEL_CLEARANCE), so the label never moves beside the handle (Bug #84524 is a
+      // legacy-geometry fix, applied in the gate-off branch above).
+      this.labelBeside = false;
+
       // calculate the tick size
       this.tickSize = GuiTool.measureText("|", this.getFont());
+   }
+
+   get labelOnLeft(): boolean {
+      return this.handlePosition > this.getLineWidth() / 2;
    }
 
    get model(): VSSliderModel {

@@ -42,6 +42,7 @@ import { NumberStepperComponent } from "../../widget/number-stepper/number-stepp
 })
 export class TableViewGeneralPane implements OnInit {
    @Input() model: TableViewGeneralPaneModel;
+   @Input() assemblyName: string;
    @Input() form: UntypedFormGroup;
    @Input() variableValues: string[];
    @Input() vsId: string;

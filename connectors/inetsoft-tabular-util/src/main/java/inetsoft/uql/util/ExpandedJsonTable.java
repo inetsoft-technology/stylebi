@@ -18,6 +18,7 @@
 package inetsoft.uql.util;
 
 import inetsoft.uql.XMetaInfo;
+import inetsoft.util.ObjectWrapper;
 import inetsoft.util.Tool;
 import inetsoft.util.swap.XSwappableObjectList;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
@@ -72,11 +73,31 @@ public class ExpandedJsonTable extends BaseJsonTable {
    @Override
    public void loadStreamed(Object json) {
       if(getMaxRows() > 0 && size() >= getMaxRows()) {
+         setTruncated();
          return;
       }
 
       Object jsonObject = prepareData(json);
-      processJson(size(), new Object2ObjectLinkedOpenHashMap<>(), null, jsonObject, expandLevels, 0);
+
+      // An empty page (e.g. the empty page a Relay cursor API returns after its last data
+      // page) or a null selection (e.g. a REST API that answers {"data": null} for an empty
+      // list) carries no records and must not become a row; processJson would otherwise
+      // add one row, with a synthetic "Column" field for null, before it looks at the data.
+      if(jsonObject == null || jsonObject instanceof List && ((List<?>) jsonObject).isEmpty()) {
+         return;
+      }
+
+      // A bare JSON array at the document root is a paginated envelope that
+      // spends the query's one expansion level entering it, so a record's own
+      // array fields are examined one level in. A single JSON object at the
+      // root has no such envelope to spend a level on, so flag it with
+      // DOCUMENT_ROOT_LEVEL: expandMap uses that to treat the root object's
+      // own scalar-array fields (e.g. GitHub Repository.topics) as an
+      // attribute of that one record rather than a collection to explode,
+      // while still allowing a top-level array-of-objects field (e.g. a
+      // "values"-wrapped paginated list) to explode into rows as before.
+      int level = jsonObject instanceof List ? 0 : DOCUMENT_ROOT_LEVEL;
+      processJson(size(), new Object2ObjectLinkedOpenHashMap<>(), null, jsonObject, expandLevels, level);
    }
 
    @Override
@@ -97,7 +118,7 @@ public class ExpandedJsonTable extends BaseJsonTable {
 
       // get headers
       Set<String> names = new HashSet<>(headers);
-      int rcnt = Math.min(rows.size(), 10000);
+      int rcnt = Math.min(rows.size(), HEADER_SCAN_ROWS);
 
       for(int r = 0; r < rcnt; r++) {
          Map<String, Object> row = rows.get(r);
@@ -111,6 +132,8 @@ public class ExpandedJsonTable extends BaseJsonTable {
             }
          }
       }
+
+      applyDeclaredObjects(rcnt);
 
       // initialize types
       types = new Class[headers.size()];
@@ -132,12 +155,7 @@ public class ExpandedJsonTable extends BaseJsonTable {
                   cls = getJavaType(headers.get(i));
                }
 
-               if(types[i] != null && types[i] != cls) {
-                  types[i] = String.class;
-               }
-               else {
-                  types[i] = cls;
-               }
+               types[i] = widenTypes(types[i], cls);
 
                if(types[i] == String.class) {
                   break;
@@ -147,7 +165,8 @@ public class ExpandedJsonTable extends BaseJsonTable {
 
          // Default to string when all column's values are null.
          if(types[i] == null) {
-            types[i] = String.class;
+            final Class<?> declared = declaredNullColumnType(headers.get(i));
+            types[i] = declared != null ? declared : String.class;
          }
       }
 
@@ -158,6 +177,25 @@ public class ExpandedJsonTable extends BaseJsonTable {
          if(columnType == null) {
             setColumnType(name, Tool.getDataType(types[i]));
          }
+      }
+   }
+
+   private void applyDeclaredObjects(int rcnt) {
+      List<String> updated = applyDeclaredObjectColumns(headers, name -> {
+         for(int r = 0; r < rcnt; r++) {
+            Map<String, Object> row = rows.get(r);
+
+            if(row != null && row.get(name) != null) {
+               return false;
+            }
+         }
+
+         return true;
+      });
+
+      if(updated != headers) {
+         headers.clear();
+         headers.addAll(updated);
       }
    }
 
@@ -273,7 +311,7 @@ public class ExpandedJsonTable extends BaseJsonTable {
 
       for(int i = 0; i < maps.size(); i++) {
          final Map<?, ?> map = maps.get(i);
-         int lvl = level;
+         int lvl = level == DOCUMENT_ROOT_LEVEL ? 0 : level;
          int expLvls = expandLevels;
 
          if(map instanceof LookupData) {
@@ -292,13 +330,23 @@ public class ExpandedJsonTable extends BaseJsonTable {
          final List<?> list = lists.get(i);
          int lvl = level;
          int expLvls = expandLevels;
+         boolean atDocumentRoot = lvl == DOCUMENT_ROOT_LEVEL;
+
+         if(atDocumentRoot) {
+            lvl = 0;
+         }
 
          if(list instanceof LookupData) {
             expLvls = ((LookupData) list).getExpandLevels();
             lvl = 0;
+            // an explicit lookup expansion is always a genuine collection to
+            // expand, even when it replaces a scalar-valued field
+            atDocumentRoot = false;
          }
 
-         if(!emptyListRow && (expLvls <= 0 || lvl < expLvls)) {
+         if(!emptyListRow && (!atDocumentRoot || containsRecord(list)) &&
+            (expLvls <= 0 || lvl < expLvls))
+         {
             cnt = Math.max(cnt, expandList(ridx, row, listnames.get(i), list, expLvls,  lvl + 1));
          }
          else {
@@ -314,6 +362,22 @@ public class ExpandedJsonTable extends BaseJsonTable {
    }
 
    /**
+    * Check if a list contains at least one record (object), as opposed to
+    * being purely a list of scalar values.
+    */
+   private boolean containsRecord(List<?> list) {
+      for(Object obj : list) {
+         // an ObjectWrapper is an XML matched-node value (attribute or text element);
+         // a list of them on the xpath-match root is a collection of rows, not a scalar array
+         if(obj instanceof Map || obj instanceof ObjectWrapper) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   /**
     * Expand the list into rows.
     * @return the number of rows added
     */
@@ -321,14 +385,20 @@ public class ExpandedJsonTable extends BaseJsonTable {
                           int expandLevels, int level)
    {
       int cnt = 0;
+      Iterator<?> iterator = list.iterator();
 
-      for(Object obj : list) {
+      while(iterator.hasNext()) {
+         Object obj = iterator.next();
          int rc = processJson(ridx, new Object2ObjectLinkedOpenHashMap<>(row), prefix, obj, expandLevels, level + 1);
          ridx += rc;
          cnt += rc;
 
          // short-circuit if max rows is reached in top-level array
          if(getMaxRows() > 0 && ridx >= getMaxRows() && level <= 1) {
+            if(iterator.hasNext()) {
+               setTruncated();
+            }
+
             return cnt;
          }
       }
@@ -402,7 +472,8 @@ public class ExpandedJsonTable extends BaseJsonTable {
    @Override
    public synchronized Object getObject(int col) {
       Map<String, Object> row = rows.get(curr);
-      return row == null ? null : getCellValue(row.get(headers.get(col)), types[col]);
+      return row == null ? null :
+         coerceToColumnType(getCellValue(row.get(headers.get(col)), types[col]), types[col]);
    }
 
    @Override
@@ -413,6 +484,10 @@ public class ExpandedJsonTable extends BaseJsonTable {
    public void setAllowEmptyLists(boolean allowEmptyLists) {
       this.allowEmptyLists = allowEmptyLists;
    }
+
+   // sentinel "level" marking the JSON document's own root object (as opposed
+   // to level 0 reached via an explicit LookupData reset, which always expands)
+   private static final int DOCUMENT_ROOT_LEVEL = -1;
 
    private final XSwappableObjectList<Map<String, Object>> rows =
       new XSwappableObjectList<>(null, ExpandedJsonTable.class.getClassLoader());

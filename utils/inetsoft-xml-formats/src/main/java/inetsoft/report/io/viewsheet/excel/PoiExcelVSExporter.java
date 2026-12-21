@@ -994,6 +994,7 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
       TextInputVSAssemblyInfo info = (TextInputVSAssemblyInfo) assembly.getVSAssemblyInfo();
       Object value = assembly.getSelectedObject();
       String txt = value == null ? "" : Tool.getDataString(value, assembly.getDataType());
+      txt = info.getExportText(txt);
       Rectangle2D[] split = splitInputBoundsForExcel(info);
 
       if(split == null) {
@@ -2199,6 +2200,7 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
    private void writeAllExpandTable(VSAssembly cassembly) throws Exception {
       if(cassembly instanceof TableDataVSAssembly) {
          VSTableLens lens = box.getVSTableLens(cassembly.getAbsoluteName(), false, 1);
+         observeTable((TableDataVSAssembly) cassembly, lens);
          lens = getRegionTableLens(lens, (TableDataVSAssembly) cassembly, box);
          writeExpandTableToSheet(cassembly, lens);
       }

@@ -41,7 +41,7 @@
     <div class="shell-form-row--field row local-parent-id">
       <div class="col-9">
         <div class="form-floating">
-          <dynamic-combo-box [(value)]="localParentId" [vsId]="runtimeId"
+          <dynamic-combo-box [(value)]="localParentId" [vsId]="runtimeId" [assemblyName]="assemblyName" [wizScopedColumns]="true" dynamicProperty="source:parentIdColumn"
                              [grayedOutValues]="grayedOutValues"
                              (valueChange)="selectParentId($event)"
                              (typeChange)="selectParentIdType($event)"
@@ -55,7 +55,7 @@
     <div class="shell-form-row--field row local-id">
       <div class="col-9">
         <div class="form-floating">
-          <dynamic-combo-box [(value)]="localId" [vsId]="runtimeId"
+          <dynamic-combo-box [(value)]="localId" [vsId]="runtimeId" [assemblyName]="assemblyName" [wizScopedColumns]="true" dynamicProperty="source:idColumn"
                              [grayedOutValues]="grayedOutValues"
                              (valueChange)="selectId($event)"
                              (typeChange)="selectIdType($event)"
@@ -69,7 +69,7 @@
     <div class="shell-form-row--field row local-label">
       <div class="col-9">
         <div class="form-floating">
-          <dynamic-combo-box [(value)]="localLabel" [vsId]="runtimeId"
+          <dynamic-combo-box [(value)]="localLabel" [vsId]="runtimeId" [assemblyName]="assemblyName" [wizScopedColumns]="true" dynamicProperty="source:labelColumn"
                              [grayedOutValues]="grayedOutValues"
                              (valueChange)="selectLabel($event)"
                              (typeChange)="selectLabelType($event)"

@@ -61,6 +61,8 @@ export class EditorTitleBar implements OnChanges {
    @Input() goToWizardVisible: boolean = false;
    /** Whether the way to the full editor is offered, as the recommender does. */
    @Input() fullEditorVisible: boolean = false;
+   // Bug #84429, false while the shown preview is about to be replaced
+   @Input() fullEditorEnabled: boolean = true;
    /** The help topic, when it is not one that follows from the type of the object. */
    @Input() helpLinkName: string;
    /** The name of the object the AI assistant is asked about, when it is not the element name. */
@@ -200,7 +202,7 @@ export class EditorTitleBar implements OnChanges {
             iconClass: "edit-icon",
             buttonClass: "full-editor-button",
             tooltip: () => "<b>_#(js:Go To Full Editor)</b>",
-            enabled: () => true,
+            enabled: () => this.fullEditorEnabled,
             visible: () => this.fullEditorVisible,
             action: () => this.openFullEditor()
          },

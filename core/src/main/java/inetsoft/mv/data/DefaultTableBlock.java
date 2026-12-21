@@ -345,6 +345,17 @@ public final class DefaultTableBlock implements XTableBlock, Cloneable {
    }
 
    /**
+    * Mark a measure column as built from Float cells, see {@link MVDoubleColumn#isFloatOrigin()}.
+    * It has no effect on a column that is not a double column (a float column already
+    * compares as a float).
+    */
+   public void setFloatOrigin(int colIndex) {
+      if(mcols[colIndex] instanceof MVDoubleColumn) {
+         ((MVDoubleColumn) mcols[colIndex]).setFloatOrigin(true);
+      }
+   }
+
+   /**
     * Get the row count of this XTableBlock.
     */
    @Override
@@ -770,7 +781,9 @@ public final class DefaultTableBlock implements XTableBlock, Cloneable {
          return 4;
       }
       else if(mcol instanceof MVDoubleColumn) {
-         return 1;
+         // 8: a double column built from Float cells (Bug #83759); blocks written without the
+         // marker keep type 1 and compare the exact value
+         return ((MVDoubleColumn) mcol).isFloatOrigin() ? 8 : 1;
       }
       else if(mcol instanceof MVIntColumn) {
          return 2;
@@ -800,6 +813,10 @@ public final class DefaultTableBlock implements XTableBlock, Cloneable {
          return new MVTimeIntColumn(channel, 0, file, rcnt, false);
       case 7:
          return new MVTimestampIntColumn(channel, 0, file, rcnt, false);
+      case 8:
+         MVDoubleColumn fcol = new MVDoubleColumn(channel, 0, file, rcnt, false);
+         fcol.setFloatOrigin(true);
+         return fcol;
       }
 
       throw new RuntimeException("Unknown measure column type: " + type);

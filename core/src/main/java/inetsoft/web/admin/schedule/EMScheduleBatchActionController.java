@@ -358,6 +358,7 @@ public class EMScheduleBatchActionController {
       else {
          return entries.getOrDefault(parentEntry, Collections.emptyList())
             .stream()
+            .filter(entry -> !ManagedFolderPolicy.get().isHiddenWorkingCopy(entry, false))
             .filter(entry -> checkPermission(entry, principal) && (entry.getType().isFolder() || entry.getType().isWorksheet()))
             .sorted()
             .map(entry -> {
@@ -368,8 +369,11 @@ public class EMScheduleBatchActionController {
                   return null;
                }
 
+               String managedLabel = entry.getType().isFolder() && user == null ?
+                  ManagedFolderPolicy.get().getFolderLabel(entry.getPath()) : null;
+
                return LabeledAssetEntryModel.builder()
-                  .label(entry.getName())
+                  .label(managedLabel != null ? managedLabel : entry.getName())
                   .entry(entry)
                   .children(children)
                   .build();

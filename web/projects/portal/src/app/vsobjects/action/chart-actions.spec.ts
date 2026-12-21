@@ -2276,4 +2276,39 @@ describe("ChartActions", () => {
          expect(find(actions.menuActions, "chart date-comparison").icon()).toBe("filter-conditions-icon");
       });
    });
+
+   describe("hideEditActions", () => {
+      beforeEach(() => popService.getPopComponent.mockImplementation(() => ""));
+
+      const findAction = (actions: ChartActions, id: string) =>
+         [...actions.menuActions, ...actions.toolbarActions]
+            .reduce((all, group) => all.concat(group.actions), [])
+            .find(a => a.id() === id);
+
+      const create = (hide: boolean): ChartActions => {
+         const model = createModel();
+         selectYAxis(model);
+         const actions = new ChartActions(model, popService, viewerContext);
+         actions.hideEditActions = hide;
+         return actions;
+      };
+
+      it("hides the properties dialogs but keeps the data actions when set", () => {
+         const actions = create(true);
+
+         expect(findAction(actions, "chart properties").visible()).toBe(false);
+         expect(findAction(actions, "chart axis-properties").visible()).toBe(false);
+         expect(findAction(actions, "chart legend-properties").visible()).toBe(false);
+         expect(findAction(actions, "chart title-properties").visible()).toBe(false);
+         expect(findAction(actions, "chart show-details")).toBeTruthy();
+         expect(findAction(actions, "chart save-image-as")).toBeTruthy();
+      });
+
+      it("shows the properties dialogs by default", () => {
+         const actions = create(false);
+
+         expect(findAction(actions, "chart properties").visible()).toBe(true);
+         expect(findAction(actions, "chart axis-properties").visible()).toBe(true);
+      });
+   });
 });

@@ -46,6 +46,12 @@
     [scriptDefinitions]="scriptDefinitions"
     [resizeable]="true" [vsId]="vsId"
     [showOriginalName]="showOriginalName"
+    [isCondition]="true" [contextTable]="table" [formulaName]="field?.name"
+    [conditionOperation]="operation"
+    [runtimeId]="dialogPairing?.runtimeId ?? runtimeId"
+    [socketConnection]="dialogPairing?.socketConnection ?? socketConnection"
+    [pairingContext]="dialogPairing?.editorContext"
+    [vsConditionScope]="vsConditionScope"
     >
   </formula-editor-dialog>
 </ng-template>

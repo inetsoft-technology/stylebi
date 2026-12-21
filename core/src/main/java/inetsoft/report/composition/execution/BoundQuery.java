@@ -516,6 +516,11 @@ public class BoundQuery extends AssetQuery {
          (UniformSQL) nquery.getSQLDefinition() : null;
    }
 
+   @Override
+   boolean canAbsorbConditions(ConditionList conds) throws Exception {
+      return canAbsorbConditionsInWhere(conds);
+   }
+
    /**
     * Get pre condition list.
     * @return the pre condition list.

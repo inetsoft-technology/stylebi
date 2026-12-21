@@ -69,7 +69,7 @@ public class InnerJoinService extends WorksheetControllerService {
          checkCubeTableReadPermission(principal, event.getTableName());
          final RelationalJoinTableAssembly joinTableAssembly =
             (RelationalJoinTableAssembly) ws.getAssembly(event.getTableName());
-         editExistingJoinTable(rws, joinTableAssembly,
+         editExistingJoinTable(ws, joinTableAssembly,
                                noperator, false);
          WorksheetEventUtil.refreshColumnSelection(
             rws, joinTableAssembly.getName(), false);
@@ -134,7 +134,7 @@ public class InnerJoinService extends WorksheetControllerService {
             joinInfo = currInfo;
          }
 
-         joinTable = joinInfo == null ? null : joinInfo.joinTable.getAbsoluteName();
+         joinTable = joinInfo == null ? null : joinInfo.getJoinTable().getAbsoluteName();
       }
 
       validateWSAndDispatchCommands(commandDispatcher, rws, joinInfo, principal);
@@ -185,15 +185,15 @@ public class InnerJoinService extends WorksheetControllerService {
       JoinMetaInfo joinInfo, RuntimeWorksheet rws,
       CommandDispatcher commandDispatcher, Principal principal) throws Exception
    {
-      if(joinInfo == null || joinInfo.joinTable == null) {
+      if(joinInfo == null || joinInfo.getJoinTable() == null) {
          return;
       }
 
-      final RelationalJoinTableAssembly jtable = joinInfo.joinTable;
+      final RelationalJoinTableAssembly jtable = joinInfo.getJoinTable();
       AssetEventUtil.initColumnSelection(rws, jtable);
 
-      final AbstractTableAssembly targetTable = joinInfo.targetTable;
-      final AbstractTableAssembly sourceTable = joinInfo.sourceTable;
+      final AbstractTableAssembly targetTable = joinInfo.getTargetTable();
+      final AbstractTableAssembly sourceTable = joinInfo.getSourceTable();
       TableModeService.setDefaultTableMode(jtable, rws.getAssetQuerySandbox());
       AssetEventUtil.layoutResultantTable(targetTable, sourceTable, jtable);
       WorksheetEventUtil.layout(rws, commandDispatcher);
@@ -250,7 +250,8 @@ public class InnerJoinService extends WorksheetControllerService {
          noperator = new TableAssemblyOperator();
       }
 
-      outer: for(AbstractTableAssembly innerJoinTable : innerJoinTables) {
+      outer:
+      for(AbstractTableAssembly innerJoinTable : innerJoinTables) {
          AbstractTableAssembly leftTable, rightTable;
 
          if(targetJoinTable != null) {
@@ -293,7 +294,7 @@ public class InnerJoinService extends WorksheetControllerService {
             String[] pair = new String[2];
             pair[0] = sourceTable.getAbsoluteName();
             pair[1] = targetTable.getAbsoluteName();
-            jtable = CrossJoinService.process(rws, pair, true).joinTable;
+            jtable = CrossJoinService.process(rws, pair, true).getJoinTable();
          }
 
          if(jtable != null) {
@@ -319,7 +320,7 @@ public class InnerJoinService extends WorksheetControllerService {
             targetJoinTable.setTableAssemblies(narr);
          }
 
-         editExistingJoinTable(rws, targetJoinTable,
+         editExistingJoinTable(ws, targetJoinTable,
                                noperator, true);
 
          if(schemaTableInfo != null) {
@@ -436,8 +437,8 @@ public class InnerJoinService extends WorksheetControllerService {
     * From 12.2 EditInnerJoinOverEvent.
     * Creates a new inner join table
     *
-    * @param rws               the runtime worksheet
-    * @param noperator         the operators for the join table
+    * @param rws       the runtime worksheet
+    * @param noperator the operators for the join table
     */
    public RelationalJoinTableAssembly createNewInnerJoinTable(
       RuntimeWorksheet rws, TableAssemblyOperator noperator)
@@ -463,7 +464,7 @@ public class InnerJoinService extends WorksheetControllerService {
          TableAssemblyOperator top = new TableAssemblyOperator();
          TableAssemblyOperator.Operator op = noperator.getOperator(i);
          top.addOperator(op);
-         joined = concatenateTable(joined, top, rws);
+         joined = concatenateTable(joined, top, rws.getWorksheet());
       }
 
       return joined;
@@ -472,9 +473,8 @@ public class InnerJoinService extends WorksheetControllerService {
    private RelationalJoinTableAssembly concatenateTable(
       RelationalJoinTableAssembly jTable,
       TableAssemblyOperator operator,
-      RuntimeWorksheet rws)
+      Worksheet ws)
    {
-      Worksheet ws = rws.getWorksheet();
       TableAssembly ltable = (TableAssembly) ws.getAssembly(
          operator.getOperator(0).getLeftTable());
       TableAssembly rtable = (TableAssembly) ws.getAssembly(
@@ -621,26 +621,10 @@ public class InnerJoinService extends WorksheetControllerService {
     * if nSameSideEqual, notify the op.
     */
    private void notifyOp(TableAssemblyOperator.Operator newOp) {
-      int op = newOp.getOperation();
-
-      switch(op) {
-      case TableAssemblyOperator.GREATER_JOIN:
-         op = TableAssemblyOperator.LESS_JOIN;
-         break;
-      case TableAssemblyOperator.LESS_JOIN:
-         op = TableAssemblyOperator.GREATER_JOIN;
-         break;
-      case TableAssemblyOperator.GREATER_EQUAL_JOIN:
-         op = TableAssemblyOperator.LESS_EQUAL_JOIN;
-         break;
-      case TableAssemblyOperator.LESS_EQUAL_JOIN:
-         op = TableAssemblyOperator.GREATER_EQUAL_JOIN;
-         break;
-      default:
-         break;
-      }
-
-      newOp.setOperation(op);
+      // The caller has already swapped this operator's operands to match an existing pair's
+      // orientation, so only the operation itself is left to mirror. It previously listed the
+      // inequalities but not LEFT/RIGHT, which lost the outer side the same way exchange() did.
+      newOp.setOperation(mirrorOperation(newOp.getOperation()));
    }
 
    private void exchange(TableAssemblyOperator.Operator op, TableAssembly[] narr) {
@@ -663,12 +647,13 @@ public class InnerJoinService extends WorksheetControllerService {
       }
 
       if(leftWeight != 0 && rightWeight != 0 && rightWeight > leftWeight) {
-         String tempTable = op.getLeftTable();
-         DataRef tempColumn = op.getLeftAttribute();
-         op.setLeftTable(op.getRightTable());
-         op.setRightTable(tempTable);
-         op.setLeftAttribute(op.getRightAttribute());
-         op.setRightAttribute(tempColumn);
+         // flipOp, not a hand-rolled swap: this used to move the tables and attributes while
+         // leaving the OPERATION alone, so a join whose right table happened to be declared
+         // earlier in the base array kept its `left` outer-ness attached to what was now the other
+         // side. `STATUSES LEFT JOIN WORK_PACKAGES` declared as [WORK_PACKAGES, STATUSES] came back
+         // as `WORK_PACKAGES LEFT JOIN STATUSES` -- no error, just 10 statuses instead of 14,
+         // because the four with no work packages stopped being preserved.
+         flipOp(op);
       }
    }
 
@@ -676,7 +661,7 @@ public class InnerJoinService extends WorksheetControllerService {
     * From 12.2 EditJoinTypeOverEvent
     */
    public void editExistingJoinTable(
-      RuntimeWorksheet rws, RelationalJoinTableAssembly joinTableAssembly,
+      Worksheet ws, RelationalJoinTableAssembly joinTableAssembly,
       TableAssemblyOperator noperator, boolean containsNewTable) throws Exception
    {
       List<TableAssemblyOperator.Operator> operators = Arrays
@@ -733,7 +718,7 @@ public class InnerJoinService extends WorksheetControllerService {
             TableAssemblyOperator top = new TableAssemblyOperator();
             TableAssemblyOperator.Operator op = noperator.getOperator(i);
             top.addOperator(op);
-            joinTableAssembly = concatenateTable(joinTableAssembly, top, rws);
+            joinTableAssembly = concatenateTable(joinTableAssembly, top, ws);
          }
       }
 
@@ -742,9 +727,23 @@ public class InnerJoinService extends WorksheetControllerService {
          new HashMap<>();
 
       for(int i = 0; i < operators.size(); i++) {
-         addOperator(
-            leftTables[i], rightTables[i],
-            operators.get(i), joinTableAssembly, joins, joinedTables);
+         TableAssemblyOperator.Operator operator = operators.get(i);
+
+         // Read the table names off the operator ITSELF rather than the leftTables/rightTables
+         // arrays snapshotted before the concatenate loop above. concatenateTable() re-orients
+         // an operator in place to match the assembly it builds, so after it runs the snapshot
+         // can name the two tables in the opposite order to the operator's own attributes.
+         // addOperator() then compares those stale names against the subtable order, concludes
+         // it must flip, and flips an operator that was ALREADY correct -- storing it under the
+         // right key with its left/right attributes swapped. JoinQuery later resolves the left
+         // attribute against the positionally-left table, misses, and qualifies the key with
+         // the wrong table, emitting `column projects.project_id does not exist`; the
+         // post-processing path instead drops the condition and silently cross-joins. The
+         // arrays stay as the fallback for an operator that never carried table names.
+         String ltable = operator.getLeftTable() != null ? operator.getLeftTable() : leftTables[i];
+         String rtable = operator.getRightTable() != null ? operator.getRightTable() : rightTables[i];
+
+         addOperator(ltable, rtable, operator, joinTableAssembly, joins, joinedTables);
       }
 
       // Check for tables no longer joined. If any exist, join them using a
@@ -784,7 +783,7 @@ public class InnerJoinService extends WorksheetControllerService {
 
       // ChrisSpagnoli bug1417795166475 2014-12-18
       // Check validity *after* processing of *all* operator updates completes.
-      for(Enumeration<?> e = joinTableAssembly.getOperatorTables(); e.hasMoreElements();) {
+      for(Enumeration<?> e = joinTableAssembly.getOperatorTables(); e.hasMoreElements(); ) {
          String[] pair = (String[]) e.nextElement();
          TableAssemblyOperator toperator =
             joinTableAssembly.getOperator(pair[0], pair[1]);
@@ -850,39 +849,31 @@ public class InnerJoinService extends WorksheetControllerService {
    }
 
    /**
+    * The operation that means the same thing once the two operands are swapped: an inequality
+    * reverses, and an outer join changes which side is preserved. Symmetric operations (inner,
+    * equal, not-equal, full, cross) are their own mirror.
+    *
+    * ONE definition, because three places need it and they used to disagree: flipOp had the full
+    * set, notifyOp omitted LEFT/RIGHT, and exchange() mirrored nothing at all while still swapping
+    * the operands -- silently turning `A LEFT JOIN B` into `B LEFT JOIN A`.
+    */
+   public static int mirrorOperation(int op) {
+      return switch(op) {
+         case TableAssemblyOperator.GREATER_JOIN       -> TableAssemblyOperator.LESS_JOIN;
+         case TableAssemblyOperator.LESS_JOIN          -> TableAssemblyOperator.GREATER_JOIN;
+         case TableAssemblyOperator.GREATER_EQUAL_JOIN -> TableAssemblyOperator.LESS_EQUAL_JOIN;
+         case TableAssemblyOperator.LESS_EQUAL_JOIN    -> TableAssemblyOperator.GREATER_EQUAL_JOIN;
+         case TableAssemblyOperator.LEFT_JOIN          -> TableAssemblyOperator.RIGHT_JOIN;
+         case TableAssemblyOperator.RIGHT_JOIN         -> TableAssemblyOperator.LEFT_JOIN;
+         default                                       -> op;
+      };
+   }
+
+   /**
     * Flip operator order.
     */
    public static void flipOp(TableAssemblyOperator.Operator operator) {
-      int op = operator.getOperation();
-
-      switch(op) {
-      case TableAssemblyOperator.GREATER_JOIN:
-         op = TableAssemblyOperator.LESS_JOIN;
-         break;
-
-      case TableAssemblyOperator.LESS_JOIN:
-         op = TableAssemblyOperator.GREATER_JOIN;
-         break;
-
-      case TableAssemblyOperator.GREATER_EQUAL_JOIN:
-         op = TableAssemblyOperator.LESS_EQUAL_JOIN;
-         break;
-
-      case TableAssemblyOperator.LESS_EQUAL_JOIN:
-         op = TableAssemblyOperator.GREATER_EQUAL_JOIN;
-         break;
-
-      case TableAssemblyOperator.LEFT_JOIN:
-         op = TableAssemblyOperator.RIGHT_JOIN;
-         break;
-
-      case TableAssemblyOperator.RIGHT_JOIN:
-         op = TableAssemblyOperator.LEFT_JOIN;
-         break;
-
-      default:
-         break;
-      }
+      int op = mirrorOperation(operator.getOperation());
 
       String leftTable = operator.getLeftTable();
       String rightTable = operator.getRightTable();
@@ -909,6 +900,22 @@ public class InnerJoinService extends WorksheetControllerService {
          this.newTable = newTable;
          this.targetTable = targetTable;
          this.sourceTable = sourceTable;
+      }
+
+      public RelationalJoinTableAssembly getJoinTable() {
+         return joinTable;
+      }
+
+      public boolean isNewTable() {
+         return newTable;
+      }
+
+      public AbstractTableAssembly getTargetTable() {
+         return targetTable;
+      }
+
+      public AbstractTableAssembly getSourceTable() {
+         return sourceTable;
       }
 
       final RelationalJoinTableAssembly joinTable;

@@ -160,6 +160,56 @@ public class ListInputStateTest {
       assertEquals("c", rolled.getSelectedObject());
    }
 
+   /**
+    * Bug #84670: a refused write restores the current checkpoint, which holds no runtime item
+    * list, so every list input of the sheet (not only the refused one) read back without values
+    * and labels until something refreshed the sheet.
+    */
+   @Test
+   void restoreCurrentCheckpointRefillsAllListInputs() throws Exception {
+      RuntimeViewsheet rvs = vs1Resource.getRuntimeViewsheet();
+      Viewsheet vs = rvs.getViewsheet();
+      ComboBoxVSAssemblyInfo comboInfo = addCombo(rvs);
+      comboInfo.setSelectedObject("c");
+
+      RadioButtonVSAssembly radio = new RadioButtonVSAssembly(vs, "Radio84670");
+      radio.setListData(abcData());
+      radio.setSourceType(ListInputVSAssembly.EMBEDDED_SOURCE);
+      vs.addAssembly(radio);
+      CheckBoxVSAssembly check = new CheckBoxVSAssembly(vs, "Check84670");
+      check.setListData(abcData());
+      check.setSourceType(ListInputVSAssembly.EMBEDDED_SOURCE);
+      vs.addAssembly(check);
+
+      ViewsheetSandbox box = rvs.getViewsheetSandbox().orElseThrow();
+      box.executeView(NAME, true);
+      box.executeView("Radio84670", true);
+      box.executeView("Check84670", true);
+      rvs.addCheckpoint(vs.prepareCheckpoint());
+
+      assertTrue(rvs.restoreCurrentCheckpoint());
+
+      Viewsheet restored = rvs.getViewsheet();
+
+      for(String name : new String[] { NAME, "Radio84670", "Check84670" }) {
+         ListInputVSAssemblyInfo info = (ListInputVSAssemblyInfo)
+            restored.getAssembly(name).getVSAssemblyInfo();
+         assertArrayEquals(new Object[] { "a", "b", "c" }, info.getValues(), name);
+         assertEquals(3, info.getLabels().length, name);
+      }
+
+      ComboBoxVSAssemblyInfo restoredCombo = (ComboBoxVSAssemblyInfo)
+         restored.getAssembly(NAME).getVSAssemblyInfo();
+      assertEquals("c", restoredCombo.getSelectedObject());
+   }
+
+   private static ListData abcData() {
+      ListData data = new ListData();
+      data.setValues(new Object[] { "a", "b", "c" });
+      data.setLabels(new String[] { "a", "b", "c" });
+      return data;
+   }
+
    @Test
    void formInputKeepsRuntimeListDataInCheckpoint() throws Exception {
       RuntimeViewsheet rvs = vs1Resource.getRuntimeViewsheet();

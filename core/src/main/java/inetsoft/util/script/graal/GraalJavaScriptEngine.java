@@ -19,8 +19,10 @@ package inetsoft.util.script.graal;
 
 import inetsoft.sree.SreeEnv;
 import inetsoft.uql.util.TableLoadException;
+import inetsoft.util.script.BindingFieldShelfException;
 import inetsoft.util.script.LendableReentrantLock;
 import inetsoft.util.script.ScriptException;
+import inetsoft.util.script.UndefinedNameException;
 import inetsoft.util.script.graal.pool.WsExecContext;
 import inetsoft.util.swap.DataUnavailable;
 import inetsoft.util.swap.SwapReadInterruptedException;
@@ -2895,6 +2897,14 @@ public class GraalJavaScriptEngine implements AutoCloseable {
             // (a calc table), and other callers get the script error as before (bug #78071)
             TableLoadException loadFailure = ex.isHostException() ?
                TableLoadException.find(ex.asHostException()) : null;
+            // and a bindingInfo write that failed loud, for the chart graph build, which
+            // reports it where it ignores other errors of the script (Bug #76862)
+            BindingFieldShelfException shelfFailure = ex.isHostException() ?
+               BindingFieldShelfException.find(ex.asHostException()) : null;
+
+            // and a guest ReferenceError, kept as a marker cause so a strict calc table range
+            // condition can name the missing name (Bug #78685)
+            String undefinedName = undefinedName(ex);
 
             // FIX B: increment per-Source error count and warn when limit first crossed
             int limit = maxErrors();
@@ -2923,10 +2933,16 @@ public class GraalJavaScriptEngine implements AutoCloseable {
             // merged host/guest stack trace so nothing useful is lost. (#75555)
             // Nor the load failure itself, which carries a suppressed Truffle stack trace
             // element once it crossed the engine: keep a copy of it (bug #78071)
-            ScriptException se = loadFailure == null ?
-               new ScriptException(ex.getMessage() + loc) :
+            ScriptException se = loadFailure != null ?
                new ScriptException(ex.getMessage() + loc, new TableLoadException(
-                  loadFailure.getMessage(), loadFailure.getCause()));
+                  loadFailure.getMessage(), loadFailure.getCause())) :
+               shelfFailure != null ?
+               new ScriptException(ex.getMessage() + loc,
+                  new BindingFieldShelfException(shelfFailure.getMessage())) :
+               undefinedName != null ?
+               new ScriptException(ex.getMessage() + loc,
+                  new UndefinedNameException(undefinedName)) :
+               new ScriptException(ex.getMessage() + loc);
             se.setStackTrace(ex.getStackTrace());
             // what the dropped cause said: stopped by a timeout or cancel, not failed. Also
             // when Java code the script called was stopped, e.g. a read of a formula cell
@@ -4650,4 +4666,29 @@ public class GraalJavaScriptEngine implements AutoCloseable {
    }
 
    private static final Logger LOG = LoggerFactory.getLogger(GraalJavaScriptEngine.class);
+
+   /**
+    * The name a guest ReferenceError says is not defined, or null if {@code ex} is any other
+    * error (a temporal-dead-zone ReferenceError, which names a declared variable, included).
+    */
+   private static String undefinedName(PolyglotException ex) {
+      try {
+         Value guest = ex.isGuestException() ? ex.getGuestObject() : null;
+
+         if(guest == null || !guest.hasMembers() || !guest.hasMember("name") ||
+            !"ReferenceError".equals(guest.getMember("name").asString()))
+         {
+            return null;
+         }
+
+         java.util.regex.Matcher m = UNDEFINED_NAME.matcher(String.valueOf(ex.getMessage()));
+         return m.find() ? m.group(1) : null;
+      }
+      catch(RuntimeException ignored) {
+         return null;
+      }
+   }
+
+   private static final java.util.regex.Pattern UNDEFINED_NAME =
+      java.util.regex.Pattern.compile("^(?:ReferenceError: )?(\\S+) is not defined");
 }

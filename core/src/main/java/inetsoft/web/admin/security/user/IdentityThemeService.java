@@ -88,6 +88,26 @@ public class IdentityThemeService {
 
    }
 
+   /**
+    * Same as {@link #getTheme(IdentityID, Function)}, but keyed by a raw membership key
+    * rather than an identity's display name -- e.g. organizations are looked up by id
+    * ({@code CustomTheme::getOrganizations} entries are org ids, not org display names).
+    * Only meant for the organizations list, whose entries are globally unique, so no
+    * identity-organization scoping is applied.
+    */
+   public String getTheme(String key, Function<CustomTheme, List<String>> fn) {
+      String orgID = OrganizationManager.getInstance().getCurrentOrgID();
+
+      return customThemesManager.getCustomThemes().stream()
+         .filter(t -> fn.apply(t).contains(key))
+         .filter(theme -> theme.getOrgID() == null || theme.getOrgID().equals(orgID))
+         .map(CustomTheme::getId)
+         .filter(Objects::nonNull)
+         .sorted()
+         .findFirst()
+         .orElse(null);
+   }
+
    public void removeTheme(String orgID) {
       removeTheme(orgID, false);
    }
@@ -216,6 +236,28 @@ public class IdentityThemeService {
    }
 
    /**
+    * Renames an identity in the themes that can refer to it and assigns the identity to the
+    * selected theme. Generalizes {@link #updateUserTheme(String, String, String, String)} across
+    * users, groups, roles and organizations via {@code fn}, like
+    * {@link #updateIdentityTheme(String, String, String, String, Function, Principal)} for the
+    * context principal.
+    *
+    * @param oldName the old identity name (the organization ID for an organization).
+    * @param name    the new identity name (the organization ID for an organization).
+    * @param orgID   the organization of the identity, or <tt>null</tt> for a global role.
+    * @param ntheme  the ID of the selected theme, an empty string or
+    *                {@link CustomTheme#DEFAULT_THEME_ID} for the default theme, or
+    *                <tt>null</tt> to only rename the identity. A theme that cannot refer to
+    *                the identity is ignored.
+    * @param fn      the function that gets the identity list of a theme.
+    */
+   public void assignTheme(String oldName, String name, String orgID, String ntheme,
+                           Function<CustomTheme, List<String>> fn)
+   {
+      updateIdentityTheme(oldName, name, orgID, ntheme, fn, ThreadContext.getContextPrincipal());
+   }
+
+   /**
     * Renames a user, group or role in the themes that can refer to it and assigns the identity
     * to the selected theme. Only the themes of the identity's organization are changed, see
     * {@link CustomTheme#isIdentityOrganization(String)}.
@@ -254,6 +296,10 @@ public class IdentityThemeService {
          assignable = theme -> theme.isIdentityOrganization(orgID);
       }
 
+      Predicate<CustomTheme> identityAssignable = assignable;
+      // an organization may be assigned to any theme that can refer to it, see canReferTo()
+      assignable = theme -> fn.apply(theme) == theme.getOrganizations() ?
+         canReferTo(theme, orgID, fn) : identityAssignable.test(theme);
       updateIdentityTheme(oldName, name, orgID, ntheme, fn, assignable);
    }
 
@@ -275,7 +321,7 @@ public class IdentityThemeService {
          String selected = CustomTheme.isReservedId(ntheme) ? "" : ntheme;
 
          if(!Tool.isEmptyString(selected) && themes.stream().noneMatch(
-            theme -> ntheme.equals(theme.getId()) && theme.isIdentityOrganization(orgID) &&
+            theme -> ntheme.equals(theme.getId()) && canReferTo(theme, orgID, fn) &&
                assignable.test(theme)))
          {
             LOG.warn("Ignoring theme {} for {} because it cannot be assigned to organization {}",
@@ -286,7 +332,7 @@ public class IdentityThemeService {
          boolean changed = false;
 
          for(CustomTheme theme : themes) {
-            if(!theme.isIdentityOrganization(orgID)) {
+            if(!canReferTo(theme, orgID, fn)) {
                continue;
             }
 
@@ -311,6 +357,21 @@ public class IdentityThemeService {
 
          return changed ? themes : null;
       });
+   }
+
+   /**
+    * Determines if a theme's identity list can refer to an identity of the given organization.
+    */
+   private static boolean canReferTo(CustomTheme theme, String orgID,
+                                     Function<CustomTheme, List<String>> fn)
+   {
+      // the organizations list holds globally unique organization IDs, so it may refer to any
+      // organization the theme is available to (same rule as getThemes())
+      if(fn.apply(theme) == theme.getOrganizations()) {
+         return Tool.isEmptyString(theme.getOrgID()) || Tool.equals(theme.getOrgID(), orgID);
+      }
+
+      return theme.isIdentityOrganization(orgID);
    }
 
    /**

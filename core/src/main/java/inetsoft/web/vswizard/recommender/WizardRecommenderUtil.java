@@ -52,8 +52,8 @@ import static inetsoft.web.vswizard.model.VSWizardConstants.*;
 /**
  * Utility methods for wizard recommender.
  *
- * @version 13.2
  * @author InetSoft Technology Corp
+ * @version 13.2
  */
 public final class WizardRecommenderUtil {
    /**
@@ -172,7 +172,7 @@ public final class WizardRecommenderUtil {
       // cube entry set, the name should use entity + attribute
       if(attribute != null) {
          String entity = entry.getProperty("entity");
-         cvalue = (entity != null ?  entity + "." : "") + attribute;
+         cvalue = (entity != null ? entity + "." : "") + attribute;
       }
 
       return cvalue;
@@ -181,8 +181,9 @@ public final class WizardRecommenderUtil {
    /**
     * Check if the target field is a normal dimension which need to
     * consider the cardinality and hierarchy when doing recommendation.
-    * @param entry      the target field.
-    * @param ignoreGeo  true if geo is treated as normal dimension, else not.
+    *
+    * @param entry     the target field.
+    * @param ignoreGeo true if geo is treated as normal dimension, else not.
     */
    public static boolean isNormalDimension(AssetEntry entry, boolean ignoreGeo) {
       if(entry == null || !isDimension(entry) || isDateType(entry)) {
@@ -201,7 +202,8 @@ public final class WizardRecommenderUtil {
 
    /**
     * Sorted the hierarchy lists by the numbers of the hierarchy level.
-    * @param ignoreGeo  true if geo is treated as normal dimension, else not.
+    *
+    * @param ignoreGeo true if geo is treated as normal dimension, else not.
     */
    public static List<List<AssetEntry>> getSortedHierarchyLists(AssetEntry[] entries,
                                                                 boolean ignoreGeo)
@@ -241,14 +243,14 @@ public final class WizardRecommenderUtil {
    /**
     * Return all hierarchy field lists.
     * for example, the following list maybe returned.
+    * <p>
+    * {
+    * {a, a1},
+    * {a, a2},
+    * {b, b1, b11}
+    * }
     *
-    *  {
-    *     {a, a1},
-    *     {a, a2},
-    *     {b, b1, b11}
-    *  }
-    *
-    * @param  entries the selected dimension fields.
+    * @param entries the selected dimension fields.
     */
    public static List<List<AssetEntry>> getHierarchyLists(AssetEntry[] entries) {
       AssetEntry[] entries0 = entries.clone();
@@ -268,15 +270,15 @@ public final class WizardRecommenderUtil {
    /**
     * Return the hierarchy field lists for the target parent field.
     * for example, find hierarchy lists for field a, the following list maybe returned.
+    * <p>
+    * {
+    * {a, a1, a11},
+    * {a, a1, a12},
+    * {a, a2}
+    * }
     *
-    *  {
-    *     {a, a1, a11},
-    *     {a, a1, a12},
-    *     {a, a2}
-    *  }
-    *
-    * @param  parent  the target parent field.
-    * @param  entries the selected dimension fields.
+    * @param parent  the target parent field.
+    * @param entries the selected dimension fields.
     */
    private static List<List<AssetEntry>> getHierarchyFields(AssetEntry parent, AssetEntry[] entries)
    {
@@ -303,7 +305,7 @@ public final class WizardRecommenderUtil {
          List<List<AssetEntry>> clist = getHierarchyFields(child, entries);
 
          if(clist.size() != 0) {
-             clist.stream().forEach(l -> {
+            clist.stream().forEach(l -> {
                l.add(0, parent);
                list.add(l);
             });
@@ -357,8 +359,11 @@ public final class WizardRecommenderUtil {
 
    /**
     * Get the default interval for date type dimension.
+    *
     * @param entries
+    *
     * @return
+    *
     * @throws Exception
     */
    public static void refreshDateInterval(ViewsheetSandbox box, AssetEntry[] entries,
@@ -445,6 +450,7 @@ public final class WizardRecommenderUtil {
    /**
     * Check hierarchy relationship for the entries,
     * and add children columns for the entries by setting property.
+    *
     * @param box     the viewsheetsandbox.
     * @param entries the asset entries which sorted ascending by cardinality percentage
     */
@@ -480,10 +486,48 @@ public final class WizardRecommenderUtil {
    /**
     * Update cardinality information to the entries by setting property,
     * and return sorted entries with ascending order of cardinalityPercentage.
-    * @param box     the viewsheet sandbox.
-    * @param tname   the table name.
+    *
+    * @param box        the viewsheet sandbox.
+    * @param tname      the table name.
     * @param dimEntries the selected dimension fields.
     */
+   /**
+    * #75460: a dimension carrying a top-/bottom-N ranking only ever shows N values, so its
+    * EFFECTIVE cardinality for chart feasibility is min(distinct, N) — not the full distinct count.
+    * The rank count is stamped on the entry as "topN" before recommendation
+    * (by the external service's auto-binding path). Cap both the
+    * recorded cardinality and its percentage at the source so every feasibility gate (whichever
+    * property it reads) treats the ranked dimension as low-cardinality and keeps it chartable
+    * instead of vetoing the chart down to a table.
+    */
+   private static void capCardinalityByRanking(AssetEntry entry, CardinalityData data) {
+      // the recorded cardinality is the freshly measured one again; drop a stale uncapped count
+      entry.setProperty(ChartRecommenderUtil.UNCAPPED_CARDINALITY, null);
+      String topN = entry.getProperty("topN");
+
+      if(topN == null) {
+         return;
+      }
+
+      try {
+         int n = Integer.parseInt(topN);
+
+         if(n <= 0 || n >= data.getCardinality()) {
+            return;
+         }
+
+         entry.setProperty(ChartRecommenderUtil.UNCAPPED_CARDINALITY,
+                           String.valueOf(data.getCardinality()));
+         entry.setProperty("cardinality", String.valueOf(n));
+         int dataSetSize = Math.max(data.getDataSetSize(), n);
+         double pct = Math.min(data.getCardinalityPercentage(), (double) n / dataSetSize * 100.0);
+         entry.setProperty("cardinalityPercentage", String.valueOf(pct));
+      }
+      catch(NumberFormatException ignore) {
+         // not a valid count; leave the measured cardinality untouched
+      }
+   }
+
    private static List<AssetEntry> updateCardinalityInfo(ViewsheetSandbox box,
                                                          VSTemporaryInfo temporaryInfo,
                                                          String tname, List<AssetEntry> dimEntries)
@@ -499,6 +543,7 @@ public final class WizardRecommenderUtil {
             entry.setProperty("cardinality", data.getCardinality() + "");
             entry.setProperty("cardinalityPercentage", data.getCardinalityPercentage() + "");
             entry.setProperty("dataSetSize", data.getDataSetSize() + "");
+            capCardinalityByRanking(entry, data);
             list.add(entry);
          }
       }
@@ -521,8 +566,9 @@ public final class WizardRecommenderUtil {
    /**
     * Check hierarchy relationship for the entries,
     * and add children columns for the entries by setting property.
-    * @param box     the viewsheetsandbox.
-    * @param tname   the table name.
+    *
+    * @param box        the viewsheetsandbox.
+    * @param tname      the table name.
     * @param dimEntries the asset entries which sorted ascending by cardinality percentage
     */
    private static void updateHierarchyInfo(VSTemporaryInfo temporaryInfo, ViewsheetSandbox box, String tname,
@@ -591,8 +637,8 @@ public final class WizardRecommenderUtil {
     */
    public static List<ChartRef> getNoDateDimensions(List<ChartRef> dims) {
       return dims.stream()
-              .filter(dim -> !XSchema.isDateType((dim).getDataType()))
-              .collect(Collectors.toList());
+         .filter(dim -> !XSchema.isDateType((dim).getDataType()))
+         .collect(Collectors.toList());
    }
 
    public static boolean containsCalc(List<ChartRef> refs, RuntimeViewsheet rvs) {
@@ -616,7 +662,7 @@ public final class WizardRecommenderUtil {
          return null;
       }
 
-      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo)assembly.getVSAssemblyInfo();
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
       SourceInfo src = info.getSourceInfo();
 
       if(src == null) {
@@ -636,7 +682,7 @@ public final class WizardRecommenderUtil {
       }
 
       return Arrays.asList(calcs).stream().anyMatch(calc ->
-         Tool.equals(calc.getName(), ref.getName()));
+                                                       Tool.equals(calc.getName(), ref.getName()));
    }
 
    public static boolean isCalcAggregateField(RuntimeViewsheet rvs, DataRef ref)
@@ -651,7 +697,7 @@ public final class WizardRecommenderUtil {
       }
 
       return Arrays.asList(calcs).stream().anyMatch(calc ->
-         !calc.isBaseOnDetail() && Tool.equals(calc.getName(), ref.getName()));
+                                                       !calc.isBaseOnDetail() && Tool.equals(calc.getName(), ref.getName()));
    }
 
    public static VSObjectRecommendation getSelectedRecommendation(VSRecommendType type,
@@ -667,7 +713,7 @@ public final class WizardRecommenderUtil {
       if(recommendationModel != null) {
          List<VSObjectRecommendation> list = recommendationModel.getRecommendationList();
 
-         for (VSObjectRecommendation item: list) {
+         for(VSObjectRecommendation item : list) {
             if(item.getType() == type) {
                return item;
             }
@@ -817,7 +863,7 @@ public final class WizardRecommenderUtil {
 
    private static void createRangeDimension(VSDimensionRef dim, RuntimeViewsheet rvs,
                                             String tname, VSTemporaryInfo tempInfo)
-         throws Exception
+      throws Exception
    {
       Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
 
@@ -825,9 +871,55 @@ public final class WizardRecommenderUtil {
          return;
       }
 
+      IntervalData interval = IntervalExecutor.getData(box.get(), tempInfo, dim, tname, XSchema.DOUBLE);
+      buildRangeDimension(dim, rvs, tname, interval);
+   }
+
+   /**
+    * Same as {@link #createRangeDimension(VSDimensionRef, RuntimeViewsheet, String, VSTemporaryInfo)}
+    * but for the non-wizard create/save path, which has no {@link VSTemporaryInfo}: bins are computed
+    * from the chart's {@link SourceInfo} via the source-based {@code IntervalExecutor.getData} overload.
+    * Materializes a histogram's {@code Range@<measure>} dimension into a real range calc field so a
+    * SAVED chart reopens — the {@code Range@} shorthand is only understood by the wizard executor; a
+    * saved viewsheet executes the normal path and would fail with ColumnNotFoundException: Range@&lt;col&gt;.
+    */
+   public static void createRangeDimension(VSDimensionRef dim, RuntimeViewsheet rvs,
+                                           AggregateInfo ainfo, SourceInfo source, String tname)
+      throws Exception
+   {
+      Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
+
+      if(box.isEmpty()) {
+         return;
+      }
+
+      IntervalData interval = IntervalExecutor.getData(box.get(), ainfo, source, dim, tname, XSchema.DOUBLE);
+      buildRangeDimension(dim, rvs, tname, interval);
+   }
+
+   /**
+    * Convert a dimension ref into a numeric range-binned dimension using the {@code Range@<field>}
+    * shorthand — the same mechanism the lone-measure histogram uses (see HistogramChartFilter). The
+    * wizard executor auto-bins the numeric column (~8 nice-number bins) and createRangeDimension
+    * materializes it on save. Idempotent; no-op when the ref has no base column.
+    */
+   public static void applyNumericBin(VSDimensionRef ref) {
+      String base = ref.getGroupColumnValue();
+
+      if(base != null && !base.isEmpty() && !base.startsWith("Range@")) {
+         ref.setGroupColumnValue("Range@" + base);
+      }
+   }
+
+   // Build the range calc field (binned expression) for a Range@ dimension from the computed interval,
+   // register it on the viewsheet, and re-point the dimension at it. Shared by both createRangeDimension
+   // overloads (wizard tempInfo path and non-wizard SourceInfo path).
+   private static void buildRangeDimension(VSDimensionRef dim, RuntimeViewsheet rvs, String tname,
+                                           IntervalData interval)
+      throws Exception
+   {
       String refValue = dim.getGroupColumnValue();
       String field = refValue.substring(6); // strip off Range@
-      IntervalData interval = IntervalExecutor.getData(box.get(), tempInfo, dim, tname, XSchema.DOUBLE);
 
       double min = interval != null ? interval.getMin() : 0;
       double max = interval != null ? interval.getMax() : 100;
@@ -846,41 +938,14 @@ public final class WizardRecommenderUtil {
       min = vals[0] + inc;
       max = vals[1] > max ? vals[1] - inc : vals[1];
       final int n = (int) Math.round((max - min) / inc) - 1;
-
-      StringBuilder builder = new StringBuilder();
-      ArrayList<String> ranges = new ArrayList<>();
       field = field.replace("'", "\\'");
 
-      for(int i = 0; i <= n; min += inc, i++) {
-         if(i == 0) {
-            String range = "< " + Tool.toString(min);
-            builder.append("if(field['" + field + "'] < " + Tool.toString(min) + ") {\n");
-            builder.append("  '" + range + "'\n");
-            builder.append("}\n");
-            ranges.add(range);
-         }
-
-         if(i == n) {
-            String range = "> " + Tool.toString(min);
-            builder.append("else {\n");
-            builder.append("  '" + range + "'\n");
-            builder.append("}\n");
-            ranges.add(range);
-         }
-         else {
-            String range = Tool.toString(min) + " - " + Tool.toString(min + inc);
-            builder.append("else if(field['" + field + "'] >= " + Tool.toString(min) +
-                              " && field['" + field + "'] < " + Tool.toString(min + inc) + ") {\n");
-            builder.append("  '" + range + "'\n");
-            builder.append("}\n");
-            ranges.add(range);
-         }
-      }
+      RangeExpression built = buildRangeExpression(min, inc, n, field);
 
       CalculateRef calc = new CalculateRef();
       calc.setName(refValue);
       ExpressionRef expr = new ExpressionRef();
-      expr.setExpression(builder.toString());
+      expr.setExpression(built.expression());
       expr.setName(refValue);
       calc.setDataRef(expr);
       calc.setSQL(false);
@@ -889,7 +954,67 @@ public final class WizardRecommenderUtil {
       rvs.getViewsheet().addCalcField(tname, calc);
       dim.setGroupColumnValue(calc.getName());
       dim.setOrder(XConstants.SORT_SPECIFIC);
-      dim.setManualOrderList(ranges);
+      dim.setManualOrderList(built.ranges());
+   }
+
+   /** The generated bin-assignment JS expression, plus the ordered bucket labels it can produce. */
+   record RangeExpression(String expression, ArrayList<String> ranges) {}
+
+   /**
+    * Build the JS if/else-if chain that assigns a row's {@code field} value to one of {@code n + 1}
+    * numeric buckets starting at {@code min} and stepping by {@code inc}. Package-visible (rather than
+    * inlined into {@link #buildRangeDimension}) so the generated expression's null-handling can be
+    * asserted directly in a plain unit test, with no {@code RuntimeViewsheet}/sandbox scaffolding.
+    *
+    * <p>Every branch must check {@code field != null} explicitly. JS coerces {@code null} to {@code 0}
+    * in a relational comparison, so an unguarded {@code field < min} (the first bucket) or an
+    * unconditional trailing {@code else} (the last bucket) both silently admit a null value — the
+    * exact defect found live sweeping openproject F1 ("distribution of estimated hours"): with ~18%
+    * of work packages having no estimate, the first bucket read 803 instead of the true 629, inflated
+    * by exactly the null count. A null field must match NO branch, so it is excluded from the
+    * distribution — mirroring the convention {@link NumericRangeRef} already uses correctly for the
+    * unrelated classic composer "Numeric Range" calc field feature.
+    *
+    * <p>The middle buckets ({@code field >= X && field < Y}) need the same guard, not just the first
+    * and last: {@code null} coerces to {@code 0}, so for any bucket whose range straddles zero
+    * ({@code X <= 0 < Y}) — reachable whenever {@code min} can be negative, e.g. a profit/loss or
+    * temperature-delta field, not just non-negative fields like {@code estimated_hours} — a null value
+    * satisfies {@code 0 >= X && 0 < Y} and lands in that bucket silently, the identical defect just
+    * relocated rather than fixed. So every branch is guarded unconditionally, with no "only the edges
+    * need it" special-casing.
+    */
+   static RangeExpression buildRangeExpression(double min, double inc, int n, String field) {
+      StringBuilder builder = new StringBuilder();
+      ArrayList<String> ranges = new ArrayList<>();
+
+      for(int i = 0; i <= n; min += inc, i++) {
+         if(i == 0) {
+            String range = "< " + Tool.toString(min);
+            builder.append("if(field['" + field + "'] != null && field['" + field + "'] < " + Tool.toString(min) + ") {\n");
+            builder.append("  '" + range + "'\n");
+            builder.append("}\n");
+            ranges.add(range);
+         }
+
+         if(i == n) {
+            String range = "> " + Tool.toString(min);
+            builder.append("else if(field['" + field + "'] != null) {\n");
+            builder.append("  '" + range + "'\n");
+            builder.append("}\n");
+            ranges.add(range);
+         }
+         else {
+            String range = Tool.toString(min) + " - " + Tool.toString(min + inc);
+            builder.append("else if(field['" + field + "'] != null && field['" + field + "'] >= " +
+                              Tool.toString(min) + " && field['" + field + "'] < " +
+                              Tool.toString(min + inc) + ") {\n");
+            builder.append("  '" + range + "'\n");
+            builder.append("}\n");
+            ranges.add(range);
+         }
+      }
+
+      return new RangeExpression(builder.toString(), ranges);
    }
 
    // remove calculate ref created by prepareCalculateRefs() that are no longer used
@@ -1008,6 +1133,60 @@ public final class WizardRecommenderUtil {
       }
       else {
          ignoreRefreshTempAssembly.set(ignore);
+      }
+   }
+
+   /**
+    * Returns the field name used as a lookup key for a chart ref.
+    * Handles dimension (groupColumnValue), aggregate (columnValue), and generic (attribute) refs.
+    */
+   public static String getChartRefFieldName(DataRef ref) {
+      if(ref instanceof VSChartDimensionRef dim) {
+         return dim.getGroupColumnValue();
+      }
+
+      if(ref instanceof VSChartAggregateRef agg) {
+         return agg.getColumnValue();
+      }
+
+      return ref != null ? ref.getAttribute() : null;
+   }
+
+   /**
+    * Syncs all calc fields and aggregate fields from {@code sourceVs} to {@code targetVs}.
+    * Follows the same pattern as VSCloseObjectWizardService when finishing the wizard.
+    */
+   public static void syncCalcFields(Viewsheet sourceVs, Viewsheet targetVs) {
+      if(sourceVs == targetVs) {
+         return;
+      }
+
+      if(sourceVs.getCalcFieldSources() == null || sourceVs.getCalcFieldSources().isEmpty()) {
+         for(String source : new ArrayList<>(targetVs.getCalcFieldSources())) {
+            targetVs.removeCalcField(source);
+         }
+
+         return;
+      }
+
+      for(String source : sourceVs.getCalcFieldSources()) {
+         if(source == null) {
+            continue;
+         }
+
+         targetVs.removeCalcField(source);
+         targetVs.removeAggrField(source);
+         CalculateRef[] calcs = sourceVs.getCalcFields(source);
+
+         if(calcs != null) {
+            Arrays.stream(calcs).forEach(calc -> targetVs.addCalcField(source, calc));
+         }
+
+         AggregateRef[] aggrs = sourceVs.getAggrFields(source);
+
+         if(aggrs != null) {
+            Arrays.stream(aggrs).forEach(aggr -> targetVs.addAggrField(source, aggr));
+         }
       }
    }
 

@@ -123,7 +123,7 @@ public class PluginsService {
    /**
     * Installs plugins that user has uploaded
     */
-   void installPlugins(String uploadId, Principal principal) throws Exception {
+   public void installPlugins(String uploadId, Principal principal) throws Exception {
       checkPermission(principal);
       List<UploadedFile> pluginFiles = uploadService.get(uploadId)
          .orElseThrow(() -> new IllegalArgumentException("No uploaded files"));
@@ -172,7 +172,7 @@ public class PluginsService {
     *
     * @param model Structure for encapsulating plugin information for deletion
     */
-   void uninstallPlugins(PluginsModel model, Principal principal) throws Exception {
+   public void uninstallPlugins(PluginsModel model, Principal principal) throws Exception {
       checkPermission(principal);
       ArrayList<PluginModel> pluginsList = new ArrayList<>(model.plugins());
       String actionName = ActionRecord.ACTION_NAME_DELETE;
@@ -199,7 +199,7 @@ public class PluginsService {
       }
    }
 
-   List<String> scanDrivers(String uploadId, Principal principal) throws Exception {
+   public List<String> scanDrivers(String uploadId, Principal principal) throws Exception {
       checkPermission(principal);
       Set<String> drivers = new TreeSet<>();
       Optional<List<UploadedFile>> files = uploadService.get(uploadId);
@@ -215,7 +215,7 @@ public class PluginsService {
       return new ArrayList<>(drivers);
    }
 
-   void createDriverPlugin(CreateDriverPluginRequest request, Principal principal)
+   public void createDriverPlugin(CreateDriverPluginRequest request, Principal principal)
       throws Exception
    {
       checkPermission(principal);
@@ -231,8 +231,15 @@ public class PluginsService {
                request.drivers().toArray(new String[0]), jars, pluginFile);
 
             try(InputStream input = Files.newInputStream(pluginFile.toPath())) {
-               plugins.installPlugin(input, request.pluginId() + "-" +
+               boolean installed = plugins.installPlugin(input, request.pluginId() + "-" +
                   request.pluginVersion() + ".zip", false);
+
+               if(!installed) {
+                  throw new IllegalStateException(
+                     "Plugin was not installed: " + request.pluginId() +
+                     ". It may be incompatible or the storage commit failed; see the log.");
+               }
+
                dataSourceRegistry.clearCache();
             }
          }

@@ -162,9 +162,10 @@ public class RepositoryDashboardService {
                Catalog.getCatalog().getString("common.invalidEntry", identifier));
          }
 
-         String oldName = model.oname();
+         String oldName = fixDashboardName(model.oname(), owner);
          Dashboard oldDashboard = registry.getDashboard(oldName);
-         ViewsheetEntry oldEntry = ((VSDashboard) oldDashboard).getViewsheet();
+         ViewsheetEntry oldEntry = oldDashboard instanceof VSDashboard ?
+            ((VSDashboard) oldDashboard).getViewsheet() : null;
 
          // the caller must be able to read a newly bound, client-supplied viewsheet
          if(oldEntry == null || !Tool.equals(identifier, oldEntry.getIdentifier())) {
@@ -179,7 +180,6 @@ public class RepositoryDashboardService {
          dashboard.setDescription(desp);
 
          name = fixDashboardName(name, owner);
-         oldName = fixDashboardName(oldName, owner);
          boolean renamed = oldDashboard != null && oldName != null && !oldName.equals(name) && !"".equals(oldName);
          actionRecord.setObjectName(Util.getObjectFullPath(RepositoryEntry.DASHBOARD, name, principal, owner));
 

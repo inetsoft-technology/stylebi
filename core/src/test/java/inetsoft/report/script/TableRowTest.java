@@ -26,6 +26,7 @@ import inetsoft.report.filter.ColumnMapFilter;
 import inetsoft.report.filter.SortFilter;
 import inetsoft.report.lens.DefaultTableLens;
 import inetsoft.test.*;
+import inetsoft.util.script.ScriptException;
 import inetsoft.util.swap.LostSwapFile;
 import inetsoft.util.swap.SwapFileReadException;
 import org.junit.jupiter.api.Test;
@@ -84,6 +85,32 @@ public class TableRowTest {
 
       TableRow.TableCol tableCol = new TableRow.TableCol();
       assertEquals("null[0]", tableCol.toString());
+   }
+
+   /**
+    * Bug #76665: an id that resolves via neither the bound-source column map
+    * (header/identifier) nor any ancestor TableFilter must fail loud instead
+    * of silently returning null -- a caller such as Sum(field["typo"]) can
+    * turn that silent null into a silent 0 with "fill blank with zero" on.
+    */
+   @Test
+   void testGetMemberThrowsForUnresolvableId() {
+      tableRow = new TableRow(defaultTableLens, 1, "LineWrap", boolean.class);
+
+      assertThrows(ScriptException.class, () -> tableRow.getMember("nonexistent"));
+   }
+
+   /**
+    * Bug #76665: the throw above must not break an id that was explicitly
+    * assigned as a local member (e.g. field.name2 = "test" in script) -- an
+    * unrelated, legitimate use of this same "not a table column" fallthrough.
+    */
+   @Test
+   void testGetMemberStillReturnsExplicitlyAssignedMember() {
+      tableRow = new TableRow(defaultTableLens, 1, "LineWrap", boolean.class);
+
+      tableRow.putMember("name2", "test");
+      assertEquals("test", tableRow.getMember("name2"));
    }
 
    /**
@@ -238,6 +265,51 @@ public class TableRowTest {
       DefaultTableLens base = new DefaultTableLens(objData);
       base.moreRows(TableLens.EOT);
       return new ColumnMapFilter(base, new int[]{ 0 });
+   }
+
+   /**
+    * Bug #76665: the intrinsic-name exclusion set must cover every property of
+    * Object.prototype and Array.prototype as the JS engine itself reports them.
+    */
+   @Test
+   void testStrictIntrinsicsCoverEnginePrototypes() {
+      try(org.graalvm.polyglot.Context cx = org.graalvm.polyglot.Context.create("js")) {
+         org.graalvm.polyglot.Value names = cx.eval("js",
+            "Object.getOwnPropertyNames(Object.prototype)" +
+            ".concat(Object.getOwnPropertyNames(Array.prototype))");
+
+         for(long i = 0; i < names.getArraySize(); i++) {
+            String name = names.getArrayElement(i).asString();
+            assertTrue(TableRow.INTRINSICS.contains(name), name);
+         }
+      }
+   }
+
+   /**
+    * Bug #76665: in strict mode every non-intrinsic miss is reported present (so
+    * GraalJS calls getMember) and getMember throws, on every call, while ids that
+    * resolve, and intrinsic probes, behave as before.
+    */
+   @Test
+   void testStrictMissing() {
+      tableRow = new TableRow(defaultTableLens, 1);
+      tableRow.setStrictMissing(true);
+
+      assertTrue(tableRow.hasMember("id"));
+      assertEquals(1, tableRow.getMember("id"));
+      assertFalse(tableRow.hasMember("join"));
+      assertFalse(tableRow.hasMember("toString"));
+      assertFalse(tableRow.hasMember("7"));
+
+      for(int i = 0; i < 3; i++) {
+         assertTrue(tableRow.hasMember("NOPE"));
+         ScriptException ex = assertThrows(ScriptException.class, () -> tableRow.getMember("NOPE"));
+         assertTrue(ex.getMessage().contains("\"NOPE\" not found"));
+         assertTrue(ex.getMessage().contains("rowList"));
+      }
+
+      TableRow lenient = new TableRow(defaultTableLens, 1);
+      assertFalse(lenient.hasMember("NOPE"));
    }
 
    Object[][] objData = new Object[][]{

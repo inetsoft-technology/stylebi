@@ -47,11 +47,14 @@
 
 import { HttpClient } from "@angular/common/http";
 import { NO_ERRORS_SCHEMA } from "@angular/core";
+import { TestBed } from "@angular/core/testing";
 import { render } from "@testing-library/angular";
 import { ActivatedRoute, Router } from "@angular/router";
 import { NgbDatepickerConfig, NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { Title } from "@angular/platform-browser";
 import { Observable, Subject, of } from "rxjs";
+import { http, HttpResponse } from "msw";
+import { server } from "@test-mocks/server";
 
 import { ComposerAppComponent } from "./app.component";
 import { ComponentTool } from "../common/util/component-tool";
@@ -60,6 +63,8 @@ import { ResizeHandlerService } from "./gui/resize-handler.service";
 import { FirstDayOfWeekService } from "../common/services/first-day-of-week.service";
 import { ComposerRecentService } from "./gui/composer-recent.service";
 import { GuiTool } from "../common/util/gui-tool";
+import { WizAvailabilityService } from "./gui/wiz/services/wiz-availability.service";
+import { WizService } from "./gui/wiz/services/wiz.service";
 
 // ---------------------------------------------------------------------------
 // Shared fixtures
@@ -76,6 +81,7 @@ async function renderComponent(overrides: {
    routeData?: Observable<any>;
    config?: any;
    portalModel?: any;
+   providers?: any[];
 } = {}) {
    const config = overrides.config
       ?? ({ minDate: null, maxDate: null, firstDayOfWeek: 0 } as unknown as NgbDatepickerConfig);
@@ -108,6 +114,7 @@ async function renderComponent(overrides: {
          { provide: NgbModal, useValue: { open: vi.fn() } },
          { provide: NgbDatepickerConfig, useValue: config },
          { provide: HttpClient, useValue: httpService },
+         ...(overrides.providers ?? []),
       ],
    });
 
@@ -224,6 +231,47 @@ describe("ComposerAppComponent — ngOnInit: URL param parsing", () => {
    it("should default baseDataSourceType to -1 when the param is absent", async () => {
       const { comp } = await renderComponent();
       expect(comp.baseDataSourceType).toBe(-1);
+   });
+});
+
+// wiz migration D34 (G4): ?wizComposer=true is honoured only when the principal the Composer
+// resolved said the server has the wiz service; a community server ignores it, as it did before
+// the wiz client existed.
+describe("ComposerAppComponent — ngOnInit: wizComposer needs the wiz service [D34]", () => {
+   const KEY = "wiz-viz-ids-test";
+
+   beforeEach(() => {
+      queryParamsSpy.mockReturnValue(new Map([["wizComposer", ["true"]], ["wizVizIdsKey", [KEY]]]));
+      localStorage.setItem(KEY, JSON.stringify(["viz-1"]));
+   });
+
+   afterEach(() => localStorage.removeItem(KEY));
+
+   it("ignores the parameter on a server without the wiz service", async () => {
+      await renderComponent();
+      const wizService = TestBed.inject(WizService);
+
+      expect(wizService.wizComposer).toBe(false);
+      expect(wizService.wizVizIds).toEqual([]);
+      // the ids stay where the opener left them, untouched like any unknown parameter
+      expect(localStorage.getItem(KEY)).toBe(JSON.stringify(["viz-1"]));
+   });
+
+   it("enters the wiz Composer when the principal said the server has the wiz service", async () => {
+      // WizService then asks for the pairing feature, as on a server with the wiz service
+      server.use(http.get("*/api/wiz/pairing/feature", () => HttpResponse.json({ enabled: false })));
+      // what composerResolver does with the principal before the component is created
+      const availability = new WizAvailabilityService();
+      availability.applyServerProperties({ principal: "admin", wizAvailable: true });
+
+      await renderComponent({
+         providers: [{ provide: WizAvailabilityService, useValue: availability }]
+      });
+      const wizService = TestBed.inject(WizService);
+
+      expect(wizService.wizComposer).toBe(true);
+      expect(wizService.wizVizIds).toEqual(["viz-1"]);
+      expect(localStorage.getItem(KEY)).toBeNull();
    });
 });
 

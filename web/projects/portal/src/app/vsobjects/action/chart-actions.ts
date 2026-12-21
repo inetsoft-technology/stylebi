@@ -62,7 +62,8 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
             icon: () => "setting-icon",
             enabled: () => true,
             visible: () => this.axisSelected && !this.isPopComponent() && !this.mobileDevice &&
-               this.isActionVisibleInViewer("Axis Properties") && !this.annotationsSelected
+               this.isActionVisibleInViewer("Axis Properties") && !this.annotationsSelected &&
+               !this.hideEditActions
          },
          {
             id: () => "chart legend-properties",
@@ -70,7 +71,8 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
             icon: () => this.model.vizModern ? "setting-icon" : "slider-icon",
             enabled: () => true,
             visible: () => this.legendSelected && !this.isPopComponent() && !this.mobileDevice &&
-               this.isActionVisibleInViewer("Legend Properties") && !this.annotationsSelected
+               this.isActionVisibleInViewer("Legend Properties") && !this.annotationsSelected &&
+               !this.hideEditActions
          },
          {
             id: () => "chart properties",
@@ -78,7 +80,7 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
             icon: () => this.model.vizModern ? "setting-icon" : "slider-icon",
             enabled: () => true,
             visible: () => this.isActionVisibleInViewer("Properties") && !this.annotationsSelected
-               && !this.isPopComponent() && !this.mobileDevice
+               && !this.isPopComponent() && !this.mobileDevice && !this.hideEditActions
          },
          {
             id: () => "chart title-properties",
@@ -86,7 +88,8 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
             icon: () => "setting-icon",
             enabled: () => true,
             visible: () => this.titleSelected && !this.isPopComponent() && !this.mobileDevice &&
-               this.isActionVisibleInViewer("Title Properties") && !this.annotationsSelected
+               this.isActionVisibleInViewer("Title Properties") && !this.annotationsSelected &&
+               !this.hideEditActions
          },
          {
             id: () => "chart show-format-pane",

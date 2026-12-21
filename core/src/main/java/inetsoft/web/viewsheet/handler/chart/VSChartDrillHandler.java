@@ -97,13 +97,23 @@ public class VSChartDrillHandler extends BaseDrillHandler<ChartVSAssembly, Chart
       }
    }
 
-   private void processDrillDownFilter(VSSelection selection, List<String> fields,
-                                       ChartVSAssembly assembly)
+   void processDrillDownFilter(VSSelection selection, List<String> fields,
+                               ChartVSAssembly assembly)
    {
       ChartVSAssemblyInfo assemblyInfo = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
       VSChartInfo chartInfo = assemblyInfo.getVSChartInfo();
 
       if(selection == null || selection.isEmpty() || chartInfo == null) {
+         return;
+      }
+
+      // bug #84131, the points of the selection are correlated (e.g. the Others/Others bar), the
+      // per field conditions below would select the cartesian product of their values
+      Map<String, ConditionList> jointConds =
+         getJointDrillConditions(selection, fields, assembly, assemblyInfo, chartInfo);
+
+      if(jointConds != null) {
+         updateDrillFilterAssemblyCondition(jointConds, assembly);
          return;
       }
 
@@ -134,6 +144,108 @@ public class VSChartDrillHandler extends BaseDrillHandler<ChartVSAssembly, Chart
       }
 
       updateDrillFilterAssemblyCondition(ndrillConds, assembly);
+   }
+
+   /**
+    * Get the drill filter conditions of a selection whose points are not the cartesian product of
+    * the values of the drilled fields. The condition of the whole selection (one AND per point,
+    * OR between the points) is stored under the key of every drilled field, so drill up of any
+    * of the fields removes it (see {@link DrillFilterInfo#isJointCondition}).
+    *
+    * @return the conditions by key, or null if the per field conditions select exactly the
+    * selection: less than two fields, the points are a product (the usual single bar, or the
+    * Others/abc bar), a range selection, or a point that doesn't have all the fields.
+    */
+   private Map<String, ConditionList> getJointDrillConditions(VSSelection selection,
+                                                              List<String> fields,
+                                                              ChartVSAssembly assembly,
+                                                              ChartVSAssemblyInfo assemblyInfo,
+                                                              VSChartInfo chartInfo)
+   {
+      if(selection.getRange() != VSSelection.NONE_RANGE) {
+         return null;
+      }
+
+      // the points projected to the drilled fields, the values are compared by VSFieldValue so
+      // that NULL and '' stay different
+      Set<Map<String, VSFieldValue>> points = new LinkedHashSet<>();
+      Map<String, Set<VSFieldValue>> values = new LinkedHashMap<>();
+
+      for(int i = 0; i < selection.getPointCount(); i++) {
+         VSPoint point = selection.getPoint(i);
+         Map<String, VSFieldValue> projected = new LinkedHashMap<>();
+
+         for(int j = 0; j < point.getValueCount(); j++) {
+            VSFieldValue value = point.getValue(j);
+
+            if(!fields.contains(value.getFieldName())) {
+               continue;
+            }
+
+            if(projected.put(value.getFieldName(), value) != null) {
+               return null;
+            }
+         }
+
+         if(projected.isEmpty()) {
+            continue;
+         }
+
+         if(!values.isEmpty() && !values.keySet().equals(projected.keySet())) {
+            return null;
+         }
+
+         projected.forEach((field, value) ->
+            values.computeIfAbsent(field, k -> new LinkedHashSet<>()).add(value));
+         points.add(projected);
+      }
+
+      if(values.size() < 2) {
+         return null;
+      }
+
+      long product = 1;
+
+      for(Set<VSFieldValue> set : values.values()) {
+         product *= set.size();
+      }
+
+      if(points.size() == product) {
+         return null;
+      }
+
+      VSSelection joint = new VSSelection();
+      joint.setRange(VSSelection.NONE_RANGE);
+
+      for(Map<String, VSFieldValue> projected : points) {
+         VSPoint vsPoint = new VSPoint();
+         projected.values().forEach(vsPoint::addValue);
+         joint.addPoint(vsPoint);
+      }
+
+      ConditionList conditionList = assemblyInfo.getConditionList(joint, null);
+
+      if(conditionList == null || conditionList.isEmpty()) {
+         return null;
+      }
+
+      conditionList = replaceNamedGroup(conditionList, assembly);
+      Map<String, ConditionList> conds = new LinkedHashMap<>();
+
+      for(String field : values.keySet()) {
+         ChartRef fieldRef = getFieldByName(chartInfo, field);
+
+         if(!(fieldRef instanceof VSDimensionRef)) {
+            return null;
+         }
+
+         VSDimensionRef ref = (VSDimensionRef) fieldRef;
+         String name = CrosstabTree.getDrillFilterName(ref, assemblyInfo.getXCube(), true);
+         conds.put(NamedRangeRef.getBaseName(name), conditionList.clone());
+      }
+
+      // the fields must have different keys, or the copies would replace each other
+      return conds.size() == values.size() ? conds : null;
    }
 
    @Override
@@ -304,38 +416,36 @@ public class VSChartDrillHandler extends BaseDrillHandler<ChartVSAssembly, Chart
             runtimeViewsheetRef.getRuntimeId(), principal);
          Viewsheet vs = rvs.getViewsheet();
 
-         if(vs != null) {
-            CategoricalColorFrameContext.getContext().setSharedFrames(vs.getSharedFrames());
-         }
-
          // fix Bug #44955, should also update the runtime aesthetic refs,
          // because the new runtime ref will keep the old aestheticRef data ref.
          // see update method of VSChartInfo.
-         Stream.concat(Arrays.stream(aestheticRefs), Arrays.stream(runtimeAestheticRefs))
-            .filter(ref -> ref.getDataRef() instanceof VSDimensionRef
-                  && field.equals(((VSDimensionRef) ref.getDataRef()).getFullName()))
-            .forEach(ref -> {
-               if(handleLevel && newValue instanceof String) {
-                  VSDimensionRef dimensionRef = (VSDimensionRef) ref.getDataRef();
-                  boolean variable = VSUtil.isVariableValue(dimensionRef.getDateLevelValue());
+         try(CategoricalColorFrameContext.Scope scope = CategoricalColorFrameContext.bind(vs)) {
+            Stream.concat(Arrays.stream(aestheticRefs), Arrays.stream(runtimeAestheticRefs))
+               .filter(ref -> ref.getDataRef() instanceof VSDimensionRef
+                     && field.equals(((VSDimensionRef) ref.getDataRef()).getFullName()))
+               .forEach(ref -> {
+                  if(handleLevel && newValue instanceof String) {
+                     VSDimensionRef dimensionRef = (VSDimensionRef) ref.getDataRef();
+                     boolean variable = VSUtil.isVariableValue(dimensionRef.getDateLevelValue());
 
-                  if(variable) {
-                     dimensionRef.setDateLevel(Integer.parseInt((String) newValue) );
+                     if(variable) {
+                        dimensionRef.setDateLevel(Integer.parseInt((String) newValue) );
+                     }
+                     else {
+                        dimensionRef.setDateLevelValue((String) newValue);
+                     }
                   }
-                  else {
-                     dimensionRef.setDateLevelValue((String) newValue);
-                  }
-               }
-               else if(newValue instanceof VSDimensionRef) {
-                  VSDimensionRef newDim = (VSDimensionRef) ((VSDimensionRef) newValue).clone();
+                  else if(newValue instanceof VSDimensionRef) {
+                     VSDimensionRef newDim = (VSDimensionRef) ((VSDimensionRef) newValue).clone();
 
-                  if(!Tool.equals(newDim.getFullName(), ref.getFullName())) {
-                     ref.setDataRef(newDim);
-                     keepDimensionSort((VSDimensionRef) ref.getRTDataRef(), newDim);
-                     ((VSAestheticRef) ref).setRTDataRef(newDim);
+                     if(!Tool.equals(newDim.getFullName(), ref.getFullName())) {
+                        ref.setDataRef(newDim);
+                        keepDimensionSort((VSDimensionRef) ref.getRTDataRef(), newDim);
+                        ((VSAestheticRef) ref).setRTDataRef(newDim);
+                     }
                   }
-               }
-            });
+               });
+         }
       }
       catch(Exception ignore) {
          LOGGER.warn("Drill Aesthetic Failed.");

@@ -45,6 +45,7 @@ import { NumberStepperComponent } from "../../../widget/number-stepper/number-st
 })
 export class SelectionGeneralPane implements OnInit, AfterViewInit {
    @Input() model: SelectionGeneralPaneModel;
+   @Input() assemblyName: string;
    @Input() form: UntypedFormGroup;
    @Input() vsId: string;
    @Input() variableValues: string[];

@@ -186,7 +186,7 @@ class IdentityServiceGlobalRoleGrantTest {
    private Permission save(ResourceType type, IdentityID id, IdentityModel... rows) {
       service.setIdentityPermissions(id, id, type, principal, List.of(rows), ORG);
       ArgumentCaptor<Permission> captor = ArgumentCaptor.forClass(Permission.class);
-      verify(authz).setPermission(eq(type), eq(id), captor.capture());
+      verify(authz).setPermission(eq(type), eq(id), captor.capture(), eq(ORG));
       return captor.getValue();
    }
 

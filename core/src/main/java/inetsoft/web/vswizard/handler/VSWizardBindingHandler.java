@@ -72,6 +72,7 @@ import inetsoft.web.vswizard.model.*;
 import inetsoft.web.vswizard.model.recommender.*;
 import inetsoft.web.vswizard.recommender.ChartRecommenderUtil;
 import inetsoft.web.vswizard.recommender.WizardRecommenderUtil;
+import inetsoft.web.vswizard.recommender.chart.ChartCombinationUtil;
 import inetsoft.web.vswizard.service.VSWizardTemporaryInfoService;
 import org.apache.commons.lang3.ArrayUtils;
 import org.slf4j.Logger;
@@ -882,7 +883,15 @@ public class VSWizardBindingHandler {
                                          SourceInfo source, CommandDispatcher dispatcher)
       throws Exception
    {
-      int idx = getSelectedSubTypeIdx(model);
+      // Chart recommendations select across the combined chartInfos ++ prefInfos space (resolved
+      // below). getSelectedSubTypeIdx clamps against subTypes, which span only chartInfos, so a
+      // preference-scored type stored in prefInfos was being reset to chartInfos[0] — silently
+      // turning a requested point (or any pref-only type) into the default bar. Resolve over the
+      // full space so the selected sub-type is honored.
+      int idx = ChartInfoIndex.resolve(
+         model.getSelectedIndex(),
+         model.getChartInfos() != null ? model.getChartInfos().size() : 0,
+         model.getPrefInfos() != null ? model.getPrefInfos().size() : 0);
 
       if(idx == -1) {
          throw new MessageException("No valid subtype for chart!");
@@ -894,8 +903,22 @@ public class VSWizardBindingHandler {
       ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) assembly.getInfo();
 
       VSTemporaryInfo temporaryInfo = temporaryInfoService.getVSTemporaryInfo(rvs);
+      int listSize = list != null ? list.size() : 0;
+      VSChartInfo selectedChartInfo;
+
+      if(list != null && idx < listSize) {
+         selectedChartInfo = (VSChartInfo) list.get(idx);
+      }
+      else {
+         int prefIdx = idx - listSize;
+         List<ChartCombinationUtil.ScoredInfo> prefInfos = model.getPrefInfos();
+         ChartInfo ci = prefInfos != null && prefIdx >= 0 && prefIdx < prefInfos.size()
+            ? prefInfos.get(prefIdx).getInfo() : null;
+         selectedChartInfo = ci instanceof VSChartInfo vci ? vci : null;
+      }
+
       info.setTitleVisibleValue(true);
-      info.setVSChartInfo(list.size() > 0 && idx < list.size() ? (VSChartInfo) list.get(idx) : null);
+      info.setVSChartInfo(selectedChartInfo);
       info.setSourceInfo(source);
       WizardRecommenderUtil.prepareCalculateRefs(rvs, info, temporaryInfo);
       GraphFormatUtil.fixDefaultNumberFormat(assembly.getChartDescriptor(),
@@ -1799,6 +1822,177 @@ public class VSWizardBindingHandler {
    }
 
    /**
+    * Apply user-defined display formats to a chart's refs, outside the wizard.
+    *
+    * <p>Same destination as an in-wizard format edit: updateChartFormat(updateAssembly=true) walks
+    * every place a field renders — axis label and column label, the period field, group fields' plot
+    * descriptor, the color/shape/size legends, the text field, each aggregate's aesthetic fields under
+    * multi-aesthetic, and the Gantt refs — and writes the field's VSFormat into the ref's
+    * CompositeTextFormat user-defined format. Each X/Y measure's own text format is written as well:
+    * its value labels (Show Values) are drawn with it. Callers outside vs-wizard must reuse this
+    * rather than walk the refs themselves; a hand-rolled loop silently misses most of those places.
+    *
+    * <p>The VSTemporaryInfo here is a throwaway holding nothing but these formats — it is never
+    * attached to the runtime. In the updateAssembly=true direction changeFormat only READS it
+    * (getUserFormat/getDefaultFormat); it writes back only when updateAssembly is false. It is a
+    * {@link NamedFieldsFormatInfo}, which tells changeFormat to skip a ref with no entry entirely,
+    * including the numeric default format it would otherwise force onto every numeric ref (a numeric
+    * dimension on a legend would render 2025 as "2K"), so only the named fields are reformatted.
+    *
+    * <p>Keys are ref FULL names, the names a caller sees in the binding. They are translated to the
+    * internal format-map key by getNameForFormat — dimensions and most aggregates key by full name,
+    * while same-type formulas (sum/max/min/first/last) key by the bare column so they deliberately
+    * share one format. That rule stays inside this class rather than leaking into callers.
+    *
+    * @param formatsByFullName full name -> format; a null value clears that field's user format.
+    * @return the keys that matched no ref, for the caller to report; empty when everything matched.
+    */
+   public Set<String> applyFieldFormats(RuntimeViewsheet rvs, ChartVSAssembly chart,
+                                        Map<String, VSFormat> formatsByFullName)
+   {
+      if(chart == null || formatsByFullName == null || formatsByFullName.isEmpty()) {
+         return Collections.emptySet();
+      }
+
+      VSTemporaryInfo tempInfo = new NamedFieldsFormatInfo();
+      Set<String> unmatched = new LinkedHashSet<>(formatsByFullName.keySet());
+
+      for(ChartRef ref : collectFormattableRefs(chart.getVSChartInfo())) {
+         String fullName = ref.getFullName();
+
+         if(formatsByFullName.containsKey(fullName)) {
+            unmatched.remove(fullName);
+            VSFormat format = formatsByFullName.get(fullName);
+            // A null value clears, as documented. changeFormat writes only a format whose value
+            // is DEFINED, so a null entry (or an empty VSFormat) would silently change nothing;
+            // a defined-null format is what empties the user XFormatInfo (bug #77597).
+            tempInfo.setFormat(getNameForFormat(ref), format != null ? format : clearingFormat());
+         }
+      }
+
+      if(unmatched.size() < formatsByFullName.size()) {
+         updateChartFormat(tempInfo, chart, rvs, true);
+         updateValueLabelFormats(tempInfo, chart.getVSChartInfo());
+         // The cached runtime chart info is rebuilt from the (now reformatted) design-time refs on the
+         // next execute; mirrors what updateFormats does after its own updateChartFormat call.
+         chart.getVSChartInfo().clearRuntime();
+      }
+
+      return unmatched;
+   }
+
+   /**
+    * Writes the named measures' user formats to the X/Y aggregates' own text format, which the value
+    * labels (Show Values) are drawn with. Without multi-aesthetic, updateChartFormat reaches only
+    * their axis, so the labels would keep the raw number under a formatted axis. Only the user format
+    * is written: the labels' default must stay as it was for when the user format is cleared.
+    */
+   private void updateValueLabelFormats(VSTemporaryInfo tempInfo, VSChartInfo chartInfo) {
+      for(ChartRef[] refs : new ChartRef[][] { chartInfo.getXFields(), chartInfo.getYFields() }) {
+         for(ChartRef ref : refs) {
+            if(ref instanceof VSChartAggregateRef) {
+               setUserFormat(ref.getTextFormat(), tempInfo.getUserFormat(getNameForFormat(ref)));
+            }
+         }
+      }
+   }
+
+   /**
+    * Copies a defined value format to the user-defined format of a text format.
+    */
+   private static void setUserFormat(CompositeTextFormat target, VSFormat format) {
+      if(format != null && (format.isFormatDefined() || format.isFormatValueDefined())) {
+         XFormatInfo userFormat = target.getUserDefinedFormat().getFormat();
+         userFormat.setFormat(format.getFormatValue());
+         userFormat.setFormatSpec(format.getFormatExtentValue());
+      }
+   }
+
+   /**
+    * The throwaway format holder of {@link #applyFieldFormats}: changeFormat leaves a ref that has no
+    * entry in it untouched, instead of applying the wizard's default numeric format to every ref.
+    */
+   private static final class NamedFieldsFormatInfo extends VSTemporaryInfo {
+   }
+
+   /**
+    * A format that clears a field's user value format when passed to {@link #applyFieldFormats}:
+    * its format value and pattern are explicitly defined as null.
+    */
+   public static VSFormat clearingFormat() {
+      VSFormat clear = new VSFormat();
+      clear.setFormatValue(null, true);
+      clear.setFormatExtentValue(null, true);
+      return clear;
+   }
+
+   /**
+    * Every ref of a chart that can carry a field-level display format, in no particular order and
+    * without de-duplication (callers match by name, so a ref appearing twice is harmless). Mirrors the
+    * traversal updateChartFormat performs in its updateAssembly=true direction, and exists so a caller
+    * can resolve a field name to a ref without duplicating that traversal.
+    *
+    * <p>Must stay in step with updateChartFormat: a ref that renders there but is missing here is
+    * reported to the caller as "not in the binding" even though its format would have applied.
+    * RelationChartInfo's refs are deliberately absent — updateChartFormat only walks those in the
+    * !updateAssembly (reload) direction.
+    */
+   public static List<ChartRef> collectFormattableRefs(VSChartInfo chartInfo) {
+      if(chartInfo == null) {
+         return Collections.emptyList();
+      }
+
+      List<ChartRef> refs = new ArrayList<>();
+      Collections.addAll(refs, chartInfo.getXFields());
+      Collections.addAll(refs, chartInfo.getYFields());
+      Collections.addAll(refs, chartInfo.getGroupFields());
+
+      if(chartInfo.getPeriodField() != null) {
+         refs.add(chartInfo.getPeriodField());
+      }
+
+      addAestheticRefs(refs, chartInfo.getColorField(), chartInfo.getShapeField(),
+                       chartInfo.getSizeField(), chartInfo.getTextField());
+
+      // Under multi-aesthetic each aggregate carries its OWN color/shape/size/text refs instead of the
+      // chart-level ones, and updateChartFormat formats those per aggregate.
+      if(chartInfo.isMultiAesthetic()) {
+         for(ChartRef ref : chartInfo.getYFields()) {
+            if(ref instanceof VSChartAggregateRef aggr) {
+               addAestheticRefs(refs, aggr.getColorField(), aggr.getShapeField(),
+                                aggr.getSizeField(), aggr.getTextField());
+            }
+         }
+      }
+
+      if(chartInfo instanceof GanttVSChartInfo gantt) {
+         for(ChartAggregateRef aRef : chartInfo.getAestheticAggregateRefs(false)) {
+            addAestheticRefs(refs, aRef.getColorField(), aRef.getShapeField(),
+                             aRef.getSizeField(), aRef.getTextField());
+         }
+
+         // The start/end/milestone date measures sit on no X/Y shelf; their format is the time
+         // axis' label format (see updateGanttTimeAxisFormats).
+         refs.add(gantt.getStartField());
+         refs.add(gantt.getEndField());
+         refs.add(gantt.getMilestoneField());
+      }
+
+      refs.removeIf(Objects::isNull);
+
+      return refs;
+   }
+
+   /** Adds each aesthetic ref's underlying ChartRef to the list, skipping nulls and non-ChartRefs. */
+   private static void addAestheticRefs(List<ChartRef> refs, AestheticRef... aestheticRefs) {
+      for(AestheticRef aref : aestheticRefs) {
+         if(aref != null && aref.getDataRef() instanceof ChartRef) {
+            refs.add((ChartRef) aref.getDataRef());
+         }
+      }
+   }
+
+   /**
     * Copy format from temp assembly to formatMap.
     */
    private void updateFormats(VSTemporaryInfo tempInfo, VSAssembly assembly,
@@ -2065,8 +2259,17 @@ public class VSWizardBindingHandler {
       AestheticRef textField = chartInfo.getTextField();
 
       if(textField != null) {
-         updateTextFormat(getNameForFormat((VSChartRef) textField.getDataRef()), tempInfo, assembly, rvs, chartInfo,
-                          updateAssembly);
+         String textName = getNameForFormat((VSChartRef) textField.getDataRef());
+         updateTextFormat(textName, tempInfo, assembly, rvs, chartInfo, updateAssembly);
+
+         // The lookup by name returns a Y ref when the key equals its full name (Count,
+         // DistinctCount, aggregate calc fields), which skips the chart-level text field that
+         // the data labels render from; write that one too.
+         if(updateAssembly && !chartInfo.isMultiAesthetic() &&
+            regionHandler.getChartBindable(chartInfo, textName) != chartInfo)
+         {
+            updateTextFormat((ChartBindable) chartInfo, tempInfo, assembly, rvs, updateAssembly);
+         }
       }
 
       if(chartInfo instanceof GanttVSChartInfo) {
@@ -2078,10 +2281,39 @@ public class VSWizardBindingHandler {
             updateMultiStyleVisualFormat(tempInfo, assembly, rvs, updateAssembly, aRef.getSizeField());
             updateMultiStyleVisualFormat(tempInfo, assembly, rvs, updateAssembly, aRef.getTextField());
          }
+
+         if(updateAssembly) {
+            updateGanttTimeAxisFormats((GanttChartInfo) chartInfo, tempInfo, assembly, rvs);
+         }
       }
 
       if(!updateAssembly && chartInfo instanceof RelationChartInfo) {
          loadRelationChartFormat(rvs, tempInfo, assembly, (RelationChartInfo) chartInfo);
+      }
+   }
+
+   /**
+    * Writes the start, end and milestone fields' user formats to the Gantt's time axis. The three
+    * share one axis that the engine draws only from the descriptor of the first bound of them
+    * ({@link GanttChartInfo#getTimeAxisField}), so each field's format lands on that descriptor;
+    * written to the field's own descriptor it would be a silent no-op whenever another field
+    * drives the axis. A field with no user format in tempInfo leaves the axis untouched.
+    */
+   private void updateGanttTimeAxisFormats(GanttChartInfo gantt, VSTemporaryInfo tempInfo,
+                                           VSAssembly assembly, RuntimeViewsheet rvs)
+   {
+      ChartRef axisField = gantt.getTimeAxisField();
+
+      if(axisField == null) {
+         return;
+      }
+
+      for(ChartRef ref : new ChartRef[] { gantt.getStartField(), gantt.getEndField(),
+                                          gantt.getMilestoneField() })
+      {
+         if(ref != null && tempInfo.getUserFormat(getNameForFormat(ref)) != null) {
+            updateAxisRefFormats(axisField.getAxisDescriptor(), ref, true, tempInfo, assembly, rvs);
+         }
       }
    }
 
@@ -2206,7 +2438,9 @@ public class VSWizardBindingHandler {
          return ref.getFullName();
       }
 
-      VSChartAggregateRef aggr = (VSChartAggregateRef)ref;
+      if(!(ref instanceof VSChartAggregateRef aggr)) {
+         return ref.getFullName();
+      }
 
       if(sameTypeFormula(aggr.getFormula())) {
          return ref.getName();
@@ -2239,6 +2473,10 @@ public class VSWizardBindingHandler {
       VSFormat fieldDefaultFormat = tempInfo.getDefaultFormat(refName);
       final XFormatInfo defaultFormat = format.getDefaultFormat().getFormat();
 
+      if(updateAssembly && format2 == null && tempInfo instanceof NamedFieldsFormatInfo) {
+         return;
+      }
+
       if(XSchema.isNumericType(ref.getDataType())) {
          String numberFormatSpec = ExtendedDecimalFormat.AUTO_FORMAT;
 
@@ -2270,14 +2508,10 @@ public class VSWizardBindingHandler {
          defaultFormat.setFormatSpec(numberFormatSpec);
       }
 
-      if(updateAssembly && format2 != null &&
-         (format2.isFormatDefined() || format2.isFormatValueDefined()))
-      {
-         XFormatInfo userFormat = format.getUserDefinedFormat().getFormat();
-         userFormat.setFormat(format2.getFormatValue());
-         userFormat.setFormatSpec(format2.getFormatExtentValue());
+      if(updateAssembly) {
+         setUserFormat(format, format2);
       }
-      else if(!updateAssembly) {
+      else {
          XFormatInfo fmtInfo = format.getUserDefinedFormat().getFormat();
 
          if(fmtInfo.getFormat() != null && !VSWizardConstants.NONE.equals(fmtInfo.getFormat())) {

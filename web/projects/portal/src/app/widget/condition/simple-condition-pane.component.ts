@@ -29,6 +29,7 @@ import { ConditionItemPane } from "./condition-item-pane.component";
 import { ConditionOperationPipe } from "./condition-operation.pipe";
 import { ConditionValuePipe } from "./condition-value.pipe";
 import { CustomSelectComponent, CustomSelectOption } from "../custom-select/custom-select.component";
+import { ViewsheetClientService } from "../../common/viewsheet-client";
 
 export interface ClauseRow {
    conjLabel: string;
@@ -55,6 +56,9 @@ export class SimpleConditionPane implements OnInit {
 
    @Input() subqueryTables: SubqueryTable[];
    @Input() fields: DataRef[];
+   @Input() table: string;
+   @Input() runtimeId: string;
+   @Input() socketConnection: ViewsheetClientService;
    @Input() provider: ConditionItemPaneProvider;
    @Input() isVSContext = true;
    @Input() variableNames: string[];

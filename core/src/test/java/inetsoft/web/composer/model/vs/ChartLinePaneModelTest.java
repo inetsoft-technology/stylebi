@@ -38,6 +38,18 @@ import static org.junit.jupiter.api.Assertions.*;
  * it resolved them on both sides, so the pane displayed the modern colour while the canvas drew
  * the legacy one; the change-detection guard on the write side depended on that same resolution,
  * which is why both sides had to move together.
+ *
+ * <p>{@code updateChartLinePaneModel}'s trend-line handling assumed every caller supplies a model
+ * built by this class's own two-arg constructor -- which always populates
+ * {@code trendLineType}/{@code measures}/{@code trendLineMeasures} from a real
+ * {@code PlotDescriptor}. A caller that instead round-trips a bare (no-arg-constructed or
+ * partially patched) {@code ChartLinePaneModel} -- confirmed live via composer-chat's
+ * set_assembly_properties, which reads the current dialog model, patches only the field the
+ * caller asked for (e.g. just the chart's title), and posts the result back -- leaves those
+ * three fields at their Java default of null. {@code String.equals} called ON a null
+ * {@code trendLineType} throws instead of the "no match -> index 0 (NONE)" fallback this class's
+ * own {@code getIndexByName} already gives any other unrecognised token, turning an ordinary
+ * property write unrelated to the Line tab into a 500 for every chart it's tried against.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class },
@@ -94,5 +106,36 @@ class ChartLinePaneModelTest {
       plot.setYGridColor(Color.GREEN, CompositeValue.Type.DEFAULT);
       assertEquals(Color.GREEN, plot.getYGridColor(),
                    "an unchanged Apply must not leave a USER tier masking the default");
+   }
+
+   @Test
+   void updateChartLinePaneModelToleratesANullTrendLineType() {
+      ChartLinePaneModel model = new ChartLinePaneModel();
+      PlotDescriptor plotDesc = new PlotDescriptor();
+
+      assertDoesNotThrow(() -> model.updateChartLinePaneModel(new VSChartInfo(), plotDesc),
+                          "a bare ChartLinePaneModel (trendLineType/measures/trendLineMeasures " +
+                          "all null) must not NPE -- it's exactly what a partial property patch " +
+                          "round-trips");
+      assertEquals(0, plotDesc.getTrendline(),
+                    "a null trendLineType must fall through to index 0 (NONE), the same " +
+                    "silent-fallback treatment any other unrecognised token already gets");
+   }
+
+   @Test
+   void updateChartLinePaneModelStillResolvesARealTrendLineType() {
+      ChartLinePaneModel model = new ChartLinePaneModel();
+      model.setTrendLineType("Linear");
+      model.setMeasures(new String[] { "Sum(Revenue)" });
+      model.setTrendLineMeasures(new String[] { "Sum(Revenue)" });
+      PlotDescriptor plotDesc = new PlotDescriptor();
+
+      model.updateChartLinePaneModel(new VSChartInfo(), plotDesc);
+
+      assertEquals(1, plotDesc.getTrendline(), "'Linear' must still resolve to its real index, " +
+                   "not be swallowed by the null-tolerance guard");
+      assertEquals(0, plotDesc.getTrendLineExcludedMeasures().size(),
+                    "a measure present in both measures and trendLineMeasures must not be " +
+                    "excluded from the trend line");
    }
 }

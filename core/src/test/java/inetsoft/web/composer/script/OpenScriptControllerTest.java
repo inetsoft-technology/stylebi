@@ -94,6 +94,34 @@ class OpenScriptControllerTest {
       verify(libManager).save();
    }
 
+   /**
+    * Bug #80303, saveScriptAs stored whatever name the client sent with no check that it was a
+    * valid, non-reserved JavaScript identifier, the same class of defect as the EM rename editor.
+    * The rejection is surfaced as MessageException (round 1 follow-up), not the bare
+    * IllegalArgumentException requireValidName throws, since this controller's package has no
+    * REST @ExceptionHandler for IllegalArgumentException and the client would otherwise see a
+    * generic error with no message (bug #80303 review finding).
+    */
+   @Test
+   void saveScriptAsRejectsNonIdentifierNameAndDoesNotWriteLibrary() throws Exception {
+      MessageException ex = assertThrows(MessageException.class,
+         () -> controller.saveScriptAs(createRequest("a-b", AssetRepository.COMPONENT_SCOPE), principal));
+      assertNotNull(ex.getMessage());
+
+      verify(libManager, never()).setScript(anyString(), anyString());
+      verify(libManager, never()).save();
+   }
+
+   @Test
+   void saveScriptAsRejectsReservedWordNameAndDoesNotWriteLibrary() throws Exception {
+      MessageException ex = assertThrows(MessageException.class,
+         () -> controller.saveScriptAs(createRequest("class", AssetRepository.COMPONENT_SCOPE), principal));
+      assertNotNull(ex.getMessage());
+
+      verify(libManager, never()).setScript(anyString(), anyString());
+      verify(libManager, never()).save();
+   }
+
    @Test
    void saveScriptAsChecksTargetScriptIgnoringClientScope() throws Exception {
       // REPORT_SCOPE entries pass checkAssetPermission unconditionally, so the checked entry
@@ -173,6 +201,36 @@ class OpenScriptControllerTest {
       verify(libManager, never()).setScriptComment(anyString(), anyString());
       verify(libManager, never()).setScript(anyString(), anyString());
       verify(libManager, never()).save();
+   }
+
+   /** Bug #78735: the dependency graph moves from the stored body (old) to the saved body (new). */
+   @Test
+   void saveScriptUpdatesDependenciesFromOldBodyToNewBody() throws Exception {
+      when(libManager.getScript("sharedFn")).thenReturn("old text");
+
+      ScriptModel scriptModel = new ScriptModel();
+      AssetEntry entry = new AssetEntry(AssetRepository.COMPONENT_SCOPE, AssetEntry.Type.SCRIPT,
+         "sharedFn", null);
+      scriptModel.setId(entry.toIdentifier());
+      scriptModel.setLabel("sharedFn");
+      scriptModel.setText("new text");
+
+      controller.saveScript(scriptModel, principal);
+
+      verify(scriptService).updateScriptDependencies(eq("old text"), eq("new text"),
+         any(AssetEntry.class));
+   }
+
+   /** Bug #78735: a Save As creates the function, so its body's edges must be recorded. */
+   @Test
+   void saveScriptAsRecordsDependenciesOfTheNewBody() throws Exception {
+      controller.saveScriptAs(createRequest("sharedFn", AssetRepository.COMPONENT_SCOPE), principal);
+
+      ArgumentCaptor<AssetEntry> captor = ArgumentCaptor.forClass(AssetEntry.class);
+      verify(scriptService).updateScriptDependencies(isNull(), eq("function sharedFn() {}"),
+         captor.capture());
+      assertEquals("sharedFn", captor.getValue().getName());
+      assertEquals(AssetEntry.Type.SCRIPT, captor.getValue().getType());
    }
 
    private ScriptRequestModel createRequest(String name, int parentScope) {

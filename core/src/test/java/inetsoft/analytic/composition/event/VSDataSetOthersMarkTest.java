@@ -226,19 +226,17 @@ class VSDataSetOthersMarkTest {
    }
 
    @Test
-   void innerLabelWithoutParentLabelIsNotScopedByTheIndexRow() {
-      // includeParent=false: the label V=Others is the union of the Others of V in all groups,
-      // whatever the INDEX row; the top V of a group are never in it
+   void innerLabelWithoutParentLabelIsScopedByTheIndexRow() {
+      // the drill action sends the inner label without its ancestors (bug #84131): the label
+      // V=Others is the Others of V inside the groups of its INDEX row, as with the ancestors
       VSDataSet data = createData(ROWS, true, true);
-      Set<String> expected = Set.of("'xyz'", "'uvw'", "''", "<null>", "'null'", "'abc'",
-                                    "'Others'");
 
-      for(String[] r : new String[][] { { "B", "Others" }, { "Others", "Others" },
-                                        { "C", "Others" } })
-      {
-         int row = findRow(data, r[0], r[1]);
-         assertEquals(expected, labelPoints(data, "V^VALUE:Others^INDEX:" + row), r[0]);
-      }
+      assertEquals(Set.of("'B'|'xyz'", "'B'|'uvw'"),
+                   labelPoints(data, "V^VALUE:Others^INDEX:" + findRow(data, "B", "Others")));
+      assertEquals(OTHERS_OTHERS,
+                   labelPoints(data, "V^VALUE:Others^INDEX:" + findRow(data, "Others", "Others")));
+      assertEquals(Set.of("'C'|''"),
+                   labelPoints(data, "V^VALUE:Others^INDEX:" + findRow(data, "C", "Others")));
    }
 
    @Test
@@ -251,6 +249,49 @@ class VSDataSetOthersMarkTest {
       assertEquals(Set.of("'B'|<null>"),
                    labelPoints(data, "V^VALUE:" + Tool.FAKE_NULL + "^INDEX:0^AND^G^VALUE:B"));
       assertEquals(Set.of("'B'|''"), labelPoints(data, "V^VALUE:^INDEX:0^AND^G^VALUE:B"));
+   }
+
+   // ----- bug #84131, a legend (or an axis label without its ancestors) selects Others by its own
+   // column; the points are the correlated (G, V) of the base rows, not the V of all the groups
+
+   @Test
+   void legendOthersKeepsTheOuterGroup() {
+      VSDataSet data = createData(ROWS, true, true);
+      Set<String> expected = new HashSet<>(OTHERS_OTHERS);
+      expected.addAll(Set.of("'B'|'xyz'", "'B'|'uvw'", "'C'|''"));
+
+      assertEquals(expected, points(data.getOthersLabelPoints(List.of("V"),
+                                                              Arrays.asList("Others"))));
+      // a label that carries all its ancestors is the same as before
+      assertEquals(OTHERS_OTHERS, points(data.getOthersLabelPoints(
+         List.of("G", "V"), Arrays.asList("Others", "Others"))));
+   }
+
+   @Test
+   void legendOthersWithOnlyTheInnerDimensionRanked() {
+      // Top N on V only: the Others of V are the Others inside each G
+      VSDataSet data = createData(ROWS, false, true);
+      Set<String> expected = Set.of("'A'|''", "'A'|<null>", "'A'|'null'", "'B'|'xyz'",
+                                    "'B'|'uvw'", "'C'|''", "'D'|<null>", "'D'|'abc'",
+                                    "'D'|'Others'");
+
+      assertEquals(expected, points(data.getOthersLabelPoints(List.of("V"),
+                                                              Arrays.asList("Others"))));
+   }
+
+   @Test
+   void legendOthersOfTheOuterDimensionIsUnchanged() {
+      // G is the outer group, nothing is added to it
+      VSDataSet data = createData(ROWS, true, true);
+
+      assertEquals(GROUPS, points(data.getOthersLabelPoints(List.of("G"),
+                                                            Arrays.asList("Others"))));
+   }
+
+   @Test
+   void legendValueThatIsNotOthersKeepsTheOldWay() {
+      VSDataSet data = createData(ROWS, true, true);
+      assertNull(data.getOthersLabelPoints(List.of("V"), Arrays.asList("abc")));
    }
 
    // ----- helpers

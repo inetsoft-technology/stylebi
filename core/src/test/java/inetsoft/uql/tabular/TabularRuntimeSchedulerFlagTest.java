@@ -71,12 +71,12 @@ class TabularRuntimeSchedulerFlagTest {
       }
 
       @Bean
-      XDataService testDataService() {
-         return mock(XDataService.class);
+      XRepository testDataService() {
+         return mock(XRepository.class);
       }
 
       @Bean
-      XSessionManager xSessionManager(XDataService testDataService, XSessionService sessionService)
+      XSessionManager xSessionManager(XRepository testDataService, XSessionService sessionService)
          throws Exception
       {
          return new XSessionManager(testDataService, sessionService,
@@ -124,13 +124,15 @@ class TabularRuntimeSchedulerFlagTest {
       assertFailureNotCached();
    }
 
+   // Bug #83656: an interactive run whose query failed keeps the connector's error as the failure
+   // cause (the session manager reports it as a warning, it does not rethrow outside a schedule)
    @Test
-   void interactiveRunStillReturnsTheConnectorValue() throws Exception {
-      TableLens lens = manager.getXNodeTableLens(newQuery(), new VariableTable(), null);
+   void interactiveRunRecordsTheConnectorErrorAsTheFailure() throws Exception {
+      manager.getXNodeTableLens(newQuery(), new VariableTable(), null);
 
       assertEquals(1, queryRuns.get());
-      assertNotNull(lens);
-      assertFalse(lens.moreRows(1), "the connector's null becomes an empty table, as before");
+      assertEquals("Query failed: connector failure",
+         inetsoft.report.internal.XNodeMetaTable.LAST_FAILED_QUERY_MESSAGE.get());
    }
 
    private void assertQueryFails(Object flag) {

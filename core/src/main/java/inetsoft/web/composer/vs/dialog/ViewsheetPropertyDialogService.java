@@ -296,6 +296,7 @@ public class ViewsheetPropertyDialogService {
       vsScriptPane.enableAutocomplete(true);
       vsScriptPane.enableScript(info.isScriptEnabled());
       vsModel.vsScriptPane(vsScriptPane.build());
+      vsModel.revision(rvs.getWriteRevision());
 
       return vsModel.build();
    }
@@ -308,6 +309,22 @@ public class ViewsheetPropertyDialogService {
    {
       String updatedName = null;
       RuntimeViewsheet rvs = this.viewsheetService.getViewsheet(runtimeId, principal);
+
+      // Write coordination: refuse a stale commit rather than silently applying it over
+      // whatever changed since this dialog's model was read. This dialog has no defensive
+      // clone at all -- it mutates ViewsheetInfo live -- so the check matters even more here
+      // than in the dialogs that at least clone before patching. See
+      // 2026-08-17-write-coordination-design.md / -implementation.md.
+      Integer expectedRevision = value.revision();
+
+      if(expectedRevision != null && expectedRevision != rvs.getWriteRevision()) {
+         MessageCommand command = new MessageCommand();
+         command.setMessage(Catalog.getCatalog().getString("common.writeConflict", "Viewsheet"));
+         command.setType(MessageCommand.Type.ERROR);
+         commandDispatcher.sendCommand(command);
+         return null;
+      }
+
       Viewsheet viewsheet = rvs.getViewsheet();
       ViewsheetInfo info = viewsheet.getViewsheetInfo();
       VSOptionsPaneModel vsOptionsPaneModel = value.vsOptionsPane();
@@ -322,6 +339,19 @@ public class ViewsheetPropertyDialogService {
          // a query base rebinds the assemblies to the base worksheet table named by the
          // entry, which resolves a cube table name from its data source (Bug #77427)
          queryManagerService.checkCubeTableReadPermission(newBaseEntry.getName(), principal);
+      }
+
+      // Validated before any info.setX(...) mutation below -- this service has no defensive
+      // clone (it mutates ViewsheetInfo live), so an invalid field must be caught before any
+      // other field is applied to avoid a partial write. Mirrors form-validators.ts's
+      // inSanpGridRangeOrNull (sic): a non-positive or non-multiple-of-5 grid size divides into
+      // the Composer's own live canvas drag math and produces NaN/Infinity assembly positions,
+      // so this is refused rather than silently applied.
+      if(vsOptionsPaneModel.getSnapGrid() <= 0 || vsOptionsPaneModel.getSnapGrid() % 5 != 0) {
+         throw new IllegalArgumentException(
+            "'snapGrid' must be a positive multiple of 5; " + vsOptionsPaneModel.getSnapGrid() +
+            " is not. The Composer's canvas drag math divides by this value, so an invalid " +
+            "grid size would corrupt assembly positions rather than merely look wrong.");
       }
 
       boolean reset = info.isMetadata() != vsOptionsPaneModel.isUseMetaData() ||
@@ -342,6 +372,7 @@ public class ViewsheetPropertyDialogService {
       info.setUpdateEnabled(vsOptionsPaneModel.isServerSideUpdate());
       info.setTouchInterval(vsOptionsPaneModel.getTouchInterval());
       info.setDesignMaxRows(vsOptionsPaneModel.getMaxRows());
+
       info.setSnapGrid(vsOptionsPaneModel.getSnapGrid());
       info.setOnReport(vsOptionsPaneModel.isListOnPortalTree());
 
@@ -431,6 +462,31 @@ public class ViewsheetPropertyDialogService {
 
       VSPrintLayoutDialogModel vsPrintLayoutDialog = screensPane.getPrintLayout();
       LayoutInfo layoutInfo = viewsheet.getLayoutInfo();
+
+      // Guarantee usable units before either side of the print-layout math below is read.
+      // VSLayoutService.getPLayoutSize's switch(unit) throws NPE unconditionally on a null
+      // unit, and the persisted PrintInfo (read a few lines below via oldPageSize) and the
+      // incoming dialog model (read via radio/newPageSize) are two independent objects -- a
+      // caller that never patches the print layout at all (e.g. set_viewsheet_properties) can
+      // still hit this NPE purely from a layout persisted with null units before this guard
+      // existed. Centralized here, at the one method every print-layout-touching caller shares,
+      // rather than left to each caller to repeat.
+      if(layoutInfo.getPrintLayout() != null) {
+         PrintInfo persistedInfo = layoutInfo.getPrintLayout().getPrintInfo();
+
+         if(persistedInfo != null &&
+            (persistedInfo.getUnit() == null || persistedInfo.getUnit().isBlank()))
+         {
+            persistedInfo.setUnit("inches");
+         }
+      }
+
+      if(vsPrintLayoutDialog != null &&
+         (vsPrintLayoutDialog.getUnits() == null || vsPrintLayoutDialog.getUnits().isBlank()))
+      {
+         vsPrintLayoutDialog.setUnits("inches");
+      }
+
       Dimension oldPageSize = null;
 
       if(vsPrintLayoutDialog != null) {
@@ -494,8 +550,14 @@ public class ViewsheetPropertyDialogService {
       List<ViewsheetLayout> newLayouts = new ArrayList<>();
 
       for(VSDeviceLayoutDialogModel layout : screensPane.getDeviceLayouts()) {
+         // Bug 77045 NEW-1: l.getID() can be null for a layout persisted before every caller that
+         // constructs a VSDeviceLayoutDialogModel assigned it an id (PrintDeviceLayoutPropertyService
+         // .manageDeviceLayout's own create branch was one such caller, now fixed separately, but
+         // this null-safety guard protects against ANY pre-existing on-disk layout missing its id,
+         // not just ones created that way) -- l.getID().equals(...) NPE'd unconditionally on a null
+         // receiver rather than simply comparing unequal.
          ViewsheetLayout vsLayout = oldLayouts.stream()
-            .filter(l -> l.getID().equals(layout.getId()))
+            .filter(l -> Objects.equals(l.getID(), layout.getId()))
             .findFirst()
             .orElse(null);
          String oldName = vsLayout == null ? null : vsLayout.getName();
@@ -527,11 +589,15 @@ public class ViewsheetPropertyDialogService {
 
       LocalizationPaneModel localizationPane = value.localizationPane();
 
-      for(String component: info.getLocalComponents()) {
-         info.removeLocalID(component, true);
-      }
-
+      // A null pane means "not supplied", not "clear everything". getViewsheetInfo populates it
+      // only for a site admin (or when security is off / single-tenant), so on any other principal
+      // a plain read-modify-write round trip arrived here with null -- and wiping first removed
+      // every localized text id on the sheet as a side effect of setting something unrelated.
       if(localizationPane != null) {
+         for(String component: info.getLocalComponents()) {
+            info.removeLocalID(component, true);
+         }
+
          for(LocalizationComponent component: localizationPane.getLocalized()) {
             info.setLocalID(component.getName(), component.getTextId());
          }
@@ -569,6 +635,8 @@ public class ViewsheetPropertyDialogService {
             throw e;
          }
       }
+
+      rvs.bumpWriteRevision();
 
       return updatedName;
    }
@@ -665,7 +733,7 @@ public class ViewsheetPropertyDialogService {
       return deleteList;
    }
 
-   private void updateBoundAssemblies(AssetEntry oldDatasource, Worksheet ows, Viewsheet viewsheet)
+   public void updateBoundAssemblies(AssetEntry oldDatasource, Worksheet ows, Viewsheet viewsheet)
    {
       AssetEntry datasource = viewsheet.getBaseEntry();
 

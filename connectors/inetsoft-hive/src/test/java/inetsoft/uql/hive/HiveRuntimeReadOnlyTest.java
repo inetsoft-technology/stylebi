@@ -123,7 +123,10 @@ class HiveRuntimeReadOnlyTest {
       when(query.getDataSource()).thenReturn(ds);
       when(query.getQueryString()).thenReturn("DROP TABLE victim");
 
-      assertNull(runtime.runQuery(query, new VariableTable()));
+      // a failed query is reported as a failure, not an empty result (bug #83656)
+      RuntimeException ex = assertThrows(RuntimeException.class,
+                                         () -> runtime.runQuery(query, new VariableTable()));
+      assertTrue(ex.getMessage().contains("read-only"), ex.getMessage());
       assertEquals(0, connections.get());
    }
 }

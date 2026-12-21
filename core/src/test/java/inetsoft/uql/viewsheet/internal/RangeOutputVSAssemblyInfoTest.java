@@ -111,6 +111,16 @@ class RangeOutputVSAssemblyInfoTest {
    }
 
    @Test
+   void setRangeColorsGrowingWriteStillWorks() {
+      GaugeVSAssemblyInfo info = new GaugeVSAssemblyInfo();
+      info.setRangeColors(new Color[] { Color.RED, Color.GREEN });
+      info.setRangeColors(new Color[] { Color.RED, Color.GREEN, Color.BLUE, Color.MAGENTA });
+
+      assertArrayEquals(new Color[] { Color.RED, Color.GREEN, Color.BLUE, Color.MAGENTA },
+                         info.getRangeColors());
+   }
+
+   @Test
    void setRangeColorsGrowingPastDefaultSizeStillWorks() {
       // the default rangeColorsValue array already has 4 slots, so this also covers the
       // "never resize at all" half of the bug: 6 colors used to silently truncate to 4.
@@ -377,7 +387,7 @@ class RangeOutputVSAssemblyInfoTest {
    }
 
    /**
-    * Once the setters independently shrink/grow to the caller's exact incoming length,
+    * Bug #76852 refute finding: once the setters independently shrink/grow to the caller's exact incoming length,
     * ranges.length and colors.length can legitimately diverge (e.g. a script writes N ranges
     * but N-1 colors). Cylinder/Thermometer/SlidingScale/BulletGraph must render the agreeing
     * prefix, not throw or silently render nothing.
@@ -765,5 +775,40 @@ class RangeOutputVSAssemblyInfoTest {
          new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)), "UTF-8");
       Element design = Tool.getChildNodeByTagName(Tool.getFirstElement(doc), "rangeColorsValue");
       return Tool.getValue(Tool.getChildNodeByTagName(design, "rangeColor"));
+   }
+
+   // Bug #78585: a script write (setRanges/setRangeColors) grows the runtime arrays but must
+   // never change what the design-time getters report.
+   @ParameterizedTest
+   @MethodSource("designRangeInfos")
+   void scriptRangeGrowthDoesNotChangeDesignRangeValues(Supplier<RangeOutputVSAssemblyInfo> factory) {
+      RangeOutputVSAssemblyInfo info = factory.get();
+      info.setRangeValues(new Object[] { "35", "70", "100" });
+      info.setRanges(new Object[] { "30", "60", "90", "", "" });
+
+      assertArrayEquals(new String[] { "35", "70", "100" }, info.getRangeValues());
+      assertEquals(5, info.getRanges().length);
+
+      info.setRangeValues(new Object[] { "10", "20", "30", "40", "50" });
+      assertArrayEquals(new String[] { "10", "20", "30", "40", "50" }, info.getRangeValues());
+   }
+
+   @ParameterizedTest
+   @MethodSource("designRangeInfos")
+   void scriptRangeColorGrowthDoesNotChangeDesignRangeColors(
+      Supplier<RangeOutputVSAssemblyInfo> factory)
+   {
+      RangeOutputVSAssemblyInfo info = factory.get();
+      Color[] design = { Color.RED, Color.GREEN, Color.BLUE, Color.YELLOW };
+      info.setRangeColorsValue(design);
+      info.setRangeColors(new Color[] {
+         Color.BLACK, Color.WHITE, Color.GRAY, Color.CYAN, Color.PINK, Color.ORANGE });
+
+      assertArrayEquals(design, info.getRangeColorsValue());
+      assertEquals(6, info.getRangeColors().length);
+   }
+
+   private static Stream<Supplier<RangeOutputVSAssemblyInfo>> designRangeInfos() {
+      return Stream.of(GaugeVSAssemblyInfo::new, ThermometerVSAssemblyInfo::new);
    }
 }

@@ -49,6 +49,7 @@ import { CustomSelectOption, CustomSelectComponent } from "../../../widget/custo
 })
 export class TextGeneralPane implements OnInit {
    @Input() model: TextGeneralPaneModel;
+   @Input() assemblyName: string;
    @Input() form: UntypedFormGroup;
    @Input() variableValues: string[];
    @Input() layoutObject: boolean = false;

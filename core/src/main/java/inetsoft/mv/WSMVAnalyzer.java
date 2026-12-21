@@ -73,6 +73,10 @@ public class WSMVAnalyzer implements MVAnalyzer {
       for(BoundTableAssembly table : boundTables) {
          List<ColumnRef> origColumns = new ArrayList<>();
 
+         // the definition of the table as the author defined it (the MV is stale once it
+         // changes), before the crosstab is changed to detail data below
+         String definitionKey = MVDefinitionKey.create(table);
+
          // if the table is a crosstab then save the detail data instead
          if(table.isCrosstab()) {
             ColumnSelection orig = table.getColumnSelection(true);
@@ -103,6 +107,10 @@ public class WSMVAnalyzer implements MVAnalyzer {
             if(reset.indexOfAttribute(ref) < 0) {
                def.addRemovedColumn(ref);
             }
+         }
+
+         if(definitionKey != null) {
+            def.setDefinitionKey(table.getName(), definitionKey);
          }
 
          if(defaultCycle != null && !defaultCycle.equals("")) {

@@ -17,6 +17,7 @@
  */
 package inetsoft.web.composer.model.vs;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import inetsoft.web.binding.drm.DataRefModel;
 
@@ -226,6 +227,19 @@ public class HyperlinkDialogModel implements Serializable {
       this.emptyPlotLink = emptyPlotLink;
    }
 
+   /**
+    * The write revision this model was read at. See
+    * {@link inetsoft.report.composition.RuntimeViewsheet#getWriteRevision()} and
+    * 2026-08-17-write-coordination-implementation.md.
+    */
+   public Integer getRevision() {
+      return revision;
+   }
+
+   public void setRevision(Integer revision) {
+      this.revision = revision;
+   }
+
    @Override
    public String toString() {
       return "HyperlinkDialogModel{" +
@@ -246,6 +260,19 @@ public class HyperlinkDialogModel implements Serializable {
          ", col=" + col +
          ", isTable=" + table +
          '}';
+   }
+
+   /**
+    * True when a chart link on a measure that exists only while a date comparison is active
+    * should be refused (the programmatic caller path) instead of accepted and later lost (the Composer GUI).
+    */
+   @JsonIgnore
+   public boolean isRejectDerivedMeasure() {
+      return rejectDerivedMeasure;
+   }
+
+   public void setRejectDerivedMeasure(boolean rejectDerivedMeasure) {
+      this.rejectDerivedMeasure = rejectDerivedMeasure;
    }
 
    private int linkType;
@@ -272,4 +299,6 @@ public class HyperlinkDialogModel implements Serializable {
    private DataRefModel[] grayedOutFields;
    private boolean titleLink;
    private boolean emptyPlotLink;
+   private Integer revision;
+   private boolean rejectDerivedMeasure;
 }

@@ -733,7 +733,7 @@ public class ImageVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
     * Set the design time image alpha.
     */
    public void setImageAlphaValue(String imageAlpha) {
-      imageAlphaValue.setDValue(imageAlpha);
+      imageAlphaValue.setDValue(ImageAlphaUtil.normalizeAlpha(imageAlpha));
    }
 
    private Boolean islocked = false;

@@ -37,6 +37,7 @@ import inetsoft.uql.util.*;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.util.Plugins;
 import inetsoft.util.credential.CredentialService;
+import inetsoft.util.script.ScriptException;
 import inetsoft.util.script.graal.ScriptStopTestSupport;
 import inetsoft.util.script.graal.ScriptTimeoutGuard;
 import inetsoft.util.script.graal.pool.PoolConfig;
@@ -144,7 +145,7 @@ class ConditionExpressionStopCacheTest {
       // runs the query's SQL on the Derby table
       @Bean
       public XSessionManager xSessionManager(XSessionService sessionService) throws Exception {
-         XDataService dataService = mock(XDataService.class);
+         XRepository dataService = mock(XRepository.class);
          when(dataService.execute(any(), any(XQuery.class), any(), any(), anyBoolean(), any()))
             .thenAnswer(inv -> {
                XQuery query = inv.getArgument(1);
@@ -268,16 +269,22 @@ class ConditionExpressionStopCacheTest {
       assertNull(vbox.getData("TableV"));
    }
 
-   /** An ordinary error in a merged condition still ignores the condition (as before). */
+   /**
+    * An ordinary error in a merged condition fails the query (bug #78271): the condition is
+    * not replaced by the always-true "field = field", which would silently return the
+    * unfiltered rows. The error is no stop.
+    */
    @Test
-   void mergedConditionErrorIsStillIgnored() throws Exception {
+   void mergedConditionErrorFailsTheQuery() throws Exception {
       Worksheet ws = new Worksheet();
       SQLBoundTableAssembly t = sqlTable(ws, false);
       t.setPreConditionList(conditions(t.getColumnSelection(false).getAttribute("id"),
          "throw new Error('bad'); /*m78212_" + NONCE.incrementAndGet() + "*/"));
       ViewsheetSandbox vbox = vsTable(ws, box(ws), "T1", "g");
 
-      assertEquals(List.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10), ids(vbox.getData("TableV")));
+      ScriptException ex = assertThrows(ScriptException.class, () -> vbox.getData("TableV"));
+      assertTrue(ex.getMessage().contains("bad"), ex.getMessage());
+      assertFalse(ScriptTimeoutGuard.isStop(ex), "an error is a stop: " + ex);
    }
 
    /**
