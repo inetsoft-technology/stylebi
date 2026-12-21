@@ -47,15 +47,21 @@ export class ToolbarGroup implements OnInit, AfterViewInit, OnDestroy {
    @Input() childGroupToolbar: boolean = false;
    @Input() placeOnRight: boolean = false;
    @Input() showTooltips: boolean = false;
+   // Bug #84707: the compact Composer band (modern look). Default off keeps today's markup. On: actions
+   // render icon-only (label kept visually hidden as the accessible name) unless action.iconOnly is
+   // false, labels get an ellipsis box, and actions of different sections get a divider.
+   @Input() iconOnly: boolean = false;
    @ViewChild(NgbDropdown) dropdown: NgbDropdown;
 
+   private static counter = 0;
    dropdownId: string;
    private destroy$ = new Subject<void>();
 
    constructor(private dropdownObserver: DropdownObserver) {}
 
    ngOnInit(): void {
-      this.dropdownId = "toolbar-group-" + (new Date()).getTime();
+      // a counter, not the clock: instances created in the same millisecond got the same id
+      this.dropdownId = "toolbar-group-" + (++ToolbarGroup.counter);
    }
 
    ngAfterViewInit(): void {
@@ -112,6 +118,35 @@ export class ToolbarGroup implements OnInit, AfterViewInit, OnDestroy {
       if(this.childGroupToolbar) {
          event.stopPropagation();
       }
+   }
+
+   hasVisibleAction(): boolean {
+      return !!this.actionGroup && (this.actionGroup.actions || []).some((a: ToolbarAction) => a.visible());
+   }
+
+   isIconOnly(action: ToolbarAction): boolean {
+      return this.iconOnly && action.iconOnly !== false;
+   }
+
+   iconOnlyTooltip(action: ToolbarAction): string {
+      return (!!action.tooltip && action.tooltip()) || action.label;
+   }
+
+   // a divider goes between two visible actions of different sections, never first or last
+   dividerBefore(action: ToolbarAction, index: number): boolean {
+      if(!action.section) {
+         return false;
+      }
+
+      const actions: ToolbarAction[] = this.actionGroup.actions || [];
+
+      for(let i = index - 1; i >= 0; i--) {
+         if(actions[i].visible()) {
+            return !!actions[i].section && actions[i].section !== action.section;
+         }
+      }
+
+      return false;
    }
 
    isCheckboxInput(action: ToolbarAction) {

@@ -23,5 +23,9 @@ export interface ToolbarAction {
    visible: () => boolean;
    action: () => any;
    tooltip?: () => string;
+   // Bug #84707: icon-only in a toolbar-group that has iconOnly on; false opts the action out
+   iconOnly?: boolean;
+   // Bug #84707: actions of a non-menu group with a different section get a divider between them
+   section?: string;
 }
 
