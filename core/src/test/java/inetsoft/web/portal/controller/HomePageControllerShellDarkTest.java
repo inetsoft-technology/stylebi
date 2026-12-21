@@ -55,6 +55,7 @@ import static org.mockito.Mockito.*;
 @SreeHome
 @Tag("core")
 class HomePageControllerShellDarkTest {
+   private static final String MODERN_PROPERTY = "viewsheet.modernVisualization";
    private CustomThemesManager themes;
    private HomePageController controller;
    private MockedStatic<UserEnv> userEnv;
@@ -79,6 +80,7 @@ class HomePageControllerShellDarkTest {
    void tearDown() {
       userEnv.close();
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, null);
+      SreeEnv.setProperty(MODERN_PROPERTY, null);
       ThreadContext.setContextPrincipal(savedPrincipal);
    }
 
@@ -201,6 +203,37 @@ class HomePageControllerShellDarkTest {
                                                    "http://localhost:8080/sree/");
 
       assertEquals(Boolean.FALSE, model.getModel().get("shellDark"));
+   }
+
+   // the cool canvas keys off body.viz-shell: the page writes it, so it is there before the
+   // portal model arrives; Classic and embed pages never get it
+   @Test
+   void modernLookWritesVizShellWithThePage() {
+      SreeEnv.setProperty(MODERN_PROPERTY, "true");
+      ModelAndView model = showHomePage(new MockHttpServletRequest(),
+                                        new MockHttpServletResponse());
+
+      assertEquals(Boolean.TRUE, model.getModel().get("vizShell"));
+   }
+
+   @Test
+   void classicLookWritesNoVizShell() {
+      SreeEnv.setProperty(MODERN_PROPERTY, "false");
+      ModelAndView model = showHomePage(new MockHttpServletRequest(),
+                                        new MockHttpServletResponse());
+
+      assertEquals(Boolean.FALSE, model.getModel().get("vizShell"));
+   }
+
+   @Test
+   void embedWritesNoVizShell() {
+      SreeEnv.setProperty(MODERN_PROPERTY, "true");
+      MockHttpServletRequest request = new MockHttpServletRequest();
+      request.setRequestURI("/app/embed/chart/global/Dash/Chart1");
+      ModelAndView model = controller.showHomePage(request, new MockHttpServletResponse(),
+                                                   "http://localhost:8080/");
+
+      assertEquals(Boolean.FALSE, model.getModel().get("vizShell"));
    }
 
    private void preference(MockHttpServletRequest request, String value) {

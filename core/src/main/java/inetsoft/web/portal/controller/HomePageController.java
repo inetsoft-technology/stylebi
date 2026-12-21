@@ -114,6 +114,11 @@ public class HomePageController {
       model.addObject("linkUri", linkUri);
       model.addObject("customTheme", customTheme);
       model.addObject("shellDark", shellDark);
+      // the modern look's body class, written with the page so the cool canvas is there from the
+      // first paint instead of after /api/portal/get-portal-model (the client sets it again, from
+      // the same property). An embed page sits in a customer's page and never takes the shell.
+      model.addObject("vizShell", !embed &&
+         SreeEnv.getBooleanProperty("viewsheet.modernVisualization", false, true));
       model.addObject("scriptThemeCssPath", shellDark ?
          ShellDarkMode.SCRIPT_THEME_CSS_PATH : customThemesManager.getScriptThemeCssPath(true));
       model.addObject("customLoadingText", customLoadingText);
