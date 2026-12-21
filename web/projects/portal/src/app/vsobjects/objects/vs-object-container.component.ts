@@ -57,7 +57,7 @@ import { DataTipService } from "./data-tip/data-tip.service";
 import { DateTipHelper } from "./data-tip/date-tip-helper";
 import { PopComponentService } from "./data-tip/pop-component.service";
 import { anchoredLaneHeight, CORNER_KEBAB_INSET, isAnchoredChromeSuppressed, isAnchoredResident,
-         isCornerKebab, MiniToolbarService }
+         isCornerKebab, laneControlHeight, MiniToolbarService }
    from "./mini-toolbar/mini-toolbar.service";
 import { StripGlyphTone, stripGlyphTone } from "./mini-toolbar/strip-glyph-tone";
 import { titleLaneLift } from "./table/table-content-rect";
@@ -927,8 +927,13 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
          const lane = Math.round((<any> object).titleFormat?.height || 0);
          const maxOffset = Math.max(CORNER_KEBAB_INSET, object.objectFormat.height -
             GuiTool.MINI_TOOLBAR_HEIGHT_MODERN - CORNER_KEBAB_INSET);
+         // A visible title lane under the strip's 26px (dense, 20px) takes controls fitted to it, so
+         // the kebab sits clear of the lane's bottom; a hidden title keeps the 26px circle.
+         const visibleLane = anchoredLaneHeight(object);
+         const control = visibleLane > 0 ? laneControlHeight(visibleLane) :
+            GuiTool.MINI_TOOLBAR_HEIGHT_MODERN;
          const centring = lane > 0 ?
-            Math.min(maxOffset, Math.floor(Math.max(0, lane - GuiTool.MINI_TOOLBAR_HEIGHT_MODERN) / 2)) :
+            Math.min(maxOffset, Math.floor(Math.max(0, lane - control) / 2)) :
             CORNER_KEBAB_INSET;
          const overhang = (<VSChartModel> object).topLabelOverhang || 0;
 

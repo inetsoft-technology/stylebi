@@ -116,6 +116,14 @@ export function isAnchoredResident(objectType: string, vizModern: boolean,
 /** The shortest assembly height that fits a 26px control with 4px of clearance above and below. */
 export const ACTION_FLOOR = 34;
 
+/**
+ * The height of a strip control that has to fit a title lane shorter than the 26px strip: 3px of
+ * clearance above and below, no taller than 24px and no shorter than 18px (#84716, #84748).
+ */
+export function laneControlHeight(laneHeight: number): number {
+   return Math.min(24, Math.max(18, laneHeight - 6));
+}
+
 /** Distance from the card's top and right edges to the corner kebab. */
 export const CORNER_KEBAB_INSET = 4;
 

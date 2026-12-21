@@ -263,6 +263,13 @@
   box-shadow: var(--inet-shadow-low);
 }
 
+// A card with a short title lane (dense, 20px) fits the corner's controls to it instead of the
+// 26px circle that crossed the lane's bottom (#84748): --mini-toolbar-ctl is the lane less 3px
+// above and below, 18px to 24px. Without a lane the variable is unset and the 26px stays.
+:host-context(.viz-modern) .mini-toolbar.mini-toolbar--corner .mini-toolbar-container {
+  height: var(--mini-toolbar-ctl, 26px);
+}
+
 // Modern only. A floating kebab is a round button: the pill radius makes the resting strip a circle
 // (26px wide to match its 26px height) and the revealed strip a capsule, instead of a 30 x 26
 // rounded rectangle. Under a coarse pointer the kebab keeps its touch floor, which is as tall as
@@ -273,7 +280,7 @@
 
 @media (pointer: fine) {
   :host-context(.viz-modern) .mini-toolbar--corner .mini-toolbar-container .mini-toolbar-kebab {
-    min-width: 26px;
+    min-width: var(--mini-toolbar-ctl, 26px);
     padding-left: 0;
     padding-right: 0;
     // the button is an inline-flex box that only centres vertically; with no side padding the
@@ -619,7 +626,8 @@
   gap: 4px;
 
   .mini-toolbar-leading-item {
-    min-width: 26px;
+    min-width: var(--mini-toolbar-ctl, 26px);
+    height: var(--mini-toolbar-ctl, 26px);
     border: 1px solid var(--inet-default-border-color);
     border-radius: var(--inet-radius-pill);
     background: var(--inet-shell-surface-default);
@@ -685,7 +693,7 @@
   }
 
   .mini-toolbar-chip.mini-toolbar-exit {
-    height: 26px;
+    height: var(--mini-toolbar-ctl, 26px);
     margin: 0;
     box-shadow: var(--inet-shadow-low);
   }

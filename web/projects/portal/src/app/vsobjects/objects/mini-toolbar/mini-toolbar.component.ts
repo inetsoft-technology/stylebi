@@ -29,7 +29,7 @@ import { NavigationKeys } from "../navigation-keys";
 import { AssemblyAction } from "../../../common/action/assembly-action";
 import { Observable, Subscription } from "rxjs";
 import { VSObjectModel } from "../../model/vs-object-model";
-import { MiniToolbarService } from "./mini-toolbar.service";
+import { laneControlHeight, MiniToolbarService } from "./mini-toolbar.service";
 import { FocusObjectEventModel } from "../../model/focus-object-event-model";
 import { ToolbarActionsHandler } from "../../toolbar-actions-handler";
 import { MiniToolbarLeadingItem } from "./mini-toolbar-leading-item";
@@ -406,8 +406,17 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
     * its fixed 26px.
     */
    get controlHeight(): number {
-      return this.floatStrip && this.laneHeight > 0 ?
-         Math.min(24, Math.max(18, this.laneHeight - 6)) : null;
+      return this.floatStrip && this.laneHeight > 0 ? laneControlHeight(this.laneHeight) : null;
+   }
+
+   /**
+    * The height of the corner kebab's controls (the kebab, the state icons and the way back): fitted
+    * to the title lane when the card has a short one (dense, 20px), so they sit clear of its
+    * bottom; null on a card with no title lane, which keeps the 26px circle (#84748).
+    */
+   get cornerControlHeight(): number {
+      return this.cornerKebab && this.toolbarModern && !this.mobileDevice && this.laneHeight > 0 ?
+         laneControlHeight(this.laneHeight) : null;
    }
 
    /**

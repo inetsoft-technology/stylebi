@@ -857,6 +857,45 @@ describe("MiniToolbar trailing item and lane-sized controls", () => {
       expect(comp.topY).toBe(4);
    });
 
+   it("fits the corner kebab's controls to a short title lane, and keeps 26px where there is none", () => {
+      const comp = strip();
+      comp.cornerKebab = true;
+      comp.vizModern = true;
+
+      // no title lane: the 26px circle stays
+      expect(comp.cornerControlHeight).toBeNull();
+
+      const heights: number[] = [];
+
+      for(const lane of [20, 22, 25]) {
+         comp.laneHeight = lane;
+         heights.push(comp.cornerControlHeight);
+      }
+
+      // 3px clear above and below, 18px to 24px (the dense lane is 20px)
+      expect(heights).toEqual([18, 18, 19]);
+
+      // the corner strip is positioned by the host; only the size is the strip's
+      expect(comp.controlHeight).toBeNull();
+
+      comp.mobileDevice = true;
+      expect(comp.cornerControlHeight).toBeNull();
+   });
+
+   it("leaves a classic corner kebab and a non-corner strip at their fixed height", () => {
+      const classic = strip();
+      classic.cornerKebab = true;
+      classic.vizModern = false;
+      classic.laneHeight = 20;
+      expect(classic.cornerControlHeight).toBeNull();
+
+      const anchored = strip();
+      anchored.anchorInTitleLane = true;
+      anchored.vizModern = true;
+      anchored.laneHeight = 20;
+      expect(anchored.cornerControlHeight).toBeNull();
+   });
+
    it("leaves an anchored strip and a lane-less one at their fixed height", () => {
       const anchored = strip();
       anchored.anchorInTitleLane = true;
