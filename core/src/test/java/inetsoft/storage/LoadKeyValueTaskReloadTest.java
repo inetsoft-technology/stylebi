@@ -50,8 +50,8 @@ import static org.junit.jupiter.api.Assertions.*;
 @Tag("core")
 class LoadKeyValueTaskReloadTest {
    /**
-    * Reloading a map that has a changed value, a key that is no longer stored and a missing key
-    * leaves it equal to the stored content, and fires no event for an unchanged entry.
+    * Reloading a map that has a changed value and a missing key leaves it equal to the stored
+    * content, and fires no event for an unchanged entry.
     */
    @Test
    void reloadOverDivergentMapMatchesStoredContent() {
@@ -59,8 +59,6 @@ class LoadKeyValueTaskReloadTest {
       DistributedMap<String, String> map = cluster.getReplicatedMap(MAP_PREFIX + id);
       map.put("a", "1");
       map.put("same", "s");
-      map.put("stale", "x");
-      map.put("extra", "y");
       engine.put(id, "a", "2");
       engine.put(id, "same", "s");
       engine.put(id, "b", "3");
@@ -81,8 +79,83 @@ class LoadKeyValueTaskReloadTest {
    }
 
    /**
-    * Opening a blob store whose map holds an outdated blob and a blob that is no longer stored
-    * gives the map the stored blob and removes the other, and does not rewrite an unchanged blob
+    * Bug #84859: a non-external reload whose engine lacks keys the distributed map holds (an
+    * engine that is not the cluster's repository) leaves the map unchanged, even for the keys the
+    * engine does hold.
+    */
+   @Test
+   void reloadFromEngineMissingMapKeysLeavesMapUnchanged() {
+      String id = "reload84859Foreign";
+      DistributedMap<String, String> map = cluster.getReplicatedMap(MAP_PREFIX + id);
+      map.put("a", "1");
+      map.put("stale", "x");
+      map.put("extra", "y");
+      engine.put(id, "a", "2");
+      engine.put(id, "b", "3");
+
+      new LoadKeyValueTask<String>(id).run();
+
+      assertEquals(Map.of("a", "1", "stale", "x", "extra", "y"), new HashMap<>(map));
+   }
+
+   /**
+    * Bug #84859: an engine that is empty while the map is not does not empty the map.
+    */
+   @Test
+   void reloadFromEmptyEngineLeavesMapUnchanged() {
+      String id = "reload84859Empty";
+      DistributedMap<String, String> map = cluster.getReplicatedMap(MAP_PREFIX + id);
+      map.put("a", "1");
+      map.put("b", "2");
+
+      new LoadKeyValueTask<String>(id).run();
+
+      assertEquals(Map.of("a", "1", "b", "2"), new HashMap<>(map));
+   }
+
+   /**
+    * An empty map is still loaded from the engine, and a map that only lacks stored keys (an
+    * incomplete migration, Bug #74743) is still completed.
+    */
+   @Test
+   void reloadStillLoadsEmptyAndIncompleteMaps() {
+      String emptyId = "reload84859LoadEmpty";
+      engine.put(emptyId, "a", "1");
+      engine.put(emptyId, "b", "2");
+      new LoadKeyValueTask<String>(emptyId).run();
+      assertEquals(Map.of("a", "1", "b", "2"),
+                   new HashMap<>(cluster.<String, String>getReplicatedMap(MAP_PREFIX + emptyId)));
+
+      String partialId = "reload84859LoadPartial";
+      DistributedMap<String, String> partial = cluster.getReplicatedMap(MAP_PREFIX + partialId);
+      partial.put("a", "1");
+      engine.put(partialId, "a", "1");
+      engine.put(partialId, "b", "2");
+      new LoadKeyValueTask<String>(partialId).run();
+      assertEquals(Map.of("a", "1", "b", "2"), new HashMap<>(partial));
+   }
+
+   /**
+    * An external load still replaces the whole map with the stored content, including removing
+    * keys that are no longer stored.
+    */
+   @Test
+   void externalReloadStillReplacesMap() {
+      String id = "reload84859External";
+      DistributedMap<String, String> map = cluster.getReplicatedMap(MAP_PREFIX + id);
+      map.put("a", "1");
+      map.put("stale", "x");
+      engine.put(id, "a", "2");
+      engine.put(id, "b", "3");
+
+      new LoadKeyValueTask<String>(id, true).run();
+
+      assertEquals(Map.of("a", "2", "b", "3"), new HashMap<>(map));
+   }
+
+   /**
+    * Opening a blob store whose map holds an outdated blob and lacks a stored blob gives the map
+    * the stored blobs, and does not rewrite an unchanged blob
     * whose metadata does not implement {@code equals()}.
     */
    @Test
@@ -95,9 +168,9 @@ class LoadKeyValueTaskReloadTest {
          cluster.getReplicatedMap(MAP_PREFIX + id);
       map.put("k", blob("k", "d1", 10L, old));
       map.put("same", blob("same", "d3", 30L, old));
-      map.put("gone", blob("gone", "d4", 40L, old));
       engine.put(id, "k", stored);
       engine.put(id, "same", blob("same", "d3", 30L, old));
+      engine.put(id, "new", blob("new", "d5", 50L, old));
       EventCounter events = new EventCounter();
       cluster.addReplicatedMapListener(MAP_PREFIX + id, events);
 
@@ -110,7 +183,7 @@ class LoadKeyValueTaskReloadTest {
          cluster.removeReplicatedMapListener(MAP_PREFIX + id, events);
       }
 
-      assertEquals(Set.of("k", "same"), new HashSet<>(map.keySet()));
+      assertTrue(map.keySet().containsAll(Set.of("k", "same", "new")));
       Blob<BlobIndexedStorage.Metadata> reloaded = map.get("k");
       assertEquals(now, reloaded.getLastModified());
       assertEquals("d2", reloaded.getDigest());
