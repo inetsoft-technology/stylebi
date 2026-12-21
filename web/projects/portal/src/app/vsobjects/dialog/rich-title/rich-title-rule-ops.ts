@@ -24,6 +24,10 @@ import {
    convertRun, isInfoSymbol, isSeriesColor, newRunId, RICH_TITLE_CAPS
 } from "./rich-title-draft-ops";
 
+export interface RichTitleRuleOwner {
+   highlights?: RichTitleRuleDraft[] | null;
+}
+
 export const RICH_TITLE_RULE_CAP = 8;
 
 const GREATER_THAN = 4;
@@ -118,11 +122,11 @@ export function replaceWithPair(run: RichTitleRunDraft, polarity: RichTitlePolar
    run.polarity = polarity;
 }
 
-function nameUsed(run: RichTitleRunDraft, name: string, except: number = -1): boolean {
+function nameUsed(run: RichTitleRuleOwner, name: string, except: number = -1): boolean {
    return (run.highlights || []).some((r, i) => i !== except && r.name === name);
 }
 
-export function addRule(run: RichTitleRunDraft, name: string): RichTitleRuleDraft | null {
+export function addRule(run: RichTitleRuleOwner, name: string): RichTitleRuleDraft | null {
    const rules = run.highlights || [];
 
    if(rules.length >= RICH_TITLE_RULE_CAP || nameUsed(run, name)) {
@@ -136,7 +140,7 @@ export function addRule(run: RichTitleRunDraft, name: string): RichTitleRuleDraf
    return added;
 }
 
-export function renameRule(run: RichTitleRunDraft, index: number, name: string): boolean {
+export function renameRule(run: RichTitleRuleOwner, index: number, name: string): boolean {
    if(!run.highlights || !run.highlights[index] || nameUsed(run, name, index)) {
       return false;
    }
@@ -152,7 +156,7 @@ export function renameRule(run: RichTitleRunDraft, index: number, name: string):
    return true;
 }
 
-export function moveRule(run: RichTitleRunDraft, index: number, dir: -1 | 1): void {
+export function moveRule(run: RichTitleRuleOwner, index: number, dir: -1 | 1): void {
    const rules = run.highlights;
    const target = index + dir;
 
@@ -165,7 +169,7 @@ export function moveRule(run: RichTitleRunDraft, index: number, dir: -1 | 1): vo
    rules[target] = moved;
 }
 
-export function deleteRule(run: RichTitleRunDraft, index: number): void {
+export function deleteRule(run: RichTitleRuleOwner, index: number): void {
    if(run.highlights && index >= 0 && index < run.highlights.length) {
       run.highlights.splice(index, 1);
    }
@@ -250,7 +254,7 @@ function copyRule(rule: RichTitleRuleDraft): RichTitleRuleDraft {
    return JSON.parse(JSON.stringify(rule));
 }
 
-function newRun(draft: RichTitleDraft, run: RichTitleRunDraft,
+export function newRun(draft: RichTitleDraft, run: RichTitleRunDraft,
                 type: "symbol" | "badge"): RichTitleRunDraft
 {
    return {
@@ -285,6 +289,16 @@ export function insertDirectionSymbol(draft: RichTitleDraft, cell: RichTitleCell
    return symbol;
 }
 
+// A state badge rule takes a tone foreground as its background, otherwise none.
+export function stateRules(rules: RichTitleRuleDraft[] | null | undefined): RichTitleRuleDraft[] {
+   return (rules || []).map(r => {
+      const copy = copyRule(r);
+      copy.background = copy.foreground && copy.foreground.startsWith("tone:") ?
+         copy.foreground : null;
+      return copy;
+   });
+}
+
 export function insertStateBadge(draft: RichTitleDraft, cell: RichTitleCellDraft,
                                  run: RichTitleRunDraft): RichTitleRunDraft | null
 {
@@ -294,18 +308,7 @@ export function insertStateBadge(draft: RichTitleDraft, cell: RichTitleCellDraft
 
    const badge = newRun(draft, run, "badge");
    badge.showStateWord = true;
-   badge.highlights = (run.highlights || []).map(r => {
-      const copy = copyRule(r);
-
-      if(copy.foreground && copy.foreground.startsWith("tone:")) {
-         copy.background = copy.foreground;
-      }
-      else {
-         copy.background = null;
-      }
-
-      return copy;
-   });
+   badge.highlights = stateRules(run.highlights);
    cell.runs.splice(cell.runs.indexOf(run) + 1, 0, badge);
    return badge;
 }

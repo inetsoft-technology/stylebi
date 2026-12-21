@@ -41,6 +41,10 @@ export interface RichTitleBoxDraft {
    radius: number;
    padding: RichTitlePaddingDraft;
    fill: boolean;
+   id?: string | null;
+   follow?: string | null;
+   driver?: string | null;
+   highlights?: RichTitleRuleDraft[] | null;
 }
 
 export type RichTitleRunType = "text" | "symbol" | "badge" | "key";
@@ -172,6 +176,14 @@ export interface RichTitleRunPreview {
    driverText: string | null;
 }
 
+export interface RichTitleBoxPreview {
+   row: number;
+   col: number;
+   match: string | null;
+   driverType: string;
+   driverText: string | null;
+}
+
 export interface RichTitleSeriesOption {
    key: string;
    label: string;
@@ -185,6 +197,7 @@ export interface RichTitleSeriesOption {
 export interface RichTitlePreviewModel {
    title: RichTitleModel;
    runs: RichTitleRunPreview[];
+   boxes?: RichTitleBoxPreview[];
    laneWidth: number;
    laneHeight: number;
    background: string | null;
