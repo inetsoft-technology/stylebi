@@ -197,50 +197,33 @@ public class LookAndFeelService {
 
    /**
     * Refuses a portal appearance or lock value the save can't store, before anything is written:
-    * a value outside its set, "site" at global scope, where there is nothing to fall back to, or
-    * "site" at organization scope with no current organization, whose value it would remove.
+    * a value outside its set, or "site" at global scope, where there is nothing to fall back to.
     */
    private static void validateShellFields(LookAndFeelSettingsModel model, boolean globalSettings) {
       validateShellField("shellDefaultAppearance", model.shellDefaultAppearance(),
                          ShellDarkMode.LIGHT, ShellDarkMode.DARK, globalSettings);
       validateShellField("shellAllowUsersChoose", model.shellAllowUsersChoose(),
                          SHELL_YES, SHELL_NO, globalSettings);
-
-      if(!globalSettings && (SHELL_SITE.equals(model.shellDefaultAppearance()) ||
-         SHELL_SITE.equals(model.shellAllowUsersChoose())) &&
-         OrganizationManager.getInstance().getCurrentOrgID() == null)
-      {
-         throw new MessageException(
-            "Cannot apply \"site\" to the portal appearance: there is no current organization");
-      }
    }
 
    /**
-    * Gets the stored key of the current organization's own value of a shell property, the key
-    * {@link #getModel} and {@link #hasOrgValue} read, or {@code null} with no current organization.
+    * Gets the stored key of the current organization's own value of a shell property: always the
+    * key of the organization {@link #getModel} and {@link #hasOrgValue} read, never the site key.
     * The organization comes from {@link OrganizationManager}, never from the thread's principal:
-    * a scoped remove falls back to the bare site key when the thread has no principal, so the two
-    * shell keys are always removed by this exact key at organization scope.
+    * a scoped write or remove falls back to the bare site key when the thread has no principal, so
+    * the two shell keys are always written and removed by this exact key at organization scope.
     */
    private static String getOrgShellKey(String property) {
-      final String orgID = OrganizationManager.getInstance().getCurrentOrgID();
-      return orgID == null ? null : PropertiesEngine.getOrgPropertyPrefix(orgID) + property;
+      return PropertiesEngine.getOrgPropertyPrefix(
+         OrganizationManager.getInstance().getCurrentOrgID()) + property;
    }
 
    /**
     * Removes the current organization's own value of a shell property, so the organization follows
-    * the site again. With no current organization nothing is removed, so the site value is never
-    * touched.
+    * the site again. The site value is never touched.
     */
    private static void removeOrgShellValue(String property) {
-      final String key = getOrgShellKey(property);
-
-      if(key == null) {
-         LOG.warn("No current organization, {} is not removed", property);
-         return;
-      }
-
-      SreeEnv.remove(key);
+      SreeEnv.remove(getOrgShellKey(property));
    }
 
    private static void validateShellField(String field, String value, String falseValue,
@@ -259,7 +242,9 @@ public class LookAndFeelService {
 
    /**
     * Writes a validated portal appearance or lock value in the save's scope: {@code null} writes
-    * nothing, "site" (organization scope only) removes the organization's own value.
+    * nothing, "site" (organization scope only) removes the organization's own value. At
+    * organization scope the value is written to the current organization's exact key, like the
+    * removal, so it never falls back to the site key.
     */
    private static void applyShellField(String property, String value, String trueValue,
                                        boolean globalSettings)
@@ -268,11 +253,16 @@ public class LookAndFeelService {
          return;
       }
 
+      final String stored = Boolean.toString(trueValue.equals(value));
+
       if(SHELL_SITE.equals(value)) {
          removeOrgShellValue(property);
       }
+      else if(globalSettings) {
+         SreeEnv.setProperty(property, stored, false);
+      }
       else {
-         SreeEnv.setProperty(property, Boolean.toString(trueValue.equals(value)), !globalSettings);
+         SreeEnv.setProperty(getOrgShellKey(property), stored);
       }
    }
 

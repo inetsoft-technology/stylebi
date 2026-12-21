@@ -56,8 +56,9 @@ package inetsoft.web.admin.presentation;
  * [S10] siteWithoutPrincipalKeepsSiteKeys: with no principal on the thread, "site" at org scope
  *      still removes the current org's key and leaves the site keys alone. The store mirrors
  *      PropertiesEngine's scoped writes, which fall back to the bare site key with no principal.
- * [S11] siteWithoutOrgIsRefused: "site" at org scope with no current org is refused before
- *      anything is written.
+ * [S11] orgWriteWithoutPrincipalUsesOrgKey: with no principal on the thread, an org save of
+ *      Dark and "site" writes the current org's appearance key and removes the current org's lock
+ *      key, and leaves both site keys alone.
  */
 
 import inetsoft.sree.SreeEnv;
@@ -260,6 +261,13 @@ class LookAndFeelServiceTest {
       assertEquals("true", store.get(ORG_LOCK));
       assertNull(store.get(SITE_APPEARANCE));
       assertNull(store.get(SITE_LOCK));
+      // the exact key of the current org, never a scoped write that depends on the thread
+      sreeEnvStatic.verify(
+         () -> SreeEnv.setProperty("inetsoft.org.orga." + ShellDarkMode.PROPERTY, "true"));
+      sreeEnvStatic.verify(
+         () -> SreeEnv.setProperty("inetsoft.org.orga." + ShellDarkMode.LOCK_PROPERTY, "true"));
+      sreeEnvStatic.verify(
+         () -> SreeEnv.setProperty(contains("portal.shellDark"), any(), anyBoolean()), never());
 
       LookAndFeelSettingsModel read = service.getModel(principal, false);
       assertEquals("dark", read.shellDefaultAppearance());
@@ -400,6 +408,8 @@ class LookAndFeelServiceTest {
       sreeEnvStatic.verify(
          () -> SreeEnv.setProperty(startsWith("portal.shellDark"), any(), anyBoolean()), never());
       sreeEnvStatic.verify(
+         () -> SreeEnv.setProperty(contains("portal.shellDark"), any()), never());
+      sreeEnvStatic.verify(
          () -> SreeEnv.resetProperty(startsWith("portal.shellDark"), anyBoolean()), never());
       sreeEnvStatic.verify(
          () -> SreeEnv.remove(startsWith("portal.shellDark"), anyBoolean()), never());
@@ -472,20 +482,20 @@ class LookAndFeelServiceTest {
 
    // [S11]
    @Test
-   void siteWithoutOrgIsRefused() throws Exception {
-      when(orgManager.getCurrentOrgID()).thenReturn(null);
-      store.put(SITE_APPEARANCE, "true");
+   void orgWriteWithoutPrincipalUsesOrgKey() throws Exception {
+      principalOnThread = false;
+      store.put(SITE_APPEARANCE, "false");
       store.put(SITE_LOCK, "true");
+      store.put(ORG_LOCK, "false");
 
-      for(String[] values : new String[][] { { "site", null }, { null, "site" } }) {
-         LookAndFeelSettingsModel model = shellModel(values[0], values[1]);
-         assertThrows(MessageException.class, () -> service.setModel(model, principal, false),
-                      Arrays.toString(values));
-      }
+      service.setModel(shellModel("dark", "site"), principal, false);
 
-      verify(manager, never()).updateChecked(any());
-      sreeEnvStatic.verify(SreeEnv::save, never());
-      assertEquals(Map.of(SITE_APPEARANCE, "true", SITE_LOCK, "true"), store);
+      assertEquals(Map.of(SITE_APPEARANCE, "false", SITE_LOCK, "true", ORG_APPEARANCE, "true"),
+                   shellEntries());
+      sreeEnvStatic.verify(
+         () -> SreeEnv.setProperty("inetsoft.org.orga." + ShellDarkMode.PROPERTY, "true"));
+      sreeEnvStatic.verify(
+         () -> SreeEnv.setProperty(contains("portal.shellDark"), any(), anyBoolean()), never());
    }
 
    private LookAndFeelSettingsModel shellModel(String appearance, String allowUsersChoose) {
@@ -511,6 +521,20 @@ class LookAndFeelServiceTest {
       sreeEnvStatic.when(() -> SreeEnv.setProperty(anyString(), any(), anyBoolean()))
          .thenAnswer(inv -> {
             String key = writeKey(inv.getArgument(0), inv.getArgument(2));
+            String value = inv.getArgument(1);
+
+            if(value == null) {
+               store.remove(key);
+            }
+            else {
+               store.put(key, value);
+            }
+
+            return null;
+         });
+      sreeEnvStatic.when(() -> SreeEnv.setProperty(anyString(), any()))
+         .thenAnswer(inv -> {
+            String key = storeKey(inv.getArgument(0), false);
             String value = inv.getArgument(1);
 
             if(value == null) {
