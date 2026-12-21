@@ -354,6 +354,15 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
                return;
             }
 
+            if(this.ws && !this.searching && model.resolved != null && model.resolved !== this.path) {
+               // the shown folder is gone (deleted or renamed elsewhere): the answer is the chain of
+               // the nearest folder that exists, with the rows of the dead one; show that folder
+               this.path = model.resolved;
+               this.notify("_#(js:The folder is no longer available)");
+               this.load(select, pick);
+               return;
+            }
+
             this.canCreate = model.canCreate;
             this.vpmAvailable = !!model.vpmAvailable;
             this.chain = model.chain;

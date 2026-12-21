@@ -88,6 +88,11 @@ export interface RootPageHost {
 
 /** A folder listing in the page's own terms: the strategy maps its server model to this. */
 export interface RootPageListing<I> {
+   /**
+    * The folder the rows belong to, when the server answered for another folder than the
+    * requested one (the shown folder was deleted or renamed: the chain is shortened).
+    */
+   resolved?: string;
    /** The rows of the folder, folders included. */
    list: I[];
    /** The breadcrumb chain of the folder; it may start with an unnamed root. */

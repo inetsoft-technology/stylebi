@@ -67,6 +67,8 @@ export interface WorksheetRowInfo extends DataSourceInfo {
    kind: number;
    materialized: boolean;
    privateFolder: boolean;
+   /** The listing's own item: the Move dialog and its duplicate check take it as the Portal does. */
+   raw?: WorksheetBrowserInfo;
 }
 
 export const WORKSHEET_PROFILE: RootPageProfile = {
@@ -111,7 +113,8 @@ export function locationOf(scope: number, path: string): string {
  */
 export function worksheetIcon(info: WorksheetRowInfo): string {
    if(info.type?.name === "FOLDER") {
-      return "folder-icon";
+      // the tree draws the Private root with its own icon
+      return info.privateFolder ? "private-worksheet-icon" : "folder-icon";
    }
 
    switch(info.kind) {
@@ -159,7 +162,8 @@ export function toWorksheetRow(item: WorksheetBrowserInfo): WorksheetRowInfo {
       modifiedDateLabel: formatRawTime(modified),
       kind: item.workSheetType,
       materialized: !!item.materialized,
-      privateFolder
+      privateFolder,
+      raw: item
    };
 }
 
@@ -257,7 +261,16 @@ export class WorksheetStrategy implements RootPageStrategy<DataSourceInfo>, OnDe
             (model.currentFolder?.length ? model.currentFolder[model.currentFolder.length - 1].editable !== false
                : true);
 
+         // a deleted or renamed folder is answered with 200 and the chain of its nearest parent
+         let resolved: string = undefined;
+
+         if(model.currentFolder?.length) {
+            const last = server.length ? server[server.length - 1] : null;
+            resolved = last ? last.path : (priv ? PRIVATE_LOCATION : "");
+         }
+
          return {
+            resolved,
             list: folders.concat(files),
             chain,
             root: !!model.root && !priv,
@@ -424,9 +437,10 @@ export class WorksheetStrategy implements RootPageStrategy<DataSourceInfo>, OnDe
          }, { size: "lg", backdrop: "static" });
 
       dialog.multi = rows.length > 1;
-      dialog.originalPaths = rows.map(r => r.assetPath);
-      dialog.items = <any[]> rows.map(r => ({ ...r, path: r.assetPath, type: r.type?.name === "FOLDER" ?
-         AssetType.FOLDER : AssetType.WORKSHEET }));
+      // the listing's items as they came, like the Portal data browser: the duplicate check
+      // reads id, canMaterialize, hasSubFolder and workSheetType from them
+      dialog.items = rows.map(r => r.raw);
+      dialog.originalPaths = dialog.items.map(i => i.path);
       dialog.parentPath = priv ? (currentLocation.substring(PRIVATE_LOCATION.length + 1) || "/")
          : (currentLocation || "/");
       dialog.parentScope = priv ? AssetConstants.USER_SCOPE : AssetConstants.GLOBAL_SCOPE;

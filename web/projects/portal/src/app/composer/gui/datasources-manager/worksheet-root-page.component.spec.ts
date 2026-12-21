@@ -22,15 +22,18 @@
  * (no data source capability is reached), search, delete, the refused rename, and the Data
  * Sources page staying apart.
  */
-import { provideHttpClient } from "@angular/common/http";
+import { HttpClient, provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
+import { inject } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
+import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { NEVER, of, Subject, throwError } from "rxjs";
 import { vi } from "vitest";
 import { StompClientService } from "../../../../../../shared/stomp/stomp-client.service";
 import { AssetType } from "../../../../../../shared/data/asset-type";
 import { AssetConstants } from "../../../common/data/asset-constants";
 import { ComponentTool } from "../../../common/util/component-tool";
+import { MoveAssetDialogDataConfig } from "../../../portal/data/data-folder-browser/move-asset-dialog-data-config";
 import { MoveAssetDialogComponent } from "../../../portal/data/move-asset-dialog/move-asset-dialog.component";
 import { InputNameDialog } from "../../../widget/dialog/input-name-dialog/input-name-dialog.component";
 import { PortalDataBrowserModel } from "../../../portal/data/data-folder-browser/portal-data-browser-model";
@@ -49,13 +52,19 @@ function item(name: string, overrides: Partial<WorksheetBrowserInfo> = {}): Work
       id: "1^2^__NULL__^" + name + "^host-org", createdBy: "Admin User", createdDate: RAW,
       createdDateLabel: "", modifiedDate: RAW, dateFormat: "", modifiedDateLabel: "",
       editable: true, deletable: true, materialized: false, canMaterialize: false,
-      canWorksheet: true, workSheetType: 0, ...overrides
+      canWorksheet: true, workSheetType: 0, hasSubFolder: 0, ...overrides
    };
 }
 
 const PRIVATE = item("Private Data Worksheet", { path: "/", scope: 4, type: AssetType.FOLDER, id: "",
    createdDate: -1, modifiedDate: -1, editable: false, deletable: false });
 const EXAMPLES = item("Examples", { type: AssetType.FOLDER, id: "1^1^__NULL__^Examples^host-org" });
+
+/** The chain the server answers for a folder: the root, then one entry per folder level. */
+function chain(...paths: string[]): WorksheetBrowserInfo[] {
+   return [item("", { path: "/", type: AssetType.FOLDER }),
+      ...paths.map(p => item(p.substring(p.lastIndexOf("/") + 1), { path: p, type: AssetType.FOLDER }))];
+}
 
 function listing(overrides: Partial<PortalDataBrowserModel> = {}): PortalDataBrowserModel {
    return {
@@ -728,7 +737,8 @@ describe("WorksheetRootPageComponent", () => {
          create();
          component.go({ path: "Examples/sub" });
          http.expectOne(r => r.url.endsWith("api/portal/data/browser/Examples/sub"))
-            .flush(listing({ root: false, folders: [], files: [item("Examples/sub/a", { name: "a" })] }));
+            .flush(listing({ root: false, folders: [], files: [item("Examples/sub/a", { name: "a" })],
+               currentFolder: chain("Examples", "Examples/sub") }));
          fixture.detectChanges();
 
          component.reload();
@@ -752,7 +762,8 @@ describe("WorksheetRootPageComponent", () => {
          create();
          component.go({ path: "Examples" });
          http.expectOne(r => r.url.endsWith("api/portal/data/browser/Examples"))
-            .flush(listing({ root: false, folders: [], files: [item("Examples/a", { name: "a" })] }));
+            .flush(listing({ root: false, folders: [], files: [item("Examples/a", { name: "a" })],
+               currentFolder: chain("Examples") }));
          fixture.detectChanges();
          // a row that exists in the parent too
          (<any> component).selected.add("ws-plain");
@@ -824,7 +835,7 @@ describe("WorksheetRootPageComponent", () => {
          create();
          component.go({ path: "Examples" });
          http.expectOne(r => r.url.endsWith("api/portal/data/browser/Examples"))
-            .flush(listing({ root: false, folders: [], files: [] }));
+            .flush(listing({ root: false, folders: [], files: [], currentFolder: chain("Examples") }));
          pickName("Reports");
 
          component.newFolder();
@@ -833,7 +844,7 @@ describe("WorksheetRootPageComponent", () => {
          expect((<any> request.request.body).parent.path).toBe("Examples");
          expect((<any> request.request.body).parent.scope).toBe(1);
          request.flush(null);
-         http.expectOne(r => r.url.endsWith("api/portal/data/browser/Examples")).flush(listing({ root: false, folders: [], files: [] }));
+         http.expectOne(r => r.url.endsWith("api/portal/data/browser/Examples")).flush(listing({ root: false, folders: [], files: [], currentFolder: chain("Examples") }));
       });
 
       it("should create the folder in the user scope inside the Private folder", () => {
@@ -913,13 +924,215 @@ describe("WorksheetRootPageComponent", () => {
       });
    });
 
+   describe("the shown folder is answered with a shortened chain (E23)", () => {
+      it("should switch to the nearest folder, say so, and load its rows (folder deleted)", () => {
+         create();
+         component.go({ path: "Examples/sub" });
+         http.expectOne(r => r.url.endsWith("api/portal/data/browser/Examples/sub"))
+            .flush(listing({ root: false, folders: [], files: [item("Examples/sub/a", { name: "a" })],
+               currentFolder: chain("Examples", "Examples/sub") }));
+         fixture.detectChanges();
+         (<any> component).selected.add("Examples/z");
+
+         component.refresh();
+         // 200 with the chain of the parent and the dead folder's empty rows
+         http.expectOne(r => r.url.endsWith("api/portal/data/browser/Examples/sub"))
+            .flush(listing({ root: false, folders: [], files: [], currentFolder: chain("Examples") }));
+         // the parent's own rows are requested
+         http.expectOne(r => r.url.endsWith("api/portal/data/browser/Examples"))
+            .flush(listing({ root: false, folders: [], files: [item("Examples/z", { name: "z" })],
+               currentFolder: chain("Examples") }));
+         fixture.detectChanges();
+
+         expect(component.path).toBe("Examples");
+         expect(names()).toEqual(["z"]);
+         expect(selectedNames()).toEqual(["z"]);
+         expect(component.crumbs.map(c => c.label)).toEqual(["_#(js:Data Worksheets)", "Examples"]);
+         expect(el.querySelector(".dsm-message").textContent)
+            .toBe("_#(js:The folder is no longer available)");
+         expect(el.querySelector(".dsm-state--empty")).toBeNull();
+
+         // a later Refresh asks for the folder that exists, not the dead path
+         component.refresh();
+         http.expectNone(r => r.url.endsWith("Examples/sub"));
+         http.expectOne(r => r.url.endsWith("api/portal/data/browser/Examples"))
+            .flush(listing({ root: false, folders: [], files: [item("Examples/z", { name: "z" })],
+               currentFolder: chain("Examples") }));
+      });
+
+      it("should list the renamed folder in the parent after the shown folder was renamed", () => {
+         create();
+         component.go({ path: "Examples" });
+         http.expectOne(r => r.url.endsWith("api/portal/data/browser/Examples"))
+            .flush(listing({ root: false, folders: [], files: [], currentFolder: chain("Examples") }));
+         fixture.detectChanges();
+
+         component.refresh();
+         http.expectOne(r => r.url.endsWith("api/portal/data/browser/Examples"))
+            .flush(listing({ root: true, folders: [], files: [], currentFolder: chain() }));
+         http.expectOne(BROWSER_ROOT).flush(listing({ folders: [PRIVATE,
+            item("Renamed", { type: AssetType.FOLDER, id: "1^1^__NULL__^Renamed^host-org" })], files: [] }));
+         fixture.detectChanges();
+
+         expect(component.path).toBe("");
+         expect(names()).toEqual(["Private Data Worksheet", "Renamed"]);
+         expect(el.querySelector(".dsm-message").textContent)
+            .toBe("_#(js:The folder is no longer available)");
+      });
+
+      it("should not mistake the Private folder's own chain for a shortened one", () => {
+         create();
+         component.go({ path: "User Worksheet" });
+         http.expectOne(r => r.url.includes("api/portal/data/browser/User"))
+            .flush(listing({ root: true, folders: [], files: [],
+               currentFolder: [item("", { path: "/", scope: 4, type: AssetType.FOLDER })] }));
+         fixture.detectChanges();
+
+         expect(component.path).toBe("User Worksheet");
+         expect(el.querySelector(".dsm-message")).toBeNull();
+      });
+   });
+
+   describe("row icons follow the tree (E6)", () => {
+      it("should draw the Private folder with the private worksheet icon and the rest as the tree", () => {
+         create(1189, listing({
+            folders: [PRIVATE, EXAMPLES],
+            files: [item("w-var", { workSheetType: AssetConstants.VARIABLE_ASSET }),
+               item("w-cond", { workSheetType: AssetConstants.CONDITION_ASSET }),
+               item("w-group", { workSheetType: AssetConstants.NAMED_GROUP_ASSET }),
+               item("w-date", { workSheetType: AssetConstants.DATE_RANGE_ASSET }),
+               item("w-mat", { materialized: true }), item("w-plain")] }));
+         const icon = (name: string) => rowOf(name).querySelector(".dsm-name-icon").className;
+
+         expect(icon("Private Data Worksheet")).toContain("private-worksheet-icon");
+         expect(icon("Private Data Worksheet")).not.toContain("folder-icon");
+         expect(icon("Examples")).toContain("folder-icon");
+         expect(icon("w-var")).toContain("variable-icon");
+         expect(icon("w-cond")).toContain("condition-icon");
+         expect(icon("w-group")).toContain("grouping-icon");
+         expect(icon("w-date")).toContain("date-range-icon");
+         expect(icon("w-mat")).toContain("materialized-worksheet-icon");
+         expect(icon("w-plain")).toContain("worksheet-icon");
+      });
+   });
+
+   describe("Move with the real dialog (G6)", () => {
+      /** The real Portal dialog, built as Angular builds it; the strategy fills its inputs. */
+      function realDialog() {
+         const dialog = TestBed.runInInjectionContext(() => new MoveAssetDialogComponent(
+            inject(HttpClient), inject(NgbModal), inject(MoveAssetDialogDataConfig)));
+         vi.spyOn(ComponentTool, "showDialog").mockImplementation(
+            (_modal: any, cls: any, onOk: any) => {
+               expect(cls).toBe(MoveAssetDialogComponent);
+               dialog.onCommit.subscribe((result: any) => onOk(result));
+               return <any> dialog;
+            });
+         return dialog;
+      }
+
+      const rowInfo = (name: string) => component.rows.find(r => r.info.name === name).info;
+
+      function checkDuplicate() {
+         const request = http.expectOne(r => r.url.endsWith("api/data/move/checkDuplicate"));
+         return { request, body: <any> request.request.body, params: request.request.params };
+      }
+
+      it("should post the worksheet's whole listing item to the duplicate check", () => {
+         create();
+         const dialog = realDialog();
+
+         component.moveInfos([rowInfo("ws-var")]);
+         dialog.ngOnInit();
+         dialog.folderPath = "Examples";
+         dialog.folderScope = 1;
+         dialog.ok();
+
+         const { body, params } = checkDuplicate();
+         expect(params.get("assetScope")).toBe("1");
+         expect(params.get("targetScope")).toBe("1");
+         expect(body.path).toBe("Examples");
+         expect(body.items.length).toBe(1);
+         expect(body.items[0]).toMatchObject({
+            name: "ws-var", path: "ws-var", type: AssetType.WORKSHEET, scope: 1,
+            id: "1^2^__NULL__^ws-var^host-org", canMaterialize: false, hasSubFolder: 0,
+            workSheetType: AssetConstants.VARIABLE_ASSET });
+      });
+
+      it("should post a folder's listing item and move it after the check says no duplicate", () => {
+         create();
+         const dialog = realDialog();
+
+         component.moveInfos([rowInfo("Examples")]);
+         dialog.ngOnInit();
+         expect(dialog.isFolder).toBe(true);
+         dialog.folderPath = "Other";
+         dialog.folderScope = 1;
+         dialog.ok();
+
+         const { request, body } = checkDuplicate();
+         expect(body.items[0]).toMatchObject({ name: "Examples", type: AssetType.FOLDER,
+            id: "1^1^__NULL__^Examples^host-org", canMaterialize: false, workSheetType: 0 });
+         request.flush(false);
+
+         const move = http.expectOne(r => r.url.endsWith("composer/asset-tree/change-asset"));
+         expect((<any> move.request.body).parent.path).toBe("Other");
+         expect((<any> move.request.body).entries.map((e: any) => e.path)).toEqual(["Examples"]);
+         move.flush(null);
+         http.expectOne(BROWSER_ROOT).flush(listing());
+      });
+
+      it("should post every selected item of a bulk move", () => {
+         create();
+         const dialog = realDialog();
+
+         component.moveInfos([rowInfo("ws-plain"), rowInfo("Examples"), rowInfo("ws-var")]);
+         dialog.ngOnInit();
+         expect(dialog.multi).toBe(true);
+         expect(dialog.originalPaths).toEqual(["ws-plain", "Examples", "ws-var"]);
+         dialog.folderPath = "Other";
+         dialog.folderScope = 1;
+         dialog.ok();
+
+         const { body } = checkDuplicate();
+         expect(body.items.map((i: any) => i.name)).toEqual(["ws-plain", "Examples", "ws-var"]);
+         expect(body.items.every((i: any) => !!i.id && i.canMaterialize === false &&
+            i.workSheetType !== undefined)).toBe(true);
+      });
+
+      it("should post the user scope and the root path for a move into the Private folder", () => {
+         create();
+         const dialog = realDialog();
+
+         component.moveInfos([rowInfo("ws-plain")]);
+         dialog.ngOnInit();
+         dialog.folderPath = "/";
+         dialog.folderScope = 4;
+         dialog.ok();
+
+         const { request, body, params } = checkDuplicate();
+         expect(params.get("assetScope")).toBe("1");
+         expect(params.get("targetScope")).toBe("4");
+         expect(body.path).toBe("/");
+         expect(body.items[0].id).toBe("1^2^__NULL__^ws-plain^host-org");
+         request.flush(false);
+         http.expectOne(r => r.url.endsWith("api/portal/get-current-user"))
+            .flush({ name: { name: "admin", orgID: "host-org" } });
+         const move = http.expectOne(r => r.url.endsWith("composer/asset-tree/change-asset"));
+         expect((<any> move.request.body).parent.scope).toBe(4);
+         move.flush(null);
+         http.expectOne(BROWSER_ROOT).flush(listing());
+      });
+   });
+
    describe("search request (J12)", () => {
       it("should search the Private folder with the user scope and the path inside it", () => {
          vi.useFakeTimers();
          create(1500);
          component.go({ path: "User Worksheet/sub" });
          http.expectOne(r => r.url.includes("api/portal/data/browser/User"))
-            .flush(listing({ root: false, folders: [], files: [] }));
+            .flush(listing({ root: false, folders: [], files: [], currentFolder: [
+               item("", { path: "/", scope: 4, type: AssetType.FOLDER }),
+               item("sub", { path: "sub", scope: 4, type: AssetType.FOLDER })] }));
          component.onSearchInput("q");
          vi.advanceTimersByTime(400);
 
