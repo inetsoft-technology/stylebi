@@ -128,6 +128,8 @@ export class AssetTreeComponent implements OnInit, OnDestroy, OnChanges {
          node?.data?.type == AssetType.QUERY;
    };
    private loadDataSourcesAfterLoadRoot;
+   /** The reload events whose branches are opened again once the server answers. */
+   private readonly reopenEvents = new WeakSet<LoadAssetTreeNodesEvent>();
    private currOrgID: string = "";
    private subscriptions = new Subscription();
 
@@ -294,6 +296,10 @@ export class AssetTreeComponent implements OnInit, OnDestroy, OnChanges {
             this.refreshSelectedNodes();
 
             if(refreshRoot) {
+               if(reopen && this.dataSourcesTree) {
+                  this.reopenEvents.add(reopen);
+               }
+
                this.refreshFromRoot(undefined,
                   reopen && this.dataSourcesTree ? [[this.dataSourcesTree, reopen]] : []);
             }
@@ -480,6 +486,10 @@ export class AssetTreeComponent implements OnInit, OnDestroy, OnChanges {
             }
             else {
                root.children = res.treeNodeModel.children;
+
+               if(this.reopenEvents.has(rootEvent)) {
+                  this.reopenBranches(root, rootEvent);
+               }
             }
 
             this.setLoadingIndicator(root, false, () => {
@@ -541,6 +551,34 @@ export class AssetTreeComponent implements OnInit, OnDestroy, OnChanges {
 
          return false;
       }
+   }
+
+   /**
+    * Open again the branches that were open before a reload. The server expands a branch only
+    * when it loads that branch's children itself, so a branch that already came with children
+    * is opened here, and one without is loaded and opened the same way.
+    */
+   private reopenBranches(node: TreeNodeModel, event: LoadAssetTreeNodesEvent): void {
+      for(const descendant of event.getExpandedDescendants()) {
+         const id = descendant.getTargetEntry()?.identifier;
+         const child = node.children?.find(c => c.data?.identifier === id);
+
+         if(!child || child.leaf) {
+            continue;
+         }
+
+         child.expanded = true;
+
+         if(child.children?.length > 0) {
+            this.reopenBranches(child, descendant);
+         }
+         else {
+            this.reopenEvents.add(descendant);
+            this.refreshNodeChildren(child, descendant, true);
+         }
+      }
+
+      this.changeDetector.markForCheck();
    }
 
    /**
