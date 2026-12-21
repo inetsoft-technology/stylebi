@@ -2800,7 +2800,7 @@ $hb-tb: ":is(.viewer-view-container, .composer-body) .viewer-toolbar:not(.mobile
   outline-offset: -2px !important;
   box-shadow: none !important;
 }
-
+// Toolbar (Portal viewers; /viewer and the Composer follow in the Bug #84834 block below): 40px, cool tint, hairline instead of the 1px border
 // Toolbar (Portal viewers; /viewer and the Composer follow in the Bug #84834 block below): 40px, the cool tint, a hairline instead of the 1px border
 #{$hb-gate} #{$hb-host} .viewer-toolbar {
   --inet-vs-toolbar-bg-color: var(--inet-chrome-toolbar);
