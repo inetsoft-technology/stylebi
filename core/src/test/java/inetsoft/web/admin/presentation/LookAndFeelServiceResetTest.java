@@ -37,6 +37,9 @@ package inetsoft.web.admin.presentation;
  *      portal.shellDark.locked, so the org follows the site again; the site keys are untouched.
  * [S2] globalResetRestoresDefaults: a global reset returns the site keys to their
  *      defaults.properties values (light, users may choose); org keys are untouched.
+ * [S3] orgResetWithoutPrincipalKeepsSiteKeys: with no principal on the thread, an org reset still
+ *      removes the current org's keys and leaves the site keys alone. The store mirrors
+ *      PropertiesEngine's scoped writes, which fall back to the bare site key with no principal.
  */
 
 import inetsoft.sree.SreeEnv;
@@ -71,6 +74,8 @@ class LookAndFeelServiceResetTest {
    private MockedStatic<Audit> auditStatic;
    private final Map<String, String> store = new HashMap<>();
    private final Properties defaults = new Properties();
+   // whether ThreadContext has a principal, which PropertiesEngine's scoped writes depend on
+   private boolean principalOnThread = true;
 
    private static final String ORG_PREFIX = "inetsoft.org.orga.";
    private static final String SITE_APPEARANCE = "portal.shelldark";
@@ -159,8 +164,10 @@ class LookAndFeelServiceResetTest {
 
       service.resetSettings(mock(Principal.class), false);
 
-      sreeEnvStatic.verify(() -> SreeEnv.remove(ShellDarkMode.PROPERTY, true));
-      sreeEnvStatic.verify(() -> SreeEnv.remove(ShellDarkMode.LOCK_PROPERTY, true));
+      sreeEnvStatic.verify(() -> SreeEnv.remove("inetsoft.org.orga." + ShellDarkMode.PROPERTY));
+      sreeEnvStatic.verify(
+         () -> SreeEnv.remove("inetsoft.org.orga." + ShellDarkMode.LOCK_PROPERTY));
+      sreeEnvStatic.verify(() -> SreeEnv.remove(contains("portal.shellDark"), anyBoolean()), never());
       assertFalse(store.containsKey(ORG_APPEARANCE));
       assertFalse(store.containsKey(ORG_LOCK));
       assertEquals("true", store.get(SITE_APPEARANCE));
@@ -180,12 +187,7 @@ class LookAndFeelServiceResetTest {
       store.put(ORG_APPEARANCE, "true");
       store.put(ORG_LOCK, "true");
 
-      try {
-         service.resetSettings(mock(Principal.class), true);
-      }
-      catch(Exception ignore) {
-         // font/userformat cleanup needs more of the environment; the properties are written first
-      }
+      service.resetSettings(mock(Principal.class), true);
 
       assertFalse(ShellDarkMode.isDefaultDark(null));
       assertFalse(ShellDarkMode.isLocked(null));
@@ -194,6 +196,23 @@ class LookAndFeelServiceResetTest {
       // a global reset doesn't touch the organizations' own values
       assertEquals("true", store.get(ORG_APPEARANCE));
       assertEquals("true", store.get(ORG_LOCK));
+   }
+
+   // [S3]
+   @Test
+   void orgResetWithoutPrincipalKeepsSiteKeys() throws Exception {
+      principalOnThread = false;
+      store.put(SITE_APPEARANCE, "true");
+      store.put(SITE_LOCK, "true");
+      store.put(ORG_APPEARANCE, "false");
+      store.put(ORG_LOCK, "false");
+
+      service.resetSettings(mock(Principal.class), false);
+
+      assertFalse(store.containsKey(ORG_APPEARANCE));
+      assertFalse(store.containsKey(ORG_LOCK));
+      assertEquals("true", store.get(SITE_APPEARANCE));
+      assertEquals("true", store.get(SITE_LOCK));
    }
 
    /**
@@ -205,7 +224,7 @@ class LookAndFeelServiceResetTest {
          .thenAnswer(inv -> read(inv.getArgument(0), inv.getArgument(2)));
       sreeEnvStatic.when(() -> SreeEnv.setProperty(anyString(), any(), anyBoolean()))
          .thenAnswer(inv -> {
-            String key = storeKey(inv.getArgument(0), inv.getArgument(2));
+            String key = writeKey(inv.getArgument(0), inv.getArgument(2));
             String value = inv.getArgument(1);
 
             if(value == null) {
@@ -218,7 +237,18 @@ class LookAndFeelServiceResetTest {
             return null;
          });
       sreeEnvStatic.when(() -> SreeEnv.remove(anyString(), anyBoolean()))
-         .thenAnswer(inv -> store.remove(storeKey(inv.getArgument(0), inv.getArgument(1))));
+         .thenAnswer(inv -> store.remove(writeKey(inv.getArgument(0), inv.getArgument(1))));
+      sreeEnvStatic.when(() -> SreeEnv.remove(anyString()))
+         .thenAnswer(inv -> store.remove(storeKey(inv.getArgument(0), false)));
+   }
+
+   /**
+    * The key a scoped write or remove changes: like PropertiesEngine.setProperty(name, val, true)
+    * and remove(name, true), the org prefix is added only when ThreadContext has a principal, and
+    * the bare site key is changed when it has none.
+    */
+   private String writeKey(String name, boolean orgScope) {
+      return storeKey(name, orgScope && principalOnThread);
    }
 
    private String read(String name, boolean orgScope) {

@@ -293,4 +293,27 @@ describe("LookAndFeelSettingsViewComponent, the portal appearance and its lock",
       fixture.detectChanges();
       expect(lastModel().shellAllowUsersChoose).toBeNull();
    });
+
+   // Apply and Reset replace the model with the saved settings: the new model is the baseline, so
+   // the next unrelated change doesn't resend the values just saved
+   it("newModelResetsBaseline", async () => {
+      create(lafModel({ shellDefaultAppearance: "dark", shellAllowUsersChoose: "no" }));
+      await settle();
+      component.form.get("shellDefaultAppearance").setValue("light");
+      allowCheckbox().click();
+      fixture.detectChanges();
+      expect(lastModel().shellDefaultAppearance).toBe("light");
+      expect(lastModel().shellAllowUsersChoose).toBe("yes");
+
+      fixture.componentRef.setInput(
+         "model", lafModel({ shellDefaultAppearance: "light", shellAllowUsersChoose: "yes" }));
+      fixture.detectChanges();
+      expect(component.form.get("shellDefaultAppearance").value).toBe("light");
+      expect(allowCheckbox().checked).toBe(true);
+
+      component.form.get("ascending").setValue(false);
+      expect(lastModel().ascending).toBe(false);
+      expect(lastModel().shellDefaultAppearance).toBeNull();
+      expect(lastModel().shellAllowUsersChoose).toBeNull();
+   });
 });

@@ -197,13 +197,50 @@ public class LookAndFeelService {
 
    /**
     * Refuses a portal appearance or lock value the save can't store, before anything is written:
-    * a value outside its set, or "site" at global scope, where there is nothing to fall back to.
+    * a value outside its set, "site" at global scope, where there is nothing to fall back to, or
+    * "site" at organization scope with no current organization, whose value it would remove.
     */
    private static void validateShellFields(LookAndFeelSettingsModel model, boolean globalSettings) {
       validateShellField("shellDefaultAppearance", model.shellDefaultAppearance(),
                          ShellDarkMode.LIGHT, ShellDarkMode.DARK, globalSettings);
       validateShellField("shellAllowUsersChoose", model.shellAllowUsersChoose(),
                          SHELL_YES, SHELL_NO, globalSettings);
+
+      if(!globalSettings && (SHELL_SITE.equals(model.shellDefaultAppearance()) ||
+         SHELL_SITE.equals(model.shellAllowUsersChoose())) &&
+         OrganizationManager.getInstance().getCurrentOrgID() == null)
+      {
+         throw new MessageException(
+            "Cannot apply \"site\" to the portal appearance: there is no current organization");
+      }
+   }
+
+   /**
+    * Gets the stored key of the current organization's own value of a shell property, the key
+    * {@link #getModel} and {@link #hasOrgValue} read, or {@code null} with no current organization.
+    * The organization comes from {@link OrganizationManager}, never from the thread's principal:
+    * a scoped remove falls back to the bare site key when the thread has no principal, so the two
+    * shell keys are always removed by this exact key at organization scope.
+    */
+   private static String getOrgShellKey(String property) {
+      final String orgID = OrganizationManager.getInstance().getCurrentOrgID();
+      return orgID == null ? null : PropertiesEngine.getOrgPropertyPrefix(orgID) + property;
+   }
+
+   /**
+    * Removes the current organization's own value of a shell property, so the organization follows
+    * the site again. With no current organization nothing is removed, so the site value is never
+    * touched.
+    */
+   private static void removeOrgShellValue(String property) {
+      final String key = getOrgShellKey(property);
+
+      if(key == null) {
+         LOG.warn("No current organization, {} is not removed", property);
+         return;
+      }
+
+      SreeEnv.remove(key);
    }
 
    private static void validateShellField(String field, String value, String falseValue,
@@ -232,7 +269,7 @@ public class LookAndFeelService {
       }
 
       if(SHELL_SITE.equals(value)) {
-         SreeEnv.resetProperty(property, true);
+         removeOrgShellValue(property);
       }
       else {
          SreeEnv.setProperty(property, Boolean.toString(trueValue.equals(value)), !globalSettings);
@@ -379,8 +416,14 @@ public class LookAndFeelService {
       SreeEnv.resetProperty("repository.tree.sort", !globalSettings);
       // the same for the portal appearance and its lock: an org reset removes the org's own
       // values, a global reset returns the site values to their defaults
-      SreeEnv.resetProperty(ShellDarkMode.PROPERTY, !globalSettings);
-      SreeEnv.resetProperty(ShellDarkMode.LOCK_PROPERTY, !globalSettings);
+      if(globalSettings) {
+         SreeEnv.resetProperty(ShellDarkMode.PROPERTY, false);
+         SreeEnv.resetProperty(ShellDarkMode.LOCK_PROPERTY, false);
+      }
+      else {
+         removeOrgShellValue(ShellDarkMode.PROPERTY);
+         removeOrgShellValue(ShellDarkMode.LOCK_PROPERTY);
+      }
 
       if(globalSettings) {
          int repoTree = 0;

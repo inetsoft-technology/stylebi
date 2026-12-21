@@ -423,7 +423,8 @@ public final class ShellDarkMode {
     * does not decide it.
     *
     * @param principal the current user, or {@code null}.
-    * @param orgId     the organization of {@code principal} (see {@link #getPrincipalOrgId}).
+    * @param orgId     unused since the release: the organization default no longer decides it. Kept
+    *                  for the caller's signature (PreferencesDialogController).
     * @param themed    {@code true} when the portal has a custom theme (see
     *                  {@link #isPortalThemed}).
     *

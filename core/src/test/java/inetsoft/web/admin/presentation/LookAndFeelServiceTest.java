@@ -53,6 +53,11 @@ package inetsoft.web.admin.presentation;
  * [S8] dashboardDarkModeUnchanged (guard, green at BASE by design): viewsheet.darkMode is written
  *      exactly as at BASE for both values, whatever the new fields hold.
  * [S9] freshSiteDefaults: with no keys, GET shows Light and "yes" (defaults.properties:151-152).
+ * [S10] siteWithoutPrincipalKeepsSiteKeys: with no principal on the thread, "site" at org scope
+ *      still removes the current org's key and leaves the site keys alone. The store mirrors
+ *      PropertiesEngine's scoped writes, which fall back to the bare site key with no principal.
+ * [S11] siteWithoutOrgIsRefused: "site" at org scope with no current org is refused before
+ *      anything is written.
  */
 
 import inetsoft.sree.SreeEnv;
@@ -96,6 +101,9 @@ class LookAndFeelServiceTest {
    private MockedStatic<Audit> auditStatic;
    private final Map<String, String> store = new HashMap<>();
    private final Properties defaults = new Properties();
+   private OrganizationManager orgManager;
+   // whether ThreadContext has a principal, which PropertiesEngine's scoped writes depend on
+   private boolean principalOnThread = true;
 
    private static final String ORG_PREFIX = "inetsoft.org.orga.";
    private static final String SITE_APPEARANCE = "portal.shelldark";
@@ -127,7 +135,7 @@ class LookAndFeelServiceTest {
       sreeEnvStatic.when(() -> SreeEnv.getProperty("sree.home")).thenReturn("/home");
       installPropertyStore();
 
-      OrganizationManager orgManager = mock(OrganizationManager.class);
+      orgManager = mock(OrganizationManager.class);
       when(orgManager.getCurrentOrgID()).thenReturn("orgA");
       orgManagerStatic = mockStatic(OrganizationManager.class);
       orgManagerStatic.when(OrganizationManager::getInstance).thenReturn(orgManager);
@@ -327,6 +335,7 @@ class LookAndFeelServiceTest {
       sreeEnvStatic.verify(() -> SreeEnv.setProperty(anyString(), any(), anyBoolean()), never());
       sreeEnvStatic.verify(() -> SreeEnv.setProperty(anyString(), any()), never());
       sreeEnvStatic.verify(() -> SreeEnv.remove(anyString(), anyBoolean()), never());
+      sreeEnvStatic.verify(() -> SreeEnv.remove(anyString()), never());
       sreeEnvStatic.verify(() -> SreeEnv.resetProperty(anyString(), anyBoolean()), never());
       sreeEnvStatic.verify(SreeEnv::save, never());
       assertTrue(store.isEmpty(), store.toString());
@@ -394,6 +403,7 @@ class LookAndFeelServiceTest {
          () -> SreeEnv.resetProperty(startsWith("portal.shellDark"), anyBoolean()), never());
       sreeEnvStatic.verify(
          () -> SreeEnv.remove(startsWith("portal.shellDark"), anyBoolean()), never());
+      sreeEnvStatic.verify(() -> SreeEnv.remove(contains("portal.shellDark")), never());
 
       LookAndFeelSettingsModel read = service.getModel(principal, false);
       assertEquals("dark", read.shellDefaultAppearance());
@@ -446,6 +456,38 @@ class LookAndFeelServiceTest {
                    service.getShellSiteSettings());
    }
 
+   // [S10]
+   @Test
+   void siteWithoutPrincipalKeepsSiteKeys() throws Exception {
+      principalOnThread = false;
+      store.put(SITE_APPEARANCE, "true");
+      store.put(SITE_LOCK, "true");
+      store.put(ORG_APPEARANCE, "false");
+      store.put(ORG_LOCK, "false");
+
+      service.setModel(shellModel("site", "site"), principal, false);
+
+      assertEquals(Map.of(SITE_APPEARANCE, "true", SITE_LOCK, "true"), shellEntries());
+   }
+
+   // [S11]
+   @Test
+   void siteWithoutOrgIsRefused() throws Exception {
+      when(orgManager.getCurrentOrgID()).thenReturn(null);
+      store.put(SITE_APPEARANCE, "true");
+      store.put(SITE_LOCK, "true");
+
+      for(String[] values : new String[][] { { "site", null }, { null, "site" } }) {
+         LookAndFeelSettingsModel model = shellModel(values[0], values[1]);
+         assertThrows(MessageException.class, () -> service.setModel(model, principal, false),
+                      Arrays.toString(values));
+      }
+
+      verify(manager, never()).updateChecked(any());
+      sreeEnvStatic.verify(SreeEnv::save, never());
+      assertEquals(Map.of(SITE_APPEARANCE, "true", SITE_LOCK, "true"), store);
+   }
+
    private LookAndFeelSettingsModel shellModel(String appearance, String allowUsersChoose) {
       return LookAndFeelSettingsModel.builder()
          .from(model(true))
@@ -468,7 +510,7 @@ class LookAndFeelServiceTest {
          .thenAnswer(inv -> read(inv.getArgument(0), inv.getArgument(2)));
       sreeEnvStatic.when(() -> SreeEnv.setProperty(anyString(), any(), anyBoolean()))
          .thenAnswer(inv -> {
-            String key = storeKey(inv.getArgument(0), inv.getArgument(2));
+            String key = writeKey(inv.getArgument(0), inv.getArgument(2));
             String value = inv.getArgument(1);
 
             if(value == null) {
@@ -481,9 +523,20 @@ class LookAndFeelServiceTest {
             return null;
          });
       sreeEnvStatic.when(() -> SreeEnv.remove(anyString(), anyBoolean()))
-         .thenAnswer(inv -> store.remove(storeKey(inv.getArgument(0), inv.getArgument(1))));
+         .thenAnswer(inv -> store.remove(writeKey(inv.getArgument(0), inv.getArgument(1))));
+      sreeEnvStatic.when(() -> SreeEnv.remove(anyString()))
+         .thenAnswer(inv -> store.remove(storeKey(inv.getArgument(0), false)));
       sreeEnvStatic.when(() -> SreeEnv.resetProperty(anyString(), anyBoolean()))
          .thenCallRealMethod();
+   }
+
+   /**
+    * The key a scoped write or remove changes: like PropertiesEngine.setProperty(name, val, true)
+    * and remove(name, true), the org prefix is added only when ThreadContext has a principal, and
+    * the bare site key is changed when it has none.
+    */
+   private String writeKey(String name, boolean orgScope) {
+      return storeKey(name, orgScope && principalOnThread);
    }
 
    private String read(String name, boolean orgScope) {
