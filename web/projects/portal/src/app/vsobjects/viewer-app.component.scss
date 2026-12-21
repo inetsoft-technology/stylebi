@@ -416,7 +416,8 @@ main {
   }
 }
 
-.viewer-toolbar-compact-3 .viewer-toolbar-btn:not(.viewer-back-to-dashboard-button) {
+// the Clear filters pill keeps its own auto width: the icon and count (#84846) would be clipped at 28px
+.viewer-toolbar-compact-3 .viewer-toolbar-btn:not(.viewer-back-to-dashboard-button):not(.viewer-clear-all-button) {
   width: 28px;
 }
 
