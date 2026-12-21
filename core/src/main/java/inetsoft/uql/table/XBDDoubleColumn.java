@@ -52,8 +52,9 @@ public final class XBDDoubleColumn extends AbstractTableColumn {
       }
 
       // bug #84769: the unscaled long of a fraction with 16 or more integer digits is above 2^53
-      // and rounds before the division, the value is converted once
-      if(scale > 0 && bi.bitLength() > 53) {
+      // and rounds before the division, the value is converted once. A value with a shorter
+      // integer part (99999999.99999999) keeps its previous conversion.
+      if(scale > 0 && bd.precision() - scale >= 16) {
          return bd.doubleValue();
       }
 

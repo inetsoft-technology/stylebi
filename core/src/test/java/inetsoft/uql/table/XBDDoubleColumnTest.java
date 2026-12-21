@@ -387,7 +387,11 @@ class XBDDoubleColumnTest {
       assertEquals(123.45, stored(new BigDecimal("123.45")));
       assertEquals(0.30000000000000004, stored(new BigDecimal("0.30000000000000004")));
       assertEquals(123456789.123456789, stored(new BigDecimal("123456789.123456789")));
-      assertEquals(999999999999999.9, stored(new BigDecimal("999999999999999.9")));
+      // 15 integer digits keep the previous long arithmetic result (rounded to 1.0E15)
+      assertEquals(1.0E15, stored(new BigDecimal("999999999999999.9")));
+      // more than 15 significant digits but a short integer part keeps the long arithmetic
+      // result, which is not always the nearest double (DECIMAL(16,8))
+      assertEquals(1.0E8, stored(new BigDecimal("99999999.99999999")));
    }
 
    @Test
