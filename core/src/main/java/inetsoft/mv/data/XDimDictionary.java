@@ -271,6 +271,7 @@ public class XDimDictionary extends XSwappable implements Cloneable {
             String.valueOf(range[1]).hashCode();
       }
 
+      resetCaseFoldMap();
       values = new Object[set.size()];
       set.toArray(values);
       Arrays.sort(values, new Comparator() {
@@ -977,6 +978,15 @@ public class XDimDictionary extends XSwappable implements Cloneable {
    public void clear() {
       valid = false;
       values = null;
+      resetCaseFoldMap();
+   }
+
+   /**
+    * Drop the cached case folding map, the values it was built from are changed or gone.
+    */
+   private synchronized void resetCaseFoldMap() {
+      foldComputed = false;
+      foldMap = null;
    }
 
    /**
@@ -1142,7 +1152,8 @@ public class XDimDictionary extends XSwappable implements Cloneable {
     * equals/in condition) form one class, represented by the smallest index of the class,
     * which is the case sensitive smallest value since the dictionary is sorted case
     * sensitively. A grouped MV query maps every other index of a class to its representative
-    * so the case variants are one group (Bug #84772).
+    * so the case variants are one group (Bug #84772). The map is computed once and kept across
+    * swaps.
     *
     * @return the (index, representative index) pairs of the values that are not the
     * representative of their class, ascending by index, or null if this is not a string
@@ -1160,7 +1171,7 @@ public class XDimDictionary extends XSwappable implements Cloneable {
       }
 
       synchronized(this) {
-         if(foldValues == values) {
+         if(foldComputed) {
             return foldMap;
          }
 
@@ -1204,7 +1215,7 @@ public class XDimDictionary extends XSwappable implements Cloneable {
          }
 
          foldMap = map;
-         foldValues = values;
+         foldComputed = true;
          return map;
       }
    }
@@ -1447,8 +1458,10 @@ public class XDimDictionary extends XSwappable implements Cloneable {
    private static final String OVERFLOW = "__OVER_FLOW__";
 
    private Object[] values;
-   // the case folding map (getCaseFoldMap) and the values it was built from
-   private transient Object[] foldValues;
+   // the case folding map (getCaseFoldMap). It holds only the indexes, not the values, so a
+   // swapped out dictionary releases its values; a swap writes and re-reads the same values,
+   // so the map survives it and is reset only when the values are rebuilt or cleared
+   private transient boolean foldComputed;
    private transient int[] foldMap;
    private DimValueList rawValues = new DimValueList();
    private int[] range; // integer value range

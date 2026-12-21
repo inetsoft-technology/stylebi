@@ -192,6 +192,46 @@ class MVGroupCaseFoldTest {
    }
 
    @Test
+   void foldMapCacheDoesNotKeepSwappedOutValues() throws Exception {
+      XDimDictionary dict = dictionary("x", "abc", "ABC");
+      // only the test thread swaps it
+      inetsoft.util.swap.XSwapper.getSwapper().deregister(dict);
+
+      try {
+         int[] map = dict.getCaseFoldMap();
+         // sorted case sensitively: ABC, abc, x
+         assertArrayEquals(new int[] { 1, 0 }, map);
+         assertTrue(dict.swap());
+
+         // the swap releases the values: no array field of the dictionary still holds them
+         for(Class<?> cls = XDimDictionary.class; cls != null; cls = cls.getSuperclass()) {
+            for(java.lang.reflect.Field field : cls.getDeclaredFields()) {
+               if(field.getType() == Object[].class &&
+                  !java.lang.reflect.Modifier.isStatic(field.getModifiers()))
+               {
+                  field.setAccessible(true);
+                  assertNull(field.get(dict), "values kept after swap in " + field.getName());
+               }
+            }
+         }
+
+         // the map survives the swap without re-sorting and still matches the re-read values
+         assertSame(map, dict.getCaseFoldMap());
+         assertEquals("abc", dict.getValue(1));
+         assertEquals("ABC", dict.getValue(0));
+
+         // clearing the values drops the cached map, it is rebuilt from the values read back
+         dict.clear();
+         int[] rebuilt = dict.getCaseFoldMap();
+         assertNotSame(map, rebuilt);
+         assertArrayEquals(map, rebuilt);
+      }
+      finally {
+         dict.dispose();
+      }
+   }
+
+   @Test
    void foldMapSurvivesTransfer() throws Exception {
       GroupRef group = new GroupRef(new ColumnRef(new AttributeRef(null, "City")));
       SubMVQuery query = new SubMVQuery(new GroupRef[] { group }, new boolean[] { true },
