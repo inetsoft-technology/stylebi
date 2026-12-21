@@ -33,6 +33,7 @@ import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RunColor;
 import inetsoft.uql.viewsheet.internal.richtitle.SeriesKey;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleCell;
 import inetsoft.uql.viewsheet.internal.richtitle.TitleRun;
 import inetsoft.util.Tool;
 import org.slf4j.Logger;
@@ -773,6 +774,12 @@ public class ChartVSAssembly extends DataVSAssembly
 
       for(TitleRun run : rt.getRuns()) {
          VSUtil.getHighlightDependeds(run.getHighlightGroup(), set, vs);
+      }
+
+      for(TitleCell cell : rt.getCells()) {
+         if(cell.getBox() != null) {
+            VSUtil.getHighlightDependeds(cell.getBox().getHighlightGroup(), set, vs);
+         }
       }
    }
 

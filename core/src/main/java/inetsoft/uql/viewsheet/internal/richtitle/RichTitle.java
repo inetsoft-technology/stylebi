@@ -103,6 +103,12 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
          values.addAll(run.getDynamicValues());
       }
 
+      for(TitleCell cell : cells) {
+         if(cell.getBox() != null) {
+            values.addAll(cell.getBox().getDynamicValues());
+         }
+      }
+
       if(altText != null) {
          values.add(altText);
       }
@@ -199,6 +205,12 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
          }
       }
 
+      for(TitleCell cell : cells) {
+         if(cell.getBox() != null && cell.getBox().hasRules()) {
+            return true;
+         }
+      }
+
       return false;
    }
 
@@ -211,6 +223,14 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
       for(TitleRun run : getRuns()) {
          if(run.getHighlightGroup() != null) {
             Viewsheet.mergeVariables(list, run.getHighlightGroup().getAllVariables());
+         }
+      }
+
+      for(TitleCell cell : cells) {
+         CellBox box = cell.getBox();
+
+         if(box != null && box.getHighlightGroup() != null) {
+            Viewsheet.mergeVariables(list, box.getHighlightGroup().getAllVariables());
          }
       }
 
@@ -239,6 +259,15 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
          VSUtil.renameHighlightDependeds(oname, nname, run.getHighlightGroup());
       }
 
+      for(TitleCell cell : cells) {
+         CellBox box = cell.getBox();
+
+         if(box != null) {
+            rename(oname, nname, box.getDriver(), vs);
+            VSUtil.renameHighlightDependeds(oname, nname, box.getHighlightGroup());
+         }
+      }
+
       rename(oname, nname, altText, vs);
    }
 
@@ -251,6 +280,12 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
    public void resetRuntimeValues() {
       for(TitleRun run : getRuns()) {
          run.resetRuntimeValues();
+      }
+
+      for(TitleCell cell : cells) {
+         if(cell.getBox() != null) {
+            cell.getBox().resetRuntimeValues();
+         }
       }
 
       if(altText != null) {

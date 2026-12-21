@@ -86,6 +86,25 @@ class AssetWSDependencyTransformerRichTitleTest {
    }
 
    @Test
+   void aTableRenameRewritesTheBoxDriver() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      RichTitle title = series("=1");
+      CellBox box = new CellBox();
+      box.setId("r9");
+      box.setDriver("=T['Sales']");
+      RunHighlightGroup group = new RunHighlightGroup();
+      group.addHighlight("Hot", RichTitleRuleFixtures.rule("Hot", XSchema.DOUBLE,
+                                                          XCondition.GREATER_THAN, 0.0));
+      box.setHighlightGroup(group);
+      title.getCells().get(0).setBox(box);
+      addChart(vs, "Chart1", "T", title);
+      Document doc = transform(vs, new RenameInfo("T", "T2", RenameInfo.ASSET | RenameInfo.TABLE,
+                                                  wsId(), "T"));
+
+      assertEquals("=T2['Sales']", text(richTitles(doc).get(0), "./cell/box/driver"));
+   }
+
+   @Test
    void aColumnRenameRewritesExpressionsOfEveryChart() throws Exception {
       Viewsheet vs = new Viewsheet();
       addChart(vs, "Chart1", "T", series("=data['Sales']"));

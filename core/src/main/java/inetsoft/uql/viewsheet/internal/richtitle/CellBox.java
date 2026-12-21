@@ -19,10 +19,12 @@ package inetsoft.uql.viewsheet.internal.richtitle;
 
 import inetsoft.report.filter.Highlight;
 import inetsoft.uql.schema.XSchema;
+import inetsoft.uql.viewsheet.DynamicValue;
 import inetsoft.uql.viewsheet.DynamicValue2;
 
 import java.awt.Insets;
 import java.io.Serializable;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -141,6 +143,56 @@ public class CellBox implements Cloneable, Serializable {
 
       Highlight rule = highlightGroup.getHighlight(matchName);
       return rule instanceof RunHighlight ? (RunHighlight) rule : null;
+   }
+
+   /**
+    * @return true if a box can follow the run: a text run or badge with a driver or a value that
+    *         is not literal, or a symbol other than info with a driver.
+    */
+   public static boolean isFollowable(TitleRun run) {
+      if(run instanceof TextRun) {
+         String value = ((TextRun) run).getValue().getDValue();
+         return run.hasDriver() || value != null && !RichTitleLocalization.isLiteral(value);
+      }
+
+      return run instanceof SymbolRun && ((SymbolRun) run).getShape() != SymbolShape.INFO &&
+         run.hasDriver();
+   }
+
+   /**
+    * @return the run of the cell the box follows, or null when it is gone or can't be followed.
+    */
+   public TitleRun followed(TitleCell cell) {
+      if(follow == null || cell == null) {
+         return null;
+      }
+
+      for(TitleRun run : cell.getRuns()) {
+         if(follow.equals(run.getId())) {
+            return isFollowable(run) ? run : null;
+         }
+      }
+
+      return null;
+   }
+
+   /**
+    * @return the value the rules read: the own driver's, else the followed run's, else null.
+    */
+   public Object getDriverValue(TitleCell cell) {
+      if(driverValue() != null) {
+         return driver.getRuntimeValue(true);
+      }
+
+      TitleRun run = followed(cell);
+      return run == null ? null : run.getDriverValue();
+   }
+
+   /**
+    * @return the own driver when the box has rules and the driver is set, else none.
+    */
+   public List<DynamicValue> getDynamicValues() {
+      return hasRules() && driverValue() != null ? List.of(driver) : List.of();
    }
 
    public void resetRuntimeValues() {
