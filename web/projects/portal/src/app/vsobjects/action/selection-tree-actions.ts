@@ -45,11 +45,20 @@ export class SelectionTreeActions extends AbstractVSActions<VSSelectionTreeModel
       return true;
    }
 
-   // An enlarged strip: search, sort and unselect beside the kebab. Sort is one action per sort
+   // An enlarged strip: search, sort and unselect beside the kebab (and Back, where the toolbar has none). Sort is one action per sort
    // state; only the one for the current state is visible.
    protected get enlargedStripIds(): string[] {
-      return ["selection-tree search", "selection-tree sort", "selection-tree sort-asc", "selection-tree sort-desc",
-              "selection-tree unselect"];
+      const ids = ["selection-tree search", "selection-tree sort", "selection-tree sort-asc", "selection-tree sort-desc",
+                   "selection-tree unselect"];
+
+      // Where the viewer toolbar does not draw the Back to dashboard control (hidden toolbar,
+      // embedded viewer, no Toolbar permission), the strip carries it, last, beside the kebab
+      // (#84760). The strip width and the title reserve count it as a button.
+      if(!this.exitInToolbar) {
+         ids.push("selection-tree close-max-mode");
+      }
+
+      return ids;
    }
 
    /** Modern kebab groups, as the selection list's: View, Selection, then the toolbar. */

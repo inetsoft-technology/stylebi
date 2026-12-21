@@ -348,11 +348,13 @@ describe("SelectionListActions", () => {
    // #84703: an enlarged modern strip is three fixed buttons (search, sort, unselect) and the kebab;
    // the kebab keeps the rest, once.
    describe("enlarged strip (#84703)", () => {
-      const strip = (overrides: any = {}, mobile = false) => {
+      const strip = (overrides: any = {}, mobile = false, toolbarBack = false) => {
          const model = Object.assign(createModel(), { vizModern: true, maxMode: true, sortType: 8 },
                                      overrides);
          model.objectFormat.height = 400;
-         const actions = new SelectionListActions(model, ViewerContextProviderFactory(false), false, null, null,
+         const context = ViewerContextProviderFactory(false);
+         context.maxModeBackInToolbar = () => toolbarBack;
+         const actions = new SelectionListActions(model, context, false, null, null,
             null, new MiniToolbarService({ runOutsideAngular: (fn: () => any) => fn() } as any));
          (<any> actions).mobileDevice = mobile;
          return actions;
@@ -362,9 +364,24 @@ describe("SelectionListActions", () => {
          .map(g => g.actions.filter(a => a.visible()).map(a => a.id()))
          .reduce((a, g) => a.concat(g), [] as string[]);
 
-      it("shows search, sort and unselect, then the kebab", () => {
+      it("shows search, sort and unselect, then the kebab, when the viewer toolbar draws the Back control", () => {
+         expect(shown(strip({}, false, true))).toEqual(["selection-list search", "selection-list sort",
+                                                         "selection-list unselect", "more actions"]);
+      });
+
+      it("carries the Back button last, before the kebab, where the toolbar does not (#84760)", () => {
          expect(shown(strip())).toEqual(["selection-list search", "selection-list sort", "selection-list unselect",
-                                         "more actions"]);
+                                         "selection-list close-max-mode", "more actions"]);
+      });
+
+      it("keeps the Back item in the kebab only when the strip has no Back button", () => {
+         const inKebab = (actions: SelectionListActions) => {
+            shown(actions);
+            return actions.getMoreActions().reduce((a, g) => a.concat(g.actions.filter(x => x.visible()).map(x => x.id())), [] as string[]);
+         };
+
+         expect(inKebab(strip())).not.toContain("selection-list close-max-mode");
+         expect(inKebab(strip({}, false, true))).toContain("selection-list close-max-mode");
       });
 
       it("follows the sort state", () => {
@@ -374,7 +391,7 @@ describe("SelectionListActions", () => {
       });
 
       it("leaves the three out of the kebab, which keeps the rest in its groups", () => {
-         const actions = strip();
+         const actions = strip({}, false, true);
          shown(actions);
          const kebab = actions.getMoreActions()
             .map(g => g.actions.filter(a => a.visible()).map(a => a.id()))
